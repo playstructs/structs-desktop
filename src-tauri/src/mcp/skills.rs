@@ -23,6 +23,7 @@ include!(concat!(env!("OUT_DIR"), "/skills_embedded.rs"));
 
 /// The chain version the skills' rules were checked against. A skill whose
 /// frontmatter names another fails the test below.
+#[cfg_attr(not(test), allow(dead_code))]
 pub const CHAIN_VERSION: &str = "v0.23.0";
 
 const GENERATED: &str = "structs-combat-doctrine/struct-types.md";
@@ -162,6 +163,7 @@ fn strip_frontmatter(text: &str) -> &str {
 }
 
 /// One frontmatter field of an embedded SKILL.md.
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn frontmatter_field<'a>(text: &'a str, field: &str) -> Option<&'a str> {
     let rest = text.strip_prefix("---")?;
     let block = &rest[..rest.find("\n---")?];

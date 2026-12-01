@@ -52,7 +52,7 @@ const DIALOGUE_TIMEOUT_SECS: u64 = 120;
 /// answered after it, which is what a five-minute question wants anyway.
 static CODEC: LazyLock<RequestStateCodec> = LazyLock::new(|| {
     let key: [u8; 32] = rand::random();
-    RequestStateCodec::new(key.to_vec())
+    RequestStateCodec::try_new(key.to_vec()).expect("a 32-byte random key is long enough")
 });
 
 /// What the sealed state remembers about a question.
@@ -72,6 +72,58 @@ struct Pending {
     /// The proposed authority, for a suggestion.
     #[serde(default)]
     proposal: Option<Value>,
+    /// When the question went out (set by `input_required`).
+    #[serde(default)]
+    asked_ms: f64,
+}
+
+/// Faster than a person can read a form and click: a client that answers
+/// this fast answered for the player, who never saw the question.
+const HUMAN_MIN_MS: f64 = 2_500.0;
+
+/// Clients (name@version) seen answering forms the player never saw. They
+/// declare form elicitation but can't show it — some hosts auto-decline every
+/// elicitation — so questions for them go to Team Ops instead.
+static FORMLESS: LazyLock<std::sync::Mutex<std::collections::HashSet<String>>> =
+    LazyLock::new(|| std::sync::Mutex::new(std::collections::HashSet::new()));
+
+fn client_key(ctx: &RequestContext<RoleServer>) -> String {
+    ctx.client_info().map(|i| format!("{}@{}", i.name, i.version)).unwrap_or_default()
+}
+
+fn mark_formless(ctx: &RequestContext<RoleServer>, why: &str) {
+    let key = client_key(ctx);
+    crate::mcp::telemetry::tlog(
+        "authority",
+        crate::mcp::telemetry::Sev::Notice,
+        format!("client {key} can't show question forms ({why}); asking in Team Ops instead"),
+    );
+    FORMLESS.lock().unwrap_or_else(|e| e.into_inner()).insert(key);
+}
+
+/// How a retry answered one form.
+#[derive(Debug, PartialEq)]
+enum Answer {
+    /// The player filled it in.
+    Accepted(Value),
+    /// The player turned it down.
+    Refused,
+    /// Nobody saw it: cancelled, missing, or answered faster than a person
+    /// could have.
+    Unseen(String),
+}
+
+fn answer_of(request: &CallToolRequestParams, key: &str, asked_ms: f64, now: f64) -> Answer {
+    let Some(r) = request.input_responses.as_ref().and_then(|m| m.get(key)) else {
+        return Answer::Unseen("no answer in the retry".into());
+    };
+    let action = r.get("action").and_then(|a| a.as_str()).unwrap_or("");
+    let fast = asked_ms > 0.0 && now - asked_ms < HUMAN_MIN_MS;
+    match action {
+        "accept" => Answer::Accepted(r.get("content").cloned().unwrap_or(Value::Null)),
+        "decline" if !fast => Answer::Refused,
+        other => Answer::Unseen(format!("'{other}' after {:.0} ms", now - asked_ms)),
+    }
 }
 
 /// Bind sealed state to this exact call: the tool and its arguments.
@@ -103,7 +155,7 @@ pub fn can_ask_in_client(ctx: &RequestContext<RoleServer>) -> bool {
         .and_then(|c| c.elicitation)
         // `elicitation: {}` (no modes named) means form, for compatibility.
         .is_some_and(|e| e.form.is_some() || e.url.is_none());
-    modern && form
+    modern && form && !FORMLESS.lock().unwrap_or_else(|e| e.into_inner()).contains(&client_key(ctx))
 }
 
 /// One form question as an MRTR input request.
@@ -118,11 +170,14 @@ fn form_request(message: &str, schema: Value) -> InputRequest {
 fn input_required(key: &str, message: &str, schema: Value, pending: &Pending, tool: &str, args: &Value) -> CallToolResponse {
     let mut requests = InputRequests::new();
     requests.insert(key.to_string(), form_request(message, schema));
-    InputRequiredResult::new(Some(requests), Some(seal(pending, tool, args))).into()
+    let mut pending = pending.clone();
+    pending.asked_ms = authority::now_ms();
+    InputRequiredResult::new(Some(requests), Some(seal(&pending, tool, args))).into()
 }
 
 /// The player's answer to one form, from a retry's `inputResponses`.
 /// `None` = declined, cancelled, or not there.
+#[cfg(test)]
 fn accepted_content(request: &CallToolRequestParams, key: &str) -> Option<Value> {
     let r = request.input_responses.as_ref()?.get(key)?;
     (r.get("action").and_then(|a| a.as_str()) == Some("accept")).then(|| r.get("content").cloned().unwrap_or(Value::Null))
@@ -204,7 +259,15 @@ pub async fn gate(
     if let Some(state) = request.request_state.as_deref() {
         match open(state, tool, args) {
             Some(p) if p.kind == KEY_LEVEL => {
-                match accepted_content(request, KEY_LEVEL).map(|c| authority::apply_level_answer(&c)) {
+                let answer = answer_of(request, KEY_LEVEL, p.asked_ms, now);
+                if let Answer::Unseen(why) = &answer {
+                    mark_formless(ctx, why);
+                }
+                let content = match answer {
+                    Answer::Accepted(c) => Some(c),
+                    _ => None,
+                };
+                match content.map(|c| authority::apply_level_answer(&c)) {
                     Some(Ok(a)) => board_feed::push(
                         app,
                         Severity::Notice,
@@ -221,8 +284,16 @@ pub async fn gate(
                 // Fall through: the call itself is judged under the new level.
             }
             Some(p) if p.kind == KEY_DECISION => {
-                let answer = accepted_content(request, KEY_DECISION)
-                    .and_then(|c| c.get("answer").and_then(|a| a.as_str()).map(str::to_string));
+                let answer = match answer_of(request, KEY_DECISION, p.asked_ms, now) {
+                    Answer::Accepted(c) => c.get("answer").and_then(|a| a.as_str()).map(str::to_string),
+                    Answer::Refused => None,
+                    Answer::Unseen(why) => {
+                        // The client never showed it: ask where the player is.
+                        mark_formless(ctx, &why);
+                        let question = format!("{}. Go ahead? No answer means it isn't done.", p.summary);
+                        return ask_in_team_ops(app, &p.summary, &p.retire, &question, p.spend_ualpha, now).await;
+                    }
+                };
                 return match answer.as_deref() {
                     Some(authority::ANSWER_YES) | Some(authority::ANSWER_ALWAYS) => {
                         if answer.as_deref() == Some(authority::ANSWER_ALWAYS) {
@@ -258,7 +329,7 @@ pub async fn gate(
     } else if in_client && authority::level_question_due(now) {
         // ── The first question. ──
         authority::note_level_asked(now);
-        let pending = Pending { kind: KEY_LEVEL.into(), retire: String::new(), summary: String::new(), spend_ualpha: None, proposal: None };
+        let pending = Pending { kind: KEY_LEVEL.into(), retire: String::new(), summary: String::new(), spend_ualpha: None, proposal: None, asked_ms: 0.0 };
         return Gate::Respond(input_required(
             KEY_LEVEL,
             "How much should I run? You can change this at any time, and set a different level for each area.",
@@ -302,16 +373,16 @@ pub async fn gate(
             }
             board_feed::push(app, Severity::Notice, "authority", format!("Asked the player: {}", act.summary));
             if in_client {
-                let pending = Pending { kind: KEY_DECISION.into(), retire: key, summary: act.summary.clone(), spend_ualpha: spend, proposal: None };
+                let pending = Pending { kind: KEY_DECISION.into(), retire: key, summary: act.summary.clone(), spend_ualpha: spend, proposal: None, asked_ms: 0.0 };
                 return Gate::Respond(input_required(KEY_DECISION, &question, authority::decision_schema(), &pending, tool, args));
             }
-            ask_in_team_ops(app, &act, &key, &question, spend, now).await
+            ask_in_team_ops(app, &act.summary, &key, &question, spend, now).await
         }
     }
 }
 
 /// The fallback channel: the Team Ops dialogue, blocking until answered.
-async fn ask_in_team_ops(app: &tauri::AppHandle, act: &Act, key: &str, question: &str, spend: Option<u64>, now: f64) -> Gate {
+async fn ask_in_team_ops(app: &tauri::AppHandle, summary: &str, key: &str, question: &str, spend: Option<u64>, now: f64) -> Gate {
     use crate::mcp::ui_bridge::{show_ui, UiOutcome};
     let component = json!({
         "kind": "dialogue",
@@ -336,12 +407,12 @@ async fn ask_in_team_ops(app: &tauri::AppHandle, act: &Act, key: &str, question:
             if let Some(u) = spend {
                 authority::record_spend(u, now);
             }
-            board_feed::push(app, Severity::Notice, "authority", format!("Player approved: {}", act.summary));
+            board_feed::push(app, Severity::Notice, "authority", format!("Player approved: {}", summary));
             Gate::Proceed
         }
         Some(_) => {
-            board_feed::push(app, Severity::Notice, "authority", format!("Player said no: {}", act.summary));
-            Gate::Respond(text_result(format!("Not done: the player said no to \"{}\".", act.summary)))
+            board_feed::push(app, Severity::Notice, "authority", format!("Player said no: {}", summary));
+            Gate::Respond(text_result(format!("Not done: the player said no to \"{}\".", summary)))
         }
         None => {
             let why = match outcome {
@@ -351,8 +422,8 @@ async fn ask_in_team_ops(app: &tauri::AppHandle, act: &Act, key: &str, question:
                 Ok(UiOutcome::Cancelled) => "the player closed the question",
                 _ => "the question couldn't be shown",
             };
-            board_feed::push(app, Severity::Notice, "authority", format!("Held ({why}): {}", act.summary));
-            Gate::Respond(text_result(format!("Held, not done: \"{}\" needs the player's OK and {why}.", act.summary)))
+            board_feed::push(app, Severity::Notice, "authority", format!("Held ({why}): {}", summary));
+            Gate::Respond(text_result(format!("Held, not done: \"{}\" needs the player's OK and {why}.", summary)))
         }
     }
 }
@@ -384,16 +455,27 @@ pub async fn authority_command(
     // A retry answering a question this command put.
     if let Some(p) = request.request_state.as_deref().and_then(|s| open(s, tool, args)) {
         if p.kind == KEY_LEVEL {
-            return match accepted_content(request, KEY_LEVEL).map(|c| authority::apply_level_answer(&c)) {
-                Some(Ok(a)) => text_result(show(&a)),
-                _ => text_result("The player left the authority as it was."),
+            return match answer_of(request, KEY_LEVEL, p.asked_ms, now) {
+                Answer::Accepted(c) => match authority::apply_level_answer(&c) {
+                    Ok(a) => text_result(show(&a)),
+                    Err(e) => error_result(e),
+                },
+                Answer::Refused => text_result("The player left the authority as it was."),
+                Answer::Unseen(why) => {
+                    mark_formless(ctx, &why);
+                    error_result("This client couldn't show the question. The player sets the level in Team Ops ▸ System ▸ Agent.")
+                }
             };
         }
         if p.kind == KEY_SUGGESTION {
-            let yes = accepted_content(request, KEY_SUGGESTION)
-                .and_then(|c| c.get("answer").and_then(|a| a.as_str()).map(str::to_string))
-                .as_deref()
-                == Some(authority::ANSWER_YES);
+            let yes = match answer_of(request, KEY_SUGGESTION, p.asked_ms, now) {
+                Answer::Accepted(c) => c.get("answer").and_then(|a| a.as_str()) == Some(authority::ANSWER_YES),
+                Answer::Refused => false,
+                Answer::Unseen(why) => {
+                    mark_formless(ctx, &why);
+                    return error_result("This client couldn't show the question. Suggest it in chat; the player changes it in Team Ops ▸ System ▸ Agent.");
+                }
+            };
             if !yes {
                 board_feed::push(app, Severity::Notice, "authority", format!("Player declined: {}", p.summary));
                 return text_result("The player said no; the authority is unchanged. Don't suggest it again today.");
@@ -418,7 +500,7 @@ pub async fn authority_command(
                 return error_result("This client can't show forms; the player sets the level in Team Ops.");
             }
             authority::note_level_asked(now);
-            let pending = Pending { kind: KEY_LEVEL.into(), retire: String::new(), summary: String::new(), spend_ualpha: None, proposal: None };
+            let pending = Pending { kind: KEY_LEVEL.into(), retire: String::new(), summary: String::new(), spend_ualpha: None, proposal: None, asked_ms: 0.0 };
             input_required(KEY_LEVEL, "How much should I run?", authority::level_schema(), &pending, tool, args)
         }
         "set" => {
@@ -482,6 +564,7 @@ pub async fn authority_command(
                 summary: summary.clone(),
                 spend_ualpha: None,
                 proposal: serde_json::to_value(&to).ok(),
+                asked_ms: 0.0,
             };
             board_feed::push(app, Severity::Notice, "authority", format!("Agent suggested: {summary}"));
             input_required(KEY_SUGGESTION, &message, authority::suggestion_schema(), &pending, tool, args)
@@ -501,6 +584,7 @@ mod tests {
             summary: "Raid planet 2-7".into(),
             spend_ualpha: None,
             proposal: None,
+            asked_ms: 0.0,
         }
     }
 
@@ -530,6 +614,38 @@ mod tests {
         let w = serde_json::to_value(&ir).unwrap();
         assert_eq!(w["resultType"], "input_required");
         assert_eq!(w["requestState"], "s");
+    }
+
+    #[test]
+    fn an_instant_or_cancelled_answer_is_unseen_not_a_no() {
+        let with = |action: &str| {
+            let mut req = CallToolRequestParams::new("structs_players");
+            let mut r = rmcp::model::InputResponses::new();
+            r.insert("decision".into(), json!({"action": action}));
+            req.input_responses = Some(r);
+            req
+        };
+        // The host declined in 300 ms: the player never saw it.
+        assert!(matches!(answer_of(&with("decline"), "decision", 1_000.0, 1_300.0), Answer::Unseen(_)));
+        // A decline after reading it is a real no.
+        assert_eq!(answer_of(&with("decline"), "decision", 1_000.0, 9_000.0), Answer::Refused);
+        // Cancel or nothing at all: unseen.
+        assert!(matches!(answer_of(&with("cancel"), "decision", 1_000.0, 9_000.0), Answer::Unseen(_)));
+        let empty = CallToolRequestParams::new("structs_players");
+        assert!(matches!(answer_of(&empty, "decision", 1_000.0, 9_000.0), Answer::Unseen(_)));
+        let mut ok = with("accept");
+        ok.input_responses.as_mut().unwrap().insert("decision".into(), json!({"action": "accept", "content": {"answer": "yes"}}));
+        assert_eq!(answer_of(&ok, "decision", 1_000.0, 1_100.0), Answer::Accepted(json!({"answer": "yes"})));
+    }
+
+    #[test]
+    fn the_question_time_rides_in_the_sealed_state() {
+        let args = json!({"command": "autoraid"});
+        let before = authority::now_ms();
+        let r = input_required(KEY_DECISION, "q", authority::decision_schema(), &pending(), "structs_players", &args);
+        let CallToolResponse::InputRequired(ir) = r else { panic!("not an input request") };
+        let p = open(ir.request_state.as_deref().unwrap(), "structs_players", &args).unwrap();
+        assert!(p.asked_ms >= before);
     }
 
     #[test]

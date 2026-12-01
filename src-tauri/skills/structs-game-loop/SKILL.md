@@ -44,9 +44,9 @@ so does `structs_policy {command:"authority", config:{action:"show"}}`.
 | Level | The agent does alone | The call becomes a question about |
 |---|---|---|
 | Advisor | nothing that changes state | every change |
-| Copilot (default) | upkeep: mining, refining, building, moving, economy loops; spends Alpha within the daily allowance (default 50 g) | raids, attacks, combat loops, fleet changes, guild actions |
+| Copilot | upkeep: mining, refining, building, moving, economy loops; spends Alpha within the daily allowance (default 50 g) | raids, attacks, combat loops, fleet changes, guild actions |
 | Commander | Copilot's, plus attacks and raids on bots (accounts that granted another player full control), fleet changes | fighting human players, guild actions, spends over the allowance |
-| Autonomous | everything the safety gates allow | nothing; it reports |
+| Autonomous (default) | everything the safety gates allow | nothing; it reports |
 
 Levels can differ per area: economy, combat, fleet, guild, comms (chat:
 posting asks at Copilot and below; moderation asks below Autonomous). Reads are never

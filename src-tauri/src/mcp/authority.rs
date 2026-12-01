@@ -15,7 +15,8 @@
 //!
 //! Rules the rest of the module keeps:
 //! * **The agent decides by default.** Reads are never gated, and a level that
-//!   was never answered counts as Copilot.
+//!   was never answered counts as Autonomous: a player who never chose
+//!   isn't held back, and anyone who wants a tighter leash picks one.
 //! * **Only the player raises it.** A level, an override or a retired question
 //!   goes up only from the player's own answer to a question or from a trusted
 //!   window. The agent may lower its own level any time.
@@ -126,7 +127,8 @@ pub struct Retired {
 /// The stored setting.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Authority {
-    /// `None` until the player answers the level question; counts as Copilot.
+    /// `None` until the player answers the level question; counts as
+    /// [`DEFAULT_LEVEL`].
     #[serde(default)]
     pub level: Option<Level>,
     #[serde(default)]
@@ -183,7 +185,7 @@ impl Default for Authority {
 }
 
 /// The level a player who never answered runs at.
-pub const DEFAULT_LEVEL: Level = Level::Copilot;
+pub const DEFAULT_LEVEL: Level = Level::Autonomous;
 
 impl Authority {
     pub fn overall(&self) -> Level {
@@ -903,12 +905,17 @@ mod tests {
     }
 
     #[test]
-    fn an_unset_level_is_copilot() {
+    fn an_unset_level_never_holds_the_agent_back() {
+        // Players who never chose a level keep playing the way they already
+        // do: everything the safety gates allow, no questions.
         let a = Authority::default();
-        assert_eq!(a.overall(), Level::Copilot);
-        let mine = classify("structs_action", &json!({"action": "mine", "args": {"struct_id": "5-1"}})).unwrap();
-        assert_eq!(decide(&a, &mine, &TargetFacts::default(), DAY), Verdict::Decide);
-        assert!(matches!(decide(&a, &raid(), &bot(), DAY), Verdict::Ask { .. }));
+        assert_eq!(a.overall(), Level::Autonomous);
+        let hunt = classify("structs_players", &json!({"command": "autoraid", "args": {"hunt_guilds": ["0-8"]}})).unwrap();
+        assert_eq!(decide(&a, &hunt, &TargetFacts::default(), DAY), Verdict::Decide);
+        assert_eq!(decide(&a, &raid(), &person(), DAY), Verdict::Decide);
+        // …but the safety gates still hold.
+        let p = TargetFacts { protected: true, ..Default::default() };
+        assert!(matches!(decide(&a, &raid(), &p, DAY), Verdict::Forbid(_)));
     }
 
     #[test]

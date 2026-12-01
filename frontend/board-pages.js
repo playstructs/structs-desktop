@@ -4594,7 +4594,7 @@
     var abody = H.el('div', 'cfg-section');
     abody.appendChild(H.row('Now', au.summary || '—'));
     var levelOpts = levels.map(function (l) { return { value: l.id, label: l.title }; });
-    abody.appendChild(H.field('Level', H.selectBox(set.level || 'copilot', levelOpts, function (v) {
+    abody.appendChild(H.field('Level', H.selectBox(set.level || 'autonomous', levelOpts, function (v) {
       cfgSet('authority', { level: v });
     })));
     var areaOpts = [{ value: 'same', label: 'Same as level' }].concat(levels.map(function (l) {
