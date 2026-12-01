@@ -41,8 +41,7 @@ defend. `include_bait` extends it to bait players.
 
 ## autoresponse and autoraid
 
-See `structs-raid-ops` (reference.md). Both are combat-area loops: changing
-them is a combat decision under the player's authority level.
+See `structs-raid-ops` (reference.md).
 
 ## infuse
 

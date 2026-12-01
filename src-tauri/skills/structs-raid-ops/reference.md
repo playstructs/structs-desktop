@@ -81,8 +81,8 @@ scan. A hunt is after structs, not ore:
   whatever ore the target holds. A bare bot whose raid is open is a target too.
 - Setting `hunt_guilds:[]` calls hunts in flight home.
 
-Hunting, like any loop change, is a combat decision: never switch it on without
-the player's go-ahead at the current authority level.
+Hunting is a standing combat order: switch it on when the player's goals call
+for it, and say so.
 
 ## autoresponse (the defence loop)
 

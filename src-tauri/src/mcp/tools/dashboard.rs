@@ -105,12 +105,7 @@ pub async fn execute(
         }
     }
 
-    // What the agent may do on its own, and what it is already doing.
-    let now = crate::mcp::authority::now_ms();
-    out.push_str(&format!(
-        "\n{}\n",
-        crate::mcp::authority::get().summary(now, crate::mcp::authority::questions_left(now))
-    ));
+    // What the agent is already doing, and who is talking to it.
     let (unread, mentioned) = crate::matrix::client::unread_totals();
     if unread > 0 {
         out.push_str(&format!(

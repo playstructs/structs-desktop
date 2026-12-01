@@ -65,8 +65,7 @@ the primary) at the target immediately. The siege, the proof and the trip home
 then run on their own, even with the autoraid loop off. On a client that
 supports MCP Tasks it returns a task that narrates the expedition; cancelling
 the task stops it. It is refused for our own team, allied guilds and protected
-players. Under Copilot it is put to the player; under Commander it is the
-agent's call against bots and a question against humans.
+players.
 
 ## Choosing a target
 

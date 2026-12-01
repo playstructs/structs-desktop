@@ -55,8 +55,7 @@ mine → refine → Alpha → infuse → more capacity → more structs.
    (`structs-fleet-ops`).
 
 Infusing grows the infuser's personal capacity; it does **not** grow any
-substation. Infusion is reversible (defuse, with a cooldown). Spending Alpha
-counts against the daily allowance under Copilot and Commander.
+substation. Infusion is reversible (defuse, with a cooldown).
 
 ## Growing a substation
 

@@ -48,7 +48,7 @@ wgpu = "24"
 bytemuck = { version = "1", features = ["derive"] }
 pollster = "0.4"
 # MCP server
-rmcp = { version = "3.12", features = ["server", "macros", "transport-streamable-http-server", "transport-streamable-http-server-session", "elicitation", "request-state", "skills-fs"] }
+rmcp = { version = "3.12", features = ["server", "macros", "transport-streamable-http-server", "transport-streamable-http-server-session", "skills-fs"] }
 # Operational telemetry: persistent event/liveness/tx/pow store (state.db)
 rusqlite = { version = "0.32", features = ["bundled"] }
 axum08 = { package = "axum", version = "0.8" }

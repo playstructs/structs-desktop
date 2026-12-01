@@ -6,8 +6,7 @@ chain: v0.23.0
 
 # Guild founding and management
 
-Every guild action is in the **guild** authority area: below Autonomous the
-server puts it to the player, so just make the call. Most guild calls preview
+Most guild calls preview
 until sent again with `confirm:true`. Show the preview, then confirm. The full
 op list is in [operations.md](operations.md).
 

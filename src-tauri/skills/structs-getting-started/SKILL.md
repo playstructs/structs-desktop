@@ -11,10 +11,8 @@ explain the concept in one or two plain sentences, then act. Keep every step
 short. Tell the player what a transaction does before sending it, and never
 send more than one transaction without saying what it does.
 
-The player's authority level still applies (see `structs-game-loop`). Upkeep
-steps (explore, build, mine, refine) are the agent's call from Copilot up; if
-the server turns a call into a question for the player, that is expected. Do
-not also ask in chat.
+The upkeep steps (explore, build, mine, refine) are the agent's to take:
+explain, then act.
 
 ## 1. Who am I
 

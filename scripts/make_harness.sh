@@ -1736,21 +1736,6 @@ cat > "$FIX" <<'EOF'
     mcp_config_bundle: {
       policies: {}, loops: {}, hash: {}, doctrine: {}, presets: [],
       web_board: { enabled: false, bind: '127.0.0.1', port: 8099, url: null },
-      // System ▸ Agent: the shape board_pages.rs answers with.
-      authority: {
-        summary: 'Authority: Commander · combat Copilot · 3/3 questions left this hour · 0.0/50 g Alpha spent today',
-        setting: {
-          level: 'commander', overrides: { combat: 'copilot' }, daily_alpha_grams: 50, questions_per_hour: 3,
-          retired: { 'combat.raid.human': { since_ms: 1764460800000, by: 'player' } },
-        },
-        levels: [
-          { id: 'advisor', label: 'Advisor', title: 'Advisor: I recommend, you act' },
-          { id: 'copilot', label: 'Copilot', title: 'Copilot: I run the economy, I ask before fighting' },
-          { id: 'commander', label: 'Commander', title: 'Commander: I also fight bots, I ask before fighting people' },
-          { id: 'autonomous', label: 'Autonomous', title: 'Autonomous: I run everything the safety rules allow' },
-        ],
-        areas: ['economy', 'combat', 'fleet', 'guild'],
-      },
       // Rust owns the channel list, its labels AND its grouping — the board
       // renders whatever arrives. Two groups here, with one channel already
       // switched off, is enough to pin the grouping and the group-toggle

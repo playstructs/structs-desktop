@@ -14,9 +14,8 @@
 //!   finished task can still be read after the app restarts. A task that was
 //!   running when the app stopped is answered as `failed`, saying so — never
 //!   left `working` for ever.
-//! * The work never asks the player anything mid-flight (authority rule 3:
-//!   no questions in the middle of a fight). Questions are asked before a
-//!   task starts, by the gate in [`crate::mcp::ask`].
+//! * The work never stops to ask anything mid-flight: the agent plays it
+//!   through, and the client can always cancel.
 //!
 //! A tool body running inside a task can say what it's doing with
 //! [`report`] and check [`cancel_requested`]; outside a task both are no-ops.
@@ -185,6 +184,32 @@ pub fn report(message: impl Into<String>) {
 /// Has the client asked this task to stop? Always false outside a task.
 pub fn cancel_requested() -> bool {
     CURRENT.try_with(|c| c.is_cancel_requested()).unwrap_or(false)
+}
+
+/// A task's name in the player's words: the tool's command and its target.
+pub fn summary(tool: &str, args: &Value) -> String {
+    let s = |v: &Value, k: &str| v.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string();
+    let inner = args.get("args").cloned().unwrap_or(Value::Null);
+    let verb = [s(args, "action"), s(args, "command")].into_iter().find(|v| !v.is_empty()).unwrap_or_default();
+    let target = ["struct_id", "task_id", "target_id", "planet_id", "target"]
+        .iter()
+        .map(|k| { let v = s(args, k); if v.is_empty() { s(&inner, k) } else { v } })
+        .find(|v| !v.is_empty());
+    let who = s(args, "player");
+    match tool {
+        "structs_sequence" => format!("{}-step sequence", args.get("steps").and_then(|v| v.as_array()).map(|a| a.len()).unwrap_or(0)),
+        _ => {
+            let mut out = if verb.is_empty() { tool.to_string() } else { verb };
+            if let Some(t) = target {
+                out.push(' ');
+                out.push_str(&t);
+            }
+            if !who.is_empty() {
+                out.push_str(&format!(" as {who}"));
+            }
+            out
+        }
+    }
 }
 
 /// Is this call one that keeps working after the tool returns?
@@ -508,6 +533,14 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
         panic!("task never settled as cancelled");
+    }
+
+    #[test]
+    fn a_task_is_named_by_its_verb_and_target() {
+        assert_eq!(summary("structs_action", &json!({"action": "mine", "args": {"struct_id": "5-1386"}})), "mine 5-1386");
+        assert_eq!(summary("structs_players", &json!({"command": "raid", "args": {"target": "1-61"}})), "raid 1-61");
+        assert_eq!(summary("structs_players", &json!({"command": "act", "player": "1-900", "action": "refine", "args": {"struct_id": "5-9"}})), "refine 5-9 as 1-900");
+        assert_eq!(summary("structs_sequence", &json!({"steps": [{}, {}]})), "2-step sequence");
     }
 
     #[test]

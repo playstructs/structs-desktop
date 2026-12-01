@@ -5125,7 +5125,6 @@ dependencies = [
  "cap-std",
  "chrono",
  "futures",
- "hmac 0.13.0",
  "http",
  "http-body",
  "http-body-util",
@@ -5150,11 +5149,9 @@ dependencies = [
  "tracing",
  "unicode-general-category",
  "unicode-normalization",
- "url",
  "uuid",
  "windows-sys 0.61.2",
  "yaml_serde",
- "zeroize",
 ]
 
 [[package]]

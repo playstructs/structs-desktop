@@ -1783,10 +1783,6 @@ pub async fn mcp_war_bundle() -> Result<Value, String> {
 pub async fn mcp_config_bundle() -> Result<Value, String> {
     let policies = crate::mcp::policy::list_policies().await?;
     let (posture, pinned, autonomy) = crate::mcp::tools::doctrine::read_doctrine();
-    let authority_summary = {
-        let now = crate::mcp::authority::now_ms();
-        crate::mcp::authority::get().summary(now, crate::mcp::authority::questions_left(now))
-    };
     Ok(json!({
         "policies": policies,
         "loops": loops_json(),
@@ -1796,15 +1792,6 @@ pub async fn mcp_config_bundle() -> Result<Value, String> {
         // whether the OS ever granted us permission to raise one at all.
         "notifications": crate::notifications::config_json(),
         "presets": crate::mcp::tools::doctrine::PRESETS,
-        // How much the agent runs on its own (System ▸ Agent).
-        "authority": {
-            "setting": crate::mcp::authority::get(),
-            "summary": authority_summary,
-            "levels": crate::mcp::authority::Level::ALL.iter()
-                .map(|l| json!({"id": l.id(), "label": l.label(), "title": l.title()}))
-                .collect::<Vec<_>>(),
-            "areas": crate::mcp::authority::Area::ALL.iter().map(|a| a.id()).collect::<Vec<_>>(),
-        },
         // `bind` and `port` are readings the Access card shows as tiles — the
         // console used to explain the loopback binding in a sentence instead of
         // simply displaying the address it is bound to.
@@ -1831,59 +1818,9 @@ pub async fn mcp_config_set(
     payload: Value,
 ) -> Result<Value, String> {
     require_trusted(&window)?;
-    if domain == "authority" {
-        // The app's own window is the player: it may raise as well as lower.
-        return authority_set(&app, &payload, crate::mcp::authority::Source::Player);
-    }
     mcp_config_set_impl(app, domain, payload).await
 }
 
-/// Change the agent's authority from a config surface. `payload` may carry
-/// `level`, `overrides` ({area: level | "same"}), `daily_alpha_grams`,
-/// `questions_per_hour`, and `ask_again` (a retired question's key).
-fn authority_set(
-    app: &tauri::AppHandle,
-    payload: &Value,
-    source: crate::mcp::authority::Source,
-) -> Result<Value, String> {
-    use crate::mcp::authority::{self, Area, Level};
-    let mut to = authority::get();
-    if let Some(l) = payload.get("level").and_then(|v| v.as_str()) {
-        to.level = Some(Level::parse(l).ok_or(format!("unknown level '{l}'"))?);
-    }
-    if let Some(o) = payload.get("overrides").and_then(|v| v.as_object()) {
-        for (area, level) in o {
-            let area = Area::parse(area).ok_or(format!("unknown area '{area}'"))?;
-            match level.as_str().and_then(Level::parse) {
-                Some(l) => {
-                    to.overrides.insert(area, l);
-                }
-                None => {
-                    to.overrides.remove(&area);
-                }
-            }
-        }
-    }
-    if let Some(g) = payload.get("daily_alpha_grams").and_then(|v| v.as_u64()) {
-        to.daily_alpha_grams = g;
-    }
-    if let Some(q) = payload.get("questions_per_hour").and_then(|v| v.as_u64()) {
-        to.questions_per_hour = q.min(60) as u32;
-    }
-    if let Some(k) = payload.get("ask_again").and_then(|v| v.as_str()) {
-        to.retired.remove(k);
-    }
-    let by = if source == authority::Source::Player { "player" } else { "web" };
-    let a = authority::set(to, source, by)?;
-    let now = authority::now_ms();
-    crate::mcp::board_feed::push(
-        app,
-        crate::mcp::board_feed::Severity::Notice,
-        "authority",
-        format!("Authority changed in Team Ops: {}", a.summary(now, authority::questions_left(now))),
-    );
-    Ok(json!({"ok": true, "setting": a}))
-}
 
 /// Body of `mcp_config_set` — the native path enters via the require_trusted
 /// wrapper above; the token-authenticated web dashboard calls this directly
@@ -1895,9 +1832,6 @@ pub async fn mcp_config_set_impl(
     payload: Value,
 ) -> Result<Value, String> {
     match domain.as_str() {
-        // Over the web dashboard the bearer token is the same one the agent
-        // holds, so from here authority can only go down.
-        "authority" => authority_set(&app, &payload, crate::mcp::authority::Source::Agent),
         "policy" => {
             let name = payload
                 .get("name")

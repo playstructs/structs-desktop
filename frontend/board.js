@@ -99,7 +99,6 @@
     ] },
     { key: 'system', label: 'System', sections: [
       { key: 'doctrine', label: 'Doctrine', page: 'config', view: 'doctrine' },
-      { key: 'agent', label: 'Agent', page: 'config', view: 'agent' },
       { key: 'loops', label: 'Loops', page: 'config', view: 'loops' },
       { key: 'policies', label: 'Policies', page: 'config', view: 'policies' },
       { key: 'notifications', label: 'Notifications', page: 'config', view: 'notifications' },

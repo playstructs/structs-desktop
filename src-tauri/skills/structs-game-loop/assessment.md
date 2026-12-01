@@ -49,4 +49,4 @@ after a loss. Reads only; nothing here changes state.
 ## Conclude
 
 One line overall, then the top 3 actions in priority order, each with the
-exact tool call. Act on the first one if it is within the agent's authority.
+exact tool call. Act on the first one.

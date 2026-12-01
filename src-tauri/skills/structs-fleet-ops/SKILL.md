@@ -22,9 +22,6 @@ Keys never leave the app. Each has its own charge bar, planet and fleet.
   own key. `player` is an HD index, address or player id; `"primary"` or `0`
   signs as the primary.
 
-Fleet changes (create, role, profile edits, variance) are in the **fleet**
-authority area: Copilot asks, Commander decides alone.
-
 ## Create and bootstrap
 
 1. Check room first: `structs_players {command:"capacity"}` (how many more
