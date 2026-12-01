@@ -4584,6 +4584,58 @@
     body.appendChild(H.card('DOCTRINE', dbody));
   }
 
+  // ── Agent authority: how much the agent runs on its own ──────────────────
+  // The player's side of the level question. Only this window (and the
+  // player's answer to a question) can raise it.
+  function sectionAgent(d, body) {
+    var au = d.authority || {};
+    var set = au.setting || {};
+    var levels = au.levels || [];
+    var abody = H.el('div', 'cfg-section');
+    abody.appendChild(H.row('Now', au.summary || '—'));
+    var levelOpts = levels.map(function (l) { return { value: l.id, label: l.title }; });
+    abody.appendChild(H.field('Level', H.selectBox(set.level || 'copilot', levelOpts, function (v) {
+      cfgSet('authority', { level: v });
+    })));
+    var areaOpts = [{ value: 'same', label: 'Same as level' }].concat(levels.map(function (l) {
+      return { value: l.id, label: l.label };
+    }));
+    (au.areas || []).forEach(function (area) {
+      var cur = (set.overrides || {})[area] || 'same';
+      abody.appendChild(H.field(area.charAt(0).toUpperCase() + area.slice(1), H.selectBox(cur, areaOpts, function (v) {
+        var o = {}; o[area] = v; cfgSet('authority', { overrides: o });
+      })));
+    });
+    abody.appendChild(H.field('Alpha per day without asking (g)', H.stepper(set.daily_alpha_grams, { min: 0, max: 100000 }, function (v) {
+      cfgSet('authority', { daily_alpha_grams: Number(v) });
+    })));
+    abody.appendChild(H.field('Questions per hour', H.stepper(set.questions_per_hour, { min: 0, max: 60 }, function (v) {
+      cfgSet('authority', { questions_per_hour: Number(v) });
+    })));
+    body.appendChild(H.card('AGENT AUTHORITY', abody));
+
+    var keys = Object.keys(set.retired || {}).sort();
+    if (keys.length) {
+      var rbody = H.el('div');
+      var table = H.resultTable();
+      keys.forEach(function (k) {
+        var r = set.retired[k] || {};
+        var again = massBtn('ask-again-' + k, 'icon-refresh', 'Ask again', 'sui-mod-secondary');
+        again.addEventListener('click', function (ev) {
+          ev.stopPropagation();
+          cfgSet('authority', { ask_again: k });
+        });
+        table.appendChild(H.resultRow({
+          title: k,
+          subtitle: r.since_ms ? new Date(r.since_ms).toLocaleString() : '',
+          action: again,
+        }));
+      });
+      rbody.appendChild(table);
+      body.appendChild(H.card('NOT ASKING ABOUT', rbody));
+    }
+  }
+
   function sectionLoops(d, body) {
     var loops = d.loops || {};
     var lbody = H.el('div');
@@ -5391,6 +5443,7 @@
     // No local nav strip: these sections are routed (System/… and Armada/
     // Squads), so the area sub-nav above is the one place they're listed.
     switch (configState.section) {
+      case 'agent': sectionAgent(d, body); break;
       case 'loops': sectionLoops(d, body); break;
       case 'policies': sectionPolicies(d, body); break;
       case 'notifications': sectionNotifications(d, body); break;

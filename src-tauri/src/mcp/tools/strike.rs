@@ -6,7 +6,7 @@
 //! picks each player's single BEST reaching weapon (one shot per charge bar), and
 //! fires them — primary via the signing queue, virtual players via the façade.
 
-use rmcp::model::Content;
+use rmcp::model::ContentBlock as Content;
 use serde::Deserialize;
 use serde_json::json;
 use std::collections::HashMap;

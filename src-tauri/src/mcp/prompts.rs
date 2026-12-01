@@ -1,6 +1,4 @@
-use rmcp::model::{
-    GetPromptResult, Prompt, PromptMessage, PromptMessageContent, PromptMessageRole,
-};
+use rmcp::model::{GetPromptResult, Prompt, PromptMessage, Role};
 use std::collections::HashMap;
 
 pub fn list() -> Vec<Prompt> {
@@ -43,7 +41,22 @@ pub fn list() -> Vec<Prompt> {
     ]
 }
 
+/// The skill a prompt is now written in, so clients without the skills
+/// extension read the same text.
+fn skill_for(prompt: &str) -> Option<&'static str> {
+    Some(match prompt {
+        "getting_started" | "structs_first_session" => "structs-getting-started",
+        "structs_game_loop" | "structs_state_assessment" => "structs-game-loop",
+        "structs_combat_planning" | "structs_threat_check" => "structs-raid-ops",
+        "structs_market_check" => "structs-energy-economy",
+        _ => return None,
+    })
+}
+
 pub fn get(name: &str, _arguments: Option<HashMap<String, String>>) -> Result<GetPromptResult, String> {
+    if let Some(body) = skill_for(name).and_then(crate::mcp::skills::body) {
+        return Ok(GetPromptResult::new(vec![PromptMessage::new_text(Role::User, body.to_string())]));
+    }
     let message = match name {
         "getting_started" => {
             "I'm brand new to Structs. Be my guide — teach me the game by playing my first \
@@ -168,13 +181,5 @@ pub fn get(name: &str, _arguments: Option<HashMap<String, String>>) -> Result<Ge
         _ => return Err(format!("Unknown prompt: {}", name)),
     };
 
-    Ok(GetPromptResult {
-        description: None,
-        messages: vec![PromptMessage {
-            role: PromptMessageRole::User,
-            content: PromptMessageContent::Text {
-                text: message.to_string(),
-            },
-        }],
-    })
+    Ok(GetPromptResult::new(vec![PromptMessage::new_text(Role::User, message.to_string())]))
 }

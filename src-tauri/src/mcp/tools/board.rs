@@ -9,7 +9,7 @@
 //! (`frontend/board.html`) pulls the latest via the `mcp_board_html` command on
 //! load, so it paints immediately too.
 
-use rmcp::model::Content;
+use rmcp::model::ContentBlock as Content;
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex};

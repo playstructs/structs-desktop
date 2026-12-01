@@ -1,4 +1,7 @@
 pub mod achievements;
+pub mod agent_tasks;
+pub mod ask;
+pub mod authority;
 pub mod callsign;
 pub mod chain_codec;
 pub mod combat;
@@ -75,6 +78,7 @@ pub mod send_guard;
 pub mod schedule;
 pub mod sound;
 pub mod server;
+pub mod skills;
 pub mod telemetry;
 pub mod tools;
 pub mod log_bundle;

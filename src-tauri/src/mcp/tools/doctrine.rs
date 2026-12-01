@@ -11,7 +11,7 @@
 //! visible via `structs_intel intents`); `set` also flips the matching combat
 //! policy toggles so the rest of the engine honors the same orders.
 
-use rmcp::model::Content;
+use rmcp::model::ContentBlock as Content;
 use serde::Deserialize;
 use serde_json::json;
 

@@ -5,7 +5,7 @@
 //! a file. No screen capture — the game's renderer produces the image headlessly.
 
 use base64::Engine;
-use rmcp::model::Content;
+use rmcp::model::ContentBlock as Content;
 use serde::Deserialize;
 use serde_json::Value;
 

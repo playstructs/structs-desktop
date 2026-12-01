@@ -5220,6 +5220,35 @@ pub async fn leave(session: &Session, room_id: &str) -> Result<(), String> {
     .map(|_| ())
 }
 
+/// Moderate one member: `kick`, `ban`, `unban`, or `invite` them. The
+/// homeserver enforces the room's power levels; a refusal comes back as the
+/// error.
+pub async fn membership(
+    session: &Session,
+    room_id: &str,
+    action: &str,
+    user_id: &str,
+    reason: Option<&str>,
+) -> Result<(), String> {
+    if !matches!(action, "kick" | "ban" | "unban" | "invite") {
+        return Err(format!("unknown membership action {action}"));
+    }
+    let url = format!("{}/rooms/{}/{}", base(session), urlseg(room_id), action);
+    let mut body = json!({ "user_id": user_id });
+    if let Some(r) = reason.filter(|r| !r.trim().is_empty()) {
+        body["reason"] = json!(r);
+    }
+    authed_send(session, move |c, s| c.post(&url).bearer_auth(&s.access_token).json(&body))
+        .await
+        .map(|_| ())
+}
+
+/// One state event's content (`m.room.power_levels`, `m.room.topic`, …).
+pub async fn get_state(session: &Session, room_id: &str, etype: &str, state_key: &str) -> Result<Value, String> {
+    let url = format!("{}/rooms/{}/state/{}/{}", base(session), urlseg(room_id), urlseg(etype), urlseg(state_key));
+    authed(session, move |c, s| c.get(&url).bearer_auth(&s.access_token)).await
+}
+
 /// Room ids and aliases contain `!`, `#`, `:` and `$` — all of which must be
 /// percent-encoded to survive as ONE path segment.
 fn urlseg(s: &str) -> String {

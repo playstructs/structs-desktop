@@ -11,7 +11,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use rmcp::model::Content;
+use rmcp::model::ContentBlock as Content;
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -115,7 +115,14 @@ pub async fn execute(
         out.push_str("  ⚠ abort_if isn't yet evaluated for virtual-player sequences — running unguarded.\n");
     }
 
+    let total = params.steps.len();
     for (i, step) in params.steps.into_iter().enumerate() {
+        // Run as an MCP task: the client can stop it between steps.
+        if crate::mcp::agent_tasks::cancel_requested() {
+            out.push_str(&format!("\n⛔ STOPPED before step {} — the task was cancelled\n", i + 1));
+            return vec![Content::text(out)];
+        }
+        crate::mcp::agent_tasks::report(format!("Step {}/{}: {}", i + 1, total, step.action));
         // Abort check BEFORE each step (primary-player sequences only).
         if abort_active {
             if let Some(reason) = abort_reason(&abort) {

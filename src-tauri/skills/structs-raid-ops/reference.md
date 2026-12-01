@@ -1,0 +1,106 @@
+# Raid reference
+
+## raid_status values
+
+| status | meaning |
+|---|---|
+| `initiated` | a raider is present; the clock has not armed (the defender's Command Ship is still up) |
+| `shieldsVulnerable` | the clock is armed; the raider can complete its proof |
+| `ongoing` | was vulnerable, then the defender closed the window (recalled the fleet, reactivated or rebuilt the Command Ship) |
+| `raidSuccessful` | the proof landed; ore seized; the raiding fleet flies home |
+| `attackerDefeated` | the raider's Command Ship was destroyed |
+| `attackerRetreated` | the raiding fleet left |
+| `demilitarized` | the defender explored to a new planet mid-raid: raid void, 0 ore seized |
+
+A planet with no Command Ship at all goes straight to `shieldsVulnerable` on
+the raider's arrival, with no `initiated` phase.
+
+Match the `fleet_id` of a status row against the active raid before believing
+it.
+
+## Measured numbers
+
+- Never-vulnerable raids: 0 successes (0 of 50 before v0.21, 0 of 63 after).
+- Since v0.21: 20 of 24 successful raids were sieges; median 401 ore per
+  success.
+- Raider's Command Ship destroyed → raid over: 53 of 53 on record.
+- `initiated` → `shieldsVulnerable` median 2.1 minutes; the vulnerable → seize
+  lock measured 22 blocks (about 2 minutes). All early defensive wins fired
+  back within about 1.8 minutes; most losses never fired back.
+- A lone defender needs about 3 blocks per shot; three players firing in
+  parallel kill a 6 HP Command Ship in about 3 blocks.
+- Shield does not predict the outcome; it sets how long the proof takes.
+  Shield contributions: Ore Bunker 50, Orbital Shield Generator 25, Planetary
+  Defense Cannon 13, Jamming Satellite 12.
+- Repeat raids are common: about a third recur within an hour.
+- Influence (the guild contest) is scored only from raids on other guilds'
+  planets.
+
+## The raid proof
+
+The proof's decay range is the target planet's live `planetaryShield`. Read it
+from the chain's work record, never compute it:
+`structs_intel {query:"query", args:{type:"work", filter:{by:"player", value:"<raider player id>"}}}`
+returns `block_start` and `difficulty_target`. Waiting is cheaper than
+grinding: one measured proof was difficulty 38 (ETA 32 min) fresh and
+difficulty 10 (ETA 8 min) twenty-five minutes later. See
+`structs-proof-of-work`.
+
+## autoraid (the targeting loop)
+
+`structs_players {command:"autoraid", args:{…}}`. It scores every non-allied
+player and dispatches a raider virtual player, never the primary. With no
+arguments it prints each candidate as GO / low / no-go (low = passed every
+gate, under `min_score`).
+
+| field | meaning |
+|---|---|
+| `enabled`, `autonomy` (`advise`/`auto`) | on/off; advise plans only |
+| `posture` | `cautious` (min_ore 30, min_score 60, give up after 30 min, raids only windows already open), `opportunist` (default: 5 / 40 / 60, sieges), `aggressive` (1 / 25 / 90, sieges). Posture rewrites `min_ore`/`min_score`/`give_up_after_mins` in one move |
+| `max_concurrent_raids` | default 2 |
+| `target_cooldown_mins` | default 120; a failed attempt doubles that planet's cooldown (capped), a seize resets it |
+| `w_ore`, `w_opening`, `w_weakness`, `w_grudge` | scoring weights, default 1 / 1 / 0.6 / 0.6 |
+| `hunt_guilds`, `hunt_bots_only`, `hunt_skips_rest` | hunt mode (below) |
+| `now` | scan immediately |
+
+Built-in behaviour: a raider with no viable shot into the Command Ship's ambit
+is never sent; a siege that fires nothing for 3 scans aborts; anyone raided in
+the last 24 h rests (except hunted players when `hunt_skips_rest` is on).
+
+### Hunt mode
+
+`hunt_guilds:["<guild id>", …]` makes a guild's members the first targets every
+scan. A hunt is after structs, not ore:
+
+- `hunt_bots_only` (default **on**): only the guild's replicants (accounts that
+  granted another player full control). Off: the whole guild, replicants first.
+- It shoots everything it can reach: the Command Ship first, then
+  planetary-shield structs (each one eases the raid proof), then the cheapest
+  kill. Unbuilt structs cannot be attacked.
+- It always finishes the raid: the proof starts the moment the clock arms,
+  whatever ore the target holds. A bare bot whose raid is open is a target too.
+- Setting `hunt_guilds:[]` calls hunts in flight home.
+
+Hunting, like any loop change, is a combat decision: never switch it on without
+the player's go-ahead at the current authority level.
+
+## autoresponse (the defence loop)
+
+`structs_players {command:"autoresponse", args:{enabled, autonomy:"advise"|"auto", max_shots_per_hour, include_primary_shooters, now}}`.
+On a raid alarm it reactivates or recalls the defender's own fleet, identifies
+the attacker, records a grudge, and fires every co-located shooter at the
+raider's Command Ship, least counter risk first. The hourly shot budget is the
+only cap. Off until enabled, and `advise` until set to `auto`.
+
+Economy loops defer for a player under raid for 180 s after each alarm, so the
+defender keeps its charge for shooting.
+
+## Combat lists
+
+`structs_doctrine {command:"lists", list_action, kind, id, weight?, note?}`:
+
+- `grudge`: added automatically on every confirmed attack on us; can be added
+  by hand.
+- `priority_guild`: biases every member of a guild.
+- `ally`, `protected`: hard vetoes on **target selection**. They never restrain
+  defence: anyone who raids us is fought, guild-mate or not.

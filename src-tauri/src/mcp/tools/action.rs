@@ -1,4 +1,4 @@
-use rmcp::model::Content;
+use rmcp::model::ContentBlock as Content;
 use serde::Deserialize;
 use serde_json::{json, Value};
 

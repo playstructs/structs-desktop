@@ -1,4 +1,4 @@
-use rmcp::model::Content;
+use rmcp::model::ContentBlock as Content;
 use serde::Deserialize;
 use std::sync::Arc;
 use std::time::Duration;
@@ -103,6 +103,23 @@ pub async fn execute(
                 }
             }
         }
+    }
+
+    // What the agent may do on its own, and what it is already doing.
+    let now = crate::mcp::authority::now_ms();
+    out.push_str(&format!(
+        "\n{}\n",
+        crate::mcp::authority::get().summary(now, crate::mcp::authority::questions_left(now))
+    ));
+    let (unread, mentioned) = crate::matrix::client::unread_totals();
+    if unread > 0 {
+        out.push_str(&format!(
+            "Comms: {unread} unread message(s){} — structs_comms rooms / read\n",
+            if mentioned { ", some mention you" } else { "" }
+        ));
+    }
+    for (id, summary, status) in crate::mcp::agent_tasks::running() {
+        out.push_str(&format!("Task {id}: {summary} — {status}\n"));
     }
 
     vec![Content::text(out)]

@@ -93,6 +93,9 @@ const HUNT_IDLE_ROUNDS: usize = 6;
 /// How long a fleet still read at home after its move is given to be seen
 /// leaving before the trip is called off.
 const DEPARTURE_GRACE_MINS: f64 = 3.0;
+/// How long a finished raid proof's completion is given to land before the
+/// proof is solved and sent again.
+const PROOF_SETTLE_MS: f64 = 60_000.0;
 /// Cheapest weapon in the game: below this charge nothing can fire.
 const MIN_WEAPON_CHARGE: u64 = 3;
 /// Targets one hunt round plans a shot at before it gives up.
@@ -410,6 +413,9 @@ pub struct Expedition {
     /// Seen away from its own planet at least once. Until then a read that
     /// finds it at home means the move has not landed, not that the raid is over.
     pub left_home: bool,
+    /// When the running proof was first found gone. A completion is given
+    /// `PROOF_SETTLE_MS` to land before the proof is solved again.
+    pub proof_ended_ms: Option<f64>,
     pub note: String,
 }
 
@@ -1836,6 +1842,7 @@ async fn dispatch(
                 last_alive: Vec::new(),
                 returning: None,
                 left_home: false,
+                proof_ended_ms: None,
                 note: if sent.is_ok() { "en route".into() } else { "en route (move unconfirmed)".into() },
             },
         );
@@ -2024,6 +2031,7 @@ async fn readopt_expeditions(client: &CosmosClient, raiders: Vec<(String, u32)>)
                 last_alive: Vec::new(),
                 returning: None,
                 left_home: true,
+                proof_ended_ms: None,
                 note: "re-adopted after restart".into(),
             },
         );
@@ -2381,11 +2389,37 @@ async fn supervise(
                         ));
                     }
                 }
-                // A proof that vanished without seizing the ore must be re-issued
-                // — see `proof_running`. The clock is still armed, so there is
-                // still a raid to win.
+                // A proof that is no longer running has usually just been SIGNED:
+                // the completion is landing, and the snapshot still shows the
+                // clock armed and the fleet away for a few seconds more. Re-issuing
+                // on that read solved and sent a second proof after nearly every
+                // win (24 of 78 completions, all refused). So the chain is asked
+                // first: a fleet it has sent home won. Only a proof gone a while
+                // with the fleet still out there is re-issued.
+                if abort.is_none() && ex.hashing && !proof_running(app, &ex.fleet_id) {
+                    let ended = *ex.proof_ended_ms.get_or_insert_with(now_millis);
+                    let chain_home = match client.query_entity("fleet", &ex.fleet_id).await {
+                        Ok(f) => Some(
+                            f.pointer("/Fleet/locationId").and_then(|x| x.as_str()) == Some(ex.home_planet.as_str()),
+                        ),
+                        Err(_) => None,
+                    };
+                    match proof_ended_verdict(chain_home, now_millis() - ended) {
+                        ProofEnded::Won => {
+                            won = true;
+                            abort = Some("raid seized — fleet home".into());
+                        }
+                        ProofEnded::Settling => {
+                            ex.note = "raid proof submitted — waiting for the chain".into();
+                            ACTIVE.lock().unwrap().insert(ex.raider_player.clone(), ex);
+                            continue;
+                        }
+                        ProofEnded::Lost => {}
+                    }
+                }
                 if abort.is_none() && ex.hashing && !proof_running(app, &ex.fleet_id) {
                     ex.hashing = false;
+                    ex.proof_ended_ms = None;
                     crate::mcp::telemetry::tlog(
                         "auto_raid",
                         crate::mcp::telemetry::Sev::Warn,
@@ -2401,6 +2435,7 @@ async fn supervise(
                     match start_raid_proof(app, &ex, clock, target).await {
                         Ok(()) => {
                             ex.hashing = true;
+                            ex.proof_ended_ms = None;
                             ex.note = "raid proof running".into();
                             run.actions.fetch_add(1, Ordering::Relaxed);
                             crate::mcp::board_feed::push(
@@ -2989,6 +3024,27 @@ async fn fire_best_at(
 ///
 /// `start_hash_task_core` inserts into `registry.tasks` synchronously before it
 /// returns `Ok`, so there is no window where a live task reads as missing.
+/// What a raid proof that is no longer running means.
+#[derive(Debug, PartialEq)]
+enum ProofEnded {
+    /// The chain has sent the fleet home: the completion seized the raid.
+    Won,
+    /// Probably signed and landing: wait before solving it again.
+    Settling,
+    /// Gone long enough with the fleet still out: solve it again.
+    Lost,
+}
+
+/// Pure: `chain_home` is the chain's own answer (None = unread), `since_ms`
+/// how long the proof has been gone.
+fn proof_ended_verdict(chain_home: Option<bool>, since_ms: f64) -> ProofEnded {
+    match chain_home {
+        Some(true) => ProofEnded::Won,
+        _ if since_ms < PROOF_SETTLE_MS => ProofEnded::Settling,
+        _ => ProofEnded::Lost,
+    }
+}
+
 fn proof_running(app: &tauri::AppHandle, fleet_id: &str) -> bool {
     use crate::hasher::types::TaskRegistry;
     use std::sync::Arc;
@@ -3078,6 +3134,75 @@ async fn start_raid_proof(
     crate::hasher::start_hash_task_core(params, app.clone(), &registry)?;
     crate::hasher::register_vplayer_hash(ex.fleet_id.clone(), ex.raider_index, crate::mcp::types::TaskType::Raid);
     Ok(())
+}
+
+// ───────────────────── one raid, ordered by the agent ─────────────────────
+
+/// Send one raider at `target` (a player id, or a planet id) now, with the
+/// same dispatch and siege machinery as the loop, whatever the loop's
+/// thresholds say: an explicit order skips scoring, not the vetoes. Returns
+/// the raiding fleet's id and the dispatch message.
+pub async fn raid_now(app: &tauri::AppHandle, target: &str) -> Result<(String, String), String> {
+    let client = CosmosClient::new();
+    let player = match crate::mcp::types::ObjectId::parse(target) {
+        Ok(id) if id.as_player().is_some() => target.to_string(),
+        Ok(_) => client
+            .entity("planet", target)
+            .await
+            .ok()
+            .and_then(|v| v.get("Planet")?.get("owner")?.as_str().map(str::to_string))
+            .ok_or_else(|| format!("couldn't read who owns {target}"))?,
+        Err(e) => return Err(format!("{target} isn't a player or planet id: {}", e.0)),
+    };
+    let pid = crate::mcp::types::PlayerId::parse(&player).map_err(|e| e.0)?;
+    let guild = client
+        .entity("player", &player)
+        .await
+        .ok()
+        .and_then(|v| v.get("Player")?.get("guildId")?.as_str().map(str::to_string))
+        .unwrap_or_default();
+    if crate::mcp::combat_lists::is_vetoed(&player, Some(&guild)) {
+        return Err(format!("{player} is vetoed (own team, allied guild, or protected)"));
+    }
+    let candidate = evaluate(&client, &pid, &guild, None)
+        .await
+        .ok_or_else(|| format!("couldn't evaluate {player} as a target"))?;
+    let cfg = get();
+    match dispatch(app, &client, &cfg, &candidate).await {
+        Dispatch::Sent(msg) => {
+            let fleet = ACTIVE
+                .lock()
+                .ok()
+                .and_then(|a| a.values().find(|e| e.target_planet == candidate.planet_id && e.returning.is_none()).map(|e| e.fleet_id.clone()))
+                .ok_or("dispatched, but the expedition wasn't recorded")?;
+            crate::mcp::board_feed::push(app, crate::mcp::board_feed::Severity::Important, "auto_raid", msg.clone());
+            Ok((fleet, msg))
+        }
+        Dispatch::NoRaider(why) | Dispatch::OutOfReach(why) | Dispatch::Failed(why) => Err(why),
+    }
+}
+
+/// The expedition this fleet is on, if it is still on one.
+pub fn expedition_of(fleet_id: &str) -> Option<Expedition> {
+    ACTIVE.lock().ok()?.values().find(|e| e.fleet_id == fleet_id).cloned()
+}
+
+/// Keep expeditions moving while the loop itself is off: the siege, the proof
+/// and the recall all happen in `supervise`, which only the loop's scan runs.
+pub async fn supervise_while_off(app: &tauri::AppHandle) {
+    let cfg = get();
+    if cfg.enabled || RUNNING.load(Ordering::SeqCst) {
+        return;
+    }
+    let run = crate::mcp::telemetry::LoopRun::start("auto_raid");
+    supervise(app, &CosmosClient::new(), &cfg, &run).await;
+    persist_memory();
+    run.finish(None);
+}
+
+/// Did this (finished) expedition seize the planet?
+pub async fn expedition_outcome(ex: &Expedition) -> bool {
+    expedition_won(&CosmosClient::new(), ex).await
 }
 
 #[cfg(test)]
@@ -3596,6 +3721,16 @@ mod tests {
         // …but with none, its raid is open and a hunt finishes it, ore or not.
         c.vulnerable = true;
         assert_eq!(gate(&c, &AutoRaidConfig::default(), 0.0), None);
+    }
+
+    #[test]
+    fn a_finished_proof_is_not_solved_again_while_it_lands() {
+        assert_eq!(proof_ended_verdict(Some(true), 0.0), ProofEnded::Won, "home = seized");
+        assert_eq!(proof_ended_verdict(Some(true), 1e9), ProofEnded::Won);
+        assert_eq!(proof_ended_verdict(Some(false), 5_000.0), ProofEnded::Settling, "still out: give it time to land");
+        assert_eq!(proof_ended_verdict(None, 5_000.0), ProofEnded::Settling, "unread is not lost");
+        assert_eq!(proof_ended_verdict(Some(false), PROOF_SETTLE_MS + 1.0), ProofEnded::Lost);
+        assert_eq!(proof_ended_verdict(None, PROOF_SETTLE_MS + 1.0), ProofEnded::Lost);
     }
 
     #[test]

@@ -241,7 +241,7 @@ pub fn guild_changed(app: &tauri::AppHandle, old: &str, new: &str) {
 /// has, or schedule its sign-in if it expired while nobody was looking.
 /// Called from every status read, which is how a roster player's window
 /// opening is what brings that identity up.
-fn ensure_started(app: &tauri::AppHandle, key: &str) {
+pub(crate) fn ensure_started(app: &tauri::AppHandle, key: &str) {
     if store::get(key).is_none() || !wanted(app, key) {
         return;
     }
@@ -256,7 +256,7 @@ fn ensure_started(app: &tauri::AppHandle, key: &str) {
 
 /// The guild this player actually belongs to, from live game state, falling
 /// back to the active config before the first sync lands.
-fn own_guild_id() -> Option<String> {
+pub(crate) fn own_guild_id() -> Option<String> {
     let from_game = crate::game_state::GAME_STATE
         .read()
         .ok()
@@ -461,7 +461,7 @@ pub async fn matrix_disconnect(app: tauri::AppHandle, guild_id: String) -> Resul
 /// row in Team Ops and on a leaderboard in Game Stats, where "not signed in
 /// to 0-5" names an identifier the player has never seen and gives them
 /// nothing to do about it.
-fn session_for(guild_id: &str) -> Result<store::Session, String> {
+pub(crate) fn session_for(guild_id: &str) -> Result<store::Session, String> {
     session::usable(guild_id).map_err(|phase| {
         match phase {
             session::Phase::Connecting => "Comms is still signing in — try again in a moment",

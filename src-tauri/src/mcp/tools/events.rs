@@ -10,7 +10,7 @@
 //! appears. `team:true` widens detection from the primary player to the WHOLE
 //! team (primary + every virtual player), so one sentinel watches the bait fleet.
 
-use rmcp::model::Content;
+use rmcp::model::ContentBlock as Content;
 use serde::Deserialize;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};

@@ -1,5 +1,6 @@
 pub mod action;
 pub mod board;
+pub mod comms;
 pub mod board_pages;
 pub mod dashboard;
 pub mod doctrine;

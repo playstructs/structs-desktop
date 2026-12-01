@@ -2,7 +2,7 @@
 //! (extra players off the same mnemonic). Signing/derivation happen in JS via
 //! the vplayer bridge; this tool orchestrates and keeps the public registry.
 
-use rmcp::model::Content;
+use rmcp::model::ContentBlock as Content;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -1319,6 +1319,20 @@ pub async fn execute(
         // Configurable "keep N grams, infuse the rest" rule for the PRIMARY.
         // Grows the primary's own capacity via MsgReactorInfuse signed at HD
         // index 0 (the primary's key). Args: keep_grams, enabled (auto-run), now.
+        "raid" => {
+            let target = params.args.get("target").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+            if target.is_empty() {
+                return crate::mcp::handler::fail(
+                    "Error: raid needs args.target (a player id like 1-61, or a planet id like 2-7).".to_string(),
+                );
+            }
+            match crate::mcp::auto_raid::raid_now(app_handle, &target).await {
+                Ok((fleet, msg)) => vec![Content::text(format!(
+                    "{msg}\nRaiding fleet: {fleet}\nThe siege, the proof and the trip home run on their own (structs_players autoraid shows the expedition)."
+                ))],
+                Err(e) => crate::mcp::handler::fail(format!("Error: raid on {target} not sent: {e}")),
+            }
+        }
         "infuse" => {
             let mut cfg = crate::mcp::auto_infuse::get();
             let a = &params.args;
