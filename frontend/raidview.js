@@ -789,6 +789,51 @@
     }
   }
 
+  /* Open on the structs (redesign D, proposals/planet-map.md). The first fit
+   * centres the BOARD, and in 'zoom' mode the board's middle is mostly the air
+   * band's clouds: a raid window opened on sky with every struct off-screen.
+   * Once, after the first snapshot has placed its structs, put the occupied
+   * cells (folded bands aside: their words already show) under the middle of
+   * the view. In 'full' mode everything already fits and nothing moves. */
+  var openFocused = false;
+  function occupiedRect() {
+    var u = null;
+    Object.keys(state.structsById || {}).forEach(function (id) {
+      var m = document.getElementById(domId('slot', id));
+      if (!m || (m.closest && m.closest('.rv-fold'))) return;
+      var b = m.getBoundingClientRect();
+      if (!b || (!b.width && !b.height)) return;
+      u = u ? { top: Math.min(u.top, b.top), bottom: Math.max(u.bottom, b.bottom), left: Math.min(u.left, b.left), right: Math.max(u.right, b.right) }
+        : { top: b.top, bottom: b.bottom, left: b.left, right: b.right };
+    });
+    return u;
+  }
+  function focusOnOpen() {
+    if (openFocused) return;
+    var map = document.getElementById('rv-map'), sc = document.getElementById('rv-scroll');
+    if (!map || !sc || !map.querySelectorAll('.rv-row').length) return;
+    if (!Object.keys(state.structsById || {}).length) return;   // nothing placed yet
+    openFocused = true;
+    var put = function () {
+      var u = occupiedRect();
+      if (!u) return;
+      // The view is placed: a first fit that runs later (a window laid out
+      // after its first snapshot) must not re-centre it on the sky.
+      boardPositioned = true;
+      var box = sc.getBoundingClientRect();
+      var cy = (u.top + u.bottom) / 2 - box.top + sc.scrollTop;
+      var cx = (u.left + u.right) / 2 - box.left + sc.scrollLeft;
+      // A group taller than the view keeps its top in view, not its middle.
+      var top = (u.bottom - u.top) > sc.clientHeight ? u.top - box.top + sc.scrollTop : cy - sc.clientHeight / 2;
+      sc.scrollTop = Math.max(0, Math.min(sc.scrollHeight - sc.clientHeight, top));
+      sc.scrollLeft = Math.max(0, Math.min(sc.scrollWidth - sc.clientWidth, cx - sc.clientWidth / 2));
+    };
+    put();
+    // `zoom` relayouts asynchronously in WebKit (see setBoardScale): settle
+    // after the first fit's own restore has run.
+    if (window.requestAnimationFrame) window.requestAnimationFrame(put);
+  }
+
   /* Snap a raw scale to something that paints cleanly.
    *
    * `fill` = 'zoom' mode: snap UP to a whole multiple and let the board pan.
@@ -1409,7 +1454,7 @@
   function invokeAct(player, action, args, label, lock) {
     var T = window.__TAURI__;
     if (!T || !T.core) return Promise.resolve();
-    note(label + '…', 'sui-mod-secondary');
+    note(label + '…', 'sui-mod-secondary', { act: true, hold: true });
     lock = lock || {};
     state.executing = {
       player: player, action: action, structId: lock.structId || (args && args.struct_id) || null,
@@ -1423,7 +1468,10 @@
       // ("[vplayer 1] build failed: … cannot handle new load") as a success.
       // Read it as the refusal it is, whichever side forgot to.
       if (actTextIsFailure(text)) throw text;
-      note(label + ' — ' + text.split('\n')[0].slice(0, 140), 'sui-mod-primary');
+      // Player words: the receipt's first line carries `[vplayer N]` and the
+      // tx hash, which mean nothing at the table (the hash is kept below for
+      // the settlement, and the act lands in the battle log).
+      note(label + ' · sent', 'sui-mod-primary', { act: true, ttl: NOTE_SENT_MS });
       // The receipt names the tx; a settlement that later says it failed
       // (`raid-tx`) releases the lock by that hash.
       var m = /\btx ([0-9A-Fa-f]{16,})/.exec(text);
@@ -1443,12 +1491,12 @@
       setTimeout(function () {
         if (state.executing === mine) {
           state.executing = null;
-          note(label + ': no confirmation from the chain yet', 'sui-mod-warning');
+          note(label + ': no confirmation from the chain yet', 'sui-mod-warning', { act: true, stays: true });
           refreshBar();
         }
       }, EXECUTING_TIMEOUT_MS);
     }).catch(function (e) {
-      note(label + ' refused: ' + String(e).slice(0, 160), 'sui-mod-destructive');
+      note(label + ' refused: ' + playerWords(e).slice(0, 160), 'sui-mod-destructive', { act: true, stays: true });
       if (state.executing === mine) state.executing = null;
       refreshBar();
       throw e;
@@ -3370,6 +3418,35 @@
   var logState = log.logState, applyLog = log.applyLog, refreshLog = log.refreshLog;
   var renderLog = log.renderLog, renderLogError = log.renderLogError, LOG_LIMIT = log.LOG_LIMIT;
 
+  /* Comms on demand (redesign D): the toggle in the bar under the board opens
+   * the rail; the choice is remembered. Its badge mirrors the rail's count. A
+   * failure's ticker line is dismissed by a click. */
+  function wireFoot() {
+    var root = document.documentElement;
+    var b = document.getElementById('rv-chat-open');
+    var KEY = 'structs.raidview.comms';
+    function setOpen(open, save) {
+      root.toggleAttribute('data-comms-open', open);
+      if (b) b.setAttribute('aria-expanded', open ? 'true' : 'false');
+      if (save) { try { localStorage.setItem(KEY, open ? '1' : '0'); } catch (e) { /* private window */ } }
+    }
+    var saved = null;
+    try { saved = localStorage.getItem(KEY); } catch (e) { saved = null; }
+    setOpen(saved === '1', false);
+    if (b) b.addEventListener('click', function (e) { e.preventDefault(); setOpen(!root.hasAttribute('data-comms-open'), true); });
+    var src = document.getElementById('rv-chat-count'), badge = document.getElementById('rv-chat-badge');
+    function sync() {
+      if (!badge) return;
+      var t = src ? src.textContent.trim() : '';
+      badge.textContent = t;
+      badge.classList.toggle('hidden', !t);
+    }
+    if (src && window.MutationObserver) new MutationObserver(sync).observe(src, { childList: true, characterData: true, subtree: true });
+    sync();
+    var n = document.getElementById('rv-note');
+    if (n) n.addEventListener('click', function () { if (n.classList.contains('stays')) note(null); });
+  }
+
   function initLog() {
     // The zoom toggle shares this bar; wire it here so both controls in the
     // strip are set up in one place.
@@ -3409,21 +3486,51 @@
     });
   }
 
-  function note(text, kind) {
+  /* The ticker in the bar under the board (redesign D). `opts.act` marks a
+   * line about one of our acts: `hold` keeps it while the act is in flight,
+   * `ttl` fades a success, `stays` keeps a failure until it is clicked. A
+   * snapshot's empty notice (`opts.snapshot`) never wipes an act's line that
+   * is still meant to show. */
+  var noteTimer = null, noteAct = null;
+  function note(text, kind, opts) {
+    opts = opts || {};
     var n = document.getElementById('rv-note');
+    if (!n) return;
+    if (!text && opts.snapshot && noteAct && (noteAct.stays || Date.now() < noteAct.until)) return;
+    clearTimeout(noteTimer);
+    noteAct = null;
     n.innerHTML = '';
     // The simulator shows only what went WRONG: a refusal or a failed tx.
     // Progress ("…submitted — tx …") is already on the board as the bar's
     // lock and the animation that follows.
     if (params.sim === '1' && kind !== 'sui-mod-destructive') text = null;
-    if (!text) { n.className = ''; return; }
-    n.className = 'on';
+    if (!text) { n.className = ''; n.removeAttribute('title'); return; }
+    n.className = 'on' + (opts.stays ? ' stays' : '');
+    if (opts.stays) n.setAttribute('title', 'Click to dismiss'); else n.removeAttribute('title');
     var a = el('div', 'sui-message-inline-alert ' + (kind || 'sui-mod-secondary'));
     a.appendChild(el('i', 'icon-alert sui-icon sui-icon-md'));
     var t = el('div', 'sui-message-inline-alert-text', text);
     a.appendChild(t);
     n.appendChild(a);
+    if (opts.act) noteAct = { until: opts.hold ? Infinity : Date.now() + (opts.ttl || 0), stays: !!opts.stays };
+    if (opts.ttl) {
+      noteTimer = setTimeout(function () {
+        if (noteAct && !noteAct.stays) { noteAct = null; n.innerHTML = ''; n.className = ''; }
+      }, opts.ttl);
+    }
   }
+  /* What an act's result says, in player words: no `[vplayer N]` and no
+   * transaction hash (the façade's receipt carries both). */
+  function playerWords(t) {
+    return String(t == null ? '' : t)
+      .replace(/\[vplayer \d+\]\s*/gi, '')
+      .replace(/\b(?:tx\s+)?[0-9A-Fa-f]{16,}\b/g, '')
+      .replace(/\s+([:·,.])/g, '$1')
+      .replace(/[\s—–-]+$/, '')
+      .replace(/\s{2,}/g, ' ')
+      .trim();
+  }
+  var NOTE_SENT_MS = 4000;
 
   // ══════════════════════════════════════════════════════════════════════════
   // Event wiring
@@ -3505,6 +3612,7 @@
     buildGrid(snap);
     var unplaced = placeStructs(snap.structs || []);
     (snap.structs || []).forEach(startIdle);
+    focusOnOpen();
     // Only diff against a real previous state on the same planet — the first
     // snapshot would otherwise deploy the entire garrison at once.
     if (!generationChanged && Object.keys(previous).length) {
@@ -3529,7 +3637,7 @@
     // P5-M: the Map draws structs with no free tile under `+N`.
     if (unplaced && !window.RaidMap) notices.push(unplaced + ' struct(s) had no free tile (a second fleet contests the same slots).');
     if (unmatchedShots) notices.push(unmatchedShots + ' shot(s) had no matching animation and were shown as a health change only.');
-    note(notices.join(' ') || null, snap.warning ? 'sui-mod-warning' : 'sui-mod-secondary');
+    note(notices.join(' ') || null, snap.warning ? 'sui-mod-warning' : 'sui-mod-secondary', { snapshot: true });
   }
 
   /* A live delta from the GRASS stream. These arrive INSTANTLY, ahead of the
@@ -3651,7 +3759,7 @@
       state.executing = null;
       delete state.chargeOverride[ex.player];
       if (ex.tileKey) { delete state.pendingBuilds[ex.tileKey]; paintPendingTile(ex.tileKey); }
-      note(ex.label + ' failed on chain' + (p.error ? ': ' + String(p.error).slice(0, 140) : ''), 'sui-mod-destructive');
+      note(ex.label + ' failed on chain' + (p.error ? ': ' + playerWords(p.error).slice(0, 140) : ''), 'sui-mod-destructive', { act: true, stays: true });
       refreshBar();
     } else if (ex.action === 'build') {
       state.executing = null;
@@ -3964,6 +4072,7 @@
     initTooltips();
     initCheatsheets();
     initLog();
+    wireFoot();
 
     // Scrolling the animating tile back into view retracts the bubble, and
     // scrolling it out mid-fight brings the bubble back — the same
@@ -4069,6 +4178,8 @@
     _applyBlock: applyBlock,
     _noteBuildStarted: noteBuildStarted,
     actTextIsFailure: actTextIsFailure,
+    playerWords: playerWords,
+    _focusOnOpen: function () { openFocused = false; focusOnOpen(); },
     _applyStatusDelta: applyStatusDelta,
     _applyMoveDelta: applyMoveDelta,
     _applyDefenseDelta: applyDefenseDelta,

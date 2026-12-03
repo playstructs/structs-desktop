@@ -187,10 +187,18 @@ check('pipRequestHide forgets the struct immediately (no stale re-show)', RV._pi
   const d = w.document;
   const panel = d.getElementById('rv-chat');
   check('the raid window has a comms panel', !!panel);
-  // ALWAYS OPEN. Collapsed, the rail was a tall empty column holding a "show"
-  // link — a worse use of the space than the conversation it was hiding.
-  check('…which is not collapsible', !panel.classList.contains('rv-collapsed'));
-  check('…and there is no show/hide toggle', d.getElementById('rv-chat-toggle') === null);
+  // ON DEMAND (redesign D, proposals/planet-map.md). The old collapsed state
+  // was a tall empty column holding a "show" link; closed, the rail now takes
+  // no room at all, and its toggle lives in the bar under the board.
+  check('…which is not a collapsed column', !panel.classList.contains('rv-collapsed') && d.getElementById('rv-chat-toggle') === null);
+  const open = d.getElementById('rv-chat-open');
+  check('…opened from the bar under the board', !!open && d.getElementById('rv-foot').contains(open) && open.getAttribute('aria-controls') === 'rv-chat');
+  const closedRule = [...d.styleSheets].some((sh) => [...sh.cssRules].some((r) => r.selectorText && /:not\(\[data-comms-open\]\)/.test(r.selectorText) && /#rv-chat\b/.test(r.selectorText) && r.style.getPropertyValue('display') === 'none'));
+  check('…closed by default: a rule hides it until opened', closedRule && !d.documentElement.hasAttribute('data-comms-open') && open.getAttribute('aria-expanded') === 'false');
+  open.click();
+  check('…a click opens it and says so', d.documentElement.hasAttribute('data-comms-open') && open.getAttribute('aria-expanded') === 'true');
+  open.click();
+  check('…and closes it again', !d.documentElement.hasAttribute('data-comms-open'));
 
   await new Promise((r) => setTimeout(r, 120));
   const call = w.__HARNESS_CALLS__.filter((c) => c.cmd === 'matrix_object_chatter').pop();
@@ -1477,6 +1485,17 @@ check('pipRequestHide forgets the struct immediately (no stale re-show)', RV._pi
   RV._applyTxSettled({ transactionHash: 'abcdef0123456789abcd', status: 'failed', code: 5, error: 'out of charge' });
   check('the receipt for OUR tx, failed, releases the lock and says why',
     !S.executing && /failed on chain/.test(d.getElementById('rv-note').textContent) && RV._chargeOfPlayer('1-9') !== 0);
+  // Redesign D: the ticker is one line in the bar under the board, in player words.
+  const noteEl = d.getElementById('rv-note');
+  check('the ticker sits in the bar under the board, not over it', d.getElementById('rv-foot').contains(noteEl) && !d.getElementById('rv-stage').contains(noteEl));
+  check('…an act\'s result loses `[vplayer N]` and the tx hash',
+    RV.playerWords('[vplayer 943] attack submitted — EFE530B5847D14AC7C5384A233F23F931167B0D0BE63B5E61383821A') === 'attack submitted'
+      && RV.playerWords('[vplayer 1] build failed: cannot handle new load') === 'build failed: cannot handle new load');
+  check('…a failure stays (click to dismiss) and names no hash', noteEl.classList.contains('stays') && /out of charge/.test(noteEl.textContent) && !/ABCDEF0123456789ABCD|\[vplayer/i.test(noteEl.textContent));
+  RV._applySnapshot({ generation: S.generation, snapshot: S.snapshot });
+  check('…a snapshot with nothing to say does not wipe it', /failed on chain/.test(noteEl.textContent));
+  noteEl.dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+  check('…a click dismisses it', noteEl.textContent === '' && !noteEl.classList.contains('stays'));
   fresh(); sel('5-1');
   chunk.querySelector('a.sui-panel-btn[data-action="attack:primary"]').click();
   RV._anchors()[RV.anchorKeyFor(S.structsById['5-21'])].dispatchEvent(new w.MouseEvent('click', { bubbles: true }));

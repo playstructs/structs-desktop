@@ -827,23 +827,28 @@
     }
     return p;
   }
-  function laneHead(sn, seat) {
+  /* The scoreboard's two sides (redesign D): who, then their battery in
+   * words. Left is you (or the defender, for a spectator), right is them. */
+  function sides(sn, seat) {
     var raider = sn.raider_id || mem.raider;
-    if (!raider) return null;
-    var p = el('p', 'lanes-h sui-text-label');
-    var left, right;
+    var L = el('div', 'sb-l'), R = el('div', 'sb-r');
+    if (!raider) return [L, R];
+    var left, right, lp, rp;
     if (seat === 'spectator') {
-      left = ['Defender', nameOf(sn.owner)];
-      right = ['Attacker', nameOf(raider)];
+      left = ['Defender', nameOf(sn.owner)]; lp = sn.owner;
+      right = ['Attacker', nameOf(raider)]; rp = raider;
     } else {
-      var mine = seat === 'commander' ? raider : sn.owner, theirs = seat === 'commander' ? sn.owner : raider;
-      left = ['You', nameOf(mine)];
-      right = ['Them', nameOf(theirs)].concat(seat === 'defender' && (S().raidingFleet || mem.fleet) ? ['fleet ' + (S().raidingFleet || mem.fleet)] : []);
+      lp = seat === 'commander' ? raider : sn.owner; rp = seat === 'commander' ? sn.owner : raider;
+      left = ['You', nameOf(lp)];
+      right = ['Them', nameOf(rp)].concat(seat === 'defender' && (S().raidingFleet || mem.fleet) ? ['fleet ' + (S().raidingFleet || mem.fleet)] : []);
     }
-    var a = el('span', 'l' + (seat === 'spectator' ? '' : ' you'), left.join(SEP));
-    var b = el('span', 'r' + (seat === 'spectator' ? '' : ' them'), right.join(SEP));
-    p.appendChild(a); p.appendChild(b);
-    return p;
+    L.appendChild(el('p', 'who sui-text-label', left.join(SEP)));
+    R.appendChild(el('p', 'who sui-text-label', right.join(SEP)));
+    [[L, lp], [R, rp]].forEach(function (x) {
+      var c = chargeOf(x[1]);
+      if (c != null) x[0].appendChild(el('p', 's2 sui-text-paragraph', 'charge ' + levelOf(c) + ' of 5'));
+    });
+    return [L, R];
   }
 
   function endBand(sn, seat, box) {
@@ -915,10 +920,15 @@
   }
   function renderRace() {
     var box = doc.getElementById('rv-race');
+    var mv = doc.getElementById('rv-move');
     var sn = snap();
     if (!box) return;
     box.innerHTML = '';
     box.className = 'race';
+    // Your move lives in the bar under the board (redesign D); it shows only
+    // when there is a move to show.
+    if (mv) { mv.innerHTML = ''; mv.className = 'race-move hidden'; }
+    var mvBox = mv || box;
     lever = null;
     // A Terminal card (`embed=1`) frames the board alone: no readout, no reads.
     var embedded = doc.documentElement.hasAttribute('data-embed');
@@ -936,7 +946,14 @@
     if (!live) { endBand(sn, seat, box); return; }
 
     var g = gateOf(sn);
-    box.appendChild(line('hd sui-text-paragraph', headParts(sn, seat, g)));
+    // The scoreboard: you · the race · them. The race column leads with the
+    // gate, then the odds (the headline), the proof, the threat.
+    var side = sides(sn, seat);
+    var mid = el('div', 'sb-c');
+    box.appendChild(side[0]);
+    box.appendChild(mid);
+    box.appendChild(side[1]);
+    mid.appendChild(line('hd sui-text-paragraph', headParts(sn, seat, g)));
 
     // Proof odds only while the gate is open; the defender's odds are the raid's.
     // Not before this seat's reads have answered: odds run on a guessed rate
@@ -953,8 +970,9 @@
     var net = seat === 'commander' && o ? o.net : null;
     if (net != null && mem.firstNet == null) mem.firstNet = net;
 
+    var pl = null;
     if (pr) {
-      var pl = el('div', 'pl sui-text-paragraph');
+      pl = el('div', 'pl sui-text-paragraph');
       if (pr.done) {
         var total = Math.max(1, pr.done.to - pr.start), tickAt = (pr.done.from - pr.start) / total;
         var bar = el('span', 'pr');
@@ -978,35 +996,35 @@
       }
       if (net != null) words.push('Net ~' + commas(net) + ' α');
       pl.appendChild(line('w', words));
-      box.appendChild(pl);
     }
 
     // The threat: what truly races the proof, only when its actor can do it now.
+    var threat = null;
     if (seat !== 'defender' && g.offline && g.cs) {
       var oc = chargeOf(sn.owner), need = num(typeRec(g.cs).activate_charge) || 2;
       if (oc != null && sufficient(oc, need) && sn.owner_overloaded === false) {
-        box.appendChild(line('pill' + (seat === 'commander' ? ' them' : '') + ' sui-text-paragraph',
-          [frag([sref(g.cs, sn), ' can reactivate']), 'charge ' + levelOf(oc) + ' of 5']));
+        var threat = line('pill' + (seat === 'commander' ? ' them' : '') + ' sui-text-paragraph',
+          [frag([sref(g.cs, sn), ' can reactivate']), 'charge ' + levelOf(oc) + ' of 5']);
       }
     }
 
-    if (o) box.appendChild(oddsLine(seat, o, g.locked));
+    if (o) mid.appendChild(oddsLine(seat, o, g.locked));
+    if (pl) mid.appendChild(pl);
+    if (threat) mid.appendChild(threat);
 
     if (seat === 'commander') {
       var L = lockLever(sn, g, o);
-      if (L) { lever = { shooter: L.shooter.id }; box.appendChild(leverRow(L, true, sn)); }
+      if (L) { lever = { shooter: L.shooter.id }; mvBox.appendChild(leverRow(L, true, sn)); }
     } else if (seat === 'defender') {
       var D = defendLever(sn, o);
       if (D) {
         lever = { shooter: D.shooter.id };
-        box.appendChild(leverRow(D, true, sn));
-        if (D.counter) box.appendChild(el('p', 's2 sui-text-paragraph', D.counter));
-        if (D.waiting) box.appendChild(el('p', 's2 sui-text-paragraph', D.waiting));
+        mvBox.appendChild(leverRow(D, true, sn));
+        if (D.counter) mvBox.appendChild(el('p', 's2 sui-text-paragraph', D.counter));
+        if (D.waiting) mvBox.appendChild(el('p', 's2 sui-text-paragraph', D.waiting));
       }
     }
-
-    var lh = laneHead(sn, seat);
-    if (lh) box.appendChild(lh);
+    if (mv && mv.firstChild) mv.classList.remove('hidden');
 
     var says = [box.querySelector('.hd') ? box.querySelector('.hd').textContent : ''];
     var oddsN = box.querySelector('.odds');
@@ -1019,7 +1037,7 @@
     if (e.key !== 'Enter' || !(e.metaKey || e.ctrlKey)) return;
     var t = e.target;
     if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
-    var b = doc.querySelector('#rv-race .lev .sui-screen-btn.sui-mod-primary');
+    var b = doc.querySelector('#rv-move .lev .sui-screen-btn.sui-mod-primary, #rv-race .lev .sui-screen-btn.sui-mod-primary');
     if (!b) return;
     e.preventDefault();
     b.click();
@@ -1039,6 +1057,7 @@
       });
     }
     doc.addEventListener('keydown', onGlobalKey);
+    window.addEventListener('resize', unzoom);
     // The board zooms to fit (setBoardScale); the Map's words on it (fold
     // strips, chips, `+N`) are read at 1:1, so they carry the inverse.
     if (map && window.MutationObserver) {
@@ -1049,8 +1068,23 @@
     var map = doc.getElementById('rv-map');
     if (!map) return;
     var z = parseFloat(map.style.zoom) || 1;
-    var v = String(Math.max(1, 1 / z));
+    var u = Math.max(1, 1 / z);
+    var v = String(u);
     if (map.style.getPropertyValue('--rv-unzoom') !== v) map.style.setProperty('--rv-unzoom', v);
+    foldWidth(map, z * u);
+  }
+  /* A folded band's words stay inside the part of the board you can see
+   * (redesign D): the strip is sticky at the left edge and no wider than the
+   * view, in its own (zoomed) units. It ran off the window's edge and under
+   * the location chip when the board was wider than the window. */
+  function foldWidth(map, scale) {
+    var sc = doc.getElementById('rv-scroll');
+    if (!sc || !map) return;
+    var cs = window.getComputedStyle ? window.getComputedStyle(sc) : null;
+    var pad = cs ? (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0) : 0;
+    var w = Math.max(0, sc.clientWidth - pad) / (scale || 1);
+    var v = Math.floor(w) + 'px';
+    if (w > 0 && map.style.getPropertyValue('--rv-fold-w') !== v) map.style.setProperty('--rv-fold-w', v);
   }
 
   window.RaidMap = {

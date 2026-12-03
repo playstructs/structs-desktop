@@ -134,17 +134,11 @@
     /* Typography comes from the Design System's named text styles, applied as
        the shipped classes (`sui-text-label` = ExtremeHazard 8px, uppercase) —
        not re-declared here with magic numbers that would drift from it. */
+    /* In the bar under the board (redesign D), not over it: centred over
+       the board it sat on the top band and ran under a folded strip. */
     #rv-where-chip {
-      /* BELOW the status panels, not level with them: the two panels are
-         pinned to the top corners, and a centred chip on the same line
-         overprints them as soon as the window is narrow. 38px clears a
-         panel in the HUD's own (pre-scale) coordinate space, so it stays
-         clear at 1x, 2x and 4x alike. */
-      position: absolute; top: 38px; left: 50%; transform: translateX(-50%);
-      max-width: calc(100% - 24px); overflow: hidden; text-overflow: ellipsis;
-      display: flex; align-items: center; gap: var(--spacing-md); white-space: nowrap;
+      flex: none; display: flex; align-items: center; gap: var(--spacing-md); white-space: nowrap;
       padding: var(--spacing-xs) var(--spacing-md); border: 1px solid var(--border-subtle);
-      background: rgba(26, 32, 41, .88);
       color: var(--text-player-primary);
     }
     .rv-live-dot { color: var(--text-hint); }
@@ -716,21 +710,15 @@
        sliver. It only ever appears on a CONTESTED planet (two fleets, not
        enough tiles), which is exactly the situation a raid spectator exists
        for, so the one case that mattered was the one that broke. */
-    #rv-note {
-      display: none;
-      /* BOTTOM-centre, not top: the top-centre slot already belongs to the
-         planet/status chip (#rv-where-chip at 38px), and the top corners to
-         the two status panels. The strip between the two player portraits is
-         the only band that is always free. */
-      position: absolute; bottom: 6px; left: 50%; transform: translateX(-50%);
-      z-index: 45; pointer-events: none;
-      max-width: min(92%, 620px); padding: var(--spacing-sm) var(--spacing-lg);
-      text-align: center; line-height: 1.4;
-      background: rgba(13, 15, 21, .82);
-      border: 1px solid var(--border);
-      color: var(--text-warning);
-    }
-    #rv-note.on { display: block; }
+    /* The ticker (redesign D): one line in the bar under the board, never over
+       it. It was an overlay between the portraits, and a raw act receipt
+       (`[vplayer 943] attack submitted — ‹hash›`) sat on the board until the
+       next snapshot. Now: player words, a success fades, a failure stays
+       until clicked (raidview.js note()). */
+    #rv-note { flex: 1 1 auto; min-width: 0; text-align: left; color: var(--text-hint); }
+    #rv-note .sui-message-inline-alert { display: flex; align-items: center; gap: var(--spacing-sm); min-width: 0; }
+    #rv-note .sui-message-inline-alert-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #rv-note.stays { cursor: pointer; }
     .rv-empty { display: flex; flex-direction: column; gap: var(--spacing-md);
       align-items: center; justify-content: center; padding: var(--spacing-xxxl) var(--spacing-xl);
       color: var(--text-hint); text-align: center; }
@@ -818,13 +806,53 @@
     #rv-race .lanes-h { display: flex; justify-content: space-between; gap: var(--spacing-md); color: var(--text-hint); }
     #rv-race .lanes-h .you { color: var(--text-player-primary); }
     #rv-race .lanes-h .them { color: var(--text-enemy-primary); }
+    /* ── Redesign D (proposals/planet-map.md) ─────────────────────────────
+       The scoreboard: you · the race · them, one row across the top. */
+    /* The sides keep a readable minimum (a long name ends in an ellipsis);
+       the race takes the rest and wraps inside it. */
+    #rv-race:not(.end) { display: grid; grid-template-columns: minmax(140px, 1fr) minmax(0, 4fr) minmax(140px, 1fr);
+      align-items: center; gap: var(--spacing-sm) var(--spacing-lg); }
+    #rv-race .sb-l, #rv-race .sb-r { display: flex; flex-direction: column; gap: var(--spacing-xs); min-width: 0; }
+    #rv-race .sb-l > p, #rv-race .sb-r > p { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #rv-race .sb-c .pl .w { color: var(--text-hint); }
+    #rv-race .sb-c .pr { flex-direction: row; align-items: center; gap: var(--spacing-sm); }
+    #rv-race .sb-r { text-align: right; align-items: flex-end; }
+    #rv-race .sb-c { display: flex; flex-direction: column; align-items: center; gap: var(--spacing-xs); text-align: center; min-width: 0; }
+    #rv-race .sb-c .pl { justify-content: center; }
+    #rv-race .sb-c .pill { align-self: center; }
+    #rv-race .sb-l .who { color: var(--text-player-primary); }
+    #rv-race .sb-r .who { color: var(--text-enemy-primary); }
+    #rv-race.ntr .who { color: var(--text-body); }
+    #rv-race .sb-l .s2, #rv-race .sb-r .s2 { color: var(--text-hint); }
+    /* The bar under the board: your move, the ticker, where, Comms. */
+    #rv-foot { flex: none; display: flex; align-items: center; gap: var(--spacing-md) var(--spacing-lg);
+      flex-wrap: wrap; padding: var(--spacing-sm) var(--spacing-lg); text-align: left;
+      background: var(--surface-neutral-body); border-top: var(--spacing-xs) solid var(--border-subtle); }
+    html[data-only] #rv-foot { display: none; }
+    #rv-move { flex: 0 1 auto; min-width: 0; display: flex; flex-direction: column; gap: var(--spacing-xs); }
+    #rv-move.hidden { display: none; }
+    #rv-move p { margin: 0; }
+    #rv-move .s2 { color: var(--text-hint); }
+    #rv-move .lev { display: flex; flex-wrap: wrap; align-items: center; gap: var(--spacing-sm) var(--spacing-md); }
+    #rv-move .lev .sui-screen-btn { height: auto; min-height: var(--from-input-height-content); white-space: normal; text-align: left; }
+    #rv-move .lev .sui-screen-btn.sui-mod-disabled { cursor: default; box-shadow: inset 0 0 0 calc(var(--spacing-xs) / 2) var(--accent-disabled); }
+    #rv-move .nw { white-space: nowrap; }
+    html[data-embed] #rv-move, html[data-sim] #rv-move { display: none; }
+    /* Comms on demand: closed it takes no room at all (the old collapsed
+       state was a tall empty column holding a link — that is what made
+       "always open" the rule before). Open, it is the same rail. */
+    html:not([data-comms-open]):not([data-only]):not([data-sim-talk]) #rv-chat { display: none; }
+    #rv-chat-open { flex: none; }
+    html[data-embed] #rv-chat-open, html[data-sim]:not([data-sim-talk]) #rv-chat-open, html[data-sim-talk] #rv-chat-open { display: none; }
+    html[data-comms-open] #rv-chat-open { box-shadow: inset 0 0 0 calc(var(--spacing-xs) / 2) var(--accent-primary); }
     .rv-sr { position: absolute; width: calc(var(--spacing-xs) / 2); height: calc(var(--spacing-xs) / 2); overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
     /* A folded band: one dark strip of its structs as text with HP. Its words
        are drawn 1:1 whatever the board's zoom (raidview-map.js sets the zoom). */
     #rv-map .rv-fold { position: relative; z-index: 40; background: var(--border-neutral-dark); text-align: left; }
     #rv-map .rv-fold-in, #rv-map .rv-ord, #rv-map .rv-more { zoom: var(--rv-unzoom); }
     #rv-map .rv-fold-in { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--spacing-xs) var(--spacing-sm);
-      padding: var(--spacing-sm) var(--spacing-lg); color: var(--text-body); }
+      padding: var(--spacing-sm) var(--spacing-lg); color: var(--text-body);
+      position: sticky; left: 0; box-sizing: border-box; max-width: var(--rv-fold-w); }
     #rv-map .rv-fold-lbl { color: var(--text-hint); margin-right: var(--spacing-md); }
     #rv-map .rv-fold-cell { cursor: pointer; white-space: nowrap; }
     #rv-map .rv-fold-cell.them { color: var(--text-enemy-highlight); }
@@ -981,15 +1009,8 @@
       </div>
     </div>
 
-    <!-- Location + feed freshness. The game has no equivalent (a player
-         always knows where they are); a spectator does not. -->
-    <div id="rv-where-chip" class="sui-text-label">
-      <span id="rv-where">—</span>
-      <span id="rv-live" class="rv-live-dot" title="feed">connecting</span>
-    </div>
   </div>
 
-  <div id="rv-note"></div>
 
   <!-- The end-of-raid banner overlays the map; pointer-events:none so it
        never intercepts a scroll while it is playing out. -->
@@ -1012,6 +1033,20 @@
     </div>
   </div>
   </div><!-- /#rv-stage -->
+
+  <!-- Map redesign D (proposals/planet-map.md): the bar under the board.
+       Your move (raidview-map.js fills #rv-move), the last thing that
+       happened in player words (#rv-note), where this is and how fresh the
+       feed is, and Comms on demand. Nothing of ours covers the board. -->
+  <div id="rv-foot">
+    <section id="rv-move" class="race-move hidden" role="group" aria-label="Your move"></section>
+    <div id="rv-note" role="status"></div>
+    <div id="rv-where-chip" class="sui-text-label">
+      <span id="rv-where">—</span>
+      <span id="rv-live" class="rv-live-dot" title="feed">connecting</span>
+    </div>
+    <a href="javascript: void(0)" id="rv-chat-open" class="sui-screen-btn" aria-expanded="false" aria-controls="rv-chat">Comms <span id="rv-chat-badge" class="sui-badge sui-mod-solid hidden"></span></a>
+  </div>
 
   <!-- Battle log. The one place the spectator is DELIBERATELY richer than
        the player's map: every planet_activity row for this planet, which the

@@ -46,6 +46,9 @@ async function load(qs) {
 }
 const text = (n) => (n ? n.textContent.replace(/\s+/g, ' ').trim() : '');
 const race = (w) => w.document.getElementById('rv-race');
+// Redesign D: the move sits in the bar under the board (#rv-move).
+const move = (w) => w.document.getElementById('rv-move');
+const both = (w) => text(race(w)) + ' ' + text(move(w));
 const NB = ' ';
 function apply(w, snap) {
   w.RaidView._applySnapshot({ generation: 1, snapshot: snap });
@@ -59,8 +62,10 @@ function apply(w, snap) {
   const box = await until(() => { const b = race(w); return b && b.querySelector('.odds') && b; });
   check('the window is the Map: "Map · Planet ‹id›"', d.title === 'Map · Planet 2-8812', d.title);
   check('the readout shows during a raid', !!box && !box.classList.contains('hidden'));
-  const kids = box ? Array.from(box.children) : [];
-  check('it leads with the gate', kids[0] && kids[0].classList.contains('hd')
+  const cols = box ? Array.from(box.children).map((n) => n.className) : [];
+  check('the readout is a scoreboard: you · the race · them', cols.join(',') === 'sb-l,sb-c,sb-r', cols.join(','));
+  const kids = box && box.querySelector('.sb-c') ? Array.from(box.querySelector('.sb-c').children) : [];
+  check('the race leads with the gate', kids[0] && kids[0].classList.contains('hd')
     && /^Raid 2-8812 · window open · Halcyon's Command Ship offline · HP 2 of 6$/.test(text(kids[0])), text(kids[0]));
   const pl = box.querySelector('.pl');
   check('the proof: difficulty at the clock\'s age against the live shield', /proof · difficulty 16\b/.test(text(pl)), text(pl));
@@ -77,16 +82,22 @@ function apply(w, snap) {
     && /Halcyon's Command Ship can reactivate · charge 5 of 5/.test(text(pill)), text(pill));
   const odds = box.querySelector('.odds');
   check('odds from SimRaid: proof lands first in 12 of 20', text(odds) === 'proof lands first in 12 of 20', text(odds));
-  const lev = box.querySelector('.lev');
+  check('…the headline comes straight after the gate', kids[1] === odds);
+  check('the lever is not in the scoreboard', !box.querySelector('.lev'));
+  const mv = move(w);
+  check('your move is the bar under the board, shown', mv && !mv.classList.contains('hidden')
+    && mv.compareDocumentPosition(d.getElementById('rv-stage')) === w.Node.DOCUMENT_POSITION_PRECEDING);
+  const lev = mv && mv.querySelector('.lev');
   const btn = lev && lev.querySelector('.sui-screen-btn');
   check('the lock is the filled lever (an SUI button)', btn && btn.classList.contains('sui-mod-primary'));
   check('…its plan names target, shooter, HP and the battery it empties',
     btn && text(btn).startsWith('Attack Command Ship 5-33138 · Starfighter 2, 5-40212 · HP 2' + NB + '→' + NB + '0 · charge Tollan-3 5' + NB + '→' + NB + '0'), text(btn));
   check('…priced right after it: locks the window, 12 → 20 of 20, Net',
     /locks the window · lands first 12 → 20 of 20 · Net ~2,340 → ~3,780 α/.test(text(lev)), text(lev));
-  check('no Call off without a way to sign it from this window', !/Call off/.test(text(box)));
-  const lh = box.querySelector('.lanes-h');
-  check('the lane header names the sides once', lh && /You · Tollan-3/.test(text(lh)) && /Them · Halcyon/.test(text(lh)), text(lh));
+  check('no Call off without a way to sign it from this window', !/Call off/.test(both(w)));
+  const L = box.querySelector('.sb-l'), R = box.querySelector('.sb-r');
+  const sideLines = (n) => Array.from(n.children).map(text).join(' / ');
+  check('the sides name you and them once, with each battery', sideLines(L) === 'You · Tollan-3 / charge 5 of 5' && sideLines(R) === 'Them · Halcyon / charge 5 of 5', sideLines(L) + ' | ' + sideLines(R));
 
   // The grid
   const map = d.getElementById('rv-map');
@@ -146,7 +157,7 @@ function apply(w, snap) {
   const prices = ext.prices;
   ext.prices = null;
   w.RaidMap.render();
-  check('without board prices: no Net and no lever', !/Net/.test(text(race(w))) && !race(w).querySelector('.lev'), text(race(w)));
+  check('without board prices: no Net and no lever', !/Net/.test(both(w)) && !w.document.querySelector('#rv-race .lev, #rv-move .lev'), both(w));
   check('…the odds stay (they need no price)', /12 of 20/.test(text(race(w).querySelector('.odds'))));
   ext.prices = prices;
 
@@ -163,7 +174,7 @@ function apply(w, snap) {
   apply(w, M.snapshot('2591376'));
   check('376: the gate says window locked', /^Raid 2-8812 · window locked$/.test(text(race(w).querySelector('.hd'))), text(race(w).querySelector('.hd')));
   check('376: lands first in 20 of 20', /^lands first in 20 of 20/.test(text(race(w).querySelector('.odds'))), text(race(w).querySelector('.odds')));
-  check('376: no lever on a locked window', !race(w).querySelector('.lev'));
+  check('376: no lever on a locked window', !w.document.querySelector('#rv-race .lev, #rv-move .lev') && move(w).classList.contains('hidden'));
 
   // 2,591,382 (B7:1d): landed.
   const end = M.snapshot('2591376');
@@ -187,9 +198,9 @@ function apply(w, snap) {
   check('spectator: neutral readout', box && box.classList.contains('ntr') && w.document.getElementById('rv-map').classList.contains('ntr'));
   check('…the same gate and odds', /window open/.test(text(box.querySelector('.hd'))) && text(box.querySelector('.odds')) === 'proof lands first in 12 of 20');
   check('…a plain threat pill', box.querySelector('.pill') && !box.querySelector('.pill.them'));
-  check('…no Net and no lever', !/Net/.test(text(box)) && !box.querySelector('.lev'));
+  check('…no Net and no lever', !/Net/.test(both(w)) && !w.document.querySelector('.lev') && move(w).classList.contains('hidden'));
   check('…no done range it cannot know (the raider\'s hash rate)', !/done/.test(text(box)) && !box.querySelector('.pr'));
-  check('…ATK/DEF lane words', /Defender · Halcyon/.test(text(box.querySelector('.lanes-h'))) && /Attacker · Tollan-3/.test(text(box.querySelector('.lanes-h'))));
+  check('…ATK/DEF side words', /^Defender · Halcyon/.test(text(box.querySelector('.sb-l'))) && /^Attacker · Tollan-3/.test(text(box.querySelector('.sb-r'))));
   // Player words stay text.
   const s = w.__MAP_FIXTURE__.snapshot('2591370');
   s.owner_name = '<b id="x">Halcyon</b>';
@@ -204,21 +215,49 @@ function apply(w, snap) {
   check('defender: "Raid on us" leads with the gate', /^Raid on us · shields up · your Command Ship online · on station$/.test(text(box.querySelector('.hd'))), text(box && box.querySelector('.hd')));
   check('…no proof line and no bar while shields are up', !box.querySelector('.pl') && !box.querySelector('.pr'));
   check('…the raid\'s odds in the defender\'s words', /^the raid lands in \d+ of 20$/.test(text(box.querySelector('.odds'))), text(box.querySelector('.odds')));
-  const btn = box.querySelector('.lev .sui-screen-btn');
+  const mvd = move(w);
+  const btn = mvd.querySelector('.lev .sui-screen-btn');
   check('…the shot lever waits dim for charge (aria-disabled, never disabled)', btn && btn.classList.contains('sui-mod-disabled')
     && btn.getAttribute('aria-disabled') === 'true' && !btn.disabled);
   check('…its plan: Response\'s target, your Starfighter, the battery it will have', btn
     && text(btn) === 'Attack Command Ship 5-3185 · Starfighter 5-9040 · HP 4' + NB + '→' + NB + '2 · charge Vesk 3' + NB + '→' + NB + '0', text(btn));
-  check('…the wait in time, and Response on auto', /at 2,591,404 · in ~16 s · or Response fires it by ~2,591,407/.test(text(box.querySelector('.lev'))), text(box.querySelector('.lev')));
-  check('…an auto seat prints no waiting line', !/waiting/.test(text(box)));
-  check('…the counter it draws', Array.from(box.querySelectorAll('.s2')).some((n) => text(n) === 'countered · Starfighter HP 3' + NB + '→' + NB + '1'));
-  check('…no Call off for a defender', !/Call off/.test(text(box)));
+  check('…the wait in time, and Response on auto', /at 2,591,404 · in ~16 s · or Response fires it by ~2,591,407/.test(text(mvd.querySelector('.lev'))), text(mvd.querySelector('.lev')));
+  check('…an auto seat prints no waiting line', !/waiting/.test(both(w)));
+  check('…the counter it draws, under the move', Array.from(mvd.querySelectorAll('.s2')).some((n) => text(n) === 'countered · Starfighter HP 3' + NB + '→' + NB + '1'));
+  check('…no Call off for a defender', !/Call off/.test(both(w)));
   check('…Kestrin reaches space only: Land folds', !!w.document.querySelector('#rv-map .rv-amb.fold.land'));
   check('…the map names both batteries', w.document.getElementById('rv-map').getAttribute('aria-label') === 'Map · Planet 2-4410; Vesk charge 0 of 5; Kestrin charge 5 of 5',
     w.document.getElementById('rv-map').getAttribute('aria-label'));
   w.document.body.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Enter', metaKey: true, bubbles: true }));
   await sleep(50);
   check('…⌘↵ does not sign a dim lever', !w.__HARNESS_CALLS__.some((c) => c.cmd === 'mcp_struct_act'));
+}
+
+// ── Opens on the structs (redesign D) ────────────────────────────────────────
+// jsdom has no layout, so the geometry is stubbed: a 300 px view over a
+// 1,600 px board whose occupied cells sit at 900–1,000 px.
+{
+  const w = await load('planet=2-4410&fixture=map&seat=defender');
+  const d = w.document;
+  await until(() => d.querySelector('#rv-map [role=gridcell][data-sid]'));
+  const sc = d.getElementById('rv-scroll');
+  const fixed = (k, v) => Object.defineProperty(sc, k, { configurable: true, get: () => v });
+  fixed('clientHeight', 300); fixed('clientWidth', 600); fixed('scrollHeight', 1600); fixed('scrollWidth', 600);
+  let top = 0, left = 0;
+  Object.defineProperty(sc, 'scrollTop', { configurable: true, get: () => top, set: (v) => { top = v; } });
+  Object.defineProperty(sc, 'scrollLeft', { configurable: true, get: () => left, set: (v) => { left = v; } });
+  sc.getBoundingClientRect = () => ({ top: 0, left: 0, bottom: 300, right: 600, width: 600, height: 300 });
+  const cells = Array.from(d.querySelectorAll('#rv-map [role=gridcell][data-sid]')).filter((c) => !c.closest('.rv-fold'));
+  // Rects move with the scroll, as real layout does.
+  cells.forEach((c) => { c.getBoundingClientRect = () => ({ top: 900 - top, bottom: 1000 - top, left: 100 - left, right: 200 - left, width: 100, height: 100 }); });
+  check('the occupied cells are known (not folded)', cells.length > 0, cells.length);
+  w.RaidView._focusOnOpen();
+  await sleep(60);   // its second pass settles on the next frame
+  check('on open the view centres the occupied cells, not the board\'s sky', top === 800 && left === 0, top + ',' + left);
+  top = 0;
+  w.RaidView._applySnapshot({ generation: w.RaidView._state.generation, snapshot: w.RaidView._state.snapshot });
+  await sleep(60);
+  check('…once: a later snapshot leaves where you scrolled', top === 0, String(top));
 }
 
 // ── `+N` (a full cell) ──────────────────────────────────────────────────────
