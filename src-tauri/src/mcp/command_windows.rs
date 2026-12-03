@@ -189,6 +189,15 @@ fn overlay_frame(app: &tauri::AppHandle) -> (f64, f64, Option<(f64, f64)>) {
     (w, h, Some((p.x + (s.width - w) / 2.0, p.y + (s.height * 0.18).min(s.height - h))))
 }
 
+/// Does closing the overlay hand the keyboard back to the game? Only when
+/// the overlay still held it (Escape, or a pick that opened nothing). A pick
+/// that opened a window has already moved focus there, and the palette's
+/// close arrives after it: raising the game then put the new window BEHIND
+/// the game, so it looked as if it never opened (owner, 2026-12-03).
+pub fn give_focus_back(overlay_held_focus: bool) -> bool {
+    overlay_held_focus
+}
+
 /// `mcp_palette_overlay({open})` → `{open}`. Callable from `main` (the game's
 /// ⌘K) and from the overlay itself (Escape). Opening builds the window the
 /// first time and shows and focuses it after; closing hides it.
@@ -196,11 +205,14 @@ fn overlay_frame(app: &tauri::AppHandle) -> (f64, f64, Option<(f64, f64)>) {
 pub fn mcp_palette_overlay(app: tauri::AppHandle, open: bool) -> Result<Value, String> {
     let existing = app.get_webview_window(PALETTE_LABEL);
     if !open {
+        let held_focus = existing.as_ref().and_then(|w| w.is_focused().ok()).unwrap_or(false);
         if let Some(w) = existing {
             let _ = w.hide();
         }
-        if let Some(main) = app.get_webview_window("main") {
-            let _ = main.set_focus();
+        if give_focus_back(held_focus) {
+            if let Some(main) = app.get_webview_window("main") {
+                let _ = main.set_focus();
+            }
         }
         return Ok(json!({ "open": false }));
     }
@@ -248,6 +260,14 @@ pub fn mcp_palette_overlay(app: tauri::AppHandle, open: bool) -> Result<Value, S
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn closing_the_palette_never_raises_the_game_over_a_window_a_pick_opened() {
+        // Escape: the palette held the keyboard, so the game gets it back.
+        assert!(give_focus_back(true));
+        // A pick opened a window, which took focus first: leave it in front.
+        assert!(!give_focus_back(false));
+    }
 
     #[test]
     fn dossier_labels_name_one_object_and_refuse_anything_else() {
