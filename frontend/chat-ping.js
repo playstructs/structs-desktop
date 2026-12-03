@@ -151,8 +151,8 @@
     if (o.as && o.as.id) return Promise.resolve(o.as);
     return read('mcp_roster').then(function (r) {
       var rows = (r && r.rows) || [];
-      var me = rows.filter(function (x) { return x && x.role === 'primary'; })[0] || rows[0];
-      return me ? { id: str(me.player_id), name: str(me.name || me.player_id) } : null;
+      var me = window.StructsRef.primary(rows) || rows[0];
+      return me ? { id: str(me.player_id), name: window.StructsRef.playerName(me) || str(me.player_id) } : null;
     });
   }
 

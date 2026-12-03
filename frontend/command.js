@@ -594,9 +594,10 @@
     var as = $('cmd-as');
     as.innerHTML = '';
     if (!row) { as.appendChild(el('span', 'hint', 'no player')); return; }
-    as.appendChild(doc.createTextNode(String(row.name || row.player_id) + NBSP_DOT));
+    var who = window.StructsRef.playerName(row) || String(row.player_id);
+    as.appendChild(doc.createTextNode(who + NBSP_DOT));
     as.appendChild(el('span', 'id', row.player_id));
-    as.setAttribute('aria-label', 'Acting as ' + (row.name || row.player_id) + ', ' + row.player_id);
+    as.setAttribute('aria-label', 'Acting as ' + who + ', ' + row.player_id);
   }
   /* Alert chips, at most three, each opening its object: a live raid on us
    * (red, fill) and Power used 90% or more (amber). Nothing else draws here
@@ -722,7 +723,7 @@
   function readRoster() {
     return invoke('mcp_roster').then(function (snap) {
       var rows = (snap && snap.rows) || [];
-      var me = rows.filter(function (r) { return r.role === 'primary'; })[0] || null;
+      var me = window.StructsRef.primary(rows);   // a stale primary row (err, old read) never wins
       state.me = me;
       // Feed lines say "your" for every identity on this roster (§1.6, §2e).
       if (window.StructsFeed) window.StructsFeed.setMe(rows.map(function (r) { return r && r.player_id; }).filter(Boolean));
@@ -934,7 +935,7 @@
       if (window.StructsEvents) window.StructsEvents.listen('matrix::acting_as', function (e) {
         var p = (e && e.payload) || {};
         if (p.from !== 'comms' || !p.player_id || !state.me) return;
-        var cur = state.acting || { id: String(state.me.player_id), name: String(state.me.name || state.me.player_id) };
+        var cur = state.acting || { id: String(state.me.player_id), name: window.StructsRef.playerName(state.me) || String(state.me.player_id) };
         var P = window.StructsPing;
         P.acting.band($('command'), { other: 'Comms', who: { id: String(p.player_id), name: String(p.name || p.player_id) }, current: cur, before: $('cmd-body'),
           onAct: function (who) {

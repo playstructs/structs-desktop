@@ -1731,6 +1731,11 @@ fn render_event(ev: &Value, gs: &GuildState, room_id: &str, me: &str) -> Option<
         // of them is something a player wants to read. They were the first
         // six lines of every room in the client.
         return None;
+    } else if etype == "m.room.redaction" {
+        // Taking a message back. The redacted message already reads "message
+        // removed" in place (or its reaction disappears); the redaction itself
+        // rendered as a second line, "changed redaction", from the poster.
+        return None;
     } else if etype == "m.room.name" {
         let n = content.get("name").and_then(|x| x.as_str()).unwrap_or("");
         ("event", if n.is_empty() { "removed the room name".into() }
@@ -5822,6 +5827,18 @@ mod tests {
             });
             assert!(render_event(&ev, &gs, "!r:h", "@me:h").is_none(), "{} leaked", t);
         }
+    }
+
+    /// After a message was taken back, `read` and the timeline showed an
+    /// extra "changed redaction" line from the poster.
+    #[test]
+    fn a_redaction_is_not_a_line_of_its_own() {
+        let gs = GuildState::default();
+        let ev = json!({
+            "type": "m.room.redaction", "event_id": "$r", "sender": "@1-194:h",
+            "origin_server_ts": 1, "redacts": "$m", "content": { "redacts": "$m" }
+        });
+        assert!(render_event(&ev, &gs, "!r:h", "@me:h").is_none());
     }
 
     #[test]

@@ -1055,8 +1055,10 @@
     var host = $('dk-seat');
     if (!s) {
       if (host) host.textContent = '';
+      // Un-hide only for a user deck: a native section (System, Guild, Sitrep…)
+      // hid the frame on purpose, and a deck-backed section is shown by Command.
       var f = $('cmd-deck');
-      if (f && !(state && isCode(state.deck))) f.classList.remove('hidden');
+      if (f && state && state.deck && !isCode(state.deck)) f.classList.remove('hidden');
       return;
     }
     redrawSeat();

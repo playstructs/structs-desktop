@@ -378,9 +378,9 @@ check('Market `1.0 kW for 600 blocks · ~53 min` in Rent mode: Ridgeline · 10-4
     && [...mk().querySelectorAll('[data-offer]')].map(readRow).join(' / ') === 'Ridgeline · 10-4 | 1 α/kW·block · 600 α | Rent ▸ / Vantage · 10-11 | 2 α/kW·block · 1,200 α | Rent ▸', [...mk().querySelectorAll('[data-offer]')].map(readRow).join(' / '));
 check('Rent ▸ named `Rent from Ridgeline 10-4`; Market\'s Rent · Sell is a radio group', mk().querySelector('[data-offer="10-4"] button').getAttribute('aria-label') === 'Rent from Ridgeline 10-4' && mk().querySelector('[role="radiogroup"][aria-label="Market"]'));
 const pc = host().querySelector('.grid3 > section');
-check('the Power card: `16.9 of 18.4 kW`, draw 92%, `1.5 kW free`, Capacity 18.4 kW · Allocated out 0 kW',
+check('the Power card: `16.9 of 18.4 kW`, draw 92%, `1.5 kW free`, Capacity 18.4 kW · Allocated out 2 kW (the grid load, not an offer)',
   words(pc.querySelector('.rowx')) === '16.9 of 18.4 kW' && [...pc.querySelectorAll('.meter .lab span')].map(words).join('|') === 'draw|92%' && words(pc.querySelector('.pill.warn')) === '1.5 kW free'
-    && [...pc.querySelectorAll('dl.kv > *')].map(words).join('|') === 'Capacity|18.4 kW|Allocated out|0 kW', [...pc.querySelectorAll('dl.kv > *')].map(words).join('|'));
+    && [...pc.querySelectorAll('dl.kv > *')].map(words).join('|') === 'Capacity|18.4 kW|Allocated out|2 kW', [...pc.querySelectorAll('dl.kv > *')].map(words).join('|'));
 mk().querySelector('[data-offer="10-4"] button').click();
 await until(() => host().querySelector('.pw-tk section[data-ticket="rent"] [data-plan]'), 5000);
 tk = host().querySelector('.pw-tk section[data-ticket="rent"]');
@@ -483,6 +483,17 @@ check('Ticket.open(feed) from a substation Dossier draws the same Feed Ticket', 
 w.Ticket.current && w.Ticket.current.close('cancel');
 check('the verb table makes the Power acts live (StructsVerbs.LIVE)', ['infuse', 'rent', 'sell', 'withdraw', 'feed'].every((k) => w.StructsVerbs.live(k)) && ['infuse', 'rent', 'sell', 'withdraw_offer', 'feed', 'withdraw'].every((k) => w.Ticket.handles(k)));
 check('no page errors (Needs you)', errors.length === 0, errors.join(' | '));
+dom.window.close();
+
+// An energy card without `load_mw`: no Allocated out row (never a made-up 0).
+console.log('— no load_mw');
+dom = await load('?fixture=power&noload=1#/power');
+w = dom.window; d = w.document;
+await until(() => host() && host().querySelector('.grid3 > section dl.kv'), 20000);
+{
+  const kv = [...host().querySelector('.grid3 > section').querySelectorAll('dl.kv > *')].map(words).join('|');
+  check('no load_mw: the Power card draws Capacity alone, no Allocated out row', kv === 'Capacity|18.4 kW', kv);
+}
 dom.window.close();
 
 // Escaping: a hostile provider name and guild name reach the page as text.

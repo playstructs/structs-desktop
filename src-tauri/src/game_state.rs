@@ -32,7 +32,31 @@ pub struct GameStateSync {
     pub struct_types: HashMap<String, StructTypeInfo>,
 }
 
+/// Milliwatts per watt. The chain counts power in MILLIWATTS; the webapp's
+/// player and struct-type figures (`load`, `structs_load`, `capacity`,
+/// `connection_capacity`, `passive_draw`) are divided by its ENERGY precision
+/// (1000) into WATTS before the game window pushes them here.
+pub const MW_PER_W: f64 = 1000.0;
+
 impl GameStateSync {
+    /// Bring the webapp's WATT figures to the chain's MILLIWATTS, once, at the
+    /// boundary. Every Rust reader — the ops board, the dashboard, the power
+    /// guards, the Needs-you sizing, the unit ladder in `format_power` — reads
+    /// these fields as milliwatts, like every other power number in the app.
+    /// Stored as watts, the board printed the primary's 141.0 MW as
+    /// "141.01KW", and draw guards compared watts against milliwatt headroom.
+    pub fn into_milliwatts(mut self) -> Self {
+        let up = |v: Option<f64>| v.map(|w| (w * MW_PER_W).round());
+        self.load = up(self.load);
+        self.structs_load = up(self.structs_load);
+        self.capacity = up(self.capacity);
+        self.capacity_secondary = up(self.capacity_secondary);
+        for t in self.struct_types.values_mut() {
+            t.passive_draw = up(t.passive_draw);
+        }
+        self
+    }
+
     /// Total load = load (allocated out) + structs_load (struct consumption)
     pub fn total_load(&self) -> f64 {
         self.load.unwrap_or(0.0) + self.structs_load.unwrap_or(0.0)
@@ -353,6 +377,8 @@ pub async fn sync_game_state(
     // Used by the Tier-1/2 autonomous threat responder below (notify / prompt / tx).
     app_handle: tauri::AppHandle,
 ) -> Result<(), String> {
+    // Watts from the webapp, milliwatts from here on (see `into_milliwatts`).
+    let state = state.into_milliwatts();
     // Liveness heartbeat for the watchdog — a stalled sync starves every loop.
     crate::mcp::watchdog::note_sync_ran();
     if !SYNC_LOGGED.swap(true, std::sync::atomic::Ordering::Relaxed) {
@@ -786,5 +812,36 @@ mod head_tests {
         assert_eq!(GAME_STATE.read().unwrap().current_block_height, target, "a zero (no height) is ignored");
         // Put the head back: other tests judge ripeness against it.
         GAME_STATE.write().unwrap().current_block_height = before;
+    }
+
+    /// The primary 1-194 live: the webapp pushed watts (load 141,001,002 W,
+    /// capacity 166,940,968 W with a 7,380 W connection share); the board must
+    /// read megawatts, not "141.01KW/166.95KW".
+    #[test]
+    fn webapp_watts_become_milliwatts_at_the_boundary() {
+        use crate::mcp::tools::format::format_power;
+        let mut types = HashMap::new();
+        types.insert(
+            "14".to_string(),
+            StructTypeInfo { id: 14, name: "Ore Extractor".into(), passive_draw: Some(500.0), ..Default::default() },
+        );
+        let gs = GameStateSync {
+            load: Some(140_994_472.0),
+            structs_load: Some(6_530.0),
+            capacity: Some(166_940_968.0),
+            capacity_secondary: Some(7_380.0),
+            struct_types: types,
+            ..Default::default()
+        }
+        .into_milliwatts();
+        assert_eq!(gs.load, Some(140_994_472_000.0));
+        assert_eq!(gs.total_load(), 141_001_002_000.0);
+        assert_eq!(format_power(gs.total_load()), "141MW");
+        assert_eq!(format_power(gs.total_capacity()), "166.95MW");
+        assert_eq!(format_power(gs.structs_load.unwrap()), "6.53KW");
+        assert_eq!(gs.struct_types["14"].passive_draw, Some(500_000.0), "500 W extractor draw");
+        assert_eq!(format_power(500_000.0), "0.5KW");
+        // Absent stays absent — never a zero.
+        assert_eq!(GameStateSync::default().into_milliwatts().load, None);
     }
 }

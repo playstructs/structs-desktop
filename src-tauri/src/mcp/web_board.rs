@@ -219,7 +219,7 @@ async fn board_index(State(st): State<WebState>, uri: Uri) -> Response {
         return (
             StatusCode::FOUND,
             [
-                (header::LOCATION, "/board/".to_string()),
+                (header::LOCATION, board_location(uri.query().unwrap_or(""))),
                 (
                     header::SET_COOKIE,
                     format!("{BOARD_COOKIE}={token}; HttpOnly; SameSite=Strict; Path=/board"),
@@ -229,6 +229,21 @@ async fn board_index(State(st): State<WebState>, uri: Uri) -> Response {
             .into_response();
     }
     serve_asset(&st, "board.html")
+}
+
+/// Where the token swap lands: `/board/` with every query parameter except
+/// the token, in order. Only the token leaves the address bar — a page
+/// switch like `command_layer=1` rides through.
+fn board_location(query: &str) -> String {
+    let rest: Vec<&str> = query
+        .split('&')
+        .filter(|p| !p.is_empty() && p.split('=').next() != Some("token"))
+        .collect();
+    if rest.is_empty() {
+        "/board/".to_string()
+    } else {
+        format!("/board/?{}", rest.join("&"))
+    }
 }
 
 /// Embedded frontend assets via the Tauri asset resolver (same bytes the
@@ -421,7 +436,6 @@ const WEB_REFUSED: &[(&str, &str)] = &[
     ("open_terminal_card_new", "Card windows open on the machine running Structs, not in this browser."),
     ("simulator_open", "The Battle Simulator window opens on the machine running Structs, not in this browser."),
     ("export_log_bundle", "The log bundle is written to the disk of the machine running Structs. Export it there."),
-    ("terminal_deck_migrate", "Decks are migrated by the app on the machine running Structs."),
 ];
 
 /// The refusal for `command` over the web, if it has one.
@@ -430,6 +444,12 @@ fn web_refusal(command: &str) -> Option<String> {
         return Some((*why).to_string());
     }
     None
+}
+
+/// `terminal_deck_migrate` over the web: the shape of the command's result
+/// when there is nothing to migrate (no workspace titled, no window moved).
+fn deck_migrate_web() -> Value {
+    json!({ "titled": [], "windows": [] })
 }
 
 /// `ticket_acts::mcp_ticket_sign` past its window gate: War's acts sign in
@@ -1499,6 +1519,12 @@ async fn board_invoke(
             Some(t) => from_result(crate::mcp::terminal::terminal_scout(t).await),
             None => err_json("target required".into()),
         },
+        // Every Command page calls these at load. A browser has no Tauri
+        // window to register listeners for, and no host windows to turn into
+        // deck windows: answer each with its command's own no-op shape, so a
+        // page load is not an error. Never moves a window on the host.
+        "events_listening" => ok_json(Value::Null),
+        "terminal_deck_migrate" => ok_json(deck_migrate_web()),
         other => (
             StatusCode::NOT_FOUND,
             Json(json!({ "error": format!("unknown command '{other}'") })),
@@ -1531,7 +1557,7 @@ mod route_tests {
         "mcp_replicate_status",
         "mcp_deck_shares", "mcp_deck_import", "mcp_deck_share", "mcp_deck_revoke", "mcp_seat_status",
         "matrix_ping_rooms", "matrix_ping_post", "matrix_ping_redact", "matrix_acting_as",
-        "mcp_notify_routes", "check_for_update",
+        "mcp_notify_routes", "check_for_update", "events_listening", "terminal_deck_migrate",
         "crew_links", "crew_ledger", "crew_work_config", "crew_work_set",
         "terminal_guild_members", "terminal_scout",
         "mcp_board_prices_set", "mcp_notify_route_set", "mcp_seat_hold",
@@ -1541,12 +1567,11 @@ mod route_tests {
 
     /// Called by a board page, registered, and still unrouted. These predate
     /// the Command layer; none is called by a Command panel. A name leaves
-    /// this list when it is routed or refused. `events_listening` and the two
-    /// Raid View watch calls answer "unknown command" by design (no Tauri
-    /// window over the web).
+    /// this list when it is routed or refused. The two Raid View watch calls
+    /// answer "unknown command" by design (no Tauri window over the web).
     const LEGACY_UNROUTED: &[&str] = &[
         "companion_toggle", "crew_list", "crew_pay_anyone", "crew_save", "crew_settle", "crew_stop",
-        "crew_threshold_set", "events_listening", "log_ui_events", "matrix_agreement_open",
+        "crew_threshold_set", "log_ui_events", "matrix_agreement_open",
         "matrix_open_as", "matrix_open_transfer", "matrix_open_url", "matrix_share",
         "matrix_work_offer", "matrix_work_params", "mcp_action", "mcp_players",
         "mcp_raid_view_unwatch", "mcp_raid_view_watch", "mirror_card_query", "open_stream_window",
@@ -1662,6 +1687,30 @@ mod route_tests {
         }
         assert!(web_refusal("mcp_board_html").is_none());
         assert!(web_refusal("no_such_command").is_none());
+    }
+
+    /// The token swap scrubs the token and nothing else: the live walk lost
+    /// `command_layer=1` on the way to `/board/`.
+    #[test]
+    fn the_token_swap_keeps_every_other_parameter() {
+        assert_eq!(board_location("token=abc&command_layer=1"), "/board/?command_layer=1");
+        assert_eq!(board_location("command_layer=1&token=abc&view=fleet"), "/board/?command_layer=1&view=fleet");
+        assert_eq!(board_location("token=abc"), "/board/");
+        assert_eq!(board_location(""), "/board/");
+        assert_eq!(board_location("tokens=x&token=abc"), "/board/?tokens=x");
+    }
+
+    /// Both page-load calls answer 200 with their command's no-op shape; the
+    /// deck migration's matches `terminal_deck_migrate` with nothing moved.
+    #[test]
+    fn page_load_calls_answer_benignly() {
+        assert!(web_refusal("events_listening").is_none());
+        assert!(web_refusal("terminal_deck_migrate").is_none());
+        let v = deck_migrate_web();
+        assert_eq!(v["titled"], json!([]));
+        assert_eq!(v["windows"], json!([]));
+        let arms = arms();
+        assert!(arms.contains("events_listening") && arms.contains("terminal_deck_migrate"));
     }
 
     #[test]

@@ -476,6 +476,9 @@ pub async fn terminal_energy(fresh: Option<bool>) -> Result<Value, String> {
         "state": state,
         "own_mw": own, "shared_mw": shared, "rented_mw": rented,
         "supply_mw": supply, "draw_mw": draw, "headroom_mw": headroom,
+        // Power this player allocates OUT (the chain's `load`; `draw_mw`
+        // already counts it beside the structs' draw).
+        "load_mw": load,
         "build_mw": build, "unit": unit, "unit_mw": unit_mw, "replicants": replicants,
         "room": room, "spare_mw": spare,
         "wallet_g": wallet_g, "address": address, "player_id": pid,

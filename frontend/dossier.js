@@ -140,12 +140,12 @@
     ctxAt = Date.now();
     ctxP = read('mcp_roster').then(function (snap) {
       var rows = (snap && snap.rows) || [];
-      var me = rows.filter(function (r) { return r && r.role === 'primary'; })[0] || null;
+      var me = window.StructsRef.primary(rows);
       var reps = {};
       var names = {};
       rows.forEach(function (r) {
         if (!r || !r.player_id) return;
-        names[r.player_id] = r.name;
+        names[r.player_id] = window.StructsRef.playerName(r) || r.name;
         if (r !== me) reps[r.player_id] = r;
       });
       var meId = me ? str(me.player_id) : null;

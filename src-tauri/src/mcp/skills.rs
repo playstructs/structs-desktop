@@ -98,7 +98,7 @@ fn struct_types_md() -> Option<String> {
             primary,
             secondary,
             t.build_difficulty,
-            t.passive_draw.map(|p| format!("{p:.0}")).unwrap_or_else(|| "—".into()),
+            t.passive_draw.map(crate::mcp::tools::format::format_power).unwrap_or_else(|| "—".into()),
         ));
     }
     Some(out)

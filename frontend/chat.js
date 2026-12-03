@@ -1456,8 +1456,11 @@
     var fill = function (rows) {
       menu.textContent = '';
       var me = myIdent();
-      var prim = rows.filter(function (r) { return r.role === 'primary'; });
+      // The one primary (a stale second primary row is not an identity).
+      var one = window.StructsRef.primary(rows);
+      var prim = one ? [one] : [];
       var reps = rows.filter(function (r) { return r.role !== 'primary'; });
+      var nameOf = function (r) { return window.StructsRef.playerName(r) || String(r.player_id); };
       var item = function (r, isPrimary) {
         var it = el('a', 'chat-ref-menu-item');
         it.href = 'javascript:void(0)';
@@ -1465,11 +1468,11 @@
         var on = me && String(r.player_id) === me.id;
         it.setAttribute('aria-checked', on ? 'true' : 'false');
         it.setAttribute('data-player', String(r.player_id));
-        it.appendChild(el('span', 'sui-text-label-block', String(r.name || r.player_id) + ' · ' + String(r.player_id) + (on ? ' ✓' : '')));
+        it.appendChild(el('span', 'sui-text-label-block', nameOf(r) + ' · ' + String(r.player_id) + (on ? ' ✓' : '')));
         it.addEventListener('click', function (e) {
           e.preventDefault(); e.stopPropagation();
           if (menu.parentNode) menu.parentNode.removeChild(menu);
-          switchTo({ id: String(r.player_id), name: String(r.name || r.player_id), primary: isPrimary }, e.altKey);
+          switchTo({ id: String(r.player_id), name: nameOf(r), primary: isPrimary }, e.altKey);
         });
         return it;
       };

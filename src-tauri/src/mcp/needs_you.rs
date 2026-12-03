@@ -437,9 +437,53 @@ pub struct DarkSub {
     /// The share every dark member needs (the largest gap's).
     pub need_mw: f64,
     pub connections: u64,
+    /// How many of the dark are OURS: the primary or a registered virtual
+    /// player (the replicants are counted here too, the primary only here).
+    pub dark_ours: usize,
     /// Follow-up: the sized Feed (DESIGN §3a), when one was read for this
-    /// substation as it is now: (plan words, args, substation name).
+    /// substation as it is now AND `feed_signs_in_place` allows it:
+    /// (plan words, args, substation name).
     pub sized: Option<(String, Value, String)>,
+}
+
+/// Milliwatts per kilowatt (the sized Feed's sources carry `kw`).
+const MW_PER_KW: f64 = 1_000_000.0;
+
+/// The dark row's sign-in-place rule (owner-approved).
+///
+/// A dark substation always gets its row. It carries the SIZED Feed — the
+/// plan ⌘↵ signs in place — only when both hold:
+///
+/// (a) at least one dark player on it is ours (the primary or a registered
+///     virtual player): we do not spend our own power, one keystroke from
+///     the Needs-you list, to bring back somebody else;
+/// (b) what the sized Feed takes from the primary is at most HALF of the
+///     primary's free power (capacity − load − structsLoad, milliwatts).
+///
+/// Otherwise the row carries no sized plan and opening it opens the Feed
+/// Ticket unsized, where the sources are chosen by hand. Live, before this
+/// rule: `Feed 4-1 +16319.4 kW · from you` — ~58% of the primary's free
+/// power into a 5,077-connection guild substation for one player not on our
+/// roster. Pure.
+pub fn feed_signs_in_place(dark_ours: usize, from_primary_mw: f64, primary_free_mw: f64) -> bool {
+    dark_ours > 0 && from_primary_mw <= primary_free_mw.max(0.0) / 2.0
+}
+
+/// What a sized Feed's `sources` take from `player`, in milliwatts. Pure.
+pub fn sized_from_mw(args: &Value, player: &str) -> f64 {
+    args.get("sources")
+        .and_then(|v| v.as_array())
+        .map(|a| {
+            a.iter()
+                .filter(|s| s.get("from").and_then(|f| f.as_str()) == Some(player))
+                .map(|s| {
+                    s.get("kw").and_then(|k| k.as_f64()).map(|k| k * MW_PER_KW)
+                        .or_else(|| s.get("mw").and_then(|m| m.as_f64()))
+                        .unwrap_or(0.0)
+                })
+                .sum()
+        })
+        .unwrap_or(0.0)
 }
 
 pub fn dark_rows(subs: &[DarkSub]) -> Vec<NeedRow> {
@@ -644,11 +688,12 @@ fn dark_subs() -> Vec<DarkSub> {
     if team.is_empty() {
         return Vec::new();
     }
+    let primary = crate::game_state::GAME_STATE.read().ok().and_then(|g| g.player_id.clone()).unwrap_or_default();
     let i_cap = crate::mcp::perception::GRID_ATTRS.iter().position(|n| *n == "connectionCapacity");
     let i_cnt = crate::mcp::perception::GRID_ATTRS.iter().position(|n| *n == "connectionCount");
     // Names and roles are read OUTSIDE the snapshot's lock: `name_of` takes
     // that lock itself, and a nested read can deadlock behind a waiting writer.
-    let raw: Vec<(String, f64, u64, Vec<(String, f64)>)> = crate::mcp::perception::with_snapshot(|s| {
+    let (raw, primary_free_mw): (Vec<(String, f64, u64, Vec<(String, f64)>)>, f64) = crate::mcp::perception::with_snapshot(|s| {
         let sub_of = |pid: &str| -> Option<String> {
             s.player_row(pid)
                 .and_then(|r| r.get("substationId").or_else(|| r.get("substation_id")))
@@ -675,7 +720,14 @@ fn dark_subs() -> Vec<DarkSub> {
             }
             out.push((sub, share, count, dark));
         }
-        out
+        // The primary's free power, from the same read (milliwatts). Unread
+        // is none free: only a Feed that takes nothing from it may sign.
+        let ga = |k: &str| s.grid_attr(&primary, k).map(|v| v as f64);
+        let free = match (ga("capacity"), ga("load"), ga("structsLoad")) {
+            (Some(c), l, sl) if !primary.is_empty() => c - l.unwrap_or(0.0) - sl.unwrap_or(0.0),
+            _ => 0.0,
+        };
+        (out, free)
     })
     .unwrap_or_default();
     raw.into_iter()
@@ -683,14 +735,19 @@ fn dark_subs() -> Vec<DarkSub> {
             let mut d = DarkSub { id, share_mw, connections, ..Default::default() };
             for (pid, need) in dark {
                 d.need_mw = d.need_mw.max(need);
-                if team.iter().any(|t| *t == pid) && crate::mcp::virtual_players::role_of(&pid).is_some() {
+                let ours = team.iter().any(|t| *t == pid);
+                if ours {
+                    d.dark_ours += 1;
+                }
+                if ours && crate::mcp::virtual_players::role_of(&pid).is_some() {
                     d.dark_replicants += 1;
                 } else {
                     d.dark_named.push(name_of(&pid));
                 }
             }
             d.dark_named.sort();
-            d.sized = sized_for(&d);   // Follow-up
+            d.sized = sized_for(&d)   // Follow-up
+                .filter(|z| feed_signs_in_place(d.dark_ours, sized_from_mw(&z.1, &primary), primary_free_mw));
             d
         })
         .collect()
@@ -719,7 +776,9 @@ fn sized_for(d: &DarkSub) -> Option<(String, Value, String)> {
 }
 
 async fn refresh_sized() {
-    let subs: Vec<DarkSub> = dark_subs().into_iter().filter(|s| !s.dark_named.is_empty() || s.dark_replicants > 0).collect();
+    // Only where one of ours is dark: no other row may carry a size
+    // (`feed_signs_in_place`), so sizing it would spend two chain reads.
+    let subs: Vec<DarkSub> = dark_subs().into_iter().filter(|s| s.dark_ours > 0).collect();
     let now = now_millis();
     let due: Vec<DarkSub> = {
         let Ok(mut m) = SIZED.lock() else { return };
@@ -1083,6 +1142,7 @@ mod tests {
             dark_replicants: 4,
             need_mw: 1_800_000.0,
             connections: 24,
+            dark_ours: 4,
             sized: None,
         };
         let r = &dark_rows(&[s.clone()])[0];
@@ -1109,6 +1169,34 @@ mod tests {
         assert_ne!(sized_print(&s), sized_print(&moved));
         let lit = DarkSub { dark_named: vec![], dark_replicants: 0, ..s };
         assert!(dark_rows(&[lit]).is_empty());
+    }
+
+    /// (a) one of the dark must be ours. Live: 1-4384, not on our roster,
+    /// was the only dark player on 4-1.
+    #[test]
+    fn a_sized_feed_needs_one_of_ours_dark() {
+        assert!(!feed_signs_in_place(0, 0.0, 27_900_000_000.0));
+        assert!(feed_signs_in_place(1, 0.0, 27_900_000_000.0));
+    }
+
+    /// (b) the Feed may take at most half the primary's free power. Live:
+    /// 16,319.4 kW of ~27.9 MW free (58%) — refused; half is the limit.
+    #[test]
+    fn a_sized_feed_takes_at_most_half_the_primarys_free_power() {
+        let free = 27_900_000_000.0;
+        let live = json!({ "sources": [{ "from": "1-194", "kw": 16_319.4 }] });
+        let from = sized_from_mw(&live, "1-194");
+        assert!((from - 16_319_400_000.0).abs() < 1.0);
+        assert!(!feed_signs_in_place(1, from, free));
+        assert!(feed_signs_in_place(1, free / 2.0, free));
+        assert!(!feed_signs_in_place(1, free / 2.0 + 1.0, free));
+        // Another source's power is not the primary's.
+        let other = json!({ "sources": [{ "from": "4-9", "kw": 16_319.4 }, { "from": "1-194", "kw": 1.0 }] });
+        assert_eq!(sized_from_mw(&other, "1-194"), 1_000_000.0);
+        // Unknown free power: only a Feed that takes nothing from the primary.
+        assert!(feed_signs_in_place(1, 0.0, 0.0));
+        assert!(!feed_signs_in_place(1, 1.0, 0.0));
+        assert!(!feed_signs_in_place(1, 1.0, -5.0));
     }
 
     #[test]

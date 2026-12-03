@@ -154,8 +154,8 @@
       var X = L.cluster || {};
       var links = L.links || [];
       var names = {};
-      (ro.rows || []).forEach(function (x) { if (x && x.player_id) names[x.player_id] = x.name || x.player_id; });
-      var meRow = (ro.rows || []).filter(function (x) { return x && x.role === 'primary'; })[0];
+      (ro.rows || []).forEach(function (x) { if (x && x.player_id) names[x.player_id] = window.StructsRef.playerName(x) || x.player_id; });
+      var meRow = window.StructsRef.primary(ro.rows);
       var g = links.filter(function (l) { return l.kind === 'guild'; })[0];
       var friend = links.filter(function (l) { return l.kind === 'player' && l.working; })[0];
       var gid = str(L.guild_id || (g && g.subject));

@@ -90,9 +90,13 @@
   function str(v) { return v == null ? '' : String(v); }
   function num(v) { if (v == null || v === '') return null; var n = Number(v); return isFinite(n) ? n : null; }
   function commas(n) { return Math.round(Math.abs(Number(n))).toLocaleString('en-US'); }
-  function signed(n) { return (n < 0 ? MINUS : '') + commas(n); }
-  /* Net and Expected words: `~2,220` above zero, `−20` below (§8c Targets). */
-  function approx(n) { return n < 0 ? MINUS + commas(n) : '~' + commas(n); }
+  /* The whole number drawn: -0, and anything that rounds to 0, is 0 (never "−0"). */
+  function whole(n) { var r = Math.round(Number(n)); return r === 0 || !isFinite(r) ? 0 : r; }
+  function signed(n) { var r = whole(n); return (r < 0 ? MINUS : '') + commas(r); }
+  /* Net and Expected words: `~2,220` above zero, `−20` below, `0` at zero (§8c Targets). */
+  function approx(n) { var r = whole(n); return r < 0 ? MINUS + commas(r) : r === 0 ? '0' : '~' + commas(r); }
+  /* A loss: `−120`, or `0` when it rounds to nothing. */
+  function loss(n) { var r = whole(Math.abs(Number(n))); return r ? MINUS + commas(r) : '0'; }
   function idSpan(id) { return el('span', 'id', str(id)); }
   function cur(u) { return el('span', 'cur', u); }
   function val(parts, cls) { return put(el('span', 'val' + (cls ? ' ' + cls : '')), parts); }
@@ -259,7 +263,7 @@
       var per = Math.max(1, Math.round((num(l.count) || 1) / Math.max(1, num(l.in))));
       var type = str(l.type || 'hull');
       out.push(per + ' ' + type + (per === 1 ? '' : 's') + SEP, val(num(l.in) + ' of ' + (num(sim.of) || RUNS)));
-      if (num(l.alpha) != null) { out.push(SEP); out.push(val([MINUS + commas(l.alpha) + ' ', cur('α')])); }
+      if (num(l.alpha) != null) { out.push(SEP); out.push(val([loss(l.alpha) + ' ', cur('α')])); }
     });
     return out;
   }
@@ -280,11 +284,11 @@
     snaps: {}, fleetSnaps: {}, raidSel: null, readAt: 0, busy: false, tk: null,
   };
 
-  function primary() { return ((W.roster && W.roster.rows) || []).filter(function (r) { return r.role === 'primary'; })[0] || null; }
+  function primary() { return window.StructsRef.primary((W.roster && W.roster.rows) || []); }
   function rosterRow(id) { return ((W.roster && W.roster.rows) || []).filter(function (r) { return str(r.player_id) === str(id); })[0] || null; }
   function nameOf(id) {
     var r = rosterRow(id);
-    if (r) return str(r.name || r.chain_name || id);
+    if (r) return window.StructsRef.playerName(r) || str(id);
     var t = (((W.targets && W.targets.rows) || []).filter(function (x) { return str(x.player) === str(id); })[0]);
     return t && t.name ? str(t.name) : str(id);
   }
@@ -1626,6 +1630,7 @@
     posture: posture,
     readout: readout,
     gateOf: gateOf,
+    nums: { signed: signed, approx: approx, loss: loss },   // the Net / Loss words (tests read them)
     state: W,
     _reset: function () { W.sims = {}; W.snaps = {}; W.fleetSnaps = {}; W.readAt = 0; W.checked = {}; W.page = 0; W.show = 'all'; W.reach = undefined; },
   };

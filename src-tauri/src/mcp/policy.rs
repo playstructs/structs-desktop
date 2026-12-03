@@ -224,8 +224,8 @@ impl PolicyEngine {
                                 "Power utilization crossed {}% — now at {:.0}% ({}/{})",
                                 threshold,
                                 utilization,
-                                current.load,
-                                current.capacity
+                                crate::mcp::tools::format::format_power(current.load),
+                                crate::mcp::tools::format::format_power(current.capacity)
                             ),
                             timestamp: now,
                         });

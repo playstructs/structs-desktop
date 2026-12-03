@@ -402,10 +402,8 @@ pub fn snapshot_json() -> Value {
         let st = ROSTER.read().unwrap_or_else(|e| e.into_inner());
         (st.rows.values().cloned().collect::<Vec<_>>(), st.refreshed_at_ms)
     };
-    rows.sort_by_key(|r| match r.index {
-        None => 0u64,
-        Some(i) => 1 + i as u64,
-    });
+    let primary = crate::game_state::GAME_STATE.read().ok().and_then(|g| g.player_id.clone());
+    sort_roster(&mut rows, primary.as_deref());
     let current_block = chain_height();
     // Phase 4: each replicant row carries its behaviour (`profile`, a custom
     // behaviour id or a built-in), so Armada shows it after a reload.
@@ -487,9 +485,85 @@ pub fn refreshed_at_ms() -> f64 {
         .refreshed_at_ms
 }
 
-fn upsert(row: RosterRow) {
+/// Roster order: the signed-in primary first, then any other row without an
+/// HD index, then virtual players by index; the player id breaks every tie,
+/// so two refreshes never draw the same rows in a different order.
+fn sort_roster(rows: &mut [RosterRow], primary: Option<&str>) {
+    rows.sort_by(|a, b| {
+        let key = |r: &RosterRow| (Some(r.player_id.as_str()) != primary, r.index.map_or(0u64, |i| 1 + i as u64));
+        key(a).cmp(&key(b)).then_with(|| a.player_id.cmp(&b.player_id))
+    });
+}
+
+/// The primary's row is NAMED, never labelled with its role: "primary" is the
+/// `role`. The game window's own name wins when it has one; otherwise the
+/// name the chain carries, then the name an earlier sweep found, then the id.
+fn primary_name(chain_name: Option<&str>, prior: Option<&str>, player_id: &str) -> String {
+    let named = |n: Option<&str>| n.map(str::trim).filter(|n| !n.is_empty() && *n != "primary").map(String::from);
+    named(chain_name).or_else(|| named(prior)).unwrap_or_else(|| player_id.to_string())
+}
+
+fn upsert(mut row: RosterRow) {
     let mut st = ROSTER.write().unwrap_or_else(|e| e.into_inner());
+    if row.index.is_none() && row.name.trim().is_empty() {
+        let prior = st.rows.get(&row.player_id).map(|r| r.name.clone());
+        row.name = primary_name(row.chain_name.as_deref(), prior.as_deref(), &row.player_id);
+    }
     st.rows.insert(row.player_id.clone(), row);
+}
+
+/// Which cached rows belong to nobody on this roster any more.
+///
+/// The roster is the signed-in primary plus its registered virtual players;
+/// rows are only ever upserted, and the cache is persisted, so an identity
+/// that left (an old account, a tutorial trainee, a deleted virtual player)
+/// would otherwise stay on the roster forever.
+///
+/// Rule: nothing is pruned until the primary is known (signed out, every row
+/// stays). Once it is, a row without an HD index that is not the primary is
+/// stale. A virtual-player row is stale only against a TRUSTED registry
+/// (`registered` is `Some`): one read for this primary, non-empty and
+/// readable — an empty or failed registry read never empties the roster.
+fn stale_row_ids<'a>(
+    rows: impl IntoIterator<Item = (&'a str, Option<u32>)>,
+    primary: Option<&str>,
+    registered: Option<&std::collections::HashSet<String>>,
+) -> Vec<String> {
+    let Some(primary) = primary.map(str::trim).filter(|p| !p.is_empty()) else {
+        return Vec::new();
+    };
+    rows.into_iter()
+        .filter(|(pid, index)| {
+            *pid != primary
+                && match index {
+                    None => true,
+                    Some(_) => registered.is_some_and(|set| !set.contains(*pid)),
+                }
+        })
+        .map(|(pid, _)| pid.to_string())
+        .collect()
+}
+
+/// Drop the rows `stale_row_ids` names. Called after every sweep.
+fn prune_departed() {
+    let primary = crate::game_state::GAME_STATE.read().ok().and_then(|g| g.player_id.clone());
+    let registered: Option<std::collections::HashSet<String>> = {
+        let reg = virtual_players::REGISTRY.read().unwrap_or_else(|e| e.into_inner());
+        let trusted = primary.is_some()
+            && reg.owner == primary
+            && !reg.players.is_empty()
+            && reg.write_refused().is_none();
+        trusted.then(|| reg.players.iter().filter_map(|p| p.player_id.clone()).collect())
+    };
+    let mut st = ROSTER.write().unwrap_or_else(|e| e.into_inner());
+    let gone = stale_row_ids(
+        st.rows.values().map(|r| (r.player_id.as_str(), r.index)),
+        primary.as_deref(),
+        registered.as_ref(),
+    );
+    for pid in &gone {
+        st.rows.remove(pid);
+    }
 }
 
 /// Kick a background roster sweep unless one is running or the snapshot is
@@ -881,6 +955,7 @@ fn bulk_apply(
 async fn run_sweep(app: &tauri::AppHandle) {
     ensure_restored();
     run_sweep_inner(app).await;
+    prune_departed();
     persist_roster();
 }
 
@@ -892,7 +967,9 @@ async fn run_sweep_inner(app: &tauri::AppHandle) {
     {
         let gs = crate::game_state::GAME_STATE.read().unwrap_or_else(|e| e.into_inner());
         if let Some(pid) = gs.player_id.clone().filter(|s| !s.is_empty()) {
-            let name = gs.player_name.clone().unwrap_or_else(|| "primary".into());
+            // Empty when the game window has no name for it: `upsert` then
+            // names the row from the chain (`primary_name`), never "primary".
+            let name = gs.player_name.clone().filter(|n| !n.trim().is_empty()).unwrap_or_default();
             targets.push((pid, None, name, "primary".into()));
         }
     }
@@ -1128,6 +1205,67 @@ pub fn ensure_background_refresh(app: tauri::AppHandle) {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    fn bare(pid: &str, index: Option<u32>) -> RosterRow {
+        RosterRow {
+            index,
+            player_id: pid.into(),
+            name: String::new(),
+            role: role_str(None, index).into(),
+            planet_id: None,
+            fleet_id: None,
+            alpha_ualpha: 0.0,
+            ore: 0.0,
+            load: 0.0,
+            capacity: 0.0,
+            structs_load: 0.0,
+            charge: 0,
+            last_action_block: 0,
+            fetched_at_ms: 0.0,
+            pfp_attrs: None,
+            chain_name: None,
+            planet_ore: None,
+            mine_eta_s: None,
+            refine_eta_s: None,
+            err: None,
+        }
+    }
+
+    /// Live: a 40-day-old "Trainee" 1-90001 primary row outlived its account
+    /// and sorted ahead of the real primary 1-194.
+    #[test]
+    fn a_departed_primary_row_is_pruned_once_the_primary_is_known() {
+        let rows = [("1-90001", None), ("1-194", None), ("1-271", Some(1)), ("1-999", Some(7))];
+        let reg: std::collections::HashSet<String> = ["1-271".to_string()].into();
+        assert_eq!(stale_row_ids(rows, Some("1-194"), Some(&reg)), vec!["1-90001", "1-999"]);
+        // Registry not trusted (empty / unreadable / another account): only
+        // the stray primary-role row goes; virtual-player rows stay.
+        assert_eq!(stale_row_ids(rows, Some("1-194"), None), vec!["1-90001"]);
+        // Signed out: nothing is pruned.
+        assert!(stale_row_ids(rows, None, Some(&reg)).is_empty());
+        assert!(stale_row_ids(rows, Some("  "), Some(&reg)).is_empty());
+    }
+
+    #[test]
+    fn the_live_primary_sorts_first() {
+        let mut rows = vec![bare("1-271", Some(1)), bare("1-194", None), bare("1-90001", None), bare("1-260", Some(0))];
+        sort_roster(&mut rows, Some("1-194"));
+        let ids: Vec<&str> = rows.iter().map(|r| r.player_id.as_str()).collect();
+        assert_eq!(ids, vec!["1-194", "1-90001", "1-260", "1-271"]);
+    }
+
+    /// The primary row is named from the chain ("Marklifer"), never "primary".
+    #[test]
+    fn the_primary_row_is_named_not_labelled() {
+        assert_eq!(primary_name(Some("Marklifer"), Some("primary"), "1-194"), "Marklifer");
+        assert_eq!(primary_name(None, Some("Marklifer"), "1-194"), "Marklifer");
+        assert_eq!(primary_name(Some(" "), Some("primary"), "1-194"), "1-194");
+        let row = RosterRow { chain_name: Some("Marklifer".into()), ..bare("1-194-name-test", None) };
+        upsert(row);
+        let got = get_row("1-194-name-test").unwrap();
+        assert_eq!((got.name.as_str(), got.role.as_str()), ("Marklifer", "primary"));
+        ROSTER.write().unwrap().rows.remove("1-194-name-test");
+    }
 
     /// The snapshot path fills every map the guild bulk read used to, from
     /// the GRASS-fed store: grid values, the player's planet and fleet, the

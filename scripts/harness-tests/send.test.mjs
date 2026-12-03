@@ -206,6 +206,32 @@ await tick(100);
 check('a hostile name is drawn as text (no markup, no script)', !w.__PWN__ && !slot2.querySelector('img[src="x"]') && /<img src=x/.test(words(slot2)));
 dom.window.close();
 
+// ══════════════════════════════════════════════════════════════════════════
+// The live shapes: mcp_inventory's `amount` is BASE units (ualpha, no amount_p),
+// and the roster holds a stale primary row first, the real one named "primary".
+// ══════════════════════════════════════════════════════════════════════════
+console.log('\n— base units and the stale primary row');
+dom = await load('?fixture=guild&stale=1&wallet=192301.039988#/ledger/send', { 'structs.send.recent.1-195': RECENT });
+w = dom.window; d = w.document;
+await until(() => tk() && tk().querySelector('.fld .pick') && /Orrin/.test(words(tk())), 20000);
+{
+  const bal2 = host().querySelector('[data-card="balances"]');
+  const kv2 = [...bal2.querySelectorAll('dt')].map((t) => words(t) + '=' + words(t.nextElementSibling));
+  check('Balances: 192,301,039,988 ualpha reads Alpha 192,301.04 α; 300,000,000 uhydro reads Hydro token 300', kv2.slice(0, 2).join(' | ') === 'Alpha=192,301.04 α | Hydro token=300', kv2.join(' | '));
+  const picks2 = [...tk().querySelectorAll('.fld .pick')];
+  check('From ▾ Vesk · 1-195: the live primary (no err, fresh), named by chain_name, not "primary"', words(picks2[0]) === 'Vesk · 1-195 ▾', words(picks2[0]));
+  check('Acting as Vesk · 1-195, never the stale Trainee · 1-90001', /^Vesk · 1-195$/.test(words(d.getElementById('cmd-as'))), words(d.getElementById('cmd-as')));
+  check('the stale primary row is not a From choice', !/1-90001|Trainee/.test(tk().innerHTML));
+  type(tk().querySelector('input.snd-amt'), '3');
+  await until(() => /Send 3 α to Orrin/.test(words(plan())));
+  check('typed 3: Available 192,301.04 α · After 192,298.04 α', /^Available: 192,301\.04 α \| After: 192,298\.04 α/.test(eff().join(' | ')), eff().join(' | '));
+  key(tk().querySelector('input.snd-amt'), 'Enter', { metaKey: true });
+  await until(() => signs(w).length === 1);
+  check('⌘↵ signs amount 3,000,000 (base units) for 3 α typed, from 1-195', signs(w).length === 1 && signs(w)[0].args.from === '1-195'
+    && JSON.stringify(signs(w)[0].args.to) === JSON.stringify([{ player: '1-311', alpha: 3, amount: 3000000 }]), JSON.stringify(signs(w)));
+}
+dom.window.close();
+
 // ⌘K: the palette routes Send to this Ticket (board.html loads send.js; board-terminal.js's marked route).
 const bh = readFileSync(resolve(repo, 'frontend/board.html'), 'utf8');
 const bt = readFileSync(resolve(repo, 'frontend/board-terminal.js'), 'utf8');

@@ -1118,7 +1118,7 @@ cat > "$FIX" <<'EOF'
       build_mw: 500000, unit: 'struct', unit_mw: 500000, replicants: 0, room: 1, spare_mw: 0, wallet_g: 9, address: 'structs1primary', player_id: '1-194',
       reactor: { id: '3-1', commission: 0.04, ready: true }, substation: { id: '4-9', connections: 5 },
       destinations: [{ key: 'guild', id: '4-1', connections: 2807 }, { key: 'mine', id: '4-9', connections: 5, sharing: { allocation_id: '6-35', power_mw: 2000000 } }],
-      rented_total_mw: 0, rentals: [], selling: null,
+      rented_total_mw: 0, rentals: [], selling: null, load_mw: 2000000,
       offers: [{ id: '10-4', owner: 'Keel Traders', rate_ualpha_per_mw_block: 1, capacity_min: 0, capacity_max: 50000000, duration_min: 0, duration_max: 1000000 }],
       block_secs: 5.3, online_plan: { infuse_g: 0, pause: [] },
       keep: { enabled: false, target_builds: 3, reserve_grams: 5, interval_secs: 300 },
@@ -2760,7 +2760,9 @@ cat > "$FIX" <<'EOF'
     window.StructsClock = { now: function () { return NOW; } };
     var VESK = '1-195', MW = 1e6;
     var H = window.__HARNESS_POWER__ = {
-      block: 2591340, own: 16.9, shared: 1.5, draw: 16.9, wallet: 4820, offered: 0, access: 'open', rate: 1,
+      // alloc: kW allocated out of Vesk's grid to substations (the energy card's
+      // `load_mw`, an offer adds to it); &noload=1 answers without `load_mw`.
+      block: 2591340, own: 16.9, shared: 1.5, draw: 16.9, wallet: 4820, offered: 0, access: 'open', rate: 1, alloc: 2, noLoad: /[?&]noload=1/.test(location.search || ''),
       provider: null, fed: false, darkOnly: false, local: false, noStatus: false, noSign: false, fail: {}, failAt: {},
       signs: [], needs: { guard: true, power: true, join: true, dark: true }, replicants: 412, queue: 3, words: true,
       lines: [],
@@ -2782,7 +2784,7 @@ cat > "$FIX" <<'EOF'
     function kw(x) { return (Math.round(x * 10) / 10).toFixed(1); }
     function al(x) { var r = Math.round(x * 10) / 10; return r % 1 === 0 ? Math.round(r).toLocaleString('en-US') : Math.floor(r).toLocaleString('en-US') + '.' + Math.round((r % 1) * 10); }
     function energy() {
-      return { state: used() >= 90 ? 'tight' : 'ok', player_id: VESK, address: 'structs1vesk', wallet_g: H.wallet,
+      var e = { state: used() >= 90 ? 'tight' : 'ok', player_id: VESK, address: 'structs1vesk', wallet_g: H.wallet,
         own_mw: H.own * MW, shared_mw: H.shared * MW, rented_mw: 0, supply_mw: cap() * MW, draw_mw: H.draw * MW, headroom_mw: (cap() - H.draw) * MW,
         reactor: { id: '3-14', commission: 0.04, ready: true }, substation: { id: '4-7', name: 'North Ring', connections: 24 },
         rentals: [], offers: [
@@ -2791,6 +2793,8 @@ cat > "$FIX" <<'EOF'
         ],
         selling: H.provider ? { provider_id: H.provider, substation_id: '4-201', offered_mw: H.offered * MW, sold_mw: 0, agreements: 0, access: H.access, rate: H.rate } : null,
         keep: { enabled: true, target_builds: 3, reserve_grams: 5, interval_secs: 300 }, block_secs: 5.9 };
+      if (!H.noLoad) e.load_mw = (H.alloc + H.offered) * MW;
+      return e;
     }
     function needs() {
       var rows = [];
@@ -3123,7 +3127,11 @@ cat >> "$FIX" <<'P4G_EOF'
     var VESK = '1-195';
     var EVIL = '<img src=x onerror="window.__PWN__=1">Rogue';
     var hostile = /[?&]hostile=1/.test(qs);
-    var H = window.__HARNESS_P4G__ = { block: 2591340, wallet: 4820, signs: [], calls: [], fail: {}, lines: [] };
+    // &wallet=N: Vesk's Alpha (α); &stale=1: the live roster's shape, a stale
+    // primary row (err, read 40 days ago) FIRST and the real one named by its
+    // role word with the chain's name beside it.
+    var H = window.__HARNESS_P4G__ = { block: 2591340, wallet: Number((/[?&]wallet=([\d.]+)/.exec(qs) || [])[1]) || 4820, signs: [], calls: [], fail: {}, lines: [] };
+    var staleRoster = /[?&]stale=1/.test(qs);
     function emit(name, payload) { if (window.__HARNESS_EMIT__) window.__HARNESS_EMIT__(name, payload); }
     function L(id, h, m, o) { return Object.assign({ id: id, t_ms: at(h, m), severity: 'info' }, o); }
     function line(o) {
@@ -3157,10 +3165,12 @@ cat >> "$FIX" <<'P4G_EOF'
       line({ words: 'sent ' + al(total) + ' to ' + rows.map(function (r) { return nm(r.p); }).join(', '), refs: rows.map(function (r) { return { kind: 'player', id: r.p, label: nm(r.p) }; }) });
       return { ok: true, key: 'send-' + H.block, result: { words: words, block: H.block }, steps: [{ msg: 'send', done: true }], line: H.lines[0] };
     }
+    // mcp_inventory's shape (board_pages.rs): a coin's `amount` is the bank's
+    // BASE units (ualpha), no `amount_p`; the registry names its exponent.
     function inventory() {
       return { player: { player_id: VESK, name: 'Vesk', address: 'structs1vesk' }, assets: [
-        { denom: 'ualpha', amount: Math.floor(H.wallet), amount_p: Math.round(H.wallet * 1e6), sendable: true, display_name: 'Alpha', exponent: 6 },
-        { denom: 'uguild.0-1', amount: 300, amount_p: 300000000, sendable: true, display_name: 'Hydro', exponent: 6, guild_id: '0-1', guild_tag: 'OH' },
+        { denom: 'ualpha', amount: Math.round(H.wallet * 1e6), sendable: true, base_name: 'μg Alpha', display_name: 'Alpha', exponent: 6 },
+        { denom: 'uguild.0-1', amount: 300000000, sendable: true, base_name: 'uhydro', display_name: 'Hydro', exponent: 6, guild_id: '0-1', guild_tag: 'OH' },
         { denom: 'ore', amount: 1240, sendable: false, planet_id: '2-4410' }] };
     }
 
@@ -3286,8 +3296,14 @@ cat >> "$FIX" <<'P4G_EOF'
     function rec(cmd) { return function (a) { H.calls.push({ cmd: cmd, args: JSON.parse(JSON.stringify(a || {})) }); return a; }; }
 
     var S2 = {
-      mcp_roster: function () { return { refreshed_at_ms: NOW, rows: [{ index: null, name: 'Vesk', role: 'primary', player_id: VESK, charge: 5, planet_id: '2-4410', fleet_id: '9-195', guild_id: '0-1', guild_name: 'Orbital Hydro' },
-        { index: 1, name: 'Brask-14', role: 'productive', player_id: '1-4127', charge: 5, guild_id: '0-1' }] }; },
+      mcp_roster: function () {
+        var me = staleRoster
+          ? { index: null, name: 'primary', chain_name: 'Vesk', role: 'primary', player_id: VESK, err: null, fetched_at_ms: NOW - 60000, charge: 5, planet_id: '2-4410', fleet_id: '9-195', guild_id: '0-1', guild_name: 'Orbital Hydro' }
+          : { index: null, name: 'Vesk', role: 'primary', player_id: VESK, charge: 5, planet_id: '2-4410', fleet_id: '9-195', guild_id: '0-1', guild_name: 'Orbital Hydro' };
+        var rows = [me, { index: 1, name: 'Brask-14', role: 'productive', player_id: '1-4127', charge: 5, guild_id: '0-1' }];
+        if (staleRoster) rows.unshift({ index: null, name: 'Trainee', role: 'primary', player_id: '1-90001', err: 'not in guild player list', fetched_at_ms: NOW - 40 * 864e5 });
+        return { refreshed_at_ms: NOW, rows: rows };
+      },
       mcp_inventory: function () { return inventory(); },
       mcp_needs_you: function () { return needs(); },
       mcp_feed_lines: function (a) { var lim = a && a.limit ? Number(a.limit) : 50; return { lines: H.lines.slice(0, lim), left_at_ms: at(22, 40) - 864e5 }; },

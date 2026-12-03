@@ -15,6 +15,8 @@
 //                                       owner share its location, else null
 //   StructsRef.type(structOrType)     → the ONE struct-type table entry {id, name, word, art}
 //   StructsRef.art(structOrType)      → 'img/structs/<slug>/<slug>-struct-base.png' or null
+//   StructsRef.primary(rosterRows)    → THE acting player's mcp_roster row, or null
+//   StructsRef.playerName(rosterRow)  → the words a roster row is shown by ('' when none)
 //
 // ctx (all optional):
 //   me        the acting player's id, or a list of them: their structs say "your"
@@ -224,6 +226,34 @@
     return own;
   }
 
+  // ── Players: the one rule for "who am I" and "what is this row called" ──
+  // mcp_roster can hold more than one row with role 'primary' (a stale one left
+  // by an old account, with `err` set and an old `fetched_at_ms`). The acting
+  // player is the primary row with no error, then the most recently fetched;
+  // the roster's order only breaks a tie. With no primary row: null.
+  function primary(rows) {
+    var best = null, bestOk = false, bestAt = -Infinity;
+    (rows || []).forEach(function (r) {
+      if (!r || r.role !== 'primary') return;
+      var ok = !r.err;
+      var at = Number(r.fetched_at_ms);
+      if (!isFinite(at)) at = -Infinity;
+      if (!best || (ok && !bestOk) || (ok === bestOk && at > bestAt)) { best = r; bestOk = ok; bestAt = at; }
+    });
+    return best;
+  }
+  // A row's `name` can be its role word ("primary") rather than what the
+  // player is called; then the chain's name is the name, and with none the
+  // caller draws the id.
+  function playerName(r) {
+    if (!r) return '';
+    var n = str(r.name).trim();
+    var role = str(r.role).trim().toLowerCase();
+    var isRoleWord = !n || n.toLowerCase() === role || n.toLowerCase() === 'primary';
+    if (!isRoleWord) return n;
+    return str(r.chain_name).trim();
+  }
+
   var ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
   function esc(v) { return str(v).replace(/[&<>"']/g, function (c) { return ESC[c]; }); }
   function html(s, ctx) {
@@ -249,5 +279,7 @@
     sref: sref,
     html: html,
     esc: esc,
+    primary: primary,
+    playerName: playerName,
   };
 })();

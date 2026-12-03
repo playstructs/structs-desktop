@@ -1652,14 +1652,7 @@ fn estimate_blocks_remaining_simple(current_age: u64, difficulty_target: u64, ha
 }
 
 // Shared ladder — see crate::mcp::tools::format.
-use crate::mcp::tools::format::{format_alpha_whole, format_ore};
-
-fn format_power(milliwatts: f64) -> String {
-    let abs = milliwatts.abs();
-    if abs >= 1e6 { format!("{:.1}KW", milliwatts / 1e6) }
-    else if abs >= 1e3 { format!("{:.1}W", milliwatts / 1e3) }
-    else { format!("{:.0}mW", milliwatts) }
-}
+use crate::mcp::tools::format::{format_alpha_whole, format_ore, format_power};
 
 // ─────────────────────────────────────────────────────────────────────────
 // Analytical sub-queries backed by the Guild API.

@@ -187,11 +187,11 @@
       read('mcp_roster'),
     ]).then(function (r) {
       var rows = (r[6] && r[6].rows) || [];
-      var me = rows.filter(function (x) { return x && x.role === 'primary'; })[0] || null;
+      var me = window.StructsRef.primary(rows);
       var lines = ((r[4] && r[4].lines) || []).filter(function (l) { return l && (/^replicate$/i.test(str(l.order)) || /\bborn\b|\bReplicate\b|^fed\b/.test(str(l.words))); })
         .sort(function (a, b) { return (b.t_ms || 0) - (a.t_ms || 0); });
       var raw = { rep: r[0], status: r[1], profiles: r[2], needs: (r[3] && r[3].rows) || [], lines: lines, orders: r[5],
-        player: me ? me.player_id : '', playerName: me ? me.name : '' };
+        player: me ? me.player_id : '', playerName: me ? window.StructsRef.playerName(me) : '' };
       var st = r[1] || {};
       var subId = str((st.substation && st.substation.id) || (typeof (st.limit && st.limit.where) === 'string' ? st.limit.where : '') || (r[0] && r[0].energy && r[0].energy.substation_id) || '');
       var sized = subId && P() ? P().feedSizing(subId) : Promise.resolve(null);

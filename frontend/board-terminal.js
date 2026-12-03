@@ -2433,10 +2433,11 @@
     me.asked = true;
     invoke('mcp_roster').then(function (snap) {
       var rows = (snap && snap.rows) || [];
+      var prim = window.StructsRef.primary(rows);
+      if (prim) me.primary = String(prim.player_id);
       rows.forEach(function (r) {
         if (!r || !r.player_id) return;
-        if (r.role === 'primary') me.primary = String(r.player_id);
-        else me.replicants[String(r.player_id)] = 1;
+        if (r.role !== 'primary') me.replicants[String(r.player_id)] = 1;
         if (r.planet_id) me.planets[String(r.planet_id)] = 1;
       });
       if (then) then();
@@ -3156,7 +3157,7 @@
     };
     var p = id && kindOf(id) === 1 ? home(id) : id ? open(id) : invoke('mcp_roster').then(function (snap) {
       var rows = (snap && snap.rows) || [];
-      var me = rows.filter(function (r) { return r.role === 'primary'; })[0] || rows[0];
+      var me = window.StructsRef.primary(rows) || rows[0];
       var target = me && (me.planet_id || me.fleet_id);
       if (!target) throw new Error('no planet yet');
       return open(target);
@@ -4223,7 +4224,7 @@
         // the only reason not to have one.
         host.appendChild(doorRow([{ label: 'Watch my own', primary: true, onClick: function () {
           invoke('mcp_roster').then(function (snap) {
-            var me = ((snap && snap.rows) || []).filter(function (r) { return r.role === 'primary'; })[0] || ((snap && snap.rows) || [])[0];
+            var me = window.StructsRef.primary((snap && snap.rows) || []) || ((snap && snap.rows) || [])[0];
             var mine = [me && me.player_id, me && me.planet_id, me && me.fleet_id, me && me.guild_id].filter(Boolean);
             if (!mine.length) { Board.stamp && Board.stamp('no roster yet'); return; }
             setParams(ctx.id, { ids: mine.join(' ') });

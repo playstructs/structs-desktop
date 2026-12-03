@@ -245,6 +245,36 @@ await tick(80);
 check('a deck title is text everywhere (head, rail, bar)', !w.__PWN__ && !d.querySelector('#dk-head img, #cmd-rail img[src="x"]') && words(d.querySelector('#dk-head h1')).startsWith('<img'), words(d.querySelector('#dk-head h1')));
 dom.window.close();
 
+// A native section hides the deck frame; the deck's paint must not show it again
+// (System and Guild once drew a deck's cards beside themselves). Judged by the
+// stylesheets: some display:none rule must match the frame (not jsdom's display).
+console.log('\n— a native section after a deck-backed one hides the deck frame');
+{
+  const hiddenByCss = (win, node) => {
+    for (const sh of win.document.styleSheets) {
+      let rules; try { rules = sh.cssRules; } catch (e) { continue; }
+      for (const r of rules || []) {
+        if (!r.selectorText || !r.style || r.style.getPropertyValue('display') !== 'none') continue;
+        try { if (node.matches(r.selectorText)) return true; } catch (e) { /* selector jsdom can't parse */ }
+      }
+    }
+    return false;
+  };
+  dom = await load('?fixture=system#/war/incidents');
+  w = dom.window; d = w.document;
+  const fr = await until(() => d.getElementById('cmd-deck'), 15000);
+  check('a deck-backed tab (War · Incidents) shows the deck frame', !!fr && !hiddenByCss(w, fr), fr && fr.className);
+  w.location.hash = '#/system';
+  await until(() => { const n = d.getElementById('cmd-native-system'); return n && !n.classList.contains('hidden'); }, 15000);
+  w.dispatchEvent(new w.Event('hashchange'));   // another render: the deck's paint runs again
+  await tick(200);
+  check('System (native): the deck frame is hidden by a display:none rule', hiddenByCss(w, fr), fr.className);
+  w.location.hash = '#/orders/policies';
+  await until(() => !hiddenByCss(w, fr), 15000);
+  check('back to a deck-backed tab (Orders · Policies): the frame shows again', !hiddenByCss(w, fr), fr.className);
+  dom.window.close();
+}
+
 console.log(failures ? `\n${failures} FAILED` : '\nall ok');
 process.exit(failures ? 1 : 0);
 }

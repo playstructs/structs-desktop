@@ -135,6 +135,20 @@ pub async fn mcp_player_detail(player: String) -> Result<Value, String> {
         }
     };
     let entity = client.query_entity("player", &pid).await?;
+    // Outside the registry the role word is not a name: use the chain's.
+    let name = if index.is_none() {
+        entity
+            .get("Player")
+            .unwrap_or(&entity)
+            .get("name")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|n| !n.is_empty())
+            .map(String::from)
+            .unwrap_or(name)
+    } else {
+        name
+    };
     let struct_ids = crate::mcp::loop_util::player_struct_ids(&client, &pid).await;
     Ok(json!({
         "player_id": pid,
@@ -658,7 +672,15 @@ fn resolve_player(player: &str) -> Result<(String, Option<u32>, String, String),
     // "primary" is a ROLE, not a callsign. Returned as the name it reached the
     // UI as one, and the Pay card drew the payer as a person called "primary"
     // — the account has a name, and every other card shows it.
-    let name = if pname.trim().is_empty() { "primary".to_string() } else { pname };
+    let name = if pname.trim().is_empty() {
+        // The roster row carries the chain's name for the primary.
+        crate::mcp::roster_cache::get_row(&pid)
+            .map(|r| r.name)
+            .filter(|n| !n.trim().is_empty() && n != "primary")
+            .unwrap_or_else(|| "primary".to_string())
+    } else {
+        pname
+    };
     Ok((pid, None, name, addr))
 }
 

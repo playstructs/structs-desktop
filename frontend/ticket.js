@@ -219,10 +219,11 @@
         if (!x || !x.player_id) return;
         var id = str(x.player_id);
         c.me.push(id);
-        c.names[id] = str(x.name || id);
+        c.names[id] = window.StructsRef.playerName(x) || id;
         c.rows[id] = x;
-        if (x.role === 'primary') c.primary = id;
       });
+      var prim = window.StructsRef.primary(rows);
+      if (prim && prim.player_id) c.primary = str(prim.player_id);
       if (!c.primary && c.me.length) c.primary = c.me[0];
       return c;
     });

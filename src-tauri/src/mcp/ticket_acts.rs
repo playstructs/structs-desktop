@@ -2019,7 +2019,8 @@ fn short(e: &str) -> String {
 
 /// Sign `act`: re-read, re-plan, walk the pending steps (each waits for the
 /// object before it), then write the one feed line. `{ok, result?:{words,
-/// block}, refusal?:{words, code, stopped_at?}, steps, line?}`.
+/// block, signed_at_block}, refusal?:{words, code, stopped_at?}, steps,
+/// line?}` — both blocks are the head at signing, not the inclusion height.
 pub async fn sign(app: &tauri::AppHandle, act: &str, args: &Value) -> Result<Value, String> {
     let key = format!("{act}-{}", now_millis() as u64);
     let _sell = if matches!(act, "sell" | "withdraw_offer") { Some(SELL_LOCK.lock().await) } else { None };
@@ -2084,7 +2085,11 @@ pub async fn sign(app: &tauri::AppHandle, act: &str, args: &Value) -> Result<Val
     let (words, line) = result_line(act, args, &pv_json, &ctx, block);
     let line = if cfg!(test) { line } else { feed::push(line) };
     crate::mcp::needs_you::nudge();
-    Ok(json!({ "ok": true, "key": key, "result": { "words": words, "block": block }, "steps": steps_json, "line": line }))
+    // `block` is the head when the last step was SIGNED: the signer returns
+    // before inclusion (the live Send read 3894025, landed in 3894026), and
+    // no inclusion height comes back from the steps. `signed_at_block` says
+    // so; `block` stays for ticket.js, which reads `result.block`.
+    Ok(json!({ "ok": true, "key": key, "result": { "words": words, "block": block, "signed_at_block": block }, "steps": steps_json, "line": line }))
 }
 
 /// The steps the preview planned, rebuilt as ops (acts whose plan is a

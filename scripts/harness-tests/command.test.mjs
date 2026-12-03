@@ -125,6 +125,23 @@ console.log('— the shell');
   check('the status strip counts the signing queue (in flight + queued)', /Signing 3 queued/.test(strip), strip);
   check('…the hash rate in MH/s', /Hashing 1,200 MH\/s/.test(strip), strip);
   check('…Orders running, a lower-case state word', /Orders \d+ running/.test(strip), strip);
+  {
+    // A narrow window: the strip wraps a segment to the next line whole rather
+    // than shrinking it under its neighbour (Orders once drew over Signing).
+    const st = d.getElementById('cmd-status');
+    const ruleFor = (prop, value, node) => {
+      for (const sh of d.styleSheets) {
+        let rules; try { rules = sh.cssRules; } catch (e) { continue; }
+        for (const r of rules || []) {
+          if (!r.selectorText || !r.style || r.style.getPropertyValue(prop) !== value) continue;
+          try { if (node.matches(r.selectorText)) return r; } catch (e) { /* skip */ }
+        }
+      }
+      return null;
+    };
+    check('the status strip wraps (flex-wrap: wrap), left-aligned, gaps from SUI tokens', !!ruleFor('flex-wrap', 'wrap', st) && !!ruleFor('text-align', 'left', st)
+      && /var\(--spacing-/.test((ruleFor('flex-wrap', 'wrap', st) || { style: { getPropertyValue: () => '' } }).style.getPropertyValue('row-gap')));
+  }
   const hold = d.querySelector('#cmd-status button.lb');
   check('the strip ends in Hold ▾, a line button that cannot act yet', !!hold && hold.getAttribute('aria-disabled') === 'true' && hold.getAttribute('aria-haspopup') === 'menu' && /Hold/.test(hold.textContent));
 

@@ -87,9 +87,9 @@
   function readRoster() {
     return invoke('mcp_roster', { refreshIfOlderMs: 120000 }).then(function (snap) {
       var rows = (snap && snap.rows) || [];
-      A.me = rows.filter(function (r) { return r && r.role === 'primary'; })[0] || null;
+      A.me = window.StructsRef.primary(rows);
       A.names = {};
-      rows.forEach(function (r) { if (r && r.player_id) A.names[str(r.player_id)] = str(r.name || r.player_id); });
+      rows.forEach(function (r) { if (r && r.player_id) A.names[str(r.player_id)] = window.StructsRef.playerName(r) || str(r.player_id); });
       A.rows = rows.filter(function (r) { return r && r.player_id && r.role !== 'primary'; })
         .sort(function (a, b) { return (num(a.index) || 0) - (num(b.index) || 0); });
       A.readAt = Date.now();

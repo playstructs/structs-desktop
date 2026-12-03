@@ -182,5 +182,23 @@ const frigate = { id: '5-9044', type: 4, owner: '1-195', locationId: '2-4410', o
   check('an id is escaped in the title too', odd.indexOf('"><b>') < 0);
 }
 
+// ── Players: the acting primary and a row's name ──────────────────────────
+console.log('\n— the primary row and player names');
+{
+  const day = 864e5, now = 1.8e12;
+  const stale = { player_id: '1-90001', name: 'Trainee', role: 'primary', err: 'not in guild player list', fetched_at_ms: now - 40 * day };
+  const live = { player_id: '1-194', name: 'primary', chain_name: 'Marklifer', role: 'primary', err: null, fetched_at_ms: now };
+  const rep = { player_id: '1-300', name: 'Brask-14', role: 'productive' };
+  check('a stale primary row listed first never wins: the one with no err does', R.primary([stale, rep, live]) === live);
+  const older = Object.assign({}, live, { player_id: '1-1', fetched_at_ms: now - day });
+  check('two clean primaries: the most recently fetched', R.primary([older, live]) === live && R.primary([live, older]) === live);
+  check('only an errored primary: still that one (better than none)', R.primary([stale, rep]) === stale);
+  check('no primary row: null', R.primary([rep]) === null && R.primary(null) === null);
+  check('name "primary" (the role word) reads the chain name', R.playerName(live) === 'Marklifer');
+  check('name equal to its role word reads the chain name', R.playerName({ name: 'bait', role: 'bait', chain_name: 'Hook' }) === 'Hook');
+  check('a real name is kept', R.playerName(rep) === 'Brask-14' && R.playerName({ name: 'Vesk', chain_name: 'Other', role: 'primary' }) === 'Vesk');
+  check('no name and no chain name: empty (the caller draws the id)', R.playerName({ name: 'primary', role: 'primary' }) === '' && R.playerName(null) === '');
+}
+
 console.log(failures ? `\n${failures} failing check(s)` : '\nall checks passed');
 process.exit(failures ? 1 : 0);

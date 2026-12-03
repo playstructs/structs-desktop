@@ -105,7 +105,7 @@
   function read() {
     var to = now(), from = to - spanMs();
     return Promise.all([read0('mcp_tx_snapshot'), read0('mcp_feed_lines', { since_ms: from, limit: 1000 }), S.names ? Promise.resolve(null) : read0('mcp_roster')]).then(function (a) {
-      if (a[2] && a[2].rows) { S.names = {}; a[2].rows.forEach(function (r) { if (r && r.player_id) S.names[r.player_id] = str(r.name || r.player_id); }); }
+      if (a[2] && a[2].rows) { S.names = {}; a[2].rows.forEach(function (r) { if (r && r.player_id) S.names[r.player_id] = window.StructsRef.playerName(r) || str(r.player_id); }); }
       S.tx = a[0];
       S.lines = (a[1] && a[1].lines) || [];
       S.from = from;

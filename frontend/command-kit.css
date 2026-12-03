@@ -1416,3 +1416,9 @@ html[data-view="deck"] #cmd-strip,html[data-view="deck"] #cmd-rail,html[data-vie
 .war-lead{display:flex;flex-direction:column;gap:var(--spacing-xs)}
 .war-lists{align-items:start}
 .war-lists .row>.chips>.lb{flex:0 0 auto}
+/* Command's status strip at a narrow window: a segment that no longer fits moves
+   to the next line whole (never drawn over its neighbour); one wider than the
+   line ends in an ellipsis. */
+#cmd-status{flex-wrap:wrap;row-gap:var(--spacing-xs);text-align:left}
+#cmd-status>*{max-width:100%;min-width:0}
+#cmd-status>span:not(.rowx):not(.grow),#cmd-status>.rowx>span{overflow:hidden;text-overflow:ellipsis}

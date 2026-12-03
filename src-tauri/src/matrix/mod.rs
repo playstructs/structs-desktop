@@ -330,11 +330,11 @@ fn primary_key() -> Option<String> {
 /// The HUD's own numbers, formatted by the game's OWN unit ladders.
 ///
 /// These are pre-rendered here rather than in JS on purpose. `gs.alpha` is in
-/// WHOLE Alpha and `gs.total_load()` is in MILLIWATTS, and each has its own
-/// ladder (`format_alpha_whole`, `format_power`) already transcribed from the
+/// WHOLE Alpha and `gs.total_load()` is in MILLIWATTS (the sync converts the
+/// webapp's watts at the boundary), and each has its own ladder
+/// (`format_alpha_whole`, `format_power`) already transcribed from the
 /// server's UNIT_DISPLAY_FORMAT and used by Team Ops. Re-deriving that in the
-/// window produced "128007K/133641K" where the game says "128.01KW/133.64KW".
-/// One transcription, one answer.
+/// window produced "128007K/133641K". One transcription, one answer.
 ///
 /// `None` before the first sync; the window omits the row rather than showing
 /// a placeholder number in a resource slot.

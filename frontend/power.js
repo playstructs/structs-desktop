@@ -76,6 +76,9 @@
     var own = (num(e.own_mw) || 0) / 1e6, shared = (num(e.shared_mw) || 0) / 1e6, rented = (num(e.rented_mw) || 0) / 1e6;
     var cap = e.supply_mw != null ? num(e.supply_mw) / 1e6 : own + shared + rented;
     var draw = (num(e.draw_mw) || 0) / 1e6;
+    // Allocated out: the player's grid `load` (every allocation to a substation).
+    // Absent on an older energy card: null, and the row is not drawn.
+    var allocOut = e.load_mw == null || e.load_mw === '' || num(e.load_mw) == null ? null : num(e.load_mw) / 1e6;
     var sell = e.selling || null;
     var offers = (e.offers || []).map(function (o) {
       return { id: str(o.id), name: str(o.owner || o.name || o.id), rate: num(o.rate_ualpha_per_mw_block) || 0,
@@ -84,7 +87,7 @@
     var me = x.me || {};
     return {
       player: str(e.player_id || me.id), name: str(me.name || e.player_name || e.player_id), address: str(e.address),
-      own_kw: own, shared_kw: shared, rented_kw: rented, cap_kw: cap, draw_kw: draw,
+      own_kw: own, shared_kw: shared, rented_kw: rented, cap_kw: cap, draw_kw: draw, alloc_out_kw: allocOut,
       free_kw: Math.max(0, cap - draw), used: cap > 0 ? draw / cap : 0,
       wallet: num(e.wallet_g) || 0,
       reactor: e.reactor ? { id: str(e.reactor.id), commission: num(e.reactor.commission) || 0.04 } : null,
@@ -120,7 +123,7 @@
       read('mcp_orders_status'),
     ]).then(function (r) {
       var rows = (r[1] && r[1].rows) || [];
-      var me = rows.filter(function (x) { return x && x.role === 'primary'; })[0] || null;
+      var me = window.StructsRef.primary(rows);
       // The guild's NAME (the app's Sell words carry its id, P4R gap 2): the profile names it.
       return (me && !me.guild_name ? read('mcp_player_profile', { player: me.player_id }) : Promise.resolve(null)).then(function (prof) {
         if (me && prof && prof.guild && prof.guild.name) me = Object.assign({}, me, { guild_name: prof.guild.name, guild_id: me.guild_id || prof.guild.guild_id });
@@ -130,7 +133,7 @@
       var r = rm[0], me = rm[1];
       var lines = ((r[3] && r[3].lines) || []).filter(isPowerLine).sort(function (a, b) { return (b.t_ms || 0) - (a.t_ms || 0); });
       var guild = me && (me.guild_id || me.guild) ? { id: str(me.guild_id || me.guild), name: str(me.guild_name || me.guild_id || me.guild) } : null;
-      return model(r[0], { me: me ? { id: str(me.player_id), name: str(me.name) } : null, needs: (r[2] && r[2].rows) || [], lines: lines, orders: r[4], guild: guild });
+      return model(r[0], { me: me ? { id: str(me.player_id), name: root.StructsRef.playerName(me) || str(me.player_id) } : null, needs: (r[2] && r[2].rows) || [], lines: lines, orders: r[4], guild: guild });
     });
   }
   function needRow(m, act) { return (m.needs || []).filter(function (n) { return n && n.plan && n.plan.act === act; })[0] || null; }
@@ -833,7 +836,7 @@
     root.Appliance.parts(b.appendChild(el('div', 'rowx')).appendChild(el('span', 'pill' + (warn ? ' warn' : ''))), [V(kw(m.free_kw), 'kW'), ' free']);
     var kv = b.appendChild(el('dl', 'kv'));
     kv.appendChild(el('dt', null, 'Capacity')); kv.appendChild(el('dd', null, kw(m.cap_kw) + ' kW'));
-    kv.appendChild(el('dt', null, 'Allocated out')); kv.appendChild(el('dd', null, kwW(m.selling ? m.selling.offered_kw : 0) + ' kW'));
+    if (m.alloc_out_kw != null) { kv.appendChild(el('dt', null, 'Allocated out')); kv.appendChild(el('dd', null, kwW(m.alloc_out_kw) + ' kW')); }
     if (m.selling && m.selling.offered_kw > 0) {
       kv.appendChild(el('dt', null, 'Offered'));
       root.Appliance.parts(kv.appendChild(el('dd')), [V(kw(m.selling.offered_kw), 'kW'), SEP + 'your power' + SEP + (m.selling.access === 'guild' && m.guild ? m.guild.name + ' only' : 'open market') + (m.selling.rate ? SEP : ''), m.selling.rate ? V(String(m.selling.rate), 'α/kW·block') : '']);

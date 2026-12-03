@@ -1180,16 +1180,9 @@ fn struct_charge_info(struct_id: &str, action: &str, weapon: &str) -> (u64, Stri
     (cost, note)
 }
 
-fn format_power(milliwatts: f64) -> String {
-    let abs = milliwatts.abs();
-    if abs >= 1e6 {
-        format!("{:.1}KW", milliwatts / 1e6)
-    } else if abs >= 1e3 {
-        format!("{:.1}W", milliwatts / 1e3)
-    } else {
-        format!("{:.0}mW", milliwatts)
-    }
-}
+// The shared unit ladder. A local copy stopped at KW and printed the
+// primary's 141 MW as "141001.0KW".
+use crate::mcp::tools::format::format_power;
 
 #[cfg(test)]
 mod tests {

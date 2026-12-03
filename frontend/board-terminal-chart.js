@@ -193,7 +193,7 @@
     if (rosterMe && Date.now() - rosterAt < 300000) return Promise.resolve(rosterMe);
     return invoke('mcp_roster').then(function (snap) {
       var rows = (snap && snap.rows) || [];
-      rosterMe = rows.filter(function (r) { return r.role === 'primary'; })[0] || rows[0] || null;
+      rosterMe = window.StructsRef.primary(rows) || rows[0] || null;
       rosterAt = Date.now();
       return rosterMe;
     });

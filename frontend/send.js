@@ -90,16 +90,26 @@
   }
   function me() {
     return roster().then(function (rows) {
-      var p = rows.filter(function (r) { return r && r.role === 'primary'; })[0] || rows[0] || null;
-      return p ? { player: str(p.player_id), name: str(p.name || p.player_id) } : { player: 'primary', name: 'you' };
+      var p = window.StructsRef.primary(rows) || rows[0] || null;
+      return p ? { player: str(p.player_id), name: window.StructsRef.playerName(p) || str(p.player_id) } : { player: 'primary', name: 'you' };
     });
   }
-  /* Sendable assets (ore never is: §8b), each {denom, label, exp, base, amount}. */
+  /* A denom's exponent: the registry's, when it knew the denom (it names it);
+   * an unknown `u…` denom is micro-units, anything else whole units. */
+  function expOf(a) {
+    var known = a.display_name != null || a.base_name != null;
+    if (known && num(a.exponent) != null) return num(a.exponent);
+    if (a.denom === 'ualpha') return 6;
+    return /^u/.test(str(a.denom)) ? 6 : (num(a.exponent) || 0);
+  }
+  /* Sendable assets (ore never is: §8b), each {denom, label, exp, base, amount}.
+   * mcp_inventory's coin `amount` is the bank's BASE units (ualpha, not α);
+   * `amount_p`, where a row has it, is base units too. Display = base / 10^exp. */
   function balances(player) {
     return read('mcp_inventory', { player: player || 'primary' }).then(function (d) {
       return ((d && d.assets) || []).filter(function (a) { return a && a.sendable !== false && a.denom !== 'ore' && !a.retained; }).map(function (a) {
-        var exp = num(a.exponent) != null ? num(a.exponent) : 6;
-        var base = num(a.amount_p) != null ? num(a.amount_p) : (num(a.amount) || 0) * Math.pow(10, exp);
+        var exp = expOf(a);
+        var base = num(a.amount_p) != null ? num(a.amount_p) : (num(a.amount) || 0);
         var label = a.denom === 'ualpha' ? 'Alpha' : (str(a.display_name || a.denom) + (/^uguild\./.test(a.denom) ? ' token' : ''));
         return { denom: str(a.denom), label: label, exp: exp, base: base, amount: base / Math.pow(10, exp), unit: a.denom === 'ualpha' ? 'α' : str(a.display_name || a.denom) };
       });
@@ -262,7 +272,7 @@
     var ready = Promise.all([S.from ? Promise.resolve(S.from) : me(), roster()]).then(function (r) {
       S.from = S.from || r[0];
       S.ids = r[1];
-      recentFor = (S.ids.filter(function (x) { return x && x.role === 'primary'; })[0] || {}).player_id || S.from.player;
+      recentFor = (window.StructsRef.primary(S.ids) || {}).player_id || S.from.player;
       return balances(S.from.player).then(function (a) { S.assets = a; });
     });
     return ready.then(function () { return T.chain(host, specOf(S, opts, n)); }).then(function (h) {
@@ -286,8 +296,11 @@
       var row = box.appendChild(el('div', 'grid2'));
       var f1 = row.appendChild(el('div', 'fld'));
       f1.appendChild(el('label', null, 'From'));
-      var idents = S.ids.filter(function (x) { return x && x.player_id; }).slice(0, 13).map(function (x) {
-        return { value: str(x.player_id), label: str(x.name || x.player_id) + ' · ' + str(x.player_id), parts: [str(x.name || x.player_id) + SEP, idSpan(x.player_id)], name: str(x.name || x.player_id) };
+      // One primary: a second (stale) primary row is not an identity to send from.
+      var prim = window.StructsRef.primary(S.ids);
+      var idents = S.ids.filter(function (x) { return x && x.player_id && (x.role !== 'primary' || x === prim); }).slice(0, 13).map(function (x) {
+        var nm = window.StructsRef.playerName(x) || str(x.player_id);
+        return { value: str(x.player_id), label: nm + ' · ' + str(x.player_id), parts: [nm + SEP, idSpan(x.player_id)], name: nm };
       });
       if (!idents.some(function (i) { return i.value === S.from.player; })) idents.unshift({ value: S.from.player, label: S.from.name, parts: [S.from.name + SEP, idSpan(S.from.player)], name: S.from.name });
       f1.appendChild(picker('From', idents, S.from.player, function (v, it) {
@@ -420,7 +433,7 @@
           var id = str(inp.value).trim();
           if (!/^1-\d+$/.test(id)) return;
           var known = S.ids.filter(function (x) { return str(x.player_id) === id; })[0];
-          var r = { player: id, name: known ? str(known.name || id) : id, alpha: null, role: null };
+          var r = { player: id, name: known ? (window.StructsRef.playerName(known) || id) : id, alpha: null, role: null };
           S.to.push(r);
           var row = rowFor(r);
           list.replaceChild(row, d);

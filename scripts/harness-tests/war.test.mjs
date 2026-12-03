@@ -457,5 +457,26 @@ for (const seat of ['commander', 'defender']) {
   rw.close();
 }
 
+// Net / Loss never read "−0 α": -0 and anything that rounds to 0 is 0.
+console.log('— no negative zero');
+dom = await load('?fixture=war');
+w = dom.window;
+await until(() => w.War && w.WarSim, 10000);
+{
+  const N = w.War.nums;
+  check('approx (Net): −0 → 0, −0.4 → 0, 0.3 → 0, −20 → −20, 2,220 → ~2,220',
+    [N.approx(-0), N.approx(-0.4), N.approx(0.3), N.approx(-20), N.approx(2220)].join('|') === '0|0|0|−20|~2,220', [N.approx(-0), N.approx(-0.4), N.approx(0.3), N.approx(-20), N.approx(2220)].join('|'));
+  check('signed: −0 → 0, −0.4 → 0, −5 → −5', [N.signed(-0), N.signed(-0.4), N.signed(-5)].join('|') === '0|0|−5', [N.signed(-0), N.signed(-0.4), N.signed(-5)].join('|'));
+  const lp = w.WarSim.lossParts({ lands_first: 3, of: 20, losses: [{ side: 'attacker', in: 3, count: 3, type: 'Starfighter', alpha: 0.2 }] });
+  const host = w.document.createElement('div');
+  lp.forEach((p) => host.appendChild(typeof p === 'string' ? w.document.createTextNode(p) : p));
+  check('Loss column: a loss that rounds to nothing reads `0 α`, never `−0 α`', /· 0 α$/.test(fold(host.textContent)) && !/−0/.test(host.textContent), fold(host.textContent));
+  const lp2 = w.WarSim.lossParts({ lands_first: 3, of: 20, losses: [{ side: 'attacker', in: 3, count: 3, type: 'Starfighter', alpha: 120 }] });
+  const host2 = w.document.createElement('div');
+  lp2.forEach((p) => host2.appendChild(typeof p === 'string' ? w.document.createTextNode(p) : p));
+  check('…and a real loss still reads `−120 α`', /· −120 α$/.test(fold(host2.textContent)), fold(host2.textContent));
+}
+dom.window.close();
+
 check('no page errors', errors.length === 0, errors.slice(0, 4).join(' | '));
 process.exit(failures ? 1 : 0);
