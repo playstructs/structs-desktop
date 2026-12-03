@@ -549,6 +549,9 @@ async fn board_invoke(
         "mcp_player_search" => from_result(
             board_pages::mcp_player_search(s("query").unwrap_or_default()).await,
         ),
+        "mcp_send_lookup" => from_result(
+            crate::mcp::recipient::mcp_send_lookup(s("query").unwrap_or_default()).await,
+        ),
         "mcp_allocation_preview" => from_result(
             board_pages::mcp_allocation_preview(
                 s("allocationId").unwrap_or_default(),

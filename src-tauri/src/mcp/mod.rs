@@ -48,6 +48,7 @@ pub mod onboarding_history;
 pub mod onboarding_players;
 pub mod pirate;
 pub mod rates;
+pub mod recipient;
 pub mod game_stats;
 pub mod grass_native;
 pub mod guild_api;

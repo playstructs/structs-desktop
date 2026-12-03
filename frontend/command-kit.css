@@ -1380,6 +1380,14 @@ html[data-view="appliance"],html[data-view="appliance"] body{height:100%;margin:
 .clu-res>.res,.gld-res>.res,.snd-res>.res{padding:0}
 /* an amount is as wide as its size attribute (B14:1, B14:1b) */
 input.inp.snd-amt,input.inp.snd-to,input.inp.snd-new{width:auto;flex:0 0 auto}
+/* Send's To lookup: a field, its suggestions, and the card of what was found */
+.snd-look{display:flex;flex-direction:column;gap:var(--spacing-sm);min-width:0;text-align:left}
+.snd-pk{display:flex}
+input.inp.snd-find{flex:1 1 auto;width:100%;min-width:0}
+.snd-pk>.menu{right:0;min-width:100%;max-width:90vw}
+.snd-pk>.menu .snd-none{padding:var(--spacing-sm) var(--spacing-lg)}
+.snd-found:empty{display:none}
+.row.snd-new{display:block}
 /* Contribute to in the appliance's plan slot (B9:1): the field fills the slot beside ⋯ */
 .apl-state>.clu-to{flex:1 1 auto}
 .clu-to .rowx{flex-wrap:wrap}

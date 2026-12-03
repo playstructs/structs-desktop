@@ -92,7 +92,13 @@ check('Recent: Orrin · 1-311 (selected), Orbital Hydro · 0-1, Fenwick · 1-208
 await until(() => /built at block/.test(words(tk().querySelector('.pnl-h'))), 3000);
 check('the Send Ticket: H2 Send, as Vesk · 1-195 · built at block 2,591,340', words(tk().querySelector('h2')) === 'Send' && /as Vesk · 1-195 · built at block 2,591,340/.test(words(tk().querySelector('.pnl-h'))), words(tk().querySelector('.pnl-h')));
 const picks = [...tk().querySelectorAll('.fld .pick')];
-check('From ▾ Vesk · 1-195 and To ▾ Orrin · 1-311 (ids drawn as .id)', words(picks[0]) === 'Vesk · 1-195 ▾' && words(picks[1]) === 'Orrin · 1-311 ▾' && !!picks[1].querySelector('.id'), picks.map(words).join(' / '));
+const toIn = () => tk().querySelector('input.snd-find');
+const card = () => tk().querySelector('.snd-found .row');
+await until(() => card() && /Player/.test(words(card())), 3000);
+check('From ▾ Vesk · 1-195; To is a lookup field holding Orrin, its card `Orrin · 1-311` · `Player · Orbital Hydro · vault …`',
+  words(picks[0]) === 'Vesk · 1-195 ▾' && picks.length === 1 && toIn().value === 'Orrin' && words(card().querySelector('.t')) === 'Orrin · 1-311' && !!card().querySelector('.t .id')
+  && /^Player · Orbital Hydro · vault structs1s4m9…3mdjur$/.test(words(card().querySelector('.s2'))) && !!card().querySelector('.pfp'), words(card()));
+check('the To field is a labelled combobox', toIn().getAttribute('role') === 'combobox' && d.querySelector('label[for="' + toIn().id + '"]') && words(d.querySelector('label[for="' + toIn().id + '"]')) === 'To');
 check('Asset is a radiogroup: Alpha (checked) · Hydro token; ore is not a choice', [...tk().querySelectorAll('.fld [role="radiogroup"]')[0].querySelectorAll('[role="radio"]')].map((b) => words(b) + ':' + b.getAttribute('aria-checked')).join(',') === 'Alpha:true,Hydro token:false');
 check('Amount: an input and 10 · 100 · 1,000 · All; Memo', !!tk().querySelector('input.snd-amt') && [...tk().querySelectorAll('.fld [role="radiogroup"]')[1].querySelectorAll('[role="radio"]')].map(words).join(',') === '10,100,1,000,All'
   && !!tk().querySelector('input[id^="snd-memo"]'));
@@ -128,13 +134,73 @@ await tick(200);
 check('…a click re-checks and signs nothing', signs(w).length === 1);
 // Recent picks the To and opens its Dossier beside the Ticket (B14:1 note 2).
 host().querySelector('[data-recent="1-208"]').click();
-await until(() => /Fenwick · 1-208/.test(words(tk().querySelectorAll('.fld .pick')[1])));
-check('a Recent row sets To and opens its Dossier in the pane', /Fenwick · 1-208/.test(words(tk().querySelectorAll('.fld .pick')[1])) && d.getElementById('dossier-pane').getAttribute('data-id') === '1-208');
+await until(() => card() && /Fenwick · 1-208/.test(words(card())));
+check('a Recent row sets To and opens its Dossier in the pane', toIn().value === 'Fenwick' && /Fenwick · 1-208/.test(words(card())) && d.getElementById('dossier-pane').getAttribute('data-id') === '1-208');
 // The quick amounts.
 tk().querySelectorAll('.fld [role="radiogroup"]')[1].querySelector('[data-value="100"]').click();
 await until(() => /Send 100 α to Fenwick/.test(words(plan())));
 check('100 sets the amount and the plan', tk().querySelector('input.snd-amt').value === '100 α' && /Send 100 α to Fenwick · 1-208/.test(words(plan())), tk().querySelector('input.snd-amt').value);
 check('Ticket.openers.send is registered (a Needs-you / ⌘K plan lands in this Ticket)', typeof w.Ticket.openers.send === 'function');
+
+// ── To takes anything a recipient can be (mcp_send_lookup) ──
+console.log('— To: a name, an id, an address, a vault');
+const menu = () => tk().querySelector('.snd-pk > .menu');
+const opts = () => [...menu().querySelectorAll('[role="option"]')].map(words);
+toIn().focus();
+type(toIn(), '');
+await until(() => !menu().classList.contains('hidden') && opts().length === 3);
+check('an empty field lists Recent: Orrin, Orbital Hydro, Fenwick', opts().join(' | ') === 'Orrin · 1-311Recent | Orbital Hydro · 0-1Recent | Fenwick · 1-208Recent', opts().join(' | '));
+check('…and with no To the plan reads No change', words(plan()) === 'No change', words(plan()));
+type(toIn(), 'or');
+await until(() => opts().length === 2 && /Orbital/.test(opts()[0]));
+check('a name lists what matches: the guild and the player (each says what it is)', opts().join(' | ') === 'Orbital Hydro · 0-1Guild | Orrin · 1-311Player', opts().join(' | '));
+key(toIn(), 'ArrowDown'); key(toIn(), 'ArrowDown');
+check('↓ moves the highlight (aria-activedescendant)', toIn().getAttribute('aria-activedescendant') === menu().querySelectorAll('[role="option"]')[1].id);
+key(toIn(), 'Enter');
+await until(() => card() && /Orrin · 1-311/.test(words(card())) && menu().classList.contains('hidden') && /Send 100 α to Orrin/.test(words(plan())));
+check('Enter takes the highlighted hit; the plan names it', /Send 100 α to Orrin · 1-311/.test(words(plan())), words(plan()));
+type(toIn(), '0-1');
+await until(() => card() && /Guild/.test(words(card())));
+check('a guild id needs no menu: `Orbital Hydro · 0-1` · `Guild · [OH] · vault …`', menu().classList.contains('hidden') && words(card().querySelector('.t')) === 'Orbital Hydro · 0-1'
+  && /^Guild · \[OH\] · vault structs1tzsn…52l5aa$/.test(words(card().querySelector('.s2'))) && !card().querySelector('.pfp'), words(card()));
+type(toIn(), 'structs1124vaskly5vns6vac5286z0qgafe993gn9aw65c'.replace('structs11', 'structs1'));
+await until(() => card() && /found by its vault/.test(words(card())));
+check('a player\'s vault address finds its owner: `Fenwick · 1-208` · `found by its vault`', /^Fenwick · 1-208$/.test(words(card().querySelector('.t'))) && /^Player · Orbital Hydro · found by its vault$/.test(words(card().querySelector('.s2'))), words(card()));
+await until(() => /Send 100 α to Fenwick/.test(words(plan())));
+check('…and Send pays the owner (vault → vault)', /Send 100 α to Fenwick · 1-208/.test(words(plan())), words(plan()));
+type(toIn(), 'structs1lxavphjzwxw5uzkjs9wuzyysq0xczntwxeuh4s');
+await until(() => card() && /found by its address/.test(words(card())));
+check('a registered signing address finds its player', /^Orrin · 1-311$/.test(words(card().querySelector('.t'))), words(card()));
+const EXT = 'structs1gamp2x60t82e5z76e3vss40x86agfdk9dd4alh';
+type(toIn(), EXT);
+await until(() => card() && /not a player or guild/.test(words(card())));
+check('an outside address: `structs1gamp…dd4alh` · `Address · not a player or guild`', words(card().querySelector('.t')) === 'structs1gamp…dd4alh' && words(card().querySelector('.s2')) === 'Address · not a player or guild', words(card()));
+type(tk().querySelector('input.snd-amt'), '2');
+await until(() => /Send 2 α to structs1gamp/.test(words(plan())));
+const before = signs(w).length;
+key(tk().querySelector('input.snd-amt'), 'Enter', { metaKey: true });
+await until(() => signs(w).length === before + 1);
+check('⌘↵ signs to the address itself', signs(w)[before].args.to[0].player === EXT, JSON.stringify(signs(w)[before]));
+await until(() => tk() && toIn(), 4000);
+type(toIn(), '1-9999');
+await until(() => menu() && /no player 1-9999 on chain/.test(words(menu())));
+check('an unknown id says so in the menu (role=status), and nothing is picked', /no player 1-9999 on chain/.test(words(menu().querySelector('[role="status"]'))) && !card());
+type(toIn(), 'zzz');
+await until(() => /nobody named zzz/.test(words(menu())));
+check('a name with no match: `nobody named zzz`', /nobody named zzz/.test(words(menu())));
+key(toIn(), 'Escape');
+check('Escape closes the menu', menu().classList.contains('hidden'));
+// A token Send carries its denom and base units (the Rust act signs THAT denom).
+type(toIn(), '1-311');
+await until(() => card() && /Orrin · 1-311/.test(words(card())));
+tk().querySelectorAll('.fld [role="radiogroup"]')[0].querySelector('[role="radio"]:not([aria-checked="true"])').click();
+type(tk().querySelector('input.snd-amt'), '10');
+await until(() => !/No change/.test(words(plan())) && /Orrin/.test(words(plan())));
+const b2 = signs(w).length;
+key(tk().querySelector('input.snd-amt'), 'Enter', { metaKey: true });
+await until(() => signs(w).length === b2 + 1);
+check('a Hydro token Send signs denom uguild.0-1 and the token\'s base units (10 → 10,000,000); Rust signs THAT denom (ticket_acts send_rows)',
+  JSON.stringify(signs(w)[b2].args) === JSON.stringify({ from: '1-195', denom: 'uguild.0-1', to: [{ player: '1-311', alpha: 10, amount: 10000000 }] }), JSON.stringify(signs(w)[b2]));
 dom.window.close();
 
 // ══════════════════════════════════════════════════════════════════════════
@@ -171,11 +237,10 @@ await until(() => toRows().length === 2 && /Quell, Ilse ⌘↵$/.test(words(plan
 check('− removes Pike: To · 2, `Send 34 α · Quell, Ilse`, focus back on the + To control', words(t2.querySelector('.fld [role="group"]').previousSibling) === 'To · 2' && words(plan()) === 'Send 34 α · Quell, Ilse ⌘↵'
   && d.activeElement && words(d.activeElement) === '+ To', words(plan()));
 t2.querySelector('.btns .lb').click();
-const newTo = await until(() => t2.querySelector('input.snd-new'));
+const newTo = await until(() => t2.querySelector('.snd-new input.snd-find'));
 type(newTo, '1-640');
-key(newTo, 'Enter');
 await until(() => toRows().length === 3);
-check('+ To takes a player id: a third row, focus in its amount', toRows()[2].getAttribute('data-to') === '1-640' && d.activeElement === toRows()[2].querySelector('input'));
+check('+ To takes the same lookup (a player id): a third row, focus in its amount', toRows()[2].getAttribute('data-to') === '1-640' && d.activeElement === toRows()[2].querySelector('input'));
 await until(() => words(plan()) === 'No change', 2000);
 check('…an empty amount reads No change until it is filled', words(plan()) === 'No change', words(plan()));
 toRows()[2].querySelector('button.lb.op').click();

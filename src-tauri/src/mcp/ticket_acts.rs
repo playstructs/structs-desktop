@@ -189,10 +189,13 @@ pub enum Op {
     /// Follow-up: approve's optional rank (`MsgPlayerUpdateGuildRank`), signed
     /// once the member exists (the chain's approve carries no rank).
     SetRank { player: String, rank: u64 },
-    Send { from: Option<String>, to: String, ualpha: u64 },
+    /// `amount` is in BASE units of `denom` (µα for `ualpha`, a guild
+    /// token's base unit otherwise). The Asset the player picked is the denom
+    /// signed: a hard-coded `ualpha` here once signed Alpha for a token Send.
+    Send { from: Option<String>, to: String, amount: u64, denom: String },
     /// Send to several: one transaction carrying a send per row, in order,
     /// one signature; the chain runs them all or none.
-    SendMany { from: Option<String>, to: Vec<(String, u64)> },
+    SendMany { from: Option<String>, to: Vec<(String, u64)>, denom: String },
     Kick { player: String },
 }
 
@@ -580,15 +583,61 @@ pub const SEND_MAX_TO: usize = crate::mcp::native_signer::MAX_MSGS_PER_TX;
 /// transaction carrying a send per row, one signature (`send to 3 · 1
 /// signature`). The chain runs a transaction's messages all or none, so the
 /// preview refuses any row that would sink the rest.
-pub fn send_steps(from: Option<&str>, to: &[(String, u64)]) -> Vec<Step> {
+pub fn send_steps(from: Option<&str>, to: &[(String, u64)], denom: &str) -> Vec<Step> {
     let rows: Vec<(String, u64)> = to.iter().filter(|(_, a)| *a > 0).cloned().collect();
     match rows.len() {
         0 => Vec::new(),
         1 => {
             let (p, a) = rows.into_iter().next().unwrap();
-            vec![todo(Op::Send { from: from.map(String::from), to: p, ualpha: a })]
+            vec![todo(Op::Send { from: from.map(String::from), to: p, amount: a, denom: denom.to_string() })]
         }
-        _ => vec![todo(Op::SendMany { from: from.map(String::from), to: rows })],
+        _ => vec![todo(Op::SendMany { from: from.map(String::from), to: rows, denom: denom.to_string() })],
+    }
+}
+
+/// A Send's denom (`ualpha` when absent) and its rows in that denom's BASE
+/// units. For Alpha a row may say `alpha` (display) or `ualpha`/`amount`
+/// (base); for any other denom only `amount` (base) counts, because an
+/// `alpha` figure there is the token's display amount, not Alpha.
+pub fn send_rows(args: &Value) -> (String, Vec<(String, u64)>) {
+    let denom = {
+        let d = s(args, &["denom"]);
+        if d.is_empty() { "ualpha".to_string() } else { d }
+    };
+    let rows = args
+        .get("to")
+        .and_then(|v| v.as_array())
+        .map(|a| {
+            a.iter()
+                .map(|r| {
+                    let p = s(r, &["player", "to"]);
+                    let base = if denom == "ualpha" {
+                        f(r, &["alpha"]).map(|x| x * UALPHA).or_else(|| f(r, &["ualpha", "amount"]))
+                    } else {
+                        f(r, &["amount"])
+                    };
+                    (p, base.unwrap_or(0.0).round().max(0.0) as u64)
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    (denom, rows)
+}
+
+/// An amount of `denom` in words: Alpha on its ladder, a guild token in its
+/// display unit (`12.5 Bleep`).
+fn amount_words(denom: &str, base: f64) -> String {
+    if denom == "ualpha" {
+        return alpha(base);
+    }
+    let reg = crate::guild_config::denom_registry();
+    match reg.get(denom) {
+        Some(d) => {
+            let v = base / 10f64.powi(d.exponent as i32);
+            let n = format!("{:.6}", v).trim_end_matches('0').trim_end_matches('.').to_string();
+            format!("{n} {}", d.display_name)
+        }
+        None => format!("{} {denom}", base.round() as u64),
     }
 }
 
@@ -1610,37 +1659,26 @@ async fn preview_approve(args: &Value) -> Result<Preview, String> {
 
 async fn preview_send(args: &Value) -> Result<Preview, String> {
     let from = other_player(&json!({ "player": s(args, &["from"]) }));
-    let rows: Vec<(String, u64)> = args
-        .get("to")
-        .and_then(|v| v.as_array())
-        .map(|a| {
-            a.iter()
-                .map(|r| {
-                    let p = s(r, &["player", "to"]);
-                    let u = f(r, &["alpha"]).map(|x| x * UALPHA).or_else(|| f(r, &["ualpha", "amount"])).unwrap_or(0.0).round() as u64;
-                    (p, u)
-                })
-                .collect()
-        })
-        .unwrap_or_default();
+    let (denom, rows) = send_rows(args);
     if rows.is_empty() {
-        return Err("to names at least one player".into());
+        return Err("to names at least one recipient".into());
     }
-    let steps = send_steps(from.as_deref(), &rows);
+    let steps = send_steps(from.as_deref(), &rows, &denom);
     let too_many = rows.len() > SEND_MAX_TO;
     let total: u64 = rows.iter().map(|(_, a)| a).sum();
     let names: Vec<String> = rows.iter().map(|(p, _)| feed::name_of(p)).collect();
-    let mut pv = Preview { plan: format!("Send {} · {}", alpha(total as f64), names_words(&names)), key: "cmd-enter", steps, ..Default::default() };
+    let words = |base: f64| amount_words(&denom, base);
+    let mut pv = Preview { plan: format!("Send {} · {}", words(total as f64), names_words(&names)), key: "cmd-enter", steps, ..Default::default() };
     if too_many {
         // One transaction carries them all; the chain takes no more.
         return Ok(pv.refuse(format!("Send not sent · {} players, {SEND_MAX_TO} at most", rows.len()), "too_many"));
     }
     for ((p, a), name) in rows.iter().zip(names.iter()) {
         if *a == 0 {
-            pv = pv.refuse(format!("Send to {name} not sent · 0 α"), "zero");
+            pv = pv.refuse(format!("Send to {name} not sent · {}", words(0.0)), "zero");
             continue;
         }
-        match crate::mcp::tools::board_pages::mcp_transfer_preview(from.clone(), p.clone(), "ualpha".into(), *a as f64).await {
+        match crate::mcp::tools::board_pages::mcp_transfer_preview(from.clone(), p.clone(), denom.clone(), *a as f64).await {
             Ok(v) => {
                 let why: Vec<String> = v["problems"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).filter(|w| !w.starts_with("balance is")).collect()).unwrap_or_default();
                 if let Some(w) = why.first() {
@@ -1652,13 +1690,13 @@ async fn preview_send(args: &Value) -> Result<Preview, String> {
             }
             Err(e) => pv = pv.refuse(format!("Send to {name} not sent · {e}"), "send_refused"),
         }
-        pv.effect.push(eff(name, format!("+{}", alpha(*a as f64))));
+        pv.effect.push(eff(name, format!("+{}", words(*a as f64))));
     }
     if let Some(bal) = pv.extra.get("balance").and_then(|b| b.as_f64()) {
         let who = if from.is_some() { "Balance" } else { "You" };
-        pv.effect.insert(0, eff(who, format!("{} → {}", alpha(bal), alpha(bal - total as f64))));
+        pv.effect.insert(0, eff(who, format!("{} → {}", words(bal), words(bal - total as f64))));
         if total as f64 > bal {
-            pv = pv.refuse(format!("Send not sent · {} of {} held", alpha(total as f64), alpha(bal)), "balance");
+            pv = pv.refuse(format!("Send not sent · {} of {} held", words(total as f64), words(bal)), "balance");
         }
     }
     Ok(pv)
@@ -1787,7 +1825,7 @@ pub fn send_msg_of(pv: &Value, ualpha: u64) -> Result<(String, Value), String> {
 /// gates the one-recipient Send runs) and the total re-checked against the
 /// vault before anything is signed: the chain runs the messages all or none,
 /// so one bad row would sink every recipient. One attempt, never re-sent.
-async fn send_many(app: &tauri::AppHandle, from: &Option<String>, to: &[(String, u64)]) -> Result<(), String> {
+async fn send_many(app: &tauri::AppHandle, from: &Option<String>, to: &[(String, u64)], denom: &str) -> Result<(), String> {
     use crate::mcp::board_feed;
     if to.len() > SEND_MAX_TO {
         return Err(format!("refused: {} recipients, {SEND_MAX_TO} at most in one transaction", to.len()));
@@ -1798,9 +1836,9 @@ async fn send_many(app: &tauri::AppHandle, from: &Option<String>, to: &[(String,
     let mut balance: Option<f64> = None;
     for (who, ualpha) in to {
         if *ualpha == 0 {
-            return Err(format!("refused: {} · 0 α", feed::name_of(who)));
+            return Err(format!("refused: {} · {}", feed::name_of(who), amount_words(denom, 0.0)));
         }
-        let pv = crate::mcp::tools::board_pages::mcp_transfer_preview(from.clone(), who.clone(), "ualpha".into(), *ualpha as f64).await?;
+        let pv = crate::mcp::tools::board_pages::mcp_transfer_preview(from.clone(), who.clone(), denom.to_string(), *ualpha as f64).await?;
         let (type_url, payload) = send_msg_of(&pv, *ualpha).map_err(|e| format!("{e} ({})", feed::name_of(who)))?;
         msgs.push((type_url, payload));
         index = pv.pointer("/from/index").and_then(|i| i.as_u64()).map(|i| i as u32);
@@ -1810,7 +1848,7 @@ async fn send_many(app: &tauri::AppHandle, from: &Option<String>, to: &[(String,
     let total: u64 = to.iter().map(|(_, a)| a).sum();
     if let Some(bal) = balance {
         if total as f64 > bal {
-            return Err(format!("refused: {} of {} held", alpha(total as f64), alpha(bal)));
+            return Err(format!("refused: {} of {} held", amount_words(denom, total as f64), amount_words(denom, bal)));
         }
     }
     // The primary signs with the device key (HD index 0), a virtual player
@@ -1954,11 +1992,11 @@ async fn run_step(app: &tauri::AppHandle, client: &CosmosClient, ctx: &mut Ctx, 
             }
             crate::mcp::guild_admin::execute(app, None, "set_rank", &json!({ "player": player, "rank": rank })).await?;
         }
-        Op::Send { from, to, ualpha } => {
-            crate::mcp::tools::board_pages::mcp_transfer_execute_impl(app.clone(), from.clone(), to.clone(), "ualpha".into(), *ualpha as f64).await?;
+        Op::Send { from, to, amount, denom } => {
+            crate::mcp::tools::board_pages::mcp_transfer_execute_impl(app.clone(), from.clone(), to.clone(), denom.clone(), *amount as f64).await?;
         }
-        Op::SendMany { from, to } => {
-            send_many(app, from, to).await?;
+        Op::SendMany { from, to, denom } => {
+            send_many(app, from, to, denom).await?;
         }
         Op::Kick { player } => {
             crate::mcp::guild_admin::execute(app, None, "kick", &json!({ "player": player })).await?;
@@ -2152,12 +2190,8 @@ async fn rebuild_steps(pv: &Value, act: &str, args: &Value) -> Result<Vec<Step>,
         }
         "send" => {
             let from = other_player(&json!({ "player": s(args, &["from"]) }));
-            let rows: Vec<(String, u64)> = args
-                .get("to")
-                .and_then(|v| v.as_array())
-                .map(|a| a.iter().map(|r| (s(r, &["player", "to"]), f(r, &["alpha"]).map(|x| x * UALPHA).or_else(|| f(r, &["ualpha", "amount"])).unwrap_or(0.0).round() as u64)).collect())
-                .unwrap_or_default();
-            send_steps(from.as_deref(), &rows)
+            let (denom, rows) = send_rows(args);
+            send_steps(from.as_deref(), &rows, &denom)
         }
         "revoke_allocation" => preview_revoke(args).steps,
         "guild_kick" => preview_kick(args).steps,
@@ -2490,13 +2524,13 @@ mod tests {
     #[test]
     fn send_many_is_one_step_and_one_signature() {
         let rows = vec![("1-529".into(), 24_000_000), ("1-874".into(), 12_000_000), ("1-640".into(), 6_000_000), ("1-9".into(), 0)];
-        let st = send_steps(None, &rows);
+        let st = send_steps(None, &rows, "ualpha");
         assert_eq!(st.len(), 1, "one transaction carries every recipient");
         assert_eq!(signs_words(&st), "send to 3 · 1 signature");
         assert_eq!(signs(&st), vec![("send", 1)]);
         assert_eq!(
             st[0].op,
-            Op::SendMany { from: None, to: vec![("1-529".into(), 24_000_000), ("1-874".into(), 12_000_000), ("1-640".into(), 6_000_000)] }
+            Op::SendMany { from: None, to: vec![("1-529".into(), 24_000_000), ("1-874".into(), 12_000_000), ("1-640".into(), 6_000_000)], denom: "ualpha".into() }
         );
         let pv = Preview { plan: "Send 42 α · Quell, Ilse, Pike".into(), key: "cmd-enter", steps: st, ..Default::default() }.to_json("send", 9);
         assert_eq!(pv["signatures"], 1);
@@ -2519,10 +2553,26 @@ mod tests {
 
     #[test]
     fn send_to_one_is_the_one_vault_send_it_always_was() {
-        let st = send_steps(Some("1-7"), &[("1-529".into(), 5_000_000), ("1-9".into(), 0)]);
-        assert_eq!(st, vec![todo(Op::Send { from: Some("1-7".into()), to: "1-529".into(), ualpha: 5_000_000 })]);
+        let st = send_steps(Some("1-7"), &[("1-529".into(), 5_000_000), ("1-9".into(), 0)], "ualpha");
+        assert_eq!(st, vec![todo(Op::Send { from: Some("1-7".into()), to: "1-529".into(), amount: 5_000_000, denom: "ualpha".into() })]);
         assert_eq!(signs_words(&st), "send 1 · 1 signature");
-        assert!(send_steps(None, &[("1-9".into(), 0)]).is_empty());
+        assert!(send_steps(None, &[("1-9".into(), 0)], "ualpha").is_empty());
+    }
+
+    /// The Asset the player picked is the denom signed. A token row's
+    /// `alpha` is the token's display amount, never Alpha: only `amount`
+    /// (base units) counts for it.
+    #[test]
+    fn a_token_send_signs_the_token_not_alpha() {
+        let (denom, rows) = send_rows(&json!({ "denom": "uguild.0-1", "to": [{ "player": "1-529", "alpha": 10, "amount": 10_000_000 }] }));
+        assert_eq!(denom, "uguild.0-1");
+        assert_eq!(rows, vec![("1-529".to_string(), 10_000_000)]);
+        let st = send_steps(None, &rows, &denom);
+        assert_eq!(st, vec![todo(Op::Send { from: None, to: "1-529".into(), amount: 10_000_000, denom: "uguild.0-1".into() })]);
+        // Alpha keeps every spelling it had; no denom is Alpha.
+        assert_eq!(send_rows(&json!({ "to": [{ "player": "1-529", "alpha": 5 }] })), ("ualpha".to_string(), vec![("1-529".to_string(), 5_000_000)]));
+        // A token row with no base amount sends nothing rather than guessing.
+        assert_eq!(send_rows(&json!({ "denom": "uguild.0-1", "to": [{ "player": "1-529", "alpha": 10 }] })).1, vec![("1-529".to_string(), 0)]);
     }
 
     #[test]

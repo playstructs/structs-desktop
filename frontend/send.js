@@ -130,7 +130,7 @@
     var list = recentList();
     rows.slice().reverse().forEach(function (r) {
       list = list.filter(function (x) { return x.player !== r.player; });
-      list.unshift({ player: r.player, name: r.name || r.player });
+      list.unshift({ player: r.player, name: r.name || r.player, kind: r.kind || 'player' });
     });
     try { s.setItem(recentKey(recentFor), JSON.stringify(list.slice(0, 8))); } catch (e) { /* full */ }
   }
@@ -253,6 +253,170 @@
     return s === '' || n == null ? null : n;
   }
 
+  // ── To: one lookup for any recipient ────────────────────────────────────
+  // Type a player's name or id, a guild's name, tag or id, or any structs1…
+  // address (a player's signing address, a player's or guild's vault, or an
+  // outside account). `mcp_send_lookup` says what it is; a pick shows a card
+  // of what was found, and Send pays the hit's `to` (the owner id for a player
+  // or guild, the address otherwise). The preview re-resolves it on chain.
+  function shortAddr(a) { a = str(a); return a.length > 22 ? a.slice(0, 12) + '…' + a.slice(-6) : a; }
+  function hitName(h) {
+    if (!h) return '';
+    if (h.kind === 'address') return shortAddr(h.address || h.to);
+    return str(h.name || h.id || h.to);
+  }
+  /* A hit's one line: `‹name› · ‹id›`, or the address alone. */
+  function hitParts(h) {
+    if (h.kind === 'address') return [idSpan(shortAddr(h.address || h.to))];
+    var n = str(h.name), id = str(h.id || h.to);
+    return n && n !== id ? [n + SEP, idSpan(id)] : [idSpan(id)];
+  }
+  var KIND_WORD = { player: 'Player', guild: 'Guild', address: 'Address' };
+  /* The found card's second line: what it is, where it was found, where it is paid. */
+  function hitFacts(h) {
+    var out = [KIND_WORD[h.kind] || 'Address'];
+    if (h.kind === 'player' && (h.guild_name || h.guild_id)) out.push(str(h.guild_name || h.guild_id));
+    if (h.kind === 'guild' && h.tag) out.push('[' + str(h.tag) + ']');
+    if (h.via === 'vault') out.push('found by its vault');
+    else if (h.via === 'address') out.push('found by its address');
+    if (h.kind === 'address') out.push('not a player or guild');
+    else if (h.vault && h.via !== 'vault') out.push('vault ' + shortAddr(h.vault));   // found BY the vault: it is what was typed
+    // Each fact keeps together (an address never splits); lines break between facts.
+    return out.map(function (f) { return f.replace(/ /g, NB); }).join(SEP);
+  }
+  function hitRow(h, tag) {
+    var row = el(tag || 'div', 'row');
+    if (h.kind === 'player') {
+      var f = row.appendChild(el('span', 'pfp'));
+      if (window.StructsPfp) window.StructsPfp.fillPortrait(f, h.pfp ? (typeof h.pfp === 'string' ? h.pfp : JSON.stringify(h.pfp)) : null);
+      f.setAttribute('aria-hidden', 'true');
+    }
+    var who = row.appendChild(el('span', 'who'));
+    put(who.appendChild(el('span', 't')), hitParts(h));
+    who.appendChild(el('span', 's2', hitFacts(h)));
+    return row;
+  }
+  /* lookupField({id, label, value, onPick(hit|null)}) → node with .set(hit) and .focus(). */
+  function lookupField(o) {
+    var wrap = el('div', 'snd-look');
+    var pk = wrap.appendChild(el('span', 'arm-pk snd-pk'));
+    var inp = pk.appendChild(el('input', 'inp snd-find'));
+    inp.type = 'text';
+    inp.id = o.id;
+    inp.autocomplete = 'off';
+    inp.spellcheck = false;
+    inp.placeholder = 'name, id or structs1… address';
+    inp.setAttribute('role', 'combobox');
+    inp.setAttribute('aria-autocomplete', 'list');
+    inp.setAttribute('aria-expanded', 'false');
+    var m = pk.appendChild(el('div', 'menu hidden'));
+    m.setAttribute('role', 'listbox');
+    m.id = o.id + '-list';
+    inp.setAttribute('aria-controls', m.id);
+    var found = wrap.appendChild(el('div', 'snd-found'));
+    found.setAttribute('aria-live', 'polite');
+    var hits = [], cur = -1, picked = null, timer = null, seqL = 0;
+
+    function show(on) {
+      m.classList.toggle('hidden', !on);
+      inp.setAttribute('aria-expanded', on ? 'true' : 'false');
+      if (!on) { cur = -1; inp.removeAttribute('aria-activedescendant'); }
+    }
+    function mark(i) {
+      var items = [].slice.call(m.children).filter(function (x) { return x.getAttribute('role') === 'option'; });
+      cur = items.length ? (i + items.length) % items.length : -1;
+      items.forEach(function (x, j) { x.classList.toggle('on', j === cur); x.setAttribute('aria-selected', j === cur ? 'true' : 'false'); });
+      if (cur >= 0) inp.setAttribute('aria-activedescendant', items[cur].id);
+    }
+    function list(rows, note) {
+      hits = rows;
+      m.textContent = '';
+      rows.forEach(function (h, i) {
+        var b = m.appendChild(btn(null));
+        b.id = o.id + '-opt-' + i;
+        b.tabIndex = -1;
+        b.setAttribute('role', 'option');
+        b.setAttribute('aria-selected', 'false');
+        put(b, hitParts(h));
+        b.appendChild(el('span', 'r', h.recent ? 'Recent' : (KIND_WORD[h.kind] || 'Address')));
+        b.addEventListener('mousedown', function (e) { e.preventDefault(); });   // keep focus in the field
+        b.addEventListener('click', function () { take(h); });
+      });
+      if (note) { var w = m.appendChild(el('div', 'snd-none xs hint', note)); w.setAttribute('role', 'status'); }
+      show(rows.length > 0 || !!note);
+    }
+    function draw() {
+      found.textContent = '';
+      if (picked) found.appendChild(hitRow(picked));
+    }
+    function take(h, keepText) {
+      picked = h;
+      show(false);
+      if (!keepText) inp.value = h.kind === 'address' ? str(h.address || h.to) : hitName(h);
+      draw();
+      // A recent or a hand-off names only an id: ask once for the card's facts.
+      if (h.recent || h.partial) {
+        var mine = ++seqL;
+        read('mcp_send_lookup', { query: h.to }).then(function (d) {
+          var full = d && d.hits && d.hits[0];
+          if (mine !== seqL || picked !== h || !full) return;
+          picked = full;
+          draw();
+        });
+      }
+      o.onPick(h);
+    }
+    function recents() {
+      return recentList().map(function (r) { var k = r.kind || 'player'; return { kind: k, id: k === 'address' ? null : r.player, address: k === 'address' ? r.player : null, name: r.name, to: r.player, recent: true }; });
+    }
+    function run() {
+      var q = inp.value.trim();
+      var mine = ++seqL;
+      if (!q) { list(recents()); return; }
+      read('mcp_send_lookup', { query: q }).then(function (d) {
+        if (mine !== seqL) return;
+        var rows = (d && d.hits) || [];
+        // An id or an address is not a search: one exact answer is the pick.
+        if (rows.length === 1 && rows[0].via !== 'name') { take(rows[0], true); return; }
+        list(rows, rows.length ? null : str((d && d.why) || 'nothing found'));
+      });
+    }
+    inp.addEventListener('input', function () {
+      if (picked) { picked = null; draw(); o.onPick(null); }
+      clearTimeout(timer);
+      timer = setTimeout(run, 200);
+    });
+    inp.addEventListener('focus', function () { if (!picked && !inp.value.trim()) list(recents()); });
+    inp.addEventListener('blur', function () { setTimeout(function () { show(false); }, 120); });
+    inp.addEventListener('keydown', function (e) {
+      var open1 = !m.classList.contains('hidden');
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault(); e.stopPropagation();
+        if (!open1) { run(); return; }
+        mark(cur + (e.key === 'ArrowDown' ? 1 : -1));
+      } else if (e.key === 'Enter' && !(e.metaKey || e.ctrlKey)) {
+        e.preventDefault(); e.stopPropagation();
+        if (open1 && cur >= 0 && hits[cur]) take(hits[cur]);
+        else if (open1 && hits.length === 1) take(hits[0]);
+        else { clearTimeout(timer); run(); }
+      } else if (e.key === 'Escape' && open1) {
+        e.preventDefault(); e.stopPropagation(); show(false);
+      }
+    });
+    wrap.set = function (h) {
+      if (!h) { picked = null; inp.value = ''; draw(); return; }
+      take(Object.assign({ partial: true }, h));
+    };
+    wrap.focus = function () { inp.focus(); };
+    wrap.input = inp;
+    if (o.value) wrap.set(o.value);
+    return wrap;
+  }
+  /* A Send row from a lookup hit. */
+  function toRow(h, alpha) {
+    return { player: str(h.to), name: hitName(h), kind: h.kind || 'player', alpha: alpha, role: null };
+  }
+
   // ── The Ticket ──────────────────────────────────────────────────────────
   function open(host, opts) {
     opts = Object.assign({}, opts || {});
@@ -260,7 +424,7 @@
     if (!T || !T.chain) return Promise.reject('no Ticket');
     var S = {
       to: (opts.to || []).filter(function (r) { return r && r.player; }).map(function (r) {
-        return { player: str(r.player), name: str(r.name || r.player), alpha: num(r.alpha), role: r.role ? str(r.role) : null };
+        return { player: str(r.player), name: str(r.name || r.player), kind: r.kind ? str(r.kind) : 'player', alpha: num(r.alpha), role: r.role ? str(r.role) : null };
       }),
       from: opts.from ? { player: str(opts.from.player), name: str(opts.from.name || opts.from.player) } : null,
       asset: str(opts.asset || 'ualpha'),
@@ -308,25 +472,18 @@
         balances(v).then(function (a) { S.assets = a; h.update(); });
       }, function (it) { return it.label.replace(' · ', ' '); }));
       var f2 = row.appendChild(el('div', 'fld'));
-      f2.appendChild(el('label', null, 'To'));
-      var rec = recentList();
-      var tos = rec.map(function (x) { return { value: x.player, label: x.name + ' · ' + x.player, parts: [x.name + SEP, idSpan(x.player)], name: x.name }; });
-      function know(r) { if (!tos.some(function (t) { return t.value === r.player; })) tos.unshift({ value: r.player, label: r.name + ' · ' + r.player, parts: [r.name + SEP, idSpan(r.player)], name: r.name }); }
-      if (S.to[0]) know(S.to[0]);
-      var toPick = f2.appendChild(picker('To', tos, S.to[0] ? S.to[0].player : null, function (v, it) {
+      var tid = 'snd-to-' + n;
+      f2.appendChild(el('label', null, 'To')).setAttribute('for', tid);
+      var first = S.to[0] && S.to[0].player ? { kind: S.to[0].kind || 'player', id: S.to[0].player, name: S.to[0].name, to: S.to[0].player } : null;
+      var look = f2.appendChild(lookupField({ id: tid, value: first, onPick: function (hit) {
         var a0 = S.to[0] ? S.to[0].alpha : null;
-        S.to = [{ player: v, name: it.name, alpha: a0 }];
-        if (opts.onTo) opts.onTo(S.to[0]);
+        S.to = hit ? [toRow(hit, a0)] : (a0 != null ? [{ player: '', name: '', alpha: a0 }] : []);
+        if (hit && opts.onTo) opts.onTo(S.to[0]);
         h.update();
-      }, function (it) { return it.label.replace(' · ', ' '); }));
+      } }));
       // Another surface picks the To (Ledger / Send's Recent card).
       h.setTo = function (r) {
-        var a0 = S.to[0] ? S.to[0].alpha : null;
-        S.to = [{ player: str(r.player), name: str(r.name || r.player), alpha: a0 }];
-        know(S.to[0]);
-        toPick.set(S.to[0].player, tos);
-        if (opts.onTo) opts.onTo(S.to[0]);
-        h.update();
+        look.set({ kind: r.kind || 'player', id: str(r.player), name: str(r.name || r.player), to: str(r.player) });
       };
       assetField(box, h);
       var f3 = box.appendChild(el('div', 'fld'));
@@ -384,10 +541,13 @@
         var d = el('div', 'row');
         d.setAttribute('data-to', r.player);
         var who = d.appendChild(el('span', 'who'));
-        var a = who.appendChild(el('a', 't ref'));
-        a.href = 'javascript:void(0)';
-        put(a, [r.name + SEP, idSpan(r.player)]);
-        a.addEventListener('click', function (e) { e.preventDefault(); var C = window.Command; if (C && C.openDossier) C.openDossier('player', r.player); });
+        var rk = r.kind || 'player';
+        var a = who.appendChild(el(rk === 'address' ? 'span' : 'a', 't' + (rk === 'address' ? '' : ' ref')));
+        put(a, rk === 'address' ? [idSpan(shortAddr(r.player))] : (r.name && r.name !== r.player ? [r.name + SEP, idSpan(r.player)] : [idSpan(r.player)]));
+        if (rk !== 'address') {
+          a.href = 'javascript:void(0)';
+          a.addEventListener('click', function (e) { e.preventDefault(); var C = window.Command; if (C && C.openDossier) C.openDossier(rk, r.player); });
+        }
         if (r.role) who.appendChild(el('span', 's2', r.role));
         var chips = d.appendChild(el('span', 'chips'));
         var iid = 'snd-' + n + '-' + r.player.replace(/[^0-9A-Za-z-]/g, '');
@@ -418,32 +578,25 @@
       var bs = f.appendChild(el('div', 'btns'));
       var add = bs.appendChild(btn('lb', '+ To'));
       add.addEventListener('click', function () {
-        // A new To: its player's id, typed.
-        var d = el('div', 'row');
+        // A new To: the same lookup as one To (a name, an id or an address).
+        var d = el('div', 'row snd-new');
         var lid2 = 'snd-new-' + n + '-' + S.to.length;
-        var l2 = d.appendChild(el('label', 'sr', 'To, player id'));
+        var l2 = d.appendChild(el('label', 'sr', 'To'));
         l2.setAttribute('for', lid2);
-        var inp = d.appendChild(el('input', 'inp snd-new'));
-        inp.type = 'text';
-        inp.size = 10;
-        inp.id = lid2;
-        list.appendChild(d);
-        inp.focus();
-        function take() {
-          var id = str(inp.value).trim();
-          if (!/^1-\d+$/.test(id)) return;
-          var known = S.ids.filter(function (x) { return str(x.player_id) === id; })[0];
-          var r = { player: id, name: known ? (window.StructsRef.playerName(known) || id) : id, alpha: null, role: null };
+        var look = d.appendChild(lookupField({ id: lid2, onPick: function (hit) {
+          if (!hit || S.to.some(function (x) { return x.player === str(hit.to); })) return;
+          var r = toRow(hit, null);
           S.to.push(r);
           var row = rowFor(r);
           list.replaceChild(row, d);
           paintLabel();
           h.update();
           row.querySelector('input').focus();
-        }
-        inp.addEventListener('keydown', function (e) {
-          if (e.key === 'Enter' && !(e.metaKey || e.ctrlKey)) { e.preventDefault(); e.stopPropagation(); take(); }
-          if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); list.removeChild(d); add.focus(); }
+        } }));
+        list.appendChild(d);
+        look.focus();
+        look.input.addEventListener('keydown', function (e) {
+          if (e.key === 'Escape' && look.querySelector('.menu.hidden')) { e.preventDefault(); e.stopPropagation(); if (d.parentNode) list.removeChild(d); add.focus(); }
         });
       });
       paintLabel();
@@ -642,7 +795,7 @@
           return open(tk, {
             to: first ? [{ player: first.player, name: first.name }] : [],
             slot: function () { return res; },
-            onTo: function (rr) { var C = window.Command; if (C && C.openDossier) C.openDossier('player', rr.player); },
+            onTo: function (rr) { var C = window.Command; if (C && C.openDossier && rr.kind !== 'address') C.openDossier(rr.kind || 'player', rr.player); },
             onResult: function (lineEl) {
               // The Ticket closed on its result (§5c After a result); Send opens again for the next transfer.
               if (L.host !== host) return;

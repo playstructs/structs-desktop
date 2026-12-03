@@ -1512,6 +1512,35 @@ cat > "$FIX" <<'EOF'
         row(6, 'FRESH-6', 'productive', '1-999', 8, 0, 0, null, null, null, { planet_id: null, fleet_id: null }),
       ] };
     },
+    // Send's To (mcp/recipient.rs mcp_send_lookup): ids, names, a player's
+    // registered address, a vault (derived as the chain derives it; these are
+    // the real derivations), or an outside address.
+    mcp_send_lookup: function (a) {
+      var V = { '1-311': 'structs1s4m98vcfmldmcf6jlcchj2246dw92w2q3mdjur', '1-208': 'structs124vaskly5vns6vac5286z0qgafe993gn9aw65c',
+        '1-640': 'structs1mmd6ev9cwghz4gcejutzqd47q6psxgxh0pdu59', '1-529': 'structs1nmcuwcjp0lkqulam5rselvq2gmqpqgetp4c2zp',
+        '1-874': 'structs1xxrny6mqzn4d86vncntlrl57rzmv4e7gk05stt', '0-1': 'structs1tzsn9wawvgvgeag08j070lw5ke9gh4rm52l5aa' };
+      var P = { '1-311': ['Orrin', '0-1', '{"head":5,"neck":1,"body":4,"arms":2,"background":1}'], '1-208': ['Fenwick', '0-1', null],
+        '1-640': ['Pike', '0-1', null], '1-529': ['Quell', '0-1', null], '1-874': ['Ilse', '0-1', null] };
+      var REG = { 'structs1lxavphjzwxw5uzkjs9wuzyysq0xczntwxeuh4s': '1-311' };
+      function pl(id, via, addr) { var p = P[id]; return { kind: 'player', id: id, name: p[0], guild_id: p[1], guild_name: 'Orbital Hydro', pfp: p[2], vault: V[id], address: addr || null, via: via, to: id }; }
+      function gd(via, addr) { return { kind: 'guild', id: '0-1', name: 'Orbital Hydro', tag: 'OH', vault: V['0-1'], address: addr || null, via: via, to: '0-1' }; }
+      var q = String((a && a.query) || '').trim();
+      if (!q) return { query: q, hits: [] };
+      if (/^1-\d+$/.test(q)) return P[q] ? { query: q, hits: [pl(q, 'id')] } : { query: q, hits: [], why: 'no player ' + q + ' on chain' };
+      if (/^0-\d+$/.test(q)) return q === '0-1' ? { query: q, hits: [gd('id')] } : { query: q, hits: [], why: 'no guild ' + q + ' on chain' };
+      if (/^structs1/i.test(q)) {
+        var lo = q.toLowerCase();
+        if (lo.length < 46) return { query: q, hits: [], why: "recipient address '" + q + "' is not a structs1… address" };
+        if (REG[lo]) return { query: q, hits: [pl(REG[lo], 'address', lo)] };
+        var owner = Object.keys(V).filter(function (k) { return V[k] === lo; })[0];
+        if (owner) return { query: q, hits: [owner === '0-1' ? gd('vault', lo) : pl(owner, 'vault', lo)] };
+        return { query: q, hits: [{ kind: 'address', address: lo, via: 'external', to: lo }] };
+      }
+      var low = q.toLowerCase(), hits = [];
+      if ('orbital hydro'.indexOf(low) >= 0 || low === 'oh') hits.push(gd('name'));
+      Object.keys(P).forEach(function (id) { if (P[id][0].toLowerCase().indexOf(low) >= 0) hits.push(pl(id, 'name')); });
+      return hits.length ? { query: q, hits: hits } : { query: q, hits: [], why: 'nobody named ' + q };
+    },
     // Explore: what a name search answers with (normalised in Rust).
     /* A FUNCTION of the query, and carrying `planet_id` / `fleet_id` the way
      * the real `hit()` does (board_pages.rs) — that is what lets the command
