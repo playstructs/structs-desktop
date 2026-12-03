@@ -30,6 +30,25 @@ cp -r "$WEBAPP_DIR/src/js" "$BUILD_DIR/js"
 cp "$WEBAPP_DIR/src/package.json" "$BUILD_DIR/package.json"
 cp "$WEBAPP_DIR/src/package-lock.json" "$BUILD_DIR/package-lock.json" 2>/dev/null || true
 cp "$WEBAPP_DIR/src/webpack.config.js" "$BUILD_DIR/webpack.config.js"
+
+# Drop the `test` entry. It builds js/tests/test.js, the webapp's own in-browser
+# test page, which this app never loads: ~3.1 MB of the bundle, dead. It is also
+# a standing build hazard, because those test files import things the build
+# directory does not have (we copy src/js only, not src/public or src/tests):
+# webapp 247ac06d added JournalTest.js and ObjectiveStateMergeTest.js, which
+# import public/data/journal/en/index.json and tests/fixtures/*.json, and the
+# whole sync failed on them. Upstream test churn should not be able to stop us
+# shipping. Asserted both ways so a rename is loud rather than silent.
+grep -q "test: './js/tests/test.js'," "$BUILD_DIR/webpack.config.js" \
+  || { echo "ERROR: webpack entry 'test' not found — upstream renamed it; update sync.sh" >&2; exit 1; }
+sed -i.bak "/test: '\.\/js\/tests\/test\.js',/d" "$BUILD_DIR/webpack.config.js"
+rm -f "$BUILD_DIR/webpack.config.js.bak"
+grep -q "js/tests/test.js" "$BUILD_DIR/webpack.config.js" \
+  && { echo "ERROR: webpack entry 'test' survived removal" >&2; exit 1; }
+for e in "index: './js/index.js'," "sectorBlitz: './js/sector_blitz.js',"; do
+  grep -qF "$e" "$BUILD_DIR/webpack.config.js" \
+    || { echo "ERROR: webpack entry missing after edit: $e" >&2; exit 1; }
+done
 cp "$WEBAPP_DIR/src/tsconfig.json" "$BUILD_DIR/tsconfig.json"
 # v0.22 webapp: webpack.config.js requires local plugins from src/webpack/.
 [ -d "$WEBAPP_DIR/src/webpack" ] && cp -r "$WEBAPP_DIR/src/webpack" "$BUILD_DIR/webpack"
@@ -73,7 +92,7 @@ find "$BUILD_DIR/public/js" -name '*.bak' -delete 2>/dev/null || true
 echo "==> Assembling frontend directory..."
 # Keep index.html and structs-config.js (they're maintained in the repo)
 # Clear and rebuild the rest
-rm -rf "$FRONTEND_DIR/css" "$FRONTEND_DIR/fonts" "$FRONTEND_DIR/img" "$FRONTEND_DIR/lottie" "$FRONTEND_DIR/structicons" "$FRONTEND_DIR/js"
+rm -rf "$FRONTEND_DIR/css" "$FRONTEND_DIR/fonts" "$FRONTEND_DIR/img" "$FRONTEND_DIR/lottie" "$FRONTEND_DIR/structicons" "$FRONTEND_DIR/js" "$FRONTEND_DIR/data"
 
 # Copy static assets from webapp
 cp -r "$WEBAPP_DIR/src/public/css" "$FRONTEND_DIR/css"
@@ -81,6 +100,11 @@ cp -r "$WEBAPP_DIR/src/public/fonts" "$FRONTEND_DIR/fonts"
 cp -r "$WEBAPP_DIR/src/public/img" "$FRONTEND_DIR/img"
 cp -r "$WEBAPP_DIR/src/public/lottie" "$FRONTEND_DIR/lottie" 2>/dev/null || true
 cp -r "$WEBAPP_DIR/src/public/structicons" "$FRONTEND_DIR/structicons" 2>/dev/null || true
+# The Journal and Codex fetch their own content at runtime:
+# JournalRepository.BASE_PATH is '/data/journal'. Without this the pages load
+# and every entry 404s, which looks like an empty feature rather than a
+# packaging mistake.
+cp -r "$WEBAPP_DIR/src/public/data" "$FRONTEND_DIR/data" 2>/dev/null || true
 
 # Copy webpack build output
 mkdir -p "$FRONTEND_DIR/js"

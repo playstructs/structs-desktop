@@ -4,6 +4,7 @@ frontend/fonts/
 frontend/img/
 frontend/lottie/
 frontend/structicons/
+frontend/data/
 frontend/js/
 frontend/js/workers/
 # SUI behaviour modules, copied from the webapp submodule by sync.sh.

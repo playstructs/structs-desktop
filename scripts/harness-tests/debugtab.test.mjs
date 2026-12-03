@@ -380,5 +380,29 @@ const src = readFileSync(process.cwd() + '/frontend/structs-config.js', 'utf8');
     /paintCommsUnread\(\);/.test(src.slice(src.indexOf('var flashBtn'))));
 }
 
+// ── 3. The injection guard must track the webapp's nav, not a count ────────
+// The tab is injected into a container the webapp owns and rebuilds. The guard
+// that waits for the game menu once counted items ("3" meant Fleet + Guild +
+// Account). Webapp 247ac06d moved ACCOUNT to a second container and added
+// JOURNAL in the same release: the count stayed 3 and the tab survived by luck.
+// So pin the ids to the game's OWN source — a guard that agrees only with
+// itself cannot notice upstream renaming or moving the thing it waits for.
+{
+  console.log('\n— injection guard');
+  const guard = src.slice(src.indexOf('function ensureDebugTab()'));
+  const body = guard.slice(0, guard.indexOf('navItems.appendChild(debugTab)'));
+  check('the guard does not gate on how many nav items there are',
+    !/\.length\s*[<>]=?\s*\d/.test(body), 'a count returns to breaking on any nav reshuffle');
+
+  const menuPage = readFileSync(
+    process.cwd() + '/structs-webapp/src/js/framework/MenuPage.js', 'utf8');
+  const ids = [...body.matchAll(/#(nav-item-[A-Za-z]+)/g)].map((m) => m[1]);
+  check('the guard anchors on at least one nav id', ids.length > 0, ids.join(', '));
+  for (const id of ids) {
+    check(`the game still defines ${id}`, menuPage.includes(`'${id}'`),
+      'MenuPage.js no longer has it — the tab will never inject');
+  }
+}
+
 console.log(failures ? `\n${failures} failing check(s)` : '\nall checks passed');
 process.exit(failures ? 1 : 0);

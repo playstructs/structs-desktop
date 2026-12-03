@@ -3264,9 +3264,18 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
       // Check if our tab already exists
       if (document.getElementById(DEBUG_NAV_ID)) return;
 
-      // Check if the nav has the standard tabs (Fleet, Guild, Account)
-      var existingItems = navItems.querySelectorAll('.sui-screen-nav-item');
-      if (existingItems.length < 3) return;
+      // Wait for the GAME menu, not just any nav: the signup, orientation and
+      // tutorial flows call setNavItems with their own short arrays, and a DEBUG
+      // tab does not belong on those pages.
+      //
+      // Anchored on the webapp's own ids, NOT on a count. This used to require
+      // three items, meaning Fleet + Guild + Account. Webapp 247ac06d moved
+      // ACCOUNT out to #menu-page-nav-right-items and added JOURNAL in the same
+      // release, so the count stayed at 3 and the tab kept working by luck; had
+      // JOURNAL not arrived, this guard would have silently stopped injecting
+      // and the tab would simply never have appeared again.
+      // scripts/harness-tests/debugtab.test.mjs pins these ids to MenuPage.js.
+      if (!navItems.querySelector('#nav-item-fleet, #nav-item-guild')) return;
 
       // Add Debug tab
       var debugTab = document.createElement('a');
