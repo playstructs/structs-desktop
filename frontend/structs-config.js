@@ -4398,7 +4398,7 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
   // ── P4-P · HUD strip over the game ───────────────────────────────────────
   //
   // DESIGN §1 rule 1, §3a, §6; K0 parts 11 and 23. The only thing of ours over
-  // the game while Command is on (`structs.command_layer` = 1, the setting
+  // the game while Command is on (`structs.command_layer` not '0', the setting
   // board.html keeps): three chips, REPLICANTS · POWER USED · CLUSTER, then the
   // ⌘K keycap with the Needs-you count; while a raid on us is live a red
   // `RAID ON US · ‹planet›` chip leads. A chip opens its appliance, the keycap
@@ -4415,8 +4415,9 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
   (function () {
     var TAURI = window.__TAURI__;
     if (!TAURI || !TAURI.core) return;
-    var on = false;
-    try { on = window.localStorage.getItem('structs.command_layer') === '1'; } catch (e) { on = false; }
+    // Command is the default: only a stored '0' (turned off) hides the strip.
+    var on = true;
+    try { on = window.localStorage.getItem('structs.command_layer') !== '0'; } catch (e) { on = true; }
     if (!on) return;
     window.__STRUCTS_HUD__ = true;        // the replicants panel below stands aside
 

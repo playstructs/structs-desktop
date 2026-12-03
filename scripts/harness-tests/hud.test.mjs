@@ -51,7 +51,7 @@ async function boot(at, opts = {}) {
   });
   const w = dom.window;
   const store = new Map();
-  if (opts.on !== false) store.set('structs.command_layer', '1');
+  store.set('structs.command_layer', opts.on === false ? '0' : '1');
   Object.defineProperty(w, 'localStorage', { configurable: true, value: { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) } });
   const calls = [];
   const state = { at, keys: [] };

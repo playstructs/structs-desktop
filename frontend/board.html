@@ -11,9 +11,10 @@
        all. board.js still sets it; by then it must already be true. */
     if (/[?&]view=palette\b/.test(location.search || '')) document.documentElement.setAttribute('data-view', 'palette');
     /* Structs Command (command.html, DESIGN §3) is the board window's page
-       while the `command_layer` setting is on; Team Ops stays the default.
-       The setting lives in this browser (`structs.command_layer`); the URL
-       sets it (`?command_layer=1` / `=0`), which is what the Command door
+       unless the `command_layer` setting is turned off (stored '0'): Command
+       is the default (owner, 2026-12-03). The setting lives in this browser
+       (`structs.command_layer`); the URL sets it (`?command_layer=1` / `=0`,
+       remembered as '1' / '0'), which is what the Command door
        here and the setting in Command's System section both use. Only the
        board itself switches: a pop-out (`view=`), the palette frame, a card
        or workspace window and a deck framed in Command (`host=command`)
@@ -23,10 +24,10 @@
       function target(search, hash, store) {
         search = search || '';
         var m = /[?&]command_layer=([01])(?=&|$)/.exec(search);
-        try { if (m && store) { if (m[1] === '1') store.setItem(KEY, '1'); else store.removeItem(KEY); } } catch (e) { /* no storage: the URL still decides */ }
-        var on = false;
+        try { if (m && store) store.setItem(KEY, m[1]); } catch (e) { /* no storage: the URL still decides */ }
+        var on = true;
         if (m) on = m[1] === '1';
-        else { try { on = !!store && store.getItem(KEY) === '1'; } catch (e) { on = false; } }
+        else { try { on = !store || store.getItem(KEY) !== '0'; } catch (e) { on = true; } }
         if (!on || /[?&](view|host|card|ws)=/.test(search)) return null;
         var rest = search.replace(/^\?/, '').split('&').filter(function (kv) { return kv && !/^command_layer=/.test(kv); }).join('&');
         return 'command.html' + (rest ? '?' + rest : '') + (hash || '');

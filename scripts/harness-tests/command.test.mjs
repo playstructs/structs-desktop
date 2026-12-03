@@ -347,23 +347,25 @@ console.log('\n— the switch');
     vm.runInNewContext(script, ctx);
     return { replaced, stored: store.get('structs.command_layer') || null, attrs, api: ctx.StructsCommandLayer };
   }
-  check('off by default: Team Ops stays', run('').replaced === null);
+  check('on by default: the board window becomes command.html', run('').replaced === 'command.html');
+  check('turned off (stored 0): Team Ops stays', run('', '', '0').replaced === null);
   check('on: the board window becomes command.html, keeping its hash', run('', '#/war', '1').replaced === 'command.html#/war');
   const on = run('?command_layer=1');
   check('?command_layer=1 turns the setting on and switches', on.replaced === 'command.html' && on.stored === '1');
   const off = run('?command_layer=0', '', '1');
-  check('?command_layer=0 turns it off and stays', off.replaced === null && off.stored === null);
+  check('?command_layer=0 turns it off, remembers it and stays', off.replaced === null && off.stored === '0');
   check('other parameters ride along', run('?x=1&command_layer=1&y=2').replaced === 'command.html?x=1&y=2');
   for (const q of ['?view=terminal', '?view=palette', '?view=stream', '?view=terminal&host=command&ws=cmd-sitrep-now', '?view=terminal&ws=main&card=feed-1']) {
     check('…but never a pop-out, the palette frame or a framed deck (' + q + ')', run(q, '', '1').replaced === null);
   }
   check('a deck framed in Command is marked data-host="command"', run('?view=terminal&host=command&ws=x').attrs['data-host'] === 'command');
-  check('the setting reads the same with no storage at all', (() => {
-    const ctx = { location: { search: '', hash: '', replace() { throw new Error('switched'); } }, document: { documentElement: { setAttribute() {} } }, addEventListener() {} };
+  check('with no storage at all, the default (Command) still holds', (() => {
+    let replaced = null;
+    const ctx = { location: { search: '', hash: '', replace(u) { replaced = u; } }, document: { documentElement: { setAttribute() {} } }, addEventListener() {} };
     ctx.window = ctx;
     Object.defineProperty(ctx, 'localStorage', { get() { throw new Error('blocked'); } });
     vm.runInNewContext(script, ctx);
-    return true;
+    return replaced === 'command.html';
   })());
   const door = /<a id="board-command"[^>]*href="board\.html\?command_layer=1"/.test(html);
   check('Team Ops carries the door that turns it on (#board-command)', door);
