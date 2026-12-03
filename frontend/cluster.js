@@ -83,6 +83,10 @@
   function fmtA(n) { var x = num(n); return x == null ? str(n) : x.toLocaleString('en-US', { maximumFractionDigits: 2 }); }
   function cur(u) { return el('span', 'cur', u); }
   function idSpan(id) { return el('span', 'id', str(id)); }
+  /* A player as `name · id`, or the id alone when there is no name (never `1-271 · 1-271`). */
+  function hasName(name, id) { return !!str(name) && str(name) !== str(id); }
+  function named(name, id) { return hasName(name, id) ? [str(name) + SEP, idSpan(id)] : [idSpan(id)]; }
+  function namedWords(name, id) { return hasName(name, id) ? str(name) + ' ' + str(id) : str(id); }
   function aval(n) { return put(el('span', 'val'), [fmtA(n) + ' ', cur('α')]); }
   function now() { try { if (window.StructsClock && window.StructsClock.now) return Number(window.StructsClock.now()); } catch (e) { /* wall */ } return Date.now(); }
   function hhmm(ms) { if (!ms) return '—'; var d = new Date(Number(ms)); return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2); }
@@ -155,6 +159,8 @@
       var links = L.links || [];
       var names = {};
       (ro.rows || []).forEach(function (x) { if (x && x.player_id) names[x.player_id] = window.StructsRef.playerName(x) || x.player_id; });
+      // A linked player's name, else the roster's; null when neither has one (drawn as the id alone).
+      var nameOf = function (id, n) { return hasName(n, id) ? str(n) : (hasName(names[id], id) ? str(names[id]) : null); };
       var meRow = window.StructsRef.primary(ro.rows);
       var g = links.filter(function (l) { return l.kind === 'guild'; })[0];
       var friend = links.filter(function (l) { return l.kind === 'player' && l.working; })[0];
@@ -181,20 +187,21 @@
         composed: !L.cluster,
         stance: L.helping ? 'in_sync' : 'me',
         cluster: { id: gid, name: gname },
-        to: friend ? { kind: 'player', id: friend.subject, name: friend.name || friend.subject } : { kind: 'guild', id: gid, name: gname },
+        to: friend ? { kind: 'player', id: friend.subject, name: nameOf(friend.subject, friend.name) } : { kind: 'guild', id: gid, name: gname },
         pherals: X.pherals != null ? X.pherals : (L.pherals || []).length,
         machine_mhs: X.machine_mhs != null ? X.machine_mhs : (machine || null),
         own_mhs: X.own_mhs, cluster_mhs: X.cluster_mhs,
         cap_pct: wc.cap_pct, caps: X.caps,
         work: X.work, sign: X.sign,
-        rights: { hash_right: g && g.open_to_guild ? { guild: gid, name: gname, rank: g.open_to_guild } : null, proxy: proxy ? { player: proxy.subject, name: proxy.name || proxy.subject } : null },
+        rights: { hash_right: g && g.open_to_guild ? { guild: gid, name: gname, rank: g.open_to_guild } : null, proxy: proxy ? { player: proxy.subject, name: nameOf(proxy.subject, proxy.name) } : null },
         rejoin: X.rejoin,
         bounty: sum > 0 ? { owed: Math.round(sum * 100) / 100, since_ms: to.reduce(function (t, x) { return Math.min(t, x.since_ms || t); }, Infinity), to: to } : null,
         proofs: X.proofs, pherals_for_you: X.pherals_for_you,
         proxies: links.filter(function (l) { return l.kind === 'player' && (l.they_can_help_me === 'granted' || l.i_can_help_them === 'granted'); }).map(function (l) {
-          return { player: l.subject, name: l.name || l.subject, dir: l.they_can_help_me === 'granted' ? 'mine' : 'theirs' };
+          return { player: l.subject, name: nameOf(l.subject, l.name), dir: l.they_can_help_me === 'granted' ? 'mine' : 'theirs' };
         }),
-        friends: X.friends || links.filter(function (l) { return l.kind === 'player'; }).map(function (l) { return { player: l.subject, name: l.name || l.subject }; }),
+        friends: (X.friends || links.filter(function (l) { return l.kind === 'player'; }).map(function (l) { return { player: l.subject, name: l.name }; }))
+          .map(function (p) { return { player: str(p.player), name: nameOf(str(p.player), p.name) }; }),
         lines: X.lines, block: X.block,
         me: meRow ? { name: str(meRow.name || meRow.player_id), id: str(meRow.player_id) } : null,
       });
@@ -235,9 +242,9 @@
       ? invoke('crew_help_player', { playerId: str(to.id), openMyWork: false })
       : invoke('crew_help_guild', { openMyWork: false });
     return call.then(function () {
-      m.to = to.kind === 'player' ? { kind: 'player', id: str(to.id), name: str(to.name || to.id) } : { kind: 'guild', id: m.cluster.id, name: m.cluster.name };
+      m.to = to.kind === 'player' ? { kind: 'player', id: str(to.id), name: hasName(to.name, to.id) ? str(to.name) : null } : { kind: 'guild', id: m.cluster.id, name: m.cluster.name };
       var words = to.kind === 'player'
-        ? ['Contributing to ' + str(to.name || to.id) + SEP, idSpan(to.id), SEP, put(el('span', 'val'), [mh(m.cluster_mhs) + ' ', cur('MH/s')])]
+        ? ['Contributing to '].concat(named(to.name, to.id), [SEP, put(el('span', 'val'), [mh(m.cluster_mhs) + ' ', cur('MH/s')])])
         : ['Contributing to ' + clusterWord(m) + SEP, put(el('span', 'val'), [mh(m.cluster_mhs) + ' ', cur('MH/s')])];
       return { act: 'contribute', words: words, about: 'Contributing to ' + str(to.kind === 'player' ? to.name || to.id : clusterWord(m)),
         undo: function () { return contribute(prev).then(function (r) { return { words: r.words, redo: function () { return contribute(to); } }; }); } };
@@ -326,7 +333,7 @@
   function rightsArgs(m) {
     var r = m.rights || {};
     return { guild: r.hash_right ? str(r.hash_right.guild) : (m.stance === 'me' ? str(m.cluster.id) : ''),
-      proxy: r.proxy ? str(r.proxy.player) : '', proxy_name: r.proxy ? str(r.proxy.name || r.proxy.player) : '' };
+      proxy: r.proxy ? str(r.proxy.player) : '', proxy_name: r.proxy && hasName(r.proxy.name, r.proxy.player) ? str(r.proxy.name) : '' };
   }
   function arrow(a, b, unit) { return put(el('span', 'val'), [str(a) + NB + '→' + NB + str(b)].concat(unit ? [' ', cur(unit)] : [])); }
   /* ▲ Switch to me (B9:4): what stops, old → new; press and hold, no Undo. */
@@ -346,7 +353,7 @@
         var eff = [{ label: 'Contribution', value: [arrow(mh(m.cluster_mhs), 0, 'MH/s')] }];
         if (a.guild) eff.push({ label: 'Hash right', value: [str(m.rights.hash_right ? m.rights.hash_right.name : m.cluster.name) + NB + '→' + NB + 'revoked'] });
         eff.push({ label: 'Pherals for you', value: [arrow(m.pherals_for_you.length, 0)] });
-        if (a.proxy) eff.push({ label: 'My proxy', value: [a.proxy_name + SEP, idSpan(a.proxy), ' → revoked'] });
+        if (a.proxy) eff.push({ label: 'My proxy', value: named(a.proxy_name, a.proxy).concat([' → revoked']) });
         if (m.bounty && m.bounty.owed) eff.push({ label: 'Still owed', value: [aval(m.bounty.owed)] });
         return Promise.resolve({ effect: eff, signs: signs, plan: ['Switch to me'], total: (signs[0] || {}).count || 0 });
       },
@@ -379,7 +386,7 @@
       args: function () { return a; },
       preview: function () {
         var eff = [{ label: 'Hash right', value: [str(m.cluster.name) + NB + '→' + NB + 'granted'] }];
-        if (a.proxy) eff.push({ label: 'My proxy', value: [proxyName + SEP, idSpan(a.proxy), ' → granted'] });
+        if (a.proxy) eff.push({ label: 'My proxy', value: named(proxyName, a.proxy).concat([' → granted']) });
         return Promise.resolve({ effect: eff, signs: signs, plan: [[rejoinPlan(m)]], total: signs.length });
       },
       result: function () {
@@ -471,8 +478,8 @@
     pick.setAttribute('aria-haspopup', 'menu');
     pick.setAttribute('data-clu', 'friend');
     if (friend) {
-      put(pick, [str(m.to.name || m.to.id) + SEP, idSpan(m.to.id), ' ▾']);
-      pick.setAttribute('aria-label', 'Friend, ' + str(m.to.name || m.to.id) + ' ' + str(m.to.id));
+      put(pick, named(m.to.name, m.to.id).concat([' ▾']));
+      pick.setAttribute('aria-label', 'Friend, ' + namedWords(m.to.name, m.to.id));
     } else disablePick();
     var wrap = rx.appendChild(el('span', 'arm-pk'));
     wrap.appendChild(pick);
@@ -480,11 +487,11 @@
       if (pick.getAttribute('aria-disabled') === 'true') return;
       var A = window.Appliance;
       var items = (m.friends || []).map(function (p) {
-        return { parts: [str(p.name || p.player) + SEP, idSpan(p.player)], press: function () {
+        return { parts: named(p.name, p.player), press: function () {
           contribute({ kind: 'player', id: p.player, name: p.name }).then(function (r) {
             pick.textContent = '';
-            put(pick, [str(p.name || p.player) + SEP, idSpan(p.player), ' ▾']);
-            pick.setAttribute('aria-label', 'Friend, ' + str(p.name || p.player) + ' ' + str(p.player));
+            put(pick, named(p.name, p.player).concat([' ▾']));
+            pick.setAttribute('aria-label', 'Friend, ' + namedWords(p.name, p.player));
             line(slot, r);
             if (after) after();
           }, function (e) { refuse(slot, 'contribute', 'Contribute not set' + SEP + errWords(e)); });
@@ -689,7 +696,7 @@
       var who = r.appendChild(el('span', 'who'));
       var a = who.appendChild(el('a', 't'));
       a.href = 'javascript:void(0)';
-      put(a, [str(x.name || x.player) + SEP, idSpan(x.player)]);
+      put(a, named(x.name, x.player));
       a.addEventListener('click', function (e) { e.preventDefault(); nav('player', x.player); });
       // Follow-up: the app keeps no pheral's MH/s, only when one last sent a proof; no rate, no figure.
       var rate = x.mhs == null || num(x.mhs) == null ? null : put(el('span', 'val'), [mh(x.mhs) + ' ', cur('MH/s')]);
@@ -709,7 +716,7 @@
       var who = r.appendChild(el('span', 'who'));
       var a = who.appendChild(el('a', 't'));
       a.href = 'javascript:void(0)';
-      put(a, [str(x.name || x.player) + SEP, idSpan(x.player)]);
+      put(a, named(x.name, x.player));
       a.addEventListener('click', function (e) { e.preventDefault(); nav('player', x.player); });
       who.appendChild(el('span', 's2', mine ? 'signs your completions' : 'you sign theirs'));
       var chips = r.appendChild(el('span', 'chips'));
@@ -718,7 +725,7 @@
       var more = wrap.appendChild(btn('door more', '⋯'));
       more.setAttribute('aria-haspopup', 'menu');
       more.setAttribute('aria-expanded', 'false');
-      more.setAttribute('aria-label', str(x.name || x.player) + ' ' + str(x.player) + ', more');
+      more.setAttribute('aria-label', namedWords(x.name, x.player) + ', more');
       more.addEventListener('click', function () {
         var A = window.Appliance;
         if (!A || !A.menu) return;
@@ -731,12 +738,12 @@
           items.push({ parts: ['Revoke'], dz: true, press: function () {
             invoke('crew_revoke', { helperPlayerId: str(x.player) }).then(function (res) {
               var T = Tk();
-              if (T && T.chainLine) T.chainLine(C.res, Object.assign({ act: 'revoke' }, res && typeof res === 'object' ? res : {}), { words: ['Revoked ' + str(x.name || x.player) + SEP, idSpan(x.player), ' as your proxy'] });
+              if (T && T.chainLine) T.chainLine(C.res, Object.assign({ act: 'revoke' }, res && typeof res === 'object' ? res : {}), { words: ['Revoked '].concat(named(x.name, x.player), [' as your proxy']) });
               return reload();
             }, function (e) { refuse(C.res, 'revoke', 'Revoke ' + str(x.name || x.player) + ' not sent' + SEP + errWords(e)); });
           } });
         }
-        A.menu(more, items, str(x.name || x.player) + ' ' + str(x.player));
+        A.menu(more, items, namedWords(x.name, x.player));
       });
     });
     return p;
@@ -750,7 +757,7 @@
     rx.appendChild(el('span', 'xs hint', 'owed' + SEP + 'since ' + hhmm(m.bounty.since_ms)));
     var kv = b.appendChild(el('dl', 'kv'));
     m.bounty.to.forEach(function (x) {
-      put(kv.appendChild(el('dt')), [str(x.name || x.player) + SEP, idSpan(x.player)]);
+      put(kv.appendChild(el('dt')), named(x.name, x.player));
       kv.appendChild(el('dd', null, fmtA(x.alpha) + ' α'));
     });
     var bs = b.appendChild(el('div', 'btns'));

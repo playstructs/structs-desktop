@@ -41,7 +41,7 @@ function world(at) {
     mcp_orders_status: { orders: [{ id: 'replicate', state: at >= 2591353 ? 'running' : 'blocked', blocked_by: at >= 2591353 ? null : 'power' }] },
     terminal_energy: { supply_mw: (at >= 2591352 ? 20.8 : (at >= 2591348 ? 19.8 : 18.4)) * 1e6, draw_mw: 16.9e6 },
     mcp_needs_you: { count: at >= 2591352 ? (raid ? 1 : 0) : (at >= 2591348 ? 1 : (at >= 2591345 ? 2 : (at >= 2591344 ? 3 : 4))) },
-    mcp_raids: { raids: raid ? [{ live: true, our_side: 'defender', planet_id: '2-4410' }] : [] },
+    mcp_raids: { raids: raid ? [{ live: true, our_side: 'defender', planet_id: '2-4410' }] : [] },   // never read: no raid chip
     crew_work_config: { config: { enabled: true } },
   };
 }
@@ -107,7 +107,7 @@ check('three chips then the keycap: `REPLICANTS 412 · blocked by power` (amber)
   chips(t.d).join(' | ') === 'warn:Replicants 412 · blocked by power | warn:Power used 92% | :Cluster in sync | K:⌘K 4', chips(t.d).join(' | '));
 check('the Replicants chip is named `Replicants 412, Replicate blocked by power`', n.querySelector('[data-chip="replicate"]').getAttribute('aria-label') === 'Replicants 412, Replicate blocked by power');
 check('the keycap is named `Command palette, 4 need you`, its badge (a SUI badge) 4', keycap(n).getAttribute('aria-label') === 'Command palette, 4 need you' && words(keycap(n).querySelector('.sui-badge.sui-mod-solid')) === '4');
-check('the reads are the HUD\'s polls (the board family\'s events never reach the game)', ['terminal_replication', 'mcp_orders_status', 'terminal_energy', 'mcp_needs_you', 'mcp_raids'].every((c) => t.calls.some((x) => x.cmd === c)));
+check('the reads are the HUD\'s polls (the board family\'s events never reach the game)', ['terminal_replication', 'mcp_orders_status', 'terminal_energy', 'mcp_needs_you'].every((c) => t.calls.some((x) => x.cmd === c)));
 // A chip opens its appliance; the keycap opens ⌘K; F6 focuses the strip.
 n.querySelector('[data-chip="power"]').click();
 await tick();
@@ -145,17 +145,12 @@ let x = await boot(2591353);
 await until(() => strip(x.d) && keycap(strip(x.d)));
 check('…named `Command palette, nothing needs you`; no chip carries a state name', keycap(strip(x.d)).getAttribute('aria-label') === 'Command palette, nothing needs you' && strip(x.d).querySelector('[data-chip="replicate"]').getAttribute('aria-label') === 'Replicants 412');
 c = await at(2591400);
-check('400 (K0 part 11 below): a red `RAID ON US · 2-4410` chip leads as a fourth; `REPLICANTS 416`; ⌘K 1',
-  c === 'them:Raid on us 2-4410 | :Replicants 416 | :Power used 81% | :Cluster in sync | K:⌘K 1', c);
+check('400: a raid on us adds no chip (too common to hold a place over the game); it reaches ⌘K\'s count, `REPLICANTS 416`; ⌘K 1',
+  c === ':Replicants 416 | :Power used 81% | :Cluster in sync | K:⌘K 1', c);
 x = await boot(2591400);
-await until(() => strip(x.d) && strip(x.d).querySelector('[data-chip="raid"]'));
-check('the raid chip is named `Raid on us, 2-4410, open the defender seat`; the keycap `Command palette, 1 needs you`',
-  strip(x.d).querySelector('[data-chip="raid"]').getAttribute('aria-label') === 'Raid on us, 2-4410, open the defender seat' && keycap(strip(x.d)).getAttribute('aria-label') === 'Command palette, 1 needs you');
-strip(x.d).querySelector('[data-chip="raid"]').click();
-await tick();
-check('the raid chip opens the Map\'s defender seat (2-4410)', x.calls.some((c2) => c2.cmd === 'mcp_raid_view_open' && c2.args.planet_id === '2-4410'));
-c = await at(2591407);
-check('407: the raid ended; the red chip is gone', !/them:/.test(c), c);
+await until(() => strip(x.d) && keycap(strip(x.d)));
+check('…no raid chip and no raid read; the keycap is `Command palette, 1 needs you`',
+  !strip(x.d).querySelector('[data-chip="raid"]') && !x.calls.some((c2) => c2.cmd === 'mcp_raids') && keycap(strip(x.d)).getAttribute('aria-label') === 'Command palette, 1 needs you');
 // A re-read keeps focus on the chip it was on.
 x = await boot(2591340);
 await until(() => strip(x.d));

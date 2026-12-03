@@ -263,6 +263,11 @@ await until(() => d.querySelector('.clu-to'), 20000);
 d.querySelector('.clu-to [data-to="friend"]').click();
 await until(() => d.querySelector('.apl-menu'));
 check('a hostile friend name in the picker is text (no markup, no script)', !w.__PWN__ && !d.querySelector('.apl-menu img') && /<img src=x/.test(words(d.querySelector('.apl-menu'))));
+const nameless = [...d.querySelectorAll('.apl-menu [role="menuitem"]')].map(words).filter((x) => /1-27[12]/.test(x));
+check('a friend with no name (or the id as its name) shows the id once, never `1-271 · 1-271`', nameless.join(',') === '1-271,1-272', nameless.join(','));
+[...d.querySelectorAll('.apl-menu [role="menuitem"]')].find((x) => words(x) === '1-271').click();
+await until(() => /1-271/.test(words(friend())));
+check('…and the picker reads `1-271 ▾`', words(friend()) === '1-271 ▾', words(friend()));
 dom.window.close();
 
 console.log(failures ? '\n' + failures + ' FAILED' : '\nall passed');

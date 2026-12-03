@@ -324,7 +324,7 @@ const NO_NEEDS_HUD: &[&str] = &["os", "alert", "feed"];
 pub const ROUTES: &[RouteRow] = &[
     // Raids
     RouteRow { key: "raid_on_us", label: "Raid on us", group: "Raids", opens: "Map · Planet",
-        allowed: ALL5, defaults: ALL5, locked: &["hud"], cue: Some("alert.alarm") },
+        allowed: &["os", "alert", "needs", "feed"], defaults: &["os", "alert", "needs", "feed"], locked: &[], cue: Some("alert.alarm") },
     RouteRow { key: "raid_outcome", label: "Raid on us · outcome", group: "Raids", opens: "Map · Planet",
         allowed: NO_NEEDS_HUD, defaults: &["os", "alert", "feed"], locked: &[], cue: Some("alert.chime") },
     RouteRow { key: "raid_at_risk", label: "Our raid at risk", group: "Raids", opens: "Map · Planet",
@@ -684,12 +684,13 @@ mod route_tests {
     }
 
     #[test]
-    fn raid_on_us_hud_is_locked_on() {
+    fn raid_on_us_never_reaches_the_hud() {
+        // Raids on us are too common to hold a chip over the game (owner, 2026-12-03).
         let mut cfg = RouteConfig::default();
         let r = route_row("raid_on_us").unwrap();
-        assert!(dest_on(&cfg, r, "hud"));
-        assert!(apply_set(&mut cfg, "raid_on_us", "hud", Some(false), None, None, 0.0).is_err());
-        assert!(dest_on(&cfg, r, "hud"));
+        assert!(!dest_on(&cfg, r, "hud"));
+        assert!(apply_set(&mut cfg, "raid_on_us", "hud", Some(true), None, None, 0.0).is_err());
+        assert!(dest_on(&cfg, r, "needs") && dest_on(&cfg, r, "alert"));
     }
 
     #[test]
@@ -759,7 +760,7 @@ mod route_tests {
         assert_eq!(j["groups"].as_array().unwrap().len(), 4);
         let raid = &rows[0];
         assert_eq!(raid["label"], "Raid on us");
-        assert_eq!(raid["dests"]["hud"]["locked"], true);
+        assert_eq!(raid["dests"]["hud"]["allowed"], false);
         let mention = rows.iter().find(|r| r["row"] == "mention_direct").unwrap();
         assert_eq!(mention["label"], "Mention or Direct");
         assert_eq!(mention["dests"]["feed"]["allowed"], false);

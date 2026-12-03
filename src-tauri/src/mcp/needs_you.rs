@@ -886,6 +886,17 @@ pub fn compute() -> Vec<NeedRow> {
 }
 
 static LAST: LazyLock<Mutex<Vec<String>>> = LazyLock::new(|| Mutex::new(Vec::new()));
+/// The count as the last refresh found it; `usize::MAX` until one has run.
+/// The menu bar reads this, never `refresh()` (which fires notifications).
+static COUNT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(usize::MAX);
+
+/// The Needs-you count from the last refresh, `None` before the first.
+pub fn last_count() -> Option<usize> {
+    match COUNT.load(Ordering::Relaxed) {
+        usize::MAX => None,
+        n => Some(n),
+    }
+}
 static DIRTY: AtomicBool = AtomicBool::new(true);
 static APP: OnceLock<tauri::AppHandle> = OnceLock::new();
 
@@ -940,6 +951,7 @@ pub fn refresh() -> Vec<NeedRow> {
     let all = compute();
     fire_new(&all);   // P6-S
     let rows = routed_rows(all, |row| crate::notifications::routed(row, "needs"));   // P6-S
+    COUNT.store(rows.len(), Ordering::Relaxed);
     let keys: Vec<String> = rows.iter().map(|r| format!("{}|{}|{}", r.key, r.reason, r.plan.label)).collect();
     let changed = LAST.lock().map(|mut l| {
         let c = *l != keys;

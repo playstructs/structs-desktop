@@ -3202,7 +3202,7 @@ cat >> "$FIX" <<'P4G_EOF'
           { planet: '2-4410', kind: 'refine', for: { player: '1-529', name: 'Quell' }, started_ms: at(6, 40), finished_ms: at(7, 2), state: 'waits_sign' },
           { planet: '2-4410', kind: 'mine', for: null, started_ms: null, mhs: 10.3, state: 'running' }],
         pherals_for_you: [{ player: '1-529', name: 'Quell', mhs: 4.1, hashing: false }, { player: '1-874', name: 'Ilse', mhs: 6.2, hashing: false }, { player: '1-640', name: 'Pike', mhs: 2.3, hashing: false }],
-        friends: [{ player: '1-874', name: 'Ilse' }, { player: '1-529', name: 'Quell' }, { player: '1-640', name: 'Pike' }].concat(hostile ? [{ player: '1-666', name: EVIL }] : []),
+        friends: [{ player: '1-874', name: 'Ilse' }, { player: '1-529', name: 'Quell' }, { player: '1-640', name: 'Pike' }].concat(hostile ? [{ player: '1-666', name: EVIL }, { player: '1-271', name: '1-271' }, { player: '1-272' }] : []),
         lines: H.lines.slice(0, 3), block: H.block,
       };
     }
@@ -3354,7 +3354,9 @@ cat >> "$FIX" <<'P4G_EOF'
       crew_links: function () { return { links: [{ crew_id: 'guild:0-1', kind: 'guild', subject: '0-1', name: 'Orbital Hydro', working: C.to.kind === 'guild', open_to_guild: C.rights.hash_right ? 101 : null },
         { crew_id: 'friend:1-529', kind: 'player', subject: '1-529', name: 'Quell', working: C.to.kind === 'player' && C.to.id === '1-529', they_can_help_me: C.rights.proxy ? 'granted' : 'none', i_can_help_them: 'none' },
         { crew_id: 'friend:1-874', kind: 'player', subject: '1-874', name: 'Ilse', working: C.to.kind === 'player' && C.to.id === '1-874', they_can_help_me: 'none', i_can_help_them: 'granted' },
-        { crew_id: 'friend:1-640', kind: 'player', subject: '1-640', name: 'Pike', working: C.to.kind === 'player' && C.to.id === '1-640', they_can_help_me: 'none', i_can_help_them: 'none' }],
+        { crew_id: 'friend:1-640', kind: 'player', subject: '1-640', name: 'Pike', working: C.to.kind === 'player' && C.to.id === '1-640', they_can_help_me: 'none', i_can_help_them: 'none' }]
+        // A friend picked outside the three: the app names an unnamed one by its id.
+        .concat(C.to.kind === 'player' && ['1-529', '1-874', '1-640'].indexOf(C.to.id) < 0 ? [{ crew_id: 'friend:' + C.to.id, kind: 'player', subject: C.to.id, name: C.to.id, working: true, they_can_help_me: 'none', i_can_help_them: 'none' }] : []),
         player_id: VESK, guild_id: '0-1', helping: C.stance !== 'me', taking: 1, helped: 7, reported: 9, pherals: new Array(C.stance === 'me' ? 0 : 14).fill(0).map(function (x, i) { return { player: '1-80' + i }; }), rates: [], feed: [],
         cluster: C.bare ? undefined : clusterExt() }; },
       crew_ledger: function () { return { credits: C.owed.map(function (o, i) { return { id: 't' + i, ts_ms: at(6, 10) + i, room_id: 'helpers', helper_player: o.player, object_id: '2-6120', category: 'mine', difficulty: 8, tx_hash: 'X', amount_base: o.alpha * 1e6, denom: 'ualpha', paid_base: 0 }; }), owed_base: 42e6, plan: [], spent_this_epoch: 0, unconfirmed: [] }; },
@@ -4059,7 +4061,7 @@ cat > "$SFIX" <<'P6S_EOF'
   // ── Routes: notifications.rs ROUTES, in its JSON shape ──
   var A5 = ['os', 'alert', 'needs', 'feed', 'hud'], NNH = ['os', 'alert', 'feed'];
   var ROWS = [
-    ['raid_on_us', 'Raid on us', 'Raids', 'Map · Planet', A5, A5, ['hud'], 'alert.alarm'],
+    ['raid_on_us', 'Raid on us', 'Raids', 'Map · Planet', ['os', 'alert', 'needs', 'feed'], ['os', 'alert', 'needs', 'feed'], [], 'alert.alarm'],
     ['raid_outcome', 'Raid on us · outcome', 'Raids', 'Map · Planet', NNH, ['os', 'alert', 'feed'], [], 'alert.chime'],
     ['raid_at_risk', 'Our raid at risk', 'Raids', 'Map · Planet', ['os', 'alert', 'needs', 'feed'], ['alert', 'needs', 'feed'], [], 'alert.alarm'],
     ['struct_unguarded', 'Struct unguarded', 'Raids', 'Dossier · struct', ['os', 'alert', 'needs', 'feed'], ['os', 'needs', 'feed'], [], 'alert.hit'],

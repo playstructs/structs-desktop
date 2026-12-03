@@ -401,6 +401,18 @@ async fn slow(client: &CosmosClient, pid: &str, guild_id: &str, my_sub_id: &str,
     s
 }
 
+/// Power used (draw ÷ supply, whole percent) as the last read found it, and
+/// when. The menu bar shows it without a chain read of its own; the HUD strip
+/// and the Power appliance keep it fresh while either is open.
+static LAST_USED: Mutex<Option<(u32, f64)>> = Mutex::new(None);
+
+/// The last power-used figure, if one was read within `max_age_ms`.
+pub fn last_used_pct(max_age_ms: f64) -> Option<u32> {
+    let l = LAST_USED.lock().ok()?;
+    let (pct, at) = (*l)?;
+    (crate::hasher::types::now_millis() - at <= max_age_ms).then_some(pct)
+}
+
 // ── The read ────────────────────────────────────────────────────────────────
 
 /// Everything the card draws, in one read.
@@ -454,6 +466,11 @@ pub async fn terminal_energy(fresh: Option<bool>) -> Result<Value, String> {
     let supply = capacity + shared + rented;
     let draw = load + structs_load;
     let headroom = supply - draw;
+    if supply > 0.0 {
+        if let Ok(mut l) = LAST_USED.lock() {
+            *l = Some(((draw / supply * 100.0).round().max(0.0) as u32, crate::hasher::types::now_millis()));
+        }
+    }
     let build = build_mw();
     let replicants = replicant_count();
     let (unit, unit_mw) = unit_for(replicants, build, avg_replicant_draw());

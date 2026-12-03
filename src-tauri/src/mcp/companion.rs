@@ -257,14 +257,23 @@ pub fn state(_app: &tauri::AppHandle) -> Value {
         .map(|c| c.owed())
         .sum();
 
+    let slow = slow_figures();
     let mut v = json!({
         "pfp": pfp,
         "crew_working": work.enabled && crews.iter().any(|c| c.role.grinds()),
         "crew_helped": crate::mcp::crew_work::helped_total(),
         "owed_base": owed,
         "alpha_per_hour": alpha_ph,
-        "trouble": "",
+        "trouble": slow.trouble,
         "at_ms": now_millis(),
+        // The menu's rows (option A, proposals/tray-menu.md): the HUD strip
+        // in words, from figures the app already holds — no chain read here.
+        "needs": crate::mcp::needs_you::last_count(),
+        "power_used_pct": crate::mcp::energy_card::last_used_pct(POWER_MAX_AGE_MS),
+        "replicants": crate::mcp::auto_replicate::view().get("replicants").and_then(|v| v.as_u64()),
+        "replicate_blocked_by": slow.replicate_blocked_by,
+        "cluster_in_sync": work.enabled,
+        "cluster_to": cluster_target(&crews),
     });
     // The pet reads exactly one thing: whether there is anything to say.
     match caption(&v) {
@@ -278,6 +287,69 @@ pub fn state(_app: &tauri::AppHandle) -> Value {
         }
     }
     v
+}
+
+/// A power-used figure older than this is not shown (an em dash instead).
+const POWER_MAX_AGE_MS: f64 = 10.0 * 60_000.0;
+/// The Orders table and the health snapshot are re-read at most this often.
+const SLOW_EVERY_MS: f64 = 15_000.0;
+
+#[derive(Clone, Default)]
+struct SlowFigures {
+    at_ms: f64,
+    trouble: String,
+    replicate_blocked_by: Option<String>,
+}
+
+/// The two figures that cost more than a lock to read, throttled.
+fn slow_figures() -> SlowFigures {
+    static CACHE: OnceLock<Mutex<SlowFigures>> = OnceLock::new();
+    let cache = CACHE.get_or_init(|| Mutex::new(SlowFigures::default()));
+    let now = now_millis();
+    if let Ok(c) = cache.lock() {
+        if c.at_ms > 0.0 && now - c.at_ms < SLOW_EVERY_MS {
+            return c.clone();
+        }
+    }
+    let replicate_blocked_by = crate::mcp::order_book::rows()
+        .into_iter()
+        .find(|r| r.id == "replicate" && r.state == "blocked")
+        .map(|r| r.blocked_by.unwrap_or_else(|| "power".into()));
+    let fresh = SlowFigures {
+        at_ms: now,
+        trouble: trouble_of(&crate::mcp::watchdog::health_snapshot()),
+        replicate_blocked_by,
+    };
+    if let Ok(mut c) = cache.lock() {
+        *c = fresh.clone();
+    }
+    fresh
+}
+
+/// What is broken, in a few words, from the watchdog's health snapshot — or
+/// "" when nothing is. Only `degraded` counts (every write stopped, the sync
+/// stalled, the node behind the chain, a loop stuck); `warn` is not worth a
+/// mark in the menu bar. Pure.
+pub fn trouble_of(h: &Value) -> String {
+    if h.get("status").and_then(|v| v.as_str()) != Some("degraded") {
+        return String::new();
+    }
+    if h.pointer("/signing_bridge/down").and_then(|v| v.as_bool()).unwrap_or(false) {
+        return "signing stopped".into();
+    }
+    if let Some(name) = h.get("loops_wedged").and_then(|v| v.as_array()).and_then(|a| a.first()).and_then(|v| v.as_str()) {
+        return format!("{name} stuck");
+    }
+    "sync or chain behind".into()
+}
+
+/// Whom our machine contributes to, when a working crew has a real name.
+fn cluster_target(crews: &[crate::mcp::crew::Crew]) -> Option<String> {
+    crews
+        .iter()
+        .filter(|c| c.role.grinds())
+        .map(|c| c.name.trim().to_string())
+        .find(|n| !n.is_empty() && n != "My guild")
 }
 
 /// Push the current state to the pet, if it is on screen.
@@ -348,8 +420,9 @@ pub fn companion_open(app: tauri::AppHandle, what: String) -> Result<Value, Stri
         "board" => {
             crate::mcp::board_feed::open_board_window(app.clone(), None)?;
         }
-        "crew" | "crewpay" => {
-            crate::mcp::terminal::open_terminal_card_new(app.clone(), what.clone(), Some(json!({})), None)?;
+        // The Crew and Bounty cards became the Cluster appliance.
+        "crew" | "crewpay" | "cluster" => {
+            crate::mcp::command_windows::mcp_appliance_window(app.clone(), "cluster".into())?;
         }
         _ => return Err(format!("{what} is not something the companion opens")),
     }
@@ -382,19 +455,81 @@ fn tray_slot() -> &'static Mutex<Option<TrayIcon>> {
 ///
 /// Follows the same honesty rule as the caption: the rate is whatever
 /// `caption` decided, including the em dash when nothing is confirmed. A
-/// trailing mark says whether anybody needs to do something.
+/// trailing mark says whether anybody needs to do something: `!` when
+/// something is broken, else the Needs-you count when it is above 0. (The old
+/// `↗` for "contributing hash power" went: nobody could read it, and the
+/// Cluster row says it in words.)
 pub fn tray_title(state: &Value) -> String {
     let line1 = rate_line(state);
     let trouble = state.get("trouble").and_then(|v| v.as_str()).unwrap_or("");
-    let working = state.get("crew_working").and_then(|v| v.as_bool()).unwrap_or(false);
+    let needs = state.get("needs").and_then(|v| v.as_u64()).unwrap_or(0);
     let mark = if !trouble.is_empty() {
-        " · !"
-    } else if working {
-        " · ↗"
+        " · !".to_string()
+    } else if needs > 0 {
+        format!(" · {needs}")
     } else {
-        ""
+        String::new()
     };
     format!(" {line1}{mark}")
+}
+
+/// The words of the menu's live rows (option A: the HUD strip in words). Pure.
+/// A figure the app has not read is an em dash, never a zero.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct TrayRows {
+    /// `System degraded · ‹what›`, only while something is broken.
+    pub trouble: Option<String>,
+    pub needs: String,
+    pub power: String,
+    pub replicants: String,
+    pub cluster: String,
+}
+
+pub fn tray_rows(state: &Value) -> TrayRows {
+    let trouble = state.get("trouble").and_then(|v| v.as_str()).unwrap_or("");
+    let needs = match state.get("needs").and_then(|v| v.as_u64()) {
+        Some(0) => "Nothing needs you".to_string(),
+        Some(n) => format!("Needs you · {n}"),
+        None => "Needs you · \u{2014}".to_string(),
+    };
+    let power = match state.get("power_used_pct").and_then(|v| v.as_u64()) {
+        Some(p) => format!("Power used {p}%"),
+        None => "Power used \u{2014}".to_string(),
+    };
+    let mut replicants = match state.get("replicants").and_then(|v| v.as_u64()) {
+        Some(n) => format!("Replicants {}", group(n)),
+        None => "Replicants \u{2014}".to_string(),
+    };
+    if let Some(by) = state.get("replicate_blocked_by").and_then(|v| v.as_str()).filter(|s| !s.is_empty()) {
+        replicants.push_str(&format!(" \u{b7} blocked by {by}"));
+    }
+    let in_sync = state.get("cluster_in_sync").and_then(|v| v.as_bool()).unwrap_or(false);
+    let mut cluster = if in_sync { "Cluster in sync".to_string() } else { "Cluster me".to_string() };
+    if in_sync {
+        if let Some(to) = state.get("cluster_to").and_then(|v| v.as_str()).filter(|s| !s.trim().is_empty()) {
+            cluster.push_str(&format!(" \u{b7} to {to}"));
+        }
+    }
+    TrayRows {
+        trouble: (!trouble.is_empty()).then(|| format!("System degraded \u{b7} {trouble}")),
+        needs,
+        power,
+        replicants,
+        cluster,
+    }
+}
+
+/// `412` · `1,204`: the HUD's en-US grouping.
+fn group(n: u64) -> String {
+    let s = n.to_string();
+    let mut out = String::new();
+    for (i, ch) in s.chars().enumerate() {
+        if i > 0 && (s.len() - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(ch);
+    }
+    out
 }
 
 /// Put the tray in the menu bar. Called once, at startup.
@@ -402,10 +537,20 @@ pub fn install_tray(app: &tauri::AppHandle) -> Result<(), String> {
     use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
     use tauri::tray::TrayIconBuilder;
 
-    let open_board = MenuItem::with_id(app, "tray_board", "Command", true, None::<&str>)   // P6-S: N6
-        .map_err(|e| e.to_string())?;
-    let open_crew = MenuItem::with_id(app, "tray_crew", "Crew", true, None::<&str>)
-        .map_err(|e| e.to_string())?;
+    /* Option A (proposals/tray-menu.md): the HUD strip in words. Each live
+     * row opens what the HUD chip opens; refresh_tray rewrites their text. */
+    let rows = tray_rows(&state(app));
+    let item = |id: &str, text: &str, accel: Option<&str>| {
+        MenuItem::with_id(app, id, text, true, accel).map_err(|e| e.to_string())
+    };
+    let trouble = item("tray_trouble", rows.trouble.as_deref().unwrap_or("System degraded"), None)?;
+    let needs = item("tray_needs", &rows.needs, Some("CmdOrCtrl+K"))?;
+    let power = item("tray_power", &rows.power, None)?;
+    let replicants = item("tray_replicate", &rows.replicants, None)?;
+    let cluster = item("tray_cluster", &rows.cluster, None)?;
+    let open_board = item("tray_board", "Command", None)?;   // P6-S: N6
+    let sep1 = PredefinedMenuItem::separator(app).map_err(|e| e.to_string())?;
+    let sep2 = PredefinedMenuItem::separator(app).map_err(|e| e.to_string())?;
     let sep = PredefinedMenuItem::separator(app).map_err(|e| e.to_string())?;
     let quit = PredefinedMenuItem::quit(app, Some("Quit Structs")).map_err(|e| e.to_string())?;
 
@@ -424,8 +569,16 @@ pub fn install_tray(app: &tauri::AppHandle) -> Result<(), String> {
     } else {
         None
     };
-    let mut items: Vec<&dyn tauri::menu::IsMenuItem<tauri::Wry>> =
-        vec![&open_board, &open_crew];
+    let mut items: Vec<&dyn tauri::menu::IsMenuItem<tauri::Wry>> = Vec::new();
+    // The trouble row exists only while something is broken (no greyed
+    // placeholder): refresh_tray inserts and removes it.
+    if rows.trouble.is_some() {
+        items.push(&trouble);
+    }
+    items.extend([
+        &needs as &dyn tauri::menu::IsMenuItem<tauri::Wry>,
+        &sep1, &power, &replicants, &cluster, &sep2, &open_board,
+    ]);
     if let Some(item) = toggle_pet.as_ref() {
         items.push(item);
     }
@@ -447,10 +600,15 @@ pub fn install_tray(app: &tauri::AppHandle) -> Result<(), String> {
             "tray_board" => {
                 let _ = crate::mcp::board_feed::open_board_window(app.clone(), None);
             }
-            "tray_crew" => {
-                let _ = crate::mcp::terminal::open_terminal_card_new(
-                    app.clone(), "crew".into(), Some(json!({})), None,
-                );
+            "tray_trouble" => {
+                let _ = crate::mcp::board_feed::open_board_window(app.clone(), Some("system/health".into()));
+            }
+            "tray_needs" => {
+                let _ = crate::mcp::command_windows::mcp_palette_overlay(app.clone(), true);
+            }
+            "tray_power" | "tray_replicate" | "tray_cluster" => {
+                let kind = event.id().as_ref().trim_start_matches("tray_").to_string();
+                let _ = crate::mcp::command_windows::mcp_appliance_window(app.clone(), kind);
             }
             "tray_pet" => {
                 if is_open(app) {
@@ -475,8 +633,61 @@ pub fn install_tray(app: &tauri::AppHandle) -> Result<(), String> {
     if let Ok(mut slot) = pet_item_slot().lock() {
         *slot = toggle_pet;
     }
+    if let Ok(mut slot) = rows_slot().lock() {
+        *slot = Some(TrayMenu { menu, trouble, needs, power, replicants, cluster, shown: rows });
+    }
     refresh_tray_labels(app);
     Ok(())
+}
+
+/// The live rows, kept so their text can change without rebuilding the tray.
+struct TrayMenu {
+    menu: tauri::menu::Menu<tauri::Wry>,
+    trouble: tauri::menu::MenuItem<tauri::Wry>,
+    needs: tauri::menu::MenuItem<tauri::Wry>,
+    power: tauri::menu::MenuItem<tauri::Wry>,
+    replicants: tauri::menu::MenuItem<tauri::Wry>,
+    cluster: tauri::menu::MenuItem<tauri::Wry>,
+    /// What the rows say now; a row is rewritten only when its words change.
+    shown: TrayRows,
+}
+
+fn rows_slot() -> &'static Mutex<Option<TrayMenu>> {
+    static ROWS: OnceLock<Mutex<Option<TrayMenu>>> = OnceLock::new();
+    ROWS.get_or_init(|| Mutex::new(None))
+}
+
+/// Rewrite the rows whose words changed (each `set_text` is a main-thread hop).
+fn refresh_rows(rows: TrayRows) {
+    let Ok(mut slot) = rows_slot().lock() else { return };
+    let Some(m) = slot.as_mut() else { return };
+    if m.shown == rows {
+        return;
+    }
+    for (item, now, was) in [
+        (&m.needs, &rows.needs, &m.shown.needs),
+        (&m.power, &rows.power, &m.shown.power),
+        (&m.replicants, &rows.replicants, &m.shown.replicants),
+        (&m.cluster, &rows.cluster, &m.shown.cluster),
+    ] {
+        if now != was {
+            let _ = item.set_text(now);
+        }
+    }
+    match (&rows.trouble, &m.shown.trouble) {
+        (Some(t), None) => {
+            let _ = m.trouble.set_text(t);
+            let _ = m.menu.insert(&m.trouble, 0);
+        }
+        (None, Some(_)) => {
+            let _ = m.menu.remove(&m.trouble);
+        }
+        (Some(t), Some(was)) if t != was => {
+            let _ = m.trouble.set_text(t);
+        }
+        _ => {}
+    }
+    m.shown = rows;
 }
 
 const TRAY_SHOW: &str = "Show the companion";
@@ -502,7 +713,9 @@ pub fn refresh_tray_labels(app: &tauri::AppHandle) {
 /// the text has not changed, because a tray update is a main-thread hop.
 pub fn refresh_tray(app: &tauri::AppHandle) {
     static LAST: OnceLock<Mutex<String>> = OnceLock::new();
-    let title = tray_title(&state(app));
+    let st = state(app);
+    refresh_rows(tray_rows(&st));
+    let title = tray_title(&st);
     let last = LAST.get_or_init(|| Mutex::new(String::new()));
     if let Ok(mut l) = last.lock() {
         if *l == title {
@@ -571,17 +784,77 @@ mod tests {
         assert!(t.contains('+') && t.contains("\u{3b1} / h"), "{t}");
     }
 
-    /// The menu-bar line is the whole notification layer, so trouble and work
-    /// have to be distinguishable at a glance.
+    /// The title's mark says whether anybody needs to do something: `!` when
+    /// something is broken, else the Needs-you count. Contributing hash power
+    /// is no longer a mark (the `↗` nobody could read); the Cluster row says it.
     #[test]
-    fn the_menu_bar_marks_trouble_and_work_differently() {
+    fn the_menu_bar_marks_trouble_and_the_needs_count() {
         let idle = tray_title(&json!({}));
         let working = tray_title(&json!({ "crew_working": true }));
-        let bad = tray_title(&json!({ "trouble": "signing is wedged" }));
+        let none = tray_title(&json!({ "needs": 0 }));
+        let three = tray_title(&json!({ "needs": 3 }));
+        let bad = tray_title(&json!({ "trouble": "signing stopped", "needs": 3 }));
         assert!(!idle.contains('!') && !idle.contains('\u{2197}'), "{idle}");
-        assert!(working.ends_with(" \u{b7} \u{2197}"), "{working}");
-        assert!(bad.ends_with(" \u{b7} !"), "{bad}");
-        assert_ne!(working, bad);
+        assert_eq!(working, idle, "contributing is not a mark");
+        assert_eq!(none, idle, "a count of 0 adds nothing");
+        assert!(three.ends_with(" \u{b7} 3"), "{three}");
+        assert!(bad.ends_with(" \u{b7} !"), "trouble outranks the count: {bad}");
+    }
+
+    /// Option A's rows: the HUD strip in words. A figure not read is an em
+    /// dash, never a zero.
+    #[test]
+    fn the_rows_draw_an_em_dash_for_a_figure_not_read() {
+        let r = tray_rows(&json!({}));
+        assert_eq!(r.needs, "Needs you \u{b7} \u{2014}");
+        assert_eq!(r.power, "Power used \u{2014}");
+        assert_eq!(r.replicants, "Replicants \u{2014}");
+        assert_eq!(r.cluster, "Cluster me");
+        assert_eq!(r.trouble, None);
+        assert!(![&r.needs, &r.power, &r.replicants].iter().any(|s| s.contains('0')));
+    }
+
+    #[test]
+    fn the_rows_say_what_the_hud_says() {
+        let r = tray_rows(&json!({
+            "needs": 3, "power_used_pct": 92, "replicants": 1204,
+            "replicate_blocked_by": "power", "cluster_in_sync": true, "cluster_to": "Orbital Hydro",
+        }));
+        assert_eq!(r.needs, "Needs you \u{b7} 3");
+        assert_eq!(r.power, "Power used 92%");
+        assert_eq!(r.replicants, "Replicants 1,204 \u{b7} blocked by power");
+        assert_eq!(r.cluster, "Cluster in sync \u{b7} to Orbital Hydro");
+        let calm = tray_rows(&json!({ "needs": 0, "replicants": 412, "cluster_in_sync": true }));
+        assert_eq!(calm.needs, "Nothing needs you");
+        assert_eq!(calm.replicants, "Replicants 412");
+        assert_eq!(calm.cluster, "Cluster in sync");
+        // "me" names no target, even if one is configured.
+        assert_eq!(tray_rows(&json!({ "cluster_to": "Orbital Hydro" })).cluster, "Cluster me");
+    }
+
+    #[test]
+    fn a_trouble_row_only_while_something_is_broken() {
+        assert_eq!(tray_rows(&json!({ "trouble": "" })).trouble, None);
+        assert_eq!(tray_rows(&json!({ "trouble": "signing stopped" })).trouble.as_deref(), Some("System degraded \u{b7} signing stopped"));
+    }
+
+    /// Trouble comes from the watchdog, and only `degraded` counts.
+    #[test]
+    fn trouble_is_the_watchdogs_degraded_state() {
+        assert_eq!(trouble_of(&json!({ "status": "ok" })), "");
+        assert_eq!(trouble_of(&json!({ "status": "warn", "loops_overdue": ["auto_sweep"] })), "");
+        assert_eq!(trouble_of(&json!({ "status": "degraded", "signing_bridge": { "down": true }, "loops_wedged": ["auto_defend"] })), "signing stopped");
+        assert_eq!(trouble_of(&json!({ "status": "degraded", "signing_bridge": { "down": false }, "loops_wedged": ["auto_defend"] })), "auto_defend stuck");
+        assert_eq!(trouble_of(&json!({ "status": "degraded", "loops_wedged": [] })), "sync or chain behind");
+        assert_eq!(trouble_of(&json!({})), "");
+    }
+
+    #[test]
+    fn counts_group_like_the_hud() {
+        assert_eq!(group(0), "0");
+        assert_eq!(group(412), "412");
+        assert_eq!(group(1204), "1,204");
+        assert_eq!(group(1234567), "1,234,567");
     }
 
     #[test]

@@ -4400,9 +4400,10 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
   // DESIGN §1 rule 1, §3a, §6; K0 parts 11 and 23. The only thing of ours over
   // the game while Command is on (`structs.command_layer` not '0', the setting
   // board.html keeps): three chips, REPLICANTS · POWER USED · CLUSTER, then the
-  // ⌘K keycap with the Needs-you count; while a raid on us is live a red
-  // `RAID ON US · ‹planet›` chip leads. A chip opens its appliance, the keycap
-  // opens ⌘K empty, the raid chip opens the Map's defender seat; F6 focuses the
+  // ⌘K keycap with the Needs-you count. No raid chip: raids on us are common
+  // enough that one would sit there for good (owner, 2026-12-03); they reach
+  // the player through Needs you, Alert and the feed. A chip opens its
+  // appliance, the keycap opens ⌘K empty; F6 focuses the
   // strip (F6 again gives the keyboard back to the game). Calm: a chip whose
   // cause has cleared is plain with no state word; at Needs you 0 the keycap
   // has no badge ("Command palette, nothing needs you").
@@ -4427,7 +4428,7 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
 
     var HOST_ID = 'structs-hud-strip';
     var NB = ' ';
-    var S = { replicants: null, replicate: null, used: null, cluster: 'in sync', needs: 0, raid: null };
+    var S = { replicants: null, replicate: null, used: null, cluster: 'in sync', needs: 0 };
     var host = null, nav = null;
 
     function ask(cmd, args) {
@@ -4438,7 +4439,6 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
     /* The chips at this moment: a function of the state, nothing else (§3a one story). */
     function chips(m) {
       var out = [];
-      if (m.raid) out.push({ key: 'raid', k: 'Raid on us', v: String(m.raid), cls: 'them', label: 'Raid on us, ' + m.raid + ', open the defender seat' });
       var rep = m.replicants == null ? '—' : Number(m.replicants).toLocaleString('en-US');
       // P6-S: a chip's state shows only while its routing row (B14:3) has HUD on.
       var hudOn = function (row) { var r = m.routes && m.routes[row]; return !r || !r.hud || r.hud.on !== false; };
@@ -4504,7 +4504,7 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
     /* Icons are the game's: the corners' sprite icons where one fits, the
      * glyph font otherwise. Power uses the corner's own pair — energy, and
      * energy-insufficient in the warning colour once it is at 90% or more. */
-    var ICON = { raid: 'sui-icon-attacker', replicate: 'sui-icon-players', power: 'sui-icon-energy', cluster: 'icon-computer' };
+    var ICON = { replicate: 'sui-icon-players', power: 'sui-icon-energy', cluster: 'icon-computer' };
     function item(key, tip, name) {
       var a = document.createElement('a');
       a.className = 'sui-resource';
@@ -4526,7 +4526,6 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
       var v = document.createElement('span');
       v.textContent = c.v;
       if (c.cls === 'warn') v.className = 'sui-text-warning';
-      if (c.cls === 'them') v.className = 'sui-text-destructive';
       a.appendChild(i);
       a.appendChild(v);
       return a;
@@ -4556,7 +4555,6 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
         window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: true, bubbles: true, cancelable: true }));
         return;
       }
-      if (key === 'raid') { ask('mcp_raid_view_open', { planet_id: S.raid }).catch(function () {}); return; }
       ask('mcp_appliance_window', { kind: key }).catch(function (err) {
         if (!missing(err)) return null;
         return ask('open_terminal_card_new', { kind: LEGACY[key] || key, params: {} });
@@ -4586,16 +4584,12 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
         if (cap > 0 && isFinite(draw)) S.used = Math.floor(draw / cap * 100 + 0.5);
       }, function () {});
       var n = ask('mcp_needs_you').then(function (d) { if (d && d.count != null) S.needs = Number(d.count) || 0; }, function () {});
-      var r = ask('mcp_raids').then(function (d) {
-        var live = ((d && d.raids) || []).filter(function (x) { return x && x.live && x.our_side === 'defender'; })[0];
-        S.raid = live ? String(live.planet_id) : null;
-      }, function () {});
       var k = ask('crew_work_config').then(function (d) {
         var cfg = d && d.config;
         if (cfg && cfg.enabled != null) S.cluster = cfg.enabled ? 'in sync' : 'me';
       }, function () {});
       var q = ask('mcp_notify_routes').then(function (d) { S.routes = routeMap(d); }, function () {});   // P6-S
-      return Promise.all([a, b, c, n, r, k, q]).then(paint);
+      return Promise.all([a, b, c, n, k, q]).then(paint);
     }
     // P6-S: the routing table as {row: dests}.
     function routeMap(d) {

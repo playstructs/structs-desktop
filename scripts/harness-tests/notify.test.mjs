@@ -85,7 +85,7 @@ check('Agent acted and Order acted are two rows', rows.some((r) => words(r.query
 check('`Mention or Direct`, never DM', rows.some((r) => words(r.querySelector('th')) === 'Mention or Direct') && !/\bDM\b/.test(words(t)));
 const grid = () => host().querySelector('table[role="grid"]');
 const cell = (row, dest) => grid().querySelector('tr[data-row="' + row + '"] [data-dest="' + dest + '"]');
-check('Raid on us · HUD is checked and locked', cell('raid_on_us', 'hud').getAttribute('aria-checked') === 'true' && cell('raid_on_us', 'hud').getAttribute('aria-disabled') === 'true' && cell('raid_on_us', 'hud').getAttribute('aria-label') === 'Raid on us, HUD, always on');
+check('Raid on us never reaches the HUD (too common for a chip over the game)', cell('raid_on_us', 'hud').getAttribute('aria-checked') !== 'true' && cell('raid_on_us', 'hud').getAttribute('aria-disabled') === 'true' && cell('raid_on_us', 'hud').getAttribute('aria-label') === 'Raid on us, HUD, not offered');
 check('a surface a row never reaches is a disabled box', cell('raid_end_ours', 'hud').getAttribute('aria-disabled') === 'true' && cell('raid_end_ours', 'hud').getAttribute('aria-label') === 'Raid end · ours, HUD, not offered');
 check('every cell is a kit checkbox named ‹row›, ‹surface›', [...t.querySelectorAll('.ck')].every((b) => b.getAttribute('role') === 'checkbox' && /, (OS|Alert|Needs you|Feed|HUD)/.test(b.getAttribute('aria-label'))));
 check('one tab stop in the grid', [...t.querySelectorAll('.ck')].filter((b) => b.tabIndex === 0).length === 1 && cell('raid_on_us', 'os').tabIndex === 0);
@@ -111,7 +111,7 @@ check('Space toggles', JSON.stringify(FX.sets[1]) === JSON.stringify({ row: 'ord
 await until(() => cell('raid_on_us', 'hud'));
 cell('raid_on_us', 'hud').click();
 await tick(50);
-check('a locked box writes nothing', FX.sets.length === 2);
+check('a disabled box writes nothing', FX.sets.length === 2);
 // Sound: a cue from the catalogue, or none.
 t.ownerDocument.querySelector('tr[data-row="raid_end_ours"] .pick').click();
 await tick();
