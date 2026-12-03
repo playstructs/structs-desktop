@@ -51,6 +51,28 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
     d.documentElement.getAttribute('data-solo') === null && w.Board.solo === null);
   check('the board itself is not drawn', w.getComputedStyle(d.getElementById('board-layout')).display === 'none');
 
+  /* ⌘K's own overlay window loads this page unframed and is only as big as
+   * the palette: the game-dimming scrim there drew a dark box around it. */
+  const pal = d.getElementById('tm-palette');
+  const cs = w.getComputedStyle(pal);
+  check('unframed (⌘K\'s own window) the page is marked as the palette window',
+    d.documentElement.hasAttribute('data-palette-window'));
+  // jsdom's cascade lets the later SUI scrim rule win regardless of
+  // specificity, so ask the sheets: a rule that matches here clears the fill.
+  const clears = [...d.styleSheets].flatMap((sh) => { try { return [...sh.cssRules]; } catch { return []; } })
+    .some((r) => { try { return r.selectorText && /^html\[data-palette-window\]/.test(r.selectorText) && pal.matches(r.selectorText)
+      && r.style.getPropertyValue('background-color') === 'transparent' && r.style.getPropertyValue('background-image') === 'none'; } catch { return false; } });
+  check('…and draws no scrim around the box', clears);
+  check('…nor pushes the box down inside a window Rust already placed', parseFloat(cs.paddingTop || '0') === 0, cs.paddingTop);
+  {
+    // Framed over the game (the older ⌘K), the same head script keeps the scrim.
+    const head = d.querySelector('head script').textContent;
+    const fake = { top: {}, location: { search: '?view=palette' }, document: { documentElement: { attrs: {}, setAttribute(k, v) { this.attrs[k] = v; } } } };
+    new Function('window', 'location', 'document', head.split('/* Structs Command')[0])(fake, fake.location, fake.document);
+    check('framed, the page stays a scrim over the game', fake.document.documentElement.attrs['data-view'] === 'palette'
+      && !('data-palette-window' in fake.document.documentElement.attrs), JSON.stringify(fake.document.documentElement.attrs));
+  }
+
   /* The whole reason this is a mode and not a `SOLO_VIEWS` entry: solo skips
    * almost nothing. A palette that dragged in the Ops snapshot, the feed, the
    * 15-second Comms poll and the grass tail would cost more than the card it

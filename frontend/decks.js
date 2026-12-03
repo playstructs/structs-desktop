@@ -391,6 +391,8 @@
 
   // ── A menu under a control (role=menu; ↑↓, Esc back to the control) ──────
   function openMenu(host, opener, items) {
+    // Its own control again puts it away (the control toggles, like ▾).
+    if (D.menu && D.menu.opener === opener && D.menu.el.isConnected) { closeMenu(false); return; }
     closeMenu(true);
     var m = el('div', 'menu');
     m.setAttribute('role', 'menu');
@@ -419,7 +421,26 @@
     });
     host.appendChild(m);
     opener.setAttribute('aria-expanded', 'true');
-    D.menu = { el: m, opener: opener };
+    /* A menu left open stayed open: nothing closed it but a pick, or Esc with
+     * focus still inside it. Now a press anywhere else closes it, as does Esc
+     * from anywhere, and so does this window losing focus — a click in the
+     * deck below lands in another document (the frame) and never reaches this
+     * one, but it does take focus from it. */
+    var away = function (e) {
+      var t = e.target;
+      if (t && t.nodeType === 1 && (m.contains(t) || opener.contains(t))) return;
+      closeMenu(true);
+    };
+    var key = function (e) { if (e.key === 'Escape') closeMenu(false); };
+    var blur = function () { closeMenu(true); };
+    doc.addEventListener('pointerdown', away, true);
+    doc.addEventListener('keydown', key);
+    root.addEventListener('blur', blur);
+    D.menu = { el: m, opener: opener, off: function () {
+      doc.removeEventListener('pointerdown', away, true);
+      doc.removeEventListener('keydown', key);
+      root.removeEventListener('blur', blur);
+    } };
     var first = m.querySelector('[role=menuitem]');
     if (first) try { first.focus(); } catch (e) { /* fine */ }
   }
@@ -427,6 +448,7 @@
     if (!D.menu) return false;
     var m = D.menu;
     D.menu = null;
+    if (m.off) m.off();
     if (m.el.parentNode) m.el.parentNode.removeChild(m.el);
     m.opener.setAttribute('aria-expanded', 'false');
     if (!quiet) try { m.opener.focus(); } catch (e) { /* fine */ }

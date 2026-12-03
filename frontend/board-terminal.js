@@ -640,12 +640,12 @@
           if (over && over !== node) {
             after = landsAfter(over.getBoundingClientRect(), at.x, at.y);
             target = over.getAttribute('data-card');
-            if (ghost) over.parentNode.insertBefore(ghost, after ? over.nextSibling : over);
+            if (ghost && ghost.nextSibling !== (after ? over.nextSibling : over)) { over.parentNode.insertBefore(ghost, after ? over.nextSibling : over); packGrid(); }
           } else {
             target = null;
             var grid0 = document.getElementById('tm-grid');
             // Over the floor: it lands last, and the silhouette says so.
-            if (ghost && grid0 && hit && (hit === grid0 || grid0.contains(hit))) grid0.appendChild(ghost);
+            if (ghost && grid0 && hit && (hit === grid0 || grid0.contains(hit)) && grid0.lastChild !== ghost) { grid0.appendChild(ghost); packGrid(); }
           }
         };
         var onMove = function (e) {
@@ -658,10 +658,11 @@
             // the landing spot is the shape you are about to fill — an edge
             // mark on a neighbour only said "near here".
             ghost = H.el('div', 'tm-ghost tm-w' + (state.solo ? 3 : (card.w || 1)));
-            ghost.style.gridRowEnd = node.style.gridRowEnd || '';
+            if (node.getAttribute('data-span')) ghost.setAttribute('data-span', node.getAttribute('data-span'));
             node.parentNode.insertBefore(ghost, node);
             node.classList.add('tm-dragging');
             node.hidden = true;
+            packGrid();
             /* Once the board scrolls, the card you are carrying is usually off
              * screen and the silhouette is the only thing left saying what is
              * in your hand — and on a long board it is somewhere else again.
@@ -701,6 +702,7 @@
           node.classList.remove('tm-dragging');
           if (ghost && ghost.parentNode) ghost.parentNode.removeChild(ghost);
           if (chip && chip.parentNode) chip.parentNode.removeChild(chip);
+          if (ghost) packGrid();
           ghost = null;
           chip = null;
         };
@@ -829,6 +831,7 @@
     m.node.className = frameClass(w, preview ? ' tm-resizing' : '', m.def, Terminal.heightOf(id));
     if (!preview && w !== c.w) { c.w = w; save(); }
     fitRows(m);
+    schedulePack();
   }
   Terminal.resizeTo = resizeTo;
 
@@ -840,6 +843,74 @@
   // Rows are 1px (row-gap 0), so a card spans its own height plus the gap it
   // leaves below (--spacing-md, 8px). ROW_GAP must match that token.
   var ROW_GAP = 8;
+  /* ── Where each card goes, decided here ─────────────────────────────────
+     Left to the browser, `grid-auto-flow: dense` re-searched the whole grid
+     for every card on every layout that changed a span: over 1px rows a
+     37-card workspace is thousands of rows deep, each candidate spot checks
+     the card's whole area, and live cards change height several times a
+     second — the board's web view sat at a full core doing only that. The
+     rule is the same one (in order, each card at the top-most row, then the
+     left-most column, where it fits), but a card's top can only be row 0 or
+     where another card ends, so those few rows are all that is tried. Every
+     card then carries an explicit `grid-row` / `grid-column` and the browser
+     searches nothing. The column count comes from `--tm-cols`, set beside
+     each `grid-template-columns` in board.html, so reading it costs a style
+     resolve, never a layout. */
+  var packQueued = false;
+  function schedulePack() {
+    if (packQueued) return;
+    packQueued = true;
+    Promise.resolve().then(packGrid);
+  }
+  function packGrid() {
+    packQueued = false;
+    var grid = document.getElementById('tm-grid');
+    if (!grid) return;
+    var kids = Array.prototype.slice.call(grid.children).filter(function (n) {
+      return n.classList.contains('tm-card') || n.classList.contains('tm-ghost');
+    });
+    if (state.solo) {
+      kids.forEach(function (n) { n.style.gridRow = ''; n.style.gridColumn = ''; });
+      return;
+    }
+    var cols = parseInt(getComputedStyle(grid).getPropertyValue('--tm-cols'), 10);
+    if (!(cols > 0)) cols = 3;
+    var taken = [];                       // per column: [top, bottom) row ranges
+    for (var c0 = 0; c0 < cols; c0++) taken.push([]);
+    var tops = [0];                       // row 0 and every card's bottom
+    var free = function (c, w, r, span) {
+      for (var x = c; x < c + w && x < cols; x++) {
+        var t = taken[x];
+        for (var k = 0; k < t.length; k++) if (t[k][0] < r + span && r < t[k][1]) return false;
+      }
+      return true;
+    };
+    kids.forEach(function (n) {
+      if (n.hidden) return;               // the card in your hand; its ghost stands in
+      var wm = /\btm-w([23])\b/.exec(n.className);
+      var w = Math.min(cols, wm ? +wm[1] : 1);
+      var span = Math.max(1, +n.getAttribute('data-span') || 1);
+      tops.sort(function (a, b) { return a - b; });
+      var at = null;
+      for (var i = 0; i < tops.length && !at; i++) {
+        if (i && tops[i] === tops[i - 1]) continue;
+        for (var c = 0; c + w <= cols; c++) if (free(c, w, tops[i], span)) { at = [tops[i], c]; break; }
+      }
+      for (var cc = at[1]; cc < at[1] + w; cc++) taken[cc].push([at[0], at[0] + span]);
+      tops.push(at[0] + span);
+      var row = (at[0] + 1) + ' / span ' + span, col = (at[1] + 1) + ' / span ' + w;
+      if (n.style.gridRow !== row) n.style.gridRow = row;
+      if (n.style.gridColumn !== col) n.style.gridColumn = col;
+    });
+  }
+  Terminal.packGrid = packGrid;
+  var packCols = null;
+  window.addEventListener('resize', function () {
+    var grid = document.getElementById('tm-grid');
+    if (!grid || state.solo) return;
+    var n = getComputedStyle(grid).getPropertyValue('--tm-cols');
+    if (n !== packCols) { packCols = n; schedulePack(); }
+  });
   function fitRows(m) {
     if (!m || !m.node || !m.node.isConnected) return;
     /* A window holding ONE card has nothing to pack, and the span is what
@@ -848,13 +919,13 @@
        card drew its bottom border a third of the way down and a long one ran
        off the bottom. Solo, the card takes the grid's single row. */
     if (state.solo) {
-      if (m.span != null) { m.span = null; m.node.style.gridRowEnd = ''; }
+      if (m.span != null) { m.span = null; m.node.style.gridRowEnd = ''; m.node.removeAttribute('data-span'); }
       return;
     }
     var h = m.node.getBoundingClientRect().height;
     if (!h) return;
     var span = Math.max(1, Math.ceil(h) + ROW_GAP);
-    if (m.span !== span) { m.span = span; m.node.style.gridRowEnd = 'span ' + span; }
+    if (m.span !== span) { m.span = span; m.node.setAttribute('data-span', String(span)); schedulePack(); }
   }
   Terminal.fitRows = fitRows;
   function watchSize(m) {
@@ -1273,6 +1344,7 @@
       if (grid.children[i] !== m.node) grid.insertBefore(m.node, grid.children[i] || null);
       fitRows(m);
     });
+    packGrid();
     if (state.solo && !want.length) grid.appendChild(H.stateBlock('info', 'This card is no longer on the workspace.'));
     if (!state.solo && !want.length) grid.appendChild(H.stateBlock('info', 'An empty workspace. Add a card above, or type a command.'));
   }
@@ -4480,9 +4552,21 @@
    * that has been removed leaves its draw behind, writing into a host no
    * longer in the document — so the list is pruned on the way through rather
    * than leaking one closure per mount. */
-  var redraw = function () {
+  /* Coalesced: the chain sends a few frames a second, each redraw rebuilds
+   * the lanes and changes the card's height, and a height change re-packs the
+   * grid. One redraw per quarter second carries every frame that arrived in
+   * it, and nobody reads a feed faster than that. */
+  var REDRAW_MS = 250;
+  var redrawTimer = null;
+  var redrawNow = function () {
+    if (redrawTimer) clearTimeout(redrawTimer);
+    redrawTimer = null;
     feed.draws = feed.draws.filter(function (fn) { return fn.host && fn.host.isConnected; });
     feed.draws.forEach(function (fn) { try { fn(); } catch (e) {} });
+  };
+  var redraw = function () {
+    if (redrawTimer) return;
+    redrawTimer = setTimeout(redrawNow, REDRAW_MS);
   };
   var mergeLookups = function (l) { if (l && Board._grass && Board._grass.mergeLookups) Board._grass.mergeLookups(l); };
 
@@ -4591,14 +4675,15 @@
         pulseBand(host, hours, function (b) {
           feed.scope = b ? Number(b.hour_ms) : null;
           feed.history = null;
-          if (!feed.scope) { redraw(); return; }
+          // A click on the band answers at once; only live frames wait.
+          if (!feed.scope) { redrawNow(); return; }
           invoke('mcp_grass_history', {
             since_ms: feed.scope, until_ms: feed.scope + 3600000, limit: 500,
           }).then(function (d) {
             mergeLookups(d && d.lookups);
             feed.history = ((d && d.events) || []).slice().reverse();
-          }).catch(function () { feed.history = []; }).then(redraw);
-          redraw();
+          }).catch(function () { feed.history = []; }).then(redrawNow);
+          redrawNow();
         });
 
         var scoped = feed.scope != null;

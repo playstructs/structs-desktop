@@ -2312,11 +2312,26 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
   // A live frame arrives: ONE tape line (structs-cards.js), folded by the
   // board's own grass algorithm (old→new, block lifted out), newest striped.
   w.__HARNESS_EMIT__('grass-event', { category: 'ore', subject: 'structs.grid.planet.2-29577.1-422', timestamp: Date.now(), detail: { object_id: '2-29577', object_type: 'planet', player_id: '1-422', attribute_type: 'ore', value: 12, value_old: 11, block_height: 2507904 } });
-  await until(() => d.querySelector('#tm-grid [data-type="feed"] .sc-tape'));
+  // Live frames redraw on a quarter-second batch, so wait for THIS line, not
+  // whatever back-filled line is already first.
+  await until(() => /2-29577/.test(d.querySelector('#tm-grid [data-type="feed"] .sc-tape')?.textContent || ''));
   const tapeLine = d.querySelector('#tm-grid [data-type="feed"] .sc-tape');
   check('…and a feed line opens what it is about', (() => { const before = w.Board.Terminal.state.layout.cards.length; d.querySelector('#tm-grid [data-type="feed"] .sc-tape').click(); return w.Board.Terminal.state.layout.cards.length === before + 1; })());
   check('a feed event reads as a header (time, short kind, what it is about) over the ONE figure that changed — the four chips restating the header are dropped', tapeLine.classList.contains('is-new') && /planet/.test(tapeLine.querySelector('.sc-tape-subj').textContent) && /2-29577/.test(tapeLine.querySelector('.sc-tape-subj').textContent) && /11g → 12g/.test(tapeLine.textContent) && /#2,507,904/.test(tapeLine.querySelector('.sc-tape-blk').textContent) && tapeLine.querySelectorAll('.sc-tape-kv').length === 1 && !/object_type/.test(tapeLine.textContent) && !/block_height/.test(tapeLine.textContent), tapeLine.textContent);
   check('…with the whole event on hover', /object_id 2-29577/.test(tapeLine.querySelector('.sc-tape-body').title));
+  {
+    /* A burst of frames is one redraw, not one each: every redraw rebuilt the
+     * lanes and changed the card's height, and each height change re-packed
+     * the whole grid — several times a second on a live chain. */
+    let lanes = 0;
+    const mo = new w.MutationObserver((rs) => rs.forEach((r) => r.addedNodes.forEach((n) => { if (n.classList && n.classList.contains('tm-lanes')) lanes++; })));
+    mo.observe(feedCard, { childList: true, subtree: true });
+    for (let i = 0; i < 5; i++) w.__HARNESS_EMIT__('grass-event', { category: 'ore', subject: 'structs.grid.planet.2-3' + i + '.1-422', timestamp: Date.now(), detail: { object_id: '2-3' + i, object_type: 'planet', attribute_type: 'ore', value: i + 1, value_old: i } });
+    await new Promise((r) => setTimeout(r, 400));
+    mo.disconnect();
+    check('five live frames in a burst redraw the feed once', lanes === 1, String(lanes));
+    check('…and that one redraw carries the newest of them', feedCard.textContent.includes('2-34'));
+  }
   /* Half a repeat is still a repeat. The grass algorithm resolves ids to
    * names, so a `player_id` chip comes back as "1-422 (Marklifer)" — and the
    * id half is already standing in the header. Live 2026-09-07. */
@@ -2351,6 +2366,49 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
   {
     const css = read('frontend/board.html');
     check('a grown feed takes its height from the card, never a constant', /#board-layout \.tm-h-grow \.tm-lane-rows \{ max-height: none/.test(css));
+  }
+}
+
+/* The board packs its own cards. Left to `grid-auto-flow: dense`, the browser
+ * re-searched thousands of 1px rows for every card on every height change and
+ * held a web view at a full core. packGrid applies the same rule — in order,
+ * top-most row then left-most column where the card fits — trying only row 0
+ * and the rows where a card ends, and writes explicit grid-row/grid-column. */
+{
+  console.log('\n— packing the grid');
+  const dom = await load('?view=terminal');
+  const w = dom.window, d = w.document;
+  await until(() => d.querySelectorAll('#tm-grid .tm-card').length >= 5);
+  const T = w.Board.Terminal;
+  const grid = d.getElementById('tm-grid');
+  const cards = [...grid.querySelectorAll(':scope > .tm-card')];
+  cards.forEach((n) => { n.hidden = true; });
+  const spec = [[1, 100], [2, 50], [1, 30], [3, 20], [1, 10]];
+  const five = cards.slice(0, 5);
+  five.forEach((n, i) => {
+    n.hidden = false;
+    n.className = n.className.replace(/\btm-w[123]\b/g, '') + ' tm-w' + spec[i][0];
+    n.setAttribute('data-span', String(spec[i][1]));
+  });
+  T.packGrid();
+  const at = five.map((n) => n.style.gridRow + ' | ' + n.style.gridColumn);
+  const want = ['1 / span 100 | 1 / span 1', '1 / span 50 | 2 / span 2', '51 / span 30 | 2 / span 1', '101 / span 20 | 1 / span 3', '51 / span 10 | 3 / span 1'];
+  check('each card lands where dense auto-placement put it, the narrow one backfilling above the wide one', JSON.stringify(at) === JSON.stringify(want), JSON.stringify(at));
+  // The other cards are hidden (as the card in your hand is): they take no
+  // room, or the five above would not start at row 1.
+  check('no card is sized by grid-row-end any more, which is what sent the browser searching', five.every((n) => n.style.gridRowEnd === '' || /^\d+ \/ span/.test(n.style.gridRow)));
+  /* A resize re-packs after the current task. */
+  five[0].setAttribute('data-span', '40');
+  T.resizeTo(T.state.layout.cards.find((c) => c.id === five[0].getAttribute('data-card')).id, 1, true);
+  await new Promise((r) => setTimeout(r, 0));
+  check('a resize re-packs: the first card shrinks and the next narrow card moves up under it',
+    five[0].style.gridRow === '1 / span 40' && five[2].style.gridRow === '41 / span 30' && five[2].style.gridColumn === '1 / span 1',
+    five[0].style.gridRow + ' · ' + five[2].style.gridRow + ' | ' + five[2].style.gridColumn);
+  {
+    const css = read('frontend/board.html');
+    const blocks = css.match(/\.tm-grid \{[^}]*grid-template-columns[^}]*\}/g) || [];
+    check('every column count the grid has is told to the packer (--tm-cols beside each grid-template-columns)',
+      blocks.length >= 3 && blocks.every((b) => /--tm-cols:\s*\d/.test(b)), blocks.join(' / '));
   }
 }
 

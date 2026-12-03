@@ -149,6 +149,28 @@ check('a section\'s ⋯ is named for it', sm.getAttribute('aria-label') === 'War
 sm.click();
 menu = d.querySelector('#cmd-tabs [role=menu]');
 check('…and holds Copy to My decks ▸', menu && words(menu) === 'Copy to My decks ▸');
+{
+  /* Left alone, the menu stayed open for good: only a pick or Esc with focus
+   * inside it closed it. */
+  const open = () => d.querySelector('#cmd-tabs [role=menu]');
+  const press = (el) => el.dispatchEvent(new w.MouseEvent('pointerdown', { bubbles: true }));
+  press(d.body);
+  check('a press anywhere else puts the menu away', !open() && sm.getAttribute('aria-expanded') === 'false');
+  sm.click();
+  check('…its own ⋯ opens it again', !!open());
+  sm.click();
+  check('…and closes it, as a toggle', !open());
+  sm.click();
+  d.body.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  check('Esc puts it away with focus anywhere', !open());
+  sm.click();
+  w.dispatchEvent(new w.Event('blur'));
+  check('…and so does a click in the deck below, which only takes focus from this window', !open());
+  sm.click();
+  press(open().querySelector('[role=menuitem]'));
+  check('a press on the menu itself leaves it open', !!open());
+  menu = open();
+}
 menu.querySelector('[role=menuitem]').click();
 await until(() => tk() && words(tk().querySelector('h2')) === 'Copy War into My decks');
 const nameBox = tk().querySelector('#dk-copy-name');
