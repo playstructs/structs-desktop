@@ -67,9 +67,12 @@ async function boot(at, opts = {}) {
   w.eval('(function(){\n' + block + '\n})();');
   return { dom, w, d: w.document, calls, state };
 }
-const strip = (d) => { const h = d.getElementById('structs-hud-strip'); return h && h.shadowRoot ? h.shadowRoot.querySelector('nav.hud') : null; };
-const said = (x) => [...x.children].map(words).join(' ');
-const chips = (d) => [...strip(d).querySelectorAll('a')].map((x) => (x.classList.contains('hud-k') ? 'K' : '') + x.className.replace(/^hud-(chip|k) ?/, '').trim() + ':' + said(x));
+const strip = (d) => d.getElementById('structs-hud-strip');
+// What an item says: its name (the game's tooltip) then what it shows.
+const vis = (x) => [...x.children].map(words).filter(Boolean).join(' ');
+const said = (x) => x.getAttribute('data-chip') === 'palette' ? vis(x) : x.getAttribute('data-sui-tooltip') + ' ' + vis(x);
+const chips = (d) => [...strip(d).querySelectorAll('a')].map((x) => (x.getAttribute('data-chip') === 'palette' ? 'K' : (x.getAttribute('data-state') || '')) + ':' + said(x));
+const keycap = (n) => n.querySelector('[data-chip="palette"]');
 
 // ── Off: the strip is Command's; without it the game keeps its panel ──
 {
@@ -83,13 +86,27 @@ console.log('— K0 part 11 at now');
 let t = await boot(2591340);
 await until(() => strip(t.d) && strip(t.d).querySelectorAll('a').length === 4);
 let n = strip(t.d);
-check('one nav `Structs.app` in its own shadow root that links the kit, fixed on <body> (never in the webapp\'s containers)',
-  n.getAttribute('aria-label') === 'Structs.app' && n.getRootNode().querySelector('link[href="command-kit.css"]') && t.d.getElementById('structs-hud-strip').parentNode === t.d.body
-    && /position:fixed/.test(t.d.getElementById('structs-hud-strip').getAttribute('style')) && n.closest('.s.hud-host'));
+check('one nav `Structs.app`, the game\'s own status-bar panel, fixed on <body> (never in the webapp\'s containers)',
+  n.tagName === 'NAV' && n.getAttribute('aria-label') === 'Structs.app' && n.classList.contains('sui-status-bar-panel') && n.parentNode === t.d.body
+    && /position:fixed/.test(n.getAttribute('style')));
+check('…each item a `.sui-resource` like the corners: a game icon, a value, its name in the game\'s tooltip',
+  [...n.querySelectorAll('a')].every((a) => a.classList.contains('sui-resource') && a.hasAttribute('data-sui-tooltip'))
+    && ['sui-icon-players', 'sui-icon-energy-insufficient', 'icon-computer'].every((c, i) => n.querySelectorAll('a')[i].querySelector('i.sui-icon.sui-icon-md.' + c)));
+check('…a warning value in the game\'s warning colour', n.querySelector('[data-chip="power"] span').classList.contains('sui-text-warning'));
+{
+  // The corners grow with #hud-container (main.css: 2× / 4× breakpoints); so does the strip.
+  check('with no game HUD scale it draws at 1×, 2px from the top like the corners', /scale\(1\)/.test(n.getAttribute('style')) && /top:2px/.test(n.getAttribute('style')), n.getAttribute('style'));
+  const hud = t.d.getElementById('hud-container');
+  hud.style.transform = 'scale(2)';
+  t.w.dispatchEvent(new t.w.Event('resize'));
+  check('…and at the game\'s 2× it takes 2× (read from #hud-container, never restated)', /scale\(2\)/.test(n.getAttribute('style')) && /top:4px/.test(n.getAttribute('style')), n.getAttribute('style'));
+  hud.style.transform = '';
+  t.w.dispatchEvent(new t.w.Event('resize'));
+}
 check('three chips then the keycap: `REPLICANTS 412 · blocked by power` (amber) · `POWER USED 92%` (amber) · `CLUSTER in sync` · `⌘K 4`',
   chips(t.d).join(' | ') === 'warn:Replicants 412 · blocked by power | warn:Power used 92% | :Cluster in sync | K:⌘K 4', chips(t.d).join(' | '));
 check('the Replicants chip is named `Replicants 412, Replicate blocked by power`', n.querySelector('[data-chip="replicate"]').getAttribute('aria-label') === 'Replicants 412, Replicate blocked by power');
-check('the keycap is named `Command palette, 4 need you`, its badge 4', n.querySelector('.hud-k').getAttribute('aria-label') === 'Command palette, 4 need you' && words(n.querySelector('.hud-k .badge')) === '4');
+check('the keycap is named `Command palette, 4 need you`, its badge (a SUI badge) 4', keycap(n).getAttribute('aria-label') === 'Command palette, 4 need you' && words(keycap(n).querySelector('.sui-badge.sui-mod-solid')) === '4');
 check('the reads are the HUD\'s polls (the board family\'s events never reach the game)', ['terminal_replication', 'mcp_orders_status', 'terminal_energy', 'mcp_needs_you', 'mcp_raids'].every((c) => t.calls.some((x) => x.cmd === c)));
 // A chip opens its appliance; the keycap opens ⌘K; F6 focuses the strip.
 n.querySelector('[data-chip="power"]').click();
@@ -99,12 +116,12 @@ n.querySelector('[data-chip="replicate"]').click();
 n.querySelector('[data-chip="cluster"]').click();
 await tick();
 check('…Replicants → replicate, Cluster → cluster', ['replicate', 'cluster'].every((k) => t.calls.some((c) => c.cmd === 'mcp_appliance_window' && c.args.kind === k)));
-n.querySelector('.hud-k').click();
+keycap(n).click();
 check('the keycap opens ⌘K empty (the ⌘K keystroke the palette block answers)', t.state.keys.length === 1);
 t.w.dispatchEvent(new t.w.KeyboardEvent('keydown', { key: 'F6', bubbles: true, cancelable: true }));
-check('F6 focuses the strip (its first chip)', n.getRootNode().activeElement === n.querySelector('a'));
+check('F6 focuses the strip (its first chip)', t.d.activeElement === n.querySelector('a'));
 t.w.dispatchEvent(new t.w.KeyboardEvent('keydown', { key: 'F6', bubbles: true, cancelable: true }));
-check('F6 from the strip gives the keyboard back to the game', !n.getRootNode().activeElement);
+check('F6 from the strip gives the keyboard back to the game', !n.contains(t.d.activeElement));
 const S = t.w.StructsHUD;
 check('StructsHUD.chips is a pure function of the state', S && S.chips({ replicants: 412, replicate: { state: 'blocked', blocked_by: 'power' }, used: 92, cluster: 'in sync', raid: null }).map((c) => c.cls + ':' + c.v).join(',') === 'warn:412 · blocked by power,warn:92%,:in sync');
 
@@ -125,15 +142,15 @@ check('352: `POWER USED 81%`, no badge', /\| :Power used 81% \|/.test(c) && /K:�
 c = await at(2591353);
 check('353 (K0 part 23, B10:3r): every chip plain with no state word; the keycap has no badge', c === ':Replicants 412 | :Power used 81% | :Cluster in sync | K:⌘K', c);
 let x = await boot(2591353);
-await until(() => strip(x.d) && strip(x.d).querySelector('.hud-k'));
-check('…named `Command palette, nothing needs you`; no chip carries a state name', strip(x.d).querySelector('.hud-k').getAttribute('aria-label') === 'Command palette, nothing needs you' && !strip(x.d).querySelector('[data-chip="replicate"]').hasAttribute('aria-label'));
+await until(() => strip(x.d) && keycap(strip(x.d)));
+check('…named `Command palette, nothing needs you`; no chip carries a state name', keycap(strip(x.d)).getAttribute('aria-label') === 'Command palette, nothing needs you' && strip(x.d).querySelector('[data-chip="replicate"]').getAttribute('aria-label') === 'Replicants 412');
 c = await at(2591400);
 check('400 (K0 part 11 below): a red `RAID ON US · 2-4410` chip leads as a fourth; `REPLICANTS 416`; ⌘K 1',
   c === 'them:Raid on us 2-4410 | :Replicants 416 | :Power used 81% | :Cluster in sync | K:⌘K 1', c);
 x = await boot(2591400);
 await until(() => strip(x.d) && strip(x.d).querySelector('[data-chip="raid"]'));
 check('the raid chip is named `Raid on us, 2-4410, open the defender seat`; the keycap `Command palette, 1 needs you`',
-  strip(x.d).querySelector('[data-chip="raid"]').getAttribute('aria-label') === 'Raid on us, 2-4410, open the defender seat' && strip(x.d).querySelector('.hud-k').getAttribute('aria-label') === 'Command palette, 1 needs you');
+  strip(x.d).querySelector('[data-chip="raid"]').getAttribute('aria-label') === 'Raid on us, 2-4410, open the defender seat' && keycap(strip(x.d)).getAttribute('aria-label') === 'Command palette, 1 needs you');
 strip(x.d).querySelector('[data-chip="raid"]').click();
 await tick();
 check('the raid chip opens the Map\'s defender seat (2-4410)', x.calls.some((c2) => c2.cmd === 'mcp_raid_view_open' && c2.args.planet_id === '2-4410'));
@@ -145,7 +162,7 @@ await until(() => strip(x.d));
 strip(x.d).querySelector('[data-chip="power"]').focus();
 x.state.at = 2591348;
 await x.w.StructsHUD.read();
-check('a re-read redraws the chips and keeps focus on the same chip', strip(x.d).getRootNode().activeElement === strip(x.d).querySelector('[data-chip="power"]') && said(strip(x.d).querySelector('[data-chip="power"]')) === 'Power used 85%');
+check('a re-read redraws the chips and keeps focus on the same chip', x.d.activeElement === strip(x.d).querySelector('[data-chip="power"]') && said(strip(x.d).querySelector('[data-chip="power"]')) === 'Power used 85%');
 
 // ══════════════════════════════════════════════════════════════════════════
 // ⌘K's pinned `Stand down ↵`

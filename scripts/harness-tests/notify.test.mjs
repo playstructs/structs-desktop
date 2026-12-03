@@ -185,8 +185,9 @@ async function game(routes) {
   gw.eval('(function(){\n' + hud + '\n' + cue + '\n})();');
   return { gw, listeners };
 }
-const strip = (gw) => { const h = gw.document.getElementById('structs-hud-strip'); return h && h.shadowRoot ? h.shadowRoot.querySelector('nav.hud') : null; };
-const hudChips = (gw) => [...strip(gw).querySelectorAll('a.hud-chip')].map((x) => x.className.replace(/^hud-chip ?/, '') + ':' + [...x.children].map(words).join(' '));
+const strip = (gw) => gw.document.getElementById('structs-hud-strip');
+// A chip (not the ⌘K keycap): its state, then its name (the game's tooltip) and what it shows.
+const hudChips = (gw) => [...strip(gw).querySelectorAll('a.sui-resource:not([data-chip="palette"])')].map((x) => (x.getAttribute('data-state') || '') + ':' + x.getAttribute('data-sui-tooltip') + ' ' + [...x.children].map(words).filter(Boolean).join(' '));
 let g = await game({ rows: [] });
 await until(() => strip(g.gw) && strip(g.gw).querySelectorAll('a').length === 4);
 check('HUD on (default): Power used 92% and Replicants blocked draw amber', hudChips(g.gw).join(' | ') === 'warn:Replicants 412 · blocked by power | warn:Power used 92% | :Cluster in sync', hudChips(g.gw).join(' | '));

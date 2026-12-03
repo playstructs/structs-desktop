@@ -4407,8 +4407,12 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
   // cause has cleared is plain with no state word; at Needs you 0 the keycap
   // has no badge ("Command palette, nothing needs you").
   //
-  // Drawn in its own shadow root that links command-kit.css (the kit's `.hud`
-  // parts), on <body>, never inside the webapp's containers. Reads are polled:
+  // Drawn as the game's own top corners are (StatusBarTopRightComponent): a
+  // `.sui-status-bar-panel` of `.sui-resource` items, an icon and a value, the
+  // name in the game's press-and-hold tooltip (`data-sui-tooltip`) and in the
+  // accessible name. On <body>, never inside the webapp's containers (its
+  // re-renders would take it); it takes #hud-container's scale so it grows
+  // with the corners at the game's 2× and 4× breakpoints. Reads are polled:
   // the board family's events do not reach the game window.
   //   window.StructsHUD.chips(model) → [{key, k, v, cls, label}]   pure
   //   window.StructsHUD.state · paint() · read()
@@ -4451,60 +4455,95 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
       return 'Command palette, ' + (n === 0 ? 'nothing needs you' : (n === 1 ? '1 needs you' : n + ' need you'));
     }
 
+    /* The game's HUD scale (1, 2 or 4): main.css scales #hud-container at its
+     * breakpoints, and the corners grow with it. Read, never restated. */
+    function hudScale() {
+      var hud = document.getElementById('hud-container');
+      if (!hud) return 1;
+      var m = /^(?:matrix|scale)\(\s*([-\d.e]+)/.exec(String(getComputedStyle(hud).transform || ''));
+      var k = m ? Number(m[1]) : 1;
+      return k > 0 && isFinite(k) ? k : 1;
+    }
+    /* Centred between the corners at their height; where the window is too
+     * narrow for all three on one row, it drops just below them rather than
+     * cover the game's own readouts. */
+    function place() {
+      if (!host) return;
+      var k = hudScale();
+      var style = function (top) {
+        host.setAttribute('style', ['position:fixed', 'top:' + top + 'px', 'left:50%', 'transform:translateX(-50%) scale(' + k + ')',
+          'transform-origin:50% 0', 'z-index:2147483000', 'pointer-events:initial', 'white-space:nowrap'].join(';'));
+      };
+      style(2 * k);
+      var me = host.getBoundingClientRect();
+      if (!me.width) return;
+      var below = 0;
+      document.querySelectorAll('.status-bar-panel-top-left, .status-bar-panel-top-right').forEach(function (c) {
+        var r = c.getBoundingClientRect();
+        if (!r.width || !r.height) return;              // the other planet's corner, hidden
+        if (r.left < me.right && me.left < r.right && r.top < me.bottom && me.top < r.bottom) below = Math.max(below, r.bottom);
+      });
+      if (below) style(Math.ceil(below) + 2 * k);
+    }
     function ensure() {
       if (host && host.isConnected) return nav;
       host = document.getElementById(HOST_ID);
       if (!host) {
-        host = document.createElement('div');
+        host = document.createElement('nav');
         host.id = HOST_ID;
-        host.setAttribute('style', ['position:fixed', 'top:0', 'left:50%', 'transform:translateX(-50%)', 'z-index:2147483000'].join(';'));
         document.body.appendChild(host);
       }
-      var root = host.shadowRoot || host.attachShadow({ mode: 'open' });
-      root.textContent = '';
-      var link = document.createElement('link');
-      link.rel = 'stylesheet';
-      link.href = 'command-kit.css';
-      root.appendChild(link);
-      var wrap = document.createElement('div');
-      wrap.className = 's hud-host';
-      root.appendChild(wrap);
-      nav = document.createElement('nav');
-      nav.className = 'hud';
-      nav.setAttribute('aria-label', 'Structs.app');
-      wrap.appendChild(nav);
+      host.className = 'sui-status-bar-panel';
+      host.setAttribute('aria-label', 'Structs.app');
+      nav = host;
+      place();
       return nav;
     }
+    window.addEventListener('resize', place);
 
-    function chipEl(c) {
+    /* Icons are the game's: the corners' sprite icons where one fits, the
+     * glyph font otherwise. Power uses the corner's own pair — energy, and
+     * energy-insufficient in the warning colour once it is at 90% or more. */
+    var ICON = { raid: 'sui-icon-attacker', replicate: 'sui-icon-players', power: 'sui-icon-energy', cluster: 'icon-computer' };
+    function item(key, tip, name) {
       var a = document.createElement('a');
-      a.className = 'hud-chip' + (c.cls ? ' ' + c.cls : '');
+      a.className = 'sui-resource';
       a.href = 'javascript:void(0)';
-      a.setAttribute('data-chip', c.key);
-      if (c.label) a.setAttribute('aria-label', c.label);
-      var k = document.createElement('span'); k.className = 'k'; k.textContent = c.k;
-      var v = document.createElement('span'); v.className = 'v'; v.textContent = c.v;
-      a.appendChild(k); a.appendChild(v);
-      a.addEventListener('click', function (e) { e.preventDefault(); press(c.key); });
+      a.setAttribute('data-chip', key);
+      a.setAttribute('data-sui-tooltip', tip);
+      a.setAttribute('data-sui-mod-placement', 'bottom');
+      a.setAttribute('aria-label', name);
+      a.addEventListener('click', function (e) { e.preventDefault(); press(key); });
+      return a;
+    }
+    function chipEl(c) {
+      var a = item(c.key, c.k, c.label || (c.k + ' ' + c.v));
+      if (c.cls) a.setAttribute('data-state', c.cls);
+      var i = document.createElement('i');
+      var icon = c.key === 'power' && c.cls === 'warn' ? 'sui-icon-energy-insufficient' : ICON[c.key];
+      i.className = 'sui-icon sui-icon-md ' + icon;
+      i.setAttribute('aria-hidden', 'true');
+      var v = document.createElement('span');
+      v.textContent = c.v;
+      if (c.cls === 'warn') v.className = 'sui-text-warning';
+      if (c.cls === 'them') v.className = 'sui-text-destructive';
+      a.appendChild(i);
+      a.appendChild(v);
       return a;
     }
     function paint() {
       var n = ensure();
       if (!n) return;
-      var had = n.getRootNode().activeElement;
-      var hadKey = had && had.getAttribute ? had.getAttribute('data-chip') : null;
+      var had = document.activeElement;
+      var hadKey = had && n.contains(had) && had.getAttribute ? had.getAttribute('data-chip') : null;
       n.textContent = '';
       chips(S).forEach(function (c) { n.appendChild(chipEl(c)); });
-      var k = document.createElement('a');
-      k.className = 'hud-k';
-      k.href = 'javascript:void(0)';
-      k.setAttribute('data-chip', 'palette');
-      k.setAttribute('aria-label', keycapLabel(S.needs));
-      var kbd = document.createElement('span'); kbd.className = 'kbd'; kbd.textContent = '⌘K';
+      var k = item('palette', 'Command palette', keycapLabel(S.needs));
+      var kbd = document.createElement('span'); kbd.textContent = '⌘K';
       k.appendChild(kbd);
-      if (Number(S.needs) > 0) { var b = document.createElement('span'); b.className = 'badge'; b.textContent = String(S.needs); k.appendChild(b); }
-      k.addEventListener('click', function (e) { e.preventDefault(); press('palette'); });
+      if (Number(S.needs) > 0) { var b = document.createElement('span'); b.className = 'sui-badge sui-mod-solid'; b.textContent = String(S.needs); k.appendChild(b); }
       n.appendChild(k);
+      place();                             // measured with its items in it
       if (hadKey) { var again = n.querySelector('[data-chip="' + hadKey + '"]'); if (again) again.focus(); }
     }
 
@@ -4528,9 +4567,9 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
     window.addEventListener('keydown', function (e) {
       if (e.key !== 'F6' || e.metaKey || e.ctrlKey || e.altKey) return;
       var n = ensure();
-      var inStrip = host && host.shadowRoot && host.shadowRoot.activeElement;
+      var inStrip = host && document.activeElement && host.contains(document.activeElement) ? document.activeElement : null;
       e.preventDefault();
-      if (inStrip) { try { host.shadowRoot.activeElement.blur(); window.focus(); } catch (x) {} return; }
+      if (inStrip) { try { inStrip.blur(); window.focus(); } catch (x) {} return; }
       var first = n && n.querySelector('a');
       if (first) first.focus();
     }, true);
