@@ -25,6 +25,16 @@ pub mod auto_build;
 pub mod auto_defend;
 pub mod auto_harvest;
 pub mod board_feed;
+pub mod command_windows;
+pub mod feed;
+pub mod needs_you;
+pub mod order_book;
+pub mod seat; // P6-D
+pub mod order_revisions;
+pub mod armada;
+pub mod ticket;
+pub mod ticket_acts;
+pub mod war; // P5-R: prices, targets, raid / raid_bulk / posture Tickets
 pub mod terminal;
 pub mod terminal_cards;
 pub mod charts;

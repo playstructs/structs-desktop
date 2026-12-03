@@ -290,7 +290,7 @@
         rows.slice(0, 6).forEach(function (r) {
           var attrs = r.pfp_attrs || r.pfp;
           if (attrs && typeof attrs !== 'string') attrs = JSON.stringify(attrs);
-          var card = partyCard('PAY', r.username || r.player_id, r.player_id, '', attrs);
+          var card = partyCard('TO', r.username || r.player_id, r.player_id, '', attrs);
           card.classList.add('tx-find-hit');
           card.addEventListener('click', function () {
             results.textContent = '';

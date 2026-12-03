@@ -205,7 +205,7 @@ fn player_card(id: &str, v: &Value) -> Value {
     // game has, and it was the one thing chat could name a player for but not
     // act on. The button does NOT send: Comms has no authority to spend, so it
     // hands Team Ops a pre-filled form (see `matrix_open_transfer`).
-    actions.push(action("send_alpha", "Pay", "icon-send-alpha"));
+    actions.push(action("send_alpha", "Send", "icon-send-alpha")); // P6-C: Pay → Send (§5b)
 
     json!({
         "id": id, "kind": "player", "icon": "icon-member",

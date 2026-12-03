@@ -182,6 +182,12 @@ pub struct AutoRaidConfig {
     pub w_weakness: f64,
     /// Grudge heat or priority-guild weight, whichever is higher.
     pub w_grudge: f64,
+
+    // ── P5-R: Rivals first (N1) ──
+    /// Rank Rivals (an active grudge) ahead of every other pick, then by
+    /// score. Independent of `w_grudge` and of the min-ore gate: the gates
+    /// still drop a Rival, and a Protected player is never a target.
+    pub rivals_first: bool,
 }
 
 impl Default for AutoRaidConfig {
@@ -203,6 +209,7 @@ impl Default for AutoRaidConfig {
             w_opening: 1.0,
             w_weakness: 0.6,
             w_grudge: 0.6,
+            rivals_first: false,
         };
         c.apply_posture(RaidPosture::Opportunist);
         c
@@ -652,6 +659,132 @@ pub fn gate(c: &Candidate, cfg: &AutoRaidConfig, cooldown_remaining_mins: f64) -
     None
 }
 
+// ── P5-R: Rivals first (N1), the raid cap (N9), Call off ───────────────────
+
+/// A candidate's pick rank, compared before the score: `(hunt, rival)`. A
+/// hunt outranks everyone (Patrol); with `rivals_first` on, a Rival outranks
+/// every other pick. Pure: `rival` is the caller's read of the Rival list.
+/// The weights (`w_grudge`) play no part.
+pub fn rank_key(c: &Candidate, cfg: &AutoRaidConfig, rival: bool) -> (u8, u8) {
+    (hunt_rank(c), u8::from(cfg.rivals_first && rival))
+}
+
+/// The Order's picks in the order it takes them: candidates every gate passed
+/// (`blocked_by` none) and scoring at least `min_score`, by [`rank_key`] then
+/// score. Pure. Gates are applied before this, so a Rival a gate dropped (or a
+/// Protected player, vetoed by [`gate`]) never appears.
+pub fn ordered_picks<'a>(board: &'a [Candidate], cfg: &AutoRaidConfig, rival: &dyn Fn(&str) -> bool) -> Vec<&'a Candidate> {
+    let mut out: Vec<&Candidate> = board.iter().filter(|c| c.blocked_by.is_none() && c.score >= cfg.min_score).collect();
+    out.sort_by(|a, b| {
+        rank_key(b, cfg, rival(b.player_id.as_str()))
+            .cmp(&rank_key(a, cfg, rival(a.player_id.as_str())))
+            .then(b.score.partial_cmp(&a.score).unwrap_or(std::cmp::Ordering::Equal))
+            .then(a.planet_id.cmp(&b.planet_id))
+    });
+    out
+}
+
+/// Raids in flight (not coming home), every one: the loop's and the manual
+/// ones sent with [`raid_now`] or the Raid Ticket (N9, §8d 18).
+pub fn in_flight() -> usize {
+    ensure_restored();
+    ACTIVE.lock().map(|a| a.values().filter(|e| e.returning.is_none()).count()).unwrap_or(0)
+}
+
+/// `3 in flight, max 2`: the Raid Order's state detail at the cap (the row
+/// reads `blocked by raids · 3 in flight, max 2`). Pure.
+pub fn cap_words(in_flight: usize, max: usize) -> String {
+    format!("{in_flight} in flight, max {max}")
+}
+
+/// The cap's block on the Raid Order right now, if it binds.
+pub fn cap_block() -> Option<String> {
+    let max = get().max_concurrent_raids;
+    let n = in_flight();
+    (n >= max).then(|| cap_words(n, max))
+}
+
+// ── Follow-up · the routing table's `Our raid at risk` row (B14:3) ──────────
+
+/// Why a raid of ours may not land.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Risk {
+    /// The defender's shields are back up: the raid clock stopped at this block.
+    Shut(u64),
+    /// A siege round found no shot at the Command Ship.
+    NoShot,
+}
+
+/// `Raid 2-8812 · window shut at block 2,591,370 · Tollan-3`. Pure.
+pub fn risk_words(planet: &str, raider: &str, risk: Risk) -> String {
+    let why = match risk {
+        Risk::Shut(b) => format!("window shut at block {}", crate::mcp::ticket::fmt_block(b)),
+        Risk::NoShot => format!("siege · no shot · gives up after {SIEGE_IDLE_ROUNDS} scans"),
+    };
+    format!("Raid {planet} · {why} · {raider}")
+}
+
+/// Fire the row once per raid and risk (Alert, Sound, OS as routed).
+fn raid_at_risk(ex: &Expedition, risk: Risk) {
+    let kind = match risk {
+        Risk::Shut(_) => "shut",
+        Risk::NoShot => "no_shot",
+    };
+    let cause = format!("{}@{}:{kind}", ex.target_planet, ex.started_ms as u64);
+    let words = risk_words(&ex.target_planet, &crate::mcp::feed::name_of(&ex.raider_player), risk);
+    crate::notifications::fire("raid_at_risk", &cause, &words, Some(&ex.target_planet), true);
+}
+
+/// Register an expedition. The one way a raid enters the in-flight set,
+/// whoever sent it.
+pub(crate) fn record_expedition(ex: Expedition) {
+    if let Ok(mut a) = ACTIVE.lock() {
+        a.insert(ex.raider_player.clone(), ex);
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn forget_expedition(raider: &str) {
+    if let Ok(mut a) = ACTIVE.lock() {
+        a.remove(raider);
+    }
+}
+
+/// The gates under `cfg` for a candidate already scored, with the target
+/// cooldown and our own raid under way read live (the posture preview's
+/// re-run). `raided_hours_ago` is the scan's.
+pub fn gate_now(c: &Candidate, cfg: &AutoRaidConfig) -> Option<String> {
+    let mut g = gate(c, cfg, cooldown_remaining_mins(&c.planet_id, cfg.target_cooldown_mins, c.hunted && c.structs() > 0));
+    if g.is_none() && ACTIVE.lock().map(|a| a.values().any(|e| e.target_planet == c.planet_id)).unwrap_or(false) {
+        g = Some("our own raid is under way here".into());
+    }
+    g
+}
+
+/// ▲ Call off: the raid at `fleet_or_planet` comes home now. Supervise then
+/// tracks it until it is seen there. Returns the expedition called off.
+pub async fn call_off(app: &tauri::AppHandle, fleet_or_planet: &str) -> Result<Expedition, String> {
+    ensure_restored();
+    let ex = ACTIVE
+        .lock()
+        .ok()
+        .and_then(|a| {
+            a.values()
+                .find(|e| e.returning.is_none() && (e.fleet_id == fleet_or_planet || e.target_planet == fleet_or_planet))
+                .cloned()
+        })
+        .ok_or_else(|| format!("no raid of ours in flight at {fleet_or_planet}"))?;
+    if let Ok(mut a) = ACTIVE.lock() {
+        if let Some(e) = a.get_mut(&ex.raider_player) {
+            e.returning = Some("called off".into());
+            e.note = "called off".into();
+        }
+    }
+    persist_memory();
+    send_home(app, &ex).await?;
+    Ok(ex)
+}
+
 // ─────────────────────────────── the loop ───────────────────────────────────
 
 pub async fn tick(app_handle: &tauri::AppHandle, force: bool) {
@@ -718,7 +851,7 @@ async fn hunt_tick(app: &tauri::AppHandle, cfg: &AutoRaidConfig, now: f64) {
     supervise(app, &CosmosClient::new(), cfg, &run).await;
     persist_memory();
     if RUN_GEN.load(Ordering::SeqCst) != gen {
-        run.finish_stale(Some("invalidated by watchdog reset mid-hunt".into()));
+        run.finish_stale(Some("invalidated by watchdog reset mid-run".into()));
         return;
     }
     run.finish(None);
@@ -836,11 +969,13 @@ async fn scan(
             c.blocked_by = Some("our own raid is under way here".into());
         }
     }
+    // P5-R: hunts first, then (Rivals first on) Rivals, then score.
+    let rival = |c: &Candidate| crate::mcp::combat_lists::is_rival(c.player_id.as_str());
     board.sort_by(|a, b| {
         a.blocked_by
             .is_some()
             .cmp(&b.blocked_by.is_some())
-            .then(hunt_rank(b).cmp(&hunt_rank(a)))
+            .then(rank_key(b, cfg, rival(b)).cmp(&rank_key(a, cfg, rival(a))))
             .then(b.score.partial_cmp(&a.score).unwrap_or(std::cmp::Ordering::Equal))
     });
     if let Ok(mut b) = BOARD.lock() {
@@ -865,8 +1000,9 @@ async fn scan(
     // While a hunted player is raidable, nobody else is picked; the temperament
     // below chooses only within the best rank. The rest stay behind it, in
     // order, for when that pick turns out to be out of reach.
-    let top_rank = eligible.iter().map(|c| hunt_rank(c)).max().unwrap_or(0);
-    let ranked: Vec<&Candidate> = eligible.iter().copied().filter(|c| hunt_rank(c) == top_rank).collect();
+    // P5-R: with Rivals first on, a raidable Rival outranks everyone but a hunt.
+    let top_rank = eligible.iter().map(|c| rank_key(c, cfg, rival(c))).max().unwrap_or((0, 0));
+    let ranked: Vec<&Candidate> = eligible.iter().copied().filter(|c| rank_key(c, cfg, rival(c)) == top_rank).collect();
     // Raiders choose with a raider's temperament. At temperature 0 this is the
     // top-scoring candidate, exactly as before; warmer spreads our pressure
     // across the board instead of hammering one planet into its cooldown.
@@ -934,16 +1070,22 @@ async fn scan(
         return;
     };
 
-    let in_flight = ACTIVE.lock().map(|a| a.values().filter(|e| e.returning.is_none()).count()).unwrap_or(0);
+    // N9: every raid in flight counts, a manual one (raid_now) included.
+    let in_flight = in_flight();
     if in_flight >= cfg.max_concurrent_raids {
-        run.blocked(format!(
-            "{in_flight} raid(s) already in flight (max_concurrent_raids {})",
-            cfg.max_concurrent_raids
-        ));
+        run.blocked(cap_words(in_flight, cfg.max_concurrent_raids));
         return;
     }
 
     if cfg.autonomy == Autonomy::Advise {
+        // N7: the recommendation is a Needs-you row, not a signature.
+        crate::mcp::needs_you::note_raid_advise(crate::mcp::needs_you::RaidPlan {
+            planet: target.planet_id.clone(),
+            owner_name: target.name.clone(),
+            ore: target.stored_ore as f64,
+            why: target.vulnerability_reason.clone(),
+            at_ms: crate::hasher::types::now_millis(),
+        });
         crate::mcp::board_feed::push(
             app,
             crate::mcp::board_feed::Severity::Notice,
@@ -1749,8 +1891,28 @@ async fn dispatch(
     cfg: &AutoRaidConfig,
     target: &Candidate,
 ) -> Dispatch {
+    dispatch_with(app, client, cfg, target, None).await
+}
+
+/// [`dispatch`], limited to one raider when `only` names it (the Raid
+/// Ticket's Lead).
+async fn dispatch_with(
+    app: &tauri::AppHandle,
+    client: &CosmosClient,
+    cfg: &AutoRaidConfig,
+    target: &Candidate,
+    only: Option<&str>,
+) -> Dispatch {
     let _ = cfg;
     let mut raiders = idle_raiders(client).await;
+    if let Some(lead) = only {
+        raiders.retain(|(pid, _)| pid == lead);
+        if raiders.is_empty() {
+            return Dispatch::NoRaider(format!(
+                "{lead} is not an idle raider (a profile with `raids`, a live Command Ship, its fleet home on station, not on a raid)"
+            ));
+        }
+    }
     // A hunt with something standing goes to the raiders that can shoot it; a
     // bare planet whose raid is open needs only someone to arrive and prove it.
     if target.hunted && target.structs() > 0 {
@@ -1822,8 +1984,7 @@ async fn dispatch(
 
         TARGET_COOLDOWN.lock().unwrap().insert(target.planet_id.clone(), now_millis());
         HISTORY.lock().unwrap().entry(target.planet_id.clone()).or_insert((0, 0)).0 += 1;
-        ACTIVE.lock().unwrap().insert(
-            raider_pid.clone(),
+        record_expedition(
             Expedition {
                 raider_player: raider_pid.clone(),
                 raider_index: raider_idx,
@@ -1854,7 +2015,7 @@ async fn dispatch(
                 target.name,
                 target.stored_ore,
                 if target.hunted {
-                    format!("hunting {} structs", target.structs())
+                    format!("Patrol: {} structs to kill", target.structs())
                 } else {
                     target.vulnerability_reason.clone()
                 }
@@ -2157,7 +2318,7 @@ async fn supervise(
             abort = Some(format!("gave up after {} min", cfg.give_up_after_mins));
         }
         if called_off.contains(&ex.raider_player) {
-            abort = Some("hunt called off".into());
+            abort = Some("Patrol called off".into());
         }
         // A raider without a Command Ship can neither raid nor move; the
         // expedition is over. There is deliberately no "recall at N HP" rule:
@@ -2267,7 +2428,7 @@ async fn supervise(
                 Hunt::Nothing => ex.idle_rounds += 1,
             }
             hunt_spent = round.alive.as_ref().is_some_and(|a| a.is_empty()) || ex.idle_rounds >= HUNT_IDLE_ROUNDS;
-            ex.note = format!("hunting — {} killed, {} left, {} shots", ex.kills, ex.last_alive.len(), ex.siege_shots);
+            ex.note = format!("Patrol — {} killed, {} left, {} shots", ex.kills, ex.last_alive.len(), ex.siege_shots);
         }
 
         // ── The raid clock. `blockStartRaid == 0` means either no raider is
@@ -2296,13 +2457,13 @@ async fn supervise(
                 // cannot be opened from here.
                 if ex.last_alive.is_empty() {
                     ex.idle_rounds = 0;
-                    ex.note = format!("hunting — waiting for the Command Ship rebuild, {} killed", ex.kills);
+                    ex.note = format!("Patrol — waiting for the Command Ship rebuild, {} killed", ex.kills);
                     ACTIVE.lock().unwrap().insert(ex.raider_player.clone(), ex);
                     continue;
                 }
                 if hunt_spent && !hunt_shot {
                     abort = Some(format!(
-                        "hunt over, {} killed, {} shots — the raid could not be opened",
+                        "Patrol over, {} killed, {} shots — the raid could not be opened",
                         ex.kills, ex.siege_shots
                     ));
                     hunted_out = true;
@@ -2336,6 +2497,9 @@ async fn supervise(
                         Siege::Idle => {}
                     }
                     ex.idle_rounds += 1;
+                    if ex.idle_rounds == 1 {
+                        raid_at_risk(&ex, Risk::NoShot);   // Follow-up
+                    }
                     if ex.idle_rounds >= SIEGE_IDLE_ROUNDS {
                         abort = Some(format!(
                             "siege cannot fire — {} scans without a viable shot at the Command Ship",
@@ -2345,6 +2509,9 @@ async fn supervise(
                         ex.note = format!("siege — waiting for a shot ({}/{})", ex.idle_rounds, SIEGE_IDLE_ROUNDS);
                     }
                 } else {
+                    if ex.ongoing_since_block.is_none() {
+                        raid_at_risk(&ex, Risk::Shut(current_block));   // Follow-up
+                    }
                     let since = *ex.ongoing_since_block.get_or_insert(current_block);
                     if current_block.saturating_sub(since) > ONGOING_GRACE_BLOCKS {
                         abort = Some("defender restored shields (raid clock unset)".to_string());
@@ -3143,7 +3310,33 @@ async fn start_raid_proof(
 /// thresholds say: an explicit order skips scoring, not the vetoes. Returns
 /// the raiding fleet's id and the dispatch message.
 pub async fn raid_now(app: &tauri::AppHandle, target: &str) -> Result<(String, String), String> {
+    raid_now_by(app, target, None).await
+}
+
+/// [`raid_now`] with the raider named (the Raid Ticket's Lead). `None` picks
+/// the best idle raider, as before.
+pub async fn raid_now_by(app: &tauri::AppHandle, target: &str, raider: Option<&str>) -> Result<(String, String), String> {
     let client = CosmosClient::new();
+    let candidate = target_candidate(&client, target).await?;
+    let cfg = get();
+    match dispatch_with(app, &client, &cfg, &candidate, raider).await {
+        Dispatch::Sent(msg) => {
+            let fleet = ACTIVE
+                .lock()
+                .ok()
+                .and_then(|a| a.values().find(|e| e.target_planet == candidate.planet_id && e.returning.is_none()).map(|e| e.fleet_id.clone()))
+                .ok_or("dispatched, but the expedition wasn't recorded")?;
+            crate::mcp::board_feed::push(app, crate::mcp::board_feed::Severity::Important, "auto_raid", msg.clone());
+            Ok((fleet, msg))
+        }
+        Dispatch::NoRaider(why) | Dispatch::OutOfReach(why) | Dispatch::Failed(why) => Err(why),
+    }
+}
+
+/// A player or planet id as a scored candidate, with the vetoes applied
+/// (own team, allied guild, Protected): an explicit order skips scoring, not
+/// the vetoes. `score` is filled under the live config; `blocked_by` is not.
+pub async fn target_candidate(client: &CosmosClient, target: &str) -> Result<Candidate, String> {
     let player = match crate::mcp::types::ObjectId::parse(target) {
         Ok(id) if id.as_player().is_some() => target.to_string(),
         Ok(_) => client
@@ -3164,22 +3357,11 @@ pub async fn raid_now(app: &tauri::AppHandle, target: &str) -> Result<(String, S
     if crate::mcp::combat_lists::is_vetoed(&player, Some(&guild)) {
         return Err(format!("{player} is vetoed (own team, allied guild, or protected)"));
     }
-    let candidate = evaluate(&client, &pid, &guild, None)
+    let mut candidate = evaluate(client, &pid, &guild, None)
         .await
         .ok_or_else(|| format!("couldn't evaluate {player} as a target"))?;
-    let cfg = get();
-    match dispatch(app, &client, &cfg, &candidate).await {
-        Dispatch::Sent(msg) => {
-            let fleet = ACTIVE
-                .lock()
-                .ok()
-                .and_then(|a| a.values().find(|e| e.target_planet == candidate.planet_id && e.returning.is_none()).map(|e| e.fleet_id.clone()))
-                .ok_or("dispatched, but the expedition wasn't recorded")?;
-            crate::mcp::board_feed::push(app, crate::mcp::board_feed::Severity::Important, "auto_raid", msg.clone());
-            Ok((fleet, msg))
-        }
-        Dispatch::NoRaider(why) | Dispatch::OutOfReach(why) | Dispatch::Failed(why) => Err(why),
-    }
+    candidate.score = score(&candidate, &get());
+    Ok(candidate)
 }
 
 /// The expedition this fleet is on, if it is still on one.
@@ -3208,6 +3390,13 @@ pub async fn expedition_outcome(ex: &Expedition) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_raid_at_risk_names_its_planet_why_and_raider() {
+        // Follow-up: the words the `Our raid at risk` row fires with.
+        assert_eq!(risk_words("2-8812", "Tollan-3", Risk::Shut(2_591_370)), "Raid 2-8812 · window shut at block 2,591,370 · Tollan-3");
+        assert_eq!(risk_words("2-8812", "Tollan-3", Risk::NoShot), "Raid 2-8812 · siege · no shot · gives up after 3 scans · Tollan-3");
+    }
 
     /// A win is read from the feed, for this fleet, on this trip.
     #[test]

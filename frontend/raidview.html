@@ -2,7 +2,7 @@
 <html>
 <head>
   <meta charset="utf-8" />
-  <title>Structs — Raid View</title>
+  <title>Structs — Map</title>
   <link rel="stylesheet" href="css/normalize.css" />
   <link rel="stylesheet" href="css/structicons.css" />
   <link rel="stylesheet" href="css/sui/sui.css" />
@@ -783,6 +783,79 @@
     html[data-only="comms"] #rv-chat { display: flex; flex: 1 1 auto; width: 100%; border-left: 0; }
     html[data-only="comms"] #rv-left { display: none; }
     html[data-embed] #rv-left { height: 100%; }
+
+    /* ── P5-M · the Map (DESIGN §5e planet map, §8c race readout) ─────────
+       Tokens only. The readout sits over the board in the left column; the
+       grid marks ride on the game's own tiles (raidview-map.js). */
+    html[data-embed] #rv-race, html[data-sim] #rv-race, html[data-only] #rv-race { display: none; }
+    #rv-race { flex: none; display: flex; flex-direction: column; gap: var(--spacing-sm);
+      padding: var(--spacing-md) var(--spacing-lg); text-align: left;
+      background: var(--surface-neutral-body); border-bottom: var(--spacing-xs) solid var(--border-subtle); }
+    #rv-race p { margin: 0; }
+    #rv-race .nw { white-space: nowrap; }
+    #rv-race .lc { text-transform: none; }   /* α in a caps line stays α */
+    #rv-race .sref img, #rv-map .rv-fold .sref img { width: var(--icon-sm); height: var(--icon-sm);
+      vertical-align: middle; margin-right: var(--spacing-xs); }
+    #rv-race .pl { display: flex; flex-wrap: wrap; align-items: center; gap: var(--spacing-sm) var(--spacing-lg); }
+    #rv-race .pr { display: inline-flex; flex-direction: column; gap: var(--spacing-xs); }
+    #rv-race .pr i { position: relative; display: block; width: calc(var(--icon-xxl) * 2.5); height: var(--spacing-lg);
+      background: var(--page-background); box-shadow: inset 0 0 0 calc(var(--spacing-xs) / 2) var(--border); }
+    #rv-race .pr i b { position: absolute; left: 0; top: 0; bottom: 0; background: var(--accent-primary); }
+    #rv-race .pr i u { position: absolute; top: 0; bottom: 0; width: var(--spacing-xs); background: var(--text-body); }
+    #rv-race.ntr .pr i b { background: var(--text-hint); }
+    #rv-race .pr .n, #rv-race .s2, #rv-race .odds .was { color: var(--text-hint); }
+    #rv-race .pill { align-self: flex-start; padding: var(--spacing-xs) var(--spacing-md);
+      box-shadow: inset 0 0 0 calc(var(--spacing-xs) / 2) var(--border); }
+    #rv-race .pill.them { color: var(--text-enemy-primary); box-shadow: inset 0 0 0 calc(var(--spacing-xs) / 2) var(--text-enemy-primary); }
+    #rv-race .odds { color: var(--text-body); }
+    #rv-race .odds.chg { padding-left: var(--spacing-md); box-shadow: inset var(--spacing-xs) 0 0 var(--text-neutral-primary); }
+    #rv-race .lev { display: flex; flex-wrap: wrap; align-items: center; gap: var(--spacing-sm) var(--spacing-md); }
+    #rv-race .lev .sui-screen-btn { height: auto; min-height: var(--from-input-height-content); white-space: normal; text-align: left; }
+    #rv-race .lev .sui-screen-btn.sui-mod-disabled { cursor: default; box-shadow: inset 0 0 0 calc(var(--spacing-xs) / 2) var(--accent-disabled); }
+    #rv-race .band { padding: var(--spacing-xs) var(--spacing-md); color: var(--text-player-inverted); background: var(--surface-player-inverted); }
+    #rv-race.def .band { color: var(--text-player-inverted); }
+    #rv-race.ntr .band { color: var(--text-body); background: var(--surface-panel-medium); }
+    #rv-race .lanes-h { display: flex; justify-content: space-between; gap: var(--spacing-md); color: var(--text-hint); }
+    #rv-race .lanes-h .you { color: var(--text-player-primary); }
+    #rv-race .lanes-h .them { color: var(--text-enemy-primary); }
+    .rv-sr { position: absolute; width: calc(var(--spacing-xs) / 2); height: calc(var(--spacing-xs) / 2); overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    /* A folded band: one dark strip of its structs as text with HP. Its words
+       are drawn 1:1 whatever the board's zoom (raidview-map.js sets the zoom). */
+    #rv-map .rv-fold { position: relative; z-index: 40; background: var(--border-neutral-dark); text-align: left; }
+    #rv-map .rv-fold-in, #rv-map .rv-ord, #rv-map .rv-more { zoom: var(--rv-unzoom); }
+    #rv-map .rv-fold-in { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--spacing-xs) var(--spacing-sm);
+      padding: var(--spacing-sm) var(--spacing-lg); color: var(--text-body); }
+    #rv-map .rv-fold-lbl { color: var(--text-hint); margin-right: var(--spacing-md); }
+    #rv-map .rv-fold-cell { cursor: pointer; white-space: nowrap; }
+    #rv-map .rv-fold-cell.them { color: var(--text-enemy-highlight); }
+    /* Ordinal chip under the sprite (slot + 1; the id on hover); the
+       lever's shooter is filled. Un-mirrored on the raider's side. */
+    #rv-map .rv-ord { position: absolute; left: 50%; bottom: var(--spacing-xxxl); transform: translateX(-50%); z-index: 530;
+      padding: 0 var(--spacing-sm); background: var(--border-neutral-dark); color: var(--text-body);
+      box-shadow: inset 0 0 0 calc(var(--spacing-xs) / 2) var(--accent-primary); }
+    #rv-map .them > .rv-ord { box-shadow: inset 0 0 0 calc(var(--spacing-xs) / 2) var(--text-enemy-primary); }
+    #rv-map.ntr .rv-ord { box-shadow: inset 0 0 0 calc(var(--spacing-xs) / 2) var(--border); }
+    #rv-map .rv-ord.shoot { background: var(--accent-primary); color: var(--text-player-inverted); }
+    #rv-map .rv-mount.rv-flip .rv-ord { transform: translateX(-50%) scaleX(-1); }
+    /* `+N`: the structs the board has no tile for; open, they follow the band in flow. */
+    #rv-map .rv-more { position: absolute; top: var(--spacing-sm); right: var(--spacing-sm); z-index: 540;
+      padding: 0 var(--spacing-sm); cursor: pointer; background: var(--border-neutral-dark); color: var(--text-body);
+      box-shadow: inset 0 0 0 calc(var(--spacing-xs) / 2) var(--border); }
+    #rv-map .rv-more.sel { box-shadow: inset 0 0 0 var(--spacing-xs) var(--accent-primary); }
+    #rv-map .rv-more > .rv-ord { position: static; transform: none; margin-left: var(--spacing-xs); }
+    #rv-map .rv-more-row { display: flex; }
+    #rv-map .rv-more-slot { position: relative; flex: none; width: var(--tile-width); height: var(--tile-height); cursor: pointer;
+      background-repeat: no-repeat; background-position: center; image-rendering: pixelated;
+      box-shadow: inset 0 0 0 var(--spacing-xs) var(--border); }
+    #rv-map .rv-more-slot .rv-more-art { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; image-rendering: pixelated; }
+    #rv-map .rv-more-slot.them .rv-more-art { transform: scaleX(-1); }
+    #rv-map .rv-more-slot .rv-hudbox { z-index: 1; }
+    #rv-map .rv-more-slot.sel { box-shadow: inset 0 0 0 var(--spacing-xs) var(--accent-primary); }
+    /* Keyboard focus on a slot: the two-tone ring outside the sprite box. */
+    #rv-map [role=gridcell]:focus { outline: none; }
+    #rv-map [role=gridcell]:focus-visible { outline: var(--spacing-xs) solid var(--text-body);
+      outline-offset: calc(var(--spacing-xs) * -2); box-shadow: inset 0 0 0 calc(var(--spacing-xs) * 2) var(--border-neutral-dark); }
+    /* ── /P5-M ── */
 </style>
 </head>
 <body>
@@ -801,6 +874,12 @@
        horizontal room — stacking chat under the map took the axis the map
        needed and gave the conversation the one it could not use. -->
   <div id="rv-left">
+  <!-- P5-M: the race readout (DESIGN §8c, K0 part 18): the gate first, the
+       proof as a clock, the threat, the odds, the levers, the end band. Filled
+       by raidview-map.js; hidden while no raid is on this planet. -->
+  <section id="rv-race" class="race hidden" role="group"></section>
+  <div id="rv-race-live" class="rv-sr" role="status" aria-live="polite"></div>
+  <!-- /P5-M -->
   <div id="rv-stage">
   <div id="rv-hud">
     <div id="rv-hud-tl" class="sui-status-bar-panel status-bar-panel-top-left sui-theme-player">
@@ -1020,6 +1099,13 @@
   <script src="raidview-hud.js"></script>
   <script src="raidview-pip.js"></script>
   <script src="battle-art.js"></script>
+  <!-- P5-M: struct names (StructsRef), the Simulator's raid runs (SimRaid on
+       the simulator's chain and types) and the Map layer, before the board boots. -->
+  <script src="sref.js"></script>
+  <script src="simulator-types.js"></script>
+  <script src="simulator-chain.js"></script>
+  <script src="simraid.js"></script>
+  <script src="raidview-map.js"></script>
   <script src="raidview.js"></script>
 </body>
 </html>

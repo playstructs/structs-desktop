@@ -308,6 +308,28 @@ pub fn resume(author: &str) -> Result<Value, Vec<String>> {
     Ok(serde_json::json!({ "resumed": true, "version": now.version, "switched_on": changes }))
 }
 
+/// The live mandates alone (cheaper than [`current`]: no profiles, no
+/// registry).
+pub fn mandates() -> BTreeMap<String, crate::mcp::mandate::Mandate> {
+    meta().mandates
+}
+
+/// Set (or clear, with `None`) one loop's mandate in place, keeping the rest
+/// of the document. An Order's revert and redo write through here; the
+/// change is recorded by `order_revisions`, not as a whole-document version.
+pub fn set_mandate(loop_key: &str, m: Option<crate::mcp::mandate::Mandate>) {
+    let mut meta = meta();
+    match m {
+        Some(m) if m != crate::mcp::mandate::Mandate::default() => {
+            meta.mandates.insert(loop_key.to_string(), m);
+        }
+        _ => {
+            meta.mandates.remove(loop_key);
+        }
+    }
+    crate::mcp::config_store::save_config(META_FILE, &meta);
+}
+
 /// The live document's version and author, for status views.
 pub fn version() -> (u64, String) {
     let m = meta();

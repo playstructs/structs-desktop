@@ -1,0 +1,2592 @@
+//! Phase 4 Ticket acts (DESIGN §5c, §6, §8a–§8d): Sell (open or guild) and
+//! Withdraw, Rent, Infuse, Feed, multi-Approve and Send-many, previewed by
+//! `mcp_ticket_preview` and signed by `mcp_ticket_sign`.
+//!
+//! Every act is planned by a PURE function from facts read off the chain, so
+//! the Signs row a Ticket prints is the list of messages the sign path walks.
+//! A plan is a list of `Step`s; a step already on chain is `done`. Signing
+//! re-reads the facts and re-plans, so a half-built Sell pipeline (allocation
+//! signed, substation not yet seen) resumes from its missing step.
+//!
+//! * **Sell** builds allocation → substation → provider (→ guild access), each
+//!   signed only once the object before it has appeared (§8d 42). A guild
+//!   sale creates the provider `guildMarket` and grants provider-open to the
+//!   seller's guild at rank u64::MAX (§8d 31, 44: every member at any rank).
+//!   A later sale grows the allocation; a changed `access` adds `access 1`.
+//! * **Withdraw** deletes the allocation that feeds our provider's substation,
+//!   only while no agreement is open (§8d 27, N13); it waits for a Sell still
+//!   signing.
+//! * **Feed** is `allocate` then `connect` per source, with Your births'
+//!   `infuse` first (§8d 21, N11).
+//! * **Approve** is one message per member and carries the substation (N12).
+//! * **Send** to one is one vault send; to several it is ONE transaction
+//!   carrying a vault send per To row: one signature, all or none (see
+//!   `send_steps`).
+//!
+//! Lines: the per-message feed lines are muted while an act signs
+//! (`feed::as_quiet`); the act writes ONE line, word for word its result.
+
+use serde_json::{json, Map, Value};
+use std::collections::HashMap;
+use std::sync::LazyLock;
+
+use crate::hasher::types::now_millis;
+use crate::mcp::cosmos_client::CosmosClient;
+use crate::mcp::feed::{self, FeedLine, Inverse, Ref};
+use crate::mcp::loop_util::parse_f64 as num;
+use crate::mcp::types::{ObjectId, ObjectKind};
+
+const MW_PER_KW: f64 = 1_000_000.0;
+const UALPHA: f64 = 1_000_000.0;
+/// Rank a guild grant is stored at: the highest the chain takes, so the grant
+/// reaches every member at any rank, today's and later ones (§8d 44).
+pub const ANY_RANK: u64 = u64::MAX;
+/// The acts this module plans and signs.
+pub const ACTS: &[&str] = &["sell", "withdraw_offer", "rent", "infuse", "feed", "approve", "send", "revoke_allocation", "guild_kick"];
+
+pub fn handles(act: &str) -> bool {
+    ACTS.contains(&act)
+}
+
+// ── Words (pure) ─────────────────────────────────────────────────────────────
+
+/// `1_500_000` mW → `1.5 kW`.
+pub fn kw(mw: f64) -> String {
+    format!("{:.1} kW", nz(mw / MW_PER_KW))
+}
+
+fn kw_plain(mw: f64) -> String {
+    format!("{:.1}", nz(mw / MW_PER_KW))
+}
+
+/// Two shares side by side, to two places when they differ by under 0.1 kW
+/// (a rental's slice: `1.5 → 1.54 kW`).
+pub fn kw_pair(before: f64, after: f64) -> (String, String) {
+    if (after - before).abs() < 0.1 * MW_PER_KW && (after - before).abs() > 0.0 {
+        let t = |v: f64| {
+            let s = format!("{:.2}", v / MW_PER_KW);
+            s.trim_end_matches('0').trim_end_matches('.').to_string()
+        };
+        (t(before), format!("{} kW", t(after)))
+    } else {
+        (kw_plain(before), kw(after))
+    }
+}
+
+/// `8 kW`, `90.6 kW`: a whole kW drops its `.0` (the Feed's words).
+pub fn kw_trim(mw: f64) -> String {
+    let s = format!("{:.1}", nz(mw / MW_PER_KW));
+    format!("{} kW", s.strip_suffix(".0").unwrap_or(&s))
+}
+
+fn nz(v: f64) -> f64 {
+    if v == 0.0 || v.abs() < 0.05 && v < 0.0 { 0.0 } else { v }
+}
+
+/// Thousands separators: `14644` → `14,644`.
+pub fn group(n: u64) -> String {
+    crate::mcp::ticket::fmt_block(n)
+}
+
+/// ualpha → `4,778.5 α` (whole α when whole, else up to two places).
+pub fn alpha(ualpha: f64) -> String {
+    let a = (ualpha.max(0.0) / UALPHA * 100.0).round() / 100.0;
+    let whole = a.trunc() as u64;
+    let cents = ((a - whole as f64) * 100.0).round() as u64;
+    if cents == 0 {
+        return format!("{} α", group(whole));
+    }
+    let frac = format!("{cents:02}");
+    format!("{}.{} α", group(whole), frac.trim_end_matches('0'))
+}
+
+pub fn pct(used: f64) -> String {
+    format!("{}%", (used * 100.0).round() as i64)
+}
+
+fn s(args: &Value, keys: &[&str]) -> String {
+    for k in keys {
+        match args.get(*k) {
+            Some(Value::String(v)) if !v.trim().is_empty() => return v.trim().to_string(),
+            Some(Value::Number(n)) => return n.to_string(),
+            _ => {}
+        }
+    }
+    String::new()
+}
+
+fn f(args: &Value, keys: &[&str]) -> Option<f64> {
+    keys.iter().find_map(|k| match args.get(*k) {
+        Some(Value::Number(n)) => n.as_f64(),
+        Some(Value::String(v)) => v.trim().parse().ok(),
+        _ => None,
+    })
+}
+
+fn is_kind(id: &str, kind: ObjectKind) -> bool {
+    ObjectId::parse(id).is_ok_and(|o| o.kind == kind)
+}
+
+// ── Steps (pure) ─────────────────────────────────────────────────────────────
+
+/// Provider access at create (`accessPolicy`, §8d 31).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Access {
+    Open,
+    Guild,
+}
+
+impl Access {
+    pub fn parse(s: &str) -> Option<Access> {
+        match s.trim() {
+            "" | "open" | "openMarket" | "anyone" | "0" => Some(Access::Open),
+            "guild" | "guildMarket" | "1" => Some(Access::Guild),
+            _ => None,
+        }
+    }
+    pub fn wire(self) -> &'static str {
+        match self {
+            Access::Open => "openMarket",
+            Access::Guild => "guildMarket",
+        }
+    }
+    /// The chain's policy as the LCD returns it (name or number).
+    pub fn of_wire(v: &str) -> Option<Access> {
+        match v {
+            "openMarket" | "0" => Some(Access::Open),
+            "guildMarket" | "1" => Some(Access::Guild),
+            _ => None,
+        }
+    }
+}
+
+/// One message a plan signs, and what it needs.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Op {
+    /// A dynamic allocation from `source` (controller: the signer).
+    AllocCreate { source: String, mw: u64 },
+    /// An existing allocation set to `mw` (absolute).
+    AllocUpdate { source: String, id: String, mw: u64 },
+    /// The allocation made from `source` in this run (or found) → `dest`
+    /// (`None` = the substation this run made).
+    AllocConnect { source: String, dest: Option<String> },
+    /// A substation made from the signer's allocation (Sell).
+    SubstationCreate,
+    ProviderCreate { access: Access, rate: u64, cap_min: u64, cap_max: u64, dur_min: u64, dur_max: u64 },
+    /// Provider-open to `guild` at rank u64::MAX on our provider.
+    GuildAccess { guild: String },
+    AccessUpdate { access: Access },
+    AllocDelete { id: String },
+    Infuse { address: String, reactor: String, ualpha: u64 },
+    GeneratorInfuse { struct_id: String, ualpha: u64 },
+    /// Guild treasury stake (`MsgReactorInfuse` with the guild as owner).
+    Stake { guild: String, ualpha: u64 },
+    Rent { provider: String, mw: u64, blocks: u64 },
+    /// The connect the Rent opens: signed by the Rent call once the
+    /// agreement's allocation appears.
+    RentConnect,
+    Approve { player: String, substation: String },
+    /// Follow-up: approve's optional rank (`MsgPlayerUpdateGuildRank`), signed
+    /// once the member exists (the chain's approve carries no rank).
+    SetRank { player: String, rank: u64 },
+    Send { from: Option<String>, to: String, ualpha: u64 },
+    /// Send to several: one transaction carrying a send per row, in order,
+    /// one signature; the chain runs them all or none.
+    SendMany { from: Option<String>, to: Vec<(String, u64)> },
+    Kick { player: String },
+}
+
+impl Op {
+    /// The §5b act word on the Signs row.
+    pub fn msg(&self) -> &'static str {
+        match self {
+            Op::AllocCreate { .. } | Op::AllocUpdate { .. } => "allocate",
+            Op::AllocConnect { .. } | Op::RentConnect => "connect",
+            Op::SubstationCreate => "substation",
+            Op::ProviderCreate { .. } => "provider",
+            Op::GuildAccess { .. } => "guild access",
+            Op::AccessUpdate { .. } => "access",
+            Op::AllocDelete { .. } => "allocation delete",
+            Op::Infuse { .. } | Op::GeneratorInfuse { .. } | Op::Stake { .. } => "infuse",
+            Op::Rent { .. } => "rent",
+            Op::Approve { .. } => "approve",
+            Op::SetRank { .. } => "rank",
+            Op::Send { .. } | Op::SendMany { .. } => "send",
+            Op::Kick { .. } => "remove",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Step {
+    pub op: Op,
+    /// Already on chain (a resumed pipeline): not signed again.
+    pub done: bool,
+}
+
+fn todo(op: Op) -> Step {
+    Step { op, done: false }
+}
+
+fn done(op: Op) -> Step {
+    Step { op, done: true }
+}
+
+/// The Signs row: pending messages counted by act word, in first-signed order.
+pub fn signs(steps: &[Step]) -> Vec<(&'static str, usize)> {
+    let mut out: Vec<(&'static str, usize)> = Vec::new();
+    for st in steps.iter().filter(|s| !s.done) {
+        match out.iter_mut().find(|(m, _)| *m == st.op.msg()) {
+            Some(e) => e.1 += 1,
+            None => out.push((st.op.msg(), 1)),
+        }
+    }
+    out
+}
+
+/// `infuse 1 · allocate 2 · connect 2 · 5 signatures` · `send to 3 · 1 signature` · `none`.
+pub fn signs_words(steps: &[Step]) -> String {
+    let rows = signs(steps);
+    if rows.is_empty() {
+        return "none".into();
+    }
+    // Send to several is one signature carrying every recipient (DESIGN §5c).
+    let pending: Vec<&Step> = steps.iter().filter(|s| !s.done).collect();
+    if let [Step { op: Op::SendMany { to, .. }, .. }] = pending.as_slice() {
+        return format!("send to {} · 1 signature", to.len());
+    }
+    let total: usize = rows.iter().map(|(_, n)| n).sum();
+    let mut parts: Vec<String> = rows.iter().map(|(m, n)| format!("{m} {n}")).collect();
+    parts.push(format!("{total} signature{}", if total == 1 { "" } else { "s" }));
+    parts.join(" · ")
+}
+
+// ── Sell (pure) ──────────────────────────────────────────────────────────────
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ProviderFact {
+    pub id: String,
+    pub substation: String,
+    pub access: Option<Access>,
+    /// Provider-open is granted to our guild at rank u64::MAX.
+    pub rank_granted: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SellFacts {
+    pub pid: String,
+    pub guild: String,
+    pub provider: Option<ProviderFact>,
+    /// Our dynamic allocation into the provider's substation (id, mW).
+    pub feeding: Option<(String, u64)>,
+    /// Our substation with no provider on it (a half-built pipeline).
+    pub orphan_sub: Option<String>,
+    /// Our unconnected dynamic allocation (a half-built pipeline) (id, mW).
+    pub orphan_alloc: Option<(String, u64)>,
+    /// Open agreements on our provider: (agreement id, end block).
+    pub agreements: Vec<(String, u64)>,
+}
+
+/// What a Sell signs, from what is already on chain. `mw` is what this sale
+/// adds; `days_blocks` the longest agreement. Pure.
+pub fn sell_steps(f: &SellFacts, mw: u64, access: Access, rate: u64, dur_max_blocks: u64) -> Vec<Step> {
+    let mut v = Vec::new();
+    let pid = f.pid.clone();
+    if let Some(p) = &f.provider {
+        // A later sale grows the allocation (or, after a Withdraw, makes and
+        // connects a new one); the provider and its substation stay.
+        if mw > 0 {
+            match &f.feeding {
+                Some((id, cur)) => v.push(todo(Op::AllocUpdate { source: pid.clone(), id: id.clone(), mw: cur + mw })),
+                None => {
+                    v.push(todo(Op::AllocCreate { source: pid.clone(), mw }));
+                    v.push(todo(Op::AllocConnect { source: pid.clone(), dest: Some(p.substation.clone()) }));
+                }
+            }
+        }
+        if p.access != Some(access) {
+            v.push(todo(Op::AccessUpdate { access }));
+        }
+        if access == Access::Guild && !p.rank_granted {
+            v.push(todo(Op::GuildAccess { guild: f.guild.clone() }));
+        }
+        return v;
+    }
+    let (cap_min, cap_max, dur_min, dur_max) = terms(mw, dur_max_blocks);
+    let provider = Op::ProviderCreate { access, rate, cap_min, cap_max, dur_min, dur_max };
+    match (&f.orphan_sub, &f.orphan_alloc) {
+        (Some(_), _) => {
+            v.push(done(Op::AllocCreate { source: pid.clone(), mw }));
+            v.push(done(Op::SubstationCreate));
+        }
+        (None, Some((id, have))) if *have == mw => {
+            let _ = id;
+            v.push(done(Op::AllocCreate { source: pid.clone(), mw }));
+            v.push(todo(Op::SubstationCreate));
+        }
+        (None, Some((id, _))) => {
+            // Adopt the allocation a stopped Sell left, at this sale's power.
+            v.push(todo(Op::AllocUpdate { source: pid.clone(), id: id.clone(), mw }));
+            v.push(todo(Op::SubstationCreate));
+        }
+        (None, None) => {
+            v.push(todo(Op::AllocCreate { source: pid.clone(), mw }));
+            v.push(todo(Op::SubstationCreate));
+        }
+    }
+    v.push(todo(provider));
+    if access == Access::Guild {
+        v.push(todo(Op::GuildAccess { guild: f.guild.clone() }));
+    }
+    v
+}
+
+/// The provider's terms: at least 1 kW per agreement (or the whole offer
+/// when smaller), a day at least, up to `dur_max_blocks`.
+pub fn terms(mw: u64, dur_max_blocks: u64) -> (u64, u64, u64, u64) {
+    let per_day = (86400.0 / crate::mcp::energy_card::BLOCK_SECS).round() as u64;
+    let cap_max = mw.max(1);
+    let cap_min = cap_max.min(MW_PER_KW as u64);
+    let dur_max = dur_max_blocks.max(per_day);
+    (cap_min, cap_max, per_day.min(dur_max), dur_max)
+}
+
+/// The guild grant a guild sale signs (§8d 31): provider-open (bit 18) to
+/// `guild` on `provider`, at rank u64::MAX. Strings: the codec takes uint64
+/// as strings, and u64::MAX does not survive a JS number.
+pub fn guild_access_payload(provider: &str, guild: &str) -> Value {
+    json!({
+        "objectId": provider,
+        "guildId": guild,
+        "permission": crate::mcp::guild_admin::bits::PROVIDER_OPEN.to_string(),
+        "rank": ANY_RANK.to_string(),
+    })
+}
+
+/// Is provider-open granted to our guild at the highest rank? Pure, over
+/// `crew::parse_rank_records` pairs `(permissions, rank)`.
+pub fn rank_granted(records: &[(u64, u64)]) -> bool {
+    let bit = crate::mcp::guild_admin::bits::PROVIDER_OPEN;
+    records.iter().any(|(p, r)| p & bit == bit && *r == ANY_RANK)
+}
+
+/// What Withdraw signs: the allocation feeding our provider's substation,
+/// deleted while nobody rents (§8d 27). `Err` = the refusal's state words.
+pub fn withdraw_steps(f: &SellFacts, height: u64) -> Result<Vec<Step>, String> {
+    if f.provider.is_none() {
+        return Err("nothing on offer".into());
+    }
+    let live: Vec<&(String, u64)> = f.agreements.iter().filter(|(_, end)| *end > height).collect();
+    if let Some(last) = live.iter().map(|(_, e)| *e).max() {
+        return Err(format!(
+            "rented by {} buyer{} · until block {}",
+            live.len(),
+            if live.len() == 1 { "" } else { "s" },
+            group(last)
+        ));
+    }
+    match &f.feeding {
+        Some((id, _)) => Ok(vec![todo(Op::AllocDelete { id: id.clone() })]),
+        None => Err("nothing on offer".into()),
+    }
+}
+
+// ── Power reading (pure) ─────────────────────────────────────────────────────
+
+/// One player's power as the appliances draw it: `draw` (structs) of `of`
+/// (own capacity less what it allocates out, plus its substation share).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Reading {
+    pub capacity: f64,
+    pub load: f64,
+    pub structs_load: f64,
+    pub share: f64,
+    pub substation: String,
+    pub connections: u64,
+}
+
+impl Reading {
+    pub fn of(&self) -> f64 {
+        (self.capacity - self.load + self.share).max(0.0)
+    }
+    pub fn used(&self) -> f64 {
+        let of = self.of();
+        if of <= 0.0 { if self.structs_load > 0.0 { 1.0 } else { 0.0 } } else { self.structs_load / of }
+    }
+    pub fn free(&self) -> f64 {
+        self.of() - self.structs_load
+    }
+    /// The same reading with `d_of` more (or less) supply.
+    pub fn shifted(&self, d_of: f64) -> Reading {
+        Reading { capacity: self.capacity + d_of, ..self.clone() }
+    }
+}
+
+fn eff(label: &str, value: String) -> Value {
+    json!({ "label": label, "value": value })
+}
+
+/// `Your power used · 85% → 90%`; `warn` when it newly reaches 90% (§5c: a
+/// plan whose Effect adds an amber row draws plain).
+pub fn used_row(label: &str, before: &Reading, after: &Reading) -> Value {
+    let (b, a) = (before.used(), after.used());
+    let mut v = eff(label, format!("{} → {}", pct(b), pct(a)));
+    if (a * 100.0).round() >= 90.0 && (b * 100.0).round() < 90.0 {
+        v["warn"] = json!(true);
+    }
+    v
+}
+
+// ── Substation arithmetic (pure, §8a) ────────────────────────────────────────
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SubFacts {
+    pub id: String,
+    pub name: String,
+    /// Incoming (mW).
+    pub capacity: f64,
+    /// Outgoing allocations (mW).
+    pub load: f64,
+    pub connections: u64,
+    /// Per-connection cap (mW); 0 = none.
+    pub cap: f64,
+    /// Members' need above their own capacity (pid, mW), for who goes dark.
+    pub needs: Vec<(String, f64)>,
+}
+
+impl SubFacts {
+    /// `min((90% in − out) ÷ connections, cap)`.
+    pub fn share(&self) -> f64 {
+        self.share_with(0.0, 0.0, 0)
+    }
+    pub fn share_with(&self, add_in: f64, add_out: f64, add_conn: u64) -> f64 {
+        let usable = crate::mcp::guild_power::substation_usable(self.capacity + add_in, self.load + add_out);
+        let n = (self.connections + add_conn).max(1) as f64;
+        crate::mcp::guild_power::cap_share(usable / n, self.cap)
+    }
+    pub fn label(&self) -> String {
+        if self.name.trim().is_empty() || self.name == self.id {
+            self.id.clone()
+        } else {
+            format!("{} · {}", self.name, self.id)
+        }
+    }
+    fn short(&self) -> String {
+        if self.name.trim().is_empty() { self.id.clone() } else { self.name.clone() }
+    }
+    /// Dark members: need above the share.
+    pub fn dark(&self) -> Vec<&(String, f64)> {
+        let sh = self.share();
+        self.needs.iter().filter(|(_, n)| *n > sh).collect()
+    }
+    /// The share every dark member needs (the largest need).
+    pub fn need_share(&self) -> f64 {
+        self.dark().iter().map(|(_, n)| *n).fold(0.0, f64::max)
+    }
+}
+
+/// mW in that lifts `sub`'s share to `need` (§8a: 0.3 × 24 ÷ 0.9 = 8 kW).
+pub fn dark_mw(sub: &SubFacts, need: f64) -> f64 {
+    let want = need * sub.connections as f64 + sub.load;
+    (want / 0.9 - sub.capacity).max(0.0).ceil()
+}
+
+/// mW in for `births` more connections at `min_share`, on top of `in_after`
+/// (the substation after the dark line) — §8a: 1.8 × 65 ÷ 0.9 − 48 = 82 kW.
+pub fn births_mw(sub: &SubFacts, in_after: f64, births: u64, min_share: f64) -> f64 {
+    let want = min_share * (sub.connections + births) as f64 + sub.load;
+    (want / 0.9 - in_after).max(0.0).ceil()
+}
+
+/// α (ualpha, whole α) that buys `mw` after the reactor's cut: ⌈kW ÷ 0.96⌉.
+pub fn alpha_for(mw: f64, commission: f64) -> u64 {
+    let keep = (1.0 - commission).clamp(0.01, 1.0);
+    ((mw / MW_PER_KW / keep - 1e-9).ceil().max(0.0) as u64) * UALPHA as u64
+}
+
+/// Replicate's energy room on `sub` after `add_in`: ⌊usable ÷ min share⌋ − connections.
+pub fn room_after(sub: &SubFacts, add_in: f64, min_share: f64) -> i64 {
+    if min_share <= 0.0 {
+        return 0;
+    }
+    let usable = crate::mcp::guild_power::substation_usable(sub.capacity + add_in, sub.load);
+    (usable / min_share).floor() as i64 - sub.connections as i64
+}
+
+// ── Feed (pure) ──────────────────────────────────────────────────────────────
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum SourceKind {
+    Player,
+    Substation,
+    Guild,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct FeedSource {
+    pub from: String,
+    pub kind: SourceKind,
+    pub mw: u64,
+    /// Our dynamic allocation from this source into the target (id, mW).
+    pub existing: Option<(String, u64)>,
+    /// Treasury: ualpha staked first.
+    pub stake_ualpha: u64,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct FeedBirths {
+    pub player: String,
+    pub address: String,
+    pub reactor: String,
+    pub ualpha: u64,
+    /// mW the infuse buys (allocated in full).
+    pub mw: u64,
+    pub existing: Option<(String, u64)>,
+}
+
+/// Feed: Your births' infuse first, then per source `allocate` then `connect`
+/// (an existing allocation grows instead), then the births' own pair. Pure.
+pub fn feed_steps(target: &str, sources: &[FeedSource], births: Option<&FeedBirths>) -> Vec<Step> {
+    let mut v = Vec::new();
+    if let Some(b) = births {
+        v.push(todo(Op::Infuse { address: b.address.clone(), reactor: b.reactor.clone(), ualpha: b.ualpha }));
+    }
+    let pair = |v: &mut Vec<Step>, from: &str, mw: u64, existing: &Option<(String, u64)>| match existing {
+        Some((id, cur)) => v.push(todo(Op::AllocUpdate { source: from.to_string(), id: id.clone(), mw: cur + mw })),
+        None => {
+            v.push(todo(Op::AllocCreate { source: from.to_string(), mw }));
+            v.push(todo(Op::AllocConnect { source: from.to_string(), dest: Some(target.to_string()) }));
+        }
+    };
+    for s in sources.iter().filter(|s| s.mw > 0) {
+        if s.kind == SourceKind::Guild && s.stake_ualpha > 0 {
+            v.push(todo(Op::Stake { guild: s.from.clone(), ualpha: s.stake_ualpha }));
+        }
+        pair(&mut v, &s.from, s.mw, &s.existing);
+    }
+    if let Some(b) = births.filter(|b| b.mw > 0) {
+        pair(&mut v, &b.player, b.mw, &b.existing);
+    }
+    v
+}
+
+// ── Send / Approve (pure) ────────────────────────────────────────────────────
+
+/// The most recipients one Send signs: the chain's message cap per
+/// transaction (structsd v0.23.0 app/ante/msg_count.go).
+pub const SEND_MAX_TO: usize = crate::mcp::native_signer::MAX_MSGS_PER_TX;
+
+/// One To row is one vault send, as it always was. Several are ONE step: one
+/// transaction carrying a send per row, one signature (`send to 3 · 1
+/// signature`). The chain runs a transaction's messages all or none, so the
+/// preview refuses any row that would sink the rest.
+pub fn send_steps(from: Option<&str>, to: &[(String, u64)]) -> Vec<Step> {
+    let rows: Vec<(String, u64)> = to.iter().filter(|(_, a)| *a > 0).cloned().collect();
+    match rows.len() {
+        0 => Vec::new(),
+        1 => {
+            let (p, a) = rows.into_iter().next().unwrap();
+            vec![todo(Op::Send { from: from.map(String::from), to: p, ualpha: a })]
+        }
+        _ => vec![todo(Op::SendMany { from: from.map(String::from), to: rows })],
+    }
+}
+
+pub fn approve_steps(players: &[String], substation: &str, rank: Option<u64>) -> Vec<Step> {
+    let mut seen: Vec<&String> = Vec::new();
+    let members: Vec<&String> = players
+        .iter()
+        .filter(|p| {
+            if seen.contains(p) {
+                false
+            } else {
+                seen.push(p);
+                true
+            }
+        })
+        .collect();
+    let mut steps: Vec<Step> = members.iter().map(|p| todo(Op::Approve { player: (*p).clone(), substation: substation.to_string() })).collect();
+    // Follow-up: a rank, when asked, after every approve (one rank message a member).
+    if let Some(rank) = rank {
+        steps.extend(members.iter().map(|p| todo(Op::SetRank { player: (*p).clone(), rank })));
+    }
+    steps
+}
+
+/// Follow-up: approve's optional `rank` arg (1 is the best; 0 is no rank).
+fn rank_arg(args: &Value) -> Result<Option<u64>, String> {
+    match f(args, &["rank"]) {
+        None => Ok(None),
+        Some(r) if r >= 1.0 && r.fract() == 0.0 => Ok(Some(r as u64)),
+        Some(r) => Err(format!("rank {r} is not a rank (1 is the best)")),
+    }
+}
+
+/// `Saltglass, Lumen` · `A, B + 3`.
+pub fn names_words(names: &[String]) -> String {
+    match names.len() {
+        0 => String::new(),
+        1..=3 => names.join(", "),
+        n => format!("{}, {} + {}", names[0], names[1], n - 2),
+    }
+}
+
+// ── The preview ──────────────────────────────────────────────────────────────
+
+#[derive(Clone, Debug, Default)]
+pub struct Preview {
+    pub plan: String,
+    /// `enter` (an Undo returns it: Sell, Withdraw) or `cmd-enter` (none does).
+    pub key: &'static str,
+    pub effect: Vec<Value>,
+    pub steps: Vec<Step>,
+    /// `(words, code)` in the act's voice.
+    pub refusal: Option<(String, String)>,
+    /// Each step waits for the object before it (Sell): `blocks` = signs.
+    pub sequential: bool,
+    pub extra: Map<String, Value>,
+}
+
+impl Preview {
+    pub fn refuse(mut self, words: String, code: &str) -> Self {
+        if self.refusal.is_none() {
+            self.refusal = Some((words, code.into()));
+        }
+        self
+    }
+
+    pub fn to_json(&self, act: &str, built_at: u64) -> Value {
+        let pending = self.steps.iter().filter(|s| !s.done).count();
+        let mut out = json!({
+            "act": act,
+            "plan": { "label": self.plan, "key": self.key },
+            "effect": self.effect,
+            "signs": signs(&self.steps).iter().map(|(m, n)| json!({ "msg": m, "count": n })).collect::<Vec<_>>(),
+            "signs_words": signs_words(&self.steps),
+            "signatures": pending,
+            "steps": self.steps.iter().map(|s| json!({ "msg": s.op.msg(), "done": s.done })).collect::<Vec<_>>(),
+            "built_at_block": built_at,
+        });
+        if self.sequential && pending > 0 {
+            out["blocks"] = json!(pending);
+            out["signs_words"] = json!(format!("{} · {pending} block{}", signs_words(&self.steps), if pending == 1 { "" } else { "s" }));
+        }
+        if let Some((w, c)) = &self.refusal {
+            out["refusal"] = json!({ "words": w, "code": c });
+        }
+        for (k, v) in &self.extra {
+            out[k.as_str()] = v.clone();
+        }
+        out
+    }
+}
+
+fn tip() -> u64 {
+    let clock = crate::game_state::GAME_STATE.read().map(|g| g.current_block_height).unwrap_or(0);
+    clock.max(crate::mcp::perception::with_snapshot(|s| s.height).unwrap_or(0))
+}
+
+fn primary_id() -> String {
+    crate::game_state::GAME_STATE.read().ok().and_then(|g| g.player_id.clone()).unwrap_or_default()
+}
+
+fn guild_id() -> String {
+    crate::game_state::GAME_STATE.read().ok().and_then(|g| g.guild_id.clone()).unwrap_or_default()
+}
+
+/// `args.player` when it names someone other than the primary.
+fn other_player(args: &Value) -> Option<String> {
+    let p = s(args, &["player"]);
+    let me = primary_id();
+    (!p.is_empty() && p != "primary" && p != me).then_some(p)
+}
+
+// ── Chain reads ──────────────────────────────────────────────────────────────
+
+fn str_of(v: &Value, k: &str) -> String {
+    v.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string()
+}
+
+pub async fn reading(client: &CosmosClient, pid: &str) -> Result<Reading, String> {
+    let p = client.query_entity("player", pid).await.map_err(|e| format!("could not read {pid}'s power: {e}"))?;
+    let ga = p.get("gridAttributes");
+    let g = |k: &str| num(ga.and_then(|g| g.get(k)));
+    let sub = crate::mcp::energy_card::substation_of(&p);
+    let mut r = Reading { capacity: g("capacity"), load: g("load"), structs_load: g("structsLoad"), substation: sub.clone(), ..Default::default() };
+    if is_kind(&sub, ObjectKind::Substation) {
+        if let Ok(v) = client.query_entity("substation", &sub).await {
+            let sg = v.get("gridAttributes");
+            r.share = num(sg.and_then(|g| g.get("connectionCapacity")));
+            r.connections = num(sg.and_then(|g| g.get("connectionCount"))) as u64;
+        }
+    }
+    Ok(r)
+}
+
+/// Members' need above their own capacity, from the snapshot.
+fn needs_on(sub: &str) -> Vec<(String, f64)> {
+    crate::mcp::perception::with_snapshot(|s| {
+        let on = |pid: &str| {
+            s.player_row(pid)
+                .and_then(|r| r.get("substationId").or_else(|| r.get("substation_id")))
+                .and_then(|v| v.as_str())
+                == Some(sub)
+        };
+        s.players
+            .keys()
+            .filter(|p| on(p))
+            .filter_map(|pid| {
+                let ga = |k: &str| s.grid_attr(pid, k).unwrap_or(0) as f64;
+                let need = ga("load") + ga("structsLoad") - ga("capacity");
+                (need > 0.0).then(|| (pid.clone(), need))
+            })
+            .collect()
+    })
+    .unwrap_or_default()
+}
+
+pub async fn sub_facts(client: &CosmosClient, id: &str) -> Result<SubFacts, String> {
+    let v = client.query_entity("substation", id).await.map_err(|e| format!("could not read substation {id}: {e}"))?;
+    let ga = v.get("gridAttributes");
+    let g = |k: &str| num(ga.and_then(|g| g.get(k)));
+    let name = v.pointer("/Substation/name").and_then(|n| n.as_str()).unwrap_or("").trim().to_string();
+    Ok(SubFacts {
+        id: id.to_string(),
+        name,
+        capacity: g("capacity"),
+        load: g("load"),
+        connections: g("connectionCount") as u64,
+        cap: g("connectionCapacityMaximum"),
+        needs: needs_on(id),
+    })
+}
+
+async fn allocation_power(client: &CosmosClient, id: &str) -> u64 {
+    client
+        .query_entity("allocation", id)
+        .await
+        .ok()
+        .map(|v| num(v.pointer("/gridAttributes/power")) as u64)
+        .unwrap_or(0)
+}
+
+/// Our dynamic allocation from `source` into `dest`.
+async fn find_alloc(rows: &[Value], client: &CosmosClient, me: &str, source: &str, dest: &str) -> Option<(String, u64)> {
+    let id = rows
+        .iter()
+        .filter(|a| {
+            (source != me || str_of(a, "controller") == me)
+                && str_of(a, "sourceObjectId") == source
+                && str_of(a, "destinationId") == dest
+                && str_of(a, "type") == "dynamic"
+        })
+        .filter_map(|a| crate::mcp::energy_card::id_of(a))
+        .next()?;
+    let p = allocation_power(client, &id).await;
+    Some((id, p))
+}
+
+fn index_of(id: &str) -> u64 {
+    id.rsplit('-').next().and_then(|n| n.parse().ok()).unwrap_or(0)
+}
+
+pub async fn sell_facts(client: &CosmosClient, pid: &str, guild: &str) -> Result<SellFacts, String> {
+    let providers = client.list_all_entities("provider", "Provider").await.map_err(|e| format!("could not list providers: {e}"))?;
+    let allocations = client.list_all_entities("allocation", "Allocation").await.map_err(|e| format!("could not list allocations: {e}"))?;
+    let substations = client.list_all_entities("substation", "Substation").await.map_err(|e| format!("could not list substations: {e}"))?;
+    let mut facts = SellFacts { pid: pid.to_string(), guild: guild.to_string(), ..Default::default() };
+    let mine = providers
+        .iter()
+        .filter(|p| str_of(p, "owner") == pid)
+        .max_by_key(|p| index_of(&str_of(p, "id")))
+        .cloned();
+    if let Some(p) = mine {
+        let id = str_of(&p, "id");
+        let sub = str_of(&p, "substationId");
+        let access = match p.get("accessPolicy") {
+            Some(Value::String(s)) => Access::of_wire(s),
+            Some(Value::Number(n)) => Access::of_wire(&n.to_string()),
+            _ => None,
+        };
+        let mut rank = false;
+        if !guild.is_empty() {
+            if let Ok(v) = client.lcd_get(&format!("/structs/guild_rank_permission/object/{id}/guild/{guild}")).await {
+                rank = rank_granted(&crate::mcp::crew::parse_rank_records(&v));
+            }
+        }
+        facts.feeding = find_alloc(&allocations, client, pid, pid, &sub).await;
+        let height = tip();
+        if let Ok(v) = client.lcd_get(&format!("/structs/agreement_by_provider/{id}?pagination.limit=1000")).await {
+            facts.agreements = v
+                .get("Agreement")
+                .and_then(|a| a.as_array())
+                .map(|a| a.iter().map(|r| (str_of(r, "id"), num(r.get("endBlock")) as u64)).filter(|(_, e)| *e > height).collect())
+                .unwrap_or_default();
+        }
+        facts.provider = Some(ProviderFact { id, substation: sub, access, rank_granted: rank });
+        return Ok(facts);
+    }
+    let with_provider: Vec<String> = providers.iter().map(|p| str_of(p, "substationId")).collect();
+    let fed_by_me = |sub: &str| {
+        allocations.iter().any(|a| str_of(a, "sourceObjectId") == pid && str_of(a, "destinationId") == sub && str_of(a, "type") == "dynamic")
+    };
+    facts.orphan_sub = substations
+        .iter()
+        .filter(|s| str_of(s, "owner") == pid)
+        .map(|s| str_of(s, "id"))
+        .filter(|id| !with_provider.contains(id) && fed_by_me(id))
+        .max_by_key(|id| index_of(id));
+    if facts.orphan_sub.is_none() {
+        let orphan = allocations
+            .iter()
+            .filter(|a| {
+                str_of(a, "controller") == pid && str_of(a, "sourceObjectId") == pid && str_of(a, "type") == "dynamic" && str_of(a, "destinationId").is_empty()
+            })
+            .map(|a| str_of(a, "id"))
+            .max_by_key(|id| index_of(id));
+        if let Some(id) = orphan {
+            let p = allocation_power(client, &id).await;
+            facts.orphan_alloc = Some((id, p));
+        }
+    }
+    Ok(facts)
+}
+
+// ── Previews ─────────────────────────────────────────────────────────────────
+
+/// `mcp_ticket_preview` for the acts here.
+pub async fn preview(act: &str, args: &Value) -> Result<Value, String> {
+    let built = tip();
+    let pv = match act {
+        "sell" => preview_sell(args).await?,
+        "withdraw_offer" => preview_withdraw(args).await?,
+        "rent" => preview_rent(args).await?,
+        "infuse" => preview_infuse(args).await?,
+        "feed" => preview_feed(args).await?,
+        "approve" => preview_approve(args).await?,
+        "send" => preview_send(args).await?,
+        "revoke_allocation" => preview_revoke(args),
+        "guild_kick" => preview_kick(args),
+        other => return Err(format!("'{other}' is not a Ticket act")),
+    };
+    Ok(pv.to_json(act, built))
+}
+
+struct SellArgs {
+    mw: u64,
+    rate: u64,
+    blocks: u64,
+    access: Access,
+}
+
+fn sell_args(args: &Value) -> Result<SellArgs, String> {
+    let watts = f(args, &["watts"]).or_else(|| f(args, &["power_mw"]).map(|m| m / 1000.0)).or_else(|| f(args, &["kw"]).map(|k| k * 1000.0)).unwrap_or(0.0);
+    let rate = f(args, &["rate"]).unwrap_or(0.0);
+    let per_day = 86400.0 / crate::mcp::energy_card::BLOCK_SECS;
+    let blocks = f(args, &["duration_blocks"]).or_else(|| f(args, &["days"]).map(|d| d * per_day)).unwrap_or(per_day).round() as u64;
+    let access = Access::parse(&s(args, &["access"])).ok_or("access is open or guild")?;
+    Ok(SellArgs { mw: (watts.max(0.0) * 1000.0).round() as u64, rate: rate.max(0.0).round() as u64, blocks, access })
+}
+
+/// Follow-up: `… · 600 blocks · …` → `… · 600 blocks to 08:13 · …`. Pure.
+pub fn rent_until(words: &str, blocks: u64, hhmm: &str) -> String {
+    if hhmm.is_empty() {
+        return words.to_string();
+    }
+    let at = format!("{} blocks", group(blocks));
+    words.replacen(&at, &format!("{at} to {hhmm}"), 1)
+}
+
+/// Follow-up: a wall time as the viewer's clock (`08:13`).
+fn local_hhmm(at_ms: f64) -> String {
+    use chrono::TimeZone;
+    chrono::Local.timestamp_millis_opt(at_ms as i64).single().map(|t| t.format("%H:%M").to_string()).unwrap_or_default()
+}
+
+/// Follow-up: a guild named in words (`Orbital Hydro`), else its id.
+fn guild_word(guild: &str) -> String {
+    crate::guild_directory::guild_name(guild).unwrap_or_else(|| guild.to_string())
+}
+
+fn sell_label(a: &SellArgs, guild: &str) -> String {
+    let who = match a.access {
+        Access::Open => "open market".to_string(),
+        Access::Guild => format!("{} only", guild_word(guild)),
+    };
+    format!("{} · {who} · {} α/kW·block", kw(a.mw as f64), a.rate)
+}
+
+async fn preview_sell(args: &Value) -> Result<Preview, String> {
+    let a = sell_args(args)?;
+    let pid = primary_id();
+    let guild = guild_id();
+    let mut pv = Preview { plan: format!("Sell {}", sell_label(&a, &guild)), key: "enter", sequential: true, ..Default::default() };
+    pv.extra.insert("buyers".into(), match a.access {
+        Access::Open => json!({ "kind": "anyone" }),
+        Access::Guild => json!({ "kind": "guild", "id": guild }),
+    });
+    if pid.is_empty() {
+        return Ok(pv.refuse("Sell not sent · the game has not signed in yet".into(), "signed_out"));
+    }
+    if other_player(args).is_some() {
+        return Ok(pv.refuse("Sell not sent · only your own power sells".into(), "not_primary"));
+    }
+    if a.access == Access::Guild && guild.is_empty() {
+        pv = pv.refuse("Sell not sent · you are in no guild".into(), "no_guild");
+    }
+    let client = CosmosClient::new();
+    let (facts, r) = tokio::join!(sell_facts(&client, &pid, &guild), reading(&client, &pid));
+    let facts = facts?;
+    let r = r?;
+    // The app's offer is 1 kW at least (§8d 43); 0 only resumes or changes
+    // access on a provider already in place, whose terms a sale never
+    // touches (§8d 46) — so the rate matters only when one is made.
+    if (a.mw > 0 || facts.provider.is_none()) && a.mw < MW_PER_KW as u64 {
+        pv = pv.refuse("Sell not sent · 1 kW at least".into(), "below_minimum");
+    }
+    if a.rate == 0 && facts.provider.is_none() {
+        pv = pv.refuse("Sell not sent · the rate is 1 α/kW·block at least".into(), "rate_zero");
+    }
+    pv.steps = sell_steps(&facts, a.mw, a.access, a.rate, a.blocks);
+    if pv.steps.iter().all(|s| s.done) && pv.refusal.is_none() {
+        pv.plan = "No change".into();
+    }
+    if a.mw as f64 > r.free().max(0.0) + 0.5 {
+        pv = pv.refuse(format!("Sell not sent · {} of {} free", kw(a.mw as f64), kw(r.free().max(0.0))), "over_free");
+    }
+    let after = r.shifted(-(a.mw as f64));
+    pv.effect.push(used_row("Your power used", &r, &after));
+    pv.effect.push(eff("Free", format!("{} → {}", kw_plain(r.free()), kw(after.free()))));
+    let blocks_day = 86400.0 / crate::mcp::energy_card::BLOCK_SECS;
+    let earns = a.rate as f64 * a.mw as f64 * blocks_day;
+    pv.effect.push(eff("Earns", format!("{} a day while rented", alpha(earns))));
+    if a.access == Access::Guild {
+        pv.effect.push(eff("Buyers", format!("{} members", guild_word(&guild))));
+    }
+    pv.effect.push(eff("Penalties", "none".into()));
+    if let Some(p) = &facts.provider {
+        pv.extra.insert("provider".into(), json!({ "id": p.id, "substation": p.substation, "access": p.access.map(|a| a.wire()), "rank_granted": p.rank_granted }));
+    }
+    if facts.orphan_sub.is_some() || facts.orphan_alloc.is_some() {
+        pv.extra.insert("resumes".into(), json!(true));
+    }
+    Ok(pv)
+}
+
+async fn preview_withdraw(args: &Value) -> Result<Preview, String> {
+    let pid = primary_id();
+    let mut pv = Preview { plan: "Withdraw offer".into(), key: "enter", ..Default::default() };
+    if pid.is_empty() || other_player(args).is_some() {
+        return Ok(pv.refuse("Withdraw not sent · only your own offer withdraws".into(), "not_primary"));
+    }
+    let client = CosmosClient::new();
+    let facts = sell_facts(&client, &pid, &guild_id()).await?;
+    match withdraw_steps(&facts, tip()) {
+        Ok(steps) => {
+            let offered = facts.feeding.as_ref().map(|(_, m)| *m as f64).unwrap_or(0.0);
+            pv.plan = format!("Withdraw offer · {}", kw(offered));
+            pv.steps = steps;
+            if let Ok(r) = reading(&client, &pid).await {
+                let after = r.shifted(offered);
+                pv.effect.push(used_row("Your power used", &r, &after));
+                pv.effect.push(eff("Free", format!("{} → {}", kw_plain(r.free()), kw(after.free()))));
+            }
+        }
+        Err(why) => pv = pv.refuse(format!("Withdraw not sent · {why}"), "withdraw_refused"),
+    }
+    if sell_running() {
+        pv.extra.insert("waits_for".into(), json!("sell"));
+    }
+    Ok(pv)
+}
+
+pub struct ProviderTerms {
+    pub owner: String,
+    pub substation: String,
+    pub denom: String,
+    pub rate: u64,
+    pub access: Option<Access>,
+    pub cap_min: u64,
+    pub cap_max: u64,
+    pub dur_min: u64,
+    pub dur_max: u64,
+}
+
+async fn provider_terms(client: &CosmosClient, id: &str) -> Result<ProviderTerms, String> {
+    let v = client.query_entity("provider", id).await.map_err(|e| format!("could not read provider {id}: {e}"))?;
+    let p = v.get("Provider").cloned().unwrap_or(v);
+    let n = |k: &str| num(p.get(k)) as u64;
+    Ok(ProviderTerms {
+        owner: str_of(&p, "owner"),
+        substation: str_of(&p, "substationId"),
+        denom: p.pointer("/rate/denom").and_then(|d| d.as_str()).unwrap_or("ualpha").to_string(),
+        rate: num(p.pointer("/rate/amount")) as u64,
+        access: match p.get("accessPolicy") {
+            Some(Value::String(s)) => Access::of_wire(s).or(if s == "closedMarket" { None } else { Some(Access::Open) }),
+            Some(Value::Number(n)) => Access::of_wire(&n.to_string()),
+            _ => Some(Access::Open),
+        },
+        cap_min: n("capacityMinimum"),
+        cap_max: n("capacityMaximum"),
+        dur_min: n("durationMinimum"),
+        dur_max: n("durationMaximum"),
+    })
+}
+
+/// Rent cost in base units: capacity (mW) × blocks × rate (§8d 39).
+pub fn rent_cost(mw: u64, blocks: u64, rate: u64) -> f64 {
+    mw as f64 * blocks as f64 * rate as f64
+}
+
+/// Why a rental is outside the provider's terms. Pure.
+pub fn rent_refusal(t: &ProviderTerms, mw: u64, blocks: u64) -> Option<String> {
+    if mw == 0 || blocks == 0 {
+        return Some("amount and blocks are more than 0".into());
+    }
+    if t.cap_min > 0 && mw < t.cap_min {
+        return Some(format!("{} at least", kw(t.cap_min as f64)));
+    }
+    if t.cap_max > 0 && mw > t.cap_max {
+        return Some(format!("{} at most", kw(t.cap_max as f64)));
+    }
+    if t.dur_min > 0 && blocks < t.dur_min {
+        return Some(format!("{} blocks at least", group(t.dur_min)));
+    }
+    if t.dur_max > 0 && blocks > t.dur_max {
+        return Some(format!("{} blocks at most", group(t.dur_max)));
+    }
+    None
+}
+
+async fn vault_balance(client: &CosmosClient, owner: &str, denom: &str) -> Option<f64> {
+    let (vault, _) = client.vault(owner).await.ok()?;
+    let coins = client.bank_balances(&vault).await.ok()?;
+    Some(
+        coins
+            .iter()
+            .filter(|c| c.get("denom").and_then(|d| d.as_str()) == Some(denom))
+            .map(|c| num(c.get("amount")))
+            .sum(),
+    )
+}
+
+async fn preview_rent(args: &Value) -> Result<Preview, String> {
+    let provider = s(args, &["provider", "provider_id"]);
+    let mw = (f(args, &["watts"]).map(|w| w * 1000.0).or_else(|| f(args, &["capacity", "power_mw"])).unwrap_or(0.0)).round() as u64;
+    let blocks = f(args, &["duration_blocks", "duration"]).unwrap_or(0.0).round() as u64;
+    if !is_kind(&provider, ObjectKind::Provider) {
+        return Err(format!("'{provider}' is not a provider id (they look like 10-4)"));
+    }
+    let pid = primary_id();
+    let client = CosmosClient::new();
+    let t = provider_terms(&client, &provider).await?;
+    let label = format!("{} · {}", feed::name_of(&t.owner), provider);
+    let cost = rent_cost(mw, blocks, t.rate);
+    let price = if t.denom == "ualpha" { alpha(cost) } else { format!("{} {}", group(cost as u64), t.denom) };
+    let mut pv = Preview {
+        plan: format!("Rent {} · {label} · {} blocks · {price}", kw(mw as f64), group(blocks)),
+        key: "cmd-enter",
+        steps: vec![todo(Op::Rent { provider: provider.clone(), mw, blocks }), todo(Op::RentConnect)],
+        ..Default::default()
+    };
+    pv.effect.push(eff("Cost", format!("{} × {} blocks × {} = {price}", kw(mw as f64), group(blocks), t.rate)));
+    if other_player(args).is_some() {
+        return Ok(pv.refuse("Rent not sent · only you rent here".into(), "not_primary"));
+    }
+    if let Some(why) = rent_refusal(&t, mw, blocks) {
+        pv = pv.refuse(format!("Rent not sent · {why}"), "out_of_terms");
+    }
+    match t.access {
+        None => pv = pv.refuse(format!("Rent not sent · {label} sells to nobody new"), "closed_market"),
+        Some(Access::Guild) => {
+            let g = guild_id();
+            let ok = if g.is_empty() {
+                false
+            } else {
+                client
+                    .lcd_get(&format!("/structs/guild_rank_permission/object/{provider}/guild/{g}"))
+                    .await
+                    .ok()
+                    .map(|v| {
+                        let bit = crate::mcp::guild_admin::bits::PROVIDER_OPEN;
+                        crate::mcp::crew::parse_rank_records(&v).iter().any(|(p, r)| p & bit == bit && *r >= 1)
+                    })
+                    .unwrap_or(false)
+            };
+            if !ok {
+                pv = pv.refuse(format!("Rent not sent · {label} sells to its guild's members only"), "guild_market");
+            }
+            pv.extra.insert("guild_offer".into(), json!(true));
+        }
+        Some(Access::Open) => {}
+    }
+    if let Ok(r) = reading(&client, &pid).await {
+        if !is_kind(&r.substation, ObjectKind::Substation) {
+            pv = pv.refuse("Rent not sent · you are on no substation".into(), "no_substation");
+        } else {
+            // A rental lands on your substation, split over its connections (§8d 41).
+            let n = r.connections.max(1) as f64;
+            let slice = 0.9 * mw as f64 / n;
+            let after = r.shifted(slice);
+            let (b, a) = kw_pair(r.share, r.share + slice);
+            pv.effect.push(eff("Lands on", format!("{} · share {b} → {a}", r.substation)));
+            pv.effect.push(used_row("Your power used", &r, &after));
+        }
+        if t.denom == "ualpha" {
+            if let Some(bal) = vault_balance(&client, &pid, "ualpha").await {
+                pv.effect.push(eff("You", format!("{} → {}", alpha(bal), alpha(bal - cost))));
+                if cost > bal {
+                    pv = pv.refuse(format!("Rent not sent · {price} of {} held", alpha(bal)), "balance");
+                }
+            }
+        }
+    }
+    pv.extra.insert("provider".into(), json!({ "id": provider, "owner": t.owner, "substation": t.substation, "rate": t.rate, "denom": t.denom }));
+    pv.extra.insert("cost".into(), json!({ "amount": cost, "denom": t.denom }));
+    Ok(pv)
+}
+
+/// The signer's address for `player` (primary or a replicant).
+fn address_of(player: &str) -> Option<String> {
+    let me = primary_id();
+    if player.is_empty() || player == me || player == "primary" {
+        return crate::game_state::GAME_STATE.read().ok().and_then(|g| g.wallet_address.clone()).filter(|a| !a.is_empty());
+    }
+    crate::mcp::virtual_players::REGISTRY
+        .read()
+        .ok()?
+        .players
+        .iter()
+        .find(|p| p.player_id.as_deref() == Some(player))
+        .map(|p| p.address.clone())
+}
+
+async fn reactor_of(client: &CosmosClient, args: &Value) -> (String, f64) {
+    let mut id = s(args, &["reactor", "reactor_id"]);
+    if id.is_empty() {
+        let g = guild_id();
+        if !g.is_empty() {
+            if let Ok(gp) = crate::mcp::guild_power::resolve_guild_power(client, &g).await {
+                return (gp.reactor_id, gp.reactor_commission);
+            }
+        }
+        id = String::new();
+    }
+    let c = if id.is_empty() {
+        0.04
+    } else {
+        client.query_entity("reactor", &id).await.ok().map(|v| num(v.pointer("/Reactor/defaultCommission"))).unwrap_or(0.04)
+    };
+    (id, c)
+}
+
+async fn preview_infuse(args: &Value) -> Result<Preview, String> {
+    let player = other_player(args).unwrap_or_else(primary_id);
+    let ualpha = f(args, &["alpha"]).map(|a| a * UALPHA).or_else(|| f(args, &["amount_ualpha", "ualpha"])).unwrap_or(0.0).round() as u64;
+    let generator = s(args, &["generator", "struct_id"]);
+    let client = CosmosClient::new();
+    if !generator.is_empty() {
+        // Follow-up: a generator's gain is fuel × its type's generating rate, at
+        // no commission (chain `msg_server_struct_generator_infuse.go`:
+        // SetRatio(GeneratingRate), SetCommission(0)). Without a type read the
+        // gain stays a named gap.
+        let (owner, rate) = generator_facts(&client, &generator).await;
+        let gain = rate.filter(|r| *r > 0).map(|r| generator_gain_mw(ualpha, r));
+        let mut pv = Preview {
+            plan: match gain {
+                Some(g) => format!("Infuse {} → +{} · generator {generator}", alpha(ualpha as f64), kw(g)),
+                None => format!("Infuse {} · generator {generator}", alpha(ualpha as f64)),
+            },
+            key: "cmd-enter",
+            steps: vec![todo(Op::GeneratorInfuse { struct_id: generator.clone(), ualpha })],
+            ..Default::default()
+        };
+        pv.effect.push(eff("Generator", format!("{generator} · no defuse")));
+        match (gain, rate) {
+            (Some(g), _) => {
+                pv.extra.insert("gain_mw".into(), json!(g));
+                if let Some(owner) = owner.filter(|o| !o.is_empty()) {
+                    if let Ok(r) = reading(&client, &owner).await {
+                        let after = r.shifted(g);
+                        let mine = owner == primary_id();
+                        pv.effect.push(used_row(if mine { "Your power used" } else { "Power used" }, &r, &after));
+                        pv.effect.push(eff("Free", format!("{} → {}", kw_plain(r.free()), kw(after.free()))));
+                    }
+                }
+            }
+            (None, Some(0)) => pv = pv.refuse(format!("Infuse not sent · {generator} generates no power"), "not_generator"),
+            _ => {
+                pv.extra.insert("gaps".into(), json!(["generator gain"]));
+            }
+        }
+        if ualpha == 0 {
+            pv = pv.refuse("Infuse not sent · 0 α".into(), "zero");
+        }
+        return Ok(pv);
+    }
+    let (reactor, commission) = reactor_of(&client, args).await;
+    let address = address_of(&player).unwrap_or_default();
+    let gain = crate::mcp::tools::infusions::capacity_gain_mw(ualpha as f64, commission);
+    let mut pv = Preview {
+        plan: format!("Infuse {} → +{}", alpha(ualpha as f64), kw(gain)),
+        key: "cmd-enter",
+        steps: vec![todo(Op::Infuse { address: address.clone(), reactor: reactor.clone(), ualpha })],
+        ..Default::default()
+    };
+    pv.extra.insert("reactor".into(), json!({ "id": reactor, "commission": commission }));
+    pv.extra.insert("gain_mw".into(), json!(gain));
+    if ualpha == 0 {
+        pv = pv.refuse("Infuse not sent · 0 α".into(), "zero");
+    }
+    if reactor.is_empty() {
+        pv = pv.refuse("Infuse not sent · no reactor".into(), "no_reactor");
+    }
+    if address.is_empty() {
+        pv = pv.refuse(format!("Infuse not sent · {player} has no key here"), "no_key");
+    }
+    if let Ok(r) = reading(&client, &player).await {
+        let after = r.shifted(gain);
+        let mine = player == primary_id();
+        pv.effect.push(used_row(if mine { "Your power used" } else { "Power used" }, &r, &after));
+        pv.effect.push(eff("Free", format!("{} → {}", kw_plain(r.free()), kw(after.free()))));
+    }
+    if let Some(bal) = vault_balance(&client, &player, "ualpha").await {
+        pv.effect.push(eff(if player == primary_id() { "You" } else { "Balance" }, format!("{} → {}", alpha(bal), alpha(bal - ualpha as f64))));
+        if ualpha as f64 > bal {
+            pv = pv.refuse(format!("Infuse not sent · {} of {} held", alpha(ualpha as f64), alpha(bal)), "balance");
+        }
+    }
+    Ok(pv)
+}
+
+/// Follow-up: what a generator infusion adds, in mW: fuel (µα) × the type's
+/// rate, no commission. Pure.
+pub fn generator_gain_mw(ualpha: u64, rate: u64) -> f64 {
+    crate::mcp::tools::infusions::capacity_gain_mw(crate::mcp::tools::infusions::power_of(ualpha as f64, rate as f64), 0.0)
+}
+
+/// Follow-up: a generator struct's owner and its type's generating rate, from
+/// the snapshot, else the chain.
+async fn generator_facts(client: &CosmosClient, sid: &str) -> (Option<String>, Option<u64>) {
+    let row = crate::mcp::perception::with_snapshot(|s| s.struct_row(sid).map(|r| (r.owner.clone(), r.type_id.clone()))).flatten();
+    let (owner, type_id) = match row {
+        Some((o, t)) => (Some(o), t),
+        None => match client.query_entity("struct", sid).await {
+            Ok(v) => (
+                v.pointer("/Struct/owner").and_then(|x| x.as_str()).map(String::from),
+                crate::mcp::loop_util::extract_type_id(v.get("Struct").unwrap_or(&Value::Null)),
+            ),
+            Err(_) => (None, String::new()),
+        },
+    };
+    let rate = match type_id.parse::<u64>() {
+        Ok(t) => crate::mcp::spectator::generating_rate(client, t).await,
+        Err(_) => None,
+    };
+    (owner, rate)
+}
+
+fn source_kind(id: &str) -> Option<SourceKind> {
+    match ObjectId::parse(id).ok()?.kind {
+        ObjectKind::Player => Some(SourceKind::Player),
+        ObjectKind::Substation => Some(SourceKind::Substation),
+        ObjectKind::Guild => Some(SourceKind::Guild),
+        _ => None,
+    }
+}
+
+/// The share a dark member needs, and what Replicate wants per birth.
+fn min_share() -> f64 {
+    crate::mcp::auto_replicate::get().min_share_mw
+}
+
+async fn preview_feed(args: &Value) -> Result<Preview, String> {
+    let target = s(args, &["substation", "substation_id"]);
+    if !is_kind(&target, ObjectKind::Substation) {
+        return Err(format!("'{target}' is not a substation id (they look like 4-7)"));
+    }
+    let me = primary_id();
+    let client = CosmosClient::new();
+    let sub = sub_facts(&client, &target).await?;
+    let rows = client.list_all_entities("allocation", "Allocation").await.unwrap_or_default();
+
+    // ── Needed: the dark (the guild owes it) and your births ──
+    let need = f(args, &["need_share_mw"]).unwrap_or_else(|| sub.need_share());
+    let dark = sub.dark();
+    let dark_in = if need > sub.share() { dark_mw(&sub, need) } else { 0.0 };
+    let (commission, reactor) = {
+        let (r, c) = reactor_of(&client, args).await;
+        (c, r)
+    };
+    let mut needed = json!({
+        "dark": {
+            "count": dark.len(), "connections": sub.connections, "need_mw": need,
+            "share_mw": sub.share(), "mw_in": dark_in,
+        },
+    });
+    let rep = crate::mcp::auto_replicate::waiting_now();
+    let entry = crate::mcp::auto_replicate::entry_substation().await;
+    if entry.as_deref() == Some(target.as_str()) {
+        let b_mw = births_mw(&sub, sub.capacity + dark_in, rep.waiting as u64, min_share());
+        let a = alpha_for(b_mw, commission);
+        needed["births"] = json!({
+            "waiting": rep.waiting, "room": room_after(&sub, 0.0, min_share()), "min_share_mw": min_share(),
+            "mw_in": b_mw, "alpha_ualpha": a, "mw_bought": crate::mcp::tools::infusions::capacity_gain_mw(a as f64, commission),
+            "next": rep.next,
+        });
+    }
+
+    // ── Sources ──
+    let mut sources: Vec<FeedSource> = Vec::new();
+    for row in args.get("sources").and_then(|v| v.as_array()).cloned().unwrap_or_default() {
+        let from = s(&row, &["from"]);
+        let kind = source_kind(&from).ok_or_else(|| format!("'{from}' is not a player, substation or guild"))?;
+        let mw = (f(&row, &["kw"]).map(|k| k * MW_PER_KW).or_else(|| f(&row, &["mw"])).unwrap_or(0.0)).round() as u64;
+        let existing = find_alloc(&rows, &client, &me, &from, &target).await;
+        let stake = if kind == SourceKind::Guild { alpha_for(mw as f64, commission) } else { 0 };
+        let mw = if kind == SourceKind::Guild { crate::mcp::tools::infusions::capacity_gain_mw(stake as f64, commission) as u64 } else { mw };
+        sources.push(FeedSource { from, kind, mw, existing, stake_ualpha: stake });
+    }
+    let births = match args.get("births").filter(|b| b.is_object()) {
+        Some(b) => {
+            let player = Some(s(b, &["player"])).filter(|p| !p.is_empty()).unwrap_or_else(|| me.clone());
+            let ualpha = f(b, &["alpha"]).map(|a| a * UALPHA).or_else(|| f(b, &["amount_ualpha"])).unwrap_or(0.0).round() as u64;
+            let mw = crate::mcp::tools::infusions::capacity_gain_mw(ualpha as f64, commission) as u64;
+            let existing = find_alloc(&rows, &client, &me, &player, &target).await;
+            Some(FeedBirths { address: address_of(&player).unwrap_or_default(), player, reactor: reactor.clone(), ualpha, mw, existing })
+        }
+        None => None,
+    };
+    let steps = feed_steps(&target, &sources, births.as_ref());
+
+    // ── Plan words ──
+    let total: f64 = sources.iter().map(|s| s.mw as f64).sum::<f64>() + births.as_ref().map(|b| b.mw as f64).unwrap_or(0.0);
+    let mut sub_names: HashMap<String, SubFacts> = HashMap::new();
+    // (who pays, as a name) per source, in sign order.
+    let mut payers: Vec<(f64, String, bool)> = Vec::new();
+    for s in &sources {
+        let who = match s.kind {
+            SourceKind::Substation => {
+                let f = sub_facts(&client, &s.from).await.unwrap_or(SubFacts { id: s.from.clone(), ..Default::default() });
+                let w = f.short();
+                sub_names.insert(s.from.clone(), f);
+                w
+            }
+            SourceKind::Guild => treasury_word(&s.from),
+            SourceKind::Player if s.from == me => "you".to_string(),
+            SourceKind::Player => feed::name_of(&s.from),
+        };
+        payers.push((s.mw as f64, who, false));
+    }
+    let births_who = births.as_ref().map(|b| if b.player == me { "you".to_string() } else { feed::name_of(&b.player) });
+    let words = feed_words(&sub.short(), &sub.label(), total, &payers, births.as_ref().map(|b| (b.ualpha as f64, births_who.clone().unwrap_or_default())));
+    let mut pv = Preview { plan: words.0, key: "cmd-enter", steps, ..Default::default() };
+    pv.extra.insert("result_words".into(), json!(words.1));
+    pv.extra.insert("needed".into(), needed);
+    pv.extra.insert("substation".into(), json!({ "id": sub.id, "name": sub.name, "share_mw": sub.share(), "connections": sub.connections, "cap_mw": sub.cap }));
+    if sources.is_empty() && births.is_none() {
+        // Opened from a row with no amounts: say what the sized Feed would be
+        // (§5c Feed sizing) and sign nothing until the Ticket sends it back.
+        let options = from_options(&client, &sub, dark_in, commission).await;
+        let births_alpha = pv.extra.get("needed").and_then(|n| n.pointer("/births/alpha_ualpha")).and_then(|a| a.as_u64()).filter(|a| *a > 0);
+        pv.extra.insert("proposal".into(), proposal(&options, dark_in, &me, births_alpha));
+        pv.extra.insert("from_options".into(), json!(options));
+        pv.plan = "No change".into();
+    }
+
+    // ── Effect ──
+    let add_in = total;
+    let share_after = sub.share_with(add_in, 0.0, 0);
+    let capped = sub.cap > 0.0 && share_after >= sub.cap - 1.0;
+    let row = format!(
+        "share {} → {}{} · room {}",
+        kw_plain(sub.share()),
+        kw(share_after),
+        if capped { " (cap)" } else { "" },
+        room_after(&sub, add_in, min_share()).max(0)
+    );
+    pv.effect.push(eff(&sub.short(), row));
+    let back: Vec<String> = sub.dark().iter().filter(|(_, n)| *n <= share_after).map(|(p, _)| p.clone()).collect();
+    if !back.is_empty() {
+        let team: Vec<String> = crate::mcp::virtual_players::REGISTRY.read().map(|r| r.players.iter().filter_map(|p| p.player_id.clone()).collect()).unwrap_or_default();
+        let reps = back.iter().filter(|p| team.contains(p)).count();
+        let named: Vec<String> = back.iter().filter(|p| !team.contains(p)).map(|p| feed::name_of(p)).collect();
+        let mut w = names_words(&named);
+        if reps > 0 {
+            w = if w.is_empty() { format!("{reps} replicant{}", if reps == 1 { "" } else { "s" }) } else { format!("{w} + {reps} replicant{}", if reps == 1 { "" } else { "s" }) };
+        }
+        pv.effect.push(eff("Back online", w));
+    }
+    for s in sources.iter().filter(|s| s.kind == SourceKind::Substation) {
+        if let Some(f) = sub_names.get(&s.from) {
+            let after = f.share_with(0.0, s.mw as f64, 0);
+            let mut v = eff(&f.label(), format!("share {} → {}", kw_plain(f.share()), kw(after)));
+            if f.needs.iter().any(|(_, n)| *n <= f.share() && *n > after) {
+                v["warn"] = json!(true);
+            }
+            pv.effect.push(v);
+        }
+    }
+    if let Ok(r) = reading(&client, &me).await {
+        let mut d_of = 0.0;
+        if r.substation == target {
+            d_of += share_after - sub.share();
+        }
+        for s in &sources {
+            if s.kind == SourceKind::Substation && r.substation == s.from {
+                if let Some(f) = sub_names.get(&s.from) {
+                    d_of += f.share_with(0.0, s.mw as f64, 0) - f.share();
+                }
+            }
+            if s.kind == SourceKind::Player && s.from == me {
+                d_of -= s.mw as f64;
+            }
+        }
+        if d_of.abs() >= 1.0 {
+            pv.effect.push(used_row("Your power", &r, &r.shifted(d_of)));
+        }
+    }
+    if let Some(b) = births.as_ref().filter(|b| b.player == me) {
+        if let Some(bal) = vault_balance(&client, &me, "ualpha").await {
+            pv.effect.push(eff("You", format!("{} → {}", alpha(bal), alpha(bal - b.ualpha as f64))));
+            if b.ualpha as f64 > bal {
+                pv = pv.refuse(format!("Feed {} not sent · {} of {} held", sub.short(), alpha(b.ualpha as f64), alpha(bal)), "balance");
+            }
+        }
+        if b.reactor.is_empty() {
+            pv = pv.refuse(format!("Feed {} not sent · no reactor for your births", sub.short()), "no_reactor");
+        }
+    }
+    Ok(pv)
+}
+
+/// Follow-up: the Needs-you dark row's sized Feed (DESIGN §3a `Feed North Ring
+/// +90.6 kW · 8 kW Dockside · 86 α from you ⌘↵`): the plan words, the args that
+/// sign them (`proposal` + the row's own) and the substation's name. Two
+/// previews: the open one sizes, the sized one words it. `None` when nothing
+/// is proposed or the sized Feed would be refused.
+pub async fn sized_feed(substation: &str, need_share_mw: f64) -> Option<(String, Value, String)> {
+    let open = json!({ "substation_id": substation, "need_share_mw": need_share_mw });
+    let pv = preview_feed(&open).await.ok()?;
+    let name = pv.extra.get("substation").and_then(|v| v.get("name")).and_then(|n| n.as_str()).unwrap_or("").to_string();
+    let mut args = pv.extra.get("proposal")?.clone();
+    args["substation_id"] = json!(substation);
+    args["need_share_mw"] = json!(need_share_mw);
+    let sized = preview_feed(&args).await.ok()?;
+    if sized.refusal.is_some() || sized.plan == "No change" {
+        return None;
+    }
+    Some((sized.plan, args, name))
+}
+
+/// The sized Feed's args (§5c Feed sizing): the dark line from the first
+/// option that carries it (else the treasury, else you), plus your births
+/// when any wait on this substation. Pure.
+pub fn proposal(options: &[Value], dark_mw: f64, me: &str, births_ualpha: Option<u64>) -> Value {
+    let mut sources = Vec::new();
+    if dark_mw > 0.0 {
+        let pick = options
+            .iter()
+            .find(|o| o["carries"] == true)
+            .or_else(|| options.iter().find(|o| o["right"] == "treasury"))
+            .and_then(|o| o["from"].as_str().map(String::from))
+            .unwrap_or_else(|| me.to_string());
+        sources.push(json!({ "from": pick, "kw": dark_mw / MW_PER_KW }));
+    }
+    let mut out = json!({ "sources": sources });
+    if let Some(a) = births_ualpha {
+        out["births"] = json!({ "player": me, "alpha": a as f64 / UALPHA });
+    }
+    out
+}
+
+/// The Feed's plan and result words (§5c Feed Ticket). Pure.
+/// Dark only: `Feed North Ring +8 kW · from Dockside` → `North Ring · 4-7 +8 kW
+/// · from Dockside`; with births: `Feed North Ring +90.6 kW · 8 kW Dockside ·
+/// 86 α from you` → `North Ring · 4-7 +90.6 kW · 8 kW from Dockside · infused
+/// 86 α from you`.
+pub fn feed_words(short: &str, label: &str, total_mw: f64, payers: &[(f64, String, bool)], births: Option<(f64, String)>) -> (String, String) {
+    let mut plan = Vec::new();
+    let mut result = Vec::new();
+    if payers.len() == 1 && births.is_none() {
+        plan.push(format!("from {}", payers[0].1));
+        result.push(format!("from {}", payers[0].1));
+    } else {
+        for (mw, who, _) in payers {
+            plan.push(format!("{} {who}", kw_trim(*mw)));
+            result.push(format!("{} from {who}", kw_trim(*mw)));
+        }
+        if let Some((ualpha, who)) = &births {
+            plan.push(format!("{} from {who}", alpha(*ualpha)));
+            result.push(format!("infused {} from {who}", alpha(*ualpha)));
+        }
+    }
+    let head = |name: &str| if plan.is_empty() { format!("{name} +{}", kw_trim(total_mw)) } else { format!("{name} +{} · ", kw_trim(total_mw)) };
+    (format!("Feed {}{}", head(short), plan.join(" · ")), format!("{}{}", head(label), result.join(" · ")))
+}
+
+/// Where the dark line could come from (§5c Feed sizing): guild-owned
+/// substations that can send `mw` and keep their own members lit, then the
+/// treasury.
+async fn from_options(client: &CosmosClient, target: &SubFacts, mw: f64, commission: f64) -> Vec<Value> {
+    let g = guild_id();
+    let mut out = Vec::new();
+    if g.is_empty() || mw <= 0.0 {
+        return out;
+    }
+    let subs = client.list_all_entities("substation", "Substation").await.unwrap_or_default();
+    for row in subs.iter().filter(|r| str_of(r, "owner") == g && str_of(r, "id") != target.id) {
+        let Ok(f) = sub_facts(client, &str_of(row, "id")).await else { continue };
+        let after = f.share_with(0.0, mw, 0);
+        let own_need = f.needs.iter().map(|(_, n)| *n).fold(0.0, f64::max);
+        out.push(json!({
+            "from": f.id, "label": f.label(), "kw": mw / MW_PER_KW,
+            "share_mw": f.share(), "share_after_mw": after,
+            "carries": after >= own_need && after > 0.0,
+            "words": format!("{} · share {} → {}", f.label(), kw_plain(f.share()), kw(after)),
+        }));
+    }
+    out.sort_by(|a, b| b["carries"].as_bool().cmp(&a["carries"].as_bool()));
+    let a = alpha_for(mw, commission);
+    out.push(json!({
+        "from": g, "label": "treasury", "kw": crate::mcp::tools::infusions::capacity_gain_mw(a as f64, commission) / MW_PER_KW,
+        "alpha_ualpha": a, "right": "treasury",
+        "words": format!("{} · infuse {} → {}", treasury_word(&g), alpha(a as f64), kw(crate::mcp::tools::infusions::capacity_gain_mw(a as f64, commission))),
+    }));
+    out
+}
+
+/// Follow-up: `Orbital Hydro treasury` when the guild's name is known.
+fn treasury_word(guild: &str) -> String {
+    match crate::guild_directory::guild_name(guild) {
+        Some(n) => format!("{n} treasury"),
+        None => "treasury".into(),
+    }
+}
+
+async fn preview_approve(args: &Value) -> Result<Preview, String> {
+    let players: Vec<String> = args
+        .get("requests")
+        .or_else(|| args.get("player_ids"))
+        .and_then(|v| v.as_array())
+        .map(|a| a.iter().filter_map(|x| x.as_str().map(|s| s.trim().to_string())).filter(|s| !s.is_empty()).collect())
+        .unwrap_or_default();
+    let substation = s(args, &["substation", "substation_id"]);
+    if players.is_empty() {
+        return Err("requests names at least one player".into());
+    }
+    if !substation.is_empty() && !is_kind(&substation, ObjectKind::Substation) {
+        return Err(format!("'{substation}' is not a substation id"));
+    }
+    let rank = rank_arg(args)?;
+    let steps = approve_steps(&players, &substation, rank);
+    let names: Vec<String> = players.iter().map(|p| feed::name_of(p)).collect();
+    let client = CosmosClient::new();
+    let sub = if substation.is_empty() { None } else { sub_facts(&client, &substation).await.ok() };
+    let on = sub.as_ref().map(|f| f.label()).unwrap_or_else(|| "the entry substation".into());
+    let rank_words = rank.map(|r| format!(" · rank {r}")).unwrap_or_default();   // Follow-up
+    let mut pv = Preview { plan: format!("Approve {} · {on}{rank_words}", names_words(&names)), key: "cmd-enter", steps, ..Default::default() };
+    let n_members = pv.steps.iter().filter(|s| matches!(s.op, Op::Approve { .. })).count();
+    if let Some(f) = &sub {
+        let n = n_members as u64;
+        pv.effect.push(eff(&f.label(), format!("{} → {} connections · share {} → {}", f.connections, f.connections + n, kw_plain(f.share()), kw(f.share_with(0.0, 0.0, n)))));
+    }
+    pv.effect.push(eff("Members", format!("+{n_members}")));
+    if let Some(r) = rank {
+        pv.effect.push(eff("Rank", r.to_string()));   // Follow-up
+    }
+    for (p, name) in players.iter().zip(names.iter()) {
+        match crate::mcp::guild_admin::preview(None, "approve", &json!({ "player": p, "substation": substation })).await {
+            Ok(v) if v.get("ok").and_then(|o| o.as_bool()) == Some(true) => {}
+            Ok(v) => {
+                let why: Vec<String> = v["problems"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
+                pv = pv.refuse(format!("Approve {name} not sent · {}", why.first().cloned().unwrap_or_else(|| "refused".into())), "approve_refused");
+            }
+            Err(e) => pv = pv.refuse(format!("Approve {name} not sent · {e}"), "approve_refused"),
+        }
+    }
+    Ok(pv)
+}
+
+async fn preview_send(args: &Value) -> Result<Preview, String> {
+    let from = other_player(&json!({ "player": s(args, &["from"]) }));
+    let rows: Vec<(String, u64)> = args
+        .get("to")
+        .and_then(|v| v.as_array())
+        .map(|a| {
+            a.iter()
+                .map(|r| {
+                    let p = s(r, &["player", "to"]);
+                    let u = f(r, &["alpha"]).map(|x| x * UALPHA).or_else(|| f(r, &["ualpha", "amount"])).unwrap_or(0.0).round() as u64;
+                    (p, u)
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    if rows.is_empty() {
+        return Err("to names at least one player".into());
+    }
+    let steps = send_steps(from.as_deref(), &rows);
+    let too_many = rows.len() > SEND_MAX_TO;
+    let total: u64 = rows.iter().map(|(_, a)| a).sum();
+    let names: Vec<String> = rows.iter().map(|(p, _)| feed::name_of(p)).collect();
+    let mut pv = Preview { plan: format!("Send {} · {}", alpha(total as f64), names_words(&names)), key: "cmd-enter", steps, ..Default::default() };
+    if too_many {
+        // One transaction carries them all; the chain takes no more.
+        return Ok(pv.refuse(format!("Send not sent · {} players, {SEND_MAX_TO} at most", rows.len()), "too_many"));
+    }
+    for ((p, a), name) in rows.iter().zip(names.iter()) {
+        if *a == 0 {
+            pv = pv.refuse(format!("Send to {name} not sent · 0 α"), "zero");
+            continue;
+        }
+        match crate::mcp::tools::board_pages::mcp_transfer_preview(from.clone(), p.clone(), "ualpha".into(), *a as f64).await {
+            Ok(v) => {
+                let why: Vec<String> = v["problems"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).filter(|w| !w.starts_with("balance is")).collect()).unwrap_or_default();
+                if let Some(w) = why.first() {
+                    pv = pv.refuse(format!("Send to {name} not sent · {w}"), "send_refused");
+                }
+                if !pv.extra.contains_key("balance") {
+                    pv.extra.insert("balance".into(), v.get("balance").cloned().unwrap_or(Value::Null));
+                }
+            }
+            Err(e) => pv = pv.refuse(format!("Send to {name} not sent · {e}"), "send_refused"),
+        }
+        pv.effect.push(eff(name, format!("+{}", alpha(*a as f64))));
+    }
+    if let Some(bal) = pv.extra.get("balance").and_then(|b| b.as_f64()) {
+        let who = if from.is_some() { "Balance" } else { "You" };
+        pv.effect.insert(0, eff(who, format!("{} → {}", alpha(bal), alpha(bal - total as f64))));
+        if total as f64 > bal {
+            pv = pv.refuse(format!("Send not sent · {} of {} held", alpha(total as f64), alpha(bal)), "balance");
+        }
+    }
+    Ok(pv)
+}
+
+fn preview_revoke(args: &Value) -> Preview {
+    let ids: Vec<String> = args
+        .get("allocation_ids")
+        .and_then(|v| v.as_array())
+        .map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).filter(|i| is_kind(i, ObjectKind::Allocation)).collect())
+        .unwrap_or_default();
+    let mut pv = Preview {
+        plan: "Revoke allocation".into(),
+        key: "cmd-enter",
+        steps: ids.iter().map(|id| todo(Op::AllocDelete { id: id.clone() })).collect(),
+        ..Default::default()
+    };
+    if ids.is_empty() {
+        pv = pv.refuse("Revoke not sent · no allocation".into(), "no_allocation");
+    }
+    pv
+}
+
+fn preview_kick(args: &Value) -> Preview {
+    let p = s(args, &["player"]);
+    let mut pv = Preview { plan: format!("Remove from guild · {}", feed::name_of(&p)), key: "cmd-enter", steps: vec![todo(Op::Kick { player: p.clone() })], ..Default::default() };
+    if !is_kind(&p, ObjectKind::Player) {
+        pv = pv.refuse("Remove not sent · no player".into(), "no_player");
+    }
+    pv
+}
+
+// ── Signing ──────────────────────────────────────────────────────────────────
+
+/// One Sell pipeline at a time; Withdraw waits for it (§5c Sell inverse).
+static SELL_LOCK: LazyLock<tokio::sync::Mutex<()>> = LazyLock::new(|| tokio::sync::Mutex::new(()));
+
+fn sell_running() -> bool {
+    SELL_LOCK.try_lock().is_err()
+}
+
+#[derive(Default)]
+struct Ctx {
+    me: String,
+    /// source → the allocation this run made (or found) from it.
+    alloc: HashMap<String, String>,
+    sub: Option<String>,
+    provider: Option<String>,
+    rent: Option<Value>,
+}
+
+fn progress(app: &tauri::AppHandle, key: &str, act: &str, verb: &str, signed: usize, total: usize, msg: &str) {
+    let block = tip();
+    let words = format!("{verb} · {signed} of {total} signed · block {}", group(block));
+    let _ = crate::mcp::events::emit(
+        app,
+        crate::mcp::events::AppEvent::TicketProgress(json!({
+            "key": key, "act": act, "signed": signed, "total": total, "msg": msg,
+            "block": block, "words": words, "done": signed >= total,
+        })),
+    );
+}
+
+fn unconnected_from(me: &str, source: &str) -> impl Fn(&Value) -> bool + Clone {
+    let (me, source) = (me.to_string(), source.to_string());
+    move |a: &Value| {
+        // Ours when the source is us; for a guild source the guild controls it.
+        (source != me || str_of(a, "controller") == me)
+            && str_of(a, "sourceObjectId") == source
+            && str_of(a, "type") == "dynamic"
+            && str_of(a, "destinationId").is_empty()
+    }
+}
+
+async fn newest_id(client: &CosmosClient, kind: &str, key: &str, keep: impl Fn(&Value) -> bool) -> Result<Option<String>, String> {
+    crate::mcp::energy_card::newest(client, kind, key, keep).await.map(|v| v.as_ref().and_then(crate::mcp::energy_card::id_of))
+}
+
+/// Wait until a new `kind` matching `keep` appears (not `before`).
+async fn appeared(client: &CosmosClient, kind: &'static str, key: &'static str, before: Option<String>, keep: impl Fn(&Value) -> bool + Clone) -> Option<String> {
+    crate::mcp::energy_card::wait_for(|| {
+        let keep = keep.clone();
+        let before = before.clone();
+        async move {
+            newest_id(client, kind, key, keep).await.ok().flatten().filter(|id| Some(id) != before.as_ref()).map(Value::String)
+        }
+    })
+    .await
+    .and_then(|v| v.as_str().map(String::from))
+}
+
+async fn primary_sign(app: &tauri::AppHandle, type_url: &str, payload: Value, ctx: &str) -> Result<Value, String> {
+    crate::mcp::tx_retry::sign_as_primary(app, type_url, payload, ctx.to_string()).await
+}
+
+/// The message one To row signs: a vault send to a player or guild, a send
+/// from the sender's vault to an outside address — exactly the message the
+/// one-recipient Send (`mcp_transfer_execute_impl`) signs for that row, built
+/// from that same preview. `Err` = the row's refusal.
+pub fn send_msg_of(pv: &Value, ualpha: u64) -> Result<(String, Value), String> {
+    if pv.get("ok").and_then(|v| v.as_bool()) != Some(true) {
+        let why: Vec<&str> = pv["problems"].as_array().map(|a| a.iter().filter_map(|v| v.as_str()).collect()).unwrap_or_default();
+        return Err(format!("refused: {}", why.join("; ")));
+    }
+    let denom = pv["denom"].as_str().unwrap_or("ualpha");
+    let player_id = pv.pointer("/from/player_id").and_then(|v| v.as_str()).unwrap_or("");
+    let amount = ualpha.to_string();
+    match pv["to_owner_id"].as_str().filter(|o| !o.is_empty()) {
+        Some(owner) => Ok((
+            "/structs.structs.MsgVaultSend".into(),
+            crate::mcp::send_guard::vault_send_payload(player_id, owner, denom, &amount).map_err(|e| format!("refused: {e}"))?,
+        )),
+        None => {
+            let vault = pv.pointer("/from/vault_address").and_then(|v| v.as_str()).ok_or("refused: the sender's vault could not be read")?;
+            let to = pv["to"].as_str().unwrap_or("");
+            crate::mcp::send_guard::validate_send(vault, to, &amount).map_err(|e| format!("refused: {e}"))?;
+            Ok((
+                "/structs.structs.MsgPlayerSend".into(),
+                json!({ "fromAddress": vault, "toAddress": to, "amount": [{ "denom": denom, "amount": amount }] }),
+            ))
+        }
+    }
+}
+
+/// Send to several in ONE transaction. Every row is re-previewed (the same
+/// gates the one-recipient Send runs) and the total re-checked against the
+/// vault before anything is signed: the chain runs the messages all or none,
+/// so one bad row would sink every recipient. One attempt, never re-sent.
+async fn send_many(app: &tauri::AppHandle, from: &Option<String>, to: &[(String, u64)]) -> Result<(), String> {
+    use crate::mcp::board_feed;
+    if to.len() > SEND_MAX_TO {
+        return Err(format!("refused: {} recipients, {SEND_MAX_TO} at most in one transaction", to.len()));
+    }
+    let mut msgs: Vec<(String, Value)> = Vec::with_capacity(to.len());
+    let mut index: Option<u32> = None;
+    let mut name = String::new();
+    let mut balance: Option<f64> = None;
+    for (who, ualpha) in to {
+        if *ualpha == 0 {
+            return Err(format!("refused: {} · 0 α", feed::name_of(who)));
+        }
+        let pv = crate::mcp::tools::board_pages::mcp_transfer_preview(from.clone(), who.clone(), "ualpha".into(), *ualpha as f64).await?;
+        let (type_url, payload) = send_msg_of(&pv, *ualpha).map_err(|e| format!("{e} ({})", feed::name_of(who)))?;
+        msgs.push((type_url, payload));
+        index = pv.pointer("/from/index").and_then(|i| i.as_u64()).map(|i| i as u32);
+        name = pv.pointer("/from/name").and_then(|n| n.as_str()).unwrap_or("").to_string();
+        balance = balance.or_else(|| pv["balance"].as_f64());
+    }
+    let total: u64 = to.iter().map(|(_, a)| a).sum();
+    if let Some(bal) = balance {
+        if total as f64 > bal {
+            return Err(format!("refused: {} of {} held", alpha(total as f64), alpha(bal)));
+        }
+    }
+    // The primary signs with the device key (HD index 0), a virtual player
+    // with its own; one attempt either way — a payment is never blindly re-sent.
+    let res = crate::mcp::tx_retry::sign_once_coded_many(app, index.unwrap_or(0), msgs, "board:transfer")
+        .await
+        .map_err(|(e, code)| if code.is_some() { format!("refused: {e}") } else { e });
+    match res {
+        Ok(_) => {
+            for (who, ualpha) in to {
+                board_feed::push(app, board_feed::Severity::Notice, "transfer", format!("Sent {ualpha} ualpha from {name} to {who}"));
+            }
+            Ok(())
+        }
+        Err(e) => {
+            board_feed::push(app, board_feed::Severity::Important, "transfer", format!("Transfer from {name} to {} players failed: {e}", to.len()));
+            Err(e)
+        }
+    }
+}
+
+/// Sign one step. `Err` = why it stopped.
+async fn run_step(app: &tauri::AppHandle, client: &CosmosClient, ctx: &mut Ctx, op: &Op) -> Result<(), String> {
+    use crate::mcp::tools::board_pages as bp;
+    match op {
+        Op::AllocCreate { source, mw } => {
+            let keep = unconnected_from(&ctx.me, source);
+            let before = newest_id(client, "allocation", "Allocation", keep.clone()).await?;
+            if *source == ctx.me {
+                // Our own power: the brownout guard runs in the board's create.
+                bp::mcp_allocation_create_impl(app.clone(), source.clone(), "dynamic".into(), *mw as f64).await?;
+            } else {
+                // A guild-owned source: no controller, so the chain makes the
+                // guild the controller (`msg_server_allocation_create.go`: any
+                // other controller needs admin on the source).
+                primary_sign(
+                    app,
+                    "/structs.structs.MsgAllocationCreate",
+                    json!({ "sourceObjectId": source, "allocationType": "dynamic", "power": mw.to_string() }),
+                    "ticket:feed:allocate",
+                )
+                .await?;
+            }
+            let id = appeared(client, "allocation", "Allocation", before, keep).await.ok_or("the allocation was signed but has not appeared yet")?;
+            ctx.alloc.insert(source.clone(), id);
+        }
+        Op::AllocUpdate { source, id, mw } => {
+            bp::mcp_allocation_set_power_impl(app.clone(), id.clone(), *mw as f64).await?;
+            ctx.alloc.insert(source.clone(), id.clone());
+        }
+        Op::AllocConnect { source, dest } => {
+            let alloc = ctx.alloc.get(source).cloned().ok_or("no allocation to connect")?;
+            let dest = dest.clone().or_else(|| ctx.sub.clone()).ok_or("no substation to connect to")?;
+            bp::mcp_allocation_connect_impl(app.clone(), alloc, dest).await?;
+        }
+        Op::SubstationCreate => {
+            let alloc = ctx.alloc.get(&ctx.me).cloned().ok_or("no allocation to build the substation on")?;
+            let me = ctx.me.clone();
+            let keep = move |s: &Value| str_of(s, "owner") == me;
+            let before = newest_id(client, "substation", "Substation", keep.clone()).await?;
+            primary_sign(app, "/structs.structs.MsgSubstationCreate", json!({ "owner": ctx.me, "allocationId": alloc }), "ticket:sell:substation").await?;
+            let id = appeared(client, "substation", "Substation", before, keep).await.ok_or("the substation was signed but has not appeared yet")?;
+            ctx.sub = Some(id);
+        }
+        Op::ProviderCreate { access, rate, cap_min, cap_max, dur_min, dur_max } => {
+            let sub = ctx.sub.clone().ok_or("no substation for the provider")?;
+            let me = ctx.me.clone();
+            let keep = move |p: &Value| str_of(p, "owner") == me;
+            let before = newest_id(client, "provider", "Provider", keep.clone()).await?;
+            primary_sign(
+                app,
+                "/structs.structs.MsgProviderCreate",
+                json!({
+                    "substationId": sub,
+                    "rate": { "denom": "ualpha", "amount": rate.to_string() },
+                    "accessPolicy": access.wire(),
+                    "providerCancellationPenalty": "0",
+                    "consumerCancellationPenalty": "0",
+                    "capacityMinimum": cap_min.to_string(),
+                    "capacityMaximum": cap_max.to_string(),
+                    "durationMinimum": dur_min.to_string(),
+                    "durationMaximum": dur_max.to_string(),
+                }),
+                "ticket:sell:provider",
+            )
+            .await?;
+            let id = appeared(client, "provider", "Provider", before, keep).await.ok_or("the provider was signed but has not appeared yet")?;
+            ctx.provider = Some(id);
+        }
+        Op::GuildAccess { guild } => {
+            let p = ctx.provider.clone().ok_or("no provider to open to the guild")?;
+            primary_sign(app, "/structs.structs.MsgPermissionGuildRankSet", guild_access_payload(&p, guild), "ticket:sell:guild-access").await?;
+        }
+        Op::AccessUpdate { access } => {
+            let p = ctx.provider.clone().ok_or("no provider")?;
+            primary_sign(app, "/structs.structs.MsgProviderUpdateAccessPolicy", json!({ "providerId": p, "accessPolicy": access.wire() }), "ticket:sell:access").await?;
+        }
+        Op::AllocDelete { id } => {
+            primary_sign(app, "/structs.structs.MsgAllocationDelete", json!({ "allocationId": id }), "ticket:allocation-delete").await?;
+        }
+        Op::Infuse { address, reactor, ualpha } => {
+            crate::mcp::tools::infusions::mcp_infusion_infuse_impl(app.clone(), address.clone(), reactor.clone(), *ualpha as f64).await?;
+        }
+        Op::GeneratorInfuse { struct_id, ualpha } => {
+            let (url, payload) = crate::mcp::tools::players::build_virtual_msg("generator_infuse", &json!({ "struct_id": struct_id, "amount": ualpha.to_string() }), &ctx.me)?;
+            primary_sign(app, &url, payload, "ticket:infuse:generator").await?;
+        }
+        Op::Stake { guild, ualpha } => {
+            let gp = crate::mcp::guild_power::resolve_guild_power(client, guild).await?;
+            let plan = crate::mcp::guild_treasury::plan(guild, &ctx.me, "stake", &json!({ "amount": ualpha }), &gp.reactor_validator)?;
+            primary_sign(app, plan.type_url, plan.payload, "ticket:feed:stake").await?;
+        }
+        Op::Rent { provider, mw, blocks } => {
+            let v = crate::mcp::energy_card::mcp_energy_rent_impl(app.clone(), provider.clone(), *mw, *blocks).await?;
+            ctx.rent = Some(v);
+        }
+        Op::RentConnect => {
+            if ctx.rent.as_ref().and_then(|v| v.get("connected")).and_then(|c| c.as_bool()) != Some(true) {
+                return Err("the agreement opened; its allocation has not appeared yet to connect".into());
+            }
+        }
+        Op::Approve { player, substation } => {
+            crate::mcp::guild_admin::execute(app, None, "approve", &json!({ "player": player, "substation": substation })).await?;
+        }
+        Op::SetRank { player, rank } => {
+            // Follow-up: a rank needs the member; wait for the approve to land (8 × 3 s).
+            let g = guild_id();
+            let member = crate::mcp::energy_card::wait_for(|| {
+                let (g, who) = (g.clone(), player.clone());
+                async move {
+                    client
+                        .query_entity("player", &who)
+                        .await
+                        .ok()
+                        .filter(|v| v.pointer("/Player/guildId").and_then(|x| x.as_str()) == Some(g.as_str()))
+                }
+            })
+            .await;
+            if member.is_none() {
+                return Err(format!("{} was approved but is not a member yet", feed::name_of(player)));
+            }
+            crate::mcp::guild_admin::execute(app, None, "set_rank", &json!({ "player": player, "rank": rank })).await?;
+        }
+        Op::Send { from, to, ualpha } => {
+            crate::mcp::tools::board_pages::mcp_transfer_execute_impl(app.clone(), from.clone(), to.clone(), "ualpha".into(), *ualpha as f64).await?;
+        }
+        Op::SendMany { from, to } => {
+            send_many(app, from, to).await?;
+        }
+        Op::Kick { player } => {
+            crate::mcp::guild_admin::execute(app, None, "kick", &json!({ "player": player })).await?;
+        }
+    }
+    Ok(())
+}
+
+/// The act's verb for progress and refusals.
+fn verb_of(act: &str) -> &'static str {
+    match act {
+        "sell" => "Sell",
+        "withdraw_offer" => "Withdraw",
+        "rent" => "Rent",
+        "infuse" => "Infuse",
+        "feed" => "Feed",
+        "approve" => "Approve",
+        "send" => "Send",
+        "revoke_allocation" => "Revoke",
+        "guild_kick" => "Remove",
+        _ => "Act",
+    }
+}
+
+/// Walk `steps`, signing each pending one. Returns how many are done, and
+/// the stop's words when one failed.
+async fn walk(app: &tauri::AppHandle, client: &CosmosClient, ctx: &mut Ctx, key: &str, act: &str, steps: &mut [Step]) -> Option<(String, &'static str)> {
+    let total = steps.len();
+    let verb = verb_of(act);
+    for i in 0..total {
+        if steps[i].done {
+            continue;
+        }
+        let op = steps[i].op.clone();
+        if let Err(e) = run_step(app, client, ctx, &op).await {
+            let signed = steps.iter().filter(|s| s.done).count();
+            return Some((format!("{e}"), steps[i].op.msg())).map(|(w, m)| {
+                let words = if signed == 0 {
+                    format!("{verb} not sent · {}", short(&w))
+                } else {
+                    format!("{verb} stopped at {m} · {signed} of {total} signed · {}", short(&w))
+                };
+                (words, m)
+            });
+        }
+        steps[i].done = true;
+        let signed = steps.iter().filter(|s| s.done).count();
+        progress(app, key, act, verb, signed, total, op.msg());
+    }
+    None
+}
+
+fn short(e: &str) -> String {
+    let t = e.trim().trim_start_matches("refused: ");
+    let cut = t.find('\n').unwrap_or(t.len());
+    t[..cut].trim().to_string()
+}
+
+/// Sign `act`: re-read, re-plan, walk the pending steps (each waits for the
+/// object before it), then write the one feed line. `{ok, result?:{words,
+/// block}, refusal?:{words, code, stopped_at?}, steps, line?}`.
+pub async fn sign(app: &tauri::AppHandle, act: &str, args: &Value) -> Result<Value, String> {
+    let key = format!("{act}-{}", now_millis() as u64);
+    let _sell = if matches!(act, "sell" | "withdraw_offer") { Some(SELL_LOCK.lock().await) } else { None };
+    let pv_json = preview(act, args).await?;
+    let built = tip();
+    if let Some(r) = pv_json.get("refusal") {
+        return Ok(json!({ "ok": false, "key": key, "refusal": r, "steps": pv_json["steps"], "built_at_block": built }));
+    }
+    let client = CosmosClient::new();
+    let me = primary_id();
+    let mut ctx = Ctx { me: me.clone(), ..Default::default() };
+    let mut steps: Vec<Step>;
+    let guild = guild_id();
+    // Re-plan from the same facts the sign walks.
+    match act {
+        "sell" => {
+            let a = sell_args(args)?;
+            let facts = sell_facts(&client, &me, &guild).await?;
+            if let Some(p) = &facts.provider {
+                ctx.provider = Some(p.id.clone());
+                ctx.sub = Some(p.substation.clone());
+            }
+            if let Some(sub) = &facts.orphan_sub {
+                ctx.sub = Some(sub.clone());
+            }
+            if let Some((id, _)) = &facts.orphan_alloc {
+                ctx.alloc.insert(me.clone(), id.clone());
+            }
+            steps = sell_steps(&facts, a.mw, a.access, a.rate, a.blocks);
+        }
+        "withdraw_offer" => {
+            let facts = sell_facts(&client, &me, &guild).await?;
+            ctx.provider = facts.provider.as_ref().map(|p| p.id.clone());
+            steps = match withdraw_steps(&facts, tip()) {
+                Ok(s) => s,
+                Err(why) => return Ok(json!({ "ok": false, "key": key, "refusal": { "words": format!("Withdraw not sent · {why}"), "code": "withdraw_refused" } })),
+            };
+        }
+        _ => {
+            steps = rebuild_steps(&pv_json, act, args).await?;
+        }
+    }
+    let total = steps.len();
+    if total == 0 {
+        return Ok(json!({ "ok": true, "key": key, "result": { "words": "No change", "block": tip() }, "steps": [] }));
+    }
+    let stop = feed::as_quiet(walk(app, &client, &mut ctx, &key, act, &mut steps)).await;
+    let block = tip();
+    let steps_json: Vec<Value> = steps.iter().map(|s| json!({ "msg": s.op.msg(), "done": s.done })).collect();
+    if let Some((words, at)) = stop {
+        let mut line = FeedLine::new(feed::acting_actor(), words.clone());
+        line.block = Some(block);
+        line.severity = Some("notice".into());
+        line.more = Some(json!({ "stopped_at": at, "act": act }));
+        let line = if cfg!(test) { line } else { feed::push(line) };
+        let resumable = act == "sell" && steps.iter().any(|s| s.done);
+        return Ok(json!({
+            "ok": false, "key": key, "steps": steps_json, "line": line,
+            "refusal": { "words": words, "code": "stopped", "stopped_at": at, "resumable": resumable },
+        }));
+    }
+    let (words, line) = result_line(act, args, &pv_json, &ctx, block);
+    let line = if cfg!(test) { line } else { feed::push(line) };
+    crate::mcp::needs_you::nudge();
+    Ok(json!({ "ok": true, "key": key, "result": { "words": words, "block": block }, "steps": steps_json, "line": line }))
+}
+
+/// The steps the preview planned, rebuilt as ops (acts whose plan is a
+/// function of the args alone, re-read at sign).
+async fn rebuild_steps(pv: &Value, act: &str, args: &Value) -> Result<Vec<Step>, String> {
+    let me = primary_id();
+    Ok(match act {
+        "rent" => {
+            let provider = s(args, &["provider", "provider_id"]);
+            let mw = (f(args, &["watts"]).map(|w| w * 1000.0).or_else(|| f(args, &["capacity", "power_mw"])).unwrap_or(0.0)).round() as u64;
+            let blocks = f(args, &["duration_blocks", "duration"]).unwrap_or(0.0).round() as u64;
+            vec![todo(Op::Rent { provider, mw, blocks }), todo(Op::RentConnect)]
+        }
+        "infuse" => {
+            let generator = s(args, &["generator", "struct_id"]);
+            let ualpha = f(args, &["alpha"]).map(|a| a * UALPHA).or_else(|| f(args, &["amount_ualpha", "ualpha"])).unwrap_or(0.0).round() as u64;
+            if !generator.is_empty() {
+                vec![todo(Op::GeneratorInfuse { struct_id: generator, ualpha })]
+            } else {
+                let player = other_player(args).unwrap_or_else(|| me.clone());
+                let reactor = pv.pointer("/reactor/id").and_then(|r| r.as_str()).unwrap_or("").to_string();
+                vec![todo(Op::Infuse { address: address_of(&player).unwrap_or_default(), reactor, ualpha })]
+            }
+        }
+        "feed" => {
+            let target = s(args, &["substation", "substation_id"]);
+            let client = CosmosClient::new();
+            let rows = client.list_all_entities("allocation", "Allocation").await.unwrap_or_default();
+            let (reactor, commission) = reactor_of(&client, args).await;
+            let mut sources = Vec::new();
+            for row in args.get("sources").and_then(|v| v.as_array()).cloned().unwrap_or_default() {
+                let from = s(&row, &["from"]);
+                let kind = source_kind(&from).ok_or_else(|| format!("'{from}' is not a player, substation or guild"))?;
+                let mw = (f(&row, &["kw"]).map(|k| k * MW_PER_KW).or_else(|| f(&row, &["mw"])).unwrap_or(0.0)).round() as u64;
+                let existing = find_alloc(&rows, &client, &me, &from, &target).await;
+                let stake = if kind == SourceKind::Guild { alpha_for(mw as f64, commission) } else { 0 };
+                let mw = if kind == SourceKind::Guild { crate::mcp::tools::infusions::capacity_gain_mw(stake as f64, commission) as u64 } else { mw };
+                sources.push(FeedSource { from, kind, mw, existing, stake_ualpha: stake });
+            }
+            let births = match args.get("births").filter(|b| b.is_object()) {
+                Some(b) => {
+                    let player = Some(s(b, &["player"])).filter(|p| !p.is_empty()).unwrap_or_else(|| me.clone());
+                    let ualpha = f(b, &["alpha"]).map(|a| a * UALPHA).or_else(|| f(b, &["amount_ualpha"])).unwrap_or(0.0).round() as u64;
+                    let mw = crate::mcp::tools::infusions::capacity_gain_mw(ualpha as f64, commission) as u64;
+                    let existing = find_alloc(&rows, &client, &me, &player, &target).await;
+                    Some(FeedBirths { address: address_of(&player).unwrap_or_default(), player, reactor, ualpha, mw, existing })
+                }
+                None => None,
+            };
+            feed_steps(&target, &sources, births.as_ref())
+        }
+        "approve" => {
+            let players: Vec<String> = args
+                .get("requests")
+                .or_else(|| args.get("player_ids"))
+                .and_then(|v| v.as_array())
+                .map(|a| a.iter().filter_map(|x| x.as_str().map(|s| s.trim().to_string())).filter(|s| !s.is_empty()).collect())
+                .unwrap_or_default();
+            approve_steps(&players, &s(args, &["substation", "substation_id"]), rank_arg(args)?)
+        }
+        "send" => {
+            let from = other_player(&json!({ "player": s(args, &["from"]) }));
+            let rows: Vec<(String, u64)> = args
+                .get("to")
+                .and_then(|v| v.as_array())
+                .map(|a| a.iter().map(|r| (s(r, &["player", "to"]), f(r, &["alpha"]).map(|x| x * UALPHA).or_else(|| f(r, &["ualpha", "amount"])).unwrap_or(0.0).round() as u64)).collect())
+                .unwrap_or_default();
+            send_steps(from.as_deref(), &rows)
+        }
+        "revoke_allocation" => preview_revoke(args).steps,
+        "guild_kick" => preview_kick(args).steps,
+        other => return Err(format!("'{other}' is not a Ticket act")),
+    })
+}
+
+/// The result's words (`Offering 1.0 kW · open market · 1 α/kW·block`) and
+/// its feed line (the same words, lower-cased verb, after the actor).
+fn result_line(act: &str, args: &Value, pv: &Value, ctx: &Ctx, block: u64) -> (String, FeedLine) {
+    let me = ctx.me.clone();
+    let plan = pv.pointer("/plan/label").and_then(|p| p.as_str()).unwrap_or("").to_string();
+    let after_verb = |p: &str| p.split_once(' ').map(|(_, r)| r.to_string()).unwrap_or_default();
+    let mut subject: Option<Ref> = None;
+    let mut refs: Vec<Ref> = Vec::new();
+    let mut inverse: Option<Inverse> = None;
+    let mut more: Option<Value> = None;
+    let (result, words) = match act {
+        "sell" => {
+            let rest = after_verb(&plan);
+            subject = ctx.provider.as_ref().map(|p| Ref::new("provider", p, None));
+            inverse = Some(Inverse { label: "Undo (Withdraw)".into(), act: "withdraw_offer".into(), args: json!({ "player": me }), charge: None, until_block: None });
+            (format!("Offering {rest}"), format!("offered {rest}"))
+        }
+        "withdraw_offer" => {
+            let rest = plan.trim_start_matches("Withdraw offer").trim_start_matches(" · ").to_string();
+            subject = ctx.provider.as_ref().map(|p| Ref::new("provider", p, None));
+            (format!("Withdrew offer · {rest}"), format!("withdrew offer · {rest}"))
+        }
+        "rent" => {
+            // Follow-up: the end as a clock time (`600 blocks to 08:13`), at the app's seconds per block.
+            let blocks = f(args, &["duration_blocks", "duration"]).unwrap_or(0.0).round() as u64;
+            let ends_ms = now_millis() + blocks as f64 * crate::mcp::energy_card::BLOCK_SECS * 1000.0;
+            let rest = rent_until(&after_verb(&plan), blocks, &local_hhmm(ends_ms));
+            let into = pv.pointer("/effect").and_then(|e| e.as_array()).and_then(|a| a.iter().find(|r| r["label"] == "Lands on")).and_then(|r| r["value"].as_str()).and_then(|v| v.split(" · ").next()).unwrap_or("").to_string();
+            let tail = if into.is_empty() { String::new() } else { format!(" · into {into}") };
+            subject = Some(Ref::new("provider", &s(args, &["provider", "provider_id"]), None));
+            (format!("Rented {rest}{tail}"), format!("rented {rest}{tail}"))
+        }
+        "infuse" => {
+            let rest = after_verb(&plan).replace(" → ", " · ");
+            (format!("Infused {rest}"), format!("infused {rest}"))
+        }
+        "feed" => {
+            let target = s(args, &["substation", "substation_id"]);
+            let words = pv.get("result_words").and_then(|w| w.as_str()).map(String::from).unwrap_or_else(|| after_verb(&plan));
+            subject = Some(Ref::new("substation", &target, None));
+            let ids: Vec<String> = ctx.alloc.values().cloned().collect();
+            if !ids.is_empty() {
+                more = Some(json!({ "hold_inverse": { "label": "Revoke allocation", "act": "revoke_allocation", "args": { "allocation_ids": ids } } }));
+            }
+            (format!("Fed {words}"), format!("fed {words}"))
+        }
+        "approve" => {
+            let rest = after_verb(&plan).replacen(" · ", " on ", 1);
+            let players: Vec<String> = args.get("requests").or_else(|| args.get("player_ids")).and_then(|v| v.as_array()).map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
+            refs = players.iter().map(|p| Ref::new("player", p, Some(feed::name_of(p)))).collect();
+            let sub = s(args, &["substation", "substation_id"]);
+            if !sub.is_empty() {
+                subject = Some(Ref::new("substation", &sub, None));
+            }
+            more = Some(json!({ "hold_inverses": players.iter().map(|p| json!({ "label": format!("Remove from guild · {}", feed::name_of(p)), "act": "guild_kick", "args": { "player": p } })).collect::<Vec<_>>() }));
+            (format!("Approved {rest}"), format!("approved {rest}"))
+        }
+        "send" => {
+            let rest = after_verb(&plan).replacen(" · ", " to ", 1);
+            refs = args.get("to").and_then(|v| v.as_array()).map(|a| a.iter().map(|r| s(r, &["player", "to"])).filter(|p| !p.is_empty()).map(|p| Ref::new("player", &p, Some(feed::name_of(&p)))).collect()).unwrap_or_default();
+            (format!("Sent {rest}"), format!("sent {rest}"))
+        }
+        "revoke_allocation" => ("Revoked allocation".into(), "revoked allocation".into()),
+        "guild_kick" => {
+            let p = s(args, &["player"]);
+            refs = vec![Ref::new("player", &p, Some(feed::name_of(&p)))];
+            (format!("Removed {} from guild", feed::name_of(&p)), format!("removed {} from guild", feed::name_of(&p)))
+        }
+        _ => (plan.clone(), plan.to_lowercase()),
+    };
+    let mut line = FeedLine::new(feed::acting_actor(), words);
+    line.block = Some(block);
+    line.subject = subject;
+    line.refs = refs;
+    line.inverse = inverse;
+    line.more = more;
+    (result, line)
+}
+
+// ── Commands ─────────────────────────────────────────────────────────────────
+
+/// Sign a Ticket act: `{act, args}` as `mcp_ticket_preview` took them.
+/// Progress arrives as `ticket-progress` (`Sell · 2 of 4 signed · block N`).
+#[tauri::command(rename_all = "snake_case")]
+pub async fn mcp_ticket_sign(app: tauri::AppHandle, window: tauri::WebviewWindow, act: String, args: Option<Value>) -> Result<Value, String> {
+    crate::mcp::tools::board_pages::require_trusted(&window)?;
+    let act = act.trim().to_string();
+    // Phase 5 (P5-R): Raid, bulk Raid, Posture, Call off sign in `war`.
+    if crate::mcp::war::handles(&act) {
+        let args = args.unwrap_or(Value::Null);
+        let label = window.label().to_string();
+        return feed::as_window(&label, crate::mcp::war::sign(&app, &act, &args)).await;
+    }
+    if !handles(&act) {
+        return Err(format!("'{act}' signs through its own command (one of: {})", ACTS.join(", ")));
+    }
+    let args = args.unwrap_or(Value::Null);
+    let label = window.label().to_string();
+    feed::as_window(&label, sign(&app, &act, &args)).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn kinds(steps: &[Step]) -> Vec<(&'static str, bool)> {
+        steps.iter().map(|s| (s.op.msg(), s.done)).collect()
+    }
+
+    fn fresh() -> SellFacts {
+        SellFacts { pid: "1-195".into(), guild: "0-1".into(), ..Default::default() }
+    }
+
+    #[test]
+    fn an_open_sale_signs_allocate_substation_provider() {
+        let st = sell_steps(&fresh(), 1_000_000, Access::Open, 1, 16_302);
+        assert_eq!(signs_words(&st), "allocate 1 · substation 1 · provider 1 · 3 signatures");
+        match &st[2].op {
+            Op::ProviderCreate { access, rate, cap_min, .. } => {
+                assert_eq!(*access, Access::Open);
+                assert_eq!(access.wire(), "openMarket");
+                assert_eq!((*rate, *cap_min), (1, 1_000_000));
+            }
+            o => panic!("{o:?}"),
+        }
+        let pv = Preview { steps: st, sequential: true, ..Default::default() }.to_json("sell", 2_591_348);
+        assert_eq!(pv["signs_words"], "allocate 1 · substation 1 · provider 1 · 3 signatures · 3 blocks");
+        assert_eq!(pv["blocks"], 3);
+        assert_eq!(pv["signs"], json!([{ "msg": "allocate", "count": 1 }, { "msg": "substation", "count": 1 }, { "msg": "provider", "count": 1 }]));
+    }
+
+    #[test]
+    fn a_guild_sale_adds_guild_access_at_any_rank() {
+        let st = sell_steps(&fresh(), 1_000_000, Access::Guild, 1, 16_302);
+        assert_eq!(signs_words(&st), "allocate 1 · substation 1 · provider 1 · guild access 1 · 4 signatures");
+        assert!(matches!(&st[2].op, Op::ProviderCreate { access: Access::Guild, .. }));
+        assert_eq!(Access::Guild.wire(), "guildMarket");
+        let p = guild_access_payload("10-77", "0-1");
+        assert_eq!(p["rank"], "18446744073709551615");
+        assert_eq!(p["rank"].as_str().unwrap().parse::<u64>().unwrap(), u64::MAX);
+        assert_eq!(p["permission"], "262144", "provider-open is bit 18");
+        assert_eq!(p["objectId"], "10-77");
+        assert_eq!(p["guildId"], "0-1");
+        // A grant at the default entry rank (101) does not reach every member.
+        assert!(!rank_granted(&[(262_144, 101)]));
+        assert!(rank_granted(&[(262_144 | 512, u64::MAX)]));
+        assert!(!rank_granted(&[(512, u64::MAX)]));
+    }
+
+    #[test]
+    fn a_half_built_pipeline_resumes_from_its_missing_step() {
+        // Allocation signed, substation never appeared: resume at substation.
+        let mut f = fresh();
+        f.orphan_alloc = Some(("6-900".into(), 1_000_000));
+        let st = sell_steps(&f, 1_000_000, Access::Guild, 1, 16_302);
+        assert_eq!(kinds(&st), vec![("allocate", true), ("substation", false), ("provider", false), ("guild access", false)]);
+        assert_eq!(signs_words(&st), "substation 1 · provider 1 · guild access 1 · 3 signatures");
+        // Substation made, provider missing.
+        let mut f = fresh();
+        f.orphan_sub = Some("4-90".into());
+        let st = sell_steps(&f, 1_000_000, Access::Open, 1, 16_302);
+        assert_eq!(kinds(&st), vec![("allocate", true), ("substation", true), ("provider", false)]);
+        // Provider made, the guild grant never landed: only the grant is left.
+        let mut f = fresh();
+        f.provider = Some(ProviderFact { id: "10-77".into(), substation: "4-90".into(), access: Some(Access::Guild), rank_granted: false });
+        f.feeding = Some(("6-900".into(), 1_000_000));
+        let st = sell_steps(&f, 0, Access::Guild, 1, 16_302);
+        assert_eq!(signs_words(&st), "guild access 1 · 1 signature");
+        // An allocation left at another power is adopted at this sale's.
+        let mut f = fresh();
+        f.orphan_alloc = Some(("6-900".into(), 2_000_000));
+        let st = sell_steps(&f, 1_000_000, Access::Open, 1, 16_302);
+        assert_eq!(st[0].op, Op::AllocUpdate { source: "1-195".into(), id: "6-900".into(), mw: 1_000_000 });
+        assert!(!st[0].done);
+    }
+
+    #[test]
+    fn a_later_sale_grows_the_allocation_and_a_changed_access_adds_access() {
+        let mut f = fresh();
+        f.provider = Some(ProviderFact { id: "10-77".into(), substation: "4-90".into(), access: Some(Access::Open), rank_granted: false });
+        f.feeding = Some(("6-900".into(), 1_000_000));
+        let st = sell_steps(&f, 1_000_000, Access::Open, 1, 16_302);
+        assert_eq!(signs_words(&st), "allocate 1 · 1 signature");
+        assert_eq!(st[0].op, Op::AllocUpdate { source: "1-195".into(), id: "6-900".into(), mw: 2_000_000 });
+        let st = sell_steps(&f, 1_000_000, Access::Guild, 1, 16_302);
+        assert_eq!(signs_words(&st), "allocate 1 · access 1 · guild access 1 · 3 signatures");
+        // After a Withdraw the provider stays; the next sale makes and connects.
+        f.feeding = None;
+        let st = sell_steps(&f, 1_000_000, Access::Open, 1, 16_302);
+        assert_eq!(signs_words(&st), "allocate 1 · connect 1 · 2 signatures");
+        assert_eq!(st[1].op, Op::AllocConnect { source: "1-195".into(), dest: Some("4-90".into()) });
+    }
+
+    #[test]
+    fn withdraw_deletes_the_allocation_only_while_nobody_rents() {
+        let mut f = fresh();
+        assert_eq!(withdraw_steps(&f, 100).unwrap_err(), "nothing on offer");
+        f.provider = Some(ProviderFact { id: "10-77".into(), substation: "4-90".into(), access: Some(Access::Open), rank_granted: false });
+        f.feeding = Some(("6-900".into(), 1_000_000));
+        let st = withdraw_steps(&f, 100).unwrap();
+        assert_eq!(signs_words(&st), "allocation delete 1 · 1 signature");
+        assert_eq!(st[0].op, Op::AllocDelete { id: "6-900".into() });
+        f.agreements = vec![("11-82".into(), 2_591_949)];
+        assert_eq!(withdraw_steps(&f, 2_591_349).unwrap_err(), "rented by 1 buyer · until block 2,591,949");
+        assert!(withdraw_steps(&f, 2_591_950).is_ok(), "an ended agreement no longer holds it");
+    }
+
+    #[test]
+    fn feed_orders_infuse_first_then_allocate_connect_per_source() {
+        let dock = FeedSource { from: "4-9".into(), kind: SourceKind::Substation, mw: 8_000_000, existing: None, stake_ualpha: 0 };
+        let births = FeedBirths { player: "1-195".into(), address: "structs1v".into(), reactor: "3-14".into(), ualpha: 86_000_000, mw: 82_560_000, existing: None };
+        let st = feed_steps("4-7", &[dock.clone()], Some(&births));
+        assert_eq!(signs_words(&st), "infuse 1 · allocate 2 · connect 2 · 5 signatures");
+        assert_eq!(
+            st.iter().map(|s| s.op.clone()).collect::<Vec<_>>(),
+            vec![
+                Op::Infuse { address: "structs1v".into(), reactor: "3-14".into(), ualpha: 86_000_000 },
+                Op::AllocCreate { source: "4-9".into(), mw: 8_000_000 },
+                Op::AllocConnect { source: "4-9".into(), dest: Some("4-7".into()) },
+                Op::AllocCreate { source: "1-195".into(), mw: 82_560_000 },
+                Op::AllocConnect { source: "1-195".into(), dest: Some("4-7".into()) },
+            ]
+        );
+        // Dark only: one pair.
+        let st = feed_steps("4-7", &[dock.clone()], None);
+        assert_eq!(signs_words(&st), "allocate 1 · connect 1 · 2 signatures");
+        // A source already feeding the target grows its allocation: no connect.
+        let grown = FeedSource { existing: Some(("6-50".into(), 2_000_000)), ..dock };
+        let st = feed_steps("4-7", &[grown], None);
+        assert_eq!(st, vec![todo(Op::AllocUpdate { source: "4-9".into(), id: "6-50".into(), mw: 10_000_000 })]);
+        // The treasury stakes before it allocates.
+        let t = FeedSource { from: "0-1".into(), kind: SourceKind::Guild, mw: 8_640_000, existing: None, stake_ualpha: 9_000_000 };
+        assert_eq!(signs_words(&feed_steps("4-7", &[t], None)), "infuse 1 · allocate 1 · connect 1 · 3 signatures");
+    }
+
+    #[test]
+    fn feed_sizing_matches_the_north_ring_fixture() {
+        // North Ring now: 40 kW in, 24 connections, cap 2.5 kW → share 1.5.
+        let nr = SubFacts { id: "4-7".into(), name: "North Ring".into(), capacity: 40e6, load: 0.0, connections: 24, cap: 2.5e6, needs: vec![("1-208".into(), 1.8e6), ("1-195".into(), 1.5e6)] };
+        assert_eq!(nr.share(), 1.5e6);
+        assert_eq!(nr.dark().len(), 1);
+        assert_eq!(nr.need_share(), 1.8e6);
+        let dark = dark_mw(&nr, 1.8e6);
+        assert_eq!(dark, 8e6, "0.3 × 24 ÷ 0.9 = 8 kW");
+        let births = births_mw(&nr, 40e6 + dark, 41, 1.8e6);
+        assert_eq!(births, 82e6, "1.8 × 65 ÷ 0.9 − 48 = 82 kW");
+        let a = alpha_for(births, 0.04);
+        assert_eq!(a, 86_000_000, "⌈82 ÷ 0.96⌉ = 86 α");
+        assert_eq!(crate::mcp::tools::infusions::capacity_gain_mw(a as f64, 0.04), 82_560_000.0);
+        let fed = 8e6 + 82.56e6;
+        assert_eq!(nr.share_with(fed, 0.0, 0), 2.5e6, "lifted to the cap");
+        assert_eq!(room_after(&nr, fed, 1.8e6), 41, "⌊117.5 ÷ 1.8⌋ − 24 = 41");
+        assert_eq!(room_after(&nr, 0.0, 1.8e6), -4);
+        // Dockside sends 8 kW and keeps 2.0 kW for its 14.
+        let dock = SubFacts { id: "4-9".into(), capacity: 40e6, connections: 14, cap: 2.5e6, ..Default::default() };
+        assert_eq!(dock.share(), 2.5e6);
+        assert!((dock.share_with(0.0, 8e6, 0) - 2.0e6).abs() < 1.0);
+        // The treasury's dark line: ⌈8 ÷ 0.96⌉ = 9 α.
+        assert_eq!(alpha_for(8e6, 0.04), 9_000_000);
+    }
+
+    #[test]
+    fn feed_plan_and_result_read_as_the_tickets_draw_them() {
+        let dark = vec![(8e6, "Dockside".to_string(), false)];
+        let (plan, result) = feed_words("North Ring", "North Ring · 4-7", 8e6, &dark, None);
+        assert_eq!(plan, "Feed North Ring +8 kW · from Dockside");
+        assert_eq!(result, "North Ring · 4-7 +8 kW · from Dockside");
+        let (plan, result) = feed_words("North Ring", "North Ring · 4-7", 90.56e6, &dark, Some((86e6, "you".into())));
+        assert_eq!(plan, "Feed North Ring +90.6 kW · 8 kW Dockside · 86 α from you");
+        assert_eq!(result, "North Ring · 4-7 +90.6 kW · 8 kW from Dockside · infused 86 α from you");
+        // A rental's slice reads to two places (§8c Rent branch).
+        assert_eq!(kw_pair(1.5e6, 1.5e6 + 0.9e6 / 24.0), ("1.5".to_string(), "1.54 kW".to_string()));
+        assert_eq!(kw_pair(1.5e6, 1.8e6), ("1.5".to_string(), "1.8 kW".to_string()));
+    }
+
+    #[test]
+    fn an_unsized_feed_proposes_the_first_source_that_carries_it() {
+        let opts = vec![
+            json!({ "from": "4-9", "carries": true }),
+            json!({ "from": "4-12", "carries": false }),
+            json!({ "from": "0-1", "right": "treasury" }),
+        ];
+        let p = proposal(&opts, 8e6, "1-195", Some(86_000_000));
+        assert_eq!(p["sources"], json!([{ "from": "4-9", "kw": 8.0 }]));
+        assert_eq!(p["births"], json!({ "player": "1-195", "alpha": 86.0 }));
+        let p = proposal(&opts[1..], 8e6, "1-195", None);
+        assert_eq!(p["sources"][0]["from"], "0-1", "nobody carries it: the treasury");
+        assert!(p.get("births").is_none());
+        assert_eq!(proposal(&[], 8e6, "1-195", None)["sources"][0]["from"], "1-195", "else you");
+        assert_eq!(proposal(&opts, 0.0, "1-195", None)["sources"], json!([]));
+    }
+
+    #[test]
+    fn a_generator_infusion_adds_fuel_times_its_rate() {
+        // Follow-up: 1.5 α into a rate-2 generator (Field Generator, 2 kW per α) is +3 kW.
+        assert_eq!(generator_gain_mw(1_500_000, 2), 3_000_000.0);
+        assert_eq!(generator_gain_mw(0, 2), 0.0);
+    }
+
+    #[test]
+    fn a_rent_result_says_when_it_ends() {
+        // Follow-up: the UI no longer computes `to 08:13`.
+        assert_eq!(rent_until("1.0 kW · Ridgeline · 10-4 · 600 blocks · 600 α", 600, "08:13"), "1.0 kW · Ridgeline · 10-4 · 600 blocks to 08:13 · 600 α");
+        assert_eq!(rent_until("1.0 kW · 1,200 blocks · 1,200 α", 1200, "09:00"), "1.0 kW · 1,200 blocks to 09:00 · 1,200 α");
+        assert_eq!(rent_until("1.0 kW · 600 blocks", 600, ""), "1.0 kW · 600 blocks");
+    }
+
+    #[test]
+    fn approve_is_one_message_per_member_carrying_the_substation() {
+        let st = approve_steps(&["1-3402".into(), "1-3419".into(), "1-3402".into()], "4-9", None);
+        assert_eq!(signs_words(&st), "approve 2 · 2 signatures");
+        assert_eq!(st[1].op, Op::Approve { player: "1-3419".into(), substation: "4-9".into() });
+        assert_eq!(signs_words(&approve_steps(&["1-3402".into()], "4-9", None)), "approve 1 · 1 signature");
+        // Follow-up: a rank signs after every approve, one a member.
+        let ranked = approve_steps(&["1-3402".into(), "1-3419".into()], "4-9", Some(5));
+        assert_eq!(signs_words(&ranked), "approve 2 · rank 2 · 4 signatures");
+        assert_eq!(ranked[3].op, Op::SetRank { player: "1-3419".into(), rank: 5 });
+        assert_eq!(rank_arg(&json!({ "rank": 5 })), Ok(Some(5)));
+        assert_eq!(rank_arg(&json!({})), Ok(None));
+        assert!(rank_arg(&json!({ "rank": 0 })).is_err());
+    }
+
+    #[test]
+    fn send_many_is_one_step_and_one_signature() {
+        let rows = vec![("1-529".into(), 24_000_000), ("1-874".into(), 12_000_000), ("1-640".into(), 6_000_000), ("1-9".into(), 0)];
+        let st = send_steps(None, &rows);
+        assert_eq!(st.len(), 1, "one transaction carries every recipient");
+        assert_eq!(signs_words(&st), "send to 3 · 1 signature");
+        assert_eq!(signs(&st), vec![("send", 1)]);
+        assert_eq!(
+            st[0].op,
+            Op::SendMany { from: None, to: vec![("1-529".into(), 24_000_000), ("1-874".into(), 12_000_000), ("1-640".into(), 6_000_000)] }
+        );
+        let pv = Preview { plan: "Send 42 α · Quell, Ilse, Pike".into(), key: "cmd-enter", steps: st, ..Default::default() }.to_json("send", 9);
+        assert_eq!(pv["signatures"], 1);
+        assert_eq!(pv["signs_words"], "send to 3 · 1 signature");
+        assert_eq!(pv["steps"].as_array().unwrap().len(), 1);
+        assert_eq!(names_words(&["Quell".into(), "Ilse".into(), "Pike".into()]), "Quell, Ilse, Pike");
+        assert_eq!(names_words(&["A".into(), "B".into(), "C".into(), "D".into(), "E".into()]), "A, B + 3");
+    }
+
+    /// More recipients than one transaction carries: refused before any read.
+    #[tokio::test]
+    async fn send_to_more_than_the_chain_carries_is_refused_up_front() {
+        let to: Vec<Value> = (0..=SEND_MAX_TO).map(|i| json!({ "player": format!("1-{}", 9000 + i), "alpha": 1 })).collect();
+        let pv = preview_send(&json!({ "to": to })).await.unwrap();
+        let (words, code) = pv.refusal.clone().unwrap();
+        assert_eq!(code, "too_many");
+        assert_eq!(words, format!("Send not sent · {} players, {SEND_MAX_TO} at most", SEND_MAX_TO + 1));
+        assert!(pv.effect.is_empty(), "nothing was read for a refused Send");
+    }
+
+    #[test]
+    fn send_to_one_is_the_one_vault_send_it_always_was() {
+        let st = send_steps(Some("1-7"), &[("1-529".into(), 5_000_000), ("1-9".into(), 0)]);
+        assert_eq!(st, vec![todo(Op::Send { from: Some("1-7".into()), to: "1-529".into(), ualpha: 5_000_000 })]);
+        assert_eq!(signs_words(&st), "send 1 · 1 signature");
+        assert!(send_steps(None, &[("1-9".into(), 0)]).is_empty());
+    }
+
+    #[test]
+    fn each_row_signs_the_message_the_one_recipient_send_signs() {
+        let player = json!({ "ok": true, "problems": [], "denom": "ualpha", "to": "1-529", "to_owner_id": "1-529",
+            "from": { "player_id": "1-7", "vault_address": "structs1vault" } });
+        let (t, p) = send_msg_of(&player, 24_000_000).unwrap();
+        assert_eq!(t, "/structs.structs.MsgVaultSend");
+        assert_eq!(p, json!({ "ownerId": "1-7", "recipientOwnerId": "1-529", "amount": [{ "denom": "ualpha", "amount": "24000000" }] }));
+        let outside = json!({ "ok": true, "problems": [], "denom": "ualpha", "to": "structs18el2mdgsjwvzezu5cjsyuyx0uru4zrm2ax6xzv", "to_owner_id": null,
+            "from": { "player_id": "1-7", "vault_address": "structs15yk64u7zc9g9k2yr2wmzeva5qgwxps6yznqgfk" } });
+        let (t, p) = send_msg_of(&outside, 1_000_000).unwrap();
+        assert_eq!(t, "/structs.structs.MsgPlayerSend");
+        assert_eq!(p["fromAddress"], "structs15yk64u7zc9g9k2yr2wmzeva5qgwxps6yznqgfk");
+        assert_eq!(p["toAddress"], "structs18el2mdgsjwvzezu5cjsyuyx0uru4zrm2ax6xzv");
+        assert_eq!(p["amount"][0]["amount"], "1000000");
+        // No vault read: a refusal, never a send from somewhere else.
+        let mut novault = outside.clone();
+        novault["from"]["vault_address"] = Value::Null;
+        assert!(send_msg_of(&novault, 1).unwrap_err().starts_with("refused: "));
+        let bad = json!({ "ok": false, "problems": ["recipient 1-99999999 could not be confirmed on chain: not found"] });
+        let e = send_msg_of(&bad, 1).unwrap_err();
+        assert!(e.starts_with("refused: recipient 1-99999999"), "{e}");
+    }
+
+    #[test]
+    fn rent_prices_whole_alpha_per_kw_block() {
+        assert_eq!(rent_cost(1_000_000, 600, 1), 600_000_000.0);
+        assert_eq!(alpha(rent_cost(1_000_000, 600, 1)), "600 α");
+        let t = ProviderTerms { owner: "1-1".into(), substation: "4-1".into(), denom: "ualpha".into(), rate: 1, access: Some(Access::Open), cap_min: 1_000_000, cap_max: 5_000_000, dur_min: 100, dur_max: 50_000 };
+        assert!(rent_refusal(&t, 1_000_000, 600).is_none());
+        assert_eq!(rent_refusal(&t, 500_000, 600).unwrap(), "1.0 kW at least");
+        assert_eq!(rent_refusal(&t, 1_000_000, 50).unwrap(), "100 blocks at least");
+        let st = vec![todo(Op::Rent { provider: "10-4".into(), mw: 1_000_000, blocks: 600 }), todo(Op::RentConnect)];
+        assert_eq!(signs_words(&st), "rent 1 · connect 1 · 2 signatures");
+    }
+
+    #[test]
+    fn words_follow_the_fixtures() {
+        assert_eq!(alpha(4_778_500_000.0), "4,778.5 α");
+        assert_eq!(alpha(86_000_000.0), "86 α");
+        assert_eq!(alpha(1_500_000.0), "1.5 α");
+        assert_eq!(alpha(14_644_000_000.0), "14,644 α");
+        assert_eq!(kw(1_440_000.0), "1.4 kW");
+        assert_eq!(kw(0.0), "0.0 kW");
+        // Infuse 1.5 α at 4% → +1.4 kW; 92% → 85% on the fixture.
+        let gain = crate::mcp::tools::infusions::capacity_gain_mw(1_500_000.0, 0.04);
+        assert_eq!(kw(gain), "1.4 kW");
+        let r = Reading { capacity: 16.9e6, load: 0.0, structs_load: 16.9e6, share: 1.5e6, ..Default::default() };
+        assert_eq!(pct(r.used()), "92%");
+        let after = r.shifted(1.4e6);
+        assert_eq!(pct(after.used()), "85%");
+        // Sell 1.0 kW after the Infuse: 85% → 90%, amber.
+        let row = used_row("Your power used", &after, &after.shifted(-1e6));
+        assert_eq!(row["value"], "85% → 90%");
+        assert_eq!(row["warn"], true);
+        assert!(used_row("x", &r, &after).get("warn").is_none());
+        assert_eq!(Access::parse("guild"), Some(Access::Guild));
+        assert_eq!(Access::parse(""), Some(Access::Open));
+        assert_eq!(Access::parse("closed"), None);
+    }
+
+    #[test]
+    fn provider_terms_take_a_day_at_least() {
+        let per_day = (86400.0 / crate::mcp::energy_card::BLOCK_SECS).round() as u64;
+        let (cmin, cmax, dmin, dmax) = terms(1_000_000, 3 * per_day);
+        assert_eq!((cmin, cmax), (1_000_000, 1_000_000));
+        assert_eq!((dmin, dmax), (per_day, 3 * per_day));
+        let (_, _, dmin, dmax) = terms(2_000_000, 10);
+        assert_eq!((dmin, dmax), (per_day, per_day), "never under a day");
+    }
+}

@@ -316,7 +316,7 @@ pub static BUILTIN: LazyLock<Vec<Profile>> = LazyLock::new(|| {
     vec![
         Profile {
             id: "bait".into(),
-            label: "Bait — mines and holds ore as a lure".into(),
+            label: "Decoy — mines and holds ore as a lure".into(), // P5-R: Bait → Decoy (id keeps `bait`)
             schema: SCHEMA,
             capabilities: Capabilities {
                 raids: false,
@@ -822,7 +822,7 @@ pub fn find(id: &str) -> Profile {
         .cloned()
         .unwrap_or_else(|| Profile {
             id: "bait".into(),
-            label: "Bait".into(),
+            label: "Decoy".into(),
             schema: SCHEMA,
             capabilities: Capabilities::default(),
             loadout: Vec::new(),

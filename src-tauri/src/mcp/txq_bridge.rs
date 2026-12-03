@@ -80,6 +80,19 @@ pub async fn call(
     }
 }
 
+/// Writes waiting in the game window's own signing queue (action +
+/// immediate lanes), or `None` when the window does not answer within a
+/// second (signed out, or busy): the status strip's `SIGNING n queued`.
+pub async fn queued_len(app_handle: &tauri::AppHandle) -> Option<usize> {
+    let snap = call(app_handle, "snapshot", serde_json::json!({}), 1).await.ok()?;
+    Some(lane_len(&snap))
+}
+
+/// Pure: queued items in a façade snapshot.
+pub fn lane_len(snap: &Value) -> usize {
+    ["action_queue", "immediate_queue"].iter().map(|k| snap.get(*k).and_then(|v| v.as_array()).map_or(0, |a| a.len())).sum()
+}
+
 async fn cleanup(req_id: &str) {
     INFLIGHT.lock().await.remove(req_id);
 }
@@ -98,4 +111,14 @@ pub async fn txq_response(response: TxqResponse) -> Result<(), String> {
         eprintln!("[Structs TXQ] no inflight request for {}", response.req_id);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_queue_length_counts_both_lanes() {
+        let snap = serde_json::json!({"action_queue": [{}, {}], "immediate_queue": [{}], "in_flight": {}});
+        assert_eq!(super::lane_len(&snap), 3);
+        assert_eq!(super::lane_len(&serde_json::json!({})), 0);
+    }
 }

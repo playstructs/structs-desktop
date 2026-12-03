@@ -104,8 +104,10 @@ pub fn set_gpu_difficulty(to: u64, because: impl Into<String>) {
 // caller comes through here so there is one place to read, one to change.
 
 /// Wait for a signing slot. Held for the whole attempt; dropping releases it.
-pub async fn acquire_tx(context: &str) -> crate::mcp::tx_gate::Permit {
-    crate::mcp::tx_gate::acquire(context).await
+/// The message that waits is named, so a hold can say what it dropped
+/// (`mcp_orders_hold` → `dropped`).
+pub async fn acquire_tx_for(context: &str, action: &str, payload: &serde_json::Value) -> crate::mcp::tx_gate::Permit {
+    crate::mcp::tx_gate::acquire_for(context, Some((action.to_string(), payload.clone()))).await
 }
 
 /// Wait for a grinder slot, easiest difficulty first. `None` if cancelled

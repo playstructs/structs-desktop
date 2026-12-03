@@ -1307,7 +1307,7 @@
         });
         // Enabled, running on time, and still unable to act (telemetry::blocked).
         (h.loops_blocked || []).forEach(function (b) {
-          notes.appendChild(stateBlock('warning', (b.loop || 'loop') + ' blocked — ' + (b.reason || '?')));
+          notes.appendChild(stateBlock('warning', (b.loop || 'loop') + ' blocked by ' + (b.reason || '?')));
         });
         if (notes.childNodes.length) body.appendChild(card('LOOPS', notes));
       });

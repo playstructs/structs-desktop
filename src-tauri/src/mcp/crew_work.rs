@@ -274,6 +274,22 @@ pub struct CrewWorkConfig {
     /// best rate leading. Off, and every ripe task is just a task.
     #[serde(default = "yes")]
     pub prefer_paying: bool,
+    /// Follow-up: the Cluster work cap, a percent of this machine's hashing
+    /// slots (`hasher::max_concurrent`) crew work may hold, and never more
+    /// than `max_slots`. 100 (the default) is the budget as it was.
+    #[serde(default = "default_cap_pct")]
+    pub cap_pct: u8,
+}
+
+fn default_cap_pct() -> u8 {
+    100
+}
+
+/// Follow-up: the crew-work slot budget under the cap: ⌈cap% × the machine's
+/// slots⌉, at most `max_slots`. Pure.
+pub fn crew_budget(max_slots: usize, cap_pct: u8, machine_slots: u64) -> usize {
+    let by_cap = (machine_slots * cap_pct.min(100) as u64).div_ceil(100);
+    max_slots.min(by_cap as usize)
 }
 
 fn yes() -> bool {
@@ -304,6 +320,7 @@ impl Default for CrewWorkConfig {
             dry_run: false,
             bus: default_bus(),
             prefer_paying: true,
+            cap_pct: default_cap_pct(),
         }
     }
 }
@@ -523,7 +540,9 @@ async fn run(app_handle: &tauri::AppHandle, cfg: &CrewWorkConfig) -> Result<(), 
      * admits the easiest RIPE task first (`hasher::pool::pop_ripest`), so a
      * crew task competes on equal terms instead of jumping a queue.
      */
-    let free = cfg.max_slots.saturating_sub(crate::hasher::crew_hash_count() as usize);
+    // Follow-up: the Cluster work cap bounds the budget (crew_budget).
+    let budget = crew_budget(cfg.max_slots, cfg.cap_pct, crate::hasher::max_concurrent());
+    let free = budget.saturating_sub(crate::hasher::crew_hash_count() as usize);
     if free == 0 {
         return Ok(());
     }
@@ -1209,6 +1228,18 @@ mod tests {
         assert_eq!(old.bus, crate::matrix::DEFAULT_WORK_BUS);
         let off: CrewWorkConfig = serde_json::from_str(r#"{"bus":""}"#).unwrap();
         assert!(off.bus.is_empty());
+    }
+
+    #[test]
+    fn the_cluster_work_cap_bounds_the_crew_budget() {
+        // Follow-up: cap% of the machine's slots, rounded up, never above max_slots.
+        assert_eq!(crew_budget(4, 100, 10), 4, "100% is the budget as it was");
+        assert_eq!(crew_budget(4, 17, 10), 2);
+        assert_eq!(crew_budget(4, 25, 4), 1);
+        assert_eq!(crew_budget(4, 0, 10), 0);
+        assert_eq!(crew_budget(4, 250, 2), 2, "over 100 reads 100");
+        let old: CrewWorkConfig = serde_json::from_str(r#"{"enabled":true}"#).unwrap();
+        assert_eq!(old.cap_pct, 100, "a config written before the cap keeps its budget");
     }
 
     #[test]

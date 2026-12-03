@@ -123,7 +123,7 @@ unless the defender has a repair network, so re-check before a second attempt.
 - `structs_sequence {steps:[…], abort_if:{cmd_hp_below, stop_if_offline}}`:
   a guarded chain paced to charge.
 - `structs_doctrine {command:"lists", list_action:"show", kind:"grudge"}`:
-  grudges, priority guilds, allies, protected.
+  Rivals (list `grudge`), priority guilds, allies, Protected.
 
 ## Error messages that mislead
 

@@ -1866,6 +1866,11 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
           case 'derive': data = await vp.deriveAccount(args.index); break;
           case 'signup': data = await vp.signup(args.index, args.name, args.guild_id); break;
           case 'sign':   data = await vp.signAndBroadcast(args.index, args.type_url, args.payload, args.mode); break;
+          // Several msgs in ONE tx ([{type_url, payload}]); a façade without it refuses.
+          case 'sign_many':
+            if (typeof vp.signAndBroadcastMany !== 'function') { respond(false, {}, 'virtual-players façade cannot sign several messages in one transaction (patch not built)'); return; }
+            data = await vp.signAndBroadcastMany(args.index, args.msgs, args.mode);
+            break;
           case 'list':   data = vp.list(); break;
           case 'render_map': data = await vp.renderMapPng(args.planet_id, args.player_id); break;
           case 'render_map_frames': data = await vp.renderMapFrames(args.planet_id, args.player_id, args.count, args.interval_ms); break;
@@ -2515,7 +2520,7 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
       // `scripts/harness-tests/sui.test.mjs` knows about this exception by
       // name, so the font audit stays strict everywhere else.
       html += '<div style="display:flex; justify-content:flex-end; padding:2px 4px 0 0;">'
-        + '<span id="debug-teamops" title="Team Ops" '
+        + '<span id="debug-teamops" title="Command" '
         + 'style="font-family: Georgia, \'Times New Roman\', \'DejaVu Serif\', serif;'
         + ' font-size:15px; line-height:1; cursor:pointer; user-select:none;'
         + ' color:var(--text-hint); opacity:.45;'
@@ -2695,7 +2700,7 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
             window.__TAURI__.core.invoke('open_board_window').catch(function(e) {
               // Say so in place rather than failing silently — there is no
               // other affordance here to retry from.
-              teamOpsEl.title = 'Could not open Team Ops: ' + e;
+              teamOpsEl.title = 'Could not open Command: ' + e;
               teamOpsEl.style.color = 'var(--text-enemy-primary)';
             });
           });
@@ -2758,7 +2763,7 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
                 }
               }, null, 2) + '\n' +
               '\n' +
-              'Once connected, open the Team Ops dashboard right away by calling ' +
+              'Once connected, open the Command window right away by calling ' +
               '`structs_board {open:true}` so I can watch my fleet, power, and work live. ' +
               'Then run the `getting_started` prompt from the structs-game ' +
               'server and guide me through my first session. If I already have an ' +
@@ -2801,7 +2806,7 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
           // height as work started and stopped.
           html += '<div id="debug-engine-busy">'
             + rowHtml('Hashrate', '', 'debug-engine-hps')
-            + rowHtml('Detail', '<span class="sui-text-hint">per-task view: Team Ops \u2192 Work</span>')
+            + rowHtml('Detail', '<span class="sui-text-hint">per-task view: Command \u2192 Cluster</span>')
             + '</div>';
           html += '<div id="debug-engine-idle">' + row('Queue', 'No active tasks') + '</div>';
           engineEl.innerHTML = html;
@@ -4238,6 +4243,10 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
        * primary row names. Both were refused here, so the word parsed, the
        * row appeared, and Enter did nothing. */
       mcp_raid_view_open: 1, mcp_roster: 1, simulator_open: 1,
+      /* `Starfighter 3 on 2-8812`: a struct named by its ordinal is the chain's
+       * slot + 1 at that place, so the subject reads the place's spectator
+       * snapshot once — the read the planet card and the map already make. */
+      mcp_raid_state: 1,
     };
 
     var host = null, frame = null, open = false, ready = false;
@@ -4301,7 +4310,7 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
     function warm() {
       if (host) return;
       var idle = window.requestIdleCallback || function (fn) { return setTimeout(fn, 1000); };
-      idle(function () { ensure(); }, { timeout: 15000 });
+      idle(function () { ensure(); probe(); }, { timeout: 15000 });   // P2-T: and ask whether ⌘K has its own window
     }
     function scheduleWarm() { setTimeout(warm, WARM_AFTER_MS); }
     if (document.readyState === 'complete') scheduleWarm();
@@ -4310,12 +4319,48 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
     /* Capture phase. The webapp binds its own keys on document and window, and
      * a palette that only opens when the game happens not to want ⌘K is a
      * palette you cannot rely on. */
+    /* P2-T · ⌘K's own window. Signing from ⌘K needs a TRUSTED window, which
+     * this frame (it shares the game window's label) can never be. So ⌘K asks
+     * Rust for the `palette` overlay window (P2-R: `mcp_palette_overlay`,
+     * callable from `main`), which floats over the game, loads the same
+     * palette page and may sign; Esc there puts it away. Until that command
+     * exists (an older build), the frame below is ⌘K, exactly as before.
+     * Whether it exists is asked once, quietly, with `{open:false}` (putting
+     * away a window that is not out is harmless): at the same idle moment the
+     * frame is warmed, or on the first ⌘K. Until the answer is in, ⌘K is the
+     * frame, so the key never waits on a round trip. */
+    var overlay = 'unknown';   // 'unknown' | 'asking' | 'yes' | 'no'
+    function ask(cmd, args) {
+      try { return Promise.resolve(TAURI.core.invoke(cmd, args)); } catch (err) { return Promise.reject(err); }
+    }
+    // The overlay command is callable from the game window (`main`) only.
+    function inMain() {
+      try {
+        var W = TAURI.window;
+        var me = W && (W.getCurrentWindow ? W.getCurrentWindow() : (W.getCurrent ? W.getCurrent() : null));
+        return !!me && me.label === 'main';
+      } catch (e) { return false; }
+    }
+    function probe() {
+      if (overlay !== 'unknown' || !inMain()) return;
+      overlay = 'asking';
+      ask('mcp_palette_overlay', { open: false }).then(function () { overlay = 'yes'; }, function (err) {
+        overlay = /not found|unknown command|no such command/i.test(String((err && err.message) || err)) ? 'no' : 'unknown';
+      });
+    }
+    function summon() {
+      if (overlay !== 'yes' || open) { toggle(); probe(); return; }
+      ask('mcp_palette_overlay', { open: true }).then(function () {
+        if (window.StructsSound) window.StructsSound.cue(['ui.palette.open'], { palette: true });
+      }, function () { toggle(); });
+    }
+
     window.addEventListener('keydown', function (e) {
       if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
       if (String(e.key).toLowerCase() !== 'k') return;
       e.preventDefault();
       e.stopPropagation();
-      toggle();
+      summon();
     }, true);
 
     window.addEventListener('message', function (ev) {
@@ -4350,6 +4395,201 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
     });
   })();
 
+  // ── P4-P · HUD strip over the game ───────────────────────────────────────
+  //
+  // DESIGN §1 rule 1, §3a, §6; K0 parts 11 and 23. The only thing of ours over
+  // the game while Command is on (`structs.command_layer` = 1, the setting
+  // board.html keeps): three chips, REPLICANTS · POWER USED · CLUSTER, then the
+  // ⌘K keycap with the Needs-you count; while a raid on us is live a red
+  // `RAID ON US · ‹planet›` chip leads. A chip opens its appliance, the keycap
+  // opens ⌘K empty, the raid chip opens the Map's defender seat; F6 focuses the
+  // strip (F6 again gives the keyboard back to the game). Calm: a chip whose
+  // cause has cleared is plain with no state word; at Needs you 0 the keycap
+  // has no badge ("Command palette, nothing needs you").
+  //
+  // Drawn in its own shadow root that links command-kit.css (the kit's `.hud`
+  // parts), on <body>, never inside the webapp's containers. Reads are polled:
+  // the board family's events do not reach the game window.
+  //   window.StructsHUD.chips(model) → [{key, k, v, cls, label}]   pure
+  //   window.StructsHUD.state · paint() · read()
+  (function () {
+    var TAURI = window.__TAURI__;
+    if (!TAURI || !TAURI.core) return;
+    var on = false;
+    try { on = window.localStorage.getItem('structs.command_layer') === '1'; } catch (e) { on = false; }
+    if (!on) return;
+    window.__STRUCTS_HUD__ = true;        // the replicants panel below stands aside
+
+    var HOST_ID = 'structs-hud-strip';
+    var NB = ' ';
+    var S = { replicants: null, replicate: null, used: null, cluster: 'in sync', needs: 0, raid: null };
+    var host = null, nav = null;
+
+    function ask(cmd, args) {
+      try { return Promise.resolve(TAURI.core.invoke(cmd, args || {})); } catch (err) { return Promise.reject(err); }
+    }
+    function missing(err) { return /not found|unknown command|no such command|no fixture/i.test(String((err && err.message) || err)); }
+
+    /* The chips at this moment: a function of the state, nothing else (§3a one story). */
+    function chips(m) {
+      var out = [];
+      if (m.raid) out.push({ key: 'raid', k: 'Raid on us', v: String(m.raid), cls: 'them', label: 'Raid on us, ' + m.raid + ', open the defender seat' });
+      var rep = m.replicants == null ? '—' : Number(m.replicants).toLocaleString('en-US');
+      // P6-S: a chip's state shows only while its routing row (B14:3) has HUD on.
+      var hudOn = function (row) { var r = m.routes && m.routes[row]; return !r || !r.hud || r.hud.on !== false; };
+      var blocked = hudOn('order_blocked') && m.replicate && m.replicate.state === 'blocked' ? 'blocked by ' + String(m.replicate.blocked_by || 'power') : null;
+      out.push({ key: 'replicate', k: 'Replicants', v: blocked ? rep + ' · ' + blocked : rep, cls: blocked ? 'warn' : '',
+        label: blocked ? 'Replicants ' + rep + ', Replicate ' + blocked : null });
+      var used = m.used == null ? null : Math.round(Number(m.used));
+      out.push({ key: 'power', k: 'Power used', v: used == null ? '—' : used + '%', cls: used != null && used >= 90 && hudOn('power_used') ? 'warn' : '', label: null });
+      out.push({ key: 'cluster', k: 'Cluster', v: String(m.cluster || 'in sync'), cls: '', label: null });
+      return out;
+    }
+    function keycapLabel(n) {
+      n = Number(n) || 0;
+      return 'Command palette, ' + (n === 0 ? 'nothing needs you' : (n === 1 ? '1 needs you' : n + ' need you'));
+    }
+
+    function ensure() {
+      if (host && host.isConnected) return nav;
+      host = document.getElementById(HOST_ID);
+      if (!host) {
+        host = document.createElement('div');
+        host.id = HOST_ID;
+        host.setAttribute('style', ['position:fixed', 'top:0', 'left:50%', 'transform:translateX(-50%)', 'z-index:2147483000'].join(';'));
+        document.body.appendChild(host);
+      }
+      var root = host.shadowRoot || host.attachShadow({ mode: 'open' });
+      root.textContent = '';
+      var link = document.createElement('link');
+      link.rel = 'stylesheet';
+      link.href = 'command-kit.css';
+      root.appendChild(link);
+      var wrap = document.createElement('div');
+      wrap.className = 's hud-host';
+      root.appendChild(wrap);
+      nav = document.createElement('nav');
+      nav.className = 'hud';
+      nav.setAttribute('aria-label', 'Structs.app');
+      wrap.appendChild(nav);
+      return nav;
+    }
+
+    function chipEl(c) {
+      var a = document.createElement('a');
+      a.className = 'hud-chip' + (c.cls ? ' ' + c.cls : '');
+      a.href = 'javascript:void(0)';
+      a.setAttribute('data-chip', c.key);
+      if (c.label) a.setAttribute('aria-label', c.label);
+      var k = document.createElement('span'); k.className = 'k'; k.textContent = c.k;
+      var v = document.createElement('span'); v.className = 'v'; v.textContent = c.v;
+      a.appendChild(k); a.appendChild(v);
+      a.addEventListener('click', function (e) { e.preventDefault(); press(c.key); });
+      return a;
+    }
+    function paint() {
+      var n = ensure();
+      if (!n) return;
+      var had = n.getRootNode().activeElement;
+      var hadKey = had && had.getAttribute ? had.getAttribute('data-chip') : null;
+      n.textContent = '';
+      chips(S).forEach(function (c) { n.appendChild(chipEl(c)); });
+      var k = document.createElement('a');
+      k.className = 'hud-k';
+      k.href = 'javascript:void(0)';
+      k.setAttribute('data-chip', 'palette');
+      k.setAttribute('aria-label', keycapLabel(S.needs));
+      var kbd = document.createElement('span'); kbd.className = 'kbd'; kbd.textContent = '⌘K';
+      k.appendChild(kbd);
+      if (Number(S.needs) > 0) { var b = document.createElement('span'); b.className = 'badge'; b.textContent = String(S.needs); k.appendChild(b); }
+      k.addEventListener('click', function (e) { e.preventDefault(); press('palette'); });
+      n.appendChild(k);
+      if (hadKey) { var again = n.querySelector('[data-chip="' + hadKey + '"]'); if (again) again.focus(); }
+    }
+
+    // A chip opens its appliance (DESIGN §6): the app's appliance window, else
+    // the card window it stood in for (an older build).
+    var LEGACY = { power: 'energy', replicate: 'replication', cluster: 'crew' };
+    function press(key) {
+      if (key === 'palette') {
+        // ⌘K's own handler (the block above) answers the same keystroke.
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: true, bubbles: true, cancelable: true }));
+        return;
+      }
+      if (key === 'raid') { ask('mcp_raid_view_open', { planet_id: S.raid }).catch(function () {}); return; }
+      ask('mcp_appliance_window', { kind: key }).catch(function (err) {
+        if (!missing(err)) return null;
+        return ask('open_terminal_card_new', { kind: LEGACY[key] || key, params: {} });
+      }).catch(function () {});
+    }
+
+    // F6 focuses the strip; F6 from the strip gives the keyboard back to the game.
+    window.addEventListener('keydown', function (e) {
+      if (e.key !== 'F6' || e.metaKey || e.ctrlKey || e.altKey) return;
+      var n = ensure();
+      var inStrip = host && host.shadowRoot && host.shadowRoot.activeElement;
+      e.preventDefault();
+      if (inStrip) { try { host.shadowRoot.activeElement.blur(); window.focus(); } catch (x) {} return; }
+      var first = n && n.querySelector('a');
+      if (first) first.focus();
+    }, true);
+
+    // ── The reads (polled; one failed read keeps the last figures) ──
+    function read() {
+      var a = ask('terminal_replication').then(function (d) { if (d && d.replicants != null) S.replicants = Number(d.replicants); }, function () {});
+      var b = ask('mcp_orders_status').then(function (d) {
+        var r = d && d.orders ? d.orders.filter(function (o) { return o && o.id === 'replicate'; })[0] : null;
+        S.replicate = r ? { state: r.hold ? 'holding' : r.state, blocked_by: r.blocked_by } : S.replicate;
+      }, function () {});
+      var c = ask('terminal_energy', {}).then(function (d) {
+        var cap = Number(d && d.supply_mw), draw = Number(d && d.draw_mw);
+        if (cap > 0 && isFinite(draw)) S.used = Math.floor(draw / cap * 100 + 0.5);
+      }, function () {});
+      var n = ask('mcp_needs_you').then(function (d) { if (d && d.count != null) S.needs = Number(d.count) || 0; }, function () {});
+      var r = ask('mcp_raids').then(function (d) {
+        var live = ((d && d.raids) || []).filter(function (x) { return x && x.live && x.our_side === 'defender'; })[0];
+        S.raid = live ? String(live.planet_id) : null;
+      }, function () {});
+      var k = ask('crew_work_config').then(function (d) {
+        var cfg = d && d.config;
+        if (cfg && cfg.enabled != null) S.cluster = cfg.enabled ? 'in sync' : 'me';
+      }, function () {});
+      var q = ask('mcp_notify_routes').then(function (d) { S.routes = routeMap(d); }, function () {});   // P6-S
+      return Promise.all([a, b, c, n, r, k, q]).then(paint);
+    }
+    // P6-S: the routing table as {row: dests}.
+    function routeMap(d) {
+      var out = {};
+      ((d && d.rows) || []).forEach(function (r) { if (r && r.row) out[r.row] = r.dests || {}; });
+      return out;
+    }
+    if (window.StructsEvents) window.StructsEvents.listen('notify-routes', function (e) { S.routes = routeMap(e && e.payload); paint(); });
+
+    window.StructsHUD = { chips: chips, keycapLabel: keycapLabel, state: S, paint: paint, read: read, press: press };
+    var start = function () { read(); setInterval(read, 15000); };
+    if (document.body) start(); else document.addEventListener('DOMContentLoaded', start);
+  })();
+  // ── end P4-P HUD strip ──
+
+  // ── P6-S · a notification row's cue (System / Notifications, B14:3) ──────
+  // Rust fires a routing row once per cause (`notify-route`); its Sound column
+  // names a sound-catalogue mount, played here, in the game window only, so
+  // one firing is one sound however many windows are open.
+  (function () {
+    if (!window.StructsEvents || !window.__TAURI__) return;
+    window.StructsEvents.listen('notify-route', function (e) {
+      var p = e && e.payload;
+      var cue = p && typeof p.cue === 'string' ? p.cue : null;
+      // The table's own cues, or another catalogue mount a row was bound to.
+      var CAT = window.StructsSoundCatalogue;
+      var NOTIFY_CUES = ['alert.alarm', 'alert.chime', 'alert.hit', 'alert.low'];
+      if (cue && NOTIFY_CUES.indexOf(cue) < 0 && !(CAT && CAT.has && CAT.has(cue))) cue = null;
+      if (!cue || !window.StructsSound || typeof window.StructsSound.cue !== 'function') return;
+      try { window.StructsSound.cue([cue], { row: String(p.row || '') }); } catch (err) { /* a cue never breaks the game */ }
+    });
+  })();
+  // ── end P6-S ──
+
   // ── Replicants on the game HUD ───────────────────────────────────────────
   //
   // A third status-bar panel, top-centre between the game's own two: how many
@@ -4371,6 +4611,8 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
     var TAURI = window.__TAURI__;
     if (!TAURI || !TAURI.core) return;
 
+    // P4-P: while Command is on, the HUD strip above draws the replicants chip.
+    if (window.__STRUCTS_HUD__) return;
     var ID = 'structs-replicants-hud';
     var STYLE_ID = ID + '-style';
     var POLL_MS = 15000;

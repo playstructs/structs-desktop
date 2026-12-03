@@ -323,7 +323,7 @@ pub fn role_for_snapshot(p: &crate::mcp::profile::Profile) -> VPlayerRole {
     }
 }
 
-fn snapshot_counts() -> HashMap<String, usize> {
+pub(crate) fn snapshot_counts() -> HashMap<String, usize> {
     let mut counts: HashMap<String, usize> = HashMap::new();
     if let Ok(reg) = REGISTRY.read() {
         for v in reg.players.iter() {
@@ -340,7 +340,7 @@ pub fn weight_of(p: &crate::mcp::profile::Profile) -> f64 {
     get().weights.get(&p.id).copied().unwrap_or(p.replication_weight)
 }
 
-fn snapshot_weights() -> Vec<(String, f64)> {
+pub(crate) fn snapshot_weights() -> Vec<(String, f64)> {
     let cfg = get();
     crate::mcp::profile::list()
         .into_iter()
@@ -714,9 +714,213 @@ pub async fn terminal_replication(app: tauri::AppHandle) -> Result<Value, String
     Ok(v)
 }
 
+// ── Phase 4: the Replicate appliance's status (DESIGN §6, §8b, N10) ──────────
+
+/// Births waiting: the queue, or the quota gap of the behaviour Replicate picks
+/// next when that is larger (a queued birth counts once, §5c Feed sizing).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Waiting {
+    pub waiting: usize,
+    pub queue: usize,
+    /// The behaviour the next birth takes, and how far under its quota.
+    pub next: Option<(String, usize)>,
+}
+
+/// Pure: how far `id` is under its quota, `⌊w ÷ W × N − n⌋` (Night Raider
+/// at 10% of 412 with none: 41; of 416 with 4: 37).
+pub fn quota_under(weights: &[(String, f64)], counts: &HashMap<String, usize>, id: &str) -> usize {
+    let eligible: Vec<&(String, f64)> = weights.iter().filter(|(_, w)| *w > 0.0 && w.is_finite()).collect();
+    let total_w: f64 = eligible.iter().map(|(_, w)| w).sum();
+    let total_n: usize = counts.values().sum();
+    let Some((_, w)) = eligible.iter().find(|(i, _)| i == id) else { return 0 };
+    if total_w <= 0.0 {
+        return 0;
+    }
+    let n = counts.get(id).copied().unwrap_or(0) as f64;
+    (w / total_w * total_n as f64 - n).floor().max(0.0) as usize
+}
+
+/// Pure: waiting from the queue and the quota.
+pub fn waiting_of(queue: usize, weights: &[(String, f64)], counts: &HashMap<String, usize>) -> Waiting {
+    let next = quota_pick(weights, counts).map(|id| {
+        let under = quota_under(weights, counts, &id);
+        (id, under)
+    });
+    let under = next.as_ref().map(|(_, u)| *u).unwrap_or(0);
+    Waiting { waiting: queue.max(under), queue, next }
+}
+
+pub fn waiting_now() -> Waiting {
+    let queue = q().pending as usize;
+    waiting_of(queue, &snapshot_weights(), &snapshot_counts())
+}
+
+/// The substation replicants are born onto (the guild's entry substation).
+pub async fn entry_substation() -> Option<String> {
+    guild_power(false).await.map(|g| g.substation_id).filter(|s| !s.is_empty())
+}
+
+/// Pure: the Limit line's parts (`Limit · power · 4-7 · share 1.5 of 1.8 kW`)
+/// for the first bound that binds, `None` while nothing binds: a bound binds
+/// only while the room is under what waits (§6).
+pub fn limit_of(why: Option<&str>, room: usize, waiting: usize, sig: &Signals, cfg: &AutoReplicateConfig, sub: (&str, f64)) -> Option<Value> {
+    let why = why?;
+    if room >= waiting.max(1) {
+        return None;
+    }
+    let kw = |mw: f64| format!("{:.1}", mw / 1_000_000.0);
+    let (what, at, state) = match why {
+        "energy" => ("power", sub.0.to_string(), format!("share {} of {} kW", kw(sub.1), kw(cfg.min_share_mw))),
+        "chain" => ("power", sub.0.to_string(), "unread".to_string()),
+        "ceiling" => ("ceiling", String::new(), format!("{} of {}", sig.replicants, cfg.ceiling)),
+        "hashing" => (
+            "hashing",
+            String::new(),
+            if sig.gpu_saturated {
+                "GPU full".to_string()
+            } else if sig.cpu_load.is_some_and(|l| l > cfg.cpu_ceiling) {
+                format!("CPU {}%", (sig.cpu_load.unwrap_or(0.0) * 100.0).round())
+            } else {
+                format!("backlog {}", sig.hasher_pending)
+            },
+        ),
+        "bridge" => ("signer", String::new(), "down".to_string()),
+        other => (other, String::new(), String::new()),
+    };
+    let mut parts = vec!["Limit".to_string(), what.to_string()];
+    if !at.is_empty() {
+        parts.push(at.clone());
+    }
+    if !state.is_empty() {
+        parts.push(state.clone());
+    }
+    Some(json!({ "what": what, "where": at, "state": state, "code": why, "words": parts.join(" · ") }))
+}
+
+/// The Replicate appliance in one read: big number, room meter against births
+/// waiting, the Limit (only while it binds), the next behaviour, the quotas,
+/// the knobs (min share included) and the Feed that births need.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn mcp_replicate_status() -> Result<Value, String> {
+    let cfg = get();
+    let gp = guild_power(false).await;
+    let sig = signals(gp.as_ref(), &cfg);
+    let (room, why) = room_for(&cfg, &sig);
+    let w = waiting_now();
+    let sub_id = gp.as_ref().map(|g| g.substation_id.clone()).unwrap_or_default();
+    let share = gp.as_ref().map(|g| g.sub_connection_capacity).unwrap_or(0.0);
+    let limit = limit_of(why, room, w.waiting, &sig, &cfg, (&sub_id, share));
+    let state = if !cfg.enabled {
+        "holding"
+    } else if room == 0 && w.waiting > 0 {
+        "blocked"
+    } else {
+        "running"
+    };
+    let counts = snapshot_counts();
+    let weights = snapshot_weights();
+    let total_w: f64 = weights.iter().filter(|(_, x)| *x > 0.0).map(|(_, x)| x).sum();
+    let total_n: usize = counts.values().sum();
+    let quotas: Vec<Value> = weights
+        .iter()
+        .map(|(id, wt)| {
+            let n = counts.get(id).copied().unwrap_or(0);
+            json!({
+                "id": id, "n": n,
+                "share_pct": if total_n > 0 { (n as f64 / total_n as f64 * 100.0).round() } else { 0.0 },
+                "quota_pct": if total_w > 0.0 && *wt > 0.0 { (wt / total_w * 100.0).round() } else { 0.0 },
+                "under": quota_under(&weights, &counts, id),
+            })
+        })
+        .collect();
+    let feed = gp.as_ref().filter(|g| g.sub_capacity > 0.0).map(|g| {
+        let sub = crate::mcp::ticket_acts::SubFacts {
+            id: g.substation_id.clone(),
+            capacity: g.sub_capacity,
+            load: g.sub_load,
+            connections: g.sub_connection_count,
+            cap: g.sub_connection_max,
+            ..Default::default()
+        };
+        let mw_in = crate::mcp::ticket_acts::births_mw(&sub, g.sub_capacity, w.waiting as u64, cfg.min_share_mw);
+        let a = crate::mcp::ticket_acts::alpha_for(mw_in, g.reactor_commission);
+        json!({
+            "substation": g.substation_id, "births": w.waiting, "mw_in": mw_in,
+            "alpha_ualpha": a, "mw_bought": crate::mcp::tools::infusions::capacity_gain_mw(a as f64, g.reactor_commission),
+            "room_after": crate::mcp::ticket_acts::room_after(&sub, crate::mcp::tools::infusions::capacity_gain_mw(a as f64, g.reactor_commission), cfg.min_share_mw).max(0),
+        })
+    });
+    let mut out = json!({
+        "replicants": sig.replicants,
+        "ceiling": cfg.ceiling,
+        "room": room,
+        "waiting": w.waiting,
+        "queue": w.queue,
+        "per_round": cfg.max_per_round,
+        "enabled": cfg.enabled,
+        "state": state,
+        "quotas": quotas,
+        "knobs": {
+            "min_share_kw": cfg.min_share_mw / 1_000_000.0,
+            "ceiling": cfg.ceiling,
+            "max_per_round": cfg.max_per_round,
+        },
+        // Write a knob back with mcp_config_set {domain:'loop', payload:{loop:'replicate', config}}.
+        "config": cfg,
+        "substation": { "id": sub_id, "share_mw": share, "connections": gp.as_ref().map(|g| g.sub_connection_count) },
+    });
+    if let Some(l) = limit {
+        if state == "blocked" {
+            out["blocked_by"] = l["what"].clone();
+        }
+        out["limit"] = l;
+    }
+    if let Some((id, under)) = &w.next {
+        out["next"] = json!({ "behaviour": id, "under": under });
+    }
+    if let Some(f) = feed {
+        out["feed"] = f;
+    }
+    Ok(out)
+}
+// ── end Phase 4 ──
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn waiting_is_the_queue_or_the_next_quota_gap() {
+        let weights = vec![("productive".to_string(), 57.0), ("raider".to_string(), 25.0), ("bait".to_string(), 8.0), ("night_raider".to_string(), 10.0)];
+        let mut counts = HashMap::new();
+        counts.insert("productive".to_string(), 236usize);
+        counts.insert("raider".to_string(), 142);
+        counts.insert("bait".to_string(), 34);
+        assert_eq!(quota_under(&weights, &counts, "night_raider"), 41, "10% of 412, none yet");
+        let w = waiting_of(3, &weights, &counts);
+        assert_eq!(w.next, Some(("night_raider".to_string(), 41)));
+        assert_eq!((w.waiting, w.queue), (41, 3), "the queue counts once, inside the gap");
+        counts.insert("night_raider".to_string(), 4);
+        assert_eq!(quota_under(&weights, &counts, "night_raider"), 37, "416 with 4");
+        assert_eq!(waiting_of(50, &weights, &counts).waiting, 50);
+    }
+
+    #[test]
+    fn the_limit_names_the_first_bound_only_while_it_binds() {
+        let cfg = AutoReplicateConfig { min_share_mw: 1_800_000.0, ceiling: 500, ..Default::default() };
+        let sig = Signals { energy_room: Some(-4), replicants: 412, bridge_up: true, ..Default::default() };
+        let (room, why) = room_for(&cfg, &sig);
+        assert_eq!((room, why), (0, Some("energy")));
+        let l = limit_of(why, room, 41, &sig, &cfg, ("4-7", 1_500_000.0)).unwrap();
+        assert_eq!(l["words"], "Limit · power · 4-7 · share 1.5 of 1.8 kW");
+        assert_eq!(l["what"], "power");
+        // Room for everyone waiting: nothing binds, no Limit line.
+        assert!(limit_of(Some("energy"), 5, 5, &sig, &cfg, ("4-7", 2.5e6)).is_none());
+        assert!(limit_of(None, 0, 41, &sig, &cfg, ("4-7", 2.5e6)).is_none());
+        let at_ceiling = Signals { energy_room: Some(50), replicants: 500, bridge_up: true, ..Default::default() };
+        let (room, why) = room_for(&cfg, &at_ceiling);
+        assert_eq!(limit_of(why, room, 3, &at_ceiling, &cfg, ("4-7", 2.5e6)).unwrap()["words"], "Limit · ceiling · 500 of 500");
+    }
 
     fn sig() -> Signals {
         Signals { energy_room: Some(10), gpu_saturated: false, cpu_load: Some(0.3), hasher_pending: 0, hasher_workers: 8, replicants: 100, bridge_up: true }

@@ -178,7 +178,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
       empty.length === all.length + commsRows.length + chartRows.length + workspaceRows.length + trainingRows.length && chartRows.length >= 9 && empty.every((o) => o.words && o.what), empty.length + ' of ' + all.length);
     check('…Comms first (its words open the window, and last they sat below the fold), then the groups in order',
       empty.map((o) => o.group).filter((g, i, a) => g !== a[i - 1]).join(' ') === ['Comms', 'Training', 'Charts'].concat(groups.map((g) => g.group), 'Workspace').join(' ')
-      && commsRows.map((o) => o.words).join(' ') === 'COMMS DM ROOM WHO CHANNELS FIND SAY');
+      && commsRows.map((o) => o.words).join(' ') === 'COMMS DIRECT ROOM WHO CHANNELS FIND SAY');   // P6-S: N6 DM → Direct
     /* Named explicitly, not left to the "everything is filed" rule above: the
      * two achievement cards are the newest, and "is it in the palette yet?"
      * is the first question a build raises about them. */
@@ -475,7 +475,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
     check('off-limits outranks everything — it is the one that stops an action',
       T.standingOf(lists, '1-248', '0-1').badge.text === 'OFF-LIMITS');
     check('…a grudge names what it cost us, not just that we hold one',
-      T.standingOf(lists, '1-1957', '0-5').badge.text === 'GRUDGE'
+      T.standingOf(lists, '1-1957', '0-5').badge.text === 'RIVAL' /* P6-S: N6 */
         && /3 attacks/.test(T.standingOf(lists, '1-1957', '0-5').note), T.standingOf(lists, '1-1957', '0-5').note);
     check('…an allied guild is read off the guild, not the player', T.standingOf(lists, '1-999', '0-1').badge.text === 'ALLY');
     check('…a priority guild is its own standing', T.standingOf(lists, '1-999', '0-5').badge.text === 'PRIORITY');
@@ -486,7 +486,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
     await until(() => [...d.querySelectorAll('#tm-grid [data-type="player"]')].some((n) => /OFF-LIMITS/.test(n.textContent)));
     const dossier = [...d.querySelectorAll('#tm-grid [data-type="player"]')].slice(-1)[0];
     check('the player card leads with our standing, and says why',
-      /OFF-LIMITS/.test(dossier.textContent) && /never-attack/.test(dossier.textContent), dossier.textContent.slice(0, 120));
+      /OFF-LIMITS/.test(dossier.textContent) && /Protected/.test(dossier.textContent) /* P6-S: N6 */, dossier.textContent.slice(0, 120));
     T.remove(dossier.getAttribute('data-card'));
   }
 
@@ -519,9 +519,9 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
     /* Who holds it, and where we stand, BEFORE the hulls: "off-limits" is a
      * thing you find out before you look at their fleet, not after. */
     check('scout names the holder and our standing with them, above the fleet',
-      /beezhan/.test(sc.textContent) && /GRUDGE/.test(sc.textContent)
+      /beezhan/.test(sc.textContent) && /RIVAL/.test(sc.textContent) /* P6-S: N6 */
         && /3 attacks/.test(sc.textContent)
-        && sc.textContent.indexOf('GRUDGE') < sc.textContent.indexOf('reaches'), sc.textContent.slice(0, 140));
+        && sc.textContent.indexOf('RIVAL') < sc.textContent.indexOf('reaches'), sc.textContent.slice(0, 140));
     check('…and every hull says what it can shoot at, since that is all that differs',
       /reaches land/.test(hull.textContent) && /COMMAND/.test(sc.textContent), hull.textContent);
     w.Board.Terminal.remove(sc.getAttribute('data-card'));
@@ -783,7 +783,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
       T.parse('ROOM 2-29604').kind === 'comms' && T.parse('ROOM 2-29604').subject === '2-29604'
       && T.parse('DM 1-61').kind === 'comms' && T.parse('COMMS').kind === 'comms' && T.parse('COMMS').subject === null
       && T.parse('SAY 2-15361 shield is down').kind === 'say' && !T.parse('DMS').type
-      && words('1-61 ').includes('DM') && T.parse('1-61 DM').kind === 'comms' && T.parse('1-61 DM').subject === '1-61'
+      && words('1-61 ').includes('DIRECT') /* P6-S: N6 */ && T.parse('1-61 DIRECT').kind === 'comms' && T.parse('1-61 DM').kind === 'comms' && T.parse('1-61 DM').subject === '1-61'
       && T.parse('2-29604 SAY on my way').subject === '2-29604' && T.parse('2-29604 SAY on my way').text === 'on my way');
     check('…a player is asked different questions than a planet',
       words('1-61 ').includes('WALLET') && words('1-61 ').includes('BOOK')
@@ -1345,11 +1345,11 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
     }
   }
   const goRow = d.querySelector('#tm-grid [data-type="targets"] .pc-row.sc-bad');
-  check('the target board draws catalogue rows: GO as the stripe and badge, the planet as a chip, the veto as a destructive door', goRow !== null && /GO/.test(goRow.querySelector('.sui-badge').textContent) && goRow.querySelector('.sc-chip[data-kind="planet"]') !== null && goRow.querySelector('.pc-act[title^="Never attack"]').classList.contains('sc-destructive'));
+  check('the target board draws catalogue rows: GO as the stripe and badge, the planet as a chip, the veto as a destructive door', goRow !== null && /GO/.test(goRow.querySelector('.sui-badge').textContent) && goRow.querySelector('.sc-chip[data-kind="planet"]') !== null && goRow.querySelector('.pc-act[title$=" Protected"]').classList.contains('sc-destructive'));   // P6-S: N6 Never attack → Protected
   check('a blocked target says why on its row', [...d.querySelectorAll('#tm-grid [data-type="targets"] .pc-row')].some((r) => /protected/.test(r.querySelector('.pc-attn')?.textContent || '') && r.querySelector('.sui-badge').textContent === 'NO-GO'));
-  check('grudges are rows with the weight as the badge and mute and forget as doors', d.querySelector('#tm-grid [data-type="grudges"] .pc-row .sui-badge')?.textContent.startsWith('×') && d.querySelector('#tm-grid [data-type="grudges"] .pc-act[title="Forget this grudge"]') !== null);
+  check('grudges are rows with the weight as the badge and mute and forget as doors', d.querySelector('#tm-grid [data-type="grudges"] .pc-row .sui-badge')?.textContent.startsWith('×') && d.querySelector('#tm-grid [data-type="grudges"] .pc-act[title="Forget this Rival"]') !== null);   // P6-S: N6
   check('vetoes are rows with Remove as a destructive door', d.querySelector('#tm-grid [data-type="vetoes"] .pc-row .pc-act[title^="Remove"]')?.classList.contains('sc-destructive'));
-  d.querySelector('#tm-grid [data-type="targets"] .pc-act[title^="Add 1-61"]').click();
+  d.querySelector('#tm-grid [data-type="targets"] .pc-act[title="Set 1-61 as a Rival"]').click();   // P6-S: N6
   await until(() => (w.__HARNESS_CALLS__ || []).some((c) => c.cmd === 'mcp_config_set' && c.args.domain === 'combat_lists'));
   check('…the target board adds a grudge through combat_lists', (w.__HARNESS_CALLS__ || []).some((c) => c.cmd === 'mcp_config_set' && c.args.domain === 'combat_lists' && c.args.payload.kind === 'grudge' && c.args.payload.id === '1-61'));
   // Energy acts now: the two cards that named a problem and offered no remedy.
@@ -2082,7 +2082,9 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
   // Role presets: a starting workspace per kind of player.
   run('PRESET trader');
   await tick(20);
-  check('PRESET makes the role\'s workspace and goes there', w.Board.Terminal.state.ws === 'trader' && w.Board.Terminal.state.layout.cards.some((c) => c.type === 'market') && w.Board.Terminal.state.layout.cards.some((c) => c.type === 'book'));
+  // P6-D: the five starter decks replace the presets (DESIGN §8); the old word
+  // `trader` opens the Power trader starter, a deck titled as such.
+  check('PRESET makes the role\'s workspace and goes there', w.Board.Terminal.state.ws === 'Power-trader' && w.Board.Terminal.state.layout.title === 'Power trader' && w.Board.Terminal.state.layout.cards.some((c) => c.type === 'market') && w.Board.Terminal.state.layout.cards.some((c) => c.type === 'book'), w.Board.Terminal.state.ws);
   check('every preset names only registered card types and unique ids', Object.keys(w.Board.Terminal.PRESETS).every((k) => { const l = w.Board.Terminal.presetLayout(k); const ids = l.cards.map((c) => c.id); return l.cards.every((c) => w.Board.Terminal.known(c.type)) && new Set(ids).size === ids.length; }));
   [...d.querySelectorAll('#tm-ws-items .sui-screen-nav-item')].find((a) => a.textContent === '+').click();
   check('the new-workspace row offers the presets', !!d.querySelector('#tm-ws-preset') && d.querySelectorAll('#tm-ws-preset option').length === Object.keys(w.Board.Terminal.PRESETS).length + 1);

@@ -164,7 +164,7 @@ function check(what, ok, detail) {
 
   const emits = {};
   const opaque = new Set();
-  for (const f of ['src-tauri/src/matrix/mod.rs', 'src-tauri/src/matrix/client.rs', 'src-tauri/src/matrix/session.rs']) {
+  for (const f of ['src-tauri/src/matrix/mod.rs', 'src-tauri/src/matrix/client.rs', 'src-tauri/src/matrix/session.rs', 'src-tauri/src/matrix/ping.rs']) {   // P6-C: + ping.rs (matrix::acting_as)
     const rs = read(f);
     // Every event name that is emitted at all, however its payload is built.
     for (const m of rs.matchAll(/"(matrix::\w+)"/g)) emits[m[1]] = emits[m[1]] || new Set();

@@ -261,6 +261,25 @@ fn main() {
             matrix::matrix_react,
             matrix::matrix_id_suggestions,
             matrix::matrix_redact,
+            // P6-C: pings (matrix/ping.rs) and the acting-as offer
+            matrix::ping::matrix_ping_post,
+            matrix::ping::matrix_ping_redact,
+            matrix::ping::matrix_ping_rooms,
+            matrix::ping::matrix_acting_as,
+            // P6-D: deck codes and seats (matrix/decks.rs, mcp/seat.rs), deck windows (terminal.rs)
+            matrix::decks::mcp_deck_share,
+            matrix::decks::mcp_deck_revoke,
+            matrix::decks::mcp_deck_shares,
+            matrix::decks::mcp_deck_import,
+            matrix::decks::mcp_seat_grant,
+            matrix::decks::mcp_seat_revoke,
+            matrix::decks::mcp_seat_hold,
+            matrix::decks::mcp_seat_status,
+            // P6-S: the B14:3 notification routing table (notifications.rs)
+            notifications::mcp_notify_routes,
+            notifications::mcp_notify_route_set,
+            mcp::terminal::open_deck_window,
+            mcp::terminal::terminal_deck_migrate,
             matrix::matrix_edit,
             matrix::matrix_work_offer,
             matrix::matrix_work_verify,
@@ -383,6 +402,30 @@ fn main() {
             mcp::tools::mass_action::mcp_mass_action,
             mcp::tools::map::mcp_render_map,
             mcp::board_feed::mcp_board_feed,
+            mcp::feed::mcp_feed_lines,
+            mcp::feed::mcp_feed_mark_seen,
+            mcp::feed::mcp_feed_open,
+            mcp::needs_you::mcp_needs_you,
+            mcp::command_windows::mcp_palette_overlay,
+            mcp::command_windows::mcp_dossier_window,
+            mcp::command_windows::mcp_appliance_window,   // P4-P
+            mcp::ticket::mcp_ticket_preview,
+            mcp::order_book::mcp_orders_status,
+            mcp::order_book::mcp_orders_hold,
+            mcp::order_book::mcp_orders_resume,
+            mcp::order_book::mcp_signer_pause,
+            mcp::order_revisions::mcp_orders_history,
+            mcp::order_revisions::mcp_orders_revert,
+            mcp::order_revisions::mcp_orders_redo,
+            mcp::armada::mcp_armada_structs,
+            mcp::armada::mcp_behaviour_preview,
+            // Phase 4: Ticket acts (Sell/Withdraw/Rent/Infuse/Feed/Approve/Send) + Replicate status
+            mcp::ticket_acts::mcp_ticket_sign,
+            mcp::auto_replicate::mcp_replicate_status,
+            // Phase 5 (P5-R): War — Board prices, Targets
+            mcp::war::mcp_board_prices,
+            mcp::war::mcp_board_prices_set,
+            mcp::war::mcp_war_targets,
             game_state::get_sync_interval,
             game_state::notify_hash_complete,
             game_state::conn_log,
@@ -715,6 +758,14 @@ try {{
             // never opened Comms has no stored session, so this is a no-op and
             // the feature stays entirely dormant for them.
             matrix::boot(app.handle().clone());
+
+            // Command's attributed feed (durable, in state.db) and the
+            // Needs-you source behind Sitrep, ⌘K and the rail badge.
+            mcp::feed::start(app.handle().clone());
+
+            // Orders: holds, the signer pause and the revision log behind
+            // `set by` and Undo (after the loops have loaded their settings).
+            mcp::order_book::start(app.handle().clone());
 
             // Rust-side update check — webview-independent, so a build that
             // breaks its own frontend can still download + stage its replacement

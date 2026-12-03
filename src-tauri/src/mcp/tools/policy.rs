@@ -125,6 +125,22 @@ pub async fn execute(params: PolicyParams) -> Vec<Content> {
                         Err(p) => pretty(json!({ "halted": false, "problems": p })),
                     }
                 }
+                // Hold ▾ for the agent: every Order (combat included), with
+                // the same stand-down set, dropped writes and Resume count as
+                // the Command window's.
+                "hold" => {
+                    let scope = cfg.get("scope").cloned().unwrap_or(json!("stand_down"));
+                    match crate::mcp::order_book::HoldScope::parse(&scope) {
+                        Ok(s) => pretty(crate::mcp::order_book::hold(&s, crate::mcp::feed::acting_actor())),
+                        Err(e) => vec![Content::text(format!("Error: {e}"))],
+                    }
+                }
+                // A resume with Orders held by Hold ▾ releases them (all, or
+                // `ids`); otherwise it re-applies the orders from before a halt.
+                "resume" if !crate::mcp::order_book::held_ids().is_empty() => {
+                    let ids: Option<Vec<String>> = cfg.get("ids").and_then(|v| serde_json::from_value(v.clone()).ok());
+                    pretty(crate::mcp::order_book::resume(ids, crate::mcp::feed::acting_actor()))
+                }
                 "resume" => {
                     let author = cfg.get("author").and_then(|a| a.as_str()).unwrap_or("agent");
                     match crate::mcp::orders::resume(author) {

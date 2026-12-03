@@ -50,7 +50,7 @@ const text = (n) => (n.textContent || '').replace(/\s+/g, ' ').trim();
 const calls = () => w.__HARNESS_CALLS__;
 const lastCall = (cmd) => [...calls()].reverse().find((c) => c.cmd === cmd);
 
-await until(() => w.Board && w.Board.pages && w.Board.pages.energy);
+await until(() => w.Board && w.Board.pages && w.Board.pages.energy && w.Board.T, 15000);   // P6-S: Board.T is set at DOMContentLoaded, after the pages register
 
 // ── The section split ───────────────────────────────────────────────────────
 // Making capacity and routing capacity are different jobs with different

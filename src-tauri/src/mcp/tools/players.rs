@@ -138,7 +138,9 @@ pub async fn mcp_struct_act(
     if !crate::mcp::web_board::is_board_window(label) && !label.starts_with("raid-") {
         return Err(format!("command restricted to board and raid windows (called from '{label}')"));
     }
-    struct_act_impl(&app, &registry, player, action, args.unwrap_or(Value::Null)).await
+    // Signed from a window: YOU on the feed (mcp/feed.rs).
+    let label = label.to_string();
+    crate::mcp::feed::as_window(&label, struct_act_impl(&app, &registry, player, action, args.unwrap_or(Value::Null))).await
 }
 
 pub async fn struct_act_impl(
@@ -379,7 +381,7 @@ pub async fn execute(
             let (name, idx) = (p.name.clone(), p.index);
             let _ = reg.save();
             let note = match role {
-                VPlayerRole::Bait => "mines only; ore accumulates on its planet as raid bait (no refinery, no transfers).",
+                VPlayerRole::Bait => "Decoy: mines only; ore accumulates on its planet as a lure for raiders (no refinery, no transfers).",
                 VPlayerRole::Productive => "runs the flywheel: mine → refine → send alpha to the primary (drive it with structs_players economy).",
                 VPlayerRole::Raider => "expendable offensive arm for auto_raid: no extractor, keeps a refinery to launder seized ore into Alpha. Losing its Command Ship is affordable — the primary never leaves home.",
                 VPlayerRole::Founder => "holds a guild for the primary: no planet, never swept; made only by the founding plan.",
@@ -415,7 +417,7 @@ pub async fn execute(
             if productive.is_empty() {
                 out.push_str(
                     "No productive players. Set one: structs_players role {player:<idx>, role:\"productive\"}.\n\
-                     (Bait players just mine; their ore stays on-planet as raid bait.)\n",
+                     (Decoys, role bait, just mine; their ore stays on-planet as a lure for raiders.)\n",
                 );
                 return vec![Content::text(out)];
             }
@@ -1266,7 +1268,7 @@ pub async fn execute(
                     String::new()
                 } else {
                     format!(
-                        " · hunting {}{}{}",
+                        " · Patrol {}{}{}",
                         cfg.hunt_guilds.join(", "),
                         if cfg.hunt_bots_only { " (bots only)" } else { "" },
                         if cfg.hunt_skips_rest { " (no rest)" } else { "" }
@@ -1290,8 +1292,8 @@ pub async fn execute(
                             _ => "no-go",
                         },
                         match (c.hunted, c.replicant) {
-                            (true, true) => " [hunted replicant]",
-                            (true, false) => " [hunted]",
+                            (true, true) => " [Patrol replicant]",
+                            (true, false) => " [Patrol]",
                             _ => "",
                         },
                         c.name,
@@ -1978,7 +1980,7 @@ pub(crate) fn ambit_to_enum(name: &str) -> i64 {
 /// Build the proto (typeUrl, payload) for a virtual-player action. `creator` is
 /// injected by the façade from the signer address, so it's omitted here. Player-
 /// level fields use the virtual player's id; entity ids come from the agent's args.
-fn build_virtual_msg(action: &str, args: &Value, player_id: &str) -> Result<(String, Value), String> {
+pub(crate) fn build_virtual_msg(action: &str, args: &Value, player_id: &str) -> Result<(String, Value), String> {
     let s = |k: &str| args.get(k).and_then(|v| v.as_str()).map(|x| x.to_string());
     let u = |k: &str| args.get(k).and_then(|v| v.as_u64());
     match action {

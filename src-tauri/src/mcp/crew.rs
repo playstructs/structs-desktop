@@ -808,7 +808,9 @@ pub async fn open_to_guild(
             "objectId": my_player_id,
             "guildId": guild_id,
             "permission": PERM_HASH_ALL,
-            "rank": rank,
+            // A string: the codec takes uint64 as one, and u64::MAX does not
+            // survive a JS number on the webview path.
+            "rank": rank.to_string(),
         }),
         &format!("crew:guild-rank:{guild_id}"),
     )
@@ -905,6 +907,16 @@ pub async fn crew_grant(
     room_id: Option<String>,
 ) -> Result<Value, String> {
     crate::mcp::tools::board_pages::require_trusted(&window)?;
+    crew_grant_impl(app, helper_player_id, room_id).await
+}
+
+/// `crew_grant` past its window gate: the web board's route, where the
+/// bearer token is the operator.
+pub(crate) async fn crew_grant_impl(
+    app: tauri::AppHandle,
+    helper_player_id: String,
+    room_id: Option<String>,
+) -> Result<Value, String> {
     let (mine, _) = me()?;
     grant(&app, 0, &mine, &helper_player_id, PERM_HASH_ALL).await?;
     // Remember locally only AFTER the chain accepted it: `sign_with_retry`
@@ -931,6 +943,16 @@ pub async fn crew_revoke(
     room_id: Option<String>,
 ) -> Result<Value, String> {
     crate::mcp::tools::board_pages::require_trusted(&window)?;
+    crew_revoke_impl(app, helper_player_id, room_id).await
+}
+
+/// `crew_revoke` past its window gate: the web board's route, where the
+/// bearer token is the operator.
+pub(crate) async fn crew_revoke_impl(
+    app: tauri::AppHandle,
+    helper_player_id: String,
+    room_id: Option<String>,
+) -> Result<Value, String> {
     let (mine, _) = me()?;
     revoke(&app, 0, &mine, &helper_player_id, PERM_HASH_ALL).await?;
     if let Some(room) = room_id {
@@ -948,10 +970,23 @@ pub async fn crew_open_guild(
     app: tauri::AppHandle,
     window: tauri::WebviewWindow,
     guild_id: Option<String>,
-    rank: u64,
+    rank: Option<u64>,
     room_id: Option<String>,
 ) -> Result<Value, String> {
     crate::mcp::tools::board_pages::require_trusted(&window)?;
+    crew_open_guild_impl(app, guild_id, rank, room_id).await
+}
+
+/// `crew_open_guild` past its window gate: the web board's route, where the
+/// bearer token is the operator.
+pub(crate) async fn crew_open_guild_impl(
+    app: tauri::AppHandle,
+    guild_id: Option<String>,
+    rank: Option<u64>,
+    room_id: Option<String>,
+) -> Result<Value, String> {
+    // Absent (the browser can't send u64::MAX) = every rank (§8d 44).
+    let rank = rank.filter(|r| *r >= 1).unwrap_or(DEFAULT_GUILD_RANK);
     let (mine, my_guild) = me()?;
     let guild = guild_id.filter(|g| !g.is_empty()).unwrap_or(my_guild);
     if guild.is_empty() {
@@ -975,6 +1010,16 @@ pub async fn crew_close_guild(
     room_id: Option<String>,
 ) -> Result<Value, String> {
     crate::mcp::tools::board_pages::require_trusted(&window)?;
+    crew_close_guild_impl(app, guild_id, room_id).await
+}
+
+/// `crew_close_guild` past its window gate: the web board's route, where the
+/// bearer token is the operator.
+pub(crate) async fn crew_close_guild_impl(
+    app: tauri::AppHandle,
+    guild_id: Option<String>,
+    room_id: Option<String>,
+) -> Result<Value, String> {
     let (mine, my_guild) = me()?;
     let guild = guild_id.filter(|g| !g.is_empty()).unwrap_or(my_guild);
     if guild.is_empty() {
@@ -1045,10 +1090,12 @@ pub async fn crew_roster(guild_id: String, room_id: String) -> Result<Value, Str
 // would need a sixth control to explain which way, and a crew where nobody
 // helps back is not a crew. Either side can be closed again afterwards.
 
-/// Rank 101 reaches everybody: the chain's default rank for a new member sits
-/// above anything an admin hands out, and "my guild" has to mean the whole
-/// guild or the button is a lie.
-const DEFAULT_GUILD_RANK: u64 = 101;
+/// The grant reaches every member at any rank: a rank grant covers ranks at
+/// or below its stored number, and 101 is only the default ENTRY rank — an
+/// owner can raise it or set anyone to any rank (chain `keys.go`
+/// DefaultEntryRank, `msg_server_player_update_guild_rank.go`), so "my guild"
+/// is stored at the highest rank the chain takes (DESIGN §8d 44).
+const DEFAULT_GUILD_RANK: u64 = u64::MAX;
 
 /// Saying "I want to help" has to actually start the helping. Leaving the loop
 /// switched off behind a button labelled Help is the kind of thing that makes
@@ -1074,6 +1121,17 @@ pub async fn crew_help_guild(
     open_my_work: Option<bool>,
 ) -> Result<Value, String> {
     crate::mcp::tools::board_pages::require_trusted(&window)?;
+    crew_help_guild_impl(app, guild_id, rank, open_my_work).await
+}
+
+/// `crew_help_guild` past its window gate: the web board's route, where the
+/// bearer token is the operator.
+pub(crate) async fn crew_help_guild_impl(
+    app: tauri::AppHandle,
+    guild_id: Option<String>,
+    rank: Option<u64>,
+    open_my_work: Option<bool>,
+) -> Result<Value, String> {
     let (mine, my_guild) = me()?;
     let guild = guild_id.filter(|g| !g.is_empty()).unwrap_or(my_guild);
     if guild.is_empty() {
@@ -1121,6 +1179,16 @@ pub async fn crew_help_player(
     open_my_work: Option<bool>,
 ) -> Result<Value, String> {
     crate::mcp::tools::board_pages::require_trusted(&window)?;
+    crew_help_player_impl(app, player_id, open_my_work).await
+}
+
+/// `crew_help_player` past its window gate: the web board's route, where the
+/// bearer token is the operator.
+pub(crate) async fn crew_help_player_impl(
+    app: tauri::AppHandle,
+    player_id: String,
+    open_my_work: Option<bool>,
+) -> Result<Value, String> {
     let (mine, my_guild) = me()?;
     let friend = player_id.trim().to_string();
     if crate::matrix::refs::parse_id(&friend).is_none() {
@@ -1209,7 +1277,7 @@ pub fn crew_pay_anyone(window: tauri::WebviewWindow) -> Result<Value, String> {
 /// Everyone we are linked to, in one flat list — the only thing the simple
 /// panel shows. Two directions per row, because a half-open link is normal.
 #[tauri::command]
-pub async fn crew_links() -> Result<Value, String> {
+pub async fn crew_links(registry: tauri::State<'_, std::sync::Arc<crate::hasher::types::TaskRegistry>>) -> Result<Value, String> {
     let (mine, my_guild) = me()?;
     let client = CosmosClient::new();
     let mut rows: Vec<Value> = Vec::new();
@@ -1270,12 +1338,141 @@ pub async fn crew_links() -> Result<Value, String> {
         // perfectly and a crew nobody has opened their work to look identical
         // — both are simply "0 finished".
         "last_pass": crate::mcp::crew_work::last_pass(),
+        // Follow-up (P4G_REPORT ask 1): what the Cluster appliance reads.
+        "cluster": cluster_block(registry.inner(), &my_guild).await,
     }))
+}
+
+// ── Follow-up · crew_links.cluster ───────────────────────────────────────────
+
+/// One task on this machine, as the Cluster block counts it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct MachineTask {
+    pub object_id: String,
+    /// The crewmate it is for (`None`: our own work).
+    pub for_player: Option<String>,
+    pub status: String,
+    /// Measured MH/s (`None` until the task has hashed).
+    pub mhs: Option<f64>,
+}
+
+/// The machine split: `(machine, own, cluster)` MH/s over running tasks with
+/// a measured rate. Pure.
+pub fn machine_split(tasks: &[MachineTask]) -> (f64, f64, f64) {
+    let run = |crew: bool| -> f64 {
+        tasks.iter().filter(|t| t.status == "running" && t.for_player.is_some() == crew).filter_map(|t| t.mhs).sum()
+    };
+    let (own, cluster) = (run(false), run(true));
+    (own + cluster, own, cluster)
+}
+
+/// A pheral sent us a result this recently: hashing for you.
+const PHERAL_HASHING_MS: f64 = 15.0 * 60_000.0;
+
+/// What the Cluster appliance reads beyond the links. Every number is the
+/// app's own; what it cannot read is left out (no pheral's MH/s, no count of
+/// finished proofs waiting while Cluster sign is off: those are dropped).
+async fn cluster_block(registry: &crate::hasher::types::TaskRegistry, guild_id: &str) -> Value {
+    let mut tasks: Vec<MachineTask> = Vec::new();
+    let mut proofs: Vec<Value> = Vec::new();
+    for entry in registry.tasks.iter() {
+        let snap = entry.value().snapshot();
+        let crew = crate::hasher::crew_hash(&snap.object_id);
+        // estimated_hashrate is hashes per ms; measured once the task has hashed.
+        let mhs = (snap.status == "running" && snap.iterations_since_last_start > 0 && snap.estimated_hashrate > 0.0)
+            .then(|| (snap.estimated_hashrate / 100.0).round() / 10.0);
+        tasks.push(MachineTask { object_id: snap.object_id.clone(), for_player: crew.as_ref().map(|c| c.owner_player.clone()), status: snap.status.clone(), mhs });
+        let Some(c) = crew else { continue };
+        let planet = if c.task.as_str() == "raid" {
+            snap.target_id.clone()
+        } else {
+            crate::mcp::perception::with_snapshot(|s| s.struct_row(&snap.object_id).filter(|r| r.location_type == "planet").map(|r| r.location_id.clone())).flatten()
+        };
+        let mut row = json!({
+            "object": snap.object_id,
+            "kind": c.task.as_str(),
+            "for": { "player": c.owner_player, "name": crate::mcp::feed::name_of(&c.owner_player) },
+            "state": if snap.status == "completed" { "finished" } else { snap.status.as_str() },
+        });
+        if let Some(p) = planet {
+            row["planet"] = json!(p);
+        }
+        if let Some(t) = snap.work_start_time.filter(|t| *t > 0.0) {
+            row["started_ms"] = json!(t);
+        }
+        if let Some(t) = snap.process_end_time.filter(|t| *t > 0.0 && snap.status == "completed") {
+            row["finished_ms"] = json!(t);
+        }
+        if let Some(m) = mhs {
+            row["mhs"] = json!(m);
+        }
+        proofs.push(row);
+    }
+    let (machine, own, cluster) = machine_split(&tasks);
+    let now = now_millis();
+    let pherals_for_you: Vec<Value> = crate::mcp::crew_submit::pherals()
+        .into_iter()
+        .map(|mut p| {
+            let last = p.get("last_ms").and_then(|v| v.as_f64()).unwrap_or(0.0);
+            p["hashing"] = json!(last > 0.0 && now - last < PHERAL_HASHING_MS);
+            p
+        })
+        .collect();
+    let orders = tokio::task::spawn_blocking(crate::mcp::order_book::rows).await.unwrap_or_default();
+    let order = |id: &str| orders.iter().find(|r| r.id == id).and_then(|r| serde_json::to_value(r).ok());
+    let mut out = json!({
+        "cluster": { "id": guild_id, "name": crate::guild_directory::guild_name(guild_id).unwrap_or_else(|| guild_id.to_string()) },
+        "own_mhs": own,
+        "cluster_mhs": cluster,
+        "proofs": proofs,
+        "pherals_for_you": pherals_for_you,
+        "lines": crate::mcp::feed::order_lines(&["Cluster work", "Cluster sign"], 3),
+        "read_at_ms": now,
+    });
+    if machine > 0.0 {
+        out["machine_mhs"] = json!(machine);
+    }
+    if let Some(w) = order("cluster_work") {
+        out["work"] = w;
+    }
+    if let Some(sg) = order("cluster_sign") {
+        out["sign"] = sg;
+    }
+    let block = crate::game_state::GAME_STATE.read().map(|g| g.current_block_height).unwrap_or(0);
+    if block > 0 {
+        out["block"] = json!(block);
+    }
+    out
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_machine_splits_into_own_and_cluster_by_measured_rate() {
+        // Follow-up: only running tasks with a measured rate count.
+        let t = |id: &str, crew: Option<&str>, status: &str, mhs: Option<f64>| MachineTask {
+            object_id: id.into(), for_player: crew.map(String::from), status: status.into(), mhs,
+        };
+        let tasks = vec![
+            t("5-1", None, "running", Some(10.3)),
+            t("5-2", Some("1-874"), "running", Some(2.1)),
+            t("5-3", None, "waiting", None),
+            t("5-4", Some("1-874"), "running", None),
+            t("5-5", Some("1-529"), "completed", Some(9.0)),
+        ];
+        let (m, own, cl) = machine_split(&tasks);
+        assert!((m - 12.4).abs() < 1e-9 && (own - 10.3).abs() < 1e-9 && (cl - 2.1).abs() < 1e-9, "{m} {own} {cl}");
+        assert_eq!(machine_split(&[]), (0.0, 0.0, 0.0));
+    }
+
+    #[test]
+    fn a_guild_grant_reaches_every_rank() {
+        assert_eq!(DEFAULT_GUILD_RANK, u64::MAX, "101 is only the entry rank (§8d 44)");
+        // The chain's rank check: worstAllowedRank >= the member's rank.
+        assert!([1u64, 3, 101, 5_000, u64::MAX - 1].iter().all(|r| DEFAULT_GUILD_RANK >= *r));
+    }
 
     /// A signing address that holds every hash bit — the ordinary case, since
     /// a player's primary address carries `PermAll`. Tests that care about the

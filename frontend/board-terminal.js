@@ -1527,8 +1527,19 @@
     hasher:    { label: 'Hasher',          cards: [['pow', {}, 1], ['solve', {}, 1], ['stats', { section: 'engine' }, 1], ['tasks', {}, 2], ['fuel', {}, 1], ['queue', {}, 1]] },
     raider:    { label: 'Raider',          cards: [['posture', {}, 1], ['targets', {}, 2], ['raids', { scope: 'live' }, 1], ['ore', {}, 2], ['grudges', {}, 1], ['incidents', {}, 2], ['feed', { span: '48', lane: 'war' }, 2]] },
   };
+  /* ── P6-D: the five starter decks replace the five presets (DESIGN §8;
+   * decks.js StructsDecks.STARTERS). `PRESET trader` and the other old words
+   * still open their starter. ── */
+  var DK = window.StructsDecks;
+  if (DK && DK.STARTERS) {
+    PRESETS = {};
+    DK.STARTERS.forEach(function (st) { PRESETS[st.key] = { label: st.title, cards: st.cards }; });
+  }
+  function presetKey(key) { key = String(key || ''); return DK && DK.PRESET_ALIAS && DK.PRESET_ALIAS[key] && PRESETS[DK.PRESET_ALIAS[key]] ? DK.PRESET_ALIAS[key] : key; }
+  /* ── end P6-D ── */
   Terminal.PRESETS = PRESETS;
   function presetLayout(key) {
+    key = presetKey(key);   // P6-D
     var pr = PRESETS[key];
     if (!pr) return null;
     var seen = {};
@@ -1540,9 +1551,11 @@
   Terminal.presetLayout = presetLayout;
   /* Make (or replace) the workspace named after the preset and go there. */
   function applyPreset(key) {
+    key = presetKey(key);   // P6-D
     var layout = presetLayout(key);
     if (!layout) { Board.stamp && Board.stamp('presets: ' + Object.keys(PRESETS).join(', ')); return Promise.resolve(false); }
     var name = key;
+    if (DK && PRESETS[key]) { layout.title = PRESETS[key].label; layout.from = { starter: key }; name = DK.plain(PRESETS[key].label); }   // P6-D: a starter deck
     if (state.workspaces.indexOf(name) < 0) state.workspaces.push(name);
     Object.keys(state.mounted).forEach(function (id) { unmountCard(id); });
     state.ws = name;
@@ -1580,7 +1593,7 @@
    * window that was built for it. `SAY` is the same door with a draft. */
   var COMMS_WORDS = {
     COMMS: 1, INBOX: 1, DMS: 1, UNREAD: 1, CHANNELS: 1, BROWSE: 1, DIRECTORY: 1,
-    ROOM: 1, DM: 1, MSG: 1, MESSAGE: 1, TALK: 1, CHAT: 1, WHO: 1, INROOM: 1, FIND: 1, SEARCH: 1,
+    ROOM: 1, DIRECT: 1, DM: 1, MSG: 1, MESSAGE: 1, TALK: 1, CHAT: 1, WHO: 1, INROOM: 1, FIND: 1, SEARCH: 1,
     // The work bus is hidden from the channel list; this is its door.
     BUS: 1,
   };
@@ -1754,7 +1767,7 @@
      * player's is a DM, a planet's or a fleet's is its room. They open no
      * card, so the loop above cannot find them; typed subject-first they are
      * the launcher's whole reason to exist — `1-61 DM`, `2-29604 ROOM`. */
-    if (kind === 1) out.push({ word: 'DM', type: 'comms', label: 'Comms', arg: 'optid' });
+    if (kind === 1) out.push({ word: 'DIRECT', type: 'comms', label: 'Comms', arg: 'optid' });
     if (kind === 2 || kind === 9) out.push({ word: 'ROOM', type: 'comms', label: 'Comms', arg: 'optid' });
     return out;
   };
@@ -1771,9 +1784,21 @@
    * `{ kind: <verb> }` for the few lines that act on the workspace itself.
    * `null` means "not a command".
    */
-  Terminal.parse = function (line) {
+  Terminal.parse = function (line) { return parseLine(line, commandHost()); };
+  /* `host` is Command when the palette is Command's (see `commandHost`): there
+   * a bare subject is its Dossier and a retired word is the place it became.
+   * Everywhere else the grammar is exactly what it always was. */
+  function parseLine(line, host) {
     var parts = String(line || '').trim().split(/\s+/).filter(Boolean);
     if (!parts.length) return null;
+    if (host) {
+      if (parts.length === 1 && (ID_RE.test(parts[0]) || /^bh-[\w-]+$/i.test(parts[0]))) {
+        var sk = subjectKindOf(parts[0]);
+        if (sk) return { kind: 'dossier', subject: sk, id: parts[0] };
+      }
+      var ret = retiredOf(line);
+      if (ret && ret.r.section) return { kind: 'place', section: ret.r.section, line: ret.r.line, to: ret.r.to };
+    }
     /* Subject first: `2-29604 LOG`, `1-61 WALLET`. Rewritten into the
      * word-first form rather than handled twice, so one dispatch decides what
      * every word does. A trailing subject that is ALSO an id (`1-61 SHEET`)
@@ -1887,7 +1912,7 @@
     }
     if (arg === 'section') return card(type, { section: (rest || 'universe').toLowerCase() });
     return card(type, { page: arg });
-  };
+  }
   /* Would Enter do anything? The menu asks before it decides whether to take
    * the completion or run the line as typed. */
   Terminal.canRun = function (line) { return Terminal.parse(line) !== null; };
@@ -1940,6 +1965,13 @@
   Terminal.execute = function (line) {
     var plan = Terminal.parse(line);
     if (!plan) return false;
+    return executePlan(plan);
+  };
+  function executePlan(plan) {
+    if (!plan) return false;
+    // Command's palette: a subject is its Dossier, a retired word its place.
+    if (plan.kind === 'dossier') return openSubject({ kind: plan.subject, id: plan.id });
+    if (plan.kind === 'place') return goPlace(plan);
     /* Framed over the game there is no layout and no grid, so a card opens as
      * a window instead of being added here. The other verbs all MUTATE a
      * workspace this page never loaded — a preset would overwrite the layout
@@ -1995,7 +2027,7 @@
       return true;
     }
     return false;
-  };
+  }
 
   /* ── The command line ────────────────────────────────────────────────────
    *
@@ -2054,8 +2086,8 @@
    * PET is absent on purpose, as it is from HELP: the companion is gated off
    * in Rust. */
   var VERBS = [
-    { words: ['COMMS', 'INBOX', 'DMS', 'UNREAD'], what: 'Open Comms', group: 'Comms' },
-    { words: ['DM', 'MSG', 'MESSAGE', 'TALK', 'CHAT'], what: 'Message a player', arg: '<player>', group: 'Comms' },
+    { words: ['COMMS', 'INBOX', 'UNREAD'], what: 'Open Comms', group: 'Comms' },
+    { words: ['DIRECT', 'MSG', 'MESSAGE', 'TALK', 'CHAT'], what: 'Message a player', arg: '<player>', group: 'Comms' },
     { words: ['ROOM'], what: 'A conversation, by subject', arg: '<id · #alias>', group: 'Comms' },
     { words: ['WHO', 'INROOM'], what: 'Who is in a conversation', arg: '<id · #alias>', group: 'Comms' },
     { words: ['CHANNELS', 'BROWSE', 'DIRECTORY'], what: 'Every guild\'s channels', group: 'Comms' },
@@ -2325,6 +2357,695 @@
   };
   var SEARCH_MAX = 6;
 
+  /* ── Subjects: ⌘K as the Command palette (DESIGN §4, CODEMAP §1.2) ────────
+   *
+   * Type a SUBJECT — an id, a name, a struct by its ordinal (`Starfighter 3 on
+   * 2-8812`) — and the row is the object itself, not a card about it:
+   *
+   *   ↵ Dossier   ⌥1 ⌥2 ⌥3 the first three verbs of the kind's bar   Tab all verbs
+   *
+   * The verbs are NOT listed here. They are `window.StructsVerbs` (verbs.js),
+   * the one table the Dossier's bar draws from, so the bar and these rows
+   * cannot disagree (commandk.test.mjs holds them equal). Phase 1 reads: a
+   * verb that signs is drawn and does nothing.
+   *
+   * Where a subject OPENS depends on who hosts the palette. In Command (the
+   * palette framed by command.html, or Command in this window) it is the
+   * Dossier, by `Command.openDossier` or the framed `{structs:'command',
+   * act:'dossier'}` message. Anywhere else — the Terminal, ⌘K over the game —
+   * it is the card it always opened, so nothing that worked stops working.
+   */
+  var SUBJECT_KINDS = { 0: 'guild', 1: 'player', 2: 'planet', 3: 'reactor', 4: 'substation', 5: 'struct', 9: 'fleet', 10: 'provider', 11: 'agreement' };
+  var KIND_WORD = {
+    player: 'Player', replicant: 'Replicant', guild: 'Guild', planet: 'Planet', fleet: 'Fleet', struct: 'Struct',
+    substation: 'Substation', reactor: 'Reactor', provider: 'Provider', agreement: 'Agreement', raid: 'Raid',
+    order: 'Order', behaviour: 'Behaviour',
+  };
+  // Groups are kinds (§4), in the order a commander reads them.
+  var KIND_GROUP = {
+    player: 'Players', replicant: 'Players', structs: 'Structs', struct: 'Structs', guild: 'Guilds', planet: 'Planets',
+    fleet: 'Fleets', substation: 'Substations', reactor: 'Reactors', provider: 'Providers', agreement: 'Agreements',
+    raid: 'Raids', order: 'Orders', behaviour: 'Behaviours',
+  };
+  var GROUP_ORDER = ['player', 'replicant', 'struct', 'guild', 'planet', 'fleet', 'substation', 'reactor', 'provider', 'agreement', 'raid', 'order', 'behaviour'];
+  Terminal.KIND_WORD = KIND_WORD;
+
+  /* Retired words answer with their new name (§4). `section` is where the
+   * word lands in Command; `line` is what it ran before Command, and still
+   * runs everywhere else. A word with no `line` is a Command place only. */
+  var RETIRED = {
+    ENERGY: { to: 'Power', section: 'power', line: 'ENERGY' },
+    FLEET: { to: 'Armada / Structs', section: 'armada', line: 'ARMADA' },
+    'TEAM OPS': { to: 'Command', section: 'sitrep', line: null },
+    TEAMOPS: { to: 'Command', section: 'sitrep', line: null, typedOnly: true },
+    PAY: { to: 'Send', section: null, line: 'PAY' },
+    CREW: { to: 'Cluster', section: 'cluster', line: 'CLUSTER' },
+    WATCH: { to: 'Map', section: null, line: 'MAP' },
+    AGENT: { to: 'Orders / Activity', section: 'orders', line: null },
+  };
+  Terminal.RETIRED = RETIRED;
+  function retiredOf(line) {
+    var t = String(line || '').trim().toUpperCase().replace(/\s+/g, ' ');
+    return RETIRED[t] ? { word: t, r: RETIRED[t] } : null;
+  }
+
+  /* Who hosts this palette. Command in this window, or Command as the parent
+   * of this frame (same origin, so its object is reachable; a cross-origin
+   * parent throws and is simply not Command). Null everywhere else. */
+  function commandHost() {
+    try {
+      if (window.Command && typeof window.Command.openDossier === 'function') return { win: window, C: window.Command, framed: false };
+    } catch (e) { /* not ours */ }
+    try {
+      var p = window.parent;
+      if (p && p !== window && p.Command && typeof p.Command.openDossier === 'function') return { win: p, C: p.Command, framed: true };
+    } catch (e) { /* a cross-origin host: the game window */ }
+    return null;
+  }
+  Terminal.commandHost = commandHost;
+
+  /* ── What the palette knows about you, read on the first subject typed ──
+   * Never at boot: over the game the palette asks the app for nothing until a
+   * key is pressed. `mcp_roster` is one of the reads the frame may make. */
+  var me = { asked: false, primary: null, replicants: {}, planets: {} };
+  function askRoster(then) {
+    if (me.asked) return;
+    me.asked = true;
+    invoke('mcp_roster').then(function (snap) {
+      var rows = (snap && snap.rows) || [];
+      rows.forEach(function (r) {
+        if (!r || !r.player_id) return;
+        if (r.role === 'primary') me.primary = String(r.player_id);
+        else me.replicants[String(r.player_id)] = 1;
+        if (r.planet_id) me.planets[String(r.planet_id)] = 1;
+      });
+      if (then) then();
+    }).catch(function () { /* the rows say Player, which is still true */ });
+  }
+  Terminal._me = me;
+
+  /* A player id is you, one of your replicants, or someone else (§5a). */
+  function playerKind(id) { return me.replicants[id] ? 'replicant' : 'player'; }
+  function subjectKindOf(id) {
+    var s = String(id || '');
+    if (/^bh-/i.test(s)) return 'behaviour';
+    var k = kindOf(s);
+    if (k === 1) return playerKind(s);
+    return k == null ? null : (SUBJECT_KINDS[k] || null);
+  }
+  Terminal.subjectKindOf = subjectKindOf;
+
+  /* The context the verb table is asked in (verbs.js `ctx`): the viewer's
+   * ROLE, from the same plain facts every surface hands `StructsVerbs.roleOf`
+   * (you, your replicants, the subject's owner), and the state that can dim
+   * a verb. Whose it is decides Raid or Guard, Player · you or other. */
+  function myIds() { return me.primary ? [me.primary].concat(Object.keys(me.replicants)) : Object.keys(me.replicants); }
+  function verbCtx(subject) {
+    var V = window.StructsVerbs;
+    var facts = { me: myIds(), id: subject.id, owner: subject.owner || null };
+    if (subject.kind === 'planet' && me.planets[subject.id]) facts.owner = me.primary;
+    var ctx = { state: {} };
+    if (V && typeof V.roleOf === 'function') ctx.role = V.roleOf(subject.kind, facts);
+    if (subject.struct) {
+      var t = window.StructsRef && window.StructsRef.type(subject.struct);
+      if (t && t.id === 1) ctx.state.isCommand = true;
+      if (subject.struct.online === false) ctx.state.online = false;
+      if (subject.struct.defending || subject.struct.protects) ctx.state.guarding = true;
+    }
+    // P2-T: the act this subject's state recommends (Ticket.recommend, read once) fills Enter.
+    var rec = RECS[subject.id];
+    if (rec && rec.verb) ctx.recommend = { verb: rec.verb, label: rec.label };
+    return ctx;
+  }
+  Terminal.verbCtx = verbCtx;
+  /* ── P2-T: recommendations and the Ticket in ⌘K ─────────────────────────
+   * RECS[id] = {verb, label, plan} from Ticket.recommend (an unguarded Command
+   * Ship with a ready guard: B1:2–3a), asked once per subject typed. */
+  var RECS = {};
+  Terminal.recs = RECS;
+  Terminal.askRecommend = function (subject, then) {
+    var T = window.Ticket;
+    if (!T || !subject || !subject.id || RECS[subject.id] !== undefined) return;
+    if (subject.kind !== 'planet' && subject.kind !== 'struct') return;
+    RECS[subject.id] = null;
+    T.recommend({ kind: subject.kind, id: subject.id, where: subject.struct ? subject.struct.locationId : null }).then(function (r) {
+      RECS[subject.id] = r || null;
+      if (r && then) then();
+    }, function () { RECS[subject.id] = null; });
+  };
+  /* Where ⌘K's Ticket draws: a host between the field and the list. While a
+   * Ticket is open the field and the list step aside (its chips stand in the
+   * field, B1:4); after a result the field comes back empty with the result
+   * line over the list (B1:5). */
+  Terminal.ticketHost = function () {
+    var box = document.querySelector('#tm-palette .tm-palette-box > .sui-panel-chunk');
+    if (!box) return null;
+    var h = document.getElementById('tm-ticket');
+    if (!h) {
+      h = H.el('div', 'tm-ticket');
+      h.id = 'tm-ticket';
+      h.setAttribute('data-ticket-host', '');
+      var results = box.querySelector('.tm-palette-results');
+      box.insertBefore(h, results || null);
+    }
+    var bar = box.querySelector('.tm-bar-screen'), list = box.querySelector('.tm-palette-results');
+    var cmd = document.getElementById('tm-cmd');
+    return {
+      host: h, slot: h, form: 'fl', chips: true,
+      // SUI's display beats [hidden], so main.css's .hidden goes on as well.
+      onOpen: function () { [bar, list].forEach(function (n) { if (n) { n.hidden = true; n.classList.add('hidden'); } }); },
+      onClose: function (why) {
+        if (list) list.classList.remove('hidden');
+        if (bar) { bar.hidden = false; bar.classList.remove('hidden'); }
+        if (!cmd) return;
+        if (why === 'result') {
+          cmd.value = '';
+          try { cmd.dispatchEvent(new window.Event('input', { bubbles: true })); } catch (e) { /* old engine */ }
+        } else {
+          try { cmd.focus(); } catch (e) { /* fine */ }
+        }
+      },
+    };
+  };
+  if (window.Ticket) window.Ticket.hosts.palette = function () { return Terminal.ticketHost(); };
+  Terminal.openTicket = function (subject, verb) {
+    var T = window.Ticket, h = Terminal.ticketHost();
+    if (!T || !h || !subject) return false;
+    // P4-G: Send opens the one Send Ticket (send.js) with this subject as its To (B14:1a).
+    if (verb.key === 'send' && window.Send) {
+      window.Send.open(h.host, { to: [{ player: subject.id, name: subject.label || subject.id }], slot: h.slot, onOpen: h.onOpen, onClose: h.onClose })
+        .catch(function () { if (h.onClose) h.onClose('cancel'); });
+      return true;
+    }
+    var s = { kind: subject.kind, id: subject.id, where: subject.struct ? subject.struct.locationId : (subject.kind === 'planet' || subject.kind === 'fleet' ? subject.id : null) };
+    T.open(h.host, { act: verb.key, subject: s, form: h.form, chips: h.chips, slot: h.slot, onOpen: h.onOpen, onClose: h.onClose })
+      .catch(function () { if (h.onClose) h.onClose('cancel'); });
+    return true;
+  };
+  /* Enter on a subject row whose state recommends an act: sign it in place (§4, B1:3a). */
+  Terminal.pressRecommended = function (subject, how) {
+    var T = window.Ticket, r = subject && RECS[subject.id], h = Terminal.ticketHost();
+    if (!T || !r || !r.plan || !h) return false;
+    T.press(r.plan, how || 'enter', h);
+    RECS[subject.id] = undefined;   // its state is about to change: ask again next time
+    return true;
+  };
+
+  /* ── The verb table: StructsVerbs (verbs.js), read, never copied ─────────
+   * `forKind` is every verb this viewer gets, in table order (Tab);
+   * `palette` is the subject row: ⌥1–⌥3 are its bar's first three. */
+  function verbsFor(kind, ctx) {
+    var V = window.StructsVerbs;
+    if (!V || typeof V.forKind !== 'function' || !kind) return [];
+    try { return V.forKind(kind, ctx || {}) || []; } catch (e) { return []; }
+  }
+  function paletteFor(kind, ctx) {
+    var V = window.StructsVerbs;
+    if (!V || typeof V.palette !== 'function' || !kind) return { enter: 'dossier', act: null, alt: [] };
+    try { return V.palette(kind, ctx || {}) || { enter: 'dossier', act: null, alt: [] }; } catch (e) { return { enter: 'dossier', act: null, alt: [] }; }
+  }
+  Terminal.verbsFor = verbsFor;
+
+  /* Phase 1 reads: a verb that only LOOKS or TALKS runs here; a verb that
+   * writes (signs, posts, or changes something local) is drawn in its slot,
+   * disabled, until the signing overlay (Phase 2). */
+  var LIVE_VERBS = { map: 1, room: 1, message: 1 };
+  /* P2-T: a verb whose Ticket exists (ticket.js) is live too; it opens its Ticket here. */
+  function ticketed(v) { return !!(v && window.Ticket && (window.Ticket.handles(v.key) || (v.key === 'ping' && window.StructsPing))); }   // P6-C: Ping ▸ too
+  function verbLive(v) { return !!(v && !v.na && ((LIVE_VERBS[v.key] && !v.writes) || ticketed(v))); }
+  Terminal.verbLive = verbLive;
+
+  /* Keys a subject row carries (§4, §5d): ↵ the filled act or the Dossier,
+   * ⌥1–⌥3 the bar's first three verbs, Tab every verb. */
+  function keysFor(subject) {
+    var ctx = verbCtx(subject);
+    var pal = paletteFor(subject.kind, ctx);
+    return {
+      enter: pal.act ? pal.act.plan || pal.act.label : 'Dossier',
+      act: pal.act && RECS[subject.id] ? pal.act : null,   // P2-T: Enter presses this plan; ⇧↵ is the Dossier
+      alt: (pal.alt || []).slice(0, 3).map(function (v, i) { return { key: '⌥' + (i + 1), verb: v, live: verbLive(v) }; }),
+      all: verbsFor(subject.kind, ctx),
+    };
+  }
+  Terminal.keysFor = keysFor;
+
+  /* ── Ordinal subjects: `Starfighter 3 on 2-8812` ─────────────────────────
+   * The number is the chain's slot + 1 (StructsRef.ordinal, DESIGN §2e), so
+   * the subject resolves against the structs at that place, read once. */
+  var ORDINAL_RE = /^(.+?)(?:\s+(\d{1,2}))?\s+(?:on|at|·)\s+(\d{1,2}-\d{1,9})$/i;
+  Terminal.ordinalOf = function (line) {
+    var m = ORDINAL_RE.exec(String(line || '').trim());
+    if (!m || !window.StructsRef) return null;
+    var t = window.StructsRef.type(m[1]);
+    if (!t) return null;
+    var where = m[3], k = kindOf(where);
+    if (k !== 2 && k !== 9) return null;
+    return { type: t, n: m[2] ? Number(m[2]) : null, where: where };
+  };
+  /* The structs a spectator snapshot puts at a place, each with the owner and
+   * location the ordinal is counted in. */
+  function placeStructs(snap, where) {
+    var s = (snap && snap.snapshot) || snap || {};
+    var rows = Array.isArray(s.structs) ? s.structs : [];
+    var planet = String(s.planet_id || ''), owner = String(s.owner || ''), raider = String(s.raider_id || ''), raiding = String(s.raiding_fleet || '');
+    return rows.filter(function (r) { return r && !r.destroyed; }).map(function (r) {
+      var attacker = r.side === 'attacker';
+      var o = String(r.owner || r.owner_id || (attacker ? raider : owner) || '');
+      var loc = r.category === 'fleet' ? (attacker ? raiding : (String(r.fleet_id || where) || planet)) : planet;
+      // On the planet a defender's fleet structs and its planet structs share
+      // the owner and the place; their types never overlap.
+      // Named from the place typed: a defender's struct reads `on 2-8812`, the
+      // visiting fleet's `· 9-4219` (§2e: outside its views an ordinal carries
+      // where its slot lives).
+      if (!attacker && kindOf(where) === 2) return Object.assign({}, r, { owner: o, locationId: planet || where, locationType: 'planet' });
+      return Object.assign({}, r, { owner: o, locationId: loc });
+    });
+  }
+  Terminal.placeStructs = placeStructs;
+  function resolveOrdinal(ord, snap, names) {
+    if (!ord || !snap) return [];
+    var all = placeStructs(snap, ord.where);
+    var R = window.StructsRef;
+    return all.filter(function (s) {
+      var t = R.type(s);
+      if (!t || t.id !== ord.type.id) return false;
+      if (String(s.locationId) !== ord.where && kindOf(ord.where) === 9) return false;
+      var n = R.ordinal(s, all);
+      if (ord.n == null) return true;
+      if (n != null) return n === ord.n;
+      // The only one of its type there carries no number; its slot is still its name.
+      var slot = s.slot != null ? Number(s.slot) : null;
+      return slot != null && slot + 1 === ord.n;
+    }).map(function (s) {
+      return { kind: 'struct', id: String(s.id), struct: s, owner: s.owner,
+        label: R.label(s, { siblings: all, outside: true, me: myIds(), names: names }) };
+    });
+  }
+
+  /* ── Rows ─────────────────────────────────────────────────────────────── */
+  function subjectRow(subject, q, sub) {
+    var keys = keysFor(subject);
+    var label = subject.label || (KIND_WORD[subject.kind] || 'Object') + ' ' + subject.id;
+    var says = label + (subject.id && label.indexOf(subject.id) < 0 && subject.kind !== 'struct' ? ' ' + subject.id : '')
+      + (keys.act ? '. Enter: ' + keys.enter + '. Shift Enter: Dossier.' : '. Enter: Dossier.')   // P2-T: a recommended act is Enter's
+      + keys.alt.map(function (a, i) { return ' Option ' + (i + 1) + ' (Alt ' + (i + 1) + '): ' + a.verb.label + '.'; }).join('')
+      + (keys.all.length ? ' Tab: all verbs.' : '');
+    return {
+      subject: subject, keys: keys, line: subject.id, run: true,
+      // The kind once (§4): a row already named by it does not repeat it; a
+      // struct row carries its state instead (lower-case, §2).
+      group: KIND_GROUP[subject.kind] || 'Objects',
+      what: subject.struct ? (subject.struct.online === false ? 'offline' : subject.struct.online ? 'online' : '')
+        : label.indexOf(KIND_WORD[subject.kind] || '\u0000') === 0 ? '' : (KIND_WORD[subject.kind] || ''),
+      words: label, sub: sub || '', match: q && subject.id && subject.id.indexOf(q) >= 0 ? q : null, says: says,
+    };
+  }
+  /* The subject rows for a line, from what is already in hand: the id typed,
+   * the search hits for a name, the structs at a place. Pure: the data goes
+   * in, the rows come out. */
+  Terminal.subjectRows = function (line, data) {
+    data = data || {};
+    var raw = String(line || '');
+    var q = raw.trim();
+    if (!q || /\s$/.test(raw)) return [];
+    var rows = [], seen = {};
+    var push = function (subject, sub) {
+      if (!subject || !subject.kind || !subject.id || seen[subject.id]) return;
+      seen[subject.id] = 1;
+      rows.push(subjectRow(subject, ID_RE.test(q) || /^\d+-\d*$/.test(q) ? q : null, sub));
+    };
+    var ord = Terminal.ordinalOf(q);
+    if (ord) {
+      resolveOrdinal(ord, data.places && data.places[ord.where], data.names).forEach(function (s) { push(s); });
+      return rows;
+    }
+    if (/\s/.test(q)) return [];
+    if (WORDS[q.toUpperCase()] || COMMS_WORDS[q.toUpperCase()] || retiredOf(q)) return [];
+    if (ID_RE.test(q) || /^bh-[\w-]+$/i.test(q)) push({ kind: subjectKindOf(q), id: q });
+    (data.hits || []).forEach(function (h) {
+      var name = h && (h.username || h.name);
+      var who = name ? String(name) : null;
+      if (h.player_id) push({ kind: playerKind(String(h.player_id)), id: String(h.player_id), label: who ? who + ' · ' + h.player_id : null });
+      // A relation goes in the row's subtitle (§4): whose it is.
+      if (h.planet_id) push({ kind: 'planet', id: String(h.planet_id), owner: h.player_id ? String(h.player_id) : null }, who ? '· ' + who : '');
+      if (h.fleet_id) push({ kind: 'fleet', id: String(h.fleet_id), owner: h.player_id ? String(h.player_id) : null }, who ? '· ' + who : '');
+    });
+    rows.sort(function (a, b) { return GROUP_ORDER.indexOf(a.subject.kind) - GROUP_ORDER.indexOf(b.subject.kind); });
+    return rows;
+  };
+
+  /* A retired word, typed whole, answers with its new name. In Command it is
+   * a place; elsewhere it runs what it always ran, or is not offered. */
+  Terminal.retiredRows = function (line) {
+    var hit = retiredOf(line);
+    if (!hit) return [];
+    var host = commandHost();
+    var target = host ? (hit.r.section ? hit.word : hit.r.line) : hit.r.line;
+    if (!target) return [];
+    return [{ line: target, words: hit.word, alias: hit.r.to, what: '', run: true, group: 'Places' }];
+  };
+
+  /* ── The empty palette: what is waiting, then where you were ─────────────
+   * Needs you (or Next when nothing does), Since you left, Recent, Pinned
+   * (§4). Each group is a row SOURCE; a source that has nothing draws no
+   * group. None of them may invoke: the empty palette is what boots. */
+  var RECENT_KEY = 'structs.palette.recent', PINNED_KEY = 'structs.palette.pinned', RECENT_MAX = 5;
+  function readList(key) {
+    try { var v = JSON.parse(window.localStorage.getItem(key) || '[]'); return Array.isArray(v) ? v : []; } catch (e) { return []; }
+  }
+  function writeList(key, list) {
+    try { window.localStorage.setItem(key, JSON.stringify(list)); } catch (e) { /* a private window keeps none */ }
+  }
+  function cleanSubject(s) { return s && s.kind && s.id ? { kind: String(s.kind), id: String(s.id), label: s.label ? String(s.label) : null, owner: s.owner ? String(s.owner) : null } : null; }
+  Terminal.recent = function () { return readList(RECENT_KEY).map(cleanSubject).filter(Boolean); };
+  Terminal.pinned = function () { return readList(PINNED_KEY).map(cleanSubject).filter(Boolean); };
+  function remember(subject) {
+    var s = cleanSubject(subject);
+    if (!s) return;
+    writeList(RECENT_KEY, [s].concat(Terminal.recent().filter(function (x) { return x.id !== s.id; })).slice(0, RECENT_MAX));
+  }
+  Terminal.isPinned = function (id) { return Terminal.pinned().some(function (x) { return x.id === id; }); };
+  Terminal.pin = function (subject, on) {
+    var s = cleanSubject(subject);
+    if (!s) return false;
+    var rest = Terminal.pinned().filter(function (x) { return x.id !== s.id; });
+    writeList(PINNED_KEY, on === false ? rest : rest.concat([s]));
+    return true;
+  };
+  /* ── P2-S · Needs you, Next and Since you left (DESIGN §3a, §4, B1:2) ────
+   * Row sources read the ONE copy of each source (feedline.js: StructsNeeds,
+   * StructsFeed). In Command that copy is Command's own, so ⌘K, Sitrep and the
+   * rail count one count; over the game the palette reads its own, filled when
+   * the host opens it. No source invokes here: the empty palette is what boots.
+   * Each row is drawn by FeedLine — the words Sitrep and a Dossier draw — and
+   * carries `node(on)` (its drawing) and `activate()` (Enter): a Needs-you row
+   * presses its plan (the Ticket, P2-T), a fold opens in place, a door goes. */
+  var NEEDS_IN_PALETTE = 3, SINCE_IN_PALETTE = 2;
+  var paletteFolds = {}, sourcesHeard = false;
+  function hhmmOf(ms) { var d = new Date(Number(ms)); return (d.getHours() < 10 ? '0' : '') + d.getHours() + ':' + (d.getMinutes() < 10 ? '0' : '') + d.getMinutes(); }
+  /* A source changed under an empty, open palette: draw it again. */
+  function repaintEmpty() {
+    var c = document.getElementById('tm-cmd'), p = palette();
+    if (!c || c.value || !p || p.hidden) return;
+    try { c.dispatchEvent(new window.Event('input', { bubbles: true })); } catch (e) { /* old engine */ }
+  }
+  /* How a row was pressed, for the key policy (§5c Keys): Enter signs what an
+   * Undo returns, ⌘↵ what none does; a click is a click. */
+  var pressedHow = 'click';
+  function hearSources() {
+    if (sourcesHeard) return;
+    sourcesHeard = true;
+    if (window.StructsNeeds) window.StructsNeeds.on(repaintEmpty);
+    if (window.StructsFeed) window.StructsFeed.on(repaintEmpty);
+    document.addEventListener('keydown', function (e) { if (e.key === 'Enter') pressedHow = e.metaKey || e.ctrlKey ? 'cmd-enter' : 'enter'; }, true);
+    document.addEventListener('mousedown', function () { pressedHow = 'click'; }, true);
+  }
+  /* Where a Needs-you row's Ticket and result line draw in the palette: the
+   * host's own place if it names one (Terminal.ticketHost), else a slot above
+   * the rows that a repaint leaves alone. */
+  function ticketSlot() {
+    if (typeof Terminal.ticketHost === 'function') { try { var h = Terminal.ticketHost(); if (h) return h; } catch (e) { /* ours, then */ } }
+    var p = palette();
+    var menu = p && p.querySelector('.tm-suggest');
+    if (!menu || !menu.parentNode) return null;
+    var slot = menu.parentNode.querySelector('.tm-ticket-slot');
+    if (!slot) { slot = H.el('div', 'tm-ticket-slot'); menu.parentNode.insertBefore(slot, menu); }
+    return slot;
+  }
+  function pressNeed(row, how) {
+    var slot = ticketSlot();
+    return window.StructsNeeds.press(row, { how: how, host: slot, slot: slot, form: 'fl', from: 'palette' });
+  }
+  function paletteNav(kind, id) { return openSubject({ kind: kind, id: id }); }
+  function p2sDoorRow(words, place) {
+    return {
+      node: function () {
+        var a = H.el('a', 'door', words + ' ');
+        a.href = 'javascript:void(0)';
+        a.appendChild(H.el('span', 'opn', '›'));
+        return a;
+      },
+      activate: function () { return goPlace(place); }, closes: true,
+    };
+  }
+  function p2sNeedRow(row, count, plain) {
+    var FL = window.FeedLine;
+    var s = row.subject;
+    var base = s && s.kind && s.id != null ? subjectRow({ kind: String(s.kind), id: String(s.id), label: s.label ? String(s.label) : null }, null, null) : {};
+    delete base.group;   // it sits in Needs you (or Next), not under its kind
+    return Object.assign(base, {
+      count: count, need: row, says: FL.text(FL.need(row, { plain: true })),
+      node: function (on) { return FL.need(row, { selected: on, plain: plain, from: 'palette', nav: paletteNav, onPlan: function (x) { pressNeed(x, 'click'); } }); },
+      activate: function () { return pressNeed(row, pressedHow); },
+    });
+  }
+  function p2sFeedRow(line, child) {
+    var FL = window.FeedLine;
+    var folds = Array.isArray(line.lines) && line.lines.length;
+    var toggle = function () {
+      var id = String(line.id);
+      paletteFolds[id] = !paletteFolds[id];
+      if (paletteFolds[id] && window.StructsFeed) window.StructsFeed.markOpened(id);
+      repaintEmpty();
+    };
+    return {
+      feed: line, child: !!child,
+      node: function () { return FL.node(line, { open: !!paletteFolds[String(line.id)], nav: paletteNav, onToggle: toggle }); },
+      activate: function () {
+        if (folds) { toggle(); return true; }
+        var go = line.door || (line.subject && line.subject.id != null ? { kind: line.subject.kind, id: line.subject.id } : null);
+        if (!go) return true;
+        if (go.kind === 'map') { Terminal.openMapWindow(String(go.id)); return true; }
+        return paletteNav(String(go.kind), String(go.id));
+      },
+    };
+  }
+  Terminal.rowSources = {
+    needs: function () {
+      hearSources();
+      var N = window.StructsNeeds;
+      if (!N || !window.FeedLine) return [];
+      var rows = N.rows(), count = N.count();
+      if (!count || !rows.length) return [];
+      var out = rows.slice(0, NEEDS_IN_PALETTE).map(function (row) { return p2sNeedRow(row, count, false); });
+      if (rows.length > NEEDS_IN_PALETTE) out.push(Object.assign(p2sDoorRow('All ' + count + ' in Sitrep', { section: 'sitrep', line: 'NEXT' }), { count: count }));
+      return out;
+    },
+    /* At Needs you 0: the same plain Next group Sitrep draws (never filled,
+     * never counted); with no source, the way to Sitrep. */
+    next: function () {
+      var N = window.StructsNeeds;
+      var next = N && window.FeedLine && N.count() === 0 ? N.next() : [];
+      if (next.length) return next.slice(0, 2).map(function (row) { return p2sNeedRow(row, 0, true); });
+      return [{ place: { section: 'sitrep', line: 'NEXT' }, line: 'NEXT', words: 'Sitrep', what: '', run: true }];
+    },
+    since: function () {
+      var F = window.StructsFeed;
+      if (!F || !window.FeedLine) return [];
+      var lines = F.since();
+      if (!lines.length) return [];
+      F.noteRead();
+      var out = [];
+      lines.slice(0, SINCE_IN_PALETTE).forEach(function (line) {
+        out.push(p2sFeedRow(line, false));
+        if (paletteFolds[String(line.id)] && Array.isArray(line.lines)) {
+          line.lines.slice().sort(function (a, b) { return (b.t_ms || 0) - (a.t_ms || 0); }).forEach(function (c) { out.push(p2sFeedRow(c, true)); });
+        }
+      });
+      var more = lines.length - SINCE_IN_PALETTE;
+      var left = F.leftAt();
+      if (more > 0) out.push(p2sDoorRow(more + ' more' + (left != null ? ' since ' + hhmmOf(left) : ''), { section: 'sitrep', line: 'NEXT' }));
+      return out;
+    },
+  };
+  /* ── end P2-S row sources ── */
+  Terminal.emptyRows = function () {
+    var out = [];
+    var src = Terminal.rowSources;
+    var take = function (name) { try { var r = src[name] && src[name](); return Array.isArray(r) ? r : []; } catch (e) { return []; } };
+    var needs = take('needs');
+    var lead = needs.length ? needs : take('next');
+    // P2-S: the group counts the acts (Needs you · 4), not the rows drawn (3 + All 4 in Sitrep).
+    var counted = needs.length && needs[0].count != null ? needs[0].count : needs.length;
+    lead.forEach(function (r) { out.push(Object.assign({ group: needs.length ? 'Needs you · ' + counted : 'Next' }, r)); });
+    take('since').forEach(function (r) { out.push(Object.assign({ group: 'Since you left' }, r)); });
+    Terminal.recent().forEach(function (s) {
+      var row = subjectRow(s, null, null);
+      row.group = 'Recent';
+      row.recent = true;
+      out.push(row);
+    });
+    Terminal.pinned().forEach(function (s) {
+      var row = subjectRow(s, null, null);
+      row.group = 'Pinned';
+      out.push(row);
+    });
+    // P4-P: the pinned keyboard path to Stand down (DESIGN §1 rule 7, §4; K0 part 21).
+    out.push(Terminal.standDownRow());
+    return out;
+  };
+
+  /* ── P4-P · ⌘K's pinned `Stand down ↵` (DESIGN §1 rule 7, §4, B1:2) ───────
+   * Subject → verb, first under Pinned: `Stand down ↵` over the `.s2` preview
+   * `6 Orders · Response no reply · guards not kept`. Enter holds the six Orders
+   * that spend charge (Defend, Response, Raid, Patrol, Build, Rebuild losses):
+   * through Orders (orders.js) when the window has it (Command's own toast and
+   * strip), else mcp_orders_hold {scope:'stand_down'} with the result drawn
+   * here: `✓ Stood down 6 Orders · until you resume` + `Resume 6`. */
+  var STAND_DOWN_S2 = '6 Orders · Response no reply · guards not kept';
+  function ordersOf() {
+    try { if (window.Orders && window.Orders.hold) return window.Orders; } catch (e) { /* none here */ }
+    try { if (window.parent && window.parent !== window && window.parent.Orders && window.parent.Orders.hold) return window.parent.Orders; } catch (e2) { /* cross-origin */ }
+    return null;
+  }
+  function standDownSlot() {
+    var s = ticketSlot();
+    var slot = s && !s.nodeType ? (s.slot || s.host) : s;
+    if (typeof slot === 'function') slot = slot();
+    if (slot && window.Ticket && window.Ticket.mount) slot = window.Ticket.mount(slot) || slot;   // the kit's parts (a shadow root here)
+    return slot && slot.appendChild ? slot : null;
+  }
+  function standDownResult(res) {
+    var slot = standDownSlot();
+    if (!slot) return;
+    var held = (res && res.held) || [];
+    var n = held.length || 6;
+    slot.textContent = '';
+    var feed = slot.appendChild(H.el('div', 'feed tk-res'));
+    var line = feed.appendChild(H.el('div', 'fl sel'));
+    line.setAttribute('data-result', 'stand_down');
+    line.tabIndex = -1;
+    line.appendChild(H.el('span', 'tm', hhmmOf(Date.now())));
+    line.appendChild(H.el('span', 'ic you'));
+    var w = line.appendChild(H.el('span', 'you'));
+    var st = w.appendChild(H.el('span', null, '✓ Stood down ' + n + ' Orders · until you resume'));
+    st.setAttribute('role', 'status');
+    w.appendChild(document.createTextNode(' '));
+    var b = w.appendChild(H.el('button', 'lb', 'Resume ' + n));
+    b.type = 'button';
+    b.setAttribute('aria-label', 'Resume ' + n + ', stood down ' + n + ' Orders');
+    b.addEventListener('click', function () {
+      invoke('mcp_orders_resume', { ids: held.length ? held : null }).then(function () {
+        st.textContent = '✓ Resumed ' + n + ' Orders';
+        if (b.parentNode) b.parentNode.removeChild(b);
+      }, function (err) { st.textContent = 'Resume not done · ' + String((err && err.message) || err); });
+    });
+    try { line.focus(); } catch (e) { /* not focusable */ }
+  }
+  Terminal.standDown = function () {
+    var O = ordersOf();
+    if (O) { Promise.resolve(O.hold('stand_down')).catch(function () { return null; }); return true; }
+    invoke('mcp_orders_hold', { scope: 'stand_down' }).then(standDownResult, function (err) {
+      var slot = standDownSlot();
+      if (!slot) return;
+      slot.textContent = '';
+      var a = slot.appendChild(H.el('p', 'res warn', 'Stand down not done · ' + String((err && err.message) || err)));
+      a.setAttribute('role', 'alert');
+    });
+    return true;
+  };
+  Terminal.standDownRow = function () {
+    return {
+      group: 'Pinned', standDown: true,
+      says: 'Stand down. ' + STAND_DOWN_S2.replace(/ · /g, ', ') + '. Enter: Stand down.',
+      node: function (on) {
+        var r = H.el('div', 'row wrap' + (on ? ' sel' : ''));
+        r.setAttribute('data-pinned', 'stand-down');
+        var who = r.appendChild(H.el('span', 'who'));
+        var t = who.appendChild(H.el('span', 't', 'Stand down'));
+        t.appendChild(document.createTextNode(' '));
+        t.appendChild(H.el('span', 'kbd', '↵'));
+        who.appendChild(H.el('span', 's2', STAND_DOWN_S2));
+        return r;
+      },
+      activate: function () { return Terminal.standDown(); },
+    };
+  };
+  /* ── end P4-P ── */
+
+  /* ── Opening a subject ───────────────────────────────────────────────────
+   * In Command: the Dossier. Anywhere else: the card that id always opened. */
+  function cardPlanFor(id) { return parseLine(String(id), null); }
+  function openSubject(subject) {
+    var s = cleanSubject(subject);
+    if (!s) return false;
+    var host = commandHost();
+    if (host) {
+      remember(s);
+      if (host.framed) {
+        var mine = String(location.origin || '');
+        try { host.win.postMessage({ structs: 'command', act: 'dossier', kind: s.kind, id: s.id }, mine === 'null' || !mine ? '*' : mine); }
+        catch (e) { return false; }
+      } else {
+        host.C.openDossier(s.kind, s.id);
+      }
+      return true;
+    }
+    var plan = cardPlanFor(s.id);
+    if (!plan) return false;
+    remember(s);
+    return executePlan(plan);
+  }
+  Terminal.openSubject = openSubject;
+
+  /* A retired word's place: a Command section, or what it ran before. */
+  function goPlace(place) {
+    var host = commandHost();
+    if (host && place.section) {
+      try { host.C.go(place.section); } catch (e) { return false; }
+      tellHost('ran');
+      return true;
+    }
+    if (!place.line) return false;
+    var plan = parseLine(place.line, null);
+    return plan ? executePlan(plan) : false;
+  }
+
+  /* A verb from a subject row: ⌥1–⌥3, or a row of Tab's list. Phase 1 runs
+   * the ones that only look or talk; the rest are drawn and do nothing. */
+  Terminal.runVerb = function (subject, verb) {
+    if (!subject || !verb) return false;
+    if (verb.key === 'pin') return Terminal.pin(subject, true);
+    if (verb.key === 'unpin') return Terminal.pin(subject, false);
+    if (!verbLive(verb)) return false;
+    remember(subject);
+    if (verb.key === 'map') {
+      var where = subject.struct ? subject.struct.locationId : subject.id;
+      if (!where) return false;
+      Terminal.openMapWindow(where);
+      return true;
+    }
+    if (verb.key === 'room' || verb.key === 'message') {
+      invoke('matrix_open', { subject: subject.id, draft: null }).then(function () { tellHost('ran'); })
+        .catch(function (e) { Board.stamp && Board.stamp('comms: ' + e); });
+      return true;
+    }
+    // P6-C: Ping ▸ opens the one Ping Ticket inside the palette; Post in opens on the guild's room.
+    if (verb.key === 'ping' && window.StructsPing) {
+      var ph = Terminal.ticketHost();
+      if (!ph) return false;
+      window.StructsPing.open({ host: ph.host, from: 'palette', subject: { kind: subject.kind, id: subject.id, name: subject.label || null },
+        slot: ph.slot, onOpen: ph.onOpen, onClose: ph.onClose }).catch(function () { if (ph.onClose) ph.onClose('cancel'); });
+      return 'ticket';
+    }
+    // P2-T: a write verb opens its Ticket inside the palette (B1:4); the palette stays open.
+    if (ticketed(verb)) return Terminal.openTicket(subject, verb) ? 'ticket' : false;
+    return false;
+  };
+  /* Tab on a subject: every verb, one row each, then Pin. */
+  Terminal.verbRowsFor = function (row) {
+    if (!row || !row.subject) return [];
+    var s = row.subject, head = (KIND_WORD[s.kind] || '') + ' ' + (s.label || s.id);
+    var out = row.keys.all.map(function (v) {
+      return { verbOf: s, verb: v, line: '', words: (v.dz ? '▲ ' : '') + v.label + (v.mark ? ' ' + v.mark : ''),
+        what: v.reason || '', run: true, na: !verbLive(v), group: head };
+    });
+    var pinned = Terminal.isPinned(s.id);
+    // Pin is local, like a Dossier's ⋯ Pin: it keeps the subject in the empty palette.
+    out.push({ verbOf: s, verb: { key: pinned ? 'unpin' : 'pin', label: pinned ? 'Unpin' : 'Pin' }, line: '', words: pinned ? 'Unpin' : 'Pin', what: '', run: true, group: head });
+    return out;
+  };
+
 
 
   /* ⌘K / Ctrl-K. One keystroke, from anywhere on the page — the palette is
@@ -2357,6 +3078,9 @@
     // Escape and a click on the scrim are both this. Framed over the game, the
     // frame itself has to go too, or an invisible overlay keeps the pointer.
     tellHost('close');
+    // P2-T: an open Ticket goes with it. (The overlay window, label `palette`,
+    // puts itself away when #tm-palette hides: P2-R's init script.)
+    if (window.Ticket && window.Ticket.current) window.Ticket.current.close('cancel');
   };
   Terminal.togglePalette = function () {
     var p = palette();
@@ -2487,12 +3211,29 @@
           group = it.group;
           menu.appendChild(H.el('div', 'tm-suggest-group fstat-l', group));
         }
-        var r = H.el('a', 'tm-suggest-row' + (i === cursor ? ' is-on' : ''));
+        // P2-S: a row FeedLine draws (Needs you, Next, Since you left): its own
+        // controls act on click; anywhere else on it is the row's Enter.
+        if (it.node) {
+          var k = H.el('div', 'tm-suggest-row tm-kit' + (i === cursor ? ' is-on' : '') + (it.child ? ' tm-kit-child' : ''));
+          if (it.says) k.setAttribute('aria-label', it.says);
+          k.appendChild(it.node(i === cursor));
+          k.addEventListener('mousedown', function (ev) {
+            ev.preventDefault();
+            if (!(ev.target && ev.target.closest && ev.target.closest('button,a'))) accept(i);
+          });
+          menu.appendChild(k);
+          return;
+        }
+        if (it.subject) { menu.appendChild(paintSubject(it, i)); return; }
+        var r = H.el('a', 'tm-suggest-row' + (i === cursor ? ' is-on' : '') + (it.na ? ' is-na' : ''));
         r.href = 'javascript:void(0)';
+        if (it.na) r.setAttribute('aria-disabled', 'true');
         var left = H.el('span', 'tm-help-words');
         // `lead`: the subject is the answer, the word is how it is reached.
         if (it.sub) left.appendChild(it.lead ? H.el('b', null, it.sub) : H.el('span', 'ops-muted', it.sub));
         left.appendChild(it.lead ? H.el('span', 'ops-muted', ' ' + it.words) : H.el('b', null, it.words));
+        // A retired word and the name it answers with: `ENERGY → Power`.
+        if (it.alias) left.appendChild(H.el('span', 'ops-muted', '→ ' + it.alias));
         if (it.arg) { left.appendChild(document.createTextNode(' ')); left.appendChild(H.el('span', 'ops-muted', it.arg)); }
         r.appendChild(left);
         var right = H.el('span', 'ops-val');
@@ -2511,6 +3252,133 @@
       });
       show(true);
     }
+    /* A subject row (§4): the object, then — on the active row — its keys.
+     * Everything in it is text: names are player-supplied. */
+    function keyChunk(host, key, label, onRun, na) {
+      // A span, not a link: it sits inside the row's own link.
+      var a = H.el('span', 'tm-key' + (na ? ' is-na' : ''));
+      a.appendChild(H.el('span', 'tm-kbd', key));
+      a.appendChild(document.createTextNode(label));
+      a.addEventListener('mousedown', function (ev) { ev.preventDefault(); ev.stopPropagation(); if (!na) onRun(); });
+      host.appendChild(a);
+    }
+    function paintSubject(it, i) {
+      var on = i === cursor;
+      var r = H.el('a', 'tm-suggest-row tm-subj' + (on ? ' is-on' : ''));
+      r.href = 'javascript:void(0)';
+      r.setAttribute('aria-label', it.says || '');
+      var s = it.subject;
+      var left = H.el('span', 'tm-help-words');
+      if (s.struct && window.StructsRef) {
+        var ref = window.StructsRef.sref(s.struct, { doc: document, outside: false, owner: false });
+        ref.classList.add('tm-sref');
+        left.appendChild(ref);
+        if (it.words && /^(your |.+'s )/.test(it.words)) left.insertBefore(H.el('span', 'ops-muted', it.words.replace(/\s.*$/, '')), ref);
+        var where = s.struct.locationId;
+        if (where) left.appendChild(H.el('span', 'ops-muted', (String(where).indexOf('9-') === 0 ? '· ' : 'on ') + where));
+      } else {
+        var words = String(it.words || '');
+        var id = s.id, at = id ? words.lastIndexOf(id) : -1;
+        var name = H.el('b');
+        if (at >= 0) {
+          name.appendChild(document.createTextNode(words.slice(0, at)));
+          name.appendChild(idNode(id, it.match));
+          name.appendChild(document.createTextNode(words.slice(at + id.length)));
+        } else name.textContent = words;
+        left.appendChild(name);
+      }
+      if (it.sub) left.appendChild(H.el('span', 'ops-muted', it.sub));
+      r.appendChild(left);
+      r.appendChild(H.el('span', 'ops-val', it.what || ''));
+      if (on && it.keys) {
+        var keys = H.el('span', 'tm-keys');
+        keyChunk(keys, '↵', it.keys.enter, function () { openRow(it); });
+        it.keys.alt.forEach(function (a) { keyChunk(keys, a.key, a.verb.label, function () { verbRun(it, a.verb); }, !a.live); });
+        if (it.keys.all.length) {
+          var tab = H.el('span', 'tm-key tm-key-end');
+          tab.appendChild(H.el('span', 'tm-kbd', 'Tab'));
+          tab.appendChild(document.createTextNode('all verbs'));
+          keys.appendChild(tab);
+        }
+        // P2-T: ⇧↵ is printed only because ↵ is an act here (B1:3a note 3).
+        if (it.keys.act) keyChunk(keys, '⇧↵', 'Dossier', function () { openRow(it, true); });
+        r.appendChild(keys);
+      }
+      r.addEventListener('mousedown', function (ev) { ev.preventDefault(); accept(i); });
+      return r;
+    }
+    // The id, with the part the query matched marked (an id search, §1.16).
+    function idNode(id, q) {
+      var span = H.el('span', 'tm-id');
+      var at = q ? id.indexOf(q) : -1;
+      if (at < 0) { span.textContent = id; return span; }
+      span.appendChild(document.createTextNode(id.slice(0, at)));
+      span.appendChild(H.el('mark', 'tm-match', id.slice(at, at + q.length)));
+      span.appendChild(document.createTextNode(id.slice(at + q.length)));
+      return span;
+    }
+    function done() {
+      cmd.value = '';
+      histAt = -1;
+      close();
+      Terminal.closePalette();
+    }
+    function openRow(it, dossier) {
+      var line = cmd.value;
+      // P2-T: Enter on a row whose state recommends an act signs it in place (§4, B1:3a).
+      if (!dossier && it.keys && it.keys.act && Terminal.pressRecommended(it.subject, 'enter')) {
+        if (line.trim() && cmdHistory[0] !== line) cmdHistory.unshift(line);
+        close();
+        return;
+      }
+      if (Terminal.openSubject(it.subject)) {
+        if (line.trim() && cmdHistory[0] !== line) cmdHistory.unshift(line);
+        done();
+      } else cmd.classList.add('is-err');
+    }
+    function verbRun(it, verb) {
+      var ran = Terminal.runVerb(it.subject, verb);
+      if (ran === 'ticket') { close(); return; }   // P2-T: its Ticket holds the palette
+      if (ran) {
+        if (verb.key === 'pin' || verb.key === 'unpin') { refresh(); return; }
+        done();
+      }
+    }
+    // The subject the keys act on: the active row, else the first subject.
+    function subjectAt() {
+      var it = items[cursor];
+      if (it && it.subject) return it;
+      for (var j = 0; j < items.length; j++) if (items[j].subject) return items[j];
+      return null;
+    }
+    /* What only a read can answer, asked once per thing and never at boot:
+     * who you are (Player · you, your replicants, your planets) and the
+     * structs at a place, for an ordinal. */
+    var places = {};
+    function askSubjects(line) {
+      var q = String(line || '').trim();
+      if (!q) return;
+      if (Terminal.subjectRows(line, { places: places }).length || Terminal.ordinalOf(q) || ID_RE.test(q) || Terminal.searchSubject(line) != null) {
+        askRoster(function () { if (cmd.value === line) refresh(); });
+      }
+      // P2-T: your planet's or struct's row asks once what its state recommends (B1:3a).
+      Terminal.subjectRows(line, { places: places }).forEach(function (r) {
+        var s = r.subject, V = window.StructsVerbs;
+        if (!s || (s.kind !== 'planet' && s.kind !== 'struct') || !V || !V.roleOf) return;
+        var owner = s.kind === 'planet' && me.planets[s.id] ? me.primary : (s.owner || null);
+        if (V.roleOf(s.kind, { me: myIds(), id: s.id, owner: owner }) !== 'you') return;
+        Terminal.askRecommend(s, function () { if (cmd.value === line && !expanded) refresh(); });
+      });
+      var ord = Terminal.ordinalOf(q);
+      if (!ord || places[ord.where] !== undefined) return;
+      places[ord.where] = null;
+      var at = kindOf(ord.where) === 9 ? { planetId: null, fleetId: ord.where } : { planetId: ord.where, fleetId: null };
+      invoke('mcp_raid_state', at).then(function (d) {
+        places[ord.where] = d && d.snapshot ? d.snapshot : {};
+        if (cmd.value === line) refresh();
+      }).catch(function () { places[ord.where] = {}; });
+    }
+    var expanded = null;
     function refresh() {
       var line = cmd.value;
       /* Saved charts are asked for on the first keystroke, never at boot:
@@ -2522,11 +3390,31 @@
       /* On an EMPTY line what is waiting leads, because that is the question
        * an empty ⌘K is asking. With something typed the words lead, because
        * then you already know what you want. */
-      items = suggestFor(line).concat(searchFor(line));
+      items = compose(line);
       cursor = items.length ? 0 : -1;
       picked = false;
+      expanded = null;
       paint();
       askSearch(line);
+      askSubjects(line);
+    }
+    /* One list, in the order §4 reads: on an empty line what is waiting
+     * leads; a typed subject is its row; then the words. */
+    function compose(line) {
+      if (!String(line).trim()) return Terminal.emptyRows().concat(suggestFor(line));
+      // P6-D: a deck code is a subject (B13:4a): its Deck row leads, alone.
+      var dk = window.StructsDecks ? window.StructsDecks.paletteRows(line, function () { if (cmd.value === line) refresh(); }) : [];
+      if (dk.length) return dk;
+      var q = Terminal.searchSubject(line);
+      var hits = q == null ? null : searchCache[q];
+      var subs = Terminal.subjectRows(line, { hits: hits || [], places: places });
+      var words = Terminal.retiredRows(line).concat(suggestFor(line));
+      if (subs.length) {
+        // The subject leads; the card words after it are the Terminal's.
+        words.forEach(function (r) { if (!r.group) r.group = 'Cards'; });
+        return subs.concat(words);
+      }
+      return words.concat(searchFor(line));
     }
 
     /* Rows already in hand for this line. Nothing waits on them: they are the
@@ -2548,7 +3436,7 @@
           searchCache[q] = Array.isArray(hits) ? hits : [];
           // A later keystroke owns the box; do not repaint under it.
           if (mine !== searchSeq || Terminal.searchSubject(cmd.value) !== q) return;
-          items = suggestFor(cmd.value).concat(searchFor(cmd.value));
+          items = compose(cmd.value);
 
           if (cursor < 0 && items.length) cursor = 0;
           paint();
@@ -2577,6 +3465,12 @@
     function accept(i) {
       var it = items[i];
       if (!it) return;
+      // P2-S: a FeedLine row's Enter (a Needs-you plan, a fold, a door).
+      if (it.activate) { var ok = it.activate(); if (ok === false) cmd.classList.add('is-err'); else if (it.closes) done(); return; }
+      if (it.subject) { openRow(it); return; }
+      // A place (Next, a retired word): Command's section, or the line it ran.
+      if (it.place) { if (goPlace(it.place)) done(); else cmd.classList.add('is-err'); return; }
+      if (it.verbOf) { if (!it.na) verbRun({ subject: it.verbOf }, it.verb); return; }
       if (it.run) { run(it.line); return; }
       // A word that still needs an argument: put it in the box with the caret
       // after it rather than running something incomplete.
@@ -2617,9 +3511,44 @@
         cmd.value = histAt === -1 ? draft : cmdHistory[histAt];
         return;
       }
-      if (e.key === 'Tab' && items.length) { e.preventDefault(); accept(cursor < 0 ? 0 : cursor); return; }
+      /* ⌥1–⌥3: the first three verbs of the subject's bar. By `code`, since
+       * ⌥1 types ¡ on a Mac keyboard. */
+      var digit = /^Digit([1-3])$/.exec(e.code || '') || (/^[1-3]$/.test(e.key) ? [0, e.key] : null);
+      if (e.altKey && !e.metaKey && !e.ctrlKey && digit) {
+        var subj = subjectAt();
+        if (subj) {
+          e.preventDefault();
+          var alt = subj.keys.alt[Number(digit[1]) - 1];
+          if (alt && alt.live) verbRun(subj, alt.verb);
+          return;
+        }
+      }
+      /* Tab on a subject: all its verbs. Tab again goes back. */
+      if (e.key === 'Tab' && items.length) {
+        e.preventDefault();
+        var cur = items[cursor < 0 ? 0 : cursor];
+        if (expanded) { var back = expanded; expanded = null; items = back.items; cursor = back.cursor; paint(); return; }
+        if (cur && cur.subject) {
+          expanded = { items: items, cursor: cursor };
+          items = Terminal.verbRowsFor(cur);
+          cursor = 0;
+          picked = true;
+          paint();
+          return;
+        }
+        accept(cursor < 0 ? 0 : cursor);
+        return;
+      }
       if (e.key !== 'Enter') return;
       e.preventDefault();
+      // P6-D: a Deck row: ↵ Add to My decks, ⌥↵ Open once.
+      if (items[cursor] && items[cursor].deck) { if (items[cursor].activate(!!e.altKey) !== false) done(); return; }
+      // ⇧↵ is the Dossier, whatever the row's act (§4).
+      if (e.shiftKey) { var sub = subjectAt(); if (sub) { openRow(sub, true); return; } }
+      // A subject row Enter takes is the subject, whatever the line says.
+      if (items[cursor] && (items[cursor].subject || items[cursor].verbOf) && (picked || !Terminal.canRun(cmd.value) || commandHost())) { accept(cursor); return; }
+      // P2-T: a subject whose state recommends an act: Enter presses that plan (§4, B1:3a).
+      if (items[cursor] && items[cursor].subject && items[cursor].keys && items[cursor].keys.act) { accept(cursor); return; }
       /* Enter does what you TYPED, unless you deliberately picked a row.
        *
        * `MKT` opens the market even though MARGINS and MARKET sit under it,
@@ -2732,8 +3661,8 @@
 
       /* ── Comms: words that open the WINDOW, at a subject ─────────────── */
       section('Comms');
-      line('COMMS · INBOX · DMS · UNREAD', 'Open Comms', '', function () { Terminal.execute('COMMS'); });
-      line('DM · MSG · MESSAGE · TALK · CHAT', 'A player\'s conversation, by id or name', '<player>', function () { fillCommand('DM '); });
+      line('COMMS · INBOX · UNREAD', 'Open Comms', '', function () { Terminal.execute('COMMS'); });
+      line('DIRECT · MSG · MESSAGE · TALK · CHAT', 'A player\'s conversation, by id or name', '<player>', function () { fillCommand('DIRECT '); });
       line('ROOM', 'A conversation, by subject — 2-15361 · 1-61 · #trade', '<id · #alias>', function () { fillCommand('ROOM '); });
       line('WHO · INROOM', 'Who is in a conversation', '<id · #alias>', function () { fillCommand('WHO '); });
       line('CHANNELS · BROWSE · DIRECTORY', 'Every guild\'s channels', '', function () { Terminal.execute('CHANNELS'); });
@@ -2953,7 +3882,7 @@
     var has = function (arr, v) { return Array.isArray(arr) && v && arr.indexOf(v) >= 0; };
     // Off-limits outranks everything: it is the one that stops an action.
     if (has(lists.protected_players, playerId)) {
-      return { badge: { text: 'OFF-LIMITS', mod: 'warning' }, note: 'on our never-attack list' };
+      return { badge: { text: 'OFF-LIMITS', mod: 'warning' }, note: 'on our Protected list' };
     }
     var g = (lists.grudges || []).filter(function (x) { return x.player_id === playerId; })[0];
     if (g && !g.expired && !g.muted) {
@@ -2961,13 +3890,13 @@
       if (g.attacks) bits.push(g.attacks + ' attack' + (g.attacks === 1 ? '' : 's'));
       if (g.structs_lost) bits.push(g.structs_lost + ' struct' + (g.structs_lost === 1 ? '' : 's') + ' lost');
       if (g.ore_lost) bits.push(H.fmtOre(g.ore_lost) + ' ore lost');
-      return { badge: { text: 'GRUDGE', mod: 'destructive' }, note: bits.join(' · ') || 'on our grudge list' };
+      return { badge: { text: 'RIVAL', mod: 'destructive' }, note: bits.join(' · ') || 'a Rival' };
     }
     if (!personOnly && has(lists.allies, guildId)) return { badge: { text: 'ALLY', mod: 'solid' }, note: 'their guild is allied' };
     if (!personOnly && has(lists.priority_guilds && lists.priority_guilds.map(function (x) { return x.guild_id || x; }), guildId)) {
       return { badge: { text: 'PRIORITY', mod: 'warning' }, note: 'their guild is a priority target' };
     }
-    if (g && g.muted) return { badge: { text: 'GRUDGE MUTED', mod: 'default' }, note: 'muted' };
+    if (g && g.muted) return { badge: { text: 'RIVAL MUTED', mod: 'default' }, note: 'muted' };
     return null;
   }
   Terminal.standingOf = standingOf;
@@ -4418,6 +5347,8 @@
     // A chip in the rail opening a planet or fleet as a raid view — the
     // spectator window, which is ungated. Read-only, and nothing it shows moves value.
     mcp_raid_view_open: 1,
+    // P5-M: ⇧↵ on a Map slot opens that struct's Dossier window (read-only).
+    mcp_dossier_window: 1,
     // The sound engine inside an embedded Map Viewer: read the mount config,
     // fetch bytes of a file ALREADY in it, report cues. Never pick or set a
     // file — those stay with the Terminal's own designer card.
@@ -4505,7 +5436,7 @@
       return [
         { icon: 'icon-combat-log', title: 'Battle log', onClick: function () { add('log', { id: id }); } },
         { icon: 'icon-phone', title: 'Comms about this planet', onClick: function () { Terminal.comms(id); } },
-        { icon: 'icon-raid', title: 'Watch in its own window', onClick: function () { invoke('mcp_raid_view_open', { planetId: id }).catch(function (e) { Board.stamp && Board.stamp('raid view: ' + e); }); } },
+        { icon: 'icon-raid', title: 'Watch in its own window', onClick: function () { invoke('mcp_raid_view_open', { planetId: id }).catch(function (e) { Board.stamp && Board.stamp('Map: ' + e); }); } },
       ];
     },
     render: function (host, p, ctx) {

@@ -779,6 +779,27 @@ async fn read_listings() -> Result<Vec<GuildListing>, String> {
     Ok(listings)
 }
 
+/// Follow-up: a guild's published name (its guild.json), from the listings
+/// this install last read, else its saved config. `None` when neither knows
+/// it: words then carry the id. Never reads the network.
+pub fn guild_name(guild_id: &str) -> Option<String> {
+    let id = guild_id.trim();
+    if id.is_empty() {
+        return None;
+    }
+    let listed = LISTINGS
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .1
+        .iter()
+        .find(|l| l.id == id)
+        .map(|l| l.name.clone());
+    listed
+        .or_else(|| guild_config::get_guild_configs().into_iter().find(|c| c.guild_id == id).map(|c| c.name))
+        .map(|n| sanitize_label(&n, 64))
+        .filter(|n| !n.is_empty())
+}
+
 /// Every guild a player can be pointed at, read off the chain and each guild's
 /// own guild.json, kept for five minutes. With the chain unreachable it is the
 /// guilds this install already knows.

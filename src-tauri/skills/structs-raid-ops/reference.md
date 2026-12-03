@@ -59,18 +59,18 @@ gate, under `min_score`).
 | `posture` | `cautious` (min_ore 30, min_score 60, give up after 30 min, raids only windows already open), `opportunist` (default: 5 / 40 / 60, sieges), `aggressive` (1 / 25 / 90, sieges). Posture rewrites `min_ore`/`min_score`/`give_up_after_mins` in one move |
 | `max_concurrent_raids` | default 2 |
 | `target_cooldown_mins` | default 120; a failed attempt doubles that planet's cooldown (capped), a seize resets it |
-| `w_ore`, `w_opening`, `w_weakness`, `w_grudge` | scoring weights, default 1 / 1 / 0.6 / 0.6 |
-| `hunt_guilds`, `hunt_bots_only`, `hunt_skips_rest` | hunt mode (below) |
+| `w_ore`, `w_opening`, `w_weakness`, `w_grudge` | scoring weights, default 1 / 1 / 0.6 / 0.6 (`w_grudge` weights Rivals) |
+| `hunt_guilds`, `hunt_bots_only`, `hunt_skips_rest` | the Patrol Order (below) |
 | `now` | scan immediately |
 
 Built-in behaviour: a raider with no viable shot into the Command Ship's ambit
 is never sent; a siege that fires nothing for 3 scans aborts; anyone raided in
-the last 24 h rests (except hunted players when `hunt_skips_rest` is on).
+the last 24 h rests (except Patrol targets when `hunt_skips_rest` is on).
 
-### Hunt mode
+### Patrol (config key `hunt_guilds`)
 
 `hunt_guilds:["<guild id>", …]` makes a guild's members the first targets every
-scan. A hunt is after structs, not ore:
+scan. A Patrol is after structs, not ore:
 
 - `hunt_bots_only` (default **on**): only the guild's replicants (accounts that
   granted another player full control). Off: the whole guild, replicants first.
@@ -79,16 +79,16 @@ scan. A hunt is after structs, not ore:
   kill. Unbuilt structs cannot be attacked.
 - It always finishes the raid: the proof starts the moment the clock arms,
   whatever ore the target holds. A bare bot whose raid is open is a target too.
-- Setting `hunt_guilds:[]` calls hunts in flight home.
+- Setting `hunt_guilds:[]` calls Patrols in flight home.
 
-Hunting is a standing combat order: switch it on when the player's goals call
+Patrol is a standing combat Order: switch it on when the player's goals call
 for it, and say so.
 
 ## autoresponse (the defence loop)
 
 `structs_players {command:"autoresponse", args:{enabled, autonomy:"advise"|"auto", max_shots_per_hour, include_primary_shooters, now}}`.
 On a raid alarm it reactivates or recalls the defender's own fleet, identifies
-the attacker, records a grudge, and fires every co-located shooter at the
+the attacker, records them as a Rival, and fires every co-located shooter at the
 raider's Command Ship, least counter risk first. The hourly shot budget is the
 only cap. Off until enabled, and `advise` until set to `auto`.
 
@@ -99,8 +99,8 @@ defender keeps its charge for shooting.
 
 `structs_doctrine {command:"lists", list_action, kind, id, weight?, note?}`:
 
-- `grudge`: added automatically on every confirmed attack on us; can be added
-  by hand.
+- `grudge` (the Rival list): added automatically on every confirmed attack on
+  us; can be added by hand.
 - `priority_guild`: biases every member of a guild.
-- `ally`, `protected`: hard vetoes on **target selection**. They never restrain
+- `ally`, `protected` (the Protected list): hard vetoes on **target selection**. They never restrain
   defence: anyone who raids us is fought, guild-mate or not.

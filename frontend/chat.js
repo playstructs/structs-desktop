@@ -315,6 +315,7 @@
     el: el, icon: icon, invoke: invoke, fmtCount: fmtCount, go: go, pfpPortrait: pfpPortrait,
     presenceDot: presenceDot, render: function () { render(); }, rentForm: function (card, box) { return rentForm(card, box); },
     startDm: function (who, body) { return startDm(who, body); },
+    ping: function (card) { return openPing({ kind: card.kind, id: card.id, name: card.title || null }); },   // P6-C
     S: S, Chat: Chat,
   });
   var ID_RE = refs.ID_RE, REF_KINDS = refs.REF_KINDS, refCards = refs.cards;
@@ -483,7 +484,9 @@
     isPinned: function (id) { return isPinned(id); }, jumpTo: function (id) { return jumpTo(id); },
     replyWho: function (m) { return replyWho(m); },
     simNode: function (m) { return simModule.simNode(m); }, simLine: function (m) { return simModule.simLine(m); },
-    hidesBody: function (m) { return simModule.hidesBody(m); }, S: S, Chat: Chat,
+    hidesBody: function (m) { return simModule.hidesBody(m); },
+    pingNode: function (m) { return pingNode(m); },   // P6-C
+    S: S, Chat: Chat,
   });
   var messageNode = message.messageNode, trimUrl = message.trimUrl, refIdsIn = message.refIdsIn, spansIn = message.spansIn;
   var fillBody = message.fillBody, linkChip = message.linkChip, idChip = message.idChip, historyButton = message.historyButton;
@@ -667,6 +670,7 @@
   }
 
   function render() {
+    syncPingHost(); drawActing();   // P6-C
     updateBadge();
     var host = byId('menu-page-body-content');
     if (!host) return;
@@ -1284,6 +1288,7 @@
     listen('matrix::edited', function (e) { onEdited(e && e.payload); });
     listen('matrix::seen', function (e) { onSeen(e && e.payload); });
     listen('matrix::presence', function (e) { onPresence(e && e.payload); });
+    listen('matrix::acting_as', function (e) { onActingAs(e && e.payload); });   // P6-C
     listen('matrix::sync_health', function (e) { onSyncHealth(e && e.payload); });
     listen('matrix::rooms', function (e) { onRooms(e && e.payload); });
     listen('matrix::status', function (e) { onStatus(e && e.payload); });
@@ -1337,6 +1342,182 @@
         render();
       });
   }
+
+  // ── P6-C: Ping, ACTING AS, ⌘K (DESIGN §7, §4; B12:1–6) ─────────────────────
+  // The Ping Ticket opens above the composer (the composer itself is untouched);
+  // a landed ping draws as its live card; ACTING AS is this window's one
+  // identity control and the band offers what Command switched to; ⌘K is the
+  // Command palette with rooms first (chat-palette.js).
+  function roomObjectOf(room) {
+    var m = /^#(?:planet|fleet)-(\d{1,2}-\d{1,9}):/.exec(String((room && room.canonical_alias) || ''));
+    return m ? m[1] : null;
+  }
+  function myIdent() {
+    var m = /^@(\d{1,2}-\d{1,9}):/.exec((S.profile && S.profile.user_id) || '');
+    var id = m ? m[1] : (AS_PLAYER || null);
+    return id ? { id: id, name: String((S.profile && S.profile.display_name) || id) } : null;
+  }
+  function openDossierWindow(kind, id, name) {
+    var args = { kind: kind, id: id };
+    if (name) args.name = String(name);
+    return invoke('mcp_dossier_window', args).catch(function (e) { showError(String(e)); });
+  }
+  function pingHost() {
+    var h = byId('chat-ping-host');
+    if (h) return h;
+    var comp = byId('chat-composer-host');
+    if (!comp || !comp.parentNode) return null;
+    h = document.createElement('div');
+    h.id = 'chat-ping-host';
+    comp.parentNode.insertBefore(h, comp);
+    return h;
+  }
+  // A Ticket or result line belongs to the room it was opened in.
+  function syncPingHost() {
+    var h = byId('chat-ping-host');
+    if (h && h.getAttribute('data-room') !== String(S.view === 'room' ? S.roomId : '')) h.textContent = '';
+  }
+  function openPing(subject, kind) {
+    var P = window.StructsPing, host = pingHost();
+    if (!P || !host || S.view !== 'room' || !S.roomId) return Promise.resolve(null);
+    host.textContent = '';
+    host.setAttribute('data-room', String(S.roomId));
+    var box = host.appendChild(document.createElement('div'));
+    var room = S.room || {};
+    return P.open({
+      host: box, from: 'comms', subject: subject && subject.id ? subject : null, kind: kind || null,
+      room: S.roomId, roomLabel: room.name || S.roomId, roomAudience: room.members ? room.members + ' members' : '',
+      roomObject: roomObjectOf(room), guildId: S.guildId, as: myIdent(),
+      onClose: function (why) { if (why !== 'result' && box.parentNode) box.parentNode.removeChild(box); },
+    }).catch(function (e) { if (box.parentNode) box.parentNode.removeChild(box); showError(String(e)); });
+  }
+  Chat.openPing = openPing;
+  // Whether openPing would open anything here: the composer's Ping ▸ is drawn only then.
+  Chat.canPing = function () {
+    var P = window.StructsPing, T = window.Ticket;
+    return !!(P && P.open && T && T.local && S.view === 'room' && S.roomId);
+  };
+  function pingNode(m) {
+    var P = window.StructsPing;
+    if (!P || !m || !m.ping) return null;
+    return P.card(m, {
+      refUnfurl: refUnfurl, render: function () { render(); },
+      roomId: S.roomId, guildId: S.guildId, openDossier: openDossierWindow,
+    });
+  }
+
+  // ACTING AS: the window's one identity control (`Acting as ‹name› · ‹id› ▾`).
+  var actingRoster = null;
+  function drawActing() {
+    var nav = byId('chat-nav-actions');
+    if (!nav) return;
+    var me = myIdent();
+    var a = byId('chat-acting');
+    if (!me) { if (a) a.parentNode.removeChild(a); return; }
+    if (!a) {
+      a = document.createElement('a');
+      a.id = 'chat-acting';
+      a.href = 'javascript:void(0)';
+      a.setAttribute('aria-haspopup', 'menu');
+      a.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); toggleActingMenu(); });
+      nav.insertBefore(a, nav.firstChild);
+    }
+    a.textContent = '';
+    a.appendChild(el('span', 'sui-text-hint', 'Acting as'));
+    a.appendChild(document.createTextNode(' '));
+    a.appendChild(el('span', 'sui-text-label-block', me.name + ' · ' + me.id + ' ▾'));
+    a.setAttribute('aria-label', 'Acting as ' + me.name + ', ' + me.id + ', menu');
+  }
+  function switchTo(who, alt) {
+    var me = myIdent();
+    if (!who || (me && who.id === me.id)) return;
+    if (alt) { invoke('matrix_open_as', { playerId: who.id }).catch(function (e) { showError(String(e)); }); return; }
+    var P = window.StructsPing;
+    var go2 = function () {
+      try {
+        var q = String(location.search || '').replace(/([?&])as=[^&]*&?/, '$1').replace(/[?&]$/, '');
+        var primary = who.primary;
+        location.search = primary ? q : (q ? q + '&' : '?') + 'as=' + encodeURIComponent(who.id);
+      } catch (e) { /* no navigation here */ }
+    };
+    Promise.resolve(P ? P.acting.announce('comms', who) : null).then(go2, go2);
+  }
+  Chat.switchIdentity = switchTo;
+  function toggleActingMenu() {
+    var old = byId('chat-acting-menu');
+    if (old) { old.parentNode.removeChild(old); return; }
+    var a = byId('chat-acting');
+    if (!a) return;
+    var menu = el('div', 'chat-ref-menu chat-acting-menu');
+    menu.id = 'chat-acting-menu';
+    menu.setAttribute('role', 'menu');
+    menu.setAttribute('aria-label', 'Acting as');
+    a.parentNode.insertBefore(menu, a.nextSibling);
+    var fill = function (rows) {
+      menu.textContent = '';
+      var me = myIdent();
+      var prim = rows.filter(function (r) { return r.role === 'primary'; });
+      var reps = rows.filter(function (r) { return r.role !== 'primary'; });
+      var item = function (r, isPrimary) {
+        var it = el('a', 'chat-ref-menu-item');
+        it.href = 'javascript:void(0)';
+        it.setAttribute('role', 'menuitemradio');
+        var on = me && String(r.player_id) === me.id;
+        it.setAttribute('aria-checked', on ? 'true' : 'false');
+        it.setAttribute('data-player', String(r.player_id));
+        it.appendChild(el('span', 'sui-text-label-block', String(r.name || r.player_id) + ' · ' + String(r.player_id) + (on ? ' ✓' : '')));
+        it.addEventListener('click', function (e) {
+          e.preventDefault(); e.stopPropagation();
+          if (menu.parentNode) menu.parentNode.removeChild(menu);
+          switchTo({ id: String(r.player_id), name: String(r.name || r.player_id), primary: isPrimary }, e.altKey);
+        });
+        return it;
+      };
+      // A group with nothing in it is not drawn.
+      if (prim.length) { menu.appendChild(el('div', 'sui-text-hint chat-acting-group', 'Primary')); prim.forEach(function (r) { menu.appendChild(item(r, true)); }); }
+      if (reps.length) {
+        menu.appendChild(el('div', 'sui-text-hint chat-acting-group', 'Replicants · ' + reps.length));
+        var lab = el('label', 'sui-input-text chat-acting-find');
+        lab.appendChild(el('span', null, 'Find'));
+        var q = lab.appendChild(document.createElement('input'));
+        q.type = 'text';
+        q.setAttribute('autocomplete', 'off');
+        menu.appendChild(lab);
+        var box = menu.appendChild(el('div', 'chat-acting-list'));
+        var paint = function () {
+          box.textContent = '';
+          var w = String(q.value || '').trim().toLowerCase();
+          reps.filter(function (r) { return !w || (String(r.name || '') + ' ' + r.player_id).toLowerCase().indexOf(w) !== -1; })
+            .slice(0, 8).forEach(function (r) { box.appendChild(item(r, false)); });
+        };
+        q.addEventListener('input', paint);
+        q.addEventListener('click', function (e) { e.stopPropagation(); });
+        paint();
+      }
+    };
+    var rowsP = actingRoster ? Promise.resolve(actingRoster) : invoke('mcp_roster').then(function (r) { actingRoster = (r && r.rows) || []; return actingRoster; }, function () { return []; });
+    rowsP.then(fill);
+  }
+  function onActingAs(p) {
+    var P = window.StructsPing, me = myIdent();
+    if (!p || p.from !== 'command' || !P || !me || String(p.player_id) === me.id) return;
+    var host = byId('menu-page-panel-chunk');
+    if (!host) return;
+    P.acting.band(host, { other: 'Command', who: { id: String(p.player_id), name: String(p.name || p.player_id) }, current: me, kit: false,
+      before: byId('menu-page-nav') ? byId('menu-page-nav').nextSibling : null,
+      onAct: function (who) { switchTo(who, false); } });
+  }
+
+  // ⌘K: the Command palette, rooms first.
+  var palette = window.ChatPalette ? window.ChatPalette({
+    el: el, invoke: invoke, S: S, Chat: Chat,
+    openRoom: function (id) { return openRoom(id); },
+    openPing: function (subject) { return openPing(subject); },
+    openDossier: openDossierWindow,
+    roleOf: function (card) { return refs.viewerRole ? refs.viewerRole(card) : null; },
+  }) : null;
+  Chat.palette = palette;
+  // ── end P6-C ──────────────────────────────────────────────────────────────
 
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', boot);

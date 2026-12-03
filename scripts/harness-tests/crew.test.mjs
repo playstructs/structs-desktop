@@ -229,14 +229,14 @@ const text = (n) => (n ? n.textContent.replace(/\s+/g, ' ').trim() : '');
   const body = text(host);
   const inputs = [...host.querySelectorAll('input')].map((i) => i.value);
   check('the payout floor is a row of its own and editable',
-    /pay once owed/i.test(body) && inputs.includes('50'), body.slice(0, 400) + ' | ' + inputs.join(','));
+    /send once owed/i.test(body) /* P6-S: N6 Pay → Send */ && inputs.includes('50'), body.slice(0, 400) + ' | ' + inputs.join(','));
   // A guild token is named as its guild names it, with the guild id — never
   // "Guild token", since every guild mints one.
   const tokenOpts = [...host.querySelectorAll('option')].map((o) => o.textContent);
   check('the token choice names each guild token with its guild id',
     tokenOpts.some((t) => /Hydro \(0-1\)/.test(t)) && !tokenOpts.some((t) => /^Guild token$/.test(t)), tokenOpts.join(' | '));
   check('…and offers to pay anyone who helps when no such terms exist',
-    /Pay pherals/.test(body), body.slice(0, 300));
+    /Send to pherals/.test(body) /* P6-S: N6 */, body.slice(0, 300));
 
   check('the rate is per difficulty, not per proof', /per difficulty/.test(body) && inputs.includes('10'), body.slice(0, 200) + ' | ' + inputs.join(','));
   // Money is on the game's own ladder here as everywhere else: 90 ualpha is

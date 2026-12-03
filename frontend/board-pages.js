@@ -78,7 +78,7 @@
     actions.appendChild(sweepBtn);
 
     var roleApplySel = H.el('select', 'sui-input-text');
-    [['productive', '→ productive'], ['bait', '→ bait'], ['raider', '→ raider']].forEach(function (o) {
+    [['productive', '→ productive'], ['bait', '→ decoy'], ['raider', '→ raider']].forEach(function (o) {
       var op = H.el('option', null, o[1]); op.value = o[0]; roleApplySel.appendChild(op);
     });
     roleApplySel.id = 'role-apply-sel';
@@ -491,7 +491,7 @@
   // assigned to the war machine still read as bait in the roster.
   var ROLE_BADGE = {
     primary: ['PRIME', 'warning'], productive: ['PROD', 'solid'],
-    raider: ['RAID', 'destructive'], bait: ['BAIT', 'default'],
+    raider: ['RAID', 'destructive'], bait: ['DECOY', 'default'],
   };
 
   // One roster card (playercard.js). Pure: given a row it returns a node, so
@@ -2714,7 +2714,7 @@
           lbody.appendChild(H.resultRow({
             icon: blocked ? 'icon-blocked' : ((l.errors || 0) > 0 ? 'icon-alert' : 'icon-success'),
             title: l.loop,
-            subtitle: blocked ? 'BLOCKED — ' + l.blocked_reason
+            subtitle: blocked ? 'blocked by ' + l.blocked_reason
               : (cleared || ((l.unfinished_runs || 0) > 0
                 ? (l.unfinished_runs + ' run(s) still in flight')
                 : 'running normally')),
@@ -3871,10 +3871,10 @@
       H.sortBy(targets, warState.sort, WAR_ACC).slice(0, 40).forEach(function (t) {
         var go = !t.blocked_by;
         var act = H.el('div', 'cfg-actions');
-        act.appendChild(iconBtn('icon-attention', 'Add ' + t.player_id + ' to the grudge list', function () {
+        act.appendChild(iconBtn('icon-attention', 'Set ' + t.player_id + ' as a Rival', function () {
           warSet({ action: 'add', kind: 'grudge', id: t.player_id, label: t.name, guild_id: t.guild_id, weight: 1.5 });
         }));
-        act.appendChild(iconBtn('icon-blocked', 'Never attack ' + t.player_id, function () {
+        act.appendChild(iconBtn('icon-blocked', 'Set ' + t.player_id + ' Protected', function () {
           warSet({ action: 'add', kind: 'protected', id: t.player_id });
         }));
         ttable.appendChild(H.resultRow({
@@ -3914,18 +3914,18 @@
     var grudges = lists.grudges || [];
     if (!grudges.length) {
       gbody.appendChild(H.alertLine(
-        'No grudges yet. One is recorded automatically on every confirmed attack — or add a player below who has never touched you.',
+        'No Rivals yet. One is recorded automatically on every confirmed attack — or add a player below who has never touched you.',
         'icon-info'));
     } else {
       var gtable = H.resultTable();
       grudges.forEach(function (g) {
         var act = H.el('div', 'cfg-actions');
         act.appendChild(iconBtn(g.muted ? 'icon-okay' : 'icon-blocked',
-          g.muted ? 'Unmute — act on this grudge again' : 'Mute — keep the record, stop acting on it',
+          g.muted ? 'Unmute — act on this Rival again' : 'Mute — keep the record, stop acting on it',
           function () {
             warSet({ action: g.muted ? 'unmute' : 'mute', kind: 'grudge', id: g.player_id });
           }));
-        act.appendChild(iconBtn('icon-subtract', 'Forget this grudge', function () {
+        act.appendChild(iconBtn('icon-subtract', 'Forget this Rival', function () {
           warSet({ action: 'remove', kind: 'grudge', id: g.player_id });
         }));
         var sub = g.attacks + ' attack(s) · ' + g.structs_lost + ' struct(s) lost · '
@@ -3947,7 +3947,7 @@
     gbody.appendChild(addRow('player id (e.g. 1-61)', function (id, w) {
       warSet({ action: 'add', kind: 'grudge', id: id, weight: w == null ? 1 : w });
     }));
-    body.appendChild(H.card('GRUDGES', gbody));
+    body.appendChild(H.card('RIVALS', gbody));
 
     // ── Guild-level priorities + the hard never-attack vetoes. ──
     var qbody = H.el('div');
@@ -3998,7 +3998,7 @@
     abody.appendChild(addRow('player id to protect', function (id) {
       warSet({ action: 'add', kind: 'protected', id: id });
     }, false));
-    body.appendChild(H.card('NEVER ATTACK · hard veto in both loops', abody));
+    body.appendChild(H.card('PROTECTED · hard veto in both loops', abody));
     }
 
     // ── What the response loop actually did. ──
@@ -4430,21 +4430,21 @@
     min_score: { label: 'min score (0-100)', min: 0, max: 100 },
     give_up_after_mins: { label: 'give up after', min: 1, unit: 'min' },
     target_cooldown_mins: { label: 'target cooldown', min: 0, unit: 'min', hint: 'doubles for every failed attempt on that planet, resets on a seize' },
-    hunt_guilds: { label: 'hunt guilds', hint: 'guild ids' },
-    hunt_bots_only: { label: 'hunt bots only' },
+    hunt_guilds: { label: 'patrol guilds', hint: 'guild ids' },
+    hunt_bots_only: { label: 'patrol bots only' },
     hunt_skips_rest: { label: 'the hunted get no 24 h rest' },
     max_concurrent_raids: { label: 'max concurrent raids', min: 1 },
     max_shots_per_hour: { label: 'max shots / hour', min: 0 },
     include_primary_shooters: { label: 'let the primary shoot too' },
     include_primary: { label: 'include the primary player' },
-    include_bait: { label: 'include bait players' },
+    include_bait: { label: 'include decoy players' },
     auto_explore: { label: 'explore when the planet runs dry' },
     refine: { label: 'refine, not just mine' },
     dry_run: { label: 'dry run (compute, never sign)' },
     w_ore: { label: 'weight: ore held', step: 0.1, min: 0 },
     w_opening: { label: 'weight: window already open', step: 0.1, min: 0 },
     w_weakness: { label: 'weight: weak defences', step: 0.1, min: 0, hint: 'few defenders, small fleet, short proof' },
-    w_grudge: { label: 'weight: grudge / priority guild', step: 0.1, min: 0 },
+    w_grudge: { label: 'weight: rival / priority guild', step: 0.1, min: 0 },
   };
 
   function prettyKey(k) { return k.replace(/_/g, ' '); }
@@ -4509,7 +4509,7 @@
       if (meta.short) host.appendChild(H.el('div', 'ops-muted', meta.short));
       if (meta.war) {
         host.appendChild(H.alertLine(
-          'Grudges, the never-attack list and the live target board live on the War tab.', 'icon-raid'));
+          'Rivals, the Protected list and the live target board live on the War tab.', 'icon-raid'));
       }
     }
 

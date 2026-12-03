@@ -51,6 +51,10 @@ pub struct Card {
     /// default, 0 means paused (refresh by hand only).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cadence: Option<u64>,
+    /// P6-D: the deck tab the card sits on (a key of `Layout.tabs`); None on
+    /// a deck without tabs, or the first tab.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tab: Option<String>,
 }
 fn one() -> u8 {
     1
@@ -63,6 +67,22 @@ pub struct Layout {
     /// Bumped by the page on every save so a stale pop-out can tell.
     #[serde(default)]
     pub version: u64,
+    // ── P6-D: a workspace is a deck (DESIGN §2 Deck; B13) ──
+    /// The deck's name as the player wrote it (`Night shift`); the workspace
+    /// key is its plain form (`Night-shift`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// The deck's tabs, `[{key, label}]`, in order. Empty: one tab.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tabs: Vec<Value>,
+    /// A deck opened from a code with its owner's seat: `{code, owner, name,
+    /// can_hold}` — its cards read that player, read only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seat: Option<Value>,
+    /// Where the deck came from: `{starter}`, `{section}`, `{code}`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<Value>,
+    // ── end P6-D ──
 }
 
 /// Every workspace by name, and which one the main window shows. A
@@ -116,6 +136,9 @@ struct Windows {
     /// Cards that had their own window at quit, as `workspace/card`.
     #[serde(default)]
     cards: Vec<String>,
+    /// P6-D: decks that had a deck window (`terminal-deck-<name>`) at quit.
+    #[serde(default)]
+    decks: Vec<String>,
 }
 
 static STORE: LazyLock<Mutex<Store>> = LazyLock::new(|| Mutex::new(load_store()));
@@ -534,6 +557,121 @@ pub fn open_terminal_workspace(app: tauri::AppHandle, name: String) -> Result<()
     Ok(())
 }
 
+// ── P6-D: decks (DESIGN §2 Deck; B13:1c; R4) ────────────────────────────────
+
+/// The words a deck is called by: its title, or its plain name with spaces.
+pub fn deck_title(name: &str, layout: Option<&Layout>) -> String {
+    layout
+        .and_then(|l| l.title.clone())
+        .filter(|t| !t.trim().is_empty())
+        .unwrap_or_else(|| name.replace(['-', '_'], " "))
+}
+
+/// Pop out deck (B13:1c): the deck alone as a window of its own — tabs and
+/// cards, no rail, strips or ⌘K field (`command.html?view=deck`). Label
+/// `terminal-deck-<name>` (board family); remembered and reopened at boot.
+#[tauri::command]
+pub fn open_deck_window(app: tauri::AppHandle, name: String) -> Result<(), String> {
+    let name = sane_card_id(&name).ok_or_else(|| format!("deck {name:?} is not a plain name"))?;
+    let label = format!("{CARD_LABEL_PREFIX}deck-{name}");
+    if let Some(w) = app.get_webview_window(&label) {
+        focus(&w);
+        return Ok(());
+    }
+    let title = {
+        let st = lock(&STORE);
+        deck_title(&name, st.workspaces.get(&name))
+    };
+    let w = build(&app, &label, &format!("command.html?view=deck&deck={name}"), &format!("Deck \u{b7} {title}"), (1180.0, 860.0))?;
+    let forget = name.clone();
+    w.on_window_event(move |event| {
+        if matches!(event, tauri::WindowEvent::CloseRequested { .. }) && !APP_QUITTING.load(Ordering::SeqCst) {
+            let mut ws = lock(&WINDOWS);
+            ws.decks.retain(|n| n != &forget);
+            save_windows(&ws);
+        }
+    });
+    {
+        let mut ws = lock(&WINDOWS);
+        if !ws.decks.contains(&name) {
+            ws.decks.push(name.clone());
+        }
+        save_windows(&ws);
+    }
+    spine(&app);
+    focus(&w);
+    Ok(())
+}
+
+/// R4: Terminal workspaces become decks. Every workspace gets a title (its
+/// plain name with spaces; the old presets their starter's name), and a
+/// workspace that had its own window at quit reopens as a deck window.
+/// Popped-out cards (`terminal-card-*`) stay what they are: a card of a deck.
+/// Idempotent; Command calls it once at boot. Pure core: [`migrate_store`].
+#[tauri::command]
+pub fn terminal_deck_migrate(app: tauri::AppHandle) -> Value {
+    let titled = {
+        let mut st = lock(&STORE);
+        let t = migrate_store(&mut st);
+        if !t.is_empty() {
+            save_store(&st);
+        }
+        t
+    };
+    let moved = {
+        let mut ws = lock(&WINDOWS);
+        let moved: Vec<String> = std::mem::take(&mut ws.workspaces);
+        for n in &moved {
+            if !ws.decks.contains(n) {
+                ws.decks.push(n.clone());
+            }
+        }
+        if !moved.is_empty() {
+            save_windows(&ws);
+        }
+        moved
+    };
+    // A workspace window still open is now a deck window.
+    for n in &moved {
+        if let Some(w) = app.get_webview_window(&format!("{CARD_LABEL_PREFIX}ws-{n}")) {
+            let _ = w.close();
+        }
+        let _ = open_deck_window(app.clone(), n.clone());
+    }
+    json!({ "titled": titled, "windows": moved })
+}
+
+/// The five presets the starters replaced (DESIGN §8 Starter decks).
+const PRESET_TITLES: [(&str, &str); 5] = [
+    ("trader", "Power trader"),
+    ("admin", "Guild officer"),
+    ("botter", "Replicant operator"),
+    ("hasher", "Hasher"),
+    ("raider", "Raid leader"),
+];
+
+/// Title every untitled workspace. Returns the names it titled. Pure.
+pub fn migrate_store(st: &mut Store) -> Vec<String> {
+    let mut out = Vec::new();
+    for (name, l) in st.workspaces.iter_mut() {
+        if l.title.as_deref().is_some_and(|t| !t.trim().is_empty()) {
+            continue;
+        }
+        let t = PRESET_TITLES.iter().find(|(k, _)| k == name).map(|(_, t)| t.to_string()).unwrap_or_else(|| {
+            let plain = name.replace(['-', '_'], " ");
+            let mut c = plain.chars();
+            match c.next() {
+                Some(f) => f.to_uppercase().collect::<String>() + c.as_str(),
+                None => plain,
+            }
+        });
+        l.title = Some(t);
+        out.push(name.clone());
+    }
+    out
+}
+// ── end P6-D ─────────────────────────────────────────────────────────────────
+
 /// Pop one card out into its own window. The window shows the same card,
 /// full-size, from the same workspace; it is remembered and reopened at boot.
 #[tauri::command]
@@ -697,7 +835,7 @@ fn append_card(workspace: Option<String>, kind: &str, params: Value) -> Result<(
         Some(n) => sane_card_id(&n).ok_or_else(|| format!("workspace {n:?} is not a plain name"))?,
         None => st.active.clone(),
     };
-    let layout = st.workspaces.entry(name.clone()).or_insert_with(|| Layout { cards: vec![], version: 0 });
+    let layout = st.workspaces.entry(name.clone()).or_insert_with(|| Layout { cards: vec![], version: 0, ..Default::default() });
     // `<kind>-N`, the same shape the page mints, and free in this workspace.
     let mut n = 1;
     let id = loop {
@@ -715,6 +853,7 @@ fn append_card(workspace: Option<String>, kind: &str, params: Value) -> Result<(
         h: None,
         title: None,
         cadence: None,
+        tab: None,
     });
     layout.version += 1;
     let version = layout.version;
@@ -745,6 +884,11 @@ pub fn reopen_if_persisted(app: &tauri::AppHandle) {
     for name in ws.workspaces {
         if let Err(e) = open_terminal_workspace(app.clone(), name.clone()) {
             eprintln!("[Terminal] couldn't reopen workspace {name}: {e}");
+        }
+    }
+    for name in ws.decks {
+        if let Err(e) = open_deck_window(app.clone(), name.clone()) {
+            eprintln!("[Terminal] couldn't reopen deck {name}: {e}");
         }
     }
     for key in ws.cards {
@@ -2133,14 +2277,28 @@ pub async fn terminal_guild_members(guild_id: String) -> Result<Value, String> {
             let last = crate::mcp::perception::with_snapshot(|s| s.grid_attr(&id, "lastAction"))
                 .flatten()
                 .filter(|b| *b > 0);
-            Some(json!({
+            let mut row = json!({
                 "player_id": id,
                 "name": r.get("username").cloned().unwrap_or(Value::Null),
                 "tag": r.get("tag").cloned().unwrap_or(Value::Null),
                 "pfp": r.get("pfp_client_render_attributes").cloned().unwrap_or(Value::Null),
                 "last_action_block": last,
                 "quiet_blocks": last.map(|b| height.saturating_sub(b)),
-            }))
+            });
+            // Follow-up: power (§8a rule) and where, from the snapshot, when it has the player.
+            if let Some((online, sub, planet, rank)) = member_power(&id) {
+                row["online"] = json!(online);
+                if let Some(r) = rank {
+                    row["rank"] = json!(r);
+                }
+                if let Some(sb) = sub {
+                    row["substation_id"] = json!(sb);
+                }
+                if let Some(pl) = planet {
+                    row["planet_id"] = json!(pl);
+                }
+            }
+            Some(row)
         })
         .collect();
     // Quietest last: the people still playing lead, which is the order you
@@ -2157,6 +2315,24 @@ pub async fn terminal_guild_members(guild_id: String) -> Result<Value, String> {
         // date is a roster whose "quiet" column means nothing.
         "dated": seen,
     }))
+}
+
+/// Follow-up: a member's power state from the snapshot: (online by the §8a
+/// rule, substation, planet, guild rank). `None` while the snapshot lacks the player.
+fn member_power(pid: &str) -> Option<(bool, Option<String>, Option<String>, Option<u64>)> {
+    crate::mcp::perception::with_snapshot(|s| {
+        let row = s.player_row(pid)?;
+        let txt = |k: &str, k2: &str| row.get(k).or_else(|| row.get(k2)).and_then(|v| v.as_str()).filter(|v| !v.is_empty()).map(String::from);
+        let sub = txt("substationId", "substation_id");
+        let planet = txt("planetId", "planet_id");
+        let ga = |k: &str| s.grid_attr(pid, k).unwrap_or(0) as f64;
+        let i_cap = crate::mcp::perception::GRID_ATTRS.iter().position(|n| *n == "connectionCapacity");
+        let share = sub.as_ref().and_then(|sb| s.grid.get(sb)).and_then(|g| i_cap.map(|i| g[i])).unwrap_or(0) as f64;
+        let dark = crate::mcp::substations::dark_need(ga("load") + ga("structsLoad"), ga("capacity"), share).is_some();
+        let rank = row.get("guildRank").and_then(|v| v.as_u64().or_else(|| v.as_str().and_then(|t| t.parse().ok()))).filter(|r| *r > 0);
+        Some((!dark, sub, planet, rank))
+    })
+    .flatten()
 }
 
 /* ── SCOUT: the ambit they neither reach nor occupy ─────────────────────────
@@ -2343,6 +2519,7 @@ mod same_card_tests {
             cards: cards.into_iter().map(|(id, kind, params)| {
                 serde_json::from_value(json!({ "id": id, "type": kind, "params": params })).expect("a card")
             }).collect(),
+            ..Default::default()
         });
     }
 
@@ -2654,7 +2831,7 @@ mod tests {
             let mut st = lock(&STORE);
             st.workspaces.remove(&from);
             st.workspaces.remove(&to);
-            st.workspaces.insert(from.clone(), Layout { version: 2, cards: vec![Card { id: "x".into(), kind: "people".into(), params: json!({}), w: 1, h: None, title: None, cadence: None }] });
+            st.workspaces.insert(from.clone(), Layout { version: 2, cards: vec![Card { id: "x".into(), kind: "people".into(), params: json!({}), w: 1, h: None, title: None, cadence: None, tab: None }], ..Default::default() });
             st.active = from.clone();
         }
         {
@@ -2693,7 +2870,7 @@ mod tests {
     #[test]
     fn a_stale_save_is_refused_and_a_newer_one_wins() {
         let ws = "conflict-test".to_string();
-        let mk = |v: u64, id: &str| Layout { version: v, cards: vec![Card { id: id.into(), kind: "people".into(), params: json!({}), w: 1, h: None, title: None, cadence: None }] };
+        let mk = |v: u64, id: &str| Layout { version: v, cards: vec![Card { id: id.into(), kind: "people".into(), params: json!({}), w: 1, h: None, title: None, cadence: None, tab: None }], ..Default::default() };
         {
             let mut st = lock(&STORE);
             st.workspaces.remove(&ws);
@@ -2706,7 +2883,7 @@ mod tests {
         let (_, saved) = layout_set_impl(Some(ws.clone()), mk(4, "b")).expect("newer wins");
         assert_eq!(saved.cards[0].id, "b");
         // An empty stored layout never blocks a save (nothing to lose).
-        layout_set_impl(Some(ws.clone()), Layout { version: 0, cards: vec![] }).ok();
+        layout_set_impl(Some(ws.clone()), Layout { version: 0, cards: vec![], ..Default::default() }).ok();
         let mut st = lock(&STORE);
         st.workspaces.remove(&ws);
     }
@@ -2776,5 +2953,33 @@ mod tests {
         assert_eq!(sized.cards[0].h.as_deref(), Some("grow"), "and a choice survives the round trip");
         let back2: Layout = serde_json::from_str(&serde_json::to_string(&sized).unwrap()).unwrap();
         assert_eq!(back2, sized);
+    }
+}
+
+// ── P6-D: R4 migration ───────────────────────────────────────────────────────
+#[cfg(test)]
+mod deck_tests {
+    use super::*;
+
+    #[test]
+    fn every_workspace_becomes_a_titled_deck_and_presets_take_their_starters_names() {
+        let mut st = Store::default();
+        st.workspaces.insert("trader".into(), Layout::default());
+        st.workspaces.insert("war-room".into(), Layout::default());
+        st.workspaces.insert("Night-shift".into(), Layout { title: Some("Night shift".into()), ..Default::default() });
+        let t = migrate_store(&mut st);
+        assert_eq!(t, vec!["trader".to_string(), "war-room".to_string()]);
+        assert_eq!(st.workspaces["trader"].title.as_deref(), Some("Power trader"));
+        assert_eq!(st.workspaces["war-room"].title.as_deref(), Some("War room"));
+        assert_eq!(st.workspaces["Night-shift"].title.as_deref(), Some("Night shift"));
+        assert!(migrate_store(&mut st).is_empty(), "idempotent");
+        // A deck's fields survive the round trip a page save makes.
+        let l: Layout = serde_json::from_value(json!({ "version": 3, "title": "Night shift",
+            "tabs": [{ "key": "overnight", "label": "Overnight" }],
+            "cards": [{ "id": "energy-1", "type": "energy", "params": {}, "w": 1, "tab": "overnight" }] })).unwrap();
+        let back = serde_json::to_value(&l).unwrap();
+        assert_eq!(back["tabs"][0]["label"], "Overnight");
+        assert_eq!(back["cards"][0]["tab"], "overnight");
+        assert_eq!(deck_title("Power-trader", None), "Power trader");
     }
 }

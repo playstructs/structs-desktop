@@ -149,10 +149,12 @@ pub fn get() -> NotifyConfig {
 /// player never asked to silence is noise, but one they DID ask for and never
 /// receive is a bug they cannot see.
 pub fn is_on(channel: &str) -> bool {
-    match CONFIG.read() {
+    let on = match CONFIG.read() {
         Ok(c) => c.enabled && *c.channels.get(channel).unwrap_or(&true),
         Err(_) => true,
-    }
+    };
+    // P6-S: the routing table's OS column (and a row's mute) rules too.
+    on && channel_routed_os(channel)
 }
 
 fn save(cfg: &NotifyConfig) {
@@ -285,6 +287,483 @@ pub fn notify_on_target(channel: &str, title: &str, body: &str, target: Option<&
 
 pub fn request_permission() {
     platform_request_permission();
+}
+
+// ── P6-S · Routes: the B14:3 table (rows × OS · Alert · Needs you · Feed · HUD · Sound) ──
+//
+// One table every surface reads: the OS banner (`is_on` above and `fire`),
+// the command strip's alert chips and the HUD (`notify-route` events plus
+// `mcp_notify_routes`), Sitrep's Needs you (`needs_you::compute`), the feed
+// (`feed::route_quiet`) and a sound cue (a mount id from sound-catalogue.js,
+// played by the window that hears `notify-route`). A cell a row's source can
+// never reach is not offered (`allowed`), so it can never be switched on and
+// silently do nothing. Only touched cells are stored; an absent cell is the
+// row's default.
+
+/// The five switchable destinations, in the table's column order.
+pub const DESTS: &[&str] = &["os", "alert", "needs", "feed", "hud"];
+
+/// One routing row: `(key, label, group, opens, allowed, defaults, locked, cue)`.
+/// `allowed`, `defaults` and `locked` list destinations by name.
+pub struct RouteRow {
+    pub key: &'static str,
+    pub label: &'static str,
+    pub group: &'static str,
+    /// Where a click goes (an OS banner, a chip, a feed line): its words.
+    pub opens: &'static str,
+    pub allowed: &'static [&'static str],
+    pub defaults: &'static [&'static str],
+    pub locked: &'static [&'static str],
+    /// The default cue (a sound-catalogue mount id), `None` = none.
+    pub cue: Option<&'static str>,
+}
+
+const ALL5: &[&str] = &["os", "alert", "needs", "feed", "hud"];
+const NO_NEEDS_HUD: &[&str] = &["os", "alert", "feed"];
+
+pub const ROUTES: &[RouteRow] = &[
+    // Raids
+    RouteRow { key: "raid_on_us", label: "Raid on us", group: "Raids", opens: "Map · Planet",
+        allowed: ALL5, defaults: ALL5, locked: &["hud"], cue: Some("alert.alarm") },
+    RouteRow { key: "raid_outcome", label: "Raid on us · outcome", group: "Raids", opens: "Map · Planet",
+        allowed: NO_NEEDS_HUD, defaults: &["os", "alert", "feed"], locked: &[], cue: Some("alert.chime") },
+    RouteRow { key: "raid_at_risk", label: "Our raid at risk", group: "Raids", opens: "Map · Planet",
+        allowed: &["os", "alert", "needs", "feed"], defaults: &["alert", "needs", "feed"], locked: &[], cue: Some("alert.alarm") },
+    RouteRow { key: "struct_unguarded", label: "Struct unguarded", group: "Raids", opens: "Dossier · struct",
+        allowed: &["os", "alert", "needs", "feed"], defaults: &["os", "needs", "feed"], locked: &[], cue: Some("alert.hit") },
+    RouteRow { key: "raid_end_ours", label: "Raid end · ours", group: "Raids", opens: "Map · Planet",
+        allowed: NO_NEEDS_HUD, defaults: &["feed"], locked: &[], cue: None },
+    // Power and guild
+    RouteRow { key: "power_used", label: "Power used ≥ 90%", group: "Power and guild", opens: "Power appliance",
+        allowed: ALL5, defaults: &["os", "alert", "needs", "feed", "hud"], locked: &[], cue: Some("alert.low") },
+    RouteRow { key: "member_offline", label: "Member offline", group: "Power and guild", opens: "Dossier · substation",
+        allowed: &["os", "alert", "needs", "feed"], defaults: &["needs", "feed"], locked: &[], cue: None },
+    RouteRow { key: "join_request", label: "Join request", group: "Power and guild", opens: "Guild / Requests",
+        allowed: &["os", "alert", "needs", "feed"], defaults: &["os", "alert", "needs", "feed"], locked: &[], cue: Some("alert.chime") },
+    // Orders and seats
+    RouteRow { key: "order_blocked", label: "Order blocked", group: "Orders and seats", opens: "Orders / the order",
+        allowed: &["os", "alert", "feed", "hud"], defaults: &["feed", "hud"], locked: &[], cue: None },
+    RouteRow { key: "agent_acted", label: "Agent acted", group: "Orders and seats", opens: "Orders / Activity",
+        allowed: NO_NEEDS_HUD, defaults: &["feed"], locked: &[], cue: None },
+    RouteRow { key: "order_acted", label: "Order acted", group: "Orders and seats", opens: "Orders / its log",
+        allowed: NO_NEEDS_HUD, defaults: &["feed"], locked: &[], cue: None },
+    RouteRow { key: "seat_hold", label: "Seat hold", group: "Orders and seats", opens: "Orders / Resume first",
+        allowed: &["os", "alert", "feed"], defaults: &["alert", "feed"], locked: &[], cue: None },
+    RouteRow { key: "cluster_bounty", label: "Cluster bounty owed", group: "Orders and seats", opens: "Cluster appliance",
+        allowed: &["os", "alert", "feed", "hud"], defaults: &["feed", "hud"], locked: &[], cue: None },
+    RouteRow { key: "signing_failed", label: "Signing failed", group: "Orders and seats", opens: "Ledger / Signing",
+        allowed: NO_NEEDS_HUD, defaults: &["feed"], locked: &[], cue: None },
+    // Comms and system
+    RouteRow { key: "mention_direct", label: "Mention or Direct", group: "Comms and system", opens: "Comms · the room",
+        allowed: &["os", "alert"], defaults: &["os"], locked: &[], cue: Some("alert.chime") },
+    RouteRow { key: "system_degraded", label: "System degraded", group: "Comms and system", opens: "System / Health",
+        allowed: NO_NEEDS_HUD, defaults: &["os", "alert", "feed"], locked: &[], cue: None },
+];
+
+/// The cues a row may bind (sound-catalogue.js mount ids; `alert.alarm` … `alert.low` are
+/// the table's own, silent until a file is picked for them in SOUNDS).
+pub const CUES: &[(&str, &str)] = &[
+    ("alert.alarm", "Alarm"),
+    ("alert.chime", "Chime"),
+    ("alert.hit", "Hit"),
+    ("alert.low", "Low"),
+    ("raid.base_raided.alert", "Alpha Base Raided · Alert"),
+    ("raid.shield_breach.alert", "Shield Breach Underway · Alert"),
+    ("alert.alpha_received", "Alpha Matter Received"),
+];
+
+/// Which OS channel (the older per-event switches above) belongs to which
+/// row. A channel with no row (fleet moves, industry, ledger) is ruled by
+/// its own switch only.
+pub fn row_of_channel(channel: &str) -> Option<&'static str> {
+    Some(match channel {
+        "raid_status" | "struct_attack" | "combat_alert" | "team_threat" => "raid_on_us",
+        "load" => "power_used",
+        "guild_membership" => "join_request",
+        "comms_dm" | "comms_mention" => "mention_direct",
+        "watchdog" => "system_degraded",
+        _ => return None,
+    })
+}
+
+pub fn route_row(key: &str) -> Option<&'static RouteRow> {
+    ROUTES.iter().find(|r| r.key == key)
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+pub struct RouteCell {
+    /// Touched destinations only (`os` → true/false).
+    #[serde(default)]
+    pub dests: BTreeMap<String, bool>,
+    /// `Some(None)` = touched and set to none; absent = the row's default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cue: Option<Option<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mute_until_ms: Option<f64>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+pub struct RouteConfig {
+    #[serde(default)]
+    pub rows: BTreeMap<String, RouteCell>,
+}
+
+const ROUTES_FILE: &str = "notify_routes.json";
+
+static ROUTE_CFG: LazyLock<RwLock<RouteConfig>> = LazyLock::new(|| {
+    RwLock::new(if cfg!(test) { RouteConfig::default() } else { crate::mcp::config_store::load_config(ROUTES_FILE) })
+});
+
+fn route_cfg() -> RouteConfig {
+    ROUTE_CFG.read().map(|c| c.clone()).unwrap_or_default()
+}
+
+/// Pure: is `dest` on for `row` under `cfg` (mute not applied)?
+pub fn dest_on(cfg: &RouteConfig, row: &RouteRow, dest: &str) -> bool {
+    if !row.allowed.contains(&dest) {
+        return false;
+    }
+    if row.locked.contains(&dest) {
+        return true;
+    }
+    cfg.rows
+        .get(row.key)
+        .and_then(|c| c.dests.get(dest).copied())
+        .unwrap_or_else(|| row.defaults.contains(&dest))
+}
+
+/// Pure: the row's cue under `cfg`.
+pub fn cue_of(cfg: &RouteConfig, row: &RouteRow) -> Option<String> {
+    match cfg.rows.get(row.key).and_then(|c| c.cue.clone()) {
+        Some(touched) => touched,
+        None => row.cue.map(String::from),
+    }
+}
+
+/// Pure: muted at `now`? A mute silences the interruptions (OS, Alert,
+/// Sound); the record (Feed) and the work (Needs you) stay.
+pub fn muted(cfg: &RouteConfig, row: &str, now: f64) -> bool {
+    cfg.rows.get(row).and_then(|c| c.mute_until_ms).is_some_and(|t| t > now)
+}
+
+/// Is `dest` on for `row` right now (mute applied to the interruptions)?
+/// Unknown rows fail OPEN (like `is_on`).
+pub fn routed(row: &str, dest: &str) -> bool {
+    let Some(r) = route_row(row) else { return true };
+    let cfg = route_cfg();
+    if matches!(dest, "os" | "alert" | "sound") && muted(&cfg, row, crate::hasher::types::now_millis()) {
+        return false;
+    }
+    dest_on(&cfg, r, dest)
+}
+
+fn channel_routed_os(channel: &str) -> bool {
+    row_of_channel(channel).map_or(true, |row| routed(row, "os"))
+}
+
+/// Pure: write one cell. `dest` is one of DESTS, `sound` (with `cue`) or
+/// `mute` (with `minutes`; 0 unmutes).
+pub fn apply_set(
+    cfg: &mut RouteConfig,
+    row: &str,
+    dest: &str,
+    on: Option<bool>,
+    cue: Option<Option<String>>,
+    minutes: Option<f64>,
+    now: f64,
+) -> Result<(), String> {
+    let r = route_row(row).ok_or_else(|| format!("unknown notification row '{row}'"))?;
+    let cell = cfg.rows.entry(r.key.to_string()).or_default();
+    match dest {
+        "sound" => {
+            let c = cue.ok_or("sound takes a cue (null for none)")?;
+            if let Some(id) = c.as_deref() {
+                if !CUES.iter().any(|(k, _)| *k == id) {
+                    return Err(format!("'{id}' is not a notification cue"));
+                }
+            }
+            cell.cue = Some(c);
+        }
+        "mute" => {
+            let m = minutes.unwrap_or(60.0);
+            if !m.is_finite() || m < 0.0 {
+                return Err("a mute lasts 0 minutes or more".into());
+            }
+            cell.mute_until_ms = (m > 0.0).then_some(now + m * 60_000.0);
+        }
+        d if DESTS.contains(&d) => {
+            if !r.allowed.contains(&d) {
+                return Err(format!("{} never reaches {}", r.label, dest_word(d)));
+            }
+            if r.locked.contains(&d) {
+                return Err(format!("{} · {} is always on", r.label, dest_word(d)));
+            }
+            cell.dests.insert(d.to_string(), on.ok_or("a destination takes on: true or false")?);
+        }
+        other => return Err(format!("unknown destination '{other}'")),
+    }
+    Ok(())
+}
+
+fn dest_word(d: &str) -> &'static str {
+    match d {
+        "os" => "OS",
+        "alert" => "Alert",
+        "needs" => "Needs you",
+        "feed" => "Feed",
+        "hud" => "HUD",
+        _ => "that surface",
+    }
+}
+
+/// Pure: the table as the System / Notifications tab draws it.
+pub fn routes_json(cfg: &RouteConfig, now: f64) -> serde_json::Value {
+    let rows: Vec<serde_json::Value> = ROUTES
+        .iter()
+        .map(|r| {
+            let dests: serde_json::Map<String, serde_json::Value> = DESTS
+                .iter()
+                .map(|d| {
+                    (d.to_string(), json!({
+                        "on": dest_on(cfg, r, d),
+                        "allowed": r.allowed.contains(d),
+                        "locked": r.locked.contains(d),
+                    }))
+                })
+                .collect();
+            let mute = cfg.rows.get(r.key).and_then(|c| c.mute_until_ms).filter(|t| *t > now);
+            json!({
+                "row": r.key,
+                "label": r.label,
+                "group": r.group,
+                "opens": r.opens,
+                "dests": dests,
+                "cue": cue_of(cfg, r),
+                "mute_until_ms": mute,
+            })
+        })
+        .collect();
+    let groups: Vec<&str> = ROUTES.iter().fold(Vec::new(), |mut g, r| {
+        if !g.contains(&r.group) {
+            g.push(r.group);
+        }
+        g
+    });
+    json!({
+        "rows": rows,
+        "groups": groups,
+        "dests": DESTS,
+        "cues": CUES.iter().map(|(id, label)| json!({ "id": id, "label": label })).collect::<Vec<_>>(),
+        "permission": permission_granted(),
+    })
+}
+
+/// `mcp_notify_routes()` → `{rows:[{row, label, group, opens, dests:{os:{on,allowed,locked},…}, cue, mute_until_ms}], groups, dests, cues, permission}`.
+#[tauri::command(rename_all = "snake_case")]
+pub fn mcp_notify_routes() -> serde_json::Value {
+    routes_json(&route_cfg(), crate::hasher::types::now_millis())
+}
+
+/// `mcp_notify_route_set({row, dest, on?, cue?, minutes?})` → the table.
+/// `dest` ∈ os · alert · needs · feed · hud, or `sound` (`cue`: a mount id or
+/// null) or `mute` (`minutes`, 0 unmutes). Trusted windows only.
+#[tauri::command(rename_all = "snake_case")]
+pub fn mcp_notify_route_set(
+    window: tauri::WebviewWindow,
+    app: tauri::AppHandle,
+    row: String,
+    dest: String,
+    on: Option<bool>,
+    cue: Option<serde_json::Value>,
+    minutes: Option<f64>,
+) -> Result<serde_json::Value, String> {
+    crate::mcp::tools::board_pages::require_trusted(&window)?;
+    notify_route_set_impl(app, row, dest, on, cue, minutes)
+}
+
+/// `mcp_notify_route_set` past its window gate: the web board's route, where the
+/// bearer token is the operator.
+pub(crate) fn notify_route_set_impl(
+    app: tauri::AppHandle,
+    row: String,
+    dest: String,
+    on: Option<bool>,
+    cue: Option<serde_json::Value>,
+    minutes: Option<f64>,
+) -> Result<serde_json::Value, String> {
+    let cue = cue.map(|v| v.as_str().map(String::from));
+    let now = crate::hasher::types::now_millis();
+    let cfg = {
+        let mut c = ROUTE_CFG.write().map_err(|_| "notification routes unavailable".to_string())?;
+        apply_set(&mut c, &row, &dest, on, cue, minutes, now)?;
+        crate::mcp::config_store::save_config(ROUTES_FILE, &*c);
+        c.clone()
+    };
+    let out = routes_json(&cfg, now);
+    let _ = crate::mcp::events::emit(&app, crate::mcp::events::AppEvent::NotifyRoutes(out.clone()));
+    crate::mcp::needs_you::nudge();
+    Ok(out)
+}
+
+// ── Firing a row ────────────────────────────────────────────────────────────
+
+/// Pure: what one firing of `row` reaches (mute applied), as the
+/// `notify-route` payload the windows act on. `None` when it reaches no
+/// interrupting surface.
+pub fn fire_payload(cfg: &RouteConfig, row: &str, words: &str, target: Option<&str>, now: f64) -> Option<serde_json::Value> {
+    let r = route_row(row)?;
+    let quiet = muted(cfg, row, now);
+    let alert = !quiet && dest_on(cfg, r, "alert");
+    let hud = dest_on(cfg, r, "hud");
+    let cue = if quiet { None } else { cue_of(cfg, r) };
+    if !alert && !hud && cue.is_none() {
+        return None;
+    }
+    Some(json!({
+        "row": r.key,
+        "label": r.label,
+        "words": words,
+        "target": target,
+        "opens": r.opens,
+        "alert": alert,
+        "hud": hud,
+        "cue": cue,
+    }))
+}
+
+static FIRED: LazyLock<std::sync::Mutex<std::collections::VecDeque<String>>> =
+    LazyLock::new(|| std::sync::Mutex::new(std::collections::VecDeque::new()));
+
+/// Fire `row` once per `cause` (a line id, a Needs-you key): the windows
+/// draw the Alert chip / HUD / play the cue (`notify-route`), and the OS
+/// banner goes out here when `os_here` (rows whose source has no OS path of
+/// its own; a row with a channel keeps its own call, gated by `is_on`).
+pub fn fire(row: &str, cause: &str, words: &str, target: Option<&str>, os_here: bool) {
+    if cfg!(test) {
+        return;
+    }
+    let key = format!("{row}|{cause}");
+    {
+        let mut f = FIRED.lock().unwrap_or_else(|e| e.into_inner());
+        if f.contains(&key) {
+            return;
+        }
+        if f.len() >= 512 {
+            f.pop_front();
+        }
+        f.push_back(key);
+    }
+    let cfg = route_cfg();
+    let now = crate::hasher::types::now_millis();
+    if let (Some(p), Some(app)) = (fire_payload(&cfg, row, words, target, now), APP.get()) {
+        let _ = crate::mcp::events::emit(app, crate::mcp::events::AppEvent::NotifyRoute(p));
+    }
+    if os_here && routed(row, "os") {
+        let title = route_row(row).map(|r| r.label).unwrap_or("Structs");
+        notify_target(title, words, target);
+    }
+}
+
+#[cfg(test)]
+mod route_tests {
+    use super::*;
+
+    #[test]
+    fn rows_are_unique_and_defaults_stay_inside_what_a_row_reaches() {
+        let mut seen = std::collections::HashSet::new();
+        for r in ROUTES {
+            assert!(seen.insert(r.key), "duplicate row {}", r.key);
+            for d in r.defaults.iter().chain(r.locked.iter()) {
+                assert!(r.allowed.contains(d), "{} defaults to {d} it never reaches", r.key);
+            }
+            if let Some(c) = r.cue {
+                assert!(CUES.iter().any(|(k, _)| *k == c), "{} cue {c} is not offered", r.key);
+            }
+        }
+        assert_eq!(ROUTES.len(), 16);
+    }
+
+    #[test]
+    fn raid_on_us_hud_is_locked_on() {
+        let mut cfg = RouteConfig::default();
+        let r = route_row("raid_on_us").unwrap();
+        assert!(dest_on(&cfg, r, "hud"));
+        assert!(apply_set(&mut cfg, "raid_on_us", "hud", Some(false), None, None, 0.0).is_err());
+        assert!(dest_on(&cfg, r, "hud"));
+    }
+
+    #[test]
+    fn a_surface_a_row_never_reaches_cannot_be_switched_on() {
+        let mut cfg = RouteConfig::default();
+        let e = apply_set(&mut cfg, "raid_end_ours", "hud", Some(true), None, None, 0.0).unwrap_err();
+        assert_eq!(e, "Raid end · ours never reaches HUD");
+        assert!(!dest_on(&cfg, route_row("raid_end_ours").unwrap(), "hud"));
+        assert!(apply_set(&mut cfg, "no_row", "feed", Some(true), None, None, 0.0).is_err());
+    }
+
+    #[test]
+    fn each_row_routes_to_its_chosen_destinations() {
+        let mut cfg = RouteConfig::default();
+        // Join request: Needs you off, Feed on, OS off.
+        apply_set(&mut cfg, "join_request", "needs", Some(false), None, None, 0.0).unwrap();
+        apply_set(&mut cfg, "join_request", "os", Some(false), None, None, 0.0).unwrap();
+        let r = route_row("join_request").unwrap();
+        assert!(!dest_on(&cfg, r, "needs"));
+        assert!(!dest_on(&cfg, r, "os"));
+        assert!(dest_on(&cfg, r, "feed"));
+        assert!(dest_on(&cfg, r, "alert"));
+        // Untouched rows keep their defaults.
+        assert!(dest_on(&cfg, route_row("agent_acted").unwrap(), "feed"));
+        assert!(!dest_on(&cfg, route_row("agent_acted").unwrap(), "alert"));
+    }
+
+    #[test]
+    fn sound_binds_a_catalogue_cue_or_none() {
+        let mut cfg = RouteConfig::default();
+        let r = route_row("raid_end_ours").unwrap();
+        assert_eq!(cue_of(&cfg, r), None);
+        apply_set(&mut cfg, "raid_end_ours", "sound", None, Some(Some("alert.chime".into())), None, 0.0).unwrap();
+        assert_eq!(cue_of(&cfg, r).as_deref(), Some("alert.chime"));
+        apply_set(&mut cfg, "raid_on_us", "sound", None, Some(None), None, 0.0).unwrap();
+        assert_eq!(cue_of(&cfg, route_row("raid_on_us").unwrap()), None);
+        assert!(apply_set(&mut cfg, "raid_on_us", "sound", None, Some(Some("music.ambient".into())), None, 0.0).is_err());
+    }
+
+    #[test]
+    fn a_mute_silences_interruptions_until_its_time() {
+        let mut cfg = RouteConfig::default();
+        apply_set(&mut cfg, "raid_outcome", "mute", None, None, Some(60.0), 1_000.0).unwrap();
+        assert!(muted(&cfg, "raid_outcome", 1_000.0 + 59.0 * 60_000.0));
+        assert!(!muted(&cfg, "raid_outcome", 1_000.0 + 61.0 * 60_000.0));
+        assert!(fire_payload(&cfg, "raid_outcome", "Attacker left · 2-4410", Some("2-4410"), 2_000.0).is_none());
+        let p = fire_payload(&cfg, "raid_outcome", "Attacker left · 2-4410", Some("2-4410"), 1_000.0 + 61.0 * 60_000.0).unwrap();
+        assert_eq!(p["alert"], true);
+        assert_eq!(p["cue"], "alert.chime");
+        apply_set(&mut cfg, "raid_outcome", "mute", None, None, Some(0.0), 5_000.0).unwrap();
+        assert!(!muted(&cfg, "raid_outcome", 5_000.0));
+    }
+
+    #[test]
+    fn channels_follow_their_rows_os_column() {
+        assert_eq!(row_of_channel("raid_status"), Some("raid_on_us"));
+        assert_eq!(row_of_channel("comms_dm"), Some("mention_direct"));
+        assert_eq!(row_of_channel("watchdog"), Some("system_degraded"));
+        assert_eq!(row_of_channel("fleet_arrive"), None);
+    }
+
+    #[test]
+    fn the_table_json_names_every_cell() {
+        let j = routes_json(&RouteConfig::default(), 0.0);
+        let rows = j["rows"].as_array().unwrap();
+        assert_eq!(rows.len(), 16);
+        assert_eq!(j["groups"].as_array().unwrap().len(), 4);
+        let raid = &rows[0];
+        assert_eq!(raid["label"], "Raid on us");
+        assert_eq!(raid["dests"]["hud"]["locked"], true);
+        let mention = rows.iter().find(|r| r["row"] == "mention_direct").unwrap();
+        assert_eq!(mention["label"], "Mention or Direct");
+        assert_eq!(mention["dests"]["feed"]["allowed"], false);
+    }
 }
 
 #[cfg(test)]

@@ -45,7 +45,7 @@ replicant).
 
 | role | purpose |
 |---|---|
-| `bait` | mines only, so ore piles up as raid bait |
+| `bait` (Decoy) | mines only, so ore piles up as a lure for raiders |
 | `productive` | runs the flywheel: mine → refine → send Alpha to the primary |
 | `raider` | the expendable offensive arm autoraid flies; keeps a refinery to launder seized ore |
 | `founder` | made only by `found_guild`; holds a guild; never changes role |

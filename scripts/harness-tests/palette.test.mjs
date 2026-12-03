@@ -106,7 +106,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
    * card words only and offer a chart, with COMMS nowhere. */
   const typed = (l) => T.suggestFor(l).map((r) => r.words).join(' | ');
   check('the window\'s words complete when typed, aliases on one row',
-    /(^|\| )COMMS( \||$)/.test(typed('COM')) && /DM · DMS|DMS/.test(typed('DM')) && /MSG/.test(typed('MS'))
+    /(^|\| )COMMS( \||$)/.test(typed('COM')) && /DIRECT/.test(typed('DI')) && !/\bDMS?\b/.test(typed('D')) /* P6-S: N6 DM → Direct (DM still typed) */ && /MSG/.test(typed('MS'))
     && /ROOM/.test(typed('RO')) && /SAY/.test(typed('SA')) && /FIND/.test(typed('FIN')) && /WHO/.test(typed('WH'))
     && /CHANNELS · CHAT|CHAT/.test(typed('CHA')) && /FLEET/.test(typed('FL')) && /BUS/.test(typed('BU')), typed('COM'));
   check('…and the workspace verbs are not offered over the game, where they are refused',
@@ -266,7 +266,9 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
    * one side without the other fails here rather than in the window. */
   const PALETTE_CALLS = ['open_terminal_card_new', 'log_ui_events', 'mcp_player_search', 'matrix_open', 'terminal_charts',
     // `MAP <id>` is the Raid View window; bare `MAP` reads the roster for your own planet.
-    'mcp_raid_view_open', 'mcp_roster', 'simulator_open'];
+    'mcp_raid_view_open', 'mcp_roster', 'simulator_open',
+    // An ordinal subject (`Starfighter 3 on 2-8812`) reads the structs at that place.
+    'mcp_raid_state'];
   const cfgSrc = readFileSync(resolve(repo, 'frontend/structs-config.js'), 'utf8');
   const listed = (cfgSrc.match(/var FRAME_CMDS = \{([\s\S]*?)\};/) || ['', ''])[1].match(/\b[a-z_]+(?=: 1)/g) || [];
   check('the palette frame may invoke exactly what the palette page calls',

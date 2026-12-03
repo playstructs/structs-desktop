@@ -16,6 +16,8 @@ pub mod rooms;
 pub mod avatar;
 pub mod work;
 pub mod sim;
+pub mod ping; // P6-C
+pub mod decks; // P6-D
 pub mod auth;
 pub mod client;
 pub mod directory;

@@ -106,9 +106,16 @@ pub static BOARD_BUS: LazyLock<broadcast::Sender<(String, Value)>> =
 pub const BOARD_WINDOWS: &[&str] = &["board", "stream", "gamestats"];
 
 /// A window that runs board.html — the fixed labels above plus the Terminal
-/// and every card it pops out (`terminal-<id>`).
+/// and every card it pops out (`terminal-<id>`) — or one of Command's own
+/// windows: the ⌘K overlay (`palette`, board.html?view=palette) and each
+/// popped-out Dossier (`dossier-<kind>-<id>`). They hear the board events
+/// (`feed-line`, `needs-you-changed`) and may sign struct acts.
 pub fn is_board_window(label: &str) -> bool {
-    BOARD_WINDOWS.contains(&label) || crate::mcp::terminal::is_terminal_label(label)
+    BOARD_WINDOWS.contains(&label)
+        || crate::mcp::terminal::is_terminal_label(label)
+        || label == crate::mcp::command_windows::PALETTE_LABEL
+        || crate::mcp::command_windows::is_dossier_label(label)
+        || crate::mcp::command_windows::is_appliance_label(label)   // P4-P: Power · Replicate · Cluster
 }
 
 /// Single choke point replacing every `emit_to("board", …)`. The broadcast
@@ -397,6 +404,46 @@ fn from_result<S: serde::Serialize>(r: Result<S, String>) -> Response {
     }
 }
 
+/// The window label a web caller's signing runs under (`feed::as_window`):
+/// its transactions are YOU's, exactly as from a trusted app window.
+const WEB_LABEL: &str = "web-board";
+
+/// Commands the web path refuses by design. Each one acts on the HOST, not
+/// on the browser: a window would open on the machine running Structs, a
+/// file would be written and revealed there, or open windows there would be
+/// rearranged. Answering with a reason (not "unknown command") lets the page
+/// fail cleanly.
+const WEB_REFUSED: &[(&str, &str)] = &[
+    ("mcp_dossier_window", "Dossier windows open on the machine running Structs, not in this browser."),
+    ("mcp_appliance_window", "Appliance windows open on the machine running Structs, not in this browser."),
+    ("open_board_window", "This window opens on the machine running Structs, not in this browser."),
+    ("open_deck_window", "Deck windows open on the machine running Structs, not in this browser."),
+    ("open_terminal_card_new", "Card windows open on the machine running Structs, not in this browser."),
+    ("simulator_open", "The Battle Simulator window opens on the machine running Structs, not in this browser."),
+    ("export_log_bundle", "The log bundle is written to the disk of the machine running Structs. Export it there."),
+    ("terminal_deck_migrate", "Decks are migrated by the app on the machine running Structs."),
+];
+
+/// The refusal for `command` over the web, if it has one.
+fn web_refusal(command: &str) -> Option<String> {
+    if let Some((_, why)) = WEB_REFUSED.iter().find(|(c, _)| *c == command) {
+        return Some((*why).to_string());
+    }
+    None
+}
+
+/// `ticket_acts::mcp_ticket_sign` past its window gate: War's acts sign in
+/// `war`, the rest in `ticket_acts`. The caller wraps it in `as_window`.
+async fn ticket_sign(app: &tauri::AppHandle, act: &str, args: &Value) -> Result<Value, String> {
+    if crate::mcp::war::handles(act) {
+        return crate::mcp::war::sign(app, act, args).await;
+    }
+    if !crate::mcp::ticket_acts::handles(act) {
+        return Err(format!("'{act}' signs through its own command (one of: {})", crate::mcp::ticket_acts::ACTS.join(", ")));
+    }
+    crate::mcp::ticket_acts::sign(app, act, args).await
+}
+
 
 /// A proven Structs attribute for a teammate (mirror::verify::Bundle). The
 /// receiver verifies it with its own light client; this machine is a relay,
@@ -430,8 +477,17 @@ async fn board_invoke(
     if !is_enabled() {
         return disabled();
     }
+    if let Some(e) = web_refusal(&command) {
+        return err_json(e);
+    }
     use crate::mcp::tools::{board, board_pages, map, mass_action};
+    use crate::mcp::{feed, order_book, order_revisions};
     let s = |k: &str| body.get(k).and_then(|v| v.as_str()).map(String::from);
+    let num = |k: &str| body.get(k).and_then(|v| v.as_f64());
+    let count = |k: &str| body.get(k).and_then(|v| v.as_u64()).map(|n| n as usize);
+    let flag = |k: &str| body.get(k).and_then(|v| v.as_bool());
+    let opt = |k: &str| body.get(k).cloned().filter(|v| !v.is_null());
+    let strings = |k: &str| body.get(k).cloned().and_then(|v| serde_json::from_value::<Vec<String>>(v).ok());
     match command.as_str() {
         "mcp_board_html" => ok_json(board::mcp_board_html()),
         "mcp_board_refresh" => {
@@ -613,7 +669,7 @@ async fn board_invoke(
         // would appear on the HOST's screen, not the remote viewer's.
         "mcp_raid_view_open" => err_json(
             "Spectator windows are native — they open on the machine running Structs, \
-             not in this browser. Open Team Ops on that machine to watch a raid."
+             not in this browser. Open the raid there to watch it."
                 .into(),
         ),
         // Game Stats over the web: the pull works (a browser at ?view=gamestats
@@ -1192,10 +1248,457 @@ async fn board_invoke(
             Some(p) => from_result(map::mcp_render_map(st.app.clone(), p).await),
             None => err_json("player required".into()),
         },
+
+        // ── Structs Command (command.html and the board's Command layer) ──
+        // These commands take snake_case keys (`rename_all = "snake_case"`),
+        // so the body is read in snake_case here too. Window-gated writes
+        // call the same public bodies the native wrappers call after
+        // `require_trusted`: the bearer token is the operator.
+        // Feed and Needs you.
+        "mcp_feed_lines" => ok_json(feed::mcp_feed_lines(
+            num("since_ms"),
+            num("until_ms"),
+            opt("subject").and_then(|v| serde_json::from_value(v).ok()),
+            s("actor"),
+            count("limit"),
+        )),
+        "mcp_feed_mark_seen" => ok_json(feed::mcp_feed_mark_seen(num("at_ms"))),
+        "mcp_feed_open" => match s("id") {
+            Some(id) => from_result(feed::mcp_feed_open(id)),
+            None => err_json("id required".into()),
+        },
+        "mcp_needs_you" => ok_json(crate::mcp::needs_you::mcp_needs_you()),
+        // Orders: the book, holds, the signer switch, and revisions.
+        "mcp_orders_status" => from_result(order_book::mcp_orders_status(st.app.clone()).await),
+        "mcp_orders_hold" => match order_book::HoldScope::parse(&body.get("scope").cloned().unwrap_or(Value::Null)) {
+            Ok(scope) => {
+                let by = feed::acting_actor();
+                from_result(
+                    tokio::task::spawn_blocking(move || order_book::hold(&scope, by)).await.map_err(|e| e.to_string()),
+                )
+            }
+            Err(e) => err_json(e),
+        },
+        "mcp_orders_resume" => {
+            let ids = strings("ids");
+            let by = feed::acting_actor();
+            from_result(tokio::task::spawn_blocking(move || order_book::resume(ids, by)).await.map_err(|e| e.to_string()))
+        }
+        "mcp_signer_pause" => match flag("paused") {
+            Some(p) => ok_json(order_book::pause_signer(p, feed::acting_actor())),
+            None => err_json("paused required".into()),
+        },
+        "mcp_orders_history" => from_result(order_revisions::mcp_orders_history(s("order"), count("limit")).await),
+        "mcp_orders_revert" | "mcp_orders_redo" => match body.get("rev").and_then(|v| v.as_u64()) {
+            Some(rev) => {
+                let by = feed::acting_actor();
+                let redo = command == "mcp_orders_redo";
+                let r = tokio::task::spawn_blocking(move || {
+                    if redo { order_revisions::redo(rev, by) } else { order_revisions::revert(rev, by) }
+                })
+                .await
+                .map_err(|e| e.to_string())
+                .and_then(|r| r);
+                from_result(r.map(|rev| rev.view()))
+            }
+            None => err_json("rev required".into()),
+        },
+        // Armada.
+        "mcp_armada_structs" => from_result(
+            crate::mcp::armada::mcp_armada_structs(s("sort"), opt("filter"), count("page"), count("page_size")).await,
+        ),
+        "mcp_behaviour_preview" => match s("behaviour") {
+            Some(b) => from_result(crate::mcp::armada::mcp_behaviour_preview(strings("ids"), s("group"), b).await),
+            None => err_json("behaviour required".into()),
+        },
+        // Tickets: the preview, and the one signing path. The dispatch is
+        // `ticket_acts::mcp_ticket_sign`'s, run as a window (actor YOU).
+        "mcp_ticket_preview" => match s("act") {
+            Some(act) => from_result(crate::mcp::ticket::mcp_ticket_preview(act, opt("args")).await),
+            None => err_json("act required".into()),
+        },
+        "mcp_ticket_sign" => match s("act") {
+            Some(act) => from_result(
+                feed::as_window(WEB_LABEL, ticket_sign(&st.app, act.trim(), &opt("args").unwrap_or(Value::Null))).await,
+            ),
+            None => err_json("act required".into()),
+        },
+        // War and prices.
+        "mcp_board_prices" => from_result(crate::mcp::war::mcp_board_prices()),
+        "mcp_board_prices_set" => match s("item") {
+            Some(item) => from_result(crate::mcp::war::board_prices_set_impl(item, num("alpha"))),
+            None => err_json("item required".into()),
+        },
+        "mcp_war_targets" => from_result(crate::mcp::war::mcp_war_targets(
+            s("sort"),
+            opt("filter"),
+            count("page"),
+            count("page_size"),
+            opt("sims"),
+        )),
+        "list_hash_tasks" => {
+            use tauri::Manager;
+            from_result(crate::hasher::list_hash_tasks(st.app.state::<Arc<TaskRegistry>>()).await)
+        }
+        // Replicate.
+        "mcp_replicate_status" => from_result(crate::mcp::auto_replicate::mcp_replicate_status().await),
+        // Decks and seats. A seat's right lives in the OWNER's app
+        // (`seat::judge` reads every incoming frame as untrusted), so these
+        // reach exactly what a trusted window reaches and no more.
+        "mcp_deck_shares" => ok_json(crate::matrix::decks::mcp_deck_shares()),
+        "mcp_deck_import" => match s("code") {
+            Some(c) => from_result(crate::matrix::decks::mcp_deck_import(c).await),
+            None => err_json("code required".into()),
+        },
+        "mcp_deck_share" => match (s("deck"), s("to")) {
+            (Some(deck), Some(to)) => from_result(
+                crate::matrix::decks::share_impl(
+                    &st.app,
+                    &deck,
+                    &to,
+                    s("seat").as_deref().unwrap_or("opener"),
+                    flag("can_hold").unwrap_or(false),
+                    s("code").as_deref(),
+                )
+                .await,
+            ),
+            _ => err_json("deck and to required".into()),
+        },
+        "mcp_deck_revoke" => match s("code") {
+            Some(c) => from_result(crate::matrix::decks::revoke_impl(&st.app, &c).await),
+            None => err_json("code required".into()),
+        },
+        "mcp_seat_hold" => match (s("code"), s("scope")) {
+            (Some(code), Some(scope)) => from_result(
+                crate::matrix::decks::seat_hold_impl(code, scope, s("owner"), strings("ids")).await,
+            ),
+            _ => err_json("code and scope required".into()),
+        },
+        "mcp_seat_status" => match s("code") {
+            Some(c) => from_result(crate::matrix::decks::mcp_seat_status(c).await),
+            None => err_json("code required".into()),
+        },
+        // Pings.
+        "matrix_ping_rooms" => from_result(
+            crate::matrix::ping::matrix_ping_rooms(s("guild_id"), opt("subject"), s("here")).await,
+        ),
+        "matrix_ping_post" => match (s("room"), s("kind")) {
+            (Some(room), Some(kind)) => from_result(
+                crate::matrix::ping::matrix_ping_post(
+                    s("guild_id"),
+                    room,
+                    kind,
+                    opt("subject"),
+                    opt("refs").and_then(|v| serde_json::from_value::<Vec<Value>>(v).ok()),
+                    s("words"),
+                )
+                .await,
+            ),
+            _ => err_json("room and kind required".into()),
+        },
+        "matrix_ping_redact" => match (s("room"), s("event_id")) {
+            (Some(room), Some(ev)) => from_result(crate::matrix::ping::matrix_ping_redact(s("guild_id"), room, ev).await),
+            _ => err_json("room and event_id required".into()),
+        },
+        "matrix_acting_as" => match (s("from"), s("player_id")) {
+            (Some(from), Some(pid)) => from_result(crate::matrix::ping::matrix_acting_as(st.app.clone(), from, pid, s("name"))),
+            _ => err_json("from and player_id required".into()),
+        },
+        // System: the notification routes table and the release check.
+        "mcp_notify_routes" => ok_json(crate::notifications::mcp_notify_routes()),
+        "mcp_notify_route_set" => match (s("row"), s("dest")) {
+            (Some(row), Some(dest)) => from_result(crate::notifications::notify_route_set_impl(
+                st.app.clone(),
+                row,
+                dest,
+                flag("on"),
+                opt("cue"),
+                num("minutes"),
+            )),
+            _ => err_json("row and dest required".into()),
+        },
+        "check_for_update" => from_result(crate::updater::check_for_update().await),
+        // Cluster: reads, the work switch (its body past the gate is
+        // `crew_work::set`) and the grants, which sign as the web window.
+        "crew_links" => {
+            use tauri::Manager;
+            from_result(crate::mcp::crew::crew_links(st.app.state::<Arc<TaskRegistry>>()).await)
+        }
+        "crew_ledger" => from_result(crate::mcp::crew_pay::crew_ledger(s("roomId").or_else(|| s("room_id")))),
+        "crew_work_config" => from_result(crate::mcp::crew_work::crew_work_config()),
+        "crew_work_set" => match opt("config").map(serde_json::from_value::<crate::mcp::crew_work::CrewWorkConfig>) {
+            Some(Ok(cfg)) => {
+                crate::mcp::crew_work::set(cfg);
+                ok_json(json!({ "ok": true, "config": crate::mcp::crew_work::get() }))
+            }
+            Some(Err(e)) => err_json(format!("bad config: {e}")),
+            None => err_json("config required".into()),
+        },
+        "crew_grant" | "crew_revoke" => match s("helperPlayerId").or_else(|| s("helper_player_id")) {
+            Some(helper) => {
+                let room = s("roomId").or_else(|| s("room_id"));
+                from_result(if command == "crew_grant" {
+                    feed::as_window(WEB_LABEL, crate::mcp::crew::crew_grant_impl(st.app.clone(), helper, room)).await
+                } else {
+                    feed::as_window(WEB_LABEL, crate::mcp::crew::crew_revoke_impl(st.app.clone(), helper, room)).await
+                })
+            }
+            None => err_json("helperPlayerId required".into()),
+        },
+        "crew_open_guild" => from_result(
+            feed::as_window(
+                WEB_LABEL,
+                crate::mcp::crew::crew_open_guild_impl(
+                    st.app.clone(),
+                    s("guildId").or_else(|| s("guild_id")),
+                    body.get("rank").and_then(|v| v.as_u64()),
+                    s("roomId").or_else(|| s("room_id")),
+                ),
+            )
+            .await,
+        ),
+        "crew_close_guild" => from_result(
+            feed::as_window(
+                WEB_LABEL,
+                crate::mcp::crew::crew_close_guild_impl(
+                    st.app.clone(),
+                    s("guildId").or_else(|| s("guild_id")),
+                    s("roomId").or_else(|| s("room_id")),
+                ),
+            )
+            .await,
+        ),
+        "crew_help_guild" => from_result(
+            feed::as_window(
+                WEB_LABEL,
+                crate::mcp::crew::crew_help_guild_impl(
+                    st.app.clone(),
+                    s("guildId").or_else(|| s("guild_id")),
+                    body.get("rank").and_then(|v| v.as_u64()),
+                    flag("openMyWork").or_else(|| flag("open_my_work")),
+                ),
+            )
+            .await,
+        ),
+        "crew_help_player" => match s("playerId").or_else(|| s("player_id")) {
+            Some(pid) => from_result(
+                feed::as_window(
+                    WEB_LABEL,
+                    crate::mcp::crew::crew_help_player_impl(st.app.clone(), pid, flag("openMyWork").or_else(|| flag("open_my_work"))),
+                )
+                .await,
+            ),
+            None => err_json("playerId required".into()),
+        },
+        // Dossier reads.
+        "terminal_guild_members" => match s("guildId").or_else(|| s("guild_id")) {
+            Some(g) => from_result(crate::mcp::terminal::terminal_guild_members(g).await),
+            None => err_json("guildId required".into()),
+        },
+        "terminal_scout" => match s("target") {
+            Some(t) => from_result(crate::mcp::terminal::terminal_scout(t).await),
+            None => err_json("target required".into()),
+        },
         other => (
             StatusCode::NOT_FOUND,
             Json(json!({ "error": format!("unknown command '{other}'") })),
         )
             .into_response(),
+    }
+}
+
+#[cfg(test)]
+mod route_tests {
+    //! What the web board answers, by command name. `board_invoke` needs a
+    //! live AppHandle, so these read the dispatcher's own arms from this
+    //! file's source, the registered commands from `main.rs`, and the names
+    //! the pages call from the scripts `board.html` and `command.html` load.
+    use super::*;
+    use std::collections::BTreeSet;
+
+    const SRC: &str = include_str!("web_board.rs");
+    const MAIN: &str = include_str!("../main.rs");
+
+    /// The Structs Command commands this file routes, plus the older reads
+    /// and writes the Command panels lean on.
+    const COMMAND_ROUTED: &[&str] = &[
+        "mcp_feed_lines", "mcp_feed_mark_seen", "mcp_feed_open", "mcp_needs_you",
+        "mcp_orders_status", "mcp_orders_hold", "mcp_orders_resume", "mcp_signer_pause",
+        "mcp_orders_history", "mcp_orders_revert", "mcp_orders_redo",
+        "mcp_armada_structs", "mcp_behaviour_preview",
+        "mcp_ticket_preview", "mcp_ticket_sign",
+        "mcp_board_prices", "mcp_war_targets", "list_hash_tasks",
+        "mcp_replicate_status",
+        "mcp_deck_shares", "mcp_deck_import", "mcp_deck_share", "mcp_deck_revoke", "mcp_seat_status",
+        "matrix_ping_rooms", "matrix_ping_post", "matrix_ping_redact", "matrix_acting_as",
+        "mcp_notify_routes", "check_for_update",
+        "crew_links", "crew_ledger", "crew_work_config", "crew_work_set",
+        "terminal_guild_members", "terminal_scout",
+        "mcp_board_prices_set", "mcp_notify_route_set", "mcp_seat_hold",
+        "crew_grant", "crew_revoke", "crew_open_guild", "crew_close_guild",
+        "crew_help_guild", "crew_help_player",
+    ];
+
+    /// Called by a board page, registered, and still unrouted. These predate
+    /// the Command layer; none is called by a Command panel. A name leaves
+    /// this list when it is routed or refused. `events_listening` and the two
+    /// Raid View watch calls answer "unknown command" by design (no Tauri
+    /// window over the web).
+    const LEGACY_UNROUTED: &[&str] = &[
+        "companion_toggle", "crew_list", "crew_pay_anyone", "crew_save", "crew_settle", "crew_stop",
+        "crew_threshold_set", "events_listening", "log_ui_events", "matrix_agreement_open",
+        "matrix_open_as", "matrix_open_transfer", "matrix_open_url", "matrix_share",
+        "matrix_work_offer", "matrix_work_params", "mcp_action", "mcp_players",
+        "mcp_raid_view_unwatch", "mcp_raid_view_watch", "mirror_card_query", "open_stream_window",
+        "sim_address_open", "sound_bytes", "sound_config_get", "sound_config_set", "sound_export",
+        "sound_import", "sound_mount_set", "sound_pick_file", "sound_reveal_config", "sound_trace",
+        "sound_trace_set", "stop_hash_task", "terminal_achievements", "terminal_build_slots",
+        "terminal_card_get", "terminal_card_install", "terminal_card_list", "terminal_card_remove",
+        "terminal_deploy_slots", "terminal_fleet_move", "terminal_fleet_where",
+        "terminal_player_explore", "terminal_struct_types",
+    ];
+
+    /// Every command name with an arm in `board_invoke`'s match (top-level
+    /// arms only: eight spaces in, a string literal, `=>` or `|`).
+    fn arms() -> BTreeSet<String> {
+        let start = SRC.find("async fn board_invoke(").expect("board_invoke");
+        let body = &SRC[start..];
+        let end = body.find("\n        other => (").expect("fallback arm");
+        let mut out = BTreeSet::new();
+        for line in body[..end].lines() {
+            let Some(rest) = line.strip_prefix("        \"") else { continue };
+            let Some(head) = rest.split("=>").next() else { continue };
+            if !rest.contains("=>") {
+                continue;
+            }
+            for name in format!("\"{head}").split('|') {
+                let n = name.trim().trim_matches('"');
+                if !n.is_empty() && n.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_') {
+                    out.insert(n.to_string());
+                }
+            }
+        }
+        out
+    }
+
+    /// The command names `main.rs` registers in `generate_handler!`.
+    fn registered() -> BTreeSet<String> {
+        let start = MAIN.find("generate_handler![").expect("generate_handler!") + "generate_handler![".len();
+        let end = start + MAIN[start..].find("])").expect("end of generate_handler!");
+        MAIN[start..end]
+            .lines()
+            .map(|l| l.split("//").next().unwrap_or(""))
+            .flat_map(|l| l.split(','))
+            .filter_map(|p| p.trim().rsplit("::").next().map(str::to_string))
+            .filter(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_'))
+            .collect()
+    }
+
+    /// Every quoted lowercase identifier in the scripts board.html and
+    /// command.html load (and in the two pages themselves).
+    fn page_strings() -> BTreeSet<String> {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../frontend");
+        let mut texts = Vec::new();
+        for page in ["board.html", "command.html"] {
+            let html = std::fs::read_to_string(dir.join(page)).unwrap_or_else(|e| panic!("{page}: {e}"));
+            let mut rest = html.as_str();
+            while let Some(i) = rest.find("<script") {
+                rest = &rest[i + 7..];
+                let tag = &rest[..rest.find('>').unwrap_or(rest.len())];
+                if let Some(j) = tag.find("src=\"") {
+                    let src = &tag[j + 5..];
+                    let src = &src[..src.find('"').unwrap_or(src.len())];
+                    if !src.contains("://") {
+                        if let Ok(js) = std::fs::read_to_string(dir.join(src)) {
+                            texts.push(js);
+                        }
+                    }
+                }
+            }
+            texts.push(html);
+        }
+        let mut out = BTreeSet::new();
+        for t in &texts {
+            let b = t.as_bytes();
+            let mut i = 0;
+            while i < b.len() {
+                let q = b[i];
+                if q == b'\'' || q == b'"' || q == b'`' {
+                    let mut j = i + 1;
+                    while j < b.len() && (b[j].is_ascii_lowercase() || b[j].is_ascii_digit() || b[j] == b'_') {
+                        j += 1;
+                    }
+                    if j < b.len() && b[j] == q && j > i + 1 && b[i + 1].is_ascii_lowercase() {
+                        out.insert(t[i + 1..j].to_string());
+                        i = j + 1;
+                        continue;
+                    }
+                }
+                i += 1;
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn every_command_layer_name_has_an_arm() {
+        let arms = arms();
+        let reg = registered();
+        for c in COMMAND_ROUTED {
+            assert!(arms.contains(*c), "{c}: no arm in board_invoke (would answer 'unknown command')");
+            assert!(web_refusal(c).is_none(), "{c}: routed AND refused");
+            assert!(reg.contains(*c), "{c}: not registered in main.rs");
+        }
+    }
+
+    #[test]
+    fn host_only_and_window_gated_names_are_refused() {
+        let arms = arms();
+        let reg = registered();
+        for (c, why) in WEB_REFUSED {
+            assert_eq!(web_refusal(c).as_deref(), Some(*why), "{c}");
+            assert!(!arms.contains(*c), "{c}: refused before the match, so an arm for it is dead");
+            assert!(reg.contains(*c), "{c}: not registered in main.rs");
+        }
+        assert!(web_refusal("mcp_board_html").is_none());
+        assert!(web_refusal("no_such_command").is_none());
+    }
+
+    #[test]
+    fn the_parsers_see_what_they_should() {
+        let arms = arms();
+        // A plain arm, an alternation arm, and an existing refusal arm.
+        for c in ["mcp_board_html", "open_terminal_workspace", "mcp_raid_view_open", "mcp_orders_redo"] {
+            assert!(arms.contains(c), "{c} missing from parsed arms");
+        }
+        assert!(!arms.contains("grid"), "board_proof's store arms are not commands");
+        assert!(registered().len() > 200, "generate_handler! parsed too few names");
+        let pages = page_strings();
+        for c in ["mcp_roster", "mcp_ticket_sign", "mcp_orders_status"] {
+            assert!(pages.contains(c), "{c} not found in the board/command scripts");
+        }
+    }
+
+    /// Every registered command a board or Command page calls is routed,
+    /// refused, or named in LEGACY_UNROUTED. A new command the pages call
+    /// fails here until the web path decides what to do with it.
+    #[test]
+    fn every_command_the_pages_call_is_decided() {
+        let arms = arms();
+        let reg = registered();
+        let pages = page_strings();
+        let legacy: BTreeSet<&str> = LEGACY_UNROUTED.iter().copied().collect();
+        let undecided: Vec<&String> = reg
+            .iter()
+            .filter(|c| pages.contains(*c))
+            .filter(|c| !arms.contains(*c) && web_refusal(c).is_none() && !legacy.contains(c.as_str()))
+            .collect();
+        assert!(undecided.is_empty(), "called by a board page but neither routed nor refused over the web: {undecided:?}");
+        // And the legacy list holds only names that are still undecided.
+        for c in LEGACY_UNROUTED {
+            assert!(reg.contains(*c), "{c}: no longer registered; drop it from LEGACY_UNROUTED");
+            assert!(pages.contains(*c), "{c}: no page calls it; drop it from LEGACY_UNROUTED");
+            assert!(!arms.contains(*c) && web_refusal(c).is_none(), "{c}: now decided; drop it from LEGACY_UNROUTED");
+        }
     }
 }

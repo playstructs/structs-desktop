@@ -35,9 +35,11 @@
     // Entries with no `run` are handled where their context lives (inside the
     // composer, inside a field) and appear here only so the list is complete.
     var SHORTCUTS = [
-      { keys: 'Ctrl/Cmd-K', help: 'Jump to a channel',
+      // P6-C: ⌘K is the Command palette here too, rooms first (chat-palette.js, B12:3).
+      { keys: 'Ctrl/Cmd-K', help: 'Search rooms, then anything by its id',
         match: function (e) { return (e.metaKey || e.ctrlKey) && /^k$/i.test(e.key); },
         run: function () {
+          if (Chat.palette) { Chat.palette.toggle(); return; }
           S.roomFilter = '';
           S.filterWanted = true;
           go('channels');

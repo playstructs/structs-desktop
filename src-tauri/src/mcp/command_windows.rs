@@ -1,0 +1,288 @@
+//! Command's own windows: the ⌘K overlay over the game (`palette`) and the
+//! popped-out Dossier (`dossier-<kind>-<id>`).
+//!
+//! Both are TRUSTED labels (`board_pages::is_untrusted_label` names neither):
+//! ⌘K over the game must sign (CODEMAP R1), and a Dossier popped from Comms
+//! must too (R2). Each escapes every player-supplied string it draws — the
+//! palette is board-terminal.js's grammar, the Dossier is dossier.js, and
+//! both already escape. Both are in the board family
+//! (`web_board::is_board_window`), so they hear `feed-line` and
+//! `needs-you-changed` and may call `mcp_struct_act`.
+//!
+//! **The overlay.** One window, built on the first open and then shown and
+//! hidden, so every press after the first is instant (the iframe it replaces
+//! was warmed for the same reason). It floats over the main window, has no
+//! chrome and a transparent ground: the page draws the palette and nothing
+//! else. It hides when it loses focus (a pick that opens a window, a click on
+//! the game) and on Escape. A small init script carries the window's half of
+//! that: Escape, and the palette hiding itself, call
+//! `mcp_palette_overlay({open:false})`; showing it re-opens the palette.
+
+use serde_json::{json, Value};
+use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
+
+pub const PALETTE_LABEL: &str = "palette";
+pub const DOSSIER_PREFIX: &str = "dossier-";
+
+/// The 13 Dossier kinds (DESIGN §5a), as `Command.KINDS` lists them.
+pub const KINDS: [&str; 13] = [
+    "player", "replicant", "guild", "planet", "fleet", "struct", "substation", "reactor", "provider", "agreement", "raid",
+    "order", "behaviour",
+];
+
+pub fn is_dossier_label(label: &str) -> bool {
+    label.starts_with(DOSSIER_PREFIX)
+}
+
+/// `dossier-<kind>-<id>`. Tauri labels take `[A-Za-z0-9-/:_]`; an id outside
+/// `[A-Za-z0-9_-]` (or an unknown kind) is refused rather than mangled, so a
+/// label always names exactly one object.
+pub fn dossier_label(kind: &str, id: &str) -> Result<String, String> {
+    if !KINDS.contains(&kind) {
+        return Err(format!("'{kind}' is not a Dossier kind"));
+    }
+    let id = id.trim();
+    if id.is_empty() || id.len() > 64 || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+        return Err(format!("'{id}' is not an object id"));
+    }
+    Ok(format!("{DOSSIER_PREFIX}{kind}-{id}"))
+}
+
+/// The window bar = its accessible name: `Dossier · Planet 2-4410`.
+pub fn dossier_title(kind: &str, name: &str) -> String {
+    let mut c = kind.chars();
+    let k = c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default();
+    format!("Dossier · {k} {name}")
+}
+
+/// What a Dossier names its object by: a player's name, else the id.
+fn dossier_name(kind: &str, id: &str, given: Option<String>) -> String {
+    if let Some(n) = given.map(|n| n.trim().to_string()).filter(|n| !n.is_empty()) {
+        // A window title is native text, but keep it one short line.
+        return n.chars().filter(|c| !c.is_control()).take(48).collect();
+    }
+    match kind {
+        "player" | "replicant" => {
+            let n = crate::mcp::feed::name_of(id);
+            if n == id { id.to_string() } else { format!("{n} · {id}") }
+        }
+        _ => id.to_string(),
+    }
+}
+
+/// `mcp_dossier_window({kind, id, name?})` → `{label, opened}`: open the
+/// Dossier window for one object, or raise the one already open.
+#[tauri::command(rename_all = "snake_case")]
+pub fn mcp_dossier_window(app: tauri::AppHandle, kind: String, id: String, name: Option<String>) -> Result<Value, String> {
+    let kind = kind.trim().to_ascii_lowercase();
+    let label = dossier_label(&kind, &id)?;
+    if let Some(w) = app.get_webview_window(&label) {
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+        return Ok(json!({ "label": label, "opened": false }));
+    }
+    let title = dossier_title(&kind, &dossier_name(&kind, id.trim(), name));
+    let url = format!("command.html?view=dossier&kind={kind}&id={}", id.trim());
+    let w = WebviewWindowBuilder::new(&app, &label, WebviewUrl::App(url.into()))
+        .title(&title)
+        .inner_size(460.0, 720.0)
+        .min_inner_size(360.0, 420.0)
+        .build()
+        .map_err(|e| e.to_string())?;
+    let _ = w.set_focus();
+    Ok(json!({ "label": label, "opened": true }))
+}
+
+// ── P4-P · appliance windows (DESIGN §6: 460 px, from the HUD chips) ─────────
+
+pub const APPLIANCE_PREFIX: &str = "appliance-";
+/// The three appliances (Power, Replicate, Cluster).
+pub const APPLIANCES: [&str; 3] = ["power", "replicate", "cluster"];
+
+pub fn is_appliance_label(label: &str) -> bool {
+    label.strip_prefix(APPLIANCE_PREFIX).is_some_and(|k| APPLIANCES.contains(&k))
+}
+
+/// `appliance-<kind>`; an unknown kind is refused.
+pub fn appliance_label(kind: &str) -> Result<String, String> {
+    let kind = kind.trim().to_ascii_lowercase();
+    if !APPLIANCES.contains(&kind.as_str()) {
+        return Err(format!("'{kind}' is not an appliance"));
+    }
+    Ok(format!("{APPLIANCE_PREFIX}{kind}"))
+}
+
+/// `mcp_appliance_window({kind})` → `{label, opened}`: open the appliance
+/// window (`command.html?view=appliance&kind=…`), or raise the one already
+/// open. Callable from `main` (the HUD chips) and from any board window.
+#[tauri::command(rename_all = "snake_case")]
+pub fn mcp_appliance_window(app: tauri::AppHandle, kind: String) -> Result<Value, String> {
+    let label = appliance_label(&kind)?;
+    let kind = label.trim_start_matches(APPLIANCE_PREFIX).to_string();
+    if let Some(w) = app.get_webview_window(&label) {
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+        return Ok(json!({ "label": label, "opened": false }));
+    }
+    let mut c = kind.chars();
+    let title = c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default();
+    let url = format!("command.html?view=appliance&kind={kind}");
+    let w = WebviewWindowBuilder::new(&app, &label, WebviewUrl::App(url.into()))
+        .title(&title)
+        .inner_size(460.0, 760.0)
+        .min_inner_size(360.0, 420.0)
+        .build()
+        .map_err(|e| e.to_string())?;
+    let _ = w.set_focus();
+    Ok(json!({ "label": label, "opened": true }))
+}
+
+/// The overlay window's half of open/close: Escape (keyup — WKWebView drops
+/// the keydown in a focused input) and the palette hiding itself both close
+/// the window, so an invisible overlay never keeps the pointer.
+const OVERLAY_SCRIPT: &str = r#"
+(function () {
+  if (window.__structsOverlay) return;
+  window.__structsOverlay = true;
+  function close() {
+    try { window.__TAURI__.core.invoke('mcp_palette_overlay', { open: false }); } catch (e) {}
+  }
+  window.addEventListener('keyup', function (e) {
+    if (e.key !== 'Escape') return;
+    // An Esc an open Ticket took (ticket.js) closes the Ticket, not the window.
+    var T = window.Ticket;
+    if (T && T.escAt && Date.now() - T.escAt < 1000) return;
+    close();
+  }, true);
+  function watch() {
+    var p = document.getElementById('tm-palette');
+    if (!p) return false;
+    new MutationObserver(function () { if (p.hidden) close(); })
+      .observe(p, { attributes: true, attributeFilter: ['hidden'] });
+    return true;
+  }
+  document.addEventListener('DOMContentLoaded', function () {
+    if (watch()) return;
+    var tries = 0;
+    var t = setInterval(function () { if (watch() || ++tries > 50) clearInterval(t); }, 100);
+  });
+})();
+"#;
+
+/// Re-open the palette in an overlay that is being shown again.
+const SHOW_SCRIPT: &str = "try { if (window.Terminal && Terminal.openPalette) Terminal.openPalette(); } catch (e) {}";
+
+/// Where the overlay sits: centred on the main window, a fifth of the way
+/// down — the place ⌘K's frame used to draw.
+fn overlay_frame(app: &tauri::AppHandle) -> (f64, f64, Option<(f64, f64)>) {
+    const W: f64 = 680.0;
+    const H: f64 = 520.0;
+    let Some(main) = app.get_webview_window("main") else { return (W, H, None) };
+    let (Ok(scale), Ok(pos), Ok(size)) = (main.scale_factor(), main.outer_position(), main.outer_size()) else {
+        return (W, H, None);
+    };
+    let p = pos.to_logical::<f64>(scale);
+    let s = size.to_logical::<f64>(scale);
+    let w = W.min(s.width - 32.0).max(360.0);
+    let h = H.min(s.height - 64.0).max(240.0);
+    (w, h, Some((p.x + (s.width - w) / 2.0, p.y + (s.height * 0.18).min(s.height - h))))
+}
+
+/// `mcp_palette_overlay({open})` → `{open}`. Callable from `main` (the game's
+/// ⌘K) and from the overlay itself (Escape). Opening builds the window the
+/// first time and shows and focuses it after; closing hides it.
+#[tauri::command(rename_all = "snake_case")]
+pub fn mcp_palette_overlay(app: tauri::AppHandle, open: bool) -> Result<Value, String> {
+    let existing = app.get_webview_window(PALETTE_LABEL);
+    if !open {
+        if let Some(w) = existing {
+            let _ = w.hide();
+        }
+        if let Some(main) = app.get_webview_window("main") {
+            let _ = main.set_focus();
+        }
+        return Ok(json!({ "open": false }));
+    }
+    let (w, h, at) = overlay_frame(&app);
+    if let Some(win) = existing {
+        if let Some((x, y)) = at {
+            let _ = win.set_position(tauri::LogicalPosition::new(x, y));
+        }
+        let _ = win.set_size(tauri::LogicalSize::new(w, h));
+        let _ = win.show();
+        let _ = win.set_focus();
+        let _ = win.eval(SHOW_SCRIPT);
+        return Ok(json!({ "open": true }));
+    }
+    let mut b = WebviewWindowBuilder::new(&app, PALETTE_LABEL, WebviewUrl::App("board.html?view=palette".into()))
+        .title("Command palette")
+        .inner_size(w, h)
+        .resizable(false)
+        .decorations(false)
+        .transparent(true)
+        .shadow(false)
+        .skip_taskbar(true)
+        .always_on_top(true)
+        .accept_first_mouse(true)
+        .initialization_script(OVERLAY_SCRIPT);
+    if let Some((x, y)) = at {
+        b = b.position(x, y);
+    }
+    if let Some(main) = app.get_webview_window("main") {
+        b = b.parent(&main).map_err(|e| e.to_string())?;
+    }
+    let win = b.build().map_err(|e| e.to_string())?;
+    // Losing focus ends it: a pick opened a window, or the player went back
+    // to the game.
+    let handle = win.clone();
+    win.on_window_event(move |e| {
+        if let tauri::WindowEvent::Focused(false) = e {
+            let _ = handle.hide();
+        }
+    });
+    let _ = win.set_focus();
+    Ok(json!({ "open": true }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dossier_labels_name_one_object_and_refuse_anything_else() {
+        assert_eq!(dossier_label("planet", "2-4410").unwrap(), "dossier-planet-2-4410");
+        assert_eq!(dossier_label("struct", " 5-9021 ").unwrap(), "dossier-struct-5-9021");
+        assert_eq!(dossier_label("behaviour", "bh-night_raider").unwrap(), "dossier-behaviour-bh-night_raider");
+        assert!(dossier_label("planet", "2-4410/../x").is_err());
+        assert!(dossier_label("planet", "").is_err());
+        assert!(dossier_label("wallet", "1-1").is_err(), "13 kinds only");
+        assert!(dossier_label("raid", "raid:2-4410").is_err(), "a raid's id is its planet");
+        for k in KINDS {
+            assert!(is_dossier_label(&dossier_label(k, "1-2").unwrap()));
+        }
+    }
+
+    #[test]
+    fn a_dossier_window_bar_is_its_accessible_name() {
+        assert_eq!(dossier_title("planet", "2-4410"), "Dossier · Planet 2-4410");
+        assert_eq!(dossier_title("player", "Vesk · 1-195"), "Dossier · Player Vesk · 1-195");
+        assert_eq!(dossier_name("planet", "2-4410", Some("North\nRing".into())), "NorthRing");
+    }
+}
+
+#[cfg(test)]
+mod appliance_tests {
+    use super::*;
+
+    #[test]
+    fn appliance_labels_name_one_of_three() {
+        assert_eq!(appliance_label("power").unwrap(), "appliance-power");
+        assert_eq!(appliance_label(" Replicate ").unwrap(), "appliance-replicate");
+        assert!(appliance_label("energy").is_err());
+        assert!(is_appliance_label("appliance-cluster"));
+        assert!(!is_appliance_label("appliance-x"));
+        assert!(!crate::mcp::tools::board_pages::is_untrusted_label("appliance-power"), "an appliance may sign");
+        assert!(crate::mcp::web_board::is_board_window("appliance-power"), "it hears the board events");
+    }
+}

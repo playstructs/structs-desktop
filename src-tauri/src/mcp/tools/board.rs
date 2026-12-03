@@ -145,9 +145,9 @@ pub async fn execute(
     if params.open && app.get_webview_window("board").is_none() {
         match crate::mcp::board_feed::build_board_window(app) {
             Ok(_) => out.push_str(
-                "\nOpened the native Team Ops window — it refreshes on its own (auto every 10s + a Refresh button); no need to loop structs_board.\n",
+                "\nOpened the native Command window (Team Ops while the command layer is off) — it refreshes on its own (auto every 10s + a Refresh button); no need to loop structs_board.\n",
             ),
-            Err(e) => out.push_str(&format!("\n(couldn't open the Team Ops window: {})\n", e)),
+            Err(e) => out.push_str(&format!("\n(couldn't open the Command window: {})\n", e)),
         }
     }
     // emit_board targets the board window + web viewers; never the main game
@@ -261,12 +261,12 @@ async fn render_board(registry: &Arc<TaskRegistry>) -> BoardRender {
         recs.push("Charge ready & quiet — mine/build/refine, or advance a kill-chain (structs_strike).".into());
     }
     if recs.is_empty() {
-        recs.push("Hold — nothing urgent; bait is watching and grinding.".into());
+        recs.push("Hold — nothing urgent; the Decoys are watching and grinding.".into());
     }
 
     // ── Text board (agent) ──
     let mut out = String::new();
-    out.push_str("══ TEAM OPS BOARD ══\n");
+    out.push_str("══ COMMAND BOARD ══\n");
     out.push_str(&format!(
         "Primary {} {} — charge {} ({}) · power {}/{} ({:.0}% free) · {}/{} structs online · ore {} alpha {}\n",
         pid, name, charge, if charge_ready { "READY" } else { "charging" },

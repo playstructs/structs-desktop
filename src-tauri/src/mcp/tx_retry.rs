@@ -272,7 +272,7 @@ const SKIPPED_PREFIX: &str = "skipped by ";
 
 /// Did we decline to send this ourselves (mirror gate, mandate)?
 pub fn was_skipped(err: &str) -> bool {
-    err.starts_with(SKIPPED_PREFIX)
+    err.starts_with(SKIPPED_PREFIX) || crate::mcp::order_book::is_hold_refusal(err)
 }
 
 /// Did the chain refuse because the acting player is offline?
@@ -335,6 +335,27 @@ fn mandate_refusal(context: &Context, action: &str, why: &str) -> String {
         duration_ms: 0.0,
     });
     format!("{SKIPPED_PREFIX}a mandate: {why}")
+}
+
+/// A held Order's write, or any write while the signer is paused: refused
+/// in the act's voice (`Attack 5-2 not sent · Order Raid holding`), recorded
+/// as a skip (nothing was spent, no back-off).
+fn hold_refusal(context: &Context, action: &str, payload: &Value) -> Option<String> {
+    let words = crate::mcp::order_book::write_refusal(context.as_str(), action, payload)?;
+    telemetry::record_tx_attempt(TxAttemptRow {
+        ts_ms: now_millis(),
+        context: context.to_string(),
+        action: action.to_string(),
+        player_id: context.subject().map(String::from),
+        attempt: 1,
+        outcome: "skipped",
+        tx_hash: None,
+        code: None,
+        raw_error: Some(words.clone()),
+        translated: None,
+        duration_ms: 0.0,
+    });
+    Some(words)
 }
 
 fn mandate_check(context: &Context) -> Option<String> {
@@ -416,6 +437,9 @@ pub async fn sign_with_retry_guarded(
     // A proof that ripens within a few blocks waits for its height here,
     // before taking a signing slot, instead of being spent on a certain
     // rejection; anything the gate is certain of is refused without a tx.
+    if let Some(words) = hold_refusal(context, type_url, &payload) {
+        return Err(words);
+    }
     let t_gate = now_millis();
     if let Some(d) = crate::mirror::gate::ripen(type_url, &payload).await {
         if d.refused() {
@@ -431,8 +455,16 @@ pub async fn sign_with_retry_guarded(
         // Admission gate: keeps the signing façade's own FIFO shallow so a
         // deadline-bound combat answer isn't stuck behind hundreds of bulk
         // builds. Held for the attempt; released on success, failure or cancel.
-        let _slot = crate::mcp::capacity::acquire_tx(context.as_str()).await;
+        let _slot = crate::mcp::capacity::acquire_tx_for(context.as_str(), type_url, &payload).await;
         let slot_won = now_millis();
+        // The wait can outlast a hold or a pause: a hold drops this request
+        // from the queue, and either refuses it here.
+        if let Some(words) = hold_refusal(context, type_url, &payload) {
+            return Err(words);
+        }
+        if _slot.dropped() {
+            return Err(crate::mcp::order_book::refusal_words(type_url, &payload, "dropped by a hold"));
+        }
         // The wait above can be an hour deep. Re-test the proof's anchor now
         // that we hold the slot, so a message the chain is guaranteed to reject
         // is dropped here instead of costing a full sign round-trip.
@@ -569,8 +601,14 @@ pub async fn submit_with_retry(
     let mut last_err = String::new();
     for attempt in 1..=MAX_ATTEMPTS {
         // Primary-player txs share the same façade, so they share the gate.
-        let _slot = crate::mcp::capacity::acquire_tx(context.as_str()).await;
+        let _slot = crate::mcp::capacity::acquire_tx_for(context.as_str(), action, &args).await;
         let started = now_millis();
+        if let Some(words) = hold_refusal(context, action, &args) {
+            return Err(words);
+        }
+        if _slot.dropped() {
+            return Err(crate::mcp::order_book::refusal_words(action, &args, "dropped by a hold"));
+        }
         if let Some(d) = crate::mirror::gate::check_webview(action, &args) {
             if d.refused() {
                 return Err(gate_refusal(context, action, attempt, started, &d));
@@ -653,8 +691,14 @@ pub async fn sign_once_coded(
     let context: Context = context.into();
     let context = &context;
     let started = now_millis();
+    if let Some(why) = crate::mcp::order_book::refusal_why(context.as_str()) {
+        crate::mcp::feed::note_tx(context.as_str(), type_url, &payload, Some((&why, &why, None)));
+        let words = hold_refusal(context, type_url, &payload).unwrap_or(why);
+        return Err((words, None));
+    }
     if let Some(d) = crate::mirror::gate::check_message(type_url, &payload) {
         if d.refused() {
+            crate::mcp::feed::note_gate_refusal(context.as_str(), type_url, &payload, &d);
             return Err((gate_refusal(context, type_url, 1, started, &d), None));
         }
     }
@@ -689,11 +733,111 @@ pub async fn sign_once_coded(
         Err(e) => AttemptResult::Failure { raw: e, code: None },
     };
     record(context, type_url, 1, started, &outcome);
+    // The attributed feed: YOU / AGENT lines for interactive sends.
+    match &outcome {
+        AttemptResult::Success { .. } => crate::mcp::feed::note_tx(context.as_str(), type_url, &payload_seen, None),
+        AttemptResult::Failure { raw, code } => {
+            crate::mcp::feed::note_tx(context.as_str(), type_url, &payload_seen, Some((&translate_error(raw), raw, *code)))
+        }
+    }
     match outcome {
         AttemptResult::Success { value, .. } => {
             crate::mcp::schedule::landed_with(type_url, &payload_seen);
             crate::mcp::mandate::note_landed(context.as_str(), now_millis());
             if let Some(p) = prediction {
+                crate::mirror::preview::landed(p);
+            }
+            Ok(value)
+        }
+        AttemptResult::Failure { raw, code } => {
+            let code = code.or_else(|| refused_with(&raw));
+            Err((translate_error(&raw), code))
+        }
+    }
+}
+
+/// [`sign_once_coded`] for several messages in ONE transaction: one
+/// signature, one sequence, and the chain runs them all or none (structsd
+/// v0.23.0 baseapp `runMsgs`). Every message passes the same holds, gate and
+/// mandate checks before anything is signed; the ledger records one attempt
+/// and the feed notes each message. One message is exactly `sign_once_coded`.
+pub async fn sign_once_coded_many(
+    app: &tauri::AppHandle,
+    index: u32,
+    msgs: Vec<(String, Value)>,
+    context: impl Into<Context>,
+) -> Result<Value, (String, Option<i64>)> {
+    if msgs.len() == 1 {
+        let (type_url, payload) = msgs.into_iter().next().unwrap();
+        return sign_once_coded(app, index, &type_url, payload, context).await;
+    }
+    let Some((first_type, first_payload)) = msgs.first().cloned() else {
+        return Err(("a transaction needs at least one message".into(), None));
+    };
+    let context: Context = context.into();
+    let context = &context;
+    let started = now_millis();
+    let label = if msgs.iter().all(|(t, _)| *t == first_type) {
+        first_type.clone()
+    } else {
+        msgs.iter().map(|(t, _)| t.as_str()).collect::<Vec<_>>().join("+")
+    };
+    if let Some(why) = crate::mcp::order_book::refusal_why(context.as_str()) {
+        for (t, p) in &msgs {
+            crate::mcp::feed::note_tx(context.as_str(), t, p, Some((&why, &why, None)));
+        }
+        let words = hold_refusal(context, &first_type, &first_payload).unwrap_or(why);
+        return Err((words, None));
+    }
+    for (t, p) in &msgs {
+        if let Some(d) = crate::mirror::gate::check_message(t, p) {
+            if d.refused() {
+                crate::mcp::feed::note_gate_refusal(context.as_str(), t, p, &d);
+                return Err((gate_refusal(context, t, 1, started, &d), None));
+            }
+        }
+    }
+    if let Some(why) = mandate_check(context) {
+        return Err((mandate_refusal(context, &label, &why), None));
+    }
+    let predictions: Vec<_> = msgs.iter().filter_map(|(t, p)| crate::mirror::preview::predict(t, p)).collect();
+    let res = vplayer_bridge::sign_actions(app, index, msgs.clone(), 60).await;
+    let outcome = match res {
+        Ok(v) => {
+            let code = v.get("code").and_then(|c| c.as_i64()).unwrap_or(-1);
+            if code == 0 {
+                AttemptResult::Success {
+                    tx_hash: v.get("transactionHash").or_else(|| v.get("txhash")).and_then(|h| h.as_str()).map(String::from),
+                    value: v,
+                }
+            } else {
+                let raw = v
+                    .get("rawLog")
+                    .or_else(|| v.get("raw_log"))
+                    .and_then(|r| r.as_str())
+                    .map(String::from)
+                    .unwrap_or_else(|| format!("code {code}: {v}"));
+                AttemptResult::Failure { raw, code: Some(code) }
+            }
+        }
+        Err(e) => AttemptResult::Failure { raw: e, code: None },
+    };
+    record(context, &label, 1, started, &outcome);
+    for (t, p) in &msgs {
+        match &outcome {
+            AttemptResult::Success { .. } => crate::mcp::feed::note_tx(context.as_str(), t, p, None),
+            AttemptResult::Failure { raw, code } => {
+                crate::mcp::feed::note_tx(context.as_str(), t, p, Some((&translate_error(raw), raw, *code)))
+            }
+        }
+    }
+    match outcome {
+        AttemptResult::Success { value, .. } => {
+            for (t, p) in &msgs {
+                crate::mcp::schedule::landed_with(t, p);
+            }
+            crate::mcp::mandate::note_landed(context.as_str(), now_millis());
+            for p in predictions {
                 crate::mirror::preview::landed(p);
             }
             Ok(value)
@@ -727,8 +871,14 @@ pub async fn submit_once(
     let context: Context = context.into();
     let context = &context;
     let started = now_millis();
+    if let Some(why) = crate::mcp::order_book::refusal_why(context.as_str()) {
+        crate::mcp::feed::note_tx(context.as_str(), action, &args, Some((&why, &why, None)));
+        let words = hold_refusal(context, action, &args).unwrap_or(why);
+        return Ok(tx_queue::TxResponse { request_id: String::new(), success: false, tx_hash: None, error: Some(words) });
+    }
     if let Some(d) = crate::mirror::gate::check_webview(action, &args) {
         if d.refused() {
+            crate::mcp::feed::note_gate_refusal(context.as_str(), action, &args, &d);
             return Ok(tx_queue::TxResponse {
                 request_id: String::new(),
                 success: false,
@@ -741,6 +891,7 @@ pub async fn submit_once(
         return Ok(tx_queue::TxResponse { request_id: String::new(), success: false, tx_hash: None, error: Some(mandate_refusal(context, action, &why)) });
     }
     let prediction = crate::mirror::preview::predict(action, &args);
+    let args_seen = args.clone();
     let res = tx_queue::submit_tx(app, action.to_string(), args).await;
     let outcome = match &res {
         Ok(resp) if resp.success => AttemptResult::Success { tx_hash: resp.tx_hash.clone(), value: Value::Null },
@@ -751,6 +902,12 @@ pub async fn submit_once(
         Err(e) => AttemptResult::Failure { raw: e.clone(), code: None },
     };
     record(context, action, 1, started, &outcome);
+    match &outcome {
+        AttemptResult::Success { .. } => crate::mcp::feed::note_tx(context.as_str(), action, &args_seen, None),
+        AttemptResult::Failure { raw, code } => {
+            crate::mcp::feed::note_tx(context.as_str(), action, &args_seen, Some((&translate_error(raw), raw, *code)))
+        }
+    }
     if matches!(&res, Ok(r) if r.success) {
         crate::mcp::schedule::landed(action);
         crate::mcp::mandate::note_landed(context.as_str(), now_millis());

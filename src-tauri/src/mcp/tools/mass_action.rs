@@ -519,7 +519,7 @@ fn set_role(app: tauri::AppHandle, request: MassActionRequest) -> Result<Value, 
         .get("role")
         .and_then(|v| v.as_str())
         .and_then(VPlayerRole::parse)
-        .ok_or("set_role: role must be one of bait|productive|raider")?;
+        .ok_or("set_role: role must be one of bait|productive|raider (bait is the Decoy)")?;
     let targets = request.players.ok_or("set_role: player selection required")?;
     if request.mode == "dry_run" {
         return Ok(json!({ "mode": "dry_run", "count": targets.len(), "role": format!("{:?}", role).to_lowercase() }));

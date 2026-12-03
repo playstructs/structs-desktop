@@ -12,7 +12,10 @@
     "chat-*",
     "transfer",
     "raid-*",
-    "simulator"
+    "simulator",
+    "palette",
+    "dossier-*",
+    "appliance-*"
   ],
   "permissions": [
     "core:default"

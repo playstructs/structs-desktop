@@ -74,7 +74,7 @@ fn release_waiters() {
     let mut st = lock();
     while st.in_flight < cap() {
         let Some(w) = st.queues.iter_mut().find_map(|q| q.pop_front()) else { break };
-        if w.tx.send(()).is_ok() {
+        if w.tx.send(true).is_ok() {
             st.in_flight += 1;
         }
     }
@@ -135,7 +135,13 @@ pub fn classify(context: &str) -> Priority {
 /// gives oldest-first ordering within a class, and classes are drained in
 /// order, so equal-priority callers can never starve each other.
 struct Waiter {
-    tx: oneshot::Sender<()>,
+    /// `true` admits; `false` drops the request (its Order was held).
+    tx: oneshot::Sender<bool>,
+    /// The caller's context, so a hold can drop one Order's queued writes.
+    context: String,
+    /// The message waiting (type URL or webview action, payload), so a hold
+    /// can say what it dropped.
+    act: Option<(String, serde_json::Value)>,
 }
 
 struct State {
@@ -164,12 +170,25 @@ fn lock() -> MutexGuard<'static, State> {
 /// abandoned attempt gives its slot back.
 pub struct Permit {
     loop_name: Option<&'static str>,
+    /// False when the request was dropped from the queue instead of admitted
+    /// (a hold on its Order): it holds no slot, so it gives none back.
+    admitted: bool,
+}
+
+impl Permit {
+    /// The request was dropped from the queue by a hold, not admitted: the
+    /// caller must not sign.
+    pub fn dropped(&self) -> bool {
+        !self.admitted
+    }
 }
 
 impl Drop for Permit {
     fn drop(&mut self) {
         let mut st = lock();
-        st.in_flight = st.in_flight.saturating_sub(1);
+        if self.admitted {
+            st.in_flight = st.in_flight.saturating_sub(1);
+        }
         if let Some(name) = self.loop_name {
             if let Some(n) = st.per_loop.get_mut(name) {
                 *n = n.saturating_sub(1);
@@ -188,7 +207,7 @@ impl Drop for Permit {
             else {
                 break;
             };
-            if w.tx.send(()).is_ok() {
+            if w.tx.send(true).is_ok() {
                 st.in_flight += 1;
                 break;
             }
@@ -199,7 +218,13 @@ impl Drop for Permit {
 /// Wait for permission to sign. Returns a [`Permit`] to hold for the whole
 /// attempt. Cheap and lock-free in the uncontended case (slot available →
 /// no channel, no await point beyond the immediate return).
+#[cfg_attr(not(test), allow(dead_code))]
 pub async fn acquire(context: &str) -> Permit {
+    acquire_for(context, None).await
+}
+
+/// [`acquire`], naming the message that waits (see `drop_queued_named`).
+pub async fn acquire_for(context: &str, act: Option<(String, serde_json::Value)>) -> Permit {
     let priority = classify(context);
     let loop_name = crate::mcp::watchdog::loop_name_of(context);
     let rx = {
@@ -211,10 +236,10 @@ pub async fn acquire(context: &str) -> Permit {
         }
         if st.in_flight < cap() {
             st.in_flight += 1;
-            return Permit { loop_name };
+            return Permit { loop_name, admitted: true };
         }
         let (tx, rx) = oneshot::channel();
-        st.queues[priority as usize].push_back(Waiter { tx });
+        st.queues[priority as usize].push_back(Waiter { tx, context: context.to_string(), act });
         rx
     };
     // Admission increments `in_flight` on the RELEASING side (that is what
@@ -223,10 +248,50 @@ pub async fn acquire(context: &str) -> Permit {
     // ourselves that increment, or the Permit's decrement would under-count and
     // permanently inflate capacity. Balance it here rather than leave a latent
     // accounting hole.
-    if rx.await.is_err() {
-        lock().in_flight += 1;
+    match rx.await {
+        Ok(true) => Permit { loop_name, admitted: true },
+        // Dropped by a hold: no slot was handed over.
+        Ok(false) => Permit { loop_name, admitted: false },
+        Err(_) => {
+            lock().in_flight += 1;
+            Permit { loop_name, admitted: true }
+        }
     }
-    Permit { loop_name }
+}
+
+/// Drop every QUEUED request whose context `matches` (a held Order's
+/// writes): each waiter wakes with a dropped permit and signs nothing.
+/// In-flight signs are untouched. Returns how many were dropped.
+#[cfg_attr(not(test), allow(dead_code))]
+pub fn drop_queued(matches: impl Fn(&str) -> bool) -> usize {
+    drop_queued_named(matches).len()
+}
+
+/// [`drop_queued`], returning each dropped request's context and message.
+pub fn drop_queued_named(matches: impl Fn(&str) -> bool) -> Vec<(String, Option<(String, serde_json::Value)>)> {
+    let mut st = lock();
+    let mut out = Vec::new();
+    for q in st.queues.iter_mut() {
+        let mut keep = VecDeque::with_capacity(q.len());
+        while let Some(w) = q.pop_front() {
+            if matches(&w.context) {
+                // A receiver already gone (caller cancelled) counts as
+                // dropped too: it was queued and will never sign.
+                let _ = w.tx.send(false);
+                out.push((w.context, w.act));
+            } else {
+                keep.push_back(w);
+            }
+        }
+        *q = keep;
+    }
+    out
+}
+
+/// Requests waiting for a slot (every class).
+pub fn queued_total() -> usize {
+    let st = lock();
+    st.queues.iter().map(|q| q.len()).sum()
 }
 
 /// Outstanding signs (queued or executing) for a loop — the watchdog's proof
@@ -247,6 +312,14 @@ pub fn snapshot() -> serde_json::Value {
     })
 }
 
+/// The gate is process-global: a test that fills it or drops from it holds
+/// this (tests elsewhere that hold Orders take it too).
+#[cfg(test)]
+pub(crate) fn test_exclusive() -> std::sync::MutexGuard<'static, ()> {
+    static GATE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    GATE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -256,9 +329,11 @@ mod tests {
     /// in parallel by default and each would then count the other's permits.
     /// Poisoning is ignored: a panic in one test should fail that test, not
     /// cascade into every later one.
-    static GATE: std::sync::Mutex<()> = std::sync::Mutex::new(());
     fn exclusive() -> std::sync::MutexGuard<'static, ()> {
-        GATE.lock().unwrap_or_else(|e| e.into_inner())
+        super::test_exclusive()
+    }
+    pub(super) fn exclusive_for_siblings() -> std::sync::MutexGuard<'static, ()> {
+        exclusive()
     }
 
     #[test]
@@ -333,6 +408,36 @@ mod tests {
         drop(winner);
         held.clear();
         let _ = tokio::time::timeout(std::time::Duration::from_secs(2), bulk).await;
+    }
+}
+
+#[cfg(test)]
+mod drop_tests {
+    use super::*;
+
+    /// Shares the admission tests' lock: the gate is process-global.
+    #[tokio::test]
+    async fn a_hold_drops_only_its_own_orders_queued_writes() {
+        let _gate = super::tests::exclusive_for_siblings();
+        let mut held = Vec::new();
+        for _ in 0..cap() {
+            held.push(acquire("auto_build:fill").await);
+        }
+        let raid = tokio::spawn(async { acquire("auto_raid_siege:1-9").await });
+        let harvest = tokio::spawn(async { acquire("auto_harvest:1-9").await });
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        assert_eq!(queued_total(), 2);
+        let dropped = drop_queued(|c| c.starts_with("auto_raid"));
+        assert_eq!(dropped, 1, "only the raid write is dropped");
+        let p = tokio::time::timeout(std::time::Duration::from_secs(2), raid).await.unwrap().unwrap();
+        assert!(p.dropped(), "the dropped caller learns it must not sign");
+        let in_flight_before = lock().in_flight;
+        drop(p);
+        assert_eq!(lock().in_flight, in_flight_before, "a dropped permit gives back no slot");
+        assert_eq!(queued_total(), 1, "the harvest write still waits");
+        held.clear();
+        let h = tokio::time::timeout(std::time::Duration::from_secs(2), harvest).await.unwrap().unwrap();
+        assert!(!h.dropped());
     }
 }
 

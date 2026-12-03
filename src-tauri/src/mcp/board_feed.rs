@@ -87,6 +87,8 @@ pub fn push_target(app: &tauri::AppHandle, severity: Severity, source: &str, mes
         feed.push_back(entry.clone());
     }
 
+    // An Order's own report is also its line on the attributed feed.
+    crate::mcp::feed::from_board_feed(entry.severity, &entry.source, &entry.message, entry.target.as_deref());
     if severity == Severity::Important {
         ensure_board_open(app);
     }
@@ -155,8 +157,19 @@ fn set_persisted_open(open: bool) {
 /// Callers still guard on `get_webview_window("board").is_none()` and apply any
 /// consent gate (e.g. the `board_auto_open` policy) before calling.
 pub fn build_board_window(app: &tauri::AppHandle) -> Result<tauri::WebviewWindow, tauri::Error> {
-    let window = WebviewWindowBuilder::new(app, "board", WebviewUrl::App("board.html".into()))
-        .title("Structs — Team Ops")
+    build_board_window_at(app, None)
+}
+
+/// Follow-up: the board window opened on a Command section (`board.html#/power`;
+/// board.html keeps the hash when it hands over to command.html, and Team Ops
+/// falls back to its first page on a hash it does not know).
+fn build_board_window_at(app: &tauri::AppHandle, section: Option<&str>) -> Result<tauri::WebviewWindow, tauri::Error> {
+    let url = match section {
+        Some(s) => format!("board.html#/{s}"),
+        None => "board.html".to_string(),
+    };
+    let window = WebviewWindowBuilder::new(app, "board", WebviewUrl::App(url.into()))
+        .title("Structs — Command")   // P6-S: N6
         // Wide enough for the fleet rows (avatar + identity + labeled stats) to
         // breathe and for the responsive grid to show a second column.
         .inner_size(774.0, 760.0)
@@ -184,19 +197,50 @@ pub fn build_board_window(app: &tauri::AppHandle) -> Result<tauri::WebviewWindow
 /// though everything on it (roster, energy, work queue, transactions) is local
 /// Tauri state that needs no agent at all. This is the door for them: a direct
 /// `invoke`, no MCP server, no bearer token, no connection state consulted.
+///
+/// Follow-up: `section` (`power`, `armada/replicate` — a Command section and
+/// optional tab) lands the window there: a new window opens on it, an open one
+/// is sent there by `Command.go` (Team Ops has no `Command` and only raises).
 #[tauri::command]
-pub fn open_board_window(app: tauri::AppHandle) -> Result<(), String> {
+pub fn open_board_window(app: tauri::AppHandle, section: Option<String>) -> Result<(), String> {
+    let section = section.as_deref().and_then(board_section);
     if let Some(w) = app.get_webview_window("board") {
         // Already open — raise it rather than stacking a duplicate.
         let _ = w.unminimize();
         let _ = w.set_focus();
+        if let Some((sec, tab)) = section.as_ref() {
+            let js = format!(
+                "window.Command && window.Command.go && window.Command.go({}, {});",
+                serde_json::to_string(sec).unwrap_or_default(),
+                tab.as_ref().map(|t| serde_json::to_string(t).unwrap_or_default()).unwrap_or_else(|| "null".into())
+            );
+            let _ = w.eval(&js);
+        }
         return Ok(());
     }
-    build_board_window(&app)
+    let hash = section.map(|(sec, tab)| match tab {
+        Some(t) => format!("{sec}/{t}"),
+        None => sec,
+    });
+    build_board_window_at(&app, hash.as_deref())
         .map(|w| {
             let _ = w.set_focus();
         })
         .map_err(|e| e.to_string())
+}
+
+/// Follow-up: a Command section arg, `section` or `section/tab`, as Command's
+/// hash reads it (`[a-z]+`, then `[A-Za-z0-9_-]+`). Anything else is dropped,
+/// so nothing but those characters reaches the window. Pure.
+pub fn board_section(arg: &str) -> Option<(String, Option<String>)> {
+    let mut it = arg.trim().trim_start_matches("#/").splitn(2, '/');
+    let sec = it.next().filter(|s| !s.is_empty() && s.chars().all(|c| c.is_ascii_lowercase()))?;
+    let tab = match it.next() {
+        Some(t) if !t.is_empty() && t.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') => Some(t.to_string()),
+        Some(t) if !t.is_empty() => return None,
+        _ => None,
+    };
+    Some((sec.to_string(), tab))
 }
 
 /// Pop the live event stream out into its own window.
@@ -314,6 +358,18 @@ pub fn mcp_board_feed() -> Vec<FeedEntry> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_board_section_arg_is_a_command_hash_or_nothing() {
+        // Follow-up: only Command's hash characters reach the window.
+        assert_eq!(board_section("power"), Some(("power".into(), None)));
+        assert_eq!(board_section("armada/replicate"), Some(("armada".into(), Some("replicate".into()))));
+        assert_eq!(board_section("#/cluster"), Some(("cluster".into(), None)));
+        assert_eq!(board_section(""), None);
+        assert_eq!(board_section("Power"), None);
+        assert_eq!(board_section("power');alert(1);//"), None);
+        assert_eq!(board_section("power/x y"), None);
+    }
 
     #[test]
     fn severity_tags() {

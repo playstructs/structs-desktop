@@ -118,7 +118,10 @@
     // Actions a card carries from Rust, plus the ones only the window can
     // decide. Asking for help is one of those: it depends on being in a room.
     function cardActions(card) {
-      var actions = (card.actions || []).slice();
+      var actions = (card.actions || []).map(function (a) {
+        // P6-C: `Pay` is Send (§5b); an older build still sends the old word.
+        return a && a.key === 'send_alpha' && a.label === 'Pay' ? Object.assign({}, a, { label: 'Send' }) : a;
+      });
       if (card.kind === 'struct' && card.work_task && S.roomId) {
         actions.push({ key: 'ask_help', label: 'Ask for help', icon: 'icon-computer' });
       }
@@ -254,7 +257,9 @@
         return { icon: a.icon || 'icon-info', title: a.label,
                  onClick: function () { runCardAction(card, a.key, box); } };
       });
-      if (card.owner && card.owner.id && card.owner.id !== S.playerId) {
+      // A planet is not messaged through its owner (§5b): its door is the Map,
+      // and Room / Ping under ⋯. The owner's own row still offers Message.
+      if (card.kind !== 'planet' && card.owner && card.owner.id && card.owner.id !== S.playerId) {
         // `icon-phone`: the icon font has no `icon-chat`, and the door it
         // named drew as an empty 32px hole on four kinds of card.
         acts.push({ icon: 'icon-phone', title: 'Message the owner', onClick: function () { startDm(card.owner.id); } });
@@ -412,12 +417,74 @@
     function menuLabel(card, a) {
       if (a.key === 'watch_planet' && card.planet_id) return 'Watch planet ' + card.planet_id;
       if (a.key === 'watch_fleet' && card.fleet_id) return 'Follow fleet ' + card.fleet_id;
-      if (a.key === 'send_alpha') return 'Transport Goods';
+      if (a.key === 'send_alpha') return 'Send';   // P6-C: Pay → Send (§5b)
       if (a.key === 'message') return 'Message ' + (card.title || card.id);
       return a.label;
     }
+    /* ── P6-C: the ref's menu is the subject's §5b verbs for the viewer ────────
+     * (StructsVerbs, the one verb table the Dossier bar and ⌘K read). Comms
+     * cannot spend (this window renders strangers' words): a verb that signs
+     * opens the subject's Dossier popped out beside the room, where its
+     * Ticket signs. Look and talk verbs act here; Ping ▸ opens the Ping
+     * Ticket in this room. What a card could already do that the table does
+     * not name (ask for help, a guild's channels and site, a battle) follows
+     * the verbs, then Copy id. `Pay` is Send (§5b). */
+    var VERB_KINDS = { player: 1, guild: 1, planet: 1, fleet: 1, struct: 1, substation: 1, provider: 1 };
+    function viewerRole(card) {
+      var V = window.StructsVerbs;
+      if (!V || !V.roleOf) return null;
+      var o = ownerOfCard(card);
+      var myGuild = S.guildId ? String(S.guildId).split('#')[0] : null;
+      var facts = { me: myId(), id: card.id, owner: o ? o.id : null, myGuild: myGuild, guild: card.guild_id || null };
+      if (card.kind === 'guild') facts.member = !!myGuild && myGuild === card.id;
+      if (card.kind === 'player' && !facts.guild) {
+        var tag = /^\[([^\]]+)\]/.exec(card.subtitle || '');
+        var mine = S.profile && S.profile.tag;
+        if (tag && mine && tag[1] === mine) facts.guild = myGuild;
+      }
+      return V.roleOf(card.kind, facts);
+    }
+    function verbItems(card) {
+      var V = window.StructsVerbs;
+      if (!V || !V.forKind || !VERB_KINDS[card.kind]) return null;
+      var acts = cardActions(card);
+      var has = function (k) { return acts.some(function (a) { return a.key === k; }); };
+      var out = [];
+      V.forKind(card.kind, { role: viewerRole(card), readOnly: false }).forEach(function (v) {
+        var label = v.label + (v.mark ? ' ' + v.mark : '');
+        if (v.key === 'map') {
+          if (card.planet_id && card.kind !== 'fleet') { out.push({ key: 'watch_planet', icon: 'icon-planet', title: 'Map', label: 'Map' }); return; }
+          if (card.fleet_id) { out.push({ key: 'watch_fleet', icon: 'icon-fleet-tile', title: 'Map', label: 'Map' }); return; }
+        }
+        if (v.key === 'message') { out.push({ key: card.kind === 'player' ? 'message' : 'message_owner', icon: 'icon-phone', title: 'Message', label: 'Message' }); return; }
+        if (v.key === 'send' && card.kind === 'player' && has('send_alpha')) { out.push({ key: 'send_alpha', icon: 'icon-send-alpha', title: 'Send', label: 'Send' }); return; }
+        if (v.key === 'rent' && card.kind === 'provider' && has('agreement')) { out.push({ key: 'agreement', icon: 'icon-beacon', title: 'Rent', label: 'Rent' }); return; }
+        if (v.key === 'room') { out.push({ key: 'room', icon: 'icon-phone', title: 'Room', label: 'Room' }); return; }
+        if (v.key === 'ping') { out.push({ key: 'ping', icon: 'icon-alert', title: 'Ping', label: label }); return; }
+        if (v.key === 'simulate') { out.push({ key: 'simulate', icon: 'icon-raid', title: 'Simulate', label: 'Simulate' }); return; }
+        out.push({ key: 'verb:' + v.key, icon: v.dz ? 'icon-close' : 'icon-link-out', title: v.label, label: (v.dz ? '\u25b2 ' : '') + label, dz: !!v.dz });
+      });
+      // ▲ waits last, under everything (§5b: ▲ only under ⋯).
+      return out.filter(function (it) { return !it.dz; }).concat(out.filter(function (it) { return it.dz; }));
+    }
     // Every verb a card has, labelled, in the order the menu lists them.
     function menuItems(card) {
+      var verbs = verbItems(card);
+      if (verbs) {
+        var extra = [];
+        cardActions(card).forEach(function (a) {
+          if (a.key === 'ask_help' || a.key === 'site') extra.push({ key: a.key, icon: a.icon || 'icon-info', title: a.label, label: a.label });
+        });
+        if (card.kind === 'guild' && card.id === S.guildId) extra.push({ key: 'channels', icon: 'icon-guild-directory', title: 'Browse channels' });
+        if (card.kind === 'player' && card.id !== myId()) extra.push({ key: 'challenge', icon: 'icon-raid', title: 'Challenge to a battle' });
+        var tail = verbs.filter(function (it) { return it.dz; });
+        return verbs.filter(function (it) { return !it.dz; }).concat(extra, [{ key: 'copy', icon: 'icon-copy', title: 'Copy ' + card.id }], tail);
+      }
+      return legacyMenuItems(card);
+    }
+    // ── end P6-C ──
+    // Before the verb table loads (a window without verbs.js): what the card carries.
+    function legacyMenuItems(card) {
       // `title` is the door's tooltip, a word; `label` is the menu's line,
       // which has room to say what and where.
       var list = cardActions(card).map(function (a) {
@@ -432,7 +499,7 @@
         list.unshift({ key: 'challenge', icon: 'icon-raid', title: 'Challenge to a battle' });
       }
       var o = ownerOfCard(card);
-      if (o && o.id !== myId()) {
+      if (o && o.id !== myId() && card.kind !== 'planet') {
         list.push({ key: 'message_owner', icon: 'icon-phone', title: 'Message ' + (o.name || o.id) });
       }
       list.push({ key: 'copy', icon: 'icon-copy', title: 'Copy ' + card.id });
@@ -441,7 +508,7 @@
     // The row's one verb, by kind; the first of these the card can do.
     var PRIMARY = {
       player: ['message'], guild: ['channels', 'site'], planet: ['watch_planet'], fleet: ['watch_fleet'],
-      struct: ['ask_help', 'watch_planet'], substation: ['message_owner'], provider: ['agreement', 'message_owner'],
+      struct: ['ask_help', 'watch_planet'], substation: ['message_owner', 'verb:feed', 'ping'], provider: ['agreement', 'message_owner'],   // P6-C: + the verb table's keys
     };
     function primaryOf(card, items) {
       var want = PRIMARY[card.kind] || [];
@@ -663,6 +730,17 @@
     }
 
     function runCardAction(card, key, box) {
+      // ── P6-C: the verb table's keys (verbItems) ──
+      if (key === 'room') { invoke('matrix_open', { subject: card.id, draft: null }).catch(function (e) { cardNote(box, String(e), true); }); return; }
+      if (key === 'ping') { if (ctx.ping) ctx.ping(card, box); else cardNote(box, 'Ping opens in Comms', true); return; }
+      if (key === 'simulate') { invoke('simulator_open', {}).catch(function (e) { cardNote(box, String(e), true); }); return; }
+      if (String(key).indexOf('verb:') === 0) {
+        // A verb that signs: the subject's Dossier, popped out beside the room, where its Ticket signs.
+        var dargs = { kind: card.kind, id: card.id };
+        if (card.title) dargs.name = String(card.title);
+        invoke('mcp_dossier_window', dargs).catch(function (e) { cardNote(box, String(e), true); });
+        return;
+      }
       if (key === 'message') { startDm(card.id); return; }
       if (key === 'message_owner') {
         var o = ownerOfCard(card);
@@ -739,7 +817,7 @@
     function sendAlpha(card, box) {
       cardNote(box, 'opening Team Ops\u2026');
       return invoke('matrix_open_transfer', { playerId: card.id })
-        .then(function () { cardNote(box, 'ready in Team Ops — confirm it there'); })
+        .then(function () { cardNote(box, 'ready in Command — confirm it there'); })
         .catch(function (e) { cardNote(box, String(e), true); });
     }
 
@@ -747,6 +825,7 @@
     return {
       ID_RE: ID_RE, REF_KINDS: REF_KINDS, refCard: refCard, refUnfurl: refUnfurl, wantRefs: wantRefs, flushRefs: flushRefs,
       cardNote: cardNote, cards: refCards, menuItems: menuItems, primaryOf: primaryOf,
+      viewerRole: viewerRole,   // P6-C: ⌘K's subject rows read the same role
     };
   };
 })();

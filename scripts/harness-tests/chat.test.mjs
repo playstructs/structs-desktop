@@ -895,16 +895,18 @@ async function openCard(w, ref) {
     cards[0].innerHTML.slice(0, 300));
   // ONE verb on the row, and the menu for every other.
   const rowDoors = Array.from(cards[0].querySelectorAll('.pc-act')).map((b) => b.title);
-  check('a row carries one verb and the menu', rowDoors.join(',') === 'Watch,More', rowDoors.join(','));
+  // P6-C: the verbs are §5b's for the viewer (StructsVerbs): Map leads, ⋯ holds the rest.
+  check('a row carries one verb and the menu', rowDoors.join(',') === 'Map,More', rowDoors.join(','));
   cards[0].querySelector('.pc-act[title="More"]').dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
   await tick();
   const menu = Array.from(cards[0].querySelectorAll('.chat-ref-menu-item')).map((b) => text(b));
-  check('the menu holds the rest: open, message the owner, copy',
-    menu.join('|') === 'Open the card|Message Phoniffer|Copy 2-15361', menu.join('|'));
+  // P6-C: someone else's planet — Raid (opens its Dossier), Room, Ping ▸, Simulate, then Copy id.
+  check('the menu holds the rest: open, then the planet\'s verbs for you, then copy',
+    menu.join('|') === 'Open the card|Raid|Room|Ping ▸|Simulate|Copy 2-15361', menu.join('|'));
   w.Chat.render();
   await tick();
   const again = all(d, '.chat-msg').find((n) => text(n).includes('hitting')).querySelector('.chat-ref');
-  check('an open menu survives a repaint', again.querySelectorAll('.chat-ref-menu-item').length === 3);
+  check('an open menu survives a repaint', again.querySelectorAll('.chat-ref-menu-item').length === 6);
   again.querySelector('.pc-act[title="More"]').dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
   await tick();
   check('…and closes on the second click', again.querySelector('.chat-ref-menu') === null);
@@ -917,6 +919,9 @@ async function openCard(w, ref) {
       && text(planetCard).includes('Phoniffer')
       && planetCard.querySelector('.pc-act[title="Watch"]') !== null,
     planetCard.innerHTML.slice(0, 300));
+  check('…with no Message ‹owner› on a planet (its owner\'s own row offers Message)',
+    ![...planetCard.querySelectorAll('.pc-act, .chat-ref-menu-item')].some((b) => /^Message/.test(b.title || text(b))),
+    [...planetCard.querySelectorAll('.pc-act')].map((b) => b.title).join(','));
   planetCard.querySelector('.pc-act[title="Close"]').dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
   await tick();
   check('…and Close folds it back to the row',
@@ -995,7 +1000,7 @@ async function openCard(w, ref) {
   const actions = Array.from(playerCard.querySelectorAll('.pc-act'))
     .map((b) => b.title);
   check('a player card offers what the player has',
-    actions.join(',') === 'Planet,Fleet,Message,Pay,Copy 1-61,Close', actions.join(','));
+    actions.join(',') === 'Planet,Fleet,Message,Send,Copy 1-61,Close', actions.join(','));   // P6-C: Pay → Send
   check('…as icons, not words',
     Array.from(playerCard.querySelectorAll('.pc-act')).every((b) => text(b) === ''));
 
@@ -1011,7 +1016,7 @@ async function openCard(w, ref) {
   // spend, so the button must call the hand-off and pass ONLY the player id —
   // the destination address is resolved from the chain on the other side.
   Array.from(playerCard.querySelectorAll('.pc-act'))
-    .find((b) => b.title === 'Pay')
+    .find((b) => b.title === 'Send')
     .dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
   await tick();
   const pay = w.__HARNESS_CALLS__.filter((c) => c.cmd === 'matrix_open_transfer').pop();
@@ -1022,7 +1027,7 @@ async function openCard(w, ref) {
   check('…and Comms never calls the executing command',
     !w.__HARNESS_CALLS__.some((c) => c.cmd === 'mcp_transfer_execute'));
   check('…telling the player where to finish it',
-    /Team Ops/.test(text(playerCard)), text(playerCard).slice(-80));
+    /ready in Command/.test(text(playerCard)), text(playerCard).slice(-80));   // P6-S: N6 (Team Ops → Command)
 
   // Watching opens the SAME spectator window Team Ops opens.
   Array.from(playerCard.querySelectorAll('.pc-act'))
@@ -1512,7 +1517,7 @@ async function openCard(w, ref) {
   const offer = msg.querySelector('.chat-ref');
   check('a provider unfurls as a row that leads with renting',
     !!offer && !!offer.querySelector('.pc-row.xp-row')
-      && Array.from(offer.querySelectorAll('.pc-act')).map((b) => b.title).join(',') === 'Rent capacity,More',
+      && Array.from(offer.querySelectorAll('.pc-act')).map((b) => b.title).join(',') === 'Rent,More',   // P6-C: §5b's RENT
     text(msg));
   const card = await openCard(w, offer);
   check('a provider gets a card', !!card, text(msg));
@@ -3801,14 +3806,24 @@ async function openCard(w, ref) {
   await tick();
   d.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true }));
   await tick();
-  check('ctrl-K goes to the channel list', w.Chat._state.view === 'channels',
+  // P6-C (§4, B12:3): ⌘K is the Command palette here too — rooms first, the
+  // room you are in stays open behind it.
+  const pal = d.getElementById('chat-palette');
+  check('ctrl-K opens the Command palette over the room', !!pal && !pal.classList.contains('hidden') && w.Chat._state.view === 'room',
     w.Chat._state.view);
-  // The fixture has only a handful of rooms, so the filter would normally be
-  // hidden — but the shortcut must not focus something that is not there.
+  check('…rooms first', !!pal && pal.querySelector('.chat-palette-group') && pal.querySelector('.chat-palette-group').getAttribute('aria-label') === 'Rooms');
+  check('…with the cursor already in its field',
+    d.activeElement && d.activeElement.getAttribute('role') === 'combobox', d.activeElement && d.activeElement.outerHTML.slice(0, 80));
+  d.activeElement.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  await tick();
+  check('…and Esc puts it away, back to the composer', pal.classList.contains('hidden') && d.activeElement.id === 'chat-input', d.activeElement.id);
+
+  // The channel list's filter still answers when asked for.
+  w.Chat._state.filterWanted = true;
+  w.Chat.go('channels');
+  await tick();
   check('…and the filter is there even on a short list',
     !!d.getElementById('chat-room-filter-q'));
-  check('…with the cursor already in it',
-    d.activeElement.id === 'chat-room-filter-q', d.activeElement.id);
 
   // Leaving forgets that it was asked for.
   await w.Chat.openRoom('!snc:matrix.beta.playstructs.com');
@@ -4096,8 +4111,9 @@ async function openCard(w, ref) {
   check('every runnable shortcut is bound', bound.length >= 2, String(bound.length));
   d.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true }));
   await tick();
-  check('…and Ctrl-K still does what it says',
-    w.Chat._state.view === 'channels', w.Chat._state.view);
+  check('…and Ctrl-K still does what it says (P6-C: the palette)',
+    !!d.getElementById('chat-palette') && !d.getElementById('chat-palette').classList.contains('hidden'));
+  w.Chat.palette.close();
 }
 
 // A line the window says to you is not a message you can react to.

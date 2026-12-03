@@ -435,10 +435,11 @@ impl Target {
             Target::Fleet { fleet_id } => fleet_id,
         }
     }
+    // P5-M: the window is the Map (DESIGN §5e: `Map · Planet ‹id›`).
     pub fn title(&self) -> String {
         match self {
-            Target::Planet { planet_id } => format!("Structs — Planet {}", planet_id),
-            Target::Fleet { fleet_id } => format!("Structs — Fleet {}", fleet_id),
+            Target::Planet { planet_id } => format!("Map · Planet {}", planet_id),
+            Target::Fleet { fleet_id } => format!("Map · Fleet {}", fleet_id),
         }
     }
     /// Query string handed to `raidview.html`. The window reads its own target

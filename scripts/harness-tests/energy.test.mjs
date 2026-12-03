@@ -127,7 +127,7 @@ if (host) {
     return c && c.querySelector('.en-sub') ? c : null;
   });
   check('with replicants, room is counted in replicants (22.7 kW ÷ 9 kW)', host4 && text(host4.querySelector('.en-sub')) === 'room for 2 replicants', host4 && text(host4.querySelector('.en-sub')));
-  check('…and the crew line says how many more fit', host4 && /Crew on 4-3\s*182 replicants · 12 more fit/.test(text(host4)), host4 && text(host4).slice(0, 300));
+  check('…and the crew line says how many more fit', host4 && /Cluster on 4-3\s*182 replicants · 12 more fit/ /* P6-S: N6 Crew → Cluster */.test(text(host4)), host4 && text(host4).slice(0, 300));
 }
 
 console.log(failures ? `\n${failures} failure(s)` : '\nall ok');

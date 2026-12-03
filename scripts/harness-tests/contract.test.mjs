@@ -24,12 +24,12 @@ const rustDir = root + '/src-tauri/src';
 
 
 // ── What Rust offers ────────────────────────────────────────────────────────
-// A command is `#[tauri::command]` followed by a fn, whose parameters are the
+// A command is `#[tauri::command]` (or `#[tauri::command(rename_all = …)]`) followed by a fn, whose parameters are the
 // argument names it will accept.
 const commands = new Map();
 for (const f of rustFiles(rustDir)) {
   const src = readFileSync(f, 'utf8');
-  const re = /#\[tauri::command\][\s\S]{0,200}?fn\s+([a-z0-9_]+)\s*\(([\s\S]*?)\)\s*(?:->|\{)/g;
+  const re = /#\[tauri::command(?:\([^)]*\))?\][\s\S]{0,200}?fn\s+([a-z0-9_]+)\s*\(([\s\S]*?)\)\s*(?:->|\{)/g;
   let m;
   while ((m = re.exec(src))) {
     const params = m[2]
@@ -72,7 +72,7 @@ for (const f of rustFiles(rustDir)) {
 const structArgs = new Map();
 for (const f of rustFiles(rustDir)) {
   const src = readFileSync(f, 'utf8');
-  const re = /#\[tauri::command\][\s\S]{0,200}?fn\s+([a-z0-9_]+)\s*\(([\s\S]*?)\)\s*(?:->|\{)/g;
+  const re = /#\[tauri::command(?:\([^)]*\))?\][\s\S]{0,200}?fn\s+([a-z0-9_]+)\s*\(([\s\S]*?)\)\s*(?:->|\{)/g;
   let m;
   while ((m = re.exec(src))) {
     for (const p of m[2].split(',')) {

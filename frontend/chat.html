@@ -694,6 +694,49 @@
       color: var(--text-body); text-align: right;
       word-break: normal; overflow-wrap: anywhere;
     }
+    /* ── P6-C: a ping's card, ⌘K, ACTING AS (chat-ping.js, chat-palette.js) ──
+       Tokens and SUI classes only; the Ticket itself draws kit-scoped in its
+       own shadow root (ticket.js Ticket.mount), as ⌘K's does. */
+    #chat-ping-host { text-align: left; flex: 0 0 auto; max-height: 70%; overflow-y: auto; }
+    .chat-ping {
+      display: flex; flex-direction: column; gap: var(--spacing-xs);
+      padding: var(--spacing-sm); text-align: left;
+      border: thin solid var(--border-subtle); border-left: thick solid var(--text-warning);
+      background: var(--surface-panel);
+    }
+    .chat-ping[data-ping="raid_warning"], .chat-ping[data-ping="cluster_call"] { border-left-color: var(--text-enemy-primary); }
+    .chat-ping[data-ping="status"] { border-left-color: var(--accent-primary); }
+    .chat-ping-head { display: flex; align-items: center; gap: var(--spacing-sm); }
+    .chat-ping-age { margin-left: auto; }
+    .chat-ping-more { display: inline-flex; color: var(--accent-primary); text-decoration: none; }
+    .chat-ping-note { color: var(--text-body); white-space: pre-wrap; overflow-wrap: anywhere; }
+    .chat-ping-id { color: var(--text-hint); }
+    .chat-ref-menu-item.chat-mod-error { color: var(--text-enemy-primary); }
+    .chat-band {
+      display: flex; align-items: center; gap: var(--spacing-md); flex-wrap: wrap;
+      padding: var(--spacing-xs) var(--spacing-md); text-align: left;
+      border-bottom: thin solid var(--text-warning); background: var(--surface-panel);
+    }
+    #chat-acting { gap: var(--spacing-sm); white-space: nowrap; }
+    .chat-acting-menu, .chat-palette {
+      position: fixed; z-index: 40; text-align: left;
+      border: thin solid var(--border-strong); background: var(--page-background);
+    }
+    .chat-acting-menu { top: var(--spacing-xxxl); right: var(--spacing-xl); }
+    .chat-acting-group, .chat-palette-head { padding: var(--spacing-xs) var(--spacing-md); }
+    .chat-acting-find, .chat-palette-field { margin: var(--spacing-xs) var(--spacing-md); min-width: 0; }
+    .chat-palette {
+      top: var(--spacing-xxxl); left: var(--spacing-xxl); right: var(--spacing-xxl);
+      display: flex; flex-direction: column; gap: var(--spacing-xs); padding-bottom: var(--spacing-sm);
+    }
+    .chat-palette { max-height: calc(100% - 2 * var(--spacing-xxxl)); }
+    .chat-palette-list { display: flex; flex-direction: column; min-height: 0; overflow-y: auto; }
+    .chat-palette-group { display: flex; flex-direction: column; align-items: stretch; }
+    .chat-palette-row { display: flex; flex-direction: column; padding: var(--spacing-xs) var(--spacing-md); cursor: pointer; }
+    .chat-palette-row.chat-mod-active { background: var(--surface-player-highlight); }
+    .chat-palette-main { display: flex; align-items: center; gap: var(--spacing-sm); }
+    .chat-palette-unread { margin-left: auto; }
+    .chat-palette-empty { padding: var(--spacing-xs) var(--spacing-md); }
   </style>
 </head>
 <body>
@@ -763,6 +806,12 @@
 <script src="simulator-types.js"></script>
 <script src="battle-art.js"></script>
 <script src="simcard.js"></script>
+<!-- P6-C: the verb table, the Ticket and the Ping (its Ticket, its card, ACTING AS), ⌘K -->
+<script src="sref.js"></script>
+<script src="verbs.js"></script>
+<script src="ticket.js"></script>
+<script src="chat-ping.js"></script>
+<script src="chat-palette.js"></script>
 <script src="chat-refs.js"></script>
 <script src="chat-complete.js"></script>
 <script src="chat-reactions.js"></script>

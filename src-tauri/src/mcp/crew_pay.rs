@@ -737,9 +737,33 @@ pub async fn absorb_claim(
             "credit",
             format!("{} owed {} {} for {}", credit.helper_player, credit.amount_base, credit.denom, credit.object_id),
         );
+        // Follow-up: the debt is a feed line, so the routing table's
+        // `Cluster bounty owed` row (B14:3) has a source.
+        if let Some(line) = bounty_line(&credit, &crate::mcp::feed::name_of(&credit.helper_player)) {
+            crate::mcp::feed::push(line);
+        }
         return Ok(Some(credit));
     }
     Ok(None)
+}
+
+/// Follow-up: a new debt as one ORDER Cluster sign line, `bounty 0.5 α owed to
+/// Quell` (the feed's `cluster_bounty` row). `None` for a credit at no rate. Pure.
+pub fn bounty_line(credit: &Credit, helper_name: &str) -> Option<crate::mcp::feed::FeedLine> {
+    use crate::mcp::feed::{Actor, FeedLine, Ref};
+    if credit.amount_base <= 0.0 {
+        return None;
+    }
+    let amount = if credit.denom == "ualpha" {
+        crate::mcp::ticket_acts::alpha(credit.amount_base)
+    } else {
+        format!("{} {}", credit.amount_base, credit.denom)
+    };
+    let mut line = FeedLine::new(Actor::Order, format!("bounty {amount} owed to {helper_name}"));
+    line.order = Some("Cluster sign".into());
+    line.subject = Some(Ref::new("player", &credit.helper_player, Some(helper_name.to_string())));
+    line.refs.push(Ref::new(if credit.object_id.starts_with("9-") { "fleet" } else { "struct" }, &credit.object_id, None));
+    Some(line)
 }
 
 fn recent_enough(tx: &Value, now: f64) -> bool {
@@ -1116,6 +1140,15 @@ pub async fn crew_claim(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_new_debt_is_a_cluster_bounty_line() {
+        // Follow-up: the routing table's `Cluster bounty owed` row has a source.
+        let l = bounty_line(&credit("T|5-1", "1-529", 500_000.0, 0.0), "Quell").expect("owed");
+        assert_eq!(l.words, "bounty 0.5 α owed to Quell");
+        assert_eq!(crate::mcp::feed::route_of(&l), Some("cluster_bounty"));
+        assert!(bounty_line(&credit("T|5-2", "1-529", 0.0, 0.0), "Quell").is_none(), "no rate, no debt");
+    }
 
     fn credit(id: &str, helper: &str, amount: f64, ts: f64) -> Credit {
         Credit {

@@ -346,7 +346,7 @@ pub fn companion_state(app: tauri::AppHandle) -> Result<Value, String> {
 pub fn companion_open(app: tauri::AppHandle, what: String) -> Result<Value, String> {
     match what.as_str() {
         "board" => {
-            crate::mcp::board_feed::open_board_window(app.clone())?;
+            crate::mcp::board_feed::open_board_window(app.clone(), None)?;
         }
         "crew" | "crewpay" => {
             crate::mcp::terminal::open_terminal_card_new(app.clone(), what.clone(), Some(json!({})), None)?;
@@ -402,7 +402,7 @@ pub fn install_tray(app: &tauri::AppHandle) -> Result<(), String> {
     use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
     use tauri::tray::TrayIconBuilder;
 
-    let open_board = MenuItem::with_id(app, "tray_board", "Team Ops", true, None::<&str>)
+    let open_board = MenuItem::with_id(app, "tray_board", "Command", true, None::<&str>)   // P6-S: N6
         .map_err(|e| e.to_string())?;
     let open_crew = MenuItem::with_id(app, "tray_crew", "Crew", true, None::<&str>)
         .map_err(|e| e.to_string())?;
@@ -445,7 +445,7 @@ pub fn install_tray(app: &tauri::AppHandle) -> Result<(), String> {
         .show_menu_on_left_click(true)
         .on_menu_event(|app, event| match event.id().as_ref() {
             "tray_board" => {
-                let _ = crate::mcp::board_feed::open_board_window(app.clone());
+                let _ = crate::mcp::board_feed::open_board_window(app.clone(), None);
             }
             "tray_crew" => {
                 let _ = crate::mcp::terminal::open_terminal_card_new(

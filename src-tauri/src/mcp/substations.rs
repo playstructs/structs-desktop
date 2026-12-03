@@ -294,6 +294,9 @@ pub async fn list_as(signer: &Signer) -> Result<Value, String> {
         let Ok(v) = client.query_entity("substation", &id).await else { continue };
         let st = Station::of(&v);
         let why = standing(&client, &me, &id, &st.owner, &guild, my_rank).await;
+        // Follow-up: the chain name, and who on it is dark (power rule, snapshot).
+        let name = v.pointer("/Substation/name").and_then(|n| n.as_str()).map(|n| n.trim().to_string()).filter(|n| !n.is_empty());
+        let dark = dark_on(&id, st.share as f64);
         out.push(json!({
             "id": id,
             "owner": st.owner,
@@ -310,8 +313,51 @@ pub async fn list_as(signer: &Signer) -> Result<Value, String> {
             "can_update": why.is_some() && !st.closing,
             "standing": why,
         }));
+        let row = out.last_mut().expect("just pushed");
+        if let Some(n) = name {
+            row["name"] = json!(n);
+        }
+        if let Some((count, need)) = dark {
+            row["dark"] = json!(count);
+            if count > 0 {
+                row["dark_need_mw"] = json!(need);
+            }
+        }
     }
     Ok(json!({ "ok": true, "owner": me, "guild_id": guild, "substations": out }))
+}
+
+/// Follow-up: is a player dark by the power rule (§8a: online while load ≤
+/// own capacity + share)? `(load, own capacity, share)` → `Some(the share it
+/// needs)` when dark. Pure.
+pub fn dark_need(load_mw: f64, own_mw: f64, share_mw: f64) -> Option<f64> {
+    (load_mw > 0.0 && load_mw > own_mw + share_mw).then_some(load_mw - own_mw)
+}
+
+/// Follow-up: who on a substation is dark, from the perception snapshot:
+/// `(count, the largest share one needs)`. `None` while the snapshot is not
+/// loaded (a count nobody read is not a zero).
+pub fn dark_on(sub: &str, share_mw: f64) -> Option<(usize, f64)> {
+    crate::mcp::perception::with_snapshot(|s| {
+        if s.players.is_empty() {
+            return None;
+        }
+        let mut n = 0usize;
+        let mut need = 0.0f64;
+        for (pid, row) in s.players.iter() {
+            let on = row.get("substationId").or_else(|| row.get("substation_id")).and_then(|v| v.as_str()) == Some(sub);
+            if !on {
+                continue;
+            }
+            let ga = |k: &str| s.grid_attr(pid, k).unwrap_or(0) as f64;
+            if let Some(x) = dark_need(ga("load") + ga("structsLoad"), ga("capacity"), share_mw) {
+                n += 1;
+                need = need.max(x);
+            }
+        }
+        Some((n, need))
+    })
+    .flatten()
 }
 
 /// Check a substation action without signing: permissions, the share
@@ -410,6 +456,14 @@ pub async fn execute_as(app: &tauri::AppHandle, signer: &Signer, substation_id: 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dark_is_load_above_own_capacity_plus_share() {
+        // Follow-up (§8a): online while load ≤ own capacity + share.
+        assert_eq!(dark_need(3_300_000.0, 1_500_000.0, 1_500_000.0), Some(1_800_000.0));
+        assert_eq!(dark_need(3_000_000.0, 1_500_000.0, 1_500_000.0), None, "at the line is online");
+        assert_eq!(dark_need(0.0, 0.0, 0.0), None, "nothing drawn is not dark");
+    }
 
     #[test]
     fn the_cap_is_a_u64_string_and_zero_means_unlimited() {

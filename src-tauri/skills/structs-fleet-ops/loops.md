@@ -16,8 +16,8 @@ immediately (when enabled).
   structs (default: virtual players only).
 - `auto_explore` (default on): re-explore a mined-out planet. A productive
   player explores only once drained (planet ore 0 and stored ore 0), so no ore
-  is stranded; bait explore as soon as the planet is dry. Exploring destroys the
-  old planet's structs, so keep autobuild on.
+  is stranded; a Decoy (role `bait`) explores as soon as the planet is dry.
+  Exploring destroys the old planet's structs, so keep autobuild on.
 - Skips planets under raid (the chain pauses mining there).
 
 ## autobuild
@@ -37,7 +37,7 @@ when every slot is full.
 Assigns each player's idle combat structs to defend, following the profile's
 defence stance (by default the Command Ship first, then the refinery). One
 assignment per player per scan (1 charge). Since v0.21 only fleet structs can
-defend. `include_bait` extends it to bait players.
+defend. `include_bait` extends it to Decoys (role `bait`).
 
 ## autoresponse and autoraid
 
@@ -56,7 +56,7 @@ interval. Verify with `structs_players {command:"capacity"}`.
 Set in the orders document's `sweep` block:
 `enabled, interval_secs, min_send_alpha, keep_reserve_alpha, min_charge, max_sends_per_scan, include_bait, dry_run`.
 Defaults: off, every 900 s, send once a player holds 5 Alpha, keep 0, only
-players with charge 8 or more, 25 players per scan (fullest first), bait
+players with charge 8 or more, 25 players per scan (fullest first), Decoys
 excluded. It moves virtual players' Alpha to the primary a few at a time
 instead of all at once, which would reset every player's charge in one burst.
 

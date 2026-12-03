@@ -129,6 +129,11 @@
   add('alert.ore_received', 'Alerts', 'Ore Received', 'ore is credited to us');
   add('alert.ore_refined', 'Alerts', 'Ore Refined', 'a refinery turns our ore into Alpha');
   add('alert.alpha_received', 'Alerts', 'Alpha Matter Received', 'Alpha arrives by transaction');
+  // P6-S: the cues a notification row binds (System / Notifications, B14:3).
+  add('alert.alarm', 'Alerts', 'Alarm', 'a notification row bound to Alarm fires');
+  add('alert.chime', 'Alerts', 'Chime', 'a notification row bound to Chime fires');
+  add('alert.hit', 'Alerts', 'Hit', 'a notification row bound to Hit fires');
+  add('alert.low', 'Alerts', 'Low', 'a notification row bound to Low fires');
 
   // Combat: destruction + impacts (generic, then per-ambit and kill variants)
   AMBITS.forEach(function (a) {

@@ -190,6 +190,17 @@
         }
       }
 
+      // P6-C: a ping — its card stands in for the body (kind, live refs, the Note).
+      if (m.ping && ctx.pingNode) {
+        var pg = ctx.pingNode(m);
+        if (pg) {
+          var pcol = el('div', 'chat-refs');
+          pcol.appendChild(pg);
+          wrap.appendChild(pcol);
+          body.classList.add('hidden', 'chat-mod-bare');
+        }
+      }
+
       var work = workCard(m);
       if (work) wrap.appendChild(work);
 
@@ -244,6 +255,8 @@
       if (m.work) return plan;
       // A battle this app posted is its own card; its body is generated.
       if (m.sim && !m.sim.pasted) return plan;
+      // P6-C: a ping draws its own refs, live; its ids stay links.
+      if (m.ping) return plan;
       plan.bare = plan.ids.length === 1 && String(m.body).trim() === plan.ids[0];
       var shown = 0;
       plan.ids.forEach(function (id) {

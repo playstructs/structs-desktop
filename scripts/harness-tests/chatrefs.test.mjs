@@ -97,10 +97,12 @@ function boot(fixtures) {
   ctx.S.profile = { user_id: '@1-194:matrix.x' };
   const keys = (card) => refs.menuItems(card).map((i) => i.key);
   const planet = { id: '2-223', kind: 'planet', planet_id: '2-223', owner: { id: '1-61', name: 'JPEG' }, actions: [{ key: 'watch_planet', label: 'Watch', icon: 'icon-planet' }] };
-  assert.deepEqual(keys(planet), ['watch_planet', 'message_owner', 'copy']);
+  assert.deepEqual(keys(planet), ['watch_planet', 'copy'], 'a planet is not messaged through its owner (the owner\'s own row is)');
   assert.equal(refs.primaryOf(planet, refs.menuItems(planet)).key, 'watch_planet');
-  const mine = Object.assign({}, planet, { owner: { id: '1-194', name: 'Me' } });
-  assert.deepEqual(keys(mine), ['watch_planet', 'copy'], 'nobody messages themselves');
+  const sub = { id: '4-4', kind: 'substation', owner: { id: '1-61', name: 'JPEG' }, actions: [] };
+  assert.deepEqual(keys(sub), ['message_owner', 'copy'], 'a substation still offers its owner');
+  const mine = Object.assign({}, sub, { owner: { id: '1-194', name: 'Me' } });
+  assert.deepEqual(keys(mine), ['copy'], 'nobody messages themselves');
   const working = { id: '5-1', kind: 'struct', type_name: 'Ore Extractor', work_task: 'MINE', planet_id: '2-223', actions: [{ key: 'watch_planet', label: 'Watch', icon: 'icon-planet' }] };
   assert.equal(refs.primaryOf(working, refs.menuItems(working)).key, 'ask_help', 'a working struct leads with help');
   const closed = { id: '10-2', kind: 'provider', owner: { id: '1-9', name: 'X' }, actions: [] };

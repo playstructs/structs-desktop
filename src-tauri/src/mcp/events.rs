@@ -83,6 +83,26 @@ pub enum AppEvent {
     /// change) and `sound-trace` (cues fired in any window while the designer
     /// is tracing). Every window plays its own cues, so both go everywhere.
     Sound { name: &'static str, payload: Value },
+    /// One attributed feed line (`mcp/feed.rs`), new or grown: a line whose
+    /// `id` a window already holds replaces it. Board family, which includes
+    /// the ⌘K overlay and every Dossier window.
+    FeedLine(crate::mcp::feed::FeedLine),
+    /// The Needs-you rows changed; `count` is how many (`mcp/needs_you.rs`).
+    NeedsYouChanged { count: usize },
+    /// An Order was held, resumed, re-set or reverted, or the signer was
+    /// paused or resumed (`mcp/order_book.rs`): `reason` says which. Windows
+    /// re-read `mcp_orders_status`.
+    OrdersChanged { reason: &'static str },
+    /// A multi-step Ticket act signed one more step (`mcp/ticket_acts.rs`):
+    /// `{key, act, signed, total, msg, block, words, done}` — `Sell · 2 of 4
+    /// signed · block N`.
+    TicketProgress(Value),
+    // P6-S: the B14:3 routing table (notifications.rs). `notify-route` is one
+    // firing of a row (`{row, words, target, opens, alert, hud, cue}`): the
+    // windows draw its Alert chip / HUD and play its cue. `notify-routes` is
+    // the whole table after a change.
+    NotifyRoute(Value),
+    NotifyRoutes(Value),
 }
 
 impl AppEvent {
@@ -107,6 +127,12 @@ impl AppEvent {
             Self::Companion(_) => "companion".into(),
             Self::Replication(_) => "replication".into(),
             Self::Sound { name, .. } => (*name).into(),
+            Self::FeedLine(_) => "feed-line".into(),
+            Self::NeedsYouChanged { .. } => "needs-you-changed".into(),
+            Self::OrdersChanged { .. } => "orders-changed".into(),
+            Self::TicketProgress(_) => "ticket-progress".into(),
+            Self::NotifyRoute(_) => "notify-route".into(),   // P6-S
+            Self::NotifyRoutes(_) => "notify-routes".into(), // P6-S
         }
     }
 
@@ -137,6 +163,9 @@ impl AppEvent {
             Self::Companion(_) => Audience::Window(crate::mcp::companion::LABEL.into()),
             Self::Replication(_) => Audience::Board,
             Self::Sound { .. } => Audience::All,
+            Self::FeedLine(_) | Self::NeedsYouChanged { .. } | Self::OrdersChanged { .. } => Audience::Board,
+            Self::TicketProgress(_) => Audience::Board,
+            Self::NotifyRoute(_) | Self::NotifyRoutes(_) => Audience::All,   // P6-S
         }
     }
 
@@ -151,6 +180,11 @@ impl AppEvent {
             Self::UpdateProgress(p) => json!(p),
             Self::UiDirective { directive, .. } => directive.clone(),
             Self::Board { payload, .. } | Self::Raid { payload, .. } | Self::Matrix { payload, .. } | Self::Sound { payload, .. } => payload.clone(),
+            Self::FeedLine(line) => serde_json::to_value(line).unwrap_or(Value::Null),
+            Self::NeedsYouChanged { count } => json!({ "count": count }),
+            Self::OrdersChanged { reason } => json!({ "reason": reason }),
+            Self::TicketProgress(v) => v.clone(),
+            Self::NotifyRoute(v) | Self::NotifyRoutes(v) => v.clone(),   // P6-S
         }
     }
 }
@@ -258,6 +292,14 @@ fn expected_listeners(name: &str, announced: &[String]) -> Vec<String> {
     if name == "hash_progress" || name == "hash_complete" {
         return Vec::new();
     }
+    // Command's feed and Needs-you count: any board-family window may draw
+    // them (Command, the ⌘K overlay, a Dossier); Team Ops never does, so
+    // nobody listening is a closed Command, not a dead listener.
+    if name == "feed-line" || name == "needs-you-changed" || name == "orders-changed" || name == "ticket-progress"
+        || name == "notify-route" || name == "notify-routes"   // P6-S: any window may hear a row fire
+    {
+        return Vec::new();
+    }
     if name.starts_with("board-") || name.starts_with("grass-") || name == "game-stats-update" {
         return pick(&|l| crate::mcp::web_board::is_board_window(l));
     }
@@ -332,6 +374,12 @@ mod tests {
             (AppEvent::TransferIntent(Value::Null), "transfer-intent"),
             (AppEvent::Matrix { name: "matrix::rooms".into(), payload: Value::Null }, "matrix::rooms"),
             (AppEvent::Sound { name: "sound-config", payload: Value::Null }, "sound-config"),
+            (AppEvent::FeedLine(crate::mcp::feed::FeedLine::new(crate::mcp::feed::Actor::You, "x")), "feed-line"),
+            (AppEvent::NeedsYouChanged { count: 4 }, "needs-you-changed"),
+            (AppEvent::OrdersChanged { reason: "hold" }, "orders-changed"),
+            (AppEvent::TicketProgress(Value::Null), "ticket-progress"),
+            (AppEvent::NotifyRoute(Value::Null), "notify-route"),   // P6-S
+            (AppEvent::NotifyRoutes(Value::Null), "notify-routes"), // P6-S
         ];
         for (ev, name) in &pins {
             assert_eq!(ev.name(), *name);
@@ -357,6 +405,19 @@ mod tests {
         // Every window plays its own cues, so the sound config and the trace go everywhere.
         assert_eq!(AppEvent::Sound { name: "sound-trace", payload: Value::Null }.audience(), Audience::All);
         assert_eq!(AppEvent::TaskOverrides { max_concurrent: 4 }.payload(), json!({ "maxConcurrent": 4 }));
+        // Command's feed and count reach the board family (Command, ⌘K, Dossiers).
+        assert_eq!(AppEvent::NeedsYouChanged { count: 2 }.audience(), Audience::Board);
+        assert_eq!(AppEvent::NeedsYouChanged { count: 2 }.payload(), json!({ "count": 2 }));
+        let line = crate::mcp::feed::FeedLine::new(crate::mcp::feed::Actor::Them, "Kestrin raided 2-4410");
+        assert_eq!(AppEvent::FeedLine(line.clone()).audience(), Audience::Board);
+        assert_eq!(AppEvent::FeedLine(line).payload()["actor"], "THEM");
+        assert!(expected_listeners("feed-line", &["board".to_string()]).is_empty(), "Team Ops need not listen");
+        assert_eq!(AppEvent::OrdersChanged { reason: "hold" }.audience(), Audience::Board);
+        assert_eq!(AppEvent::OrdersChanged { reason: "signer" }.payload(), json!({ "reason": "signer" }));
+        assert!(expected_listeners("orders-changed", &["board".to_string()]).is_empty());
+        assert_eq!(AppEvent::TicketProgress(json!({ "signed": 2 })).audience(), Audience::Board);
+        assert_eq!(AppEvent::TicketProgress(json!({ "signed": 2 })).payload()["signed"], 2);
+        assert!(expected_listeners("ticket-progress", &["board".to_string()]).is_empty());
     }
 
     #[test]

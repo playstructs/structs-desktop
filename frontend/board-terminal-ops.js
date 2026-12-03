@@ -264,7 +264,7 @@
         }));
         var pay = H.el('a', 'sui-screen-btn sui-mod-default');
         pay.href = 'javascript:void(0)';
-        pay.appendChild(H.el('span', null, 'Pay pherals'));
+        pay.appendChild(H.el('span', null, 'Send to pherals'));
         pay.addEventListener('click', function () { T.add('crewpay', { room: 'helpers' }); });
         doors.appendChild(pay);
         host.appendChild(doors);
@@ -342,7 +342,7 @@
                 ? (guild ? 'Revoke the guild as your proxy?' : 'Revoke ' + (l.name || l.subject) + ' as your proxy?')
                 : (guild ? 'Make anyone in ' + l.subject + ' your proxy?' : 'Make ' + (l.name || l.subject) + ' your proxy?'),
               run: function () {
-                if (guild) return invoke(opened ? 'crew_close_guild' : 'crew_open_guild', { guildId: l.subject, rank: 101, roomId: l.crew_id });
+                if (guild) return invoke(opened ? 'crew_close_guild' : 'crew_open_guild', { guildId: l.subject, roomId: l.crew_id });
                 return invoke(opened ? 'crew_revoke' : 'crew_grant', { helperPlayerId: l.subject, roomId: l.crew_id });
               },
               after: refresh,
@@ -404,7 +404,7 @@
             th.appendChild(H.field('Cluster work at difficulty ≤',
               H.stepper(Number(d.crew_threshold) || 1, { min: 1, max: 64, step: 1, width: '3.5em' }, function (nv) {
                 invoke('crew_threshold_set', { threshold: Number(nv) }).then(refresh)
-                  .catch(function (e) { Board.stamp && Board.stamp('crew: ' + e); });
+                  .catch(function (e) { Board.stamp && Board.stamp('Cluster: ' + e); });
               })));
             if (d.own_threshold != null) th.appendChild(H.statTile('mine at ≤', String(d.own_threshold), null, 'muted'));
             body.appendChild(th);
@@ -412,7 +412,7 @@
               body.appendChild(tiles([
                 ['as proxy', H.fmtInt(lp.submitting || 0), null, (lp.submitting || 0) ? 'live' : 'muted'],
                 ['as pheral', H.fmtInt(lp.reporting || 0), null, (lp.reporting || 0) ? 'live' : 'muted'],
-                ['for pay', H.fmtInt(lp.paid || 0), null, (lp.paid || 0) ? 'live' : 'muted'],
+                ['for bounty', H.fmtInt(lp.paid || 0), null, (lp.paid || 0) ? 'live' : 'muted'],
                 ['finished', H.fmtInt(d.helped || 0)],
                 ['sent to the cluster', H.fmtInt(d.reported || 0)],
               ]));
@@ -591,7 +591,7 @@
         if (!crews.some(function (c) { return c.scope === 'anyone'; })) {
           var doors = H.el('div', 'tm-doors-row');
           doors.appendChild(armed({
-            label: 'Pay pherals',
+            label: 'Send to pherals',
             confirm: 'Set what pherals are paid?',
             run: function () { return invoke('crew_pay_anyone', {}); },
             after: function () { T.setParams(ctx.id, { room: 'helpers' }); T.refresh(ctx.id, true); },
@@ -656,14 +656,14 @@
           terms.appendChild(term('per difficulty', null, num('rate')));
           terms.appendChild(term('cap per pheral', 'per epoch', num('per_helper_cap')));
           terms.appendChild(term('cap per epoch', null, num('epoch_cap')));
-          terms.appendChild(term('pay once owed', 'batches payouts', num('min_payout')));
+          terms.appendChild(term('send once owed', 'batches payouts', num('min_payout')));
           var foot = H.el('div', 'tm-terms-foot');
           var auto = H.el('div', 'tm-doors-row');
           auto.style.marginTop = '0';
-          auto.appendChild(H.checkbox(!!pay.enabled, 'pay automatically', function (on) {
+          auto.appendChild(H.checkbox(!!pay.enabled, 'send automatically', function (on) {
             crew.pay = Object.assign({}, pay, { enabled: on });
             invoke('crew_save', { crew: crew }).then(function () { T.refresh(ctx.id, true); })
-              .catch(function (e) { Board.stamp && Board.stamp('crew: ' + e); });
+              .catch(function (e) { Board.stamp && Board.stamp('Cluster: ' + e); });
           }));
           foot.appendChild(auto);
           foot.appendChild(armed({
@@ -757,7 +757,7 @@
             host.appendChild(folds);
           }
         });
-      }).catch(function (e) { fail(host, 'crew pay', e); });
+      }).catch(function (e) { fail(host, 'cluster bounty', e); });
     },
   });
 
@@ -1388,7 +1388,7 @@
       args: function (v) { return { defender_id: ref.id, protected_id: v.protected_id }; },
       needs: 'protected_id',
     });
-    out.push({ verb: 'defense_clear', label: 'Stop defending', args: function () { return { struct_id: ref.id }; } });
+    out.push({ verb: 'defense_clear', label: 'Stop defending', args: function () { return { defender_id: ref.id }; } });
     /* Reposition — `deploy` is `struct_move`, the verb behind the reach
      * doctrine: you win by standing in an ambit the enemy neither reaches nor
      * occupies. The destination is not free-text. `prepare` reads which ambits
@@ -2058,7 +2058,7 @@
             onEmblem: function () { add('map', { id: r.planet_id }); },
             doors: [
               { icon: 'icon-raid', title: 'Watch this raid in its own window', onClick: function () {
-                invoke('mcp_raid_view_open', { planetId: r.planet_id }).catch(function (e) { Board.stamp && Board.stamp('raid view: ' + e); });
+                invoke('mcp_raid_view_open', { planetId: r.planet_id }).catch(function (e) { Board.stamp && Board.stamp('Map: ' + e); });
               } },
               { icon: 'icon-combat-log', title: 'Battle log', onClick: function () { add('log', { id: r.planet_id }); } },
               // Mid-raid, the question is where to shoot from — and the four
@@ -2195,8 +2195,8 @@
                * you hulls. One door between the two. */
               { icon: 'icon-range', title: 'Scout ' + t.planet_id + ' — where can we shoot from?', onClick: function () { add('scout', { id: t.planet_id }); } },
               { icon: 'icon-planet', title: 'Open planet ' + t.planet_id, onClick: function () { add('planet', { id: t.planet_id }); } },
-              { icon: 'icon-attention', title: 'Add ' + t.player_id + ' to the grudge list', onClick: function () { warSet({ action: 'add', kind: 'grudge', id: t.player_id, label: t.name, guild_id: t.guild_id, weight: 1.5 }, ctx); } },
-              { icon: 'icon-blocked', title: 'Never attack ' + t.player_id, destructive: true, onClick: function () { warSet({ action: 'add', kind: 'protected', id: t.player_id }, ctx); } },
+              { icon: 'icon-attention', title: 'Set ' + t.player_id + ' as a Rival', onClick: function () { warSet({ action: 'add', kind: 'grudge', id: t.player_id, label: t.name, guild_id: t.guild_id, weight: 1.5 }, ctx); } },
+              { icon: 'icon-blocked', title: 'Set ' + t.player_id + ' Protected', destructive: true, onClick: function () { warSet({ action: 'add', kind: 'protected', id: t.player_id }, ctx); } },
             ].filter(Boolean),
           }));
         });
@@ -2205,12 +2205,12 @@
     },
   });
   T.register('grudges', {
-    label: 'Grudges', describe: function () { return 'Grudges'; }, cadenceMs: 30000,
+    label: 'Rivals', describe: function () { return 'Rivals'; }, cadenceMs: 30000,
     render: function (host, p, ctx) {
       return invoke('mcp_war_bundle').then(function (d) {
         host.innerHTML = '';
         var grudges = ((d.lists || {}).grudges) || [];
-        if (!grudges.length) { host.appendChild(H.stateBlock('info', 'No grudges held.')); return; }
+        if (!grudges.length) { host.appendChild(H.stateBlock('info', 'No Rivals held.')); return; }
         var C = window.StructsCards;
         var table = H.resultTable();
         grudges.forEach(function (g) {
@@ -2229,7 +2229,7 @@
             onClick: function () { add('player', { id: g.player_id }); },
             doors: [
               { icon: g.muted ? 'icon-okay' : 'icon-blocked', title: g.muted ? 'Unmute' : 'Mute — keep the record, stop acting on it', on: g.muted, onClick: function () { warSet({ action: g.muted ? 'unmute' : 'mute', kind: 'grudge', id: g.player_id }, ctx); } },
-              { icon: 'icon-subtract', title: 'Forget this grudge', destructive: true, onClick: function () { warSet({ action: 'remove', kind: 'grudge', id: g.player_id }, ctx); } },
+              { icon: 'icon-subtract', title: 'Forget this Rival', destructive: true, onClick: function () { warSet({ action: 'remove', kind: 'grudge', id: g.player_id }, ctx); } },
             ],
           }));
         });
@@ -2238,7 +2238,7 @@
     },
   });
   T.register('vetoes', {
-    label: 'Never attack', describe: function () { return 'Never attack'; }, cadenceMs: 60000,
+    label: 'Protected', describe: function () { return 'Protected'; }, cadenceMs: 60000,
     render: function (host, p, ctx) {
       return invoke('mcp_war_bundle').then(function (d) {
         host.innerHTML = '';
@@ -2263,12 +2263,12 @@
         host.appendChild(ticket({
           cta: 'Add',
           fields: [
-            { key: 'kind', label: 'Never attack', kind: 'choice', options: [
+            { key: 'kind', label: 'Protected', kind: 'choice', options: [
               { value: 'protected', label: 'a player' }, { value: 'ally', label: 'an ally guild' }, { value: 'priority_guild', label: 'a priority guild' },
             ] },
             { key: 'id', label: 'Id', placeholder: '1-248 or 0-1' },
           ],
-          confirm: function (v) { return { title: 'Add to the never-attack list?', cta: 'Add', rows: [['Kind', v.kind], ['Id', v.id]] }; },
+          confirm: function (v) { return { title: 'Add to the Protected list?', cta: 'Add', rows: [['Kind', v.kind], ['Id', v.id]] }; },
           submit: function (v) { return warSet({ action: 'add', kind: v.kind, id: v.id }, ctx); },
           done: function () { T.refresh(ctx.id, true); },
         }));
@@ -2594,7 +2594,7 @@
   T.register('deliver', {
     label: 'Deliver', cadenceMs: 0,
     describe: function (p) { return 'Deliver' + (p && p.to ? ' · ' + (p.name || p.to) : ''); },
-    params: [{ key: 'to', label: 'Pay whom', kind: 'id', kinds: [1], placeholder: '1-61' }],
+    params: [{ key: 'to', label: 'Send to', kind: 'id', kinds: [1], placeholder: '1-61' }],
     render: function (host, p, ctx) {
       var S = { from: null, picking: false, assets: [], denom: null, base: 0, unit: null,
                 to: null, preview: null, timer: null, busy: false };
@@ -3373,7 +3373,7 @@
             function (n) { st.shareKw = n; draw(d); }));
           // Who gets it: the guild's substation, the one you're on, the
           // crew's (where the replicants are) — or the market.
-          var DEST_NAME = { guild: 'Guild', mine: 'My substation', crew: 'Crew' };
+          var DEST_NAME = { guild: 'Guild', mine: 'My substation', crew: 'Cluster' };
           var chips = H.el('div', 'en-chips');
           dests.concat([{ key: 'market', id: 'market' }]).forEach(function (x) {
             var label = x.key === 'market' ? 'Market' : (DEST_NAME[x.key] || x.id) + ' · ' + H.fmtInt(Number(x.connections) || 0);
@@ -3481,7 +3481,7 @@
           });
           (d.destinations || []).forEach(function (x) {
             if (x.key !== 'crew' || x.supportable_more == null) return;
-            wrap.appendChild(H.row('Crew on ' + x.id, H.fmtInt(Number(d.replicants) || 0) + ' replicants · ' + H.fmtInt(Math.max(0, Number(x.supportable_more))) + ' more fit'));
+            wrap.appendChild(H.row('Cluster on ' + x.id, H.fmtInt(Number(d.replicants) || 0) + ' replicants · ' + H.fmtInt(Math.max(0, Number(x.supportable_more))) + ' more fit'));
           });
           if (d.selling) {
             var sl = d.selling, sold = Number(sl.agreements) || 0;

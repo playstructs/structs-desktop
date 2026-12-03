@@ -856,15 +856,26 @@
       return v == null ? ROWS_PER_AMBIT * DEFAULT_COL_COUNTS[COL.DEF_PLAN] : Number(v);
     }
     var prevAmbit = '';
+    // ── P5-M (Map, DESIGN §5e): four bands always. A band the raid can't reach
+    // folds to one strip of its structs; a band with no slots and no structs
+    // keeps only its seam row. Each band is one grid row (raidview-map.js). ──
+    var bandPlan = (window.RaidMap && window.RaidMap.bandPlan) ? window.RaidMap.bandPlan(snap) : null;
     var ambits = AMBITS.filter(function (a) {
       // The game maps only ambits with slots; every current planet has all
       // four, but a zero-slot ambit must not draw an empty band.
-      return snap.sim || slotsFor(a) > 0;
+      return snap.sim || bandPlan || slotsFor(a) > 0;
     });
 
     ambits.forEach(function (ambit) {
       map.appendChild(transitionRow(cols, prevAmbit, ambit));
       prevAmbit = ambit;
+      var mode = bandPlan ? bandPlan[ambit] : 'full';
+      if (mode === 'fold') { map.appendChild(window.RaidMap.foldStrip(ambit, snap)); return; }
+      var bandNode = el('div', 'rv-amb ' + ambit + (mode === 'seam' ? ' rv-seam' : ''));
+      bandNode.setAttribute('data-ambit', ambit);
+      map.appendChild(bandNode);
+      if (mode === 'seam') return;
+      // ── /P5-M ──
 
       for (var r = 0; r < ROWS_PER_AMBIT; r++) {
         var rowNode = el('div', 'rv-row');
@@ -876,7 +887,7 @@
         for (var c = 0; c < cols.length; c++) {
           rowNode.appendChild(cell(cols, slotsFor, ambit, r, c));
         }
-        map.appendChild(rowNode);
+        bandNode.appendChild(rowNode);
       }
     });
     map.appendChild(transitionRow(cols, prevAmbit, ''));
@@ -1001,6 +1012,8 @@
   function placeStructs(structs) {
     var unplaced = 0;
     (structs || []).forEach(function (s) {
+      // P5-M: a struct in a folded band is drawn as text in the fold strip.
+      if (window.RaidMap && window.RaidMap.isFolded(s)) return;
       var mount = anchors[anchorKeyFor(s)];
       if (!mount) { unplaced++; return; }
       if (occupied(mount)) { unplaced++; return; } // seat taken
@@ -1023,6 +1036,8 @@
     // A rebuild replaces every mount, so re-apply the ring to whatever is
     // still selected rather than silently dropping the selection.
     if (state.selectedId) applySelection(state.selectedId);
+    // P5-M: grid roles, slot names, ordinal chips and `+N` over the new mounts.
+    if (window.RaidMap) window.RaidMap.decorate();
     return unplaced;
   }
 
@@ -1204,6 +1219,7 @@
     state.selectedTile = null;
     state.selectedId = (state.selectedId === id) ? null : id;  // click again to clear
     applySelection(state.selectedId);
+    if (window.RaidMap) window.RaidMap.syncSelection();   // P5-M: aria-selected, the tab stop
   }
 
   /** An EMPTY tile is selectable too — the Design System's Action Chunk has a
@@ -1216,6 +1232,7 @@
     var same = state.selectedTile && state.selectedTile.key === info.key;
     state.selectedTile = same ? null : info;
     applySelection(null);
+    if (window.RaidMap) window.RaidMap.syncSelection();   // P5-M
   }
 
   function applySelection(id) {
@@ -1316,6 +1333,7 @@
     state.height = h;
     renderHeader();
     refreshBar();
+    if (window.RaidMap) window.RaidMap.render();          // P5-M: the race readout moves per block
   }
   function paintSimClock() {
     var c = state.simClock, n = document.getElementById('rv-clock');
@@ -3131,6 +3149,16 @@
     // side is at home — the simulator) is that side's defeat.
     var snap = state.snapshot || {};
     if (status === 'attackerDefeated' && fleetId && snap.owner_fleet && fleetId === snap.owner_fleet) name = 'DEFEAT_BANNER';
+    // ── P5-W: the banner by seat. The owner's view above is right for the defender
+    // (and a spectator keeps it); when this install signs for the RAIDER, a landing
+    // is its victory and a beaten-off raid its defeat (it read DEFEAT under "Raid landed").
+    if (name && !snap.sim) {
+      var raiderId = snap.raider_id || (window.RaidMap && window.RaidMap._mem ? window.RaidMap._mem().raider : null);
+      if (raiderId && state.controlled && state.controlled[raiderId] && !(snap.owner && state.controlled[snap.owner])) {
+        name = name === 'VICTORY_BANNER' ? 'DEFEAT_BANNER' : 'VICTORY_BANNER';
+      }
+    }
+    // ── end P5-W ──
     if (!name) {
       // A non-terminal status means a fresh raid is under way, so re-arm the
       // banner — the same planet gets raided repeatedly (32% recur within an
@@ -3495,9 +3523,11 @@
     if (snap.raid_status) showBanner(snap.raid_status);
     renderHeader();
     paintSimStanding();
+    if (window.RaidMap) window.RaidMap.render();          // P5-M: the race readout
     var notices = [];
     if (snap.warning) notices.push(snap.warning);
-    if (unplaced) notices.push(unplaced + ' struct(s) had no free tile (a second fleet contests the same slots).');
+    // P5-M: the Map draws structs with no free tile under `+N`.
+    if (unplaced && !window.RaidMap) notices.push(unplaced + ' struct(s) had no free tile (a second fleet contests the same slots).');
     if (unmatchedShots) notices.push(unmatchedShots + ' shot(s) had no matching animation and were shown as a health change only.');
     note(notices.join(' ') || null, snap.warning ? 'sui-mod-warning' : 'sui-mod-secondary');
   }
@@ -3526,7 +3556,19 @@
       else if (!over) state.raidingFleet = detail.fleet_id || state.raidingFleet;
       renderHeader();
       // The fog spans the attacker half, so its presence changes with theirs.
-      if (state.snapshot) buildGrid(state.snapshot);
+      // ── P5-W: a rebuild replaces every mount, so the structs are placed again
+      // (the map stood empty until the next snapshot) and the idle players restart
+      // on the new mounts (they kept animating into detached nodes).
+      if (state.snapshot) {
+        stopAllIdle();
+        buildGrid(state.snapshot);
+        var nowStructs = Object.keys(state.structsById).map(function (k) { return state.structsById[k]; });
+        placeStructs(nowStructs);
+        nowStructs.forEach(startIdle);
+        if (state.pending) markTargets();
+        if (window.RaidMap) window.RaidMap.render();
+      }
+      // ── end P5-W ──
       // The stream is the first to know a raid ended — several seconds ahead
       // of the next snapshot, which is when the banner should land.
       if (detail.status) requestBanner(detail.status, detail.fleet_id);
@@ -3558,6 +3600,7 @@
     }
     renderHeader();
     paintSimStanding();
+    if (window.RaidMap) window.RaidMap.render();          // P5-M
   }
 
   /* A frame named a struct that is being built: the oldest pending build of
@@ -4043,6 +4086,17 @@
     stealthClass: stealthClass,
     STATUS: STATUS,
   };
+
+  // ── P5-M: the Map layer (raidview-map.js) reads the board through these. ──
+  if (window.RaidMap) {
+    window.RaidMap.attach({
+      state: state, domId: domId, typeOf: typeOf, currentHealth: currentHealth,
+      chargeOfPlayer: chargeOfPlayer, chargeLevelOf: chargeLevelOf, chargeSufficient: chargeSufficient,
+      ambitsOfMask: ambitsOfMask, ambitsContain: ambitsContain, selectStruct: selectStruct,
+      act: act, tileUrl: tileUrl, tileAnchors: function () { return tileAnchors; },
+    });
+  }
+  // ── /P5-M ──
 
   boot();
 })();

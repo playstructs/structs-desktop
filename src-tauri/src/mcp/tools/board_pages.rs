@@ -69,6 +69,25 @@ mod gate_tests {
         }
     }
 
+    /// Command's own windows sign: ⌘K over the game (R1) and a Dossier
+    /// popped from anywhere, Comms included (R2). Both escape player text.
+    #[test]
+    fn command_overlay_and_dossier_windows_are_trusted() {
+        let mut labels = vec![crate::mcp::command_windows::PALETTE_LABEL.to_string()];
+        for k in crate::mcp::command_windows::KINDS {
+            labels.push(crate::mcp::command_windows::dossier_label(k, "2-4410").unwrap());
+        }
+        for l in &labels {
+            assert!(!is_untrusted_label(l), "{l} should be allowed to act");
+            // And they are board-family windows: struct acts and board events.
+            assert!(crate::mcp::web_board::is_board_window(l), "{l} hears the board events");
+        }
+        // The overlay is NOT the game window it floats over.
+        assert!(is_untrusted_label("main"));
+        assert!(!crate::mcp::web_board::is_board_window("main"));
+        assert!(!crate::mcp::web_board::is_board_window("dossierx"));
+    }
+
     #[test]
     fn windows_showing_other_players_are_not() {
         for l in ["main", "chat", "chat-1-248", "raid-2-15361", "simulator"] {
@@ -1752,8 +1771,17 @@ pub async fn mcp_health() -> Result<Value, String> {
             .map(|(name, (reason, at))| json!({ "loop": name, "reason": reason, "at_ms": at }))
             .collect();
         obj.insert("loops_blocked".into(), json!(blocked));
+        // P6-S: System / Uplink · Agent (the last MCP tool call, this run).
+        let last = AGENT_LAST_CALL_MS.load(std::sync::atomic::Ordering::Relaxed);
+        obj.insert("agent".into(), json!({ "last_call_ms": if last == 0 { Value::Null } else { json!(last) } }));
     }
     Ok(h)
+}
+
+// P6-S: when an agent last called a tool (System / Uplink · Agent).
+static AGENT_LAST_CALL_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+pub fn note_agent_call() {
+    AGENT_LAST_CALL_MS.store(crate::hasher::types::now_millis() as u64, std::sync::atomic::Ordering::Relaxed);
 }
 
 // ── WAR ──────────────────────────────────────────────────────────────────────
@@ -1827,6 +1855,19 @@ pub async fn mcp_config_set(
 /// (the bearer token IS the operator authority there). Audit feed pushes live
 /// in here so both paths are logged identically.
 pub async fn mcp_config_set_impl(
+    app: tauri::AppHandle,
+    domain: String,
+    payload: Value,
+) -> Result<Value, String> {
+    let out = config_set_domain(app, domain, payload).await;
+    // Whatever this changed in an Order is a revision by whoever is acting
+    // (a window or the web board: YOU), with its own Undo.
+    let by = crate::mcp::feed::acting_actor();
+    let _ = tokio::task::spawn_blocking(move || crate::mcp::order_revisions::observe(by)).await;
+    out
+}
+
+async fn config_set_domain(
     app: tauri::AppHandle,
     domain: String,
     payload: Value,
@@ -2233,12 +2274,12 @@ pub async fn mcp_config_set_impl(
             let summary = match (kind, action) {
                 ("grudge", "remove") => {
                     cl::remove_grudge(&id);
-                    format!("grudge {id} removed")
+                    format!("Rival {id} removed")
                 }
                 ("grudge", "mute") | ("grudge", "unmute") => {
                     let muted = action == "mute";
                     cl::set_muted(&id, muted);
-                    format!("grudge {id} {}", if muted { "muted" } else { "unmuted" })
+                    format!("Rival {id} {}", if muted { "muted" } else { "unmuted" })
                 }
                 ("grudge", _) => {
                     let g = cl::upsert_grudge(
@@ -2250,7 +2291,7 @@ pub async fn mcp_config_set_impl(
                         // `expires_ms: null` in the payload means "never expire".
                         payload.get("expires_ms").map(|v| v.as_f64()),
                     );
-                    format!("grudge {id} → weight {:.1}", g.weight)
+                    format!("{id} set to Rival · weight {:.1}", g.weight)
                 }
                 ("priority_guild", "remove") => {
                     cl::remove_priority_guild(&id);
@@ -2263,12 +2304,12 @@ pub async fn mcp_config_set_impl(
                 ("ally", a) => {
                     let allied = a != "remove";
                     cl::set_ally(&id, allied);
-                    format!("guild {id} {} the never-attack list", if allied { "added to" } else { "removed from" })
+                    format!("guild {id} {}", if allied { "set to ally" } else { "no longer an ally" })
                 }
                 ("protected", a) => {
                     let prot = a != "remove";
                     cl::set_protected(&id, prot);
-                    format!("player {id} {} the never-attack list", if prot { "protected" } else { "unprotected" })
+                    format!("{id} {}", if prot { "set to Protected" } else { "no longer Protected" })
                 }
                 (other, _) => return Err(format!("combat_lists: unknown kind '{other}'")),
             };

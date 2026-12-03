@@ -62,6 +62,11 @@ const BECH32_PREFIX: &str = "structs";
 /// Same fee the webapp's queue uses (`constants/Fee.js`): zero ualpha, 500k gas.
 const FEE_DENOM: &str = "ualpha";
 const GAS_LIMIT: u64 = 500_000;
+/// The chain's free gas meter for a pure-Structs tx (structsd v0.23.0
+/// app/ante/gas_router.go `DefaultFreeGasCap`); the most a tx declares.
+const FREE_GAS_CAP: u64 = 20_000_000;
+/// The chain's message cap per tx (app/ante/msg_count.go `DefaultMaxMsgCount`).
+pub const MAX_MSGS_PER_TX: usize = 40;
 const BROADCAST_TIMEOUT_SECS: u64 = 20;
 /// Inclusion wait in sync mode — stays under the 60 s bound every caller uses.
 const INCLUSION_TIMEOUT_MS: u64 = 55_000;
@@ -355,6 +360,14 @@ fn on_reject(address: &str, raw_log: &str) {
 
 // ── Build, sign, broadcast ───────────────────────────────────────────────────
 
+/// Gas a tx of `n` messages declares: the webapp's 500k for one (unchanged),
+/// 500k a message for several, never above the chain's free meter. The chain
+/// meters a pure-Structs tx against that free meter whatever is declared
+/// (gas_router.go), so this only keeps the declaration honest.
+fn gas_for(n: usize) -> u64 {
+    (GAS_LIMIT.saturating_mul(n.max(1) as u64)).min(FREE_GAS_CAP)
+}
+
 fn sign_tx_with(
     seed: &[u8],
     index: u32,
@@ -363,11 +376,30 @@ fn sign_tx_with(
     type_url: &str,
     msg_bytes: Vec<u8>,
 ) -> Result<(Vec<u8>, String), String> {
+    sign_tx_with_msgs(seed, index, chain_id, acct, vec![(type_url.to_string(), msg_bytes)])
+}
+
+/// One tx carrying `msgs` in order, one signature (every message names the
+/// same signer as its creator).
+fn sign_tx_with_msgs(
+    seed: &[u8],
+    index: u32,
+    chain_id: &str,
+    acct: AccountState,
+    msgs: Vec<(String, Vec<u8>)>,
+) -> Result<(Vec<u8>, String), String> {
+    if msgs.is_empty() {
+        return Err("a transaction needs at least one message".into());
+    }
+    if msgs.len() > MAX_MSGS_PER_TX {
+        return Err(format!("{} messages in one transaction, the chain takes {MAX_MSGS_PER_TX}", msgs.len()));
+    }
     let (key, address) = derive(seed, index)?;
-    let body = Body::new([Any { type_url: type_url.to_string(), value: msg_bytes }], "", 0u32);
+    let n = msgs.len();
+    let body = Body::new(msgs.into_iter().map(|(type_url, value)| Any { type_url, value }), "", 0u32);
     let fee = Fee::from_amount_and_gas(
         Coin { denom: FEE_DENOM.parse().map_err(|e| format!("bad fee denom: {e}"))?, amount: 0 },
-        GAS_LIMIT,
+        gas_for(n),
     );
     let auth_info = SignerInfo::single_direct(Some(key.public_key()), acct.sequence).auth_info(fee);
     let chain: cosmrs::tendermint::chain::Id = chain_id.parse().map_err(|e| format!("bad chain id {chain_id:?}: {e}"))?;
@@ -383,6 +415,13 @@ fn build_signed_tx(index: u32, chain_id: &str, acct: AccountState, type_url: &st
     let guard = SEED.read().unwrap();
     let seed = guard.as_ref().ok_or("native signer has no key")?;
     sign_tx_with(&seed[..], index, chain_id, acct, type_url, msg_bytes).map(|(b, _)| b)
+}
+
+/// [`build_signed_tx`] for several messages in one tx, in order.
+fn build_signed_tx_multi(index: u32, chain_id: &str, acct: AccountState, msgs: Vec<(String, Vec<u8>)>) -> Result<Vec<u8>, String> {
+    let guard = SEED.read().unwrap();
+    let seed = guard.as_ref().ok_or("native signer has no key")?;
+    sign_tx_with_msgs(&seed[..], index, chain_id, acct, msgs).map(|(b, _)| b)
 }
 
 struct Broadcast {
@@ -687,6 +726,11 @@ pub fn unsettled_len() -> usize {
     UNSETTLED.lock().map(|m| m.len()).unwrap_or(0)
 }
 
+/// The native signer's half of `Pause signer`: `Some(words)` while paused.
+pub fn pause_refusal(type_url: &str, payload: &Value) -> Option<String> {
+    super::order_book::paused_refusal(type_url, payload)
+}
+
 /// Sign `payload` as HD index `index` and broadcast it. Same result shape and
 /// error wording as the JS façade's `signAndBroadcastAs`.
 pub async fn sign(
@@ -696,6 +740,40 @@ pub async fn sign(
     payload: Value,
     async_mode: bool,
 ) -> Result<Value, String> {
+    sign_many(app, index, vec![(type_url.to_string(), payload)], async_mode).await
+}
+
+/// The `type_url` a settlement names for a tx of `msgs`: the one type when
+/// they share it, else each in order joined by `+`.
+fn settle_label(type_urls: &[String]) -> String {
+    match type_urls.first() {
+        Some(first) if type_urls.iter().all(|t| t == first) => first.clone(),
+        _ => type_urls.join("+"),
+    }
+}
+
+/// Sign several messages as HD index `index` in ONE transaction (one
+/// signature, one sequence), in order, and broadcast it. The chain runs them
+/// all or none. One message is exactly [`sign`]. Same result shape, error
+/// wording, sequence tracking and settlement as one message.
+pub async fn sign_many(
+    app: &tauri::AppHandle,
+    index: u32,
+    msgs: Vec<(String, Value)>,
+    async_mode: bool,
+) -> Result<Value, String> {
+    if msgs.is_empty() {
+        return Err("a transaction needs at least one message".into());
+    }
+    if msgs.len() > MAX_MSGS_PER_TX {
+        return Err(format!("{} messages in one transaction, the chain takes {MAX_MSGS_PER_TX}", msgs.len()));
+    }
+    // Paused: refused before the account lock, the gate or a key derivation.
+    for (type_url, payload) in &msgs {
+        if let Some(words) = pause_refusal(type_url, payload) {
+            return Err(words);
+        }
+    }
     // Same per-account lock the JS bridge takes, so the two paths serialise.
     let _acct_guard = super::vplayer_bridge::account_lock(index as i64).lock_owned().await;
     let _permit = NATIVE_GATE.acquire().await.map_err(|_| "native signing gate closed".to_string())?;
@@ -704,8 +782,17 @@ pub async fn sign(
     let chain = chain_id(&base).await?;
     let address = address(index)?;
     let acct = account_state(&base, &address).await?;
-    let msg_bytes = super::chain_codec::encode(type_url, &payload, &address)?;
-    let tx_bytes = build_signed_tx(index, &chain, acct, type_url, msg_bytes)?;
+    let type_urls: Vec<String> = msgs.iter().map(|(t, _)| t.clone()).collect();
+    let mut encoded: Vec<(String, Vec<u8>)> = Vec::with_capacity(msgs.len());
+    for (type_url, payload) in &msgs {
+        encoded.push((type_url.clone(), super::chain_codec::encode(type_url, payload, &address)?));
+    }
+    let tx_bytes = if encoded.len() == 1 {
+        let (type_url, msg_bytes) = encoded.pop().unwrap();
+        build_signed_tx(index, &chain, acct, &type_url, msg_bytes)?
+    } else {
+        build_signed_tx_multi(index, &chain, acct, encoded)?
+    };
 
     let b = match broadcast(&base, &tx_bytes).await {
         Ok(b) => b,
@@ -724,11 +811,12 @@ pub async fn sign(
     }
     // Accepted by the mempool: the account's next sequence is spent whether
     // or not this tx lands; a drop shows up as the chain's "expected N" later.
+    // One tx is one sequence however many messages it carries.
     bump_sequence(&address);
     SIGNS_OK.fetch_add(1, Ordering::Relaxed);
 
     if async_mode {
-        spawn_settlement_watch(app.clone(), base, b.hash.clone(), type_url.to_string(), address);
+        spawn_settlement_watch(app.clone(), base, b.hash.clone(), settle_label(&type_urls), address);
         return Ok(json!({
             "code": 0, "transactionHash": b.hash, "height": Value::Null, "rawLog": Value::Null,
             "async": true, "native": true,
@@ -836,6 +924,63 @@ mod tests {
         assert_eq!(tx.auth_info.signer_infos[0].sequence, 2238);
         assert_eq!(tx.auth_info.fee.gas_limit, GAS_LIMIT);
         assert_eq!(tx.auth_info.fee.amount[0].amount, 0);
+    }
+
+    /// Send to three: one tx, one signature, three vault sends in order.
+    #[test]
+    fn a_three_message_tx_round_trips_through_cosmrs_in_order() {
+        let seed = seed_from_mnemonic(MNEMONIC).unwrap();
+        let acct = AccountState { number: 368, sequence: 2238 };
+        let creator = "structs18el2mdgsjwvzezu5cjsyuyx0uru4zrm2ax6xzv";
+        let msgs: Vec<(String, Vec<u8>)> = [("1-11", "1000000"), ("1-12", "2000000"), ("0-3", "3000000")]
+            .iter()
+            .map(|(to, amt)| {
+                let payload = json!({ "ownerId": "1-5", "recipientOwnerId": to, "amount": [{ "denom": "ualpha", "amount": amt }] });
+                let bytes = super::super::chain_codec::encode("/structs.structs.MsgVaultSend", &payload, creator).unwrap();
+                ("/structs.structs.MsgVaultSend".to_string(), bytes)
+            })
+            .collect();
+        let (bytes, address) = sign_tx_with_msgs(&seed[..], 5, "structstestnet-111", acct, msgs.clone()).unwrap();
+        assert_eq!(address, creator);
+        let tx = cosmrs::tx::Tx::from_bytes(&bytes).unwrap();
+        assert_eq!(tx.signatures.len(), 1, "one signer, one signature");
+        assert_eq!(tx.auth_info.signer_infos.len(), 1);
+        assert_eq!(tx.auth_info.signer_infos[0].sequence, 2238, "one sequence for the whole tx");
+        assert_eq!(tx.body.messages.len(), 3);
+        for (i, (type_url, value)) in msgs.iter().enumerate() {
+            assert_eq!(&tx.body.messages[i].type_url, type_url);
+            assert_eq!(&tx.body.messages[i].value, value, "message {i} kept its place");
+        }
+        assert_ne!(tx.body.messages[0].value, tx.body.messages[1].value);
+        assert_eq!(tx.auth_info.fee.gas_limit, 3 * GAS_LIMIT);
+        assert_eq!(tx.auth_info.fee.amount[0].amount, 0);
+        // The signature covers all three: re-signing the decoded body (RFC 6979,
+        // deterministic) reproduces it byte for byte.
+        let (key, _) = derive(&seed[..], 5).unwrap();
+        let chain: cosmrs::tendermint::chain::Id = "structstestnet-111".parse().unwrap();
+        let doc = SignDoc::new(&tx.body, &tx.auth_info, &chain, 368).unwrap();
+        assert_eq!(doc.sign(&key).unwrap().to_bytes().unwrap(), bytes);
+    }
+
+    #[test]
+    fn gas_is_the_webapps_for_one_and_capped_at_the_free_meter() {
+        assert_eq!(gas_for(1), GAS_LIMIT);
+        assert_eq!(gas_for(3), 1_500_000);
+        assert_eq!(gas_for(40), FREE_GAS_CAP);
+        assert_eq!(gas_for(0), GAS_LIMIT);
+        let seed = seed_from_mnemonic(MNEMONIC).unwrap();
+        let acct = AccountState { number: 1, sequence: 0 };
+        let too_many: Vec<(String, Vec<u8>)> = (0..=MAX_MSGS_PER_TX).map(|_| ("/structs.structs.MsgVaultSend".to_string(), vec![])).collect();
+        assert!(sign_tx_with_msgs(&seed[..], 5, "structstestnet-111", acct, too_many).is_err());
+        assert!(sign_tx_with_msgs(&seed[..], 5, "structstestnet-111", acct, vec![]).is_err());
+    }
+
+    #[test]
+    fn a_settlement_names_the_shared_type_or_each_in_order() {
+        let one = vec!["/structs.structs.MsgVaultSend".to_string(); 3];
+        assert_eq!(settle_label(&one), "/structs.structs.MsgVaultSend");
+        let mixed = vec!["/structs.structs.MsgVaultSend".to_string(), "/structs.structs.MsgPlayerSend".to_string()];
+        assert_eq!(settle_label(&mixed), "/structs.structs.MsgVaultSend+/structs.structs.MsgPlayerSend");
     }
 
     #[test]

@@ -1,6 +1,6 @@
 ---
 name: structs-raid-ops
-description: "The Structs raid playbook for attack and defence: what makes a planet raidable, the siege (kill the Command Ship to open the window), one raid per planet, the ~4-minute response window, the raid proof, voided raids, sending a raider with structs_players raid, the autoraid and autoresponse loops, postures and hunt mode. Load when planning or running a raid, when our planet is raided, or when checking threats."
+description: "The Structs raid playbook for attack and defence: what makes a planet raidable, the siege (kill the Command Ship to open the window), one raid per planet, the ~4-minute response window, the raid proof, voided raids, sending a raider with structs_players raid, the autoraid and autoresponse loops, postures and the Patrol Order. Load when planning or running a raid, when our planet is raided, or when checking threats."
 chain: v0.23.0
 ---
 
@@ -69,7 +69,7 @@ players.
 
 ## Choosing a target
 
-Score on stored ore × open window × weakness × grudge. Rules:
+Score on stored ore × open window × weakness × Rival weight. Rules:
 
 - Stored ore is the prize. Check it: `structs_intel {query:"query", args:{type:"player", id}}`
   (`gridAttributes.ore`). Measured median after v0.21: 401 ore per success.

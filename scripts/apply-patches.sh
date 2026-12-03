@@ -174,6 +174,16 @@ cat >> "$SCM" <<'SCM_EOF'
 // Primary client/queue untouched. Port 26657 (CometBFT RPC) serves both schemes.
 SigningClientManager.prototype._vpClients = SigningClientManager.prototype._vpClients || new Map();
 SigningClientManager.prototype.signAndBroadcastAs = async function (wallet, signerAddress, typeUrl, payload, mode) {
+  return this._vpSignAndBroadcast(wallet, signerAddress, [{ typeUrl: typeUrl, payload: payload }], mode);
+};
+// Several msgs from the same account in ONE tx (one signature, one sequence,
+// all or none), in order: [{typeUrl, payload}]. One msg is signAndBroadcastAs.
+SigningClientManager.prototype.signAndBroadcastManyAs = async function (wallet, signerAddress, items, mode) {
+  if (!Array.isArray(items) || !items.length) throw new Error('a transaction needs at least one message');
+  if (items.length > 40) throw new Error(items.length + ' messages in one transaction, the chain takes 40');
+  return this._vpSignAndBroadcast(wallet, signerAddress, items, mode);
+};
+SigningClientManager.prototype._vpSignAndBroadcast = async function (wallet, signerAddress, items, mode) {
   const cache = SigningClientManager.prototype._vpClients;
   // Derive the HTTP RPC URL once from the WS URL (same host:26657, stateless scheme).
   const rpcUrl = this._vpRpcUrl || (this._vpRpcUrl =
@@ -224,15 +234,28 @@ SigningClientManager.prototype.signAndBroadcastAs = async function (wallet, sign
     }
   }
   try {
-    const type = this.registry.lookupType(typeUrl);
-    if (!type) throw new Error('unknown typeUrl: ' + typeUrl);
-    // Prefer fromJSON: it applies each message's own schema (enum NAMES → ints,
-    // string-numbers, field defaults), so friendly payloads encode correctly for
-    // ANY message type. Fall back to fromPartial if a type lacks fromJSON.
-    const merged = { ...(payload || {}), creator: signerAddress };
-    const value = (typeof type.fromJSON === 'function')
-      ? type.fromJSON(merged)
-      : type.fromPartial(merged);
+    const registry = this.registry;
+    const messages = items.map(function (it) {
+      const typeUrl = it.typeUrl;
+      const type = registry.lookupType(typeUrl);
+      if (!type) throw new Error('unknown typeUrl: ' + typeUrl);
+      // Prefer fromJSON: it applies each message's own schema (enum NAMES → ints,
+      // string-numbers, field defaults), so friendly payloads encode correctly for
+      // ANY message type. Fall back to fromPartial if a type lacks fromJSON.
+      const merged = { ...(it.payload || {}), creator: signerAddress };
+      const value = (typeof type.fromJSON === 'function')
+        ? type.fromJSON(merged)
+        : type.fromPartial(merged);
+      return { typeUrl, value };
+    });
+    // One msg: the queue's FEE, unchanged. Several: 500k gas a msg, never above
+    // the chain's 20M free meter (structsd gas_router.go), which meters a
+    // pure-Structs tx whatever it declares.
+    const fee = messages.length === 1 ? FEE
+      : { ...FEE, gas: String(Math.min(Number(FEE.gas) * messages.length, 20000000)) };
+    const typeUrl = messages.every(function (m) { return m.typeUrl === messages[0].typeUrl; })
+      ? messages[0].typeUrl
+      : messages.map(function (m) { return m.typeUrl; }).join('+');
     // ASYNC MODE (opt-in from Rust, `structs_system config set {sign_mode:"async"}`).
     // signAndBroadcastSync returns the hash as soon as the mempool ACCEPTS the
     // tx (CheckTx: ante errors such as "zero charge this block" still surface
@@ -244,7 +267,7 @@ SigningClientManager.prototype.signAndBroadcastAs = async function (wallet, sign
     // the Rust side already records and surfaces loudly when it failed.
     if (mode === 'async' && typeof client.signAndBroadcastSync === 'function') {
       const hash = await Promise.race([
-        client.signAndBroadcastSync(signerAddress, [{ typeUrl, value }], FEE),
+        client.signAndBroadcastSync(signerAddress, messages, fee),
         new Promise(function (_, reject) {
           setTimeout(function () { reject(new Error('signAndBroadcastSync timed out')); }, 55000);
         }),
@@ -255,7 +278,7 @@ SigningClientManager.prototype.signAndBroadcastAs = async function (wallet, sign
     // Race a hard timeout so a hung WS can't wedge the caller forever (55s stays
     // under the Rust bridge's 60s bound so the caller still gets an answer).
     const res = await Promise.race([
-      client.signAndBroadcast(signerAddress, [{ typeUrl, value }], FEE),
+      client.signAndBroadcast(signerAddress, messages, fee),
       new Promise(function (_, reject) {
         setTimeout(function () { reject(new Error('signAndBroadcast timed out (WS)')); }, 55000);
       }),
@@ -518,6 +541,14 @@ try {
       const accs = await wallet.getAccountsWithPrivkeys();
       const address = accs[0].address;
       return await signingClientManager.signAndBroadcastAs(wallet, address, typeUrl, payload, mode || 'sync');
+    },
+    // Several msgs AS virtual player `index` in ONE tx: [{type_url, payload}].
+    async signAndBroadcastMany(index, msgs, mode) {
+      const wallet = await __vpWallet(index);
+      const accs = await wallet.getAccountsWithPrivkeys();
+      const address = accs[0].address;
+      const items = (msgs || []).map(function (m) { return { typeUrl: m.type_url || m.typeUrl, payload: m.payload }; });
+      return await signingClientManager.signAndBroadcastManyAs(wallet, address, items, mode || 'sync');
     },
     list() { return Object.values(__vpAccounts); },
     // Prepare the OFF-SCREEN preview map for a planet, mirroring the webapp's

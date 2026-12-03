@@ -228,7 +228,7 @@ pub(crate) fn account_lock(index: i64) -> std::sync::Arc<tokio::sync::Mutex<()>>
 #[derive(Debug, Clone, Serialize)]
 pub struct VPlayerRequest {
     pub req_id: String,
-    /// "derive" | "signup" | "sign" | "list" (interpreted by the façade).
+    /// "derive" | "signup" | "sign" | "sign_many" | "list" (interpreted by the façade).
     pub op: String,
     pub args: Value,
 }
@@ -261,7 +261,24 @@ pub async fn call(
     // used to cap the whole app at 8 doomed signs per minute and kept every caller
     // blocked for a minute apiece. One probe per PROBE_EVERY_MS still goes through, so
     // recovery is noticed without anyone asking.
-    if matches!(op, "sign" | "signup") && is_down() && !claim_probe_slot() {
+    // `Pause signer`: the webview's vplayer signs (and signups, a guild
+    // join) are refused in the act's voice before anything is emitted.
+    if matches!(op, "sign" | "signup") {
+        let action = args.get("type_url").and_then(|t| t.as_str()).unwrap_or(op).to_string();
+        let payload = args.get("payload").cloned().unwrap_or(Value::Null);
+        if let Some(words) = crate::mcp::order_book::paused_refusal(&action, &payload) {
+            return Err(words);
+        }
+    }
+    if op == "sign_many" {
+        for m in args.get("msgs").and_then(|v| v.as_array()).map(|a| a.as_slice()).unwrap_or(&[]) {
+            let action = m.get("type_url").and_then(|t| t.as_str()).unwrap_or(op);
+            if let Some(words) = crate::mcp::order_book::paused_refusal(action, m.get("payload").unwrap_or(&Value::Null)) {
+                return Err(words);
+            }
+        }
+    }
+    if matches!(op, "sign" | "sign_many" | "signup") && is_down() && !claim_probe_slot() {
         let h = health();
         return Err(format!(
             "virtual-player bridge is not answering ({} consecutive timeouts, silent {}s) \
@@ -274,7 +291,7 @@ pub async fn call(
     // 20s-raced-out connect stays in the webview's fetch pool). Stopping the
     // inflow is the cure, not a concession: the pool drains in seconds once we
     // stop feeding it, and the probe slot notices recovery on its own.
-    if matches!(op, "sign" | "signup") && is_saturated() && !claim_probe_slot() {
+    if matches!(op, "sign" | "sign_many" | "signup") && is_saturated() && !claim_probe_slot() {
         return Err(format!(
             "signing client saturated ({} consecutive in-webview connect/broadcast failures) \
              — failing fast so the webview's connection pool can drain; probing for recovery",
@@ -285,7 +302,7 @@ pub async fn call(
     // Serialize per account FIRST (before the global gate, so a same-account tx waiting
     // its turn doesn't hold a scarce SIGN_GATE permit). Held for the whole round-trip so
     // one vplayer's txs never race their cached sequence.
-    let _acct_guard = if matches!(op, "sign" | "signup") {
+    let _acct_guard = if matches!(op, "sign" | "sign_many" | "signup") {
         let idx = args.get("index").and_then(|v| v.as_i64()).unwrap_or(-1);
         Some(account_lock(idx).lock_owned().await)
     } else {
@@ -295,7 +312,7 @@ pub async fn call(
     // Throttle the WS-opening ops so a wide loop fan-out can't exhaust the webview
     // WebSocket pool. Held for the whole round-trip (dropped on return). Read-only
     // ops ("derive"/"list") don't open a socket, so they skip the gate.
-    let _sign_permit = if matches!(op, "sign" | "signup") {
+    let _sign_permit = if matches!(op, "sign" | "sign_many" | "signup") {
         match SIGN_GATE.acquire().await {
             Ok(p) => Some(p),
             Err(_) => return Err("signing gate closed".to_string()),
@@ -322,13 +339,13 @@ pub async fn call(
         Ok(Ok(resp)) => {
             note_response();
             if resp.success {
-                if op == "sign" {
+                if matches!(op, "sign" | "sign_many") {
                     note_client_result(None);
                 }
                 Ok(resp.data)
             } else {
                 let err = resp.error.unwrap_or_else(|| "virtual-player op failed".to_string());
-                if op == "sign" {
+                if matches!(op, "sign" | "sign_many") {
                     note_client_result(Some(&err));
                 }
                 Err(err)
@@ -453,6 +470,36 @@ pub async fn sign_action(
         app_handle,
         "sign",
         serde_json::json!({ "index": index, "type_url": type_url, "payload": payload, "mode": mode.js_name() }),
+        timeout_secs,
+    )
+    .await
+}
+
+/// [`sign_action`] for several messages in ONE transaction (one signature,
+/// all or none), in order. One message is exactly `sign_action`. The webview
+/// form is op `sign_many` `{index, msgs:[{type_url, payload}], mode}`.
+pub async fn sign_actions(
+    app_handle: &tauri::AppHandle,
+    index: u32,
+    msgs: Vec<(String, Value)>,
+    timeout_secs: u64,
+) -> Result<Value, String> {
+    if msgs.len() == 1 {
+        let (type_url, payload) = msgs.into_iter().next().unwrap();
+        return sign_action(app_handle, index, &type_url, payload, timeout_secs).await;
+    }
+    let mode = current_sign_mode();
+    if mode.is_native() {
+        if crate::mcp::native_signer::is_ready() {
+            return crate::mcp::native_signer::sign_many(app_handle, index, msgs, mode.is_async()).await;
+        }
+        crate::mcp::native_signer::note_fallback();
+    }
+    let list: Vec<Value> = msgs.into_iter().map(|(t, p)| serde_json::json!({ "type_url": t, "payload": p })).collect();
+    call(
+        app_handle,
+        "sign_many",
+        serde_json::json!({ "index": index, "msgs": list, "mode": mode.js_name() }),
         timeout_secs,
     )
     .await

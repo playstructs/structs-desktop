@@ -157,6 +157,13 @@ pub fn planet_under_raid(planet_id: &str) -> bool {
         .unwrap_or(false)
 }
 
+/// Every planet of ours under a watched raid, for Needs you (`Raid on us`).
+pub fn watched_raids() -> Vec<String> {
+    let mut v: Vec<String> = RAID_WATCH.lock().map(|w| w.keys().cloned().collect()).unwrap_or_default();
+    v.sort();
+    v
+}
+
 /// How old an attack record may be and still describe what is happening NOW.
 /// The planet-activity feed is history: its newest row can be weeks old, and a
 /// watched raid reads it every scan. Anything older identifies nobody — the
@@ -1015,6 +1022,31 @@ async fn handle_alarm(
     let advise = cfg.autonomy == Autonomy::Advise;
     let mut fired = 0usize;
     if advise {
+        // N7: an advising Response signs nothing; its first shot is a
+        // Needs-you row (the raid-on-us row's plan when the raid is watched).
+        if let Some(s) = shots.first() {
+            let have = s.player_id.as_deref().and_then(|p| charge_ready.get(p).copied()).unwrap_or(5);
+            let (tty, _, _) = crate::mcp::feed::struct_facts(&fire_target);
+            let target_label = match tty {
+                Some(t) => format!("{t} {fire_target}"),
+                None if target_kind.contains("command") => format!("Command Ship {fire_target}"),
+                None => fire_target.clone(),
+            };
+            crate::mcp::needs_you::note_response_advise(crate::mcp::needs_you::ShotPlan {
+                planet: alarm.planet_id.clone(),
+                target: fire_target.clone(),
+                target_label,
+                target_hp: plan.tgt_hp,
+                shooter: s.struct_id.clone(),
+                shooter_type: crate::mcp::feed::struct_facts(&s.struct_id).0,
+                player: if s.hd_index.is_some() { s.player_id.clone() } else { None },
+                owner_name: s.player_id.as_deref().map(crate::mcp::feed::name_of).unwrap_or_else(|| s.player.clone()),
+                weapon: s.weapon.clone(),
+                damage: s.expected_dmg,
+                have,
+                at_ms: crate::hasher::types::now_millis(),
+            });
+        }
         let lines: Vec<String> = shots
             .iter()
             .map(|s| {

@@ -1157,7 +1157,7 @@
   // ── HUNT ────────────────────────────────────────────────────────────────
   var HUNT = {};
   T.register('hunt', {
-    label: 'Influence targets', describe: function (p) { return 'Hunt' + (p && p.sector ? ' · ' + sectorLabel(p.sector) : ''); },
+    label: 'Influence targets', describe: function (p) { return 'Influence targets' + (p && p.sector ? ' · ' + sectorLabel(p.sector) : ''); },
     cadenceMs: 60000, defaultWidth: 2, argHint: '[sector]', parseArgs: argsParser({ undefeated: { undefeated: '1' } }),
     params: [{ key: 'sector', label: 'Sector', kind: 'choice', options: SECTOR_OPTS },
       { key: 'undefeated', label: 'Planets', kind: 'choice', options: [{ value: '', label: 'Any' }, { value: '1', label: 'Not yet won by us' }] },

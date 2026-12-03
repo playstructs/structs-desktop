@@ -62,6 +62,11 @@ pub struct Message {
     /// `structs.sim` frame, or a sim link in its body (see `sim.rs`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sim: Option<Value>,
+    /// P6-C: a ping (`structs.ping`, see `ping.rs`): a ref card the window
+    /// keeps reading live. Validated whole or absent.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
+    pub ping: Option<Value>,
     /// Somebody changed this after sending it. Shown, never hidden: a message
     /// that quietly becomes different text is how a conversation gets
     /// rewritten under the people reading it.
@@ -1213,7 +1218,7 @@ fn gap_marker(room_id: &str, room: &Value) -> Message {
     Message {
         event_id: format!("gap:{}:{}", room_id, token),
         thread_root: None,
-        work: None, sim: None,
+        work: None, sim: None, ping: None,
         edited: false,
         reactions: Vec::new(),
         reply_to: None,
@@ -1814,6 +1819,7 @@ fn render_event(ev: &Value, gs: &GuildState, room_id: &str, me: &str) -> Option<
         thread_root,
         work: super::work::parse_event(etype, &content),
         sim: super::sim::parse_event(etype, &content, &body),
+        ping: if etype == "m.room.message" { super::ping::parse(&content) } else { None },
         edited: false,
         reactions: Vec::new(),
         reply_to,
@@ -2719,6 +2725,8 @@ fn maybe_notify(
     // limiter: a silenced channel must not spend the room's notify slot, or a
     // muted mention would suppress the DM that arrived a second later.
     let channel = if is_dm { "comms_dm" } else { "comms_mention" };
+    // P6-S: the routing row's Alert chip and cue (its OS column is `is_on`).
+    crate::notifications::fire("mention_direct", &format!("{room_id}@{}", crate::hasher::types::now_millis() as u64), if is_dm { "Direct" } else { "Mention" }, None, false);
     if !crate::notifications::is_on(channel) {
         return;
     }
@@ -3191,6 +3199,9 @@ pub fn start_sync(app: tauri::AppHandle, guild_id: String) {
                         f["guild_id"] = json!(guild_id);
                         let _ = crate::mcp::events::emit_matrix(&app, "matrix::sim", f);
                     }
+                    // P6-D: deck records (structs.deck) and seat frames
+                    // (structs.seat): indexed, enforced or answered in decks.rs.
+                    super::decks::on_sync(&app, &guild_id, &session, &v);
                     let settled = settle_alias_disputes(&guild_id, &session).await;
                     // Anyone a room is named after who was unknown a moment
                     // ago; the next pass renders their name.
@@ -3435,6 +3446,62 @@ pub fn rooms_of(guild_id: &str) -> Vec<Room> {
     });
     rooms
 }
+
+// ── P6-C: pings (matrix/ping.rs) ───────────────────────────────────────────
+
+/// A message whose body is written for people and whose `key` carries a frame
+/// for this app — a ping's `structs.ping`. Same send queue as every message.
+pub async fn send_keyed(session: &Session, room_id: &str, body: &str, key: &str, frame: Value) -> Result<String, String> {
+    let txn = format!("structs{}{}", auth::now_secs(), TXN.fetch_add(1, Ordering::Relaxed));
+    let url = format!("{}/rooms/{}/send/m.room.message/{}", base(session), urlseg(room_id), urlseg(&txn));
+    let mut payload = json!({ "msgtype": "m.text", "body": body });
+    payload[key] = frame;
+    let v = authed_send(session, move |c, s| c.put(&url).bearer_auth(&s.access_token).json(&payload)).await?;
+    v.get("event_id")
+        .and_then(|e| e.as_str())
+        .map(String::from)
+        .ok_or_else(|| "the homeserver accepted it but returned no event id".into())
+}
+
+/// The guild's own room: its lobby channel (the alias slugged from the
+/// guild's name, the one `guild_channel_rank` ranks 0), joined. `None` when
+/// the guild has no lobby this session knows.
+pub fn guild_room(guild_id: &str) -> Option<Room> {
+    let lobby = lobby_slug(guild_id);
+    if lobby.is_empty() {
+        return None;
+    }
+    let map = STATE.read().unwrap();
+    let gs = map.get(guild_id)?;
+    let mut hits: Vec<&Room> = gs
+        .rooms
+        .values()
+        .filter(|r| !r.superseded && !r.sim_match && !r.system)
+        .filter(|r| r.canonical_alias.as_deref().and_then(alias_localpart_of) == Some(lobby.as_str()))
+        .collect();
+    hits.sort_by(|a, b| b.joined.cmp(&a.joined).then(b.members.cmp(&a.members)));
+    hits.first().map(|r| (*r).clone())
+}
+
+/// Whether this room is an object room (`#planet-…` / `#fleet-…`).
+pub fn is_object_room(guild_id: &str, room_id: &str) -> bool {
+    let map = STATE.read().unwrap();
+    map.get(guild_id)
+        .and_then(|gs| gs.rooms.get(room_id))
+        .and_then(|r| r.canonical_alias.as_deref())
+        .and_then(alias_localpart_of)
+        .map(super::rooms::is_object_localpart)
+        .unwrap_or(false)
+}
+// ── end P6-C ────────────────────────────────────────────────────────────────
+
+// ── P6-D: a room's whole state (matrix/decks.rs reads a deck record's sender) ──
+/// `GET /rooms/{room}/state`: every current state event, sender included.
+pub async fn room_state_all(session: &Session, room_id: &str) -> Result<Value, String> {
+    let url = format!("{}/rooms/{}/state", base(session), urlseg(room_id));
+    authed(session, move |c, s| c.get(&url).bearer_auth(&s.access_token)).await
+}
+// ── end P6-D ────────────────────────────────────────────────────────────────
 
 /// Merge the public room directory in, so rooms the player has NOT joined are
 /// visible with a Join button. Refreshed lazily — the directory changes far
@@ -6209,6 +6276,30 @@ mod tests {
         assert!(render_event(&bad, &gs, "!bus:h", "@me:h").is_none(), "malformed is dropped whole");
     }
 
+    /// P6-C: a ping is a message people read (its body) with a frame this app
+    /// draws as a live card; a forged frame is plain words, never a card.
+    #[test]
+    fn a_ping_message_carries_its_frame_and_its_words() {
+        let gs = GuildState::default();
+        let f = super::super::ping::frame("need_power", Some(&json!({ "kind": "substation", "id": "4-7" })), &[], "use Dockside").unwrap();
+        let ev = json!({
+            "type": "m.room.message", "event_id": "$p", "sender": "@1-195:h", "origin_server_ts": 1,
+            "content": { "msgtype": "m.text", "body": super::super::ping::body_for(&f), super::super::ping::KEY: f.clone() }
+        });
+        let m = render_event(&ev, &gs, "!oh:h", "@1-208:h").expect("a message");
+        assert_eq!(m.ping.as_ref(), Some(&f));
+        assert_eq!(m.body, "Need power \u{b7} 4-7 \u{b7} use Dockside");
+        let wire = serde_json::to_value(&m).unwrap();
+        assert_eq!(wire["ping"]["subject"]["id"], "4-7", "the window reads `ping` off the message");
+
+        let forged = json!({
+            "type": "m.room.message", "event_id": "$f", "sender": "@1-9:h", "origin_server_ts": 2,
+            "content": { "msgtype": "m.text", "body": "Need power · 4-7", super::super::ping::KEY: { "v": 1, "kind": "need_power", "subject": { "kind": "substation", "id": "2-4410" } } }
+        });
+        let m = render_event(&forged, &gs, "!oh:h", "@1-208:h").expect("still a message");
+        assert!(m.ping.is_none() && serde_json::to_value(&m).unwrap().get("ping").is_none());
+    }
+
     /// Backfilling must not destroy what arrived while it was running.
     ///
     /// Fetching a page of history is an await; sync keeps delivering through
@@ -6219,7 +6310,7 @@ mod tests {
     fn a_backfill_keeps_what_arrived_during_it() {
         let msg = |id: &str, body: &str| Message {
             event_id: id.to_string(),
-            thread_root: None, work: None, sim: None, edited: false,
+            thread_root: None, work: None, sim: None, ping: None, edited: false,
             reactions: Vec::new(), reply_to: None, reply_sender: None,
             reply_excerpt: None,
             sender: "@1-61:h".into(), sender_name: "JPEG".into(), sender_tag: None,
@@ -6569,7 +6660,7 @@ mod tests {
             reply_sender: None,
             reply_excerpt: None,
             thread_root: None,
-            work: None, sim: None,
+            work: None, sim: None, ping: None,
             edited: false,
             mxc: None,
             width: None,

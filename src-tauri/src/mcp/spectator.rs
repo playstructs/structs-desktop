@@ -490,6 +490,12 @@ async fn load_struct_types(
     out
 }
 
+/// Follow-up: a struct type's chain generating rate (kW per α infused, as the
+/// chain keeps it; 0 = not a generator). `None` when the type cannot be read.
+pub async fn generating_rate(client: &crate::mcp::cosmos_client::CosmosClient, type_id: u64) -> Option<u64> {
+    load_struct_types(client, &[type_id]).await.get(&type_id.to_string()).map(|t| t.generating_rate)
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct Snapshot {
     pub planet_id: String,
@@ -560,6 +566,15 @@ pub struct Snapshot {
     /// Populated when a read failed, so the window can say "stale" rather than
     /// silently showing a half-built map.
     pub warning: Option<String>,
+    /// P5-R: SimRaid's extra inputs (`frontend/simraid.js` reads them as
+    /// `sim`; the Map maps this block across, because a truthy `sim` puts
+    /// raidview in Battle Simulator mode). Every field is present only when
+    /// read: `owner_capacity_mw`, `owner_load_mw`, `raider_capacity_mw`,
+    /// `raider_load_mw`, `defender_fleet_away`, `hash_rate` (+ `hash_rate_source`;
+    /// only when the raider is one of ours), `block_secs`, and `seed`
+    /// (`‹planet›@‹block_start_raid›`, the Map's rule).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub simraid: Option<Value>,
 }
 
 /// How many fleets to follow off a planet before giving up. The linked list is
@@ -607,6 +622,7 @@ pub async fn snapshot_planet(
                 owner_defenses_secure: None,
                 fetched_at_ms: crate::hasher::types::now_millis(),
                 warning: Some(format!("planet unavailable: {e}")),
+                simraid: None,
             }
         }
     };
@@ -685,9 +701,12 @@ pub async fn snapshot_planet(
             .then(a.id.cmp(&b.id))
     });
 
+    // P5-R: is the owner's fleet off station (its home's gate open)?
+    let mut defender_fleet_away: Option<bool> = None;
     let owner_defenses_secure = match owner.as_deref() {
         Some(o) => {
             let fleet = docked.fleets.iter().find(|(_, f)| str_of(f.get("owner")).as_deref() == Some(o)).map(|(_, f)| f);
+            defender_fleet_away = fleet_away_of(&station_of(fleet), docked_read_failed);
             defenses_secure(client, fleet, docked_read_failed).await
         }
         None => None,
@@ -740,7 +759,39 @@ pub async fn snapshot_planet(
         owner_defenses_secure,
         fetched_at_ms: crate::hasher::types::now_millis(),
         warning,
+        simraid: Some(simraid_inputs(planet_id, block_start_raid, owner_hud.7, defender_fleet_away)),
     }
+}
+
+/// P5-R: the owner's fleet away from its home planet, from where it was
+/// found. `None` when the docked read failed and absence proves nothing.
+fn fleet_away_of(station: &Station, read_failed: bool) -> Option<bool> {
+    match station {
+        Station::NotHere => (!read_failed).then_some(true),
+        Station::Away => Some(true),
+        Station::NoShip | Station::Ship(_) => Some(false),
+    }
+}
+
+/// P5-R: SimRaid's seed for "this raid": `‹planet›@‹block_start_raid›` (the
+/// Map's rule, so every surface's n of 20 agrees). Pure.
+pub fn sim_seed(planet_id: &str, block_start_raid: u64) -> String {
+    format!("{planet_id}@{block_start_raid}")
+}
+
+/// P5-R: the defender half of the `simraid` block. Pure.
+pub fn simraid_inputs(planet_id: &str, block_start_raid: u64, owner_power: Option<(f64, f64)>, fleet_away: Option<bool>) -> Value {
+    let mut m = serde_json::Map::new();
+    if let Some((cap, load)) = owner_power {
+        m.insert("owner_capacity_mw".into(), json!(cap));
+        m.insert("owner_load_mw".into(), json!(load));
+    }
+    if let Some(a) = fleet_away {
+        m.insert("defender_fleet_away".into(), json!(a));
+    }
+    m.insert("block_secs".into(), json!(crate::hasher::difficulty::ESTIMATED_BLOCK_TIME_MS / 1000.0));
+    m.insert("seed".into(), json!(sim_seed(planet_id, block_start_raid)));
+    Value::Object(m)
 }
 
 /// Where the planet owner's fleet stands, for [`defenses_secure`].
@@ -1052,6 +1103,9 @@ type OwnerHud = (
     Option<bool>,
     // the `lastAction` block, for the window's own per-block charge
     Option<f64>,
+    // P5-R: (capacity, load) in milliwatts — total capacity (own + the
+    // substation share) and total load (load + structsLoad), for SimRaid.
+    Option<(f64, f64)>,
 );
 
 /// A name for one of OUR players when the chain carries none: the primary from
@@ -1077,10 +1131,10 @@ async fn read_owner_hud(
     owner: Option<&str>,
 ) -> OwnerHud {
     let Some(pid) = owner else {
-        return (None, None, None, None, None, None, None);
+        return (None, None, None, None, None, None, None, None);
     };
     let Ok(p) = client.entity("player", pid).await else {
-        return (None, None, None, None, None, None, None);
+        return (None, None, None, None, None, None, None, None);
     };
     let ga = p.get("gridAttributes");
     let f = |k: &str| ga.and_then(|g| g.get(k)).and_then(|v| {
@@ -1146,7 +1200,7 @@ async fn read_owner_hud(
     // `Player.isOverloaded()`: total load over total capacity, the same two
     // sums the energy readout above is built from.
     let overloaded = Some(total_load > total_capacity);
-    (ore, charge, energy, name, pfp, overloaded, last_action)
+    (ore, charge, energy, name, pfp, overloaded, last_action, Some((total_capacity, total_load)))
 }
 
 /// A player's name and layered portrait (`pfpClientRenderAttributes`, a JSON
@@ -1494,12 +1548,28 @@ pub async fn enriched_snapshot(
         };
         if let Some(raider_id) = raider {
             let hud = read_owner_hud(client, Some(&raider_id)).await;
-            snap.raider_id = Some(raider_id);
             snap.raider_charge = hud.1;
             snap.raider_name = hud.3;
             snap.raider_pfp = hud.4;
             snap.raider_overloaded = hud.5;
             snap.raider_last_action = hud.6;
+            // P5-R: the raider's power, and our proof rate when the raider
+            // is one of ours (another player's rate is not ours to know).
+            if let Some(Value::Object(m)) = snap.simraid.as_mut() {
+                if let Some((cap, load)) = hud.7 {
+                    m.insert("raider_capacity_mw".into(), json!(cap));
+                    m.insert("raider_load_mw".into(), json!(load));
+                }
+                let ours = crate::mcp::virtual_players::is_team_player(&raider_id)
+                    || crate::game_state::GAME_STATE.read().ok().and_then(|g| g.player_id.clone()).as_deref() == Some(raider_id.as_str());
+                if ours {
+                    if let Some(rate) = crate::hasher::tuner::measured_rate() {
+                        m.insert("hash_rate".into(), json!(rate));
+                        m.insert("hash_rate_source".into(), json!("measured grind rate per proof"));
+                    }
+                }
+            }
+            snap.raider_id = Some(raider_id);
         }
     }
     snap

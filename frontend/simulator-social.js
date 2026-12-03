@@ -926,7 +926,7 @@
         } });
         return band('quiet', 'For ' + to.name, 'your run is the time to beat', null, [go]);
       }
-      if (to && post.state === 'sent') return band('good', 'Sent to ' + to.name, 'in your DM');
+      if (to && post.state === 'sent') return band('good', 'Sent to ' + to.name, 'in Direct');
       hidePost(box);
     }
     function ordinal(n) {

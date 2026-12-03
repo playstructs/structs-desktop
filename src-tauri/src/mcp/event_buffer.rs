@@ -126,6 +126,10 @@ pub fn ingest(app: &tauri::AppHandle, event: GameEvent) {
         crate::mcp::guild_membership::on_grass(app, &event);
     }
 
+    // The attributed feed: a raid on us folds to one THEM line, hits on our
+    // structs are THEM, a request to our guild is GUILD (mcp/feed.rs).
+    crate::mcp::feed::on_grass(&event);
+
     // The player's own row, guild included: a join from anywhere (this app,
     // another device, an approval or a kick) moves their connection with them.
     if event.category == "player_consensus" {

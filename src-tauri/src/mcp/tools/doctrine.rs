@@ -204,9 +204,9 @@ fn lists(p: DoctrineParams) -> Vec<Content> {
         let mut out = String::from("Combat lists\n");
         let grudges = snap.get("grudges").and_then(|g| g.as_array()).cloned().unwrap_or_default();
         if grudges.is_empty() {
-            out.push_str("  Grudges: (none yet — auto_response adds one on every confirmed attack, or add one by hand)\n");
+            out.push_str("  Rivals (kind grudge): (none yet — auto_response adds one on every confirmed attack, or add one by hand)\n");
         } else {
-            out.push_str("  Grudges (hottest first):\n");
+            out.push_str("  Rivals (kind grudge, hottest first):\n");
             for g in grudges.iter().take(25) {
                 let s = |k: &str| g.get(k).and_then(|v| v.as_str()).unwrap_or("").to_string();
                 let n = |k: &str| g.get(k).and_then(|v| v.as_f64()).unwrap_or(0.0);
@@ -236,8 +236,8 @@ fn lists(p: DoctrineParams) -> Vec<Content> {
                 .unwrap_or_else(|| "(none)".into())
         };
         out.push_str(&format!("  Priority guilds: {}\n", list("priority_guilds")));
-        out.push_str(&format!("  Allied guilds (never attack): {}\n", list("allies")));
-        out.push_str(&format!("  Protected players (never attack): {}\n", list("protected_players")));
+        out.push_str(&format!("  Allied guilds (kind ally, never picked as a target): {}\n", list("allies")));
+        out.push_str(&format!("  Protected (kind protected, never picked as a target): {}\n", list("protected_players")));
         out.push_str("\nEdit with {command:\"lists\", list_action:\"add\"|\"remove\"|\"mute\"|\"unmute\", kind:\"grudge\"|\"priority_guild\"|\"ally\"|\"protected\", id, weight?, note?}.\n");
         return vec![Content::text(out)];
     }
@@ -250,23 +250,23 @@ fn lists(p: DoctrineParams) -> Vec<Content> {
     let msg = match (kind, action) {
         ("grudge", "remove") => {
             if cl::remove_grudge(&id) {
-                format!("grudge on {id} removed")
+                format!("Rival {id} removed")
             } else {
-                format!("no grudge on {id}")
+                format!("{id} is not a Rival")
             }
         }
         ("grudge", "mute") | ("grudge", "unmute") => {
             let muted = action == "mute";
             if cl::set_muted(&id, muted) {
-                format!("grudge on {id} {}", if muted { "muted (kept, but no longer acted on)" } else { "unmuted" })
+                format!("Rival {id} {}", if muted { "muted (kept, but no longer acted on)" } else { "unmuted" })
             } else {
-                format!("no grudge on {id}")
+                format!("{id} is not a Rival")
             }
         }
         ("grudge", _) => {
             let g = cl::upsert_grudge(&id, None, None, p.weight, p.note.clone(), Some(None));
             format!(
-                "grudge on {id} → weight {:.1} (manual, never expires). auto_raid will prioritise it.",
+                "Rival {id} → weight {:.1} (manual, never expires). auto_raid will prioritise it.",
                 g.weight
             )
         }
@@ -282,7 +282,7 @@ fn lists(p: DoctrineParams) -> Vec<Content> {
             let allied = a != "remove";
             cl::set_ally(&id, allied);
             format!(
-                "guild {id} {} the never-attack list",
+                "guild {id} {} the allied guilds (never picked as a target)",
                 if allied { "added to" } else { "REMOVED from" }
             )
         }
@@ -290,7 +290,7 @@ fn lists(p: DoctrineParams) -> Vec<Content> {
             let prot = a != "remove";
             cl::set_protected(&id, prot);
             format!(
-                "player {id} {} the never-attack list",
+                "player {id} {} the Protected list",
                 if prot { "added to" } else { "REMOVED from" }
             )
         }
@@ -481,7 +481,7 @@ async fn tick_doctrine() -> Vec<Content> {
     }
 
     if plan.is_empty() {
-        plan.push("✓ HOLD — no threats, doctrine satisfied. Maintain mining/builds; bait is watching.".into());
+        plan.push("✓ HOLD — no threats, doctrine satisfied. Maintain mining/builds; the Decoys are watching.".into());
     }
 
     out.push_str("Plan:\n");

@@ -10,7 +10,14 @@
 #   bash scripts/make_harness.sh
 #   (cd frontend && python3 -m http.server 8899)
 #   open http://localhost:8899/_harness.html?view=gamestats
-#   variants:  &fixture=unauth   &fixture=coldboot
+#   variants:  &fixture=unauth   &fixture=coldboot   &fixture=dossier (Command's Dossier world)
+#              &fixture=sitrep (Sitrep's night, §8c; add &needs=0 for the calm morning)
+#              &fixture=orders (B5's 14 Orders, Hold ▾, Activity's hour; P3-O)
+#              &fixture=armada (B4's 412 replicants, ⌘1–⌘3, 1,248 structs; &groups=0 none; P3-A)
+#              &fixture=cluster (B9; &stance=me) · &fixture=guild (B11, B14; &requests=2, &hostile=1; P4-G)
+#              &fixture=power (B8 Power / B10 Replicate, §8's one story; &view=appliance&kind=power|replicate; P4-P)
+#              &fixture=decks (B13's My decks and codes; &as=orrin; &deck=1 adds them over another world; P6-D)
+#              &fixture=war (B6 War: Targets, Raid Tickets, Raids, Posture, Lists; &live=1|3; P5-W, _fixtures_war.js)
 #
 # Test hooks exposed on window:
 #   __HARNESS_CALLS__      — every core.invoke {cmd, args}, in order
@@ -1821,6 +1828,1160 @@ cat > "$FIX" <<'EOF'
   // Tests mutate this so a page's cadence re-pull returns the same data a
   // synthetic push delivered — in the real app pull and push read one Rust
   // cache and cannot disagree, so the harness must not either.
+  /* ── The Armada's world (`?fixture=armada`, P3-A) ─────────────────────────
+   * B4 / DESIGN §8c at 07:13 (block 2,591,340): Vesk 1-195 and 412 replicants
+   * (Productive 236 · Raider 142 · Decoy 34; B4:1's twelve named rows first,
+   * Idle 7, Wren-40 offline), four behaviours (Night Raider copied from Raider,
+   * quota 10%, nobody on it), groups ⌘1 Raiders · ⌘2 Miners · ⌘3 Decoys seeded
+   * into this browser (`&groups=0` leaves none), and the armada-wide struct
+   * table (1,248 rows; Oriel-88's Starfighter HP 1 of 3 and Vesk's Command Ship
+   * HP 4 of 6 lead by HP share). It stands in for P3-R's two commands until they
+   * land: `mcp_behaviour_preview` (armada.rs's shape: string rows, no Net, `gaps`;
+   * H.net = {label, from, to, falls} adds a Net as a later build may) and
+   * `mcp_armada_structs` (armada.rs's shape: sort `hp_share` | `-hp_share` | `id`,
+   * filter words or {q, owner, ambit, state}, page, page_size; rows carry the
+   * `per_shot` P3-A asks for). Writes change the next read:
+   * `mcp_config_set {domain:'profile'}` (assign, weight) and `mcp_struct_act`
+   * (guard, deactivate, activate). Tests reach it through window.__HARNESS_ARMADA__.
+   * It runs the Dossier block (variant → 'dossier') and overlays its own entries
+   * once this file has finished (a microtask), so that block is untouched. */
+  if (variant === 'armada') (function () {
+    variant = 'dossier';
+    var A = '\u00a0→\u00a0';
+    var H = window.__HARNESS_ARMADA__ = { block: 2591340, assigned: {}, weights: {}, previews: [], sets: [], acts: [], structCalls: [],
+      state: {}, protects: {}, last: {}, net: null };
+    var NAMED = [
+      ['1-4127', 'Brask-14', 'productive', { charge: 5, doing: 'Harvest · signing', planet: '2-5517' }],
+      ['1-4219', 'Tollan-3', 'raider', { doing: 'idle', planet: '2-5520', fleet: '9-4219' }],
+      ['1-4390', 'Oriel-88', 'raider', { doing: 'Patrol · 2-5307 · 06:40', planet: '2-5602', fleet: '9-4390' }],
+      ['1-4266', 'Tamsin-30', 'productive', { doing: 'Build', warn: 'Extractor not sent 07:12', planet: '2-5544' }],
+      ['1-4281', 'Kade-17', 'raider', { doing: 'idle', planet: '2-5611', fleet: '9-4281' }],
+      ['1-4251', 'Marek-9', 'raider', { doing: 'Patrol · PDC 06:31' }],
+      ['1-4337', 'Ivo-61', 'productive', { doing: 'Harvest · mine' }],
+      ['1-4290', 'Quill-5', 'bait', { doing: 'Defend · ready' }],
+      ['1-4310', 'Sorrel-12', 'productive', { doing: 'Harvest · refine' }],
+      ['1-4318', 'Dace-7', 'raider', { doing: 'at home' }],
+      ['1-4325', 'Pim-33', 'bait', { doing: 'Defend · ready' }],
+      ['1-4302', 'Wren-40', 'productive', { doing: 'idle · North Ring dark', offline: true }],
+    ];
+    var SYL = ['Ash', 'Bel', 'Cor', 'Dun', 'Eid', 'Fen', 'Gal', 'Hob', 'Isk', 'Jor', 'Kel', 'Lum', 'Mor', 'Nix', 'Orn', 'Pell', 'Quor', 'Rhe', 'Sal', 'Tor', 'Ulm', 'Vey', 'Wex', 'Yar'];
+    var REPS = NAMED.map(function (x, i) { return { id: x[0], name: x[1], role: x[2], idx: i + 1, o: x[3] }; });
+    var want = { productive: 231, raider: 137, bait: 32 }, n = 0;
+    ['productive', 'raider', 'bait'].forEach(function (role) {
+      for (var k = 0; k < want[role]; k++) {
+        n++;
+        var doing = role === 'productive' ? (k % 2 ? 'Harvest · refine' : 'Harvest · mine') : role === 'raider' ? 'at home' : 'Defend · ready';
+        REPS.push({ id: '1-' + (5000 + n), name: SYL[n % SYL.length] + '-' + (n + 12), role: role, idx: 12 + n, o: { doing: doing } });
+      }
+    });
+    [40, 120, 260, 330].forEach(function (i) { REPS[i].o.doing = 'idle'; });   // Idle 7 (B4:1): Tollan-3, Kade-17, Wren-40 and four more
+    var BY = {};
+    REPS.forEach(function (r) { BY[r.id] = r; });
+    var NAME = { '1-195': 'Vesk', '1-4414': 'Hale-21' };
+    REPS.forEach(function (r) { NAME[r.id] = r.name; });
+    function roster() {
+      var rows = [{ index: null, name: 'Vesk', role: 'primary', player_id: '1-195', charge: 8, alpha_ualpha: 40230000000, ore: 1240, planet_id: '2-4410', fleet_id: '9-195',
+        load: 16900000, capacity: 18400000, structs_load: 0, fetched_at_ms: Date.now(), err: null, pfp_attrs: '{"head":12,"neck":2,"body":7,"arms":3,"background":3}' }];
+      REPS.forEach(function (r) {
+        var row = { index: r.idx, name: r.name, role: r.role, player_id: r.id, charge: r.o.charge != null ? r.o.charge : 9, alpha_ualpha: 18000000, ore: 212,
+          planet_id: r.o.planet || '2-' + r.id.slice(2), fleet_id: r.o.fleet || '9-' + r.id.slice(2), load: r.o.offline ? 2600000 : 2000000, capacity: 2500000,
+          structs_load: 0, fetched_at_ms: Date.now(), err: null, pfp_attrs: '{"head":22,"neck":4,"body":9,"arms":6,"background":4}', doing: r.o.doing };
+        if (r.o.warn) row.doing_warn = r.o.warn;
+        if (Object.prototype.hasOwnProperty.call(H.assigned, r.id) && H.assigned[r.id]) row.profile = H.assigned[r.id];
+        rows.push(row);
+      });
+      return { refreshed_at_ms: Date.now(), rows: rows };
+    }
+    var PROFILES = [
+      { id: 'productive', label: 'Productive — runs the mine → refine → sweep flywheel', builtin: true, replication_weight: 55,
+        capabilities: { raids: false, refines: true, sweeps_alpha: true, auto_defends: true },
+        loadout: [{ target: 'planet', ambit: 'land', type_name: 'Ore Extractor', want: 1 }, { target: 'planet', ambit: 'land', type_name: 'Ore Refinery', want: 1 }] },
+      { id: 'raider', label: 'Raider — expendable offensive arm', builtin: true, replication_weight: 25,
+        capabilities: { raids: true, refines: true, sweeps_alpha: true, auto_defends: true },
+        loadout: [{ target: 'fleet', ambit: 'space', type_name: 'Starfighter', want: 2 }, { target: 'fleet', ambit: 'space', type_name: 'Frigate', want: 1 }] },
+      { id: 'bait', label: 'Bait — mines and holds ore as a lure', builtin: true, replication_weight: 10,
+        capabilities: { raids: false, refines: false, sweeps_alpha: true, auto_defends: true },
+        loadout: [{ target: 'planet', ambit: 'land', type_name: 'Planetary Defense Cannon', want: 1 }] },
+      { id: 'night-raider', label: 'Night Raider', builtin: false, replication_weight: 10, copied_from: 'raider', runs: 'Raid · Patrol 22:00–06:00 · Defend always',
+        capabilities: { raids: true, refines: true, sweeps_alpha: true, auto_defends: true },
+        loadout: [{ target: 'fleet', ambit: 'space', type_name: 'Starfighter', want: 2 }, { target: 'fleet', ambit: 'space', type_name: 'Frigate', want: 1 }] },
+    ];
+    function profiles() {
+      var assigned = {};
+      Object.keys(H.assigned).forEach(function (k) { if (H.assigned[k]) assigned[H.assigned[k]] = (assigned[H.assigned[k]] || 0) + 1; });
+      return { profiles: PROFILES.map(function (p) { return Object.assign({}, p, { replication_weight: H.weights[p.id] != null ? H.weights[p.id] : p.replication_weight }); }), assigned: assigned };
+    }
+    // ── the struct table: 1,248 rows, B4:5's first fifteen in its order ──
+    function S(id, type, owner, ambit, hp, max, ps, extra) {
+      var r = { id: id, type: type, slot: null, owner: owner, owner_name: NAME[owner] || owner, ambit: ambit, hp: hp, hp_max: max, state: 'online', charge: 5, per_shot: ps };
+      for (var k in (extra || {})) r[k] = extra[k];
+      r.planet = r.planet || (BY[owner] && BY[owner].o.planet) || (owner === '1-195' ? '2-4410' : '2-' + owner.slice(2));
+      r.location = ps ? 'fleet' : 'planet';
+      delete r.fleet;
+      return r;
+    }
+    var ALL = [
+      S('5-43903', 'Starfighter', '1-4390', 'space', 1, 3, 3, { slot: 0, planet: '2-5602', fleet: '9-4390' }),
+      S('5-9021', 'Command Ship', '1-195', 'space', 4, 6, 3, { planet: '2-4410', fleet: '9-195' }),
+      S('5-9040', 'Starfighter', '1-195', 'space', 3, 3, 3, { slot: 0, planet: '2-4410', fleet: '9-195' }),
+      S('5-9044', 'Frigate', '1-195', 'space', 3, 3, 5, { slot: 1, planet: '2-4410', fleet: '9-195' }),
+      S('5-40211', 'Starfighter', '1-4219', 'space', 3, 3, 3, { slot: 0 }),
+      S('5-40212', 'Starfighter', '1-4219', 'space', 3, 3, 3, { slot: 1 }),
+      S('5-40213', 'Starfighter', '1-4219', 'space', 3, 3, 3, { slot: 2 }),
+      S('5-43904', 'Frigate', '1-4390', 'space', 3, 3, 5, { slot: 1, planet: '2-5602', fleet: '9-4390' }),
+      S('5-9033', 'Ore Extractor', '1-195', 'land', 6, 6, null, { slot: 0, planet: '2-4410', fleet: null }),
+      S('5-9034', 'Ore Refinery', '1-195', 'land', 6, 6, null, { slot: 1, planet: '2-4410', fleet: null }),
+      S('5-40210', 'Command Ship', '1-4219', 'space', 6, 6, 3),
+      S('5-42811', 'Starfighter', '1-4281', 'space', 3, 3, 3, { slot: 0 }),
+      S('5-42812', 'Starfighter', '1-4281', 'space', 3, 3, 3, { slot: 1 }),
+      S('5-42810', 'Command Ship', '1-4281', 'space', 6, 6, 3),
+      S('5-44141', 'Ore Extractor', '1-4414', 'land', 6, 6, null, { slot: 0, planet: '2-4414', fleet: null }),
+      S('5-43900', 'Command Ship', '1-4390', 'space', 6, 6, 3, { planet: '2-5602', fleet: '9-4390' }),
+    ];
+    // Vesk's other seven (B4:3 "All 12 structs"), then three a replicant until 1,248.
+    [['5-9041', 'Starfighter', 'space', 3, 3], ['5-9042', 'Starfighter', 'space', 3, 3], ['5-9045', 'Frigate', 'space', 3, 5], ['5-9046', 'Frigate', 'space', 3, 5],
+     ['5-9050', 'Planetary Defense Cannon', 'land', 6, null], ['5-9051', 'Orbital Shield Generator', 'air', 6, null], ['5-9052', 'Jamming Satellite', 'air', 6, null]].forEach(function (x, i) {
+      ALL.push(S(x[0], x[1], '1-195', x[2], x[3], x[3], x[4], { slot: i + 2, planet: '2-4410', fleet: x[4] ? '9-195' : null }));
+    });
+    var seq = 60000;
+    for (var i = 0; ALL.length < 1248; i++) {
+      var r = REPS[i % REPS.length];
+      if (r.id === '1-4390' || r.id === '1-4219' || r.id === '1-4281') continue;
+      var kit = r.role === 'raider' ? [['Command Ship', 'space', 6, 3], ['Starfighter', 'space', 3, 3], ['Starfighter', 'space', 3, 3]]
+        : r.role === 'bait' ? [['Command Ship', 'space', 6, 3], ['Planetary Defense Cannon', 'land', 6, null], ['Ore Extractor', 'land', 6, null]]
+          : [['Command Ship', 'space', 6, 3], ['Ore Extractor', 'land', 6, null], ['Ore Refinery', 'land', 6, null]];
+      var k = kit[Math.floor(i / REPS.length) % 3];
+      seq++;
+      ALL.push(S('5-' + seq, k[0], r.id, k[1], k[2], k[2], k[3], { slot: Math.floor(i / REPS.length) }));
+    }
+    function live(row) {
+      var x = Object.assign({}, row);
+      if (H.state[x.id]) x.state = H.state[x.id];
+      return x;
+    }
+    function hay(r) { return [r.type, r.id, r.owner_name, r.owner, r.ambit, r.planet, r.fleet].join(' ').toLowerCase(); }
+    function armadaStructs(a) {
+      a = a || {};
+      H.structCalls.push(JSON.parse(JSON.stringify(a)));
+      var list = ALL.map(live);
+      var flt = a.filter && typeof a.filter === 'object' ? a.filter : { q: a.filter };
+      if (flt.owner) list = list.filter(function (r) { return r.owner === flt.owner || r.owner_name.toLowerCase() === String(flt.owner).toLowerCase(); });
+      if (flt.ambit) list = list.filter(function (r) { return r.ambit === flt.ambit; });
+      if (flt.state) list = list.filter(function (r) { return r.state === flt.state; });
+      var f = String(flt.q || '').toLowerCase().split(/\s+/).filter(Boolean);
+      if (f.length) list = list.filter(function (r) { var h = hay(r); return f.every(function (w) { return h.indexOf(w) >= 0; }); });
+      var desc = /^-/.test(String(a.sort || '')), sk = String(a.sort || 'hp_share').replace(/^-/, '');
+      var key = sk === 'id' ? function (r) { return Number(r.id.split('-')[1]); } : function (r) { return r.hp / r.hp_max; };
+      list = list.map(function (r, i) { return { r: r, i: i, k: key(r) }; })
+        .sort(function (x, y) { return (desc ? y.k - x.k : x.k - y.k) || x.i - y.i; }).map(function (x) { return x.r; });
+      var size = Math.min(500, Number(a.page_size) || 100), page = Number(a.page) || 0;
+      var pages = Math.max(1, Math.ceil(list.length / size));
+      return { rows: list.slice(page * size, page * size + size), total: list.length, page: page, page_size: size, pages: pages, sort: (desc ? '-' : '') + sk, at_block: H.block };
+    }
+    // ── The Set behaviour Effect, as armada.rs answers: string rows from the roster's
+    // capabilities, the day's signed acts and Replicate's quota; ore, losses, Net,
+    // Power and hours only in `gaps` (P3R_REPORT). H.net adds a Net (a later build).
+    function behaviourPreview(a) {
+      a = a || {};
+      H.previews.push(JSON.parse(JSON.stringify(a)));
+      var ids = a.ids || [];
+      var P = {};
+      PROFILES.forEach(function (p) { P[p.id] = p; });
+      var to = P[a.behaviour];
+      if (!to) return Promise.reject('no behaviour \'' + a.behaviour + '\'');
+      var cur = function (id) { return H.assigned[id] || (BY[id] ? BY[id].role : ''); };
+      var moving = ids.filter(function (id) { return BY[id]; });
+      if (!moving.length) return Promise.reject('no replicants match');
+      var short = function (id) { return id === 'bait' ? 'Bait' : (P[id] ? P[id].label.split(' — ')[0] : id); };
+      var before = {}, after = {};
+      REPS.forEach(function (r) {
+        var b = cur(r.id), x = moving.indexOf(r.id) >= 0 ? a.behaviour : b;
+        before[b] = (before[b] || 0) + 1; after[x] = (after[x] || 0) + 1;
+      });
+      var moved = Object.keys(Object.assign({}, before, after)).sort().filter(function (k) { return (before[k] || 0) !== (after[k] || 0); })
+        .map(function (k) { return short(k) + ' ' + (before[k] || 0) + ' → ' + (after[k] || 0); });
+      var raids = function (id) { return !!(P[id] && P[id].capabilities.raids); };
+      var rb = REPS.filter(function (r) { return raids(cur(r.id)); }).length;
+      var ra = REPS.filter(function (r) { return raids(moving.indexOf(r.id) >= 0 ? a.behaviour : cur(r.id)); }).length;
+      var freed = moving.filter(function (id) { return raids(cur(id)) && !raids(a.behaviour); }).length;
+      var effect = [
+        { label: 'Behaviours', value: moved.length ? moved.join(' · ') : 'unchanged' },
+        { label: 'Raids', value: '~15 → ' + (rb ? '~' + Math.round(15 * ra / rb) : '0') + ' a hour · raiders ' + rb + ' → ' + ra },
+        { label: 'Charged acts freed', value: freed ? '~' + Math.round(freed * 25 / 142) + ' in 24 h · Raid ~' + Math.round(freed * 25 / 142) : 'none' },
+        { label: 'Replicate', value: 'next +1 · Night Raider → Decoy' },
+      ];
+      var out = { effect: effect, players: moving.length, to: { id: to.id, name: short(to.id) }, window_h: 24,
+        gaps: ['Expected ore (…)', 'Expected losses (…)', 'Net by 06:00 (…)', 'Power knock-on (…)', 'Hours (…)', 'Births waiting (…)'] };
+      if (H.net) out.net = H.net;
+      return out;
+    }
+    // ── Oriel-88's fleet for Guard (B4:5g) ──
+    function snapOf(t) {
+      if (t !== '9-4390' && t !== '2-5602') return null;
+      var mk = function (row, cmd) {
+        var x = live(row);
+        return { id: x.id, type_name: x.type, category: 'fleet', ambit: x.ambit, slot: x.slot, health: x.hp, max_health: x.hp_max, destroyed: false,
+          online: x.state === 'online', side: 'defender', owner: '1-4390', is_command: !!cmd, protects: H.protects[x.id] || null };
+      };
+      var by = {};
+      ALL.forEach(function (r) { by[r.id] = r; });
+      return { planet_id: '2-5602', owner: '1-4390', owner_name: 'Oriel-88', planetary_shield: 25, raid_status: 'none', fleets: ['9-4390'],
+        slots: { space: 4, air: 4, land: 4, water: 4 }, stored_ore: 212, struct_types: {},
+        structs: [mk(by['5-43900'], true), mk(by['5-43903']), mk(by['5-43904'])] };
+    }
+    var NEED = { defend: 1, defense_clear: 1, activate: 2, deactivate: 0 };
+    var WORD = { defend: 'guard', defense_clear: 'clear guard', activate: 'activate', deactivate: 'deactivate' };
+    // Groups ⌘1–⌘3 (B4:1), seeded once into this browser.
+    if (!/[?&]groups=0\b/.test(qs)) {
+      try {
+        var key = 'structs.armada.groups.1-195';
+        if (window.localStorage && !window.localStorage.getItem(key)) {
+          var of = function (role) { return REPS.filter(function (r) { return r.role === role; }).map(function (r) { return r.id; }); };
+          window.localStorage.setItem(key, JSON.stringify({ v: 1, groups: { 1: { name: 'Raiders', ids: of('raider') }, 2: { name: 'Miners', ids: of('productive') }, 3: { name: 'Decoys', ids: of('bait') } } }));
+        }
+      } catch (e) { /* no storage here */ }
+    }
+    Promise.resolve().then(function () {
+      var F = window.__HARNESS_FIXTURES__;
+      var baseState = F.mcp_raid_state, baseRefs = F.matrix_refs, baseSet = F.mcp_config_set;
+      var set = function (k, v) { Object.defineProperty(F, k, { configurable: true, enumerable: true, writable: true, value: v }); };
+      set('mcp_roster', function () { return roster(); });
+      set('mcp_profiles_get', function () { return profiles(); });
+      set('mcp_config_set', function (a) {
+        var d = a && a.domain, p = (a && a.payload) || {};
+        if (d !== 'profile') return typeof baseSet === 'function' ? baseSet(a) : { ok: true };
+        H.sets.push(JSON.parse(JSON.stringify(p)));
+        if (p.action === 'assign') { H.assigned[p.player] = p.id || null; return { ok: true, summary: (NAME[p.player] || p.player) + ' → profile \'' + p.id + '\'' }; }
+        if (p.action === 'weight') { H.weights[p.id] = Number(p.weight); return { ok: true, summary: 'snapshot \'' + p.id + '\' → replication weight ' + p.weight }; }
+        return { ok: true, summary: 'profile ' + p.action };
+      });
+      set('mcp_behaviour_preview', behaviourPreview);
+      set('mcp_armada_structs', armadaStructs);
+      set('mcp_raid_state', function (x) {
+        var t = (x && (x.planetId || x.fleetId)) || '';
+        var s = snapOf(t);
+        if (s) return { snapshot: s, catalog: [] };
+        return typeof baseState === 'function' ? baseState(x) : baseState;
+      });
+      set('matrix_refs', function (x) {
+        var base = typeof baseRefs === 'function' ? baseRefs(x) : baseRefs;
+        var have = {};
+        var refs = ((base && base.refs) || []).filter(function (r) { if (r) have[r.id] = true; return !!r; });
+        ((x && x.ids) || []).forEach(function (id) {
+          if (have[id]) return;
+          var s = ALL.filter(function (q) { return q.id === id; })[0];
+          if (s) {
+            var l = live(s);
+            refs.push({ id: id, kind: 'struct', title: s.type, type_name: s.type, ambit: s.ambit, planet_id: s.planet, location: s.location, owner: s.owner,
+              owner_ref: { id: s.owner, name: NAME[s.owner] || s.owner }, health: s.hp, built: true, online: l.state === 'online', destroyed: false, rows: [], actions: [] });
+            return;
+          }
+          var p = BY[id];
+          if (p) refs.push({ id: id, kind: 'player', icon: 'icon-member', title: p.name, subtitle: '[OH] PID #' + id, pfp_attrs: null, charge: 9,
+            planet_id: p.o.planet || '2-' + id.slice(2), fleet_id: p.o.fleet || '9-' + id.slice(2), rows: [], actions: [] });
+        });
+        return { refs: refs };
+      });
+      set('mcp_ticket_preview', function (x) {
+        var act = String(x && x.act || ''), y = (x && x.args) || {}, owner = String(y.player || '1-195');
+        var blocks = H.block - (H.last[owner] != null ? H.last[owner] : H.block - 8);
+        var need = NEED[act] || 0;
+        var out = { effect: [], signs: [{ msg: WORD[act] || act, count: 1 }], built_at_block: H.block, exec_block: H.block + 1 };
+        if (need) out.charge = { owner: NAME[owner] || owner, owner_id: owner, from: Math.min(blocks, 5), to: 0, need: need, has: blocks, full_at_block: H.block + 7 };
+        return out;
+      });
+      set('mcp_struct_act', function (x) {
+        var act = String(x && x.action || ''), y = (x && x.args) || {}, who = String(x && x.player || '1-195');
+        H.acts.push(JSON.parse(JSON.stringify(x)));
+        if (act === 'defend') H.protects[y.defender_id] = y.protected_id;
+        if (act === 'defense_clear') H.protects[y.defender_id] = null;
+        if (act === 'deactivate') H.state[y.struct_id] = 'offline';   // the chain's word: no online bit
+        if (act === 'activate') delete H.state[y.struct_id];
+        if (NEED[act]) H.last[who] = H.block + 1;
+        return 'submitted — tx HARNESS' + H.acts.length + ' · block ' + (H.block + 1);
+      });
+      if (!F.mcp_feed_lines) set('mcp_feed_lines', function () { return { lines: [] }; });
+    });
+  })();
+  /* ── The Ticket's world (`?fixture=ticket`, P2-T) ─────────────────────────
+   * The Dossier's world (below) plus the writes and the clock B1:4–5d need:
+   * `mcp_ticket_preview` (P2-R's contract, faked until it lands), a
+   * `mcp_struct_act` that changes what the next read sees, and the feed line a
+   * charge race names. Tests drive it through window.__HARNESS_TICKET__:
+   *   block     the chain's height (emit a GRASS block frame to tell the page)
+   *   last      player id → the block its battery was last emptied
+   *   offline   struct id → true: the next read finds it offline (B1:5a)
+   *   race      true: the next Guard is refused, charge already used (B1:5c)
+   *   feed      the lines mcp_feed_lines answers (the race's cause line)
+   *   trouble   true: Activate's Effect adds an amber row (a plain plan)
+   * It runs the Dossier block (variant → 'dossier'), then overlays its own
+   * entries once this file has finished (a microtask), so that block is
+   * untouched. */
+  if (variant === 'ticket') (function () {
+    variant = 'dossier';
+    var H = window.__HARNESS_TICKET__ = { block: 2591340, last: { '1-195': 2591332 }, offline: {}, protects: {}, race: false, raced: false, feed: [], trouble: false, signed: 0 };
+    var NEED = { guard: 1, clear_guard: 1, activate: 2, deactivate: 0, defend: 1, defense_clear: 1 };
+    var WORD = { defend: 'guard', defense_clear: 'clear guard', activate: 'activate', deactivate: 'deactivate' };
+    var TYPED = { '5-9021': 'Command Ship 5-9021', '5-9040': 'Starfighter 5-9040', '5-9044': 'Frigate 5-9044' };
+    var LEVELS = [0, 1, 2, 3, 5, 8];
+    function level(c) { for (var i = 0; i < LEVELS.length; i++) if (c <= LEVELS[i]) return i; return 5; }
+    function live(snap) {
+      if (!snap) return snap;
+      var s = JSON.parse(JSON.stringify(snap));
+      (s.structs || []).forEach(function (x) {
+        if (H.offline[x.id]) x.online = false;
+        if (Object.prototype.hasOwnProperty.call(H.protects, x.id)) x.protects = H.protects[x.id];
+      });
+      return s;
+    }
+    Promise.resolve().then(function () {
+      var F = window.__HARNESS_FIXTURES__;
+      var baseState = F.mcp_raid_state, baseRefs = F.matrix_refs;
+      var set = function (k, v) { Object.defineProperty(F, k, { configurable: true, enumerable: true, writable: true, value: v }); };
+      set('mcp_raid_state', function (a) {
+        var r = typeof baseState === 'function' ? baseState(a) : baseState;
+        return r && r.snapshot ? { snapshot: live(r.snapshot), catalog: r.catalog || [] } : r;
+      });
+      set('matrix_refs', function (a) {
+        var r = typeof baseRefs === 'function' ? baseRefs(a) : baseRefs;
+        (r && r.refs || []).forEach(function (x) { if (x && x.kind === 'struct' && H.offline[x.id]) x.online = false; else if (x && x.kind === 'struct') x.online = true; });
+        return r;
+      });
+      /* P2-R's shape (src-tauri/src/mcp/ticket.rs): act is the struct_act action, args its
+       * snake_case args; Effect restates Guarded / By and adds each status change. */
+      set('mcp_ticket_preview', function (a) {
+        var act = String(a && a.act || ''), x = (a && a.args) || {}, owner = String(x.player || '1-195');
+        var blocks = H.block - (H.last[owner] != null ? H.last[owner] : H.block - 8);
+        var need = NEED[act] || 0;
+        var effect = [];
+        if (act === 'defend') effect.push({ label: 'Guarded', value: TYPED[x.protected_id] || x.protected_id }, { label: 'By', value: TYPED[x.defender_id] || x.defender_id });
+        if (act === 'defense_clear') effect.push({ label: 'Guard', value: (TYPED[x.defender_id] || x.defender_id) + ' stands down' });
+        if (act === 'activate') effect.push({ label: TYPED[x.struct_id] || x.struct_id, value: 'offline → online' });
+        if (act === 'activate' && H.trouble) effect.push({ label: 'Your power', value: '85% → 91%', warn: true });
+        var signs = x.activate ? [{ msg: 'activate', count: 1 }, { msg: 'guard', count: 1 }] : [{ msg: WORD[act] || act, count: 1 }];
+        var out = { effect: effect, signs: signs, built_at_block: H.block, exec_block: H.block + 1 };
+        if (need) out.charge = { owner: 'Vesk', owner_id: owner, from: Math.min(blocks, 5), to: 0, need: need, has: blocks, full_at_block: H.block + 10 };
+        return out;
+      });
+      set('mcp_struct_act', function (a) {
+        var act = String(a && a.action || ''), x = (a && a.args) || {}, who = String(a && a.player || '1-195');
+        if (H.race && !H.raced && act === 'defend') {
+          H.raced = true;
+          H.last[who] = H.block;
+          return Promise.reject('Error: tx failed: charge already used this block (code 2021)');
+        }
+        if (act === 'defend') H.protects[x.defender_id] = x.protected_id;
+        if (act === 'defense_clear') H.protects[x.defender_id] = null;
+        if (act === 'activate') delete H.offline[x.struct_id];
+        if (act === 'deactivate') H.offline[x.struct_id] = true;
+        if (NEED[act]) H.last[who] = H.block;
+        H.signed++;
+        return 'submitted — tx HARNESS' + H.signed + ' · block ' + H.block;
+      });
+      set('mcp_feed_lines', function () { return { lines: H.feed.slice() }; });
+    });
+  })();
+  /* ── The Dossier's world (`?fixture=dossier`) ─────────────────────────────
+   * DESIGN §8's fixtures, one object per kind, so each of the 13 Dossiers
+   * reads what its readers really answer with: Vesk 1-195 (the primary, an
+   * officer of Orbital Hydro 0-1) on Planet 2-4410, Kestrin 1-2207 of Rekt
+   * Gang, North Ring 4-7, Reactor 3-14, Vantage's provider 10-11, Agreement
+   * 11-82, the finished raid on 2-4410 and a replicant, Brask-14 1-4127.
+   * 1-666 and 0-66 are HOSTILE: a name, a guild name and a portrait written to
+   * break out of text, so the escaping is exercised end to end. Only this
+   * variant sees them; every other harness keeps its fixtures. */
+  if (variant === 'dossier') (function () {
+    var EVIL = '<img src=x onerror="window.__PWN__=1">\'"';
+    var EVIL_G = '"><script>window.__PWN__=2</script>\'';
+    var EVIL_PFP = '{"head":"../../x\\"><img src=x onerror=window.__PWN__=3>","body":1}';
+    var now = Date.now();
+    var PEOPLE = {
+      '1-195': { name: 'Vesk', guild: '0-1', planet: '2-4410', fleet: '9-195', pfp: '{"head":12,"neck":2,"body":7,"arms":3,"background":3}', ore: '1240', alpha: '40230000000', cap: '18400000', load: '16900000', charge: 8 },
+      '1-2207': { name: 'Kestrin', guild: '0-12', planet: '2-8812', fleet: '9-2207', pfp: '{"head":40,"neck":3,"body":30,"arms":20,"background":2}', ore: '310', alpha: '0', cap: '9000000', load: '8000000', charge: 9 },
+      '1-311': { name: 'Orrin', guild: '0-1', planet: '2-311', fleet: '9-311', pfp: '{"head":5,"neck":1,"body":4,"arms":2,"background":1}', ore: '20', alpha: '0', cap: '2000000', load: '1500000', charge: 6 },
+      '1-666': { name: EVIL, guild: '0-66', planet: '2-666', fleet: '9-666', pfp: EVIL_PFP, ore: '5', alpha: '0', cap: '0', load: '0', charge: 1 },
+      '1-4127': { name: 'Brask-14', guild: '0-1', planet: '2-4127', fleet: '9-4127', pfp: '{"head":22,"neck":4,"body":9,"arms":6,"background":4}', ore: '84', alpha: '0', cap: '2500000', load: '2000000', charge: 5 },
+      '1-3300': { name: 'Vantage', guild: '0-12', planet: '2-3300', fleet: '9-3300', pfp: null, ore: '0', alpha: '0', cap: '0', load: '0', charge: 8 },
+    };
+    var GUILDS_D = {
+      '0-1': { name: 'Orbital Hydro', tag: 'OH', owner: '1-195', members: 40, capacity: 80000000 },
+      '0-12': { name: 'Rekt Gang', tag: 'RKT', owner: '1-2207', members: 12, capacity: 30000000 },
+      '0-66': { name: EVIL_G, tag: 'X"<', owner: '1-666', members: 1, capacity: 0 },
+    };
+    function S(id, type, ambit, cat, slot, hp, max, extra) {
+      var s = { id: id, type_name: type, category: cat, ambit: ambit, slot: slot, health: hp, max_health: max, destroyed: false, online: true, side: 'defender' };
+      for (var k in (extra || {})) s[k] = extra[k];
+      return s;
+    }
+    var SNAP = {
+      '2-4410': { planet_id: '2-4410', owner: '1-195', owner_name: 'Vesk', owner_pfp: PEOPLE['1-195'].pfp, planetary_shield: 25, block_start_raid: null,
+        raid_status: 'attackerRetreated', raiding_fleet: null, raider_id: null, raider_name: null, fleets: ['9-195'], slots: { space: 4, air: 4, land: 4, water: 4 }, stored_ore: 1240, struct_types: {},
+        structs: [S('5-9021', 'Command Ship', 'space', 'fleet', null, 4, 6, { is_command: true }), S('5-9040', 'Starfighter', 'space', 'fleet', 0, 3, 3),
+          S('5-9044', 'Frigate', 'space', 'fleet', 1, 3, 3), S('5-9033', 'Ore Extractor', 'land', 'planet', 0, 6, 6), S('5-9034', 'Ore Refinery', 'land', 'planet', 1, 6, 6)] },
+      '2-8812': { planet_id: '2-8812', owner: '1-2207', owner_name: 'Kestrin', planetary_shield: 37, raid_status: 'none', fleets: ['9-2207'], slots: { space: 4, air: 4, land: 4, water: 4 }, stored_ore: 310, struct_types: {},
+        structs: [S('5-3185', 'Command Ship', 'space', 'fleet', null, 6, 6, { is_command: true }), S('5-3190', 'Starfighter', 'space', 'fleet', 0, 3, 3),
+          S('5-3191', 'Starfighter', 'space', 'fleet', 2, 1, 3), S('5-3180', 'Ore Extractor', 'land', 'planet', 0, 6, 6)] },
+      '2-666': { planet_id: '2-666', owner: '1-666', owner_name: EVIL, planetary_shield: 5, raid_status: 'none', fleets: [], slots: { space: 4, air: 4, land: 4, water: 4 }, stored_ore: 5, struct_types: {},
+        structs: [S('5-6660', 'Ore Extractor', 'land', 'planet', 0, 6, 6)] },
+    };
+    SNAP['9-2207'] = SNAP['2-8812'];
+    SNAP['9-195'] = SNAP['2-4410'];
+    function playerRef(id) {
+      var p = PEOPLE[id];
+      if (!p) return null;
+      return { id: id, kind: 'player', icon: 'icon-member', title: p.name, subtitle: '[' + GUILDS_D[p.guild].tag + '] PID #' + id, pfp_attrs: p.pfp, charge: p.charge,
+        planet_id: p.planet, fleet_id: p.fleet, rows: [{ label: 'Alpha', value: '—' }], actions: [] };
+    }
+    function owner(id) { var p = PEOPLE[id]; return { id: id, name: p ? p.name : null, tag: p ? GUILDS_D[p.guild].tag : null, pfp_attrs: p ? p.pfp : null }; }
+    var REFS = {
+      '2-4410': { id: '2-4410', kind: 'planet', title: 'Planet 2-4410', owner: owner('1-195'), shield: 25, ore_text: '1,240', structs_text: '5 / 16', raided: false, planet_id: '2-4410', rows: [], actions: [] },
+      '2-8812': { id: '2-8812', kind: 'planet', title: 'Planet 2-8812', owner: owner('1-2207'), shield: 37, ore_text: '310', structs_text: '4 / 16', raided: false, planet_id: '2-8812', rows: [], actions: [] },
+      '2-666': { id: '2-666', kind: 'planet', title: 'Planet 2-666', owner: owner('1-666'), shield: 5, ore_text: '5', structs_text: '1 / 16', raided: false, planet_id: '2-666', rows: [], actions: [] },
+      '9-195': { id: '9-195', kind: 'fleet', title: 'Fleet 9-195', owner: owner('1-195'), away: false, location: '2-4410', structs_text: '3 / 16', fleet_id: '9-195', rows: [], actions: [] },
+      '9-2207': { id: '9-2207', kind: 'fleet', title: 'Fleet 9-2207', owner: owner('1-2207'), away: false, location: '2-8812', structs_text: '3 / 16', fleet_id: '9-2207', rows: [], actions: [] },
+      '4-7': { id: '4-7', kind: 'substation', title: 'Substation 4-7', capacity_mw: 40000000, load_mw: 36000000, connections: 24, rows: [], actions: [] },
+      '10-11': { id: '10-11', kind: 'provider', title: 'Provider 10-11', owner: owner('1-3300'), policy: 'openMarket', rows: [], actions: [],
+        provider: { rate_amount: 2, rate_denom: 'ualpha', denom_label: 'alpha', capacity_min: 1000000, capacity_max: 20000000, capacity_min_text: '1 kW', capacity_max_text: '20 kW', duration_min: 100, duration_max: 10000, duration_min_text: '10m', duration_max_text: '16h' } },
+    };
+    Object.keys(GUILDS_D).forEach(function (g) {
+      var G = GUILDS_D[g];
+      REFS[g] = { id: g, kind: 'guild', title: G.name, tag: G.tag, logo: null, owner: owner(G.owner), stats: { members_text: String(G.members), alpha_text: '1.2Kg' }, rows: [], actions: [] };
+    });
+    [['5-9021', '2-4410', '1-195'], ['5-9040', '2-4410', '1-195'], ['5-9044', '2-4410', '1-195'], ['5-9033', '2-4410', '1-195'], ['5-9034', '2-4410', '1-195'],
+     ['5-3185', '2-8812', '1-2207'], ['5-3190', '2-8812', '1-2207']].forEach(function (x) {
+      var s = SNAP[x[1]].structs.filter(function (q) { return q.id === x[0]; })[0];
+      REFS[x[0]] = { id: x[0], kind: 'struct', title: s.type_name, type_name: s.type_name, ambit: s.ambit, planet_id: x[1], owner: x[2], owner_ref: owner(x[2]),
+        health: s.health, built: true, online: s.online, destroyed: false, work_text: s.type_name === 'Ore Extractor' ? 'Mining' : 'Idle', rows: [], actions: [] };
+    });
+    Object.keys(PEOPLE).forEach(function (id) { REFS[id] = playerRef(id); });
+    var RAIDS = [
+      { planet_id: '2-4410', fleet_id: '9-2207', status: 'attackerRetreated', updated_ms: now - 4 * 3600e3, seized_ore: 0, defender: 'Vesk', attacker: 'Kestrin', our_side: 'defender', live: false, stale: false },
+      { planet_id: '2-8812', fleet_id: '9-195', status: 'shieldsVulnerable', updated_ms: now - 60e3, seized_ore: 0, defender: 'Kestrin', attacker: 'Vesk', our_side: 'attacker', live: true, stale: false,
+        shield: { planetary_shield: 37, block_start_raid: 2591340, defenses_secure: false } },
+    ];
+    // Defined over F (some of its entries are getters, which assign cannot replace).
+    var D = {
+      get mcp_roster() {
+        function r(p, id, role, idx) { var x = PEOPLE[id]; return { index: idx, name: x.name, role: role, player_id: id, charge: x.charge, alpha_ualpha: Number(x.alpha), ore: Number(x.ore),
+          planet_ore: 40, mine_eta_s: role === 'primary' ? null : 120, refine_eta_s: null, planet_id: x.planet, fleet_id: x.fleet, guild_id: x.guild, structs_load: 0,
+          load: Number(x.load), capacity: Number(x.cap), fetched_at_ms: Date.now(), err: null, pfp_attrs: x.pfp }; }
+        return { refreshed_at_ms: Date.now(), rows: [r(0, '1-195', 'primary', null), r(1, '1-4127', 'productive', 1)] };
+      },
+      matrix_refs: function (a) { return { refs: ((a && a.ids) || []).map(function (id) { return REFS[id]; }).filter(Boolean) }; },
+      mcp_player_profile: function (a) {
+        var id = String((a && a.player) || ''), p = PEOPLE[id];
+        if (!p) return { player_id: id, entity: {}, guild: null };
+        var G = GUILDS_D[p.guild];
+        return { player_id: id, entity: { Player: { name: p.name, guildId: p.guild, planetId: p.planet, fleetId: p.fleet, pfpClientRenderAttributes: p.pfp },
+          gridAttributes: { ore: p.ore, load: p.load, structsLoad: p.load, capacity: p.cap, connectionCapacity: '2500000', lastAction: '2591330' },
+          playerInventory: { rocks: { amount: p.alpha, denom: 'ualpha' } } },
+          guild: { guild_id: p.guild, name: G.name, tag: G.tag }, ore_stats: null, planets_completed: { count: 3 }, raids_launched: { count: 4 }, infusions: [], allocations: [] };
+      },
+      terminal_scout: function (a) {
+        var t = String((a && a.target) || '');
+        var snap = SNAP[t];
+        if (!snap) return Promise.reject('nothing to scout there');
+        var hulls = snap.structs.map(function (s) { return { id: s.id, type: s.type_name, ambit: s.ambit, health: s.health, max_health: s.max_health, online: s.online, is_command: !!s.is_command,
+          reaches: s.type_name === 'Starfighter' || s.type_name === 'Frigate' || s.is_command ? ['space'] : [] }; });
+        return { target: t, planet_id: snap.planet_id, owner: snap.owner, owner_name: snap.owner_name, shield: snap.planetary_shield, stored_ore: snap.stored_ore,
+          defender: { side: 'defender', count: hulls.length, reaches: ['space'], occupies: ['space', 'land'], free: ['air', 'water'], hulls: hulls, command: hulls[0] },
+          attacker: { side: 'attacker', count: 0, reaches: [], occupies: [], free: [], hulls: [], command: null } };
+      },
+      mcp_raid_state: function (a) {
+        var t = (a && (a.planetId || a.fleetId)) || '';
+        return SNAP[t] ? { snapshot: SNAP[t], catalog: [] } : { snapshot: null, reason: 'no state for ' + t };
+      },
+      mcp_raids: { live: 1, ours: 2, finished: 1, unidentified: 0, height: 2591340, raids: RAIDS },
+      mcp_raid_log: function (a) {
+        var p = String((a && a.planetId) || '');
+        if (p !== '2-4410') return { planet_id: p, rows: [] };
+        return { planet_id: p, rows: [
+          { time: '03:14', date: '2026-12-02', category: 'raid_status', kind: 'raid', detail: 'Raid 2-4410 · attacker left · 0 ore taken', block: 2589300 },
+          { time: '03:12', date: '2026-12-02', category: 'raid_struct_attack', kind: 'combat', detail: 'Kestrin\'s Battleship destroyed', block: 2589280 },
+          { time: '03:10', date: '2026-12-02', category: 'fleet_move', kind: 'movement', detail: 'Fleet 9-2207 arrived', block: 2589260 },
+        ] };
+      },
+      terminal_guild_membership: function (a) {
+        var g = String((a && a.guildId) || '0-1');
+        var ours = g === '0-1';
+        return { guild_id: g, owner: GUILDS_D[g] ? GUILDS_D[g].owner : '1-1', policy: { label: 'application' },
+          me: { player_id: '1-195', guild_id: '0-1', member: ours, owner: ours, rank: ours ? 3 : null, can_invite: ours, can_answer: ours, can_kick: ours, can_set_rank: ours },
+          power: null, requests: ours ? [{ player_id: '1-3402', name: 'Saltglass', pfp: '{"head":30,"neck":5,"body":12,"arms":8,"background":5}', guild_id: '', rank: '101', draw_mw: 1400000, quiet_blocks: 10,
+            join_type: 'request', proposer: '1-3402', substation_id: '', since: new Date(now - 15 * 60e3).toISOString() }] : [], invites: [], history: [], history_error: null };
+      },
+      terminal_guild_members: function (a) {
+        var g = String((a && a.guildId) || '0-1');
+        var ids = Object.keys(PEOPLE).filter(function (id) { return PEOPLE[id].guild === g; });
+        return { guild_id: g, height: 2591340, count: ids.length, dated: ids.length, members: ids.map(function (id, i) {
+          return { player_id: id, name: PEOPLE[id].name, tag: GUILDS_D[g].tag, pfp: PEOPLE[id].pfp, last_action_block: 2591340 - i * 400, quiet_blocks: i * 400 }; }) };
+      },
+      mcp_game_stats_snapshot: Object.assign({}, F.mcp_game_stats_snapshot, {
+        guilds: Object.keys(GUILDS_D).map(function (g) { return { guild_id: g, name: GUILDS_D[g].name, tag: GUILDS_D[g].tag, logo: null, members: GUILDS_D[g].members, alpha: '1200000000', planets_complete: 14 }; }),
+        guild_energy: Object.keys(GUILDS_D).map(function (g) { return { guild_id: g, name: GUILDS_D[g].name, structs_draw: 60000000, alloc_load: 70000000, capacity: GUILDS_D[g].capacity }; }),
+      }),
+      terminal_substations: { ok: true, owner: '1-195', guild_id: '0-1', substations: [
+        { id: '4-7', owner: '0-1', guild_owned: true, closing: false, connection_count: 24, capacity_mw: 40000000, load_mw: 36000000, usable_mw: 36000000,
+          share_mw: 1500000, uncapped_share_mw: 1500000, connection_max_mw: 2500000, capped: false, can_update: true, standing: 'guild' },
+        { id: '4-9', owner: '0-1', guild_owned: true, closing: false, connection_count: 12, capacity_mw: 40000000, load_mw: 30000000, usable_mw: 36000000,
+          share_mw: 2500000, uncapped_share_mw: 3000000, connection_max_mw: 2500000, capped: true, can_update: true, standing: 'guild' },
+      ] },
+      mcp_infusions: Object.assign({}, F.mcp_infusions, {
+        reactors: [{ id: '3-14', validator: 'structsvaloper1oh', guild_id: '0-1', is_our_guild: true, commission: 0.04, moniker: 'orbital-hydro', jailed: false,
+          status: 'BOND_STATUS_BONDED', stake_commission: 0.1, our_fuel_ualpha: 5000000000, infusers: 9 }],
+        infusions: [{ key: '3-14|vesk', destination_type: 'reactor', destination_id: '3-14', destination_label: '3-14 · orbital-hydro', guild_id: '0-1', player_id: '1-195', player_name: 'Vesk',
+          fuel_ualpha: 5000000000, power_mw: 5000000000, capacity_mw: 4800000000, commission: 0.04, dead: false, reversible: true, destroyed: false }],
+        pending: [],
+      }),
+      terminal_providers: { ok: true, owner: '1-195', height: 2591340, providers: [
+        { id: '10-20', owner: '1-195', guild_owned: false, substation_id: '4-9', substation_closing: false, rate: { denom: 'ualpha', amount: '1' }, access: 'guildMarket',
+          capacity_min: 1000000, capacity_max: 8000000, duration_min: 100, duration_max: 1000, earnings: [{ denom: 'ualpha', amount: '600000000' }], collateral: [],
+          agreements: [{ id: '11-90', owner: '1-311', capacity_mw: 1000000, start_block: 2591000, end_block: 2591600, blocks_left: 260 }], sold_mw: 1000000, income_per_block: 1 },
+      ] },
+      terminal_agreements: { player: '1-195', height: 2591340, bought: [
+        { id: '11-82', provider_id: '10-11', allocation_id: '6-9', owner: '1-195', counterparty: '1-3300', capacity: 1000000, rate_amount: 2, denom_label: 'alpha',
+          start_block: 2591000, end_block: 2591600, blocks_remaining: 260, active: true, per_block: 2 }], sold: [] },
+      mcp_config_bundle: Object.assign({}, F.mcp_config_bundle, { loops: {
+        raid: { enabled: true, autonomy: 'auto', max_per_hour: 6, posture: 'opportunist' },
+        defend: { enabled: false, max_per_hour: 18 },
+        harvest: { enabled: true },
+      } }),
+      mcp_board_feed: [
+        { ts_ms: now - 4 * 3600e3, severity: 'important', source: 'auto_response', message: 'Kestrin raided 2-4410 · Command Ship 6 → 4 · 0 ore taken' },
+        { ts_ms: now - 20 * 60e3, severity: 'info', source: 'auto_raid', message: 'raid on 2-8812 sent · Vesk' },
+        { ts_ms: now - 10 * 60e3, severity: 'info', source: 'auto_harvest', message: 'started 1 mine cycle on 2-44100' },
+      ],
+      matrix_object_room: function (a) {
+        var o = String((a && a.objectId) || '');
+        return o === '2-4410' ? { connected: true, alias: '#planet-2-4410:h', room_id: '!planet-2-4410:h', joined: true, guild_id: '0-1', can_create: false }
+          : { connected: true, alias: null, room_id: null, joined: false, guild_id: '0-1', can_create: true };
+      },
+      matrix_rooms: function (a) {
+        return { guild_id: (a && a.guildId) || '0-1', rooms: [{ room_id: '!planet-2-4410:h', name: 'Planet 2-4410', joined: true, members: 4, unread: 1, mention: false }] };
+      },
+      terminal_tearsheet: function (a) {
+        var id = String((a && a.id) || '');
+        if (id.indexOf('0-') === 0) return { kind: 'guild', id: id, height: 2591340, board: null, members_in_snapshot: 3, guild: {}, power: {}, planets: { count: 14 } };
+        return { kind: 'player', id: id, height: 2591340, identity: {}, standing: {}, ranks: { alpha: { rank: 12, value: 1 }, ore: null, structs_load: { rank: 40, value: 1 } },
+          ore: { mined: '1200' }, planets: { count: 3 }, raids: { launched: 4, won: 3 }, ledger: {}, activity: { attacks_made: 21, attacks_taken: 9, raids_as_raider: 4, raids_as_target: 2, series: [] } };
+      },
+    };
+    Object.keys(D).forEach(function (k) { delete F[k]; Object.defineProperty(F, k, Object.assign(Object.getOwnPropertyDescriptor(D, k), { configurable: true, enumerable: true })); });
+  })();
+  /* ── Sitrep's night (`?fixture=sitrep`, P2-S) ─────────────────────────────
+   * DESIGN §8c's timeline as FeedLines (mcp_feed_lines), §3a's four Needs-you
+   * rows (mcp_needs_you) and the left-at mark (mcp_feed_mark_seen), on the one
+   * clock: now 07:13 (block 2,591,340), you left 22:40. The frame's clock is
+   * pinned (StructsClock) so every surface prints the boards' times. Struct ids
+   * stand bare in the words; the refs say what they are (§2e).
+   *   &needs=0   the calm morning at 2,591,353 (B2:6, K0 part 23): Needs you 0,
+   *              cleared Guard 344 · Approve 345 · Infuse 348 · Feed 352, Next,
+   *              and every cleared line ending in its resolution.
+   * Self-contained: only this variant sees it. */
+  if (variant === 'sitrep') (function () {
+    var calm = /[?&]needs=0\b/.test(qs);
+    function at(h, m, back) { var d = new Date(); d.setHours(h, m, 0, 0); if (back) d.setDate(d.getDate() - 1); return d.getTime(); }
+    var NOW = calm ? at(7, 14) + 20e3 : at(7, 13) + 40e3;
+    window.StructsClock = { now: function () { return NOW; } };
+    var LEFT = at(22, 40, true);
+    var VESK = '1-195';
+    var CS = { kind: 'struct', id: '5-9021', type: 'Command Ship', owner: VESK, owner_name: 'Vesk', location: '2-4410' };
+    var SF = { kind: 'struct', id: '5-9040', type: 'Starfighter', slot: 0, owner: VESK, owner_name: 'Vesk', location: '2-4410' };
+    var BS = { kind: 'struct', id: '5-3187', type: 'Battleship', slot: 1, owner: '1-2207', owner_name: 'Kestrin', location: '9-2207' };
+    var KES = { kind: 'player', id: '1-2207', label: 'Kestrin' };
+    var P = function (id, label) { return { kind: 'player', id: id, label: label }; };
+    var L = function (id, h, m, o) { return Object.assign({ id: id, t_ms: at(h, m, h >= 22), severity: 'info' }, o); };
+    var room = function (id) { return { label: 'Room', kind: 'room', id: id }; };
+    var undo = function (act, args) { return { label: 'Undo', act: act, args: args }; };
+    var LINES = [
+      // The six Since you left (§8c Values), the raid folded and pinned.
+      L('raid-2-4410-0310', 3, 14, { span: { from_ms: at(3, 10), to_ms: at(3, 14) }, actor: 'THEM', subject: KES, refs: [{ kind: 'planet', id: '2-4410' }, CS],
+        words: 'Kestrin raided 2-4410 · 5-9021 · HP 6 → 4 · 0 ore taken', door: { label: 'Map', kind: 'map', id: '2-4410' }, pinned: true, severity: 'important',
+        lines: [
+          L('raid-0314', 3, 14, { actor: 'REGISTRY', subject: { kind: 'raid', id: '2-4410' }, refs: [BS], words: 'Raid 2-4410 · attacker left · 0 ore taken · shields up · 5-3187 destroyed' }),
+          L('raid-0312', 3, 12, { actor: 'ORDER', order: 'Response', refs: [SF, BS], words: '· 5-9040 destroyed 5-3187' }),
+          L('raid-0310b', 3, 10, { t_ms: at(3, 10) + 6e3, actor: 'ORDER', order: 'Response', words: 'skipped · charge Vesk 1 · a shot needs 3' }),
+          L('raid-0310a', 3, 10, { actor: 'THEM', refs: [BS, CS], words: '5-3187 hit 5-9021 · HP 6 → 4 · countered · Battleship HP 3 → 1' }),
+        ] }),
+      L('join-1-3402', 6, 58, { actor: 'GUILD', subject: P('1-3402', 'Saltglass'), words: 'Saltglass · 1-3402 asked to join' + (calm ? ' · approved 07:14' : ''), severity: 'notice' }),
+      L('dark-4-7', 6, 40, { t_ms: at(6, 40) + 2e3, actor: 'REGISTRY', subject: { kind: 'substation', id: '4-7', label: 'North Ring' }, refs: [P('1-208', 'Fenwick'), P('1-311', 'Orrin')],
+        words: 'North Ring · 4-7 share 1.5 kW · Fenwick, Orrin + 4 replicants offline' + (calm ? ' · fed 07:14' : ''), severity: calm ? 'notice' : 'important' }),
+      L('replicate-blocked', 6, 40, { actor: 'ORDER', order: 'Replicate', words: '· blocked by power · North Ring' + (calm ? ' · running 07:14' : ''), severity: calm ? 'notice' : 'important' }),
+      L('agent-patrol', 6, 22, { actor: 'AGENT', subject: { kind: 'order', id: 'Patrol', label: 'Patrol' }, words: 'set Order Patrol · Rekt Gang · ⌘1 Raiders · 10 raids/h · local',
+        inverse: undo('order_restore', { order: 'patrol' }), severity: 'notice' }),
+      L('agent-rival', 3, 15, { actor: 'AGENT', subject: KES, words: 'set Kestrin · 1-2207 to Rival · local', inverse: undo('standing_restore', { player: '1-2207' }), severity: 'notice' }),
+      // The rest of the night: the Stream.
+      L('build-refused', 7, 12, { t_ms: at(7, 12) + 9e3, actor: 'ORDER', order: 'Build', words: '· Extractor on Tamsin-30 not sent · Tamsin-30 charge 0 of 5 · retries at block 2,591,352',
+        door: { label: 'Log', kind: 'log', id: 'Build' }, severity: 'important' }),
+      L('build-refinery', 7, 12, { actor: 'ORDER', order: 'Build', words: '· began Refinery on 2-5544 for Tamsin-30' }),
+      L('harvest-refine', 7, 10, { actor: 'ORDER', order: 'Harvest', refs: [P('1-4127', 'Brask-14')], words: '· Brask-14 refined ore on 2-5517' }),
+      L('kmp-reserve', 6, 55, { actor: 'ORDER', order: 'Keep me powered', words: '· reserved 1.5 kW for 3 builds' }),
+      L('agent-budget', 6, 52, { actor: 'AGENT', subject: { kind: 'order', id: 'Response', label: 'Response' }, words: 'raised Order Response budget 8 → 12 shots/h · local', inverse: undo('order_restore', { order: 'response' }) }),
+      L('build-extractor', 6, 50, { actor: 'ORDER', order: 'Build', words: '· built Extractor' }),
+      L('ping-orrin', 6, 46, { actor: 'GUILD', subject: P('1-311', 'Orrin'), words: 'Orrin · 1-311 pinged Need power', door: room('0-1') }),
+      L('agent-queue', 6, 45, { actor: 'AGENT', words: 'queued Replicate +2 · Night Raider · 41 under (queue 3) · local', inverse: undo('replicate_dequeue', { count: 2 }) }),
+      L('ping-fenwick', 6, 44, { actor: 'GUILD', subject: P('1-208', 'Fenwick'), words: 'Fenwick · 1-208 pinged Need power', door: room('0-1') }),
+      L('patrol-pdc', 6, 31, { actor: 'ORDER', order: 'Patrol', refs: [P('1-4251', 'Marek-9')], words: '· Marek-9 destroyed a Rekt Gang replicant\'s PDC' }),
+      L('agent-ping', 6, 30, { actor: 'AGENT', words: 'posted PING Raid warning in Orbital Hydro · 0 α', door: room('0-1'), inverse: { label: 'Undo (Remove for everyone)', act: 'ping_remove', args: {} } }),
+      L('cluster-mine', 6, 28, { actor: 'ORDER', order: 'Cluster work', refs: [P('1-874', 'Ilse')], words: '· finished mine on 2-6120 for Ilse · 1-874' }),
+      L('harvest-mine', 6, 12, { actor: 'ORDER', order: 'Harvest', words: '· began mine · 2-5517' }),
+      L('you-bounty', 6, 10, { actor: 'YOU', words: 'sent bounty to Quell, Ilse, Pike' }),
+      L('quell-refine', 6, 5, { actor: 'REGISTRY', subject: P('1-529', 'Quell'), words: 'Quell · 1-529 finished your refine' }),
+      L('fenwick-room', 6, 2, { actor: 'GUILD', subject: P('1-208', 'Fenwick'), words: 'Fenwick in Planet 2-4410: "saw Rekt Gang leave"', door: room('2-4410') }),
+      L('sweep', 5, 48, { actor: 'ORDER', order: 'Sweep', words: '· sent 30 α to Vesk' }),
+      L('infuse', 5, 10, { actor: 'ORDER', order: 'Infuse', words: '· 1.6 α' }),
+      L('dc-sensor', 4, 12, { actor: 'ORDER', order: 'Damage control', words: '· sensor feed silent 90 s · reconnected' }),
+      L('dc-signer', 4, 2, { actor: 'ORDER', order: 'Damage control', words: '· restarted signer link' }),
+      L('dc-relay', 2, 30, { actor: 'ORDER', order: 'Damage control', words: '· relay 2 stalled · reads moved to relay 1' }),
+    ];
+    var NEEDS = calm ? { count: 0, rows: [],
+      cleared: [{ label: 'Guard', block: 344 }, { label: 'Approve', block: 345 }, { label: 'Infuse', block: 348 }, { label: 'Feed', block: 352 }],
+      next: [
+        { key: 'raid-2-8812', subject: { kind: 'planet', id: '2-8812', label: 'Halcyon' }, title: 'Halcyon · 2-8812', reason: 'Net ~2,220 α · top of Targets',
+          plan: { label: 'Raid 2-8812', act: 'raid', args: { planet_id: '2-8812' }, key: 'open' } },
+        { key: 'bounty', subject: { kind: 'player', id: '1-529', label: 'Quell' }, title: 'Bounty · Quell, Ilse, Pike', reason: 'owed 42 α · since 06:10',
+          plan: { label: 'Send 42 α · Quell, Ilse, Pike', act: 'send', args: { to: ['1-529', '1-874', '1-902'], amount_ualpha: 42000000 }, key: 'open' } },
+      ] } : { count: 4, rows: [
+      // The shapes needs_you.rs writes (P2-R): the title and reason name the
+      // structs as `Type id`, the label carries its battery; `refs` (the guard)
+      // lets the UI name 5-9040 by type (§2e).
+      { key: 'unguarded:5-9021', section: 'war', subject: { kind: 'struct', id: '5-9021', label: 'Command Ship · 5-9021', type: 'Command Ship', owner: VESK, location: '2-4410' }, refs: [SF],
+        title: 'Command Ship · 5-9021', reason: 'unguarded · HP 4 of 6 · Kestrin can hit 2-4410 · Starfighter 5-9040 ready',
+        plan: { label: 'Guard 5-9021 with 5-9040 · charge Vesk 5 → 0', act: 'defend', args: { player: VESK, defender_id: '5-9040', protected_id: '5-9021' }, key: 'enter', charge: { owner: 'Vesk', from: 5, to: 0 } } },
+      { key: 'power-1-195', section: 'power', subject: { kind: 'player', id: VESK, label: 'Vesk' }, title: 'Power · Vesk · 1-195', reason: 'Power used 92% · 1.5 kW free',
+        plan: { label: 'Infuse 1.5 α → +1.4 kW', act: 'infuse', args: { player: VESK, amount_ualpha: 1500000 }, key: 'cmd-enter' } },
+      { key: 'join-1-3402', section: 'guild', subject: { kind: 'player', id: '1-3402', label: 'Saltglass', pfp: '{"head":30,"neck":5,"body":12,"arms":8,"background":5}' },
+        title: 'Saltglass · 1-3402', reason: 'asks to join · North Ring 6 dark · 06:58',
+        plan: { label: 'Approve · Dockside', act: 'approve', args: { guild_id: '0-1', player_id: '1-3402', substation_id: '4-9' }, key: 'open' } },
+      { key: 'feed-4-7', section: 'guild', subject: { kind: 'substation', id: '4-7', label: 'North Ring' }, title: 'North Ring · 4-7',
+        reason: 'share 1.5 kW · Fenwick, Orrin + 4 replicants dark · pinged 06:46',
+        plan: { label: 'Feed North Ring +90.6 kW · 8 kW Dockside · 86 α from you', act: 'feed', args: { substation_id: '4-7' }, key: 'cmd-enter' } },
+    ] };
+    function touches(l, id) {
+      if (!l) return false;
+      if (l.subject && String(l.subject.id) === id) return true;
+      if ((l.refs || []).some(function (r) { return String(r.id) === id; })) return true;
+      if (l.door && String(l.door.id) === id) return true;
+      return (l.lines || []).some(function (c) { return touches(c, id); });
+    }
+    var S = {
+      mcp_roster: { refreshed_at_ms: NOW, rows: [
+        // Power used 92% at now; 81% once Infuse (348) and Feed (352) landed (§3a one story).
+        { index: null, name: 'Vesk', role: 'primary', player_id: VESK, charge: 5, planet_id: '2-4410', fleet_id: '9-195', guild_id: '0-1', load: 16900000, capacity: calm ? 20800000 : 18400000 },
+        { index: 1, name: 'Brask-14', role: 'productive', player_id: '1-4127', charge: 5, planet_id: '2-5517', fleet_id: '9-4127', guild_id: '0-1', load: 2000000, capacity: 2500000 },
+      ] },
+      mcp_feed_lines: function (a) {
+        a = a || {};
+        var out = LINES.slice();
+        var sid = a.subject && a.subject.id != null ? String(a.subject.id) : null;
+        if (sid) out = out.filter(function (l) { return touches(l, sid); });
+        if (a.actor) out = out.filter(function (l) { return l.actor === a.actor; });
+        if (a.since_ms != null) out = out.filter(function (l) { return (l.span ? l.span.to_ms : l.t_ms) >= a.since_ms; });
+        if (a.until_ms != null) out = out.filter(function (l) { return l.t_ms <= a.until_ms; });
+        out.sort(function (x, y) { return (y.span ? y.span.to_ms : y.t_ms) - (x.span ? x.span.to_ms : x.t_ms); });
+        if (a.limit) out = out.slice(0, a.limit);
+        return JSON.parse(JSON.stringify({ lines: out, left_at_ms: LEFT }));
+      },
+      mcp_feed_mark_seen: function (a) { return { left_at_ms: (a && a.at_ms) || LEFT }; },
+      mcp_feed_open: function (a) {
+        var l = LINES.filter(function (x) { return x.id === (a && a.id); })[0];
+        if (!l) return Promise.reject('no feed line ' + (a && a.id));
+        l.pinned = false;
+        return JSON.parse(JSON.stringify(l));
+      },
+      // Planet 2-4410 and its structs, for the Dossier the selected row opens (B2:1).
+      mcp_raid_state: function (a) {
+        var t = (a && (a.planetId || a.fleetId)) || '';
+        if (t !== '2-4410' && t !== '9-195') return { snapshot: null, reason: 'no state for ' + t };
+        function st(id, type, ambit, cat, slot, hp, max, x) { return Object.assign({ id: id, type_name: type, category: cat, ambit: ambit, slot: slot, health: hp, max_health: max, destroyed: false, online: true, side: 'defender', owner: VESK }, x || {}); }
+        return { snapshot: { planet_id: '2-4410', owner: VESK, owner_name: 'Vesk', planetary_shield: 25, raid_status: 'attackerRetreated', fleets: ['9-195'], slots: { space: 4, air: 4, land: 4, water: 4 }, stored_ore: 1240, struct_types: {},
+          structs: [st('5-9021', 'Command Ship', 'space', 'fleet', null, 4, 6, { is_command: true }), st('5-9040', 'Starfighter', 'space', 'fleet', 0, 3, 3), st('5-9044', 'Frigate', 'space', 'fleet', 1, 3, 3),
+            st('5-9033', 'Ore Extractor', 'land', 'planet', 0, 6, 6), st('5-9034', 'Ore Refinery', 'land', 'planet', 1, 6, 6)] }, catalog: [] };
+      },
+      matrix_refs: function (a) {
+        var own = { id: VESK, name: 'Vesk', tag: 'OH', pfp_attrs: null };
+        var R = {
+          '5-9021': { id: '5-9021', kind: 'struct', title: 'Command Ship', type_name: 'Command Ship', ambit: 'space', planet_id: '2-4410', owner: VESK, owner_ref: own, health: 4, built: true, online: true, destroyed: false, work_text: 'Idle', rows: [], actions: [] },
+          '5-9040': { id: '5-9040', kind: 'struct', title: 'Starfighter', type_name: 'Starfighter', ambit: 'space', planet_id: '2-4410', owner: VESK, owner_ref: own, health: 3, built: true, online: true, destroyed: false, work_text: 'Idle', rows: [], actions: [] },
+          '2-4410': { id: '2-4410', kind: 'planet', title: 'Planet 2-4410', owner: own, shield: 25, ore_text: '1,240', structs_text: '5 / 16', raided: false, planet_id: '2-4410', rows: [], actions: [] },
+        };
+        return { refs: ((a && a.ids) || []).map(function (id) { return R[id]; }).filter(Boolean) };
+      },
+      mcp_needs_you: function () { return JSON.parse(JSON.stringify(NEEDS)); },
+    };
+    // Tests reach the world through these (they change it, then emit the events).
+    window.__HARNESS_SITREP__ = { LINES: LINES, NEEDS: NEEDS, NOW: NOW, LEFT: LEFT, at: at };
+    // Defined over F (mcp_roster there is a getter, which assignment cannot replace).
+    Object.keys(S).forEach(function (k) { delete F[k]; Object.defineProperty(F, k, { value: S[k], writable: true, configurable: true, enumerable: true }); });
+  })();
+  /* ── Orders (`?fixture=orders`, P3-O) ─────────────────────────────────────
+   * B5 / DESIGN §8c at 07:13 (block 2,591,340), in the shapes P3-R landed
+   * (P3R_REPORT): the 15 Orders (Combat 4 · Economy 5 · Armada 1 · Cluster 2 ·
+   * Upkeep 3; ids, groups and units as order_book.rs writes them; `on` the
+   * switch, `hold` only while held) at `13 running · 1 holding · 1 blocked by
+   * power` (Cluster sign switched off, not held), `Signing 3 queued` (one is Build's retry), the agent's
+   * acts as revisions, and Activity's hour 06:13–07:13: All 176 · You 0 ·
+   * Agent 5 · Order 166 · Guild 4 · Them 0 · Registry 1, with the yield table
+   * (K0 part 21). It stands in for P3-R's commands until they land
+   * (mcp_orders_status / _hold / _resume / _history / _revert / _redo,
+   * mcp_signer_pause): a hold, the signer and a revert change what the next
+   * read answers, and each change emits `orders-changed` with `{reason}`. The clock is pinned
+   * (StructsClock). Tests reach the world through window.__HARNESS_ORDERS__.
+   * Self-contained: only this variant sees it. */
+  if (variant === 'orders') (function () {
+    function at(h, m, s) { var d = new Date(); d.setHours(h, m, s || 0, 0); return d.getTime(); }
+    var NOW = at(7, 13, 40);
+    window.StructsClock = { now: function () { return NOW; } };
+    var VESK = '1-195', TOL = '1-3301', YDAY = at(22, 0) - 864e5;
+    function O(id, name, group, scope, x) {
+      return Object.assign({ id: id, name: name, group: group, scope: scope, state: 'running', budget: null, last_act: null,
+        set_by: { actor: 'YOU', at_ms: YDAY }, spends_charge: false, on: !(x && x.state === 'holding') }, x || {});
+    }
+    function B(used, limit, unit) { return { used: used, limit: limit, unit: unit }; }
+    var BS = { kind: 'struct', id: '5-3187', type: 'Battleship', slot: 1, owner: '1-2207', owner_name: 'Kestrin' };
+    var ROWS = [
+      O('defend', 'Defend', 'Combat', '412 replicants', { budget: B(0, 20, 'guards/h'), spends_charge: true, forecast_6h: 18,
+        last_act: { t_ms: null, words: 'guarded 5-40210 with 5-40211 · 9-4219', refs: [
+          { kind: 'struct', id: '5-40210', type: 'Command Ship', owner: TOL, owner_name: 'Tollan-3' },
+          { kind: 'struct', id: '5-40211', type: 'Starfighter', slot: 0, owner: TOL, owner_name: 'Tollan-3' }] } }),
+      O('response', 'Response', 'Combat', '2-4410 · auto', { autonomy: 'auto', budget: B(0, 12, 'shots/h'), spends_charge: true, forecast_6h: 12,
+        last_act: { t_ms: at(3, 12), words: 'destroyed 5-3187', refs: [BS] } }),
+      O('raid', 'Raid · Opportunist', 'Combat', '⌘1 Raiders · auto', { autonomy: 'auto', budget: B(0, 6, 'raids/h'), spends_charge: true, forecast_6h: 4 }),
+      O('patrol', 'Patrol · Rekt Gang', 'Combat', '⌘1 Raiders', { budget: B(2, 10, 'raids/h'), spends_charge: true, forecast_6h: 6,
+        last_act: { t_ms: at(6, 40), words: 'raid' }, set_by: { actor: 'AGENT', at_ms: at(6, 22) } }),
+      O('harvest', 'Harvest', 'Economy', '⌘2 Miners', { budget: B(120, 400, 'acts/h'), last_act: { t_ms: at(7, 10), words: 'refined' } }),
+      O('build', 'Build', 'Economy', '', { budget: B(38, 60, 'acts/h'), spends_charge: true, forecast_6h: 90, last_act: { t_ms: at(7, 12), words: 'not sent', warn: true } }),
+      O('infuse', 'Infuse', 'Economy', 'Vesk', { budget: B(0, 4, 'infusions/h'), last_act: { t_ms: at(5, 10), words: 'infused 1.6 α' } }),
+      O('sweep', 'Sweep', 'Economy', 'all 412 → Vesk', { budget: B(0, 120, 'sends/h'), last_act: { t_ms: at(5, 48), words: 'sent 30 α' } }),
+      O('keep_powered', 'Keep me powered', 'Economy', '', { budget: B(0, 2, 'rents/h'), last_act: { t_ms: at(6, 55), words: 'reserved 1.5 kW · 3 builds' } }),
+      O('replicate', 'Replicate', 'Armada', 'North Ring', { state: 'blocked', blocked_by: 'power', last_act: { t_ms: null, words: 'since 06:40 · queue 3' } }),
+      O('cluster_work', 'Cluster work', 'Cluster', 'Orbital Hydro', { budget: B(7, 20, 'proofs/h'), last_act: { t_ms: at(6, 28), words: 'finished mine' } }),
+      O('cluster_sign', 'Cluster sign', 'Cluster', 'Orbital Hydro', { state: 'holding', budget: B(0, 30, 'signs/h') }),
+      O('delegation', 'Delegation', 'Upkeep', 'Vesk + 412', { budget: B(0, 12, 'grants/h'), last_act: { t_ms: at(5, 2), words: 'granted Brask-14' } }),
+      O('damage_control', 'Damage control', 'Upkeep', '', { budget: B(0, 4, 'fixes/h'), last_act: { t_ms: at(4, 12), words: '· sensor feed reconnected' } }),
+      O('rebuild_losses', 'Rebuild losses', 'Upkeep', 'Vesk + 412', { budget: B(0, 6, 'acts/h'), spends_charge: true, forecast_6h: 2, last_act: { t_ms: at(3, 14), words: 'rebuilt PDC on Vant-21' } }),
+    ];
+    var W = window.__HARNESS_ORDERS__ = {
+      NOW: NOW, at: at, rows: ROWS, removed: {}, prev: {},
+      signing: { paused: false, queue: [{ order: 'build', kind: 'retry' }, { order: null }, { order: null }] },
+      revs: [], lines: [], calls: [],
+    };
+    function row(id) { return ROWS.filter(function (r) { return r.id === id; })[0] || null; }
+    function live() { return ROWS.filter(function (r) { return !W.removed[r.id]; }); }
+    function status() {
+      var c = { running: 0, holding: 0, blocked: 0 };
+      live().forEach(function (r) { c[r.state]++; });
+      return JSON.parse(JSON.stringify({
+        orders: live(), counts: c, held: live().filter(function (r) { return r.hold; }).map(function (r) { return r.id; }),
+        signing: { queued: W.signing.queue.length, gate_queued: W.signing.queue.length, paused: W.signing.paused },
+        groups: { combat: { s2: '⌘1 · 38 ready · 104 refilling' }, economy: { s2: 'Vesk · charge 5 of 5' } },
+        last_hour: { from_ms: at(6, 13), to_ms: at(7, 13), rows: [
+          { id: 'build', name: 'Build', signed: 37, refused: 1, won: { words: '1 Extractor', alpha: 600 }, cost: { tx: 38, charge: { acts: 37, each: 1 } }, yield: { per_tx: 15.8, per_input: 16.2, input_unit: 'α/charge' } },
+          { id: 'harvest', name: 'Harvest', signed: 120, refused: 0, won: { words: '1 mine · 1 refine', alpha: 410 }, cost: { tx: 120, mhs: 10.3 }, yield: { per_tx: 3.4, per_input: '~40', input_unit: 'α per MH/s·h' } },
+          { id: 'cluster_work', name: 'Cluster work', signed: 7, refused: 0, won: { words: '1 mine for Ilse', label: 'bounty', alpha: 14 }, cost: { tx: 7, mhs: 2.1 }, yield: { per_tx: 2.0, per_input: 6.7, input_unit: 'α per MH/s·h' } },
+          { id: 'patrol', name: 'Patrol', signed: 2, refused: 0, won: { words: '1 PDC', alpha: 350 }, lost: { words: '2 Starfighters', alpha: 600 }, cost: { tx: 2, charge: { acts: 2, each: 3 } }, yield: { per_tx: -125, per_input: -42, input_unit: 'α/charge' } },
+        ], total: { signed: 166, refused: 1, won_alpha: 1374, lost_alpha: 600, tx: 167, per_tx: 4.6 } },
+      }));
+    }
+    function emit(reason) { setTimeout(function () { (listeners['orders-changed'] || []).forEach(function (cb) { cb({ payload: { reason: reason || 'config' } }); }); }, 0); }
+    W.status = status; W.emit = emit; W.row = row;
+    // ── The feed: Activity's hour, newest first when read ──
+    function L(id, h, m, s, o) { return Object.assign({ id: id, t_ms: at(h, m, s), severity: 'info' }, o); }
+    var P = function (id, label) { return { kind: 'player', id: id, label: label }; };
+    var ORD = { Harvest: 120, Build: 37, 'Cluster work': 7 };
+    Object.keys(ORD).forEach(function (name) {
+      for (var i = 0; i < ORD[name]; i++) {
+        var t = at(6, 14) + Math.floor((i + 0.5) * (58 * 60e3) / ORD[name]);
+        var d = new Date(t);
+        W.lines.push(L('o-' + name + '-' + i, d.getHours(), d.getMinutes(), d.getSeconds(), { actor: 'ORDER', order: name,
+          words: name === 'Harvest' ? (i % 2 ? '· Brask-14 refined ore on 2-5517' : '· began mine · 2-5517') : name === 'Build' ? '· began Refinery on 2-5544 for Tamsin-30' : '· finished mine on 2-6120 for Ilse · 1-874' }));
+      }
+    });
+    W.lines.push(L('o-patrol-0640', 6, 40, 0, { actor: 'ORDER', order: 'Patrol', refs: [P('1-4310', 'Oriel-88')], words: '· Oriel-88 raided 2-5307 · 0 ore · 2 Starfighters lost' }));
+    W.lines.push(L('o-patrol-0631', 6, 31, 0, { actor: 'ORDER', order: 'Patrol', refs: [P('1-4251', 'Marek-9')], words: '· Marek-9 destroyed a Rekt Gang replicant\'s PDC' }));
+    W.lines.push(L('g-join', 6, 58, 0, { actor: 'GUILD', subject: P('1-3402', 'Saltglass'), words: 'Saltglass · 1-3402 asked to join', severity: 'notice' }));
+    W.lines.push(L('g-orrin', 6, 46, 0, { actor: 'GUILD', subject: P('1-311', 'Orrin'), words: 'Orrin · 1-311 pinged Need power', door: { label: 'Room', kind: 'room', id: '0-1' } }));
+    W.lines.push(L('g-fenwick', 6, 44, 0, { actor: 'GUILD', subject: P('1-208', 'Fenwick'), words: 'Fenwick · 1-208 pinged Need power', door: { label: 'Room', kind: 'room', id: '0-1' } }));
+    W.lines.push(L('g-ilse', 6, 26, 0, { actor: 'GUILD', subject: P('1-874', 'Ilse'), words: 'Ilse · 1-874 posted in Orbital Hydro', door: { label: 'Room', kind: 'room', id: '0-1' } }));
+    W.lines.push(L('r-north', 6, 40, 2, { actor: 'REGISTRY', subject: { kind: 'substation', id: '4-7', label: 'North Ring' }, refs: [P('1-208', 'Fenwick'), P('1-311', 'Orrin')],
+      words: 'North Ring · 4-7 share 1.5 kW · Fenwick, Orrin + 4 replicants offline', severity: 'important' }));
+    // The agent's five acts; four are revisions of an Order or a Behaviour.
+    function R(rev, h, m, order, words, since) {
+      var v = { rev: rev, at_ms: at(h, m), actor: 'AGENT', order: order, words: words, undo: { rev: rev }, since: since };
+      W.revs.push(v);
+      return v;
+    }
+    R(41, 6, 22, 'patrol', 'set Order Patrol · Rekt Gang · ⌘1 Raiders · 10 raids/h · local', { words: 'Net −250 α since 06:22', warn: true });
+    R(42, 6, 38, 'replicate', 'set Night Raider quota 0 → 10% · local', { words: '0 born · 0 α' });
+    R(43, 6, 45, 'replicate', 'queued Replicate +2 · Night Raider · local', { words: '0 born · 0 α' });
+    R(44, 6, 52, 'response', 'raised Order Response budget 8 → 12 shots/h · local', { words: '0 shots · 0 α' });
+    W.revs.unshift({ rev: 40, at_ms: YDAY + 1800e3, actor: 'YOU', order: 'response', words: 'set Order Response budget 6 → 8 shots/h · local', undo: { rev: 40 } });
+    W.revs.forEach(function (v) {
+      if (v.actor !== 'AGENT') return;
+      var r = row(v.order);
+      W.lines.push({ id: 'a-' + v.rev, rev: v.rev, t_ms: v.at_ms, actor: 'AGENT', words: v.words, severity: 'notice',
+        subject: v.order === 'replicate' ? { kind: 'behaviour', id: 'bh-night_raider', label: 'Night Raider' } : { kind: 'order', id: v.order, label: r ? r.name.split(' · ')[0] : v.order },
+        inverse: { label: 'Undo', act: 'orders_revert', args: { rev: v.rev } } });
+    });
+    W.lines.push(L('a-ping', 6, 30, 0, { actor: 'AGENT', words: 'posted PING Raid warning in Orbital Hydro · 0 α', door: { label: 'Room', kind: 'room', id: '0-1' },
+      inverse: { label: 'Undo (Remove for everyone)', act: 'ping_remove', args: {} } }));
+    // Before the hour: not in Activity's window.
+    W.lines.push(L('a-rival', 3, 15, 0, { actor: 'AGENT', subject: { kind: 'player', id: '1-2207', label: 'Kestrin' }, words: 'set Kestrin · 1-2207 to Rival · local' }));
+    function hhmm(ms) { var d = new Date(ms); return (d.getHours() < 10 ? '0' : '') + d.getHours() + ':' + (d.getMinutes() < 10 ? '0' : '') + d.getMinutes(); }
+    function rev(n) { return W.revs.filter(function (v) { return v.rev === Number(n); })[0] || null; }
+    function newRev(o) { var v = Object.assign({ rev: W.revs.reduce(function (m, x) { return Math.max(m, x.rev); }, 0) + 1, at_ms: NOW, actor: 'YOU' }, o); W.revs.push(v); return v; }
+    function feedRev(v) {
+      W.lines.push({ id: 'rev-' + v.rev, t_ms: v.at_ms, actor: v.actor, words: v.words, severity: 'notice', more: { rev: v.rev },
+        subject: { kind: 'order', id: v.order, label: (row(v.order) || { name: v.order }).name.split(' · ')[0] },
+        inverse: v.redo ? { label: 'Redo', act: 'orders_redo', args: { rev: v.rev } } : { label: 'Undo', act: 'orders_revert', args: { rev: v.rev } } });
+    }
+    // A revision's two directions: back (its undo) and forth (its redo).
+    function apply(v, forth) {
+      var who = { actor: 'YOU', at_ms: NOW };
+      if (v.rev === 44 || v.rev === 40) { var r = row('response'); r.budget.limit = forth ? (v.rev === 44 ? 12 : 8) : (v.rev === 44 ? 8 : 6); r.set_by = who; return 'Order Response budget ' + (forth ? (v.rev === 44 ? '8 → 12' : '6 → 8') : (v.rev === 44 ? '12 → 8' : '8 → 6')) + ' shots/h'; }
+      if (v.rev === 41) { W.removed.patrol = !forth; if (forth) row('patrol').set_by = { actor: 'AGENT', at_ms: at(6, 22) }; return forth ? 'Patrol back' : 'Patrol removed · its 2 raids stay in the record'; }
+      if (v.rev === 42) return 'Night Raider quota ' + (forth ? '0 → 10%' : '10% → 0%');
+      if (v.rev === 43) return forth ? 'Replicate +2 queued · Night Raider' : 'Replicate +2 · Night Raider dequeued';
+      return v.words;
+    }
+    var S2 = {
+      mcp_roster: { refreshed_at_ms: NOW, rows: [
+        { index: null, name: 'Vesk', role: 'primary', player_id: VESK, charge: 5, planet_id: '2-4410', fleet_id: '9-195', guild_id: '0-1', load: 16900000, capacity: 18400000 },
+      ] },
+      mcp_needs_you: { count: 0, rows: [] },
+      mcp_feed_lines: function (a) {
+        a = a || {};
+        var out = W.lines.slice();
+        var sub = a.subject && a.subject.id != null ? String(a.subject.id) : null;
+        if (sub) {
+          var r = row(sub) || ROWS.filter(function (x) { return x.name.split(' · ')[0] === sub; })[0];
+          var nm = r ? r.name.split(' · ')[0] : sub;
+          out = out.filter(function (l) { return (l.subject && String(l.subject.id) === sub) || l.order === nm || (r && l.subject && l.subject.id === r.id); });
+        }
+        if (a.actor) out = out.filter(function (l) { return l.actor === a.actor; });
+        if (a.since_ms != null) out = out.filter(function (l) { return l.t_ms >= a.since_ms; });
+        if (a.until_ms != null) out = out.filter(function (l) { return l.t_ms <= a.until_ms; });
+        out.sort(function (x, y) { return y.t_ms - x.t_ms; });
+        if (a.limit) out = out.slice(0, a.limit);
+        return JSON.parse(JSON.stringify({ lines: out }));
+      },
+      mcp_feed_mark_seen: function (a) { return { left_at_ms: (a && a.at_ms) || at(22, 40) - 864e5 }; },
+      mcp_orders_status: function () { return status(); },
+      mcp_orders_hold: function (a) {
+        var sc = a && a.scope, ids;
+        if (sc === 'stand_down') ids = live().filter(function (r) { return r.spends_charge; }).map(function (r) { return r.id; });
+        else if (sc === 'all') ids = live().map(function (r) { return r.id; });
+        else if (sc && Array.isArray(sc.ids)) ids = sc.ids.filter(function (id) { return row(id) && !W.removed[id]; });
+        else return Promise.reject('harness: mcp_orders_hold needs a scope');
+        W.calls.push({ hold: sc });
+        var hs = typeof sc === 'string' ? sc : 'ids';
+        ids.forEach(function (id) { var r = row(id); if (!(id in W.prev)) W.prev[id] = { state: r.state, on: r.on }; r.state = 'holding'; r.on = false; r.hold = { at_ms: NOW, by: 'YOU', scope: hs }; });
+        var dropped = W.signing.queue.filter(function (q) { return q.order && ids.indexOf(q.order) >= 0; });
+        W.signing.queue = W.signing.queue.filter(function (q) { return dropped.indexOf(q) < 0; });
+        W.lines.push({ id: 'you-hold-' + W.calls.length, t_ms: NOW, actor: 'YOU', severity: 'notice',
+          words: (sc === 'all' ? 'held ' : sc === 'stand_down' ? 'stood down ' : 'held ') + (ids.length === 1 && typeof sc !== 'string' ? 'Order ' + row(ids[0]).name.split(' · ')[0] : ids.length + ' Orders'),
+          inverse: { label: 'Resume ' + ids.length, act: 'orders_resume', args: { ids: ids.slice() } }, more: dropped.length ? { dropped_writes: dropped.length } : undefined });
+        emit('hold');
+        return { held: ids, dropped_writes: dropped.length, resume_n: live().filter(function (r) { return r.hold; }).length };
+      },
+      mcp_orders_resume: function (a) {
+        var ids = a && Array.isArray(a.ids) ? a.ids : Object.keys(W.prev);
+        W.calls.push({ resume: ids });
+        // Resume puts back only what a hold took: each switch as it was before it.
+        var back = ids.filter(function (id) { return row(id) && row(id).hold; });
+        back.forEach(function (id) { var r = row(id), p = W.prev[id] || { state: 'running', on: true }; r.state = p.state; r.on = p.on; delete r.hold; delete W.prev[id]; });
+        emit('resume');
+        return { resumed: back, resume_n: live().filter(function (r) { return r.hold; }).length };
+      },
+      mcp_signer_pause: function (a) { W.signing.paused = !!(a && a.paused); W.calls.push({ pause: W.signing.paused }); emit('signer'); return { paused: W.signing.paused }; },
+      mcp_orders_history: function (a) {
+        a = a || {};
+        var out = W.revs.slice().sort(function (x, y) { return y.at_ms - x.at_ms || y.rev - x.rev; });
+        if (a.order) out = out.filter(function (v) { return v.order === a.order; });
+        if (a.limit) out = out.slice(0, a.limit);
+        return JSON.parse(JSON.stringify({ revisions: out }));
+      },
+      // order_revisions.rs semantics: undo/redo name the row's own rev; an undo
+      // revision carries redo (itself); a redo revision carries undo (itself);
+      // a revision that was undone (or whose undo was redone) offers neither.
+      mcp_orders_revert: function (a) {
+        var v = rev(a && a.rev);
+        if (!v || !v.undo) return Promise.reject('harness: revision ' + (a && a.rev) + ' has no undo');
+        W.calls.push({ revert: v.rev });
+        var base = rev(v.base || v.rev);
+        var words = apply(base, false) + ' · ' + base.actor + ' ' + hhmm(base.at_ms) + ' undone';
+        delete v.undo;
+        var nv = newRev({ order: v.order, words: words, base: base.rev, redo: null });
+        nv.redo = { rev: nv.rev };
+        feedRev(nv);
+        emit('config');
+        return JSON.parse(JSON.stringify(nv));
+      },
+      mcp_orders_redo: function (a) {
+        var u = rev(a && a.rev);
+        if (!u || !u.redo) return Promise.reject('harness: revision ' + (a && a.rev) + ' has no redo');
+        W.calls.push({ redo: u.rev });
+        var base = rev(u.base);
+        var words = apply(base, true) + ' · ' + base.actor + ' ' + hhmm(base.at_ms) + ' redone';
+        delete u.redo;
+        var nv = newRev({ order: u.order, words: words, base: base.rev });
+        nv.undo = { rev: nv.rev };
+        feedRev(nv);
+        emit('config');
+        return JSON.parse(JSON.stringify(nv));
+      },
+    };
+    Object.keys(S2).forEach(function (k) { delete F[k]; Object.defineProperty(F, k, { value: S2[k], writable: true, configurable: true, enumerable: true }); });
+    // The frame's block (B5 draws 2,591,340) once the page listens.
+    setTimeout(function () { (listeners['grass-event'] || []).forEach(function (cb) { cb({ payload: { category: 'block', detail: { height: 2591340 } } }); }); }, 600);
+  })();
+  /* ── Power and Replicate (`?fixture=power`, P4-P) ─────────────────────────
+   * DESIGN §8 / §8a / §8c at 07:13 (block 2,591,340) and its one story: Vesk ·
+   * 1-195 on North Ring · 4-7 (40 kW in · 24 connections · share 1.5 kW · 6 dark),
+   * Own 16.9 + Shared 1.5 = 18.4 kW, draw 16.9 (92%), 4,820 α; Ridgeline · 10-4
+   * (1 α/kW·block) and Vantage · 10-11 (2); 412 replicants (236 · 142 · 34 · 0),
+   * queue 3, room 0, Replicate blocked by power. In the shapes P4-R is asked for
+   * (P4-R's mcp/ticket_acts.rs, auto_replicate.rs): mcp_ticket_preview for sell ·
+   * withdraw_offer · rent · infuse · feed (feed: needed / substation /
+   * from_options; plan {label, key}), mcp_ticket_sign for every act ({ok,
+   * result:{words, block}, steps} or {ok:false, refusal}; a Sell emits
+   * `ticket-progress` 1..n at 349 → 352), mcp_replicate_status. A
+   * signed act changes the next read (Infuse 348: 19.8 kW, 85%; Sell: 18.8 kW,
+   * 90%; Withdraw 353: back; Feed 352: share 2.5 kW, 20.8 kW, 81%, room 41).
+   * Tests reach the world through window.__HARNESS_POWER__:
+   *   local    true: previews answer {} (the frontend prices it)
+   *   noStatus true: no mcp_replicate_status (the Limit from room_reason)
+   *   noSign   true: no mcp_ticket_sign (the per-act commands)
+   *   fail     {act: words}: that act's sign refuses; failAt {act: n} stops after n steps
+   *   words    false: sign answers no result.words (the frontend's own words draw)
+   * Self-contained: only this variant sees it. */
+  if (variant === 'power') (function () {
+    function at(h, m, s) { var d = new Date(); d.setHours(h, m, s || 0, 0); return d.getTime(); }
+    var NOW = at(7, 13, 40);
+    window.StructsClock = { now: function () { return NOW; } };
+    var VESK = '1-195', MW = 1e6;
+    var H = window.__HARNESS_POWER__ = {
+      block: 2591340, own: 16.9, shared: 1.5, draw: 16.9, wallet: 4820, offered: 0, access: 'open', rate: 1,
+      provider: null, fed: false, darkOnly: false, local: false, noStatus: false, noSign: false, fail: {}, failAt: {},
+      signs: [], needs: { guard: true, power: true, join: true, dark: true }, replicants: 412, queue: 3, words: true,
+      lines: [],
+    };
+    function emit(name, payload) { (listeners[name] || []).forEach(function (cb) { cb({ payload: payload }); }); }
+    function L(id, h, m, o) { return Object.assign({ id: id, t_ms: at(h, m), severity: 'info' }, o); }
+    var NR = { kind: 'substation', id: '4-7', label: 'North Ring' };
+    H.lines = [
+      L('p-keep', 6, 55, { actor: 'ORDER', order: 'Keep me powered', words: 'reserved 1.5 kW for 3 builds' }),
+      L('p-dark', 6, 40, { actor: 'REGISTRY', subject: NR, refs: [{ kind: 'player', id: '1-208', label: 'Fenwick' }, { kind: 'player', id: '1-311', label: 'Orrin' }],
+        words: 'North Ring · 4-7 share 1.5 kW · Fenwick, Orrin + 4 replicants offline', severity: 'important' }),
+      L('p-infuse', 5, 10, { actor: 'ORDER', order: 'Infuse', words: 'infused 1.6 α' }),
+      L('r-agent', 6, 45, { actor: 'AGENT', subject: { kind: 'behaviour', id: 'bh-night_raider', label: 'Night Raider' }, words: 'queued Replicate +2 · Night Raider · local · 0 born · 0 α',
+        inverse: { label: 'Undo', act: 'orders_revert', args: { rev: 43 } } }),
+      L('r-blocked', 6, 40, { t_ms: at(6, 40) + 1e3, actor: 'ORDER', order: 'Replicate', words: '· blocked by power · North Ring', severity: 'important' }),
+    ];
+    function cap() { return H.own + H.shared - H.offered; }
+    function used() { return Math.round(H.draw / cap() * 100); }
+    function kw(x) { return (Math.round(x * 10) / 10).toFixed(1); }
+    function al(x) { var r = Math.round(x * 10) / 10; return r % 1 === 0 ? Math.round(r).toLocaleString('en-US') : Math.floor(r).toLocaleString('en-US') + '.' + Math.round((r % 1) * 10); }
+    function energy() {
+      return { state: used() >= 90 ? 'tight' : 'ok', player_id: VESK, address: 'structs1vesk', wallet_g: H.wallet,
+        own_mw: H.own * MW, shared_mw: H.shared * MW, rented_mw: 0, supply_mw: cap() * MW, draw_mw: H.draw * MW, headroom_mw: (cap() - H.draw) * MW,
+        reactor: { id: '3-14', commission: 0.04, ready: true }, substation: { id: '4-7', name: 'North Ring', connections: 24 },
+        rentals: [], offers: [
+          { id: '10-4', owner: 'Ridgeline', rate_ualpha_per_mw_block: 1, capacity_min: 1000000, capacity_max: 10000000, duration_min: 100, duration_max: 43932 },
+          { id: '10-11', owner: 'Vantage', rate_ualpha_per_mw_block: 2, capacity_min: 1000000, capacity_max: 10000000, duration_min: 100, duration_max: 43932 },
+        ],
+        selling: H.provider ? { provider_id: H.provider, substation_id: '4-201', offered_mw: H.offered * MW, sold_mw: 0, agreements: 0, access: H.access, rate: H.rate } : null,
+        keep: { enabled: true, target_builds: 3, reserve_grams: 5, interval_secs: 300 }, block_secs: 5.9 };
+    }
+    function needs() {
+      var rows = [];
+      if (H.needs.guard) rows.push({ key: 'unguarded:5-9021', subject: { kind: 'struct', id: '5-9021', label: 'Command Ship · 5-9021' }, title: 'Command Ship · 5-9021',
+        reason: 'unguarded · HP 4 of 6 · Kestrin can hit 2-4410 · Starfighter 5-9040 ready', plan: { label: 'Guard 5-9021 with 5-9040 · charge Vesk 5 → 0', act: 'defend', args: { player: VESK, defender_id: '5-9040', protected_id: '5-9021' }, key: 'enter' } });
+      if (H.needs.power && used() >= 90) rows.push({ key: 'power:' + VESK, subject: { kind: 'player', id: VESK, label: 'Vesk' }, title: 'Power · Vesk · 1-195',
+        reason: 'Power used ' + used() + '% · ' + kw(cap() - H.draw) + ' kW free',
+        plan: { label: 'Infuse 1.5 α → +1.4 kW', act: 'infuse', args: { address: 'structs1vesk', reactor_id: '3-14', amount_ualpha: 1500000 }, key: 'cmd-enter' } });
+      if (H.needs.join) rows.push({ key: 'join:0-1', subject: { kind: 'player', id: '1-3402', label: 'Saltglass' }, title: 'Saltglass · 1-3402', reason: 'asks to join · North Ring 6 dark · 06:58',
+        plan: { label: 'Approve · Dockside', act: 'approve', args: { guild_id: '0-1', player_ids: ['1-3402'], substation_id: '4-9' }, key: 'open' } });
+      if (H.needs.dark && !H.fed) rows.push({ key: 'dark:4-7', subject: { kind: 'substation', id: '4-7', label: 'North Ring · 4-7' }, title: 'North Ring · 4-7',
+        reason: 'share 1.5 kW · Fenwick, Orrin + 4 replicants dark · pinged 06:46',
+        plan: { label: 'Feed North Ring +90.6 kW · 8 kW Dockside · 86 α from you', act: 'feed', args: { substation_id: '4-7', need_share_mw: 1.8e6, add_mw: 8e6 }, key: 'open' } });
+      return { count: rows.length, rows: rows };
+    }
+    function sizing() {
+      var share = H.fed ? (H.darkOnly ? 1.8 : 2.5) : 1.5;
+      return { substation: { id: '4-7', name: 'North Ring', in_kw: H.fed ? (H.darkOnly ? 48 : 130.56) : 40, usable_kw: H.fed ? (H.darkOnly ? 43.2 : 117.5) : 36, connections: 24, share_kw: share, cap_kw: 2.5 },
+        dark: H.fed ? { count: 0, need_kw: 1.8, kw: 0, named: [], replicants: 0 } : { count: 6, need_kw: 1.8, kw: 8, named: ['Fenwick', 'Orrin'], replicants: 4 },
+        births: { waiting: H.fed && !H.darkOnly ? 0 : 41, room: H.fed && !H.darkOnly ? 41 : 0, min_share_kw: 1.8, player: VESK },
+        sources: [{ id: '4-9', name: 'Dockside', kind: 'substation', share_from_kw: 2.5, share_to_kw: 2.0, alpha: 0, kw: 8 },
+          { id: '0-1', name: 'Orbital Hydro treasury', kind: 'treasury', alpha: 9, kw: 8.6 }], treasury_right: true };
+    }
+    function preview(a) {
+      var act = a && a.act, g = (a && a.args) || {};
+      if (H.local && act !== 'feed') return {};
+      var out = { built_at_block: H.block };
+      if (act === 'sell') {
+        var k = (Number(g.watts) || 1000) / 1000, c2 = cap() - k, u2 = Math.round(H.draw / c2 * 100);
+        // P4-R's order and words: the guild by its id (gap 2), the frontend names it.
+        out.effect = [{ label: 'Your power used', value: used() + '% → ' + u2 + '%', warn: u2 >= 90 },
+          { label: 'Free', value: kw(cap() - H.draw) + ' → ' + kw(c2 - H.draw) + ' kW' }, { label: 'Earns', value: Math.round(k * (Number(g.rate) || 1) * 16302).toLocaleString('en-US') + ' α a day while rented' }];
+        if (g.access === 'guild') { out.effect.push({ label: 'Buyers', value: '0-1 members' }); out.buyers = { kind: 'guild', id: '0-1' }; }
+        out.effect.push({ label: 'Penalties', value: 'none' });
+        out.signs = H.provider ? [{ msg: 'allocate', count: 1 }] : [{ msg: 'allocate', count: 1 }, { msg: 'substation', count: 1 }, { msg: 'provider', count: 1 }].concat(g.access === 'guild' ? [{ msg: 'guild access', count: 1 }] : []);
+        out.blocks = out.signs.length > 1 ? out.signs.length : null;
+        out.total = out.signs.length;
+      } else if (act === 'withdraw_offer') {
+        out.effect = [{ label: 'Your power used', value: used() + '% → ' + Math.round(H.draw / (cap() + H.offered) * 100) + '%' }];
+        out.signs = [{ msg: 'allocation delete', count: 1 }];
+      } else if (act === 'rent') {
+        out.effect = [{ label: 'Cost', value: '1.0 kW × 600 blocks × 1 = 600 α' }, { label: 'Lands on', value: '4-7 · share 1.5 → 1.54 kW' },
+          { label: 'Your power used', value: used() + '% → ' + used() + '%' }, { label: 'You', value: al(H.wallet) + ' → ' + al(H.wallet - 600) + ' α' }];
+        out.signs = [{ msg: 'rent', count: 1 }, { msg: 'connect', count: 1 }];
+      } else if (act === 'infuse') {
+        var al2 = (Number(g.amount_ualpha) || 1.5e6) / 1e6, k2 = al2 * 0.96;
+        out.effect = [{ label: 'Your capacity', value: kw(cap()) + ' → ' + kw(cap() + k2) + ' kW' }, { label: 'Your power used', value: used() + '% → ' + Math.round(H.draw / (cap() + k2) * 100) + '%' },
+          { label: 'You', value: al(H.wallet) + ' → ' + al(H.wallet - al2) + ' α' }];
+        out.signs = [{ msg: 'infuse', count: 1 }];
+      } else if (act === 'feed') {
+        var births = g.births && Number(g.births.alpha) > 0, dark = (g.sources || []).length > 0;
+        var fedB = H.fed && !H.darkOnly;
+        out.substation = { id: '4-7', name: 'North Ring', share_mw: (fedB ? 2.5 : (H.darkOnly ? 1.8 : 1.5)) * MW, connections: 24, cap_mw: 2.5 * MW };
+        out.needed = { dark: H.fed ? { count: 0, connections: 24, need_mw: 1.8 * MW, share_mw: out.substation.share_mw, mw_in: 0 } : { count: 6, connections: 24, need_mw: 1.8 * MW, share_mw: 1.5 * MW, mw_in: 8 * MW } };
+        if (!fedB) out.needed.births = { waiting: 41, room: 0, min_share_mw: 1.8 * MW, mw_in: 82 * MW, alpha_ualpha: 86e6, mw_bought: 82.56 * MW, next: 'night_raider' };
+        out.plan = { label: births && dark ? 'Feed North Ring +90.6 kW · 8 kW Dockside · 86 α from you' : (dark ? 'Feed North Ring +8 kW · from Dockside' : 'Feed North Ring'), key: 'cmd-enter' };
+        if (!births && !dark) {
+          out.from_options = H.fed ? [] : [{ from: '4-9', label: 'Dockside · 4-9', kw: 8, share_mw: 2.5 * MW, share_after_mw: 2.0 * MW, carries: true, words: 'Dockside · 4-9 · share 2.5 → 2.0 kW' },
+            { from: '0-1', label: 'treasury', kw: 8.64, alpha_ualpha: 9e6, right: 'treasury', words: 'treasury · infuse 9 α → 8.6 kW' }];
+          out.plan = { label: 'No change', key: 'cmd-enter' };
+          if (!H.fed) out.proposal = { sources: [{ from: '4-9', kw: 8 }], births: { player: VESK, alpha: 86 } };
+        }
+        if (H.local) return { substation: out.substation, needed: out.needed, from_options: out.from_options };
+        out.effect = [];
+        if (births) out.effect.push({ label: 'Effect', value: 'North Ring share 1.5 → 2.5 kW (cap) · room 41' });
+        else if (dark) out.effect.push({ label: 'Effect', value: 'North Ring share 1.5 → 1.8 kW' });
+        if (dark) out.effect.push({ label: 'Back online', value: 'Fenwick, Orrin + 4 replicants' }, { label: 'Dockside · 4-9', value: 'share 2.5 → 2.0 kW' });
+        if (births || dark) out.effect.push({ label: 'Your power', value: '85% → ' + (births ? '81%' : '84%') });
+        if (births) out.effect.push({ label: 'You', value: '4,778.5 → 4,692.5 α' });
+        out.signs = (births ? [{ msg: 'infuse', count: 1 }] : []).concat((births || dark) ? [{ msg: 'allocate', count: (births ? 1 : 0) + (dark ? 1 : 0) }, { msg: 'connect', count: (births ? 1 : 0) + (dark ? 1 : 0) }] : []);
+      } else return {};
+      var n = (out.signs || []).reduce(function (t, x) { return t + x.count; }, 0);
+      out.signatures = n;
+      out.signs_words = (out.signs || []).map(function (x) { return x.msg + ' ' + x.count; }).join(' · ') + ' · ' + n + (n === 1 ? ' signature' : ' signatures') + (out.blocks ? ' · ' + out.blocks + ' blocks' : '');
+      if (!out.plan) out.plan = { label: act, key: act === 'sell' || act === 'withdraw_offer' ? 'enter' : 'cmd-enter' };
+      return out;
+    }
+    function step(act, done, total, b) { setTimeout(function () { emit('ticket-progress', { key: act + '-1', act: act, signed: done, total: total, msg: 'step', block: b, done: done >= total }); }, 0); }
+    function feedLine(o) { H.lines.unshift(Object.assign({ id: 'p-' + H.lines.length, t_ms: NOW, actor: 'YOU', severity: 'notice' }, o)); setTimeout(function () { emit('feed-line', H.lines[0]); emit('needs-you-changed', { count: needs().count }); }, 0); }
+    function ok(words, steps, extra) {
+      var r = Object.assign({ ok: true, key: 'k-' + H.signs.length, result: { block: H.block }, steps: steps || [{ msg: 'sign', done: true }] }, extra || {});
+      if (H.words) r.result.words = words;
+      return r;
+    }
+    function sign(a) {
+      var act = a && a.act, g = (a && a.args) || {};
+      H.signs.push({ act: act, args: JSON.parse(JSON.stringify(g)) });
+      if (H.fail[act]) return { ok: false, key: 'k', refusal: { words: H.fail[act], code: 'refused' }, steps: [] };
+      if (act === 'infuse') {
+        var al2 = Number(g.alpha) || (Number(g.amount_ualpha) || 1.5e6) / 1e6;
+        H.own = Math.round((H.own + al2 * 0.96) * 100) / 100; H.wallet -= al2; H.block = 2591348; H.needs.guard = false; H.needs.join = false;
+        feedLine({ words: 'infused ' + al(al2) + ' α · +' + kw(al2 * 0.96) + ' kW' });
+        return ok('Infused ' + al(al2) + ' α · +' + kw(al2 * 0.96) + ' kW', [{ msg: 'infuse', done: true }]);
+      }
+      if (act === 'rent') { H.block = 2591349; H.wallet -= 600; feedLine({ words: 'rented 1.0 kW · Ridgeline · 600 blocks · 600 α' }); return ok('Rented 1.0 kW · Ridgeline · 10-4 · 600 blocks · 600 α · into 4-7', [{ msg: 'rent', done: true }, { msg: 'connect', done: true }]); }
+      if (act === 'sell') {
+        var k = (Number(g.watts) || 1000) / 1000, total = H.provider ? 1 : (g.access === 'guild' ? 4 : 3);
+        var names = ['allocate', 'substation', 'provider', 'guild access'].slice(0, total);
+        var stop = H.failAt.sell;
+        var n = stop != null ? Math.min(stop, total) : total;
+        for (var i = 1; i <= n; i++) step('sell', i, total, 2591348 + i);
+        if (stop != null && stop < total) {
+          H.failAt.sell = null;
+          return new Promise(function (res) { setTimeout(function () { res({ ok: false, key: 'k', refusal: { words: 'Sell stopped at ' + names[n] + ' · ' + n + ' of ' + total + ' signed · the ' + names[n - 1] + ' was signed but has not appeared yet', code: 'stopped', stopped_at: names[n], resumable: true },
+            steps: names.map(function (m, j) { return { msg: m, done: j < n }; }) }); }, 5); });
+        }
+        H.offered += k; H.provider = H.provider || '10-201'; H.access = g.access || 'open'; H.rate = Number(g.rate) || 1; H.block = 2591348 + total;
+        feedLine({ words: 'offering ' + kw(k) + ' kW · ' + (H.access === 'guild' ? 'Orbital Hydro only' : 'open market') + ' · ' + H.rate + ' α/kW·block' });
+        return new Promise(function (res) { setTimeout(function () { res(ok('Offering ' + kw(k) + ' kW · ' + (H.access === 'guild' ? '0-1 only' : 'open market') + ' · ' + H.rate + ' α/kW·block',
+          names.map(function (m) { return { msg: m, done: true }; }), { line: { inverse: { label: 'Undo (Withdraw)', act: 'withdraw_offer', args: { player: VESK } } } })); }, 5); });
+      }
+      if (act === 'withdraw_offer') { var was = H.offered; H.offered = 0; H.block = 2591353; feedLine({ words: 'withdrew offer · ' + kw(was) + ' kW' }); return ok('Withdrew offer · ' + kw(was) + ' kW', [{ msg: 'allocation delete', done: true }]); }
+      if (act === 'feed') {
+        var births = g.births && Number(g.births.alpha) > 0;
+        H.fed = true; H.darkOnly = !births; H.block = 2591352;
+        H.shared = births ? 2.5 : 1.8;
+        if (births) { H.wallet -= Number(g.births.alpha); }
+        H.needs.dark = false;
+        feedLine({ words: 'fed North Ring · 4-7 +' + (births ? '90.6' : '8') + ' kW' });
+        return ok(births ? 'Fed North Ring · 4-7 +90.6 kW · 8 kW from Dockside · infused 86 α from you' : 'Fed North Ring · 4-7 +8 kW · from Dockside',
+          [{ msg: 'allocate', done: true }, { msg: 'connect', done: true }], { line: { more: { hold_inverse: { label: 'Revoke allocation', act: 'revoke_allocation', args: { allocation_ids: ['6-501', '6-502'] } } } } });
+      }
+      if (act === 'revoke_allocation') { H.revoked = g; return ok('Revoked allocation', [{ msg: 'allocation delete', done: true }]); }
+      return Promise.reject('harness: no sign for ' + act);
+    }
+    function replication() {
+      var fed = H.fed && !H.darkOnly;
+      return { queue: H.queue, replicants: H.replicants, incubating: [], room: fed ? 5 : 0, max_per_round: 5, enabled: true,
+        held: { n: fed ? 0 : 3, reason: fed ? null : 'energy' }, room_now: fed ? 41 : 0, room_reason: fed ? null : 'energy',
+        energy: { connection_capacity_mw: (fed ? 2.5 : (H.darkOnly ? 1.8 : 1.5)) * MW, connection_count: 24, queue: H.queue, min_share_mw: 1.8 * MW, supportable_more: fed ? 41 : (H.darkOnly ? 0 : -4), substation_id: '4-7' },
+        hashing: { cpu_1m: 0.3 }, rates: {}, config: { enabled: true, interval_secs: 300, max_per_round: 5, min_share_mw: 1.8 * MW, ceiling: 500, weights: H.weights || {} },
+        snapshots: [{ id: 'productive', weight: W2('productive', 55), n: 236 }, { id: 'raider', weight: W2('raider', 25), n: 142 }, { id: 'decoy', weight: W2('decoy', 10), n: 34 }, { id: 'night_raider', weight: W2('night_raider', 10), n: 0 }] };
+    }
+    function W2(id, d) { return H.weights && H.weights[id] != null ? H.weights[id] : d; }
+    var ORD = function (id, name, x) { return Object.assign({ id: id, name: name, group: 'Economy', scope: '', state: 'running', on: true, budget: null, set_by: { actor: 'YOU', at_ms: NOW - 864e5 }, spends_charge: false }, x || {}); };
+    var S2 = {
+      terminal_energy: function () { return energy(); },
+      mcp_roster: function () { return { refreshed_at_ms: NOW, rows: [{ index: null, name: 'Vesk', role: 'primary', player_id: VESK, charge: 5, planet_id: '2-4410', fleet_id: '9-195', guild_id: '0-1', load: H.draw * MW, capacity: cap() * MW }] }; },
+      mcp_player_profile: function () { return { entity: { Player: { id: VESK, name: 'Vesk' } }, guild: { guild_id: '0-1', name: H.guildName || 'Orbital Hydro' } }; },
+      mcp_needs_you: function () { return needs(); },
+      mcp_feed_lines: function (a) { var out = H.lines.slice(); var lim = a && a.limit ? Number(a.limit) : 50; return { lines: out.slice(0, lim), left_at_ms: at(22, 40) - 864e5 }; },
+      mcp_feed_mark_seen: function () { return { left_at_ms: NOW }; },
+      mcp_feed_open: { ok: true },
+      mcp_orders_status: function () {
+        var fed = H.fed && !H.darkOnly;
+        return { orders: [ORD('keep_powered', 'Keep me powered', { budget: { used: 0, limit: 2, unit: 'rents/h' }, last_act: { t_ms: at(6, 55), words: 'reserved 1.5 kW · 3 builds' } }),
+          ORD('infuse', 'Infuse', { scope: 'Vesk', last_act: { t_ms: at(5, 10), words: 'infused 1.6 α' } }),
+          ORD('replicate', 'Replicate', { group: 'Armada', scope: 'North Ring', state: fed ? 'running' : 'blocked', blocked_by: fed ? null : 'power' })],
+          counts: { running: fed ? 3 : 2, holding: 0, blocked: fed ? 0 : 1 }, signing: { queued: fed ? 2 : 3, paused: false } };
+      },
+      mcp_ticket_preview: function (a) { return preview(a); },
+      mcp_ticket_sign: function (a) { if (H.noSign) return Promise.reject('harness: no fixture for mcp_ticket_sign'); return sign(a); },
+      mcp_infusion_infuse: function (a) { return sign({ act: 'infuse', args: a }); },
+      mcp_energy_rent: function (a) { return sign({ act: 'rent', args: a }); },
+      mcp_energy_sell: function (a) { return sign({ act: 'sell', args: { watts: a.power_mw / 1000, rate: a.rate, access: a.access } }); },
+      mcp_energy_keep: function (a) { H.keep = !!(a && a.enabled); return { enabled: H.keep }; },
+      mcp_config_set: function (a) {
+        H.sets = H.sets || []; H.sets.push(JSON.parse(JSON.stringify(a || {})));
+        var p = (a && a.payload) || {};
+        if (a && a.domain === 'profile' && p.action === 'weight') { H.weights = H.weights || {}; H.weights[p.id] = Number(p.weight); }
+        return { ok: true };
+      },
+      mcp_orders_hold: function (a) { H.held = a; return { held: (a && a.scope && a.scope.ids) || [], dropped_writes: 0, resume_n: 1 }; },
+      mcp_replicate: function (a) { H.queue += Number(a && a.n) || 1; return { ok: true, queue: H.queue }; },
+      terminal_replication: function () { return replication(); },
+      mcp_replicate_status: function () {
+        if (H.noStatus) return Promise.reject('harness: no fixture for mcp_replicate_status');
+        var fed = H.fed && !H.darkOnly;
+        var Q = [['productive', W2('productive', 55), 236], ['raider', W2('raider', 25), 142], ['decoy', W2('decoy', 10), 34], ['night_raider', W2('night_raider', 10), 0]];
+        var tw = Q.reduce(function (t, q) { return t + q[1]; }, 0), tn = 412;
+        var quotas = Q.map(function (q) { var qp = Math.round(q[1] / tw * 100); return { id: q[0], n: q[2], share_pct: Math.round(q[2] / tn * 100), quota_pct: qp, under: Math.max(0, Math.round(q[1] / tw * tn) - q[2]) }; });
+        var nx = quotas.filter(function (q) { return q.id === 'night_raider'; })[0];
+        var waiting = fed ? 41 : Math.max(H.queue, nx.under);
+        var out = { replicants: H.replicants, ceiling: 500, room: fed ? 41 : 0, waiting: waiting, queue: H.queue, per_round: 5, enabled: true, state: fed ? 'running' : 'blocked',
+          quotas: quotas, knobs: { min_share_kw: 1.8, ceiling: 500, max_per_round: 5 }, config: { enabled: true, interval_secs: 300, max_per_round: 5, min_share_mw: 1.8 * MW, ceiling: 500, weights: H.weights || {} },
+          substation: { id: '4-7', share_mw: (fed ? 2.5 : (H.darkOnly ? 1.8 : 1.5)) * MW, connections: 24 }, next: { behaviour: 'night_raider', under: nx.under } };
+        if (!fed) { out.limit = { what: 'power', where: '4-7', state: 'share ' + (H.darkOnly ? '1.8' : '1.5') + ' of 1.8 kW', code: 'energy', words: 'Limit · power · 4-7 · share 1.5 of 1.8 kW' }; out.blocked_by = 'power'; }
+        if (!fed) out.feed = { substation: '4-7', births: 41, mw_in: 82 * MW, alpha_ualpha: 86e6, mw_bought: 82.56 * MW, room_after: 41 };
+        return out;
+      },
+      mcp_profiles_get: { profiles: [{ id: 'productive', label: 'Productive — harvest, build, defend', replication_weight: 55 }, { id: 'raider', label: 'Raider — raid, patrol, defend', replication_weight: 25 },
+        { id: 'decoy', label: 'Decoy — defend', replication_weight: 10 }, { id: 'night_raider', label: 'Night Raider', replication_weight: 10 }] },
+      open_terminal_card_new: function (a) { H.opened = a; return { card_id: 'c1', type: a && a.kind }; },
+      open_board_window: function () { H.board = (H.board || 0) + 1; return null; },
+      mcp_raids: { raids: [] },
+      mcp_tx_snapshot: { queued: 3 },
+      mcp_work: { pow_stats: [] },
+    };
+    Object.keys(S2).forEach(function (k) { delete F[k]; Object.defineProperty(F, k, { value: S2[k], writable: true, configurable: true, enumerable: true }); });
+    setTimeout(function () { (listeners['grass-event'] || []).forEach(function (cb) { cb({ payload: { category: 'block', detail: { height: H.block } } }); }); }, 300);
+  })();
   window.__HARNESS_FIXTURES__ = F;
   window.__HARNESS_EMIT__ = function (name, payload) {
     (listeners[name] || []).forEach(function (cb) { cb({ payload: payload }); });
@@ -1892,6 +3053,480 @@ cat > "$FIX" <<'EOF'
 })();
 EOF
 
+# ── P6-C: Ping over the Dossier's world (`?fixture=dossier&ping=1`) ──────────
+# Self-contained: appended after the fixtures above, it overlays the Comms
+# commands a Ping needs (matrix/ping.rs) and records what was posted in
+# window.__HARNESS_PING__ {posts, redacted, acting}. B12:2's rooms: Orbital
+# Hydro (42 members) for the officer path, Planet 2-4410 for a planet.
+cat >> "$FIX" <<'EOF'
+(function () {
+  'use strict';
+  if (!/[?&]ping=1/.test(location.search || '')) return;
+  var F = window.__HARNESS_FIXTURES__;
+  if (!F) return;
+  var H = window.__HARNESS_PING__ = { posts: [], redacted: [], acting: [], seq: 0 };
+  var set = function (k, v) { Object.defineProperty(F, k, { configurable: true, enumerable: true, writable: true, value: v }); };
+  var GUILD = { room: '!orbital-hydro:h', label: 'Orbital Hydro', audience: '42 members', kind: 'guild' };
+  var PLANET = { room: '!planet-2-4410:h', label: 'Planet 2-4410', audience: 'open · 6 here', kind: 'object' };
+  set('matrix_ping_rooms', function (a) {
+    var s = (a && a.subject) || {};
+    var out = [];
+    if (s.id === '2-4410') out.push(PLANET);
+    out.push(GUILD);
+    return { connected: true, guild_id: '0-1', rooms: out };
+  });
+  set('matrix_ping_post', function (a) { H.posts.push(a); return { event_id: '$ping' + (++H.seq), room_id: a.room, guild_id: '0-1' }; });
+  set('matrix_ping_redact', function (a) { H.redacted.push(a); return { ok: true, room_id: a.room, event_id: a.event_id }; });
+  set('matrix_acting_as', function (a) { H.acting.push(a); return a; });
+})();
+EOF
+
+# ── P4-G: Cluster and Guild (`?fixture=cluster`, `?fixture=guild`) ──────────
+# Self-contained: appended after the fixtures above, it overlays the commands
+# cluster.js, guild.js and send.js read and sign (see the comment inside).
+cat >> "$FIX" <<'P4G_EOF'
+  /* ── P4-G · Cluster and Guild (`?fixture=cluster`, `?fixture=guild`) ──────
+   * B9 / B11 / B14 at 07:13 (block 2,591,340) in the shapes P4-G reads:
+   *   cluster  the crew commands the model composes (crew_links with its
+   *            `cluster` block and crew_work_config's `cap_pct`, both asked of
+   *            Rust in P4G_REPORT; crew_ledger; mcp_work) and its writes compose
+   *            (crew_help_guild / _player, crew_close_guild, crew_revoke,
+   *            crew_work_set, crew_open_guild, crew_grant, mcp_orders_hold /
+   *            _resume); &stance=me opens in stance me; &bare=1 answers the crew
+   *            commands as the app does today (no `cluster`, no `cap_pct`).
+   *   guild    terminal_guild_membership (one request; &requests=2 Saltglass and
+   *            Lumen at 07:14), terminal_substations (North Ring 4-7, Dockside
+   *            4-9 with names and dark), terminal_guild_members (40: Fenwick and
+   *            Orrin offline on North Ring since 06:40; officers rank ≤ 3),
+   *            Guild activity lines, the guild Dossier's reads; &hostile=1 adds
+   *            a request and a member whose names are markup.
+   *   both     mcp_ticket_preview / mcp_ticket_sign for send · approve ·
+   *            guild_kick in P4-R's shapes (ticket_acts.rs: Send to one signs one
+   *            vault send; to several ONE tx, `send to n · 1 signature`; Approve
+   *            one message per member carrying the
+   *            substation); a signed act changes the next read and writes its
+   *            feed line (P4R_REPORT: preview {act, plan:{label,key}, effect, signs,
+   *            signs_words, signatures, steps, built_at_block, refusal?}; sign {ok, key,
+   *            result:{words, block}, steps, line} or {ok:false, refusal}).
+   *            __HARNESS_P4G__.fail = {act: words} refuses that act.
+   * Self-contained: only these two variants see it. */
+(function () {
+  'use strict';
+  var qs = location.search || '';
+  var variant = (/[?&]fixture=([a-z]+)/.exec(qs) || [])[1] || 'default';
+  if (variant !== 'cluster' && variant !== 'guild') return;
+  var F = window.__HARNESS_FIXTURES__;
+  if (!F) return;
+    function at(h, m, s) { var d = new Date(); d.setHours(h, m, s || 0, 0); return d.getTime(); }
+    var NOW = at(7, 13, 40);
+    window.StructsClock = { now: function () { return NOW; } };
+    var VESK = '1-195';
+    var EVIL = '<img src=x onerror="window.__PWN__=1">Rogue';
+    var hostile = /[?&]hostile=1/.test(qs);
+    var H = window.__HARNESS_P4G__ = { block: 2591340, wallet: 4820, signs: [], calls: [], fail: {}, lines: [] };
+    function emit(name, payload) { if (window.__HARNESS_EMIT__) window.__HARNESS_EMIT__(name, payload); }
+    function L(id, h, m, o) { return Object.assign({ id: id, t_ms: at(h, m), severity: 'info' }, o); }
+    function line(o) {
+      H.lines.unshift(Object.assign({ id: 'g-' + H.lines.length + '-' + Date.now(), t_ms: NOW, actor: 'YOU', severity: 'notice' }, o));
+      setTimeout(function () { emit('feed-line', H.lines[0]); }, 0);
+    }
+    function al(x) { var r = Math.round(x * 100) / 100; return r.toLocaleString('en-US', { maximumFractionDigits: 2 }) + ' α'; }
+    var PEOPLE = { '1-529': 'Quell', '1-874': 'Ilse', '1-640': 'Pike', '1-311': 'Orrin', '1-208': 'Fenwick', '1-3402': 'Saltglass', '1-3419': 'Lumen', '1-666': EVIL };
+    function nm(id) { return PEOPLE[id] || id; }
+
+    // ── Send (both worlds; B14:1, 1b) ──
+    function sendPreview(g) {
+      var rows = (g.to || []).map(function (r) { return { p: String(r.player || r.to || ''), u: Math.round((Number(r.alpha) || 0) * 1e6) || Number(r.amount) || 0 }; });
+      var total = rows.reduce(function (t, r) { return t + r.u; }, 0);
+      var n = rows.filter(function (r) { return r.u > 0; }).length;
+      var out = { act: 'send', built_at_block: H.block, plan: { label: 'Send ' + al(total / 1e6) + ' · ' + rows.map(function (r) { return nm(r.p); }).join(', '), key: 'cmd-enter' },
+        effect: [{ label: 'You', value: al(H.wallet) + ' → ' + al(H.wallet - total / 1e6) }].concat(rows.map(function (r) { return { label: nm(r.p), value: '+' + al(r.u / 1e6) }; })),
+        signs: [{ msg: 'send', count: 1 }], signs_words: n > 1 ? 'send to ' + n + ' · 1 signature' : 'send 1 · 1 signature', signatures: 1,
+        steps: [{ msg: 'send', done: false }] };
+      rows.forEach(function (r) { if (!r.u) out.refusal = { words: 'Send to ' + nm(r.p) + ' not sent · 0 α', code: 'zero' }; });
+      if (total / 1e6 > H.wallet) out.refusal = { words: 'Send not sent · ' + al(total / 1e6) + ' of ' + al(H.wallet) + ' held', code: 'balance' };
+      return out;
+    }
+    function sendSign(g) {
+      var rows = (g.to || []).map(function (r) { return { p: String(r.player || r.to || ''), u: Math.round((Number(r.alpha) || 0) * 1e6) || Number(r.amount) || 0 }; });
+      var total = rows.reduce(function (t, r) { return t + r.u; }, 0) / 1e6;
+      H.wallet = Math.round((H.wallet - total) * 100) / 100;
+      H.block = Math.max(H.block, 2591346) + 1;
+      if (C) C.owed = C.owed.filter(function (o) { return !rows.some(function (r) { return r.p === o.player; }); });
+      var words = 'Sent ' + al(total) + ' to ' + rows.map(function (r) { return nm(r.p); }).join(', ');
+      line({ words: 'sent ' + al(total) + ' to ' + rows.map(function (r) { return nm(r.p); }).join(', '), refs: rows.map(function (r) { return { kind: 'player', id: r.p, label: nm(r.p) }; }) });
+      return { ok: true, key: 'send-' + H.block, result: { words: words, block: H.block }, steps: [{ msg: 'send', done: true }], line: H.lines[0] };
+    }
+    function inventory() {
+      return { player: { player_id: VESK, name: 'Vesk', address: 'structs1vesk' }, assets: [
+        { denom: 'ualpha', amount: Math.floor(H.wallet), amount_p: Math.round(H.wallet * 1e6), sendable: true, display_name: 'Alpha', exponent: 6 },
+        { denom: 'uguild.0-1', amount: 300, amount_p: 300000000, sendable: true, display_name: 'Hydro', exponent: 6, guild_id: '0-1', guild_tag: 'OH' },
+        { denom: 'ore', amount: 1240, sendable: false, planet_id: '2-4410' }] };
+    }
+
+    // ── The Cluster (B9) ──
+    var C = variant === 'cluster' ? window.__HARNESS_CLUSTER__ = {
+      stance: /[?&]stance=me/.test(qs) ? 'me' : 'in_sync', to: { kind: 'guild', id: '0-1', name: 'Orbital Hydro' }, cap: 17,
+      work: { state: 'running', on: true, set_by: { actor: 'YOU' } }, sign: { state: 'holding', on: false, set_by: { actor: 'AGENT' } },
+      rights: /[?&]stance=me/.test(qs) ? { hash_right: null, proxy: null } : { hash_right: { guild: '0-1', name: 'Orbital Hydro' }, proxy: { player: '1-529', name: 'Quell' } },
+      owed: [{ player: '1-529', name: 'Quell', alpha: 24, role: 'proxy' }, { player: '1-874', name: 'Ilse', alpha: 12, role: 'pheral' }, { player: '1-640', name: 'Pike', alpha: 6, role: 'pheral' }],
+      bare: /[?&]bare=1/.test(qs), workCfg: { enabled: true, interval_secs: 20, difficulty_threshold: 8, max_slots: 2, dry_run: false, bus: 'matrix', prefer_paying: false },
+    } : null;
+    if (C && C.stance === 'me') { C.workCfg.enabled = false; }
+    if (C) H.lines = [
+      L('c-0628', 6, 28, { actor: 'ORDER', order: 'Cluster work', refs: [{ kind: 'player', id: '1-874', label: 'Ilse' }], words: 'finished mine on 2-6120 for Ilse · 1-874' }),
+      L('c-0610', 6, 10, { actor: 'YOU', refs: [{ kind: 'player', id: '1-529', label: 'Quell' }, { kind: 'player', id: '1-874', label: 'Ilse' }, { kind: 'player', id: '1-640', label: 'Pike' }], words: 'sent bounty to Quell, Ilse, Pike' }),
+      L('c-0605', 6, 5, { actor: 'REGISTRY', refs: [{ kind: 'player', id: '1-529', label: 'Quell' }], words: 'Quell · 1-529 finished your refine' }),
+    ];
+    function clusterExt() {
+      var me = C.stance === 'me';
+      var cl = me ? 0 : Math.round(12.4 * Math.min(C.cap, 17) / 100 * 10) / 10;
+      return {
+        cluster: { id: '0-1', name: 'Orbital Hydro' }, pherals: me ? 0 : 14,
+        machine_mhs: 12.4, own_mhs: me ? 12.4 : Math.round((12.4 - cl) * 10) / 10, cluster_mhs: cl, caps: [10, 17, 25, 50],
+        work: C.work, sign: Object.assign({ waiting: 2 }, C.sign),
+        rejoin: me ? { hash_right: { guild: '0-1', name: 'Orbital Hydro' }, proxy: { player: '1-529', name: 'Quell' } } : null,
+        proofs: [
+          { planet: '2-6120', kind: 'mine', for: { player: '1-874', name: 'Ilse' }, started_ms: at(6, 52), mhs: 2.1, state: 'running' },
+          { planet: '2-6120', kind: 'mine', for: { player: '1-874', name: 'Ilse' }, started_ms: at(6, 14), finished_ms: at(6, 28), state: 'waits_sign' },
+          { planet: '2-4410', kind: 'refine', for: { player: '1-529', name: 'Quell' }, started_ms: at(6, 40), finished_ms: at(7, 2), state: 'waits_sign' },
+          { planet: '2-4410', kind: 'mine', for: null, started_ms: null, mhs: 10.3, state: 'running' }],
+        pherals_for_you: [{ player: '1-529', name: 'Quell', mhs: 4.1, hashing: false }, { player: '1-874', name: 'Ilse', mhs: 6.2, hashing: false }, { player: '1-640', name: 'Pike', mhs: 2.3, hashing: false }],
+        friends: [{ player: '1-874', name: 'Ilse' }, { player: '1-529', name: 'Quell' }, { player: '1-640', name: 'Pike' }].concat(hostile ? [{ player: '1-666', name: EVIL }] : []),
+        lines: H.lines.slice(0, 3), block: H.block,
+      };
+    }
+
+    // ── The Guild (B11) ──
+    var two = /[?&]requests=2/.test(qs);
+    var G = variant === 'guild' ? window.__HARNESS_GUILD__ = {
+      requests: [{ player_id: '1-3402', name: 'Saltglass', pfp: '{"head":30,"neck":5,"body":12,"arms":8,"background":5}', draw_mw: 1400000, since: new Date(at(6, 58)).toISOString(), substation_id: '' }]
+        .concat(two ? [{ player_id: '1-3419', name: 'Lumen', pfp: '{"head":31,"neck":5,"body":13,"arms":8,"background":6}', draw_mw: 1200000, since: new Date(at(7, 14)).toISOString(), substation_id: '' }] : [])
+        .concat(hostile ? [{ player_id: '1-666', name: EVIL, pfp: null, draw_mw: 1000000, since: new Date(at(7, 1)).toISOString(), substation_id: '' }] : []),
+      subs: [
+        { id: '4-7', name: 'North Ring', owner: '0-1', guild_owned: true, connection_count: 24, capacity_mw: 40e6, usable_mw: 36e6, share_mw: 1.5e6, uncapped_share_mw: 1.5e6, connection_max_mw: 2.5e6, capped: false, dark: 6, dark_need_mw: 1.8e6 },
+        { id: '4-9', name: 'Dockside', owner: '0-1', guild_owned: true, connection_count: 12, capacity_mw: 40e6, usable_mw: 36e6, share_mw: 2.5e6, uncapped_share_mw: 3.0e6, connection_max_mw: 2.5e6, capped: true, dark: 0 }],
+      members: [], kicked: [],
+    } : null;
+    if (G) {
+      G.members.push({ player_id: VESK, name: 'Vesk', pfp: '{"head":12,"neck":2,"body":7,"arms":3,"background":3}', rank: 3, online: true, substation_id: '4-7', officer: true });
+      G.members.push({ player_id: '1-208', name: 'Fenwick', pfp: '{"head":8,"neck":2,"body":3,"arms":4,"background":1}', rank: 10, online: false, substation_id: '4-7', offline_since_ms: at(6, 40) });
+      G.members.push({ player_id: '1-311', name: 'Orrin', pfp: '{"head":5,"neck":1,"body":4,"arms":2,"background":1}', rank: 10, online: false, substation_id: '4-7', planet_id: '2-5130', offline_since_ms: at(6, 40) });
+      ['Sable', 'Hartwell', 'Mirela'].forEach(function (n, i) { G.members.push({ player_id: '1-9' + i, name: n, pfp: null, rank: i + 1, online: true, substation_id: '4-9', officer: true }); });
+      // 40 members, 4 officers (rank ≤ 3); Offline (power) is Fenwick and Orrin only. The
+      // guild's `31 online` is presence, a different count (membership.online).
+      for (var i = 0; i < 34; i++) G.members.push({ player_id: '1-70' + (10 + i), name: 'Member-' + (i + 1), pfp: null, rank: 10, online: true, substation_id: i % 2 ? '4-9' : '4-7' });
+      if (hostile) G.members.push({ player_id: '1-666', name: EVIL, pfp: null, rank: 10, online: false, substation_id: '4-9', offline_since_ms: at(6, 41) });
+      H.lines = [
+        L('g-0658', 6, 58, { actor: 'GUILD', subject: { kind: 'player', id: '1-3402', label: 'Saltglass' }, words: 'Saltglass · 1-3402 asked to join' }),
+        L('g-0646', 6, 46, { actor: 'GUILD', subject: { kind: 'player', id: '1-311', label: 'Orrin' }, words: 'Orrin · 1-311 pinged Need power', door: { label: 'Room', kind: 'room', id: '!guild-0-1' } }),
+        L('g-0644', 6, 44, { actor: 'GUILD', subject: { kind: 'player', id: '1-208', label: 'Fenwick' }, words: 'Fenwick · 1-208 pinged Need power', door: { label: 'Room', kind: 'room', id: '!guild-0-1' } }),
+        L('g-0640', 6, 40, { actor: 'REGISTRY', subject: { kind: 'substation', id: '4-7', label: 'North Ring' }, refs: [{ kind: 'player', id: '1-208', label: 'Fenwick' }, { kind: 'player', id: '1-311', label: 'Orrin' }],
+          words: 'North Ring · 4-7 share 1.5 kW · Fenwick, Orrin + 4 replicants offline', severity: 'important' }),
+      ];
+    }
+    function online() { return G.members.filter(function (m) { return m.online !== false; }).length; }
+    function membership() {
+      // Follow-up: &rank=1 is an app that takes approve's rank (the policy's entry rank draws the Rank field).
+      return { guild_id: '0-1', name: 'Orbital Hydro', owner: '1-1', policy: Object.assign({ label: 'application', entry_substation: '4-7' }, /[?&]rank=1/.test(qs) ? { entry_rank: 101 } : {}),
+        me: { player_id: VESK, name: 'Vesk', guild_id: '0-1', member: true, owner: false, rank: 3, can_invite: true, can_answer: true, can_kick: true, can_set_rank: true },
+        power: null, requests: G.requests.slice(), invites: [], history: [], history_error: null,
+        members: G.members.length - (hostile ? 1 : 0), online: 31 + Math.max(0, G.members.length - 40 - (hostile ? 1 : 0)), token: { alpha_per_token: 0.4 }, treasury: { alpha: 2400, holder: 'Vesk' } };
+    }
+    function approvePreview(g) {
+      var ps = (g.requests || g.player_ids || []).map(String);
+      var s = G.subs.filter(function (x) { return x.id === String(g.substation || g.substation_id || ''); })[0];
+      var out = { act: 'approve', built_at_block: H.block, plan: { label: 'Approve ' + ps.map(nm).join(', ') + ' · ' + (s ? s.name + ' · ' + s.id : 'the entry substation'), key: 'cmd-enter' },
+        effect: [], signs: [{ msg: 'approve', count: ps.length }], signs_words: 'approve ' + ps.length + ' · ' + ps.length + ' signature' + (ps.length === 1 ? '' : 's'),
+        signatures: ps.length, steps: ps.map(function () { return { msg: 'approve', done: false }; }) };
+      // Follow-up: a rank adds one rank message a member, after every approve (ticket_acts.rs approve_steps).
+      if (g.rank != null) {
+        out.signs.push({ msg: 'rank', count: ps.length });
+        out.signatures = ps.length * 2;
+        out.signs_words = 'approve ' + ps.length + ' · rank ' + ps.length + ' · ' + out.signatures + ' signatures';
+        out.plan.label += ' · rank ' + g.rank;
+      }
+      if (s) {
+        var after = Math.min(s.usable_mw / (s.connection_count + ps.length), s.connection_max_mw);
+        out.effect.push({ label: s.name + ' · ' + s.id, value: s.connection_count + ' → ' + (s.connection_count + ps.length) + ' connections · share ' + (s.share_mw / 1e6).toFixed(1) + ' → ' + (after / 1e6).toFixed(1) + ' kW' });
+      }
+      out.effect.push({ label: 'Members', value: '+' + ps.length });
+      return out;
+    }
+    function approveSign(g) {
+      var ps = (g.requests || g.player_ids || []).map(String);
+      var s = G.subs.filter(function (x) { return x.id === String(g.substation || ''); })[0];
+      G.requests = G.requests.filter(function (r) { return ps.indexOf(r.player_id) < 0; });
+      ps.forEach(function (p) { G.members.push({ player_id: p, name: nm(p), pfp: null, rank: 101, online: true, substation_id: s ? s.id : '4-7' }); });
+      if (s) { s.connection_count += ps.length; s.share_mw = Math.min(s.usable_mw / s.connection_count, s.connection_max_mw); }
+      H.block = 2591345;
+      line({ words: 'approved ' + ps.map(nm).join(', ') + ' on ' + (s ? s.name + ' · ' + s.id : ''), refs: ps.map(function (p) { return { kind: 'player', id: p, label: nm(p) }; }),
+        more: { hold_inverses: ps.map(function (p) { return { label: 'Remove from guild · ' + nm(p), act: 'guild_kick', args: { player: p } }; }) } });
+      setTimeout(function () { emit('needs-you-changed', { count: needs().count }); }, 0);
+      return { ok: true, key: 'approve-' + H.block, result: { words: 'Approved ' + ps.map(nm).join(', ') + ' on ' + (s ? s.name + ' · ' + s.id : ''), block: H.block },
+        steps: ps.map(function () { return { msg: 'approve', done: true }; }), line: H.lines[0] };
+    }
+    function needs() {
+      var rows = [
+        { key: 'unguarded:5-9021', section: 'war', subject: { kind: 'struct', id: '5-9021', label: 'Command Ship · 5-9021' }, title: 'Command Ship · 5-9021',
+          reason: 'unguarded · HP 4 of 6 · Kestrin can hit 2-4410 · Starfighter 5-9040 ready', plan: { label: 'Guard 5-9021 with 5-9040 · charge Vesk 5 → 0', act: 'defend', args: { player: VESK, defender_id: '5-9040', protected_id: '5-9021' }, key: 'enter' } },
+        { key: 'power:' + VESK, section: 'power', subject: { kind: 'player', id: VESK, label: 'Vesk' }, title: 'Power · Vesk · 1-195', reason: 'Power used 92% · 1.5 kW free',
+          plan: { label: 'Infuse 1.5 α → +1.4 kW', act: 'infuse', args: { address: 'structs1vesk', reactor_id: '3-14', amount_ualpha: 1500000 }, key: 'cmd-enter' } },
+      ];
+      var reqs = G ? G.requests : [{ player_id: '1-3402', name: 'Saltglass' }];
+      if (reqs.length) rows.push({ key: 'join:0-1', section: 'guild', subject: reqs.length === 1 ? { kind: 'player', id: reqs[0].player_id, label: reqs[0].name } : { kind: 'guild', id: '0-1', label: 'Orbital Hydro' },
+        title: reqs.length === 1 ? reqs[0].name + ' · ' + reqs[0].player_id : reqs.map(function (r) { return r.name; }).join(', ') + ' · ' + reqs.length + ' ask to join',
+        reason: reqs.length === 1 ? 'asks to join · North Ring 6 dark · 06:58' : 'ask to join · North Ring 6 dark · 06:58, 07:14',
+        plan: { label: (reqs.length === 1 ? 'Approve' : 'Approve ' + reqs.length) + ' · Dockside', act: 'approve', args: { guild_id: '0-1', player_ids: reqs.map(function (r) { return r.player_id; }), substation_id: '4-9' }, key: 'open' } });
+      rows.push({ key: 'dark:4-7', section: 'guild', subject: { kind: 'substation', id: '4-7', label: 'North Ring · 4-7' }, title: 'North Ring · 4-7',
+        reason: 'share 1.5 kW · Fenwick, Orrin + 4 replicants dark · pinged 06:46', since_ms: at(6, 40),
+        plan: { label: 'Feed North Ring +90.6 kW · 8 kW Dockside · 86 α from you', act: 'feed', args: { substation_id: '4-7', need_share_mw: 1.8e6, add_mw: 8e6 }, key: 'cmd-enter' } });
+      return { count: rows.length, rows: rows };
+    }
+    function rec(cmd) { return function (a) { H.calls.push({ cmd: cmd, args: JSON.parse(JSON.stringify(a || {})) }); return a; }; }
+
+    var S2 = {
+      mcp_roster: function () { return { refreshed_at_ms: NOW, rows: [{ index: null, name: 'Vesk', role: 'primary', player_id: VESK, charge: 5, planet_id: '2-4410', fleet_id: '9-195', guild_id: '0-1', guild_name: 'Orbital Hydro' },
+        { index: 1, name: 'Brask-14', role: 'productive', player_id: '1-4127', charge: 5, guild_id: '0-1' }] }; },
+      mcp_inventory: function () { return inventory(); },
+      mcp_needs_you: function () { return needs(); },
+      mcp_feed_lines: function (a) { var lim = a && a.limit ? Number(a.limit) : 50; return { lines: H.lines.slice(0, lim), left_at_ms: at(22, 40) - 864e5 }; },
+      mcp_feed_mark_seen: function () { return { left_at_ms: NOW }; },
+      mcp_feed_open: { ok: true },
+      mcp_raids: { raids: [] },
+      mcp_tx_snapshot: { queued: 3 },
+      mcp_work: function () { return { pow_stats: [{ est_hashrate_hps: 12.4e6 }] }; },
+      mcp_ticket_preview: function (a) {
+        var act = a && a.act, g = (a && a.args) || {};
+        if (act === 'send') return sendPreview(g);
+        if (act === 'approve' && G) return approvePreview(g);
+        return {};
+      },
+      mcp_ticket_sign: function (a) {
+        var act = a && a.act, g = (a && a.args) || {};
+        H.signs.push({ act: act, args: JSON.parse(JSON.stringify(g)) });
+        if (H.fail[act]) return { ok: false, key: act + '-x', refusal: { words: H.fail[act], code: 'harness' }, steps: [] };
+        if (act === 'send') { var pv = sendPreview(g); if (pv.refusal) return { ok: false, key: 'send-x', refusal: pv.refusal, steps: pv.steps }; return sendSign(g); }
+        if (act === 'approve' && G) return approveSign(g);
+        if (act === 'guild_kick' && G) { G.kicked.push(String(g.player)); G.members = G.members.filter(function (m) { return m.player_id !== String(g.player); }); H.block += 1;
+          return { ok: true, key: 'guild_kick-' + H.block, result: { words: 'Removed ' + nm(String(g.player)) + ' from guild', block: H.block }, steps: [{ msg: 'remove', done: true }] }; }
+        return Promise.reject('harness: no sign for ' + act);
+      },
+      open_board_window: function (a) { H.board = a; return null; },
+      matrix_open: function (a) { H.calls.push({ cmd: 'matrix_open', args: a }); return { ok: true }; },
+    };
+    if (C) Object.assign(S2, {
+      crew_help_guild: function (a) { rec('crew_help_guild')(a); C.to = { kind: 'guild', id: '0-1', name: 'Orbital Hydro' }; C.workCfg.enabled = true; if (C.rights.hash_right) C.stance = 'in_sync'; return { ok: true, guild_id: '0-1', rank: 101 }; },
+      crew_help_player: function (a) { rec('crew_help_player')(a); C.to = { kind: 'player', id: String(a.playerId), name: nm(String(a.playerId)) }; return { ok: true, player_id: a.playerId }; },
+      crew_close_guild: function (a) { rec('crew_close_guild')(a); C.rights.hash_right = null; H.block = 2591349; return { ok: true, guild_id: a.guildId }; },
+      crew_revoke: function (a) { rec('crew_revoke')(a); if (C.rights.proxy && C.rights.proxy.player === String(a.helperPlayerId)) C.rights.proxy = null; H.block = 2591350; return { ok: true, revoked: a.helperPlayerId, block: H.block }; },
+      crew_work_config: function () { return { config: Object.assign({}, C.workCfg, C.bare ? {} : { cap_pct: C.cap }), epoch_blocks: 600, tally: {} }; },
+      crew_work_set: function (a) {
+        rec('crew_work_set')(a);
+        var cfg = Object.assign({}, (a && a.config) || {});
+        if (!C.bare && cfg.cap_pct != null) C.cap = Number(cfg.cap_pct);
+        delete cfg.cap_pct;
+        C.workCfg = cfg;
+        if (!C.workCfg.enabled) C.stance = 'me';
+        return { ok: true, config: Object.assign({}, C.workCfg, C.bare ? {} : { cap_pct: C.cap }) };
+      },
+      crew_open_guild: function (a) { rec('crew_open_guild')(a); C.rights.hash_right = { guild: '0-1', name: 'Orbital Hydro' }; H.block = 2591351; return { ok: true, guild_id: a.guildId, rank: a.rank }; },
+      crew_grant: function (a) { rec('crew_grant')(a); C.rights.proxy = { player: String(a.helperPlayerId), name: nm(String(a.helperPlayerId)) }; H.block = 2591351; return { ok: true, granted: a.helperPlayerId, block: H.block }; },
+      mcp_orders_hold: function (a) { rec('mcp_orders_hold')(a); ((a && a.scope && a.scope.ids) || []).forEach(function (id) { var o = id === 'cluster_sign' ? C.sign : C.work; o.state = 'holding'; o.on = false; }); return { held: (a.scope && a.scope.ids) || [], dropped_writes: 0, resume_n: 1 }; },
+      mcp_orders_resume: function (a) { rec('mcp_orders_resume')(a); ((a && a.ids) || []).forEach(function (id) { var o = id === 'cluster_sign' ? C.sign : C.work; o.state = 'running'; o.on = true; o.set_by = { actor: 'YOU' }; }); return { resumed: a.ids || [] }; },
+      // The app's crew reads, for the composed model (noStatus).
+      crew_links: function () { return { links: [{ crew_id: 'guild:0-1', kind: 'guild', subject: '0-1', name: 'Orbital Hydro', working: C.to.kind === 'guild', open_to_guild: C.rights.hash_right ? 101 : null },
+        { crew_id: 'friend:1-529', kind: 'player', subject: '1-529', name: 'Quell', working: C.to.kind === 'player' && C.to.id === '1-529', they_can_help_me: C.rights.proxy ? 'granted' : 'none', i_can_help_them: 'none' },
+        { crew_id: 'friend:1-874', kind: 'player', subject: '1-874', name: 'Ilse', working: C.to.kind === 'player' && C.to.id === '1-874', they_can_help_me: 'none', i_can_help_them: 'granted' },
+        { crew_id: 'friend:1-640', kind: 'player', subject: '1-640', name: 'Pike', working: C.to.kind === 'player' && C.to.id === '1-640', they_can_help_me: 'none', i_can_help_them: 'none' }],
+        player_id: VESK, guild_id: '0-1', helping: C.stance !== 'me', taking: 1, helped: 7, reported: 9, pherals: new Array(C.stance === 'me' ? 0 : 14).fill(0).map(function (x, i) { return { player: '1-80' + i }; }), rates: [], feed: [],
+        cluster: C.bare ? undefined : clusterExt() }; },
+      crew_ledger: function () { return { credits: C.owed.map(function (o, i) { return { id: 't' + i, ts_ms: at(6, 10) + i, room_id: 'helpers', helper_player: o.player, object_id: '2-6120', category: 'mine', difficulty: 8, tx_hash: 'X', amount_base: o.alpha * 1e6, denom: 'ualpha', paid_base: 0 }; }), owed_base: 42e6, plan: [], spent_this_epoch: 0, unconfirmed: [] }; },
+      matrix_refs: function (a) { return { refs: ((a && a.ids) || []).map(function (id) { return id === '0-1' ? { id: '0-1', kind: 'guild', title: 'Orbital Hydro', tag: 'OH', owner: { id: '1-1', name: 'Sable' }, stats: { members_text: '40' }, rows: [], actions: [] } : { id: id, kind: 'player', title: nm(id), rows: [], actions: [] }; }) }; },
+    });
+    if (G) Object.assign(S2, {
+      terminal_guild_membership: function () { return membership(); },
+      terminal_substations: function () { return { ok: true, owner: VESK, guild_id: '0-1', substations: G.subs.map(function (s) { return Object.assign({}, s); }) }; },
+      terminal_guild_members: function () { return { guild_id: '0-1', height: H.block, count: G.members.length, dated: G.members.length, members: G.members.map(function (m) { return Object.assign({}, m); }) }; },
+      matrix_refs: function (a) { return { refs: ((a && a.ids) || []).map(function (id) {
+        if (id === '0-1') return { id: '0-1', kind: 'guild', title: 'Orbital Hydro', tag: 'OH', logo: null, owner: { id: '1-1', name: 'Sable' }, stats: { members_text: String(G.members.length), alpha_text: '2.4Kg' }, rows: [], actions: [] };
+        if (/^4-/.test(id)) { var s = G.subs.filter(function (x) { return x.id === id; })[0]; return s ? { id: id, kind: 'substation', title: s.name, capacity_mw: s.capacity_mw, load_mw: s.usable_mw, connections: s.connection_count, rows: [], actions: [] } : null; }
+        return { id: id, kind: 'player', icon: 'icon-member', title: nm(id), subtitle: '[OH] PID #' + id, rows: [], actions: [] };
+      }).filter(Boolean) }; },
+      mcp_game_stats_snapshot: { guilds: [{ guild_id: '0-1', name: 'Orbital Hydro', tag: 'OH', logo: null, members: 40, alpha: '2400000000', planets_complete: 14 }], guild_energy: [{ guild_id: '0-1', name: 'Orbital Hydro', structs_draw: 60e6, alloc_load: 70e6, capacity: 80e6 }] },
+      mcp_player_profile: function (a) { var id = String(a && a.player); return { player_id: id, entity: { Player: { name: nm(id), guildId: '0-1' } }, guild: { guild_id: '0-1', name: 'Orbital Hydro', tag: 'OH' } }; },
+      // Power.feed is power.js's (P4-P); the guild world records the call.
+      terminal_energy: function () { return { player_id: VESK, own_mw: 16.9e6, shared_mw: 1.5e6, rented_mw: 0, supply_mw: 18.4e6, draw_mw: 16.9e6, offers: [], rentals: [], substation: { id: '4-7', name: 'North Ring', connections: 24 } }; },
+    });
+    Object.keys(S2).forEach(function (k) { delete F[k]; Object.defineProperty(F, k, { value: S2[k], writable: true, configurable: true, enumerable: true }); });
+    setTimeout(function () { emit('grass-event', { category: 'block', detail: { height: H.block } }); }, 300);
+})();
+P4G_EOF
+
+# ── P6-D: Decks and seats (`?fixture=decks`, and `&deck=1` over `?fixture=orders`) ──
+# Self-contained: appended after the fixtures above. B13 at 07:13: Vesk · 1-195's
+# My decks (Night shift: Overnight · Economy, 8 cards), the deck commands
+# (terminal.rs layouts with `title`/`tabs`/card `tab`, terminal_deck_migrate,
+# open_deck_window) and the code / seat commands (matrix/decks.rs). `&as=orrin`
+# is Orrin · 1-311 (no decks). Two windows share one "room" through
+# window.__SEAT_ROOM__ (the test hands both the same object): Vesk's Share puts
+# the record there, Orrin's ⌘K reads it, and Orrin's mcp_seat_hold calls
+# room.deliver(frame) — the test points it at Vesk's __HARNESS_SEAT__.receive,
+# which mirrors mcp/seat.rs's grant check (sender = the grantee, live code, Can
+# hold, Stand down / Hold all / resume only) and, over the orders world, holds
+# through mcp_orders_hold and writes the GUILD line. The REAL check is Rust's
+# (mcp/seat.rs tests); this mirror only lets the two windows talk.
+cat >> "$FIX" <<'P6D_EOF'
+(function () {
+  'use strict';
+  var qs = location.search || '';
+  var variant = (/[?&]fixture=([a-z]+)/.exec(qs) || [])[1] || 'default';
+  if (variant !== 'decks' && !/[?&]deck=1/.test(qs)) return;
+  var F = window.__HARNESS_FIXTURES__;
+  if (!F) return;
+  function emit(n, p) { if (window.__HARNESS_EMIT__) window.__HARNESS_EMIT__(n, p); }
+  var ORRIN = /[?&]as=orrin/.test(qs);
+  var ME = ORRIN ? { id: '1-311', name: 'Orrin' } : { id: '1-195', name: 'Vesk' };
+  var ROOM = window.__SEAT_ROOM__ = window.__SEAT_ROOM__ || { decks: {}, deliver: null };
+  var H = window.__HARNESS_DECKS__ = { calls: [], shares: [], grants: [], seen: {}, store: {}, version: {} };
+  function rec(o) { H.calls.push(o); }
+  var NIGHT = { version: 3, title: 'Night shift', tabs: [{ key: 'overnight', label: 'Overnight' }, { key: 'economy', label: 'Economy' }], cards: [
+    { id: 'energy-1', type: 'energy', params: {}, w: 1, tab: 'overnight' },
+    { id: 'player-1', type: 'player', params: { id: '1-2207' }, w: 1, tab: 'overnight', title: 'Overnight · Kestrin' },
+    { id: 'feed-1', type: 'feed', params: { span: '24' }, w: 2, tab: 'overnight', title: 'Contacts' },
+    { id: 'crew-1', type: 'crew', params: {}, w: 1, tab: 'overnight', title: 'Cluster' },
+    { id: 'queue-1', type: 'queue', params: {}, w: 1, tab: 'overnight', title: 'Signing' },
+    { id: 'page-1', type: 'page', params: { page: 'config:loops' }, w: 1, tab: 'overnight', title: 'Orders' },
+    { id: 'market-1', type: 'market', params: {}, w: 2, tab: 'economy' },
+    { id: 'provider-1', type: 'provider', params: { id: '10-4' }, w: 1, tab: 'economy', title: 'Ridgeline · 10-4' },
+  ] };
+  if (!ORRIN) H.store['Night-shift'] = NIGHT;
+  H.store.main = { version: 1, cards: [{ id: 'people-1', type: 'people', params: {}, w: 1 }] };
+  function names() { return Object.keys(H.store); }
+  function list() { return { active: 'main', names: names() }; }
+  function copy(x) { return JSON.parse(JSON.stringify(x)); }
+  var ORBITAL = { room: '!orbital-hydro:h', label: 'Orbital Hydro', audience: '40 members', kind: 'guild' };
+  var PLAYERS = { '1-311': 'Orrin', '1-195': 'Vesk', '1-208': 'Fenwick' };
+  var S = {
+    mcp_roster: { refreshed_at_ms: Date.now(), rows: [{ index: null, name: ME.name, role: 'primary', player_id: ME.id, charge: 5, guild_id: '0-1', load: 16900000, capacity: 18400000 }] },
+    terminal_workspaces: function () { return list(); },
+    terminal_workspace_activate: function () { return list(); },
+    terminal_layout_get: function (a) { var w = (a && a.workspace) || 'main'; return copy(H.store[w] || { version: 0, cards: [] }); },
+    terminal_layout_set: function (a) {
+      var w = (a && a.workspace) || 'main';
+      var l = copy((a && a.layout) || { cards: [] });
+      var have = H.store[w];
+      l.version = Math.max(Number(l.version) || 0, have ? (have.version || 0) + 1 : 0);
+      H.store[w] = l;
+      rec({ set: w });
+      return { version: l.version, cards: l.cards };
+    },
+    terminal_workspace_delete: function (a) { delete H.store[a && a.name]; rec({ del: a && a.name }); var l = list(); setTimeout(function () { emit('terminal-workspaces', l); }, 0); return l; },
+    terminal_deck_migrate: function () { rec({ migrate: true }); return { titled: [], windows: [] }; },
+    open_deck_window: function (a) { rec({ popout: a && a.name }); return null; },
+    open_terminal_card_new: function (a) { rec({ card_window: a }); return { workspace: 'main', card_id: 'x-1', type: a && a.kind }; },
+    matrix_ping_rooms: { connected: true, guild_id: '0-1', rooms: [ORBITAL] },
+    mcp_deck_shares: function () { return { shares: copy(H.shares) }; },
+    mcp_deck_share: function (a) {
+      a = a || {};
+      rec({ share: copy(a) });
+      var l = H.store[a.deck];
+      if (!l || !l.cards || !l.cards.length) return Promise.reject('an empty deck has nothing to share');
+      var direct = /^1-\d+$/.test(String(a.to || ''));
+      if (a.can_hold && !(a.seat === 'owner' && direct)) return Promise.reject('Can hold goes Direct to one player, with your seat');
+      var code = window.StructsDecks.parseCode(a.code) || window.StructsDecks.mintCode();
+      var seat = a.seat === 'owner' ? { kind: 'owner', owner: ME.id, name: ME.name, can_hold: !!a.can_hold } : { kind: 'opener' };
+      ROOM.decks[code] = { sender: ME.id, room_id: direct ? '!dm-' + ME.id + '-' + a.to + ':h' : String(a.to), rec: {
+        code: code, title: l.title || a.deck, tabs: copy(l.tabs || []), cards: copy(l.cards), from: { player: ME.id, name: ME.name }, seat: seat } };
+      var share = { code: code, deck: a.deck, title: l.title || a.deck, seat: seat.kind, can_hold: !!a.can_hold, room_id: ROOM.decks[code].room_id,
+        room_label: direct ? 'Direct · ' + (PLAYERS[a.to] || a.to) : ORBITAL.label, grantee: direct ? a.to : '', grantee_name: direct ? (PLAYERS[a.to] || a.to) : '', held: [] };
+      H.shares.unshift(share);
+      setTimeout(function () { emit('deck-shares', { reason: 'share', code: code }); }, 0);
+      return { code: code, room_id: share.room_id, room_label: share.room_label, stored: 'state', title: share.title, seat: seat.kind, can_hold: share.can_hold,
+        grantee: share.grantee, grantee_name: share.grantee_name, owner: ME.id, owner_name: ME.name };
+    },
+    mcp_deck_revoke: function (a) {
+      var code = window.StructsDecks.parseCode(a && a.code);
+      var s = H.shares.filter(function (x) { return x.code === code; })[0];
+      if (!s) return Promise.reject('you never posted that code');
+      s.revoked_ms = Date.now();
+      if (ROOM.decks[code]) ROOM.decks[code].revoked = true;
+      rec({ revoke: code });
+      return { code: code, revoked: true, had_hold: s.can_hold, warn: [] };
+    },
+    mcp_deck_import: function (a) {
+      var code = window.StructsDecks.parseCode(a && a.code);
+      var d = code && ROOM.decks[code];
+      rec({ import: code });
+      if (!d) return Promise.reject('no deck by that code in any room you are in');
+      if (d.revoked) return Promise.reject('that code was revoked');
+      var r = copy(d.rec);
+      r.room_id = d.room_id;
+      r.mine = d.sender === ME.id;
+      return r;
+    },
+    mcp_seat_hold: function (a) {
+      a = a || {};
+      rec({ seat_hold: copy(a) });
+      var frame = { v: 1, op: a.scope === 'resume' ? 'resume' : 'hold', code: a.code, owner: a.owner, scope: a.scope, ids: a.ids, sender: ME.id, nonce: 'n' + H.calls.length };
+      var ack = ROOM.deliver ? ROOM.deliver(frame) : null;
+      return ack ? copy(ack) : Promise.reject('Vesk’s app did not answer');
+    },
+    mcp_seat_status: function (a) {
+      var ack = ROOM.deliver ? ROOM.deliver({ v: 1, op: 'ask', code: a && a.code, owner: 'x', sender: ME.id, nonce: 'ask' }) : null;
+      return ack ? copy(ack) : Promise.reject('Vesk’s app did not answer');
+    },
+  };
+  Object.keys(S).forEach(function (k) { delete F[k]; Object.defineProperty(F, k, { value: S[k], writable: true, configurable: true, enumerable: true }); });
+
+  /* Vesk's app: the seat's receiving end (a mirror of mcp/seat.rs judge + enforce). */
+  var W = window.__HARNESS_ORDERS__;
+  function statusNow(share) {
+    var st = W ? W.status() : { orders: [], counts: { running: 0, holding: 0, blocked: 0 } };
+    var by = [];
+    st.orders.forEach(function (r) { if (r.state === 'blocked' && r.blocked_by && by.indexOf(r.blocked_by) < 0) by.push(r.blocked_by); });
+    return { owner: ME.id, name: ME.name, seat: ME.name + '’s seat', can_hold: !!share.can_hold && !share.revoked_ms, orders: st.counts, blocked_by: by,
+      stand_down_n: st.orders.filter(function (r) { return r.spends_charge; }).length, all_n: st.orders.length,
+      held_by_seat: share.held.filter(function (id) { return st.orders.some(function (r) { return r.id === id && r.hold; }); }),
+      power: { load: 16900000, capacity: 18400000 } };
+  }
+  function voice(share, base) { return share.grantee_name + ' ' + base + ' · ' + ME.name + '’s seat'; }
+  function lastLine() { return W && W.lines.length ? W.lines[W.lines.length - 1] : null; }
+  window.__HARNESS_SEAT__ = {
+    receive: function (frame) {
+      frame = frame || {};
+      var share = H.shares.filter(function (s) { return s.code === frame.code && s.seat === 'owner'; })[0];
+      if (!share) return null;                                    // no grant: no answer
+      if (share.grantee && frame.sender !== share.grantee) return null;   // not the grantee
+      var ack = function (ok, why, result) { return { v: 1, op: 'ack', code: share.code, re: frame.nonce, ok: ok, why: why, result: result || null, status: ok ? statusNow(share) : null }; };
+      if (share.revoked_ms) return ack(false, 'code revoked');
+      if (frame.op === 'ask') return ack(true, null, null);
+      if (!share.can_hold || !share.grantee) return ack(false, 'this seat is read only');
+      if (frame.op === 'hold') {
+        if (frame.scope !== 'stand_down' && frame.scope !== 'all') return ack(false, 'a seat holds by Stand down or Hold all only');
+        var before = W.status().held;
+        var r = F.mcp_orders_hold({ scope: frame.scope });
+        var newly = r.held.filter(function (id) { return before.indexOf(id) < 0; });
+        newly.forEach(function (id) { if (share.held.indexOf(id) < 0) share.held.push(id); var row = W.row(id); if (row && row.hold) row.hold.by = share.grantee_name; });
+        var l = lastLine();
+        if (l) { l.actor = 'GUILD'; l.subject = { kind: 'player', id: share.grantee, label: share.grantee_name }; l.words = voice(share, (frame.scope === 'all' ? 'held ' : 'stood down ') + r.held.length + ' Orders'); }
+        return ack(true, null, { scope: frame.scope, held: r.held, resume_n: share.held.length, line: l ? { actor: l.actor, words: l.words } : null });
+      }
+      if (frame.op === 'resume') {
+        var ids = (frame.ids && frame.ids.length ? frame.ids : share.held).filter(function (id) { return share.held.indexOf(id) >= 0; });
+        if (!ids.length) return ack(false, 'nothing this seat holds');
+        var rr = F.mcp_orders_resume({ ids: ids });
+        share.held = share.held.filter(function (id) { return rr.resumed.indexOf(id) < 0; });
+        W.lines.push({ id: 'guild-resume-' + W.lines.length, t_ms: W.NOW, actor: 'GUILD', severity: 'notice', subject: { kind: 'player', id: share.grantee, label: share.grantee_name },
+          words: voice(share, 'resumed ' + rr.resumed.length + ' Orders') });
+        return ack(true, null, { resumed: rr.resumed, resume_n: share.held.length });
+      }
+      return ack(false, 'a seat carries Hold only');
+    },
+  };
+})();
+P6D_EOF
+
 # ── Harness page: fixture stub spliced ahead of board-shim.js ───────────────
 python3 - "$SRC" "$OUT" <<'EOF'
 import sys
@@ -1902,6 +3537,636 @@ assert anchor in html, 'board.html changed: shim tag not found'
 html = html.replace(anchor, '<script src="_fixtures.js"></script>\n  ' + anchor, 1)
 open(out, 'w').write(html)
 EOF
+
+# ── Command harness: command.html over the same fixtures ────────────────────
+# Only Command gets the fixtures. Its deck and its palette frame the REAL
+# board.html, which (as in the app) has no __TAURI__ of its own and asks this
+# page through bridge.js, so a section's layout and every card read take the
+# production path: frame → bridge → Command → fixtures.
+python3 - frontend/command.html frontend/_harness_command.html <<'EOF'
+import sys
+src, out = sys.argv[1], sys.argv[2]
+html = open(src).read()
+anchor = '<script src="board-shim.js"></script>'
+assert anchor in html, 'command.html changed: shim tag not found'
+html = html.replace(anchor, '<script src="_fixtures.js"></script>\n  ' + anchor, 1)
+open(out, 'w').write(html)
+EOF
+echo "built: frontend/_harness_command.html"
+
+# ── P5-W: War's world (`?fixture=war`) ──────────────────────────────────────
+# B6 at 07:13 (block 2,591,340) in P5-R's shapes (src-tauri/src/mcp/war.rs):
+# mcp_war_targets (23 rows; `sims` passed back price the rows), mcp_board_prices,
+# mcp_ticket_preview / mcp_ticket_sign for raid · raid_bulk · posture ·
+# raid_call_off, plus the reads War composes (mcp_war_bundle, mcp_raids,
+# mcp_roster, mcp_raid_state for planets and fleets, list_hash_tasks,
+# mcp_orders_status, mcp_feed_lines). Halcyon's 2-8812 is P5-S's B7 planet
+# (scripts/harness-tests/simraid-b7.fixture.json): before the send it stands at
+# 340 (Command Ship 5-33138 offline at 6 of 6), after it the live frame 370.
+# Variants: &live=1 (Raid 2-8812 under way), &live=3 (B6:2b′'s three raids),
+# &hostile=1 (a target whose name is markup).
+# A send or a Call off changes the next read. window.__HARNESS_WAR__ records
+# {signs, previews, sets, sim_opens, views} and takes {fail:{act: words}}.
+# Self-contained: spliced after _fixtures.js in _harness_command.html only.
+WFIX=frontend/_fixtures_war.js
+python3 - scripts/harness-tests/simraid-b7.fixture.json "$WFIX" <<'PYEOF'
+import sys
+fx, out = sys.argv[1], sys.argv[2]
+js = r'''// Generated by scripts/make_harness.sh (P5-W) — do not commit, do not ship.
+(function () {
+  'use strict';
+  var qs = location.search || '';
+  if (!/[?&]fixture=war(&|$)/.test(qs)) return;
+  var F = window.__HARNESS_FIXTURES__;
+  if (!F) return;
+  var B7 = __FX__;
+  function at(h, m, s) { var d = new Date(); d.setHours(h, m, s || 0, 0); return d.getTime(); }
+  var NOW = at(7, 13, 40);
+  window.StructsClock = { now: function () { return NOW; } };
+  var VESK = '1-195', MINUS = '−', SEP = ' · ';
+  var live = Number((/[?&]live=(\d)/.exec(qs) || [])[1] || 0);
+  var H = window.__HARNESS_WAR__ = { block: live ? 2591370 : 2591340, signs: [], previews: [], sets: [], sim_opens: [], views: [], fail: {}, rev: 50, emitted: [] };
+  function emit(name, payload) { H.emitted.push(name); if (window.__HARNESS_EMIT__) window.__HARNESS_EMIT__(name, payload); }
+  function clone(x) { return JSON.parse(JSON.stringify(x)); }
+  function commas(n) { return Math.round(Math.abs(n)).toLocaleString('en-US'); }
+  function whole(n) { return (n < 0 ? MINUS : '') + commas(n); }
+
+  // ── Our raiders (⌘1 Raiders) ──
+  var RAIDERS = [
+    { player_id: '1-4219', name: 'Tollan-3', fleet_id: '9-4219', planet_id: '2-5520', cs: '5-40210', sf: ['5-40211', '5-40212', '5-40213'] },
+    { player_id: '1-4388', name: 'Oriel-88', fleet_id: '9-4388', planet_id: '2-5602', cs: '5-43880', sf: ['5-43881', '5-43882', '5-43883'] },
+    { player_id: '1-4401', name: 'Kade-17', fleet_id: '9-4401', planet_id: '2-5611', cs: '5-44010', sf: ['5-44011', '5-44012'] },
+    { player_id: '1-4412', name: 'Wren-5', fleet_id: '9-4412', planet_id: '2-5640', cs: '5-44120', sf: ['5-44121'], dark: true },
+  ];
+  function roster() {
+    var rows = [{ index: null, name: 'Vesk', role: 'primary', player_id: VESK, charge: 9, last_action_block: H.block - 9, planet_id: '2-4410', fleet_id: '9-195', load: 16.9e6, capacity: 18.4e6 }];
+    RAIDERS.forEach(function (r, i) {
+      var busy = expeditions().some(function (e) { return e.raider_player === r.player_id; });
+      rows.push({ index: 10 + i, name: r.name, role: 'raider', profile: 'raider', player_id: r.player_id, planet_id: r.planet_id, fleet_id: r.fleet_id,
+        charge: busy ? 1 : 12, last_action_block: H.block - (busy ? 1 : 12), load: r.dark ? 0.75e6 : 0.35e6, capacity: r.dark ? 0.35e6 : 0.4e6 });
+    });
+    rows.push({ index: 30, name: 'Lure-2', role: 'bait', player_id: '1-4500', planet_id: '2-5700', fleet_id: '9-4500', charge: 5, load: 0.1e6, capacity: 0.4e6 });
+    rows.push({ index: 31, name: 'Lure-9', role: 'bait', player_id: '1-4501', planet_id: '2-5701', fleet_id: '9-4501', charge: 5, load: 0.1e6, capacity: 0.4e6 });
+    return { refreshed_at_ms: NOW, rows: rows };
+  }
+  try { if (!window.localStorage.getItem('structs.armada.groups.' + VESK)) window.localStorage.setItem('structs.armada.groups.' + VESK, JSON.stringify({ 1: { name: 'Raiders', ids: RAIDERS.map(function (r) { return r.player_id; }) } })); } catch (e) { /* no storage */ }
+
+  // ── Targets (B6:1): six drawn + seventeen more; Phoniffer · 1-248 Protected ──
+  function T(player, name, planet, guild, ore, shield, defs, w, o) {
+    return Object.assign({ player: player, name: name, planet: planet, guild: guild, standing: null, stored_ore: ore, shield: shield, defenders: defs,
+      score: 52, window: w, gate: { picked: true, blocked_by: null }, reach: { ambit: 'space', raiders: 3, of: 4 }, sim_seed: planet + '@0' }, o || {});
+  }
+  var SIEGE = { kind: 'siege', open: false, words: 'shut · siege' };
+  var TARGETS = [
+    T('1-3318', 'Halcyon', '2-8812', '0-9', 3900, 37, 0, { kind: 'cmd_offline', open: true, words: 'open · Command Ship offline', since_block: 2590718, blocks: 622, open_ms: at(6, 12) }, { standing: 'priority', score: 81, sim_seed: '2-8812@2590718' }),
+    T('1-1902', 'Ashby', '2-3381', '', 1180, 25, 0, SIEGE, { replicant: true, reach: { ambit: 'land', raiders: 4, of: 4 } }),
+    T('1-3127', 'Quillon', '2-6604', '0-12', 1450, 37, 2, SIEGE, { standing: 'rival', reach: { ambit: 'air', raiders: 2, of: 4 } }),
+    T('1-2950', 'Marrow', '2-7716', '0-9', 1880, 38, 2, SIEGE, { reach: { ambit: 'land', raiders: 3, of: 4 } }),
+    T('1-2604', 'Vell', '2-9105', '0-12', 1210, 50, 1, SIEGE, { standing: 'priority', score: 38, gate: { picked: false, blocked_by: 'score 38 · min 40' }, reach: { ambit: 'water', raiders: 1, of: 4 } }),
+    T('1-2207', 'Kestrin', '2-5307', '0-12', 310, 50, 0, { kind: 'fleet_away', open: true, words: 'open · fleet away · one move shuts it' }, { standing: 'rival', gate: { picked: false, blocked_by: 'ore 310 · min 1,000' } }),
+  ];
+  ['Brine-4', 'Corvo', 'Dace-12', 'Ember', 'Fallow-3', 'Gant', 'Hollis-8', 'Isk', 'Jory-2', 'Kell', 'Lyme-6', 'Mott', 'Nyx-14', 'Orrel', 'Pratt-9', 'Quade', 'Rusk-1'].forEach(function (n, i) {
+    if (i === 0 && /[?&]hostile=1/.test(qs)) n = '<img src=x onerror="window.__PWN__=1">Brine';
+    TARGETS.push(T('1-' + (3500 + i), n, '2-' + (9300 + i), i % 3 ? '0-21' : '0-22', 400 + (i * 37) % 500, 30 + (i * 7) % 30, 1 + i % 3, SIEGE,
+      i === 4 ? { gate: { picked: false, blocked_by: 'cooldown · 40 min left' } } : (i === 9 ? { standing: 'rival' } : (i === 12 ? { gate: { picked: false, blocked_by: 'resting · 3 h left' } } : null))));
+  });
+  // A fleet duel's worth of the planet per target, for SimRaid (enriched_snapshot shape).
+  function st(id, type, owner, side, cat, amb, slot, hp, max, o) {
+    return Object.assign({ id: id, type_id: type, owner: owner, side: side, category: cat, ambit: amb, slot: slot, health: hp, max_health: max, destroyed: false, online: true, built: true, hidden: false, defending: false, protects: null, is_command: type === 1 }, o || {});
+  }
+  var F370 = B7.frames['2591370'];
+  function snapFor(planet) {
+    var row = TARGETS.filter(function (t) { return t.planet === planet; })[0];
+    if (planet === '2-8812') {
+      if (liveAt('2-8812')) { var l = clone(F370); l.simraid = l.sim; delete l.sim; l.simraid.seed = '2-8812@' + l.block_start_raid; return l; }
+      var s = clone(F370);
+      s.height = H.block; s.block_start_raid = 0; s.raid_status = 'shieldsVulnerable'; s.raiding_fleet = null; s.raider_id = null; s.raider_name = null;
+      s.raider_last_action = null; s.owner_last_action = H.block - 2;
+      s.structs = s.structs.filter(function (x) { return x.side !== 'attacker'; }).map(function (x) { return x.id === '5-33138' ? Object.assign(x, { health: 6 }) : (x.id === '5-33140' ? Object.assign(x, { health: 3 }) : x); });
+      s.simraid = s.sim; delete s.sim; delete s.simraid.raider_capacity_mw; delete s.simraid.raider_load_mw;
+      return s;
+    }
+    if (!row) return null;
+    var o = row.player, amb = (row.reach && row.reach.ambit) || 'space';
+    var structs = [st('5-' + planet.slice(2) + '0', 1, o, 'defender', 'fleet', amb, 0, 6, 6, { online: row.window.kind !== 'cmd_offline' && row.window.kind !== 'fleet_away' })];
+    if (row.window.kind === 'fleet_away') structs = [];
+    for (var i = 0; i < (row.defenders || 0); i++) structs.push(st('5-' + planet.slice(2) + (1 + i), 4, o, 'defender', 'fleet', amb, 1 + i, 3, 3, { defending: true, protects: structs[0] ? structs[0].id : null }));
+    structs.push(st('5-' + planet.slice(2) + '8', 14, o, 'defender', 'planet', 'land', 0, 6, 6));
+    return { planet_id: planet, owner: o, owner_name: row.name, height: H.block, planetary_shield: row.shield, block_start_raid: 0, raid_status: row.window.open ? 'shieldsVulnerable' : 'shieldsUp',
+      raiding_fleet: null, stored_ore: row.stored_ore, owner_last_action: H.block - 1, owner_defenses_secure: !row.window.open, structs: structs,
+      simraid: { owner_capacity_mw: 2e6, owner_load_mw: 1.5e6, defender_fleet_away: row.window.kind === 'fleet_away', hash_rate: 6200000, block_secs: 5.9 } };
+  }
+  function fleetSnap(fleet) {
+    var r = RAIDERS.filter(function (x) { return x.fleet_id === fleet; })[0];
+    if (!r) return null;
+    var structs = [st(r.cs, 1, r.player_id, 'defender', 'fleet', 'space', 0, 6, 6)];
+    r.sf.forEach(function (id, i) { structs.push(st(id, 3, r.player_id, 'defender', 'fleet', 'space', i, 3, 3)); });
+    return { planet_id: r.planet_id, owner: r.player_id, owner_name: r.name, height: H.block, planetary_shield: 20, block_start_raid: 0, raiding_fleet: null, stored_ore: 0, structs: structs };
+  }
+
+  // ── Raids in flight ──
+  var EXP = [];
+  function expeditions() { return EXP; }
+  function liveAt(planet) { return EXP.some(function (e) { return e.target_planet === planet; }); }
+  function send(planet, raider) {
+    var r = RAIDERS.filter(function (x) { return x.player_id === raider; })[0];
+    EXP.push({ raider_player: raider, raider_index: 0, fleet_id: r.fleet_id, home_planet: r.planet_id, target_planet: planet, target_player: (TARGETS.filter(function (t) { return t.planet === planet; })[0] || {}).player, started_ms: NOW, hashing: planet === '2-8812', note: '' });
+    return r.fleet_id;
+  }
+  if (live >= 1) { send('2-8812', '1-4219'); }
+  if (live >= 3) { send('2-3381', '1-4388'); send('2-6604', '1-4401'); }
+  var PAST = [{ planet_id: '2-4410', fleet_id: '9-2207', status: 'attackerRetreated', updated_ms: at(3, 14), seized_ore: 0, defender: VESK, attacker: '1-2207', our_side: 'defender', live: false, stale: false }];
+  function raids() {
+    var rows = EXP.map(function (e) {
+      var sn = snapFor(e.target_planet) || {};
+      return { planet_id: e.target_planet, fleet_id: e.fleet_id, status: sn.raid_status || 'shieldsUp', updated_ms: NOW, seized_ore: 0, defender: e.target_player, attacker: e.raider_player, our_side: 'attacker', live: true, stale: false,
+        shield: { planetary_shield: sn.planetary_shield || 0, block_start_raid: sn.block_start_raid || 0, defenses_secure: sn.owner_defenses_secure } };
+    }).concat(PAST);
+    return { raids: rows, live: EXP.length, ours: rows.length, finished: 1, height: H.block, fetched_at_ms: NOW };
+  }
+
+  // ── Raid config, lists ──
+  var CFG = { enabled: true, autonomy: 'auto', interval_secs: 120, posture: 'opportunist', min_ore: 1000, min_score: 40, give_up_after_mins: 60, max_concurrent_raids: 2, target_cooldown_mins: 120,
+    hunt_guilds: ['0-12'], hunt_bots_only: true, hunt_skips_rest: false, w_ore: 1, w_opening: 1, w_weakness: 0.6, w_grudge: 0.6, rivals_first: false };
+  var PRESET = { cautious: [30, 60, 30], opportunist: [5, 40, 60], aggressive: [1, 25, 90] };
+  var LISTS = {
+    grudges: [{ player_id: '1-2207', label: 'Kestrin', guild_id: '0-12', source: 'raid', weight: 1.5, attacks: 3, damage_taken: 4, structs_lost: 1, muted: false, expired: false, heat: 2.4 },
+      { player_id: '1-3127', label: 'Quillon', guild_id: '0-12', source: 'agent', weight: 1.2, attacks: 1, muted: false, expired: false, heat: 1.1 },
+      { player_id: '1-3509', label: 'Kell', guild_id: '0-21', source: 'agent', weight: 1, attacks: 0, muted: false, expired: false, heat: 0.4 }],
+    priority_guilds: [{ guild_id: '0-9', weight: 1.5 }], allies: ['0-1'], protected_players: ['1-248'],
+  };
+  function bundle() { return { lists: clone(LISTS), targets: [], expeditions: clone(EXP), incidents: [], shot_budget: { used: 0, cap: 12 }, response: { enabled: true, autonomy: 'advise' }, raid: clone(CFG), postures: ['cautious', 'opportunist', 'aggressive'] }; }
+
+  // ── mcp_war_targets (war.rs: filter word, `sims` priced, sort net, page) ──
+  function simFields(r, s) {
+    if (!s) return r;
+    if (s.net_alpha != null) r.net_alpha = Math.round(s.net_alpha);
+    if (s.expected_ore != null) r.expected_ore = Math.round(s.expected_ore);
+    var att = (s.losses || []).filter(function (l) { return (l.side || 'attacker') === 'attacker'; });
+    r.loss_alpha = att.length ? -Math.abs(att.reduce(function (t, l) { return t + (l.alpha || 0); }, 0)) : 0;
+    if (s.lands_first != null) r.odds = { lands_first: s.lands_first, of: s.of };
+    return r;
+  }
+  var COST = { destroyed: 4, cmd_offline: 3, fleet_away: 2, absent: 1, siege: 0 };
+  function targets(a) {
+    a = a || {};
+    var f = String(a.filter || 'all').toLowerCase();
+    var all = TARGETS.map(function (t) { return simFields(clone(t), a.sims && a.sims[t.planet]); });
+    var counts = { raidable: all.length, picked: all.filter(function (r) { return r.gate.picked; }).length, window_open: all.filter(function (r) { return r.window.open; }).length,
+      rivals: all.filter(function (r) { return r.standing === 'rival'; }).length };
+    var rows = all.filter(function (r) { return f === 'all' || f === 'raidable' || (f === 'open' && r.window.open) || (f === 'rivals' && r.standing === 'rival') || (f === 'priority' && r.standing === 'priority'); });
+    var v = function (r) { return r.net_alpha != null ? r.net_alpha : (r.expected_ore != null ? r.expected_ore : r.stored_ore); };
+    rows.sort(function (x, y) { return v(y) - v(x) || COST[y.window.kind] - COST[x.window.kind] || (x.planet < y.planet ? -1 : 1); });
+    var size = Math.max(1, Math.min(500, a.page_size || 50)), pages = Math.max(1, Math.ceil(rows.length / size)), page = Math.min(a.page || 0, pages - 1);
+    var gaps = a.sims ? [] : [{ key: 'odds', why: 'lands first n of 20, Expected ore, Loss and Net come from SimRaid runs (pass them back as sims)' }];
+    return { rows: rows.slice(page * size, page * size + size), total: rows.length, page: page, page_size: size, pages: pages, sort: a.sort || 'net', counts: counts,
+      protected_not_listed: 1, rivals_first: CFG.rivals_first, min_score: CFG.min_score, min_ore: CFG.min_ore, at_block: H.block, sim_seed_rule: '‹planet›@‹block_start_raid›', gaps: gaps };
+  }
+
+  // ── The Raid Ticket (war.rs plan_raid / plan_bulk shapes) ──
+  function eff(label, value, warn) { var e = { label: label, value: value }; if (warn) e.warn = true; return e; }
+  function netRows(sim, prize) {
+    var rows = [];
+    if (sim.lands_first != null) rows.push(eff('Odds', 'lands first in ' + sim.lands_first + ' of ' + sim.of));
+    var parts = [];
+    if (sim.expected_ore != null) parts.push('~' + whole(sim.expected_ore) + ' ore expected');
+    if (prize > 0) parts.push(whole(prize) + ' if it lands');
+    (sim.losses || []).filter(function (l) { return (l.side || 'attacker') === 'attacker'; }).forEach(function (l) {
+      var per = Math.max(1, Math.round((l.count || 1) / Math.max(1, l.in || 1)));
+      parts.push('loses ' + per + ' ' + (l.type || 'hull') + ' in ' + l.in + ' of ' + sim.of + (l.alpha != null ? ' (' + MINUS + commas(l.alpha) + ' α)' : ''));
+    });
+    if (sim.net_alpha != null) rows.push(eff('Net', ['~' + whole(sim.net_alpha) + ' α'].concat(parts).join(' · ')));
+    else if (parts.length) rows.push(eff('Expected ore', parts.join(' · ')));
+    return rows;
+  }
+  function inFlight() { return EXP.length; }
+  function planRaid(planet, raider, sim, before) {
+    var t = TARGETS.filter(function (x) { return x.planet === planet; })[0];
+    var r = RAIDERS.filter(function (x) { return x.player_id === raider; })[0];
+    if (!t || !r) return { refusal: { words: 'Raid ' + planet + ' not sent · ' + (r ? 'no target read' : 'no raider'), code: 'none' }, effect: [], signs: [] };
+    var p = { plan: 'Raid ' + planet + ' · ' + r.name, effect: [], signs: [], gaps: [{ key: 'next', why: 'the app keeps no follow-up raider for a slot' }], sim_seed: t.sim_seed };
+    var busy = EXP.some(function (e) { return e.raider_player === raider; });
+    if (r.dark) p.refusal = { words: 'Raid ' + planet + ' not sent · ' + r.name + ' dark · needs 0.4 kW', code: 'dark' };
+    else if (busy) p.refusal = { words: 'Raid ' + planet + ' not sent · ' + r.name + ' is raiding ' + EXP.filter(function (e) { return e.raider_player === raider; })[0].target_planet, code: 'busy' };
+    else if (liveAt(planet)) p.refusal = { words: 'Raid ' + planet + ' not sent · our raid under way', code: 'under_way' };
+    else if (H.fail.raid) p.refusal = { words: H.fail.raid, code: 'test' };
+    p.effect.push(eff('Lead', r.dark ? r.name + ' · dark · needs 0.4 kW' : r.name + ' · online · charge 5 of 5'));
+    var cs = '5-' + planet.slice(2) + '0';
+    if (planet === '2-8812') p.effect.push(eff('Window', 'open · 5-33138 offline · Halcyon can reactivate · charge 2 of 5'));
+    else p.effect.push(eff('Window', t.window.words));
+    var hits = null;
+    if (!t.window.open) {
+      hits = 3;
+      p.effect.push(eff('First shot', 'Command Ship ' + cs + ' · 3 hits · charge 3 a shot · one every 3 blocks · Starfighter ' + r.sf[0]));
+      p.charge = { owner: r.name, from: 5, to: 2, need: 3, full_at_block: H.block + 5 };
+      p.plan += ' · first shot';
+    }
+    p.effect.push(eff('Proof', t.window.open ? '6.2 MH/s · done ~27–29 blocks after the send · ~2.5–3 min · shield ' + t.shield : '6.2 MH/s · from the block the window opens · shield ' + t.shield));
+    p.effect.push(eff('Home', r.planet_id + ' open while ' + r.fleet_id + ' is away · 0 ore at risk'));
+    if (sim) p.effect = p.effect.concat(netRows(sim, t.stored_ore));
+    else { p.effect.push(eff('Prize', whole(t.stored_ore) + ' ore if it lands')); p.gaps.push({ key: 'odds', why: 'odds, Expected ore and Net come from SimRaid runs (pass the result as sim)' }); }
+    var after = inFlight() + (before || 0) + 1;
+    if (after >= CFG.max_concurrent_raids) p.effect.push(eff('Raid order', 'blocked by raids · ' + after + ' in flight, max ' + CFG.max_concurrent_raids + ' · until one ends', inFlight() + (before || 0) < CFG.max_concurrent_raids));
+    p.signs.push({ msg: 'move', count: 1 });
+    if (!t.window.open) p.signs.push({ msg: 'attack', count: hits });
+    p.signs.push({ msg: 'raid proof', count: 1 });
+    p.window = t.window;
+    p.raider = raider; p.planet = planet; p.fleet = r.fleet_id;
+    return p;
+  }
+  function signsWords(signs) {
+    var m = {}, order = [];
+    signs.forEach(function (s) { if (!(s.msg in m)) { m[s.msg] = 0; order.push(s.msg); } m[s.msg] += s.count; });
+    if (!order.length) return 'none';
+    var tot = order.reduce(function (t, k) { return t + m[k]; }, 0);
+    return order.map(function (k) { return k + ' ' + m[k]; }).join(' · ') + ' · ' + tot + (tot === 1 ? ' signature' : ' signatures');
+  }
+  function planJson(act, label, key, effect, signs, refusal, extra) {
+    var out = Object.assign({ act: act, plan: { label: label, key: key }, effect: effect, signs: signs, signs_words: signsWords(signs),
+      signatures: signs.reduce(function (t, s) { return t + s.count; }, 0), steps: [], built_at_block: H.block }, extra || {});
+    if (refusal) out.refusal = refusal;
+    return out;
+  }
+  var PICKS = { cautious: 9, opportunist: 19, aggressive: 27 };
+  function postureNext(a) {
+    var c = clone(CFG);
+    if (a.posture) { var p = PRESET[a.posture]; c.posture = a.posture; c.min_ore = p[0]; c.min_score = p[1]; c.give_up_after_mins = p[2]; }
+    if (a.rivals_first != null) c.rivals_first = !!a.rivals_first;
+    if (a.min_score != null) c.min_score = a.min_score;
+    if (a.give_up_after_mins != null) c.give_up_after_mins = a.give_up_after_mins;
+    return c;
+  }
+  function cap(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
+  function preview(a) {
+    var act = a.act, g = a.args || {};
+    H.previews.push(clone(a));
+    if (act === 'raid') {
+      var p = planRaid(String(g.planet), String(g.raider), g.sim, 0);
+      if (!p.plan) return planJson('raid', 'Raid', 'cmd-enter', [], [], p.refusal);
+      return planJson('raid', p.plan, 'cmd-enter', p.effect, p.signs, p.refusal, { gaps: p.gaps, sim_seed: p.sim_seed, planet: p.planet, raider: p.raider, fleet: p.fleet, charge: p.charge, window: p.window });
+    }
+    if (act === 'raid_bulk') {
+      var planets = g.planets || [], rs = g.raiders || [];
+      if (rs.length < planets.length) return planJson('raid_bulk', 'Raid', 'cmd-enter', [], [], { words: 'Raid not sent · ' + planets.length + ' planets, ' + rs.length + ' raiders · one fleet a planet', code: 'raiders' });
+      var pairs = planets.map(function (pl, i) { return planRaid(pl, rs[i], g.sims && g.sims[pl], i); });
+      var effect = [], signs = [], refusal = null;
+      pairs.forEach(function (p, i) {
+        var r = RAIDERS.filter(function (x) { return x.player_id === rs[i]; })[0] || {};
+        var t = TARGETS.filter(function (x) { return x.planet === planets[i]; })[0] || {};
+        effect.push(eff(planets[i], r.name + ' · ' + ((p.window || {}).words || '') + ' · ' + whole(t.stored_ore || 0) + ' ore'));
+        signs = signs.concat(p.signs || []);
+        if (!refusal && p.refusal) refusal = { words: 'Raid not sent · ' + planets[i] + ' · ' + p.refusal.words.split(' not sent · ')[1], code: p.refusal.code };
+      });
+      var nets = pairs.map(function (p) { var n = (p.effect || []).filter(function (e) { return e.label === 'Net'; })[0]; return n ? Number(String(n.value).replace(/^~/, '').replace(MINUS, '-').split(' ')[0].replace(/,/g, '')) : null; });
+      if (nets.every(function (n) { return n != null; })) effect.push(eff('Net', '~' + whole(nets.reduce(function (t, n) { return t + n; }, 0)) + ' α'));
+      effect.push(eff('Home', pairs.length + ' windows open while away · ' + pairs.map(function (p) { return (RAIDERS.filter(function (x) { return x.player_id === p.raider; })[0] || {}).planet_id; }).join(' · ') + ' · 0 ore at risk'));
+      var after = inFlight() + planets.length;
+      if (after >= CFG.max_concurrent_raids) effect.push(eff('Raid order', 'blocked by raids · ' + after + ' in flight, max ' + CFG.max_concurrent_raids + ' · until one ends', inFlight() < CFG.max_concurrent_raids));
+      return planJson('raid_bulk', 'Raid ' + planets.length + ' planets · ' + planets.length + ' raiders', 'cmd-enter', effect, signs, refusal,
+        { pairs: pairs.map(function (p) { return { planet: p.planet, raider: p.raider, fleet: p.fleet, sim_seed: p.sim_seed, plan: p.plan, effect: p.effect, signs_words: signsWords(p.signs || []), refusal: p.refusal || null }; }) });
+    }
+    if (act === 'posture') {
+      var next = postureNext(g), rows = [];
+      rows.push(eff('Order picks', PICKS[CFG.posture] + ' → ' + PICKS[next.posture]));
+      if (next.min_ore !== CFG.min_ore) rows.push(eff('Min ore', commas(CFG.min_ore) + ' → ' + commas(next.min_ore)));
+      if (next.min_score !== CFG.min_score) rows.push(eff('Min score', CFG.min_score + ' → ' + next.min_score));
+      if (next.give_up_after_mins !== CFG.give_up_after_mins) rows.push(eff('Give up after', CFG.give_up_after_mins + ' → ' + next.give_up_after_mins + ' min'));
+      if (next.rivals_first !== CFG.rivals_first) { rows.push(eff('Rivals first', next.rivals_first ? 'off → on' : 'on → off')); rows.push(eff('First picks', 'Halcyon, Ashby → Kestrin RIVAL, Quillon RIVAL')); }
+      if (PICKS[next.posture] > PICKS[CFG.posture]) rows.push(eff('Newly picked', 'Kestrin · Vell + 6 more'));
+      if (PICKS[next.posture] < PICKS[CFG.posture]) rows.push(eff('No longer picked', 'Marrow · Ashby + 8 more'));
+      var same = JSON.stringify(next) === JSON.stringify(CFG);
+      var label = same ? 'No change' : 'Save ' + cap(next.posture) + (next.rivals_first ? ' · Rivals first' : '');
+      return planJson('posture', label, 'enter', rows, [], null, { config: next, gaps: [{ key: 'net', why: 'Net needs Expected ore and priced losses' }] });
+    }
+    if (act === 'raid_call_off') {
+      var at2 = String(g.fleet || g.planet || ''), e = EXP.filter(function (x) { return x.fleet_id === at2 || x.target_planet === at2; })[0];
+      if (!e) return planJson('raid_call_off', 'Call off', 'hold', [], [], { words: 'Call off not sent · no raid of ours in flight at ' + at2, code: 'none' });
+      return planJson('raid_call_off', 'Call off Raid ' + e.target_planet, 'hold', [eff('Fleet', e.fleet_id + ' home to ' + e.home_planet)], [{ msg: 'move', count: 1 }], null, { fleet: e.fleet_id, planet: e.target_planet });
+    }
+    return Promise.reject('harness: no War preview for ' + act);
+  }
+  function sign(a) {
+    var act = a.act, g = a.args || {};
+    H.signs.push(clone(a));
+    var key = act + '-' + Date.now();
+    if (H.fail[act]) return { ok: false, key: key, refusal: { words: H.fail[act], code: 'test' } };
+    var pv = preview(a);
+    if (pv.refusal) return { ok: false, key: key, refusal: pv.refusal, steps: [] };
+    if (act === 'posture') {
+      var before = clone(CFG);
+      CFG = postureNext(g);
+      H.rev += 1;
+      var rev = H.rev;
+      H.revs = H.revs || {};
+      H.revs[rev] = { before: before, after: clone(CFG) };
+      return { ok: true, key: key, result: { words: pv.plan.label.replace(/^Save /, 'Saved '), block: H.block }, steps: [], revisions: [{ rev: rev, words: 'Raid posture ' + cap(before.posture) + ' → ' + cap(CFG.posture), undo: { rev: rev } }] };
+    }
+    if (act === 'raid_call_off') {
+      var at2 = String(g.fleet || g.planet || ''), e = EXP.filter(function (x) { return x.fleet_id === at2 || x.target_planet === at2; })[0];
+      EXP = EXP.filter(function (x) { return x !== e; });
+      H.block += 1;
+      return { ok: true, key: key, result: { words: 'Called off Raid ' + e.target_planet + ' · fleet ' + e.fleet_id + ' home', block: H.block }, steps: [{ msg: 'move', done: true }] };
+    }
+    if (act === 'raid' || act === 'raid_bulk') {
+      var pairs = act === 'raid' ? [{ planet: pv.planet, raider: pv.raider }] : pv.pairs;
+      H.block = 2591354;
+      var fleets = pairs.map(function (p, i) {
+        var f = send(p.planet, p.raider);
+        emit('ticket-progress', { key: key, act: act, signed: i + 1, total: pairs.length, msg: 'move', block: H.block, words: 'Raid · ' + (i + 1) + ' of ' + pairs.length + ' sent · block ' + commas(H.block), done: i + 1 >= pairs.length });
+        return f;
+      });
+      var names = pairs.map(function (p) { return (RAIDERS.filter(function (x) { return x.player_id === p.raider; })[0] || {}).name; });
+      var what = pairs.length === 1 ? 'Raid ' + pairs[0].planet + ' · ' + names[0] : 'Raid ' + pairs.length + ' planets · ' + pairs.map(function (p) { return p.planet; }).join(', ');
+      setTimeout(function () { emit('grass-event', { category: 'block', detail: { height: H.block } }); }, 0);
+      return { ok: true, key: key, result: { words: 'Sent ' + what, block: H.block }, fleets: fleets, steps: [], raid_order: EXP.length >= CFG.max_concurrent_raids ? 'blocked by raids · ' + EXP.length + ' in flight, max ' + CFG.max_concurrent_raids : null };
+    }
+    return Promise.reject('harness: no War sign for ' + act);
+  }
+
+  var S = {
+    mcp_war_targets: targets,
+    mcp_board_prices: { rows: [{ item: 'ore', name: 'Ore', alpha: 1, source: 'chain · 1 refine = 1 α', at_ms: NOW }, { item: 'struct:3', type_id: 3, name: 'Starfighter', alpha: 300, source: 'set by YOU', at_ms: NOW },
+      { item: 'struct:4', type_id: 4, name: 'Frigate', alpha: 450, source: 'set by YOU', at_ms: NOW }, { item: 'struct:1', type_id: 1, name: 'Command Ship', alpha: 900, source: 'set by YOU', at_ms: NOW },
+      { item: 'charge', name: 'Charge', alpha: null, source: null, at_ms: null, gap: 'charge has no α price' }] },
+    mcp_war_bundle: function () { return bundle(); },
+    mcp_raids: function () { return raids(); },
+    mcp_roster: function () { return roster(); },
+    mcp_raid_state: function (a) { var s = a && a.fleetId ? fleetSnap(String(a.fleetId)) : snapFor(String(a && a.planetId)); return s ? { snapshot: s } : { snapshot: null }; },
+    list_hash_tasks: function () { return { tasks: EXP.filter(function (e) { return e.hashing; }).map(function (e) { return { task_type: 'raid_proof', target_id: e.target_planet, hashrate: 6200 }; }) }; },
+    mcp_orders_status: function () {
+      var st2 = EXP.length >= CFG.max_concurrent_raids ? 'blocked' : 'running';
+      return { orders: [
+        { id: 'raid', name: 'Raid', group: 'Combat', scope: '⌘1 Raiders · ' + CFG.autonomy, state: st2, blocked_by: st2 === 'blocked' ? 'raids' : null, blocked_detail: st2 === 'blocked' ? EXP.length + ' in flight, max ' + CFG.max_concurrent_raids : null, budget: { used: 0, limit: 6, unit: 'raids/h' }, set_by: { actor: 'YOU', at_ms: at(6, 2) }, spends_charge: true, on: true },
+        { id: 'response', name: 'Response', group: 'Combat', scope: '2-4410 · advise', state: 'running', budget: { used: 0, limit: 12, unit: 'shots/h' }, set_by: { actor: 'YOU', at_ms: at(5, 0) }, spends_charge: true, on: true },
+        { id: 'patrol', name: 'Patrol', group: 'Combat', scope: 'Rekt Gang · Replicants only', state: 'running', budget: { used: 2, limit: 10, unit: 'raids/h' }, set_by: { actor: 'AGENT', at_ms: at(6, 22) }, spends_charge: true, on: true },
+        { id: 'defend', name: 'Defend', group: 'Combat', scope: 'guard webs · 412 replicants', state: 'running', budget: { used: 0, limit: 20, unit: 'guards/h' }, set_by: { actor: 'YOU', at_ms: at(4, 0) }, spends_charge: true, on: true },
+        { id: 'harvest', name: 'Harvest', group: 'Economy', scope: 'all', state: 'running', budget: { used: 3, limit: null, unit: '' }, set_by: { actor: 'YOU', at_ms: 0 }, spends_charge: false, on: true }],
+        counts: { running: 5, holding: 0, blocked: 0 }, signing: { queued: 2, paused: false } };
+    },
+    mcp_feed_lines: function (a) {
+      var subj = a && a.subject;
+      if (subj && subj.id === '2-8812' && liveAt('2-8812')) return [
+        { id: 'w1', t_ms: at(7, 16), actor: 'REGISTRY', words: 'Raid 2-8812 · proof started · Tollan-3', subject: { kind: 'raid', id: '2-8812' }, refs: [{ kind: 'player', id: '1-4219', label: 'Tollan-3' }] },
+        { id: 'w2', t_ms: at(7, 15, 30), actor: 'THEM', words: '5-33140 hit 5-40211 · HP 3 → 1 · countered · Frigate HP 3 → 2', refs: [{ kind: 'player', id: '1-3318', label: 'Halcyon' }, { kind: 'struct', id: '5-33140', type: 4, owner: '1-3318', owner_name: 'Halcyon' }, { kind: 'struct', id: '5-40211', type: 3, owner: '1-4219', owner_name: 'Tollan-3', slot: 0 }] },
+        { id: 'w3', t_ms: at(7, 15), actor: 'YOU', words: '5-40212 hit 5-33138 · HP 4 → 2', refs: [{ kind: 'struct', id: '5-40212', type: 3, owner: '1-4219', owner_name: 'Tollan-3', slot: 1 }, { kind: 'struct', id: '5-33138', type: 1, owner: '1-3318', owner_name: 'Halcyon' }] }];
+      return [];
+    },
+    mcp_feed_mark_seen: { ok: true },
+    mcp_config_set: function (a) {
+      H.sets.push(clone(a));
+      var p = a.payload || {};
+      if (a.domain === 'combat_lists') {
+        var k = p.kind, id = String(p.id);
+        if (k === 'grudge') { LISTS.grudges = LISTS.grudges.filter(function (g) { return g.player_id !== id; }); if (p.action !== 'remove') LISTS.grudges.push({ player_id: id, label: p.label || id, guild_id: p.guild_id || '', weight: p.weight || 1, attacks: 0, muted: false, expired: false, heat: 1 }); }
+        if (k === 'protected') { LISTS.protected_players = LISTS.protected_players.filter(function (x) { return x !== id; }); if (p.action !== 'remove') LISTS.protected_players.push(id); }
+        if (k === 'priority_guild') { LISTS.priority_guilds = LISTS.priority_guilds.filter(function (x) { return x.guild_id !== id; }); if (p.action !== 'remove') LISTS.priority_guilds.push({ guild_id: id, weight: p.weight || 1.5 }); }
+      }
+      if (a.domain === 'loop' && p.loop === 'raid') CFG = Object.assign({}, CFG, p.config || {});
+      return { ok: true };
+    },
+    mcp_orders_revert: function (a) {
+      var r = H.revs && H.revs[a.rev];
+      if (!r) return Promise.reject('harness: no revision ' + a.rev);
+      CFG = clone(r.before); H.rev += 1; H.revs[H.rev] = { before: clone(r.after), after: clone(r.before) };
+      return { rev: H.rev, words: 'Raid posture back to ' + cap(CFG.posture), redo: { rev: H.rev } };
+    },
+    mcp_orders_redo: function (a) {
+      var r = H.revs && H.revs[a.rev];
+      if (!r) return Promise.reject('harness: no revision ' + a.rev);
+      CFG = clone(r.before); H.rev += 1;
+      return { rev: H.rev, words: 'Raid posture ' + cap(CFG.posture) + ' again', undo: { rev: H.rev } };
+    },
+    mcp_ticket_preview: function (a) { return preview(a || {}); },
+    mcp_ticket_sign: function (a) { return sign(a || {}); },
+    mcp_player_profile: function (a) {
+      var id = String(a && a.player), t = TARGETS.filter(function (x) { return x.player === id; })[0], r = RAIDERS.filter(function (x) { return x.player_id === id; })[0];
+      var name = t ? t.name : (r ? r.name : (id === VESK ? 'Vesk' : id));
+      return { player_id: id, entity: { Player: { name: name, planetId: t ? t.planet : (r ? r.planet_id : '2-4410'), guildId: t ? t.guild : '0-1' } } };
+    },
+    mcp_dossier_window: function (a) { H.views.push(clone(a)); return { label: 'dossier-' + a.kind, opened: true }; },
+    mcp_raid_view_open: function (a) { H.views.push(clone(a)); return { label: 'raid-' + a.planetId, opened: true }; },
+    simulator_open: function (a) { H.sim_opens.push(clone(a || {})); return null; },
+  };
+  Object.keys(S).forEach(function (k) { delete F[k]; Object.defineProperty(F, k, { value: S[k], writable: true, configurable: true, enumerable: true }); });
+  setTimeout(function () { emit('grass-event', { category: 'block', detail: { height: H.block } }); }, 200);
+})();
+'''
+open(out, 'w').write(js.replace('__FX__', open(fx).read().strip()))
+PYEOF
+python3 - frontend/_harness_command.html <<'PYEOF'
+import sys
+p = sys.argv[1]
+html = open(p).read()
+anchor = '<script src="_fixtures.js"></script>'
+assert anchor in html, 'command harness changed: _fixtures.js tag not found'
+html = html.replace(anchor, anchor + '\n  <script src="_fixtures_war.js"></script>', 1)
+open(p, 'w').write(html)
+PYEOF
+echo "built: $WFIX  (open _harness_command.html?fixture=war#/war; &live=1 | &live=3)"
+# ── /P5-W ──
+
+# ── P6-S: System and Ledger / Signing (`?fixture=system`) ───────────────────
+# B14:2–4 at 07:13 (block 2,591,340): mcp_health in watchdog's shape (relay 2 =
+# the guild server, skipped after a failover; the sensor feed 3 s old), the
+# signing queue (3: Harvest signing, Sweep and Build queued), Damage control's
+# three overnight lines, the Results hour (You 3 · Order 166), the B14:3
+# routing table in notifications.rs's shape (mcp_notify_routes /
+# mcp_notify_route_set mirror its rules: a disabled cell refuses, HUD on Raid on
+# us is locked, a mute ends at its time), and mcp_board_prices (P5-R's rows).
+# &hostile=1 gives a part words that are markup. window.__HARNESS_SYSTEM__
+# records {sets, prices, mutates, exports, emitted}.
+# Self-contained: spliced after _fixtures.js in _harness_command.html only.
+SFIX=frontend/_fixtures_system.js
+cat > "$SFIX" <<'P6S_EOF'
+// Generated by scripts/make_harness.sh (P6-S) — do not commit, do not ship.
+(function () {
+  'use strict';
+  var qs = location.search || '';
+  if (!/[?&]fixture=system(&|$)/.test(qs)) return;
+  var F = window.__HARNESS_FIXTURES__;
+  if (!F) return;
+  var hostile = /[?&]hostile=1/.test(qs);
+  function at(h, m, s) { var d = new Date(); d.setHours(h, m, s || 0, 0); return d.getTime(); }
+  var NOW = at(7, 13, 40);
+  window.StructsClock = { now: function () { return NOW; } };
+  var H = window.__HARNESS_SYSTEM__ = { sets: [], prices: [], mutates: [], exports: 0, emitted: [], routes: {} };
+  function emit(n, p) { H.emitted.push(n); if (window.__HARNESS_EMIT__) window.__HARNESS_EMIT__(n, p); }
+  function clone(x) { return JSON.parse(JSON.stringify(x)); }
+  var VESK = '1-195';
+
+  // ── Health (watchdog::health_snapshot + agent) ──
+  var HEALTH = {
+    status: 'degraded',
+    chain: { live_head: 2591340, lcd_head: 2591340, lag: 0, stalled: false },
+    sync_age_ms: 4000, sync_interval_ms: 15000,
+    verify: { source: 'lcd', failovers_to_lcd: 3, guild_reads: 12, lcd_reads: 140 },
+    guild_auth: { logins_ok: 4, logins_failed: 0, last_error: null, last_login_age_s: 300 },
+    guild_api_requests: { total: 400, this_minute: 0, last_minute: 2 },
+    grass: { connected: true, last_msg_age_s: 3, mode: 'native' },
+    snapshot: { hot_age_s: 840 },
+    signing_bridge: { down: false, client_saturated: false, silent_ms: 1000, ever_responded: true },
+    loops_overdue: [], loops_wedged: [],
+    agent: { last_call_ms: at(7, 13) },
+  };
+  if (hostile) HEALTH.verify.source = '<img src=x onerror="window.__PWN__=1">';
+  var Q = { in_flight: { id: 'tx-1', type_short: 'Refine ore on 2-5517', context: 'auto_harvest:1-4127', player_id: '1-4127' },
+    action_queue: [
+      { id: 'tx-2', type_short: 'Sweep 30 α from Oriel-88', context: 'auto_sweep:1-4390', player_id: '1-4390' },
+      { id: 'tx-3', type_short: hostile ? '<b onclick="window.__PWN__=1">x</b>' : 'Extractor on Tamsin-30', context: 'auto_build:1-4266', player_id: '1-4266', attempts: 1 },
+    ], immediate_queue: [] };
+  var NAMES = { '1-4127': 'Brask-14', '1-4390': 'Oriel-88', '1-4266': 'Tamsin-30' };
+
+  // ── Feed: Damage control overnight + the Results hour ──
+  var DC = [
+    { id: 'dc-3', t_ms: at(4, 12), actor: 'ORDER', order: 'Damage control', words: 'sensor feed silent 90 s · reconnected', severity: 'notice' },
+    { id: 'dc-2', t_ms: at(4, 2), actor: 'ORDER', order: 'Damage control', words: 'restarted signer link', severity: 'notice' },
+    { id: 'dc-1', t_ms: at(2, 30), actor: 'ORDER', order: 'Damage control', words: 'relay 2 stalled · reads moved to relay 1', severity: 'notice' },
+  ];
+  var HOUR = [
+    { id: 'y-send', t_ms: at(7, 14), block: 2591347, actor: 'YOU', words: 'sent 40 α to Orrin · 1-311', refs: [{ kind: 'player', id: '1-311', label: 'Orrin' }] },
+    { id: 'y-appr', t_ms: at(7, 14) - 10e3, block: 2591345, actor: 'YOU', words: 'approved Saltglass, Lumen on Dockside' },
+    { id: 'y-guard', t_ms: at(7, 14) - 20e3, block: 2591344, actor: 'YOU', words: 'guarded your Command Ship with your Starfighter' },
+    { id: 'y-refused', t_ms: at(7, 13), actor: 'YOU', words: 'Guard 5-9021 not sent · charge 0 of 5', more: { code: 2021 } },
+    { id: 'a-1', t_ms: at(6, 52), actor: 'AGENT', words: 'set Patrol budget · 0 shots' },
+    { id: 'g-1', t_ms: at(7, 3), actor: 'GUILD', words: 'Orrin wrote in Orbital Hydro' },
+  ];
+  var ORD = [['Harvest', 120], ['Build', 37], ['Cluster work', 7], ['Patrol', 2]];
+  var k = 0;
+  ORD.forEach(function (o) {
+    for (var i = 0; i < o[1]; i++) {
+      k++;
+      HOUR.push({ id: 'o-' + k, t_ms: at(7, 12) - k * 20e3, actor: 'ORDER', order: o[0], words: o[0] === 'Build' && i === 0 ? 'began Refinery on 2-5544 for Tamsin-30' : 'refined ore on 2-5517' });
+    }
+  });
+  HOUR.push({ id: 'o-refused', t_ms: at(7, 12), actor: 'ORDER', order: 'Build', words: 'Extractor on Tamsin-30 not sent · Tamsin-30 charge 0 of 5' });
+
+  // ── Routes: notifications.rs ROUTES, in its JSON shape ──
+  var A5 = ['os', 'alert', 'needs', 'feed', 'hud'], NNH = ['os', 'alert', 'feed'];
+  var ROWS = [
+    ['raid_on_us', 'Raid on us', 'Raids', 'Map · Planet', A5, A5, ['hud'], 'alert.alarm'],
+    ['raid_outcome', 'Raid on us · outcome', 'Raids', 'Map · Planet', NNH, ['os', 'alert', 'feed'], [], 'alert.chime'],
+    ['raid_at_risk', 'Our raid at risk', 'Raids', 'Map · Planet', ['os', 'alert', 'needs', 'feed'], ['alert', 'needs', 'feed'], [], 'alert.alarm'],
+    ['struct_unguarded', 'Struct unguarded', 'Raids', 'Dossier · struct', ['os', 'alert', 'needs', 'feed'], ['os', 'needs', 'feed'], [], 'alert.hit'],
+    ['raid_end_ours', 'Raid end · ours', 'Raids', 'Map · Planet', NNH, ['feed'], [], null],
+    ['power_used', 'Power used ≥ 90%', 'Power and guild', 'Power appliance', A5, ['os', 'alert', 'needs', 'feed', 'hud'], [], 'alert.low'],
+    ['member_offline', 'Member offline', 'Power and guild', 'Dossier · substation', ['os', 'alert', 'needs', 'feed'], ['needs', 'feed'], [], null],
+    ['join_request', 'Join request', 'Power and guild', 'Guild / Requests', ['os', 'alert', 'needs', 'feed'], ['os', 'alert', 'needs', 'feed'], [], 'alert.chime'],
+    ['order_blocked', 'Order blocked', 'Orders and seats', 'Orders / the order', ['os', 'alert', 'feed', 'hud'], ['feed', 'hud'], [], null],
+    ['agent_acted', 'Agent acted', 'Orders and seats', 'Orders / Activity', NNH, ['feed'], [], null],
+    ['order_acted', 'Order acted', 'Orders and seats', 'Orders / its log', NNH, ['feed'], [], null],
+    ['seat_hold', 'Seat hold', 'Orders and seats', 'Orders / Resume first', ['os', 'alert', 'feed'], ['alert', 'feed'], [], null],
+    ['cluster_bounty', 'Cluster bounty owed', 'Orders and seats', 'Cluster appliance', ['os', 'alert', 'feed', 'hud'], ['feed', 'hud'], [], null],
+    ['signing_failed', 'Signing failed', 'Orders and seats', 'Ledger / Signing', NNH, ['feed'], [], null],
+    ['mention_direct', 'Mention or Direct', 'Comms and system', 'Comms · the room', ['os', 'alert'], ['os'], [], 'alert.chime'],
+    ['system_degraded', 'System degraded', 'Comms and system', 'System / Health', NNH, ['os', 'alert', 'feed'], [], null],
+  ];
+  var CUES = [['alert.alarm', 'Alarm'], ['alert.chime', 'Chime'], ['alert.hit', 'Hit'], ['alert.low', 'Low'],
+    ['raid.base_raided.alert', 'Alpha Base Raided · Alert'], ['raid.shield_breach.alert', 'Shield Breach Underway · Alert'], ['alert.alpha_received', 'Alpha Matter Received']];
+  H.ROWS = ROWS; H.CUES = CUES;
+  var CELL = {};
+  function rowOf(key) { return ROWS.filter(function (r) { return r[0] === key; })[0]; }
+  function destOn(r, d) {
+    if (r[4].indexOf(d) < 0) return false;
+    if (r[6].indexOf(d) >= 0) return true;
+    var c = CELL[r[0]];
+    if (c && c.dests && c.dests[d] != null) return c.dests[d];
+    return r[5].indexOf(d) >= 0;
+  }
+  function cueOf(r) { var c = CELL[r[0]]; return c && c.cue !== undefined ? c.cue : r[7]; }
+  function routes() {
+    var groups = [];
+    ROWS.forEach(function (r) { if (groups.indexOf(r[2]) < 0) groups.push(r[2]); });
+    return { rows: ROWS.map(function (r) {
+      var dests = {};
+      A5.forEach(function (d) { dests[d] = { on: destOn(r, d), allowed: r[4].indexOf(d) >= 0, locked: r[6].indexOf(d) >= 0 }; });
+      var mu = CELL[r[0]] && CELL[r[0]].mute;
+      return { row: r[0], label: r[1], group: r[2], opens: r[3], dests: dests, cue: cueOf(r), mute_until_ms: mu && mu > NOW ? mu : null };
+    }), groups: groups, dests: A5, cues: CUES.map(function (c) { return { id: c[0], label: c[1] }; }), permission: true };
+  }
+  H.routes = routes;
+  function routeSet(a) {
+    H.sets.push(clone(a));
+    var r = rowOf(a.row);
+    if (!r) return Promise.reject("unknown notification row '" + a.row + "'");
+    var c = CELL[r[0]] = CELL[r[0]] || { dests: {} };
+    var W = { os: 'OS', alert: 'Alert', needs: 'Needs you', feed: 'Feed', hud: 'HUD' };
+    if (a.dest === 'sound') c.cue = a.cue == null ? null : a.cue;
+    else if (a.dest === 'mute') c.mute = Number(a.minutes) > 0 ? NOW + Number(a.minutes) * 60000 : null;
+    else {
+      if (r[4].indexOf(a.dest) < 0) return Promise.reject(r[1] + ' never reaches ' + W[a.dest]);
+      if (r[6].indexOf(a.dest) >= 0) return Promise.reject(r[1] + ' · ' + W[a.dest] + ' is always on');
+      c.dests[a.dest] = !!a.on;
+    }
+    var out = routes();
+    emit('notify-routes', out);
+    return Promise.resolve(out);
+  }
+
+  // ── Prices (P5-R's rows) ──
+  var PRICES = [
+    { item: 'ore', name: 'Ore', alpha: 1.0, source: 'chain · one refine turns 1 ore into 1 α', at_ms: NOW },
+    { item: 'struct:1', type_id: 1, name: 'Command Ship', alpha: null, source: null, at_ms: null, gap: 'no chain price: a build costs charge, power and a proof, no α' },
+    { item: 'struct:3', type_id: 3, name: 'Starfighter', alpha: 300.0, source: 'set by YOU', at_ms: NOW },
+    { item: 'charge', name: 'Charge', alpha: null, source: null, at_ms: null, gap: 'no α price: charge refills one a block' },
+  ];
+  if (hostile) PRICES[2].name = '<img src=x onerror="window.__PWN__=1">';
+
+  var S = {
+    mcp_health: function () { return clone(HEALTH); },
+    mcp_tx_snapshot: function () { return { queue: clone(Q), queue_error: null, history: [] }; },
+    mcp_tx_mutate: function (a) {
+      H.mutates.push(clone(a));
+      var i = -1;
+      Q.action_queue.forEach(function (t, j) { if (t.id === a.id) i = j; });
+      if (i < 0) return Promise.reject('no such item');
+      var t = Q.action_queue[i];
+      if (a.op === 'cancel') Q.action_queue.splice(i, 1);
+      if (a.op === 'move_up' && i > 0) { Q.action_queue.splice(i, 1); Q.action_queue.splice(i - 1, 0, t); }
+      if (a.op === 'move_down' && i < Q.action_queue.length - 1) { Q.action_queue.splice(i, 1); Q.action_queue.splice(i + 1, 0, t); }
+      return { ok: true };
+    },
+    mcp_work: { pow_stats: [{ est_hashrate_hps: 6.2e6 }, { est_hashrate_hps: 6.2e6 }] },
+    matrix_state: { identities: { '0-1|1-195': { player_id: VESK, name: 'Vesk', connected: true } }, unread: { count: 0, mention: 0 } },
+    check_for_update: { available: false, publishing: false, latest: '0.1.431', current: '0.1.431' },
+    mcp_feed_lines: function (a) {
+      a = a || {};
+      if (a.actor === 'ORDER Damage control') return { lines: clone(DC) };
+      var from = a.since_ms || 0;
+      return { lines: clone(HOUR.filter(function (l) { return l.t_ms >= from; })) };
+    },
+    mcp_notify_routes: function () { return routes(); },
+    mcp_notify_route_set: routeSet,
+    mcp_board_prices: function () { return { rows: clone(PRICES) }; },
+    mcp_board_prices_set: function (a) {
+      H.prices.push(clone(a));
+      var r = PRICES.filter(function (x) { return x.item === a.item; })[0];
+      if (!r || !/^struct:/.test(a.item)) return Promise.reject("'" + a.item + "' is not a struct type (ore and charge have no settable price)");
+      r.alpha = a.alpha == null ? null : Number(a.alpha);
+      r.source = a.alpha == null ? null : 'set by YOU';
+      r.gap = a.alpha == null ? 'no chain price: a build costs charge, power and a proof, no α' : undefined;
+      return { rows: clone(PRICES) };
+    },
+    export_log_bundle: function () { H.exports++; return { path: '/Users/vesk/Desktop/structs-systems-log.zip', bytes: 24536000, mb: 23.4 }; },
+    open_terminal_card_new: function (a) { H.opened = clone(a); return null; },
+    mcp_roster: { rows: [{ role: 'primary', player_id: VESK, name: 'Vesk', load: 16.9e6, capacity: 18.4e6 }].concat(Object.keys(NAMES).map(function (id) { return { role: 'worker', player_id: id, name: NAMES[id] }; })) },
+    mcp_raids: { raids: [] },
+    terminal_workspaces: { names: ['main'], active: 'main' },
+  };
+  Object.keys(S).forEach(function (k) { delete F[k]; Object.defineProperty(F, k, { value: S[k], writable: true, configurable: true, enumerable: true }); });
+  setTimeout(function () { emit('grass-event', { category: 'block', detail: { height: 2591340 } }); }, 200);
+})();
+P6S_EOF
+python3 - frontend/_harness_command.html <<'PYEOF'
+import sys
+p = sys.argv[1]
+html = open(p).read()
+anchor = '<script src="_fixtures.js"></script>'
+assert anchor in html, 'command harness changed: _fixtures.js tag not found'
+html = html.replace(anchor, anchor + '\n  <script src="_fixtures_system.js"></script>', 1)
+open(p, 'w').write(html)
+PYEOF
+echo "built: $SFIX  (open _harness_command.html?fixture=system#/system; #/ledger/signing; &hostile=1)"
+# ── /P6-S ──
 
 # ── Raid viewer harness ─────────────────────────────────────────────────────
 RSRC=frontend/raidview.html
@@ -2125,6 +4390,119 @@ open(out, 'w').write(html)
 EOF
 
 echo "built: $ROUT + $RFIX  (open with ?planet=2-1&label=raid-harness)"
+
+# ── P5-M: the Map's world (`?fixture=map`) ──────────────────────────────────
+# B7 over the raid harness: Raid 2-8812 from P5-S's SimRaid fixture
+# (scripts/harness-tests/simraid-b7.fixture.json; &block=2591370|2591375|2591376,
+# &seat=commander|spectator, &more=1 adds two raiders the board has no tile for)
+# and B7:5's defender seat on 2-4410 (&seat=defender). Spliced after the raid
+# fixtures, it re-points their command table; without fixture=map it does nothing.
+MFIX=frontend/_fixtures_map.js
+python3 - scripts/harness-tests/simraid-b7.fixture.json "$MFIX" <<'EOF'
+import sys
+fx, out = sys.argv[1], sys.argv[2]
+js = r'''// Generated by scripts/make_harness.sh (P5-M) — do not commit, do not ship.
+(function () {
+  'use strict';
+  var qs = location.search || '';
+  if (!/[?&]fixture=map(&|$)/.test(qs)) return;
+  var FX = __FX__;
+  var seat = (/[?&]seat=([a-z]+)/.exec(qs) || [])[1] || 'commander';
+  var block = (/[?&]block=(\d+)/.exec(qs) || [])[1] || '2591370';
+  var more = /[?&]more=1/.test(qs);
+  // B7:5 at 2,591,401: Kestrin's fleet at 2-4410, shields up, Response fired
+  // with Vesk's Frigate (HP 1 of 3 after the counter), Vesk's charge spent.
+  function s(id, type, owner, side, cat, ambit, slot, hp, max, extra) {
+    return Object.assign({ id: id, type_id: type, owner: owner, side: side, category: cat, ambit: ambit, slot: slot,
+      health: hp, max_health: max, destroyed: false, online: true, built: true, hidden: false,
+      defending: false, defended: false, protects: null, is_command: type === 1 }, extra || {});
+  }
+  var DEF = {
+    planet_id: '2-4410', owner: '1-195', owner_name: 'Vesk', height: 2591401, planetary_shield: 25,
+    block_start_raid: 0, raid_status: 'initiated', raiding_fleet: '9-2207', raider_id: '1-2207', raider_name: 'Kestrin',
+    stored_ore: 1240, owner_last_action: 2591401, raider_last_action: 2591390, owner_defenses_secure: true,
+    structs: [
+      s('5-9021', 1, '1-195', 'defender', 'fleet', 'space', 0, 6, 6, { defended: true }),
+      s('5-9040', 3, '1-195', 'defender', 'fleet', 'space', 0, 3, 3, { defending: true, protects: '5-9021' }),
+      s('5-9044', 4, '1-195', 'defender', 'fleet', 'space', 1, 1, 3),
+      s('5-9050', 14, '1-195', 'defender', 'planet', 'land', 0, 6, 6),
+      s('5-9051', 15, '1-195', 'defender', 'planet', 'land', 1, 6, 6),
+      s('5-3185', 1, '1-2207', 'attacker', 'fleet', 'space', 0, 4, 6),
+      s('5-3190', 3, '1-2207', 'attacker', 'fleet', 'space', 0, 3, 3),
+    ],
+    simraid: { block_secs: 5.9 },
+  };
+  function snake(k) { return k.replace(/[A-Z]/g, function (c) { return '_' + c.toLowerCase(); }); }
+  // The struct-type records raidview reads (weapon ambits, damage, charge,
+  // counters), from the LCD-synced catalogue the Simulator runs on.
+  function typeRecords(ids) {
+    var out = {};
+    ((window.SimulatorTypes && window.SimulatorTypes.types) || []).forEach(function (t) {
+      if (ids.indexOf(Number(t.id)) < 0) return;
+      var r = {};
+      Object.keys(t).forEach(function (k) { r[snake(k)] = t[k]; });
+      r.class_name = t['class']; r.class_abbreviation = t.classAbbreviation;
+      out[String(t.id)] = r;
+    });
+    return out;
+  }
+  function typeOf(id) {
+    return ((window.SimulatorTypes && window.SimulatorTypes.types) || []).filter(function (t) { return Number(t.id) === Number(id); })[0] || {};
+  }
+  function snapshot(at) {
+    var f = JSON.parse(JSON.stringify(seat === 'defender' ? DEF : FX.frames[at || block]));
+    if (seat !== 'defender') {
+      f.simraid = f.sim || {};
+      f.simraid.seed = FX.seed;
+      delete f.sim;
+      if (more) {
+        f.structs.push(s('5-40214', 3, '1-4219', 'attacker', 'fleet', 'space', 3, 3, 3));
+        f.structs.push(s('5-40215', 3, '1-4219', 'attacker', 'fleet', 'space', 4, 3, 3));
+        f.structs.push(s('5-40216', 3, '1-4219', 'attacker', 'fleet', 'space', 5, 2, 3));
+      }
+    }
+    f.owner_overloaded = false; f.raider_overloaded = false;
+    f.fleets = [f.raiding_fleet].filter(Boolean);
+    f.slots = { space: 2, air: 2, land: 2, water: 2 };
+    f.fetched_at_ms = Date.now();
+    var ids = [];
+    f.structs.forEach(function (x) {
+      var t = typeOf(x.type_id);
+      x.type_name = t.type; x.type_slug = String(t.type || '').toLowerCase().replace(/[^a-z]+/g, '_');
+      if (ids.indexOf(Number(x.type_id)) < 0) ids.push(Number(x.type_id));
+    });
+    f.struct_types = typeRecords(ids);
+    return f;
+  }
+  var ROSTER = { commander: { player_id: '1-4219', name: 'Tollan-3' }, defender: { player_id: '1-195', name: 'Vesk' },
+    spectator: { player_id: '1-4471', name: 'Juno' } }[seat];
+  var F = window.__HARNESS_FIXTURES__;
+  window.__MAP_FIXTURE__ = { FX: FX, DEF: DEF, seat: seat, block: block, snapshot: snapshot };
+  Object.defineProperty(F, 'mcp_raid_state', { configurable: true, enumerable: true,
+    get: function () { return { generation: 1, snapshot: snapshot(), catalog: [] }; } });
+  F.mcp_roster = { refreshed_at_ms: Date.now(), rows: [ROSTER] };
+  F.mcp_board_prices = FX.prices;
+  F.list_hash_tasks = { engine: 'cpu', tasks: seat === 'commander'
+    ? [{ task_id: '9-4219', task_type: 'RAID', object_type: 'fleet', target_id: '2-8812', status: 'running', hashrate: 6200 }] : [] };
+  F.mcp_orders_status = { orders: [{ id: 'response', name: 'Response', on: true, autonomy: 'auto', state: 'running' }] };
+  F.mcp_raid_log = { planet_id: seat === 'defender' ? '2-4410' : '2-8812', rows: [] };
+  F.mcp_struct_act = 'submitted — tx 0123456789ABCDEF0123';
+  F.mcp_dossier_window = { label: 'dossier-struct', opened: true };
+})();
+'''
+open(out, 'w').write(js.replace('__FX__', open(fx).read().strip()))
+EOF
+python3 - "$ROUT" <<'EOF'
+import sys
+p = sys.argv[1]
+html = open(p).read()
+anchor = '<script src="_fixtures_raid.js"></script>'
+assert anchor in html, 'raid harness changed: _fixtures_raid.js tag not found'
+html = html.replace(anchor, anchor + '\n  <script src="_fixtures_map.js"></script>', 1)
+open(p, 'w').write(html)
+EOF
+echo "built: $MFIX  (open _harness_raid.html?planet=2-8812&label=raid-harness&fixture=map)"
+# ── /P5-M ──
 
 # ── Comms (Matrix chat) harness ─────────────────────────────────────────────
 CSRC=frontend/chat.html
@@ -2709,6 +5087,53 @@ cat > "$CFIX" <<'EOF'
         .then(function () { if (wantPage) C.go(wantPage); });
     }, 50);
   }
+})();
+EOF
+
+# ── P6-C: Ping, ACTING AS and ⌘K in Comms ─────────────────────────────────
+# Self-contained: wraps the stub's invoke for the commands P6-C added and
+# records them in window.__HARNESS_PING__ {posts, redacted, acting, dossiers}.
+# `live[id]` patches what matrix_refs answers, so a test can move a ref's
+# state and watch a landed card follow it.
+cat >> "$CFIX" <<'EOF'
+(function () {
+  'use strict';
+  var T = window.__TAURI__;
+  if (!T || !T.core || !T.core.invoke) return;
+  var base = T.core.invoke;
+  var H = window.__HARNESS_PING__ = { posts: [], redacted: [], acting: [], dossiers: [], opened: [], seq: 0, live: {} };
+  var ROSTER = { rows: [
+    { player_id: '1-194', name: 'Marklifer', role: 'primary' },
+    { player_id: '1-4127', name: 'Brask-14', role: 'productive' },
+    { player_id: '1-4219', name: 'Tollan-3', role: 'raider' },
+  ] };
+  T.core.invoke = function (cmd, args) {
+    args = args || {};
+    if (cmd === 'matrix_ping_rooms') {
+      return Promise.resolve({ connected: true, guild_id: '0-5', rooms: [
+        { room: args.here || '!snc:matrix.beta.playstructs.com', label: 'SN.Corporation', audience: '12 members', kind: 'here' }] });
+    }
+    if (cmd === 'matrix_ping_post') { H.posts.push(args); return Promise.resolve({ event_id: '$ping' + (++H.seq), room_id: args.room, guild_id: '0-5' }); }
+    if (cmd === 'matrix_ping_redact') { H.redacted.push(args); return Promise.resolve({ ok: true }); }
+    if (cmd === 'matrix_acting_as') { H.acting.push(args); return Promise.resolve(args); }
+    if (cmd === 'matrix_open_as') { H.opened.push(args); return Promise.resolve({ player_id: args.playerId }); }
+    if (cmd === 'mcp_dossier_window') { H.dossiers.push(args); return Promise.resolve({ ok: true }); }
+    if (cmd === 'mcp_roster') return Promise.resolve(ROSTER);
+    if (cmd === 'terminal_substations') {
+      return Promise.resolve({ ok: true, guild_id: '0-5', substations: [
+        { id: '4-4', owner: '0-5', guild_owned: true, load_mw: 36000000, capacity_mw: 40000000 }] });
+    }
+    if (cmd === 'matrix_refs') {
+      return base(cmd, args).then(function (r) {
+        var refs = ((r && r.refs) || []).map(function (c) {
+          var patch = c && H.live[c.id];
+          return patch ? Object.assign({}, c, patch) : c;
+        });
+        return Object.assign({}, r, { refs: refs });
+      });
+    }
+    return base(cmd, args);
+  };
 })();
 EOF
 

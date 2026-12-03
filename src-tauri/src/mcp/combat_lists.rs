@@ -184,7 +184,19 @@ static LISTS: LazyLock<RwLock<CombatLists>> = LazyLock::new(|| {
     RwLock::new(lists)
 });
 
+// Tests run in parallel threads and each wants its own lists: `set_for_test`
+// installs a per-thread copy that `get` and `with_mut` use instead of the
+// shared store (one test's reset can no longer race another's veto).
+#[cfg(test)]
+thread_local! {
+    static TEST_LISTS: std::cell::RefCell<Option<CombatLists>> = const { std::cell::RefCell::new(None) };
+}
+
 pub fn get() -> CombatLists {
+    #[cfg(test)]
+    if let Some(l) = TEST_LISTS.with(|t| t.borrow().clone()) {
+        return l;
+    }
     LISTS.read().map(|l| l.clone()).unwrap_or_default()
 }
 
@@ -194,6 +206,15 @@ fn persist(lists: &CombatLists) {
 
 /// Mutate the lists under the write lock and persist the result.
 fn with_mut<R>(f: impl FnOnce(&mut CombatLists) -> R) -> R {
+    #[cfg(test)]
+    {
+        let local = TEST_LISTS.with(|t| t.borrow_mut().take());
+        if let Some(mut l) = local {
+            let out = f(&mut l);
+            TEST_LISTS.with(|t| *t.borrow_mut() = Some(l));
+            return out;
+        }
+    }
     let mut guard = LISTS.write().unwrap_or_else(|e| e.into_inner());
     let out = f(&mut guard);
     persist(&guard);
@@ -299,9 +320,7 @@ pub fn clear_combat_holds() {
 
 #[cfg(test)]
 pub fn set_for_test(lists: CombatLists) {
-    if let Ok(mut l) = LISTS.write() {
-        *l = lists;
-    }
+    TEST_LISTS.with(|t| *t.borrow_mut() = Some(lists));
 }
 
 /// True when this target must never be attacked: our own team, an allied guild,
@@ -336,6 +355,18 @@ pub fn grudge_heat(player_id: &str) -> f64 {
         .find(|g| g.player_id == player_id && !g.is_expired(now))
         .map(|g| g.heat())
         .unwrap_or(0.0)
+}
+
+/// P5-R: a **Rival** (the player-facing word for a grudge): an active grudge,
+/// not muted and not lapsed. Rivals first ranks these ahead of other picks.
+pub fn is_rival(player_id: &str) -> bool {
+    let now = now_millis();
+    get().grudges.iter().any(|g| g.player_id == player_id && !g.muted && !g.is_expired(now))
+}
+
+/// P5-R: **Protected** (was "never attack"): never a target, never listed.
+pub fn is_protected(player_id: &str) -> bool {
+    get().protected_players.iter().any(|p| p == player_id)
 }
 
 /// Weight the operator put on this guild as a whole (0 when unlisted).

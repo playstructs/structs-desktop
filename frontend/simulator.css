@@ -400,3 +400,20 @@ body[data-screen="battle"] #menu-page-panel { min-height: 0; }
 /* The send key names its room: a long name gives way, not the dialog. */
 .d-modal-cta > :is(#post-send, #live-send) { flex: 0 1 auto; min-width: 0; }
 .d-modal-cta > :is(#post-send, #live-send) > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* P5-W · raid mode (simulator-raid.js; B6:2a): the planet, the lineup on its four
+ * bands, the summary and the Runs table, stacked in the deck's panels */
+.sim-raid { display: flex; flex-direction: column; gap: var(--spacing-md); padding: var(--spacing-md); text-align: left; }
+.sim-raid-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--spacing-sm); }
+.sim-raid-go { margin-left: auto; }
+.sim-raid .d-menu.is-pop.sim-raid-menu { top: 100%; bottom: auto; }
+.sim-raid-lanes { display: flex; flex-direction: column; border: thin solid var(--border-subtle); }
+.sim-raid-row { display: grid; grid-template-columns: calc(2 * var(--spacing-xxxl)) 1fr 1fr; gap: var(--spacing-sm); align-items: center; padding: var(--spacing-xs) var(--spacing-sm); }
+.sim-raid-row + .sim-raid-row { border-top: thin solid var(--border-subtle); }
+.sim-raid-cell { display: flex; flex-wrap: wrap; gap: var(--spacing-xs) var(--spacing-md); }
+.sim-raid-cell.is-you { justify-content: flex-end; }
+.sim-raid-hull { white-space: nowrap; }
+.sim-raid-runs { width: 100%; border-collapse: collapse; }
+.sim-raid-runs th, .sim-raid-runs td { padding: var(--spacing-xs) var(--spacing-md); text-align: left; border-bottom: thin solid var(--border-subtle); }
+.sim-raid-runs th { color: var(--text-hint); }
+.sim-raid-use { margin-left: auto; }
+.sim-raid-head h1 { margin: 0; }

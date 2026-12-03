@@ -960,6 +960,28 @@ pub fn tx_summary(window_ms: f64) -> Result<Value, String> {
     Ok(json!({ "by_context": by_ctx, "top_errors": top_errors }))
 }
 
+/// Signed attempts (refusals included, our own skips not) since `since_ms`,
+/// per (player, context head, action): what each player's Orders spent, for
+/// the Set behaviour preview.
+pub fn tx_signed_by_player(since_ms: f64) -> Result<Vec<(String, String, String, u64)>, String> {
+    let conn = open_read()?;
+    let mut stmt = conn
+        .prepare(
+            "SELECT player_id,
+                    CASE WHEN instr(context, ':') > 0 THEN substr(context, 1, instr(context, ':') - 1) ELSE context END AS ctx,
+                    action, COUNT(*)
+             FROM tx_attempts WHERE ts_ms >= ?1 AND outcome != 'skipped' AND player_id IS NOT NULL
+             GROUP BY player_id, ctx, action",
+        )
+        .map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map([since_ms], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, i64>(3)?.max(0) as u64)))
+        .map_err(|e| e.to_string())?
+        .filter_map(|r| r.ok())
+        .collect();
+    Ok(rows)
+}
+
 /// Per-engine PoW solve statistics over a window (count, median/p90 duration,
 /// median difficulty, estimated sustained hashrate).
 pub fn pow_stats(window_ms: f64) -> Result<Value, String> {

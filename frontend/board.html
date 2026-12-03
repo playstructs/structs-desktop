@@ -2,7 +2,7 @@
 <html>
 <head>
   <meta charset="utf-8" />
-  <title>Structs — Team Ops</title>
+  <title>Structs — Command</title>
   <script>
     /* Palette mode is decided BEFORE the first paint. Framed over the game
        for ⌘K, this page used to show the board's skeleton — nav, surfaces,
@@ -10,6 +10,51 @@
        stamp the palette CSS keys on was set by board.js at init, last of
        all. board.js still sets it; by then it must already be true. */
     if (/[?&]view=palette\b/.test(location.search || '')) document.documentElement.setAttribute('data-view', 'palette');
+    /* Structs Command (command.html, DESIGN §3) is the board window's page
+       while the `command_layer` setting is on; Team Ops stays the default.
+       The setting lives in this browser (`structs.command_layer`); the URL
+       sets it (`?command_layer=1` / `=0`), which is what the Command door
+       here and the setting in Command's System section both use. Only the
+       board itself switches: a pop-out (`view=`), the palette frame, a card
+       or workspace window and a deck framed in Command (`host=command`)
+       stay this page. Decided before the first paint, like the palette. */
+    (function () {
+      var KEY = 'structs.command_layer';
+      function target(search, hash, store) {
+        search = search || '';
+        var m = /[?&]command_layer=([01])(?=&|$)/.exec(search);
+        try { if (m && store) { if (m[1] === '1') store.setItem(KEY, '1'); else store.removeItem(KEY); } } catch (e) { /* no storage: the URL still decides */ }
+        var on = false;
+        if (m) on = m[1] === '1';
+        else { try { on = !!store && store.getItem(KEY) === '1'; } catch (e) { on = false; } }
+        if (!on || /[?&](view|host|card|ws)=/.test(search)) return null;
+        var rest = search.replace(/^\?/, '').split('&').filter(function (kv) { return kv && !/^command_layer=/.test(kv); }).join('&');
+        return 'command.html' + (rest ? '?' + rest : '') + (hash || '');
+      }
+      window.StructsCommandLayer = { KEY: KEY, target: target };
+      if (/[?&]host=command\b/.test(location.search || '')) {
+        document.documentElement.setAttribute('data-host', 'command');
+        /* Framed in Command, the keys that belong to the window (⌘K, Esc,
+           G then a letter) go to it: a palette inside the deck would cover
+           only the deck. Capture phase, before the Terminal's own ⌘K. */
+        window.addEventListener('keydown', function (e) {
+          var k = String(e.key || '').toLowerCase();
+          var cmdK = (e.metaKey || e.ctrlKey) && !e.altKey && k === 'k';
+          var t = e.target, typing = t && t.tagName && /^(input|textarea|select)$/i.test(t.tagName);
+          if (!cmdK && (typing || e.metaKey || e.ctrlKey || e.altKey) && k !== 'escape') return;
+          if (cmdK) { e.preventDefault(); e.stopImmediatePropagation(); }
+          var mine = String(location.origin || '');
+          try {
+            window.parent.postMessage({ structs: 'command', act: 'key', key: e.key, metaKey: e.metaKey, ctrlKey: e.ctrlKey, altKey: e.altKey, shiftKey: e.shiftKey },
+              mine === 'null' || !mine ? '*' : mine);
+          } catch (x) { /* no parent */ }
+        }, true);
+      }
+      var store = null;
+      try { store = window.localStorage; } catch (e) { store = null; }
+      var to = target(location.search, location.hash, store);
+      if (to) location.replace(to);
+    })();
   </script>
   <link rel="stylesheet" href="css/normalize.css" />
   <link rel="stylesheet" href="css/structicons.css" />
@@ -912,6 +957,8 @@
     html[data-solo] #board-tabs,
     html[data-solo] #board-subnav,
     html[data-solo] #agent-ui { display: none; }
+    /* The Command door belongs to the board window, not to its pop-outs. */
+    html[data-solo] #board-command { display: none; }
     html[data-solo] .sui-screen-nav { justify-content: flex-end; }
     /* The window IS the log, so it owns the height: the toolbar stays pinned
        and the list scrolls inside it. Just dropping the list's max-height let
@@ -967,6 +1014,24 @@
     html[data-card] #board-layout > .sui-panel > .sui-panel-chunk { padding: 0; border-width: 0; background: transparent; }
     html[data-card] #board-layout > .sui-panel > .sui-panel-chunk > .sui-screen { border-width: 0; }
     html[data-card] .ops-scroll { padding: 0; }
+
+    /* ── A deck framed in Command (board.html?view=terminal&host=command) ──
+       Command draws the window: its bar, rail, section tabs and clock. This
+       page brings only the card grid, so the board's panel, its nav bar and
+       the Terminal's own workspace strip go, and the page is transparent so
+       Command's surface shows between the cards. Same direct-child rules as
+       a card window above, for the same reason. */
+    html[data-host="command"],
+    html[data-host="command"] body { background: none transparent; }
+    html[data-host="command"] #board-layout > .sui-panel > .sui-panel-chunk > .sui-screen:has(> .sui-screen-nav),
+    html[data-host="command"] #board-layout > .sui-panel > .sui-panel-top-fill-background,
+    html[data-host="command"] #board-layout > .sui-panel > .sui-panel-bottom-fill-background,
+    html[data-host="command"] #board-layout > .sui-panel > .sui-panel-edge-left,
+    html[data-host="command"] #board-layout > .sui-panel > .sui-panel-edge-right,
+    html[data-host="command"] .tm-chrome { display: none; }
+    html[data-host="command"] #board-layout > .sui-panel > .sui-panel-chunk { padding: 0; border-width: 0; background: transparent; }
+    html[data-host="command"] #board-layout > .sui-panel > .sui-panel-chunk > .sui-screen { border-width: 0; background: transparent; }
+    html[data-host="command"] .ops-scroll { padding: 0 0 var(--spacing-lg); background: transparent; }
 
     /* ── The frame IS the window ────────────────────────────────────────
        A card window sized its frame to its CONTENT, which is wrong in both
@@ -1199,6 +1264,52 @@
     .tm-help-row:hover { background: var(--surface-player-highlight); }
     .tm-help-row .ops-val { color: var(--text-hint); text-align: left; }
     .tm-help-words b { color: var(--text-player-primary); font-weight: normal; }
+    /* ⌘K subject rows (DESIGN §4): the object, then on the active row its
+       keys — ↵ Dossier, ⌥1–⌥3 the bar's first three verbs, Tab all verbs. */
+    .tm-suggest-row.tm-subj { flex-wrap: wrap; align-items: center; row-gap: var(--spacing-xs); }
+    .tm-subj .tm-keys { flex: 1 0 100%; display: flex; flex-wrap: wrap; align-items: baseline;
+      gap: var(--spacing-xs) var(--spacing-md); color: var(--text-body); text-align: left; }
+    .tm-key { display: inline-flex; align-items: baseline; gap: var(--spacing-xs); cursor: pointer; }
+    .tm-key.tm-key-end { margin-left: auto; color: var(--text-hint); cursor: default; }
+    .tm-kbd { padding: 0 var(--spacing-xs); border: thin solid var(--border-subtle);
+      color: var(--text-hint); background: var(--surface-default); white-space: nowrap; }
+    /* A verb that signs is drawn in its slot and does nothing until Phase 2. */
+    .tm-key.is-na, .tm-suggest-row.is-na { color: var(--text-hint); opacity: .55; cursor: default; }
+    .tm-subj .tm-id { color: var(--text-hint); }
+    .tm-match { background: none; color: var(--text-player-primary); text-decoration: underline; }
+    .tm-subj .tm-sref { display: inline-flex; align-items: center; gap: var(--spacing-xs); color: var(--text-player-primary); }
+    .tm-subj .tm-sref img { width: var(--icon-md); height: var(--icon-md); object-fit: contain; }
+    /* P2-S · ⌘K rows FeedLine draws (feedline.js): Needs you, Next, Since you
+       left — the words Sitrep draws, in the palette's own type and tokens. */
+    .tm-suggest-row.tm-kit { display: block; text-align: left; white-space: normal; }
+    .tm-kit .fl-w, .tm-kit .who { min-width: 0; overflow-wrap: anywhere; }
+    .tm-kit .ctl { flex-wrap: wrap; justify-content: flex-end; }
+    .tm-kit .fl { display: grid; grid-template-columns: auto var(--spacing-sm) minmax(0, 1fr) auto; gap: var(--spacing-sm); align-items: baseline; }
+    .tm-kit .fl.pin { border-left: var(--spacing-xs) solid var(--text-warning); padding-left: var(--spacing-sm); }
+    .tm-kit .tm { color: var(--text-hint); white-space: nowrap; }
+    .tm-kit .ic { width: var(--spacing-sm); height: var(--spacing-sm); align-self: start; margin-top: var(--spacing-sm); background: var(--border-subtle); }
+    .tm-kit .ic.them, .tm-kit .ic.you, .tm-kit .ic.w { background: currentColor; }
+    .tm-kit .them, .tm-kit .ic.them { color: var(--text-enemy-primary); }
+    .tm-kit .you, .tm-kit .ic.you { color: var(--text-player-primary); }
+    .tm-kit .warn, .tm-kit .ic.w { color: var(--text-warning); }
+    .tm-kit .sec, .tm-kit .door, .tm-kit .lb { color: var(--accent-secondary); }
+    .tm-kit .ctl, .tm-kit .pg { display: inline-flex; align-items: center; gap: var(--spacing-sm); }
+    .tm-kit .lb, .tm-kit .btn, .tm-kit button.door { font: inherit; background: none; border: thin solid var(--border-subtle); padding: 0 var(--spacing-xs); cursor: pointer; text-align: left; }
+    .tm-kit .btn { color: var(--text-body); }
+    .tm-kit .btn.pri { color: var(--text-player-primary); border-color: var(--text-player-primary); background: var(--surface-player-body); }
+    .tm-kit .door, .tm-kit .ref { text-decoration: none; }
+    .tm-kit a.ref { color: inherit; text-decoration: underline dotted; }
+    .tm-kit .kbd { margin-left: var(--spacing-xs); padding: 0 var(--spacing-xs); border: thin solid var(--border-subtle); color: var(--text-hint); }
+    .tm-kit .row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--spacing-sm); }
+    .tm-kit .row .who { display: flex; flex-direction: column; flex: 1 1 0; min-width: 0; }
+    .tm-kit .row .s2 { color: var(--text-hint); }
+    .tm-kit .pg { margin-left: auto; }
+    .tm-kit .sref, .tm-kit .sown { white-space: nowrap; }
+    .tm-kit .sref img, .tm-kit .lead img { width: var(--icon-sm); height: var(--icon-sm); object-fit: contain; vertical-align: middle; }
+    .tm-kit .rel { position: relative; }
+    .tm-kit .menu { position: absolute; right: 0; top: 100%; z-index: 1; display: flex; flex-direction: column; background: var(--surface-panel); border: thin solid var(--border-strong); }
+    .tm-kit .menu > button { font: inherit; color: var(--text-body); background: none; border: 0; padding: var(--spacing-xs) var(--spacing-sm); text-align: left; cursor: pointer; }
+    .tm-kit-child { padding-left: var(--spacing-lg); }
     /* Dense packing: rows are one small unit, every card spans what it
        measures (board-terminal.js fitRows), and the flow is dense so a short
        card never leaves a hole under it. */
@@ -1762,6 +1873,10 @@
                    stop reading it. -->
               <a id="board-comms" class="ops-refresh-btn hidden" href="javascript:void(0)"
                  title="Open Comms"><i class="icon-phone"></i><span id="board-comms-count"></span></a>
+              <!-- Structs Command: turns the `command_layer` setting on and
+                   this window becomes Command (the switch is in <head>). -->
+              <a id="board-command" class="ops-refresh-btn" href="board.html?command_layer=1"
+                 title="Command"><i class="icon-cmd-post"></i></a>
               <!-- No refresh door: pages and cards refresh on their own cadence. -->
               <span id="board-updated" class="sui-text-hint"></span>
             </div>
@@ -1970,6 +2085,25 @@
   <script src="chat-rent.js"></script>
   <script src="raidview-comms.js"></script>
   <script src="raidview-log.js"></script>
+  <!-- ⌘K subjects: struct names and ordinals, and the one verb table the Dossier bar shares. -->
+  <script src="sref.js"></script>
+  <script src="verbs.js"></script>
+  <!-- ⌘K's write pattern: the Ticket (P2-T). It draws in kit parts inside a shadow root that links command-kit.css. -->
+  <script src="ticket.js"></script>
+  <!-- P6-C: the Ping Ticket, its landed card and ACTING AS (chat-ping.js) -->
+  <script src="chat-ping.js"></script>
+  <!-- P6-D: Decks (the starters behind PRESET, the ⌘K Deck row) -->
+  <script src="decks.js"></script>
+  <!-- P4-P: ⌘K's Power acts (Infuse, Rent, Sell, Withdraw, Feed) open through power.js's openers -->
+  <script src="appliance.js"></script>
+  <script src="power.js"></script>
+  <!-- P4-G: ⌘K's Send (one Ticket, one or several To rows) -->
+  <script src="send.js"></script>
+  <!-- P5-W: ⌘K's Raid and ▲ Call off open through war.js's openers (war.js loads
+       SimRaid's three files itself the first time a Raid Ticket prices its odds) -->
+  <script src="war.js"></script>
+  <!-- ⌘K's Needs you and Since you left: the one feed line and its sources (P2-S). -->
+  <script src="feedline.js"></script>
   <script src="board-terminal.js"></script>
   <script src="board-terminal-ops.js"></script>
   <script src="board-terminal-chart.js"></script>

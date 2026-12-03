@@ -24,6 +24,11 @@ pub struct TxResponse {
 static INFLIGHT: std::sync::LazyLock<tokio::sync::Mutex<HashMap<String, oneshot::Sender<TxResponse>>>> =
     std::sync::LazyLock::new(|| tokio::sync::Mutex::new(HashMap::new()));
 
+/// The webview signer's half of `Pause signer`: `Some(words)` while paused.
+pub fn pause_refusal(action: &str, args: &Value) -> Option<String> {
+    crate::mcp::order_book::paused_refusal(action, args)
+}
+
 /// Submit a transaction via the webview signing bridge.
 /// Returns the response when the JS side completes signing and broadcasting.
 pub async fn submit_tx(
@@ -31,6 +36,10 @@ pub async fn submit_tx(
     action: String,
     args: Value,
 ) -> Result<TxResponse, String> {
+    // Paused: nothing reaches the game window's queue.
+    if let Some(words) = pause_refusal(&action, &args) {
+        return Ok(TxResponse { request_id: String::new(), success: false, tx_hash: None, error: Some(words) });
+    }
     let request_id = uuid::Uuid::new_v4().to_string();
     let (tx, rx) = oneshot::channel();
 

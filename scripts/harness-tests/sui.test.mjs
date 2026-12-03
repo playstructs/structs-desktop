@@ -67,6 +67,11 @@ const BUDGET = {
   'simcard.js': [0, 0],
   'simcard.css': [0, 14],
   'chat-sim.js': [0, 0],
+  // P6-C: the Ping Ticket / landed card / ACTING AS, and Comms' ⌘K: DOM and
+  // tokens only (the Ticket draws in the kit's shadow root, like ⌘K's).
+  'chat-ping.js': [0, 0],
+  'decks.js': [0, 0],   // P6-D
+  'chat-palette.js': [0, 0],
   // file:            colour, px
   //
   // "colour" counts `#rrggbb` AND `rgba()`/`hsl()`. It used to count only the
@@ -149,6 +154,7 @@ const BUDGET = {
   'raidview-log.js':    [0, 0],
   'raidview-sheet.js':  [0, 0],
   'raidview-hud.js':    [0, 0],
+  'raidview-map.js':    [0, 0],   // P5-M
   'shield-readout.js':  [0, 0],
   'raidview-pip.js':    [0, 0],
   // 2026-09-06: +8 for the Game Stats chart family (axis figures, ticks,
@@ -253,6 +259,37 @@ const BUDGET = {
   'providercard.css':   [0, 2],
   'ui-telemetry.js':    [0, 0],
   'index.html':         [0, 0],
+  // Structs Command (2026-12-02, DESIGN §2b–§2e): the kit ported from
+  // proposals/command-layer/boards/kit.css by scripts/port_command_kit.py.
+  // Every hex is a TOKEN DEFINITION (the §2b colour contract, the §2d skin,
+  // the colours the kit drew, all on `.s`): no rule paints a literal. The px are
+  // the parts' geometry the owner approved board by board (rail 84, pane 360,
+  // 24 px targets, the planet map's tiles); spacing is on the scale.
+  // +2 (P2-S): a.door:link restates the door's 11/14 type, which sui.css's
+  // `a:link` (0,1,1) otherwise overrides with 16 px body type.
+  // +4 (P3-A): B4:1's roster header widths (168 · 140 · 88 · 100), no token.
+  'command-kit.css':    [86, 576],
+  'command.html':       [0, 0],
+  'command.js':         [0, 0],
+  'sref.js':            [0, 0],
+  'verbs.js':           [0, 0],
+  'dossier.js':         [0, 0],
+  'feedline.js':        [0, 0],
+  'sitrep.js':          [0, 0],
+  'ticket.js':          [0, 0],
+  'armada.js':          [0, 0],   // P3-A
+  'orders.js':          [0, 0],   // P3-O
+  'send.js':            [0, 0],   // P4-G
+  'cluster.js':         [0, 0],   // P4-G
+  'appliance.js':       [0, 0],   // P4-P
+  'power.js':           [0, 0],   // P4-P
+  'replicate.js':       [0, 0],   // P4-P
+  'guild.js':           [0, 0],   // P4-G
+  'simraid.js':         [0, 0],   // P5-S
+  'war.js':             [0, 0],   // P5-W
+  'system.js':          [0, 0],   // P6-S
+  'ledger.js':          [0, 0],   // P6-S
+  'simulator-raid.js':  [0, 0],   // P5-W
 };
 
 /* Every window file, not a hand-kept list.
@@ -577,7 +614,11 @@ console.log('\n— type sizes are SUI roles');
 // the deck's d96 verdict/countdown and d64 numbers — and simulator.css has
 // none, so its own entry is struck.
 // onboarding.css: the Telemetry card's headline figures, the 2026-11-05 redesign.
-const TYPE_DEBT = { 'structs-config.js': ['15'], 'board.html': ['32'], 'simdeck.css': ['32'], 'onboarding.css': ['32'] };
+// command-kit.css: Command's type floor is the owner's (DESIGN §2b "Type floor":
+// reading text >= 13 px, ExtremeHazard caps labels >= 12 px, for a projector at
+// 1080p and a stream at 1x), drawn on every board the owner approved; 9/10 are
+// the ▲ glyph before a rose act, sized to its label.
+const TYPE_DEBT = { 'structs-config.js': ['15'], 'board.html': ['32'], 'simdeck.css': ['32'], 'onboarding.css': ['32'], 'command-kit.css': ['9', '10', '11', '13', '14'] };
 for (const file of windowFiles) {
   const src = readFileSync(root + '/frontend/' + file, 'utf8');
   const sizes = [

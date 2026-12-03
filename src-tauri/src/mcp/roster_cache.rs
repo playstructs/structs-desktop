@@ -407,6 +407,23 @@ pub fn snapshot_json() -> Value {
         Some(i) => 1 + i as u64,
     });
     let current_block = chain_height();
+    // Phase 4: each replicant row carries its behaviour (`profile`, a custom
+    // behaviour id or a built-in), so Armada shows it after a reload.
+    let profiles: std::collections::HashMap<String, String> = crate::mcp::virtual_players::REGISTRY
+        .read()
+        .map(|r| r.players.iter().filter_map(|p| Some((p.player_id.clone()?, p.profile.clone().filter(|x| !x.is_empty())?))).collect())
+        .unwrap_or_default();
+    let rows: Vec<serde_json::Value> = rows
+        .into_iter()
+        .map(|r| {
+            let pid = r.player_id.clone();
+            let mut v = serde_json::to_value(r).unwrap_or(serde_json::Value::Null);
+            if let Some(p) = profiles.get(&pid) {
+                v["profile"] = serde_json::json!(p);
+            }
+            v
+        })
+        .collect();
     serde_json::json!({
         "rows": rows,
         "refreshed_at_ms": refreshed_at,

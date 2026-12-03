@@ -1,0 +1,186 @@
+// The HUD strip over the game (frontend/structs-config.js, the `P4-P · HUD
+// strip` block; DESIGN §1 rule 1, §3a one story; K0 parts 11 and 23) and ⌘K's
+// pinned `Stand down ↵` (board-terminal.js; DESIGN §1 rule 7, §4).
+//
+//   bash scripts/make_harness.sh && node scripts/harness-tests/hud.test.mjs
+//
+// structs-config.js is wired into the game's own page, so the HUD block is
+// lifted out of it by its markers and run in a bare page with a stub
+// __TAURI__ whose answers follow §3a's story block by block.
+import { JSDOM } from 'jsdom';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { dirname, resolve } from 'node:path';
+import { readFileSync, existsSync } from 'node:fs';
+
+const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
+let failures = 0;
+function check(name, ok, detail) {
+  console.log((ok ? '  ok ' : 'FAIL ') + name + (ok || detail == null ? '' : ' — ' + detail));
+  if (!ok) failures++;
+}
+async function until(fn, ms = 8000) {
+  const t0 = Date.now();
+  for (;;) { let v = null; try { v = fn(); } catch (e) { v = null; } if (v) return v; if (Date.now() - t0 > ms) return null; await new Promise((r) => setTimeout(r, 25)); }
+}
+const tick = (ms = 30) => new Promise((r) => setTimeout(r, ms));
+const words = (n) => String((n && n.textContent) || '').replace(/[\s ]+/g, ' ').trim();
+
+const src = readFileSync(resolve(repo, 'frontend', 'structs-config.js'), 'utf8');
+const a = src.indexOf('// ── P4-P · HUD strip over the game');
+const b = src.indexOf('// ── end P4-P HUD strip ──');
+check('the HUD block exists between its markers, before the replicants panel', a > 0 && b > a && b < src.indexOf('// ── Replicants on the game HUD'));
+const block = src.slice(a, b);
+check('the replicants panel stands aside while the strip draws', /if \(window\.__STRUCTS_HUD__\) return;/.test(src.slice(src.indexOf('// ── Replicants on the game HUD'))));
+check('no var(--x, #fallback), no hardcoded colour in the block', !/var\(--[a-z0-9-]+,/.test(block) && !/#[0-9a-fA-F]{3,8}\b/.test(block.replace(/'#'|"#"/g, '')));
+
+/* §3a's one story as the reads answer it at a block. */
+function world(at) {
+  const raid = at >= 2591400 && at < 2591407;
+  return {
+    terminal_replication: { replicants: at >= 2591370 ? 416 : 412 },
+    mcp_orders_status: { orders: [{ id: 'replicate', state: at >= 2591353 ? 'running' : 'blocked', blocked_by: at >= 2591353 ? null : 'power' }] },
+    terminal_energy: { supply_mw: (at >= 2591352 ? 20.8 : (at >= 2591348 ? 19.8 : 18.4)) * 1e6, draw_mw: 16.9e6 },
+    mcp_needs_you: { count: at >= 2591352 ? (raid ? 1 : 0) : (at >= 2591348 ? 1 : (at >= 2591345 ? 2 : (at >= 2591344 ? 3 : 4))) },
+    mcp_raids: { raids: raid ? [{ live: true, our_side: 'defender', planet_id: '2-4410' }] : [] },
+    crew_work_config: { config: { enabled: true } },
+  };
+}
+async function boot(at, opts = {}) {
+  const dom = new JSDOM('<!doctype html><html><head></head><body><div id="hud-container"></div></body></html>', {
+    url: pathToFileURL(resolve(repo, 'frontend', 'index.html')).href, runScripts: 'outside-only', pretendToBeVisual: true,
+  });
+  const w = dom.window;
+  const store = new Map();
+  if (opts.on !== false) store.set('structs.command_layer', '1');
+  Object.defineProperty(w, 'localStorage', { configurable: true, value: { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) } });
+  const calls = [];
+  const state = { at, keys: [] };
+  w.__TAURI__ = { core: { invoke: (cmd, args) => {
+    calls.push({ cmd, args });
+    const W = world(state.at);
+    if (cmd === 'mcp_appliance_window' && opts.noWindow) return Promise.reject('Command mcp_appliance_window not found');
+    if (cmd in W) return Promise.resolve(JSON.parse(JSON.stringify(W[cmd])));
+    return Promise.resolve({ ok: true });
+  } } };
+  w.focus = () => {};
+  w.addEventListener('keydown', (e) => { if ((e.metaKey || e.ctrlKey) && e.key === 'k') state.keys.push('⌘K'); });
+  w.eval('(function(){\n' + block + '\n})();');
+  return { dom, w, d: w.document, calls, state };
+}
+const strip = (d) => { const h = d.getElementById('structs-hud-strip'); return h && h.shadowRoot ? h.shadowRoot.querySelector('nav.hud') : null; };
+const said = (x) => [...x.children].map(words).join(' ');
+const chips = (d) => [...strip(d).querySelectorAll('a')].map((x) => (x.classList.contains('hud-k') ? 'K' : '') + x.className.replace(/^hud-(chip|k) ?/, '').trim() + ':' + said(x));
+
+// ── Off: the strip is Command's; without it the game keeps its panel ──
+{
+  const { d, w } = await boot(2591340, { on: false });
+  await tick(50);
+  check('Command off: no strip, and the replicants panel is not told to stand aside', !d.getElementById('structs-hud-strip') && !w.__STRUCTS_HUD__);
+}
+
+// ── 2,591,340 (now): K0 part 11 ──
+console.log('— K0 part 11 at now');
+let t = await boot(2591340);
+await until(() => strip(t.d) && strip(t.d).querySelectorAll('a').length === 4);
+let n = strip(t.d);
+check('one nav `Structs.app` in its own shadow root that links the kit, fixed on <body> (never in the webapp\'s containers)',
+  n.getAttribute('aria-label') === 'Structs.app' && n.getRootNode().querySelector('link[href="command-kit.css"]') && t.d.getElementById('structs-hud-strip').parentNode === t.d.body
+    && /position:fixed/.test(t.d.getElementById('structs-hud-strip').getAttribute('style')) && n.closest('.s.hud-host'));
+check('three chips then the keycap: `REPLICANTS 412 · blocked by power` (amber) · `POWER USED 92%` (amber) · `CLUSTER in sync` · `⌘K 4`',
+  chips(t.d).join(' | ') === 'warn:Replicants 412 · blocked by power | warn:Power used 92% | :Cluster in sync | K:⌘K 4', chips(t.d).join(' | '));
+check('the Replicants chip is named `Replicants 412, Replicate blocked by power`', n.querySelector('[data-chip="replicate"]').getAttribute('aria-label') === 'Replicants 412, Replicate blocked by power');
+check('the keycap is named `Command palette, 4 need you`, its badge 4', n.querySelector('.hud-k').getAttribute('aria-label') === 'Command palette, 4 need you' && words(n.querySelector('.hud-k .badge')) === '4');
+check('the reads are the HUD\'s polls (the board family\'s events never reach the game)', ['terminal_replication', 'mcp_orders_status', 'terminal_energy', 'mcp_needs_you', 'mcp_raids'].every((c) => t.calls.some((x) => x.cmd === c)));
+// A chip opens its appliance; the keycap opens ⌘K; F6 focuses the strip.
+n.querySelector('[data-chip="power"]').click();
+await tick();
+check('the Power chip opens the Power appliance window (mcp_appliance_window {kind:power})', t.calls.some((c) => c.cmd === 'mcp_appliance_window' && c.args.kind === 'power'));
+n.querySelector('[data-chip="replicate"]').click();
+n.querySelector('[data-chip="cluster"]').click();
+await tick();
+check('…Replicants → replicate, Cluster → cluster', ['replicate', 'cluster'].every((k) => t.calls.some((c) => c.cmd === 'mcp_appliance_window' && c.args.kind === k)));
+n.querySelector('.hud-k').click();
+check('the keycap opens ⌘K empty (the ⌘K keystroke the palette block answers)', t.state.keys.length === 1);
+t.w.dispatchEvent(new t.w.KeyboardEvent('keydown', { key: 'F6', bubbles: true, cancelable: true }));
+check('F6 focuses the strip (its first chip)', n.getRootNode().activeElement === n.querySelector('a'));
+t.w.dispatchEvent(new t.w.KeyboardEvent('keydown', { key: 'F6', bubbles: true, cancelable: true }));
+check('F6 from the strip gives the keyboard back to the game', !n.getRootNode().activeElement);
+const S = t.w.StructsHUD;
+check('StructsHUD.chips is a pure function of the state', S && S.chips({ replicants: 412, replicate: { state: 'blocked', blocked_by: 'power' }, used: 92, cluster: 'in sync', raid: null }).map((c) => c.cls + ':' + c.v).join(',') === 'warn:412 · blocked by power,warn:92%,:in sync');
+
+// An older build: no appliance window yet → the card window it stood in for.
+t = await boot(2591340, { noWindow: true });
+await until(() => strip(t.d));
+strip(t.d).querySelector('[data-chip="replicate"]').click();
+await tick(50);
+check('without mcp_appliance_window a chip opens the card it stood in for (replication)', t.calls.some((c) => c.cmd === 'open_terminal_card_new' && c.args.kind === 'replication'));
+
+// ── The story: each chip goes calm on its block ──
+console.log('— §3a one story: calm on the story\'s blocks');
+const at = async (blk) => { const x = await boot(blk); await until(() => strip(x.d) && strip(x.d).querySelectorAll('a').length >= 4); return chips(x.d).join(' | '); };
+let c = await at(2591348);
+check('348 (B8:1a): `POWER USED 85%` plain, REPLICANTS keeps its amber, ⌘K 1', c === 'warn:Replicants 412 · blocked by power | :Power used 85% | :Cluster in sync | K:⌘K 1', c);
+c = await at(2591352);
+check('352: `POWER USED 81%`, no badge', /\| :Power used 81% \|/.test(c) && /K:⌘K$/.test(c), c);
+c = await at(2591353);
+check('353 (K0 part 23, B10:3r): every chip plain with no state word; the keycap has no badge', c === ':Replicants 412 | :Power used 81% | :Cluster in sync | K:⌘K', c);
+let x = await boot(2591353);
+await until(() => strip(x.d) && strip(x.d).querySelector('.hud-k'));
+check('…named `Command palette, nothing needs you`; no chip carries a state name', strip(x.d).querySelector('.hud-k').getAttribute('aria-label') === 'Command palette, nothing needs you' && !strip(x.d).querySelector('[data-chip="replicate"]').hasAttribute('aria-label'));
+c = await at(2591400);
+check('400 (K0 part 11 below): a red `RAID ON US · 2-4410` chip leads as a fourth; `REPLICANTS 416`; ⌘K 1',
+  c === 'them:Raid on us 2-4410 | :Replicants 416 | :Power used 81% | :Cluster in sync | K:⌘K 1', c);
+x = await boot(2591400);
+await until(() => strip(x.d) && strip(x.d).querySelector('[data-chip="raid"]'));
+check('the raid chip is named `Raid on us, 2-4410, open the defender seat`; the keycap `Command palette, 1 needs you`',
+  strip(x.d).querySelector('[data-chip="raid"]').getAttribute('aria-label') === 'Raid on us, 2-4410, open the defender seat' && strip(x.d).querySelector('.hud-k').getAttribute('aria-label') === 'Command palette, 1 needs you');
+strip(x.d).querySelector('[data-chip="raid"]').click();
+await tick();
+check('the raid chip opens the Map\'s defender seat (2-4410)', x.calls.some((c2) => c2.cmd === 'mcp_raid_view_open' && c2.args.planet_id === '2-4410'));
+c = await at(2591407);
+check('407: the raid ended; the red chip is gone', !/them:/.test(c), c);
+// A re-read keeps focus on the chip it was on.
+x = await boot(2591340);
+await until(() => strip(x.d));
+strip(x.d).querySelector('[data-chip="power"]').focus();
+x.state.at = 2591348;
+await x.w.StructsHUD.read();
+check('a re-read redraws the chips and keeps focus on the same chip', strip(x.d).getRootNode().activeElement === strip(x.d).querySelector('[data-chip="power"]') && said(strip(x.d).querySelector('[data-chip="power"]')) === 'Power used 85%');
+
+// ══════════════════════════════════════════════════════════════════════════
+// ⌘K's pinned `Stand down ↵`
+// ══════════════════════════════════════════════════════════════════════════
+console.log('— ⌘K pinned Stand down');
+const harness = resolve(repo, 'frontend', '_harness.html');
+if (!existsSync(harness)) { console.error('missing frontend/_harness.html — run: bash scripts/make_harness.sh'); process.exit(2); }
+const pdom = await JSDOM.fromFile(harness, {
+  url: pathToFileURL(harness).href + '?view=palette&fixture=orders', runScripts: 'dangerously', resources: 'usable', pretendToBeVisual: true,
+  beforeParse(w) { w.focus = () => {}; },
+});
+const pw = pdom.window, pd = pw.document;
+await until(() => pw.Board && pw.Board.Terminal && pd.getElementById('tm-palette'), 10000);
+const T = pw.Board.Terminal;
+const rows = T.emptyRows();
+const sd = rows.filter((r) => r.standDown)[0];
+check('the empty palette pins `Stand down` under Pinned', sd && sd.group === 'Pinned' && rows.indexOf(sd) === rows.length - 1);
+const node = sd.node(true);
+check('subject → verb: `Stand down ↵` over the .s2 preview `6 Orders · Response no reply · guards not kept`',
+  words(node.querySelector('.t')) === 'Stand down ↵' && words(node.querySelector('.s2')) === '6 Orders · Response no reply · guards not kept' && node.classList.contains('sel'));
+check('Says: "Stand down. 6 Orders, Response no reply, guards not kept. Enter: Stand down."', sd.says === 'Stand down. 6 Orders, Response no reply, guards not kept. Enter: Stand down.');
+// Draw the palette so its Ticket slot exists, then press Enter on the row.
+const cmd = pd.getElementById('tm-cmd');
+cmd.value = ''; cmd.dispatchEvent(new pw.Event('input', { bubbles: true }));
+await tick(100);
+sd.activate();
+const findSd = () => { const h = pd.getElementById('tm-ticket'); const r = h && (h.shadowRoot || h); return r && r.querySelector('[data-result="stand_down"]'); };
+const slot = await until(findSd, 5000);
+const holds = pw.__HARNESS_CALLS__.filter((c2) => c2.cmd === 'mcp_orders_hold');
+check('Enter holds the six that spend charge: mcp_orders_hold {scope:"stand_down"}', holds.length === 1 && holds[0].args.scope === 'stand_down');
+check('its result is drawn in ⌘K: `✓ Stood down 6 Orders · until you resume` + `Resume 6` (role=status on the words)',
+  slot && words(slot.querySelector('[role="status"]')) === '✓ Stood down 6 Orders · until you resume' && words(slot.querySelector('button.lb')) === 'Resume 6', slot && words(slot));
+slot.querySelector('button.lb').click();
+await until(() => /Resumed/.test(words(slot)), 3000);
+check('Resume 6 resumes them', pw.__HARNESS_CALLS__.some((c2) => c2.cmd === 'mcp_orders_resume') && words(slot.querySelector('[role="status"]')) === '✓ Resumed 6 Orders');
+
+console.log(failures ? failures + ' failing check(s)' : 'all checks passed');
+process.exit(failures ? 1 : 0);
