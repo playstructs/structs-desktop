@@ -201,7 +201,7 @@ fn build_board_window_at(app: &tauri::AppHandle, section: Option<&str>) -> Resul
 /// Follow-up: `section` (`power`, `armada/replicate` — a Command section and
 /// optional tab) lands the window there: a new window opens on it, an open one
 /// is sent there by `Command.go` (Team Ops has no `Command` and only raises).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn open_board_window(app: tauri::AppHandle, section: Option<String>) -> Result<(), String> {
     let section = section.as_deref().and_then(board_section);
     if let Some(w) = app.get_webview_window("board") {
@@ -250,7 +250,7 @@ pub fn board_section(arg: &str) -> Option<(String, Option<String>)> {
 /// rather than growing a second renderer. `emit_board` fans out to every label
 /// in `web_board::BOARD_WINDOWS`, so this window gets the live relay whether
 /// or not the main Team Ops window is open.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn open_stream_window(app: tauri::AppHandle) -> Result<(), String> {
     if let Some(w) = app.get_webview_window("stream") {
         // Already open — bring it forward rather than stacking duplicates.
@@ -350,7 +350,7 @@ pub fn recent(limit: usize) -> Vec<FeedEntry> {
 }
 
 /// Tauri command the board window invokes on load to back-fill the feed card.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn mcp_board_feed() -> Vec<FeedEntry> {
     recent(150)
 }

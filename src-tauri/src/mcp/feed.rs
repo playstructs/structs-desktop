@@ -1359,7 +1359,7 @@ pub fn recent_raid_on(planet: &str, since_ms: f64) -> Option<(Option<String>, Op
 /// → `{lines, left_at_ms?}`. Lines are pinned first, then newest first.
 /// `actor` is `YOU`|`AGENT`|`ORDER`|`GUILD`|`THEM`|`REGISTRY`, or `ORDER
 /// ‹name›` for one Order.
-#[tauri::command(rename_all = "snake_case")]
+#[tauri::command(async, rename_all = "snake_case")]
 pub fn mcp_feed_lines(
     since_ms: Option<f64>,
     until_ms: Option<f64>,
@@ -1378,7 +1378,7 @@ pub fn mcp_feed_lines(
 
 /// `mcp_feed_mark_seen({at_ms})` → `{left_at_ms}`: the mark Since you left
 /// counts from.
-#[tauri::command(rename_all = "snake_case")]
+#[tauri::command(async, rename_all = "snake_case")]
 pub fn mcp_feed_mark_seen(at_ms: Option<f64>) -> Value {
     let at = at_ms.filter(|t| t.is_finite() && *t > 0.0).unwrap_or_else(now_millis);
     json!({ "left_at_ms": set_left_at(at) })
@@ -1386,7 +1386,7 @@ pub fn mcp_feed_mark_seen(at_ms: Option<f64>) -> Value {
 
 /// `mcp_feed_open({id})` → the line, unpinned (a THEM act you have now
 /// opened sorts by its last line again). Re-sent as `feed-line`.
-#[tauri::command(rename_all = "snake_case")]
+#[tauri::command(async, rename_all = "snake_case")]
 pub fn mcp_feed_open(id: String) -> Result<FeedLine, String> {
     let line = store().open(&id).ok_or_else(|| format!("no feed line {id}"))?;
     emit(&line);

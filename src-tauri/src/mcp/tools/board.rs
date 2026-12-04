@@ -40,13 +40,13 @@ pub static LAST_BOARD: LazyLock<Mutex<String>> =
     LazyLock::new(|| Mutex::new("<div class='k'>Waiting for the first board update…</div>".to_string()));
 
 /// Tauri command the board window invokes on load to fetch the current board.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn mcp_board_html() -> String {
     LAST_BOARD.lock().map(|g| g.clone()).unwrap_or_default()
 }
 
 /// Tauri command: the registered virtual players, for the board's map dropdown.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn mcp_vplayer_list() -> Vec<serde_json::Value> {
     let reg = crate::mcp::virtual_players::REGISTRY.read().unwrap();
     reg.players

@@ -518,17 +518,17 @@ pub fn get_active() -> Option<GuildConfig> {
     load_configs().into_iter().find(|c| c.is_active)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn get_active_guild_config() -> Option<FrontendConfig> {
     get_active().map(|c| FrontendConfig::from(&c))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn get_guild_configs() -> Vec<GuildConfig> {
     load_configs()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn set_guild_config(mut config: GuildConfig) -> Result<(), String> {
     // Manual edits are user-managed: discovery must not overwrite them.
     config.source = ConfigSource::User;
@@ -549,7 +549,7 @@ pub fn set_guild_config(mut config: GuildConfig) -> Result<(), String> {
     .map_err(|e| e.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn set_active_guild(key: String) -> Result<(), String> {
     let found = update_configs(|configs| {
         if find_mut(configs, &key).is_none() {
@@ -568,7 +568,7 @@ pub fn set_active_guild(key: String) -> Result<(), String> {
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn delete_guild_config(key: String) -> Result<(), String> {
     update_configs(|configs| {
         configs.retain(|c| !((!c.guild_id.is_empty() && c.guild_id == key) || c.name == key));

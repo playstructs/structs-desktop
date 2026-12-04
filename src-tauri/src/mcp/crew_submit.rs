@@ -810,12 +810,12 @@ fn local_task_view(owner: &str, object: &str, kind: TaskType) -> Option<(u64, Op
 
 // ── Commands ────────────────────────────────────────────────────────────────
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn crew_submit_config() -> Result<Value, String> {
     Ok(json!({ "config": get(), "spent_this_hour": spent_this_hour() }))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn crew_submit_set(
     window: tauri::WebviewWindow,
     config: CrewSubmitConfig,

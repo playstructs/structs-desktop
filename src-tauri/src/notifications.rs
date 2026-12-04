@@ -559,7 +559,7 @@ pub fn routes_json(cfg: &RouteConfig, now: f64) -> serde_json::Value {
 }
 
 /// `mcp_notify_routes()` → `{rows:[{row, label, group, opens, dests:{os:{on,allowed,locked},…}, cue, mute_until_ms}], groups, dests, cues, permission}`.
-#[tauri::command(rename_all = "snake_case")]
+#[tauri::command(async, rename_all = "snake_case")]
 pub fn mcp_notify_routes() -> serde_json::Value {
     routes_json(&route_cfg(), crate::hasher::types::now_millis())
 }
@@ -567,7 +567,7 @@ pub fn mcp_notify_routes() -> serde_json::Value {
 /// `mcp_notify_route_set({row, dest, on?, cue?, minutes?})` → the table.
 /// `dest` ∈ os · alert · needs · feed · hud, or `sound` (`cue`: a mount id or
 /// null) or `mute` (`minutes`, 0 unmutes). Trusted windows only.
-#[tauri::command(rename_all = "snake_case")]
+#[tauri::command(async, rename_all = "snake_case")]
 pub fn mcp_notify_route_set(
     window: tauri::WebviewWindow,
     app: tauri::AppHandle,

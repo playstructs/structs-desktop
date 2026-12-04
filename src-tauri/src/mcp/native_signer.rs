@@ -254,7 +254,7 @@ pub async fn native_signer_forget() -> Result<Value, String> {
     Ok(json!({ "ok": true, "deleted": deleted }))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn native_signer_status() -> Value {
     health()
 }

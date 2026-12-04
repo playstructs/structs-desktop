@@ -874,7 +874,7 @@ fn me() -> Result<(String, String), String> {
 /// Not knowing our own identity yet is not an error here: the crews are still
 /// worth drawing, and the card can say the identity is missing rather than
 /// render as a failure during the seconds before game state arrives.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn crew_list() -> Result<Value, String> {
     let (player, guild) = me().unwrap_or_default();
     Ok(json!({
@@ -885,14 +885,14 @@ pub fn crew_list() -> Result<Value, String> {
     }))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn crew_save(window: tauri::WebviewWindow, crew: Crew) -> Result<Value, String> {
     crate::mcp::tools::board_pages::require_trusted(&window)?;
     let saved = upsert(crew)?;
     Ok(json!({ "ok": true, "crew": saved }))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn crew_forget(window: tauri::WebviewWindow, room_id: String) -> Result<Value, String> {
     crate::mcp::tools::board_pages::require_trusted(&window)?;
     Ok(json!({ "ok": true, "removed": remove(&room_id)? }))
@@ -1263,7 +1263,7 @@ pub fn crew_for_helper(helper: &str, room_id: &str) -> Option<Crew> {
 
 /// Start paying anyone who helps: creates the terms-only crew if there is
 /// none, and returns it. Setting the rate is the bounty card's job.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn crew_pay_anyone(window: tauri::WebviewWindow) -> Result<Value, String> {
     crate::mcp::tools::board_pages::require_trusted(&window)?;
     let (_, my_guild) = me()?;

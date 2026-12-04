@@ -438,7 +438,7 @@ pub(crate) async fn revoke_impl(app: &tauri::AppHandle, code: &str) -> Result<Va
 }
 
 /// The codes this player posted (newest first), with their seats and what each holds.
-#[tauri::command(rename_all = "snake_case")]
+#[tauri::command(async, rename_all = "snake_case")]
 pub fn mcp_deck_shares() -> Value {
     json!({ "shares": seat::shares().iter().map(|s| s.view()).collect::<Vec<_>>() })
 }

@@ -7,7 +7,7 @@
 /// configuration answers it.
 pub const LABEL: &str = "simulator";
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn simulator_open(app: tauri::AppHandle) -> Result<(), String> {
     open(&app, None)
 }
@@ -42,7 +42,7 @@ fn set_pending(v: serde_json::Value) {
     *PENDING.lock().unwrap() = Some(v);
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn sim_take_context() -> Option<serde_json::Value> {
     PENDING.lock().unwrap().take()
 }
@@ -53,7 +53,7 @@ fn code_ok(code: &str) -> bool {
 
 /// Open the simulator on a challenge from Comms: the battle, locked, with
 /// its thread and ladder beside it.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn sim_challenge_open(
     app: tauri::AppHandle,
     guild_id: String,

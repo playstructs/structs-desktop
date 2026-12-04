@@ -375,13 +375,13 @@ fn announce(app: &tauri::AppHandle) {
 }
 
 /// The whole config, as chips. Any window may ask.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn sound_config_get() -> Value {
     view(&read())
 }
 
 /// Master / music / sfx volume and mute.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn sound_config_set(window: tauri::WebviewWindow, app: tauri::AppHandle, patch: Value) -> Result<Value, String> {
     crate::mcp::tools::board_pages::require_trusted(&window)?;
     {
@@ -394,7 +394,7 @@ pub fn sound_config_set(window: tauri::WebviewWindow, app: tauri::AppHandle, pat
 }
 
 /// One mount's settings (never its files — see `sound_pick_file`).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn sound_mount_set(window: tauri::WebviewWindow, app: tauri::AppHandle, id: String, patch: Value) -> Result<Value, String> {
     crate::mcp::tools::board_pages::require_trusted(&window)?;
     {
@@ -407,7 +407,7 @@ pub fn sound_mount_set(window: tauri::WebviewWindow, app: tauri::AppHandle, id: 
 }
 
 /// Forget a mount entirely (its files and every setting).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn sound_mount_delete(window: tauri::WebviewWindow, app: tauri::AppHandle, id: String) -> Result<Value, String> {
     crate::mcp::tools::board_pages::require_trusted(&window)?;
     {
@@ -471,7 +471,7 @@ pub async fn sound_bytes(id: String, index: usize) -> Result<tauri::ipc::Respons
 
 /// Cues fired in `window`, relayed to every window while the designer is
 /// tracing. A no-op otherwise, so the game pays nothing when nobody is looking.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn sound_trace(window: tauri::WebviewWindow, app: tauri::AppHandle, cues: Vec<Value>) {
     if !TRACE.load(Ordering::Relaxed) || cues.is_empty() {
         return;
@@ -488,7 +488,7 @@ pub fn sound_trace(window: tauri::WebviewWindow, app: tauri::AppHandle, cues: Ve
 
 /// The designer's tape switch. Announced as part of the config so every
 /// engine learns whether to send traces.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn sound_trace_set(window: tauri::WebviewWindow, app: tauri::AppHandle, enabled: bool) -> Result<Value, String> {
     crate::mcp::tools::board_pages::require_trusted(&window)?;
     TRACE.store(enabled, Ordering::Relaxed);
@@ -498,7 +498,7 @@ pub fn sound_trace_set(window: tauri::WebviewWindow, app: tauri::AppHandle, enab
 
 /// Show `sound.json` in the file manager, for a designer who wants to copy or
 /// share a mapping by hand (the file holds the absolute paths).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn sound_reveal_config(window: tauri::WebviewWindow) -> Result<(), String> {
     crate::mcp::tools::board_pages::require_trusted(&window)?;
     let path = crate::mcp::config_store::config_path(FILENAME).ok_or("no config dir")?;

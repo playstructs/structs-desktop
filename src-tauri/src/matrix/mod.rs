@@ -416,7 +416,7 @@ pub async fn matrix_status(app: tauri::AppHandle, as_player: Option<String>) -> 
 /// The whole connection picture, for any window: every identity's state,
 /// the unread totals, and a sequence number. `matrix::state` pushes the
 /// same shape on every change.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn matrix_state() -> Result<Value, String> {
     Ok(session::snapshot())
 }
@@ -853,7 +853,7 @@ pub async fn matrix_typing(
 ///
 /// The window is the only thing that knows what the player is actually looking
 /// at, so it owns the count and tells Rust; Rust owns the title bar.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn matrix_badge(app: tauri::AppHandle, count: u32, mention: bool) -> Result<(), String> {
     let Some(w) = app.get_webview_window("chat") else {
         return Ok(());
@@ -1304,7 +1304,7 @@ pub async fn matrix_sim_reply(guild_id: String, room_id: String, event_id: Strin
 
 /// The rooms the simulator can post a battle to: the conversations this
 /// player is in, machine rooms and unreadable ones left out.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn matrix_sim_rooms() -> Result<Value, String> {
     let guild_id = primary_key().ok_or("no guild you belong to runs a comms server")?;
     let rooms: Vec<Value> = client::rooms_of(&guild_id)
@@ -1732,7 +1732,7 @@ pub async fn matrix_redact(
 /// are the player's OWN objects, which is what they say most often; the
 /// window adds whatever the room itself has already mentioned, which is the
 /// other half of the answer and does not need Rust to know it.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn matrix_id_suggestions() -> Result<Value, String> {
     let gs = crate::game_state::GAME_STATE
         .read()
@@ -1891,7 +1891,7 @@ pub async fn matrix_status_sharing(
 /// For every window in the app, not only Comms: Team Ops lists players, the
 /// raid views list players, and "are they actually here" is the same question
 /// in all of them.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn matrix_presence(guild_id: Option<String>) -> Result<Value, String> {
     let guild = guild_id.or_else(primary_key).unwrap_or_default();
     // What we ourselves are publishing, so the window can say so plainly
@@ -1956,7 +1956,7 @@ pub async fn matrix_room_pin_move(
 /// For surfaces outside the Comms window — the door into it, most obviously.
 /// The window pushes `matrix::unread` as it changes; this is the cold read
 /// for anything that renders before the first sync of a session lands.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn matrix_unread() -> Result<Value, String> {
     let (count, mention) = client::unread_totals();
     Ok(json!({ "count": count, "mention": mention }))
@@ -2475,7 +2475,7 @@ pub fn chat_window_label(player_id: Option<&str>) -> String {
 
 /// Idempotent: a second request raises the window already open rather than
 /// stacking a duplicate, the way the raid windows do.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn open_chat_window(app: tauri::AppHandle) -> Result<(), String> {
     open_chat_window_as(app, None)
 }
@@ -2522,7 +2522,7 @@ pub fn open_chat_window_as(
 /// Tauri 2, and closing from JS depends on a window ACL this capability set
 /// does not obviously grant. The window is opened from Rust; closing it from
 /// Rust is one mechanism instead of two.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn close_chat_window(app: tauri::AppHandle) -> Result<(), String> {
     if let Some(w) = app.get_webview_window("chat") {
         w.close().map_err(|e| e.to_string())?;
@@ -2856,7 +2856,7 @@ fn set_pending_transfer(intent: &Value) {
 /// Take the transfer Team Ops was asked to pre-fill, if any. Consuming: a
 /// pre-fill already delivered must not reappear and silently re-address a
 /// form the player has since retyped.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn matrix_take_pending_transfer() -> Result<Value, String> {
     let taken = PENDING_TRANSFER.write().ok().and_then(|mut p| p.take());
     Ok(taken.unwrap_or(Value::Null))
@@ -2875,7 +2875,7 @@ fn set_pending_draft(text: &str) {
 
 /// Take whatever the app asked to be composed, if anything. Consuming: a
 /// draft already delivered must not reappear on the next status poll.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn matrix_take_pending_draft() -> Result<Value, String> {
     let taken = PENDING_DRAFT.write().ok().and_then(|mut d| d.take());
     Ok(match taken {
@@ -2896,7 +2896,7 @@ fn set_pending_room(guild_id: &str, room_id: &str) {
 
 /// Take whatever the window was asked to show, if anything. Deliberately
 /// consuming: a target already opened must not reopen on every status poll.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn matrix_take_pending_room() -> Result<Value, String> {
     let taken = PENDING_ROOM.write().ok().and_then(|mut p| p.take());
     Ok(match taken {

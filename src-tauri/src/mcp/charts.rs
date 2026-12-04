@@ -187,7 +187,7 @@ const ACTIVITY_METRICS: &[(&str, &str, &str, &str)] = &[
 /// are disjoint per event, so `all` is an honest sum.
 const TRAFFIC_ALL: &str = "all";
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn terminal_chart_catalog() -> Value {
     let stat: Vec<Value> = STAT_METRICS
         .iter()
@@ -490,14 +490,14 @@ fn charts_list(st: &ChartsStore) -> Value {
     )
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn terminal_charts() -> Value {
     charts_list(&lock(&CHARTS))
 }
 
 /// Save (or replace) a chart by name. `word` is the optional ⌘K word; a word
 /// another chart already owns is refused rather than silently stolen.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn terminal_chart_save(name: String, params: Value, word: Option<String>) -> Result<Value, String> {
     let name = sane_name(&name).ok_or("a chart needs a name — letters, digits, spaces")?;
     let word = match word.as_deref().map(str::trim).filter(|w| !w.is_empty()) {
@@ -519,7 +519,7 @@ pub fn terminal_chart_save(name: String, params: Value, word: Option<String>) ->
     Ok(json!({ "ok": true, "name": name, "word": word, "charts": charts_list(&st) }))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn terminal_chart_delete(name: String) -> Result<Value, String> {
     let mut st = lock(&CHARTS);
     if st.charts.remove(name.trim()).is_none() {

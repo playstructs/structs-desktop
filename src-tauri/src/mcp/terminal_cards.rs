@@ -34,7 +34,7 @@ pub fn allowed(query: &str, args: &Value) -> bool {
     QUERIES.contains(&query) && !(query == "preview" && (args.get("action").and_then(|a| a.as_str()) == Some("plan") || args.get("ask_approval").is_some()))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn terminal_card_install(window: tauri::WebviewWindow, name: String, html: String) -> Result<Vec<String>, String> {
     crate::mcp::tools::board_pages::require_trusted(&window)?;
     if !valid_name(&name) {
@@ -49,7 +49,7 @@ pub fn terminal_card_install(window: tauri::WebviewWindow, name: String, html: S
     Ok(s.into_keys().collect())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn terminal_card_remove(window: tauri::WebviewWindow, name: String) -> Result<Vec<String>, String> {
     crate::mcp::tools::board_pages::require_trusted(&window)?;
     let mut s = store();
@@ -58,12 +58,12 @@ pub fn terminal_card_remove(window: tauri::WebviewWindow, name: String) -> Resul
     Ok(s.into_keys().collect())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn terminal_card_list() -> Vec<String> {
     store().into_keys().collect()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn terminal_card_get(name: String) -> Result<String, String> {
     store().remove(&name).ok_or_else(|| format!("no installed card '{name}'"))
 }

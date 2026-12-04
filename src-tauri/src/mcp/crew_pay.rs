@@ -1085,7 +1085,7 @@ pub async fn tick(app: &tauri::AppHandle, force: bool) {
 // ── Commands ────────────────────────────────────────────────────────────────
 
 /// The ledger, and what it would pay right now.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn crew_ledger(room_id: Option<String>) -> Result<Value, String> {
     let all = credits();
     let rows: Vec<&Credit> = match room_id.as_deref() {

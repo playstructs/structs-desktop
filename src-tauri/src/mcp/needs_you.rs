@@ -989,7 +989,7 @@ pub fn start(app: tauri::AppHandle) {
 }
 
 /// `mcp_needs_you()` → `{rows, count}`.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn mcp_needs_you() -> Value {
     let rows = refresh();
     json!({ "count": rows.len(), "rows": rows })

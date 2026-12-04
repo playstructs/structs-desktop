@@ -109,7 +109,7 @@ pub async fn mcp_roster(app: tauri::AppHandle, refresh_if_older_ms: Option<f64>)
 }
 
 /// Manual roster refresh (Fleet page button). Returns whether a sweep started.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn mcp_roster_refresh(app: tauri::AppHandle) -> bool {
     roster_cache::trigger_sweep(app, 0.0)
 }

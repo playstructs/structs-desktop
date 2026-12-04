@@ -968,7 +968,7 @@ pub async fn mcp_orders_resume(window: tauri::WebviewWindow, ids: Option<Vec<Str
 }
 
 /// Pause (`true`) or resume both signers → `{paused}`.
-#[tauri::command(rename_all = "snake_case")]
+#[tauri::command(async, rename_all = "snake_case")]
 pub fn mcp_signer_pause(window: tauri::WebviewWindow, paused: bool) -> Result<Value, String> {
     crate::mcp::tools::board_pages::require_trusted(&window)?;
     Ok(pause_signer(paused, feed::acting_actor()))

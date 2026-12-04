@@ -212,14 +212,14 @@ fn price_item(item: &str, types: &[(u64, String)]) -> Option<String> {
 }
 
 /// `mcp_board_prices()` → `{rows:[{item, name, alpha, source, at_ms, type_id?, gap?}]}`.
-#[tauri::command(rename_all = "snake_case")]
+#[tauri::command(async, rename_all = "snake_case")]
 pub fn mcp_board_prices() -> Result<Value, String> {
     Ok(json!({ "rows": prices_now() }))
 }
 
 /// `mcp_board_prices_set({item, alpha})`: the operator's price for a struct
 /// type (`alpha: null` clears it). Ore and charge are not settable.
-#[tauri::command(rename_all = "snake_case")]
+#[tauri::command(async, rename_all = "snake_case")]
 pub fn mcp_board_prices_set(
     window: tauri::WebviewWindow,
     item: String,
@@ -549,7 +549,7 @@ pub fn reaching(hulls: &[(String, Vec<crate::mcp::readiness::Hull>)], ambit: &st
 /// `mcp_war_targets({sort?, filter?, page?, page_size?, sims?})` →
 /// `{rows, total, page, page_size, pages, counts, protected_not_listed,
 /// rivals_first, at_block, scanned_at_ms?, gaps}`.
-#[tauri::command(rename_all = "snake_case")]
+#[tauri::command(async, rename_all = "snake_case")]
 pub fn mcp_war_targets(sort: Option<String>, filter: Option<Value>, page: Option<usize>, page_size: Option<usize>, sims: Option<Value>) -> Result<Value, String> {
     let cfg = auto_raid::get();
     let board = auto_raid::target_board();

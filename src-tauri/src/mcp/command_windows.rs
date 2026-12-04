@@ -72,7 +72,7 @@ fn dossier_name(kind: &str, id: &str, given: Option<String>) -> String {
 
 /// `mcp_dossier_window({kind, id, name?})` → `{label, opened}`: open the
 /// Dossier window for one object, or raise the one already open.
-#[tauri::command(rename_all = "snake_case")]
+#[tauri::command(async, rename_all = "snake_case")]
 pub fn mcp_dossier_window(app: tauri::AppHandle, kind: String, id: String, name: Option<String>) -> Result<Value, String> {
     let kind = kind.trim().to_ascii_lowercase();
     let label = dossier_label(&kind, &id)?;
@@ -115,7 +115,7 @@ pub fn appliance_label(kind: &str) -> Result<String, String> {
 /// `mcp_appliance_window({kind})` → `{label, opened}`: open the appliance
 /// window (`command.html?view=appliance&kind=…`), or raise the one already
 /// open. Callable from `main` (the HUD chips) and from any board window.
-#[tauri::command(rename_all = "snake_case")]
+#[tauri::command(async, rename_all = "snake_case")]
 pub fn mcp_appliance_window(app: tauri::AppHandle, kind: String) -> Result<Value, String> {
     let label = appliance_label(&kind)?;
     let kind = label.trim_start_matches(APPLIANCE_PREFIX).to_string();
@@ -204,7 +204,7 @@ pub fn give_focus_back(overlay_held_focus: bool) -> bool {
 /// `mcp_palette_overlay({open})` → `{open}`. Callable from `main` (the game's
 /// ⌘K) and from the overlay itself (Escape). Opening builds the window the
 /// first time and shows and focuses it after; closing hides it.
-#[tauri::command(rename_all = "snake_case")]
+#[tauri::command(async, rename_all = "snake_case")]
 pub fn mcp_palette_overlay(app: tauri::AppHandle, open: bool) -> Result<Value, String> {
     let existing = app.get_webview_window(PALETTE_LABEL);
     if !open {

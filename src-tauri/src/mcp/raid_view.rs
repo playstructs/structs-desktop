@@ -484,7 +484,7 @@ pub fn parse_target(planet_id: Option<&str>, fleet_id: Option<&str>) -> Result<T
 /// The window deliberately does NOT get an `initialization_script`: see the
 /// module docs. It is a `board`-family document — it can read, and it cannot
 /// sign, mine, or touch the player's session.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn mcp_raid_view_open(
     app: tauri::AppHandle,
     planet_id: Option<String>,
@@ -502,7 +502,7 @@ pub fn mcp_raid_view_open(
 /// and a `board:<card>` label reaches the board family — which is where a card
 /// lives. The card unwatches when it is removed or reconfigured, and the
 /// watcher stops when its last subscriber goes.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn mcp_raid_view_watch(
     app: tauri::AppHandle,
     planet_id: Option<String>,
@@ -516,7 +516,7 @@ pub fn mcp_raid_view_watch(
 }
 
 /// Stop watching for a card. Safe to call for a label that never watched.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn mcp_raid_view_unwatch(
     planet_id: Option<String>,
     fleet_id: Option<String>,

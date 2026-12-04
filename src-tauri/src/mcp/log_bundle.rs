@@ -310,7 +310,7 @@ pub async fn export_log_bundle(app: tauri::AppHandle) -> Result<Value, String> {
 /// cannot become an IPC storm. Deliberately accepts only identity fields —
 /// there is no parameter through which a field's VALUE could arrive, so this
 /// cannot capture what a player typed even by accident.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn log_ui_events(events: Vec<crate::mcp::telemetry::UiRow>) {
     for e in events {
         crate::mcp::telemetry::record_ui(e);

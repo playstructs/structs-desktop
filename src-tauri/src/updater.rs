@@ -160,7 +160,7 @@ pub async fn open_url(app: tauri::AppHandle, url: String) -> Result<(), String> 
 /// Windows NSIS installer, and Linux AppImage — but NOT a Linux .deb (that
 /// needs `sudo dpkg`). AppImage sets the `APPIMAGE` env var at runtime, so its
 /// absence on Linux means we're a .deb and must fall back to opening the page.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn updater_supported() -> bool {
     #[cfg(target_os = "linux")]
     {
@@ -366,7 +366,7 @@ async fn run_startup_update(app: &tauri::AppHandle, remind: bool) -> Result<Opti
 
 /// Relaunch the app to run on the freshly-staged update. Invoked when the user
 /// accepts the "Restart to update" prompt.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn relaunch_app(app: tauri::AppHandle) {
     app.restart();
 }

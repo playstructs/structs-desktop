@@ -366,7 +366,7 @@ pub fn push(app: &tauri::AppHandle) {
 
 // ── Commands ────────────────────────────────────────────────────────────────
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn companion_toggle(app: tauri::AppHandle) -> Result<Value, String> {
     // `show` refuses too; this is here so the ⌘K word says the same thing the
     // menu bar does by saying nothing — one message, not a window that opens
@@ -387,7 +387,7 @@ pub fn companion_toggle(app: tauri::AppHandle) -> Result<Value, String> {
 /// A window that floats over everything MUST have a way out that does not
 /// require finding another window first. `companion_toggle` needs somewhere to
 /// be typed; this needs only the thing you are already looking at.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn companion_dismiss(app: tauri::AppHandle) -> Result<Value, String> {
     hide(&app);
     Ok(json!({ "open": false }))
@@ -403,18 +403,18 @@ pub fn companion_dismiss(app: tauri::AppHandle) -> Result<Value, String> {
 /// was pinned to wherever it first opened.
 ///
 /// Asking the window to drag itself works whatever the children are.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn companion_drag(window: tauri::WebviewWindow) -> Result<(), String> {
     window.start_dragging().map_err(|e| e.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn companion_state(app: tauri::AppHandle) -> Result<Value, String> {
     Ok(state(&app))
 }
 
 /// The pet's doors open windows; it never acts itself.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn companion_open(app: tauri::AppHandle, what: String) -> Result<Value, String> {
     match what.as_str() {
         "board" => {

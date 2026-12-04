@@ -26,7 +26,7 @@ use std::path::{Path, PathBuf};
 
 const FILE_PREFIX: &str = "structs-identity";
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn save_identity_backup(
     app: tauri::AppHandle,
     window: tauri::WebviewWindow,

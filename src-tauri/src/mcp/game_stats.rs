@@ -1795,7 +1795,7 @@ pub fn ensure_running(app: &tauri::AppHandle) {
 /// Open (or focus) the Game Stats window. Same shape as `open_stream_window`:
 /// chrome-less board.html solo view, no initialization_script EVER (the
 /// raid_view module docs carry the full same-origin rationale).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn open_game_stats_window(app: tauri::AppHandle) -> Result<(), String> {
     use tauri::{WebviewUrl, WebviewWindowBuilder};
     if let Some(w) = app.get_webview_window(WINDOW_LABEL) {
@@ -1819,7 +1819,7 @@ pub fn open_game_stats_window(app: tauri::AppHandle) -> Result<(), String> {
 
 /// Pull-on-load: the full cache. Push alone loses the first paint (the window
 /// subscribes after the events fired), so the page always starts here.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn mcp_game_stats_snapshot() -> Result<Value, String> {
     Ok(snapshot())
 }

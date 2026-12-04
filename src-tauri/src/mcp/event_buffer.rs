@@ -291,7 +291,7 @@ fn note_failed_settlement(app: &tauri::AppHandle, event: &GameEvent) {
 /// Back-fill for the board GRASS page: newest events (oldest→newest order for
 /// direct newest-first insertion client-side) plus the distinct-category list
 /// for the filter dropdown. Read-only — unguarded, like the other board reads.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn mcp_grass_recent(limit: Option<usize>, category: Option<String>) -> serde_json::Value {
     serde_json::json!({
         "events": get_recent(limit.unwrap_or(500).min(MAX_EVENTS), category.as_deref(), None),

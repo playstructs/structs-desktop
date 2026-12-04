@@ -396,7 +396,7 @@ pub fn accept(app: &tauri::AppHandle, subject: &str, part: &Value) {
 /// The live tape for one contest, newest first, after `since` (a `seq`).
 /// `live` is whether the stream can be trusted to be complete right now:
 /// frames for this contest have been heard, and GRASS is connected.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn terminal_influence_tape(contest: u64, since: Option<u64>, limit: Option<u32>) -> Value {
     let key = contest.to_string();
     let st = STREAM.lock().unwrap_or_else(|p| p.into_inner());

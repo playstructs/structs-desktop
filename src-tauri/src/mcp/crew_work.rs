@@ -874,12 +874,12 @@ pub(crate) fn crew_tasks_from(forecasts: &[crate::mirror::forecast::Forecast]) -
 
 // ── Commands ────────────────────────────────────────────────────────────────
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn crew_work_config() -> Result<Value, String> {
     Ok(json!({ "config": get(), "epoch_blocks": EPOCH_BLOCKS, "tally": helped_tally() }))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn crew_work_set(
     window: tauri::WebviewWindow,
     config: CrewWorkConfig,
@@ -892,7 +892,7 @@ pub fn crew_work_set(
 /// The one knob most players touch: how cheap somebody else's proof has to
 /// be before this machine will grind it. Separate from the harvest loop's
 /// threshold for our own rigs, on purpose.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn crew_threshold_set(window: tauri::WebviewWindow, threshold: u64) -> Result<Value, String> {
     crate::mcp::tools::board_pages::require_trusted(&window)?;
     let mut cfg = get();

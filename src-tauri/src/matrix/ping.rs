@@ -329,7 +329,7 @@ pub async fn matrix_ping_rooms(
 /// ACTING AS (DESIGN §7, B12:4): a window that switched identity says so, and
 /// the OTHER window offers the same switch (`Act as ‹name› here · Keep ‹name›`)
 /// without making it. `from` is `comms` or `command`; nothing here switches.
-#[tauri::command(rename_all = "snake_case")]
+#[tauri::command(async, rename_all = "snake_case")]
 pub fn matrix_acting_as(app: tauri::AppHandle, from: String, player_id: String, name: Option<String>) -> Result<Value, String> {
     let from = match from.as_str() {
         "comms" | "command" => from,

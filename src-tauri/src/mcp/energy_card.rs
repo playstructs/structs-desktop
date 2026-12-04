@@ -832,7 +832,7 @@ pub async fn mcp_energy_sell_impl(app: tauri::AppHandle, power_mw: f64, rate: u6
 }
 
 /// The card's switch.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn mcp_energy_keep(window: tauri::WebviewWindow, enabled: bool) -> Result<Value, String> {
     crate::mcp::tools::board_pages::require_trusted(&window)?;
     let mut cfg = config();

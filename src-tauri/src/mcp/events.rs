@@ -240,7 +240,7 @@ pub fn emit_matrix<S: serde::Serialize>(app: &AppHandle, name: &str, payload: S)
 
 /// A window says what it listens for (from `frontend/events.js`, after its
 /// listeners are registered; re-sent when it registers more).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn events_listening(window: tauri::Window, names: Vec<String>) {
     note_listening(window.label(), names);
 }

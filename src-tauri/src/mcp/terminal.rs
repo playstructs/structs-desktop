@@ -181,7 +181,7 @@ fn save_store(st: &Store) {
 
 /// One workspace's layout (the active one when unnamed). A name that has no
 /// layout yet answers an empty one — the page then lays out its default.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn terminal_layout_get(workspace: Option<String>) -> Layout {
     let st = lock(&STORE);
     let name = workspace.unwrap_or_else(|| st.active.clone());
@@ -199,7 +199,7 @@ pub fn terminal_layout_get(workspace: Option<String>) -> Layout {
 /// arrangement: it is refused with [`STALE_LAYOUT`], and the page reloads.
 /// Every accepted save is announced to the board family as
 /// `terminal-layout` so the other windows catch up at once.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn terminal_layout_set(app: tauri::AppHandle, workspace: Option<String>, layout: Layout) -> Result<Layout, String> {
     let (name, saved) = layout_set_impl(workspace, layout)?;
     let _ = crate::mcp::events::emit(
@@ -254,7 +254,7 @@ fn announce(app: &tauri::AppHandle, list: Value) -> Result<Value, String> {
 }
 
 /// Every workspace by name, and the active one.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn terminal_workspaces() -> Value {
     let st = lock(&STORE);
     let names = ordered_names(&st);
@@ -277,7 +277,7 @@ fn ordered_names(st: &Store) -> Vec<String> {
 
 /// Arrange the strip. Unknown names are ignored, missing ones keep their
 /// place after the ones given, so a partial list is still a valid order.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn terminal_workspace_order(app: tauri::AppHandle, names: Vec<String>) -> Result<Value, String> {
     announce(&app, workspace_order_impl(names)?)
 }
@@ -296,7 +296,7 @@ pub fn workspace_order_impl(names: Vec<String>) -> Result<Value, String> {
 }
 
 /// Make a workspace the one the main window shows.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn terminal_workspace_activate(app: tauri::AppHandle, name: String) -> Result<Value, String> {
     announce(&app, workspace_activate_impl(name)?)
 }
@@ -322,7 +322,7 @@ pub fn workspace_activate_impl(name: String) -> Result<Value, String> {
 }
 
 /// Forget a workspace. The last one cannot go; `main` is recreated empty.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn terminal_workspace_delete(app: tauri::AppHandle, name: String) -> Result<Value, String> {
     announce(&app, workspace_delete_impl(name)?)
 }
@@ -345,7 +345,7 @@ pub fn workspace_delete_impl(name: String) -> Result<Value, String> {
 /// Give a workspace a new name. Its layout, its place as the active one and
 /// its remembered windows all follow; the old name is gone. Refused when the
 /// new name is taken, so nothing is overwritten by a typo.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn terminal_workspace_rename(app: tauri::AppHandle, from: String, to: String) -> Result<Value, String> {
     announce(&app, workspace_rename_impl(from, to)?)
 }
@@ -403,7 +403,7 @@ fn forget_windows_of(name: &str, rename_to: Option<&str>) {
 
 /// Close the native windows of a workspace (its own window and every popped
 /// card) — after a delete, or before a rename re-labels them.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn terminal_workspace_windows_close(app: tauri::AppHandle, name: String) -> Result<Value, String> {
     let name = sane_card_id(&name).ok_or_else(|| format!("workspace {name:?} is not a plain name"))?;
     let ws_label = format!("{CARD_LABEL_PREFIX}ws-{name}");
@@ -487,7 +487,7 @@ fn spine(app: &tauri::AppHandle) {
 /// Open (or raise) the Terminal on the active workspace. Remembers that it is
 /// open so it comes back on the next launch; a user close forgets it, an app
 /// quit does not.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn open_terminal_window(app: tauri::AppHandle) -> Result<(), String> {
     open_terminal(&app)
 }
@@ -528,7 +528,7 @@ fn open_terminal(app: &tauri::AppHandle) -> Result<(), String> {
 }
 
 /// A workspace as a window of its own — the framework is not one window.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn open_terminal_workspace(app: tauri::AppHandle, name: String) -> Result<(), String> {
     let name = sane_card_id(&name).ok_or_else(|| format!("workspace {name:?} is not a plain name"))?;
     let label = format!("{CARD_LABEL_PREFIX}ws-{name}");
@@ -570,7 +570,7 @@ pub fn deck_title(name: &str, layout: Option<&Layout>) -> String {
 /// Pop out deck (B13:1c): the deck alone as a window of its own — tabs and
 /// cards, no rail, strips or ⌘K field (`command.html?view=deck`). Label
 /// `terminal-deck-<name>` (board family); remembered and reopened at boot.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn open_deck_window(app: tauri::AppHandle, name: String) -> Result<(), String> {
     let name = sane_card_id(&name).ok_or_else(|| format!("deck {name:?} is not a plain name"))?;
     let label = format!("{CARD_LABEL_PREFIX}deck-{name}");
@@ -608,7 +608,7 @@ pub fn open_deck_window(app: tauri::AppHandle, name: String) -> Result<(), Strin
 /// workspace that had its own window at quit reopens as a deck window.
 /// Popped-out cards (`terminal-card-*`) stay what they are: a card of a deck.
 /// Idempotent; Command calls it once at boot. Pure core: [`migrate_store`].
-#[tauri::command]
+#[tauri::command(async)]
 pub fn terminal_deck_migrate(app: tauri::AppHandle) -> Value {
     let titled = {
         let mut st = lock(&STORE);
@@ -674,7 +674,7 @@ pub fn migrate_store(st: &mut Store) -> Vec<String> {
 
 /// Pop one card out into its own window. The window shows the same card,
 /// full-size, from the same workspace; it is remembered and reopened at boot.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn open_terminal_card(app: tauri::AppHandle, workspace: Option<String>, card_id: String, title: Option<String>) -> Result<(), String> {
     let id = sane_card_id(&card_id).ok_or_else(|| format!("card id {card_id:?} is not a plain id"))?;
     let ws_name = match workspace {
@@ -753,7 +753,7 @@ pub fn card_window_size(kind: &str) -> (f64, f64) {
 ///
 /// `params` is the card type's own business and is stored verbatim, exactly as
 /// `terminal_layout_set` stores it — Rust does not know the card types.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn open_terminal_card_new(
     app: tauri::AppHandle,
     kind: String,
@@ -862,7 +862,7 @@ fn append_card(workspace: Option<String>, kind: &str, params: Value) -> Result<(
 }
 
 /// Which terminal windows are open right now.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn terminal_windows(app: tauri::AppHandle) -> Value {
     let labels: Vec<String> = app.webview_windows().keys().cloned().collect();
     let workspaces: Vec<String> = labels.iter().filter_map(|l| l.strip_prefix(&format!("{CARD_LABEL_PREFIX}ws-")).map(String::from)).collect();
@@ -1062,7 +1062,7 @@ pub async fn terminal_market() -> Result<Value, String> {
 /// Where the ore is: every planet in the snapshot with ore left, richest
 /// first, with its owner named and its shield read. Raiders and miners both
 /// read this; no network — the perception cache holds all of it.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn terminal_ore_radar(limit: Option<usize>) -> Value {
     let limit = limit.unwrap_or(40).clamp(1, 200);
     let rows = crate::mcp::perception::with_snapshot(|s| {
@@ -1591,7 +1591,7 @@ pub async fn terminal_found_plan_preview(choices: crate::mcp::guild_founding::Ch
 }
 
 /// The saved founding plan, and whether it is running.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn terminal_found_plan_get() -> Result<Value, String> {
     crate::mcp::guild_founding::get()
 }
@@ -1607,7 +1607,7 @@ pub async fn terminal_found_plan_start(
     crate::mcp::guild_founding::start(app, choices).await
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn terminal_found_plan_abandon(window: tauri::WebviewWindow) -> Result<Value, String> {
     crate::mcp::tools::board_pages::require_trusted(&window)?;
     crate::mcp::guild_founding::abandon()
@@ -1615,7 +1615,7 @@ pub fn terminal_found_plan_abandon(window: tauri::WebviewWindow) -> Result<Value
 
 /// guild.json v1 for the founded guild (or a draft), and whether the app
 /// would accept it.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn terminal_found_guildjson(guild_id: Option<String>, choices: Option<crate::mcp::guild_founding::Choices>, services: Option<Value>) -> Result<Value, String> {
     crate::mcp::guild_founding::guild_json(guild_id, choices, services.unwrap_or(Value::Null))
 }
@@ -1834,7 +1834,7 @@ pub async fn terminal_series(
 }
 
 /// What a series card may offer: the metrics, and the ids each one accepts.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn terminal_series_metrics() -> Value {
     Value::Array(
         STAT_METRICS
@@ -1849,7 +1849,7 @@ pub fn terminal_series_metrics() -> Value {
 ///
 /// A pure read of the synced catalog. Its own command because the placement
 /// card needs it and nothing else in this window offers it.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn terminal_struct_types() -> Value {
     let gs = crate::game_state::GAME_STATE.read().unwrap_or_else(|e| e.into_inner());
     let mut rows: Vec<Value> = gs
@@ -1986,7 +1986,7 @@ fn deploy_ambits(
     Value::Object(out)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn terminal_deploy_slots(window: tauri::WebviewWindow, id: String) -> Result<Value, String> {
     crate::mcp::tools::board_pages::require_trusted(&window)?;
     let sid = id.trim().to_string();
@@ -2056,7 +2056,7 @@ pub fn terminal_deploy_slots(window: tauri::WebviewWindow, id: String) -> Result
 /// the honest answer to "where is it": the player row's `planetId` follows the
 /// fleet on arrival, so it agrees with the destination the moment we get there
 /// and cannot tell you that you are away.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn terminal_fleet_where(window: tauri::WebviewWindow, player: String) -> Result<Value, String> {
     crate::mcp::tools::board_pages::require_trusted(&window)?;
     let primary = crate::game_state::GAME_STATE.read().ok().and_then(|g| g.player_id.clone());
