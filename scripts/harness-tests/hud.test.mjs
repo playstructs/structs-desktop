@@ -104,16 +104,16 @@ check('…a warning value in the game\'s warning colour', n.querySelector('[data
   t.w.dispatchEvent(new t.w.Event('resize'));
 }
 {
-  // Over the HUD and the menu page; under the top dialogue, banners, popups and
+  // Over the HUD; under the menu page, the top dialogue, banners, popups and
   // the loading screen. Read the layer from the game's own tokens.
   const tok = {};
   for (const m of readFileSync(repo + '/frontend/css/sui/sui.css', 'utf8').matchAll(/--([a-z-]+-z-index):\s*(-?\d+)/g)) tok[m[1]] = Number(m[2]);
   const z = /z-index:\s*calc\(var\(--([a-z-]+)\)\s*-\s*(\d+)\)/.exec(n.getAttribute('style'));
   const at = z && tok[z[1]] !== undefined ? tok[z[1]] - Number(z[2]) : NaN;
   check('the strip sits on a game layer token, not a magic number', !!z, n.getAttribute('style'));
-  check('…over the HUD and the menu page', at > tok['hud-z-index'] && at > tok['menu-page-z-index'], 'z=' + at);
-  check('…under a top dialogue, a banner, a popup and the loading screen',
-    ['notification-dialogue-z-index', 'banner-z-index', 'popup-z-index', 'loading-screen-z-index'].every((k) => at < tok[k]), 'z=' + at);
+  check('…over the HUD', at > tok['hud-z-index'], 'z=' + at);
+  check('…under the menu page, a top dialogue, a banner, a popup and the loading screen',
+    ['menu-page-z-index', 'notification-dialogue-z-index', 'banner-z-index', 'popup-z-index', 'loading-screen-z-index'].every((k) => at < tok[k]), 'z=' + at);
 }
 check('three chips then the keycap: `REPLICANTS 412 · blocked by power` (amber) · `POWER USED 92%` (amber) · `CLUSTER in sync` · `⌘K 4`',
   chips(t.d).join(' | ') === 'warn:Replicants 412 · blocked by power | warn:Power used 92% | :Cluster in sync | K:⌘K 4', chips(t.d).join(' | '));

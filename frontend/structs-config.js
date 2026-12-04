@@ -4476,12 +4476,13 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
      * narrow for all three on one row, it drops just below them rather than
      * cover the game's own readouts.
      *
-     * Layer: one under the game's banners (sui.css: hud 50 < menu page 1000 <
-     * banner 1250 < notification dialogue 1500 < popup 2000 < loading screen
-     * 10000). Over the HUD and the menu page, under everything that
-     * interrupts the player: a top dialogue, a popup, the loading screen. Named
-     * by the game's own token, as its intro crawl names the loading screen's. */
-    var STRIP_Z = 'calc(var(--banner-z-index) - 1)';
+     * Layer: one under the game's menu page (sui.css: hud 50 < menu page 1000
+     * < banner 1250 < notification dialogue 1500 < popup 2000 < loading screen
+     * 10000). It belongs to the map view, like the corners: over the HUD,
+     * under the menu (which it would otherwise cover, nav tabs included) and
+     * everything that interrupts the player. Named by the game's own token, as
+     * its intro crawl names the loading screen's. */
+    var STRIP_Z = 'calc(var(--menu-page-z-index) - 1)';
     function place() {
       if (!host) return;
       var k = hudScale();
