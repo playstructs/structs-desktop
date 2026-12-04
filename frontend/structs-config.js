@@ -3244,15 +3244,17 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
       }
     }
 
+    // Both nav groups: the Settings cog lives in #menu-page-nav-right-items.
+    function clearNavActive() {
+      document.querySelectorAll('#menu-page-nav-items .sui-screen-nav-item, #menu-page-nav-right-items .sui-screen-nav-item').forEach(function (i) {
+        i.classList.remove('sui-mod-active');
+      });
+    }
+
     function markDebugTabActive() {
       var tab = document.getElementById(DEBUG_NAV_ID);
       if (!tab) return;
-      var nav = document.getElementById('menu-page-nav-items');
-      if (nav) {
-        nav.querySelectorAll('.sui-screen-nav-item').forEach(function (i) {
-          i.classList.remove('sui-mod-active');
-        });
-      }
+      clearNavActive();
       tab.classList.add('sui-mod-active');
     }
 
@@ -3284,10 +3286,7 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
       debugTab.href = 'javascript:void(0)';
       debugTab.textContent = 'DEBUG';
       debugTab.addEventListener('click', function() {
-        // Remove active from all tabs
-        navItems.querySelectorAll('.sui-screen-nav-item').forEach(function(item) {
-          item.classList.remove('sui-mod-active');
-        });
+        clearNavActive();
         // Activate debug tab
         debugTab.classList.add('sui-mod-active');
         renderDebugPage();
