@@ -10,7 +10,7 @@
 import { JSDOM } from 'jsdom';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dirname, resolve } from 'node:path';
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync, existsSync, readdirSync } from 'node:fs';
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 let failures = 0;
@@ -114,6 +114,24 @@ check('…a warning value in the game\'s warning colour', n.querySelector('[data
   check('…over the HUD', at > tok['hud-z-index'], 'z=' + at);
   check('…under the menu page, a top dialogue, a banner, a popup and the loading screen',
     ['menu-page-z-index', 'notification-dialogue-z-index', 'banner-z-index', 'popup-z-index', 'loading-screen-z-index'].every((k) => at < tok[k]), 'z=' + at);
+}
+{
+  // place() drops the strip below the game's own corners where it would cover
+  // them, by measuring them with the game's class names. Those names are the
+  // webapp's, so assert the game still writes them: if a release renames a
+  // corner, querySelectorAll finds nothing, `below` stays 0 and the strip sits
+  // over the game's readouts with no error anywhere. (Upstream reshuffles that
+  // status bar — c1b674ae drew the Objectives button into the top-left one.)
+  const place = block.slice(block.indexOf('function place()'), block.indexOf('function ensure()'));
+  const corners = [...place.matchAll(/\.(status-bar-panel-[a-z-]+)/g)].map((m) => m[1]);
+  check('place() measures the game\'s corners by name', corners.length > 0, corners.join(', '));
+  const hudDir = repo + '/structs-webapp/src/js/view_models/components/hud';
+  const hudSrc = readdirSync(hudDir).filter((f) => f.endsWith('.js'))
+    .map((f) => readFileSync(hudDir + '/' + f, 'utf8')).join('\n');
+  for (const c of corners) {
+    check(`the game still draws .${c}`, hudSrc.includes(c),
+      'no HUD component writes it — the strip would cover the game\'s readouts');
+  }
 }
 check('three chips then the keycap: `REPLICANTS 412 · blocked by power` (amber) · `POWER USED 92%` (amber) · `CLUSTER in sync` · `⌘K 4`',
   chips(t.d).join(' | ') === 'warn:Replicants 412 · blocked by power | warn:Power used 92% | :Cluster in sync | K:⌘K 4', chips(t.d).join(' | '));
