@@ -170,8 +170,11 @@ const OVERLAY_SCRIPT: &str = r#"
 })();
 "#;
 
-/// Re-open the palette in an overlay that is being shown again.
-const SHOW_SCRIPT: &str = "try { if (window.Terminal && Terminal.openPalette) Terminal.openPalette(); } catch (e) {}";
+/// Re-open the palette in an overlay that is being shown again. The page
+/// publishes it as `Board.Terminal`; there is no `window.Terminal`, and a
+/// check for one made every ⌘K after the palette closed show an empty window
+/// (palette.test.mjs runs this string against the real page).
+const SHOW_SCRIPT: &str = "try { var T = window.Board && window.Board.Terminal; if (T && T.openPalette) T.openPalette(); } catch (e) {}";
 
 /// Where the overlay sits: centred on the main window, a fifth of the way
 /// down — the place ⌘K's frame used to draw.

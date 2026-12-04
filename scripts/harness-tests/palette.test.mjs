@@ -73,6 +73,23 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
       && !('data-palette-window' in fake.document.documentElement.attrs), JSON.stringify(fake.document.documentElement.attrs));
   }
 
+  /* ⌘K's own window is hidden, not closed, and Rust runs SHOW_SCRIPT when it
+   * shows it again. The script once asked for `window.Terminal`, which this
+   * page never publishes, so every ⌘K after Escape (or after a run) showed an
+   * empty window and the press after it toggled the palette back. */
+  {
+    const rs = read('src-tauri/src/mcp/command_windows.rs');
+    const m = rs.match(/const SHOW_SCRIPT: &str = "((?:[^"\\]|\\.)*)";/);
+    check('command_windows.rs still has the script that re-opens the palette', !!m);
+    if (m) {
+      w.Board.Terminal.closePalette();
+      const closed = pal.hidden === true;
+      w.eval(JSON.parse('"' + m[1] + '"'));
+      check('the overlay\'s show script opens a palette Escape had closed', closed && pal.hidden === false,
+        'closed=' + closed + ' after=' + pal.hidden);
+    }
+  }
+
   /* The whole reason this is a mode and not a `SOLO_VIEWS` entry: solo skips
    * almost nothing. A palette that dragged in the Ops snapshot, the feed, the
    * 15-second Comms poll and the grass tail would cost more than the card it

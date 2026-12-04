@@ -523,6 +523,8 @@
   function friendPicker(box, ctx, refresh) {
     box.innerHTML = '';
     var input = H.textBox('', 'name or 1-61');
+    ['autocomplete', 'autocorrect', 'autocapitalize'].forEach(function (a) { input.setAttribute(a, 'off'); });
+    input.setAttribute('spellcheck', 'false');
     var results = H.el('div');
     box.appendChild(H.field('Who', input));
     box.appendChild(results);
@@ -2683,7 +2685,9 @@
         var box = H.el('div', 'deliver-party sui-screen');
         box.appendChild(H.el('div', 'fstat-l', role));
         var input = H.textBox('', opts.placeholder, function () {});
-        input.setAttribute('autocomplete', 'off');
+        // A name or an id, never prose: macOS autocorrect offered "Jpeg" for jpeg.
+        ['autocomplete', 'autocorrect', 'autocapitalize'].forEach(function (a) { input.setAttribute(a, 'off'); });
+        input.setAttribute('spellcheck', 'false');
         box.appendChild(H.field('', input));
         var hits = H.el('div', 'deliver-hits');
         box.appendChild(hits);

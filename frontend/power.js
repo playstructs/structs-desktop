@@ -748,7 +748,8 @@
     };
     var REACTOR = { src: 'img/reactor-64x92.png', cls: 'sp' }, SUB = { src: 'img/sui/icon/icon-energy.png' };
     row(REACTOR, 'Own', ['infused' + SEP + 'Reactor ', { id: m.reactor ? m.reactor.id : '—' }, SEP + '0 α'], [kw(m.own_kw), el('span', 'u', 'kW')]);
-    if (m.shared_kw > 0 || m.substation.id) row(SUB, 'Shared', [str(m.substation.name || m.substation.id) + SEP, { id: m.substation.id }, SEP + 'guild' + SEP + '0 α'], [kw(m.shared_kw), el('span', 'u', 'kW')]);
+    // A substation with no name is drawn as its id ONCE, never `4-1 · 4-1`.
+    if (m.shared_kw > 0 || m.substation.id) row(SUB, 'Shared', (m.substation.name ? [str(m.substation.name) + SEP] : []).concat([{ id: m.substation.id }, SEP + 'guild' + SEP + '0 α']), [kw(m.shared_kw), el('span', 'u', 'kW')]);
     m.rentals.forEach(function (r) {
       row(SUB, 'Rented', [r.name + SEP, { id: r.provider }, SEP, V(kw(r.kw), 'kW'), r.into ? ' into ' + r.into : '', r.ends_ms ? SEP + 'ends ' + hhmm(r.ends_ms) : ''], [kw(m.rented_kw), el('span', 'u', 'kW')]);
     });
