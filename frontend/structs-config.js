@@ -4474,13 +4474,20 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
     }
     /* Centred between the corners at their height; where the window is too
      * narrow for all three on one row, it drops just below them rather than
-     * cover the game's own readouts. */
+     * cover the game's own readouts.
+     *
+     * Layer: one under the game's banners (sui.css: hud 50 < menu page 1000 <
+     * banner 1250 < notification dialogue 1500 < popup 2000 < loading screen
+     * 10000). Over the HUD and the menu page, under everything that
+     * interrupts the player: a top dialogue, a popup, the loading screen. Named
+     * by the game's own token, as its intro crawl names the loading screen's. */
+    var STRIP_Z = 'calc(var(--banner-z-index) - 1)';
     function place() {
       if (!host) return;
       var k = hudScale();
       var style = function (top) {
         host.setAttribute('style', ['position:fixed', 'top:' + top + 'px', 'left:50%', 'transform:translateX(-50%) scale(' + k + ')',
-          'transform-origin:50% 0', 'z-index:2147483000', 'pointer-events:initial', 'white-space:nowrap'].join(';'));
+          'transform-origin:50% 0', 'z-index:' + STRIP_Z, 'pointer-events:initial', 'white-space:nowrap'].join(';'));
       };
       style(2 * k);
       var me = host.getBoundingClientRect();
