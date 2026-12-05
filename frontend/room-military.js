@@ -10,7 +10,6 @@
 // The room is command.js's ROOMS entry `military` (its tabs, the War section's
 // old tab keys, `#/armada…` landing on Force, the lead above the tabs); this
 // file draws it as `CommandRoom.military`. The Orders band sits in the lead.
-// `?rooms=0` keeps the old War and Armada sections untouched.
 //
 //   window.MilitaryRoom = { on, TABS, render(host, tab), unmount(host), state,
 //                           model(wall, roster) }   (tests read model and state)
@@ -20,7 +19,7 @@
   'use strict';
   if (window.MilitaryRoom) return;
   var C = window.Command;
-  if (!C || !C.roomsOn) { window.MilitaryRoom = { on: false }; return; }
+  if (!C) { window.MilitaryRoom = { on: false }; return; }
 
   var doc = document;
   var NB = ' ';
@@ -513,13 +512,12 @@
       return Wr ? Wr.render(p, tab, M.ctx) : Promise.resolve();
     }
     if (Wr && Wr.unmount && M.panes.war) Wr.unmount(M.panes.war);
-    // r24 6D: Doctrine is T1's (doctrine.js); War's Posture stays the fallback.
+    // r24 6D: Doctrine is T1's (doctrine.js).
     var Dc = window.Doctrine;
     if (tab !== 'doctrine' && Dc && Dc.unmount && M.panes.doctrine) Dc.unmount(M.panes.doctrine);
     if (tab === 'doctrine') {
       if (X && was === 'force' && X.unmount) X.unmount(M.panes.force && M.panes.force.querySelector('.mil-armada'));
-      if (Dc && Dc.render) return Dc.render(showPane('doctrine'), M.ctx);
-      return Wr ? Wr.render(showPane('war'), 'doctrine', M.ctx) : Promise.resolve();
+      return Dc && Dc.render ? Dc.render(showPane('doctrine'), M.ctx) : Promise.resolve();
     }
     if (tab === 'force') { drawForce(showPane('force'), M.ctx); return Promise.resolve(); }
     if (X && X.unmount && M.panes.force) X.unmount(M.panes.force.querySelector('.mil-armada'));
@@ -547,8 +545,8 @@
   // Needs you and the scope move the room's rows: redraw Readiness when they do.
   if (window.StructsNeeds && window.StructsNeeds.on) window.StructsNeeds.on(function () { if (M.host && M.tab === 'readiness' && M.panes.readiness) drawReadiness(M.panes.readiness); });
 
-  // War's own section native (war.js) says whether War's reads answer.
-  function warNative() { var R = window.CommandNative; return R && R.war ? R.war : null; }
+  // war.js says whether War's reads answer.
+  function warNative() { return W(); }
   // Command draws the room through this (command.js ROOMS `military`).
   (window.CommandRoom = window.CommandRoom || {}).military = { ready: ready, tabs: tabs, render: render, unmount: unmount };
   window.MilitaryRoom = {

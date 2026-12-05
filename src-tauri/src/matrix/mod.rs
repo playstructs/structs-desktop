@@ -2822,7 +2822,7 @@ pub async fn matrix_open_transfer(
     // when it draws (a new window, or Command moving to the tab), and is told
     // to claim it when it is already on screen.
     let was_open = app.get_webview_window("board").is_some();
-    crate::mcp::board_feed::open_board_window(app.clone(), Some("ledger/send".into()))?;
+    crate::mcp::board_window::open_board_window(app.clone(), Some("ledger/send".into()))?;
     if was_open {
         if let Some(w) = app.get_webview_window("board") {
             let _ = w.eval("window.Send && window.Send.takePending && window.Send.takePending();");

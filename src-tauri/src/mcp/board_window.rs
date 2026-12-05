@@ -1,103 +1,23 @@
-//! Board (Team Ops window) event feed — the single sink for agent/automation
-//! information the player should see. Nothing here touches the MAIN game
-//! window: entries render only in the board window's EVENT FEED card. Any
-//! backend source (auto-loops, policy engine, threat scans, vplayer bridge)
-//! pipes entries in via `push()`. A ring buffer back-fills the card whenever
-//! the window (re)opens. IMPORTANT entries auto-open the board window
-//! (debounced) — but ONLY if the player opted in via the `board_auto_open`
-//! policy; otherwise the window stays closed no matter what, because the
-//! player, not the agent, decides when their screen changes.
+//! The Command window (`board`) and the stream window: open, focus, reopen
+//! at launch, and the consent-gated auto-open on an important feed line.
+//! Nothing here touches the MAIN game window.
+//!
+//! r24 Phase 7: this was board_feed.rs, which also kept Team Ops' copy of the
+//! feed (a 300-row ring, `mcp_board_feed`, the `board-feed` event). The one
+//! feed (feed.rs, `mcp_feed_lines`, `feed-line`) is the only feed now.
 
-use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{LazyLock, Mutex};
 
-use serde::Serialize;
 use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 
 use crate::hasher::types::now_millis;
 
-/// How loudly an entry is surfaced: the feed's own [`Severity`]
-/// (`crate::mcp::feed::Severity`), re-exported for the old call sites.
-pub use crate::mcp::feed::Severity;
-
-#[derive(Debug, Clone, Serialize)]
-pub struct FeedEntry {
-    /// Wall-clock ms — the frontend renders a local HH:MM:SS.
-    pub ts_ms: f64,
-    pub severity: &'static str,
-    /// Short source tag, e.g. "auto_defend", "threats", "policy".
-    pub source: String,
-    pub message: String,
-    /// A planet or fleet id the row is about — the board draws a door that
-    /// opens the Map Viewer there. Absent on rows about nothing in particular.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub target: Option<String>,
-}
-
-const FEED_CAP: usize = 300;
-/// Don't auto-open (and steal focus) more than once per this window; entries
-/// still land in the feed and are back-filled when the window opens.
+/// Don't auto-open (and steal focus) more than once per this window; lines
+/// still land in the feed and are read when the window opens.
 const AUTO_OPEN_DEBOUNCE_MS: f64 = 600_000.0; // 10 min
 
-static FEED: LazyLock<Mutex<VecDeque<FeedEntry>>> =
-    LazyLock::new(|| Mutex::new(VecDeque::with_capacity(FEED_CAP)));
 static LAST_AUTO_OPEN: LazyLock<Mutex<f64>> = LazyLock::new(|| Mutex::new(0.0));
-
-/// The shim (A6): a board-feed entry becomes a line on the attributed feed
-/// (`feed::source_line` names its actor, subject and door), and every line
-/// is copied back here by [`mirror`]. Nothing in the app calls this any
-/// more; it stays for code that has not moved, until Phase 7 deletes the file.
-#[allow(dead_code)]
-pub fn push(app: &tauri::AppHandle, severity: Severity, source: &str, message: impl Into<String>) {
-    push_target(app, severity, source, message, None);
-}
-
-/// [`push`] for a row about a place (a planet or fleet id).
-#[allow(dead_code)]
-pub fn push_target(app: &tauri::AppHandle, severity: Severity, source: &str, message: impl Into<String>, target: Option<String>) {
-    let _ = app;
-    let target = target.and_then(|t| crate::notifications::map_target(Some(&t)));
-    crate::mcp::feed::from_board_feed(severity, source, &message.into(), target.as_deref());
-}
-
-/// Pure: a feed line as Team Ops' entry. Its source tag is the Order's name
-/// or the actor's word; its target the place the line stands on.
-pub fn entry_of(line: &crate::mcp::feed::FeedLine) -> FeedEntry {
-    let source = line.order.clone().unwrap_or_else(|| line.actor.as_str().to_lowercase());
-    let target = line
-        .door
-        .as_ref()
-        .filter(|d| d.kind == "map")
-        .map(|d| d.id.clone())
-        .or_else(|| line.subject.as_ref().filter(|s| s.kind == "planet" || s.kind == "fleet").map(|s| s.id.clone()));
-    let severity = match line.severity.as_deref().map(Severity::parse).unwrap_or(Severity::Info) {
-        Severity::Important => "important",
-        Severity::Notice => "notice",
-        Severity::Info => "info",
-    };
-    FeedEntry { ts_ms: line.t_ms, severity, source, message: line.words.clone(), target }
-}
-
-/// Team Ops' copy of a feed line: its ring (the back-fill and the agent's
-/// `structs_system feed`), its live row, and the consent-gated auto-open on
-/// an important line. Called by `feed::push` for every line.
-pub fn mirror(app: Option<&tauri::AppHandle>, line: &crate::mcp::feed::FeedLine) {
-    let entry = entry_of(line);
-    if let Ok(mut feed) = FEED.lock() {
-        if feed.len() >= FEED_CAP {
-            feed.pop_front();
-        }
-        feed.push_back(entry.clone());
-    }
-    let Some(app) = app else { return };
-    if entry.severity == "important" {
-        ensure_board_open(app);
-    }
-    // emit_to (not emit): Tauri v2 `emit` broadcasts to every window; target the
-    // board explicitly so this never reaches the main game window.
-    crate::mcp::web_board::emit_board(app, "board-feed", &entry);
-}
 
 /// Set true when the app is shutting down (from `RunEvent::ExitRequested`) so
 /// the board window's close handler can distinguish an intentional user-dismiss
@@ -116,7 +36,7 @@ fn persist_path() -> Option<std::path::PathBuf> {
     dirs::config_dir().map(|d| d.join("structs-app").join("board_window.json"))
 }
 
-/// Whether the Team Ops window was open (and not user-dismissed) at last exit.
+/// Whether the board window was open (and not user-dismissed) at last exit.
 /// Set to `true` by `build_board_window`, which is reached by ANY MCP open
 /// path — `structs_board open:true`, a prompt directive, or a consent-gated
 /// important-event auto-open — so an agent-opened board persists across
@@ -148,7 +68,7 @@ fn set_persisted_open(open: bool) {
     }
 }
 
-/// Build the Team Ops window and wire up reopen persistence. EVERY open path
+/// Build the board window and wire up reopen persistence. EVERY open path
 /// (prompt directive, important-event auto-open, `structs_board open:true`, and
 /// startup reopen) funnels through here so behaviour is consistent:
 ///  - records `open = true` so the window reopens on the next launch, and
@@ -251,7 +171,7 @@ pub fn board_section(arg: &str) -> Option<(String, Option<String>)> {
 /// stream keeps one implementation and one set of `grass-event` listeners
 /// rather than growing a second renderer. `emit_board` fans out to every label
 /// in `web_board::BOARD_WINDOWS`, so this window gets the live relay whether
-/// or not the main Team Ops window is open.
+/// or not the main board window is open.
 #[tauri::command(async)]
 pub fn open_stream_window(app: tauri::AppHandle) -> Result<(), String> {
     if let Some(w) = app.get_webview_window("stream") {
@@ -274,13 +194,13 @@ pub fn open_stream_window(app: tauri::AppHandle) -> Result<(), String> {
     .map_err(|e| e.to_string())
 }
 
-/// Open the Team Ops window if it isn't open — ONLY when the player opted in
+/// Open the board window if it isn't open — ONLY when the player opted in
 /// via the `board_auto_open` policy (`structs_policy set board_auto_open true`).
 /// Without that consent the window stays closed no matter how important the
-/// event; the entry still lands in the feed for whenever they open it. Opening
+/// line; the line still lands in the feed for whenever they open it. Opening
 /// is debounced so a burst of important events doesn't repeatedly grab the
 /// player's attention, and focus is only taken when the window is created.
-fn ensure_board_open(app: &tauri::AppHandle) {
+pub fn ensure_board_open(app: &tauri::AppHandle) {
     if app.get_webview_window("board").is_some() {
         return;
     }
@@ -302,13 +222,13 @@ fn ensure_board_open(app: &tauri::AppHandle) {
     match build_board_window(app) {
         Ok(w) => {
             let _ = w.set_focus();
-            eprintln!("[Board Feed] opened Team Ops window (important event)");
+            eprintln!("[Board] opened board window (important event)");
         }
-        Err(e) => eprintln!("[Board Feed] couldn't open Team Ops window: {}", e),
+        Err(e) => eprintln!("[Board] couldn't open board window: {}", e),
     }
 }
 
-/// Spawn the Team Ops window unconditionally (no `board_auto_open` consent
+/// Spawn the board window unconditionally (no `board_auto_open` consent
 /// gate) — used for PROMPT directives, which the player sanctioned themselves
 /// (an ask-mode policy they configured, or an explicit agent elicitation) and
 /// which need a surface to be answered on. Returns whether a window exists.
@@ -319,17 +239,17 @@ pub fn spawn_window(app: &tauri::AppHandle) -> bool {
     match build_board_window(app) {
         Ok(w) => {
             let _ = w.set_focus();
-            eprintln!("[Board Feed] opened Team Ops window (prompt directive)");
+            eprintln!("[Board] opened board window (prompt directive)");
             true
         }
         Err(e) => {
-            eprintln!("[Board Feed] couldn't open Team Ops window: {}", e);
+            eprintln!("[Board] couldn't open board window: {}", e);
             false
         }
     }
 }
 
-/// On app startup, reopen the Team Ops window iff it was open (and not
+/// On app startup, reopen the board window iff it was open (and not
 /// user-dismissed) at last exit. Because the persisted flag is only ever set
 /// after an intentional MCP open, this never surprises a player who has not
 /// opened the board — matching the "never open automatically unless the player
@@ -339,22 +259,9 @@ pub fn reopen_if_persisted(app: &tauri::AppHandle) {
         return;
     }
     match build_board_window(app) {
-        Ok(_) => eprintln!("[Board Feed] reopened Team Ops window (was open at last exit)"),
-        Err(e) => eprintln!("[Board Feed] couldn't reopen Team Ops window: {}", e),
+        Ok(_) => eprintln!("[Board] reopened board window (was open at last exit)"),
+        Err(e) => eprintln!("[Board] couldn't reopen board window: {}", e),
     }
-}
-
-/// Recent entries, oldest→newest — the board window back-fills from this on load.
-pub fn recent(limit: usize) -> Vec<FeedEntry> {
-    FEED.lock()
-        .map(|f| f.iter().rev().take(limit).rev().cloned().collect())
-        .unwrap_or_default()
-}
-
-/// Tauri command the board window invokes on load to back-fill the feed card.
-#[tauri::command(async)]
-pub fn mcp_board_feed() -> Vec<FeedEntry> {
-    recent(150)
 }
 
 #[cfg(test)]
@@ -371,49 +278,5 @@ mod tests {
         assert_eq!(board_section("Power"), None);
         assert_eq!(board_section("power');alert(1);//"), None);
         assert_eq!(board_section("power/x y"), None);
-    }
-
-    #[test]
-    fn a_feed_line_is_team_ops_entry() {
-        use crate::mcp::feed::{Door, FeedLine};
-        let l = FeedLine::order("Defend", "set 4 defenders").sev(Severity::Notice).at("2-4410");
-        let e = entry_of(&l);
-        assert_eq!((e.source.as_str(), e.severity, e.message.as_str(), e.target.as_deref()), ("Defend", "notice", "set 4 defenders", Some("2-4410")));
-        let y = FeedLine::new(crate::mcp::feed::Actor::You, "moved 5 α").door_to(Door::section("power", "Power"));
-        let e = entry_of(&y);
-        assert_eq!((e.source.as_str(), e.severity, e.target), ("you", "info", None));
-    }
-
-    #[test]
-    fn severity_tags() {
-        assert_eq!(Severity::Info.as_str(), "info");
-        assert_eq!(Severity::Notice.as_str(), "notice");
-        assert_eq!(Severity::Important.as_str(), "important");
-    }
-
-    #[test]
-    fn ring_buffer_caps_and_orders() {
-        // Direct buffer manipulation (push() needs an AppHandle; the ring logic
-        // is what matters here).
-        let mut feed = FEED.lock().unwrap();
-        feed.clear();
-        for i in 0..(FEED_CAP + 10) {
-            if feed.len() >= FEED_CAP {
-                feed.pop_front();
-            }
-            feed.push_back(FeedEntry {
-                ts_ms: i as f64,
-                severity: "info",
-                source: "test".into(),
-                message: format!("m{}", i),
-                target: None,
-            });
-        }
-        assert_eq!(feed.len(), FEED_CAP);
-        assert_eq!(feed.front().unwrap().message, "m10");
-        drop(feed);
-        let r = recent(5);
-        assert_eq!(r.len(), 5);
-        assert_eq!(r.last().unwrap().message, format!("m{}", FEED_CAP + 9));
     }
 }

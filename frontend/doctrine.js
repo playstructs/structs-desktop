@@ -16,12 +16,15 @@
 //             the record at the pinned block, tested by replay, saved as a
 //             doctrine version (Signs · none now).
 //   versions  (T1:4, 4w) every version with who saved it (YOU · AGENT · GUILD),
-//             what changed and the record lived under it; On us · replayed
-//             (each version's rules over the raids on us the record holds, D5);
-//             Restore (a local write with Undo).
+//             what changed and the record lived under it; By us · replayed
+//             (each version re-picks the sends we really made, from what each
+//             scan saw, and Replay all runs every pick, D5 B6a); On us ·
+//             replayed (each version's rules over the raids on us the record
+//             holds, D5); Restore (a local write with Undo).
 //
 // Reads: mcp_doctrine, mcp_doctrine_versions, mcp_doctrine_fights,
-// mcp_doctrine_replay, mcp_erasures (6A), mcp_roster, mcp_profiles_get.
+// mcp_doctrine_replay, mcp_doctrine_by_us, mcp_doctrine_pick_replay,
+// mcp_erasures (6A), mcp_roster, mcp_profiles_get.
 // Writes: mcp_doctrine_save / _restore / _undo; knobs via mcp_config_set
 // {domain:'loop', loop:'raid'} (a result line with Undo; the Orders log makes
 // the change a version). Protect is Settings' (Y1): Doctrine shows its state
@@ -124,6 +127,7 @@
     host: null, ctx: null, root: null, view: 'rules', window: '14d', behaviour: 'raider',
     model: null, roster: null, profiles: null, versions: null, fights: null, pin: null,
     review: null, replays: {}, fightData: {}, res: null, gen: 0,
+    byUs: null, picks: {}, picking: null,
   };
 
   // ── Names ────────────────────────────────────────────────────────────────
@@ -1006,7 +1010,135 @@
       top.lines.forEach(function (l) { dg.appendChild(el('p', 's2', '+ ' + str(l))); });
       if (top.by === 'GUILD') dg.appendChild(door(str(top.words).replace(/^adopted /, '').split(SEP)[0] + ' in Guild command', function () { go('galaxy', 'yours'); }));
     }
+    drawByUs(col);
     drawOnUs(col);
+  }
+
+  // ── D5 · By us, replayed (T1:4, B6a) ─────────────────────────────────────
+  // The sends we really made in the window, beside what each version would
+  // have sent at the same moments from what each scan saw (raid_scans.rs:
+  // the version's own Raid rules and lists, at temperature 0). Replay all
+  // runs every pick in SimRaid at its scan's block, flown by the raider that
+  // really went; a pick that cannot be read stays out of the sums and is
+  // counted. The lived column is the record: how each send ended.
+  var Z90 = 1.645;
+  function pickKey(p) { return str(p.planet) + '|' + str(p.raider) + '|' + str(p.block); }
+  /* The sum of a version's replayed picks: landed (mean and the 90 % range of
+   * independent sends), ore, hulls. Pure over D.picks. */
+  function pickSum(v) {
+    var t = { n: 0, read: 0, mu: 0, v2: 0, ore: 0, hulls: 0 };
+    (v.picks || []).forEach(function (p) {
+      t.n++;
+      var r = D.picks[pickKey(p)];
+      if (!r || r.p == null) return;
+      t.read++;
+      t.mu += r.p;
+      t.v2 += r.p * (1 - r.p);
+      t.ore += r.ore || 0;
+      t.hulls += r.hulls || 0;
+    });
+    var sd = Math.sqrt(t.v2);
+    t.lo = Math.max(0, Math.round(t.mu - Z90 * sd));
+    t.hi = Math.min(t.read, Math.round(t.mu + Z90 * sd));
+    return t;
+  }
+  function byUsVersions() {
+    var b = D.byUs;
+    var rows = ((b && b.versions) || []).filter(function (v) { return v.read && v.picks; });
+    return rows.slice(-3);
+  }
+  function loadByUs() {
+    return read0('mcp_doctrine_by_us', { window: '14d' }).then(function (r) { D.byUs = r || { heard: false }; });
+  }
+  /* Replay every pick of the shown versions, two at a time; each lands in
+   * D.picks as {p, ore, hulls} or {p: null, why}. */
+  function replayPicks() {
+    var S = SR();
+    if (D.picking) return D.picking;
+    var seen = {}, todo = [];
+    byUsVersions().forEach(function (v) { (v.picks || []).forEach(function (p) { var k = pickKey(p); if (!seen[k] && !D.picks[k]) { seen[k] = true; todo.push(p); } }); });
+    D.pickTotal = todo.length;
+    D.pickDone = 0;
+    var one = function (p) {
+      var k = pickKey(p);
+      if (!S || !p.raider) { D.picks[k] = { p: null, why: !S ? 'no simulator' : 'no raider recorded' }; return Promise.resolve(); }
+      return read0('mcp_doctrine_pick_replay', { planet: p.planet, raider: p.raider, height: p.block }).then(function (d) {
+        if (!d || !d.snapshot || !d.raider) { D.picks[k] = { p: null, why: 'not read' }; return; }
+        var run = null;
+        try { run = S.run(d.snapshot, { runs: 20, seed: k, plan: 'lock', seat: 'attacker', raider: d.raider, block_secs: num(d.snapshot.sim && d.snapshot.sim.block_secs) || 5.28 }); } catch (e) { run = null; }
+        if (!run || run.lands_first == null || !run.of) { D.picks[k] = { p: null, why: 'no result' }; return; }
+        var lost = (run.losses || []).filter(function (l) { return l.side === 'attacker'; }).reduce(function (n, l) { return n + (num(l.count) || 0); }, 0);
+        D.picks[k] = { p: run.lands_first / run.of, ore: num(run.expected_ore) || 0, hulls: lost / run.of };
+      }).then(function () { D.pickDone++; var st = D.root && D.root.querySelector('[data-byus-status]'); if (st) st.textContent = 'Replaying ' + D.pickDone + ' of ' + D.pickTotal; });
+    };
+    var i = 0;
+    var lane = function () { if (i >= todo.length) return Promise.resolve(); var p = todo[i++]; return one(p).then(lane); };
+    D.picking = Promise.all([lane(), lane()]).then(function () { D.picking = null; if (D.view === 'versions') draw(); });
+    return D.picking;
+  }
+  function rangeWords(t) { return t.hi > t.lo ? '(usually ' + t.lo + ' to ' + t.hi + ')' : ''; }
+  function drawByUs(col) {
+    var sec = col.appendChild(el('section', 'pnl dc-byus'));
+    var h = sec.appendChild(el('div', 'pnl-h'));
+    h.appendChild(el('h2', null, 'By us' + SEP + 'replayed'));
+    h.appendChild(el('span', 'grow'));
+    var body = sec.appendChild(el('div', 'pnl-b'));
+    if (!D.byUs) {
+      body.appendChild(el('p', 'hint', 'Reading the sends')).setAttribute('role', 'status');
+      loadByUs().then(function () { if (D.view === 'versions') draw(); });
+      return;
+    }
+    var b = D.byUs, L = b.lived || {};
+    if (!b.heard || !num(L.sends)) { body.appendChild(el('p', 'hint', 'no record yet')); return; }
+    var vs = byUsVersions();
+    var n = num(L.sends);
+    var spanMs = (num(b.to_ms) || nowMs()) - (num(b.first_ms) || num(b.from_ms));
+    var span = spanMs >= 86400000 ? Math.round(spanMs / 86400000) + ' d' : spanWords(spanMs);
+    var sub = 're-picked: each version chooses its own ' + commas(n) + ' sends from the same ' + span;
+    var same = ((b.versions || []).filter(function (v) { return v.same_as != null; }).pop());
+    if (same) sub += SEP + 'v' + same.v + ' changed no Raider rule (same as v' + same.same_as + ')';
+    h.insertBefore(el('span', 'xs hint', sub), h.lastChild);
+    var all = vs.every(function (v) { return (v.picks || []).every(function (p) { return D.picks[pickKey(p)]; }); });
+    if (vs.length && !all) {
+      var rb = h.appendChild(btn('lb', D.picking ? 'Replaying' : 'Replay all ' + commas(n) + ' ›'));
+      rb.setAttribute('data-act', 'byus-replay');
+      if (D.picking) rb.setAttribute('aria-disabled', 'true');
+      rb.addEventListener('click', function () { if (D.picking) return; replayPicks(); draw(); });
+    }
+    if (D.picking) body.appendChild(el('p', 'xs hint', 'Replaying ' + (D.pickDone || 0) + ' of ' + (D.pickTotal || 0))).setAttribute('data-byus-status', '1');
+    var sums = vs.map(pickSum);
+    var tbl = body.appendChild(el('table', 'tbl dc-bu'));
+    tbl.setAttribute('aria-label', 'By us: lived, and re-picked under ' + vs.map(function (v) { return 'v' + v.v; }).join(', ') + ' Raider rules');
+    var hr = tbl.appendChild(el('thead')).appendChild(el('tr'));
+    hr.appendChild(el('th', null, 'Measure')).setAttribute('scope', 'col');
+    hr.appendChild(el('th', 'r', 'lived')).setAttribute('scope', 'col');
+    vs.forEach(function (v) { hr.appendChild(el('th', 'r', 'v' + v.v + SEP + str(v.words))).setAttribute('scope', 'col'); });
+    var tb = tbl.appendChild(el('tbody'));
+    var line = function (label, lived, f) {
+      var tr = tb.appendChild(el('tr'));
+      tr.appendChild(el('th', 'rh', label)).setAttribute('scope', 'row');
+      tr.appendChild(el('td', 'r', lived));
+      vs.forEach(function (v, i) { tr.appendChild(el('td', 'r', f(v, sums[i]))); });
+    };
+    var sendWords = function (sends, hunts) { return plural(sends - hunts, ['raid', 'raids']) + SEP + plural(hunts, ['hunt', 'hunts']); };
+    var done = function (t) { return t.read > 0; };
+    var notAll = function (t) { return t.read < t.n ? SEP + (t.n - t.read) + ' not replayed' : ''; };
+    line('Sends', sendWords(n, num(L.hunts) || 0), function (v) { return sendWords(num(v.sends) || 0, num(v.hunts) || 0); });
+    var ended = num(L.ended) || 0;
+    line('Landed, of ' + commas(n), commas(L.landed) + (ended < n ? SEP + (n - ended) + ' still out' : ''), function (v, t) {
+      return done(t) ? Math.round(t.mu) + ' ' + rangeWords(t) + notAll(t) : 'not replayed';
+    });
+    line('Ore taken', L.ore == null ? 'no record' : commas(L.ore) + ' ore', function (v, t) { return done(t) ? commas(t.ore) + ' ore' : 'not replayed'; });
+    line('Hulls lost', L.hulls == null ? 'no record' : commas(L.hulls), function (v, t) { return done(t) ? commas(Math.round(t.hulls)) : 'not replayed'; });
+    line('Targets not in the lived ' + commas(n), 'none', function (v) { return commas(v.new_targets); });
+    // The verdict: the newest version against the one before, when both are replayed.
+    if (vs.length >= 2 && done(sums[sums.length - 1]) && done(sums[sums.length - 2])) {
+      var a = sums[sums.length - 1], z = sums[sums.length - 2], va = vs[vs.length - 1], vz = vs[vs.length - 2];
+      var close = !(a.lo > z.hi || z.lo > a.hi);
+      var oreD = Math.round(a.ore - z.ore);
+      body.appendChild(el('p', 's2 dc-verdict', 'v' + va.v + (close ? ' lands about as often as v' + vz.v + ' (their usual ranges overlap: too close to call)' : (a.mu > z.mu ? ' lands more often than v' : ' lands less often than v') + vz.v)
+        + (oreD ? ', takes ' + commas(Math.abs(oreD)) + ' ore ' + (oreD > 0 ? 'more' : 'less') : '') + '.'));
+    }
   }
   function spanWords(ms) {
     var m = Math.round(ms / 60000);

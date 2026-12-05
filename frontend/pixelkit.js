@@ -266,7 +266,9 @@
   /* drawStep(svg, axis, {top, bottom, min, max, values, cls, fill, dashed}): a 1-pixel run
    * per bin, a 1-pixel riser where the value changes. A null bin is a gap: the line
    * breaks and the bin is dithered across the pane; it never carries a value across.
-   * fill 'sparse' lays ore's 1-in-4 fill down to zero. Returns {gaps, end, n}. */
+   * fill 'sparse' lays ore's 1-in-4 fill down to zero. gaps:false breaks the line without
+   * the dither, for a pane of several series that dithers only where none has a reading.
+   * Returns {gaps, end, n}. */
   function drawStep(s, a, o) {
     var vals = o.values || [];
     var lo = o.min || 0, hi = o.max != null ? o.max : Math.max.apply(null, vals.filter(function (v) { return v != null; }).concat([1]));
@@ -279,7 +281,7 @@
     for (var i = 0; i <= vals.length; i++) {
       var miss = i < vals.length && vals[i] == null;
       if (miss && g0 == null) g0 = i;
-      if (!miss && g0 != null) { s.rect(a.x(g0), top, a.x(i) - a.x(g0), bot - top + 2, NO_FRAMES); gaps.push({ i0: g0, i1: i - 1 }); g0 = null; }
+      if (!miss && g0 != null) { if (o.gaps !== false) s.rect(a.x(g0), top, a.x(i) - a.x(g0), bot - top + 2, NO_FRAMES); gaps.push({ i0: g0, i1: i - 1 }); g0 = null; }
     }
     // sparse fill, one rect per run
     if (o.fill === 'sparse') {

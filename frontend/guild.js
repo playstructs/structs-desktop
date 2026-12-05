@@ -1,24 +1,20 @@
-// Guild — Command's Guild section (DESIGN §2 "Power loss" / Offline members, §3a
-// Needs-you rows 3 and 4, §5c Approve, §8 Members, §8a substation arithmetic, §8b
-// "Approve carries the substation"; boards B11:1–4r; P4-G).
+// Guild — the guild's views the Guilds & Galaxy room draws (DESIGN §2 "Power
+// loss" / Offline members, §5c Approve, §8 Members, §8a substation arithmetic, §8b
+// "Approve carries the substation"; boards B11:2–3; P4-G; r24 G1).
 //
-//   Requests  the join requests as `.ck` rows (Select all in the card header), one
-//             Approve Ticket for every checked request (`Approve 2 · Saltglass,
-//             Lumen · Dockside · 4-9 ⌘↵`), opened in the guild's Dossier pane while
-//             main shows where they would draw (`Where Saltglass and Lumen draw`);
-//             Needs you · Guild (North Ring's Feed, plain), the guild and its
-//             substations (share against the cap).
 //   Members   Show All · Offline · Officers, Group by ▾, Offline members (each its
 //             Room ›; the shared cause once: `North Ring · 4-7 ›` + `share 1.5 kW ·
-//             6 dark`), Guild activity.
-//   Power     the substations and the guild's Feed rows; `Change amount ▸` opens the
-//             Feed Ticket in main (power.js Power.feed, P4-P).
-//   Ranks · Treasury   the Terminal deck (command.js: a native section may own only
-//             some of its tabs).
+//             6 dark`), Guild activity. Guild command's Overview (guild-command.js).
+//   Approve   the one Approve Ticket (`Approve 2 · Saltglass, Lumen · Dockside · 4-9
+//             ⌘↵`), opened from a Needs-you row or the room's inbox, in the guild's
+//             Dossier pane.
+//   r24 Phase 7 retired the section's own Requests and Power views with the old
+//   rail: the room's one inbox and Industry draw those now.
 //
 // ── API ────────────────────────────────────────────────────────────────────
 //   GuildSection.read()                 → Promise<model>
-//   GuildSection.render(host, tab, {command}) · unmount(host)   (CommandNative.guild)
+//   GuildSection.render(host, tab, {command}) · unmount(host)   Members (`tab` is kept
+//       for the callers; it is the only view)
 //   GuildSection.approve(requests, opts) the Approve Ticket: requests = [player ids]
 //       (default: the checked rows), opts {substation, host, slot, pane:false}
 //   GuildSection.where(requests, sub)   → the substations' share after approving
@@ -49,8 +45,6 @@
   var doc = document;
   var NB = ' ';
   var SEP = NB + '· ';
-  var OWN = { members: 1, requests: 1, power: 1 };
-  var TABS = [['members', 'Members'], ['requests', 'Requests'], ['power', 'Power'], ['ranks', 'Ranks'], ['treasury', 'Treasury']];
   var ICON = 'img/sui/icon/';
 
   function el(tag, cls, text) {
@@ -177,10 +171,6 @@
   function subName(s) { return s ? (s.name || 'Substation') : ''; }
   function subWords(s) { return [subName(s) + SEP, idSpan(s.id)]; }
   function needs() { var N = window.StructsNeeds; return N && N.rows ? N.rows() : []; }
-  function guildNeeds() {
-    var N = window.StructsNeeds;
-    return needs().filter(function (r) { return N.section ? N.section(r) === 'guild' : r.section === 'guild'; });
-  }
   function darkOf(s) {
     if (s.dark != null) return s.dark;
     var row = needs().filter(function (r) { return r.plan && r.plan.act === 'feed' && str((r.plan.args || {}).substation_id || (r.subject || {}).id) === s.id; })[0];
@@ -242,7 +232,6 @@
     if (!reqs.length) return Promise.resolve(null);
     var S = { reqs: reqs, sub: opts.substation || defaultSub(reqs), rank: null };   // Follow-up: rank null = the entry rank (no rank message)
     G.approving = S;
-    if (G.host && G.tab === 'requests') draw();
     var place = opts.host ? Promise.resolve({ host: opts.host, slot: opts.slot || opts.host, onOpen: opts.onOpen, onClose: opts.onClose,
       after: opts.onResult ? function (lineEl) { opts.onResult(lineEl); } : null }) : paneHost(opts);
     return place.then(function (P) {
@@ -255,7 +244,7 @@
         onOpen: function () { if (P.onOpen) P.onOpen(); },
         onClose: function (why) {
           if (P.onClose) P.onClose(why);
-          if (why !== 'result') { G.approving = null; if (G.host && G.tab === 'requests') draw(); }
+          if (why !== 'result') G.approving = null;
         },
         focus: '.fld .pick',
         fields: function (box, t) {
@@ -504,198 +493,9 @@
     hd.appendChild(el('span', 'grow'));
     return p;
   }
-  function checkbox(on, label, fn) {
-    var b = btn('ck');
-    b.setAttribute('role', 'checkbox');
-    b.setAttribute('aria-checked', on === 'mixed' ? 'mixed' : (on ? 'true' : 'false'));
-    b.setAttribute('aria-label', label);
-    b.addEventListener('click', fn);
-    b.addEventListener('keydown', function (e) { if (e.key === ' ') { e.preventDefault(); fn(); } });
-    return b;
-  }
-  function requestsCard(m) {
-    var many = m.requests.length > 1;
-    var ids = checkedIds();
-    var all = ids.length === m.requests.length ? true : (ids.length ? 'mixed' : false);
-    var head = many ? checkbox(all, 'Select all, ' + m.requests.length, function () {
-      var to = all !== true;
-      m.requests.forEach(function (q) { G.checked[q.player_id] = to; });
-      draw();
-      focusSel('[data-gld="all"]');
-    }) : null;
-    if (head) head.setAttribute('data-gld', 'all');
-    var p = card(many ? 'Requests' + SEP + m.requests.length : 'Requests', { key: 'requests', lead: head });
-    var list = p.appendChild(el('div'));
-    list.setAttribute('role', 'list');
-    list.setAttribute('aria-label', 'Requests');
-    var approving = G.approving;
-    m.requests.forEach(function (q, i) {
-      var on = !!G.checked[q.player_id];
-      var r = list.appendChild(el('div', 'row' + (on && (many || i === 0) ? ' sel' : '') + (many ? '' : ' wrap')));
-      r.setAttribute('role', 'listitem');
-      r.setAttribute('data-request', q.player_id);
-      if (many) {
-        var ck = r.appendChild(checkbox(on, 'Select ' + q.name, function () { G.checked[q.player_id] = !G.checked[q.player_id]; draw(); focusSel('[data-request="' + q.player_id + '"] .ck'); }));
-        ck.setAttribute('data-gld', 'select');
-      }
-      r.appendChild(portrait(q.pfp));
-      var who = r.appendChild(el('span', 'who'));
-      who.appendChild(ref([q.name + SEP, idSpan(q.player_id)], 'player', q.player_id, 't'));
-      put(who.appendChild(el('span', 's2')), ['asks to join' + SEP + hhmm(q.since_ms) + SEP + 'needs ', kwVal(q.draw_mw)]);
-      if (!many) {
-        var pg = r.appendChild(el('span', 'pg'));
-        if (!approving) pg.appendChild(approveButton([q.player_id], true));
-        pg.appendChild(moreFor(q));
-      }
-    });
-    if (many && !approving && ids.length) {
-      var bs = p.appendChild(el('div', 'pnl-b'));
-      var row = bs.appendChild(el('div', 'btns'));
-      row.appendChild(approveButton(ids, true));
-      var N = guildNeeds().filter(function (x) { return x.plan && x.plan.act === 'approve'; })[0];
-      if (N) put(bs.appendChild(el('p', 'xs hint')), [str(N.title).replace(/\s*·\s*\d+ ask to join$/, '') + SEP + str(N.reason)]);
-    }
-    return p;
-  }
-  /* `Approve · Dockside ▸` (one) · `Approve 2 · Dockside ▸`: Enter opens the Ticket,
-   * ⇧↵ the first one's Dossier. */
-  function approveButton(ids, filled) {
-    var b = btn('btn' + (filled ? ' pri' : ''));
-    put(b, approvePlanParts(ids, defaultSub(ids), { short: true }).concat([' ', el('span', 'opn', '▸')]));
-    b.setAttribute('data-gld', 'approve');
-    b.setAttribute('aria-label', approvePlanParts(ids, defaultSub(ids), { short: true })[0].replace(/ · /g, ', ') + '. Opens Ticket.');
-    b.addEventListener('click', function () { approve(ids); });
-    b.addEventListener('keydown', function (e) {
-      if (e.key === 'Enter' && e.shiftKey) { e.preventDefault(); e.stopPropagation(); nav('player', ids[0]); }
-    });
-    return b;
-  }
-  function moreFor(q) {
-    var wrap = el('span', 'arm-pk');
-    var b = wrap.appendChild(btn('door more', '⋯'));
-    b.setAttribute('aria-haspopup', 'menu');
-    b.setAttribute('aria-expanded', 'false');
-    b.setAttribute('aria-label', q.name + ', more');
-    b.addEventListener('click', function () {
-      var A = window.Appliance;
-      if (!A || !A.menu) return;
-      A.menu(b, [
-        { parts: ['Dossier'], press: function () { nav('player', q.player_id); } },
-        { parts: ['Message'], press: function () { invoke('matrix_open', { subject: q.player_id, draft: null }).catch(function () { return null; }); } },
-      ], q.name);
-    });
-    return wrap;
-  }
-  function whereCard(m) {
-    var S = G.approving;
-    var list = S.reqs.map(function (id) { return m.requests.filter(function (q) { return q.player_id === id; })[0]; }).filter(Boolean);
-    var title = 'Where ' + names(list).join(' and ') + ' draw';
-    var cap = m.subs.reduce(function (t, s) { return Math.max(t, s.cap_mw); }, 0);
-    var p = card(title, { key: 'where', hint: ['share of cap ' + kw1(cap) + ' ', cur('kW'), SEP + 'now'] });
-    var box = p.appendChild(el('div'));
-    where(S.reqs, S.sub).forEach(function (x) {
-      var r = box.appendChild(el('div', 'row wrap' + (x.chosen ? ' sel' : (x.ok ? '' : ' warn'))));
-      r.setAttribute('data-where', x.sub.id);
-      var lead = r.appendChild(el('span', 'lead'));
-      var im = lead.appendChild(el('img'));
-      im.src = ICON + 'icon-energy.png';
-      im.alt = '';
-      var who = r.appendChild(el('span', 'who'));
-      who.appendChild(ref(subWords(x.sub), 'substation', x.sub.id, 't'));
-      var need = list.map(function (q, i) { return (i ? q.name + ' ' : q.name + ' needs ') + kw1(q.draw_mw) + ' kW'; }).join(SEP);
-      who.appendChild(el('span', 's2', x.sub.connections + NB + '→' + NB + (x.sub.connections + list.length) + ' connections' + SEP + need));
-      var mt = r.appendChild(el('div', 'meter grow'));
-      var lab = mt.appendChild(el('div', 'lab'));
-      var atCap = x.sub.cap_mw && x.to >= x.sub.cap_mw - 1;
-      if (atCap) put(lab.appendChild(el('span')), ['share ', put(el('span', 'val'), [kw1(x.to)]), ' kW' + SEP + 'at cap']);
-      else lab.appendChild(el('span', null, 'share ' + kw(x.from) + NB + '→' + NB + kw(x.to) + ' kW'));
-      lab.appendChild(el('span', x.ok ? null : 'warn', x.ok ? 'above ' + (list.length > 1 ? 'both' : 'the') + ' need' + (list.length > 1 ? 's' : '') : 'need ' + kw1(x.need) + ' kW' + (x.dark ? SEP + x.dark + ' dark' : '')));
-      var bar = mt.appendChild(el('div', 'bar'));
-      var i = bar.appendChild(el('i', x.ok ? null : 'w'));
-      i.style.width = Math.round(Math.min(1, x.to / (x.sub.cap_mw || x.to || 1)) * 100) + '%';
-      var tk = bar.appendChild(el('b'));
-      tk.style.left = Math.round(Math.min(1, x.need / (x.sub.cap_mw || 1)) * 100) + '%';
-      bar.setAttribute('role', 'img');
-      bar.setAttribute('aria-label', lab.textContent.replace(/[\s ]+/g, ' '));
-    });
-    return p;
-  }
-  function needsCard(m, filter) {
-    var rows = guildNeeds().filter(filter || function (r) { return !(r.plan && r.plan.act === 'approve'); });
-    if (!rows.length) return null;
-    var p = card('Needs you' + SEP + 'Guild' + SEP + rows.length, { key: 'needs' });
-    var list = p.appendChild(el('div'));
-    list.setAttribute('role', 'list');
-    var FL = window.FeedLine;
-    rows.forEach(function (row) {
-      var r2 = Object.assign({}, row);
-      if (row.since_ms && !/since \d\d:\d\d/.test(str(row.reason))) r2.reason = str(row.reason) + SEP + 'since ' + hhmm(row.since_ms);
-      var n = FL && FL.need ? FL.need(r2, { from: 'guild', selected: false, onPlan: function (x) { press(x, 'click'); } }) : el('div', 'row', row.title);
-      n.classList.add('warn');
-      var pg = n.querySelector('.pg');
-      if (pg && row.plan && row.plan.act === 'feed') {
-        // ▾ the Feed's choices: Change amount ▸ opens its Ticket in main (B11:3, B11:4).
-        var alt = btn('lb', '▾');
-        alt.setAttribute('aria-haspopup', 'menu');
-        alt.setAttribute('aria-expanded', 'false');
-        alt.setAttribute('aria-label', str(row.title).split(SEP)[0] + ', alternatives');
-        alt.setAttribute('data-gld', 'feed-alts');
-        alt.addEventListener('click', function () {
-          var A = window.Appliance;
-          if (A && A.menu) A.menu(alt, [{ parts: ['Change amount'], opens: true, press: function () { changeAmount(row); } }], str(row.title) + ', alternatives');
-        });
-        pg.insertBefore(alt, pg.lastChild);
-      }
-      list.appendChild(n);
-    });
-    return p;
-  }
   function press(row, how) {
     var N = window.StructsNeeds;
     if (N && N.press) N.press(row, { how: how || 'click', host: G.tk, slot: G.res, from: 'guild', onOpen: hideBody, onClose: showBody });
-  }
-  /* ⋯ Change amount ▸: the Feed Ticket in main, on what the row's plan signs (B11:4). */
-  function changeAmount(row) {
-    var P = window.Power;
-    var a = (row.plan && row.plan.args) || {};
-    var sub = str(a.substation_id || a.substation || (row.subject && row.subject.id));
-    if (G.tab !== 'power') { G.pendingFeed = row; var Cm = window.Command; if (Cm && Cm.go) { Cm.go('guild', 'power'); return; } }
-    if (!P || !P.feed) return;
-    P.feed({ substation: sub }, { host: G.tk, slot: G.res, births: true, onOpen: hideBody, onClose: showBody, onResult: function () { showBody(); reload(); } });
-  }
-  function guildCard(m) {
-    var p = card([m.name + SEP, idSpan(m.guild_id)], { key: 'guild' });
-    var kv = p.appendChild(el('div', 'pnl-b')).appendChild(el('dl', 'kv'));
-    function row(k, v) { kv.appendChild(el('dt', null, k)); put(kv.appendChild(el('dd')), v); }
-    row('Members', fmt(m.count) + (m.online != null ? SEP + fmt(m.online) + ' online' : ''));
-    var inMw = m.subs.reduce(function (t, s) { return t + s.in_mw; }, 0);
-    if (m.subs.length) row('Power', [put(el('span', 'val'), [fmt(inMw / 1e6) + ' ', cur('kW')]), ' in' + SEP + m.subs.length + ' substation' + (m.subs.length === 1 ? '' : 's')]);
-    if (m.token && m.token.alpha_per_token != null) row('Token', (Number(m.token.alpha_per_token)).toFixed(2) + ' α per token');
-    row('Requests', String(m.requests.length));
-    if (m.treasury && m.treasury.alpha != null) row('Treasury', [put(el('span', 'val'), [fmt(m.treasury.alpha) + ' ', cur('α')])].concat(m.treasury.holder ? [SEP + str(m.treasury.holder) + ' holds the right'] : []));
-    if (m.me && m.me.rank != null) row('You', (m.me.owner ? 'owner' : (num(m.me.rank) <= 3 ? 'officer' : 'member')) + SEP + 'rank ' + m.me.rank);
-    return p;
-  }
-  function subsCard(m) {
-    var p = card('Substations', { key: 'subs' });
-    var b = p.appendChild(el('div', 'pnl-b'));
-    m.subs.forEach(function (s) {
-      var d = darkOf(s);
-      var mt = b.appendChild(el('div', 'meter'));
-      mt.setAttribute('data-sub', s.id);
-      var lab = mt.appendChild(el('div', 'lab'));
-      put(lab.appendChild(el('span')), subWords(s));
-      var atCap = s.cap_mw && s.share_mw >= s.cap_mw - 1;
-      lab.appendChild(el('span', d ? 'warn' : null, 'share ' + kw1(s.share_mw) + ' kW' + (atCap ? SEP + 'at cap' : SEP + 'cap ' + kw1(s.cap_mw) + ' kW') + (d ? SEP + d + ' dark' : '')));
-      var bar = mt.appendChild(el('div', 'bar'));
-      var i = bar.appendChild(el('i', d ? 'w' : null));
-      i.style.width = Math.round(Math.min(1, s.share_mw / (s.cap_mw || s.share_mw || 1)) * 100) + '%';
-      var tk = bar.appendChild(el('b'));
-      tk.style.left = '100%';
-      bar.setAttribute('role', 'img');
-      bar.setAttribute('aria-label', lab.textContent.replace(/[\s ]+/g, ' '));
-    });
-    return p;
   }
   function membersView(m) {
     var frag = doc.createDocumentFragment();
@@ -804,53 +604,20 @@
     if (!G.host || !m || !b) return;
     b.textContent = '';
     G.host.setAttribute('data-tab', G.tab);
-    if (G.tab === 'requests') {
-      if (m.requests.length) b.appendChild(requestsCard(m));
-      if (G.approving) b.appendChild(whereCard(m));
-      else {
-        var n = needsCard(m);
-        if (n) b.appendChild(n);
-        var g2 = b.appendChild(el('div', 'grid2'));
-        g2.appendChild(guildCard(m));
-        g2.appendChild(subsCard(m));
-      }
-    } else if (G.tab === 'members') {
-      b.appendChild(membersView(m));
-    } else if (G.tab === 'power') {
-      var nf = needsCard(m, function (r) { return r.plan && r.plan.act === 'feed'; });
-      if (nf) b.appendChild(nf);
-      b.appendChild(subsCard(m));
-    }
-    paintTabBadge();
-  }
-  /* Requests' tab badge counts its list's rows (§3a Badges). */
-  function paintTabBadge() {
-    var t = doc.querySelector('#cmd-tabs [data-tab="requests"]');
-    if (!t || !G.model) return;
-    var old = t.querySelector('.badge');
-    if (old) t.removeChild(old);
-    var n = G.model.requests.length;
-    if (n) {
-      var bd = t.appendChild(el('span', 'badge', n));
-      bd.setAttribute('aria-hidden', 'true');
-      t.setAttribute('aria-label', 'Requests, ' + n + ' waiting');
-    } else t.removeAttribute('aria-label');
+    b.appendChild(membersView(m));
   }
   function reload() { return read().then(function () { draw(); }); }
   function render(host, tab, opts) {
     G.host = host;
     G.opts = opts || {};
-    G.tab = OWN[tab] ? tab : 'members';
+    G.tab = 'members';   // r24 Phase 7: the one view a route reaches (Guild command's Overview)
     host.textContent = '';
     var col = host.appendChild(el('div', 'col gld-body'));
     G.tk = col.appendChild(el('div', 'gld-tk'));
     G.tk.setAttribute('data-ticket-host', '');
     G.res = col.appendChild(el('div', 'gld-res'));
     G.body = col.appendChild(el('div', 'col gld-cards'));
-    return (G.model ? Promise.resolve(G.model) : read()).then(function () {
-      draw();
-      if (G.tab === 'power' && G.pendingFeed) { var r = G.pendingFeed; G.pendingFeed = null; changeAmount(r); }
-    });
+    return (G.model ? Promise.resolve(G.model) : read()).then(function () { draw(); });
   }
 
   // ── r24 5G · every guild you hold (G1; MODEL §4, CANON "Accounts stay out
@@ -1395,17 +1162,10 @@
   var N0 = window.StructsNeeds;
   if (N0 && N0.on) { try { N0.on(function () { if (G.host && !G.approving) draw(); }); } catch (e) { /* no source */ } }
 
-  (window.CommandNative = window.CommandNative || {}).guild = {
-    ready: function () { return read().then(function (m) { return !!(m && m.guild_id); }, function () { return false; }); },
-    owns: function (tab) { return !!OWN[tab || 'members']; },
-    render: function (host, tab, opts) { return render(host, tab, opts); },
-    unmount: function (host) { if (host === G.host) { G.host = null; G.body = null; G.tk = null; G.res = null; } },
-  };
-
   window.GuildSection = {
-    TABS: TABS.map(function (t) { return t[0]; }),
     read: read,
     render: render,
+    unmount: function (host) { if (!host || host === G.host) { G.host = null; G.body = null; G.tk = null; G.res = null; } },
     approve: approve,
     where: function (reqs, sub) { return where(reqs, sub); },
     state: G,

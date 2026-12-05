@@ -357,8 +357,7 @@ pub fn fix_words(key: &str) -> Option<String> {
 }
 
 /// Damage control's line on the attributed feed (the Faults lane) — the
-/// watchdog's only voice there. `board_feed` is not used: its bridge would
-/// carry the line a second time.
+/// watchdog's only voice there.
 fn feed_line(sev: Sev, words: &str) {
     if cfg!(test) || words.is_empty() {
         return;

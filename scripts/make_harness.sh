@@ -1293,7 +1293,6 @@ cat > "$FIX" <<'EOF'
     ] },
     matrix_send: { ok: true, event_id: '$sent' },
     mcp_board_html: '<div class="sui-data-card-row">harness ops snapshot</div>',
-    mcp_board_feed: [],
     mcp_health: { ok: true },
     mcp_status: { verdict: 'ok', word: 'OK', words: '', line: 'System OK', ok: 0, of: 0, ok_of: '0 of 0 OK', parts: [] },   // r24 1A
     // ── Crew ──
@@ -1798,17 +1797,22 @@ cat > "$FIX" <<'EOF'
     mcp_allocation_preview: { ok: true, refusal: null, delta_mw: -117999995000, projected_headroom_mw: 21201276295 },
     mcp_allocation_set_power: { ok: true },
     mcp_allocation_create: { ok: true },
-    /* Rust emits `info | notice | important` and NOTHING else
-     * (mcp/board_feed.rs::Severity). This fixture said `warn`, which the card's
-     * severity map also declared — so a map whose only reachable key was
-     * `important` looked correct here. Two identical auto_build lines because
-     * one chatty loop owning forty slots is what the feed really looks like. */
-    mcp_board_feed: [
-      { ts_ms: Date.now() - 90000, severity: 'info', source: 'auto_build', message: '0 build completion(s) started, 1 build(s) initiated' },
-      { ts_ms: Date.now() - 80000, severity: 'info', source: 'auto_build', message: '0 build completion(s) started, 2 build(s) initiated' },
-      { ts_ms: Date.now() - 60000, severity: 'info', source: 'auto_harvest', message: 'started 3 mine cycles' },
-      { ts_ms: Date.now() - 30000, severity: 'important', source: 'watchdog', message: 'auto_raid wedged — scan reset' },
-    ],
+    /* The one feed (feed.rs): lines newest first. Severity is `info | notice |
+     * important` and nothing else (feed.rs Severity). Two identical Build
+     * lines because one chatty loop owning forty slots is what the feed really
+     * looks like. Team Ops and the Terminal read these; Command's base world
+     * is an app whose Now sources do not answer (sitrep/command tests), so on
+     * the Command page the feed stays unread. */
+    mcp_feed_lines: function (a) {
+      if (document.getElementById('command')) return Promise.reject('harness: no fixture for mcp_feed_lines');
+      var lines = [
+        { id: 'hf4', t_ms: Date.now() - 30000, actor: 'ORDER', order: 'Damage control', severity: 'important', words: 'auto_raid wedged — scan reset' },
+        { id: 'hf3', t_ms: Date.now() - 60000, actor: 'ORDER', order: 'Harvest', words: 'started 3 mine cycles' },
+        { id: 'hf2', t_ms: Date.now() - 80000, actor: 'ORDER', order: 'Build', words: '0 build completion(s) started, 2 build(s) initiated' },
+        { id: 'hf1', t_ms: Date.now() - 90000, actor: 'ORDER', order: 'Build', words: '0 build completion(s) started, 1 build(s) initiated' },
+      ];
+      return { lines: lines.slice(0, a && a.limit ? Number(a.limit) : 200) };
+    },
     stop_hash_task: null,
     mcp_action: 'queued: raid on 2-15361',
     mcp_players: 'created 1-999 at HD index 42',
@@ -2377,11 +2381,15 @@ cat > "$FIX" <<'EOF'
         defend: { enabled: false, max_per_hour: 18 },
         harvest: { enabled: true },
       } }),
-      mcp_board_feed: [
-        { ts_ms: now - 4 * 3600e3, severity: 'important', source: 'auto_response', message: 'Kestrin raided 2-4410 · Command Ship 6 → 4 · 0 ore taken' },
-        { ts_ms: now - 20 * 60e3, severity: 'info', source: 'auto_raid', message: 'raid on 2-8812 sent · Vesk' },
-        { ts_ms: now - 10 * 60e3, severity: 'info', source: 'auto_harvest', message: 'started 1 mine cycle on 2-44100' },
-      ],
+      mcp_feed_lines: function (a) {
+        var lines = [
+          { id: 'df3', t_ms: now - 10 * 60e3, actor: 'ORDER', order: 'Harvest', words: 'started 1 mine cycle on 2-44100' },
+          { id: 'df2', t_ms: now - 20 * 60e3, actor: 'ORDER', order: 'Raid', words: 'raid on 2-8812 sent · Vesk' },
+          { id: 'df1', t_ms: now - 4 * 3600e3, actor: 'ORDER', order: 'Response', severity: 'important', words: 'Kestrin raided 2-4410 · Command Ship 6 → 4 · 0 ore taken' },
+        ];
+        var want = a && a.actor ? String(a.actor).toLowerCase() : null;
+        return { lines: lines.filter(function (l) { return !want || (l.actor + ' ' + l.order).toLowerCase() === want || l.actor.toLowerCase() === want; }) };
+      },
       matrix_object_room: function (a) {
         var o = String((a && a.objectId) || '');
         return o === '2-4410' ? { connected: true, alias: '#planet-2-4410:h', room_id: '!planet-2-4410:h', joined: true, guild_id: '0-1', can_create: false }
@@ -7991,6 +7999,27 @@ cat > "$DOCFIX" <<'DOC_EOF'
     mcp_doctrine: doctrine,
     mcp_doctrine_versions: function () { return versions(); },
     mcp_doctrine_fights: function () { return { fights: clone(FIGHTS), from_ms: NOW - 7 * DAY }; },
+    // r24 D5 · By us, replayed: four recorded sends (one a hunt, one still out)
+    // and each version's re-pick; 2-9999 is a pick whose block cannot be read.
+    mcp_doctrine_by_us: function () {
+      var pk = function (planet, hunt) { return { scan_ms: NOW - 2 * DAY, block: 2399190, planet: planet, player: '1-2207', name: KESTRIN, guild: '0-12', hunt: !!hunt, score: 60, stored_ore: 400, raider: '1-195', fleet: '9-195' }; };
+      return { heard: true, from_ms: NOW - 14 * DAY, to_ms: NOW, first_ms: NOW - 4 * DAY, scans: 3, private: true,
+        lived: { sends: 4, hunts: 1, ended: 3, landed: 2, ore: 820, hulls: 1 },
+        versions: [
+          { v: 1, read: true, words: 'as shipped', sends: 4, hunts: 0, new_targets: 0, picks: [pk('2-4410'), pk('2-5500'), pk('2-5501'), pk('2-5502')] },
+          { v: 2, read: true, words: 'Rivals first', sends: 4, hunts: 0, new_targets: 1, picks: [pk('2-4410'), pk('2-5500'), pk('2-5501'), pk('2-9999')] },
+          { v: 3, read: true, words: 'Bad Kids hunted', sends: 4, hunts: 2, new_targets: 2, picks: [pk('2-4410', true), pk('2-5503', true), pk('2-5501'), pk('2-5502')] },
+          { v: 4, words: 'Patrol: Rekt Gang first, then Bad Kids', same_as: 3 },
+        ] };
+    },
+    mcp_doctrine_pick_replay: function (a) {
+      if (String(a && a.planet) === '2-9999') return Promise.reject('not read');
+      var snap = clone(N18.snapshot);
+      var hulls = snap.structs.filter(function (x) { return x.side === 'attacker'; });
+      snap.structs = snap.structs.filter(function (x) { return x.side !== 'attacker'; });
+      snap.planet_id = String(a.planet); snap.raider_id = null; snap.raiding_fleet = null;
+      return { planet: String(a.planet), height: Number(a.height), snapshot: snap, raider: { id: '1-195', fleet_id: '9-195', structs: hulls.map(function (x) { return Object.assign({}, x, { owner: '1-195' }); }) }, private: true };
+    },
     mcp_doctrine_replay: function (a) { var r = replayOf(a); if (!r) throw new Error('no record for ' + (a && a.planet)); return r; },
     mcp_doctrine_save: function (a) {
       H.saved.push(clone(a));

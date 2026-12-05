@@ -170,7 +170,7 @@ impl PolicyEngine {
             ("board_auto_open", false, serde_json::json!({})),
             // Watchdog self-healing: reset wedged loop guards, cancel stalled
             // hash tasks, re-nudge a dead sync tick. ON by default — every
-            // remedy is logged to telemetry + the board feed, and a native
+            // remedy is logged to telemetry + the feed, and a native
             // notification fires only when the same remedy fails twice.
             ("watchdog_remediate", true, serde_json::json!({})),
         ];

@@ -224,13 +224,18 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
   {
     w.Board.Terminal.add('chart', { series: JSON.stringify([{ source: 'stat', metric: 'ore', subject: '2-29604' }]), window: '86400' }, 2);
     const id = w.Board.Terminal.state.layout.cards.slice(-1)[0].id;
-    await until(() => d.querySelector('#tm-' + id + ' .gs-chart svg path'));
+    await until(() => d.querySelector('#tm-' + id + ' .gs-chart .gs-area svg > rect.v-fy'));
     const node = d.querySelector('#tm-' + id);
     const call = (w.__HARNESS_CALLS__ || []).filter((c) => c.cmd === 'terminal_chart_series').slice(-1)[0];
     check('history card: asks for that object, metric and window on one grid', call && call.args.series[0].subject === '2-29604' && call.args.series[0].metric === 'ore' && call.args.windowS === 86400);
-    check('…and draws it with the Game Stats chart, in the metric\'s own unit', node.querySelector('.gs-chart svg path') !== null && /Kg|g\b/.test(node.querySelector('.gs-axis-top').textContent), node.querySelector('.gs-axis-top')?.textContent);
-    const dpath = node.querySelector('.gs-chart svg path').getAttribute('d');
-    check('…with the slots before the first sample left out of the line, not drawn as zero', dpath.split('M').length === 2 && !/NaN/.test(dpath));
+    check('…and draws it with the Game Stats chart, in the metric\'s own unit', node.querySelector('.gs-chart .gs-area svg > rect.v-fy') !== null && /Kg|g\b/.test(node.querySelector('.gs-axis-top').textContent), node.querySelector('.gs-axis-top')?.textContent);
+    // The kit's stepped line: the slots before the first sample are one `no
+    // frames` dither, and no run of the line lies over them.
+    const hsvg = node.querySelector('.gs-chart .gs-area svg');
+    const lead = hsvg.querySelector(':scope > rect[data-gap^="0-"]');
+    const leadEnd = lead ? +lead.getAttribute('x') + +lead.getAttribute('width') : -1;
+    const lineRects = [...hsvg.querySelectorAll(':scope > rect.v-fy')];
+    check('…with the slots before the first sample left out of the line, not drawn as zero', !!lead && lineRects.length > 0 && lineRects.every((r) => +r.getAttribute('x') >= leadEnd) && !/NaN/.test(hsvg.innerHTML));
     w.Board.Terminal.remove(id);   // the layout below is the default one
   }
 
@@ -989,7 +994,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
   const gtId = w.Board.Terminal.state.layout.cards.find((c) => c.type === 'gt' && c.params.id === '0-1').id;
   await until(() => d.querySelectorAll('#tm-' + gtId + ' svg').length === 2);
   const gt = d.getElementById('tm-' + gtId);
-  check('GT draws the ratio as this app sampled it, and the ledger\'s supply', gt.querySelectorAll('svg').length === 2 && /30 samples/.test(gt.textContent) && /supply — 30 days/.test(gt.textContent));
+  check('GT draws the ratio as this app sampled it, and the ledger\'s supply', gt.querySelectorAll('.gs-chart .gs-area svg').length === 2 &&/30 samples/.test(gt.textContent) && /supply — 30 days/.test(gt.textContent));
   run('MINT');
   await until(() => d.querySelector('#tm-grid [data-type="bank"] input'));
   const bank = d.querySelector('#tm-grid [data-type="bank"]');
@@ -1976,7 +1981,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
     const lane = (name) => lanes().find((l) => new RegExp(name).test(l.querySelector('.tm-lane-hd').textContent));
     check('…and the rows are dealt into fixed lanes, war first', lanes().length === 6 && /War/.test(lanes()[0].querySelector('.tm-lane-hd').textContent));
     const ops = lane('Our loops');
-    check('our loops are a LANE of this card now, not a second card wearing the same shape', ops !== undefined && /watchdog/.test(ops.textContent) && /wedged/.test(ops.textContent), ops && ops.textContent);
+    check('our loops are a LANE of this card now, not a second card wearing the same shape', ops !== undefined && /Damage control/.test(ops.textContent) && /wedged/.test(ops.textContent), ops && ops.textContent);
     /* One chatty loop owning forty slots is what the ops feed really looked
      * like: the screenshot that started the rebuild was five identical
      * auto_build lines. Repeats collapse by the SHAPE of the line. */
@@ -1986,7 +1991,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
      * nothing was ever drawn destructive and `notice` read as `info`. */
     const alarm = [...ops.querySelectorAll('.sc-tape')].find((n) => /wedged/.test(n.textContent));
     check('…and `important` is the one severity Rust really sends, drawn as an alarm', /sc-bad|destructive/.test(alarm.className + alarm.innerHTML), alarm.className);
-    w.__HARNESS_EMIT__('board-feed', { ts_ms: Date.now(), severity: 'important', source: 'tx', message: 'signing bridge down' });
+    w.__HARNESS_EMIT__('feed-line', { id: 'live1', t_ms: Date.now(), actor: 'ORDER', order: 'Damage control', severity: 'important', words: 'signing bridge down' });
     await until(() => /signing bridge down/.test(feed.textContent));
     check('…a live entry lands on top of its lane', /signing bridge down/.test(lane('Our loops').querySelector('.sc-tape').textContent));
     /* A destruction is 7→35 on `struct_status`, and a quarter of that

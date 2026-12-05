@@ -1638,22 +1638,14 @@
     if (e.shiftKey) save(n); else recall(n);
   });
 
-  // Command draws this section itself (command.js native sections, P3-O's registry).
-  (window.CommandNative = window.CommandNative || {}).armada = {
-    ready: function () { return readAll().then(function () { return true; }, function () { return false; }); },
-    tabs: function () {
-      return [{ key: 'replicants', label: 'Replicants' + (A.readAt ? ' ' + fmt(A.rows.length) : '') }, { key: 'structs', label: 'Structs' },
-        { key: 'behaviours', label: 'Behaviours' }, { key: 'groups', label: 'Groups' }];
-    },
-    render: function (host, tab, opts) { return render(host, tab, opts); },
-    unmount: function (host) { if (host === A.host) { A.host = null; A.body = null; A.live = null; A.tkHost = null; A.resSlot = null; } },
-  };
 
   window.Armada = {
     TABS: TABS,
     render: render,
     unmount: function (host) { if (!host || host === A.host) { A.host = null; A.body = null; A.live = null; A.tkHost = null; A.resSlot = null; } },
-    ready: function () { return readRoster().then(function () { return true; }, function () { return false; }); },
+    // The Military room asks this one: the roster AND the behaviours, or Force's
+    // Behaviour ▾ and quotas have nothing to name (r24 Phase 7 found it empty).
+    ready: function () { return readAll().then(function () { return true; }, function () { return false; }); },
     groups: function () { return JSON.parse(JSON.stringify(A.groups)); },
     recall: recall,
     save: save,

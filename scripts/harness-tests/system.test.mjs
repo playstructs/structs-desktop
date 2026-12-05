@@ -416,15 +416,16 @@ w.close();
 
 // ══════════════════════════════════════════════════════════════════════════
 console.log('— lint');
-for (const f of ['system.js', 'ledger.js']) {
+for (const f of ['system.js']) {
   const s = readFileSync(resolve(repo, 'frontend', f), 'utf8');
   check(f + ': no innerHTML / insertAdjacentHTML', !/innerHTML|insertAdjacentHTML/.test(s));
   check(f + ': no var() fallback', !/var\(--[a-z0-9-]+\s*,/.test(s));
   check(f + ': no xs icon', !/icon-xs|sui-icon-xs/.test(s));
   check(f + ': no px and no hex', !/\d+px\b/.test(s) && !/#[0-9a-fA-F]{3,6}\b/.test(s));
 }
-const ledger = readFileSync(resolve(repo, 'frontend', 'ledger.js'), 'utf8');
-check('ledger.js is a door only (Signing lives in system.js)', ledger.split('\n').length < 40 && !/queueCard|resultsCard/.test(ledger));
+// r24 Phase 7: the History door is gone; `ledger/signing` reaches Signing by command.js MOVED alone.
+check('ledger.js is retired', !existsSync(resolve(repo, 'frontend', 'ledger.js')));
+check('…and no page loads it', !/ledger\.js/.test(readFileSync(resolve(repo, 'frontend', 'command.html'), 'utf8')));
 
 console.log(failures ? `\n${failures} FAILED` : '\nall ok');
 process.exit(failures ? 1 : 0);

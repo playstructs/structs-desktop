@@ -24,7 +24,7 @@ pub mod error_translator;
 pub mod auto_build;
 pub mod auto_defend;
 pub mod auto_harvest;
-pub mod board_feed;
+pub mod board_window;
 pub mod command_windows;
 pub mod feed;
 pub mod needs_you;
@@ -115,4 +115,5 @@ pub mod diplomacy; // r24 6B: what lies between us and another guild (D1)
 pub mod tally; // r24 6C (G5): reaction tallies, the raid room's crowd
 pub mod war_record; // r24 6A: Harm, erasures, service records, rivals, a guild's week
 pub mod guild_command; // r24 6E: rallies, the ladder, Cluster priority, the War plan (C1)
-pub mod doctrine_versions; // r24 6D (D1): doctrine versions, the player's rules, Restore and Undo
+pub mod doctrine_versions;
+pub mod raid_scans; // r24 6D (D1): doctrine versions, the player's rules, Restore and Undo

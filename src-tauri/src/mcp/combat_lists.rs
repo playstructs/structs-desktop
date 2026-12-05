@@ -233,6 +233,37 @@ pub struct CombatLists {
     pub tally_rev: u32,
 }
 
+/// The reads raid scoring makes, on any set of lists (the live ones, or a
+/// doctrine version's for a re-pick; r24 D5). `now` decides lapsed grudges.
+impl CombatLists {
+    /// Never a target: our own team, a Protected player, an Ally or Partner guild.
+    pub fn vetoes(&self, player_id: &str, guild_id: Option<&str>) -> bool {
+        if crate::mcp::virtual_players::is_team_player(player_id) {
+            return true;
+        }
+        if self.protected_players.iter().any(|p| p == player_id) {
+            return true;
+        }
+        match guild_id {
+            // Ally or Partner alike: a Partner is the same veto.
+            Some(g) if !g.is_empty() => self.allies.iter().any(|a| a.guild_id == g),
+            _ => false,
+        }
+    }
+    /// This player's grudge heat at `now` (0 when unknown, muted or lapsed).
+    pub fn heat_at(&self, player_id: &str, now: f64) -> f64 {
+        self.grudges.iter().find(|g| g.player_id == player_id && !g.is_expired(now)).map(|g| g.heat()).unwrap_or(0.0)
+    }
+    /// A Rival at `now`: an active grudge, not muted and not lapsed.
+    pub fn rival_at(&self, player_id: &str, now: f64) -> bool {
+        self.grudges.iter().any(|g| g.player_id == player_id && !g.muted && !g.is_expired(now))
+    }
+    /// A guild's standing priority weight (0 when none).
+    pub fn weight_of(&self, guild_id: Option<&str>) -> f64 {
+        guild_id.and_then(|gid| self.priority_guilds.iter().find(|p| p.guild_id == gid).map(|p| p.weight)).unwrap_or(0.0)
+    }
+}
+
 /// Bumped when the harm tallies on file cannot be trusted. Rev 1: before it,
 /// `auto_response` recorded the same attack again on EVERY scan — one volley
 /// from seven weeks earlier had become 5,000 attacks and 4,200 lost structs,
@@ -418,36 +449,19 @@ pub fn set_for_test(lists: CombatLists) {
 /// we pick fights with, not about whether we defend ourselves. A guild-mate who
 /// raids us gets the full response.
 pub fn is_vetoed(player_id: &str, guild_id: Option<&str>) -> bool {
-    if crate::mcp::virtual_players::is_team_player(player_id) {
-        return true;
-    }
-    let l = get();
-    if l.protected_players.iter().any(|p| p == player_id) {
-        return true;
-    }
-    match guild_id {
-        // Ally or Partner alike: a Partner is the same veto.
-        Some(g) if !g.is_empty() => l.allies.iter().any(|a| a.guild_id == g),
-        _ => false,
-    }
+    // Our own team first: no lists read for it.
+    crate::mcp::virtual_players::is_team_player(player_id) || get().vetoes(player_id, guild_id)
 }
 
 /// This player's own grudge heat (0 when unknown, muted or lapsed).
 pub fn grudge_heat(player_id: &str) -> f64 {
-    let now = now_millis();
-    get()
-        .grudges
-        .iter()
-        .find(|g| g.player_id == player_id && !g.is_expired(now))
-        .map(|g| g.heat())
-        .unwrap_or(0.0)
+    get().heat_at(player_id, now_millis())
 }
 
 /// P5-R: a **Rival** (the player-facing word for a grudge): an active grudge,
 /// not muted and not lapsed. Rivals first ranks these ahead of other picks.
 pub fn is_rival(player_id: &str) -> bool {
-    let now = now_millis();
-    get().grudges.iter().any(|g| g.player_id == player_id && !g.muted && !g.is_expired(now))
+    get().rival_at(player_id, now_millis())
 }
 
 /// P5-R: **Protected** (was "never attack"): never a target, never listed.
@@ -457,9 +471,7 @@ pub fn is_protected(player_id: &str) -> bool {
 
 /// Weight the operator put on this guild as a whole (0 when unlisted).
 pub fn guild_weight(guild_id: Option<&str>) -> f64 {
-    guild_id
-        .and_then(|gid| get().priority_guilds.iter().find(|p| p.guild_id == gid).map(|p| p.weight))
-        .unwrap_or(0.0)
+    get().weight_of(guild_id)
 }
 
 /// Record one confirmed attack against us. Creates the grudge if new, refreshes

@@ -463,7 +463,7 @@ pub fn companion_state(app: tauri::AppHandle) -> Result<Value, String> {
 pub fn companion_open(app: tauri::AppHandle, what: String) -> Result<Value, String> {
     match what.as_str() {
         "board" => {
-            crate::mcp::board_feed::open_board_window(app.clone(), None)?;
+            crate::mcp::board_window::open_board_window(app.clone(), None)?;
         }
         // The Crew and Bounty cards became the Cluster appliance.
         "crew" | "crewpay" | "cluster" => {
@@ -636,10 +636,10 @@ pub fn install_tray(app: &tauri::AppHandle) -> Result<(), String> {
         .show_menu_on_left_click(true)
         .on_menu_event(|app, event| match event.id().as_ref() {
             "tray_board" => {
-                let _ = crate::mcp::board_feed::open_board_window(app.clone(), None);
+                let _ = crate::mcp::board_window::open_board_window(app.clone(), None);
             }
             "tray_trouble" => {
-                let _ = crate::mcp::board_feed::open_board_window(app.clone(), Some("system/health".into()));
+                let _ = crate::mcp::board_window::open_board_window(app.clone(), Some("system/health".into()));
             }
             "tray_needs" => {
                 let _ = crate::mcp::command_windows::mcp_palette_overlay(app.clone(), true);

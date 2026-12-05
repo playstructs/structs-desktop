@@ -332,9 +332,53 @@ pub async fn simraid_at(client: &crate::mcp::cosmos_client::CosmosClient, planet
     Ok(simraid_from_entities(height, &p, &pl, fleet.as_ref(), &structs, raider.as_ref().map(|(a, b, c)| (a, b, c.as_slice())), block_secs))
 }
 
+/// A raider as SimRaid's `opts.raider` takes it (a raid not yet sent), read as
+/// the chain held it at `height`: its fleet's own hulls, not destroyed. Read
+/// only (r24 D5, a re-picked send).
+pub async fn raider_at(client: &crate::mcp::cosmos_client::CosmosClient, player: &str, height: u64) -> Result<Value, String> {
+    let p = entity_at(client, "player", player, height).await?;
+    let fleet_id = p.get("Player").and_then(|x| x.get("fleetId")).and_then(|x| x.as_str()).unwrap_or("").to_string();
+    if fleet_id.is_empty() {
+        return Err(format!("{player} had no fleet at {height}"));
+    }
+    let f = entity_at(client, "fleet", &fleet_id, height).await?;
+    let mut hulls = Vec::new();
+    for id in struct_ids(f.get("Fleet")) {
+        if let Ok(e) = entity_at(client, "struct", &id, height).await {
+            if let Some(row) = simraid_struct(&e, "attacker").filter(|r| r.get("destroyed").and_then(|v| v.as_bool()) != Some(true) && r.get("category").and_then(|v| v.as_str()) == Some("fleet")) {
+                hulls.push(row);
+            }
+        }
+    }
+    Ok(raider_side(player, &fleet_id, &p, hulls))
+}
+
+/// The raider shape from a player read and its hulls. Pure.
+pub fn raider_side(player: &str, fleet_id: &str, p: &Value, hulls: Vec<Value>) -> Value {
+    let g = p.get("gridAttributes");
+    let mut r = json!({ "id": player, "fleet_id": fleet_id, "structs": hulls });
+    if let Some(la) = n_of(g.and_then(|g| g.get("lastAction"))) {
+        r["last_action"] = json!(la);
+    }
+    for (k, name) in [("capacity_mw", "capacity"), ("load_mw", "load")] {
+        if let Some(v) = n_of(g.and_then(|g| g.get(name))) {
+            r[k] = json!(v);
+        }
+    }
+    r
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_raider_side_carries_its_hulls_and_its_clock() {
+        let p = json!({"Player": {"id": "1-9", "fleetId": "9-9"}, "gridAttributes": {"lastAction": "120", "capacity": "8000", "load": "500"}});
+        let r = raider_side("1-9", "9-9", &p, vec![json!({"id": "5-1", "type_id": 3, "side": "attacker"})]);
+        assert_eq!((r["id"].as_str(), r["fleet_id"].as_str(), r["last_action"].as_u64(), r["capacity_mw"].as_u64()), (Some("1-9"), Some("9-9"), Some(120), Some(8000)));
+        assert_eq!(r["structs"].as_array().map(|a| a.len()), Some(1));
+    }
 
     fn entities() -> (Value, Value, Vec<Value>) {
         let player = json!({"Player": {"id": "1-1", "planetId": "2-1", "fleetId": "", "substationId": ""},

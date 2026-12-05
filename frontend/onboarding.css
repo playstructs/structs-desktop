@@ -119,7 +119,7 @@
 .ob-stage-name { color: var(--text-hint); }
 .ob-aarrr .ob-row.is-stage, .ob-aarrr-compare .ob-row.is-stage { border-top: 1px solid var(--border-strong); }
 .ob-spark { color: var(--accent-primary); }
-.ob-spark svg { display: block; width: 100%; height: var(--spacing-xl); }
+.ob-spark svg { display: block; }
 /* The one drill: a caret before the label, a panel under the row. */
 .ob-drill { display: flex; flex-direction: row; align-items: center; gap: var(--spacing-xs); }
 .ob-drill > i { flex: none; color: var(--accent-primary); }

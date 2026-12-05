@@ -22,9 +22,17 @@
   var invoke = function (cmd, args) { return Board.T.core.invoke(cmd, args || {}); };
 
   // Fixed order, never cycled: a series keeps its colour when another is
-  // removed. Six is the most one plot can carry and still be read.
-  var STROKES = ['var(--text-player-primary)', 'var(--accent-secondary)', 'var(--text-warning)',
-                 'var(--text-enemy-primary)', 'var(--accent-primary)', 'var(--text-body)'];
+  // removed. Six is the most one plot can carry and still be read. Each is a
+  // fill class of the pixel chart kit (pixelkit.css), drawn by Game Stats'
+  // chart on the kit's marks.
+  var SERIES_CLS = ['v-fy', 'v-fsc', 'v-fw', 'v-ft', 'v-fyh', 'v-ftx'];
+  // A series' legend mark: its line, in its class (the kit's swatch).
+  function swatch(cls) {
+    var K = window.PixelKit;
+    var wrap = H.el('span', 'ch-key v-sui');
+    if (K) wrap.appendChild(K.swatch(document, function (s) { s.rect(0, 3, 8, 2, cls); }));
+    return wrap;
+  }
   var MAX_SERIES = 6;
   var WINDOWS = [
     { value: '3600', label: '1 hour' },
@@ -354,14 +362,15 @@
   }
 
   /* Panes: group by unit (one pane per unit), or one pane of everything when
-   * indexed. Each pane is the shared chart renderer with its own axis. The
-   * legend is ours — every series, its colour, its last value, and its ×. */
+   * indexed. Each pane is the shared chart renderer (Game Stats' chart, on
+   * the pixel kit) with its own axis and readout row. The legend is ours —
+   * every series, its colour, its last value, and its ×. */
   function drawPanes(host, p, ctx, d, o) {
-    var series = (d.series || []).map(function (s, i) { return Object.assign({ i: i, stroke: STROKES[i % STROKES.length] }, s); });
+    var series = (d.series || []).map(function (s, i) { return Object.assign({ i: i, cls: SERIES_CLS[i % SERIES_CLS.length] }, s); });
     var legend = H.el('div', 'ch-legend');
     series.forEach(function (s) {
       var item = H.el('span', 'ch-legend-item' + (s.error ? ' is-err' : ''));
-      var key = H.el('span', 'gs-legend-key'); key.style.background = s.stroke; item.appendChild(key);
+      item.appendChild(swatch(s.cls));
       item.appendChild(H.el('span', 'fstat-l', s.label || (s.metric + ' ' + (s.subject || ''))));
       var fmt = UNIT_FMT[s.unit] || H.fmtInt;
       item.appendChild(H.el('span', 'ops-val', s.error ? 'unavailable' : (s.last == null ? '—' : fmt(s.last))));
@@ -409,11 +418,11 @@
       var fmt = UNIT_FMT[pane.unit] || H.fmtInt;
       var paneRefs = [];
       pane.series.forEach(function (s) {
-        refs.filter(function (r) { return r.key === keyOf(s); }).forEach(function (r) { paneRefs.push({ value: r.value, stroke: s.stroke, label: r.label }); });
+        refs.filter(function (r) { return r.key === keyOf(s); }).forEach(function (r) { paneRefs.push({ value: r.value, cls: s.cls, label: r.label }); });
       });
       if (paneRefs.length) cap.appendChild(H.el('span', 'fstat-l ops-muted ch-refs', paneRefs.map(function (r) { return 'watch ' + fmt(r.value); }).join(' · ')));
       box.appendChild(Board._gamestats.chart({
-        series: pane.series.map(function (s) { return { values: s.values, stroke: s.stroke, label: s.label }; }),
+        series: pane.series.map(function (s) { return { values: s.values, cls: s.cls, label: s.label }; }),
         fmt: fmt, zero: pane.unit === 'count', least: pane.unit === 'count' ? 2 : 0, refs: paneRefs,
         mode: o.mode, log: o.scale === 'log', noLegend: true, height: panes.length > 1 ? 56 : 88,
         ticks: ticks, xLabel: function (i) { return clock(at(i), o.windowS); },

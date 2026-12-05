@@ -141,25 +141,27 @@ await until(() => !H.store['Power-trader']);
 check('Undo removes it again', !H.store['Power-trader'] && calls(w, 'terminal_workspace_delete').some((c) => c.args.name === 'Power-trader'));
 
 // ══════════════════════════════════════════════════════════════════════════
-console.log('— Copy to My decks ▸ (B13:3)');
-// r24 Phase 5: a room that draws itself (Military) is no deck and has no ⋯;
-// War's old deck tab, kept by route, is the War section's, and copies it.
-const WL = w.Command.SECTIONS.find((x) => x.key === 'war').label;
+console.log('— Copy to My decks is retired (r24 Phase 7)');
+// No section is a deck any more, so nothing copies one.
 w.location.hash = '#/war';
 await until(() => d.querySelector('#cmd-tabs [role="tablist"][aria-label="Military"]'));
-check('a room with its own tabs carries no Copy to My decks ⋯ (it is no deck)', !d.querySelector('#cmd-tabs [data-act="section-more"]'));
+check('a room carries no section ⋯', !d.querySelector('#cmd-tabs [data-act="section-more"]'));
 w.location.hash = '#/war/incidents';
-await until(() => d.querySelector('#cmd-tabs [data-act="section-more"][aria-label="' + WL + ' section, more"]'));
-const sm = d.querySelector('#cmd-tabs [data-act="section-more"]');
-check('a section\'s ⋯ is named for it', sm.getAttribute('aria-label') === WL + ' section, more');
-sm.click();
-menu = d.querySelector('#cmd-tabs [role=menu]');
-check('…and holds Copy to My decks ▸', menu && words(menu) === 'Copy to My decks ▸');
+await until(() => /#\/war\/record$/.test(w.location.hash));
+check('…nor does War\'s old Incidents tab, which lands on Record', !d.querySelector('#cmd-tabs [data-act="section-more"]'));
+check('StructsDecks has no copySection', typeof w.StructsDecks.copySection === 'undefined');
+
+// The menu itself, on the deck's ⋯ (it was first tested on the section's).
+w.location.hash = '#/deck/Night-shift';
+await until(() => head() && words(head().querySelector('h1')) === 'Night shift');
 {
   /* Left alone, the menu stayed open for good: only a pick or Esc with focus
    * inside it closed it. */
-  const open = () => d.querySelector('#cmd-tabs [role=menu]');
+  const sm = head().querySelector('[data-act="deck-more"]');
+  const open = () => head().querySelector('[role=menu]');
   const press = (el) => el.dispatchEvent(new w.MouseEvent('pointerdown', { bubbles: true }));
+  sm.click();
+  check('the deck\'s ⋯ opens its menu', !!open());
   press(d.body);
   check('a press anywhere else puts the menu away', !open() && sm.getAttribute('aria-expanded') === 'false');
   sm.click();
@@ -175,29 +177,8 @@ check('…and holds Copy to My decks ▸', menu && words(menu) === 'Copy to My d
   sm.click();
   press(open().querySelector('[role=menuitem]'));
   check('a press on the menu itself leaves it open', !!open());
-  menu = open();
+  d.body.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
 }
-menu.querySelector('[role=menuitem]').click();
-await until(() => tk() && words(tk().querySelector('h2')) === 'Copy ' + WL + ' into My decks');
-const nameBox = tk().querySelector('#dk-copy-name');
-check('Name reads War (copy) (DESIGN §2)', nameBox && nameBox.value === WL + ' (copy)');
-const WAR = w.Command.SECTIONS.find((x) => x.key === 'war');
-const tabCks = [...tk().querySelectorAll('[role=group] [role=checkbox]')];
-const want = WAR.tabs.map((t) => t.label + ' · ' + t.cards.length).join('|');
-check('a switch per tab, each with its placements', tabCks.map((c) => words(c.parentNode)).join('|') === want, tabCks.map((c) => words(c.parentNode)).join('|') + ' vs ' + want);
-tabCks[tabCks.length - 1].click();
-await tick(30);
-const kept = WAR.tabs.slice(0, -1);
-check('the plan counts the tabs ticked: Copy → War (copy) · n tabs ↵', words(plan()) === 'Copy → ' + WL + ' (copy) · ' + kept.length + ' tab' + (kept.length === 1 ? '' : 's') + ' Enter', words(plan()));
-key(w, tk(), 'Enter');
-await until(() => H.store[WL + '-copy'] && d.querySelector('#dk-res .res'));
-st = H.store[WL + '-copy'];
-const nCards = kept.reduce((n, t) => n + t.cards.length, 0);
-check('the copy keeps the ticked tabs and every card\'s settings, each card on its tab', st && st.title === WL + ' (copy)' && st.tabs.map((t) => t.label).join() === kept.map((t) => t.label).join()
-  && st.cards.length === nCards && st.cards.every((c) => kept.some((t) => t.key === c.tab)) && st.from.section === 'war', JSON.stringify(st && st.cards));
-check('✓ War (copy) added to My decks · n tabs', said(res()).startsWith('✓ ' + WL + ' (copy) added to My decks · ' + kept.length + ' tab'), words(res()));
-await until(() => fT() && fT().state.ws === w.StructsDecks.vname(WL + '-copy', kept[0].key), 10000);
-check('the copy opens on its first tab', tabs().map((t) => t.textContent).join('|') === kept.map((t) => t.label).join('|') && fT().state.ws === w.StructsDecks.vname(WL + '-copy', kept[0].key), fT() && fT().state.ws);
 
 // ══════════════════════════════════════════════════════════════════════════
 console.log('— Share (B13:4 → 4′)');
@@ -274,9 +255,10 @@ check('a deck title is text everywhere (head, rail, bar)', !w.__PWN__ && !d.quer
 dom.window.close();
 
 // A native section hides the deck frame; the deck's paint must not show it again
-// (System and Guild once drew a deck's cards beside themselves). Judged by the
+// (System and Guild once drew a deck's cards beside themselves). Since r24 Phase 7
+// only My decks are decks. Judged by the
 // stylesheets: some display:none rule must match the frame (not jsdom's display).
-console.log('\n— a native section after a deck-backed one hides the deck frame');
+console.log('\n— a native section after a deck hides the deck frame');
 {
   const hiddenByCss = (win, node) => {
     for (const sh of win.document.styleSheets) {
@@ -288,18 +270,18 @@ console.log('\n— a native section after a deck-backed one hides the deck frame
     }
     return false;
   };
-  dom = await load('?fixture=system#/war/incidents');
+  dom = await load('?fixture=system#/deck/main');
   w = dom.window; d = w.document;
   const fr = await until(() => d.getElementById('cmd-deck'), 15000);
-  check('a deck-backed tab (War · Incidents) shows the deck frame', !!fr && !hiddenByCss(w, fr), fr && fr.className);
+  check('a deck of yours (main) shows the deck frame', !!fr && !hiddenByCss(w, fr), fr && fr.className);
   w.location.hash = '#/system';
   await until(() => { const n = d.getElementById('cmd-native-system'); return n && !n.classList.contains('hidden'); }, 15000);
   w.dispatchEvent(new w.Event('hashchange'));   // another render: the deck's paint runs again
   await tick(200);
   check('System (native): the deck frame is hidden by a display:none rule', hiddenByCss(w, fr), fr.className);
-  w.location.hash = '#/guild/ranks';
+  w.location.hash = '#/deck/main';
   await until(() => !hiddenByCss(w, fr), 15000);
-  check('back to a deck-backed tab (Guild · Ranks): the frame shows again', !hiddenByCss(w, fr), fr.className);
+  check('back to the deck: the frame shows again', !hiddenByCss(w, fr), fr.className);
   dom.window.close();
 }
 

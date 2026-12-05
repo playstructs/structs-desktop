@@ -80,7 +80,7 @@ let w = dom.window, d = w.document;
 const host = () => d.getElementById('cmd-native-ledger');
 const tk = () => host() && host().querySelector('section.pnl[data-ticket="send"]');
 await until(() => tk() && tk().querySelector('.fld .pick') && /Orrin/.test(words(tk())), 20000);
-check('Ledger draws Send itself: tabs Balances · Send · History (Signing moved to System, r24 5Y)', [...d.querySelectorAll('#cmd-tabs [role="tab"]')].map(words).join(',') === 'Balances,Send,History'
+check('History draws Send itself: its one tab is Send (Balances → Industry › Alpha, History → System › Signing; r24 Phase 7)', [...d.querySelectorAll('#cmd-tabs [role="tab"]')].map(words).join(',') === 'Send'
   && d.querySelector('#cmd-tabs [data-tab="send"]').getAttribute('aria-selected') === 'true' && !host().classList.contains('hidden'));
 const bal = host().querySelector('[data-card="balances"]');
 const kvs = [...bal.querySelectorAll('dt')].map((t) => words(t) + '=' + words(t.nextElementSibling));

@@ -1,7 +1,7 @@
 //! `structs_system` — the agent-facing observability surface. One tool that
 //! answers "is the automation healthy, and if not, why": persistent logs,
 //! per-loop liveness, the tx-attempt ledger, PoW solve stats, watchdog
-//! findings/remediations, the board feed (previously invisible over MCP), and
+//! findings/remediations, the one feed (feed.rs), and
 //! the live adaptive values (AIMD concurrency, hash tuning).
 //!
 //! All reads go through `telemetry`'s read-only SQLite connections inside

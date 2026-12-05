@@ -295,13 +295,13 @@ await until(() => host().querySelector('[data-card="wall"] [data-substation="4-7
 check('…and nothing in the Power tab became markup', !w.__PWN__ && !host().querySelector('[data-card="wall"] img[src="x"]'));
 dom.window.close();
 
-// ── The old rail keeps the Power section (owner question 11) ──
-console.log('— ?rooms=0');
-dom = await load('?fixture=power&industry=1&rooms=0#/power');
+// ── r24 Phase 7: the old rail is gone; History's Balances lands on Alpha ──
+console.log('— the retired rail');
+dom = await load('?fixture=power&industry=1&rooms=0#/ledger/balances');
 w = dom.window; d = w.document;
-await until(() => host() && host().querySelector('[data-card="market"]'), 20000);
-check('with `?rooms=0` Command never asks the room: Power keeps its own tabs and no band', w.CommandNative.power !== w.Industry.native && w.CommandRoom.industry === w.Industry.native && !d.getElementById('ind-band')
-  && [...d.querySelectorAll('#cmd-tabs [role="tab"]')].map(words).join(' · ') === 'Flow · Substations · Market · Agreements · Infusions');
+await until(() => d.getElementById('ind-band') && /#\/power\/alpha$/.test(w.location.hash), 20000);
+check('?rooms=0 is ignored: the room draws with its band, and #/ledger/balances lands on Alpha', !!d.getElementById('ind-band') && /#\/power\/alpha$/.test(w.location.hash)
+  && [...d.querySelectorAll('#cmd-tabs [role="tab"]')].map(words).join(' · ') === 'Flow · Harvest · Alpha · Power · Market · Workforce', w.location.hash);
 dom.window.close();
 
 console.log(failures ? failures + ' failing check(s)' : 'all checks passed');

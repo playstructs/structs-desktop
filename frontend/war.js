@@ -1,4 +1,4 @@
-// War — Command's War section (DESIGN §2 Standings, §5c Raid Ticket, §8c Targets /
+// War — the Military room's war views (DESIGN §2 Standings, §5c Raid Ticket, §8c Targets /
 // Posture / Simulator / race readout, §8d 2, 17, 18, 22–25, 30; boards B6:1–4r incl.
 // 1b, 2a, 2b, 2b′, 4r; K0 parts 18, 20, 24, 27; CODEMAP §1.9 War, N1, N9, D4; P5-W).
 //
@@ -10,17 +10,19 @@
 //             race readout under the selected row (gate first, the proof as a raid
 //             clock, the threat, the odds) and its levers here: ▲ Call off. The
 //             raid's feed, and the last raid on us.
-//   Posture   the live raid strip, War orders, and Raid's posture as a Ticket that
-//             signs nothing (`Posture ▾`, Min score, Give up after, Rivals first)
-//             whose Effect is auto_raid's own re-run (`mcp_ticket_preview posture`).
+//   Posture   (a Ticket, no view: B6's Posture view went with the old rail in r24
+//             Phase 7) Raid's posture, signing nothing (`Posture ▾`, Min score, Give
+//             up after, Rivals first), whose Effect is auto_raid's own re-run
+//             (`mcp_ticket_preview posture`). Doctrine (doctrine.js) and its openers
+//             reach it.
 //   Lists     Rivals (guilds and players) · Priority · Protected · Yours · Allies ·
 //             Partners · Decoys · Patrol, each a local write with Undo
 //             (combat_lists; a Rival guild and Patrol are Raid's hunt_guilds).
-//   Incidents the Terminal deck (command.js: a native section may own some tabs).
+//   Record    the record of raids (room-military.js keys: Record, Rivals & allies).
 //
 // ── API ────────────────────────────────────────────────────────────────────
 //   War.read()                        → Promise<model> (targets with sims, raids, lists)
-//   War.render(host, tab, {command}) · War.unmount(host)   (CommandNative.war)
+//   War.render(host, tab, {command}) · War.unmount(host) · War.ready()   (room-military.js)
 //   War.raid({planet?, player?, raider?}, opts)   the Raid Ticket (opts {host, slot,
 //                                     onClose, onResult}; in Command it opens in main)
 //   War.raidBulk(planets, opts)       the bulk Raid Ticket for several planets
@@ -68,14 +70,14 @@
   var MINUS = '−';
   var BLOCK_S = 5.3;            // measured block time (Rust energy_card::BLOCK_SECS); boards drew 5.9
   var RUNS = 20;
-  var TABS = [['targets', 'Targets'], ['raids', 'Raids'], ['posture', 'Posture'], ['lists', 'Lists'], ['incidents', 'Incidents']];
-  var OWN = { targets: 1, raids: 1, posture: 1, lists: 1, record: 1 };
-  // r24 5M: the Military room (room-military.js) hosts these tabs under its own
-  // keys: Rivals & allies draws Lists, Doctrine (a stub until Phase 6) draws
-  // Posture, and Record replaces Incidents.
-  var MIL_DRAWS = { rivals: 'lists', doctrine: 'posture' };
-  var MIL_KEY = { lists: 'rivals', posture: 'doctrine', incidents: 'record' };
-  function milOn() { return !!(window.MilitaryRoom && window.MilitaryRoom.on); }
+  // The Military room's tabs whose words War gives (`Raids 3`).
+  var TABS = [['targets', 'Targets'], ['raids', 'Raids']];
+  var OWN = { targets: 1, raids: 1, lists: 1, record: 1 };
+  // r24 5M: the Military room (room-military.js) hosts these views under its own
+  // keys: Rivals & allies draws Lists and Record replaced Incidents. (Doctrine is
+  // doctrine.js's; r24 Phase 7 retired B6's Posture view with the old rail.)
+  var MIL_DRAWS = { rivals: 'lists' };
+  var MIL_KEY = { lists: 'rivals', incidents: 'record' };
   var ICON = 'img/sui/icon/';
   var POSTURES = [['cautious', 'Cautious'], ['opportunist', 'Opportunist'], ['aggressive', 'Aggressive']];
 
@@ -525,7 +527,6 @@
     W.body.classList.remove('hidden');
     if (W.tab === 'targets') drawTargets(W.body);
     else if (W.tab === 'raids') drawRaids(W.body);
-    else if (W.tab === 'posture') drawPosture(W.body);
     else if (W.tab === 'lists') drawLists(W.body);
     else if (W.tab === 'record') drawRecord(W.body);
     applyContest();
@@ -539,7 +540,7 @@
   }
   function go(tab) {
     var C = Cmd();
-    if (C && C.go && C.state && C.state.section !== undefined) { C.go('war', milOn() ? (MIL_KEY[tab] || tab) : tab); return true; }
+    if (C && C.go && C.state && C.state.section !== undefined) { C.go('war', MIL_KEY[tab] || tab); return true; }
     return false;
   }
 
@@ -1299,7 +1300,7 @@
       var lh = lp.appendChild(el('div', 'pnl-h'));
       lh.appendChild(el('h2', 't', 'Last raid on us'));
       lh.appendChild(el('span', 'grow'));
-      lh.appendChild(door(milOn() ? 'Record' : 'Incidents', function () { if (!go('incidents')) return; }));
+      lh.appendChild(door('Record', function () { if (!go('incidents')) return; }));
       var FL = window.FeedLine;
       var line = { id: 'war-last-' + last.planet_id, t_ms: last.updated_ms, actor: 'THEM', subject: { kind: 'planet', id: str(last.planet_id) },
         words: (last.attacker ? nameOf(last.attacker) + ' raided ' : 'raided ') + str(last.planet_id) + SEP + rawStatus(last.status) + (num(last.seized_ore) != null ? SEP + commas(last.seized_ore) + ' ore taken' : '') };
@@ -1358,79 +1359,13 @@
   // Posture (B6:4, 4r)
   // ══════════════════════════════════════════════════════════════════════════
   function postureName(p) { var x = POSTURES.filter(function (q) { return q[0] === str(p).toLowerCase(); })[0]; return x ? x[1] : str(p); }
-  function drawPosture(body) {
-    var live = liveRaids();
-    if (live.length) {
-      var lr = live.filter(function (x) { return x.planet === W.raidSel; })[0] || live[0];
-      var lp = body.appendChild(el('div', 'pnl'));
-      var lh = lp.appendChild(el('div', 'pnl-h'));
-      put(lh.appendChild(el('h2', 't')), ['Live raid' + SEP, idSpan(lr.planet)]);
-      lh.appendChild(el('span', 'grow'));
-      lh.appendChild(door('Map', function () { invoke('mcp_raid_view_open', { planetId: lr.planet }).catch(function () { return null; }); }, 'Map, Planet ' + lr.planet));
-      var lb = lp.appendChild(el('div', 'pnl-b'));
-      snapOf(lr.planet, true).then(function (s) { lb.appendChild(readout(lr, s, raidSim(lr, s))); });
-    }
-    var op = body.appendChild(el('div', 'pnl'));
-    var oh = op.appendChild(el('div', 'pnl-h'));
-    oh.appendChild(el('h2', 't', 'War orders'));
-    oh.appendChild(el('span', 'grow'));
-    oh.appendChild(door('All orders', function () { var C = Cmd(); if (C && C.go) C.go('orders'); }));
-    var ob = op.appendChild(el('div', 'war-orders'));
-    var O = window.Orders;
-    var orows = O && O.live && O.live() && O.rows ? Promise.resolve(O.rows()) : read0('mcp_orders_status').then(function (v) { return (v && v.orders) || []; });
-    orows.then(function (rows) {
-      var want = { raid: 1, response: 1, patrol: 1, defend: 1 };
-      (rows || []).filter(function (r) { return r && want[str(r.id)]; }).forEach(function (r) {
-        var row = ob.appendChild(el('div', 'row' + (r.id === 'raid' ? ' mine' : '')));
-        row.setAttribute('data-order', str(r.id));
-        var who = row.appendChild(el('span', 'who'));
-        who.appendChild(ref([str(r.name || r.id) + (r.id === 'raid' && raidCfg().posture ? SEP + postureName(raidCfg().posture) : '')], 'order', str(r.id), 't'));
-        var s2 = [str(r.scope || '')];
-        if (r.set_by && r.set_by.actor) s2.push('set by ' + str(r.set_by.actor));
-        if (r.spends_charge) s2.push('spends charge');
-        who.appendChild(el('span', 's2', s2.filter(Boolean).join(SEP)));
-        var chips = row.appendChild(el('span', 'chips'));
-        if (r.budget && r.budget.limit != null) put(chips.appendChild(el('span', 'chip')), [(num(r.budget.used) || 0) + '/' + r.budget.limit, el('span', 'u', str(r.budget.unit || ''))]);
-        var st = str(r.state || 'running');
-        chips.appendChild(pill('st' + (st === 'blocked' ? ' warn' : ''), st === 'blocked' ? 'blocked by ' + str(r.blocked_by || '') : st));
-      });
-      if (!ob.children.length) ob.appendChild(el('p', 'hint p8', 'No War orders read'));
-    });
-    // Raid's posture, then its Ticket (`Posture ▸`)
-    var cfg = raidCfg();
-    var pp = body.appendChild(el('div', 'pnl war-posture'));
-    var ph = pp.appendChild(el('div', 'pnl-h'));
-    ph.appendChild(el('h2', 't', 'Raid'));
-    ph.appendChild(el('span', 'xs hint', 'Order' + (cfg.enabled === false ? SEP + 'off' : '')));
-    var pb = pp.appendChild(el('div', 'pnl-b'));
-    var kv = pb.appendChild(el('dl', 'kv'));
-    var kvRow = function (k, v) { if (v == null || v === '') return; kv.appendChild(el('dt', null, k)); put(kv.appendChild(el('dd')), v); };
-    kvRow('Posture', cfg.posture ? postureName(cfg.posture) : null);
-    kvRow('Min score', num(cfg.min_score) != null ? String(cfg.min_score) : null);
-    kvRow('Give up after', num(cfg.give_up_after_mins) != null ? cfg.give_up_after_mins + ' min' : null);
-    kvRow('Concurrent raids', num(cfg.max_concurrent_raids) != null ? String(cfg.max_concurrent_raids) : null);
-    kvRow('Cooldown', num(cfg.target_cooldown_mins) != null ? cfg.target_cooldown_mins + ' min' : null);
-    kvRow('Rivals first', cfg.rivals_first != null ? (cfg.rivals_first ? 'on' : 'off') : null);
-    W.gatesEl = body.appendChild(el('div', 'pnl war-gates hidden'));
-    var bs = pb.appendChild(el('div', 'btns'));
-    var open = bs.appendChild(btn('btn'));
-    put(open, ['Posture ', el('span', 'opn', '▸')]);
-    open.setAttribute('data-posture', '');
-    open.addEventListener('click', function () { War.posture(); });
-  }
-  /* Gates (B6:4): the targets the new posture picks or drops, from its Effect. */
-  function paintGates(pv) {
-    var g = W.gatesEl;
-    if (!g) return;
-    g.textContent = '';
-    var rows = ((pv && pv.effect) || []).filter(function (e) { return e && (e.label === 'Newly picked' || e.label === 'No longer picked'); });
-    g.classList.toggle('hidden', !rows.length);
-    if (!rows.length) return;
-    g.appendChild(el('div', 'pnl-h')).appendChild(el('h2', 't', 'Gates'));
-    var dl = g.appendChild(el('dl', 'eff'));
-    rows.forEach(function (e) { var d = dl.appendChild(el('div')); d.appendChild(el('dt', null, str(e.label))); d.appendChild(el('dd', null, str(e.value))); });
-  }
+  /* The Ticket's `was` values are the raid Order's settings (the war bundle):
+   * opened from Doctrine, Needs you or ⌘K before the room read it, read it first. */
   function posture(opts) {
+    if (W.bundle) return postureNow(opts);
+    return read0('mcp_war_bundle').then(function (b) { if (b) W.bundle = b; return postureNow(opts); });
+  }
+  function postureNow(opts) {
     opts = opts || {};
     var T = Tk();
     if (!T || !T.local) return Promise.resolve(null);
@@ -1521,7 +1456,6 @@
           return invoke('mcp_ticket_preview', { act: 'posture', args: args }).then(function (pv) {
             pv = pv || {};
             if (pv.built_at_block && Tk() && Tk().clock) Tk().clock.set(pv.built_at_block);
-            paintGates(pv);
             var label = pv.plan && pv.plan.label ? str(pv.plan.label) : 'Save ' + postureName(cur.posture);
             var same = label === 'No change';
             var net = (pv.effect || []).filter(function (e) { return e && e.label === 'Net'; })[0];
@@ -1555,7 +1489,7 @@
         },
         slot: pl.slot,
         onOpen: pl.onOpen,
-        onClose: function (why) { paintGates(null); pl.onClose(why); },
+        onClose: function (why) { pl.onClose(why); },
         onResult: pl.onResult,
         focus: '[data-step="min_score"]',
       };
@@ -2023,6 +1957,7 @@
     render: render,
     unmount: unmount,
     tabs: tabs,
+    ready: ready,
     raid: raid,
     raidBulk: raidBulk,
     callOff: callOff,
@@ -2076,11 +2011,4 @@
     try { o = JSON.parse(e.newValue); } catch (x) { o = null; }
     if (o && o.planet) raid({ planet: str(o.planet), raider: o.raider ? str(o.raider) : null });
   });
-  (window.CommandNative = window.CommandNative || {}).war = {
-    ready: ready,
-    tabs: tabs,
-    owns: function (tab) { return !!OWN[tab]; },
-    render: render,
-    unmount: unmount,
-  };
 })();

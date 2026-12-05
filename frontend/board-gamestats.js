@@ -44,28 +44,36 @@
   }
 
   // ── Charts ────────────────────────────────────────────────────────────────
-  // SUI has no graph component, so this is the one hand-rolled visual. What
-  // it draws is fixed by the dataviz method: a 2px line per series, a zero
-  // baseline for counts (a chart that autoscales 4→5 to its full height
-  // turns noise into a swing), the min/max/last figures at the edges, time
+  // Every chart here is drawn with the pixel chart kit (pixelkit.js, r24 V1):
+  // a stepped line per series on the 2 px grid, filled <rect>s only, every
+  // colour a fill class (pixelkit.css maps them to SUI's tokens on this page).
+  // What it draws is fixed by the dataviz method: a zero floor for counts (a
+  // chart that autoscales 4→5 to its full height turns noise into a swing),
+  // the min/max/last figures at the edges, time ticks along the baseline,
+  // gaps broken rather than bridged, and the readout row under the axis — a
+  // cursor finds the X, one row lists every series at that X. Text lives in
+  // DOM beside the plot, never in the svg; only the marks carry the colour.
   /* How long a hover readout survives a motionless pointer. Long enough to
-   * read three series, short enough that a chart left alone goes clean. */
+   * read three series, short enough that a chart left alone goes back to now. */
   var TIP_IDLE_MS = 2500;
-
-  // ticks along the baseline, gaps broken rather than bridged, and a hover
-  // layer — crosshair plus one tooltip listing every series at that X. Text
-  // lives in HTML beside the stretched SVG so it never distorts, and it wears
-  // text tokens; only the marks carry the series colour.
-  var SVG_NS = 'http://www.w3.org/2000/svg';
   var CHART_H = 56;
+  var PX = 2;                 // a chart pixel is 2 CSS px
+  var DEFAULT_W = 160;        // chart px until the plot's own width is known
+  var FIT = {};               // the width a chart of this shape last fitted, so a repaint lands at it
+  var roSeq = 0;
 
-  function svgEl(tag, attrs) {
-    var n = document.createElementNS(SVG_NS, tag);
-    Object.keys(attrs || {}).forEach(function (k) { n.setAttribute(k, String(attrs[k])); });
-    return n;
-  }
+  function Kit() { return window.PixelKit || null; }
   function finite(v) { return typeof v === 'number' && isFinite(v); }
   function fmtDefault(v) { return H.fmtNum ? H.fmtNum(v) : String(v); }
+
+  /* A series' colour is a kit fill class (`cls`); teal when it names none. */
+  function clsOf(sr) { return (sr && sr.cls) || 'v-fy'; }
+  // A legend mark: the series' line, 2 chart px thick, in its class.
+  function swatchOf(cls) {
+    var K = Kit();
+    if (!K) return H.el('span');
+    return K.swatch(document, function (s) { s.rect(0, 3, 8, 2, cls); });
+  }
 
   /* Minutes-ago captions for a per-block window: three ticks, the last one
    * "now". Blocks run 5.30 s, so 720 of them are the last hour. */
@@ -82,22 +90,26 @@
     return [{ at: 0, text: ago(0) }, { at: 0.5, text: ago(Math.floor((n - 1) / 2)) }, { at: 1, text: 'now' }];
   }
 
-  /* spec: { series: [{ values, stroke, label }], zero, fmt, ticks: [{at 0..1, text}] }
+  /* spec: { series: [{ values, cls, label }], zero, least, fmt, ticks: [{at 0..1, text}],
+   *         mode: line|area|bars, log, refs: [{value, cls, label}], height (CSS px),
+   *         noLegend, xLabel(i), heights }
    * Returns a .gs-chart element. `zero` pins the floor at 0 for counts. */
   function chart(spec) {
+    var K = Kit();
     var series = (spec.series || []).filter(function (sr) { return sr && sr.values; });
     var fmt = spec.fmt || fmtDefault;
-    var box = H.el('div', 'gs-chart');
+    var box = H.el('div', 'gs-chart v-sui');
     var n = 0;
     series.forEach(function (sr) { n = Math.max(n, sr.values.length); });
     var nums = [];
     series.forEach(function (sr) { sr.values.forEach(function (v) { if (finite(v)) nums.push(v); }); });
     function collecting() {
+      box.innerHTML = '';
       box.appendChild(H.el('div', 'gs-chart-empty fstat-l', 'collecting…'));
       return box;
     }
-    if (nums.length < 2) return collecting();
-    /* Reference lines (`refs`: {value, stroke, label}) — an alert threshold,
+    if (!K || nums.length < 2) return collecting();
+    /* Reference lines (`refs`: {value, cls, label}) — an alert threshold,
      * a rate you would pay — are part of the band: a line the plot cannot
      * show is a threshold the reader cannot judge the distance to. */
     var refs = (spec.refs || []).filter(function (r) { return r && finite(r.value) && (!spec.log || r.value > 0); });
@@ -114,7 +126,6 @@
      * fixed unit: a rate steady at 0.0055 on a band of 0.0055..1.0055 is a
      * line on the floor under an axis that says nothing about it. */
     if (max === min) max = min + (min === 0 ? 1 : Math.abs(min) * 0.1);
-    var span = max - min;
 
     /* A log scale draws log10 of every positive value and labels the axis
      * with the real numbers; zero and below cannot be drawn on it and break
@@ -126,9 +137,28 @@
       if (nums.length < 2) return collecting();
       min = Math.min.apply(null, nums); max = Math.max.apply(null, nums);
       if (max === min) max = min + 0.1;   // a tenth of a decade on the log axis
-      span = max - min;
     }
     var untx = log ? function (y) { return Math.pow(10, y); } : function (y) { return y; };
+    // What each series draws: its value on the scale, or null for no reading.
+    var drawn = series.map(function (sr) {
+      var out = [];
+      for (var i = 0; i < n; i++) { var v = sr.values[i]; out.push(finite(v) && finite(tx(v)) ? tx(v) : null); }
+      return out;
+    });
+    var mode = spec.mode || 'line';
+    // Bars take two series at most: beyond two the picture is noise, so a
+    // third series and on are lines. The readout still reads every series.
+    var barN = mode === 'bars' ? Math.min(2, series.length) : 0;
+    /* Something must be drawable. A line needs two readings side by side —
+     * a lone sample between gaps is a point, not a line, and an empty plot
+     * with no caption reads as broken rather than as early. */
+    var drawable = drawn.some(function (vals, si) {
+      if (si < barN) return vals.some(function (v) { return v != null; });
+      for (var i = 1; i < vals.length; i++) if (vals[i] != null && vals[i - 1] != null) return true;
+      return false;
+    });
+    if (!drawable) return collecting();
+
     // Legend for ≥ 2 series: identity never rides on colour alone. A caller
     // that draws its own legend (the chart card's, with last values and a
     // remove control) says so.
@@ -136,9 +166,7 @@
       var legend = H.el('div', 'gs-legend');
       series.forEach(function (sr) {
         var item = H.el('span', 'gs-legend-item');
-        var key = H.el('span', 'gs-legend-key');
-        key.style.background = sr.stroke;
-        item.appendChild(key);
+        item.appendChild(swatchOf(clsOf(sr)));
         item.appendChild(H.el('span', 'fstat-l', sr.label || ''));
         legend.appendChild(item);
       });
@@ -151,140 +179,173 @@
     // baseline, not under the tick row.
     var gutterL = H.el('div', 'gs-gutter');
     var area = H.el('div', 'gs-area');
+    area.style.overflow = 'hidden';
     var gutterR = H.el('div', 'gs-gutter gs-gutter-r');
     var ticks = H.el('div', 'gs-ticks');
     plot.appendChild(gutterL); plot.appendChild(area); plot.appendChild(gutterR); plot.appendChild(ticks);
-    var w = 900, h = spec.height || CHART_H;
-    var svg = svgEl('svg', { viewBox: '0 0 ' + w + ' ' + h, preserveAspectRatio: 'none' });
-    svg.style.cssText = 'display:block;width:100%;height:' + h + 'px;';
-    // Recessive hairlines: the baseline and the top of the band.
-    svg.appendChild(svgEl('line', { x1: 0, x2: w, y1: h - 1, y2: h - 1, stroke: 'var(--border-subtle)', 'stroke-width': 0.5 }));
-    svg.appendChild(svgEl('line', { x1: 0, x2: w, y1: 1, y2: 1, stroke: 'var(--border-subtle)', 'stroke-width': 0.5, 'stroke-opacity': 0.5 }));
-    var step = n > 1 ? w / (n - 1) : w;
-    function yOf(v) { return h - 3 - ((tx(v) - min) / span) * (h - 6); }
-    var drewAny = false;
-    var mode = spec.mode || 'line';
-    if (mode === 'bars') {
-      /* Bars: one per slot, anchored to the floor, a two-unit gap between
-       * neighbours. With more than one series they interleave in the slot;
-       * beyond two the picture is noise, so a third series and on are lines. */
-      var barSeries = series.slice(0, 2), gapW = 2, slotW = step;
-      barSeries.forEach(function (sr, si) {
-        var bw = Math.max(1, (slotW - gapW) / barSeries.length);
-        sr.values.forEach(function (v, i) {
-          if (!finite(v) || !finite(tx(v))) return;
-          var y = yOf(v), x0 = i * step - slotW / 2 + gapW / 2 + si * bw;
-          svg.appendChild(svgEl('rect', { x: x0.toFixed(1), y: y.toFixed(1), width: bw.toFixed(1), height: Math.max(0, h - 1 - y).toFixed(1), fill: sr.stroke || 'var(--text-player-primary)', 'fill-opacity': 0.85 }));
-          drewAny = true;
-        });
-      });
-    }
-    // Lines for everything a bar did not take; the legend, the last-value
-    // label and the tooltip still read every series.
-    var lineSeries = mode === 'bars' ? series.slice(2) : series;
-    lineSeries.forEach(function (sr) {
-      /* Gaps BREAK the line; they are not drawn through and not drawn as
-       * zero. A gap means "no sample": a zero invents a crash, a bridge
-       * invents readings nobody took. It also keeps NaN out of `d` — one
-       * non-finite value invalidates the whole path silently. */
-      var d = '', pen = 'M', drew = false;
-      sr.values.forEach(function (v, i) {
-        if (!finite(v) || !finite(tx(v))) { pen = 'M'; return; }
-        d += pen + (i * step).toFixed(1) + ' ' + yOf(v).toFixed(1);
-        if (pen === 'L') drew = true;
-        pen = 'L';
-      });
-      if (!drew) return;
-      drewAny = true;
-      if (mode === 'area') {
-        // The fill under the line, run by run: each M…L run closes to the
-        // floor and back, so a gap stays a gap in the fill too.
-        var runs = d.split('M').filter(Boolean);
-        runs.forEach(function (run) {
-          var pts = run.split('L').filter(Boolean);
-          if (pts.length < 2) return;
-          var first = pts[0].trim().split(' ')[0], last = pts[pts.length - 1].trim().split(' ')[0];
-          svg.appendChild(svgEl('path', { d: 'M' + pts.join('L') + 'L' + last + ' ' + (h - 1) + 'L' + first + ' ' + (h - 1) + 'Z', fill: sr.stroke || 'var(--text-player-primary)', 'fill-opacity': 0.18, stroke: 'none' }));
-        });
-      }
-      svg.appendChild(svgEl('path', { d: d, fill: 'none', stroke: sr.stroke || 'var(--text-player-primary)',
-        'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round', 'vector-effect': 'non-scaling-stroke' }));
-    });
-    if (!drewAny) { box.innerHTML = ''; return collecting(); }
-    // Reference lines: dashed, recessive, in the colour of the series they
-    // belong to, drawn over the data so a threshold stays visible.
-    refs.forEach(function (r) {
-      var y = yOf(r.value).toFixed(1);
-      var line = svgEl('line', { x1: 0, x2: w, y1: y, y2: y, stroke: r.stroke || 'var(--text-hint)', 'stroke-width': 1, 'stroke-dasharray': '6 4', 'stroke-opacity': 0.8, 'vector-effect': 'non-scaling-stroke' });
-      line.setAttribute('class', 'gs-ref');
-      if (r.label) { var t = svgEl('title', {}); t.textContent = r.label; line.appendChild(t); }
-      svg.appendChild(line);
-    });
-    // The crosshair, hidden until the pointer is over the plot.
-    var cross = svgEl('line', { x1: 0, x2: 0, y1: 0, y2: h, stroke: 'var(--text-hint)', 'stroke-width': 1, 'vector-effect': 'non-scaling-stroke' });
-    cross.setAttribute('class', 'gs-cross');
-    cross.style.display = 'none';
-    svg.appendChild(cross);
-    area.appendChild(svg);
+    box.appendChild(plot);
+    // The readout row, under the axis: what the cursor is on, or now.
+    var ro = K.readout(document, { id: 'gs-ro-' + (++roSeq) });
+    ro.classList.add('gs-readout');
+    box.appendChild(ro);
 
-    // Axis figures live in the gutters beside the plot, in HTML, so the
-    // pixel face stays crisp and never sits on top of the line.
+    // Axis figures live in the gutters beside the plot, in DOM, so the pixel
+    // face stays crisp and never sits on top of the line.
     gutterL.appendChild(H.el('div', 'gs-axis gs-axis-top fstat-l', fmt(untx(max))));
     gutterL.appendChild(H.el('div', 'gs-axis gs-axis-bot fstat-l', fmt(untx(min))));
     // The last reading of the first series, at the right edge.
     var lastVal = null;
-    for (var i = series[0].values.length - 1; i >= 0; i--) { if (finite(series[0].values[i])) { lastVal = series[0].values[i]; break; } }
+    for (var li = series[0].values.length - 1; li >= 0; li--) { if (finite(series[0].values[li])) { lastVal = series[0].values[li]; break; } }
     var lastEl = H.el('div', 'gs-axis gs-axis-last ops-val', lastVal == null ? '' : fmt(lastVal));
-    /* Where the line ENDS, not the top corner: a "0" floating at the top of
-     * a chart whose line sits on the floor reads as the wrong number. Kept
-     * off the floor and the ceiling though — the label is centred on its own
-     * position, so a series ending at its minimum put half of it into the
-     * time-tick row and it read as one word with the last tick. */
-    if (lastVal != null && finite(tx(lastVal))) {
-      lastEl.style.top = Math.max(7, Math.min(h - 8, yOf(lastVal))).toFixed(0) + 'px';
-    }
     gutterR.appendChild(lastEl);
-    box.appendChild(plot);
-
     (spec.ticks || blockTicks(n)).forEach(function (t) {
       var tk = H.el('span', 'gs-tick fstat-l', t.text);
       tk.style.left = (t.at * 100) + '%';
       ticks.appendChild(tk);
     });
 
-    // Hover: the crosshair finds the X, one tooltip lists every series.
-    var tip = H.el('div', 'gs-tip');
-    tip.hidden = true;
-    area.appendChild(tip);
-    function indexAt(clientX) {
-      var r = area.getBoundingClientRect();
-      if (!r.width) return 0;
-      var f = Math.min(1, Math.max(0, (clientX - r.left) / r.width));
-      return Math.round(f * (n - 1));
+    var cssH = spec.height || CHART_H;
+    var hh = Math.max(8, Math.round(cssH / PX));
+    var top = 1, bot = hh - 2;
+    var yOf = function (v) { return bot - Math.round((Math.max(min, Math.min(max, v)) - min) / (max - min) * (bot - top)); };
+    var aria = series.map(function (sr) { return sr.label || ''; }).filter(Boolean).join(', ');
+    var key = series.map(function (sr) { return clsOf(sr) + (sr.label || ''); }).join('|') + '|' + cssH + '|' + (spec.fitKey || '');
+    var cur = { w: 0, ch: null, ax: null, cursor: null, at: null };
+
+    /* Draw the plot at `w` chart px wide. Called once at a remembered width,
+     * then again when the plot's real width is known or changes. */
+    function draw(w) {
+      cur.w = w;
+      if (cur.ch && cur.ch.el.parentNode) cur.ch.el.parentNode.removeChild(cur.ch.el);
+      var ch = K.chart(document, { w: w, h: hh, label: aria || null });
+      var s = ch.svg;
+      var ax = K.axis({ start: 0, bin: 1, n: n, x0: 0, col: w / Math.max(1, n) });
+      ax.x = function (i) { return Math.round(i * w / Math.max(1, n)); };
+      ax.width = w;
+      cur.ch = ch; cur.ax = ax; cur.cursor = null;
+      // Recessive hairlines: the top of the band dotted, the baseline solid.
+      K.drawGrid(s, ax, { rows: [0, hh - 1] });
+      // Bins no series has a reading for are `no frames`, across the plot.
+      // A gap is never drawn as zero and never bridged.
+      var g0 = null;
+      for (var i = 0; i <= n; i++) {
+        var none = i < n && drawn.every(function (vals) { return vals[i] == null; });
+        if (none && g0 == null) g0 = i;
+        if (!none && g0 != null) {
+          var gr = s.rect(ax.x(g0), top, ax.x(i) - ax.x(g0), bot - top + 1, K.NO_FRAMES);
+          if (gr) gr.setAttribute('data-gap', g0 + '-' + (i - 1));
+          g0 = null;
+        }
+      }
+      drawn.forEach(function (vals, si) {
+        var cls = clsOf(series[si]);
+        if (si < barN) {
+          /* Bars: one per slot, anchored to the floor, a one-pixel gap
+           * between neighbours where the slot has room. Two series share
+           * the slot side by side. */
+          vals.forEach(function (v, j) {
+            if (v == null) return;
+            var x0 = ax.x(j), sw = ax.x(j + 1) - x0;
+            var gap = sw > 2 ? 1 : 0;
+            var bw = Math.max(1, Math.floor((sw - gap) / barN));
+            var y = yOf(v);
+            s.rect(x0 + si * bw, y, bw, bot + 1 - y, cls);
+          });
+          return;
+        }
+        if (mode === 'area') {
+          // The fill under the line, run by run: 1 pixel in 4 of the
+          // series' own class, so a gap stays a gap in the fill too.
+          var j = 0;
+          while (j < n) {
+            if (vals[j] == null) { j++; continue; }
+            var k = j;
+            while (k + 1 < n && vals[k + 1] === vals[j]) k++;
+            var ya = yOf(vals[j]);
+            if (ya < bot) {
+              var ar = s.rect(ax.x(j), ya + 1, ax.x(k + 1) - ax.x(j), bot - ya, ['dots', cls, 2, 2]);
+              if (ar) ar.setAttribute('data-fill', 'area');
+            }
+            j = k + 1;
+          }
+        }
+        K.drawStep(s, ax, { top: top, bottom: bot, min: min, max: max, values: vals, cls: cls, gaps: false });
+      });
+      // Reference lines: dashed, in the colour of the series they belong to,
+      // over the data so a threshold stays visible.
+      refs.forEach(function (r) {
+        var rr = s.rect(0, yOf(tx(r.value)), w, 1, ['dots', clsOf(r), 3, 1]);
+        if (rr) { rr.setAttribute('data-ref', String(r.value)); if (r.label) rr.setAttribute('aria-label', String(r.label)); }
+      });
+      area.appendChild(ch.el);
+      /* The last figure where the line ENDS, not the top corner: a "0"
+       * floating at the top of a chart whose line sits on the floor reads as
+       * the wrong number. Kept off the floor and the ceiling though — the
+       * label is centred on its own position, so a series ending at its
+       * minimum put half of it into the time-tick row. */
+      if (lastVal != null && finite(tx(lastVal))) {
+        lastEl.style.top = Math.max(7, Math.min(cssH - 8, yOf(tx(lastVal)) * PX + 1)).toFixed(0) + 'px';
+      }
+      if (cur.at != null) cursorAt(cur.at);
     }
-    function showAt(i) {
-      cross.setAttribute('x1', String(i * step)); cross.setAttribute('x2', String(i * step));
-      cross.style.display = '';
-      tip.innerHTML = '';
-      var head = H.el('div', 'gs-tip-x sui-text-hint', spec.xLabel ? spec.xLabel(i) : ('block ' + (spec.heights && spec.heights[i] != null ? H.fmtInt(spec.heights[i]) : blocksAgo(n - 1 - i))));
-      tip.appendChild(head);
+    function cursorAt(i) {
+      if (!cur.ch) return;
+      if (cur.cursor && cur.cursor.parentNode) cur.cursor.parentNode.removeChild(cur.cursor);
+      var x = Math.min(cur.w - 1, cur.ax.x(i) + Math.floor((cur.ax.x(i + 1) - cur.ax.x(i)) / 2));
+      cur.cursor = cur.ch.svg.rect(x, 0, 1, hh, ['dots', 'v-fh', 1, 2]);
+      if (cur.cursor) cur.cursor.setAttribute('data-cursor', String(i));
+    }
+    function xLabel(i) {
+      return spec.xLabel ? spec.xLabel(i) : ('block ' + (spec.heights && spec.heights[i] != null ? H.fmtInt(spec.heights[i]) : blocksAgo(n - 1 - i)));
+    }
+    function say(i) {
+      var vals = [H.el('span', 'sui-text-hint', xLabel(i))];
       series.forEach(function (sr) {
-        var row = H.el('div', 'gs-tip-row');
-        var key = H.el('span', 'gs-legend-key'); key.style.background = sr.stroke;
-        row.appendChild(key);
+        var row = H.el('span', 'gs-tip-row');
+        row.appendChild(swatchOf(clsOf(sr)));
         row.appendChild(H.el('span', 'ops-val', finite(sr.values[i]) ? fmt(sr.values[i]) : '—'));
         if (sr.label) row.appendChild(H.el('span', 'sui-text-hint', sr.label));
-        tip.appendChild(row);
+        vals.push(row);
       });
-      tip.hidden = false;
-      var f = n > 1 ? i / (n - 1) : 0;
-      tip.style.left = (f * 100) + '%';
-      tip.classList.toggle('gs-tip-flip', f > 0.6);
+      ro.set({ values: vals });
+      ro.setAttribute('data-at', String(i));
     }
+    function showAt(i) {
+      i = Math.max(0, Math.min(n - 1, i));
+      cur.at = i;
+      cursorAt(i);
+      ro.setAttribute('data-cursor', '');
+      say(i);
+    }
+    // No cursor: the cursor rule goes and the readout reads now.
     function hide() {
-      cross.style.display = 'none';
-      tip.hidden = true;
+      cur.at = null;
+      if (cur.cursor && cur.cursor.parentNode) cur.cursor.parentNode.removeChild(cur.cursor);
+      cur.cursor = null;
+      ro.removeAttribute('data-cursor');
+      say(n - 1);
       if (idleTimer) { clearTimeout(idleTimer); idleTimer = null; }
+    }
+    draw(FIT[key] || DEFAULT_W);
+    say(n - 1);
+
+    // The plot's own width, once it is on the page, and whenever it changes.
+    function fit() {
+      if (!area.isConnected) { if (obs) obs.disconnect(); return; }
+      var cw = area.clientWidth;
+      if (!(cw > 0)) return;
+      var want = Math.max(24, Math.floor(cw / PX));
+      if (want !== cur.w) { FIT[key] = want; draw(want); }
+    }
+    var obs = typeof ResizeObserver === 'function' ? new ResizeObserver(fit) : null;
+    if (obs) obs.observe(area);
+    (window.requestAnimationFrame || setTimeout)(fit);
+
+    function indexAt(clientX) {
+      var r = (cur.ch ? cur.ch.el : area).getBoundingClientRect();
+      if (!r.width) return n - 1;
+      var f = Math.min(1, Math.max(0, (clientX - r.left) / r.width));
+      return Math.min(n - 1, Math.floor(f * n));
     }
 
     /* The readout must not outlive the pointer.
@@ -292,15 +353,15 @@
      * `pointerleave` covers the pointer crossing the plot's edge and is the
      * ordinary case — but it does NOT fire reliably when the pointer leaves
      * the WINDOW entirely (to another app, to another Structs window), and
-     * the tooltip then sat on a live chart indefinitely, still showing the
+     * the readout then sat on a live chart indefinitely, still showing the
      * reading from wherever the mouse happened to be. Reported 2026-09-11.
      *
      * So it also expires on its own. The timer is armed by pointer movement
      * ONLY, and restarts on each move: a hand still on the mouse keeps the
      * readout up, a hand that has gone loses it a moment later. Keyboard
      * focus deliberately arms nothing — that readout is dismissed by blur,
-     * and a tooltip that vanished while you were still tabbed into the chart
-     * would be a different bug.
+     * and a readout that went back to now while you were still tabbed into
+     * the chart would be a different bug.
      */
     var idleTimer = null;
     function armIdle() {
@@ -310,17 +371,18 @@
     }
     plot.addEventListener('pointermove', function (e) { showAt(indexAt(e.clientX)); armIdle(); });
     plot.addEventListener('pointerleave', hide);
-    plot.tabIndex = 0;
-    plot.addEventListener('focus', function () { showAt(n - 1); });
+    // The kit's one key map for a time axis: ← → a bin, Esc leaves.
+    K.keys(plot, { n: n, readout: ro, onMove: function (i) { showAt(i); }, onLeave: hide });
+    plot.addEventListener('focus', function () { showAt(cur.at != null ? cur.at : n - 1); });
     plot.addEventListener('blur', hide);
-    box._chart = { showAt: showAt, min: min, max: max, n: n };
+    box._chart = { showAt: showAt, hide: hide, min: min, max: max, n: n, width: function () { return cur.w; } };
     return box;
   }
 
   /* One series, the old name: the test hooks and the block-tick path use it. */
-  function sparkline(values, strokeVar, opts) {
+  function sparkline(values, cls, opts) {
     var o = opts || {};
-    return chart({ series: [{ values: values, stroke: strokeVar }], zero: o.zero, fmt: o.fmt, ticks: o.ticks });
+    return chart({ series: [{ values: values, cls: cls }], zero: o.zero, fmt: o.fmt, ticks: o.ticks });
   }
 
   /* A single ratio against a limit: a meter, filled from the same ramp. */
@@ -341,18 +403,26 @@
     return box;
   }
 
-  /* Columns for a small ordered distribution (the battery levels): ≤ 24px
-   * thick, rounded data-end, square at the baseline, value on the cap. */
-  function columns(values, labels, stroke) {
-    var box = H.el('div', 'gs-cols');
+  /* Columns for a small ordered distribution (the battery levels), in kit
+   * marks: each column's bar is as tall as its share of the largest (20
+   * chart px at most), its value on the cap. A zero is a one-pixel floor in
+   * the column's class; no reading is a one-pixel `no frames` floor, never a
+   * bar. */
+  var COL_W = 10, COL_H = 20;
+  function columns(values, labels, cls) {
+    var K = Kit();
+    var fill = cls || 'v-fy';
+    var box = H.el('div', 'gs-cols v-sui');
     var max = Math.max.apply(null, values.map(function (v) { return finite(v) ? v : 0; }).concat([1]));
     values.forEach(function (v, i) {
       var col = H.el('div', 'gs-col');
       col.appendChild(H.el('div', 'gs-col-v', finite(v) ? H.fmtInt(v) : '—'));
-      var bar = H.el('div', 'gs-col-bar');
-      bar.style.height = (finite(v) ? Math.max(2, v / max * 40) : 2).toFixed(0) + 'px';
-      bar.style.background = stroke || 'var(--text-player-primary)';
-      col.appendChild(bar);
+      if (K) {
+        var bh = finite(v) ? Math.max(1, Math.round(v / max * COL_H)) : 1;
+        var s = K.svg(document, COL_W, bh, { cls: 'gs-col-bar' });
+        s.rect(0, 0, COL_W, bh, finite(v) ? fill : K.NO_FRAMES);
+        col.appendChild(s.el);
+      }
       col.appendChild(H.el('div', 'gs-col-l sui-text-hint', labels[i]));
       col.title = labels[i] + ': ' + (finite(v) ? H.fmtInt(v) : '—');
       box.appendChild(col);
@@ -515,27 +585,27 @@
 
   /* Each trend is a chart spec over the per-block ring. `keys` names one
    * series per entry (a legend appears for two or more); `zero` pins the
-   * floor for counts. The colours are SUI's own semantic tokens — the only
-   * palette this window may use — assigned in a fixed order and never
+   * floor for counts. The colours are the kit's fill classes (SUI's own
+   * semantic tokens on this page), assigned in a fixed order and never
    * cycled: teal, lavender, amber, then red for danger. */
-  var TEAL = 'var(--text-player-primary)', LAVENDER = 'var(--accent-secondary)', AMBER = 'var(--text-warning)', RED = 'var(--text-enemy-primary)', HINT = 'var(--text-hint)';
+  var TEAL = 'v-fy', LAVENDER = 'v-fsc', AMBER = 'v-fw', RED = 'v-ft', HINT = 'v-fh';
   var TRENDS = [
     // Real transactions, from the block itself (null while nobody is looking).
-    { label: 'chain transactions / block', zero: true, least: 4, keys: [{ key: 'chain_tx', stroke: TEAL }] },
+    { label: 'chain transactions / block', zero: true, least: 4, keys: [{ key: 'chain_tx', cls: TEAL }] },
     { label: 'our transactions / block', zero: true, least: 4,
-      keys: [{ key: 'our_tx', stroke: TEAL, label: 'signed' }, { key: 'gate_cap', stroke: HINT, label: 'gate cap' }] },
+      keys: [{ key: 'our_tx', cls: TEAL, label: 'signed' }, { key: 'gate_cap', cls: HINT, label: 'gate cap' }] },
     { label: 'grass frames / block', zero: true, least: 4,
-      keys: [{ key: 'frames_planet', stroke: TEAL, label: 'planet' }, { key: 'frames_grid', stroke: LAVENDER, label: 'grid' }, { key: 'frames_inventory', stroke: AMBER, label: 'inventory' }] },
-    { label: 'combat / block', zero: true, keys: [{ key: 'combat', stroke: RED }] },
-    { label: 'live raids', zero: true, keys: [{ key: 'raids', stroke: AMBER }] },
-    { label: 'alpha transfers / block', zero: true, keys: [{ key: 'transfers', stroke: LAVENDER }] },
+      keys: [{ key: 'frames_planet', cls: TEAL, label: 'planet' }, { key: 'frames_grid', cls: LAVENDER, label: 'grid' }, { key: 'frames_inventory', cls: AMBER, label: 'inventory' }] },
+    { label: 'combat / block', zero: true, keys: [{ key: 'combat', cls: RED }] },
+    { label: 'live raids', zero: true, keys: [{ key: 'raids', cls: AMBER }] },
+    { label: 'alpha transfers / block', zero: true, keys: [{ key: 'transfers', cls: LAVENDER }] },
     // Steps between heavy sweeps rather than moving per block — still the
     // right place to see the galaxy powering up over an hour.
-    { label: 'structs draw', keys: [{ key: 'draw', stroke: LAVENDER }], fmt: function (v) { return H.fmtWatts(v); } },
+    { label: 'structs draw', keys: [{ key: 'draw', cls: LAVENDER }], fmt: function (v) { return H.fmtWatts(v); } },
   ];
   function trendChart(t) {
     return chart({
-      series: t.keys.map(function (k) { return { values: seriesValues(k.key), stroke: k.stroke, label: k.label }; }),
+      series: t.keys.map(function (k) { return { values: seriesValues(k.key), cls: k.cls, label: k.label }; }),
       zero: t.zero, fmt: t.fmt, least: t.least,
       heights: ((state.snap && state.snap.series) || []).map(function (p) { return p && p.height; }),
     });
@@ -584,7 +654,7 @@
       // One axis: the per-day count is five times the per-hour one and would
       // squash it to a flat line; the tile above carries the day.
       line.appendChild(chart({
-        series: [{ values: ring.map(function (r) { return num(r.live_1h); }), stroke: TEAL }],
+        series: [{ values: ring.map(function (r) { return num(r.live_1h); }), cls: TEAL }],
         zero: true, ticks: ticks, height: HERO_CHART_H,
         xLabel: function (i) { var r = ring[i]; return r && r.ts_ms ? new Date(r.ts_ms).toLocaleString() : ''; },
       }));
@@ -639,10 +709,10 @@
   function engineCard(t) {
     var body = H.el('div');
     var grid = H.el('div'); grid.style.cssText = GRID_CSS;
-    grid.appendChild(trendLine('proofs solved / block', chart({ series: [{ values: seriesValues('proofs'), stroke: TEAL }], zero: true })));
-    grid.appendChild(trendLine('proofs waiting for ripeness', chart({ series: [{ values: seriesValues('pool_pending'), stroke: LAVENDER }], zero: true })));
-    grid.appendChild(trendLine('proofs grinding', chart({ series: [{ values: seriesValues('pool_running'), stroke: TEAL }], zero: true })));
-    grid.appendChild(trendLine('signing queue depth', chart({ series: [{ values: seriesValues('gate_queued'), stroke: AMBER, label: 'queued' }, { values: seriesValues('gate_in_flight'), stroke: TEAL, label: 'in flight' }], zero: true })));
+    grid.appendChild(trendLine('proofs solved / block', chart({ series: [{ values: seriesValues('proofs'), cls: TEAL }], zero: true })));
+    grid.appendChild(trendLine('proofs waiting for ripeness', chart({ series: [{ values: seriesValues('pool_pending'), cls: LAVENDER }], zero: true })));
+    grid.appendChild(trendLine('proofs grinding', chart({ series: [{ values: seriesValues('pool_running'), cls: TEAL }], zero: true })));
+    grid.appendChild(trendLine('signing queue depth', chart({ series: [{ values: seriesValues('gate_queued'), cls: AMBER, label: 'queued' }, { values: seriesValues('gate_in_flight'), cls: TEAL, label: 'in flight' }], zero: true })));
     body.appendChild(grid);
     // The roster's batteries: how many of OUR players sit at each of the
     // HUD's five charge levels (0 = spent this block).
@@ -669,7 +739,7 @@
     strip.appendChild(H.statTile(['Stored Ore', 'stealable'], H.fmtOre(num(t.stored_ore)), 'sui-icon-alpha-ore'));
     body.appendChild(strip);
     body.appendChild(trendLine('ore cycles completing / block', chart({
-      series: [{ values: seriesValues('mine_starts'), stroke: TEAL, label: 'mine' }, { values: seriesValues('refine_starts'), stroke: LAVENDER, label: 'refine' }],
+      series: [{ values: seriesValues('mine_starts'), cls: TEAL, label: 'mine' }, { values: seriesValues('refine_starts'), cls: LAVENDER, label: 'refine' }],
       zero: true,
     })));
     var c = H.card('ORE ECONOMY', body);
@@ -691,7 +761,7 @@
       strip.appendChild(H.statTile(['Top gate', String(f.top_gate.gate)], H.fmtInt(num(f.top_gate.count)), null, 'muted'));
     }
     body.appendChild(strip);
-    body.appendChild(trendLine('raids armed / block', chart({ series: [{ values: seriesValues('raid_starts'), stroke: RED }], zero: true })));
+    body.appendChild(trendLine('raids armed / block', chart({ series: [{ values: seriesValues('raid_starts'), cls: RED }], zero: true })));
     var c = H.card('RAID PRESSURE', body);
     c.id = 'gs-raids';
     return c;
@@ -700,8 +770,8 @@
   // that survives app restarts, unlike the per-block ring. Older guild APIs
   // don't serve it; the section simply doesn't render then.
   var HISTORY_SERIES = [
-    { key: 'ore', label: 'stored ore — 7 days', stroke: 'var(--text-player-primary)', fmt: function (v) { return H.fmtOre(v); } },
-    { key: 'structs_load', label: 'structs draw — 7 days', stroke: 'var(--accent-secondary)', fmt: function (v) { return H.fmtWatts(v); } },
+    { key: 'ore', label: 'stored ore — 7 days', cls: TEAL, fmt: function (v) { return H.fmtOre(v); } },
+    { key: 'structs_load', label: 'structs draw — 7 days', cls: LAVENDER, fmt: function (v) { return H.fmtWatts(v); } },
   ];
   function historyValues(key) {
     var h = state.snap && state.snap.history;
@@ -722,7 +792,7 @@
       var vals = historyValues(t.key);
       if (vals.length < 2) return;
       var ticks = [{ at: 0, text: '−7d' }, { at: 0.5, text: '−3.5d' }, { at: 1, text: 'now' }];
-      body.appendChild(trendLine(t.label, chart({ series: [{ values: vals, stroke: t.stroke }], fmt: t.fmt, ticks: ticks })));
+      body.appendChild(trendLine(t.label, chart({ series: [{ values: vals, cls: t.cls }], fmt: t.fmt, ticks: ticks })));
     });
   }
   function trendsCard() {

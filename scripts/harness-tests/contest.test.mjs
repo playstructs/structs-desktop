@@ -113,7 +113,16 @@ check('STANDINGS: the matrix and the path to the lead in 127', stand && /Path to
 check('STANDINGS: our guild is marked', stand && stand.querySelector('tr.ipc-mine'));
 
 const race = await mount('race', {}, /Lead changes|At end/);
-check('RACE: a chart with a line per guild and a projection', race && race.querySelectorAll('path.ipc-line').length >= 5 && race.querySelectorAll('path.ipc-proj').length >= 1);
+const raceSvg = race && race.querySelector('[data-chart="race"] svg.v-svg');
+const guildsDrawn = raceSvg ? new Set([...raceSvg.querySelectorAll(':scope > rect[data-guild]')].map((r) => r.getAttribute('data-guild'))) : new Set();
+check('RACE: a chart with a line per guild and a projection', guildsDrawn.size >= 5 && raceSvg.querySelectorAll(':scope > rect[data-proj]').length >= 1, [...guildsDrawn].join());
+const raceMarks = raceSvg ? [...raceSvg.querySelectorAll('*')].filter((n) => !['defs', 'pattern', 'rect'].includes(n.tagName.toLowerCase())) : [1];
+check('RACE: drawn with the pixel kit: rects only on the 2 px grid, its words DOM labels beside the plot', raceMarks.length === 0
+  && +raceSvg.getAttribute('width') === 2 * +raceSvg.getAttribute('viewBox').split(' ')[2] && raceSvg.getAttribute('shape-rendering') === 'crispEdges'
+  && [...race.querySelectorAll('[data-chart="race"] > .v-lab')].some((l) => l.textContent === 'LEAD'));
+check('RACE: each guild\'s line and its legend swatch share one kit class', (() => { const row = race.querySelector('tr.ipc-toggle'); const sw = row && row.querySelector('svg.v-sw rect'); const k = sw && sw.getAttribute('class');
+  return !!k && /^v-f/.test(k) && [...raceSvg.querySelectorAll(':scope > rect[data-guild]')].some((r) => r.getAttribute('class') === k); })());
+check('RACE: the lead band runs under the plot', !!raceSvg && [...raceSvg.querySelectorAll(':scope > rect')].some((r) => r.getAttribute('height') === '4' && !r.hasAttribute('data-guild')));
 const rows = race ? race.querySelectorAll('tr.ipc-toggle') : [];
 if (rows[0]) rows[0].dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
 const race2 = [...d.querySelectorAll('.ipc')].find((n) => n.querySelector('tr.ipc-off'));
@@ -129,6 +138,8 @@ const ipg = await mount('influence', { id: '0-7' }, /Members/);
 check('IP guild: rank, sectors, members and repeat wins', ipg && /By sector/.test(text(ipg)) && /Kestrel Nine/.test(text(ipg)) && /Repeat wins/.test(text(ipg)), ipg && text(ipg).slice(0, 400));
 const ipp = await mount('influence', { id: '1-61' }, /By sector/);
 check('IP player: rank, the player ahead and the sectors', ipp && /To #3/.test(text(ipp)) && /Sector 999/.test(text(ipp)), ipp && text(ipp).slice(0, 400));
+const ipSpark = ipp && ipp.querySelector('.ipc-spk svg.v-svg');
+check('IP player: points over the contest as the kit\'s sparkline (rects only, labelled)', !!ipSpark && ipSpark.getAttribute('aria-label') === 'Points over the contest' && ipSpark.querySelectorAll(':scope > rect.v-fy').length > 0 && ![...ipSpark.querySelectorAll('*')].some((n) => !['defs', 'pattern', 'rect'].includes(n.tagName.toLowerCase())));
 const ipl = await mount('influence', { id: '2-4117' }, /worth/);
 check('IP planet: claim, last win, coverage and worth per guild', ipl && /Claim/.test(text(ipl)) && /Last win/.test(text(ipl)) && /Credited/.test(text(ipl)) && /owner/.test(text(ipl)), ipl && text(ipl).slice(0, 500));
 const ipx = await mount('influence', { id: '1-999' }, /no score|not a contest participant/);
@@ -206,6 +217,13 @@ check('Command reads the same pure pieces (window.StructsContest)', w.StructsCon
   check('…no error text, no placeholder', cardsOf().every((n) => !/No Sector Blitz|No contest|error/i.test(text(n))));
   check('…and they never asked /api/influence', !(w2.__HARNESS_CALLS__ || []).some((c) => c.cmd === 'terminal_influence'));
   dom2.window.close();
+}
+
+// ── r24 Phase 7: the race and the sparkline are the kit's, in source too ──
+{
+  const src = read('frontend/board-terminal-contest.js').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+  check('board-terminal-contest.js builds no chart svg by hand (no createElementNS, path, line, svg text)', !/createElementNS|['"](path|line|polyline)['"]|<path|<svg|<text|stroke-dasharray|'ipc-(line|grid|axis|future|now|band)\b/.test(src));
+  check('…and draws through PixelKit (chart, axis, drawStep, drawGrid, drawNow, spark, swatch)', ['K.chart(', 'K.axis(', 'K.drawStep(', 'K.drawGrid(', 'K.drawNow(', 'K.spark(', 'K.swatch('].every((t) => src.includes(t)));
 }
 
 console.log(failures ? `\n${failures} FAILED` : '\nall passed');

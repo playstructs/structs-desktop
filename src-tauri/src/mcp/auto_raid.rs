@@ -595,6 +595,12 @@ pub fn raid_ready_minutes(shield: u64, difficulty: u64) -> f64 {
 /// by the sum of the weights, so re-weighting changes the *ordering* without
 /// silently moving the `min_score` goalposts.
 pub fn score(c: &Candidate, cfg: &AutoRaidConfig) -> f64 {
+    score_with(c, cfg, &crate::mcp::combat_lists::get(), now_millis())
+}
+
+/// [`score`] on a given set of lists at `now` (r24 D5: a doctrine version's,
+/// for a re-pick of a recorded scan). Pure.
+pub fn score_with(c: &Candidate, cfg: &AutoRaidConfig, lists: &crate::mcp::combat_lists::CombatLists, now: f64) -> f64 {
     let ore_term = (c.stored_ore.max(0.0) + 1.0).ln() / (ORE_SCALE + 1.0).ln();
     // An open window is a raid we can start proving on arrival; a closed one
     // is a siege first. Partial credit only when this posture will siege —
@@ -621,9 +627,7 @@ pub fn score(c: &Candidate, cfg: &AutoRaidConfig) -> f64 {
     let grudge_term = if c.hunted {
         1.0
     } else {
-        crate::mcp::combat_lists::grudge_heat(c.player_id.as_str())
-            .max(crate::mcp::combat_lists::guild_weight(Some(&c.guild_id)))
-            .min(1.0)
+        lists.heat_at(c.player_id.as_str(), now).max(lists.weight_of(Some(&c.guild_id))).min(1.0)
     };
 
     // A hunt is after hulls: what stands there is the prize, and an open
@@ -668,9 +672,15 @@ fn skips_rest(c: &Candidate, cfg: &AutoRaidConfig) -> bool {
 }
 
 pub fn gate(c: &Candidate, cfg: &AutoRaidConfig, cooldown_remaining_mins: f64) -> Option<String> {
+    gate_with(c, cfg, cooldown_remaining_mins, &crate::mcp::combat_lists::get())
+}
+
+/// [`gate`] on a given set of lists (r24 D5: a doctrine version's). Pure but
+/// for our own team, which no version changes.
+pub fn gate_with(c: &Candidate, cfg: &AutoRaidConfig, cooldown_remaining_mins: f64, lists: &crate::mcp::combat_lists::CombatLists) -> Option<String> {
     // Friend-or-foe first: our own accounts, allied guilds and protected players
     // are never targets, whatever they're holding.
-    if crate::mcp::combat_lists::is_vetoed(c.player_id.as_str(), Some(&c.guild_id)) {
+    if lists.vetoes(c.player_id.as_str(), Some(&c.guild_id)) {
         return Some("vetoed (own team, allied guild, or protected)".into());
     }
     if c.planet_id.is_empty() {
@@ -974,6 +984,7 @@ async fn scan(
     run: &std::sync::Arc<crate::mcp::telemetry::LoopRun>,
 ) {
     let client = CosmosClient::new();
+    let scan_ms = now_millis();
     crate::mcp::combat_lists::prune_expired();
 
     // Seed the ally veto with our own guild the first time we know it.
@@ -1239,6 +1250,8 @@ async fn scan(
         match dispatch(app, &client, cfg, &target).await {
             Dispatch::Sent(msg) => {
                 sent += 1;
+                // r24 D5: the board this send was picked from, for By us · replayed.
+                crate::mcp::raid_scans::note_send(scan_ms, &board, &target);
                 // r24 D2: the rule that sent it, and Rivals first when it ranked the pick.
                 crate::mcp::telemetry::decision("auto_raid", send_rule(&target), crate::mcp::telemetry::Outcome::Fired, target.planet_id.as_str(), msg.clone());
                 if !target.hunted && cfg.rivals_first && rival(&target) {
@@ -2778,6 +2791,7 @@ async fn supervise(
                 // for as long as it is away. Skipped only when the chain has
                 // already returned it.
                 record_outcome(&ex.target_planet, won);
+                crate::mcp::raid_scans::note_end(&ex, won);
                 if ex.kills > 0 && !hunted_out {
                     // Killing is what it went for: not a failure to back off from.
                     if let Ok(mut f) = FAIL_STREAK.lock() {

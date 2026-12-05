@@ -14,6 +14,9 @@
 .v-svg .v-ft{fill:var(--them)}.v-svg .v-ftb{fill:var(--them-body)}.v-svg .v-fw{fill:var(--warn)}.v-svg .v-fwb{fill:var(--warn-body)}
 .v-svg .v-ftx{fill:var(--text)}.v-svg .v-fh{fill:var(--hint)}.v-svg .v-fo{fill:var(--off)}.v-svg .v-fl{fill:var(--line)}.v-svg .v-fl2{fill:var(--line2)}
 .v-svg .v-fs2{fill:var(--surf2)}.v-svg .v-fsf{fill:var(--surf)}.v-svg .v-fdp{fill:var(--deep)}.v-svg .v-fsc{fill:var(--sec)}
+/* a chart on a page without `.s` (board.html's Game Stats and Terminal cards): the chart
+   tokens read from SUI's own, which the kit's colour contract matches value for value */
+html:not(.s) .v-sui{--you:var(--text-player-primary);--you-hi:var(--text-player-highlight);--you-line:var(--surface-player-highlight);--you-body:var(--surface-player-body);--them:var(--text-enemy-primary);--them-hi:var(--text-enemy-highlight);--them-body:var(--surface-enemy-body);--warn:var(--text-warning);--sec:var(--accent-secondary);--off:var(--accent-disabled);--text:var(--text-body);--text-hi:var(--text-ticker);--hint:var(--text-hint);--line:var(--border);--line2:var(--border-subtle);--surf:var(--surface-default);--surf2:var(--surface-neutral-body);--deep:var(--page-background)}
 .v-cnv{display:block;flex:0 0 auto;image-rendering:pixelated}
 .v-ch{position:relative;flex:0 0 auto;text-align:left}
 .v-ch>.v-svg,.v-ch>.v-cnv{position:absolute;left:0;top:0}

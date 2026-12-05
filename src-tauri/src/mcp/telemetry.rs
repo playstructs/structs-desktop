@@ -659,7 +659,7 @@ pub fn tlog_feed(app: &tauri::AppHandle, component: &'static str, sev: Sev, msg:
         Sev::Warn => crate::mcp::feed::Severity::Notice,
         _ => crate::mcp::feed::Severity::Info,
     };
-    crate::mcp::feed::from_board_feed(feed_sev, component, &m, None);
+    crate::mcp::feed::from_source(feed_sev, component, &m, None);
 }
 
 // ── 1A · the machine's verdict, kept (Health's Verdict lane) ──

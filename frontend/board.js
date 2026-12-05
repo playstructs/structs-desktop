@@ -1496,10 +1496,13 @@
     // is closed over `feed` and `alerts`, which only exist once setup has run.
     Board._feedAddForTest = feedAdd;
 
-    T.core.invoke('mcp_board_feed').then(function (entries) {
-      (entries || []).forEach(feedAdd); // oldest→newest, so newest ends on top
+    // The one feed (feed.rs): lines come newest first, so they are added
+    // oldest first and the newest ends on top.
+    function entry(l) { return window.StructsFeed && window.StructsFeed.entryOf ? window.StructsFeed.entryOf(l) : null; }
+    T.core.invoke('mcp_feed_lines', { limit: 150 }).then(function (d) {
+      ((d && d.lines) || []).slice().reverse().forEach(function (l) { feedAdd(entry(l)); });
     }).catch(function () {});
-    window.StructsEvents.listen('board-feed', function (e) { feedAdd(e && e.payload); });
+    window.StructsEvents.listen('feed-line', function (e) { feedAdd(entry(e && e.payload)); });
   }
 
   // ── AGENT UI directives (global; visible on every tab) ──────────────────

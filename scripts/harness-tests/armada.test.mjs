@@ -56,13 +56,16 @@ function key(w, target, k, init = {}) {
 
 // ══════════════════════════════════════════════════════════════════════════
 console.log('— Replicants: the grid (B4:1)');
-const dom = await load('?fixture=armada&rooms=0#/armada');
+// r24 Phase 7: the Armada is Military › Force's (the old rail is gone); an
+// `#/armada/‹view›` route opens Force on that view.
+const armHost = (doc) => { const h = doc.querySelector('#cmd-native-war .mil-armada'); return h && h.querySelector('table[role="grid"] tbody tr') ? h : null; };
+const dom = await load('?fixture=armada#/armada/replicants');
 const w = dom.window, d = w.document;
-const host = await until(() => { const h = d.getElementById('cmd-native-armada'); return h && h.querySelector('table[role="grid"] tbody tr') ? h : null; }, 20000);
-check('Command draws the Armada itself (CommandNative.armada): no deck frame', !!host && !host.classList.contains('hidden') && !d.getElementById('cmd-deck'));
+const host = await until(() => armHost(d), 20000);
+check('Military › Force draws the Armada (armada.js): no deck frame', !!host && !host.classList.contains('hidden') && !d.getElementById('cmd-deck') && /#\/war\/force$/.test(w.location.hash), w.location.hash);
 const H = w.__HARNESS_ARMADA__, A = w.Armada;
-const tabs = () => [...d.querySelectorAll('#cmd-tabs [role="tab"]')].map((t) => t.textContent + ':' + t.getAttribute('aria-selected')).join(',');
-check('tabs Replicants 412 · Structs · Behaviours · Groups, Replicants open', tabs() === 'Replicants 412:true,Structs:false,Behaviours:false,Groups:false', tabs());
+const tabs = () => [...d.querySelectorAll('.mil-views [role="radio"]')].map((t) => t.textContent + ':' + t.getAttribute('aria-checked')).join(',');
+check('Force views Hangar · Replicants · Behaviours · Structs · Groups, Replicants on', tabs() === 'Hangar:false,Replicants:true,Behaviours:false,Structs:false,Groups:false', tabs());
 const grid = () => host.querySelector('table[role="grid"][aria-label="Replicants"]');
 check('a grid "Replicants", 413 rows by aria-rowcount (412 + the header), multiselectable', grid() && grid().getAttribute('aria-rowcount') === '413' && grid().getAttribute('aria-multiselectable') === 'true');
 check('…its own .tbl.dense.fit', grid().classList.contains('tbl') && grid().classList.contains('dense') && grid().classList.contains('fit'));
@@ -176,15 +179,15 @@ check('no other key was written', [...w.localStorage._mem.keys()].filter((k) => 
 const mem = Object.fromEntries(w.localStorage._mem);
 
 console.log('— …restored in a new window');
-const dom2 = await load('?fixture=armada&groups=0&rooms=0#/armada', mem);
+const dom2 = await load('?fixture=armada&groups=0#/armada/replicants', mem);
 const w2 = dom2.window, d2 = w2.document;
-const host2 = await until(() => { const h = d2.getElementById('cmd-native-armada'); return h && h.querySelector('table[role="grid"] tbody tr') ? h : null; }, 20000);
+const host2 = await until(() => armHost(d2), 20000);
 const gb2 = () => [...host2.querySelectorAll('.arm-groups > button[data-group]')].map((b) => fold(b.textContent).replace(/^Cmd (\d)\s*/, 'Cmd $1 ')).join(',');
 check('the saved groups come back: Cmd 1 Raiders 142 · Cmd 2 Miners 236 · Cmd 3 Decoys 34 · Cmd 4 Group 4 2', gb2() === 'Cmd 1 Raiders 142,Cmd 2 Miners 236,Cmd 3 Decoys 34,Cmd 4 Group 4 2', gb2());
 key(w2, d2.body, '4', { metaKey: true, code: 'Digit4' });
 check('…⌘4 recalls the same two', Object.keys(w2.Armada.state.checked).sort().join(',') === '1-4127,1-4337');
-const dom3 = await load('?fixture=armada&groups=0&rooms=0#/armada', {});
-const host3 = await until(() => { const h = dom3.window.document.getElementById('cmd-native-armada'); return h && h.querySelector('table[role="grid"] tbody tr') ? h : null; }, 20000);
+const dom3 = await load('?fixture=armada&groups=0#/armada/replicants', {});
+const host3 = await until(() => armHost(dom3.window.document), 20000);
 check('a browser with nothing saved has no groups (only + Group ›)', host3.querySelectorAll('.arm-groups > button[data-group]').length === 0 && !!host3.querySelector('[data-act="add-group"]'));
 dom3.window.close();
 // another account on the same browser keeps its own
@@ -473,8 +476,8 @@ check('…and the row\'s bar has Activate in Deactivate\'s slot, Guard dim (deac
 
 console.log('— ⌘1 from another tab jumps back with the group recalled');
 key(w, d.body, '2', { metaKey: true, code: 'Digit2' });
-await until(() => /#\/armada\/replicants/.test(w.location.hash) && host.querySelector('.arm-selbar'));
-check('⌘2 on Structs → Replicants, Miners recalled', /replicants/.test(w.location.hash) && Object.keys(A.state.checked).length === 236 && A.state.active === '2');
+await until(() => d.querySelector('.mil-views [data-view="replicants"][aria-checked="true"]') && host.querySelector('.arm-selbar'));
+check('⌘2 on Structs → Replicants, Miners recalled', !!d.querySelector('.mil-views [data-view="replicants"][aria-checked="true"]') && Object.keys(A.state.checked).length === 236 && A.state.active === '2');
 
 // ══════════════════════════════════════════════════════════════════════════
 // r24 5M · the Military room's Force (M1:5): the Armada, its wall beside the table
@@ -523,7 +526,7 @@ console.log('— Military › Force (r24 5M)');
 console.log('— hygiene');
 check('no page errors', (w.__HARNESS_ERRORS__ || []).length === 0, JSON.stringify(w.__HARNESS_ERRORS__));
 check('no struct id as text in any Struct cell, no ordinals (B4:5, §2e r21)', [...d.querySelectorAll('table.arm-st tbody tr[data-id] td:first-child a.ref')].every((a) => !/\d/.test(a.textContent)));
-check('names reach the page as text: no element built from a name', !d.querySelector('#cmd-native-armada script, #cmd-native-armada img[onerror]'));
+check('names reach the page as text: no element built from a name', !d.querySelector('#cmd-native-war .mil-armada script, #cmd-native-war .mil-armada img[onerror]'));
 
 dom.window.close();
 console.log(failures ? `\n${failures} FAILED` : '\nall armada checks passed');

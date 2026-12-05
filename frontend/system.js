@@ -1710,8 +1710,8 @@
     host.setAttribute('data-tab', S.tab);
     var col = host.appendChild(el('div', 'col'));
     // Y1: head, then the System band, then the tabs. Command gives the room its
-    // lead above the tabs (command.js ROOMS `lead`); with `?rooms=0` they head
-    // the panel as before. The band is drawn once per lead (Orders repaints it).
+    // lead above the tabs (command.js ROOMS `lead`); without one they head the
+    // panel. The band is drawn once per lead (Orders repaints it).
     var top = S.lead || col;
     if (!S.headEl || S.headEl.parentNode !== top) {
       S.headEl = top.appendChild(el('div', 'rowx g12'));

@@ -295,7 +295,7 @@ dom.window.close();
 // ══════════════════════════════════════════════════════════════════════════
 // Diplomacy, Telemetry, the old rail
 // ══════════════════════════════════════════════════════════════════════════
-console.log('— Diplomacy · Telemetry · ?rooms=0');
+console.log('— Diplomacy · Telemetry · the retired rail');
 dom = await load('?fixture=guilds&diplomacy=1#/guild/diplomacy');
 w = dom.window; d = w.document;
 // r24 6B: diplomacy.js draws the tab (D1:1); diplomacy.test.mjs covers it.
@@ -304,13 +304,14 @@ check('Diplomacy draws the guilds around you (diplomacy.js)', !!dip && host(d).g
 w.location.hash = '#/guild/telemetry';
 const fr = await until(() => d.querySelector('iframe.rg-telemetry'));
 check('Telemetry frames the Telemetry card\'s deck', fr && /ws=cmd-system-telemetry/.test(fr.getAttribute('src') || ''));
-const lay = w.Command.layoutFor('cmd-system-telemetry');
+const lay = await w.Command.route('terminal_layout_get', { workspace: 'cmd-system-telemetry' });
 check('…whose layout is the Telemetry card', lay && lay.cards.length === 1 && lay.cards[0].type === 'onboarding');
 dom.window.close();
-dom = await load('?fixture=guilds&rooms=0#/guild/members');
+// r24 Phase 7: `?rooms=0` is gone; the old Ranks and Treasury deck tabs land on Your guilds.
+dom = await load('?fixture=guilds&rooms=0#/guild/treasury');
 w = dom.window; d = w.document;
-await until(() => d.querySelector('#cmd-native-guild .gld-body'));
-check('?rooms=0: the Guild section is guild.js\'s, as before', !!d.querySelector('#cmd-native-guild .gld-body') && !d.querySelector('.rg-body'));
+await until(() => d.querySelector('.rg-body'));
+check('?rooms=0 is ignored and #/guild/treasury lands on Your guilds', !!d.querySelector('.rg-body') && /#\/guild\/yours$/.test(w.location.hash), w.location.hash);
 dom.window.close();
 
 // ══════════════════════════════════════════════════════════════════════════

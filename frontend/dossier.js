@@ -114,13 +114,6 @@
     var P = { 0: 'guild', 1: 'player', 2: 'planet', 3: 'reactor', 4: 'substation', 5: 'struct', 9: 'fleet', 10: 'provider', 11: 'agreement' };
     return m ? (P[Number(m[1])] || null) : null;
   }
-  // An id is matched WHOLE, never as a substring (1-195 is not 1-1950).
-  function mentions(text, id) {
-    if (!id) return false;
-    var re = new RegExp('(^|[^0-9A-Za-z-])' + str(id).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![0-9])');
-    return re.test(str(text));
-  }
-
   // ── Reads ───────────────────────────────────────────────────────────────
   function invoke(cmd, args) {
     var T = window.__TAURI__;
@@ -170,11 +163,12 @@
    * subject). When that does not answer, the tab says so — never the old
    * board feed. */
   function activityNotRead(p) { p.appendChild(state('Activity not read')); }
-  function feedAbout(id, source) {
-    return read('mcp_board_feed').then(function (rows) {
-      return (Array.isArray(rows) ? rows : []).filter(function (r) {
-        return r && (source ? r.source === source : mentions(r.message, id));
-      }).sort(function (a, b) { return (b.ts_ms || 0) - (a.ts_ms || 0); });
+  /* An Order's own lines on the one feed (feed.rs), newest first. */
+  function orderLines(name) {
+    var want = str(name).toLowerCase();
+    return read('mcp_feed_lines', { actor: 'ORDER ' + name, limit: 200 }).then(function (d) {
+      return ((d && d.lines) || []).filter(function (l) { return l && str(l.order).toLowerCase() === want; })
+        .sort(function (a, b) { return (b.t_ms || 0) - (a.t_ms || 0); });
     });
   }
 
@@ -1007,11 +1001,11 @@
   }
   READ.order = function (id) {
     var key = orderKey(id);
-    return Promise.all([read('mcp_config_bundle'), feedAbout(null, 'auto_' + key)]).then(function (r) {
+    var name = ORDER_NAMES[key] || cap1(id);
+    return Promise.all([read('mcp_config_bundle'), orderLines(name)]).then(function (r) {
       var loops = (r[0] && r[0].loops) || {};
       var cfg = loops[key] || null;
       var lines = r[1] || [];
-      var name = ORDER_NAMES[key] || cap1(id);
       var running = !!(cfg && cfg.enabled);
       var budget = cfg ? (cfg.max_per_hour != null ? cfg.max_per_hour : (cfg.max_shots_per_hour != null ? cfg.max_shots_per_hour : null)) : null;
       return {
@@ -1021,7 +1015,7 @@
         vitals: [
           cfg ? { st: running ? 'running' : 'holding' } : pill('warn', ['not set up']),
           budget != null ? chip(['budget ' + budget + '/h']) : null,
-          lines.length ? chip(['last act ' + hhmm(lines[0].ts_ms)]) : chip(['last act —']),
+          lines.length ? chip(['last act ' + hhmm(lines[0].t_ms)]) : chip(['last act —']),
           chip(['set by —']),
         ].filter(Boolean),
         verbs: { role: 'you', state: { holding: cfg ? !running : false } },

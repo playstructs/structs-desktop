@@ -878,8 +878,23 @@
     });
     return { lead: out, rest: lines.filter(function (l) { return picked.indexOf(l) < 0; }) };
   }
+  /* A feed line as a row of the older feed views (Team Ops' event feed, the
+   * Terminal feed card's loops lane): {ts_ms, severity, source, message,
+   * target}. The source is the Order's name, else the actor's word; the target
+   * the place the line stands on (a map door, else a planet or fleet subject). */
+  function entryOf(l) {
+    if (!l || l.words == null) return null;
+    var d = l.door, sub = l.subject;
+    var target = d && d.kind === 'map' && d.id ? str(d.id)
+      : sub && (sub.kind === 'planet' || sub.kind === 'fleet') && sub.id ? str(sub.id) : null;
+    var sev = l.severity === 'important' || l.severity === 'notice' ? l.severity : 'info';
+    var e = { ts_ms: Number(l.t_ms) || 0, severity: sev, source: l.order ? str(l.order) : str(l.actor).toLowerCase(), message: str(l.words) };
+    if (target) e.target = target;
+    return e;
+  }
   var StructsFeed = window.StructsFeed = {
     owner: false,
+    entryOf: entryOf,
     mattered: mattered,
     lead: lead,
     EVENT: FEED_EVENT,

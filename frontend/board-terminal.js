@@ -4576,6 +4576,8 @@
   // One ring for the chain, one for our loops, both filled once per window and
   // tailed live. `scope` is the hour the player picked on the pulse, or null
   // for live.
+  /* A feed line (feed.rs) as a loops-lane row: StructsFeed.entryOf. */
+  function opsEntry(l) { return window.StructsFeed && window.StructsFeed.entryOf ? window.StructsFeed.entryOf(l) : null; }
   var feed = {
     grass: [], ops: [], lookupsWired: false, listening: false,
     fresh: null, scope: null, history: null, pulse: null, draws: [],
@@ -4616,8 +4618,8 @@
     });
     // Ids resolve lazily; rows already drawn upgrade in place on the next pass.
     window.StructsEvents.listen('grass-lookups', function (e) { mergeLookups(e && e.payload); redraw(); });
-    window.StructsEvents.listen('board-feed', function (e) {
-      var entry = e && e.payload;
+    window.StructsEvents.listen('feed-line', function (e) {
+      var entry = opsEntry(e && e.payload);
       if (!entry) return;
       feed.ops.unshift(entry);
       if (feed.ops.length > 300) feed.ops.length = 300;
@@ -4638,9 +4640,9 @@
         mergeLookups(d && d.lookups);
         if (evs.length) feed.grass = evs.slice().reverse();
       }).catch(function () {}),
-      invoke('mcp_board_feed').then(function (entries) {
-        // Rust hands them oldest first; newest belongs on top.
-        feed.ops = (entries || []).slice().reverse();
+      invoke('mcp_feed_lines', { limit: 150 }).then(function (d) {
+        // The one feed (feed.rs) hands lines newest first, which is the order here.
+        feed.ops = ((d && d.lines) || []).map(opsEntry).filter(Boolean);
       }).catch(function () {}),
     ]);
   }
@@ -5166,7 +5168,7 @@
         cap.appendChild(H.el('span', 'fstat-l', 'ratio, sampled hourly by this app — ' + samples.length + ' sample' + (samples.length === 1 ? '' : 's')));
         line.appendChild(cap);
         line.appendChild(G.chart({
-          series: [{ values: samples.map(function (s) { return Number(s.ratio); }), stroke: 'var(--text-player-primary)' }],
+          series: [{ values: samples.map(function (s) { return Number(s.ratio); }), cls: 'v-fy' }],
           // A ratio is not a count: the band is min..max, so a move of a few
           // alpha per token is visible rather than flattened against zero.
           zero: false, fmt: function (v) { return Number(v).toFixed(3); },
@@ -5180,7 +5182,7 @@
           scap.appendChild(H.el('span', 'fstat-l', 'supply — 30 days, hourly, from the ledger'));
           sl.appendChild(scap);
           sl.appendChild(G.chart({
-            series: [{ values: hist.series.map(function (r) { return r.supply == null ? NaN : Number(r.supply); }), stroke: 'var(--accent-secondary)' }],
+            series: [{ values: hist.series.map(function (r) { return r.supply == null ? NaN : Number(r.supply); }), cls: 'v-fsc' }],
             fmt: function (v) { return H.fmtInt(v); },
             ticks: [{ at: 0, text: '−30d' }, { at: 0.5, text: '−15d' }, { at: 1, text: 'now' }],
             xLabel: function (i) { var r = hist.series[i]; return r ? String(r.bucket) : ''; },

@@ -15,9 +15,8 @@
 //   Telemetry     the Telemetry card (board-terminal-onboarding.js), moved here (§1.5).
 //
 // The room is command.js's ROOMS entry `galaxy` (its tabs, both sections' routes,
-// the old deck tabs kept by route); this file draws it as `CommandRoom.galaxy`.
-// `?rooms=0` (the old rail) never asks it: guild.js's section and the Galaxy deck
-// stay as they were.
+// the retired deck tabs moved onto Your guilds and Galaxy); this file draws it as
+// `CommandRoom.galaxy`.
 //
 // Accounts stay out of the way (MODEL §4): the opening view names no founder or
 // replicant account; a Ticket's Signs as row does. Names are other players' words:

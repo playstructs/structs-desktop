@@ -1,4 +1,4 @@
-// Power — the Power appliance, the Power section and its Tickets (DESIGN §6
+// Power — the Power appliance, Industry's power views and its Tickets (DESIGN §6
 // Power, §5c Sell / Rent / Feed Tickets + Feed sizing, §8a substation
 // arithmetic, §8b, §8c Power reading / Market; boards B8:1–5r, B10:3, B11:4).
 //
@@ -6,8 +6,9 @@
 //                                 the power lines of the feed (+ Orders, when live)
 //   Power.model(energy, extra)   → model            pure: kW, %, free, offers …
 //   Power.appliance              the Appliance kind 'power' (appliance.js)
-//   Power.render(host, tab) · unmount(host) · tabs()   the section, hosted by
-//                                 Command through window.CommandNative.power
+//   Power.render(host, view) · unmount(host)   the views Industry draws (room-
+//                                 industry.js): `iflow`, `wall`, `market`. r24 Phase 7
+//                                 retired the section's own tabs with the old rail.
 //   Power.infuse(m, opts) · rent(m, offer, opts) · sell(m, opts) · withdraw(m, opts)
 //   Power.feed(subject, opts)    open the Ticket (opts.host, opts.slot)
 //   Power.feedPlan(sizing, births)  → {parts, words, kw, alpha, args}   the Feed
@@ -772,11 +773,9 @@
     });
   }
 
-  // ── The section (§1.9 Power; B8:2, B8:4, B8:4w, B8:5, B8:5r) ─────────────
-  var TABS = [{ key: 'flow', label: 'Flow' }, { key: 'substations', label: 'Substations' }, { key: 'market', label: 'Market' },
-    { key: 'agreements', label: 'Agreements' }, { key: 'infusions', label: 'Infusions' }];
-  var sec = { live: null, host: null, tab: 'flow', mode: null, feed: null, win: '24h' };
-  var ROOM_VIEWS = ['iflow', 'wall'];
+  // ── The views Industry draws (§1.9 Power; B8:2, B8:4, B8:4w, B8:5, B8:5r) ──
+  var VIEWS = ['iflow', 'wall', 'market'];
+  var sec = { live: null, host: null, tab: 'iflow', mode: null, feed: null, win: '24h' };
   function ready() {
     if (sec.live != null) return Promise.resolve(sec.live);
     return invoke('terminal_energy', {}).then(function () { sec.live = true; return true; }, function () { sec.live = false; return false; });
@@ -794,8 +793,7 @@
   function render(host, tab, ro) {
     sec.host = host;
     if (ro) sec.ro = ro;   // r24 5I: the room's doors (Workforce ›)
-    // r24 5I: the Industry room draws two views of its own here (`iflow`, `wall`).
-    sec.tab = TABS.some(function (t) { return t.key === tab; }) || ROOM_VIEWS.indexOf(tab) >= 0 ? tab : 'flow';
+    sec.tab = VIEWS.indexOf(tab) >= 0 ? tab : 'iflow';
     host.setAttribute('data-tab', sec.tab);
     return readModel().then(function (m) {
       Power.last = m;
@@ -821,13 +819,7 @@
     var after = function () { render(host, sec.tab); };
     var opts = { host: tk, slot: res, onOpen: function () { body.classList.add('hidden'); }, onClose: function () { body.classList.remove('hidden'); }, door: sec.ro && sec.ro.door };
     sec.opts = opts; sec.after = after;
-    if (sec.tab === 'flow') {
-      var g3 = body.appendChild(el('div', 'grid3'));
-      powerCard(g3, m);
-      marketCard(g3, m, opts, after);
-      ordersCard(g3, m);
-      kitFlowCard(body, m, opts);
-    } else if (sec.tab === 'iflow') {
+    if (sec.tab === 'iflow') {
       kitFlowCard(body, m, opts);
     } else if (sec.tab === 'wall') {
       wallCard(body, m, opts, after);
@@ -837,12 +829,6 @@
     } else if (sec.tab === 'market') {
       marketCard(body, m, opts, after);
       agreementsCard(body, m);
-    } else if (sec.tab === 'agreements') {
-      agreementsCard(body, m);
-    } else if (sec.tab === 'substations') {
-      substationsCard(body, m, opts, after);
-    } else if (sec.tab === 'infusions') {
-      infusionsCard(body, m, opts, after);
     }
   }
   function powerCard(host, m) {
@@ -932,25 +918,6 @@
       }
     });
   }
-  function ordersCard(host, m) {
-    var p = card(host, 'Orders');
-    var b = p.appendChild(el('div'));
-    ['infuse'].forEach(function (id) {
-      var o = orderRow(m, id);
-      if (!o) return;
-      var r = b.appendChild(el('div', 'row wrap'));
-      var on = o.on !== false && !o.hold;
-      var sw = r.appendChild(el('span', 'tog' + (on ? ' on' : '')));
-      sw.setAttribute('role', 'switch'); sw.setAttribute('aria-checked', on ? 'true' : 'false'); sw.setAttribute('aria-label', str(o.name)); sw.tabIndex = 0;
-      sw.appendChild(el('i'));
-      var who = r.appendChild(el('span', 'who'));
-      who.appendChild(el('a', 't', o.name)).href = 'javascript:void(0)';
-      who.appendChild(el('span', 's2', [o.scope, o.last_act && o.last_act.words, 'set by ' + str(o.set_by && o.set_by.actor || 'YOU')].filter(Boolean).join(SEP)));
-      var state = o.hold ? 'holding' : (o.state === 'blocked' ? 'blocked by ' + str(o.blocked_by) : str(o.state || 'running'));
-      r.appendChild(el('span', 'chips')).appendChild(el('span', 'pill st' + (o.state === 'blocked' ? ' warn' : ''), state));
-    });
-    if (!b.childNodes.length) b.appendChild(el('p', 'sm hint pnl-b', 'none'));
-  }
   function agreementsCard(host, m) {
     var p = card(host, 'Your agreements');
     var b = p.appendChild(el('div'));
@@ -991,19 +958,6 @@
       root.Appliance.parts(w2.appendChild(el('span', 't')), [str(m.substation.name || m.substation.id) + SEP, { id: m.substation.id }]);
       root.Appliance.parts(w2.appendChild(el('span', 's2')), [String(m.substation.connections || 0) + ' connections' + SEP + 'share ', V(kw(m.shared_kw), 'kW')]);
     }
-  }
-  function infusionsCard(host, m, opts, after) {
-    var p = card(host, 'Infusions');
-    var b = p.appendChild(el('div'));
-    var r = b.appendChild(el('div', 'row wrap'));
-    var who = r.appendChild(el('span', 'who'));
-    root.Appliance.parts(who.appendChild(el('span', 't')), ['Reactor ', { id: m.reactor ? m.reactor.id : '—' }]);
-    root.Appliance.parts(who.appendChild(el('span', 's2')), ['infused' + SEP, V(kw(m.own_kw), 'kW')]);
-    var ip = infusePlan(m);
-    var ib = r.appendChild(el('span', 'chips')).appendChild(btn('btn wrap'));
-    root.Appliance.parts(ib.appendChild(el('span', 'pl')), infuseWords(ip.alpha, ip.kw).concat([' ', el('span', 'opn', '▸')]));
-    ib.setAttribute('data-act', 'infuse');
-    ib.addEventListener('click', function () { openTicket(infuseSpec(m, ip, { slot: opts.slot, onResult: after }), opts); });
   }
 
   // ── r24 5I · the kit flow (V1 frame 6; I1:1, 1z) ────────────────────────
@@ -1445,7 +1399,6 @@
     appliance: appliance,
     spec: applianceSpec,
     ready: ready,
-    tabs: function () { return TABS.slice(); },
     render: render,
     unmount: function (host) { if (sec.host === host) sec.host = null; },
     infuse: function (m, opts) { return openTicket(infuseSpec(m, infusePlan(m), opts), opts); },
@@ -1468,8 +1421,6 @@
   };
 
   if (root.Appliance) root.Appliance.register('power', appliance);
-  root.CommandNative = root.CommandNative || {};
-  root.CommandNative.power = { ready: ready, tabs: Power.tabs, render: render, unmount: Power.unmount };
   function registerOpeners() {
     var X = T();
     if (!X || !X.openers) return false;

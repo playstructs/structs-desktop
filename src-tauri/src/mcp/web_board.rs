@@ -513,7 +513,6 @@ async fn board_invoke(
         "mcp_board_refresh" => {
             from_result(board::mcp_board_refresh_impl(&st.app, &st.registry).await)
         }
-        "mcp_board_feed" => ok_json(crate::mcp::board_feed::mcp_board_feed()),
         "mcp_ui_response" => {
             match serde_json::from_value::<crate::mcp::ui_bridge::UiResponse>(
                 body.get("response").cloned().unwrap_or(Value::Null),
@@ -1587,6 +1586,12 @@ async fn board_invoke(
         "mcp_doctrine" => from_result(crate::mcp::doctrine_versions::mcp_doctrine(s("window")).await),
         "mcp_doctrine_versions" => from_result(crate::mcp::doctrine_versions::mcp_doctrine_versions().await),
         "mcp_doctrine_fights" => from_result(crate::mcp::doctrine_versions::mcp_doctrine_fights(s("window")).await),
+        // r24 D5: By us · replayed (raid_scans.rs). Reads only.
+        "mcp_doctrine_by_us" => from_result(crate::mcp::raid_scans::mcp_doctrine_by_us(s("window")).await),
+        "mcp_doctrine_pick_replay" => match (s("planet"), s("raider"), num("height")) {
+            (Some(p), Some(r), Some(h)) => from_result(crate::mcp::raid_scans::mcp_doctrine_pick_replay(p, r, h as u64).await),
+            _ => err_json("planet, raider and height required".into()),
+        },
         "mcp_doctrine_decisions" => match (num("fromMs").or_else(|| num("from_ms")), num("toMs").or_else(|| num("to_ms"))) {
             (Some(a), Some(b)) => from_result(crate::mcp::doctrine_versions::mcp_doctrine_decisions(a, b, s("subject")).await),
             _ => err_json("from_ms and to_ms required".into()),
@@ -1705,6 +1710,7 @@ mod route_tests {
         "mcp_guild_priority_set", "mcp_war_plan_publish", "mcp_war_plan_preview", "mcp_war_plan_adopt",
         "mcp_war_plan_decline", "mcp_guild_ladder_set",
         "mcp_doctrine", "mcp_doctrine_versions", "mcp_doctrine_decisions", "mcp_doctrine_save", "mcp_doctrine_restore", "mcp_doctrine_undo", "mcp_doctrine_replay", "mcp_doctrine_fights",
+        "mcp_doctrine_by_us", "mcp_doctrine_pick_replay",
     ];
 
     /// Called by a board page, registered, and still unrouted. These predate

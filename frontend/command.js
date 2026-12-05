@@ -2,14 +2,17 @@
 // window bar, command strip, rail, section tabs, the deck, the Dossier pane
 // host and the status strip.
 //
-// THE DECK. A section is a curated deck of today's Terminal cards (DESIGN §1.4).
-// The cards are not re-implemented here: board.html runs them, framed in
-// `#cmd-deck` as `board.html?view=terminal&host=command&ws=<deck>`, so every
-// card keeps its own renderer, stylesheet, cadence and pop-out. A section tab is
-// a workspace named `cmd-<section>-<tab>` that Rust never sees: the frame asks
-// for its layout through the bridge (frontend/bridge.js) and this page answers
-// from SECTIONS (or the arrangement saved in this browser). My decks are the
-// player's own Terminal workspaces, read and saved by Rust as always.
+// THE ROOMS. Now · Industry · Military · Guilds & Galaxy, then My decks, then
+// System's gear. A room draws itself (window.CommandRoom) or through the files
+// of its sections (window.CommandNative: orders.js, cluster.js, send.js, …).
+//
+// THE DECK. My decks are the player's own Terminal workspaces: board.html runs
+// their cards, framed in `#cmd-deck` as
+// `board.html?view=terminal&host=command&ws=<deck>`, so every card keeps its
+// own renderer, stylesheet, cadence and pop-out. Rust reads and saves them as
+// always. The one Terminal card a room frames (Telemetry, FRAMED below) is a
+// workspace named `cmd-…` that Rust never sees: the frame asks for its layout
+// through the bridge (frontend/bridge.js) and this page answers.
 //
 // THE DOSSIER (DESIGN §5). `#dossier-pane` is an empty host. Anything opens one
 // through ONE call:
@@ -52,89 +55,41 @@
   // The page the deck and the palette frame. The harness points it at its own copy.
   var DECK_PAGE = doc.documentElement.getAttribute('data-deck-page') || 'board.html';
 
-  // ── Sections: the ten built-in decks (DESIGN §2 "Sections") ─────────────
-  // Each tab is a list of [card type, params, width]. Every type is a card the
-  // Terminal registers today; `page` adopts a Team Ops page as a card.
+  // ── Sections: the routes inside the rooms ──────────────────────────────
+  // A section is a route (`#/power/market`) and the file that draws it. A room
+  // draws its home sections itself; every other section is drawn by its own
+  // file (sitrep.js, orders.js, cluster.js, armada.js, send.js, system.js).
+  // No section is a deck of Terminal cards (r24 Phase 7 retired them): when its
+  // file does not answer, it says `‹Section› not read · Retry`.
   var I = 'img/sui/icon/';
   function sprite(slug) { return 'img/structs/' + slug + '/' + slug + '-struct-base.png'; }
+  function tabs(list) { return list.map(function (t) { return { key: t[0], label: t[1] }; }); }
   var SECTIONS = [
     // r24 S1/S4: Sitrep is the Now room's (sitrep.js); its Stream is the Log.
-    { key: 'sitrep', label: 'Now', letter: 'S', icon: I + 'icon-player-indicator.png', tabs: [
-      { key: 'now', label: 'Now', cards: [['next', {}, 2], ['raids', {}, 1], ['feed', { span: '24' }, 3]] },
-      { key: 'stream', label: 'Log', cards: [['feed', { span: '24' }, 3]] },
-    ] },
-    // P5-W: B6's five tabs. war.js draws Targets · Raids · Posture · Lists (a native
-    // that owns some tabs); Incidents, and every tab on an app whose War reads
-    // don't answer, stay their Terminal deck.
-    { key: 'war', label: 'War', letter: 'W', icon: I + 'icon-enemy-indicator.png', tabs: [
-      { key: 'targets', label: 'Targets', cards: [['targets', {}, 2], ['posture', {}, 1]] },
-      { key: 'raids', label: 'Raids', cards: [['raids', {}, 3]] },
-      { key: 'posture', label: 'Posture', cards: [['posture', {}, 1], ['page', { page: 'war:doctrine' }, 2]] },
-      { key: 'lists', label: 'Lists', cards: [['grudges', {}, 1], ['vetoes', {}, 1]] },
-      { key: 'incidents', label: 'Incidents', cards: [['incidents', {}, 3]] },
-    ] },
-    { key: 'armada', label: 'Armada', letter: 'A', icon: sprite('starfighter'), sp: true, tabs: [
-      { key: 'roster', label: 'Roster', cards: [['armada', {}, 3]] },
-      { key: 'replicate', label: 'Replicate', cards: [['replication', {}, 1], ['build', {}, 1], ['pow', {}, 1]] },
-      { key: 'behaviours', label: 'Behaviours', cards: [['page', { page: 'config:profiles' }, 3]] },
-    ] },
-    { key: 'orders', label: 'Orders', letter: 'O', icon: sprite('pdc'), sp: true, tabs: [
-      { key: 'orders', label: 'Orders', cards: [['page', { page: 'config:loops' }, 3]] },
-      { key: 'policies', label: 'Policies', cards: [['page', { page: 'config:policies' }, 3]] },
-    ] },
-    { key: 'power', label: 'Power', letter: 'P', icon: I + 'icon-energy.png', tabs: [
-      { key: 'power', label: 'Power', cards: [['energy', {}, 1], ['grid', {}, 1], ['allocations', {}, 1], ['halt', {}, 2], ['brownout', {}, 1]] },
-      { key: 'market', label: 'Market', cards: [['market', {}, 2], ['providers', {}, 1], ['substations', {}, 1]] },
-      { key: 'reactors', label: 'Reactors', cards: [['fuel', {}, 1]] },
-    ] },
-    { key: 'cluster', label: 'Cluster', letter: 'C', icon: sprite('jamming-sat'), sp: true, tabs: [
-      { key: 'cluster', label: 'Cluster', cards: [['crew', {}, 1], ['crewpay', {}, 1], ['solve', {}, 1], ['tasks', {}, 3]] },
-    ] },
-    // P4-G: Ledger and Guild carry B14's and B11's tabs. send.js draws Ledger / Send
-    // and guild.js draws Members · Requests · Power (natives that own some tabs,
-    // `owns(tab)`); every tab keeps a deck for an app whose sources don't answer.
-    // r24 S1: the section once called Ledger is History (CANON; MODEL "Ledger is gone").
-    { key: 'ledger', label: 'History', letter: 'L', icon: I + 'icon-alpha-matter.png', tabs: [
-      { key: 'balances', label: 'Balances', cards: [['wallet', {}, 1], ['bank', {}, 1], ['ore', {}, 1], ['banks', {}, 3]] },
-      { key: 'send', label: 'Send', cards: [['deliver', {}, 2], ['wallet', {}, 1]] },
-      // r24 5Y: Signing moved to System (`#/ledger/signing` lands on System › Signing, MOVED).
-      { key: 'history', label: 'History', cards: [['results', {}, 3]] },
-    ] },
-    { key: 'guild', label: 'Guild', letter: 'U', icon: sprite('orb-shield'), sp: true, tabs: [
-      { key: 'members', label: 'Members', cards: [['members', {}, 2], ['guildinbox', {}, 1]] },
-      { key: 'requests', label: 'Requests', cards: [['guildinbox', {}, 1], ['guildmember', {}, 2]] },
-      { key: 'power', label: 'Power', cards: [['substations', {}, 1], ['grid', {}, 2]] },
-      { key: 'ranks', label: 'Ranks', cards: [['guildadmin', {}, 1], ['rank', {}, 1], ['guildset', {}, 1]] },
-      { key: 'treasury', label: 'Treasury', cards: [['banks', {}, 2], ['found', {}, 1]] },
-    ] },
-    // P6-S: Galaxy re-houses Explore, Game Stats and the contest cards (CODEMAP §1.9).
-    { key: 'galaxy', label: 'Galaxy', letter: 'X', icon: 'img/sector-blitz/sector-map.png', cv: true, tabs: [
-      { key: 'explore', label: 'Explore', cards: [['page', { page: 'explore' }, 3], ['people', {}, 1], ['ore', { limit: '25' }, 2]] },
-      { key: 'stats', label: 'Game Stats', cards: [['page', { page: 'gamestats' }, 3], ['stats', {}, 3]] },
-      { key: 'contest', label: 'Contest', cards: [['contest', {}, 1], ['standings', {}, 2], ['race', {}, 3], ['territory', {}, 2], ['leaders', {}, 1], ['claims', {}, 2]] },
-    ] },
+    { key: 'sitrep', label: 'Now', tabs: tabs([['now', 'Now'], ['stream', 'Log']]) },
+    { key: 'war', label: 'War', tabs: tabs([['targets', 'Targets'], ['raids', 'Raids'], ['posture', 'Posture'], ['lists', 'Lists']]) },
+    { key: 'armada', label: 'Armada', tabs: tabs([['roster', 'Roster'], ['replicate', 'Replicate'], ['behaviours', 'Behaviours']]) },
+    { key: 'orders', label: 'Orders', tabs: tabs([['orders', 'Orders'], ['policies', 'Policies']]) },
+    { key: 'power', label: 'Power', tabs: tabs([['power', 'Power'], ['market', 'Market'], ['reactors', 'Reactors']]) },
+    { key: 'cluster', label: 'Cluster', tabs: tabs([['cluster', 'Cluster']]) },
+    // r24 S1: the section once called Ledger is History; its Send is send.js's.
+    { key: 'ledger', label: 'History', tabs: tabs([['send', 'Send']]) },
+    { key: 'guild', label: 'Guild', tabs: tabs([['members', 'Members'], ['requests', 'Requests'], ['power', 'Power']]) },
+    { key: 'galaxy', label: 'Galaxy', tabs: tabs([['galaxy', 'Galaxy']]) },
   ];
-  // P6-S: B14:3–4. system.js draws Health · Notifications · Settings · Prices ·
-  // Systems log (a native that owns some tabs); every tab keeps a deck.
-  var SYSTEM = { key: 'system', label: 'System', letter: null, icon: sprite('generator'), sp: true, tabs: [
-    { key: 'health', label: 'Health', cards: [['health', {}, 1], ['sounds', {}, 2]] },
-    { key: 'notifications', label: 'Notifications', cards: [['page', { page: 'config:notifications' }, 3]] },
-    { key: 'settings', label: 'Settings', cards: [['page', { page: 'config:notifications' }, 3]] },
-    { key: 'prices', label: 'Prices', cards: [['page', { page: 'config:engine' }, 3]] },
-    { key: 'engine', label: 'Engine', cards: [['page', { page: 'config:engine' }, 3]] },
-    { key: 'access', label: 'Access', cards: [['page', { page: 'config:access' }, 3]] },
-    { key: 'doctrine', label: 'Doctrine', cards: [['page', { page: 'war:doctrine' }, 3]] },
-    { key: 'log', label: 'Systems log', cards: [['feed', { span: '24' }, 3]] },
-    { key: 'telemetry', label: 'Telemetry', cards: [['onboarding', {}, 3]] },
-  ] };
+  // system.js draws Health · Signing · Settings; its older doors (`engine`,
+  // `notifications`, `log`, …) are its own aliases.
+  var SYSTEM = { key: 'system', label: 'System', tabs: tabs([['health', 'Health'], ['signing', 'Signing'], ['settings', 'Settings']]) };
+  // The Terminal cards a room frames as they are (Guilds & Galaxy › Telemetry):
+  // [card type, params, width] by workspace.
+  var FRAMED = { 'cmd-system-telemetry': [['onboarding', {}, 3]] };
   var ALL = SECTIONS.concat([SYSTEM]);
   function sectionOf(key) { for (var i = 0; i < ALL.length; i++) if (ALL[i].key === key) return ALL[i]; return null; }
 
   // ── r24 S1 · Rooms: Now · Industry · Military · Guilds & Galaxy, then My
   // decks, then System's gear (MODEL option B; boards N1, I1, M1, G1, Y1).
   // The keys are Rust's (needs_you.rs Room), so a row's `room` is its rail
-  // badge. `?rooms=0` keeps the old ten-section rail until Phase 7 (owner
-  // question 11).
+  // badge.
   //
   // A room (r24 Phase 5):
   //   parts   every section whose routes land in it (the rail lights it).
@@ -146,11 +101,10 @@
   //   start   a home section's first tab, when it is not the room's first.
   //   alias   an old tab key of a home section → the room's tab (the hash is
   //           rewritten: `#/war/lists` → `#/war/rivals`).
-  //   decks   old deck tabs a home section keeps by route only (Phase 7 retires
-  //           them): they draw that section's deck under the section's own tabs.
-  //   moved   an older route → its new place (`armada` → `war/force`); the
-  //           first match wins, `section/tab` before `section`. The old route
-  //           reaches the room as `via` ({section, tab}).
+  //   moved   an older route → its new place (`armada` → `war/force`; the
+  //           retired deck tabs: `war/incidents` → `war/record`); the first
+  //           match wins, `section/tab` before `section`. The old route reaches
+  //           the room as `via` ({section, tab}).
   //   lead    the room draws its lead (head, Orders band) ABOVE its tabs
   //           (I1, M1, Y1): Command gives it `#cmd-lead`, before `#cmd-tabs`.
   //   bare    the tabs over which the room draws no tab row (N1: Now).
@@ -161,19 +115,20 @@
     { key: 'industry', label: 'Industry', letter: 'I', icon: I + 'icon-energy.png', parts: ['power', 'orders', 'cluster', 'ledger'], home: ['power'], lead: true,
       tabs: [{ key: 'flow', label: 'Flow' }, { key: 'harvest', label: 'Harvest' }, { key: 'alpha', label: 'Alpha' }, { key: 'power', label: 'Power' }, { key: 'market', label: 'Market' }, { key: 'replicate', label: 'Workforce' }],
       alias: { substations: 'power', infusions: 'power', reactors: 'power', agreements: 'market', workforce: 'replicate' },
-      moved: { 'armada/replicate': 'power/replicate' } },
+      moved: { 'armada/replicate': 'power/replicate', 'ledger/balances': 'power/alpha', 'ledger/history': 'system/signing' } },
     { key: 'military', label: 'Military', letter: 'M', icon: I + 'icon-enemy-indicator.png', parts: ['war', 'armada'], home: ['war'], lead: true,
       tabs: [{ key: 'readiness', label: 'Readiness' }, { key: 'record', label: 'Record' }, { key: 'targets', label: 'Targets' }, { key: 'raids', label: 'Raids' }, { key: 'force', label: 'Force' }, { key: 'rivals', label: 'Rivals & allies' }, { key: 'doctrine', label: 'Doctrine' }],
-      alias: { lists: 'rivals', posture: 'doctrine', after: 'raids' }, decks: { war: ['incidents'] },
-      moved: { armada: 'war/force' } },
+      alias: { lists: 'rivals', posture: 'doctrine', after: 'raids' },
+      moved: { armada: 'war/force', 'war/incidents': 'war/record' } },
     { key: 'galaxy', label: 'Guilds & Galaxy', said: 'Guilds and Galaxy', letter: 'G', icon: sprite('orb-shield'), sp: true, parts: ['guild', 'galaxy'], home: ['guild', 'galaxy'], start: { galaxy: 'galaxy' },
       tabs: [{ key: 'yours', label: 'Your guilds' }, { key: 'diplomacy', label: 'Diplomacy' }, { key: 'galaxy', label: 'Galaxy' }, { key: 'telemetry', label: 'Telemetry' }],
-      alias: { members: 'yours', requests: 'yours', power: 'yours' }, decks: { guild: ['ranks', 'treasury'], galaxy: ['explore', 'stats', 'contest'] },
-      moved: { 'system/telemetry': 'galaxy/telemetry', 'guild/chronicle': 'guild/yours', 'guild/command': 'guild/yours' } },
+      alias: { members: 'yours', requests: 'yours', power: 'yours' },
+      moved: { 'system/telemetry': 'galaxy/telemetry', 'guild/chronicle': 'guild/yours', 'guild/command': 'guild/yours',
+        'guild/ranks': 'guild/yours', 'guild/treasury': 'guild/yours', 'galaxy/explore': 'galaxy/galaxy', 'galaxy/stats': 'galaxy/galaxy', 'galaxy/contest': 'galaxy/galaxy' } },
   ];
   var SYSTEM_ROOM = { key: 'system', label: 'System', letter: null, icon: sprite('generator'), sp: true, parts: ['system'], lead: true };
   var ALL_ROOMS = ROOMS.concat([SYSTEM_ROOM]);
-  // Moves that hold with or without rooms: Signing lives in System (r24 5Y).
+  // Moves of no room's own: Signing lives in System (r24 5Y).
   var MOVED = { 'ledger/signing': 'system/signing' };
   function roomByKey(key) { for (var i = 0; i < ALL_ROOMS.length; i++) if (ALL_ROOMS[i].key === key) return ALL_ROOMS[i]; return null; }
   /* The room a section sits in. */
@@ -185,7 +140,7 @@
   function roomHasTab(room, key) { return !!room.tabs && room.tabs.some(function (t) { return t.key === key; }); }
   /* Where an older route lands now: [section, tab] or null. */
   function movedTo(sec, tab) {
-    var tables = [MOVED].concat(roomsOn ? ALL_ROOMS.map(function (r) { return r.moved || {}; }) : []);
+    var tables = [MOVED].concat(ALL_ROOMS.map(function (r) { return r.moved || {}; }));
     var keys = tab ? [sec + '/' + tab, sec] : [sec];
     for (var k = 0; k < keys.length; k++) {
       for (var i = 0; i < tables.length; i++) {
@@ -196,25 +151,15 @@
     return null;
   }
   /* The room's tab a route opens, when the room draws it itself; null when
-   * the section draws (a room without tabs, a part that is not home, an old
-   * deck tab kept by route). */
+   * the section draws (a room without tabs, a part that is not home). */
   function roomTab(room, sec, tab) {
-    if (!roomsOn || !room || !room.tabs || homeOf(room).indexOf(sec) < 0) return null;
-    if (tab && room.decks && (room.decks[sec] || []).indexOf(tab) >= 0) return null;
+    if (!room || !room.tabs || homeOf(room).indexOf(sec) < 0) return null;
     if (tab && roomHasTab(room, tab)) return tab;
     return (room.start && room.start[sec]) || room.tabs[0].key;
   }
-  var ROOMS_KEY = 'structs.command.rooms';
-  /* Rooms are on unless `?rooms=0` turned them off (remembered, like
-   * `command_layer`); `?rooms=1` turns them back on. */
-  var roomsOn = (function () {
-    var m = /[?&]rooms=([01])(?=&|$|#)/.exec(location.search || '');
-    var s = null;
-    try { s = window.localStorage; } catch (e) { s = null; }
-    try { if (m && s) s.setItem(ROOMS_KEY, m[1]); } catch (e) { /* the URL still decides */ }
-    if (m) return m[1] === '1';
-    try { return !s || s.getItem(ROOMS_KEY) !== '0'; } catch (e) { return true; }
-  })();
+  // r24 Phase 7: `?rooms=0` (the old ten-section rail) is gone; a browser that
+  // remembered it forgets it.
+  try { window.localStorage.removeItem('structs.command.rooms'); } catch (e) { /* nothing kept */ }
   /* The section a room opens on: the last of its home sections visited there
    * (this window), else its first. */
   var lastPart = {};
@@ -224,21 +169,16 @@
     return sec.tabs[0];
   }
   var DECK_PREFIX = 'cmd-';
-  function deckName(sec, tab) { return DECK_PREFIX + sec.key + '-' + tab.key; }
   function isSectionDeck(ws) { return String(ws || '').indexOf(DECK_PREFIX) === 0; }
-  function curatedLayout(ws) {
-    for (var i = 0; i < ALL.length; i++) {
-      for (var j = 0; j < ALL[i].tabs.length; j++) {
-        var t = ALL[i].tabs[j];
-        if (deckName(ALL[i], t) !== ws) continue;
-        var seen = {};
-        return { version: 0, cards: t.cards.map(function (c) {
-          var n = (seen[c[0]] = (seen[c[0]] || 0) + 1);
-          return { id: c[0] + '-' + n, type: c[0], params: JSON.parse(JSON.stringify(c[1] || {})), w: c[2] || 1 };
-        }) };
-      }
-    }
-    return null;
+  /* A framed card's layout (FRAMED), as the Terminal reads a workspace. */
+  function framedLayout(ws) {
+    var list = FRAMED[ws];
+    if (!list) return null;
+    var seen = {};
+    return { version: 0, cards: list.map(function (c) {
+      var n = (seen[c[0]] = (seen[c[0]] || 0) + 1);
+      return { id: c[0] + '-' + n, type: c[0], params: JSON.parse(JSON.stringify(c[1] || {})), w: c[2] || 1 };
+    }) };
   }
 
   // ── Object kinds (DESIGN §5a: 13) ───────────────────────────────────────
@@ -269,8 +209,8 @@
   function invoke(cmd, args) {
     return T && T.core ? T.core.invoke(cmd, args || {}) : Promise.reject('no bridge');
   }
-  /* A section deck's layout and its card windows are answered here; every other
-   * call goes to Rust unchanged. Returns a promise. */
+  /* A framed card's layout and its card windows are answered here; every
+   * other call goes to Rust unchanged. Returns a promise. */
   function route(cmd, args) {
     args = args || {};
     var ws = args.workspace != null ? args.workspace : args.name;
@@ -278,7 +218,7 @@
     var dk = window.StructsDecks ? window.StructsDecks.route(cmd, args, invoke) : null;
     if (dk) return dk;
     if (cmd === 'terminal_layout_get' && isSectionDeck(ws)) {
-      return Promise.resolve(savedLayout(ws) || curatedLayout(ws) || { version: 0, cards: [] });
+      return Promise.resolve(savedLayout(ws) || framedLayout(ws) || { version: 0, cards: [] });
     }
     if (cmd === 'terminal_layout_set' && isSectionDeck(ws)) {
       var l = args.layout || { cards: [] };
@@ -290,14 +230,14 @@
       return invoke('terminal_workspaces').catch(function () { return { names: [], active: null }; });
     }
     if ((cmd === 'open_terminal_card') && isSectionDeck(ws)) {
-      // A section card popped out: a card window of its own, made the way a
+      // A framed card popped out: a card window of its own, made the way a
       // palette pick makes one (Rust appends it to a real workspace).
-      var lay = savedLayout(ws) || curatedLayout(ws) || { cards: [] };
+      var lay = savedLayout(ws) || framedLayout(ws) || { cards: [] };
       var card = lay.cards.filter(function (c) { return c.id === args.cardId; })[0];
       if (!card) return Promise.reject('no card ' + args.cardId);
       return invoke('open_terminal_card_new', { kind: card.type, params: card.params || {} });
     }
-    if (cmd === 'open_terminal_workspace' && isSectionDeck(ws)) return Promise.reject('a section has no window of its own');
+    if (cmd === 'open_terminal_workspace' && isSectionDeck(ws)) return Promise.reject('a framed card has no window of its own');
     if (cmd === 'events_listening') {
       frameNames = (args.names || []).slice();
       return announceEvents();
@@ -327,7 +267,7 @@
   }
   var subs = typeof WeakMap === 'function' ? new WeakMap() : null;
   function forward(name, payload) {
-    // The deck on a section workspace must not read itself as deleted when
+    // A framed workspace must not read itself as deleted when
     // another window re-lists the player's workspaces.
     if (name === 'terminal-workspaces' && (isSectionDeck(deckWs) || (window.StructsDecks && window.StructsDecks.isVirtual(deckWs))) && payload && Array.isArray(payload.names)) {   // P6-D: a deck's tab too
       payload = { names: payload.names.concat([deckWs]), active: payload.active };
@@ -407,11 +347,16 @@
     // A page whose history refuses it (a file: page) moves the hash instead:
     // its hashchange reads the new place again.
     try { history.replaceState(null, '', h); } catch (e) { location.hash = h; }
+    return h;
   }
+  /* The older route that landed on this hash, kept until a room draws it: a
+   * room still asking its sources at load draws on a later render, and the
+   * rewritten hash alone no longer says where the route came from. */
+  var landed = null;   // {hash, via}
   function readHash() {
     var m = HASH_RE.exec(location.hash || '');
     if (!m) return;
-    state.via = null;
+    state.via = landed && landed.hash === location.hash ? landed.via : null;
     if (m[1] === 'code' && m[2]) { state.deck = 'code:' + m[2]; return; }   // P6-D: a code opened once (⌥↵)
     if (m[1] === 'deck' && m[2]) { state.deck = m[2]; return; }
     var sec = m[1], tab = m[2] || null;
@@ -419,8 +364,8 @@
     // r24 Phase 5: an older route lands where its place lives now, and a home
     // section's old tab key on the room's tab; the hash says the new place.
     var to = movedTo(sec, tab);
-    if (to && sectionOf(to[0])) { state.via = { section: sec, tab: tab }; sec = to[0]; tab = to[1]; rewrite(sec, tab); }
-    var room = roomsOn ? roomOf(sec) : null;
+    if (to && sectionOf(to[0])) { state.via = { section: sec, tab: tab }; sec = to[0]; tab = to[1]; landed = { hash: rewrite(sec, tab), via: state.via }; }
+    var room = roomOf(sec);
     if (tab && room && room.alias && room.alias[tab] && homeOf(room).indexOf(sec) >= 0 && roomTab(room, sec, tab) !== tab) {
       tab = room.alias[tab];
       rewrite(sec, tab);
@@ -431,23 +376,12 @@
    * registered window.CommandRoom[key]), else null. */
   function roomDraw() {
     if (state.deck) return null;
-    var room = roomsOn ? roomOf(state.section) : null;
+    var room = roomOf(state.section);
     var t = roomTab(room, state.section, state.tab);
     return t && roomNat(room) ? { room: room, tab: t } : null;
   }
 
   // ── Drawing ─────────────────────────────────────────────────────────────
-  function railLink(sec) {
-    var a = el('a');
-    a.href = '#/' + sec.key;
-    a.setAttribute('data-section', sec.key);
-    var img = el('img', sec.sp ? 'sp' : sec.cv ? 'cv' : null);
-    img.src = sec.icon;
-    img.alt = '';
-    a.appendChild(img);
-    a.appendChild(doc.createTextNode(sec.label));
-    return a;
-  }
   /* r24 S1: a room's link opens the part it was last on. */
   function roomLink(room) {
     var a = el('a');
@@ -463,9 +397,8 @@
   function drawRail() {
     var rail = $('cmd-rail');
     rail.innerHTML = '';
-    rail.setAttribute('aria-label', roomsOn ? 'Rooms' : 'Sections');
-    if (roomsOn) ROOMS.forEach(function (r) { rail.appendChild(roomLink(r)); });
-    else SECTIONS.forEach(function (s) { rail.appendChild(railLink(s)); });
+    rail.setAttribute('aria-label', 'Rooms');
+    ROOMS.forEach(function (r) { rail.appendChild(roomLink(r)); });
     rail.appendChild(el('span', 'sep'));
     rail.appendChild(el('span', 'rail-h', 'My decks'));
     state.myDecks.forEach(function (n) {
@@ -480,9 +413,9 @@
     add.addEventListener('click', function (e) { e.preventDefault(); newDeck(); });
     rail.appendChild(add);
     // System is gear, not a room: it sits at the rail's foot (Y1, N1).
-    if (roomsOn) rail.appendChild(el('span', 'grow'));
+    rail.appendChild(el('span', 'grow'));
     rail.appendChild(el('span', 'sep'));
-    rail.appendChild(roomsOn ? roomLink(SYSTEM_ROOM) : railLink(SYSTEM));
+    rail.appendChild(roomLink(SYSTEM_ROOM));
     markRail();
     paintNeeds();
   }
@@ -502,18 +435,11 @@
   function paintNeeds() {
     var N = window.StructsNeeds;
     var count = N ? N.count() : 0;
-    var by = N ? N.bySection() : {};
-    if (roomsOn) {
-      var rooms = N && N.byRoom ? N.byRoom() : {};
-      Array.prototype.forEach.call($('cmd-rail').querySelectorAll('a[data-room]'), function (a) {
-        var r = roomByKey(a.getAttribute('data-room'));
-        badge(a, rooms[r.key] || 0, r.said || r.label);
-      });
-    } else {
-      Array.prototype.forEach.call($('cmd-rail').querySelectorAll('a[data-section]'), function (a) {
-        badge(a, by[a.getAttribute('data-section')] || 0, sectionOf(a.getAttribute('data-section')).label);
-      });
-    }
+    var rooms = N && N.byRoom ? N.byRoom() : {};
+    Array.prototype.forEach.call($('cmd-rail').querySelectorAll('a[data-room]'), function (a) {
+      var r = roomByKey(a.getAttribute('data-room'));
+      badge(a, rooms[r.key] || 0, r.said || r.label);
+    });
     var k = $('cmd-k');
     if (!k) return;
     var b = k.querySelector('.badge');
@@ -529,8 +455,7 @@
   function markRail() {
     var room = state.deck ? null : roomOf(state.section).key;
     Array.prototype.forEach.call($('cmd-rail').querySelectorAll('a'), function (a) {
-      var on = state.deck ? a.getAttribute('data-deck') === state.deck
-        : roomsOn ? a.getAttribute('data-room') === room : a.getAttribute('data-section') === state.section;
+      var on = state.deck ? a.getAttribute('data-deck') === state.deck : a.getAttribute('data-room') === room;
       a.classList.toggle('on', on);
       if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
     });
@@ -571,11 +496,10 @@
     });
     bar.appendChild(list);
     // r24 Phase 5: a room that draws no tab row over this tab (N1: Now).
-    var r = roomsOn && sec ? roomOf(sec.key) : null;
+    var r = sec ? roomOf(sec.key) : null;
     bar.classList.toggle('hidden', !!(r && r.bare && homeOf(r).indexOf(sec.key) >= 0 && r.bare.indexOf(current) >= 0));
     bar.appendChild(el('span', 'grow'));
-    // A room with its own tabs is no deck: its ⋯ (Copy to My decks) is a section's.
-    if (DK) DK.tabsTail(bar, rd ? null : sec);   // P6-D
+    if (DK) DK.tabsTail(bar);   // P6-D: a deck's + Tab
     // System holds the one setting this window owns: whether it is the board.
     if (sec && sec.key === 'system') {
       var lab = el('label', 'ckl');
@@ -594,7 +518,7 @@
     }
   }
   function title() {
-    var sec = state.deck ? null : (roomsOn ? roomOf(state.section) : sectionOf(state.section));
+    var sec = state.deck ? null : roomOf(state.section);
     var words = sec ? sec.label : (window.StructsDecks ? window.StructsDecks.title(state.deck) : state.deck);   // P6-D
     $('cmd-title').textContent = 'Command' + NBSP_DOT + words;
     doc.title = 'Command · ' + words;
@@ -602,9 +526,7 @@
 
   // ── The deck frame ──────────────────────────────────────────────────────
   function wantedWs() {
-    if (state.deck) return window.StructsDecks ? window.StructsDecks.wsFor(state.deck) : state.deck;   // P6-D: a deck's tab
-    var sec = sectionOf(state.section);
-    return deckName(sec, tabOf(sec, state.tab));
+    return window.StructsDecks ? window.StructsDecks.wsFor(state.deck) : state.deck;   // P6-D: a deck's tab
   }
   function deckUrl(ws) { return DECK_PAGE + '?view=terminal&host=command&ws=' + encodeURIComponent(ws); }
 
@@ -652,7 +574,8 @@
   var nat = { live: {}, host: {}, drew: {} };
   function natOf(key) { var R = window.CommandNative; return R && R[key] ? R[key] : null; }
   function roomNat(room) { var R = window.CommandRoom; return room && R && R[room.key] ? R[room.key] : null; }
-  /* Who draws the main: a room's native, a section's, or nobody (its deck). */
+  /* Who draws the main: a room's native, a section's, or nobody (a deck of
+   * yours, or a section whose file is missing: `not read`). */
   function drawer() {
     if (state.deck) return null;
     var rd = roomDraw();
@@ -661,9 +584,9 @@
     var n = natOf(state.section);
     if (!n) return null;
     var sec = sectionOf(state.section);
-    // P4-G: a native that owns only some tabs (`owns(tab)`) leaves the rest to their deck.
+    // P4-G: a native that owns only some tabs (`owns(tab)`) draws only those.
     if (n.owns && !n.owns(tabOf(sec, state.tab).key)) return null;
-    var room = roomsOn ? roomOf(state.section) : null;
+    var room = roomOf(state.section);
     return { live: state.section, host: state.section, n: n, label: sec.label, tab: state.tab, room: room && homeOf(room).indexOf(state.section) >= 0 ? room : null };
   }
   function natLive() {
@@ -686,7 +609,7 @@
   // there). Emptied when another room, a deck or a section is drawn.
   var lead = { el: null, room: null };
   function leadFor(room) {
-    if (!room || !room.lead || !roomsOn) {
+    if (!room || !room.lead) {
       if (lead.el) { lead.el.textContent = ''; lead.el.classList.add('hidden'); }
       lead.room = null;
       return null;
@@ -725,12 +648,12 @@
     nat.host[key].classList.remove('hidden');
     host.setAttribute('aria-label', d.label);
     d.n.render(nat.host[key], d.tab, { command: Command, lead: leadFor(d.room), via: state.via });
+    landed = null;   // the route has been drawn
     return true;
   }
-  /* A section that draws itself never turns back into Terminal cards: when
-   * its sources do not answer, it says so (`Orders not read · Retry`) in the
-   * deck's place. A tab the section does not own (`owns(tab)` false) is still
-   * its deck. */
+  /* A section never turns into Terminal cards: when its sources do not
+   * answer, or its file is not loaded, it says so (`Orders not read · Retry`)
+   * in the main's place. */
   var downEl = null;
   function hideDown() { if (downEl) downEl.classList.add('hidden'); }
   function showDown(label, retry) {
@@ -784,12 +707,17 @@
       return;
     }
     if (sitrepNative()) { showSitrep(); return; }
+    if (!state.deck) {
+      // r24 Phase 7: no section is a deck; one with nobody to draw it says so.
+      var down = sectionOf(state.section);
+      showDown(down.label, function () { render(); });
+      return;
+    }
     hideSitrep();
     if (window.StructsDecks && window.StructsDecks.pending(state.deck)) return;   // P6-D: its tabs are still being read
     var ws = wantedWs();
     var host = $('cmd-deckhost');
-    var sec = state.deck ? null : sectionOf(state.section);
-    host.setAttribute('aria-label', sec ? sec.label + ' · ' + tabOf(sec, state.tab).label : ws);
+    host.setAttribute('aria-label', ws);
     if (!deckFrame) {
       deckFrame = el('iframe', 'cmd-deck');
       deckFrame.id = 'cmd-deck';
@@ -1118,16 +1046,11 @@
     }
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     if (!fromFrame && editable(e.target)) return;
-    // G then a letter: a room (G N · G I · G M · G G), or with `?rooms=0` a section.
+    // G then a letter: a room (G N · G I · G M · G G).
     if (state.gPending && Date.now() - state.gPending < 1500) {
       state.gPending = 0;
-      if (roomsOn) {
-        var room = ROOMS.filter(function (r) { return r.letter.toLowerCase() === low; })[0];
-        if (room) Command.goRoom(room.key);
-        return;
-      }
-      var sec = SECTIONS.filter(function (s) { return s.letter && s.letter.toLowerCase() === low; })[0];
-      if (sec) location.hash = '#/' + sec.key;
+      var room = ROOMS.filter(function (r) { return r.letter.toLowerCase() === low; })[0];
+      if (room) Command.goRoom(room.key);
       return;
     }
     if (low === 'g') state.gPending = Date.now();
@@ -1140,14 +1063,12 @@
     ROOMS: ROOMS,
     SYSTEM_ROOM: SYSTEM_ROOM,
     MOVED: MOVED,
-    roomsOn: roomsOn,
     roomOf: function (section) { return roomOf(section).key; },
     /* r24 Phase 5: the room's tab a route opens when the room draws it, else null. */
-    roomTab: function (section, tab) { return roomsOn ? roomTab(roomOf(section), section, tab || null) : null; },
+    roomTab: function (section, tab) { return roomTab(roomOf(section), section, tab || null); },
     KINDS: KINDS,
     kindOf: kindOf,
-    deckName: function (section, tab) { var s = sectionOf(section); return s ? deckName(s, tabOf(s, tab)) : null; },
-    layoutFor: curatedLayout,
+    FRAMED: FRAMED,
     route: route,
     state: state,
     redrawStatus: function () { drawStatus(); },   // P6-D

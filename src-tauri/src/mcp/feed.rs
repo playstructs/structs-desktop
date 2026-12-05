@@ -1270,12 +1270,17 @@ pub fn fold_order_tx(store: &mut Store, order: &str, child: FeedLine, refused: b
     )
 }
 
-/// Add a finished line: stored, persisted, sent to the windows (and copied
-/// to Team Ops' event feed until Phase 7 retires it).
+/// Add a finished line: stored, persisted, sent to the windows. An important
+/// line opens the board window, only when the player opted in
+/// (`board_auto_open`; board_window.rs).
 pub fn push(line: FeedLine) -> FeedLine {
     let line = store().push(line);
     emit(&line);
-    crate::mcp::board_feed::mirror(APP.get(), &line);
+    if line.severity.as_deref().map(Severity::parse) == Some(Severity::Important) {
+        if let Some(app) = APP.get() {
+            crate::mcp::board_window::ensure_board_open(app);
+        }
+    }
     line
 }
 
@@ -1341,7 +1346,7 @@ pub fn start(app: tauri::AppHandle) {
 
 /// A transaction finished (landed or refused) on an interactive path.
 /// `err` = `(translated, raw, code)` when it did not land. Loop contexts
-/// are left to their Order's own reports (the board feed bridge below).
+/// are left to their Order's own reports (`from_source` below).
 pub fn note_tx(context: &str, action: &str, payload: &Value, err: Option<(&str, &str, Option<i64>)>) {
     if cfg!(test) || quiet() {
         return;
@@ -1421,7 +1426,7 @@ const ACT_SOURCES: &[&str] = &[
     "board", "launch", "guild", "founding", "treasury", "provider", "substation", "callsign", "pfp", "policy",
 ];
 
-/// Pure: who speaks for a board-feed source tag. Nothing is dropped: a loop
+/// Pure: who speaks for a source tag. Nothing is dropped: a loop
 /// is its ORDER, a threat assessment is THEM, a part of the machine is
 /// REGISTRY, `agent` is AGENT, and an act's audit is whoever is acting
 /// (YOU from a window, AGENT inside a tool call). An unknown tag is the
@@ -1444,7 +1449,7 @@ pub fn actor_of_source(source: &str) -> (Actor, Option<String>) {
     }
 }
 
-/// Pure: a board-feed entry as a line: its actor (above), its subject (the
+/// Pure: a source's report as a line: its actor (above), its subject (the
 /// place when it has one, else the Order or the part of the machine), its
 /// door, and the severity it was pushed with.
 pub fn source_line(severity: Severity, source: &str, message: &str, target: Option<&str>) -> FeedLine {
@@ -1463,9 +1468,9 @@ pub fn source_line(severity: Severity, source: &str, message: &str, target: Opti
     line
 }
 
-/// A board-feed entry (board_feed.rs's `push` shim, `telemetry::tlog_feed`)
-/// on the attributed feed. Every source becomes a line.
-pub fn from_board_feed(severity: Severity, source: &str, message: &str, target: Option<&str>) -> Option<FeedLine> {
+/// A source's report (`telemetry::tlog_feed`) on the attributed feed. Every
+/// source becomes a line.
+pub fn from_source(severity: Severity, source: &str, message: &str, target: Option<&str>) -> Option<FeedLine> {
     report(source_line(severity, source, message, target))
 }
 
@@ -1475,7 +1480,7 @@ pub fn clean(message: &str) -> String {
     clean_words(message)
 }
 
-/// A board-feed message as line words: its first line, without shouting.
+/// A report's message as line words: its first line, without shouting.
 fn clean_words(message: &str) -> String {
     let first = message.lines().next().unwrap_or("").trim();
     first.trim_start_matches(|c: char| !c.is_alphanumeric()).to_string()
@@ -2385,7 +2390,7 @@ mod tests {
     }
 
     #[test]
-    fn board_feed_words_lose_their_shouting() {
+    fn report_words_lose_their_shouting() {
         assert_eq!(clean_words("🚨 RAID ARMED on 2-1\nmore"), "RAID ARMED on 2-1");
         assert_eq!(clean_words("plain"), "plain");
     }
@@ -2564,7 +2569,7 @@ mod tests {
     }
 
     #[test]
-    fn from_board_feed_drops_no_source() {
+    fn from_source_drops_no_source() {
         // Every tag the app has pushed (and an unknown one) is a line with an actor.
         let tags = [
             "auto_raid", "auto_response", "auto_defend", "auto_harvest", "auto_build", "auto_infuse", "auto_sweep", "replicate",

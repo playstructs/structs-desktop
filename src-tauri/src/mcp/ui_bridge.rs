@@ -234,7 +234,7 @@ async fn deliver(
         if is_prompt {
             // The question is already a Needs-you row (the HUD keycap, the
             // menu bar and ⌘K count it); the window only brings it forward.
-            if !crate::mcp::board_feed::spawn_window(app_handle) {
+            if !crate::mcp::board_window::spawn_window(app_handle) {
                 return Ok(());
             }
             just_spawned = true;

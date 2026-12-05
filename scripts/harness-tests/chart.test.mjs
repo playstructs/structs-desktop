@@ -7,7 +7,7 @@
 import { JSDOM } from 'jsdom';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dirname, resolve } from 'node:path';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const harness = resolve(repo, 'frontend', '_harness.html');
@@ -51,6 +51,11 @@ const S = (list) => JSON.stringify(list);
   check('one request carried every series, on one grid', calls().filter((c) => c.cmd === 'terminal_chart_series').slice(-1)[0].args.series.length === 3);
   check('the legend names every series with its last value and a way off', node.querySelectorAll('.ch-legend-item').length === 3 && node.querySelectorAll('.ch-legend-item .ch-x').length === 3 && /Kg|g\b/.test(node.querySelector('.ch-legend-item .ops-val').textContent));
   check('a pane is captioned by its unit', /ore/.test(node.querySelector('.ch-pane .gs-cap').textContent));
+  const keyCls = [...node.querySelectorAll('.ch-legend-item .ch-key svg.v-sw rect')].map((r) => r.getAttribute('class'));
+  check('each series\' legend mark is the kit\'s swatch, its class fixed by its place', keyCls.join() === 'v-fy,v-fsc,v-fw', keyCls.join());
+  check('…and each pane is drawn in that series\' class, on the kit\'s rects', [...node.querySelectorAll('.ch-pane')].map((p) => [...new Set([...p.querySelectorAll('.gs-area svg > rect[class]')].map((r) => r.getAttribute('class')).filter((c) => c !== 'v-fl2'))].join()).join('|') === 'v-fy|v-fsc|v-fw',
+    [...node.querySelectorAll('.ch-pane')].map((p) => [...new Set([...p.querySelectorAll('.gs-area svg > rect[class]')].map((r) => r.getAttribute('class')))].join()).join('|'));
+  check('…with the readout row under each pane\'s axis', [...node.querySelectorAll('.ch-pane')].every((p) => p.querySelector('.gs-chart > .gs-readout.v-tip')));
   check('the editor offers source, metric, subject and Add', node.querySelector('.ch-editor select') !== null && [...node.querySelectorAll('.ch-editor a')].some((a) => a.textContent === 'Add'));
 
   check('the window is a strip across the top of the card, the current one marked', node.querySelectorAll('.ch-windows .sui-screen-nav-item').length === 5 && node.querySelector('.ch-windows .sui-mod-active').textContent === '24h');
@@ -78,10 +83,13 @@ const S = (list) => JSON.stringify(list);
 
   // Modes reach the renderer.
   T.setParams(card.id, Object.assign({}, T.state.layout.cards.find((c) => c.id === card.id).params, { index: '0', mode: 'bars' }));
-  const bars = await until(() => { const n = d.querySelector('#tm-' + card.id); return n && n.querySelector('.gs-chart svg rect') ? n : null; });
+  // A bar is a kit rect in its series' class whose foot is the baseline.
+  const floorBars = (n) => [...n.querySelectorAll('.gs-chart .gs-area svg')].flatMap((s) => { const h = +s.getAttribute('viewBox').split(' ')[3];
+    return [...s.querySelectorAll('rect[class^="v-f"]:not(.v-fl2)')].filter((r) => +r.getAttribute('height') > 1 && +r.getAttribute('y') + +r.getAttribute('height') === h - 1); });
+  const bars = await until(() => { const n = d.querySelector('#tm-' + card.id); return n && floorBars(n).length >= 10 ? n : null; });
   check('bars mode draws rects anchored to the floor', !!bars);
   T.setParams(card.id, Object.assign({}, T.state.layout.cards.find((c) => c.id === card.id).params, { mode: 'area' }));
-  const area = await until(() => { const n = d.querySelector('#tm-' + card.id); return n && n.querySelectorAll('.gs-chart svg path[fill-opacity]').length ? n : null; });
+  const area = await until(() => { const n = d.querySelector('#tm-' + card.id); return n && n.querySelectorAll('.gs-chart svg rect[data-fill="area"]').length ? n : null; });
   check('area mode fills under the line', !!area);
   T.remove(card.id);
 }
@@ -90,7 +98,7 @@ const S = (list) => JSON.stringify(list);
 {
   console.log('\n— zoom to data');
   const card = T.add('chart', { series: S([{ source: 'stat', metric: 'ore', subject: 'sparse' }]), window: '604800' }, 2);
-  const node = await until(() => { const n = d.querySelector('#tm-' + card.id); return n && n.querySelector('.gs-chart svg path') ? n : null; });
+  const node = await until(() => { const n = d.querySelector('#tm-' + card.id); return n && n.querySelector('.gs-chart .gs-area svg rect.v-fy') ? n : null; });
   const asks = calls().filter((c) => c.cmd === 'terminal_chart_series' && c.args.series[0].subject === 'sparse').map((c) => c.args.windowS);
   check('an hour of samples on a seven-day grid is re-asked for on a window that fits, and drawn', !!node && asks.length === 2 && asks[0] === 604800 && asks[1] >= 3600 && asks[1] <= 4200, JSON.stringify(asks));
   check('the pane says since when; the strip still says what was chosen', /since \d\d:\d\d/.test(node.querySelector('.ch-pane .gs-cap').textContent) && node.querySelector('.ch-windows .sui-mod-active').textContent === '7d');
@@ -159,9 +167,11 @@ const S = (list) => JSON.stringify(list);
   check('Watch writes a rule on the series\' latest value into the Alerts card', alerts && /series\.market\.best < 2/.test(alerts.params.rules), alerts && alerts.params.rules);
   // The threshold comes back to the chart as a dashed line on that pane.
   T.setParams(card.id, Object.assign({}, T.state.layout.cards.find((c) => c.id === card.id).params));
-  const ref = await until(() => { const n = d.querySelector('#tm-' + card.id); return n && n.querySelector('.gs-ref') ? n : null; });
+  const ref = await until(() => { const n = d.querySelector('#tm-' + card.id); return n && n.querySelector('.gs-chart svg rect[data-ref]') ? n : null; });
   check('a watched series draws its threshold as a dashed reference line, captioned on the pane', !!ref && /watch 2\.00/.test(ref.querySelector('.ch-refs').textContent), ref && ref.querySelector('.ch-refs') && ref.querySelector('.ch-refs').textContent);
-  check('the reference line is part of the band: the axis reaches it', !!ref && Number(ref.querySelector('.gs-ref').getAttribute('y1')) > 0);
+  const refRect = ref && ref.querySelector('.gs-chart svg rect[data-ref]');
+  check('the reference line is part of the band: the axis reaches it', !!refRect && Number(refRect.getAttribute('y')) > 0 && Number(refRect.getAttribute('y')) < +refRect.ownerSVGElement.getAttribute('viewBox').split(' ')[3] - 1);
+  check('…dashed, in its series\' colour: a kit pattern of that class', !!refRect && /^url\(#/.test(refRect.getAttribute('fill')) && !!d.querySelector(refRect.getAttribute('fill').slice(4, -1) + ' rect[class^="v-f"]'));
   check('the refs helper finds the rule for exactly that series', T._chartRefsFor([{ source: 'market', metric: 'best' }]).length === 1 && T._chartRefsFor([{ source: 'market', metric: 'offers' }]).length === 0);
   const reading = T.readingFor('series.market.best');
   const v = reading ? await reading() : null;
@@ -220,6 +230,18 @@ const S = (list) => JSON.stringify(list);
   console.log('\n— migration');
   const parsed = T.parseShared('terminal:' + Buffer.from(JSON.stringify({ name: 'old', cards: [{ id: 'series-1', type: 'series', params: { id: '2-29604', metric: 'load', window: '21600' }, w: 2 }] })).toString('base64'));
   check('a shared workspace naming the old series card is still understood', parsed && parsed.cards.length === 1);
+}
+
+
+// ── the chart is the kit's, in source too ──────────────────────────────────
+// r24 Phase 7: the card names its series' colours by kit fill class and draws
+// through Game Stats' chart, which draws through PixelKit. No hand-built svg.
+{
+  console.log('\n— source');
+  const src = readFileSync(resolve(repo, 'frontend', 'board-terminal-chart.js'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+  check('board-terminal-chart.js builds no svg by hand (no createElementNS, path, polyline)', !/createElementNS|['"]path['"]|polyline|<path|<svg|stroke-width|fill-opacity/.test(src));
+  check('…names its colours by kit class, never a CSS colour or token', /SERIES_CLS = \['v-fy'/.test(src) && !/var\(--/.test(src) && !/style\.background/.test(src));
+  check('…and its legend mark is PixelKit\'s swatch', /PixelKit/.test(src) && /\.swatch\(/.test(src));
 }
 
 console.log(failures ? `\n${failures} failing check(s)` : '\nall checks passed');

@@ -16,7 +16,6 @@
 //
 // The room is command.js's ROOMS entry `industry` (its tabs, its old Power tab
 // keys, the lead above the tabs); this file draws it as `CommandRoom.industry`.
-// With `?rooms=0` Command never asks it: Power keeps its own section.
 //
 // Player text (names, guild names) is set as text, never as markup.
 (function (root) {

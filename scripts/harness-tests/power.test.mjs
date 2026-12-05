@@ -369,28 +369,23 @@ dom.window.close();
 // ══════════════════════════════════════════════════════════════════════════
 // B8:2, B8:5, B8:5r — the Power section: Market Rent | Sell, the Feed Ticket in main
 // ══════════════════════════════════════════════════════════════════════════
-// r24 5I: with rooms on, Power's section is the Industry room (industry.test.mjs);
-// the section's own tabs are tested on the old rail (`?rooms=0`, owner question 11).
+// r24 5I: Power's section is the Industry room (industry.test.mjs covers its
+// Flow); power.js draws its Market and Power tabs, tested here (r24 Phase 7
+// retired the old rail these once ran on).
 console.log('— Power section (B8:2, B8:3, B8:5)');
-dom = await load('?fixture=power&rooms=0#/power');
+dom = await load('?fixture=power#/power/market');
 w = dom.window; d = w.document;
 const host = () => d.getElementById('cmd-native-power');
+// Your Power card (power.js): the panel with the meter and the kv rows.
+const powerCard = () => host() && [...host().querySelectorAll('section.pnl')].find((x) => x.querySelector('.meter') && x.querySelector('dl.kv'));
 await until(() => host() && host().querySelector('[data-card="market"] [data-offer]'), 20000);
 const tabWords = () => [...d.querySelectorAll('#cmd-tabs [role="tab"]')].map((t) => words(t)).join(' | ');
-check('Command draws Power itself: tabs Flow · Substations · Market · Agreements · Infusions', tabWords() === 'Flow | Substations | Market | Agreements | Infusions' && !d.getElementById('cmd-deck'), tabWords());
-await until(() => host().querySelector('[data-card="flow"] .v-flowbox') && /no record yet/.test(words(host().querySelector('[data-card="flow"]'))), 5000);
-check('r24 5I: the Flow tab is the kit flow card, not the list of sources; with no viz_flow it says `no record yet` (never a 0 band)',
-  !!host().querySelector('[data-card="flow"] .v-flowbox') && !host().querySelector('[data-card="flow"] svg.v-svg rect') && !/sources → you/.test(words(host())) && /no record yet/.test(words(host().querySelector('[data-card="flow"]'))),
-  words(host().querySelector('[data-card="flow"]')).slice(0, 160));
+check('Industry draws Power\'s tabs: Flow · Harvest · Alpha · Power · Market · Workforce', tabWords() === 'Flow | Harvest | Alpha | Power | Market | Workforce' && !d.getElementById('cmd-deck'), tabWords());
 const mk = () => host().querySelector('[data-card="market"]');
 check('Market `1.0 kW for 600 blocks · ~53 min` in Rent mode: Ridgeline · 10-4 `1 α/kW·block · 600 α` Rent ▸ · Vantage · 10-11 `2 α/kW·block · 1,200 α` Rent ▸',
   words(mk().querySelector('h2')) === 'Market · 1.0 kW for 600 blocks · ~53 min'
     && [...mk().querySelectorAll('[data-offer]')].map(readRow).join(' / ') === 'Ridgeline · 10-4 | 1 α/kW·block · 600 α | Rent ▸ / Vantage · 10-11 | 2 α/kW·block · 1,200 α | Rent ▸', [...mk().querySelectorAll('[data-offer]')].map(readRow).join(' / '));
 check('Rent ▸ named `Rent from Ridgeline 10-4`; Market\'s Rent · Sell is a radio group', mk().querySelector('[data-offer="10-4"] button').getAttribute('aria-label') === 'Rent from Ridgeline 10-4' && mk().querySelector('[role="radiogroup"][aria-label="Market"]'));
-const pc = host().querySelector('.grid3 > section');
-check('the Power card: `16.9 of 18.4 kW`, draw 92%, `1.5 kW free`, Capacity 18.4 kW · Allocated out 2 kW (the grid load, not an offer)',
-  words(pc.querySelector('.rowx')) === '16.9 of 18.4 kW' && [...pc.querySelectorAll('.meter .lab span')].map(words).join('|') === 'draw|92%' && words(pc.querySelector('.pill.warn')) === '1.5 kW free'
-    && [...pc.querySelectorAll('dl.kv > *')].map(words).join('|') === 'Capacity|18.4 kW|Allocated out|2 kW', [...pc.querySelectorAll('dl.kv > *')].map(words).join('|'));
 mk().querySelector('[data-offer="10-4"] button').click();
 await until(() => host().querySelector('.pw-tk section[data-ticket="rent"] [data-plan]'), 5000);
 tk = host().querySelector('.pw-tk section[data-ticket="rent"]');
@@ -411,9 +406,13 @@ await tick();
 check('Sell mode: your row first `Vesk · 1-195 · your offer · none` with plain `Sell ▸`, then plain rate rows (no Rent ▸)',
   readRow(mk().querySelector('[data-offer="mine"]')) === 'Vesk · 1-195 | your offer · none | Sell ▸' && !mk().querySelector('[data-offer="10-4"] button') && readRow(mk().querySelector('[data-offer="10-4"]')) === 'Ridgeline · 10-4 | 1 α/kW·block',
   readRow(mk().querySelector('[data-offer="mine"]')));
-// Substations → Feed ▸ → the Feed Ticket in main (B8:5)
+// Substations → Feed ▸ → the Feed Ticket in main (B8:5); the old route lands on Industry › Power.
 w.location.hash = '#/power/substations';
-await until(() => host().querySelector('[data-substation="4-7"] [data-act="feed"]'), 5000);
+await until(() => host().querySelector('[data-substation="4-7"] [data-act="feed"]') && powerCard(), 8000);
+const pc = powerCard();
+check('the Power card: `16.9 of 18.4 kW`, draw 92%, `1.5 kW free`, Capacity 18.4 kW · Allocated out 2 kW (the grid load, not an offer)',
+  words(pc.querySelector('.rowx')) === '16.9 of 18.4 kW' && [...pc.querySelectorAll('.meter .lab span')].map(words).join('|') === 'draw|92%' && words(pc.querySelector('.pill.warn')) === '1.5 kW free'
+    && [...pc.querySelectorAll('dl.kv > *')].map(words).join('|') === 'Capacity|18.4 kW|Allocated out|2 kW', [...pc.querySelectorAll('dl.kv > *')].map(words).join('|'));
 check('Substations: North Ring · 4-7 with its reason and `Feed ▸` (named, opens Ticket)',
   readRow(host().querySelector('[data-substation="4-7"]')) === 'North Ring · 4-7 | share 1.5 kW · Fenwick, Orrin + 4 replicants dark · pinged 06:46 | Feed ▸' && host().querySelector('[data-substation="4-7"] [data-act="feed"]').getAttribute('aria-label') === 'Feed North Ring · 4-7, opens Ticket',
   readRow(host().querySelector('[data-substation="4-7"]')));
@@ -497,18 +496,18 @@ dom.window.close();
 
 // An energy card without `load_mw`: no Allocated out row (never a made-up 0).
 console.log('— no load_mw');
-dom = await load('?fixture=power&noload=1&rooms=0#/power');
+dom = await load('?fixture=power&noload=1#/power/power');
 w = dom.window; d = w.document;
-await until(() => host() && host().querySelector('.grid3 > section dl.kv'), 20000);
+await until(() => powerCard(), 20000);
 {
-  const kv = [...host().querySelector('.grid3 > section').querySelectorAll('dl.kv > *')].map(words).join('|');
+  const kv = [...powerCard().querySelectorAll('dl.kv > *')].map(words).join('|');
   check('no load_mw: the Power card draws Capacity alone, no Allocated out row', kv === 'Capacity|18.4 kW', kv);
 }
 dom.window.close();
 
 // Escaping: a hostile provider name and guild name reach the page as text.
 console.log('— escaping');
-dom = await load('?fixture=power&rooms=0#/power/market');
+dom = await load('?fixture=power#/power/market');
 w = dom.window; d = w.document;
 await until(() => w.__HARNESS_FIXTURES__ && w.__HARNESS_POWER__, 10000);
 const base = w.__HARNESS_FIXTURES__.terminal_energy;

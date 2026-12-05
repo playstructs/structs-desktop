@@ -289,7 +289,6 @@ const BUDGET = {
   'simraid.js':         [0, 0],   // P5-S
   'war.js':             [0, 0],   // P5-W
   'system.js':          [0, 0],   // P6-S
-  'ledger.js':          [0, 0],   // P6-S
   'simulator-raid.js':  [0, 0],   // P5-W
   // r24 Phase 3 · the kit (V1, boards/V1Viz.dc.html). The JS draws rects in chart
   // px and names fill classes only: no colour, no px of its own.

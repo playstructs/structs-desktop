@@ -92,10 +92,7 @@
 
 /* ── countdown, sparkline ─────────────────────────────────────────────── */
 .sc-count { font-variant-numeric: tabular-nums; }
-.sc-spark { width: 96px; height: 24px; display: block; color: var(--accent-primary); }
-.sc-spark.sc-tone-warning { color: var(--text-warning); }
-.sc-spark.sc-tone-enemy { color: var(--accent-destructive); }
-.sc-spark.sc-tone-hint { color: var(--text-hint); }
+.sc-spark { width: 96px; height: 24px; display: block; }
 
 /* ── versus: attacker over defender, each behind the game's glyph ────── */
 .sc-versus { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--spacing-sm) var(--spacing-md); align-items: center; width: 100%; }

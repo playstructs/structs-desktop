@@ -214,9 +214,9 @@ pub fn ingest(app: &tauri::AppHandle, event: GameEvent) {
     // Kills and losses for the Replication card's K/D, from the same volley
     // frames the achievements fold reads — counted live, never re-walked.
     crate::mcp::rates::on_grass(&event);
-    // Live-relay to the Team Ops GRASS page when it exists (mirror of the
-    // board_feed pattern). Board closing mid-emit is a benign race — the
-    // event is already in the ring for the next back-fill.
+    // Live-relay to the board windows' GRASS views when they exist. A board
+    // closing mid-emit is a benign race: the event is already in the ring
+    // for the next back-fill.
     crate::mcp::web_board::emit_board(app, "grass-event", &event);
 }
 

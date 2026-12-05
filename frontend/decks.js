@@ -3,8 +3,8 @@
 //
 // A Deck is a Terminal workspace with a title and tabs (terminal.rs Layout
 // `title`, `tabs`, each card's `tab`). Command shows My decks under the
-// sections; a section copies into a deck (Copy to My decks ▸); five starter
-// decks replace the Terminal's five presets. Share posts a short code
+// rooms; five starter decks replace the Terminal's five presets. (A room is
+// no deck, so nothing copies one: r24 Phase 7 retired Copy to My decks.) Share posts a short code
 // (`DECK 7Q4M-K2XA-9TBE`) to a room or Direct to one player (matrix/decks.rs);
 // ▲ Revoke code takes it back. A code shared with the sharer's own seat reads
 // that player, read only; with Can hold its one right is Hold ▾ on their
@@ -18,9 +18,9 @@
 //   StructsDecks.start(Command)     boot: R4 migration, deck metas, events
 //   StructsDecks.route(cmd, args, invoke) → Promise | null   a deck tab's layout
 //   StructsDecks.title(name) · tabsOf(name) · wsFor(name) · isVirtual(ws)
-//   StructsDecks.newDeck() · copySection(key) · share(name) · openCode(code, how)
+//   StructsDecks.newDeck() · share(name) · openCode(code, how)
 //   StructsDecks.paint(state)       the deck head, seat cards, Ticket host
-//   StructsDecks.tabsTail(bar, sec) · strip(host, state) → bool · esc() → bool
+//   StructsDecks.tabsTail(bar) · strip(host, state) → bool · esc() → bool
 //   StructsDecks.deckWindow()       command.html?view=deck&deck=<name>
 //   StructsDecks.paletteRows(line, again) → rows for ⌘K (board.html)
 //
@@ -367,26 +367,14 @@
       });
     });
   }
-  /* Command's tab strip, past its tabs: `+ Tab` on a deck, the section's ⋯ on a section. */
-  function tabsTail(bar, sec) {
+  /* Command's tab strip, past its tabs: `+ Tab` on a deck. */
+  function tabsTail(bar) {
     var s = st();
-    if (s.deck && !isCode(s.deck) && !(D.meta[s.deck] || {}).seat) {
-      var plus = btn('lb', '+ Tab');
-      plus.setAttribute('data-act', 'deck-tab-add');
-      plus.addEventListener('click', function () { addTab(s.deck); });
-      bar.insertBefore(plus, bar.querySelector('.grow'));
-      return;
-    }
-    if (!sec || sec.key === 'system') return;
-    var pk = el('span', 'dk-pk');
-    var more = pk.appendChild(btn('lb', '⋯'));
-    more.setAttribute('aria-haspopup', 'menu');
-    more.setAttribute('aria-label', sec.label + ' section, more');
-    more.setAttribute('data-act', 'section-more');
-    more.addEventListener('click', function () {
-      openMenu(pk, more, [{ label: 'Copy to My decks ▸', act: 'copy', run: function () { copySection(sec.key); } }]);
-    });
-    bar.appendChild(pk);
+    if (!s.deck || isCode(s.deck) || (D.meta[s.deck] || {}).seat) return;
+    var plus = btn('lb', '+ Tab');
+    plus.setAttribute('data-act', 'deck-tab-add');
+    plus.addEventListener('click', function () { addTab(s.deck); });
+    bar.insertBefore(plus, bar.querySelector('.grow'));
   }
 
   // ── A menu under a control (role=menu; ↑↓, Esc back to the control) ──────
@@ -503,7 +491,6 @@
     if (!V || !V.VERBS) return;
     var add = function (k, v) { if (!V.VERBS[k]) { v.key = k; V.VERBS[k] = v; } };
     add('deck_new', { label: 'New deck', group: 'act', writes: 'local', inverse: { label: 'Undo' } });
-    add('deck_copy', { label: 'Copy', group: 'act', writes: 'local', inverse: { label: 'Undo' } });
     add('deck_add_card', { label: 'Add', group: 'act', writes: 'local', inverse: { label: 'Undo' } });
     add('deck_share', { label: 'Share', group: 'talk', writes: 'post', inverse: null });
     // A post that carries a right: only ▲ Revoke code returns it (DESIGN §5c ⌘↵).
@@ -606,15 +593,6 @@
           return { value: s.key, label: s.title, describe: s.names.join(', ') };
         }));
         radios(box, 'Start from', opts, F.from, function (v) { F.from = v; t.update(); });
-        var row = box.appendChild(el('span', 'rowx dk-pk'));
-        var cs = row.appendChild(btn('lb', 'Copy a section ▸'));
-        cs.setAttribute('aria-haspopup', 'menu');
-        cs.setAttribute('aria-label', 'Copy a section, menu');
-        cs.setAttribute('data-act', 'deck-copy-section');
-        cs.addEventListener('click', function () {
-          var secs = D.cmd ? D.cmd.SECTIONS : [];
-          openMenu(row, cs, secs.map(function (s) { return { label: s.label, act: 'copy-' + s.key, run: function () { copySection(s.key); } }; }));
-        });
       },
       preview: function () {
         var s = starter(F.from);
@@ -633,53 +611,6 @@
         });
       },
       as: who,
-    });
-  }
-
-  // ── Copy to My decks ▸ (B13:3) ───────────────────────────────────────────
-  function copySection(key) {
-    var secs = D.cmd ? D.cmd.SECTIONS.concat([D.cmd.SYSTEM]) : [];
-    var sec = secs.filter(function (s) { return s.key === key; })[0];
-    if (!sec) return Promise.resolve(null);
-    var F = { name: sec.label + ' (copy)', on: {} };
-    sec.tabs.forEach(function (t) { F.on[t.key] = true; });
-    var total = sec.tabs.reduce(function (n, t) { return n + t.cards.length; }, 0);
-    return ticket({
-      act: 'deck_copy',
-      title: 'Copy ' + sec.label + ' into My decks',
-      fields: function (box, t) {
-        textField(box, 'Name', F.name, function (v) { F.name = v; t.update(); }).id = 'dk-copy-name';
-        var x = field(box, 'Tabs');
-        var g = x.f.appendChild(el('div', 'col'));
-        g.setAttribute('role', 'group');
-        g.setAttribute('aria-labelledby', x.l.id);
-        sec.tabs.forEach(function (tb) {
-          checkbox(g, tb.label + SEP + tb.cards.length, true, function (v) { F.on[tb.key] = v; t.update(); }).ck.setAttribute('data-tab', tb.key);
-        });
-      },
-      preview: function () {
-        var n = sec.tabs.filter(function (tb) { return F.on[tb.key]; }).length;
-        return { effect: [{ label: 'Section', value: sec.label + SEP + plural(sec.tabs.length, 'tab') + SEP + plural(total, 'card') }],
-          plan: ['Copy → ' + (str(F.name).trim() || sec.label + ' (copy)') + SEP + plural(n, 'tab')], na: n === 0 };
-      },
-      focus: '#dk-copy-name',
-      apply: function () {
-        var t = str(F.name).trim() || sec.label + ' (copy)';
-        var tabs = sec.tabs.filter(function (tb) { return F.on[tb.key]; });
-        var cards = [], seen = {};
-        tabs.forEach(function (tb) {
-          tb.cards.forEach(function (c) {
-            var n = (seen[c[0]] = (seen[c[0]] || 0) + 1);
-            cards.push({ id: c[0] + '-' + n, type: c[0], params: JSON.parse(JSON.stringify(c[1] || {})), w: c[2] || 1, tab: tb.key });
-          });
-        });
-        var name = freshName(t);
-        var layout = { version: 0, title: t, tabs: tabs.map(function (tb) { return { key: tb.key, label: tb.label }; }), cards: cards, from: { section: sec.key } };
-        return saveDeck(name, layout).then(function () {
-          go(name);
-          return added(name, [t + ' added to My decks' + SEP + plural(tabs.length, 'tab')]);
-        });
-      },
     });
   }
 
@@ -1199,7 +1130,6 @@
     pending: pending,
     readMeta: readMeta,
     newDeck: newDeck,
-    copySection: copySection,
     addCard: addCard,
     share: share,
     revoke: revoke,

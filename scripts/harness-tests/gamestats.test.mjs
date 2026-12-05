@@ -86,10 +86,10 @@ async function until(fn, ms = 5000) {
   check('…and no captions', !/Members|Capacity|Planets/.test(guilds.children[0].textContent),
     guilds.children[0].textContent.slice(0, 80));
   check('a guild without a mark gets the glyph', !!guilds.children[1].querySelector('.gc-emblem .icon-guild'));
-  check('sparklines render', body.querySelectorAll('#gs-trends svg path').length >= 5);
+  check('sparklines render', [...body.querySelectorAll('#gs-trends .gs-area svg')].filter((s) => s.querySelector('rect.v-fy, rect.v-fsc, rect.v-fw, rect.v-ft')).length >= 5);
   check('7-day history sparklines render from the aggregate endpoint',
     /stored ore — 7 days/.test(body.textContent) && /structs draw — 7 days/.test(body.textContent)
-    && body.querySelectorAll('#gs-trends svg').length >= 7);
+    && body.querySelectorAll('#gs-trends .gs-area svg').length >= 7);
   check('history skips leading nulls (absence is not zero)',
     (() => { const vals = []; /* first 4 buckets are null in the fixture; the ore line's min must be ~8812, not 0 */
       const t = [...body.querySelectorAll('#gs-trends .ops-val')].map((n) => n.textContent);
@@ -117,7 +117,7 @@ async function until(fn, ms = 5000) {
   check('a portrait per player, from the on-chain attrs', people && people[0].querySelector('.pc-pfp') !== null);
   check('the counts are one quiet line under the people',
     live && /1,180 active today/.test(live.querySelector('#gs-live-counts')?.textContent) && /3,273 known/.test(live.querySelector('#gs-live-counts')?.textContent));
-  check('the week of liveness is one series on one axis (the day is a tile)', live && live.querySelectorAll('svg path').length === 1 && live.querySelectorAll('.gs-legend-item').length === 0);
+  check('the week of liveness is one series on one axis (the day is a tile)', live && live.querySelectorAll('.gs-chart').length === 1 && live.querySelectorAll('.gs-area svg.v-svg rect.v-fy').length > 0 && live.querySelectorAll('.gs-legend-item').length === 0);
   const trends = body.querySelector('#gs-trends');
   const captions = [...trends.querySelectorAll('.gs-cap .fstat-l')].map((n) => n.textContent);
   check('transactions are the chain\'s own and ours, separately', captions.includes('chain transactions / block') && captions.includes('our transactions / block'));
@@ -133,15 +133,28 @@ async function until(fn, ms = 5000) {
   const raidsChart = [...trends.querySelectorAll('.gs-line')].find((l) => /live raids/.test(l.querySelector('.gs-cap')?.textContent))?.querySelector('.gs-chart');
   check('a 0/1 count series is drawn on a band of at least 0..2', raidsChart?.querySelector('.gs-axis-top')?.textContent === '2', raidsChart?.querySelector('.gs-axis-top')?.textContent);
   check('the last reading sits at the height the line ends, not the corner', /px$/.test(firstChart.querySelector('.gs-axis-last').style.top));
-  check('the hero chart is taller than a trend chart', parseInt(live.querySelector('svg').style.height) > parseInt(firstChart.querySelector('svg').style.height));
+  check('the hero chart is taller than a trend chart', +live.querySelector('.gs-area svg').getAttribute('height') > +firstChart.querySelector('.gs-area svg').getAttribute('height'));
+  /* The pixel chart kit (r24 V1): filled rects on the 2 px grid, every
+   * colour a fill class, nothing smooth, nothing translucent, text in DOM. */
+  const kitSvgs = [...body.querySelectorAll('.gs-chart svg')];
+  const kitMarks = kitSvgs.flatMap((s) => [...s.querySelectorAll('*')]).filter((n) => !['svg', 'defs', 'pattern', 'rect'].includes(n.tagName.toLowerCase()));
+  check('every Game Stats chart is the kit\'s: <rect>s only (no path, line, polyline, text)', kitSvgs.length > 10 && kitMarks.length === 0, [...new Set(kitMarks.map((n) => n.tagName))].join());
+  check('…a chart pixel is 2 CSS px, crisp edges', kitSvgs.every((s) => { const vb = s.getAttribute('viewBox').split(' ').map(Number); return +s.getAttribute('width') === vb[2] * 2 && +s.getAttribute('height') === vb[3] * 2 && s.getAttribute('shape-rendering') === 'crispEdges'; }));
+  check('…colours are kit fill classes, never an inline colour or opacity', kitSvgs.every((s) => [...s.querySelectorAll('rect')].every((r) => (r.getAttribute('class') || '').startsWith('v-f') || /^url\(#/.test(r.getAttribute('fill') || ''))) && !body.querySelector('.gs-chart [style*="background"], .gs-chart [fill-opacity], .gs-chart [opacity]'));
+  check('…and the kit\'s tokens reach this page (each chart carries the SUI bridge)', [...body.querySelectorAll('.gs-chart')].every((c) => c.classList.contains('v-sui')));
   check('the newcomer count names its span', /new last 24h|new last \d+(\.\d+)?[smhd]/.test(live.querySelector('#gs-live-counts')?.textContent));
   check('ore and raids stack beside the engine', body.querySelector('#gs-ore').parentElement === body.querySelector('#gs-raids').parentElement && body.querySelector('#gs-ore').parentElement !== body.querySelector('#gs-engine').parentElement);
-  // Hover layer: the crosshair finds the X and one tooltip lists every series.
+  // The readout row under the axis: the cursor finds the X and one row lists
+  // every series; with no cursor it reads now.
   const plot = firstChart.querySelector('.gs-plot');
+  const ro = firstChart.querySelector('.gs-readout');
+  const cursorOn = () => ro.hasAttribute('data-cursor') && !!firstChart.querySelector('svg rect[data-cursor]');
+  check('the readout row sits under the axis, never over the plot', !!ro && ro.classList.contains('v-tip') && ro.previousElementSibling === plot && !plot.querySelector('.gs-readout, .gs-tip') && ro.getAttribute('role') === 'status');
+  check('…and at rest it reads now: the last bin, every series', ro.getAttribute('data-at') === String(w.Board._gamestats.state.snap.series.length - 1) && !!ro.querySelector('.ops-val') && !cursorOn());
   plot.dispatchEvent(new w.Event('pointermove', { bubbles: true }));
-  check('hover shows a tooltip with a value', !plot.querySelector('.gs-tip').hidden && !!plot.querySelector('.gs-tip .ops-val'));
+  check('hover puts the cursor on the plot and its values in the readout', cursorOn() && !!ro.querySelector('.ops-val'));
   plot.dispatchEvent(new w.Event('pointerleave'));
-  check('…that hides on leave', plot.querySelector('.gs-tip').hidden);
+  check('…which goes back to now on leave', !cursorOn() && ro.getAttribute('data-at') === String(w.Board._gamestats.state.snap.series.length - 1));
 
   /* …and hides itself even when `pointerleave` NEVER ARRIVES.
    *
@@ -152,41 +165,45 @@ async function until(fn, ms = 5000) {
    */
   w.Board._gamestats.tipIdleMs = 40;
   plot.dispatchEvent(new w.Event('pointermove', { bubbles: true }));
-  check('a readout is up while the pointer is moving', !plot.querySelector('.gs-tip').hidden);
+  check('a readout is up while the pointer is moving', cursorOn());
   await new Promise((r) => setTimeout(r, 120));
   check('…and expires on its own when the pointer goes away without a leave event',
-    plot.querySelector('.gs-tip').hidden);
+    !cursorOn());
 
   // Movement keeps it alive: a hand still on the mouse must not lose it.
   plot.dispatchEvent(new w.Event('pointermove', { bubbles: true }));
   await new Promise((r) => setTimeout(r, 25));
   plot.dispatchEvent(new w.Event('pointermove', { bubbles: true }));
   await new Promise((r) => setTimeout(r, 25));
-  check('…while continued movement keeps it up', !plot.querySelector('.gs-tip').hidden);
+  check('…while continued movement keeps it up', cursorOn());
 
   /* Keyboard focus arms nothing. A readout that vanished while you were still
    * tabbed into the chart would be a different bug. */
   plot.dispatchEvent(new w.Event('pointerleave'));
   plot.dispatchEvent(new w.Event('focus'));
-  check('keyboard focus shows a readout', !plot.querySelector('.gs-tip').hidden);
+  check('keyboard focus shows a readout', cursorOn());
   await new Promise((r) => setTimeout(r, 120));
-  check('…and it stays while the chart is still focused', !plot.querySelector('.gs-tip').hidden);
+  check('…and it stays while the chart is still focused', cursorOn());
+  const atFocus = ro.getAttribute('data-at');
+  plot.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+  check('…← moves the cursor one bin (the kit\'s key map)', Number(ro.getAttribute('data-at')) === Number(atFocus) - 1 && cursorOn());
   plot.dispatchEvent(new w.Event('blur'));
-  check('…until blur', plot.querySelector('.gs-tip').hidden);
+  check('…until blur', !cursorOn());
   w.Board._gamestats.tipIdleMs = 2500;
   check('the engine card shows the five battery levels as columns', body.querySelectorAll('#gs-engine .gs-col').length === 6);
+  check('…each column a kit bar, its height its share of the largest', [...body.querySelectorAll('#gs-engine .gs-col svg.v-svg')].map((s) => +s.getAttribute('viewBox').split(' ')[3]).join() === '1,3,7,11,20,13');
   check('the ore card has a meter of planets with ore', /planets with ore left/.test(body.querySelector('#gs-ore').textContent) && !!body.querySelector('#gs-ore .gs-meter-fill'));
   check('the raid card shows the funnel and its top gate', /484 → 53/.test(body.querySelector('#gs-raids').textContent) && /ore/.test(body.querySelector('#gs-raids').textContent));
 
   // Synthetic block tick: height updates, no new invoke, series grows.
   const before = w.__HARNESS_CALLS__.length;
-  const svgBefore = body.querySelector('#gs-trends svg path').getAttribute('d');
+  const svgBefore = body.querySelector('#gs-trends .gs-area svg').innerHTML;
   w.__HARNESS_EMIT__('game-stats-update', { tier: 'block', height: 4300001,
     point: { height: 4300001, events: 99, combat: 1, tx: 2, raids: 1, structs: 6041, fuel: 1 } });
   const blockTile = body.querySelector('#gs-universe .fstat .fstat-v');
   check('block tick bumps header height', blockTile.textContent === '4,300,001', blockTile.textContent);
   check('block tick causes no invoke', w.__HARNESS_CALLS__.length === before);
-  check('block tick extends the sparkline', body.querySelector('#gs-trends svg path').getAttribute('d') !== svgBefore);
+  check('block tick extends the sparkline', body.querySelector('#gs-trends .gs-area svg').innerHTML !== svgBefore);
 
   // Raw grass fallback path.
   w.__HARNESS_EMIT__('grass-event', { category: 'block', subject: 'consensus', detail: { height: 4300002 } });
@@ -363,38 +380,60 @@ async function until(fn, ms = 5000) {
     JSON.stringify(G.seriesValues('z')) === '[0,null,5]',
     JSON.stringify(G.seriesValues('z')));
 
-  const path = (vals) => {
-    const p = G.sparkline(vals).querySelector('path');
-    return p ? p.getAttribute('d') : '';
+  // The kit draws a series as runs of 1-pixel rects in its class; a bin no
+  // series has a reading for is a `no frames` dither, never a line at zero.
+  const geo = (vals) => {
+    const c = G.sparkline(vals);
+    const svg = c.querySelector('.gs-area svg');
+    const runs = svg ? [...svg.querySelectorAll('rect.v-fy')].filter((r) => r.getAttribute('height') === '1') : [];
+    const gaps = svg ? [...svg.querySelectorAll('rect[data-gap]')] : [];
+    const bad = svg ? [...svg.querySelectorAll('rect')].some((r) => ['x', 'y', 'width', 'height'].some((k) => !/^-?\d+(\.\d+)?$/.test(r.getAttribute(k) || ''))) : false;
+    return { c, svg, runs, gaps, bad, w: svg ? +svg.getAttribute('viewBox').split(' ')[2] : 0, h: svg ? +svg.getAttribute('viewBox').split(' ')[3] : 0 };
   };
 
   // The failure that renders as an empty chart with no error: one non-finite
-  // value anywhere in `d` invalidates the whole attribute.
-  const withGap = path([5, 6, null, 8, 9]);
-  check('a gap never puts NaN in the path', !/NaN/.test(withGap), withGap);
-  check('...and breaks the line rather than drawing through it',
-    (withGap.match(/M/g) || []).length === 2, withGap);
+  // value anywhere invalidates the mark.
+  const withGap = geo([5, 6, null, 8, 9]);
+  check('a gap never puts NaN in a mark', !!withGap.svg && !withGap.bad);
+  const gapBin = withGap.gaps[0];
+  const gx0 = gapBin ? +gapBin.getAttribute('x') : -1, gx1 = gapBin ? gx0 + +gapBin.getAttribute('width') : -1;
+  check('...and breaks the line rather than drawing through it: the gap bin is `no frames`, no run crosses it',
+    withGap.gaps.length === 1 && gapBin.getAttribute('data-gap') === '2-2'
+      && !withGap.runs.some((r) => +r.getAttribute('x') < gx1 && +r.getAttribute('x') + +r.getAttribute('width') > gx0),
+    withGap.gaps.map((g) => g.getAttribute('data-gap')).join());
 
   // The bug itself, stated as geometry: with the gap excluded from scaling,
-  // the drawn points must span the chart's height. A false zero in the data
+  // the drawn runs must span the chart's height. A false zero in the data
   // would pin the minimum to the floor and bunch every real value at the top.
-  const ys = [...path([100, 101, null, 102, 103]).matchAll(/[ML][\d.]+ ([\d.]+)/g)]
-    .map((m) => Number(m[1]));
+  const scaled = geo([100, 101, null, 102, 103]);
+  const ys = scaled.runs.map((r) => +r.getAttribute('y'));
   check('the gap does not drag the scale to zero',
-    Math.max(...ys) - Math.min(...ys) > 40, JSON.stringify(ys));
+    ys.length === 4 && Math.max(...ys) - Math.min(...ys) >= scaled.h - 4, JSON.stringify(ys));
 
-  // Two samples with a gap between them are not a line: SVG draws two lone
-  // movetos as nothing at all, and an empty chart with no caption reads as
-  // broken rather than as early.
+  // Two samples with a gap between them are not a line, and an empty chart
+  // with no caption reads as broken rather than as early.
   const island = G.sparkline([5, null, 7]);
   check('an unjoinable pair says it is still collecting',
-    !island.querySelector('path') && /collecting/.test(island.textContent),
+    !island.querySelector('svg') && /collecting/.test(island.textContent),
     island.textContent);
   const empty = G.sparkline([null, null, null]);
   check('...as does a series with nothing in it yet',
-    !empty.querySelector('path') && /collecting/.test(empty.textContent));
+    !empty.querySelector('svg') && /collecting/.test(empty.textContent));
 
   w.close();
+}
+
+/* ── The chart is the kit's, in source too ──────────────────────────────────
+ * r24 Phase 7 retired the hand-rolled SVG charts: board-gamestats.js draws
+ * through PixelKit and builds no svg element of its own. */
+{
+  console.log('\n— source: Game Stats draws with the kit');
+  const src = readFileSync(resolve(repo, 'frontend', 'board-gamestats.js'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+  check('board-gamestats.js builds no svg by hand (no createElementNS, path, polyline, line)', !/createElementNS|['"]path['"]|polyline|<path|<line|<svg|stroke-width|fill-opacity/.test(src));
+  check('…and draws with PixelKit (chart, axis, drawStep, readout, keys)', ['K.chart(', 'K.axis(', 'K.drawStep(', 'K.readout(', 'K.keys('].every((t) => src.includes(t)));
+  check('…naming colours by kit class, not by an inline CSS colour', !/style\.(background|color|fill|stroke)\s*=/.test(src) && !/['"]var\(--(text|accent)-/.test(src));
+  const board = readFileSync(resolve(repo, 'frontend', 'board.html'), 'utf8');
+  check('board.html links the kit (pixelkit.css, pixelkit.js before the chart files)', /href="pixelkit\.css"/.test(board) && board.indexOf('src="pixelkit.js"') > 0 && board.indexOf('src="pixelkit.js"') < board.indexOf('src="board-gamestats.js"') && board.indexOf('src="pixelkit.js"') < board.indexOf('src="structs-cards.js"'));
 }
 
 /* ── Explore reads the fields the API actually sends ───────────────────────

@@ -204,6 +204,28 @@ console.log('\n— T1:2 Kestrin\'s Nov 18 raid, against doctrine v1, replayed');
   check('…replays that differ: 1 of 17 · Nov 18', /^1 of 17 · Nov 18$/.test(ouRow('Replays that differ')[2] || ''), ouRow('Replays that differ').join());
   check('…as lived names no hull count it was not given (no record, never 0)', ouRow('Their hulls destroyed')[0] === 'no record');
 
+  // r24 D5 · By us, replayed (B6a): the lived sends beside each version's re-pick.
+  console.log('\n— T1:4 By us · replayed');
+  const bu = await until(() => d.querySelector('table.dc-bu'));
+  const buRow = (label) => { const th = [...bu.querySelectorAll('tbody th')].find((x) => words(x).startsWith(label)); return th ? [...th.parentNode.querySelectorAll('td')].map(words) : []; };
+  const buHead = words(d.querySelector('.dc-byus .pnl-h'));
+  check('By us · replayed sits between Versions and On us', !!bu && d.querySelector('.dc-versions').nextElementSibling === d.querySelector('.dc-byus') && d.querySelector('.dc-byus').nextElementSibling === d.querySelector('.dc-onus'));
+  check('…re-picked from the same days; v4 changed no Raider rule (same as v3)', /re-picked: each version chooses its own 4 sends from the same 4 d/.test(buHead) && /v4 changed no Raider rule \(same as v3\)/.test(buHead), buHead);
+  check('…columns: lived, then the three newest distinct versions', [...bu.querySelectorAll('thead th')].map(words).slice(1).join(' | ') === 'lived | v1 · as shipped | v2 · Rivals first | v3 · Bad Kids hunted');
+  check('…Sends: 3 raids · 1 hunt lived; v3 2 raids · 2 hunts', buRow('Sends')[0] === '3 raids · 1 hunt' && buRow('Sends')[3] === '2 raids · 2 hunts', buRow('Sends').join(' / '));
+  check('…the lived record: 2 landed, 1 still out · 820 ore · 1 hull', buRow('Landed, of 4')[0] === '2 · 1 still out' && buRow('Ore taken')[0] === '820 ore' && buRow('Hulls lost')[0] === '1', buRow('Landed, of 4').join(' / '));
+  check('…targets not in the lived 4: none · 0 · 1 · 2', buRow('Targets not in the lived 4').join() === 'none,0,1,2');
+  check('…versions read `not replayed` until Replay all is pressed (never a made-up number)', buRow('Landed, of 4').slice(1).every((x) => x === 'not replayed') && buRow('Ore taken').slice(1).every((x) => x === 'not replayed'));
+  click(d.querySelector('[data-act="byus-replay"]'));
+  await until(() => d.querySelector('table.dc-bu') && !d.querySelector('[data-act="byus-replay"]') && !/Replaying/.test(words(d.querySelector('.dc-byus'))), 20000);
+  const bu2 = d.querySelector('table.dc-bu');
+  const bu2Row = (label) => { const th = [...bu2.querySelectorAll('tbody th')].find((x) => words(x).startsWith(label)); return th ? [...th.parentNode.querySelectorAll('td')].map(words) : []; };
+  const land = bu2Row('Landed, of 4');
+  check('Replay all: each version\'s landed is a number of its 4 (with its usual range when it has one)', land.slice(1).every((x) => /^\d( \(usually \d to \d\))?/.test(x)), land.join(' / '));
+  check('…a pick that cannot be read is counted, not guessed: v2 says 1 not replayed', /1 not replayed/.test(land[2]) && !/not replayed/.test(land[1]), land.join(' / '));
+  check('…ore and hulls are the replays\' own', bu2Row('Ore taken').slice(1).every((x) => /^[\d,]+ ore$/.test(x)) && bu2Row('Hulls lost').slice(1).every((x) => /^\d+$/.test(x)), bu2Row('Ore taken').join(' / '));
+  check('…the newest two versions get a verdict', /^v3 lands (about as often as v2 \(their usual ranges overlap: too close to call\)|more often than v2|less often than v2)/.test(words(d.querySelector('.dc-verdict'))), words(d.querySelector('.dc-verdict')));
+
   // Undo the save.
   const before = H.undone.length;
   click(d.querySelector('.dc-res [data-inverse="undo"]'));

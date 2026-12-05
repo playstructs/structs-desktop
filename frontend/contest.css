@@ -61,22 +61,10 @@ a.ipc-srow:hover, a.ipc-tape:hover { background: var(--surface-player-highlight)
 .ipc-split-u { background: var(--accent-primary); flex: 1 1 0; }
 .ipc-split-c { background: var(--text-warning); flex: 1 1 0; }
 
-/* The race chart. Plot geometry lives in the SVG's own viewBox. */
+/* The race chart: the pixel kit draws it (pixelkit.js). */
 .ipc-race { display: flex; flex-wrap: wrap; gap: var(--spacing-xl); align-items: flex-start; }
 .ipc-race-chart { flex: 999 1 420px; min-width: 0; }
 .ipc-race-side { flex: 1 1 260px; min-width: 0; display: flex; flex-direction: column; gap: var(--spacing-sm); }
-.ipc-chart, .ipc-spark { display: block; width: 100%; height: auto; }
-.ipc-spark { height: var(--icon-xxl); }
-.ipc-grid { stroke: var(--border-subtle); stroke-width: 1; }
-.ipc-axis { fill: var(--text-hint); font-family: 'ExtremeHazard', sans-serif; font-size: 8px; text-transform: uppercase; }
-.ipc-future { fill: var(--surface-neutral-body); }
-.ipc-now { stroke: var(--text-warning); stroke-width: 1; stroke-dasharray: 2 3; }
-.ipc-line { fill: none; stroke: var(--ipc); stroke-width: 2; stroke-linejoin: miter; }
-.ipc-line-mine { stroke-width: 3; }
-.ipc-proj { stroke-dasharray: 4 4; opacity: 0.8; }
-.ipc-band { fill: var(--ipc); }
-.ipc-band-tie { fill: var(--text-warning); }
-.ipc-band-none { fill: var(--border-subtle); }
 
 /* Territory: one cell per planet, the picked one's facts beside them. */
 .ipc-terr { display: flex; flex-wrap: wrap; gap: var(--spacing-xl); align-items: flex-start; }

@@ -133,21 +133,22 @@
     r.appendChild(progress(frac));
     return r;
   }
+  /* A history as the pixel chart kit's one sparkline (pixelkit.js): a
+   * stepped line, 48 × 12 chart px (96 × 24 CSS), scaled min..max of what
+   * was read. A missing reading is a gap in the line, never a zero; fewer
+   * than two readings draw nothing. */
+  var SPARK_CLS = { player: 'v-fy', warning: 'v-fw', enemy: 'v-ft', hint: 'v-fh' };
   function sparkline(vals, tone, title) {
-    var w = 96, hgt = 24;
-    var v = (vals || []).map(Number).filter(isFinite);
-    var svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    svg.setAttribute('viewBox', '0 0 ' + w + ' ' + hgt);
-    svg.setAttribute('class', 'sc-spark' + (tone ? ' sc-tone-' + tone : ''));
-    if (title) { var t = document.createElementNS('http://www.w3.org/2000/svg', 'title'); t.textContent = title; svg.appendChild(t); }
-    if (v.length > 1) {
-      var max = Math.max.apply(null, v), min = Math.min.apply(null, v), rng = (max - min) || 1;
-      var pts = v.map(function (x, i) { return (i / (v.length - 1) * w).toFixed(1) + ',' + (hgt - 2 - (x - min) / rng * (hgt - 4)).toFixed(1); }).join(' ');
-      var pl = document.createElementNS('http://www.w3.org/2000/svg', 'polyline');
-      pl.setAttribute('points', pts); pl.setAttribute('fill', 'none'); pl.setAttribute('stroke', 'currentColor'); pl.setAttribute('stroke-width', '2'); pl.setAttribute('shape-rendering', 'crispEdges');
-      svg.appendChild(pl);
-    }
-    return svg;
+    var box = el('span', 'sc-spark v-sui' + (tone ? ' sc-tone-' + tone : ''));
+    if (title) box.title = title;
+    var K = root.PixelKit;
+    var v = (vals || []).map(function (x) { var n = x == null || x === '' ? NaN : Number(x); return isFinite(n) ? n : null; });
+    var known = v.filter(function (x) { return x != null; });
+    if (!K || known.length < 2) return box;
+    var lo = Math.min.apply(null, known), hi = Math.max.apply(null, known);
+    if (hi === lo) hi = lo + 1;
+    box.appendChild(K.spark(document, { w: 48, h: 12, values: v, min: lo, max: hi, cls: SPARK_CLS[tone] || 'v-fy', label: title || null }));
+    return box;
   }
   /* Attacker over defender, each with the game's own glyph. */
   function versus(attacker, defender, opts) {

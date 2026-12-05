@@ -80,6 +80,8 @@
   <link rel="stylesheet" href="sound-designer.css" />
   <link rel="stylesheet" href="onboarding.css" />
   <link rel="stylesheet" href="contest.css" />
+  <!-- r24's pixel chart kit: Game Stats and the Terminal's chart cards draw with it -->
+  <link rel="stylesheet" href="pixelkit.css" />
   <style>
     *, *::before, *::after { box-sizing: border-box; }
     /* ...except the handful of SUI components sized to a FIXED content width.
@@ -1838,12 +1840,6 @@
     .gs-tick:last-child { transform: translateX(-100%); }
     .gs-legend { display: flex; flex-wrap: wrap; gap: var(--spacing-xs) var(--spacing-lg); margin-bottom: var(--spacing-xs); }
     .gs-legend-item { display: inline-flex; align-items: center; gap: var(--spacing-xs); }
-    /* A line key, not a box: the legend mirrors the mark. */
-    .gs-legend-key { display: inline-block; width: var(--spacing-lg); height: var(--spacing-xs); }
-    .gs-tip { position: absolute; top: 0; transform: translateX(var(--spacing-sm)); z-index: 2; pointer-events: none;
-      background: var(--surface-panel); border: 1px solid var(--border-subtle); padding: var(--spacing-xs) var(--spacing-sm);
-      display: flex; flex-direction: column; gap: var(--spacing-xs); white-space: nowrap; }
-    .gs-tip-flip { transform: translateX(calc(-100% - var(--spacing-sm))); }
     .gs-tip-row { display: inline-flex; align-items: center; gap: var(--spacing-sm); }
     .gs-meter { margin-bottom: var(--spacing-md); text-align: left; }
     .gs-meter-cap { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: var(--spacing-xs); }
@@ -2076,6 +2072,7 @@
   <script src="guildcard.js"></script>
   <script src="providercard.js"></script>
   <script src="shield-readout.js"></script>
+  <script src="pixelkit.js"></script>
   <script src="structs-cards.js"></script>
   <script src="structs-achievements.js"></script>
   <!-- FIRST, and before board-shim.js. Tauri injects `__TAURI__` into a

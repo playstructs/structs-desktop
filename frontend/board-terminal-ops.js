@@ -2444,7 +2444,7 @@
     },
   });
 
-  // The ops feed used to be a card here — `mcp_board_feed` rows in the same
+  // The ops feed used to be a card here — the app's own rows in the same
   // shape as the chain tape, with nothing on either card saying which was
   // which. It is now the "Our loops" lane of the rebuilt FEED card
   // (board-terminal.js): one feed, two sources, each row labelled.

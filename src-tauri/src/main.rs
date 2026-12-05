@@ -145,8 +145,8 @@ fn main() {
             mcp::tools::board_pages::mcp_player_detail,
             mcp::tools::board_pages::mcp_energy,
             mcp::tools::board_pages::mcp_work,
-            mcp::board_feed::open_stream_window,
-            mcp::board_feed::open_board_window,
+            mcp::board_window::open_stream_window,
+            mcp::board_window::open_board_window,
             mcp::terminal::open_terminal_window,
             mcp::terminal::open_terminal_card,
             mcp::terminal::open_terminal_card_new,
@@ -403,7 +403,6 @@ fn main() {
             mcp::tools::board_pages::mcp_tx_mutate,
             mcp::tools::mass_action::mcp_mass_action,
             mcp::tools::map::mcp_render_map,
-            mcp::board_feed::mcp_board_feed,
             mcp::feed::mcp_feed_lines,
             mcp::feed::mcp_feed_mark_seen,
             mcp::feed::mcp_feed_open,
@@ -489,6 +488,8 @@ fn main() {
             mcp::doctrine_versions::mcp_doctrine_undo,
             mcp::doctrine_versions::mcp_doctrine_replay,
             mcp::doctrine_versions::mcp_doctrine_fights,
+            mcp::raid_scans::mcp_doctrine_by_us,
+            mcp::raid_scans::mcp_doctrine_pick_replay,
         ])
         .manage(std::sync::Arc::new(hasher::types::TaskRegistry::new()))
         .setup(|app| {
@@ -789,7 +790,7 @@ try {{
             // The reopen flag is only ever set after the player intentionally
             // opened the board via MCP, so this never opens for a player who
             // hasn't — it only restores a board they chose to have open.
-            mcp::board_feed::reopen_if_persisted(app.handle());
+            mcp::board_window::reopen_if_persisted(app.handle());
             // Likewise the Terminal and any card it had popped out.
             mcp::terminal::reopen_if_persisted(app.handle());
             // ...and the companion, which is the one window a player is most
@@ -992,7 +993,7 @@ try {{
             // close handler treats app-exit teardown as "leave the reopen flag
             // set" (it was open at quit) rather than a user dismiss.
             if let tauri::RunEvent::ExitRequested { .. } = event {
-                mcp::board_feed::mark_app_quitting();
+                mcp::board_window::mark_app_quitting();
             }
         });
 }

@@ -133,7 +133,7 @@ pub async fn execute(
         *g = render.inner_html.clone();
     }
     if params.open && app.get_webview_window("board").is_none() {
-        match crate::mcp::board_feed::build_board_window(app) {
+        match crate::mcp::board_window::build_board_window(app) {
             Ok(_) => out.push_str(
                 "\nOpened the Command window — it refreshes on its own; no need to loop structs_board.\n",
             ),

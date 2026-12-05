@@ -38,8 +38,8 @@ const text = (n) => (n && n.textContent || '').replace(/\s+/g, ' ').trim();
   const T = w.Board.Terminal;
 
   // ── ⌘K ──
-  const empty = T.suggestFor('');
-  const row = empty.find((o) => /\bREPLICATE\b/.test(String(o.words || '')));
+  // replicate.js registers its card after the Terminal boots: wait for it, not just the Terminal.
+  const row = await until(() => T.suggestFor('').find((o) => /\bREPLICATE\b/.test(String(o.words || ''))));
   check('REPLICATE is in the palette, under Armada', row && row.group === 'Armada', JSON.stringify(row || null));
   check('…and REPLICANTS and CLONE open the same card',
     T.parse('REPLICATE').type === 'replication' && T.parse('REPLICANTS').type === 'replication' && T.parse('CLONE').type === 'replication');

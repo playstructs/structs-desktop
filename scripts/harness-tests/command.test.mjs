@@ -112,11 +112,16 @@ console.log('— the shell');
     ALLR.filter((r) => r.tabs).map((r) => r.label + ': ' + r.tabs.map((t) => t.label).join(' · ')).join(' | ')
     === 'Industry: Flow · Harvest · Alpha · Power · Market · Workforce | Military: Readiness · Record · Targets · Raids · Force · Rivals & allies · Doctrine | Guilds & Galaxy: Your guilds · Diplomacy · Galaxy · Telemetry',
     ALLR.filter((r) => r.tabs).map((r) => r.label + ': ' + r.tabs.map((t) => t.label).join(' · ')).join(' | '));
+  // r24 Phase 7 prune: only the sections no room draws register a native.
+  check('section natives are Orders, Cluster, History (Send) and System only', Object.keys(w.CommandNative).sort().join(',') === 'cluster,ledger,orders,system', Object.keys(w.CommandNative).sort().join(','));
   check('…each one a room native of its own (window.CommandRoom), none a section\'s',
     ['industry', 'military', 'galaxy'].every((k) => w.CommandRoom && w.CommandRoom[k] && typeof w.CommandRoom[k].render === 'function')
     && !Object.values(w.CommandNative).some((n) => Object.values(w.CommandRoom).includes(n)));
   check('…the sections keep their own names and tabs (War stays War; Power stays Power)', ALLS.find((x) => x.key === 'war').label === 'War'
-    && ALLS.find((x) => x.key === 'war').tabs.map((t) => t.key).join(',') === 'targets,raids,posture,lists,incidents' && ALLS.find((x) => x.key === 'power').label === 'Power');
+    && ALLS.find((x) => x.key === 'war').tabs.map((t) => t.key).join(',') === 'targets,raids,posture,lists' && ALLS.find((x) => x.key === 'power').label === 'Power');
+  // r24 Phase 7: a section is a route and the file that draws it, never a deck of cards.
+  check('…and no section names a Terminal card (Phase 7 retired the section decks)', ALLS.every((x) => x.tabs.every((t) => !t.cards)) && !C.layoutFor && !C.deckName,
+    ALLS.filter((x) => x.tabs.some((t) => t.cards)).map((x) => x.key).join(','));
   check('…a lead above the tabs for Industry, Military and System (I1, M1, Y1); Now draws no tab row over Now (N1)',
     ALLR.filter((r) => r.lead).map((r) => r.key).join(',') === 'industry,military,system' && JSON.stringify(ALLR.find((r) => r.key === 'now').bare) === '["now"]');
   check('My decks heads the player\'s own decks, then + New deck', !!d.querySelector('#cmd-rail .rail-h') && d.querySelector('#cmd-rail .rail-h').textContent === 'My decks' && !!d.getElementById('cmd-new-deck'));
@@ -188,92 +193,52 @@ console.log('— the shell');
   check('Now with no sources says `Now not read · Retry`, no deck frame', !!down && !d.getElementById('cmd-deck')
     && down.textContent.replace(/\s+/g, ' ').trim() === 'Now not read Retry', down && down.textContent);
 
-  // ── The deck: board.html framed, the section's cards through the bridge ──
-  // War · Incidents is a tab War does not draw itself: it is its deck.
+  // ── Phase 7: the retired deck tabs land in their rooms ──
+  console.log('\n— the retired deck tabs');
+  for (const [from, to] of [['war/incidents', 'war/record'], ['guild/ranks', 'guild/yours'], ['guild/treasury', 'guild/yours'], ['galaxy/explore', 'galaxy/galaxy'],
+    ['galaxy/stats', 'galaxy/galaxy'], ['galaxy/contest', 'galaxy/galaxy'], ['ledger/balances', 'power/alpha'], ['ledger/history', 'system/signing']]) {
+    w.location.hash = '#/' + from;
+    await until(() => new RegExp('#/' + to + '$').test(w.location.hash), 4000);
+    check('#/' + from + ' → #/' + to + ', no deck frame', new RegExp('#/' + to + '$').test(w.location.hash) && !d.getElementById('cmd-deck'), w.location.hash);
+  }
+
+  // ── My decks: board.html framed, the player's own workspace ──
   console.log('\n— the deck');
-  w.location.hash = '#/war/incidents';
+  const calls = w.__HARNESS_CALLS__;
+  w.location.hash = '#/deck/' + decks[0];
   const frame = await until(() => d.getElementById('cmd-deck'), 10000);
-  check('the deck is board.html framed as a Terminal workspace, host=command', !!frame
-    && /board\.html\?view=terminal&host=command&ws=cmd-war-incidents$/.test(frame.getAttribute('src')), frame && frame.getAttribute('src'));
-  check('…and the not-read line steps aside', d.getElementById('cmd-down').classList.contains('hidden'));
+  check('a My decks link frames board.html as that Terminal workspace, host=command', !!frame
+    && new RegExp('board\\.html\\?view=terminal&host=command&ws=' + decks[0] + '$').test(frame.getAttribute('src')), frame && frame.getAttribute('src'));
+  check('…and the not-read line steps aside', !d.getElementById('cmd-down') || d.getElementById('cmd-down').classList.contains('hidden'));
   const fw = () => frame.contentWindow;
-  const grid = await until(() => fw().document.querySelectorAll('#tm-grid .tm-card').length >= 1 && fw().document.getElementById('tm-grid'), 20000);
+  await until(() => fw().Board && fw().Board.Terminal && fw().Board.Terminal.state.ws === decks[0], 20000);
+  const T = fw().Board && fw().Board.Terminal;
   check('the framed board has no __TAURI__ of its own: it asks Command (bridge.js)', !!fw().__TAURI__ && fw().__TAURI__.embedded === true);
   check('it knows it is framed in Command (data-host)', fw().document.documentElement.getAttribute('data-host') === 'command');
-  const want = C.layoutFor('cmd-war-incidents').cards.map((c) => c.type);
-  const got = grid ? [...grid.querySelectorAll('.tm-card')].map((n) => n.getAttribute('data-type') || '') : [];
-  const T = fw().Board && fw().Board.Terminal;
-  check('War · Incidents draws its curated cards, in order', !!T && T.state.ws === 'cmd-war-incidents'
-    && T.state.layout.cards.map((c) => c.type).join(',') === want.join(','), T && T.state.layout.cards.map((c) => c.type).join(','));
-  const calls = w.__HARNESS_CALLS__;
-  check('a section\'s layout never reached the app (Command answered it)', !calls.some((c) => /^terminal_layout_(get|set)$/.test(c.cmd) && /^cmd-/.test(String((c.args || {}).workspace))));
-  check('…while the cards\' own reads did (the bridge forwards them)', calls.some((c) => c.cmd === 'mcp_war_bundle'));
-
-  // Every card a section names is one the Terminal registers; every page it adopts exists.
-  const bad = [];
-  for (const sec of C.SECTIONS.concat([C.SYSTEM])) {
-    for (const tab of sec.tabs) {
-      for (const [type, params] of tab.cards) {
-        if (!T.known(type)) bad.push(sec.key + '/' + tab.key + ': ' + type);
-        if (type === 'page') {
-          const name = String(params.page).split(':')[0];
-          if (!fw().document.getElementById('page-' + name)) bad.push(sec.key + '/' + tab.key + ': no page ' + name);
-        }
-        const def = T.types().concat([]).find((t) => t.type === type);
-        const idp = def && (def.params || []).find((p) => p.kind === 'id');
-        if (idp && params[idp.key] == null && /^(player|guild|inspector|sheet|log|planet|map|scout|book|gt|influence|record|tally)$/.test(type)) bad.push(sec.key + '/' + tab.key + ': ' + type + ' needs an id');
-      }
-    }
-  }
-  check('every section card is a registered Terminal card that opens without configuring', bad.length === 0, bad.join('; '));
-  {
-    const n = C.SECTIONS.length + 1;
-    const names = C.SECTIONS.concat([C.SYSTEM]).flatMap((s) => s.tabs.map((t) => C.deckName(s.key, t.key)));
-    check('every section has a deck, every deck name is a plain workspace name', n === 10 && names.every((x) => /^cmd-[a-z]+-[a-z]+$/.test(x)), names.join(','));
-  }
-
-  // Switching section: the same frame, the Terminal switches workspace in place.
-  w.location.hash = '#/guild/ranks';
-  await until(() => T.state.ws === 'cmd-guild-ranks' && T.state.layout && T.state.layout.cards.length === C.layoutFor('cmd-guild-ranks').cards.length, 10000);
-  check('a rail link switches the deck in place (one frame, no reload)', d.getElementById('cmd-deck') === frame && T.state.ws === 'cmd-guild-ranks');
-  check('…and the window bar follows the room (COMMAND · Guilds & Galaxy)', d.getElementById('cmd-title').textContent === 'Command\u00a0· Guilds & Galaxy');
-  check('…whose rail link is on; an old deck tab kept by route draws its section\'s own tabs (Ranks current), no parts row', d.querySelector('#cmd-rail a.on').getAttribute('data-room') === 'galaxy'
-    && !d.getElementById('cmd-parts') && [...d.querySelectorAll('#cmd-tabs [role="tab"]')].map((b) => b.textContent + (b.getAttribute('aria-selected') === 'true' ? '*' : '')).join(',') === 'Members,Requests,Power,Ranks*,Treasury'
-    && !d.getElementById('cmd-tabs').classList.contains('sm'));
-  d.querySelector('#cmd-tabs [role="tab"][data-tab="treasury"]').click();
-  await tick(60);
-  await until(() => T.state.ws === 'cmd-guild-treasury', 8000);
-  check('a tab is its own deck (Guild · Treasury)', T.state.ws === 'cmd-guild-treasury' && /#\/guild\/treasury$/.test(w.location.hash));
-
-  // A section card moved: kept in this browser, never written to the app.
-  const before = calls.length;
-  T.move(T.state.layout.cards[1].id, -1);
-  await until(() => w.localStorage.getItem('structs.command.deck.cmd-guild-treasury'), 3000);
-  const kept = JSON.parse(w.localStorage.getItem('structs.command.deck.cmd-guild-treasury') || 'null');
-  check('a rearranged section is kept per viewer and read back', !!kept && kept.cards[0].type === 'found'
-    && !calls.slice(before).some((c) => c.cmd === 'terminal_layout_set'));
-  const back = await C.route('terminal_layout_get', { workspace: 'cmd-guild-treasury' });
-  check('…the next read answers the kept arrangement', back.cards[0].type === 'found');
-
-  // A section card popped out becomes a card window of its own.
-  const b2 = calls.length;
-  await C.route('open_terminal_card', { workspace: 'cmd-guild-treasury', cardId: kept.cards[0].id, title: 'x' });
-  const pop = calls.slice(b2).find((c) => c.cmd === 'open_terminal_card_new');
-  check('popping a section card out opens it as a new card window (open_terminal_card_new)', !!pop && pop.args.kind === 'found');
-  let refused = null;
-  await C.route('open_terminal_workspace', { name: 'cmd-guild-treasury' }).catch((e) => { refused = e; });
-  check('a section has no workspace window of its own', !!refused);
-  // A workspace list from another window does not kick the deck off a section.
-  w.__HARNESS_EMIT__('terminal-workspaces', { names: ['main'], active: 'main' });
-  await tick(200);
-  check('another window re-listing workspaces leaves the section on screen', T.state.ws === 'cmd-guild-treasury', T.state.ws);
-
-  // My decks: the player's own workspace, read and saved by the app.
-  w.location.hash = '#/deck/' + decks[0];
-  await until(() => T.state.ws === decks[0], 8000);
-  check('a My decks link shows that Terminal workspace (layout from the app)', T.state.ws === decks[0]
+  check('…its layout comes from the app', !!T && T.state.ws === decks[0]
     && calls.some((c) => c.cmd === 'terminal_layout_get' && c.args && c.args.workspace === decks[0]));
   check('…the rail marks it', d.querySelector('#cmd-rail a.on') && d.querySelector('#cmd-rail a.on').getAttribute('data-deck') === decks[0]);
+
+  // The one card a room frames (Guilds & Galaxy › Telemetry) is answered here.
+  {
+    const ws = Object.keys(C.FRAMED)[0];
+    check('one framed card is left: Telemetry, the onboarding card', Object.keys(C.FRAMED).join(',') === 'cmd-system-telemetry' && C.FRAMED[ws][0][0] === 'onboarding');
+    const b0 = calls.length;
+    const lay = await C.route('terminal_layout_get', { workspace: ws });
+    check('…its layout is Command\'s answer, never the app\'s', lay.cards.map((c) => c.type).join(',') === 'onboarding'
+      && !calls.slice(b0).some((c) => /^terminal_layout_(get|set)$/.test(c.cmd)));
+    await C.route('terminal_layout_set', { workspace: ws, layout: { version: 0, cards: lay.cards.map((c) => Object.assign({}, c, { w: 2 })) } });
+    const kept = JSON.parse(w.localStorage.getItem('structs.command.deck.' + ws) || 'null');
+    check('…a rearrangement is kept in this browser and read back', !!kept && kept.cards[0].w === 2 && (await C.route('terminal_layout_get', { workspace: ws })).cards[0].w === 2
+      && !calls.slice(b0).some((c) => c.cmd === 'terminal_layout_set'));
+    const b2 = calls.length;
+    await C.route('open_terminal_card', { workspace: ws, cardId: kept.cards[0].id, title: 'x' });
+    const pop = calls.slice(b2).find((c) => c.cmd === 'open_terminal_card_new');
+    check('…popped out, it opens as a new card window (open_terminal_card_new)', !!pop && pop.args.kind === 'onboarding');
+    let refused = null;
+    await C.route('open_terminal_workspace', { name: ws }).catch((e) => { refused = e; });
+    check('…and has no workspace window of its own', !!refused);
+  }
 
   // ── The bridge answers only its own frames ──
   console.log('\n— the bridge');
@@ -454,24 +419,25 @@ console.log('\n— the CANON chrome (N1:1): strip, rail, badges, scope');
   dom.window.close();
 }
 {
-  // ?rooms=0 keeps the old ten-section rail until Phase 7 (owner question 11).
+  // r24 Phase 7: `?rooms=0` (the old ten-section rail) is gone.
   const dom = await load('?rooms=0#/sitrep');
   const w = dom.window, d = w.document;
-  await until(() => w.Command && d.querySelectorAll('#cmd-rail a[data-section]').length > 5, 15000);
-  const words = [...d.querySelectorAll('#cmd-rail a[data-section]')].map((a) => a.textContent.trim());
-  check('?rooms=0 keeps the ten sections (Ledger reads History, Sitrep reads Now)', words.join(',') === 'Now,War,Armada,Orders,Power,Cluster,History,Guild,Galaxy,System' && !d.querySelector('#cmd-rail a[data-room]'), words.join(','));
-  check('…remembered in this browser', w.localStorage.getItem('structs.command.rooms') === '0');
-  check('…and no room draws itself: no lead, no room tabs', !w.Command.roomTab('war', 'force') && !w.Command.roomTab('power'));
+  w.localStorage.setItem('structs.command.rooms', '0');
+  await until(() => w.Command && d.querySelectorAll('#cmd-rail a[data-room]').length === 5, 15000);
+  check('?rooms=0 is ignored: the rail is the rooms', d.querySelectorAll('#cmd-rail a[data-room]').length === 5 && !d.querySelector('#cmd-rail a[data-section]') && w.Command.roomsOn === undefined);
   w.location.hash = '#/armada'; await tick(80);
-  check('…#/armada stays the Armada section (no move without rooms)', /#\/armada$/.test(w.location.hash) && d.querySelector('#cmd-rail a.on').getAttribute('data-section') === 'armada', w.location.hash);
-  w.location.hash = '#/ledger/signing'; await tick(80);
-  check('…but Signing lives in System either way', /#\/system\/signing$/.test(w.location.hash), w.location.hash);
+  check('…#/armada lands on Military › Force', /#\/war\/force$/.test(w.location.hash), w.location.hash);
   dom.window.close();
+}
+{
+  const src = read('frontend/command.js').replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g, '');
+  check('command.js has no rooms switch and no section decks (roomsOn, curatedLayout, deckName)', !/\broomsOn\b|curatedLayout|deckName|railLink/.test(src));
+  check('…and forgets a remembered ?rooms=0', /removeItem\('structs\.command\.rooms'\)/.test(read('frontend/command.js')));
 }
 {
   // r24 Phase 5: the rooms are command.js's; a room file only draws. No room
   // file changes Command's room or section tables at runtime.
-  const files = ['room-now.js', 'room-industry.js', 'room-military.js', 'room-guilds.js', 'sitrep.js', 'system.js', 'ledger.js'];
+  const files = ['room-now.js', 'room-industry.js', 'room-military.js', 'room-guilds.js', 'sitrep.js', 'system.js'];
   const bad = [];
   for (const f of files) {
     const src = read('frontend/' + f).replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g, '');

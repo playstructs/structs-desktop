@@ -24,6 +24,7 @@ const w = dom.window;
 w.eval(read('frontend/pfp.js'));
 w.eval(read('frontend/playercard.js'));
 w.eval(read('frontend/guildcard.js'));
+w.eval(read('frontend/pixelkit.js'));
 w.eval(read('frontend/structs-cards.js'));
 const C = w.StructsCards;
 const d = w.document;
@@ -144,7 +145,13 @@ const OWNER = { id: '1-248', name: 'Phoniffer', tag: 'SN.C', pfp: '{"head":4,"ne
 
   const t = C.token.card({ guildId: '0-1', tag: 'SNC', name: 'SN Corp', denom: 'usnc', logo: 'img/logo-snc.gif', ratio: '1.003', collateral: '3.3Kg', supply: '2,489', history: [1, 1.001, 1.003] });
   check('the guild mark is the emblem, the ratio is the badge', t.querySelector('.gc-emblem img') !== null && text(t.querySelector('.sui-badge')) === '1.003');
-  check('a ratio history draws as a sparkline', t.querySelector('svg.sc-spark polyline') !== null);
+  check('a ratio history draws as a sparkline: the kit\'s, rects on the 2 px grid', t.querySelector('.sc-spark svg.v-svg > rect.v-fw') !== null
+    && t.querySelector('.sc-spark svg').getAttribute('width') === '96' && t.querySelector('.sc-spark svg').getAttribute('height') === '24'
+    && ![...t.querySelectorAll('.sc-spark svg *')].some((n) => !['defs', 'pattern', 'rect'].includes(n.tagName.toLowerCase())));
+  const gappy = C.sparkline([1, 2, null, 4], 'player', 'Capacity over time');
+  check('…a missing reading is a gap in the line, never a zero (the old map(Number) drew null as 0)', (() => { const g = gappy.querySelector('svg > rect[fill^="url("]'); return !!g && g.getAttribute('x') === '24' && g.getAttribute('width') === '12'; })()
+    && !gappy.querySelector('svg > rect.v-fy[x="24"]') && gappy.title === 'Capacity over time');
+  check('…and one reading draws nothing', C.sparkline([3], 'player').querySelector('svg') === null);
   const tc = C.token.chip({ guildId: '0-1', denom: 'usnc', ratio: '1.003' });
   check('the token chip is ratio, the alpha glyph, per denom', /1\.003/.test(text(tc)) && tc.querySelector('.sui-icon-alpha-matter') !== null && /\/ usnc/.test(text(tc)), text(tc));
   const r = C.reactor.card({ id: '3-1', fuel: '4.4Kg', capacity: '4.4KW', commission: 'Alpha', history: [1, 2, 3] });
@@ -275,6 +282,14 @@ const OWNER = { id: '1-248', name: 'Phoniffer', tag: 'SN.C', pfp: '{"head":4,"ne
     'Mobile Artillery', 'Ore Bunker', 'Pursuit Fighter', 'Starfighter', 'Stealth Bomber', 'Submersible', 'Tank'];
   const missing = TYPES.filter((t) => !dirs.has(C.artSlug(t)));
   check('every real struct type resolves to an art directory that exists', missing.length === 0, missing.map((t) => t + '→' + C.artSlug(t)).join(', '));
+}
+
+
+// r24 Phase 7: the sparkline is the kit's, in source too.
+{
+  const src = read('frontend/structs-cards.js').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+  check('structs-cards.js builds no svg by hand (no createElementNS, polyline, path)', !/createElementNS|polyline|['"]path['"]|<path|<svg/.test(src));
+  check('…its sparkline is PixelKit.spark', /K\.spark\(/.test(src));
 }
 
 console.log('');

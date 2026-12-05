@@ -303,16 +303,15 @@ check('…press and hold signs raid_call_off for 2-8812; the result sits under t
 // ══════════════════════════════════════════════════════════════════════════
 console.log('— Posture (B6:4, 4r)');
 dom.window.close();
-// r24 6D: with rooms on, #/war/posture lands on Military › Doctrine (T1,
-// doctrine.test.mjs); B6's Posture view lives on in the old rail until Phase 7.
-dom = await load('?fixture=war&live=1&rooms=0', '#/war/posture');
+// r24 6D: #/war/posture lands on Military › Doctrine (T1, doctrine.test.mjs).
+// Phase 7 retired the old rail and B6's Posture view with it; the Posture
+// Ticket is the one Ticket.openers.posture (war.js) opens from anywhere.
+dom = await load('?fixture=war&live=1', '#/war/posture');
 w = dom.window; d = w.document;
-await until(() => host(d) && host(d).querySelector('[data-posture]') && host(d).querySelector('.war-orders [data-order]') && host(d).querySelector('.race'), 25000);
-check('the live raid is its own strip: `Live raid · 2-8812` with its readout', /^Live raid · 2-8812/.test(words(host(d).querySelector('.pnl-h'))) && host(d).querySelector('.race .hd'));
-const orders = [...host(d).querySelectorAll('.war-orders [data-order]')].map((r) => r.getAttribute('data-order'));
-check('War orders: Raid · Response · Patrol · Defend', orders.join(',') === 'raid,response,patrol,defend', orders.join(','));
-check('…Raid names its posture and state', /^Raid · Opportunist/.test(words(host(d).querySelector('[data-order=raid] .t'))) && words(host(d).querySelector('[data-order=raid] .pill.st')) === 'running');
-host(d).querySelector('[data-posture]').click();
+await until(() => /#\/war\/doctrine$/.test(w.location.hash) && w.War && w.Ticket && w.Ticket.openers && w.Ticket.openers.posture, 25000);
+check('#/war/posture lands on Doctrine; the Posture Ticket keeps its opener', /#\/war\/doctrine$/.test(w.location.hash) && typeof w.Ticket.openers.posture === 'function', w.location.hash);
+// Opened straight from Doctrine: the Ticket reads the war bundle its `was` values come from.
+w.War.posture();
 const pT = await until(() => d.querySelector('#dossier-pane section[data-ticket=posture] dl.eff div'), 15000);
 const P = d.querySelector('#dossier-pane section[data-ticket=posture]');
 check('the Posture Ticket opens in the pane (the Raid Order\'s Dossier), covering its vitals', !!pT && w.Command.dossier.kind === 'order' && w.Command.dossier.id === 'raid' && [...d.querySelectorAll('#dossier-pane > .vbar')].every((x) => x.classList.contains('hidden')));
@@ -327,7 +326,6 @@ const pe = effOf(P);
 check('Aggressive: Effect from the app (Order picks 19 → 27, Min ore, Min score 40 → 25, Give up after 60 → 90 min, Newly picked)', ['Order picks: 19 → 27', 'Min ore: 1,000 → 1', 'Min score: 40 → 25', 'Give up after: 60 → 90 min', 'Newly picked: Kestrin · Vell + 6 more'].every((x) => pe.indexOf(x) >= 0), pe.join(' / '));
 check('…the steppers follow the preset and say `was 40` / `was 60`', words(P.querySelector('[data-step=min_score]')) === '25' && words(d.getElementById(P.querySelector('[data-step=min_score]').getAttribute('aria-describedby'))) === 'was 40' && words(d.getElementById(P.querySelector('[data-step=give_up_after_mins]').getAttribute('aria-describedby'))) === 'was 60');
 check('…no invented rows (charged acts, ore, losses, Net, defence given up are the app\'s gaps)', !pe.some((e) => /^(Charged acts|Expected ore|Expected losses|Net|Defence given up):/.test(e)));
-check('Gates in main names the newly picked', /Newly picked/.test(words(host(d).querySelector('.war-gates'))) && !host(d).querySelector('.war-gates').classList.contains('hidden'));
 const save = P.querySelector('[data-plan]');
 check('Save is plain without a Net (no keycap, no Enter): `Save Aggressive`', !save.classList.contains('pri') && !save.querySelector('.kbd') && words(save) === 'Save Aggressive', words(save));
 P.querySelector('[data-rivals-first]').click();

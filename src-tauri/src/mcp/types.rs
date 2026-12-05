@@ -680,7 +680,7 @@ impl fmt::Display for LocationKind {
 // ── Ledger context ──────────────────────────────────────────────────────
 
 /// The `<source>[:<subject>]` label every transaction carries into the
-/// ledger (`tx_attempts.context`), the priority gate, and the board feed.
+/// ledger (`tx_attempts.context`), the priority gate, and the feed.
 ///
 /// The subject is the one thing the label is READ for: the charge
 /// reservation keys on the PLAYER it names, and a struct id there

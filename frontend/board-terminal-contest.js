@@ -649,13 +649,23 @@
 
   // ── RACE ────────────────────────────────────────────────────────────────
   var RACE = {};
-  var SVGNS = 'http://www.w3.org/2000/svg';
-  function svg(tag, attrs, cls) {
-    var n = document.createElementNS(SVGNS, tag);
-    Object.keys(attrs || {}).forEach(function (k) { n.setAttribute(k, attrs[k]); });
-    if (cls) n.setAttribute('class', cls);
-    return n;
+  /* The race and the player's points are drawn with the pixel chart kit
+   * (pixelkit.js): stepped lines on the 2 px grid, filled <rect>s only, each
+   * guild's colour a kit fill class. The series slots keep contest.css's
+   * order (teal, gold, red, lavender, slate, grey; anyone else line grey). */
+  var KIT_CLS = { 'ipc-c0': 'v-fy', 'ipc-c1': 'v-fw', 'ipc-c2': 'v-ft', 'ipc-c3': 'v-fsc', 'ipc-c4': 'v-fo', 'ipc-c5': 'v-fh', 'ipc-cx': 'v-fl' };
+  var TIE_FILL = ['stripe', 'v-fw', 'v-fdp'];   // a tied lead is striped: it reads without hue
+  function kitCls(c) { return KIT_CLS[c] || 'v-fl'; }
+  function kitSwatch(c) {
+    var K = window.PixelKit;
+    var wrap = H.el('span', 'ipc-ksw');
+    wrap.style.cssText = 'display:inline-flex;vertical-align:middle;margin-right:var(--spacing-sm);';
+    if (K) wrap.appendChild(K.swatch(document, function (s) { s.rect(0, 0, 8, 8, kitCls(c)); }));
+    return wrap;
   }
+  // The value a stepped series holds at block h: its last sample at or
+  // before h, or null before its first (no reading, never zero).
+  function valueAt(pts, h) { var v = null; for (var i = 0; i < pts.length && pts[i].h <= h; i++) v = pts[i].v; return v; }
   T.register('race', {
     label: 'Influence race', describe: function (p) { return 'Race' + (p && p.sector ? ' · ' + sectorLabel(p.sector) : ''); },
     cadenceMs: 60000, defaultWidth: 3, argHint: '[sector]', parseArgs: argsParser(),
@@ -695,43 +705,16 @@
     if (myGuild && keys.indexOf(myGuild) >= SERIES_CLS.length) shown[shown.length - 1] = myGuild;
     if (!shown.length) { wrap.appendChild(H.stateBlock('info', 'Nobody has scored' + (p.sector ? ' in ' + sectorLabel(p.sector) : '') + ' yet')); foot(wrap, c, hist.meta); host.appendChild(wrap); return; }
     var cls = {}; shown.forEach(function (k, i) { cls[k] = SERIES_CLS[i]; });
-    var cEnd = num(c.end_height), x0 = 56, x1 = 668, y0 = 300, y1 = 16;
+    var cEnd = num(c.end_height);
     var paceWin = Math.min(10000, Math.max(1000, Math.round((end - start) / 5)));
     var proj = {};
     shown.forEach(function (k) { proj[k] = last(k) + paceOf(series[k], paceWin) * (cEnd - end) / 1000; });
     var maxV = Math.max(1, Math.max.apply(null, shown.map(function (k) { return Math.max(last(k), proj[k]); })));
     var topV = Math.ceil(maxV * 1.08 / 400) * 400;
-    var X = function (h) { return x0 + (x1 - x0) * (h - start) / Math.max(1, cEnd - start); };
-    var Y = function (v) { return y0 - (y0 - y1) * v / topV; };
-    var chart = svg('svg', { viewBox: '0 0 680 344', role: 'img', 'aria-label': 'Influence points by guild over block height' }, 'ipc-chart');
-    [0, 0.25, 0.5, 0.75, 1].forEach(function (f) {
-      chart.appendChild(svg('line', { x1: x0, x2: x1, y1: Y(topV * f), y2: Y(topV * f) }, 'ipc-grid'));
-      var t = svg('text', { x: x0 - 6, y: Y(topV * f) + 3, 'text-anchor': 'end' }, 'ipc-axis'); t.textContent = H.fmtInt(topV * f); chart.appendChild(t);
-    });
-    if (cEnd > end) {
-      chart.appendChild(svg('rect', { x: X(end), y: y1, width: x1 - X(end), height: y0 - y1 }, 'ipc-future'));
-      chart.appendChild(svg('line', { x1: X(end), x2: X(end), y1: y1, y2: y0 }, 'ipc-now'));
-    }
-    shown.forEach(function (k) {
-      if (st.hidden[k]) return;
-      var d = '';
-      series[k].forEach(function (pt, i) { d += i ? ' H' + X(pt.h).toFixed(1) + ' V' + Y(pt.v).toFixed(1) : 'M' + X(Math.max(start, pt.h)).toFixed(1) + ' ' + Y(pt.v).toFixed(1); });
-      chart.appendChild(svg('path', { d: d }, 'ipc-line ' + cls[k] + (k === myGuild ? ' ipc-line-mine' : '')));
-      if (cEnd > end) chart.appendChild(svg('path', { d: 'M' + X(end).toFixed(1) + ' ' + Y(last(k)).toFixed(1) + ' L' + X(cEnd).toFixed(1) + ' ' + Y(proj[k]).toFixed(1) }, 'ipc-line ipc-proj ' + cls[k]));
-    });
     var lt = leadTimeline(series, keys);
-    lt.band.forEach(function (b, i) {
-      var nx = i + 1 < lt.band.length ? lt.band[i + 1].h : end;
-      var k = b.leaders.length === 1 ? b.leaders[0] : null;
-      chart.appendChild(svg('rect', { x: X(Math.max(start, b.h)), y: 318, width: Math.max(0.5, X(nx) - X(Math.max(start, b.h)) - 0.5), height: 8 },
-        'ipc-band ' + (k ? (cls[k] || OTHER_CLS) : b.leaders.length ? 'ipc-band-tie' : 'ipc-band-none')));
-    });
-    var tl = svg('text', { x: x0 - 6, y: 326, 'text-anchor': 'end' }, 'ipc-axis'); tl.textContent = 'LEAD'; chart.appendChild(tl);
-    var ts = svg('text', { x: x0, y: 340 }, 'ipc-axis'); ts.textContent = fmt(start); chart.appendChild(ts);
-    var te = svg('text', { x: x1, y: 340, 'text-anchor': 'end' }, 'ipc-axis'); te.textContent = (cEnd > end ? 'END ' : '') + fmt(cEnd); chart.appendChild(te);
 
     var body = H.el('div', 'ipc-race');
-    var fig = H.el('div', 'ipc-race-chart'); fig.appendChild(chart); body.appendChild(fig);
+    var fig = H.el('div', 'ipc-race-chart'); body.appendChild(fig);
     var side = H.el('div', 'ipc-race-side');
     var lg = H.el('table', 'ipc-table');
     var lh = H.el('tr');
@@ -743,7 +726,7 @@
       var tr = H.el('tr', 'ipc-toggle' + (st.hidden[k] ? ' ipc-off' : '') + (k === myGuild ? ' ipc-mine' : ''));
       tr.title = st.hidden[k] ? 'Show this guild' : 'Hide this guild';
       tr.addEventListener('click', function () { st.hidden[k] = !st.hidden[k]; drawRace(host, p, ctx, st, c, hist, book, me, start, end); });
-      var nm = H.el('td', 'ipc-l'); nm.appendChild(swatch(cls[k])); nm.appendChild(document.createTextNode(guildTag(book, k)));
+      var nm = H.el('td', 'ipc-l'); nm.appendChild(kitSwatch(cls[k])); nm.appendChild(document.createTextNode(guildTag(book, k)));
       tr.appendChild(nm);
       tr.appendChild(H.el('td', null, fmt(last(k))));
       tr.appendChild(H.el('td', 'sui-text-hint', '+' + H.fmtInt(Math.round(paceOf(series[k], paceWin)))));
@@ -760,7 +743,7 @@
       section(side, 'Lead changes', String(handed.length));
       changes.forEach(function (ch) {
         var row = H.el('div', 'ipc-srow ipc-thin');
-        ch.leaders.forEach(function (k) { row.appendChild(swatch(cls[k] || OTHER_CLS)); });
+        ch.leaders.forEach(function (k) { row.appendChild(kitSwatch(cls[k] || OTHER_CLS)); });
         row.appendChild(H.el('span', 'ipc-grow', ch.leaders.map(function (k) { return guildTag(book, k); }).join(' = ')
           + (ch.leaders.length > 1 ? ' tie' : ' leads')));
         row.appendChild(H.el('span', 'sui-text-hint', fmt(ch.h)));
@@ -770,7 +753,66 @@
     body.appendChild(side);
     wrap.appendChild(body);
     foot(wrap, c, hist.meta, 'bucket ' + fmt(hist.meta && hist.meta.bucket_blocks) + ' · dashed = pace of the last ' + fmt(paceWin) + ' blocks');
+    wrap.classList.add('v-sui');
     host.appendChild(wrap);
+    // Drawn once the figure is on the page, at the width it has there.
+    raceChart(fig, { series: series, shown: shown, cls: cls, hidden: st.hidden, myGuild: myGuild, start: start, end: end, cEnd: cEnd, topV: topV, proj: proj, last: last, lt: lt });
+  }
+  /* Points by guild over block height, V1's stepped lines: the gutter's
+   * point scale, a dotted rule per quarter, the future as a dark slot after
+   * the now rule, each guild's pace to the end a dashed staircase, and the
+   * lead band under the plot (a tie striped). Words are DOM labels. */
+  function raceChart(fig, o) {
+    var K = window.PixelKit;
+    if (!K) return;
+    var W = Math.max(160, Math.min(560, Math.floor((fig.clientWidth || 640) / 2)));
+    var X0 = 28, X1 = W - 2, TOP = 4, BOT = 124, BAND = 130, AXY = 136, HGT = 146;
+    var plotW = X1 - X0;
+    var span = Math.max(1, o.cEnd - o.start), bin = span / plotW;
+    var X = function (h) { return X0 + Math.max(0, Math.min(plotW, Math.round((h - o.start) / bin))); };
+    var Y = function (v) { return BOT - Math.round((BOT - TOP) * v / o.topV); };
+    var ch = K.chart(document, { w: W, h: HGT, label: 'Influence points by guild over block height' });
+    ch.el.setAttribute('data-chart', 'race');
+    var s = ch.svg;
+    var ax = K.axis({ start: 0, bin: 1, n: plotW, x0: X0, col: 1 });
+    K.drawGrid(s, ax, { rows: [1, 0.75, 0.5, 0.25, 0].map(function (f) { return Y(o.topV * f); }) });
+    [1, 0.75, 0.5, 0.25, 0].forEach(function (f) { ch.lab(H.fmtInt(o.topV * f), X0 - 2, Y(o.topV * f), 'rm fstat-l sui-text-hint'); });
+    if (o.cEnd > o.end) {
+      s.rect(X(o.end), TOP, X1 - X(o.end), BOT - TOP + 1, 'v-fs2');
+      K.drawNow(s, X(o.end), TOP, BOT + 1);
+    }
+    var tag = function (n0, name, value) { for (var i = n0; i < s.el.childNodes.length; i++) s.el.childNodes[i].setAttribute(name, value); };
+    // Yours drawn last, on top of the rest.
+    var order = o.shown.filter(function (k) { return k !== o.myGuild; }).concat(o.shown.indexOf(o.myGuild) >= 0 ? [o.myGuild] : []);
+    order.forEach(function (k) {
+      if (o.hidden[k]) return;
+      var cls = kitCls(o.cls[k]);
+      var vals = [], fut = [];
+      for (var i = 0; i < plotW; i++) {
+        var h = o.start + i * bin;
+        vals.push(h <= o.end ? valueAt(o.series[k], h) : null);
+        // The pace to the end, in two-pixel dashes.
+        fut.push(h > o.end && o.cEnd > o.end && i % 4 < 2 ? o.last(k) + (o.proj[k] - o.last(k)) * (h - o.end) / (o.cEnd - o.end) : null);
+      }
+      var n0 = s.el.childNodes.length;
+      K.drawStep(s, ax, { top: TOP, bottom: BOT, min: 0, max: o.topV, values: vals, cls: cls, gaps: false });
+      tag(n0, 'data-guild', k);
+      if (o.cEnd > o.end) {
+        var n1 = s.el.childNodes.length;
+        K.drawStep(s, ax, { top: TOP, bottom: BOT, min: 0, max: o.topV, values: fut, cls: cls, gaps: false });
+        tag(n1, 'data-proj', k);
+      }
+    });
+    o.lt.band.forEach(function (b, i) {
+      var nx = i + 1 < o.lt.band.length ? o.lt.band[i + 1].h : o.end;
+      var k = b.leaders.length === 1 ? b.leaders[0] : null;
+      var x0 = X(Math.max(o.start, b.h));
+      s.rect(x0, BAND, Math.max(1, X(nx) - x0), 4, k ? kitCls(o.cls[k] || OTHER_CLS) : b.leaders.length ? TIE_FILL : 'v-fl2');
+    });
+    ch.lab('LEAD', X0 - 2, BAND + 2, 'rm fstat-l sui-text-hint');
+    ch.lab(fmt(o.start), X0, AXY, 'fstat-l sui-text-hint');
+    ch.lab((o.cEnd > o.end ? 'END ' : '') + fmt(o.cEnd), X1, AXY, 'r fstat-l sui-text-hint');
+    fig.appendChild(ch.el);
   }
 
   // ── TERRITORY ───────────────────────────────────────────────────────────
@@ -1079,16 +1121,18 @@
       });
     });
   }
+  /* A player's points over the contest: the kit's one sparkline, one bin
+   * per chart pixel, empty before the first sample. */
   function sparkline(series, start, end) {
-    var w = 320, hgt = 64;
+    var w = 160, hgt = 32;
+    var wrap = H.el('div', 'ipc-spk v-sui');
+    var K = window.PixelKit;
+    if (!K) return wrap;
     var max = Math.max(1, Math.max.apply(null, series.map(function (p) { return p.v; })));
-    var X = function (h) { return (w - 2) * (h - start) / Math.max(1, end - start) + 1; };
-    var Y = function (v) { return hgt - 2 - (hgt - 4) * v / max; };
-    var d = '';
-    series.forEach(function (pt, i) { d += i ? ' H' + X(pt.h).toFixed(1) + ' V' + Y(pt.v).toFixed(1) : 'M' + X(Math.max(start, pt.h)).toFixed(1) + ' ' + Y(pt.v).toFixed(1); });
-    var s = svg('svg', { viewBox: '0 0 ' + w + ' ' + hgt, preserveAspectRatio: 'none', role: 'img', 'aria-label': 'Points over the contest' }, 'ipc-spark');
-    s.appendChild(svg('path', { d: d }, 'ipc-line ipc-c0'));
-    return s;
+    var vals = [];
+    for (var i = 0; i < w; i++) vals.push(valueAt(series, start + (end - start) * i / (w - 1)));
+    wrap.appendChild(K.spark(document, { w: w, h: hgt, values: vals, min: 0, max: max, cls: kitCls('ipc-c0'), label: 'Points over the contest' }));
+    return wrap;
   }
   function ipPlanet(host, p, ctx, c) {
     var cid = c.contest_id;

@@ -251,10 +251,13 @@ await until(() => /#\/war\/doctrine$/.test(w.location.hash) && host(d).getAttrib
 check('…posture → Doctrine (T1, doctrine.js; r24 6D)', host(d).getAttribute('data-tab') === 'doctrine' && !!(await until(() => host(d).querySelector('.mil-pane[data-pane="doctrine"] .dc-root'), 10000)), w.location.hash);
 check('the band stays above every tab', !!d.querySelector('#cmd-lead .mil-band [data-order=patrol]') && d.querySelectorAll('#cmd-lead .mil-band').length === 1);
 dom.window.close();
-dom = await load('?fixture=war&rooms=0', '#/war');
+// r24 Phase 7: `?rooms=0` is gone, and War's old Incidents deck lands on Record.
+dom = await load('?fixture=war&rooms=0', '#/war/incidents');
 w = dom.window; d = w.document;
-await until(() => host(d) && host(d).querySelector('tbody tr'), 25000);
-check('`?rooms=0` keeps the old War section (B6\'s five tabs, no room)', tabWords(d) === 'Targets|Raids|Posture|Lists|Incidents' && w.MilitaryRoom.on === false, tabWords(d));
+await until(() => /#\/war\/record$/.test(w.location.hash) && w.MilitaryRoom.on === true, 25000);
+check('?rooms=0 is ignored: #/war/incidents lands on Military › Record', /#\/war\/record$/.test(w.location.hash) && w.MilitaryRoom.on === true
+  && tabWords(d) === 'Readiness|Record|Targets|Raids|Force|Rivals & allies|Doctrine', w.location.hash + ' ' + tabWords(d));
+dom.window.close();
 
 // ══════════════════════════════════════════════════════════════════════════
 // r24 6C (S2:1) — Force opens on the hangar, the armada in the game's sprites
