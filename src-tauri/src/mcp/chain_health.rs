@@ -130,12 +130,22 @@ fn settle(app: &tauri::AppHandle) {
             LIVE_HEAD.load(Ordering::Relaxed)
         );
         tlog("chain", Sev::Warn, msg.clone());
-        crate::mcp::board_feed::push(app, crate::mcp::board_feed::Severity::Important, "chain", msg);
+        let _ = app;
+        crate::mcp::feed::report(chain_line(&msg, true));
     } else if !stalled_now && was {
         let msg = "the node has caught up with the chain; transactions will land again".to_string();
         tlog("chain", Sev::Notice, msg.clone());
-        crate::mcp::board_feed::push(app, crate::mcp::board_feed::Severity::Notice, "chain", msg);
+        crate::mcp::feed::report(chain_line(&msg, false));
     }
+}
+
+/// The node's state as a line: the record's voice about the chain link,
+/// its door System › Health. A stall is important, the catch-up a notice.
+pub fn chain_line(words: &str, stalled: bool) -> crate::mcp::feed::FeedLine {
+    use crate::mcp::feed::{Actor, FeedLine, Ref, Severity};
+    FeedLine::new(Actor::Registry, words)
+        .about(Ref::system("chain", "Chain node"))
+        .sev(if stalled { Severity::Important } else { Severity::Notice })
 }
 
 #[cfg(test)]

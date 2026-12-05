@@ -2067,6 +2067,23 @@ fn apply_sync(guild_id: &str, session: &Session, v: &Value) -> SyncDelta {
                         crate::mcp::crew_pay::note_terms_on_bus(key, c);
                     }
                 }
+                // r24 6E (G8–G10): the guild's ladder, its Cluster priority and
+                // its War plan, as frames of their own type. Kept by sender and
+                // room; whether a sender may set one is checked when it is read
+                // (guild_command.rs), never here.
+                t if crate::mcp::guild_command::is_frame_type(t) => {
+                    if let (Some(sender), Some(c)) = (ev.get("sender").and_then(|s| s.as_str()), content) {
+                        crate::mcp::guild_command::note_event(
+                            guild_id,
+                            &room_id,
+                            t,
+                            sender,
+                            ev.get("event_id").and_then(|e| e.as_str()).unwrap_or(""),
+                            ev.get("origin_server_ts").and_then(|t| t.as_f64()).unwrap_or(0.0),
+                            c,
+                        );
+                    }
+                }
                 // The room's own shortlist: the current target, the standing
                 // rules — the handful of things everyone in here needs. Ids
                 // only; the events themselves are fetched on demand, because a
@@ -5008,6 +5025,23 @@ pub fn reactions_of(session: &Session, room_id: &str, event_id: &str) -> Vec<Rea
         Some(gs) => reactions_for(gs, room_id, event_id, &session.user_id),
         None => Vec::new(),
     }
+}
+
+/// r24 6E (G3–G5): who reacted to one message, by Matrix id, key by key, in
+/// the order the reactions arrived (the first `:raiding:` is the claim that
+/// holds the slot). Ids, not names: the tally matches guild members by their
+/// player id, which a self-chosen display name cannot fake.
+pub fn reactors_of(guild_id: &str, room_id: &str, event_id: &str) -> Vec<(String, Vec<String>)> {
+    let map = STATE.read().unwrap();
+    let Some(keys) = map.get(guild_id).and_then(|gs| gs.reactions.get(room_id)).and_then(|r| r.get(event_id)) else {
+        return Vec::new();
+    };
+    let mut out: Vec<(String, Vec<String>)> = keys
+        .iter()
+        .map(|(k, who)| (k.clone(), who.iter().map(|r| r.user_id.clone()).collect()))
+        .collect();
+    out.sort_by(|a, b| a.0.cmp(&b.0));
+    out
 }
 
 /// Drop the `> …` quote block a rich reply carries at the top of its body.

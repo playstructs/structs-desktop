@@ -4,9 +4,11 @@
 //   bash scripts/make_harness.sh && node scripts/harness-tests/orders.test.mjs
 //
 // The world is `?fixture=orders` (scripts/make_harness.sh): B5's Orders at
-// 07:13 in the shapes P3-R landed (P3R_REPORT): 15 Orders (Upkeep 3), `on` and
-// `hold` on each row, `13 running · 1 holding · 1 blocked by power` (Cluster
-// sign switched off, not held), `Signing 3 queued` (one is Build's retry), the
+// 07:13 in the shapes P3-R landed (P3R_REPORT), by room (r24 B2): 14 Orders
+// (Industry 7 · Military 5 · System 2; Keep me powered is Infuse's room rule),
+// `on`, `hold` and `room` on each row, the strip `Industry 5 running · 1 holding ·
+// 1 blocked by power · Military 5 running` (Cluster sign switched off, not held;
+// System is counted in Health), `Signing 3 queued` (one is Build's retry), the
 // agent's acts as revisions (undo/redo name the row's own rev), Activity's
 // hour 06:13–07:13, and `orders-changed` carrying `{reason}` only.
 import { JSDOM } from 'jsdom';
@@ -70,7 +72,7 @@ const calls = (w, cmd) => w.__HARNESS_CALLS__.filter((c) => c.cmd === cmd);
 const key = (w, k, o = {}) => w.dispatchEvent(new w.KeyboardEvent('keydown', Object.assign({ key: k, bubbles: true, cancelable: true }, o)));
 
 // ══════════════════════════════════════════════════════════════════════════
-// B5:1 — 15 Orders, one row each, and the strip
+// B5:1 — 14 Orders by room, one row each, and the strip
 // ══════════════════════════════════════════════════════════════════════════
 console.log('— Orders (B5:1)');
 let dom = await load('?fixture=orders#/orders');
@@ -86,20 +88,25 @@ const ordersSeg = () => words(strip().querySelector('[data-status="orders"] > sp
 const signingSeg = () => words(strip().querySelector('[data-status="signing"]'));
 const stripResume = () => strip().querySelector('[data-act="resume-held"]');
 const tabWords = () => [...d.querySelectorAll('#cmd-tabs [role="tab"]')].map((t) => t.textContent).join(' | ');
-/* The strip's counts are what the rows draw: the one check every frame makes. */
+/* The strip's counts are what each room's rows draw (System is Health's): the one
+ * check every frame makes. */
 function countsMatch(tag) {
-  const st = rowsEl().map((r) => r.getAttribute('data-state'));
-  const n = (s) => st.filter((x) => x === s).length;
-  const blocked = n('blocked');
-  const want = 'Orders ' + n('running') + ' running' + (n('holding') ? ' · ' + n('holding') + ' holding' : '') + (blocked ? ' · ' + blocked + ' blocked by power' : '');
+  const part = (room, word) => {
+    const st = [...host().querySelectorAll('section.pnl[data-room="' + room + '"] [data-order]')].map((r) => r.getAttribute('data-state'));
+    const n = (s) => st.filter((x) => x === s).length;
+    return word + ' ' + n('running') + ' running' + (n('holding') ? ' · ' + n('holding') + ' holding' : '') + (n('blocked') ? ' · ' + n('blocked') + ' blocked by power' : '');
+  };
+  const want = part('industry', 'Industry') + ' · ' + part('military', 'Military');
   check(tag + ': the strip counts the rows (' + want + ')', ordersSeg() === want, ordersSeg());
 }
 
 check('Command draws Orders itself: no deck frame', !!host() && !host().classList.contains('hidden') && !d.getElementById('cmd-deck'));
-check('tabs All 15 · Combat 4 · Economy 5 · Armada 1 · Cluster 2 · Upkeep 3 · Activity (P3R: 15 switches)',
-  tabWords() === 'All 15 | Combat 4 | Economy 5 | Armada 1 | Cluster 2 | Upkeep 3 | Activity', tabWords());
-check('five cards, read column by column in tab order', [...host().querySelectorAll('section.pnl h2')].map(words).join(',') === 'Combat,Economy,Armada,Cluster,Upkeep');
-check('one row per Order: 15, drawn from the data (no count is fixed)', rowsEl().length === 15 && rowsEl().length === W.status().orders.length, String(rowsEl().length));
+check('tabs: the room filter, All 14 · Industry 7 · Military 5 · System 2 · Activity (r24 B2)',
+  tabWords() === 'All 14 | Industry 7 | Military 5 | System 2 | Activity', tabWords());
+check('three cards, one per room, read in tab order', [...host().querySelectorAll('section.pnl h2')].map(words).join(',') === 'Industry,Military,System');
+check('…each room holds its Orders in band order', ['industry', 'military', 'system'].map((k) => [...host().querySelectorAll('section.pnl[data-room="' + k + '"] [data-order]')].map((r) => r.getAttribute('data-order')).join(',')).join(' / ')
+  === 'harvest,build,infuse,sweep,replicate,cluster_work,cluster_sign / defend,response,raid,patrol,rebuild_losses / delegation,damage_control');
+check('one row per Order: 14, drawn from the data (no count is fixed); no Keep me powered row', rowsEl().length === 14 && rowsEl().length === W.status().orders.length && !rowOf('keep_powered') && !/Keep me powered/.test(words(host())), String(rowsEl().length));
 check('each row: a switch named by its Order · the name a link · a lower-case state pill',
   rowsEl().every((r) => {
     const sw = r.querySelector('.tog[role="switch"]');
@@ -114,18 +121,20 @@ check('…Build: its refusal in amber, then its forecast', s2Of('build') === '07
 check('…Damage control', s2Of('damage_control') === '04:12 · sensor feed reconnected', s2Of('damage_control'));
 check('…a struct is named by its type, its id only in the title (§2e)', !/5-3187|5-40210/.test(words(host())) && !!rowOf('response').querySelector('.sref[title="5-3187"]'));
 check('…a planet scope is an id that never breaks', !!rowOf('response').querySelector('.s2 .id'));
-check('budget per hour: Harvest 120/400 acts/h, Response 0/12 shots/h, Cluster sign 0/30 signs/h',
-  words(rowOf('harvest').querySelector('.chip')) === '120/400acts/h' && words(rowOf('response').querySelector('.chip')) === '0/12shots/h' && words(rowOf('cluster_sign').querySelector('.chip')) === '0/30signs/h');
+check('budget per hour, in the band\'s units: Harvest 120/400 proofs/h, Response 0/12 shots/h, Cluster sign 0/30 signs/h',
+  words(rowOf('harvest').querySelector('.chip')) === '120/400proofs/h' && words(rowOf('response').querySelector('.chip')) === '0/12shots/h' && words(rowOf('cluster_sign').querySelector('.chip')) === '0/30signs/h');
 check('Replicate: blocked by power, amber row and pill, no budget chip', rowOf('replicate').classList.contains('warn') && !!rowOf('replicate').querySelector('.pill.st.warn')
   && words(rowOf('replicate').querySelector('.pill')) === 'blocked by power' && !rowOf('replicate').querySelector('.chip'));
 check('Cluster sign: switched off (on:false, no hold): pill holding, switch off, no write on it, no "held by"', words(rowOf('cluster_sign').querySelector('.pill')) === 'holding'
   && rowOf('cluster_sign').querySelector('[role=switch]').getAttribute('aria-checked') === 'false' && rowOf('cluster_sign').querySelector('[role=switch]').getAttribute('aria-disabled') === 'true'
   && s2Of('cluster_sign') === 'Orbital Hydro');
-check('the six that spend charge say so, and only they', rowsEl().filter((r) => /spends charge/.test(words(r))).map((r) => r.getAttribute('data-order')).join(',') === 'defend,response,raid,patrol,build,rebuild_losses');
-check('card battery lines (B5:1): ⌘1 · 38 ready · 104 refilling · Vesk · charge 5 of 5',
-  [...host().querySelectorAll('.ord-bat')].map(words).join(' | ') === '⌘1 · 38 ready · 104 refilling | Vesk · charge 5 of 5');
-check('strip: Orders 13 running · 1 holding · 1 blocked by power (amber)', ordersSeg() === 'Orders 13 running · 1 holding · 1 blocked by power'
-  && words(strip().querySelector('[data-status="orders"] .warn')) === '1 blocked by power', ordersSeg());
+check('the six that spend charge say so, and only they', rowsEl().filter((r) => /spends charge/.test(words(r))).map((r) => r.getAttribute('data-order')).join(',') === 'build,defend,response,raid,patrol,rebuild_losses');
+check('card battery lines (B5:1): Vesk · charge 5 of 5 · ⌘1 · 38 ready · 104 refilling',
+  [...host().querySelectorAll('.ord-bat')].map(words).join(' | ') === 'Vesk · charge 5 of 5 | ⌘1 · 38 ready · 104 refilling');
+check('strip: per room, System left to Health: Industry 5 running · 1 holding · 1 blocked by power · Military 5 running (amber)', ordersSeg() === 'Industry 5 running · 1 holding · 1 blocked by power · Military 5 running'
+  && words(strip().querySelector('[data-status="orders"] .warn')) === '1 blocked by power'
+  && [...strip().querySelectorAll('[data-status="orders"] [data-room]')].map((x) => x.getAttribute('data-room')).join(',') === 'industry,military'
+  && !/System|Delegation|Damage/.test(words(strip().querySelector('[data-status="orders"]'))), ordersSeg());
 countsMatch('B5:1');
 check('strip: Signing 3 queued, no Resume while nothing is held', signingSeg() === 'Signing 3 queued' && !stripResume(), signingSeg());
 const holdBtn = () => d.getElementById('cmd-hold');
@@ -138,8 +147,8 @@ check('no section draws its own stop: no Hold, Stand down or Pause in the sectio
 rowOf('patrol').querySelector('a.t').click();
 const pane = d.getElementById('dossier-pane');
 await until(() => pane.getAttribute('data-dossier') === 'ready' && pane.getAttribute('data-kind') === 'order' && /Patrol/.test(words(pane.querySelector('.dos-h'))), 8000);
-check('a row\'s name opens its Order Dossier (B5:4 pane): Patrol · Order · Combat · ⌘1 Raiders', words(pane.querySelector('.dos-h h2')) === 'Patrol'
-  && words(pane.querySelector('.dos-h .xs.hint')) === 'Order · Combat · ⌘1 Raiders', words(pane.querySelector('.dos-h')));
+check('a row\'s name opens its Order Dossier (B5:4 pane): Patrol · Order · Military · ⌘1 Raiders', words(pane.querySelector('.dos-h h2')) === 'Patrol'
+  && words(pane.querySelector('.dos-h .xs.hint')) === 'Order · Military · ⌘1 Raiders', words(pane.querySelector('.dos-h')));
 check('…vitals: running · 2/10 raids/h · 06:40 last act · set by AGENT 06:22', [...pane.querySelectorAll('.dos-v [role=listitem]')].map(words).join(' | ') === 'running | 2/10raids/h | 06:40last act | set byAGENT 06:22',
   [...pane.querySelectorAll('.dos-v [role=listitem]')].map(words).join(' | '));
 check('…its bar leads Hold · Edit · Log (§5b), Hold live', [...pane.querySelectorAll('.vbar > .btn')].map(words).slice(0, 3).join(',') === 'Hold,Edit,Log'
@@ -155,17 +164,17 @@ await tick();
 const menu = () => d.querySelector('.cmd-hold[role="menu"]');
 const items = () => [...menu().querySelectorAll('[role="menuitem"]')];
 check('Hold ▾ opens a menu named "Hold" and says it is open', !!menu() && menu().getAttribute('aria-label') === 'Hold' && holdBtn().getAttribute('aria-expanded') === 'true');
-check('items: Stand down · 6 Orders · Hold all Orders · 15 ⇧⌘H · ── · Pause signer · 3 queued (game window still signs)',
-  items().map((b) => fold(b.firstChild.firstChild.textContent) + (b.querySelector('.hint') ? ' / ' + words(b.querySelector('.hint')) : '')).join(' | ') === 'Stand down · 6 Orders / Response no reply · Defend · guards not kept | Hold all Orders · 15 / 2-4410 undefended · Damage control off · Keep me powered off | Pause signer · 3 queued / game window still signs'
-  && words(items()[1].querySelector('.kbd')) === '⇧⌘H' && !!menu().querySelector('.sep[role=separator]'), items().map(words).join(' | '));
+check('items: Stand down · 6 Orders · Hold all Orders · 14 Shift Cmd H · ── · Pause signer · 3 queued (game window still signs)',
+  items().map((b) => fold(b.firstChild.firstChild.textContent) + (b.querySelector('.hint') ? ' / ' + words(b.querySelector('.hint')) : '')).join(' | ') === 'Stand down · 6 Orders / Response no reply · Defend · guards not kept | Hold all Orders · 14 / 2-4410 undefended · Damage control off | Pause signer · 3 queued / game window still signs'
+  && words(items()[1].querySelector('.v-keys')) === 'Shift Cmd H' && !!menu().querySelector('.sep[role=separator]'), items().map(words).join(' | '));
 check('each preview line is its item\'s description', items().slice(0, 2).every((b) => { const h = d.getElementById(b.getAttribute('aria-describedby')); return h && b.contains(h) && h.classList.contains('hint'); }));
 check('…the planet in Hold all\'s line is an id', !!items()[1].querySelector('.hint .id'));
 check('focus on the first item, Stand down', d.activeElement === items()[0] && items()[0].classList.contains('on'));
 const preview = () => rowsEl().filter((r) => /→ 0 acts/.test(s2Of(r.getAttribute('data-order')))).map((r) => r.getAttribute('data-order'));
-check('while Stand down has focus, exactly its six rows preview going to 0', preview().join(',') === 'defend,response,raid,patrol,build,rebuild_losses', preview().join(','));
+check('while Stand down has focus, exactly its six rows preview going to 0', preview().join(',') === 'build,defend,response,raid,patrol,rebuild_losses', preview().join(','));
 check('…a defender names what it gives up: Defend 18 → 0 · guards not kept; Response 12 → 0 · no reply',
   /spends charge · 18 → 0 acts in 6 h · guards not kept$/.test(s2Of('defend')) && /spends charge · 12 → 0 acts in 6 h · no reply$/.test(s2Of('response')), s2Of('defend') + ' / ' + s2Of('response'));
-check('…the rows still run until Enter', rowsEl().filter((r) => r.getAttribute('data-state') === 'running').length === 13 && calls(w, 'mcp_orders_hold').length === 0);
+check('…the rows still run until Enter', rowsEl().filter((r) => r.getAttribute('data-state') === 'running').length === 12 && calls(w, 'mcp_orders_hold').length === 0);
 key(w, 'ArrowDown');
 menu().dispatchEvent(new w.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
 await tick();
@@ -187,21 +196,21 @@ holdBtn().click();
 await tick();
 items()[0].click();
 const toastEl = await until(() => d.querySelector('#tk-float [data-orders-toast]'), 5000);
-await until(() => /7 running · 7 holding/.test(ordersSeg()), 3000);
+await until(() => /Military 0 running · 5 holding/.test(ordersSeg()), 3000);
 const holds = calls(w, 'mcp_orders_hold');
 check('Stand down sends one hold, scope stand_down', holds.length === 1 && holds[0].args.scope === 'stand_down', JSON.stringify(holds.map((c) => c.args)));
 const after = Object.fromEntries(rowsEl().map((r) => [r.getAttribute('data-order'), r.getAttribute('data-state')]));
 const changed = Object.keys(after).filter((k) => after[k] !== before[k]);
-check('exactly six Orders change, all to holding: Defend, Response, Raid, Patrol, Build, Rebuild losses',
-  changed.join(',') === 'defend,response,raid,patrol,build,rebuild_losses' && changed.every((k) => after[k] === 'holding'), changed.join(','));
+check('exactly six Orders change, all to holding: Build, Defend, Response, Raid, Patrol, Rebuild losses',
+  changed.join(',') === 'build,defend,response,raid,patrol,rebuild_losses' && changed.every((k) => after[k] === 'holding'), changed.join(','));
 check('…the rest keep running (Replicate still blocked by power, Cluster sign still holding)', after.harvest === 'running' && after.damage_control === 'running' && after.replicate === 'blocked' && after.cluster_sign === 'holding');
 check('the toast (K0 part 14): ✓ Stood down 6 Orders · until you resume · 1 queued write dropped (what our gate dropped)',
   words(toastEl.querySelector('[role="status"]')) === '✓Stood down 6 Orders · until you resume · 1 queued write dropped', words(toastEl.querySelector('[role="status"]')));
 check('…its status is polite words only; the toast takes focus', toastEl.querySelector('[role="status"]').querySelectorAll('button').length === 0 && d.activeElement === toastEl && toastEl.getAttribute('tabindex') === '-1');
 check('…it ends on its one inverse, Resume 6 (label only)', words(toastEl.querySelector('.btns button.lb')) === 'Resume 6' && toastEl.querySelectorAll('button').length === 1);
-check('…then one .s2: Still running · Harvest · Infuse · Sweep · Keep me powered · Cluster work · Delegation · Damage control',
-  words(toastEl.querySelector('.s2')) === 'Still running · Harvest · Infuse · Sweep · Keep me powered · Cluster work · Delegation · Damage control', words(toastEl.querySelector('.s2')));
-check('strip: Orders 7 running · 7 holding · 1 blocked by power + Resume 6', ordersSeg() === 'Orders 7 running · 7 holding · 1 blocked by power' && words(stripResume()) === 'Resume 6', ordersSeg());
+check('…then one .s2: Still running · Harvest · Infuse · Sweep · Cluster work · Delegation · Damage control',
+  words(toastEl.querySelector('.s2')) === 'Still running · Harvest · Infuse · Sweep · Cluster work · Delegation · Damage control', words(toastEl.querySelector('.s2')));
+check('strip: Industry 4 running · 2 holding · 1 blocked by power · Military 0 running · 5 holding + Resume 6', ordersSeg() === 'Industry 4 running · 2 holding · 1 blocked by power · Military 0 running · 5 holding' && words(stripResume()) === 'Resume 6', ordersSeg());
 countsMatch('B5:2r');
 check('strip: Signing 2 queued (holding drops Build\'s queued retry)', signingSeg() === 'Signing 2 queued', signingSeg());
 check('a held row (its `hold`) says who held it, and that it spends nothing now', s2Of('defend') === 'held by YOU 07:13 · 0 acts in 6 h' && rowOf('defend').querySelector('[role=switch]').getAttribute('aria-checked') === 'false'
@@ -214,7 +223,7 @@ check('…Cluster sign, off before the hold, still reads its scope', s2Of('clust
 console.log('— Resume n (B5:3)');
 rowOf('response').querySelector('a.t').click();
 await until(() => pane.getAttribute('data-dossier') === 'ready' && words(pane.querySelector('.dos-h h2')) === 'Response', 8000);
-check('Response\'s Dossier: Order · Combat · 2-4410 · auto, holding, its slot reads Resume', words(pane.querySelector('.dos-h .xs.hint')) === 'Order · Combat · 2-4410 · auto'
+check('Response\'s Dossier: Order · Military · 2-4410 · auto, holding, its slot reads Resume', words(pane.querySelector('.dos-h .xs.hint')) === 'Order · Military · 2-4410 · auto'
   && words(pane.querySelector('.dos-v .pill.st')) === 'holding' && words(pane.querySelector('.vbar > .btn')) === 'Resume', words(pane.querySelector('.dos-h')));
 pane.querySelector('.vbar > .btn[data-verb="resume"]').click();
 const res3 = await until(() => pane.querySelector('p.res[data-result="resume"]'), 5000);
@@ -224,7 +233,7 @@ check('the result under its vitals: ✓ Resumed Order Response + Undo, focused',
   && res3.previousElementSibling && res3.previousElementSibling.classList.contains('dos-v') && d.activeElement === res3);
 check('…the Dossier re-read: running, its slot reads Hold again', words(pane.querySelector('.dos-v .pill.st')) === 'running' && words(pane.querySelector('.vbar > .btn')) === 'Hold');
 await until(() => words(stripResume()) === 'Resume 5', 3000);
-check('the strip\'s Resume 6 becomes Resume 5', words(stripResume()) === 'Resume 5' && ordersSeg() === 'Orders 8 running · 6 holding · 1 blocked by power', words(stripResume()) + ' / ' + ordersSeg());
+check('the strip\'s Resume 6 becomes Resume 5', words(stripResume()) === 'Resume 5' && ordersSeg() === 'Industry 4 running · 2 holding · 1 blocked by power · Military 1 running · 4 holding', words(stripResume()) + ' / ' + ordersSeg());
 check('…and so does the stood-down toast\'s Resume', words(d.querySelector('#tk-float [data-orders-toast] [data-act="resume-held"]')) === 'Resume 5');
 check('…the row: resumed by YOU 07:13 · spends charge · 12 acts in 6 h', s2Of('response') === 'resumed by YOU 07:13 · spends charge · 12 acts in 6 h', s2Of('response'));
 countsMatch('B5:3');
@@ -239,7 +248,7 @@ stripResume().click();
 await until(() => !stripResume(), 3000);
 const lastResume = calls(w, 'mcp_orders_resume').slice(-1)[0];
 check('Resume 4 resumes exactly the four still held', JSON.stringify((lastResume.args.ids || []).slice().sort()) === JSON.stringify(['build', 'defend', 'patrol', 'rebuild_losses']), JSON.stringify(lastResume.args));
-check('…back to 13 running · 1 holding · 1 blocked by power, no Resume', ordersSeg() === 'Orders 13 running · 1 holding · 1 blocked by power' && !stripResume(), ordersSeg());
+check('…back to Industry 5 running · 1 holding · 1 blocked by power · Military 5 running, no Resume', ordersSeg() === 'Industry 5 running · 1 holding · 1 blocked by power · Military 5 running' && !stripResume(), ordersSeg());
 const t4 = d.querySelector('#tk-float [data-orders-toast]');
 check('…its toast: ✓ Resumed 4 Orders + Undo', words(t4.querySelector('[role=status]')) === '✓Resumed 4 Orders' && words(t4.querySelector('button')) === 'Undo');
 countsMatch('resumed');
@@ -251,24 +260,24 @@ console.log('— Hold all · ⇧⌘H');
 holdBtn().click();
 await tick();
 items()[1].click();
-await until(() => /15 holding/.test(ordersSeg()), 3000);
-check('Hold all Orders holds every Order: scope all', calls(w, 'mcp_orders_hold').slice(-1)[0].args.scope === 'all' && ordersSeg() === 'Orders 0 running · 15 holding', ordersSeg());
+await until(() => /Industry 0 running · 7 holding/.test(ordersSeg()), 3000);
+check('Hold all Orders holds every Order: scope all', calls(w, 'mcp_orders_hold').slice(-1)[0].args.scope === 'all' && ordersSeg() === 'Industry 0 running · 7 holding · Military 0 running · 5 holding', ordersSeg());
 const tAll = d.querySelector('#tk-float [data-orders-toast]');
-check('…✓ Held 15 Orders · until you resume + Resume all; no "Still running" line', words(tAll.querySelector('[role=status]')) === '✓Held 15 Orders · until you resume'
+check('…✓ Held 14 Orders · until you resume + Resume all; no "Still running" line', words(tAll.querySelector('[role=status]')) === '✓Held 14 Orders · until you resume'
   && words(tAll.querySelector('button')) === 'Resume all' && !tAll.querySelector('.s2'), words(tAll));
 check('…the strip: Resume all', words(stripResume()) === 'Resume all');
 countsMatch('held all');
 key(w, 'H', { metaKey: true, shiftKey: true });
-await until(() => /13 running/.test(ordersSeg()), 3000);
-check('⇧⌘H while everything is held resumes it: 13 running · 1 holding · 1 blocked by power (Cluster sign still off, Replicate blocked)',
-  ordersSeg() === 'Orders 13 running · 1 holding · 1 blocked by power' && rowOf('cluster_sign').getAttribute('data-state') === 'holding' && rowOf('cluster_sign').hasAttribute('data-off') && rowOf('replicate').getAttribute('data-state') === 'blocked', ordersSeg());
+await until(() => /Industry 5 running/.test(ordersSeg()), 3000);
+check('⇧⌘H while everything is held resumes it: Industry 5 running · 1 holding · 1 blocked by power · Military 5 running (Cluster sign still off, Replicate blocked)',
+  ordersSeg() === 'Industry 5 running · 1 holding · 1 blocked by power · Military 5 running' && rowOf('cluster_sign').getAttribute('data-state') === 'holding' && rowOf('cluster_sign').hasAttribute('data-off') && rowOf('replicate').getAttribute('data-state') === 'blocked', ordersSeg());
 const nHold = calls(w, 'mcp_orders_hold').length;
 key(w, 'h', { ctrlKey: true, shiftKey: true });
-await until(() => /15 holding/.test(ordersSeg()), 3000);
+await until(() => /Industry 0 running · 7 holding/.test(ordersSeg()), 3000);
 check('⇧⌘H (Ctrl Shift H) holds all at once', calls(w, 'mcp_orders_hold').length === nHold + 1 && calls(w, 'mcp_orders_hold').slice(-1)[0].args.scope === 'all');
 d.querySelector('#tk-float [data-orders-toast] button').click();
-await until(() => /13 running/.test(ordersSeg()), 3000);
-check('the toast\'s Resume all resumes them', ordersSeg() === 'Orders 13 running · 1 holding · 1 blocked by power' && !stripResume());
+await until(() => /Industry 5 running/.test(ordersSeg()), 3000);
+check('the toast\'s Resume all resumes them', ordersSeg() === 'Industry 5 running · 1 holding · 1 blocked by power · Military 5 running' && !stripResume());
 countsMatch('resumed all');
 
 // ══════════════════════════════════════════════════════════════════════════
@@ -286,7 +295,7 @@ check('…strip: Signing paused · 2 wait + Resume signer', signingSeg() === 'Si
 const tP = d.querySelector('#tk-float [data-orders-toast]');
 check('…✓ Paused signer · 2 wait + Resume signer; it says the game window still signs', words(tP.querySelector('[role=status]')) === '✓Paused signer · 2 wait' && words(tP.querySelector('button')) === 'Resume signer'
   && words(tP.querySelector('.s2')) === 'game window still signs');
-check('…the Orders keep their state: a paused signer holds no Order', ordersSeg() === 'Orders 13 running · 1 holding · 1 blocked by power');
+check('…the Orders keep their state: a paused signer holds no Order', ordersSeg() === 'Industry 5 running · 1 holding · 1 blocked by power · Military 5 running');
 holdBtn().click();
 await tick();
 check('…the menu\'s slot now reads Resume signer · 2 wait', words(items()[2]) === 'Resume signer · 2 wait');
@@ -302,15 +311,15 @@ console.log('— orders-changed {reason} · feed-line inverses · escaping');
 // Rust's event names only a reason; the page re-reads mcp_orders_status.
 const harvest = W.row('harvest');
 harvest.state = 'blocked'; harvest.blocked_by = 'charge';
-W.rows.push({ id: 'evil', name: '<img src=x onerror="window.__PWN__=1">', group: 'Economy', scope: '<b>x</b>', state: 'running', on: true, budget: { used: 0, limit: 1, unit: '<i>u</i>' },
+W.rows.push({ id: 'evil', name: '<img src=x onerror="window.__PWN__=1">', group: 'Economy', room: 'industry', scope: '<b>x</b>', state: 'running', on: true, budget: { used: 0, limit: 1, unit: '<i>u</i>' },
   last_act: { t_ms: W.NOW, words: '<script>window.__PWN__=2</script>' }, set_by: { actor: 'YOU', at_ms: 0 }, spends_charge: false });
 const reads = calls(w, 'mcp_orders_status').length;
 w.__HARNESS_EMIT__('orders-changed', { reason: 'config' });
 await until(() => rowOf('evil'), 3000);
 check('orders-changed {reason} re-reads mcp_orders_status and redraws the rows', calls(w, 'mcp_orders_status').length > reads
   && rowOf('harvest').getAttribute('data-state') === 'blocked' && words(rowOf('harvest').querySelector('.pill')) === 'blocked by charge');
-check('…the strip names no one cause when two differ: 2 blocked', ordersSeg() === 'Orders 13 running · 1 holding · 2 blocked', ordersSeg());
-check('…tab counts follow: All 16 · Economy 6', /^All 16 \| Combat 4 \| Economy 6/.test(tabWords()), tabWords());
+check('…the strip names no one cause when two differ: 2 blocked', ordersSeg() === 'Industry 5 running · 1 holding · 2 blocked · Military 5 running', ordersSeg());
+check('…tab counts follow: All 15 · Industry 8', /^All 15 \| Industry 8 \| Military 5/.test(tabWords()), tabWords());
 check('an Order\'s name, scope and words are text, never markup', !host().querySelector('img[src="x"], script') && !rowOf('evil').querySelector('img, b, script, .chip i') && w.__PWN__ === undefined
   && words(rowOf('evil').querySelector('a.t')) === '<img src=x onerror="window.__PWN__=1">');
 check('…set_by at 0 prints no time', rowOf('evil').getAttribute('data-set-by') === 'YOU');
@@ -391,13 +400,13 @@ const yrows = () => [...d.querySelectorAll('.ord-yield tbody tr')];
 check('the yield table: seven named columns, sorted by Yield descending', [...yt.querySelectorAll('thead th')].map(words).join(',') === 'Order,Signed,Refused,Won,Cost,Yield,Budget'
   && yt.querySelector('th[aria-sort="descending"]') && words(yt.querySelector('th[aria-sort]')) === 'Yield' && yt.getAttribute('aria-label') === 'Orders, last hour');
 check('…Build · Harvest · Cluster work · Patrol', yrows().map((r) => words(r.cells[0])).join(',') === 'Build,Harvest,Cluster work,Patrol');
-check('…Build 37 · 1 · 1 Extractor · 600 α · 38 tx · 37 × 1 charge · 15.8 α/tx 16.2 α/charge · 38/60 acts/h',
-  [...yrows()[0].cells].map(words).join(' | ') === 'Build | 37 | 1 | 1 Extractor · 600 α | 38 tx · 37 × 1 charge | 15.8 α/tx16.2 α/charge | 38/60 acts/h', [...yrows()[0].cells].map(words).join(' | '));
+check('…Build 37 · 1 · 1 Extractor · 600 α · 38 tx · 37 × 1 charge · 15.8 α/tx 16.2 α/charge · 38/60 signed/h',
+  [...yrows()[0].cells].map(words).join(' | ') === 'Build | 37 | 1 | 1 Extractor · 600 α | 38 tx · 37 × 1 charge | 15.8 α/tx16.2 α/charge | 38/60 signed/h', [...yrows()[0].cells].map(words).join(' | '));
 check('…Cluster work: 1 mine for Ilse · bounty 14 α', words(yrows()[2].cells[3]) === '1 mine for Ilse · bounty 14 α', words(yrows()[2].cells[3]));
 check('…Patrol: what was lost on a second line, priced; −125 α/tx and −42 α/charge in amber', words(yrows()[3].cells[3]) === '1 PDC · 350 αlost 2 Starfighters · −600 α'
   && words(yrows()[3].cells[5]) === '−125 α/tx−42 α/charge' && yrows()[3].cells[5].querySelectorAll('.warn').length === 2, words(yrows()[3].cells[5]));
 check('…Total · 166 · 1 · 1,374 α lost −600 α · 167 tx · 4.6 α/tx, Budget blank', [...yt.querySelectorAll('tfoot tr > *')].map(words).join(' | ') === 'Total | 166 | 1 | 1,374 αlost −600 α | 167 tx | 4.6 α/tx | ', [...yt.querySelectorAll('tfoot tr > *')].map(words).join(' | '));
-check('…11 idle Orders › (15 − 4 drawn)', words(d.querySelector('.ord-yield .pnl-h a.door')) === '11 idle Orders ›');
+check('…10 idle Orders › (14 − 4 drawn)', words(d.querySelector('.ord-yield .pnl-h a.door')) === '10 idle Orders ›');
 
 // ══════════════════════════════════════════════════════════════════════════
 // B5:4b — Undo on AGENT 06:52, then Redo (⇧⌘Z)
@@ -437,27 +446,90 @@ check('the redo\'s Undo reverts it again (rev 46), named by that act; the 06:52 
 lineOf('06:22').querySelector('.ctl > button.lb').click();
 const r4a = await until(() => { const p = act().querySelector('.ord-res p.res'); return p && /Patrol removed/.test(words(p)) ? p : null; }, 5000);
 check('B5:4a: ✓ Patrol removed · its 2 raids stay in the record · AGENT 06:22 undone + Redo', !!r4a && words(r4a) === '✓Patrol removed · its 2 raids stay in the record · AGENT 06:22 undone Redo', r4a && words(r4a));
-await until(() => /^All 14/.test(tabWords()), 3000);
-check('…14 Orders: All 14 · Combat 3', /^All 14 \| Combat 3 \| Economy 5/.test(tabWords()), tabWords());
-check('…strip: Orders 12 running · 1 holding · 1 blocked by power', words(d.querySelector('#cmd-status [data-status="orders"] > span')) === 'Orders 12 running · 1 holding · 1 blocked by power');
-check('…the hour keeps what Patrol signed: its yield row stays, 11 idle Orders › (14 − 3)', [...d.querySelectorAll('.ord-yield tbody tr')].map((r) => words(r.cells[0])).join(',') === 'Build,Harvest,Cluster work,Patrol'
-  && words(d.querySelector('.ord-yield .pnl-h a.door')) === '11 idle Orders ›');
+await until(() => /^All 13/.test(tabWords()), 3000);
+check('…13 Orders: All 13 · Industry 7 · Military 4', /^All 13 \| Industry 7 \| Military 4/.test(tabWords()), tabWords());
+check('…strip: Industry 5 running · 1 holding · 1 blocked by power · Military 4 running', words(d.querySelector('#cmd-status [data-status="orders"] > span')) === 'Industry 5 running · 1 holding · 1 blocked by power · Military 4 running');
+check('…the hour keeps what Patrol signed: its yield row stays, 10 idle Orders › (13 − 3)', [...d.querySelectorAll('.ord-yield tbody tr')].map((r) => words(r.cells[0])).join(',') === 'Build,Harvest,Cluster work,Patrol'
+  && words(d.querySelector('.ord-yield .pnl-h a.door')) === '10 idle Orders ›');
 r4a.querySelector('button.lb').click();
-await until(() => /^All 15/.test(tabWords()), 3000);
-check('Redo brings Patrol back: All 15', /^All 15 \| Combat 4/.test(tabWords()) && !!O.find('patrol'));
+await until(() => /^All 14/.test(tabWords()), 3000);
+check('Redo brings Patrol back: All 14', /^All 14 \| Industry 7 \| Military 5/.test(tabWords()) && !!O.find('patrol'));
 check('no page errors', w.__HARNESS_ERRORS__.length === 0, w.__HARNESS_ERRORS__.join(' | '));
 w.close();
 
 // ══════════════════════════════════════════════════════════════════════════
-// Before the Rust lands: no mcp_orders_status → the deck and the old strip
+// r24 B2 — CANON "Orders by room" at 07:13: the strip and each room's band
 // ══════════════════════════════════════════════════════════════════════════
-console.log('— before mcp_orders_status exists');
+console.log('— Orders by room (CANON; M1 frame 4, I1)');
+dom = await load('?fixture=orders&canon=1#/orders');
+w = dom.window; d = w.document;
+await until(() => w.Command && d.querySelector('#cmd-native-orders [data-order]'), 20000);
+O = w.Orders; W = w.__HARNESS_ORDERS__;
+check('the strip prints CANON: Industry 6 running · 1 blocked by power · Military 4 running · 1 holding',
+  ordersSeg() === 'Industry 6 running · 1 blocked by power · Military 4 running · 1 holding', ordersSeg());
+check('…System\'s two are not on the strip (Health counts them)', !/System/.test(words(strip().querySelector('[data-status="orders"]'))));
+{
+  // r24 S3: the whole strip, segment by segment, as N1:1 reads it.
+  const host = d.createElement('footer');
+  O.strip(host, { hashing: '12.4 MH/s' });
+  const segs = [...host.children].map((n) => words(n)).filter(Boolean);
+  check('Orders.strip draws `Industry … · Military … · Signing 3 queued · Work 12.4 MH/s · Hold ▾` (r24 S3; Work, never Hashing)',
+    segs.join(' · ') === 'Industry 6 running · 1 blocked by power · Military 4 running · 1 holding · Signing 3 queued · Work 12.4 MH/s · Hold ▾' && !/Hashing/.test(host.textContent),
+    segs.join(' · '));
+  check('…each room\'s words in its own segment (data-room), System none', [...host.querySelectorAll('[data-room]')].map((n) => n.getAttribute('data-room')).join(',') === 'industry,military');
+}
+check('Orders.counts(room) per room: 6/0/1 · 4/1/0 · 2/0/0', ['industry', 'military', 'system'].map((r) => { const c = O.counts(r); return [c.running, c.holding, c.blocked].join('/'); }).join(' · ') === '6/0/1 · 4/1/0 · 2/0/0');
+const bands = {};
+['industry', 'military', 'system'].forEach((r) => { bands[r] = d.createElement('div'); d.body.appendChild(bands[r]); O.band(bands[r], r); });
+const bandRows = (r) => [...bands[r].querySelectorAll('[data-order]')];
+const bandRow = (r, id) => bands[r].querySelector('[data-order="' + id + '"]');
+check('Industry band: its 7 Orders, one line each, in band order', bandRows('industry').map((x) => x.getAttribute('data-order')).join(',') === 'harvest,build,infuse,sweep,replicate,cluster_work,cluster_sign');
+check('Military band: its 5 Orders', bandRows('military').map((x) => x.getAttribute('data-order')).join(',') === 'defend,response,raid,patrol,rebuild_losses');
+check('System band: its 2', bandRows('system').length === 2);
+check('…each band is a region named by its room', bands.military.getAttribute('role') === 'region' && bands.military.getAttribute('aria-label') === 'Military Orders');
+check('…the band never shows fewer Orders than the strip counts', bandRows('industry').length >= 7 && bandRows('military').length >= 5);
+const psw = bandRow('military', 'patrol').querySelector('[role=switch]');
+check('held Patrol: its switch says it, `Patrol, on, held until you resume`, on, drawn held', psw.getAttribute('aria-label') === 'Patrol, on, held until you resume'
+  && psw.getAttribute('aria-checked') === 'true' && psw.classList.contains('held'), psw.getAttribute('aria-label'));
+check('…its state pill holding, its line held by YOU 06:31 · until you resume, and Resume in its own column',
+  words(bandRow('military', 'patrol').querySelector('.pill.st')) === 'holding' && words(bandRow('military', 'patrol').querySelector('.s2')) === 'held by YOU 06:31 · until you resume'
+  && words(bandRow('military', 'patrol').querySelector('button.lb[data-act="resume"]')) === 'Resume');
+check('a running Order\'s switch is named by its Order alone', bandRow('military', 'defend').querySelector('[role=switch]').getAttribute('aria-label') === 'Defend');
+check('the last hour in the band\'s units: Defend 4 of 20 guards/h · Raid 4 acts/h · Rebuild losses 1 of 6 builds/h · Harvest 38 proofs/h',
+  ['defend', 'raid', 'rebuild_losses'].map((id) => words(bandRow('military', id).querySelector('.ord-rate'))).join(' · ') === '4 of 20 guards/h · 4 acts/h · 1 of 6 builds/h'
+  && words(bandRow('industry', 'harvest').querySelector('.ord-rate')) === '38 proofs/h');
+check('Replicate: blocked by power in amber', words(bandRow('industry', 'replicate').querySelector('.pill.st.warn')) === 'blocked by power' && bandRow('industry', 'replicate').classList.contains('warn'));
+check('…its last act: last 07:02 rebuild started · Vant-21\'s Command Ship', words(bandRow('military', 'rebuild_losses').querySelector('.s2')) === 'last 07:02 rebuild started · Vant-21\'s Command Ship', words(bandRow('military', 'rebuild_losses').querySelector('.s2')));
+// A hostile Order name is text in the band.
+W.rows.push({ id: 'evil', name: '<img src=x onerror="window.__PWN2__=1">', group: 'Combat', room: 'military', scope: '', state: 'running', on: true, budget: { used: 1, limit: null, unit: '<i>u</i>' },
+  last_act: { t_ms: W.NOW, words: '<script>window.__PWN2__=2</script>' }, set_by: { actor: 'YOU', at_ms: 0 }, spends_charge: false });
+w.__HARNESS_EMIT__('orders-changed', { reason: 'config' });
+await until(() => bandRow('military', 'evil'), 3000);
+check('a hostile Order\'s name and words are text in the band, never markup', !!bandRow('military', 'evil') && !bandRow('military', 'evil').querySelector('img, script, .ord-rate i, .s2 i') && !bands.military.querySelector('img[src="x"], script') && w.__PWN2__ === undefined
+  && words(bandRow('military', 'evil').querySelector('a.t')) === '<img src=x onerror="window.__PWN2__=1">');
+W.rows.pop();
+w.__HARNESS_EMIT__('orders-changed', { reason: 'config' });
+await until(() => !bandRow('military', 'evil'), 3000);
+bandRow('military', 'patrol').querySelector('button.lb[data-act="resume"]').click();
+await until(() => bandRow('military', 'patrol') && bandRow('military', 'patrol').getAttribute('data-state') === 'running', 3000);
+check('Resume on the band resumes Patrol alone: one mcp_orders_resume {ids:[patrol]}', JSON.stringify(calls(w, 'mcp_orders_resume').slice(-1)[0].args) === '{"ids":["patrol"]}');
+check('…the band and the strip move together: Military 5 running', ordersSeg() === 'Industry 6 running · 1 blocked by power · Military 5 running'
+  && bandRow('military', 'patrol').querySelector('[role=switch]').getAttribute('aria-label') === 'Patrol', ordersSeg());
+check('no page errors', w.__HARNESS_ERRORS__.length === 0, w.__HARNESS_ERRORS__.join(' | '));
+w.close();
+
+// ══════════════════════════════════════════════════════════════════════════
+// mcp_orders_status does not answer → `Orders not read · Retry`, never the
+// old Terminal cards
+// ══════════════════════════════════════════════════════════════════════════
+console.log('— mcp_orders_status does not answer');
 dom = await load('#/orders');
 w = dom.window; d = w.document;
-await until(() => w.Command && d.getElementById('cmd-deck') && d.querySelector('#cmd-status button.lb'), 20000);
+await until(() => w.Command && d.querySelector('#cmd-down:not(.hidden)') && d.querySelector('#cmd-status button.lb'), 20000);
 await tick(200);
-check('Orders stays its Terminal deck', !!d.getElementById('cmd-deck') && !d.getElementById('cmd-native-orders') && w.Orders.live() === false);
-check('…the tabs stay Orders · Policies', [...d.querySelectorAll('#cmd-tabs [role="tab"]')].map(words).join(',') === 'Orders,Policies');
+const down = d.querySelector('#cmd-down:not(.hidden)');
+check('Orders says it was not read, with Retry: no deck frame, no native host', !d.getElementById('cmd-deck') && !d.getElementById('cmd-native-orders') && w.Orders.live() === false
+  && down && words(down.querySelector('[role=alert]')) === 'Orders not read' && words(down.querySelector('button.lb')) === 'Retry', down && words(down));
 check('…and Hold ▾ waits (aria-disabled), as before', d.querySelector('#cmd-status button.lb').getAttribute('aria-disabled') === 'true');
 const pre = w.__HARNESS_CALLS__.filter((c) => c.cmd === 'mcp_orders_hold').length;
 key(w, 'H', { metaKey: true, shiftKey: true });

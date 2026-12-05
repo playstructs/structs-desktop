@@ -98,4 +98,53 @@ function boot(fixtures) {
   assert.equal(m.body, 'message removed', 'another guild\'s room is ignored');
 }
 
+// 7. r24 6C (S2, G5): reactions per beat — the planet room's REGISTRY beats,
+//    each with its own count (raidview-crowd.js over mcp_raid_room).
+{
+  const crowdSrc = fs.readFileSync(new URL('../../frontend/raidview-crowd.js', import.meta.url), 'utf8');
+  const dom = new JSDOM('<!doctype html><html><body></body></html>', { runScripts: 'outside-only' });
+  const w = dom.window;
+  w.eval(crowdSrc);
+  const C = w.RaidCrowd;
+  const k = (key, count) => ({ key, count });
+  const beat = (block, words, keys) => ({ block, words, event_id: '$' + block, total: keys.reduce((t, x) => t + x.count, 0), keys });
+  const room = { connected: true, room_id: '!p:h', in_room: 32, beats_on: false, beats: [
+    beat(2591382, 'landed · 3,900 ore taken', [k('GG', 26), k('o7', 12), k('+1', 9)]),
+    beat(2591354, 'fleet 9-4219 arrived', []),
+    beat(2591356, "Tollan-3's Mobile Artillery hit Halcyon's Command Ship · 6 → 4", [k('+1', 2)]),
+    beat(2591361, "Tollan-3's Battleship hit Halcyon's Command Ship · 4 → 2", [k('GG', 1), k('+1', 2)]),
+    beat(2591362, "Halcyon's Frigate hit Tollan-3's Frigate · 3 → 1 · countered", [k('o7', 4)]),
+    beat(2591375, "Halcyon's Refinery offline", [k('+1', 6)]),
+    beat(2591376, "Tollan-3's Battleship destroyed Halcyon's Command Ship", [k('GG', 11), k('o7', 7), k('+1', 5)]),
+  ] };
+  const at376 = C.model(room, 2591376);
+  assert.deepEqual(at376.beats.map((b) => [b.block % 1000, b.total]), [[354, 0], [356, 2], [361, 3], [362, 4], [375, 6], [376, 23]], 'per-beat counts, oldest first, none past the head');
+  assert.equal(C.inRoomWords(room), '32 in the room');
+  assert.equal(C.inRoomWords({ in_room: null }), null, 'members not read: no count, never 0');
+  const node = C.render(w.document, room, { upTo: 2591376, onBeats: () => {} });
+  const rows = [...node.querySelectorAll('.rv-beat')].map((li) => li.querySelector('.b').textContent + ':' + li.querySelector('.n').textContent);
+  assert.deepEqual(rows, ['354:0', '356:2', '361:3', '362:4', '375:6', '376:23']);
+  assert.equal(node.querySelectorAll('.rv-crowd-bar').length, 6, 'one bar per beat');
+  assert.equal(node.querySelector('.rv-crowd-bar[data-block="2591376"]').style.getPropertyValue('--rv-bar'), '1', 'the kill is the tallest');
+  assert.equal(node.querySelector('.rv-crowd-to').textContent, 'Reactions to the kill · 23');
+  assert.deepEqual([...node.querySelectorAll('.rv-chip')].map((c) => c.textContent), ['GG 11', 'o7 7', '+1 5']);
+  assert.deepEqual([...node.querySelectorAll('.rv-chip')].map((c) => c.getAttribute('aria-label')), ['GG, good game, 11', 'o7, salute, 7', 'plus one, 5']);
+  // At the landing the latest beat with reactions is the landing's.
+  const end = C.render(w.document, room, { upTo: 2591382 });
+  assert.equal(end.querySelector('.rv-crowd-to').textContent, 'Reactions to the landing · 47');
+  // Counts not read (the members were not): beats are drawn, counts are absent, not 0.
+  const unread = C.render(w.document, { connected: true, in_room: null, beats: room.beats.map((b) => Object.assign({}, b, { total: null, keys: [] })) }, { upTo: 2591376 });
+  assert.equal(unread.querySelectorAll('.rv-beat').length, 6);
+  assert.equal(unread.querySelectorAll('.rv-beat .n').length, 0, 'no invented count');
+  assert.equal(unread.querySelector('.rv-crowd-bars'), null);
+  // A hostile name in a beat and a hostile key are text.
+  const hostile = C.render(w.document, { connected: true, in_room: 2, beats: [beat(9, '<img src=x onerror="window.__PWN__=1">Vant-21 left', [k('<b id="pk">x</b>', 1)])] }, {});
+  assert.equal(hostile.querySelector('img'), null);
+  assert.equal(hostile.querySelector('#pk'), null);
+  assert.equal(hostile.querySelector('.rv-beat .w').textContent, '<img src=x onerror="window.__PWN__=1">Vant-21 left');
+  assert.equal(w.__PWN__, undefined);
+  // Nothing to show and nothing to offer: no panel at all.
+  assert.equal(C.render(w.document, { connected: false, beats: [] }, { onBeats: () => {} }), null);
+}
+
 console.log('chatreactions: ok');

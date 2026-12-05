@@ -159,9 +159,21 @@ impl Standing {
     fn key_has(&self, bit: u64) -> bool {
         self.key & bit == bit
     }
+    /// The one rights reader's view of this standing (`signer::Rights`).
+    pub fn rights(&self) -> crate::mcp::signer::Rights {
+        crate::mcp::signer::Rights {
+            who: self.me.clone(),
+            owner: if self.owner { self.me.clone() } else { String::new() },
+            owner_guild_owner: None,
+            direct: self.direct,
+            ranked: if self.member { self.ranked } else { 0 },
+            guild: self.own_guild.clone(),
+            rank: (self.member && self.rank > 0).then_some(self.rank),
+        }
+    }
     /// Holds `bit` on the guild: owner, a direct grant, or (members) a rank grant.
     fn holds(&self, bit: u64) -> bool {
-        self.owner || (self.direct | if self.member { self.ranked } else { 0 }) & bit == bit
+        self.rights().grants(bit).is_some()
     }
     /// May act at a bypass level (`guild_cache.go:271-353`).
     fn at_level(&self, level: &str) -> bool {
@@ -530,9 +542,124 @@ pub async fn pending(client: &CosmosClient) -> Vec<App> {
         .collect()
 }
 
-/// The signer's standing in `guild_id`, and the guild object.
+// ── Requests per guild we answer for (A7 reads + C4) ───────────────────────
+
+/// One guild whose join requests one of your identities may answer: that
+/// identity (the Approve Ticket signs as it, `args.guild`), the guild's
+/// policy, and the requests waiting (none is still a held guild).
+#[derive(Clone, Debug, PartialEq)]
+pub struct HeldRequests {
+    pub guild: crate::mcp::signer::HeldGuild,
+    pub policy: Policy,
+    pub requests: Vec<App>,
+}
+
+/// Pure: who of yours answers a guild's join requests. The one rights
+/// reader picks the identity (`signer::pick` → `Rights::grants` for Admit);
+/// it answers when it holds Admit there (owner, owner of the guild, a direct
+/// or a rank grant) and the request level lets a holder answer
+/// (`permissioned` or `member`). A plain member, holding no Admit, answers
+/// only where the level is `member`. `closed` (or nobody held) → no one.
+pub fn answerer(res: &crate::mcp::signer::Resolution, p: &Policy) -> Option<crate::mcp::signer::Signer> {
+    let s = res.signer()?;
+    let opens = match s.via {
+        crate::mcp::signer::Via::Member { .. } => p.request == "member",
+        _ => matches!(p.request.as_str(), "permissioned" | "member"),
+    };
+    opens.then(|| s.clone())
+}
+
+/// Pure: the guilds your identities sit in, whole ids, once each, in held
+/// order (the primary first, then founders). Replicants never answer for a
+/// guild (signer.rs: bots sign only what they own).
+pub fn held_member_guilds(held: &[crate::mcp::signer::Held], guild_of: impl Fn(&crate::mcp::signer::Held) -> Option<String>) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for h in held.iter().filter(|h| h.kind != crate::mcp::signer::Kind::Replicant) {
+        if let Some(g) = guild_of(h).filter(|g| g.starts_with("0-")) {
+            if !out.contains(&g) {
+                out.push(g);
+            }
+        }
+    }
+    out
+}
+
+/// Pure: the pending requests to `guild` (whole-id match), one per player,
+/// none from `skip`.
+pub fn requests_to(apps: &[App], guild: &str, skip: &str) -> Vec<App> {
+    let mut out: Vec<App> = Vec::new();
+    for a in apps.iter().filter(|a| a.kind == "request" && a.guild == guild && a.player != skip) {
+        if !out.iter().any(|b| b.player == a.player) {
+            out.push(a.clone());
+        }
+    }
+    out
+}
+
+/// Pure: every guild one of yours may answer for, with its signer and its
+/// requests. `guilds` = (guild id, LCD `Guild` object, the rights reader's
+/// resolution for `approve` on it), in held order; `skip` = the primary.
+pub fn held_requests_of(guilds: &[(String, Value, crate::mcp::signer::Resolution)], apps: &[App], skip: &str) -> Vec<HeldRequests> {
+    guilds
+        .iter()
+        .filter_map(|(gid, g, res)| {
+            let g = g.get("Guild").unwrap_or(g);
+            let policy = Policy::from_guild(g);
+            let signer = answerer(res, &policy)?;
+            let name = str_of(g.get("name"));
+            Some(HeldRequests {
+                guild: crate::mcp::signer::HeldGuild { guild_id: gid.clone(), name: if name.trim().is_empty() { gid.clone() } else { name }, signer },
+                requests: requests_to(apps, gid, skip),
+                policy,
+            })
+        })
+        .collect()
+}
+
+/// A held identity's guild: the snapshot, else the chain.
+async fn guild_of_held(client: &CosmosClient, pid: &str) -> Option<String> {
+    let snap = crate::mcp::perception::with_snapshot(|s| s.player_row(pid).and_then(|r| r.get("guildId").or_else(|| r.get("guild_id"))).and_then(|v| v.as_str()).map(String::from)).flatten();
+    match snap.filter(|g| !g.is_empty()) {
+        Some(g) => Some(g),
+        None => client.query_entity("player", pid).await.ok().map(|p| str_of(p.pointer("/Player/guildId"))).filter(|g| !g.is_empty()),
+    }
+}
+
+/// Requests waiting on every guild one of your identities may answer for,
+/// each with the identity that answers (A7 reads; `needs_you` draws one
+/// Approve row per guild from this). One walk of the application store;
+/// per guild one guild read and the rights reader's `signer_for`.
+pub async fn pending_by_held_guild(client: &CosmosClient) -> Vec<HeldRequests> {
+    let held = crate::mcp::signer::held();
+    let me = held.iter().find(|h| h.kind == crate::mcp::signer::Kind::Primary).map(|h| h.player_id.clone()).unwrap_or_default();
+    let mut of: Vec<(String, Option<String>)> = Vec::new();
+    for h in held.iter().filter(|h| h.kind != crate::mcp::signer::Kind::Replicant) {
+        of.push((h.player_id.clone(), guild_of_held(client, &h.player_id).await));
+    }
+    let gids = held_member_guilds(&held, |h| of.iter().find(|(p, _)| *p == h.player_id).and_then(|(_, g)| g.clone()));
+    if gids.is_empty() {
+        return Vec::new();
+    }
+    let mut guilds = Vec::new();
+    for gid in gids {
+        let Ok(g) = client.query_entity("guild", &gid).await else { continue };
+        let Ok(res) = crate::mcp::signer::signer_for_with(client, "approve", &gid).await else { continue };
+        guilds.push((gid, g, res));
+    }
+    let apps = pending(client).await;
+    held_requests_of(&guilds, &apps, &me)
+}
+
+/// The primary's standing in `guild_id`, and the guild object.
 pub async fn standing(client: &CosmosClient, guild_id: &str) -> Result<(Standing, Value), String> {
     let (me, address) = identity()?;
+    standing_as(client, &me, &address, guild_id).await
+}
+
+/// Any held identity's standing in `guild_id` (a founder's in the guild it
+/// owns, for A7's per-guild request reads), and the guild object.
+pub async fn standing_as(client: &CosmosClient, me: &str, address: &str, guild_id: &str) -> Result<(Standing, Value), String> {
+    let (me, address) = (me.to_string(), address.to_string());
     let player = client.query_entity("player", &me).await?;
     let p = player.get("Player").cloned().unwrap_or(Value::Null);
     let own_guild = str_of(p.get("guildId"));
@@ -708,8 +835,22 @@ pub async fn board(guild_id: Option<String>) -> Result<Value, String> {
     let requests: Vec<Value> = apps.iter().filter(|a| a.kind == "request").map(row).collect();
     let invites: Vec<Value> = apps.iter().filter(|a| a.kind == "invite").map(row).collect();
     let resolved: Vec<Value> = hist.iter().filter(|h| h["status"] != "proposed").take(50).cloned().collect();
+    // The guild card's Token and Treasury rows (guild.js) read these; they
+    // were never sent, so the rows never drew. Vault α from the chain; α per
+    // token = the bank's collateral ÷ supply as the guild bank reports it.
+    let vault_ualpha = crate::mcp::guild_founding::vault_of(&client, &gid).await;
+    let ratio = crate::mcp::terminal::terminal_guild_banks()
+        .await
+        .ok()
+        .and_then(|b| {
+            b["banks"].as_array().and_then(|rows| {
+                rows.iter().find(|r| r["guild_id"].as_str() == Some(gid.as_str())).and_then(|r| r["ratio"].as_f64())
+            })
+        });
     Ok(json!({
         "guild_id": gid,
+        "treasury": { "alpha": vault_ualpha as f64 / 1_000_000.0 },
+        "token": ratio.map(|r| json!({ "alpha_per_token": r })),
         "owner": str_of(g.get("owner")),
         "policy": policy.json(),
         "me": st.json(&policy),

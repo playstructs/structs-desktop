@@ -199,6 +199,209 @@
   }
   function isIdle(r) { return /^idle\b/.test(doingOf(r).words); }
 
+  // ══ r24 5M · walls: one cell per player (V1's wall, M1 frames 1 and 5) ═══
+  // A wall is 33 cells wide. Readiness counts four checks per planet; Force
+  // reads each player's weakest hull. Dark is power, not HP: amber.
+  var WALL_COLS = 33;
+  var CHECK_WORDS = { online: 'Command Ship online', guarded: 'guarded', shut: 'window shut', charge: 'charge' };
+  /* Readiness (M1:1, CANON Panel C r1): Command Ship online · guarded · window
+   * shut (online and its fleet home) · the charge covers its own defender's
+   * shot (`viz_wall` cell.ready: {cmd, home, guarded, charge, cost}, charge and
+   * cost in the chain's charge units). → {pass, of: 4, checks:[{key, ok}]} or
+   * null when nothing was read. A check that was not read never passes. */
+  function readiness(f) {
+    if (!f || f.cmd == null) return null;
+    var online = f.cmd === 'online';
+    // Absent is not 0 (Number(null) is 0): a charge or cost not read stays null.
+    var charge = f.charge == null ? null : num(f.charge), cost = f.cost == null ? null : num(f.cost);
+    var checks = [
+      { key: 'online', ok: online },
+      { key: 'guarded', ok: online && f.guarded === true },
+      { key: 'shut', ok: online && f.home === true },
+      { key: 'charge', ok: charge != null && cost != null ? charge >= cost : null },
+    ];
+    return { pass: checks.filter(function (c) { return c.ok === true; }).length, of: 4, checks: checks };
+  }
+  function cmdWord(state) {
+    return state === 'online' ? 'Command Ship online' : state === 'offline' ? 'Command Ship offline'
+      : state === 'building' ? 'Command Ship building' : 'Command Ship down';
+  }
+  /* What failed, in the room's words: `Command Ship unguarded`, `window open`. */
+  function readinessGaps(f, r) {
+    if (!r) return [];
+    var out = [];
+    if (f.cmd !== 'online') out.push(cmdWord(f.cmd));
+    else {
+      if (f.guarded !== true) out.push('Command Ship unguarded');
+      if (f.home !== true) out.push('window open');
+    }
+    var ch = r.checks[3];
+    if (ch.ok === false) out.push('charge ' + chargeWord(f.charge) + SEP + 'a shot needs ' + f.cost);
+    return out;
+  }
+  function chargeWord(blocks) {
+    var S = V();
+    var n = num(blocks);
+    return n == null ? '—' : String(S && S.chargeLevel ? S.chargeLevel(n) : Math.min(5, n));
+  }
+  /* The cell's Says: `2-4410, Vesk, 3 of 4: Command Ship online, unguarded,
+   * window shut, charge 5, a shot needs 3.` */
+  function readinessSays(planet, name, f) {
+    var r = readiness(f);
+    if (!r) return [planet, name].filter(Boolean).join(', ') + ': readiness not read.';
+    var bits = [cmdWord(f.cmd)];
+    if (f.cmd === 'online') bits.push(f.guarded === true ? 'guarded' : 'unguarded', f.home === true ? 'window shut' : 'window open');
+    if (f.charge != null) bits.push('charge ' + chargeWord(f.charge));
+    if (f.cost != null) bits.push('a shot needs ' + f.cost);
+    return [planet, name].filter(Boolean).join(', ') + ', ' + r.pass + ' of 4: ' + bits.join(', ') + '.';
+  }
+  /* Force (M1:5): the weakest live hull's HP share on V1's five steps (full ·
+   * ≥ ⅔ · ≥ ½ · ≥ ⅓ · less). A lost hull is not a hurt one. */
+  function hullLevel(share) {
+    if (share == null) return null;
+    return share >= 1 ? 4 : share >= 2 / 3 ? 3 : share >= 0.5 ? 2 : share >= 1 / 3 ? 1 : 0;
+  }
+  var HULL_WORDS = ['less', '≥ ⅓', '≥ ½', '≥ ⅔', 'full'];
+  /* One group's wall: a caption (name, count, its ⌘n key hint) over the cells,
+   * one tab stop; ← → ↑ ↓ move by cell, Enter opens the cell's Dossier, the
+   * readout row says the cell.
+   *   o: {name, said, cells:[{id, level, dark, says}], cols?, cell?, gap?, key?, readout?, onOpen?, lead?} */
+  function wallGroup(o) {
+    var PK = window.PixelKit;
+    var g = el('div', 'col v-wallg' + (o.lead ? ' lead' : ''));
+    g.setAttribute('role', 'group');
+    g.setAttribute('data-group', str(o.id || o.name));
+    var cols = o.cols || WALL_COLS;
+    g.setAttribute('data-cols', String(cols));
+    var said = (o.said || o.name) + ', ' + fmt(o.cells.length) + (o.cells.length === 1 ? ' planet' : ' planets') + (o.suffix ? ', ' + o.suffix : '');
+    g.setAttribute('aria-label', said);
+    var cap = g.appendChild(el('span', 'xs v-wallcap'));
+    put(cap, [el('span', 'lbl-s', o.name), ' ' + fmt(o.cells.length)]);
+    if (o.key) {
+      cap.appendChild(doc.createTextNode(' '));
+      cap.appendChild(kbd('⌘' + o.key));
+      g.setAttribute('aria-keyshortcuts', 'Meta+' + o.key);
+    }
+    if (o.tail) put(cap, [SEP, o.tail]);
+    var at = -1;
+    var art = null;
+    function paint() {
+      var cells = o.cells.map(function (c, i) { return { level: c.level, dark: !!c.dark, cursor: i === at }; });
+      var node = PK ? PK.wall(doc, { cells: cells, cols: cols, cell: o.cell || 4, gap: o.gap == null ? 1 : o.gap }) : el('span', 'hint', fmt(o.cells.length));
+      if (art) g.replaceChild(node, art); else g.appendChild(node);
+      art = node;
+    }
+    paint();
+    g.tabIndex = 0;
+    function say() { if (o.readout && o.cells[at]) o.readout(o.cells[at].says || str(o.cells[at].id)); }
+    g.addEventListener('keydown', function (e) {
+      var k = e.key, n = o.cells.length, d = 0;
+      if (!n) return;
+      if (k === 'ArrowRight') d = 1; else if (k === 'ArrowLeft') d = -1; else if (k === 'ArrowDown') d = cols; else if (k === 'ArrowUp') d = -cols;
+      if (d) {
+        e.preventDefault();
+        if (g.closest && g.closest('[dir="rtl"]') && (k === 'ArrowRight' || k === 'ArrowLeft')) d = -d;
+        at = at < 0 ? 0 : Math.max(0, Math.min(n - 1, at + d));
+        paint(); say();
+        return;
+      }
+      if (k === 'Enter' && at >= 0) { e.preventDefault(); if (o.onOpen) o.onOpen(o.cells[at]); }
+    });
+    g.addEventListener('focus', function () { if (at < 0 && o.cells.length) { at = 0; paint(); say(); } });
+    g.addEventListener('click', function (e) {
+      var r = art && art.getBoundingClientRect ? art.getBoundingClientRect() : null;
+      var step = 2 * ((o.cell || 4) + (o.gap == null ? 1 : o.gap));
+      if (!r || !r.width) return;
+      var i = Math.floor((e.clientY - r.top) / step) * cols + Math.floor((e.clientX - r.left) / step);
+      if (i < 0 || i >= o.cells.length) return;
+      at = i; paint(); say();
+      if (o.onOpen) o.onOpen(o.cells[at]);
+    });
+    g.cursor = function () { return at; };
+    return g;
+  }
+  /* The ⌘n control group named like a wall group (`Raiders` → 1), if any. */
+  function keyFor(name) {
+    var want = str(name).toLowerCase();
+    for (var n = 1; n <= 9; n++) if (A.groups[n] && str(A.groups[n].name).toLowerCase() === want) return String(n);
+    return null;
+  }
+  var BEH_GROUP = { raider: 'Raiders', productive: 'Productive', bait: 'Decoys', decoy: 'Decoys', founder: 'Founders' };
+  /* The wall's groups (by behaviour, in B4's order), the primary first under his name. */
+  function groupWord(key, me) { return key === 'primary' ? (me ? str(me.name || me.player_id) : 'You') : (BEH_GROUP[key] || behWord(key)); }
+
+  // Force's wall beside the table (M1:5): read once a minute.
+  var HW = { at: 0, wall: null, structs: null, pending: null };
+  function readHullWall() {
+    if (HW.pending) return HW.pending;
+    if (HW.at && Date.now() - HW.at < 60000) return Promise.resolve(HW);
+    var sc = window.StructsScope && window.StructsScope.feedArgs ? window.StructsScope.feedArgs() : {};
+    HW.pending = Promise.all([
+      invoke('viz_wall', { scope: sc.scope || 'armada', group_by: 'behaviour' }).then(null, function () { return null; }),
+      invoke('mcp_armada_structs', { sort: 'hp_share', page: 0, page_size: 500 }).then(null, function () { return null; }),
+    ]).then(function (r) { HW.wall = r[0]; HW.structs = r[1]; HW.at = Date.now(); HW.pending = null; return HW; });
+    return HW.pending;
+  }
+  /* Each player's weakest live hull share from the weakest-first page: a
+   * player the page never reached is full only when the page ended on a full
+   * hull; otherwise not read. */
+  function weakest() {
+    var d = HW.structs, rows = (d && (Array.isArray(d) ? d : d.rows)) || [];
+    var out = {}, hurt = 0, lost = 0;
+    rows.forEach(function (s) {
+      if (!s) return;
+      if (s.state === 'destroyed') { lost++; return; }
+      var max = num(s.hp_max), hp = num(s.hp);
+      var share = max ? hp / max : 1;
+      var o = str(s.owner);
+      if (!(o in out) || share < out[o].share) out[o] = { share: share, row: s };
+    });
+    Object.keys(out).forEach(function (k) { if (out[k].share < 1) hurt++; });
+    var total = num(d && d.total);
+    var last = rows.length ? rows[rows.length - 1] : null;
+    var lastFull = last && (!num(last.hp_max) || num(last.hp) >= num(last.hp_max));
+    return { by: out, complete: total == null || total <= rows.length, lastFull: !!lastFull, hurt: hurt, lost: lost, total: total };
+  }
+  function drawHullWall(pnl) {
+    pnl.textContent = '';
+    var h = pnl.appendChild(el('div', 'pnl-h'));
+    h.appendChild(el('h2', 't', 'Hulls by group' + SEP + 'weakest first'));
+    var W = weakest();
+    var sum = [];
+    if (W.total != null) sum.push(fmt(W.total) + ' structs');
+    sum.push(fmt(W.hurt) + ' hurt');
+    h.appendChild(el('span', 'xs hint', sum.join(SEP)));
+    var b = pnl.appendChild(el('div', 'pnl-b col'));
+    var cellsBy = {};
+    var order = [];
+    var dark = {};
+    (((HW.wall && HW.wall.cells) || [])).forEach(function (c) { if (c && c.dark) dark[str(c.id)] = true; });
+    var all = (A.me ? [A.me] : []).concat(A.rows);
+    all.forEach(function (r) {
+      var id = str(r.player_id);
+      var key = r === A.me ? 'primary' : behaviourOf(r);
+      if (!cellsBy[key]) { cellsBy[key] = []; order.push(key); }
+      var w = W.by[id];
+      var lv = w ? hullLevel(w.share) : (W.complete ? null : (W.lastFull ? 4 : null));
+      var says = str(r.name || id) + ', ' + id + ', ' + groupWord(key, A.me) + ': ' + (w ? 'weakest hull ' + str(w.row.type) + ' ' + str(w.row.id) + ', HP ' + w.row.hp + ' of ' + w.row.hp_max : (lv === 4 ? 'every hull full' : 'hulls not read'));
+      cellsBy[key].push({ id: id, level: lv, dark: !!dark[id] || offline(r), says: says });
+    });
+    var ro = window.PixelKit ? window.PixelKit.readout(doc, { id: newId('hw') }) : null;
+    order.forEach(function (key) {
+      var name = groupWord(key, A.me);
+      b.appendChild(wallGroup({ id: key, name: name, cells: cellsBy[key], key: key === 'primary' ? null : keyFor(name),
+        readout: ro ? function (w) { ro.set({ values: [w] }); } : null,
+        onOpen: function (c) { A.sel = c.id; drawTable(); openReplicant(c.id); } }));
+    });
+    if (window.PixelKit) {
+      var PK = window.PixelKit;
+      var items = [4, 3, 2, 1, 0].map(function (lv) { return { mark: PK.levelSwatch(doc, lv), word: HULL_WORDS[lv] }; });
+      items.push({ mark: PK.darkSwatch(doc), word: 'dark' });
+      b.appendChild(PK.legend(doc, { aria: 'Weakest hull', items: items }));
+    }
+    if (ro) b.appendChild(ro);
+  }
+
   // ── Groups (local, per account) ─────────────────────────────────────────
   function groupKey() { return GROUP_KEY + str(A.me ? A.me.player_id : 'none'); }
   function loadGroups() {
@@ -280,7 +483,8 @@
     A.live.textContent = '';
     setTimeout(function () { if (A.live) A.live.textContent = words; }, 20);
   }
-  function kbd(t) { return el('span', 'kbd', t); }
+  // r24 K3: keycaps in words (Ticket.keycaps: `Cmd 1`, never ⌘1).
+  function kbd(t) { var T = window.Ticket; return T && T.keycaps ? T.keycaps(t, { d: doc }) : el('kbd', 'kbd v-key', t); }
   /* A picker (B4: `View: All ▾`): a button.pick that opens a menu of menuitemradio. */
   function picker(label, items, value, onPick) {
     var wrap = el('span', 'arm-pk');
@@ -436,7 +640,13 @@
       clearTimeout(A.ft);
       A.ft = setTimeout(function () { drawTable(); }, 60);
     });
-    A.tablePnl = wrap.appendChild(el('div', 'pnl grow'));
+    // r24 5M: the wall beside the table (M1:5), one cell per player.
+    var split = wrap.appendChild(el('div', 'grid2 arm-split'));
+    var wp = split.appendChild(el('div', 'pnl arm-wall'));
+    wp.setAttribute('data-wall', 'hulls');
+    drawHullWall(wp);
+    readHullWall().then(function () { if (wp.isConnected) drawHullWall(wp); });
+    A.tablePnl = split.appendChild(el('div', 'pnl grow'));
     drawTable();
     // A result line or the selection bar arriving takes rows from the card: re-measure.
     if (A.ro) A.ro.disconnect();
@@ -1451,7 +1661,16 @@
     rename: rename,
     groupOf: groupOf,
     setBehaviour: setBehaviour,
-    reload: function () { A.readAt = 0; A.st.read = false; return A.host ? render(A.host, A.tab, A.opts) : Promise.resolve(); },
+    reload: function () { A.readAt = 0; A.st.read = false; HW.at = 0; return A.host ? render(A.host, A.tab, A.opts) : Promise.resolve(); },
+    // r24 5M: the walls (Readiness in the Military room, Force beside the table).
+    WALL_COLS: WALL_COLS,
+    readiness: readiness,
+    readinessGaps: readinessGaps,
+    readinessSays: readinessSays,
+    hullLevel: hullLevel,
+    wallGroup: wallGroup,
+    groupWord: function (key) { return groupWord(key, A.me); },
+    keyFor: keyFor,
     state: A,
   };
 })();

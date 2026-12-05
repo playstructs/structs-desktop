@@ -232,8 +232,6 @@ const BUDGET = {
   // These numbers are where it stood when it was first measured, not an
   // endorsement of them.
   'structs-config.js':  [10, 34],
-  'transfer.html':      [0, 1],
-  'transfer.js':        [0, 0],
   'chatrow.js':         [0, 0],
   'pfp.js':             [0, 0],
   'units.js':           [0, 0],
@@ -268,7 +266,10 @@ const BUDGET = {
   // +2 (P2-S): a.door:link restates the door's 11/14 type, which sui.css's
   // `a:link` (0,1,1) otherwise overrides with 16 px body type.
   // +4 (P3-A): B4:1's roster header widths (168 · 140 · 88 · 100), no token.
-  'command-kit.css':    [86, 576],
+  // +6 (r24 Phase 3, K3/K6): the keycap's V1 geometry (min-width 20, a 3 px
+  // raised edge, its 3 px inline gap, the 1 px baseline nudge) and .v-offrule's
+  // 20 px row pad and 12 px strip, copied from V1's marked style block.
+  'command-kit.css':    [86, 586],
   'command.html':       [0, 0],
   'command.js':         [0, 0],
   'sref.js':            [0, 0],
@@ -290,6 +291,46 @@ const BUDGET = {
   'system.js':          [0, 0],   // P6-S
   'ledger.js':          [0, 0],   // P6-S
   'simulator-raid.js':  [0, 0],   // P5-W
+  // r24 Phase 3 · the kit (V1, boards/V1Viz.dc.html). The JS draws rects in chart
+  // px and names fill classes only: no colour, no px of its own.
+  'pixelkit.js':        [0, 0],
+  'scope.js':           [0, 0],   // r24 S2
+  'room-industry.js':   [0, 0],   // r24 5I
+  'room-military.js':   [0, 0],   // r24 5M
+  'room-guilds.js':     [0, 0],   // r24 5G
+  'payoff.js':          [0, 0],   // r24 6A
+  'history.js':         [0, 0],   // r24 6A
+  'glyphs.js':          [0, 0],
+  'gifonce.js':         [0, 0],
+  // V1's parts' geometry, as the board drew them: the 10 px corner brackets, the
+  // 16 px label line, the 16/24 px swatches and 10 px glyph marks, the readout row's
+  // 56 px two-line floor and 2 px border, the substation row's 60 px floor, the
+  // sprite crops (128/64/32 px files shown at 64/32), the 72/36 px portraits and
+  // 2 px side rings, the 48 × 24 shields and 6 × 16 carets. Every colour is a token.
+  'pixelkit.css':       [0, 66],
+  // r24 5N · the Now room: the Day card's JS draws with the kit (no px, no colour);
+  // its CSS holds N1's 24 px marker target (width, height) and its 2 px focus ring.
+  'room-now.js':        [0, 0],
+  'room-now.css':       [0, 3],
+  // r24 6B · Diplomacy (D1): the JS draws with the kit (no px, no colour); its CSS
+  // holds D1's geometry (the 72 px portrait on its 76 px banner, the 44 px mark-row
+  // label, the 24/34 px row floors) and the cards' gaps. Every colour is a token.
+  'diplomacy.js':       [0, 0],
+  'diplomacy.css':      [0, 39],
+  // r24 6C · the hangar and the raid room's crowd: sizes off the SUI scale,
+  // colours from the Command kit's tokens.
+  'hangar.js':          [0, 0],
+  'hangar.css':         [0, 0],
+  // r24 6D · Doctrine (T1): kit classes and tokens; the px are T1's geometry
+  // (the 300 px aside, 48 px count bars, the kit's 4/8/12 gaps).
+  'doctrine.js':        [0, 0],
+  'doctrine.css':       [0, 37],
+  'raidview-crowd.js':  [0, 0],
+  // r24 6E · Guild command (C1): the JS draws with the kit (no px, no colour); its
+  // CSS holds C1's geometry (the 360 px pane, the fixed table columns, the 3 px
+  // waiting edge, the 24 px rows, the log's scroll height) and its gaps.
+  'guild-command.js':   [0, 0],
+  'guild-command.css':  [0, 25],
 };
 
 /* Every window file, not a hand-kept list.
@@ -618,7 +659,9 @@ console.log('\n— type sizes are SUI roles');
 // reading text >= 13 px, ExtremeHazard caps labels >= 12 px, for a projector at
 // 1080p and a stream at 1x), drawn on every board the owner approved; 9/10 are
 // the ▲ glyph before a rose act, sized to its label.
-const TYPE_DEBT = { 'structs-config.js': ['15'], 'board.html': ['32'], 'simdeck.css': ['32'], 'onboarding.css': ['32'], 'command-kit.css': ['9', '10', '11', '13', '14'] };
+// pixelkit.css: the same floor in the chart kit (V1): legend rows and the flow's
+// verb spine read at 13 px.
+const TYPE_DEBT = { 'structs-config.js': ['15'], 'board.html': ['32'], 'simdeck.css': ['32'], 'onboarding.css': ['32'], 'command-kit.css': ['9', '10', '11', '13', '14'], 'pixelkit.css': ['13'] };
 for (const file of windowFiles) {
   const src = readFileSync(root + '/frontend/' + file, 'utf8');
   const sizes = [

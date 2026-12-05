@@ -79,8 +79,11 @@ pub fn plan(guild: &str, me: &str, action: &str, args: &Value, validator: &str) 
             if amount == 0 {
                 return Err("amount is ualpha, more than 0".into());
             }
-            let payload = crate::mcp::send_guard::vault_send_payload(me, guild, "ualpha", &amount.to_string())?;
-            mk("/structs.structs.MsgVaultSend", payload, bits::TOKEN_TRANSFER, format!("Send {} from {me}'s vault to {guild}'s", alpha(amount)))
+            // r24 C3: From is the purse that pays (`from`: a player's vault or
+            // a guild treasury); none named is the signer's own vault.
+            let from = fund_from(me, args)?;
+            let payload = crate::mcp::send_guard::vault_send_payload(&from, guild, "ualpha", &amount.to_string())?;
+            mk("/structs.structs.MsgVaultSend", payload, bits::TOKEN_TRANSFER, format!("Send {} from {from}'s vault to {guild}'s", alpha(amount)))
         }
         "stake" | "unstake" => {
             let amount = arg_u64(args, "amount")?;
@@ -151,6 +154,17 @@ pub fn plan(guild: &str, me: &str, action: &str, args: &Value, validator: &str) 
         other => return Err(format!("unknown treasury op '{other}' (one of: status, {})", ACTIONS.join(", "))),
     };
     Ok(p)
+}
+
+/// Pure (r24 C3): the purse a fund spends: `args.from` (a player or a
+/// guild, whole ids) or, with none named, `me`'s own vault.
+pub fn fund_from(me: &str, args: &Value) -> Result<String, String> {
+    use crate::mcp::types::{ObjectId, ObjectKind};
+    let from = arg_str(args, "from").filter(|f| f != "primary").unwrap_or_else(|| me.to_string());
+    match ObjectId::parse(&from) {
+        Ok(o) if matches!(o.kind, ObjectKind::Player | ObjectKind::Guild) => Ok(from),
+        _ => Err(format!("from '{from}' is not a player or a guild (they look like 1-42 or 0-1)")),
+    }
 }
 
 fn s(v: Option<&Value>) -> String {
@@ -262,9 +276,12 @@ pub async fn preview(signer: &Signer, guild_id: Option<String>, action: &str, ar
     let amount = arg_u64(args, "amount").unwrap_or(0);
     match action {
         "fund" => {
-            let held = crate::mcp::guild_founding::vault_of(&client, &signer.player_id).await;
+            // The From purse pays (C3): the signer's vault, or the treasury named.
+            let from = fund_from(&signer.player_id, args).unwrap_or_else(|_| signer.player_id.clone());
+            let held = crate::mcp::guild_founding::vault_of(&client, &from).await;
             if held < amount {
-                problems.push(format!("{}'s vault holds {}; sending needs {}", signer.who(), alpha(held), alpha(amount)));
+                let who = if from == signer.player_id { signer.who() } else { from.clone() };
+                problems.push(format!("{who}'s vault holds {}; sending needs {}", alpha(held), alpha(amount)));
             }
         }
         "stake" => {
@@ -342,8 +359,20 @@ pub async fn execute(app: &tauri::AppHandle, signer: &Signer, guild_id: Option<S
         return Err(format!("refused: {}", why.join("; ")));
     }
     let type_url = plan(pv["guild_id"].as_str().unwrap_or(""), &signer.player_id, action, args, "-")?.type_url;
-    let res = crate::mcp::tx_retry::sign_once(app, signer.index, type_url, pv["payload"].clone(), format!("treasury:{action}")).await?;
-    crate::mcp::board_feed::push(app, crate::mcp::board_feed::Severity::Notice, "energy", pv["summary"].as_str().unwrap_or("").to_string());
+    let summary = pv["summary"].as_str().unwrap_or("").to_string();
+    let gid = pv["guild_id"].as_str().unwrap_or("").to_string();
+    let res = crate::mcp::feed::reported(
+        "Treasury",
+        crate::mcp::feed::Severity::Notice,
+        crate::mcp::tx_retry::sign_once(app, signer.index, type_url, pv["payload"].clone(), format!("treasury:{action}")),
+        |_| {
+            crate::mcp::feed::FeedLine::acting(summary.clone())
+                .about(crate::mcp::feed::Ref::new("guild", &gid, None))
+                .sev(crate::mcp::feed::Severity::Notice)
+                .naming_ids()
+        },
+    )
+    .await?;
     Ok(json!({
         "ok": true,
         "summary": pv["summary"],
@@ -392,6 +421,21 @@ mod tests {
             let p = plan("0-1", "1-9", a, &args, "structsvaloper1x").unwrap_or_else(|e| panic!("{a}: {e}"));
             crate::mcp::guild_admin::tests::assert_encodes(p.type_url, &p.payload);
         }
+    }
+
+    #[test]
+    fn fund_takes_its_from() {
+        // r24 C3: the purse that pays is From; none named is the signer's vault.
+        let p = plan("0-16", "1-195", "fund", &json!({ "amount": 100_000_000 }), "").unwrap();
+        assert_eq!((p.payload["ownerId"].as_str(), p.payload["recipientOwnerId"].as_str()), (Some("1-195"), Some("0-16")));
+        let p = plan("0-16", "1-5124", "fund", &json!({ "amount": 100_000_000, "from": "0-17" }), "").unwrap();
+        assert_eq!(p.payload["ownerId"], "0-17", "a treasury pays from its own vault");
+        assert_eq!(p.payload["amount"], json!([{ "denom": "ualpha", "amount": "100000000" }]));
+        assert_eq!(p.type_url, "/structs.structs.MsgVaultSend");
+        assert_eq!(fund_from("1-195", &json!({ "from": "primary" })).unwrap(), "1-195");
+        assert!(plan("0-16", "1-195", "fund", &json!({ "amount": 1, "from": "0-16" }), "").is_err(), "a treasury never funds itself");
+        assert!(plan("0-16", "1-195", "fund", &json!({ "amount": 1, "from": "4-9" }), "").is_err(), "a substation has no purse");
+        crate::mcp::guild_admin::tests::assert_encodes(p.type_url, &p.payload);
     }
 
     #[test]

@@ -2529,7 +2529,7 @@
     st.appendChild(H.row('Planets Completed', dash(num(d.planets_completed, 'count'))));
     st.appendChild(H.row('Raids Launched', dash(num(d.raids_launched, 'count'))));
     st.appendChild(H.row('Ore Mined', dash(num(ore, 'mined'), H.fmtOre)));
-    st.appendChild(H.row('Ore Stolen', dash(num(ore, 'seized'), H.fmtOre)));
+    st.appendChild(H.row('Ore Seized', dash(num(ore, 'seized'), H.fmtOre)));
     st.appendChild(H.row('Ore Lost', dash(num(ore, 'forfeited'), H.fmtOre)));
     wrap.appendChild(H.card('Statistics', st));
 
@@ -4421,7 +4421,7 @@
       hint: 'measured AFTER the reserve below is set aside' },
     keep_reserve_alpha: { label: 'leave behind', min: 0, step: 1, unit: 'g' },
     min_charge: { label: 'only if charge is at least', min: 0,
-      hint: 'sending resets charge to 0, so a low bar steals charge from mining' },
+      hint: 'sending resets charge to 0, so a low bar takes charge from mining' },
     max_sends_per_scan: { label: 'max players per scan', min: 1,
       hint: 'the cap that stops this becoming the burst it replaces' },
     max_grants_per_scan: { label: 'max grants per scan', min: 1,

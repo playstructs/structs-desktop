@@ -20,7 +20,7 @@ use crate::hasher::types::now_millis;
 use crate::mcp::telemetry::{tlog, Sev};
 use crate::mcp::tools::board_pages::require_trusted;
 use crate::mcp::virtual_players::{self, VPlayerRole, REGISTRY};
-use crate::mcp::{board_feed, loop_util, roster_cache, tx_retry};
+use crate::mcp::{feed, loop_util, roster_cache, tx_retry};
 
 /// Sweep sign fan-out: stay well under the vplayer bridge SIGN_GATE (8) so a
 /// sweep never starves the auto-loops of signing slots.
@@ -166,7 +166,17 @@ pub(crate) fn build_sweep_plan(
 // Since v0.22 the destination is the primary's vault, named by owner id
 // (`send_guard::verified_primary_owner()`).
 
+/// A mass act's line: by whoever asked for it (read before its job was
+/// spawned), about `subject`, a notice.
+pub(crate) fn armada_line(by: feed::Actor, words: String, subject: feed::Ref) -> feed::FeedLine {
+    let mut l = feed::FeedLine::new(by, words).about(subject).sev(feed::Severity::Notice);
+    l.actor = by;
+    l
+}
+
 async fn sweep_alpha(app: tauri::AppHandle, request: MassActionRequest) -> Result<Value, String> {
+    // Read before the job leaves this call's scope (a spawned task is YOU's).
+    let by = feed::acting_actor();
     let a = sweep_args(&request.args);
     // v0.22: vault→vault by owner id; the primary verified to exist on chain.
     let to_owner = crate::mcp::send_guard::verified_primary_owner().await?;
@@ -222,13 +232,9 @@ async fn sweep_alpha(app: tauri::AppHandle, request: MassActionRequest) -> Resul
 
     let job_id = format!("sweep-{}", now_millis() as u64);
     let total = accepted.len();
-    board_feed::push(
-        &app,
-        board_feed::Severity::Notice,
-        "sweep",
-        format!("Sweep Alpha started: {} player(s), ~{:.0}α → primary", total, total_alpha),
-    );
+    feed::report(armada_line(by, format!("started a sweep of ~{:.0} α from {} player(s) to you", total_alpha, total), feed::Ref::player(&to_owner)));
 
+    let to_owner_done = to_owner.clone();
     let job = job_id.clone();
     tauri::async_runtime::spawn(async move {
         let ok = Arc::new(AtomicUsize::new(0));
@@ -300,22 +306,17 @@ async fn sweep_alpha(app: tauri::AppHandle, request: MassActionRequest) -> Resul
         )
         .await;
         let swept_total = *swept.lock().unwrap_or_else(|p| p.into_inner());
-        board_feed::push(
-            &app,
-            board_feed::Severity::Notice,
-            "sweep",
+        feed::report(armada_line(
+            by,
             format!(
-                "Sweep Alpha done: {}/{} ok · +{:.0}α to primary{}",
+                "swept {:.0} α to you · {} of {} sent{}",
+                swept_total,
                 ok.load(Ordering::Relaxed),
                 total,
-                swept_total,
-                if failed.load(Ordering::Relaxed) > 0 {
-                    format!(" · {} failed (see structs_system tx)", failed.load(Ordering::Relaxed))
-                } else {
-                    String::new()
-                }
+                if failed.load(Ordering::Relaxed) > 0 { format!(" · {} failed", failed.load(Ordering::Relaxed)) } else { String::new() }
             ),
-        );
+            feed::Ref::player(&to_owner_done),
+        ));
         crate::mcp::web_board::emit_board(
             &app,
             "board-mass-done",
@@ -347,6 +348,7 @@ fn registry_address(index: u32) -> String {
 // ── Launch Players ───────────────────────────────────────────────────────────
 
 async fn launch_players(app: tauri::AppHandle, request: MassActionRequest) -> Result<Value, String> {
+    let by = feed::acting_actor();
     let count = request.args.get("count").and_then(|v| v.as_u64()).unwrap_or(1).clamp(1, 50) as usize;
     let role = request
         .args
@@ -414,12 +416,7 @@ async fn launch_players(app: tauri::AppHandle, request: MassActionRequest) -> Re
 
     let job_id = format!("launch-{}", now_millis() as u64);
     let total = indices.len();
-    board_feed::push(
-        &app,
-        board_feed::Severity::Notice,
-        "launch",
-        format!("Launching {} {:?} player(s) (indices {}..{})…", total, role, indices[0], indices[total - 1]),
-    );
+    feed::report(armada_line(by, format!("launching {} {:?} player(s)", total, role).to_lowercase(), feed::Ref::system("roster", "Armada")));
 
     let job = job_id.clone();
     tauri::async_runtime::spawn(async move {
@@ -445,12 +442,9 @@ async fn launch_players(app: tauri::AppHandle, request: MassActionRequest) -> Re
                 match virtual_players::spawn_one(&app, index, name.clone(), auto_name, role, None, None).await {
                     Ok(sp) if sp.explored => {
                         ok.fetch_add(1, Ordering::Relaxed);
-                        board_feed::push(
-                            &app,
-                            board_feed::Severity::Info,
-                            "launch",
-                            format!("{name} ({}) launched + explored", sp.player_id.as_deref().unwrap_or("pending")),
-                        );
+                        let pid = sp.player_id.clone().unwrap_or_default();
+                        let l = armada_line(by, format!("launched {name} · explored"), feed::Ref::new("player", &pid, Some(name.clone())));
+                        feed::report(l.sev(feed::Severity::Info));
                     }
                     Ok(sp) => {
                         // Created but not bootstrapped — the auto loops can't
@@ -480,21 +474,16 @@ async fn launch_players(app: tauri::AppHandle, request: MassActionRequest) -> Re
             }
         })
         .await;
-        board_feed::push(
-            &app,
-            board_feed::Severity::Notice,
-            "launch",
+        feed::report(armada_line(
+            by,
             format!(
-                "Launch done: {}/{} player(s) live{}",
+                "launched {} of {} player(s){}",
                 ok.load(Ordering::Relaxed),
                 total,
-                if failed.load(Ordering::Relaxed) > 0 {
-                    format!(" · {} incomplete (see structs_system logs launch)", failed.load(Ordering::Relaxed))
-                } else {
-                    String::new()
-                }
+                if failed.load(Ordering::Relaxed) > 0 { format!(" · {} incomplete", failed.load(Ordering::Relaxed)) } else { String::new() }
             ),
-        );
+            feed::Ref::system("roster", "Armada"),
+        ));
         crate::mcp::web_board::emit_board(
             &app,
             "board-mass-done",
@@ -535,12 +524,7 @@ fn set_role(app: tauri::AppHandle, request: MassActionRequest) -> Result<Value, 
         }
         let _ = reg.save();
     }
-    board_feed::push(
-        &app,
-        board_feed::Severity::Notice,
-        "config",
-        format!("role → {:?} for {} player(s)", role, changed),
-    );
+    feed::report(armada_line(feed::acting_actor(), format!("set role {:?} for {} player(s)", role, changed).to_lowercase(), feed::Ref::system("roles", "Behaviours")));
     // Roles live in the registry, not on chain — reflect immediately.
     roster_cache::trigger_sweep(app, 0.0);
     Ok(json!({ "ok": true, "changed": changed }))
@@ -580,12 +564,8 @@ fn force_scan(app: tauri::AppHandle, request: MassActionRequest) -> Result<Value
         }
         other => return Err(format!("unknown loop '{other}'")),
     }
-    board_feed::push(
-        &app,
-        board_feed::Severity::Info,
-        "config",
-        format!("forced {which} scan"),
-    );
+    let order = feed::order_of(&format!("auto_{which}")).unwrap_or_else(|| which.clone());
+    feed::report(armada_line(feed::acting_actor(), format!("forced a {order} scan"), feed::Ref::order(&order)).sev(feed::Severity::Info));
     Ok(json!({ "ok": true, "loop": which }))
 }
 

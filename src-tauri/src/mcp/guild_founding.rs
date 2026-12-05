@@ -1242,6 +1242,8 @@ pub async fn start_for(app: tauri::AppHandle, choices: Option<Choices>, label: &
         r.push(label.clone());
     }
     let snapshot = state.clone();
+    // The founding runs on after this call: its lines are by whoever started it.
+    let by = crate::mcp::feed::acting_actor();
     let key = label.clone();
     tauri::async_runtime::spawn(async move {
         let _turn = FOUND_LOCK.lock().await;
@@ -1252,7 +1254,14 @@ pub async fn start_for(app: tauri::AppHandle, choices: Option<Choices>, label: &
         let mut st = load(&state.founder, &key).filter(|s| s.started_ms == state.started_ms).unwrap_or(state);
         if let Err(e) = run_steps(&app, &mut st).await {
             let who = if key.is_empty() { String::new() } else { format!(" ({key})") };
-            crate::mcp::board_feed::push(&app, crate::mcp::board_feed::Severity::Important, "guild", format!("founding paused{who}: {e}"));
+            let mut l = crate::mcp::feed::FeedLine::new(by, format!("founding paused{who} · {}", crate::mcp::feed::short_words(&e)))
+                .sev(crate::mcp::feed::Severity::Important);
+            l = match crate::mcp::feed::Ref::of_id(&st.guild_id) {
+                Some(g) => l.about(g),
+                None => l.about(crate::mcp::feed::Ref::system("founding", "Systems log")),
+            };
+            l.more = Some(serde_json::json!({ "words": e }));
+            crate::mcp::feed::report(l);
         }
         if let Ok(mut a) = ACTIVE.lock() {
             *a = None;
@@ -1320,11 +1329,11 @@ async fn run_steps(app: &tauri::AppHandle, st: &mut FoundState) -> Result<(), St
             }
         }
     }
-    crate::mcp::board_feed::push(
-        app,
-        crate::mcp::board_feed::Severity::Notice,
-        "guild",
-        format!("founded {} · {}", st.guild_id, st.choices.name.trim()),
+    let _ = app;
+    crate::mcp::feed::report(
+        crate::mcp::feed::FeedLine::acting(format!("founded {} · {}", st.guild_id, st.choices.name.trim()))
+            .about(crate::mcp::feed::Ref::new("guild", &st.guild_id, Some(st.choices.name.trim().to_string())))
+            .sev(crate::mcp::feed::Severity::Notice),
     );
     Ok(())
 }

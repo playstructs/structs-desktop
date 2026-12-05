@@ -1,6 +1,6 @@
 ---
 name: structs-guild-founding
-description: "Founding and running a Structs guild: found_guild planning, founder contexts (as:<label>), the personal vs treasury power route, entry substations, membership and join policy, ranks, and join-proxy signup. Load when the player wants to found a guild, manage one they own, change membership, or run guild-owned power."
+description: "Founding and running a Structs guild: found_guild planning, founder contexts (as:<label>), the personal vs treasury power route, entry substations, membership and join policy, ranks, join-proxy signup, and Guild command in the guild you serve in (the ladder, rallies, Cluster priority, the War plan and Adopt). Load when the player wants to found a guild, manage one they own, change membership, run guild-owned power, or answer a War plan."
 chain: v0.23.0
 ---
 
@@ -84,7 +84,9 @@ the founder that owns the guild (`as:"<label>"`).
   `{player, substation?}`; `set_rank {player, rank}`.
 - Your own membership: `request {substation?}`, `accept_invite {substation?}`,
   `request_revoke`, `decline_invite`.
-- Applications never expire and carry no note; answer them.
+- Applications never expire and carry no note; answer them. Pending asks to
+  any guild the player holds show as one Needs-you row per guild (Guilds &
+  Galaxy), with Approve signed by whoever holds that right.
 
 ## Join proxy (signing players up into your guild)
 
@@ -106,3 +108,32 @@ permission allows kicking, so give a signup agent the worst rank.
 - As owner: `guild {op:"rank_sale", base, step, minimum_rank, join_enabled}`,
   `rank_permission {object?, permissions, rank}` (never Admin; rank grants
   carrying Admin confer nothing on v0.22+).
+
+## Guild command (the guild you serve in)
+
+A guild coordinates in its own private room, never in a planet's public one.
+The player sees it in Guilds & Galaxy › Your guilds: a guild they own opens on
+its treasury, people and power; the guild they serve in opens on Guild
+command. `structs_comms {command:"guild"}` reads it all.
+
+- **The ladder.** Who may post a rally, direct the Cluster and publish the
+  War plan, by on-chain rank. The guild's on-chain owner publishes it; a
+  ladder from anyone else does not count. Rank gates posting, never
+  receiving: every member, rank 101 included, gets rallies and plans.
+- **Rallies.** A raid on a member: post one, answer it, claim the raid slot
+  (`structs-raid-ops`, "Rallying the guild").
+- **Cluster priority.** Direct ▸ puts a member's own mine or refine first in
+  the Cluster from the next rendezvous, ahead of pay (`structs-proof-of-work`).
+- **The War plan.** Versioned guild doctrine: standings (Rival, Ally,
+  Partner), Rivals first, Raid's ore floor, the Cluster cap. Each member sees
+  only the lines that change something of theirs (`Adopt 4 settings`,
+  `1 of 5 settings applies to you`).
+  `structs_doctrine {command:"war_plan"}` shows it;
+  `{command:"war_plan", plan_action:"adopt", v, lines?}` writes the chosen
+  lines as ONE doctrine version by GUILD (local settings, nothing signed);
+  `plan_action:"decline"` changes nothing. Both answers are posted to the
+  plan. Adopt only when the player wants the guild's plan.
+- **Diplomacy.** Guilds & Galaxy › Diplomacy sets a guild's standing: Rival
+  (Raid picks them first, Patrol hunts them first), Ally or Partner (never picked; a Partner
+  is the allied veto with its own label). The agent sets the same through
+  `structs_doctrine {command:"lists", kind:"rival_guild"|"ally"|"partner", id}`.

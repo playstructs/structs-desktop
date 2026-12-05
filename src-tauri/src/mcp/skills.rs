@@ -208,6 +208,22 @@ mod tests {
         }
     }
 
+    /// r24 Phase 7: the skills speak the rooms' words. Ore is seized; the
+    /// record is History; the Command window has five rooms; a guild can be
+    /// a Partner; Protect is on by default.
+    #[test]
+    fn skills_use_the_game_s_words() {
+        for (rel, text) in SKILL_FILES {
+            for gone in ["stolen", " steal ", "Team Ops", "Ledger", "launder", "WAR page"] {
+                assert!(!text.contains(gone), "{rel} says '{gone}'");
+            }
+        }
+        let all: String = SKILL_FILES.iter().map(|(_, t)| *t).collect::<Vec<_>>().join("\n");
+        for word in ["**Now**", "**Industry**", "**Military**", "**Guilds & Galaxy**", "**System**", "Partner", "Protect my own planet and fleet", "doctrine version", "target_builds", "Rebuild losses", "rally_claim", "war_plan", "Cluster priority"] {
+            assert!(all.contains(word), "no skill names '{word}'");
+        }
+    }
+
     #[test]
     fn the_catalog_serves_every_embedded_skill_with_digests() {
         let Some(c) = CATALOG.as_ref() else { panic!("catalog failed to load") };

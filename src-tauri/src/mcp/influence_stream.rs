@@ -41,7 +41,12 @@ const MAX_PENDING_BYTES: usize = 64 * 1024 * 1024;
 /// A frame whose parts stop arriving is dropped after this long.
 const PENDING_TTL_MS: u64 = 120_000;
 const MAX_SCOPES: usize = 50_000;
-const RING: usize = 1000;
+/// The tape keeps this many events, and none older than [`TAPE_KEEP_MS`].
+const RING: usize = 5000;
+/// B12: the tape survives a restart for seven days (`cache_store`).
+pub const TAPE_KEEP_MS: u64 = 7 * 86_400_000;
+/// The cache file the tape and the contest descriptors live in.
+const TAPE_CACHE: &str = "influence_tape";
 
 #[derive(Default)]
 struct Pending {
@@ -59,13 +64,49 @@ struct Scope {
     data: Value,
 }
 
-#[derive(Default, Clone)]
-struct ContestSeen {
-    frames: u64,
-    last_frame_ms: u64,
-    last_height: u64,
-    build_id: u64,
-    status: Option<String>,
+/// What the stream (or the contest list) has said about one contest: the
+/// descriptor `contest::running` reads (B11) and the stream's own counts.
+/// Bounds are the context's inclusive `start_height`/`end_height` (the first
+/// and last scoring block); `None` until a frame or the list names them.
+#[derive(Default, Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct ContestSeen {
+    pub frames: u64,
+    pub last_frame_ms: u64,
+    pub last_height: u64,
+    pub build_id: u64,
+    pub status: Option<String>,
+    pub chain_id: Option<String>,
+    pub start_height: Option<u64>,
+    pub end_height: Option<u64>,
+    pub scoring_mode: Option<String>,
+    pub win_points: Option<u64>,
+    pub claim_points: Option<u64>,
+}
+
+impl ContestSeen {
+    /// Fold a context (or a contest-list row): only the fields it names.
+    /// True when the descriptor changed.
+    fn absorb(&mut self, ctx: &Value) -> bool {
+        let before = (self.status.clone(), self.chain_id.clone(), self.start_height, self.end_height, self.scoring_mode.clone(), self.win_points, self.claim_points);
+        if let Some(v) = s(ctx, "status") { self.status = Some(v.to_string()); }
+        if let Some(v) = s(ctx, "chain_id") { self.chain_id = Some(v.to_string()); }
+        if let Some(v) = dec(ctx.get("start_height")) { self.start_height = Some(v); }
+        if let Some(v) = dec(ctx.get("end_height")) { self.end_height = Some(v); }
+        if let Some(v) = s(ctx, "scoring_mode") { self.scoring_mode = Some(v.to_string()); }
+        if let Some(v) = dec(ctx.get("win_points")) { self.win_points = Some(v); }
+        if let Some(v) = dec(ctx.get("claim_points")) { self.claim_points = Some(v); }
+        before != (self.status.clone(), self.chain_id.clone(), self.start_height, self.end_height, self.scoring_mode.clone(), self.win_points, self.claim_points)
+    }
+}
+
+/// What survives a restart (B12): the tape, its sequence, the descriptors.
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+struct Saved {
+    seq: u64,
+    tape: Vec<Value>,
+    contests: HashMap<String, ContestSeen>,
 }
 
 /// Everything the stream knows. One instance behind a lock; pure methods so
@@ -83,6 +124,8 @@ pub struct Stream {
     pub gaps: u64,
     pub rejected: u64,
     pub expired: u64,
+    /// A descriptor changed since the last [`Stream::take_changed`].
+    desc_changed: bool,
 }
 
 fn dec(v: Option<&Value>) -> Option<u64> {
@@ -191,8 +234,8 @@ impl Stream {
             c.last_frame_ms = now;
             c.last_height = c.last_height.max(height);
             c.build_id = c.build_id.max(build);
-            if let Some(st) = s(&ctx, "status") {
-                c.status = Some(st.to_string());
+            if c.absorb(&ctx) {
+                self.desc_changed = true;
             }
         }
         // History segments carry a graph, not state; the tape has no use for them.
@@ -250,6 +293,56 @@ impl Stream {
             out.push(e);
         }
         Ok(out)
+    }
+
+    /// The contest list's rows (`/api/influence/contests`): each one's
+    /// descriptor, newest word. True when any changed.
+    pub fn note_contests(&mut self, rows: &[Value]) -> bool {
+        let mut changed = false;
+        for r in rows {
+            let Some(id) = dec(r.get("contest_id")) else { continue };
+            changed |= self.contests.entry(id.to_string()).or_default().absorb(r);
+        }
+        self.desc_changed |= changed;
+        changed
+    }
+
+    /// Every contest heard of, by id.
+    pub fn descriptors(&self) -> Vec<(String, ContestSeen)> {
+        let mut v: Vec<(String, ContestSeen)> = self.contests.iter().filter(|(k, _)| !k.is_empty()).map(|(k, c)| (k.clone(), c.clone())).collect();
+        v.sort_by(|a, b| a.0.cmp(&b.0));
+        v
+    }
+
+    /// Whether a descriptor changed since the last call (and clear it).
+    pub fn take_changed(&mut self) -> bool {
+        std::mem::take(&mut self.desc_changed)
+    }
+
+    /// Drop tape events older than seven days.
+    pub fn prune(&mut self, now: u64) {
+        let cut = now.saturating_sub(TAPE_KEEP_MS);
+        self.ring.retain(|e| e.get("at_ms").and_then(|v| v.as_u64()).is_some_and(|t| t >= cut));
+    }
+
+    fn saved(&mut self, now: u64) -> Saved {
+        self.prune(now);
+        Saved { seq: self.seq, tape: self.ring.iter().cloned().collect(), contests: self.contests.clone() }
+    }
+
+    /// A stream restored from its cache: the last seven days of tape, the
+    /// sequence it reached (so a reader's `since` still means the same
+    /// events), and the descriptors. Scope state is not kept: the first
+    /// frame per scope after a restart is a baseline, as on first sight.
+    fn restored(saved: Saved, now: u64) -> Stream {
+        let mut st = Stream { seq: saved.seq, contests: saved.contests, ..Default::default() };
+        let mut tape = saved.tape;
+        let keep = tape.len().saturating_sub(RING);
+        tape.drain(..keep);
+        st.ring = tape.into();
+        st.prune(now);
+        st.seq = st.seq.max(st.ring.iter().filter_map(|e| e.get("seq").and_then(|v| v.as_u64())).max().unwrap_or(0));
+        st
     }
 
     /// The tape for one contest: events after `since`, newest first.
@@ -364,7 +457,36 @@ pub fn lead_events(before: Option<&Value>, after: Option<&Value>) -> Vec<Value> 
     }).collect()
 }
 
-static STREAM: LazyLock<Mutex<Stream>> = LazyLock::new(|| Mutex::new(Stream::default()));
+static STREAM: LazyLock<Mutex<Stream>> = LazyLock::new(|| {
+    // Tests never read the player's own cache.
+    let saved = if cfg!(test) { None } else { crate::mcp::cache_store::load::<Saved>(TAPE_CACHE) };
+    Mutex::new(saved.map(|s| Stream::restored(s, now_ms())).unwrap_or_default())
+});
+
+/// Keep the tape and the descriptors (off the caller's thread).
+fn persist(st: &mut Stream) {
+    if cfg!(test) {
+        return;
+    }
+    crate::mcp::cache_store::save_in_background(TAPE_CACHE, st.saved(now_ms()));
+}
+
+/// Every contest the stream or the contest list has named (B11 reads it).
+pub fn descriptors() -> Vec<(String, ContestSeen)> {
+    STREAM.lock().unwrap_or_else(|p| p.into_inner()).descriptors()
+}
+
+/// The contest list's rows, from `contest::refresh`. True when a
+/// descriptor changed (and then the cache is written).
+pub fn note_contests(rows: &[Value]) -> bool {
+    let mut st = STREAM.lock().unwrap_or_else(|p| p.into_inner());
+    let changed = st.note_contests(rows);
+    if changed {
+        st.take_changed();
+        persist(&mut st);
+    }
+    changed
+}
 
 fn now_ms() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
@@ -374,12 +496,19 @@ fn now_ms() -> u64 {
 /// frames that changed something are announced to the board family as
 /// `influence-tape`.
 pub fn accept(app: &tauri::AppHandle, subject: &str, part: &Value) {
-    let result = {
+    let (result, desc_changed) = {
         let mut st = STREAM.lock().unwrap_or_else(|p| p.into_inner());
         let r = st.accept_part(subject, part, now_ms());
         if r.is_err() { st.rejected += 1; }
-        r
+        let changed = st.take_changed();
+        if changed || r.as_ref().is_ok_and(|e| !e.is_empty()) {
+            persist(&mut st);
+        }
+        (r, changed)
     };
+    if desc_changed {
+        crate::mcp::contest::check(app);
+    }
     match result {
         Ok(events) if !events.is_empty() => {
             let contest = events[0].get("contest_id").cloned().unwrap_or(Value::Null);
@@ -537,6 +666,47 @@ mod tests {
         let out = st.accept_part(&ev.subject, &ev.detail, 0).unwrap();
         assert_eq!(st.frames, 1);
         assert_eq!(out.len(), 1, "a raid at the frame's own height is told on first sight");
+    }
+
+    #[test]
+    fn the_context_names_the_contest_descriptor() {
+        let mut st = Stream::default();
+        let mut f = frame("structs.influence.c.2.contest", 1, 0, 1, 3_743_000, "replace", "influence_contest", json!({}));
+        f["context"] = json!({ "contest_id": "2", "chain_id": "c", "start_height": "3743186", "end_height": "3900000",
+            "status": "scheduled", "scoring_mode": "planet_sectors", "win_points": "300", "claim_points": "200" });
+        st.apply(f, 0).unwrap();
+        assert!(st.take_changed(), "a first descriptor is a change");
+        assert!(!st.take_changed(), "and the flag clears");
+        let d = &st.descriptors()[0];
+        assert_eq!(d.0, "2");
+        assert_eq!((d.1.start_height, d.1.end_height, d.1.status.as_deref()), (Some(3_743_186), Some(3_900_000), Some("scheduled")));
+        assert_eq!((d.1.win_points, d.1.claim_points), (Some(300), Some(200)));
+        // The contest list's row names the same contest; only a change counts.
+        assert!(st.note_contests(&[json!({ "contest_id": 2, "status": "active", "start_height": "3743186", "end_height": "3900000" })]));
+        assert_eq!(st.descriptors()[0].1.status.as_deref(), Some("active"));
+        assert!(!st.note_contests(&[json!({ "contest_id": "2", "status": "active" })]));
+    }
+
+    #[test]
+    fn the_tape_survives_a_restart_for_seven_days() {
+        let day = 86_400_000u64;
+        let mut st = Stream::default();
+        let a = planet(Some("1-12"), Some("0-2"), Some(("7", 90, "1-12", "0-2")), &["0-2"]);
+        st.apply(frame(P, 10, 0, 1, 90, "replace", "influence_planet", a), 0).unwrap();
+        let b = planet(Some("1-61"), Some("0-7"), Some(("8", 100, "1-61", "0-7")), &["0-2", "0-7"]);
+        assert_eq!(st.apply(frame(P, 11, 10, 1, 100, "patch", "influence_planet", b), day).unwrap().len(), 1);
+        let c = planet(Some("1-80"), Some("0-3"), Some(("9", 110, "1-80", "0-3")), &["0-2", "0-7", "0-3"]);
+        assert_eq!(st.apply(frame(P, 12, 11, 1, 110, "patch", "influence_planet", c), 6 * day).unwrap().len(), 1);
+        // Written and read back the way the cache does it.
+        let body = serde_json::to_vec(&st.saved(7 * day)).unwrap();
+        let back = Stream::restored(serde_json::from_slice(&body).unwrap(), 7 * day);
+        assert_eq!(back.tape("2", 0, 10).len(), 2, "both events are inside seven days");
+        assert_eq!(back.seq, 2, "the sequence goes on where it stopped");
+        assert_eq!(back.descriptors()[0].1.status.as_deref(), Some("active"));
+        let later = Stream::restored(serde_json::from_slice(&body).unwrap(), 8 * day + 1);
+        assert_eq!(later.tape("2", 0, 10).len(), 1, "the day-1 event is past seven days");
+        assert_eq!(later.tape("2", 0, 10)[0]["height"], "110");
+        assert_eq!(later.seq, 2, "pruning never rewinds the sequence");
     }
 
     #[test]

@@ -72,7 +72,8 @@ const host = () => d.getElementById('cmd-native-system');
 await until(() => host() && host().querySelector('table[role="grid"] tr[data-row]'));
 const t = host().querySelector('table[role="grid"]');
 check('one grid named Notifications', t.getAttribute('aria-label') === 'Notifications');
-const head = () => [...host().querySelector('.pnl-h').children].map(words).filter(Boolean).join(' ');
+// r24 5Y: the routing table is Notifications' Ticket, beside Settings' rows.
+const head = () => [...host().querySelector('[data-card="notifications"] .pnl-h').children].map(words).filter(Boolean).join(' ');
 check('header: Notifications · yours · saved · Sounds ›', /^Notifications yours · saved Sounds ›$/.test(head()), head());
 const cols = [...t.querySelectorAll('thead th')].map(words);
 check('columns Channel · OS · Alert · Needs you · Feed · HUD · Sound · Click opens · (Mute)', cols.join('|') === 'Channel|OS|Alert|Needs you|Feed|HUD|Sound|Click opens|Mute', cols.join('|'));

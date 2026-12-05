@@ -400,6 +400,46 @@
   }
   function nameOf(s) { var Rf = R(); return s ? (Rf ? Rf.name(s, { owner: false }) : s.id) : ''; }
   function sibs(F) { return { siblings: F.structs }; }
+  /* r24 K3 · keycaps (V1 frame 1 note 13): the kit's .kbd.v-key with its name in words,
+   * never ⌘ ⇧ ↵ ⌥ (DirectiveZero draws them as ×). A chord is caps in .v-keys, left to
+   * right in any direction; Ctrl stands for Cmd off a Mac. A sign key is spoken as its
+   * words and "signs": "Command Enter signs" (Control Enter off a Mac).
+   * keycaps('cmd-enter' | 'enter' | 'esc' | '⇧↵' | …, {d, signs}) → one node. */
+  var MAC = (function () {
+    var nav = root.navigator || {}, p = String(nav.platform || ''), ua = String(nav.userAgent || '');
+    return p ? /Mac|iPhone|iPad|iPod/.test(p) : (/Mac|darwin/i.test(ua) || !/Win|Linux|X11|CrOS|Android/i.test(ua));
+  })();
+  var KEY_WORD = { '⌘': MAC ? 'Cmd' : 'Ctrl', '⇧': 'Shift', '↵': 'Enter', '⌥': MAC ? 'Option' : 'Alt', '⎋': 'Esc' };
+  var KEY_SAID = { Cmd: 'Command', Ctrl: 'Control', Esc: 'Escape', Option: 'Option' };
+  var KEY_PLAN = { enter: ['↵'], 'cmd-enter': ['⌘', '↵'], esc: ['Esc'], 'shift-enter': ['⇧', '↵'] };
+  function keyNames(key) {
+    if (KEY_PLAN[key]) return KEY_PLAN[key].map(function (k) { return KEY_WORD[k] || k; });
+    var out = [], rest = str(key);
+    while (rest) {
+      var c = rest.charAt(0);
+      if (KEY_WORD[c]) { out.push(KEY_WORD[c]); rest = rest.slice(1); continue; }
+      if ('←→↑↓'.indexOf(c) >= 0) { out.push(c); rest = rest.slice(1); continue; }   // one arrow, one cap
+      var m = /^[^⌘⇧↵⌥⎋←→↑↓]+/.exec(rest);
+      out.push(m[0]); rest = rest.slice(m[0].length);
+    }
+    return out;
+  }
+  function keycaps(key, o) {
+    o = o || {};
+    var d = o.d || doc;
+    var names = keyNames(key);
+    var cap = function (w) { var k = d.createElement('kbd'); k.className = 'kbd v-key'; k.textContent = w; return k; };
+    var said = names.map(function (w) { return KEY_SAID[w] || w; }).join(' ') + (o.signs ? ' signs' : '');
+    var out;
+    if (names.length === 1) out = cap(names[0]);
+    else {
+      // a space between caps reads in the text (`Cmd Enter`); the inline-flex chord never draws it
+      out = d.createElement('span'); out.className = 'v-keys'; out.setAttribute('dir', 'ltr');
+      names.forEach(function (w, i) { if (i) out.appendChild(d.createTextNode(' ')); out.appendChild(cap(w)); });
+    }
+    if (o.signs || names.length > 1) { out.setAttribute('role', 'img'); out.setAttribute('aria-label', said); }
+    return out;
+  }
   // The plan button's phrases (`.pl`), the keycap on the last.
   function planParts(p, o) {
     o = o || {};
@@ -418,7 +458,7 @@
       put(last, [el('span', 'val', cw), chargeTail(p)]);
       out.push(' ', last);
     }
-    if (!o.text && !p.plain && p.key !== 'open') { last.appendChild(doc.createTextNode(' ')); last.appendChild(el('span', 'kbd', p.key === 'cmd-enter' ? '⌘↵' : '↵')); }
+    if (!o.text && !p.plain && p.key !== 'open') { last.appendChild(doc.createTextNode(' ')); last.appendChild(keycaps(p.key === 'cmd-enter' ? 'cmd-enter' : 'enter', { signs: true })); }
     if (!o.text && p.key === 'open') { last.appendChild(doc.createTextNode(' ')); last.appendChild(el('span', 'opn', '▸')); }
     return out;
   }
@@ -654,7 +694,7 @@
       planBtn.addEventListener('click', function () { t.press('click'); });
     }
     var cancel = bs.appendChild(btn('btn'));
-    put(cancel, ['Cancel ', el('span', 'kbd', 'Esc')]);
+    put(cancel, ['Cancel ', keycaps('esc')]);
     cancel.addEventListener('click', function () { t.close('cancel'); });
     if (t.refused) bs.appendChild(refusalMore(t, body));
 
@@ -1077,18 +1117,64 @@
     var chain = CHAIN_CODES[code] || text.replace(/^Error:\s*/, '').replace(/\s*\(?code\s*[=:]?\s*\d+\)?\s*/i, '').trim();
     return { code: code, chain: chain, charge: code === 2021 || code === 1200, text: text };
   }
+  /* r24 K7 · the one refusal grammar, for every Ticket refusal (CANON r3, r5, r6):
+   *   ‹Act› not sent · ‹reason› · back at block N · in ~T     (+ Retry)
+   * The chain's code and its own words sit under ⋯ only. A sentence the app
+   * already wrote in this grammar is split into its act and its reason; words
+   * that don't parse are the reason, as text, never dropped. */
+  var NOT_SENT = / not sent(?:[\s\u00a0]·[\s\u00a0]|$)/;
+  var BACK_AT = /(?:^|[\s\u00a0]·[\s\u00a0])back at block ([\d,]+)(?:[\s\u00a0]·[\s\u00a0]in ~[^·]*)?$/;
+  var CODE_IN = /\s*\(?\bcode\s*[=:]?\s*\d+\)?/i;
+  function splitRefusal(text) {
+    text = str(text).replace(/^Error:\s*/, '').trim();
+    var head = null, reason = text, m = NOT_SENT.exec(text);
+    if (m && m.index > 0) { head = text.slice(0, m.index); reason = text.slice(m.index + m[0].length); }
+    var backAt = null, b = BACK_AT.exec(reason);
+    if (b) { backAt = num(b[1].replace(/,/g, '')); reason = reason.slice(0, b.index); }
+    return { head: head, reason: reason.trim(), backAt: backAt };
+  }
+  function sentence(head, reason, backAt) {
+    var out = [].concat(head, [' not sent']);
+    var rs = reason == null ? [] : [].concat(reason);
+    if (rs.some(function (x) { return x && (x.nodeType || str(x).trim()); })) out = out.concat([SEP], rs);
+    if (backAt) {
+      out.push(SEP, el('span', 'val', 'back at block ' + fmt(backAt)));
+      // How long only from a block the app has read: never an invented time.
+      if (block()) out.push(SEP, el('span', 'val', 'in ' + inTime(Math.max(1, backAt - block()))));
+    }
+    return out;
+  }
+  /* A refusal outside a struct Ticket (a chain act's sign, its preview, an
+   * inverse, a room's own act): `act` names it when the words don't. */
+  /* A walk that stopped part way is no "not sent": `‹Act› stopped at ‹step› ·
+   * n of N signed · ‹reason›` (ticket_acts.rs walk), with Resume. */
+  var STOPPED = /^(.+?) stopped(?: at ([^·]+?))?[\s\u00a0]·[\s\u00a0](\d+) of (\d+) signed(?:[\s\u00a0]·[\s\u00a0]([\s\S]*))?$/;
+  function chainSentence(act, words) {
+    listen();   // the clock its "back at block" reads
+    if (words != null && typeof words !== 'string' && !(typeof words === 'number')) return { parts: partsOf(words), code: null, chain: '' };
+    var text = str(words).replace(/^Error:\s*/, '').trim();
+    var st = STOPPED.exec(text);
+    if (st) {
+      var sp = [st[1] + ' stopped' + (st[2] ? ' at ' + st[2] : ''), SEP, st[3] + ' of ' + st[4] + ' signed'];
+      if (st[5] && st[5].trim()) sp.push(SEP, st[5].trim());
+      return { parts: sp, code: null, chain: '', head: st[1] };
+    }
+    var pr = parseRefusal(text);
+    var coded = pr.code != null && CODE_IN.test(text);
+    var said = splitRefusal(coded ? text.replace(CODE_IN, '').replace(/\s+([,.;:])/g, '$1').trim() : text);
+    var reason = said.reason || (pr.code != null ? pr.chain : '');
+    var backAt = said.backAt || (pr.charge && block() ? block() + Math.max(1, costOf(norm(act))) : null);
+    return { parts: sentence(said.head != null ? said.head : verbWord(norm(act)), reason, backAt), code: pr.code, chain: pr.code != null ? pr.chain : '', head: said.head != null ? said.head : verbWord(norm(act)) };
+  }
   function refusalParts(p, r) {
     var F = p.facts, s = sibs(F);
     var subj = p.act === 'guard' ? F.P : F.D;
-    var out = [ACTS[r.act || p.act].title + ' ', sref(subj, s), ' not sent'];
-    if (r.charge) {
-      out.push(SEP, el('span', 'val', 'charge 0 of 5'), SEP, el('span', 'val', 'back at block ' + fmt(r.backAt)), SEP, el('span', 'val', 'in ' + inTime(Math.max(1, r.backAt - block()))));
-    } else if (r.full && r.words) {
-      return refWords(r.words, F, false);     // Rust's words, in the act's voice already
-    } else if (r.words) {
-      out.push(SEP + r.words);
-    }
-    return out;
+    var head = [ACTS[r.act || p.act].title + ' ', sref(subj, s)];
+    // The app's words (a preview's refusal), else a sign error's own words (code under ⋯).
+    var said = splitRefusal(r.words != null ? r.words : (r.charge ? '' : r.chain));
+    if (r.full && said.head) head = refWords(said.head, F, false);   // Rust's act, in its own voice
+    var reason = r.charge ? [el('span', 'val', 'charge 0 of 5')] : (said.reason ? refWords(said.reason, F, false) : null);
+    return sentence(head, reason, r.charge ? r.backAt : said.backAt);
   }
   function retryPlan(p, r) {
     var q = Object.assign({}, p, { retry: true, retryWait: Math.max(1, (r.backAt || 0) - (r.at || block())), plain: false, key: 'enter' });
@@ -1497,7 +1583,7 @@
     refusal.tabIndex = -1;
     var bs = body.appendChild(el('div', 'btns'));
     var cancel = bs.appendChild(btn('btn'));
-    put(cancel, ['Cancel ', el('span', 'kbd', 'Esc')]);
+    put(cancel, ['Cancel ', keycaps('esc')]);
     cancel.addEventListener('click', function () { t.close('cancel'); });
     var planBtn = null;
     t.update = function () {
@@ -1520,7 +1606,7 @@
         var b = btn('btn wrap lg' + (plain ? '' : ' pri'));
         var last = put(b.appendChild(el('span', 'pl')), partsOf(pv.plan));
         if (pv.tail != null) { b.appendChild(doc.createTextNode(' ')); last = put(b.appendChild(el('span', 'pl')), partsOf(pv.tail)); }
-        if (!plain && key !== 'open') { last.appendChild(doc.createTextNode(' ')); last.appendChild(el('span', 'kbd', key === 'cmd-enter' ? '⌘↵' : '↵')); }
+        if (!plain && key !== 'open') { last.appendChild(doc.createTextNode(' ')); last.appendChild(keycaps(key === 'cmd-enter' ? 'cmd-enter' : 'enter', { signs: true })); }
         b.setAttribute('data-plan', str(spec.act || 'local'));
         b.setAttribute('data-key', t.key);
         if (pv.na) { b.classList.add('na'); b.setAttribute('aria-disabled', 'true'); }   // P6-C: a plan with nothing chosen yet (Ping's dim `Post`)
@@ -1624,6 +1710,111 @@
    *     plan whose act is not a struct act here (power.js registers infuse, rent,
    *     sell, withdraw_offer, feed; P4-G approve, send) */
   var OPENERS = {};
+  /* A raid on us with no planned shot: Map ‹planet› opens its Map window. */
+  OPENERS.map = function (plan) {
+    var a = (plan && plan.args) || {};
+    var id = str(a.planet_id || a.planetId || a.fleet_id || a.fleetId || (plan.subject && plan.subject.id));
+    if (!id) return null;
+    return invoke('mcp_raid_view_open', id.indexOf('9-') === 0 ? { fleetId: id } : { planetId: id }).catch(function () { return null; });
+  };
+  /* Response's advised shot (needs_you.rs shot_plan): one Ticket that names
+   * shooter, target and charge, and signs mcp_struct_act attack as the
+   * shooter's owner. The words are the row's own (Rust built them). */
+  OPENERS.attack = function (plan, how, o) {
+    o = o || {};
+    var a = (plan && plan.args) || {};
+    var c = plan && plan.charge;
+    var who = str(a.player || 'primary');
+    return local(o.host || o.slot, {
+      act: 'attack',
+      title: 'Attack',
+      slot: o.slot || o.host,
+      onOpen: o.onOpen,
+      onClose: o.onClose,
+      preview: function () {
+        var eff = [{ label: 'Shot', value: str(plan.label).replace(/\s*·\s*charge\s.*$/, '') }];
+        if (c) eff.push({ label: 'Charge', value: str(c.owner_name || c.owner) + ' ' + str(c.from) + ' → ' + str(c.to) });
+        eff.push({ label: 'Signs as', value: who === 'primary' ? 'you' : who });
+        return { effect: eff, plan: 'Attack', signs: '1 signature' };
+      },
+      apply: function () {
+        return invoke('mcp_struct_act', { player: who, action: 'attack', args: { attacker_id: a.attacker_id, target_id: a.target_id, weapon: a.weapon || 'primary' } })
+          .then(function () { return { words: ['Attacked' + SEP + str(a.target_id)] }; });
+      },
+    });
+  };
+  /* An agent's or a policy's question (needs_you.rs `agent:` rows; ui_bridge
+   * prompts): the whole message, one radio per choice, the choice on the
+   * button. Answering sends mcp_ui_response; Cancel leaves the question
+   * waiting (it stays a row until it times out). The words are the asker's:
+   * textContent only. */
+  OPENERS.answer = function (plan, how, o) {
+    o = o || {};
+    var a = (plan && plan.args) || {};
+    var choices = (Array.isArray(a.choices) ? a.choices : []).filter(function (c) { return c && c.label != null; });
+    if (!choices.length) choices = [{ label: 'OK', value: 'ok' }];
+    var pick = 0;
+    var answered = false;
+    return local(o.host || o.slot, {
+      act: 'answer',
+      title: str(a.title || 'Agent asks'),
+      slot: o.slot || o.host,
+      onOpen: o.onOpen,
+      onClose: function (why) {
+        // Esc / Cancel leaves the question open; only an answer clears it.
+        if (o.onClose) { try { o.onClose(why); } catch (e) { /* the host's own business */ } }
+      },
+      fields: function (box, t) {
+        if (a.message) {
+          var p = box.appendChild(el('p', 'sm'));
+          p.style.whiteSpace = 'pre-wrap';
+          p.style.textAlign = 'left';
+          p.textContent = str(a.message);
+        }
+        if (choices.length < 2) return;
+        var f = box.appendChild(el('div', 'fld'));
+        var lab = f.appendChild(el('label', null, 'Answer'));
+        lab.id = 'tk-ans-' + (++seq);
+        var seg = f.appendChild(el('div', 'seg sm'));
+        seg.setAttribute('role', 'radiogroup');
+        seg.setAttribute('aria-labelledby', lab.id);
+        function paint() {
+          seg.textContent = '';
+          choices.forEach(function (c, i) {
+            var b = seg.appendChild(btn(null, str(c.label)));
+            b.setAttribute('role', 'radio');
+            b.setAttribute('aria-checked', i === pick ? 'true' : 'false');
+            b.tabIndex = i === pick ? 0 : -1;
+            b.addEventListener('click', function () { choose(i, true); });
+          });
+        }
+        function choose(i, focus) {
+          pick = (i + choices.length) % choices.length;
+          paint();
+          if (focus) { var r = seg.querySelector('[aria-checked="true"]'); if (r) r.focus(); }
+          t.update();
+        }
+        seg.addEventListener('keydown', function (e) {
+          if (e.key === 'ArrowRight' || e.key === 'ArrowDown') { e.preventDefault(); e.stopPropagation(); choose(pick + 1, true); }
+          else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') { e.preventDefault(); e.stopPropagation(); choose(pick - 1, true); }
+        });
+        paint();
+      },
+      preview: function () {
+        return { effect: [{ label: 'Sends', value: 'your answer to the agent' }], plan: str(choices[pick].label), signs: 'none' };
+      },
+      apply: function () {
+        if (answered) return Promise.resolve({ words: str(choices[pick].label) });
+        var c = choices[pick];
+        return invoke('mcp_ui_response', { response: { directive_id: str(a.directive_id), value: c.value == null ? null : c.value, cancelled: false } })
+          .then(function () {
+            answered = true;
+            if (root.StructsNeeds && root.StructsNeeds.refresh) root.StructsNeeds.refresh().catch(function () { return null; });
+            return { words: ['Answered' + SEP + str(a.title || 'Agent asks') + SEP + str(c.label)] };
+          });
+      },
+    });
+  };
   var SIGNERS = {
     infuse: function (a) {
       return ['mcp_infusion_infuse', { address: a.address, reactor_id: a.reactor_id || a.reactor || a.generator,
@@ -1720,7 +1911,7 @@
     if (err && err.refusal) return str(err.refusal.words || err.refusal.code);
     return str((err && err.message) || err).replace(/^Error:\s*/, '');
   }
-  /* A refusal already in the act's voice (`Infuse not sent · …`) is drawn as is. */
+  /* A refusal already in the act's voice (`Infuse not sent · …`) is kept whole; chainRefusal splits it into the one grammar (K7). */
   function refusalWords(subject, err) {
     var w = errWords(err);
     return err && err.refusal && w ? w : subject + ' not sent' + SEP + w;   // the app's refusal is already in the act's voice
@@ -1807,13 +1998,19 @@
     var n = el('p', 'res warn');
     var a = n.appendChild(el('span', 'warn'));
     a.setAttribute('role', 'alert');
-    put(a, partsOf(r.words));
+    var said = chainSentence(r.act, r.words);   // r24 K7: the one grammar
+    put(a, said.parts);
     if (retry) {
       n.appendChild(doc.createTextNode(' '));
       var b = n.appendChild(btn('lb', retry.label || 'Retry'));
       b.setAttribute('data-retry', str(r.act));
       if (retry.name) b.setAttribute('aria-label', retry.name);
       b.addEventListener('click', function () { retry.press(); });
+    }
+    // The chain's code and its own words: under ⋯ only.
+    if (said.code != null) {
+      n.appendChild(doc.createTextNode(' '));
+      n.appendChild(codeMore(n, str(said.head) + ' not sent', 'Copy code ' + said.code + (said.chain ? SEP + said.chain : '')));
     }
     n.tabIndex = -1;
     n.setAttribute('data-refusal', str(r.act));
@@ -1822,6 +2019,33 @@
     LINES.push({ el: n, slot: slot, result: null, form: 'res', dim: false });
     try { n.focus(); } catch (e) { /* not focusable */ }
     return n;
+  }
+  /* A refusal line's ⋯: one menu item that copies the chain's code and words. */
+  function codeMore(n, about, label) {
+    var mb = btn('door more', '⋯');
+    mb.setAttribute('aria-haspopup', 'menu');
+    mb.setAttribute('aria-expanded', 'false');
+    mb.setAttribute('aria-label', about + ', more');
+    mb.addEventListener('click', function () {
+      var open = n.querySelector('.menu');
+      if (open) { open.parentNode.removeChild(open); mb.setAttribute('aria-expanded', 'false'); return; }
+      var m = el('div', 'menu fl-menu');
+      m.setAttribute('role', 'menu');
+      m.setAttribute('aria-label', 'Refusal');
+      var x = m.appendChild(btn(null, label));
+      x.setAttribute('role', 'menuitem');
+      x.addEventListener('click', function () {
+        try { root.navigator.clipboard.writeText(label.replace(/^Copy /, '')).catch(function () {}); } catch (e) { /* no clipboard */ }
+        if (m.parentNode) m.parentNode.removeChild(m);
+        mb.setAttribute('aria-expanded', 'false');
+        mb.focus();
+      });
+      n.style.position = 'relative';
+      n.appendChild(m);
+      mb.setAttribute('aria-expanded', 'true');
+      x.focus();
+    });
+    return mb;
   }
   /* A sequence signing: `Sell · 2 of 4 signed · block N`, a polite status each step. */
   function progressLine(slot, act, total) {
@@ -1851,6 +2075,9 @@
     var prog = total > 1 ? progressLine(slot, act, total) : null;
     var lastStep = null;
     var again = function () { return signChain(spec, args, pv, slot); };
+    // r24 risk 3: the app signs as the Signs as row named, or not at all.
+    var sa = pv && pv.signs_as && str(pv.signs_as.id);
+    if (sa && args && typeof args === 'object' && !Array.isArray(args) && args.expect_signer == null) args = Object.assign({}, args, { expect_signer: sa });
     return signAct(act, args, { onStep: function (s) { lastStep = s; if (prog) prog.set(s.done, s.total || total, s.block); } }).then(function (res) {
       var out = spec.result ? spec.result(res, args) : { words: [verbWord(act)] };
       // The app's words win (its feed line is the same words, §1 rule 6).
@@ -1872,7 +2099,7 @@
       var words = refusalWords(subject, err);
       if (partial) {
         // Half-built: the app resumes from its missing step when pressed again (§8d 42).
-        if (!/\bof \d+ signed\b/.test(words)) words = verbWord(act) + SEP + dn + ' of ' + tot + ' signed' + SEP + words;
+        if (!/\bof \d+ signed\b/.test(words)) { var why = splitRefusal(words).reason; words = verbWord(act) + ' stopped' + SEP + dn + ' of ' + tot + ' signed' + (why ? SEP + why : ''); }
         chainRefusal(slot, { act: act, words: words }, { label: 'Resume', name: 'Resume ' + verbWord(act) + ', ' + dn + ' of ' + tot + ' signed', press: again }, prog && prog.el)
           .setAttribute('data-partial', dn + '/' + tot);
         return { partial: true, error: err };
@@ -1885,6 +2112,43 @@
     var n = 0;
     ((pv && pv.signs) || []).forEach(function (s) { n += num(s && s.count) || 0; });
     return n;
+  }
+  /* r24 A3: who signs, named once per signer (MODEL §4): `Ashfall Ops · 1-5124 ·
+   * your founder account · Admit`. The words are the app's; the id is the .id span. */
+  function signsAsParts(sa) {
+    var id = str(sa && sa.id);
+    var out = [];
+    str(sa && sa.words).split(' · ').forEach(function (w, i) {
+      if (!w) return;
+      if (i) out.push(SEP);
+      out.push(w === id ? el('span', 'id', w) : w);
+    });
+    return out;
+  }
+  function signsAsRows(dl, pv) {
+    var list = pv && Array.isArray(pv.signs_as_list) && pv.signs_as_list.length ? pv.signs_as_list : (pv && pv.signs_as ? [pv.signs_as] : []);
+    list.forEach(function (sa) { if (sa && sa.words) rowEff(dl, 'Signs as', signsAsParts(sa)); });
+  }
+  /* NoneHeld (r24 A3): the plan draws dim, and beside it who can, with Ping ▸
+   * (`needs Corvane (Source allocation on 4-9) · Ping ▸`). Ping posts; it signs nothing. */
+  function needsHeld(nh, planBtn) {
+    var box = el('span', 'needs na');
+    var who = str(nh.who_name || nh.who_can);
+    var id = 'tk-needs-' + (++seq);
+    var w = box.appendChild(el('span', null, str(nh.words) || ('needs ' + who)));
+    w.id = id;
+    if (planBtn) planBtn.setAttribute('aria-describedby', id);
+    if (nh.who_can && root.StructsPing && root.StructsPing.open) {
+      box.appendChild(doc.createTextNode(SEP));
+      var p = box.appendChild(btn('lb'));
+      put(p, ['Ping ', el('span', 'opn', '▸')]);
+      p.setAttribute('aria-label', 'Ping ' + who + ' ' + str(nh.who_can) + ' about ' + str(nh.object));
+      p.addEventListener('click', function () {
+        root.StructsPing.open({ host: p.closest('.pnl') ? p.closest('.pnl').parentNode : null, from: 'ticket',
+          subject: { kind: 'player', id: str(nh.who_can), name: who } });
+      });
+    }
+    return box;
   }
   function signsWordsOf(pv) {
     if (!pv) return 'none';
@@ -1944,7 +2208,7 @@
     alert.tabIndex = -1;
     var bs = body.appendChild(el('div', 'btns'));
     var cancel = bs.appendChild(btn('btn'));
-    put(cancel, ['Cancel ', el('span', 'kbd', 'Esc')]);
+    put(cancel, ['Cancel ', keycaps('esc')]);
     cancel.addEventListener('click', function () { t.close('cancel'); });
     var planBtn = null;
     var built = 0, builtAt = 0;
@@ -1964,27 +2228,32 @@
           if (!e || !e.label) return;
           rowEff(eff, str(e.label), [put(el('span', e.warn ? 'val warn' : null), partsOf(e.value))]);
         });
+        signsAsRows(eff, pv);
         rowEff(eff, 'Signs', partsOf(signsWordsOf(pv)));
-        var plain = isPlain(pv);
+        var held = !pv.none_held;   // r24 A3: NoneHeld draws the plan dim, never a target
+        var plain = isPlain(pv) || !held;
         var key = chainKey(spec);
         var same = spec.same && spec.same(args);
         t.key = plain || same ? 'none' : key;
         // Follow-up: spec.dz draws the plan ▲ press-and-hold (§5c ▲): the act alone, no keycap, no Enter.
-        var dz = !!spec.dz && !same;
+        var dz = !!spec.dz && !same && held;
         if (dz) t.key = 'hold';
-        var b = btn('btn wrap lg' + (dz ? ' dz' : (plain || same ? '' : ' pri')) + (same ? ' na' : ''));
+        var b = btn('btn wrap lg' + (dz ? ' dz' : (plain || same ? '' : ' pri')) + (same || !held ? ' na' : ''));
+        if (!held) b.setAttribute('aria-disabled', 'true');
         if (same) { put(b.appendChild(el('span', 'pl')), 'No change'); b.setAttribute('aria-disabled', 'true'); }
         else {
           var last = partsIn(b, pv.plan || (spec.plan ? spec.plan(args, pv) : verbWord(spec.act)));
-          if (!dz && !plain && key !== 'open') { last.appendChild(doc.createTextNode(' ')); last.appendChild(el('span', 'kbd', key === 'cmd-enter' ? '⌘↵' : '↵')); }
+          if (!dz && !plain && key !== 'open') { last.appendChild(doc.createTextNode(' ')); last.appendChild(keycaps(key === 'cmd-enter' ? 'cmd-enter' : 'enter', { signs: true })); }
         }
         b.setAttribute('data-plan', str(spec.act));
         b.setAttribute('data-key', t.key);
         if (dz) hold(b, function () { t.press('click'); });
-        else b.addEventListener('click', function () { t.press('click'); });
+        else if (held) b.addEventListener('click', function () { t.press('click'); });
         var had = planBtn && planBtn === doc.activeElement;
         if (planBtn && planBtn.parentNode) bs.replaceChild(b, planBtn); else bs.insertBefore(b, cancel);
         planBtn = b;
+        if (t.needsEl && t.needsEl.parentNode) t.needsEl.parentNode.removeChild(t.needsEl);
+        t.needsEl = held ? null : bs.insertBefore(needsHeld(pv.none_held, b), cancel);
         if (had) b.focus();
         if (pv.refusal) showAlert(pv.refusal.words || pv.refusal);
         else { alert.classList.add('hidden'); sec.classList.remove('warn'); sec.classList.add('you'); }
@@ -1994,7 +2263,7 @@
     };
     function showAlert(w) {
       alert.textContent = '';
-      put(alert.appendChild(el('span')), partsOf(w)).setAttribute('role', 'alert');
+      put(alert.appendChild(el('span')), chainSentence(spec.act, w).parts).setAttribute('role', 'alert');   // r24 K7
       alert.classList.remove('hidden');
       sec.classList.remove('you'); sec.classList.add('warn');
     }
@@ -2002,6 +2271,7 @@
       how = how || 'click';
       if (t.busy || t.closed || !t.plan) return Promise.resolve(null);
       if (t.key === 'none' && how !== 'click') return Promise.resolve(null);   // a plain plan is no Enter target
+      if (t.plan.none_held) return Promise.resolve(null);   // r24 A3: nobody you hold signs it
       if (spec.same && spec.same(t.args)) return Promise.resolve(null);
       if (how === 'enter' && t.key !== 'enter') return Promise.resolve(null);
       if (how === 'cmd-enter' && t.key !== 'cmd-enter') return Promise.resolve(null);
@@ -2082,6 +2352,7 @@
     float: floatHost,
     hostFor: hostFor,
     keyFor: keyFor,
+    keycaps: keycaps,   // r24 K3: feedline.js and the rooms draw their caps here
     plan: function (act, args, subject) {
       act = norm(act);
       if (!ACTS[act]) return Promise.reject('no Ticket for ' + act);

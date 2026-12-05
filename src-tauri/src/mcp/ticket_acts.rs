@@ -34,6 +34,7 @@ use crate::hasher::types::now_millis;
 use crate::mcp::cosmos_client::CosmosClient;
 use crate::mcp::feed::{self, FeedLine, Inverse, Ref};
 use crate::mcp::loop_util::parse_f64 as num;
+use crate::mcp::signer::{self, Resolution};
 use crate::mcp::types::{ObjectId, ObjectKind};
 
 const MW_PER_KW: f64 = 1_000_000.0;
@@ -42,7 +43,7 @@ const UALPHA: f64 = 1_000_000.0;
 /// reaches every member at any rank, today's and later ones (§8d 44).
 pub const ANY_RANK: u64 = u64::MAX;
 /// The acts this module plans and signs.
-pub const ACTS: &[&str] = &["sell", "withdraw_offer", "rent", "infuse", "feed", "approve", "send", "revoke_allocation", "guild_kick"];
+pub const ACTS: &[&str] = &["sell", "withdraw_offer", "rent", "infuse", "feed", "approve", "send", "revoke_allocation", "guild_kick", "guild_send", "mint", "fund"];
 
 pub fn handles(act: &str) -> bool {
     ACTS.contains(&act)
@@ -197,6 +198,20 @@ pub enum Op {
     /// one signature; the chain runs them all or none.
     SendMany { from: Option<String>, to: Vec<(String, u64)>, denom: String },
     Kick { player: String },
+    /// r24 C1: a send from a guild's vault (`MsgVaultSend{ownerId: guild}`),
+    /// signed by a holder of the guild's Treasury right (structsd v0.23.0
+    /// `VaultSend` → `VaultCache.CanUseBy` → `PermissionCheck(guild, …,
+    /// PermTokenTransfer)`: the owner, a direct grant or a rank grant).
+    GuildSend { guild: String, to: String, amount: u64, denom: String },
+    /// r24 C2: mint `tokens` (base units of `uguild.<guild>`) against
+    /// `ualpha` from the guild's own vault (`MsgGuildBankMint{guildId}`),
+    /// signed by who holds Mint and Treasury there (`signer_for`).
+    Mint { guild: String, ualpha: u64, tokens: u64 },
+    /// r24 C3: fund `guild`'s vault from a player's vault `from`:
+    /// `MsgVaultSend{ownerId: from}` (`guild_treasury::plan`). A Fund from a
+    /// guild treasury is a `GuildSend` step (`fund_steps`): one op signs every
+    /// guild-vault `MsgVaultSend`.
+    Fund { from: String, guild: String, ualpha: u64 },
 }
 
 impl Op {
@@ -216,7 +231,67 @@ impl Op {
             Op::SetRank { .. } => "rank",
             Op::Send { .. } | Op::SendMany { .. } => "send",
             Op::Kick { .. } => "remove",
+            Op::GuildSend { .. } => "send",
+            Op::Mint { .. } => "mint",
+            Op::Fund { .. } => "send",
         }
+    }
+
+    /// The verb and object whose owner signs this message, for
+    /// `signer_for` (r24 A2). `me` is the primary, `guild` the act's guild.
+    /// `None` = nothing to sign here (Rent's connect is signed by Rent), or
+    /// an infusion address no held identity has (its own path refuses it).
+    pub fn signs_for(&self, me: &str, guild: &str) -> Option<(&'static str, String)> {
+        Some(match self {
+            Op::AllocCreate { source, .. } | Op::AllocUpdate { source, .. } | Op::AllocConnect { source, .. } => ("allocate", source.clone()),
+            Op::SubstationCreate | Op::ProviderCreate { .. } | Op::GuildAccess { .. } | Op::AccessUpdate { .. } => ("sell", me.to_string()),
+            Op::AllocDelete { id } => ("revoke", id.clone()),
+            Op::Infuse { address, .. } => ("infuse", player_of_address(address)?),
+            Op::GeneratorInfuse { struct_id, .. } => ("infuse", struct_id.clone()),
+            Op::Stake { guild, .. } => ("stake", guild.clone()),
+            Op::Rent { .. } => ("rent", me.to_string()),
+            Op::RentConnect => return None,
+            Op::Approve { .. } => ("approve", guild.to_string()),
+            Op::SetRank { .. } => ("set_rank", guild.to_string()),
+            Op::Kick { .. } => ("kick", guild.to_string()),
+            Op::Send { from, .. } | Op::SendMany { from, .. } => ("send", from_player(from.as_deref(), me)),
+            Op::GuildSend { guild, .. } => ("guild_send", guild.clone()),
+            Op::Mint { guild, .. } => ("mint", guild.clone()),
+            Op::Fund { from, .. } => fund_signs_for(from, me),
+        })
+    }
+}
+
+/// The key a step's signer is filed under: `approve@0-18`.
+pub fn signer_key(verb: &str, object: &str) -> String {
+    format!("{verb}@{object}")
+}
+
+/// The held player whose signing address is `address` (the primary or a
+/// registry row). Whole-string compare.
+fn player_of_address(address: &str) -> Option<String> {
+    if address.is_empty() {
+        return None;
+    }
+    if let Ok(g) = crate::game_state::GAME_STATE.read() {
+        if g.wallet_address.as_deref() == Some(address) {
+            return g.player_id.clone().filter(|p| !p.is_empty());
+        }
+    }
+    crate::mcp::virtual_players::REGISTRY.read().ok()?.players.iter().find(|p| p.address == address).and_then(|p| p.player_id.clone())
+}
+
+/// The player a Send's `from` names: none or `primary` → the primary; a
+/// registry key (id, index, address) → its player; else as written.
+fn from_player(from: Option<&str>, me: &str) -> String {
+    match from.map(str::trim).filter(|f| !f.is_empty() && *f != "primary") {
+        None => me.to_string(),
+        Some(f) if f == me => me.to_string(),
+        Some(f) => crate::mcp::virtual_players::REGISTRY
+            .read()
+            .ok()
+            .and_then(|r| r.find(f).and_then(|p| p.player_id.clone()))
+            .unwrap_or_else(|| f.to_string()),
     }
 }
 
@@ -626,7 +701,7 @@ pub fn send_rows(args: &Value) -> (String, Vec<(String, u64)>) {
 
 /// An amount of `denom` in words: Alpha on its ladder, a guild token in its
 /// display unit (`12.5 Bleep`).
-fn amount_words(denom: &str, base: f64) -> String {
+pub fn amount_words(denom: &str, base: f64) -> String {
     if denom == "ualpha" {
         return alpha(base);
     }
@@ -694,9 +769,53 @@ pub struct Preview {
     /// Each step waits for the object before it (Sell): `blocks` = signs.
     pub sequential: bool,
     pub extra: Map<String, Value>,
+    /// Per step (aligned with `steps`): its `signer_key` and who signs it
+    /// (`signer_for`); `None` = nothing signed there.
+    pub signers: Vec<Option<(String, Resolution)>>,
 }
 
 impl Preview {
+    /// `signs_as` (the first pending step's signer), `signs_as_list` (each
+    /// distinct signer, in signing order: a plan with two names both),
+    /// `none_held` (the first step nobody you hold can sign) and `signers`
+    /// (key → who, for the sign path's check).
+    fn signs_as_into(&self, out: &mut Value) {
+        let mut list: Vec<Value> = Vec::new();
+        let mut none: Option<Value> = None;
+        let mut keyed = Map::new();
+        for (i, st) in self.steps.iter().enumerate() {
+            let Some(Some((key, r))) = self.signers.get(i) else { continue };
+            keyed.insert(key.clone(), r.json());
+            if st.done {
+                continue;
+            }
+            match r {
+                Resolution::Held(sg) => {
+                    if !list.iter().any(|v| v["id"].as_str() == Some(sg.player_id())) {
+                        list.push(sg.json());
+                    }
+                }
+                Resolution::NoneHeld { .. } => {
+                    if none.is_none() {
+                        none = Some(r.json());
+                    }
+                }
+            }
+        }
+        if let Some(first) = list.first() {
+            out["signs_as"] = first.clone();
+        }
+        if !list.is_empty() {
+            out["signs_as_list"] = json!(list);
+        }
+        if let Some(n) = none {
+            out["none_held"] = n;
+        }
+        if !keyed.is_empty() {
+            out["signers"] = Value::Object(keyed);
+        }
+    }
+
     pub fn refuse(mut self, words: String, code: &str) -> Self {
         if self.refusal.is_none() {
             self.refusal = Some((words, code.into()));
@@ -713,9 +832,16 @@ impl Preview {
             "signs": signs(&self.steps).iter().map(|(m, n)| json!({ "msg": m, "count": n })).collect::<Vec<_>>(),
             "signs_words": signs_words(&self.steps),
             "signatures": pending,
-            "steps": self.steps.iter().map(|s| json!({ "msg": s.op.msg(), "done": s.done })).collect::<Vec<_>>(),
+            "steps": self.steps.iter().enumerate().map(|(i, s)| {
+                let mut v = json!({ "msg": s.op.msg(), "done": s.done });
+                if let Some(Some((_, r))) = self.signers.get(i) {
+                    v["signs_as"] = r.json();
+                }
+                v
+            }).collect::<Vec<_>>(),
             "built_at_block": built_at,
         });
+        self.signs_as_into(&mut out);
         if self.sequential && pending > 0 {
             out["blocks"] = json!(pending);
             out["signs_words"] = json!(format!("{} · {pending} block{}", signs_words(&self.steps), if pending == 1 { "" } else { "s" }));
@@ -916,9 +1042,43 @@ pub async fn preview(act: &str, args: &Value) -> Result<Value, String> {
         "send" => preview_send(args).await?,
         "revoke_allocation" => preview_revoke(args),
         "guild_kick" => preview_kick(args),
+        "guild_send" => preview_guild_send(args).await?,
+        "mint" => preview_mint(args).await?,
+        "fund" => preview_fund(args).await?,
         other => return Err(format!("'{other}' is not a Ticket act")),
     };
+    let mut pv = pv;
+    attach_signers(&mut pv, &primary_id(), &act_guild(args)).await;
     Ok(pv.to_json(act, built))
+}
+
+/// The guild a membership act works on: `args.guild` (any guild a held
+/// identity answers for), else the primary's.
+fn act_guild(args: &Value) -> String {
+    let g = s(args, &["guild", "guild_id"]);
+    if is_kind(&g, ObjectKind::Guild) { g } else { guild_id() }
+}
+
+/// Resolve who signs each step (one `signer_for` per distinct verb and
+/// object). An owner that cannot be read leaves the step unnamed here; the
+/// sign path re-resolves and refuses it.
+async fn attach_signers(pv: &mut Preview, me: &str, guild: &str) {
+    let client = CosmosClient::new();
+    let mut memo: HashMap<String, Option<Resolution>> = HashMap::new();
+    let mut out = Vec::with_capacity(pv.steps.len());
+    for st in &pv.steps {
+        let Some((verb, object)) = st.op.signs_for(me, guild) else {
+            out.push(None);
+            continue;
+        };
+        let key = signer_key(verb, &object);
+        if !memo.contains_key(&key) {
+            let r = signer::signer_for_with(&client, verb, &object).await.ok();
+            memo.insert(key.clone(), r);
+        }
+        out.push(memo.get(&key).cloned().flatten().map(|r| (key, r)));
+    }
+    pv.signers = out;
 }
 
 struct SellArgs {
@@ -1588,21 +1748,36 @@ async fn from_options(client: &CosmosClient, target: &SubFacts, mw: f64, commiss
         let Ok(f) = sub_facts(client, &str_of(row, "id")).await else { continue };
         let after = f.share_with(0.0, mw, 0);
         let own_need = f.needs.iter().map(|(_, n)| *n).fold(0.0, f64::max);
-        out.push(json!({
+        let mut o = json!({
             "from": f.id, "label": f.label(), "kw": mw / MW_PER_KW,
             "share_mw": f.share(), "share_after_mw": after,
             "carries": after >= own_need && after > 0.0,
             "words": format!("{} · share {} → {}", f.label(), kw_plain(f.share()), kw(after)),
-        }));
+        });
+        mark_signer(client, &mut o, "allocate", &f.id).await;
+        out.push(o);
     }
     out.sort_by(|a, b| b["carries"].as_bool().cmp(&a["carries"].as_bool()));
     let a = alpha_for(mw, commission);
-    out.push(json!({
+    let mut t = json!({
         "from": g, "label": "treasury", "kw": crate::mcp::tools::infusions::capacity_gain_mw(a as f64, commission) / MW_PER_KW,
         "alpha_ualpha": a, "right": "treasury",
         "words": format!("{} · infuse {} → {}", treasury_word(&g), alpha(a as f64), kw(crate::mcp::tools::infusions::capacity_gain_mw(a as f64, commission))),
-    }));
+    });
+    mark_signer(client, &mut t, "stake", &g).await;
+    out.push(t);
     out
+}
+
+/// C5: a Feed source names who signs its leg (`signs_as`), or who can
+/// (`none_held`: `8 kW from Dockside · needs Corvane (Source allocation on
+/// 4-9) · Ping ▸`). An owner that cannot be read names nobody.
+async fn mark_signer(client: &CosmosClient, option: &mut Value, verb: &str, object: &str) {
+    match signer::signer_for_with(client, verb, object).await {
+        Ok(Resolution::Held(sg)) => option["signs_as"] = sg.json(),
+        Ok(r @ Resolution::NoneHeld { .. }) => option["none_held"] = r.json(),
+        Err(_) => {}
+    }
 }
 
 /// Follow-up: `Orbital Hydro treasury` when the guild's name is known.
@@ -1631,7 +1806,21 @@ async fn preview_approve(args: &Value) -> Result<Preview, String> {
     let steps = approve_steps(&players, &substation, rank);
     let names: Vec<String> = players.iter().map(|p| feed::name_of(p)).collect();
     let client = CosmosClient::new();
-    let sub = if substation.is_empty() { None } else { sub_facts(&client, &substation).await.ok() };
+    // C4: the guild the request is for (a founder's guild signs as that
+    // founder); with no substation named, its own entry substation.
+    let guild = act_guild(args);
+    let entry = if substation.is_empty() && !guild.is_empty() {
+        client
+            .query_entity("guild", &guild)
+            .await
+            .ok()
+            .map(|g| crate::mcp::guild_membership::Policy::from_guild(g.get("Guild").unwrap_or(&g)).entry_substation)
+            .filter(|e| is_kind(e, ObjectKind::Substation))
+    } else {
+        None
+    };
+    let lands_on = if substation.is_empty() { entry.clone().unwrap_or_default() } else { substation.clone() };
+    let sub = if lands_on.is_empty() { None } else { sub_facts(&client, &lands_on).await.ok() };
     let on = sub.as_ref().map(|f| f.label()).unwrap_or_else(|| "the entry substation".into());
     let rank_words = rank.map(|r| format!(" · rank {r}")).unwrap_or_default();   // Follow-up
     let mut pv = Preview { plan: format!("Approve {} · {on}{rank_words}", names_words(&names)), key: "cmd-enter", steps, ..Default::default() };
@@ -1644,8 +1833,14 @@ async fn preview_approve(args: &Value) -> Result<Preview, String> {
     if let Some(r) = rank {
         pv.effect.push(eff("Rank", r.to_string()));   // Follow-up
     }
+    let signer = match signer::signer_for_with(&client, "approve", &guild).await {
+        Ok(Resolution::Held(sg)) => sg.as_admin(),
+        // Nobody held can answer: the plan draws dim with who can (`none_held`).
+        Ok(Resolution::NoneHeld { .. }) => return Ok(pv),
+        Err(e) => return Ok(pv.refuse(format!("Approve not sent · {e}"), "approve_refused")),
+    };
     for (p, name) in players.iter().zip(names.iter()) {
-        match crate::mcp::guild_admin::preview(None, "approve", &json!({ "player": p, "substation": substation })).await {
+        match crate::mcp::guild_admin::preview_as(&signer, Some(guild.clone()), "approve", &json!({ "player": p, "substation": substation })).await {
             Ok(v) if v.get("ok").and_then(|o| o.as_bool()) == Some(true) => {}
             Ok(v) => {
                 let why: Vec<String> = v["problems"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
@@ -1702,6 +1897,64 @@ async fn preview_send(args: &Value) -> Result<Preview, String> {
     Ok(pv)
 }
 
+// ── C1 · Send from a guild vault ─────────────────────────────────────────────
+
+/// The guild a `guild_send` spends from (`args.guild`, `guild_id` or `from`).
+fn guild_arg(args: &Value) -> String {
+    s(args, &["guild", "guild_id", "from"])
+}
+
+/// One vault send per To row from `guild`'s vault. Pure.
+pub fn guild_send_steps(guild: &str, to: &[(String, u64)], denom: &str) -> Vec<Step> {
+    to.iter().filter(|(_, a)| *a > 0).map(|(p, a)| todo(Op::GuildSend { guild: guild.to_string(), to: p.clone(), amount: *a, denom: denom.to_string() })).collect()
+}
+
+/// `Send 40 α · Orrin · from Orbital Hydro treasury`: the guild's vault
+/// before → after, each recipient's gain; refused when the vault is short or
+/// a recipient is not an owner the chain can pay (a player or a guild).
+async fn preview_guild_send(args: &Value) -> Result<Preview, String> {
+    let guild = guild_arg(args);
+    if !is_kind(&guild, ObjectKind::Guild) {
+        return Err(format!("'{guild}' is not a guild id (they look like 0-1)"));
+    }
+    let (denom, rows) = send_rows(args);
+    if rows.is_empty() {
+        return Err("to names at least one recipient".into());
+    }
+    let total: u64 = rows.iter().map(|(_, a)| a).sum();
+    let names: Vec<String> = rows.iter().map(|(p, _)| feed::name_of(p)).collect();
+    let words = |base: f64| amount_words(&denom, base);
+    let from = treasury_word(&guild);
+    let mut pv = Preview {
+        plan: format!("Send {} · {} · from {from}", words(total as f64), names_words(&names)),
+        key: "cmd-enter",
+        steps: guild_send_steps(&guild, &rows, &denom),
+        ..Default::default()
+    };
+    for ((p, a), name) in rows.iter().zip(names.iter()) {
+        if *a == 0 {
+            pv = pv.refuse(format!("Send to {name} not sent · {}", words(0.0)), "zero");
+        } else if let Err(e) = crate::mcp::send_guard::validate_vault_send(&guild, p, &a.to_string()) {
+            pv = pv.refuse(format!("Send to {name} not sent · {e}"), "send_refused");
+        }
+    }
+    let bal = vault_balance(&CosmosClient::new(), &guild, &denom).await;
+    match bal {
+        Some(b) => {
+            pv.effect.push(eff(&from, format!("{} → {}", words(b), words(b - total as f64))));
+            pv.extra.insert("balance".into(), json!(b));
+            if total as f64 > b {
+                pv = pv.refuse(format!("Send not sent · {} of {} in the {from}", words(total as f64), words(b)), "balance");
+            }
+        }
+        None => pv = pv.refuse(format!("Send not sent · the {from} could not be read"), "vault_unread"),
+    }
+    for ((_, a), name) in rows.iter().zip(names.iter()) {
+        pv.effect.push(eff(name, format!("+{}", words(*a as f64))));
+    }
+    Ok(pv)
+}
+
 fn preview_revoke(args: &Value) -> Preview {
     let ids: Vec<String> = args
         .get("allocation_ids")
@@ -1729,6 +1982,328 @@ fn preview_kick(args: &Value) -> Preview {
     pv
 }
 
+// ── Mint and Fund (r24 C2, C3) ───────────────────────────────────────────────
+
+/// What a Mint preview reads: the guild's vault (α and its own tokens) and
+/// its bank (collateral in µα, supply in the token's base units). `None` =
+/// not read: drawn as absent, never as 0.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct BankFacts {
+    pub name: String,
+    pub vault_ualpha: Option<f64>,
+    pub vault_tokens: Option<f64>,
+    pub collateral: Option<f64>,
+    pub supply: Option<f64>,
+}
+
+/// `40` from 40 α in base units (whole when whole, else up to two places).
+fn amount_num(base: f64) -> String {
+    alpha(base).trim_end_matches(" α").to_string()
+}
+
+/// `{guild, alpha | ualpha | amount_alpha, tokens | amount_token}` →
+/// (guild, µα, token base units). Whole tokens and α are 10⁶ base units.
+pub fn mint_args(args: &Value) -> (String, u64, u64) {
+    let guild = s(args, &["guild", "guild_id"]);
+    let ualpha = f(args, &["alpha"]).map(|a| a * UALPHA).or_else(|| f(args, &["ualpha", "amount_alpha"])).unwrap_or(0.0).round().max(0.0) as u64;
+    let tokens = f(args, &["tokens"]).map(|t| t * UALPHA).or_else(|| f(args, &["amount_token"])).unwrap_or(0.0).round().max(0.0) as u64;
+    (guild, ualpha, tokens)
+}
+
+pub fn mint_steps(guild: &str, ualpha: u64, tokens: u64) -> Vec<Step> {
+    vec![todo(Op::Mint { guild: guild.to_string(), ualpha, tokens })]
+}
+
+/// Pure: the Mint Ticket (G1:4). α leaves the treasury into collateral and
+/// the new tokens land in the treasury; the signer's own vault is untouched,
+/// so there is no You row. A pair that moves α per token draws it amber
+/// (the plan then draws plain).
+pub fn mint_preview(guild: &str, b: &BankFacts, ualpha: u64, tokens: u64) -> Preview {
+    let name = if b.name.trim().is_empty() { guild.to_string() } else { b.name.clone() };
+    let (u, t) = (ualpha as f64, tokens as f64);
+    let mut pv = Preview {
+        plan: format!("Mint {} {name} tokens · {} from the treasury", amount_num(t), alpha(u)),
+        key: "cmd-enter",
+        steps: mint_steps(guild, ualpha, tokens),
+        ..Default::default()
+    };
+    let a = match b.vault_ualpha {
+        Some(v) => format!("{} → {}", amount_num(v), alpha(v - u)),
+        None => format!("−{}", alpha(u)),
+    };
+    let k = match b.vault_tokens {
+        Some(v) => format!("{} → {} tokens", amount_num(v), amount_num(v + t)),
+        None => format!("+{} tokens", amount_num(t)),
+    };
+    pv.effect.push(eff(&format!("{name} treasury"), format!("{a} · {k}")));
+    if let Some(c) = b.collateral {
+        pv.effect.push(eff("Collateral", format!("{} → {}", amount_num(c), alpha(c + u))));
+    }
+    if let Some(sup) = b.supply {
+        pv.effect.push(eff("Supply", format!("{} → {}", amount_num(sup), amount_num(sup + t))));
+    }
+    if let (Some(c), Some(sup)) = (b.collateral, b.supply) {
+        let r = |c: f64, s: f64| if s > 0.0 { format!("{:.2}", c / s) } else { "none".into() };
+        let (was, now) = (r(c, sup), r(c + u, sup + t));
+        // The label is never `α …`: a dt is set in caps, and an uppercased α reads as A.
+        let mut row = eff("Price", format!("{was} → {now} α per token"));
+        if was != now && sup > 0.0 {
+            row["warn"] = json!(true);
+        }
+        pv.effect.push(row);
+    }
+    if ualpha == 0 || tokens == 0 {
+        return pv.refuse("Mint not sent · both the α in and the tokens out are needed".into(), "zero");
+    }
+    if let Some(v) = b.vault_ualpha {
+        if u > v {
+            pv = pv.refuse(format!("Mint not sent · {} of {} in the treasury", alpha(u), alpha(v)), "balance");
+        }
+    }
+    pv
+}
+
+async fn bank_facts(client: &CosmosClient, guild: &str) -> BankFacts {
+    let banks = crate::mcp::terminal::terminal_guild_banks().await.ok();
+    let row = banks.as_ref().and_then(|b| b["banks"].as_array()).and_then(|rows| rows.iter().find(|r| r["guild_id"].as_str() == Some(guild)).cloned());
+    BankFacts {
+        name: crate::guild_directory::guild_name(guild).unwrap_or_default(),
+        vault_ualpha: vault_balance(client, guild, "ualpha").await,
+        vault_tokens: vault_balance(client, guild, &format!("uguild.{guild}")).await,
+        collateral: row.as_ref().and_then(|r| r["collateral"].as_f64()),
+        supply: row.as_ref().and_then(|r| r["supply"].as_f64()),
+    }
+}
+
+async fn preview_mint(args: &Value) -> Result<Preview, String> {
+    let (guild, ualpha, tokens) = mint_args(args);
+    if !is_kind(&guild, ObjectKind::Guild) {
+        return Err(format!("'{guild}' is not a guild id"));
+    }
+    let client = CosmosClient::new();
+    Ok(mint_preview(&guild, &bank_facts(&client, &guild).await, ualpha, tokens))
+}
+
+/// Who signs a Fund: a guild treasury by its Treasury right (as the
+/// `GuildSend` step it signs, `guild_send@<guild>`), a player's vault by its
+/// holder.
+fn fund_signs_for(from: &str, me: &str) -> (&'static str, String) {
+    if is_kind(from, ObjectKind::Guild) {
+        ("guild_send", from.to_string())
+    } else {
+        ("send", from_player(Some(from), me))
+    }
+}
+
+/// A Fund's args, read: the guild funded, the purse that pays (default your
+/// own vault), the amount, and an optional stake of the funded α (the plan
+/// that needs two signers: fund, then stake).
+#[derive(Clone, Debug, PartialEq)]
+pub struct FundArgs {
+    pub guild: String,
+    pub from: String,
+    pub ualpha: u64,
+    pub stake: Option<u64>,
+}
+
+pub fn fund_args(args: &Value, me: &str) -> Result<FundArgs, String> {
+    let guild = s(args, &["guild", "guild_id"]);
+    if !is_kind(&guild, ObjectKind::Guild) {
+        return Err(format!("'{guild}' is not a guild id"));
+    }
+    let from = crate::mcp::guild_treasury::fund_from(me, args)?;
+    let ualpha = f(args, &["alpha"]).map(|a| a * UALPHA).or_else(|| f(args, &["ualpha", "amount"])).unwrap_or(0.0).round().max(0.0) as u64;
+    let stake = f(args, &["stake_alpha"]).map(|a| a * UALPHA).or_else(|| f(args, &["stake_ualpha"])).map(|v| v.round().max(0.0) as u64).filter(|v| *v > 0);
+    Ok(FundArgs { guild, from, ualpha, stake })
+}
+
+pub fn fund_steps(from: &str, guild: &str, ualpha: u64, stake: Option<u64>) -> Vec<Step> {
+    // A treasury pays by the one guild-vault send (C1's `GuildSend`); a
+    // player's vault by the Fund plan.
+    let pay = if is_kind(from, ObjectKind::Guild) {
+        Op::GuildSend { guild: from.to_string(), to: guild.to_string(), amount: ualpha, denom: "ualpha".into() }
+    } else {
+        Op::Fund { from: from.to_string(), guild: guild.to_string(), ualpha }
+    };
+    let mut out = vec![todo(pay)];
+    if let Some(st) = stake {
+        out.push(todo(Op::Stake { guild: guild.to_string(), ualpha: st }));
+    }
+    out
+}
+
+/// A purse a Fund can spend (G1:5's From): a player's vault or a guild
+/// treasury, its balance (µα, `None` unread), who signs it, and for a
+/// treasury you do not own, its owner's name.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Purse {
+    pub id: String,
+    pub name: String,
+    pub balance: Option<f64>,
+    pub res: Option<Resolution>,
+    pub owner_name: Option<String>,
+}
+
+impl Purse {
+    fn is_treasury(&self) -> bool {
+        is_kind(&self.id, ObjectKind::Guild)
+    }
+    /// A treasury held by a rank or grant, not by ownership: another
+    /// player's guild's money (G1:5's amber row).
+    fn foreign(&self) -> bool {
+        self.is_treasury() && matches!(self.res.as_ref().and_then(|r| r.signer()).map(|s| &s.via), Some(signer::Via::Rank { .. } | signer::Via::Direct | signer::Via::Member { .. }))
+    }
+    fn signed(&self) -> bool {
+        self.res.as_ref().and_then(|r| r.signer()).is_some()
+    }
+}
+
+/// Pure: From's options in G1:5's order (your vault first, then each
+/// treasury), each with its balance and who signs. `can_pay` counts the
+/// ones a held identity signs with α in them. The pick is your own vault:
+/// a treasury is never the default, so guild money moves only when chosen.
+pub fn fund_options(target: &str, me: &str, purses: &[Purse]) -> Value {
+    let mut list: Vec<&Purse> = purses.iter().filter(|p| p.id != target).collect();
+    list.sort_by_key(|p| (p.id != me, p.is_treasury()));
+    let options: Vec<Value> = list
+        .iter()
+        .map(|p| {
+            let mut v = json!({
+                "id": p.id,
+                "kind": if p.is_treasury() { "treasury" } else { "vault" },
+                "name": p.name,
+                "balance_ualpha": p.balance,
+                "foreign": p.foreign(),
+                "owner_name": p.owner_name,
+                "can_pay": p.signed() && p.balance.is_some_and(|b| b > 0.0),
+            });
+            match &p.res {
+                Some(r @ Resolution::Held(_)) => v["signs_as"] = r.json(),
+                Some(r @ Resolution::NoneHeld { .. }) => v["none_held"] = r.json(),
+                None => {}
+            }
+            v
+        })
+        .collect();
+    let can_pay = options.iter().filter(|o| o["can_pay"] == json!(true)).count();
+    json!({ "options": options, "can_pay": can_pay, "pick": me })
+}
+
+/// Pure: the Fund Ticket (G1:5) from the purse that pays. Effect: the
+/// funded treasury, then the purse (You for your own vault), then the
+/// amber row when it is another player's guild's money; a stake adds its
+/// own step and signer.
+pub fn fund_preview(a: &FundArgs, target_name: &str, target_balance: Option<f64>, from: &Purse, me: &str) -> Preview {
+    let u = a.ualpha as f64;
+    let target = if target_name.trim().is_empty() { a.guild.clone() } else { target_name.to_string() };
+    let from_words = if from.id == me {
+        "your vault".to_string()
+    } else if from.is_treasury() {
+        format!("{} treasury", from.name)
+    } else {
+        format!("{}'s vault", from.name)
+    };
+    let mut pv = Preview {
+        plan: format!("Fund {target} {} · from {from_words}", alpha(u)),
+        key: "cmd-enter",
+        steps: fund_steps(&a.from, &a.guild, a.ualpha, a.stake),
+        ..Default::default()
+    };
+    pv.effect.push(eff(
+        &format!("{target} treasury"),
+        match target_balance {
+            Some(v) => format!("{} → {}", amount_num(v), alpha(v + u)),
+            None => format!("+{}", alpha(u)),
+        },
+    ));
+    let label = if from.id == me { "You".to_string() } else if from.is_treasury() { format!("{} treasury", from.name) } else { from.name.clone() };
+    if let Some(b) = from.balance {
+        pv.effect.push(eff(&label, format!("{} → {}", amount_num(b), alpha(b - u))));
+    }
+    if from.foreign() {
+        let owner = from.owner_name.clone().unwrap_or_else(|| "its owner".into());
+        let mut row = eff("Moves", format!("{} money to a guild you own · {owner} sees it in the treasury log", from.name));
+        row["warn"] = json!(true);
+        pv.effect.push(row);
+    }
+    if let Some(st) = a.stake {
+        pv.effect.push(eff("Stake", format!("{} of the {target} treasury", alpha(st as f64))));
+    }
+    if a.ualpha == 0 {
+        return pv.refuse(format!("Fund {target} not sent · 0 α"), "zero");
+    }
+    if a.from == a.guild {
+        return pv.refuse(format!("Fund {target} not sent · a treasury never funds itself"), "same");
+    }
+    if let Some(b) = from.balance {
+        if u > b {
+            pv = pv.refuse(format!("Fund {target} {} not sent · {} in {from_words}", alpha(u), alpha(b)), "balance");
+        }
+    }
+    pv
+}
+
+/// Every purse a Fund can name: your vault, each guild an identity of yours
+/// owns, and your own guild's treasury when a right reaches it.
+async fn purses(client: &CosmosClient, me: &str) -> Vec<Purse> {
+    let mut ids: Vec<(String, String)> = vec![(me.to_string(), feed::name_of(me))];
+    for g in signer::held_guilds(client).await {
+        if !ids.iter().any(|(i, _)| *i == g.guild_id) {
+            let name = if g.name.is_empty() { crate::guild_directory::guild_name(&g.guild_id).unwrap_or_else(|| g.guild_id.clone()) } else { g.name };
+            ids.push((g.guild_id, name));
+        }
+    }
+    let own = guild_id();
+    if is_kind(&own, ObjectKind::Guild) && !ids.iter().any(|(i, _)| *i == own) {
+        ids.push((own.clone(), crate::guild_directory::guild_name(&own).unwrap_or_else(|| own.clone())));
+    }
+    let mut out = Vec::new();
+    for (id, name) in ids {
+        let (verb, object) = fund_signs_for(&id, me);
+        let res = signer::signer_for_with(client, verb, &object).await.ok();
+        let owner_name = if is_kind(&id, ObjectKind::Guild) {
+            client.query_entity("guild", &id).await.ok().map(|g| signer::owner_in(&g, "Guild")).filter(|o| !o.is_empty()).map(|o| feed::name_of(&o))
+        } else {
+            None
+        };
+        // Your own guild's treasury is a purse only when a right reaches it.
+        if id == own && !res.as_ref().is_some_and(|r| r.signer().is_some()) {
+            continue;
+        }
+        out.push(Purse { balance: vault_balance(client, &id, "ualpha").await, id, name, res, owner_name });
+    }
+    out
+}
+
+async fn preview_fund(args: &Value) -> Result<Preview, String> {
+    let me = primary_id();
+    let a = fund_args(args, &me)?;
+    let client = CosmosClient::new();
+    let list = purses(&client, &me).await;
+    let from = match list.iter().find(|p| p.id == a.from) {
+        Some(p) => p.clone(),
+        None => {
+            // A purse outside the list (a replicant's vault): read it alone.
+            let (verb, object) = fund_signs_for(&a.from, &me);
+            Purse {
+                id: a.from.clone(),
+                name: feed::name_of(&a.from),
+                balance: vault_balance(&client, &a.from, "ualpha").await,
+                res: signer::signer_for_with(&client, verb, &object).await.ok(),
+                owner_name: None,
+            }
+        }
+    };
+    let target_name = crate::guild_directory::guild_name(&a.guild).unwrap_or_default();
+    let target_balance = vault_balance(&client, &a.guild, "ualpha").await;
+    let mut pv = fund_preview(&a, &target_name, target_balance, &from, &me);
+    pv.extra.insert("from".into(), json!(a.from));
+    let opts = fund_options(&a.guild, &me, &list);
+    pv.extra.insert("options".into(), opts["options"].clone());
+    pv.extra.insert("can_pay".into(), opts["can_pay"].clone());
+    Ok(pv)
+}
+
 // ── Signing ──────────────────────────────────────────────────────────────────
 
 /// One Sell pipeline at a time; Withdraw waits for it (§5c Sell inverse).
@@ -1741,6 +2316,12 @@ fn sell_running() -> bool {
 #[derive(Default)]
 struct Ctx {
     me: String,
+    /// The act's guild (membership acts: the guild the request is for).
+    guild: String,
+    /// The preview's signers by `signer_key`: what every step must sign as.
+    expected: Map<String, Value>,
+    /// Who signs each `signer_key`, resolved once per run.
+    signers: HashMap<String, Resolution>,
     /// source → the allocation this run made (or found) from it.
     alloc: HashMap<String, String>,
     sub: Option<String>,
@@ -1826,13 +2407,11 @@ pub fn send_msg_of(pv: &Value, ualpha: u64) -> Result<(String, Value), String> {
 /// vault before anything is signed: the chain runs the messages all or none,
 /// so one bad row would sink every recipient. One attempt, never re-sent.
 async fn send_many(app: &tauri::AppHandle, from: &Option<String>, to: &[(String, u64)], denom: &str) -> Result<(), String> {
-    use crate::mcp::board_feed;
     if to.len() > SEND_MAX_TO {
         return Err(format!("refused: {} recipients, {SEND_MAX_TO} at most in one transaction", to.len()));
     }
     let mut msgs: Vec<(String, Value)> = Vec::with_capacity(to.len());
     let mut index: Option<u32> = None;
-    let mut name = String::new();
     let mut balance: Option<f64> = None;
     for (who, ualpha) in to {
         if *ualpha == 0 {
@@ -1842,7 +2421,6 @@ async fn send_many(app: &tauri::AppHandle, from: &Option<String>, to: &[(String,
         let (type_url, payload) = send_msg_of(&pv, *ualpha).map_err(|e| format!("{e} ({})", feed::name_of(who)))?;
         msgs.push((type_url, payload));
         index = pv.pointer("/from/index").and_then(|i| i.as_u64()).map(|i| i as u32);
-        name = pv.pointer("/from/name").and_then(|n| n.as_str()).unwrap_or("").to_string();
         balance = balance.or_else(|| pv["balance"].as_f64());
     }
     let total: u64 = to.iter().map(|(_, a)| a).sum();
@@ -1856,36 +2434,78 @@ async fn send_many(app: &tauri::AppHandle, from: &Option<String>, to: &[(String,
     let res = crate::mcp::tx_retry::sign_once_coded_many(app, index.unwrap_or(0), msgs, "board:transfer")
         .await
         .map_err(|(e, code)| if code.is_some() { format!("refused: {e}") } else { e });
-    match res {
-        Ok(_) => {
-            for (who, ualpha) in to {
-                board_feed::push(app, board_feed::Severity::Notice, "transfer", format!("Sent {ualpha} ualpha from {name} to {who}"));
-            }
-            Ok(())
+    // The Send's one line is the act's own (its result, or where it
+    // stopped: `run`), written by the Ticket around this walk.
+    res.map(|_| ())
+}
+
+/// Who signs `op` (`signer_for`, resolved once per run per verb and object),
+/// held to the preview's signer for the same key (r24 risk 3: the preview's
+/// `signs_as` is the signer used). `Ok(None)` = nothing signed here.
+async fn op_signer(client: &CosmosClient, ctx: &mut Ctx, op: &Op) -> Result<Option<signer::Signer>, String> {
+    let Some((verb, object)) = op.signs_for(&ctx.me, &ctx.guild) else { return Ok(None) };
+    let key = signer_key(verb, &object);
+    let r = match ctx.signers.get(&key) {
+        Some(r) => r.clone(),
+        None => {
+            let r = signer::signer_for_with(client, verb, &object).await?;
+            ctx.signers.insert(key.clone(), r.clone());
+            r
         }
-        Err(e) => {
-            board_feed::push(app, board_feed::Severity::Important, "transfer", format!("Transfer from {name} to {} players failed: {e}", to.len()));
-            Err(e)
-        }
+    };
+    held_to_preview(&ctx.expected, &key, op, &r)
+}
+
+/// Pure: the run's signer for `key` against the preview's. A preview that
+/// named signers must have named this one.
+fn held_to_preview(expected: &Map<String, Value>, key: &str, op: &Op, used: &Resolution) -> Result<Option<signer::Signer>, String> {
+    if !expected.is_empty() {
+        let want = expected.get(key).ok_or_else(|| format!("{} was not in the preview", op.msg()))?;
+        signer::check_signs_as(Some(want), used)?;
+    }
+    match used {
+        Resolution::Held(s) => Ok(Some(s.clone())),
+        Resolution::NoneHeld { .. } => Err(used.needs_words().unwrap_or_else(|| "nobody you hold can sign this".into())),
     }
 }
 
-/// Sign one step. `Err` = why it stopped.
+/// A path that signs only with the primary's key (the board's own create,
+/// connect, rent and infuse paths): refuse any other signer by name.
+fn only_you(sg: &Option<signer::Signer>, what: &str) -> Result<(), String> {
+    match sg {
+        Some(s) if !s.is_primary() => Err(format!("{what} signs only as you; {} holds it", s.words())),
+        _ => Ok(()),
+    }
+}
+
+/// One message signed by `sg`'s key (the primary's is HD 0).
+async fn sign_with(app: &tauri::AppHandle, sg: &Option<signer::Signer>, type_url: &str, payload: Value, ctx: &str) -> Result<Value, String> {
+    match sg {
+        Some(s) => crate::mcp::tx_retry::sign_once(app, s.index(), type_url, payload, ctx.to_string()).await,
+        None => primary_sign(app, type_url, payload, ctx).await,
+    }
+}
+
+/// Sign one step as `signer_for` names its signer. `Err` = why it stopped.
 async fn run_step(app: &tauri::AppHandle, client: &CosmosClient, ctx: &mut Ctx, op: &Op) -> Result<(), String> {
     use crate::mcp::tools::board_pages as bp;
+    let sg = op_signer(client, ctx, op).await?;
     match op {
         Op::AllocCreate { source, mw } => {
             let keep = unconnected_from(&ctx.me, source);
             let before = newest_id(client, "allocation", "Allocation", keep.clone()).await?;
             if *source == ctx.me {
                 // Our own power: the brownout guard runs in the board's create.
+                only_you(&sg, "allocate")?;
                 bp::mcp_allocation_create_impl(app.clone(), source.clone(), "dynamic".into(), *mw as f64).await?;
             } else {
                 // A guild-owned source: no controller, so the chain makes the
                 // guild the controller (`msg_server_allocation_create.go`: any
-                // other controller needs admin on the source).
-                primary_sign(
+                // other controller needs admin on the source). Signed by who
+                // holds Source allocation on it (a founder for its guild).
+                sign_with(
                     app,
+                    &sg,
                     "/structs.structs.MsgAllocationCreate",
                     json!({ "sourceObjectId": source, "allocationType": "dynamic", "power": mw.to_string() }),
                     "ticket:feed:allocate",
@@ -1896,30 +2516,35 @@ async fn run_step(app: &tauri::AppHandle, client: &CosmosClient, ctx: &mut Ctx, 
             ctx.alloc.insert(source.clone(), id);
         }
         Op::AllocUpdate { source, id, mw } => {
+            only_you(&sg, "allocate")?;
             bp::mcp_allocation_set_power_impl(app.clone(), id.clone(), *mw as f64).await?;
             ctx.alloc.insert(source.clone(), id.clone());
         }
         Op::AllocConnect { source, dest } => {
+            only_you(&sg, "connect")?;
             let alloc = ctx.alloc.get(source).cloned().ok_or("no allocation to connect")?;
             let dest = dest.clone().or_else(|| ctx.sub.clone()).ok_or("no substation to connect to")?;
             bp::mcp_allocation_connect_impl(app.clone(), alloc, dest).await?;
         }
         Op::SubstationCreate => {
+            only_you(&sg, "substation")?;
             let alloc = ctx.alloc.get(&ctx.me).cloned().ok_or("no allocation to build the substation on")?;
             let me = ctx.me.clone();
             let keep = move |s: &Value| str_of(s, "owner") == me;
             let before = newest_id(client, "substation", "Substation", keep.clone()).await?;
-            primary_sign(app, "/structs.structs.MsgSubstationCreate", json!({ "owner": ctx.me, "allocationId": alloc }), "ticket:sell:substation").await?;
+            sign_with(app, &sg, "/structs.structs.MsgSubstationCreate", json!({ "owner": ctx.me, "allocationId": alloc }), "ticket:sell:substation").await?;
             let id = appeared(client, "substation", "Substation", before, keep).await.ok_or("the substation was signed but has not appeared yet")?;
             ctx.sub = Some(id);
         }
         Op::ProviderCreate { access, rate, cap_min, cap_max, dur_min, dur_max } => {
+            only_you(&sg, "provider")?;
             let sub = ctx.sub.clone().ok_or("no substation for the provider")?;
             let me = ctx.me.clone();
             let keep = move |p: &Value| str_of(p, "owner") == me;
             let before = newest_id(client, "provider", "Provider", keep.clone()).await?;
-            primary_sign(
+            sign_with(
                 app,
+                &sg,
                 "/structs.structs.MsgProviderCreate",
                 json!({
                     "substationId": sub,
@@ -1939,29 +2564,41 @@ async fn run_step(app: &tauri::AppHandle, client: &CosmosClient, ctx: &mut Ctx, 
             ctx.provider = Some(id);
         }
         Op::GuildAccess { guild } => {
+            only_you(&sg, "guild access")?;
             let p = ctx.provider.clone().ok_or("no provider to open to the guild")?;
-            primary_sign(app, "/structs.structs.MsgPermissionGuildRankSet", guild_access_payload(&p, guild), "ticket:sell:guild-access").await?;
+            sign_with(app, &sg, "/structs.structs.MsgPermissionGuildRankSet", guild_access_payload(&p, guild), "ticket:sell:guild-access").await?;
         }
         Op::AccessUpdate { access } => {
+            only_you(&sg, "access")?;
             let p = ctx.provider.clone().ok_or("no provider")?;
-            primary_sign(app, "/structs.structs.MsgProviderUpdateAccessPolicy", json!({ "providerId": p, "accessPolicy": access.wire() }), "ticket:sell:access").await?;
+            sign_with(app, &sg, "/structs.structs.MsgProviderUpdateAccessPolicy", json!({ "providerId": p, "accessPolicy": access.wire() }), "ticket:sell:access").await?;
         }
         Op::AllocDelete { id } => {
-            primary_sign(app, "/structs.structs.MsgAllocationDelete", json!({ "allocationId": id }), "ticket:allocation-delete").await?;
+            sign_with(app, &sg, "/structs.structs.MsgAllocationDelete", json!({ "allocationId": id }), "ticket:allocation-delete").await?;
         }
         Op::Infuse { address, reactor, ualpha } => {
+            // The infusion path signs as the holder of `address`; the
+            // resolved signer must be that holder.
+            if let Some(s) = &sg {
+                if s.held.address != *address {
+                    return Err(format!("infuse signs as {address}, not {}", s.words()));
+                }
+            }
             crate::mcp::tools::infusions::mcp_infusion_infuse_impl(app.clone(), address.clone(), reactor.clone(), *ualpha as f64).await?;
         }
         Op::GeneratorInfuse { struct_id, ualpha } => {
-            let (url, payload) = crate::mcp::tools::players::build_virtual_msg("generator_infuse", &json!({ "struct_id": struct_id, "amount": ualpha.to_string() }), &ctx.me)?;
-            primary_sign(app, &url, payload, "ticket:infuse:generator").await?;
+            let who = sg.as_ref().map(|s| s.player_id().to_string()).unwrap_or_else(|| ctx.me.clone());
+            let (url, payload) = crate::mcp::tools::players::build_virtual_msg("generator_infuse", &json!({ "struct_id": struct_id, "amount": ualpha.to_string() }), &who)?;
+            sign_with(app, &sg, &url, payload, "ticket:infuse:generator").await?;
         }
         Op::Stake { guild, ualpha } => {
+            let who = sg.as_ref().map(|s| s.player_id().to_string()).unwrap_or_else(|| ctx.me.clone());
             let gp = crate::mcp::guild_power::resolve_guild_power(client, guild).await?;
-            let plan = crate::mcp::guild_treasury::plan(guild, &ctx.me, "stake", &json!({ "amount": ualpha }), &gp.reactor_validator)?;
-            primary_sign(app, plan.type_url, plan.payload, "ticket:feed:stake").await?;
+            let plan = crate::mcp::guild_treasury::plan(guild, &who, "stake", &json!({ "amount": ualpha }), &gp.reactor_validator)?;
+            sign_with(app, &sg, plan.type_url, plan.payload, "ticket:feed:stake").await?;
         }
         Op::Rent { provider, mw, blocks } => {
+            only_you(&sg, "rent")?;
             let v = crate::mcp::energy_card::mcp_energy_rent_impl(app.clone(), provider.clone(), *mw, *blocks).await?;
             ctx.rent = Some(v);
         }
@@ -1971,11 +2608,13 @@ async fn run_step(app: &tauri::AppHandle, client: &CosmosClient, ctx: &mut Ctx, 
             }
         }
         Op::Approve { player, substation } => {
-            crate::mcp::guild_admin::execute(app, None, "approve", &json!({ "player": player, "substation": substation })).await?;
+            let admin = admin_of(&sg)?;
+            crate::mcp::guild_admin::execute_as(app, &admin, Some(ctx.guild.clone()), "approve", &json!({ "player": player, "substation": substation })).await?;
         }
         Op::SetRank { player, rank } => {
+            let admin = admin_of(&sg)?;
             // Follow-up: a rank needs the member; wait for the approve to land (8 × 3 s).
-            let g = guild_id();
+            let g = ctx.guild.clone();
             let member = crate::mcp::energy_card::wait_for(|| {
                 let (g, who) = (g.clone(), player.clone());
                 async move {
@@ -1990,19 +2629,46 @@ async fn run_step(app: &tauri::AppHandle, client: &CosmosClient, ctx: &mut Ctx, 
             if member.is_none() {
                 return Err(format!("{} was approved but is not a member yet", feed::name_of(player)));
             }
-            crate::mcp::guild_admin::execute(app, None, "set_rank", &json!({ "player": player, "rank": rank })).await?;
+            crate::mcp::guild_admin::execute_as(app, &admin, Some(ctx.guild.clone()), "set_rank", &json!({ "player": player, "rank": rank })).await?;
         }
         Op::Send { from, to, amount, denom } => {
+            // The transfer path signs as `from` (its own registry read);
+            // `signer_for` named the same player or the step stops above.
             crate::mcp::tools::board_pages::mcp_transfer_execute_impl(app.clone(), from.clone(), to.clone(), denom.clone(), *amount as f64).await?;
         }
         Op::SendMany { from, to, denom } => {
             send_many(app, from, to, denom).await?;
         }
         Op::Kick { player } => {
-            crate::mcp::guild_admin::execute(app, None, "kick", &json!({ "player": player })).await?;
+            let admin = admin_of(&sg)?;
+            crate::mcp::guild_admin::execute_as(app, &admin, Some(ctx.guild.clone()), "kick", &json!({ "player": player })).await?;
+        }
+        Op::GuildSend { guild, to, amount, denom } => {
+            // Signed by who `signer_for("guild_send", guild)` named (held to the preview above).
+            let payload = crate::mcp::send_guard::vault_send_payload(guild, to, denom, &amount.to_string()).map_err(|e| format!("refused: {e}"))?;
+            sign_with(app, &sg, "/structs.structs.MsgVaultSend", payload, "ticket:guild_send").await?;
+        }
+        Op::Mint { guild, ualpha, tokens } => {
+            // C2: the guild named in the message, signed by the held identity
+            // that holds Mint and Treasury on it (never index 0 by default).
+            let res = sg.clone().map(Resolution::Held).ok_or("no signer for the mint")?;
+            let (_, payload) = crate::mcp::terminal::mint_plan(&res, guild, *ualpha, *tokens)?;
+            sign_with(app, &sg, "/structs.structs.MsgGuildBankMint", payload, "ticket:mint").await?;
+        }
+        Op::Fund { from, guild, ualpha } => {
+            // C3: the From purse pays; its holder signs.
+            let who = sg.as_ref().map(|s| s.player_id().to_string()).unwrap_or_else(|| ctx.me.clone());
+            let plan = crate::mcp::guild_treasury::plan(guild, &who, "fund", &json!({ "amount": ualpha, "from": from }), "-")?;
+            sign_with(app, &sg, plan.type_url, plan.payload, "ticket:fund").await?;
         }
     }
     Ok(())
+}
+
+/// The guild-admin signer for a membership step (always resolved: these
+/// ops name the guild).
+fn admin_of(sg: &Option<signer::Signer>) -> Result<crate::mcp::founders::Signer, String> {
+    sg.as_ref().map(|s| s.as_admin()).ok_or_else(|| "no signer for the guild".into())
 }
 
 /// The act's verb for progress and refusals.
@@ -2017,6 +2683,9 @@ fn verb_of(act: &str) -> &'static str {
         "send" => "Send",
         "revoke_allocation" => "Revoke",
         "guild_kick" => "Remove",
+        "guild_send" => "Send",
+        "mint" => "Mint",
+        "fund" => "Fund",
         _ => "Act",
     }
 }
@@ -2067,9 +2736,17 @@ pub async fn sign(app: &tauri::AppHandle, act: &str, args: &Value) -> Result<Val
     if let Some(r) = pv_json.get("refusal") {
         return Ok(json!({ "ok": false, "key": key, "refusal": r, "steps": pv_json["steps"], "built_at_block": built }));
     }
+    if let Some(words) = signer_refusal(act, args, &pv_json) {
+        return Ok(json!({ "ok": false, "key": key, "refusal": { "words": words, "code": "signer" }, "steps": pv_json["steps"], "built_at_block": built }));
+    }
     let client = CosmosClient::new();
     let me = primary_id();
-    let mut ctx = Ctx { me: me.clone(), ..Default::default() };
+    let mut ctx = Ctx {
+        me: me.clone(),
+        guild: act_guild(args),
+        expected: pv_json.get("signers").and_then(|v| v.as_object()).cloned().unwrap_or_default(),
+        ..Default::default()
+    };
     let mut steps: Vec<Step>;
     let guild = guild_id();
     // Re-plan from the same facts the sign walks.
@@ -2128,6 +2805,26 @@ pub async fn sign(app: &tauri::AppHandle, act: &str, args: &Value) -> Result<Val
     // no inclusion height comes back from the steps. `signed_at_block` says
     // so; `block` stays for ticket.js, which reads `result.block`.
     Ok(json!({ "ok": true, "key": key, "result": { "words": words, "block": block, "signed_at_block": block }, "steps": steps_json, "line": line }))
+}
+
+/// Pure: why an act must not sign as previewed. Nobody you hold can sign a
+/// step (`none_held`), or the Ticket showed one signer and the app would now
+/// sign as another (`args.expect_signer`, the id the Ticket's Signs as row
+/// named): `Approve not sent · signer changed since the preview · …`.
+pub fn signer_refusal(act: &str, args: &Value, pv: &Value) -> Option<String> {
+    let verb = verb_of(act);
+    if let Some(words) = pv.pointer("/none_held/words").and_then(|w| w.as_str()) {
+        return Some(format!("{verb} not sent · {words}"));
+    }
+    let want = s(args, &["expect_signer"]);
+    if want.is_empty() {
+        return None;
+    }
+    let now = pv.pointer("/signs_as/id").and_then(|v| v.as_str()).unwrap_or("");
+    (now != want).then(|| {
+        let who = pv.pointer("/signs_as/words").and_then(|w| w.as_str()).unwrap_or("nobody you hold");
+        format!("{verb} not sent · signer changed since the preview · now {who}")
+    })
 }
 
 /// The steps the preview planned, rebuilt as ops (acts whose plan is a
@@ -2195,6 +2892,18 @@ async fn rebuild_steps(pv: &Value, act: &str, args: &Value) -> Result<Vec<Step>,
         }
         "revoke_allocation" => preview_revoke(args).steps,
         "guild_kick" => preview_kick(args).steps,
+        "guild_send" => {
+            let (denom, rows) = send_rows(args);
+            guild_send_steps(&guild_arg(args), &rows, &denom)
+        }
+        "mint" => {
+            let (guild, ualpha, tokens) = mint_args(args);
+            mint_steps(&guild, ualpha, tokens)
+        }
+        "fund" => {
+            let a = fund_args(args, &me)?;
+            fund_steps(&a.from, &a.guild, a.ualpha, a.stake)
+        }
         other => return Err(format!("'{other}' is not a Ticket act")),
     })
 }
@@ -2262,10 +2971,25 @@ fn result_line(act: &str, args: &Value, pv: &Value, ctx: &Ctx, block: u64) -> (S
             (format!("Sent {rest}"), format!("sent {rest}"))
         }
         "revoke_allocation" => ("Revoked allocation".into(), "revoked allocation".into()),
+        "guild_send" => {
+            let rest = after_verb(&plan).replacen(" · ", " to ", 1);
+            refs = args.get("to").and_then(|v| v.as_array()).map(|a| a.iter().map(|r| s(r, &["player", "to"])).filter(|p| !p.is_empty()).map(|p| Ref::new("player", &p, Some(feed::name_of(&p)))).collect()).unwrap_or_default();
+            let g = guild_arg(args);
+            subject = Some(Ref::new("guild", &g, crate::guild_directory::guild_name(&g)));
+            (format!("Sent {rest}"), format!("sent {rest}"))
+        }
         "guild_kick" => {
             let p = s(args, &["player"]);
             refs = vec![Ref::new("player", &p, Some(feed::name_of(&p)))];
             (format!("Removed {} from guild", feed::name_of(&p)), format!("removed {} from guild", feed::name_of(&p)))
+        }
+        "mint" | "fund" => {
+            // `Minted 20 Ashfall tokens · 20 α from the treasury` ·
+            // `Funded Tidewright 100 α · from your vault`.
+            let rest = after_verb(&plan);
+            subject = Some(Ref::new("guild", &s(args, &["guild", "guild_id"]), None));
+            let done = if act == "mint" { "Minted" } else { "Funded" };
+            (format!("{done} {rest}"), format!("{} {rest}", done.to_lowercase()))
         }
         _ => (plan.clone(), plan.to_lowercase()),
     };
@@ -2506,6 +3230,122 @@ mod tests {
         assert_eq!(rent_until("1.0 kW · 600 blocks", 600, ""), "1.0 kW · 600 blocks");
     }
 
+    fn founder_res() -> Resolution {
+        use crate::mcp::signer::{pick, need_of, Held, Kind, OwnerChain};
+        let held = vec![
+            Held { index: 0, player_id: "1-195".into(), address: "structs1vesk".into(), name: "Vesk".into(), label: String::new(), kind: Kind::Primary },
+            Held { index: 3015, player_id: "1-5124".into(), address: "structs1ash".into(), name: "Ashfall Ops".into(), label: "ashfall".into(), kind: Kind::Founder },
+        ];
+        let chain = OwnerChain { object: "0-18".into(), owner: "1-5124".into(), guild: Some("0-18".into()), guild_owner: Some("1-5124".into()) };
+        pick(&need_of("approve"), &chain, &held, &[])
+    }
+
+    #[test]
+    fn approve_plans_sign_as_the_founder() {
+        let steps = approve_steps(&["1-3402".into()], "", Some(5));
+        // Every membership step names the act's guild: the founder answers for 0-18.
+        let keys: Vec<String> = steps.iter().map(|st| st.op.signs_for("1-195", "0-18").map(|(v, o)| signer_key(v, &o)).unwrap()).collect();
+        assert_eq!(keys, vec!["approve@0-18", "set_rank@0-18"]);
+        let r = founder_res();
+        let pv = Preview {
+            plan: "Approve Wren · Ashfall Yard".into(),
+            steps: steps[..1].to_vec(),
+            signers: vec![Some((keys[0].clone(), r.clone()))],
+            ..Default::default()
+        };
+        let j = pv.to_json("approve", 2_591_340);
+        assert_eq!(j["signs_as"]["words"], "Ashfall Ops · 1-5124 · your founder account · Admit");
+        assert_eq!((j["signs_as"]["id"].as_str(), j["signs_as"]["kind"].as_str(), j["signs_as"]["right"].as_str()), (Some("1-5124"), Some("founder"), Some("Admit")));
+        assert_eq!(j["steps"][0]["signs_as"]["index"], 3015);
+        assert!(j.get("none_held").is_none());
+        // The sign path holds every step to the preview's signer, and signs
+        // the guild-admin path with the founder's key and label.
+        let expected = j["signers"].as_object().cloned().unwrap();
+        let used = held_to_preview(&expected, "approve@0-18", &steps[0].op, &r).unwrap().unwrap();
+        let admin = admin_of(&Some(used)).unwrap();
+        assert_eq!((admin.index, admin.player_id.as_str(), admin.label.as_str()), (3015, "1-5124", "ashfall"));
+        assert!(signer_refusal("approve", &json!({ "expect_signer": "1-5124" }), &j).is_none());
+    }
+
+    #[test]
+    fn a_signer_that_changed_or_is_missing_stops_the_act() {
+        let r = founder_res();
+        let pv = Preview { steps: approve_steps(&["1-3402".into()], "", None), signers: vec![Some(("approve@0-18".into(), r))], ..Default::default() };
+        let j = pv.to_json("approve", 1);
+        // The Ticket showed Vesk; the app would now sign as the founder.
+        let w = signer_refusal("approve", &json!({ "expect_signer": "1-195" }), &j).unwrap();
+        assert!(w.starts_with("Approve not sent · signer changed since the preview"), "{w}");
+        // A step resolved to someone else at sign time is refused by name.
+        let primary = Resolution::Held(crate::mcp::signer::Signer {
+            held: crate::mcp::signer::Held { index: 0, player_id: "1-195".into(), address: "a".into(), name: "Vesk".into(), label: String::new(), kind: crate::mcp::signer::Kind::Primary },
+            via: crate::mcp::signer::Via::Owner,
+            right: None,
+            vault: false,
+        });
+        let expected = j["signers"].as_object().cloned().unwrap();
+        let op = Op::Approve { player: "1-3402".into(), substation: String::new() };
+        assert!(held_to_preview(&expected, "approve@0-18", &op, &primary).unwrap_err().contains("signer changed"));
+        assert!(held_to_preview(&expected, "kick@0-18", &op, &primary).unwrap_err().contains("not in the preview"));
+        // A path that signs only as you refuses a founder by name.
+        let f = founder_res().signer().cloned();
+        assert!(only_you(&f, "rent").unwrap_err().contains("Ashfall Ops"));
+        assert!(only_you(&None, "rent").is_ok());
+    }
+
+    #[test]
+    fn nobody_held_draws_dim_and_never_signs() {
+        // C5: the Dockside leg needs Source allocation on 4-9, held by nobody of yours.
+        let none = Resolution::NoneHeld { object: "4-9".into(), who_can: "1-1".into(), right: "Source allocation" };
+        let steps = feed_steps(
+            "4-7",
+            &[FeedSource { from: "4-9".into(), kind: SourceKind::Substation, mw: 8_000_000, existing: None, stake_ualpha: 0 }],
+            None,
+        );
+        let signers = steps.iter().map(|st| st.op.signs_for("1-195", "0-1").map(|(v, o)| (signer_key(v, &o), none.clone()))).collect();
+        let pv = Preview { plan: "Feed North Ring".into(), steps, signers, ..Default::default() };
+        let j = pv.to_json("feed", 1);
+        assert_eq!(j["none_held"]["who_can"], "1-1");
+        assert_eq!(j["none_held"]["right"], "Source allocation");
+        assert!(j.get("signs_as").is_none());
+        let w = signer_refusal("feed", &json!({}), &j).unwrap();
+        assert!(w.starts_with("Feed not sent · needs "), "{w}");
+        assert!(w.ends_with("(Source allocation on 4-9)"), "{w}");
+        let op = Op::AllocCreate { source: "4-9".into(), mw: 1 };
+        assert!(held_to_preview(&Map::new(), "allocate@4-9", &op, &none).is_err(), "never signed, preview or not");
+    }
+
+    #[test]
+    fn two_signers_are_both_named() {
+        let f = founder_res();
+        let p = Resolution::Held(crate::mcp::signer::Signer {
+            held: crate::mcp::signer::Held { index: 0, player_id: "1-195".into(), address: "a".into(), name: "Vesk".into(), label: String::new(), kind: crate::mcp::signer::Kind::Primary },
+            via: crate::mcp::signer::Via::Owner,
+            right: None,
+            vault: true,
+        });
+        let steps = vec![todo(Op::Infuse { address: "a".into(), reactor: "3-1".into(), ualpha: 1 }), todo(Op::Stake { guild: "0-18".into(), ualpha: 1 })];
+        let pv = Preview { steps, signers: vec![Some(("infuse@1-195".into(), p)), Some(("stake@0-18".into(), f))], ..Default::default() };
+        let j = pv.to_json("feed", 1);
+        let words: Vec<&str> = j["signs_as_list"].as_array().unwrap().iter().map(|v| v["words"].as_str().unwrap()).collect();
+        assert_eq!(words, vec!["Vesk · 1-195 · your vault", "Ashfall Ops · 1-5124 · your founder account · Admit"]);
+        assert_eq!(j["signs_as"]["id"], "1-195");
+    }
+
+    #[test]
+    fn every_op_names_whose_key_signs_it() {
+        let me = "1-195";
+        let k = |op: Op| op.signs_for(me, "0-1").map(|(v, o)| signer_key(v, &o));
+        assert_eq!(k(Op::AllocCreate { source: "0-18".into(), mw: 1 }).as_deref(), Some("allocate@0-18"));
+        assert_eq!(k(Op::SubstationCreate).as_deref(), Some("sell@1-195"));
+        assert_eq!(k(Op::Stake { guild: "0-18".into(), ualpha: 1 }).as_deref(), Some("stake@0-18"));
+        assert_eq!(k(Op::GeneratorInfuse { struct_id: "5-12".into(), ualpha: 1 }).as_deref(), Some("infuse@5-12"));
+        assert_eq!(k(Op::Kick { player: "1-9".into() }).as_deref(), Some("kick@0-1"));
+        assert_eq!(k(Op::Send { from: None, to: "1-9".into(), amount: 1, denom: "ualpha".into() }).as_deref(), Some("send@1-195"));
+        assert_eq!(k(Op::Send { from: Some("primary".into()), to: "1-9".into(), amount: 1, denom: "ualpha".into() }).as_deref(), Some("send@1-195"));
+        assert_eq!(k(Op::RentConnect), None);
+        assert_eq!(k(Op::Infuse { address: "structs1nobody".into(), reactor: "3-1".into(), ualpha: 1 }), None, "an address nobody holds names nobody");
+    }
+
     #[test]
     fn approve_is_one_message_per_member_carrying_the_substation() {
         let st = approve_steps(&["1-3402".into(), "1-3419".into(), "1-3402".into()], "4-9", None);
@@ -2635,6 +3475,41 @@ mod tests {
         assert_eq!(Access::parse("closed"), None);
     }
 
+    /// r24 C1: a send from a guild's vault is one `MsgVaultSend{ownerId:
+    /// guild}` per To row, signed by who holds the guild's Treasury right
+    /// (`signer_for("guild_send", guild)`), and its act is in ACTS.
+    #[test]
+    fn a_guild_send_spends_the_guild_vault_and_signs_by_the_treasury_right() {
+        assert!(ACTS.contains(&"guild_send"));
+        assert!(handles("guild_send"));
+        let steps = guild_send_steps("0-1", &[("1-311".into(), 40_000_000), ("1-208".into(), 0)], "ualpha");
+        assert_eq!(steps, vec![todo(Op::GuildSend { guild: "0-1".into(), to: "1-311".into(), amount: 40_000_000, denom: "ualpha".into() })], "a 0 row signs nothing");
+        let op = &steps[0].op;
+        assert_eq!(op.msg(), "send");
+        assert_eq!(op.signs_for("1-195", "0-18"), Some(("guild_send", "0-1".to_string())), "the guild named, never the act's guild");
+        assert_eq!(signs_words(&steps), "send 1 \u{b7} 1 signature");
+        let need = crate::mcp::signer::need_of("guild_send");
+        assert_eq!((need.bits, need.word), (crate::mcp::guild_admin::bits::TOKEN_TRANSFER, "Treasury"));
+        let p = crate::mcp::send_guard::vault_send_payload("0-1", "1-311", "ualpha", "40000000").unwrap();
+        assert_eq!(p, json!({ "ownerId": "0-1", "recipientOwnerId": "1-311", "amount": [{ "denom": "ualpha", "amount": "40000000" }] }));
+        assert!(crate::mcp::send_guard::validate_vault_send("0-1", "0-1", "1").is_err(), "a vault never pays itself");
+        assert_eq!(verb_of("guild_send"), "Send");
+        // The preview's signer is the one that signs (risk 3): a rank-3 Vesk.
+        let vesk = Resolution::Held(crate::mcp::signer::Signer {
+            held: crate::mcp::signer::Held { index: 0, player_id: "1-195".into(), address: "a".into(), name: "Vesk".into(), label: String::new(), kind: crate::mcp::signer::Kind::Primary },
+            via: crate::mcp::signer::Via::Rank { guild: "0-1".into(), rank: 3 },
+            right: Some("Treasury"),
+            vault: false,
+        });
+        let pv = Preview { plan: "Send".into(), steps: steps.clone(), signers: vec![Some(("guild_send@0-1".into(), vesk.clone()))], ..Default::default() };
+        let j = pv.to_json("guild_send", 1);
+        assert_eq!(j["signs_as"]["id"], "1-195");
+        assert_eq!(j["signs_as"]["right"], "Treasury");
+        assert!(held_to_preview(j["signers"].as_object().unwrap(), "guild_send@0-1", op, &vesk).is_ok());
+        let none = Resolution::NoneHeld { object: "0-1".into(), who_can: "1-1".into(), right: "Treasury" };
+        assert!(held_to_preview(&Map::new(), "guild_send@0-1", op, &none).is_err(), "nobody you hold: never signed");
+    }
+
     #[test]
     fn provider_terms_take_a_day_at_least() {
         let per_day = (86400.0 / crate::mcp::energy_card::BLOCK_SECS).round() as u64;
@@ -2643,5 +3518,178 @@ mod tests {
         assert_eq!((dmin, dmax), (per_day, 3 * per_day));
         let (_, _, dmin, dmax) = terms(2_000_000, 10);
         assert_eq!((dmin, dmax), (per_day, per_day), "never under a day");
+    }
+
+    // ── r24 C2 · Mint, C3 · Fund ──
+
+    fn vesk(via: crate::mcp::signer::Via, right: Option<&'static str>, vault: bool) -> Resolution {
+        Resolution::Held(crate::mcp::signer::Signer {
+            held: crate::mcp::signer::Held { index: 0, player_id: "1-195".into(), address: "structs1vesk".into(), name: "Vesk".into(), label: String::new(), kind: crate::mcp::signer::Kind::Primary },
+            via,
+            right,
+            vault,
+        })
+    }
+    fn founder(pid: &str, name: &str, index: u32, guild: &str, verb: &str) -> Resolution {
+        use crate::mcp::signer::{need_of, pick, Held, Kind, OwnerChain};
+        let held = vec![Held { index, player_id: pid.into(), address: format!("structs1{index}"), name: name.into(), label: name.to_lowercase(), kind: Kind::Founder }];
+        let chain = OwnerChain { object: guild.into(), owner: pid.into(), guild: Some(guild.into()), guild_owner: Some(pid.into()) };
+        pick(&need_of(verb), &chain, &held, &[])
+    }
+    fn ashfall_bank() -> BankFacts {
+        BankFacts { name: "Ashfall".into(), vault_ualpha: Some(40e6), vault_tokens: Some(60e6), collateral: Some(60e6), supply: Some(60e6) }
+    }
+    fn effect_words(j: &Value) -> Vec<String> {
+        j["effect"].as_array().unwrap().iter().map(|e| format!("{}: {}", e["label"].as_str().unwrap(), e["value"].as_str().unwrap())).collect()
+    }
+
+    #[test]
+    fn mint_on_ashfall_reads_as_g1_draws_it() {
+        let (guild, ualpha, tokens) = mint_args(&json!({ "guild": "0-18", "alpha": 20, "tokens": 20 }));
+        assert_eq!((guild.as_str(), ualpha, tokens), ("0-18", 20_000_000, 20_000_000));
+        let mut pv = mint_preview(&guild, &ashfall_bank(), ualpha, tokens);
+        let key = pv.steps[0].op.signs_for("1-195", "0-1").map(|(v, o)| signer_key(v, &o)).unwrap();
+        assert_eq!(key, "mint@0-18", "Mint signs on the guild named, never the primary's");
+        pv.signers = vec![Some((key, founder("1-5124", "Ashfall Ops", 3015, "0-18", "mint")))];
+        let j = pv.to_json("mint", 2_591_340);
+        assert_eq!(j["plan"]["label"], "Mint 20 Ashfall tokens · 20 α from the treasury");
+        assert_eq!(j["plan"]["key"], "cmd-enter", "no Undo returns a mint");
+        assert_eq!(
+            effect_words(&j),
+            vec!["Ashfall treasury: 40 → 20 α · 60 → 80 tokens", "Collateral: 60 → 80 α", "Supply: 60 → 80", "Price: 1.00 → 1.00 α per token"]
+        );
+        assert!(j["effect"].as_array().unwrap().iter().all(|e| e.get("warn").is_none()), "the price holds: nothing amber");
+        assert_eq!(j["signs_words"], "mint 1 · 1 signature");
+        assert_eq!(j["signs_as"]["words"], "Ashfall Ops · 1-5124 · your founder account · Mint, Treasury");
+        assert_eq!(j["steps"][0]["signs_as"]["index"], 3015);
+        assert!(j.get("refusal").is_none());
+        // The message is the founder's, carrying the guild (C2).
+        let (index, payload) = crate::mcp::terminal::mint_plan(&founder("1-5124", "Ashfall Ops", 3015, "0-18", "mint"), "0-18", ualpha, tokens).unwrap();
+        assert_eq!(index, 3015);
+        assert_eq!(payload["guildId"], "0-18");
+        assert_eq!(payload["amountAlpha"], "20000000");
+    }
+
+    #[test]
+    fn a_mint_that_moves_the_price_or_overspends_says_so() {
+        let j = mint_preview("0-18", &ashfall_bank(), 20_000_000, 40_000_000).to_json("mint", 1);
+        let per = j["effect"].as_array().unwrap().iter().find(|e| e["label"] == "Price").unwrap().clone();
+        assert_eq!(per["value"], "1.00 → 0.80 α per token");
+        assert_eq!(per["warn"], true, "a moved price is amber, so the plan draws plain");
+        let j = mint_preview("0-18", &ashfall_bank(), 50_000_000, 50_000_000).to_json("mint", 1);
+        assert_eq!(j["refusal"]["words"], "Mint not sent · 50 α of 40 α in the treasury");
+        let j = mint_preview("0-18", &ashfall_bank(), 0, 10_000_000).to_json("mint", 1);
+        assert_eq!(j["refusal"]["code"], "zero");
+        // A bank nobody read draws no invented collateral, supply or price.
+        let bare = BankFacts { name: "Ashfall".into(), ..Default::default() };
+        let j = mint_preview("0-18", &bare, 20_000_000, 20_000_000).to_json("mint", 1);
+        assert_eq!(effect_words(&j), vec!["Ashfall treasury: −20 α · +20 tokens"]);
+    }
+
+    fn g1_purses() -> Vec<Purse> {
+        use crate::mcp::signer::Via;
+        vec![
+            Purse { id: "0-18".into(), name: "Ashfall".into(), balance: Some(40e6), res: Some(founder("1-5124", "Ashfall Ops", 3015, "0-18", "treasury")), owner_name: Some("Ashfall Ops".into()) },
+            Purse { id: "0-1".into(), name: "Orbital Hydro".into(), balance: Some(2_400e6), res: Some(vesk(Via::Rank { guild: "0-1".into(), rank: 3 }, Some("Treasury"), false)), owner_name: Some("Corvane".into()) },
+            Purse { id: "1-195".into(), name: "Vesk".into(), balance: Some(4_820e6), res: Some(vesk(Via::Owner, None, true)), owner_name: None },
+            Purse { id: "0-17".into(), name: "Lantern".into(), balance: Some(250e6), res: Some(founder("1-5130", "Lantern Ops", 3016, "0-17", "treasury")), owner_name: Some("Lantern Ops".into()) },
+            Purse { id: "0-16".into(), name: "Tidewright".into(), balance: Some(0.0), res: Some(founder("1-5140", "Tidewright Ops", 3017, "0-16", "treasury")), owner_name: None },
+        ]
+    }
+
+    #[test]
+    fn fund_lists_every_purse_and_picks_your_vault() {
+        let o = fund_options("0-16", "1-195", &g1_purses());
+        let ids: Vec<&str> = o["options"].as_array().unwrap().iter().map(|v| v["id"].as_str().unwrap()).collect();
+        assert_eq!(ids[0], "1-195", "your vault leads and is the pick");
+        assert!(!ids.contains(&"0-16"), "the guild funded is not a source");
+        assert_eq!(o["can_pay"], 4, "4 can pay");
+        assert_eq!(o["pick"], "1-195");
+        let oh = o["options"].as_array().unwrap().iter().find(|v| v["id"] == "0-1").unwrap();
+        assert_eq!((oh["kind"].as_str(), oh["foreign"].as_bool()), (Some("treasury"), Some(true)));
+        assert_eq!(oh["signs_as"]["via"], "rank");
+        let lantern = o["options"].as_array().unwrap().iter().find(|v| v["id"] == "0-17").unwrap();
+        assert_eq!((lantern["foreign"].as_bool(), lantern["signs_as"]["label"].as_str()), (Some(false), Some("Lantern Ops")));
+    }
+
+    #[test]
+    fn fund_from_your_vault_reads_as_g1_draws_it() {
+        let a = fund_args(&json!({ "guild": "0-16", "alpha": 100 }), "1-195").unwrap();
+        assert_eq!(a.from, "1-195", "none named: your own vault");
+        let purses = g1_purses();
+        let mine = purses.iter().find(|p| p.id == "1-195").unwrap();
+        let mut pv = fund_preview(&a, "Tidewright", Some(0.0), mine, "1-195");
+        let key = pv.steps[0].op.signs_for("1-195", "0-1").map(|(v, o)| signer_key(v, &o)).unwrap();
+        assert_eq!(key, "send@1-195");
+        pv.signers = vec![Some((key, mine.res.clone().unwrap()))];
+        let j = pv.to_json("fund", 2_591_340);
+        assert_eq!(j["plan"]["label"], "Fund Tidewright 100 α · from your vault");
+        assert_eq!(effect_words(&j), vec!["Tidewright treasury: 0 → 100 α", "You: 4,820 → 4,720 α"]);
+        assert_eq!(j["signs_words"], "send 1 · 1 signature");
+        assert_eq!(j["signs_as"]["words"], "Vesk · 1-195 · your vault");
+        // The message is the vault send from the purse that pays.
+        let plan = crate::mcp::guild_treasury::plan("0-16", "1-195", "fund", &json!({ "amount": a.ualpha, "from": a.from }), "-").unwrap();
+        assert_eq!((plan.payload["ownerId"].as_str(), plan.payload["recipientOwnerId"].as_str()), (Some("1-195"), Some("0-16")));
+    }
+
+    #[test]
+    fn fund_from_a_treasury_signs_as_its_holder_and_names_corvane() {
+        let purses = g1_purses();
+        let a = fund_args(&json!({ "guild": "0-16", "alpha": 100, "from": "0-17" }), "1-195").unwrap();
+        let lantern = purses.iter().find(|p| p.id == "0-17").unwrap();
+        let pv = fund_preview(&a, "Tidewright", Some(0.0), lantern, "1-195");
+        let key = pv.steps[0].op.signs_for("1-195", "0-1").map(|(v, o)| signer_key(v, &o)).unwrap();
+        assert_eq!(key, "guild_send@0-17", "a treasury signs by its Treasury right, as the guild-vault send");
+        let j = pv.to_json("fund", 1);
+        assert_eq!(j["plan"]["label"], "Fund Tidewright 100 α · from Lantern treasury");
+        assert_eq!(effect_words(&j), vec!["Tidewright treasury: 0 → 100 α", "Lantern treasury: 250 → 150 α"]);
+        // Corvane's guild's money to a guild you own: the amber row.
+        let a = fund_args(&json!({ "guild": "0-16", "alpha": 100, "from": "0-1" }), "1-195").unwrap();
+        let oh = purses.iter().find(|p| p.id == "0-1").unwrap();
+        let j = fund_preview(&a, "Tidewright", Some(0.0), oh, "1-195").to_json("fund", 1);
+        let moves = j["effect"].as_array().unwrap().iter().find(|e| e["label"] == "Moves").unwrap().clone();
+        assert_eq!(moves["value"], "Orbital Hydro money to a guild you own · Corvane sees it in the treasury log");
+        assert_eq!(moves["warn"], true);
+        // More than the purse holds is refused in the act's voice.
+        let a = fund_args(&json!({ "guild": "0-16", "alpha": 100, "from": "0-18" }), "1-195").unwrap();
+        let ash = purses.iter().find(|p| p.id == "0-18").unwrap();
+        let j = fund_preview(&a, "Tidewright", Some(0.0), ash, "1-195").to_json("fund", 1);
+        assert_eq!(j["refusal"]["words"], "Fund Tidewright 100 α not sent · 40 α in Ashfall treasury");
+    }
+
+    #[test]
+    fn fund_then_stake_names_both_signers() {
+        let a = fund_args(&json!({ "guild": "0-16", "alpha": 100, "stake_alpha": 100 }), "1-195").unwrap();
+        let purses = g1_purses();
+        let mine = purses.iter().find(|p| p.id == "1-195").unwrap();
+        let mut pv = fund_preview(&a, "Tidewright", Some(0.0), mine, "1-195");
+        assert_eq!(signs_words(&pv.steps), "send 1 · infuse 1 · 2 signatures");
+        let keys: Vec<String> = pv.steps.iter().map(|st| st.op.signs_for("1-195", "0-1").map(|(v, o)| signer_key(v, &o)).unwrap()).collect();
+        assert_eq!(keys, vec!["send@1-195", "stake@0-16"]);
+        pv.signers = vec![Some((keys[0].clone(), mine.res.clone().unwrap())), Some((keys[1].clone(), founder("1-5140", "Tidewright Ops", 3017, "0-16", "stake")))];
+        let j = pv.to_json("fund", 1);
+        let words: Vec<&str> = j["signs_as_list"].as_array().unwrap().iter().map(|v| v["words"].as_str().unwrap()).collect();
+        assert_eq!(words.len(), 2, "a plan with two signers names both: {words:?}");
+        assert!(words[0].starts_with("Vesk · 1-195") && words[1].starts_with("Tidewright Ops · 1-5140"), "{words:?}");
+        assert!(handles("mint") && handles("fund"));
+        assert_eq!((verb_of("mint"), verb_of("fund")), ("Mint", "Fund"));
+    }
+
+    /// r24 Phase 5 integration: a Fund from a guild treasury is C1's
+    /// `GuildSend` (one op signs every guild-vault `MsgVaultSend`); from a
+    /// player's vault it stays the Fund plan. Both carry the same message.
+    #[test]
+    fn a_fund_from_a_treasury_is_one_guild_send() {
+        let steps = fund_steps("0-17", "0-16", 100_000_000, None);
+        assert_eq!(steps, vec![todo(Op::GuildSend { guild: "0-17".into(), to: "0-16".into(), amount: 100_000_000, denom: "ualpha".into() })]);
+        assert_eq!(steps[0].op.msg(), "send");
+        assert_eq!(fund_signs_for("0-17", "1-195"), ("guild_send", "0-17".to_string()), "the purse list resolves the same signer the step asks for");
+        let mine = fund_steps("1-195", "0-16", 100_000_000, Some(5));
+        assert!(matches!(mine[0].op, Op::Fund { .. }) && matches!(mine[1].op, Op::Stake { .. }));
+        // The message a treasury Fund signs is the guild-vault send's.
+        let gs = crate::mcp::send_guard::vault_send_payload("0-17", "0-16", "ualpha", "100000000").unwrap();
+        let plan = crate::mcp::guild_treasury::plan("0-16", "1-5130", "fund", &json!({ "amount": 100_000_000u64, "from": "0-17" }), "-").unwrap();
+        assert_eq!(gs, plan.payload);
+        assert_eq!(plan.type_url, "/structs.structs.MsgVaultSend");
     }
 }

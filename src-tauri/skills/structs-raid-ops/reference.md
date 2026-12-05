@@ -48,8 +48,8 @@ difficulty 10 (ETA 8 min) twenty-five minutes later. See
 
 ## autoraid (the targeting loop)
 
-`structs_players {command:"autoraid", args:{…}}`. It scores every non-allied
-player and dispatches a raider virtual player, never the primary. With no
+`structs_players {command:"autoraid", args:{…}}`. It scores every player
+outside our team, Allies, Partners and Protected and dispatches a raider virtual player, never the primary. With no
 arguments it prints each candidate as GO / low / no-go (low = passed every
 gate, under `min_score`).
 
@@ -81,6 +81,11 @@ scan. A Patrol is after structs, not ore:
   whatever ore the target holds. A bare bot whose raid is open is a target too.
 - Setting `hunt_guilds:[]` calls Patrols in flight home.
 
+Setting a guild's standing to Rival (`structs_doctrine {command:"lists", list_action:"add", kind:"rival_guild", id}`)
+puts it on Patrol's list first; while Patrol is held the change waits in the
+hold and applies on resume. A guild's War plan can set standings too (see
+`structs-guild-founding`).
+
 Patrol is a standing combat Order: switch it on when the player's goals call
 for it, and say so.
 
@@ -102,5 +107,9 @@ defender keeps its charge for shooting.
 - `grudge` (the Rival list): added automatically on every confirmed attack on
   us; can be added by hand.
 - `priority_guild`: biases every member of a guild.
-- `ally`, `protected` (the Protected list): hard vetoes on **target selection**. They never restrain
-  defence: anyone who raids us is fought, guild-mate or not.
+- `rival_guild`: a guild **Patrol hunts first** (set while Patrol is held,
+  it waits in the hold until resume).
+- `ally`, `partner`, `protected` (the Protected list): hard vetoes on
+  **target selection**: Raid and Patrol never pick them. A Partner is the
+  allied-guild veto with its own label. They never restrain defence: anyone
+  who raids us is fought, guild-mate or not.

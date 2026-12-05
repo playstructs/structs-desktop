@@ -150,6 +150,8 @@ fn policy_name(id: &str) -> Option<&'static str> {
 pub fn read_doc(id: &str, mandates: &BTreeMap<String, crate::mcp::mandate::Mandate>) -> Value {
     use crate::mcp::*;
     let mut v = match id {
+        // Not an Order: a setting Defend and Response read (r24 B4).
+        "protect" => protect::doc(),
         "harvest" => val(auto_harvest::get()),
         "build" => val(auto_build::get()),
         "defend" => val(auto_defend::get()),
@@ -169,7 +171,6 @@ pub fn read_doc(id: &str, mandates: &BTreeMap<String, crate::mcp::mandate::Manda
         }
         "infuse" => val(auto_infuse::get()),
         "sweep" => val(auto_sweep::get()),
-        "keep_powered" => val(energy_card::config()),
         "replicate" => val(auto_replicate::get()),
         "cluster_work" => val(crew_work::get()),
         "cluster_sign" => val(crew_submit::get()),
@@ -204,6 +205,7 @@ fn put<T: Serialize + serde::de::DeserializeOwned>(cur: T, doc: &Value) -> Resul
 pub fn write_doc(id: &str, doc: &Value) -> Result<(), String> {
     use crate::mcp::*;
     match id {
+        "protect" => protect::write_doc(doc)?,
         "harvest" => auto_harvest::set(put(auto_harvest::get(), doc)?),
         "build" => auto_build::set(put(auto_build::get(), doc)?),
         "defend" => auto_defend::set(put(auto_defend::get(), doc)?),
@@ -211,9 +213,6 @@ pub fn write_doc(id: &str, doc: &Value) -> Result<(), String> {
         "raid" | "patrol" => auto_raid::set(put(auto_raid::get(), doc)?),
         "infuse" => auto_infuse::set(put(auto_infuse::get(), doc)?),
         "sweep" => auto_sweep::set(put(auto_sweep::get(), doc)?),
-        "keep_powered" => {
-            energy_card::set_keep(put(energy_card::config(), doc)?);
-        }
         "replicate" => auto_replicate::set(put(auto_replicate::get(), doc)?),
         "cluster_work" => crew_work::set(put(crew_work::get(), doc)?),
         "cluster_sign" => crew_submit::set(put(crew_submit::get(), doc)?),
@@ -360,6 +359,10 @@ fn field_words(order_id: &str, c: &Change) -> String {
 /// `Order Response budget 8 → 12 shots/h` (no verb). Pure.
 pub fn describe(order_id: &str, order: &str, changes: &[Change]) -> String {
     let parts: Vec<String> = changes.iter().map(|c| field_words(order_id, c)).collect();
+    if order_book::def(order_id).is_none() {
+        // A setting outside the Orders (Protect): `Protect off`.
+        return format!("{order} {}", parts.join(" · "));
+    }
     format!("Order {order} {}", parts.join(" · "))
 }
 
@@ -411,6 +414,8 @@ fn record(l: &mut Log, actor: &str, order_id: &str, words: String, changes: Vec<
         redone_by: None,
     };
     l.revisions.push(r.clone());
+    // r24 D1: a combat Order's change or a Protect flip is a doctrine version.
+    crate::mcp::doctrine_versions::on_revision(&r);
     if l.revisions.len() > CAP {
         let drop = l.revisions.len() - CAP;
         l.revisions.drain(..drop);
@@ -624,6 +629,30 @@ pub fn redo(rev: u64, actor: Actor) -> Result<Revision, String> {
     };
     publish(std::slice::from_ref(&new));
     Ok(new)
+}
+
+// ── Settings outside an Order (r24 B4) ───────────────────────────────────────
+
+/// Record a change to a setting that is not an Order's document (Protect my
+/// own planet and fleet) in this same log, so it has a `set by`, an Undo and
+/// a place in each doctrine version. `doc_id` must be one `read_doc` and
+/// `write_doc` know; `name` is what its rows say. `quiet`: a version row
+/// only, no feed line (the app's own default, which nobody did).
+pub fn record_setting(actor: &str, doc_id: &str, name: &str, words: String, changes: Vec<Change>, quiet: bool) -> Revision {
+    let r = {
+        let mut l = log();
+        let mut r = record(&mut l, actor, doc_id, words, changes, None, None);
+        r.order = name.to_string();
+        if let Some(last) = l.revisions.iter_mut().rev().find(|x| x.rev == r.rev) {
+            last.order = r.order.clone();
+        }
+        save(&l);
+        r
+    };
+    if !quiet {
+        publish(std::slice::from_ref(&r));
+    }
+    r
 }
 
 // ── Commands ─────────────────────────────────────────────────────────────────

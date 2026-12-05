@@ -87,6 +87,39 @@ pub async fn execute(params: PolicyParams) -> Vec<Content> {
             };
             match action {
                 "show" => pretty(json!(crate::mcp::orders::current())),
+                // The Orders by room (Industry · Military · System), as the
+                // status strip and each room's band read them.
+                "status" => {
+                    use crate::mcp::order_book as ob;
+                    let rows = match tokio::task::spawn_blocking(ob::rows).await {
+                        Ok(r) => r,
+                        Err(e) => return vec![Content::text(format!("Error: {e}"))],
+                    };
+                    let rooms: Vec<serde_json::Value> = ob::Room::ALL
+                        .iter()
+                        .map(|room| {
+                            let orders: Vec<serde_json::Value> = rows
+                                .iter()
+                                .filter(|r| r.room == room.as_str())
+                                .map(|r| {
+                                    let mut o = json!({ "id": r.id, "name": r.name, "state": r.state, "on": r.on });
+                                    if let Some(b) = &r.blocked_by {
+                                        o["blocked_by"] = json!(b);
+                                    }
+                                    if let Some(w) = &r.waits {
+                                        o["waits"] = json!(w);
+                                    }
+                                    if r.hold.is_some() {
+                                        o["held"] = json!(true);
+                                    }
+                                    o
+                                })
+                                .collect();
+                            json!({ "room": room.name(), "words": ob::room_words(&rows, *room), "orders": orders })
+                        })
+                        .collect();
+                    pretty(json!({ "strip": ob::strip_words(&rows), "rooms": rooms, "held": ob::held_ids() }))
+                }
                 "save" => {
                     let name = cfg.get("name").and_then(|a| a.as_str()).unwrap_or("");
                     let by = cfg.get("author").and_then(|a| a.as_str()).unwrap_or("agent");
@@ -117,14 +150,9 @@ pub async fn execute(params: PolicyParams) -> Vec<Content> {
                         None => vec![Content::text(format!("Error: no saved orders named '{name}'"))],
                     }
                 }
-                "halt" => {
-                    let author = cfg.get("author").and_then(|a| a.as_str()).unwrap_or("agent");
-                    let reason = cfg.get("reason").and_then(|a| a.as_str()).unwrap_or("halted");
-                    match crate::mcp::orders::halt(author, reason) {
-                        Ok(v) => pretty(v),
-                        Err(p) => pretty(json!({ "halted": false, "problems": p })),
-                    }
-                }
+                // The kill switch is Hold all: every Order, combat included,
+                // as the Command window's Hold ▾ (one way to stop, not two).
+                "halt" => pretty(crate::mcp::order_book::hold(&crate::mcp::order_book::HoldScope::All, crate::mcp::feed::acting_actor())),
                 // Hold ▾ for the agent: every Order (combat included), with
                 // the same stand-down set, dropped writes and Resume count as
                 // the Command window's.
@@ -136,7 +164,8 @@ pub async fn execute(params: PolicyParams) -> Vec<Content> {
                     }
                 }
                 // A resume with Orders held by Hold ▾ releases them (all, or
-                // `ids`); otherwise it re-applies the orders from before a halt.
+                // `ids`); otherwise it re-applies the orders from before a
+                // halt an older version recorded (`orders::resume`).
                 "resume" if !crate::mcp::order_book::held_ids().is_empty() => {
                     let ids: Option<Vec<String>> = cfg.get("ids").and_then(|v| serde_json::from_value(v.clone()).ok());
                     pretty(crate::mcp::order_book::resume(ids, crate::mcp::feed::acting_actor()))
@@ -166,7 +195,7 @@ pub async fn execute(params: PolicyParams) -> Vec<Content> {
                     }
                     Err(e) => vec![Content::text(format!("Error: {e}"))],
                 },
-                other => vec![Content::text(format!("Error: unknown orders action '{other}'. Use show, check, diff, apply, history, halt, resume, save, library, load."))],
+                other => vec![Content::text(format!("Error: unknown orders action '{other}'. Use status, show, check, diff, apply, history, hold, halt, resume, save, library, load."))],
             }
         }
 

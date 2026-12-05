@@ -1,11 +1,13 @@
 //! Orders: every loop of the app as one list with one stop control.
 //!
 //! DESIGN §1 rule 7 / §2: "Standing Orders are the loops". Each automation
-//! (harvest, build, defend, response, raid, patrol, infuse, sweep, keep me
-//! powered, replicate, cluster work, cluster sign, delegation, damage control,
-//! rebuild losses) is an Order with one row: switch · name · scope · state ·
-//! budget per hour · last act · who set it. Config keys and loop ids keep
-//! their names; only the player-facing words are new.
+//! (harvest, build, infuse, sweep, replicate, cluster work, cluster sign,
+//! defend, response, raid, patrol, rebuild losses, delegation, damage
+//! control) is an Order with one row: switch · name · scope · state · budget
+//! per hour · last act · who set it. Config keys and loop ids keep their
+//! names; only the player-facing words are new. Each Order lives in one room
+//! (CANON "Orders by room (14)"): Industry 7 · Military 5 · System 2. Keep me
+//! powered is Infuse's room rule now (r24 B1), not an Order of its own.
 //!
 //! This module adds no loop. It READS the loops' own settings (each module's
 //! `get()`), the telemetry (blocked reasons, signed attempts), the feed (last
@@ -56,62 +58,116 @@ impl Group {
     }
 }
 
+/// The room an Order lives in (CANON "Orders by room"). The status strip
+/// counts Industry and Military; System's two are counted in Health.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Room {
+    Industry,
+    Military,
+    System,
+}
+
+impl Room {
+    pub const ALL: [Room; 3] = [Room::Industry, Room::Military, Room::System];
+
+    /// The wire id (`industry`), lower case.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Room::Industry => "industry",
+            Room::Military => "military",
+            Room::System => "system",
+        }
+    }
+
+    /// The word the strip prints (`Industry`).
+    pub fn name(self) -> &'static str {
+        match self {
+            Room::Industry => "Industry",
+            Room::Military => "Military",
+            Room::System => "System",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Room> {
+        Room::ALL.into_iter().find(|r| r.as_str().eq_ignore_ascii_case(s.trim()) || r.name().eq_ignore_ascii_case(s.trim()))
+    }
+
+    /// Does the status strip count this room? System's Orders are counted
+    /// in Health, never on the strip.
+    pub fn on_strip(self) -> bool {
+        self != Room::System
+    }
+}
+
 /// One Order: its id (stable, snake_case), its DESIGN §2 name, its group,
-/// whether it spends charge (the Stand down set), the telemetry loop its
-/// blocked reasons are filed under, the mandate key (context head) that caps
-/// it, and the unit its budget counts.
+/// its room, whether it spends charge (the Stand down set), the telemetry
+/// loop its blocked reasons are filed under, the mandate key (context head)
+/// that caps it, and the unit its budget counts, as the room's band prints
+/// it (M1/I1: `proofs/h`, `acts/h` for Raid, `builds/h` for Rebuild losses).
 #[derive(Clone, Copy, Debug)]
 pub struct OrderDef {
     pub id: &'static str,
     pub name: &'static str,
     pub group: Group,
+    pub room: Room,
     pub spends_charge: bool,
     pub loop_name: Option<&'static str>,
     pub mandate_key: Option<&'static str>,
     pub unit: &'static str,
 }
 
+#[allow(clippy::too_many_arguments)]
 const fn o(
     id: &'static str,
     name: &'static str,
     group: Group,
+    room: Room,
     spends_charge: bool,
     loop_name: Option<&'static str>,
     mandate_key: Option<&'static str>,
     unit: &'static str,
 ) -> OrderDef {
-    OrderDef { id, name, group, spends_charge, loop_name, mandate_key, unit }
+    OrderDef { id, name, group, room, spends_charge, loop_name, mandate_key, unit }
 }
 
-/// Every Order, in list order (groups Combat · Economy · Armada · Cluster ·
-/// Upkeep). 15: DESIGN §8c counts 14 (Upkeep 2); the app has a fifteenth
-/// switch, Rebuild losses (policy `auto_rebuild_losses` + auto_build's
-/// `cmd_rebuild` writes), which §1 rule 7 puts in Stand down, so it is drawn
-/// here, in Upkeep.
+/// Every Order, in band order: Industry (Harvest · Build · Infuse · Sweep ·
+/// Replicate · Cluster work · Cluster sign), Military (Defend · Response ·
+/// Raid · Patrol · Rebuild losses), System (Delegation · Damage control).
+/// 14 (CANON "Orders by room"): Keep me powered is Infuse's room rule (B1).
+/// Rebuild losses (policy `auto_rebuild_losses` + the `cmd_rebuild` writes)
+/// is a Military Order; it spends charge, so Stand down holds it.
 pub const ORDERS: &[OrderDef] = &[
-    o("defend", "Defend", Group::Combat, true, Some("auto_defend"), Some("auto_defend"), "guards/h"),
-    o("response", "Response", Group::Combat, true, Some("auto_response"), Some("auto_response"), "shots/h"),
-    o("raid", "Raid", Group::Combat, true, Some("auto_raid"), Some("auto_raid"), "raids/h"),
-    o("patrol", "Patrol", Group::Combat, true, Some("auto_raid"), None, "raids/h"),
-    o("harvest", "Harvest", Group::Economy, false, Some("auto_harvest"), Some("auto_harvest"), "acts/h"),
-    o("build", "Build", Group::Economy, true, Some("auto_build"), Some("auto_build"), "acts/h"),
-    o("infuse", "Infuse", Group::Economy, false, Some("auto_infuse"), Some("auto_infuse"), "acts/h"),
-    o("sweep", "Sweep", Group::Economy, false, Some("auto_sweep"), Some("auto_sweep"), "sends/h"),
-    o("keep_powered", "Keep me powered", Group::Economy, false, None, Some("keep_powered"), "rents/h"),
-    o("replicate", "Replicate", Group::Armada, false, Some("auto_replicate"), Some("auto_replicate"), "births/h"),
-    o("cluster_work", "Cluster work", Group::Cluster, false, None, Some("crew_work"), "proofs/h"),
-    o("cluster_sign", "Cluster sign", Group::Cluster, false, None, Some("crew_submit"), "signs/h"),
-    o("delegation", "Delegation", Group::Upkeep, false, Some("delegation"), Some("delegation"), "grants/h"),
-    o("damage_control", "Damage control", Group::Upkeep, false, None, None, "fixes/h"),
-    o("rebuild_losses", "Rebuild losses", Group::Upkeep, true, None, Some("cmd_rebuild"), "rebuilds/h"),
+    o("harvest", "Harvest", Group::Economy, Room::Industry, false, Some("auto_harvest"), Some("auto_harvest"), "proofs/h"),
+    o("build", "Build", Group::Economy, Room::Industry, true, Some("auto_build"), Some("auto_build"), "signed/h"),
+    o("infuse", "Infuse", Group::Economy, Room::Industry, false, Some("auto_infuse"), Some("auto_infuse"), "infuses/h"),
+    o("sweep", "Sweep", Group::Economy, Room::Industry, false, Some("auto_sweep"), Some("auto_sweep"), "sends/h"),
+    o("replicate", "Replicate", Group::Armada, Room::Industry, false, Some("auto_replicate"), Some("auto_replicate"), "births/h"),
+    o("cluster_work", "Cluster work", Group::Cluster, Room::Industry, false, None, Some("crew_work"), "proofs/h"),
+    o("cluster_sign", "Cluster sign", Group::Cluster, Room::Industry, false, None, Some("crew_submit"), "signs/h"),
+    o("defend", "Defend", Group::Combat, Room::Military, true, Some("auto_defend"), Some("auto_defend"), "guards/h"),
+    o("response", "Response", Group::Combat, Room::Military, true, Some("auto_response"), Some("auto_response"), "shots/h"),
+    o("raid", "Raid", Group::Combat, Room::Military, true, Some("auto_raid"), Some("auto_raid"), "acts/h"),
+    o("patrol", "Patrol", Group::Combat, Room::Military, true, Some("auto_raid"), None, "raids/h"),
+    o("rebuild_losses", "Rebuild losses", Group::Combat, Room::Military, true, None, Some("cmd_rebuild"), "builds/h"),
+    o("delegation", "Delegation", Group::Upkeep, Room::System, false, Some("delegation"), Some("delegation"), "grants/h"),
+    o("damage_control", "Damage control", Group::Upkeep, Room::System, false, None, None, "fixes/h"),
 ];
+
+/// The Orders of one room, in band order.
+pub fn in_room(room: Room) -> impl Iterator<Item = &'static OrderDef> {
+    ORDERS.iter().filter(move |o| o.room == room)
+}
 
 pub fn def(id: &str) -> Option<&'static OrderDef> {
     ORDERS.iter().find(|o| o.id == id)
 }
 
 pub fn by_name(name: &str) -> Option<&'static OrderDef> {
-    ORDERS.iter().find(|o| o.name.eq_ignore_ascii_case(name.trim()) || o.id.eq_ignore_ascii_case(name.trim()))
+    let n = name.trim();
+    // B1: Keep me powered is Infuse's room rule now; an old hold, inverse or
+    // agent call that names it means Infuse.
+    let n = if n.eq_ignore_ascii_case("keep_powered") || n.eq_ignore_ascii_case("Keep me powered") { "infuse" } else { n };
+    ORDERS.iter().find(|o| o.name.eq_ignore_ascii_case(n) || o.id.eq_ignore_ascii_case(n))
 }
 
 /// The Stand down set: the Orders that spend charge. Exactly six.
@@ -155,10 +211,21 @@ pub struct HoldFile {
     pub signer_paused: bool,
     pub signer_paused_at_ms: f64,
     pub signer_paused_by: String,
+    /// r24 B3 ran once: Rebuild losses got its switch (see [`start`]).
+    pub rebuild_losses_switched: bool,
+}
+
+/// A hold file from before B1: a held Keep me powered is a held Infuse
+/// (unless Infuse is held already, which then covers it). Pure.
+pub fn migrate_holds(mut h: HoldFile) -> HoldFile {
+    if let Some(old) = h.held.remove("keep_powered") {
+        h.held.entry("infuse".into()).or_insert(Hold { stash: None, ..old });
+    }
+    h
 }
 
 static HOLDS: LazyLock<Mutex<HoldFile>> = LazyLock::new(|| {
-    Mutex::new(if cfg!(test) { HoldFile::default() } else { crate::mcp::config_store::load_config(HOLDS_FILE) })
+    Mutex::new(if cfg!(test) { HoldFile::default() } else { migrate_holds(crate::mcp::config_store::load_config(HOLDS_FILE)) })
 });
 
 fn holds() -> std::sync::MutexGuard<'static, HoldFile> {
@@ -256,7 +323,6 @@ pub fn switch_on(id: &str) -> bool {
         "patrol" => !auto_raid::get().hunt_guilds.is_empty(),
         "infuse" => auto_infuse::get().enabled,
         "sweep" => auto_sweep::get().enabled,
-        "keep_powered" => energy_card::config().enabled,
         "replicate" => auto_replicate::get().enabled,
         "cluster_work" => crew_work::get().enabled,
         "cluster_sign" => crew_submit::get().enabled,
@@ -289,14 +355,6 @@ fn set_switch(id: &str, on: bool, stash: Option<&Value>) -> Option<Value> {
         "raid" => flip!(auto_raid::get(), auto_raid::set),
         "infuse" => flip!(auto_infuse::get(), auto_infuse::set),
         "sweep" => flip!(auto_sweep::get(), auto_sweep::set),
-        "keep_powered" => {
-            let mut c = energy_card::config();
-            if c.enabled != on {
-                c.enabled = on;
-                energy_card::set_keep(c);
-            }
-            None
-        }
         "replicate" => flip!(auto_replicate::get(), auto_replicate::set),
         "cluster_work" => flip!(crew_work::get(), crew_work::set),
         "cluster_sign" => flip!(crew_submit::get(), crew_submit::set),
@@ -312,9 +370,13 @@ fn set_switch(id: &str, on: bool, stash: Option<&Value>) -> Option<Value> {
         "patrol" => {
             let mut c = auto_raid::get();
             if on {
+                // Resume puts the stash back. A guild set while it was held
+                // is in the stash too (the stash API below); anything written
+                // to the hunt list meanwhile stays, so the two are joined.
                 let back: Vec<String> = stash.and_then(|s| serde_json::from_value(s.clone()).ok()).unwrap_or_default();
-                if c.hunt_guilds.is_empty() && !back.is_empty() {
-                    c.hunt_guilds = back;
+                let joined = join_guilds(&c.hunt_guilds, &back);
+                if joined != c.hunt_guilds {
+                    c.hunt_guilds = joined;
                     auto_raid::set(c);
                 }
                 None
@@ -329,6 +391,60 @@ fn set_switch(id: &str, on: bool, stash: Option<&Value>) -> Option<Value> {
         }
         _ => None,
     }
+}
+
+/// `a` then every id of `b` not already in it (exact ids: `0-1` never
+/// matches `0-11`). Pure.
+pub fn join_guilds(a: &[String], b: &[String]) -> Vec<String> {
+    let mut out = a.to_vec();
+    for g in b {
+        if !out.iter().any(|x| x == g) {
+            out.push(g.clone());
+        }
+    }
+    out
+}
+
+// ── Patrol's stash (the API for r24 B7, Set standing) ────────────────────────
+//
+// Patrol's switch IS its hunt list: holding Patrol empties `hunt_guilds`
+// into the hold's stash, and Resume puts it back. While Patrol is held, a
+// guild marked Rival must not be written into the live list (that would
+// wake Patrol behind the hold); it goes into the stash, and Resume restores
+// it with the rest.
+
+/// While Patrol is held, add (`hunt: true`) or remove (`hunt: false`)
+/// `guild_id` in the stash its Resume restores, and persist it. Returns
+/// `true` when Patrol is held and the stash took the write; `false` when
+/// Patrol is not held (write `auto_raid`'s `hunt_guilds` directly then).
+/// Ids match exactly, never by substring.
+pub fn stash_patrol_guild(guild_id: &str, hunt: bool) -> bool {
+    let g = guild_id.trim();
+    let mut h = holds();
+    let Some(hold) = h.held.get_mut("patrol") else { return false };
+    let mut list: Vec<String> = hold.stash.as_ref().and_then(|s| serde_json::from_value(s.clone()).ok()).unwrap_or_default();
+    if hunt {
+        // A Rival is hunted first (CANON r11): it leads the restored list.
+        list = join_guilds(&[g.to_string()], &list);
+    } else {
+        list.retain(|x| x != g);
+    }
+    // Patrol is on exactly when it has guilds: Resume turns it on again only
+    // if the stash holds any.
+    hold.was_on = !list.is_empty();
+    hold.stash = (!list.is_empty()).then(|| json!(list));
+    save(&h);
+    drop(h);
+    notify("stash");
+    true
+}
+
+/// The guilds Patrol's Resume will restore, or `None` while Patrol is not
+/// held. (An empty list = held with nothing to hunt.)
+pub fn patrol_stash() -> Option<Vec<String>> {
+    let h = holds();
+    let hold = h.held.get("patrol")?;
+    Some(hold.stash.as_ref().and_then(|s| serde_json::from_value(s.clone()).ok()).unwrap_or_default())
 }
 
 // ── Hold / resume ────────────────────────────────────────────────────────────
@@ -421,7 +537,42 @@ static APP: std::sync::OnceLock<tauri::AppHandle> = std::sync::OnceLock::new();
 /// at setup, after the loops have loaded their settings.
 pub fn start(app: tauri::AppHandle) {
     let _ = APP.set(app.clone());
+    switch_rebuild_losses_once();
     crate::mcp::order_revisions::start(app);
+}
+
+/// r24 B3, once per install: Rebuild losses' switch now gates the Command
+/// Ship rebuild, which Build's roster walk and Response's triage signed
+/// with no switch of their own. Its switch (policy `auto_rebuild_losses`)
+/// was an advisory nobody needed on, so on the first run it starts as those
+/// two were: on if either was, and the player keeps rebuilding what they
+/// did before. Pure.
+pub fn rebuild_losses_first_switch(policy_on: bool, build_on: bool, response_on: bool) -> bool {
+    policy_on || build_on || response_on
+}
+
+fn switch_rebuild_losses_once() {
+    if holds().rebuild_losses_switched {
+        return;
+    }
+    let want = rebuild_losses_first_switch(
+        policy_on("auto_rebuild_losses"),
+        crate::mcp::auto_build::get().enabled,
+        crate::mcp::auto_response::get().enabled,
+    );
+    // A held Rebuild losses stays as its hold left it (off; Resume decides).
+    if want && !policy_on("auto_rebuild_losses") && !is_held("rebuild_losses") {
+        set_policy_on("auto_rebuild_losses", true);
+    }
+    let mut h = holds();
+    h.rebuild_losses_switched = true;
+    save(&h);
+}
+
+/// Is Rebuild losses switched on (and not held)? The Command Ship rebuild
+/// (`auto_build`'s roster walk, `ensure_command_ship`) asks before it signs.
+pub fn rebuild_losses_on() -> bool {
+    switch_on("rebuild_losses") && !is_held("rebuild_losses")
 }
 
 /// Hold the Orders `scope` names: record each hold (persisted), switch each
@@ -661,6 +812,9 @@ pub struct HoldView {
     pub at_ms: f64,
     pub by: String,
     pub scope: String,
+    /// The switch before the hold: a held Order that was on reads `on,
+    /// held until you resume` (its switch knob is hollow, not off).
+    pub was_on: bool,
 }
 
 #[derive(Clone, Debug, Serialize, PartialEq)]
@@ -668,6 +822,8 @@ pub struct OrderRow {
     pub id: &'static str,
     pub name: &'static str,
     pub group: &'static str,
+    /// `industry` · `military` · `system`.
+    pub room: &'static str,
     pub scope: String,
     /// `running` · `holding` · `blocked` (lower case, always).
     pub state: &'static str,
@@ -677,6 +833,10 @@ pub struct OrderRow {
     /// The loop's own sentence for why it is blocked (for the Dossier).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub blocked_detail: Option<String>,
+    /// r24 I1: on, with nothing to do (`idle · waits: 42 α under reserve`):
+    /// counted as running, never as blocked.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub waits: Option<String>,
     pub budget: Budget,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_act: Option<LastAct>,
@@ -731,10 +891,33 @@ pub fn blocked_word(reason: &str) -> String {
     }
 }
 
+/// r24 I1: a loop's "nothing to do" sentence in the band's wait grammar
+/// (`42 α under reserve`, `no replicant holds 5 α`); `None` = a real block.
+/// Pure.
+pub fn waits_of(id: &str, reason: &str) -> Option<String> {
+    let first = |x: &str| x.split_whitespace().next().and_then(|n| n.parse::<f64>().ok());
+    let a = |x: f64| if (x - x.round()).abs() < 0.05 { format!("{}", x.round() as i64) } else { format!("{x:.1}") };
+    match id {
+        // auto_infuse: `nothing to infuse: balance {b} ualpha ≤ {g} g reserve ({k} ualpha)`
+        "infuse" => {
+            let r = reason.strip_prefix("nothing to infuse: balance ")?;
+            let (b, k) = (first(r)?, first(r.rsplit_once('(')?.1)?);
+            let under = (k - b).max(0.0) / 1_000_000.0;
+            Some(if under > 0.0 { format!("{} α under reserve", a(under)) } else { "at reserve".into() })
+        }
+        // auto_sweep: `no player is holding {min} Alpha or more with {c}+ charge`
+        "sweep" => Some(format!("no replicant holds {} α", a(first(reason.strip_prefix("no player is holding ")?)?))),
+        _ => None,
+    }
+}
+
 /// One row from its inputs. Pure.
 pub fn row_of(d: &'static OrderDef, i: &RowInputs) -> OrderRow {
+    let waits = if i.hold.is_none() && i.on { i.blocked.as_deref().and_then(|r| waits_of(d.id, r)) } else { None };
     let (state, blocked_by) = if i.hold.is_some() || !i.on {
         ("holding", None)
+    } else if waits.is_some() {
+        ("running", None)
     } else if let Some(r) = &i.blocked {
         ("blocked", Some(blocked_word(r)))
     } else {
@@ -744,17 +927,19 @@ pub fn row_of(d: &'static OrderDef, i: &RowInputs) -> OrderRow {
         id: d.id,
         name: d.name,
         group: d.group.as_str(),
+        room: d.room.as_str(),
         scope: i.scope.clone(),
         state,
         blocked_detail: blocked_by.as_ref().and(i.blocked.clone()),
         blocked_by,
+        waits,
         budget: Budget { used: i.used, limit: i.limit, unit: d.unit },
         last_act: i.last_act.clone().map(|(t_ms, words)| LastAct { t_ms, words }),
         set_by: i.set_by.clone().map(|(actor, at_ms)| SetBy { actor, at_ms }).unwrap_or(SetBy { actor: "YOU".into(), at_ms: 0.0 }),
         autonomy: i.autonomy.clone(),
         spends_charge: d.spends_charge,
         on: i.on,
-        hold: i.hold.as_ref().map(|h| HoldView { at_ms: h.at_ms, by: h.by.clone(), scope: h.scope.clone() }),
+        hold: i.hold.as_ref().map(|h| HoldView { at_ms: h.at_ms, by: h.by.clone(), scope: h.scope.clone(), was_on: h.was_on }),
     }
 }
 
@@ -762,6 +947,51 @@ pub fn row_of(d: &'static OrderDef, i: &RowInputs) -> OrderRow {
 pub fn counts(rows: &[OrderRow]) -> Value {
     let n = |s: &str| rows.iter().filter(|r| r.state == s).count();
     json!({ "running": n("running"), "holding": n("holding"), "blocked": n("blocked") })
+}
+
+/// One room's counts, `{running, holding, blocked}`, plus `blocked_by` when
+/// every blocked Order there names the same cause (the strip's `1 blocked
+/// by power`). Pure.
+pub fn counts_of(rows: &[OrderRow], room: Room) -> Value {
+    let mine: Vec<&OrderRow> = rows.iter().filter(|r| r.room == room.as_str()).collect();
+    let n = |s: &str| mine.iter().filter(|r| r.state == s).count();
+    let mut v = json!({ "running": n("running"), "holding": n("holding"), "blocked": n("blocked") });
+    let causes: std::collections::BTreeSet<&str> = mine.iter().filter(|r| r.state == "blocked").filter_map(|r| r.blocked_by.as_deref()).collect();
+    let causes: Vec<&str> = causes.into_iter().collect();
+    if n("blocked") > 0 && causes.len() == 1 && mine.iter().filter(|r| r.state == "blocked").all(|r| r.blocked_by.is_some()) {
+        v["blocked_by"] = json!(causes[0]);
+    }
+    v
+}
+
+/// Every room's counts, keyed by room id. Pure.
+pub fn room_counts(rows: &[OrderRow]) -> Value {
+    Value::Object(Room::ALL.iter().map(|r| (r.as_str().to_string(), counts_of(rows, *r))).collect())
+}
+
+/// The strip's words for one room: `Industry 6 running · 1 blocked by
+/// power`, `Military 4 running · 1 holding` (running · holding · blocked).
+/// Pure.
+pub fn room_words(rows: &[OrderRow], room: Room) -> String {
+    let c = counts_of(rows, room);
+    let n = |k: &str| c[k].as_u64().unwrap_or(0);
+    let mut w = format!("{} {} running", room.name(), n("running"));
+    if n("holding") > 0 {
+        w.push_str(&format!(" \u{b7} {} holding", n("holding")));
+    }
+    if n("blocked") > 0 {
+        w.push_str(&format!(" \u{b7} {} blocked", n("blocked")));
+        if let Some(by) = c["blocked_by"].as_str() {
+            w.push_str(&format!(" by {by}"));
+        }
+    }
+    w
+}
+
+/// The status strip's Orders words: every room it counts (System is counted
+/// in Health). Pure.
+pub fn strip_words(rows: &[OrderRow]) -> String {
+    Room::ALL.iter().filter(|r| r.on_strip()).map(|r| room_words(rows, *r)).collect::<Vec<_>>().join(" \u{b7} ")
 }
 
 /// A blocked reason older than this is an old grievance, not the state.
@@ -800,7 +1030,7 @@ fn scopes() -> HashMap<&'static str, String> {
     // Guild ids: the window names them (Guild Dossier refs).
     let hunted: Vec<String> = raid.hunt_guilds.clone();
     let rep = auto_replicate::get();
-    let keep = energy_card::config();
+    let infuse = auto_infuse::get();
     HashMap::from([
         ("harvest", with_you(auto_harvest::get().include_primary)),
         ("build", with_you(auto_build::get().include_primary)),
@@ -808,9 +1038,11 @@ fn scopes() -> HashMap<&'static str, String> {
         ("response", format!("{} · {}", with_you(true), mode(&resp_v["autonomy"]))),
         ("raid", format!("{} · {}", plural(raiders, "raider", "raiders"), mode(&raid_v["autonomy"]))),
         ("patrol", if hunted.is_empty() { "no guilds".into() } else { hunted.join(", ") }),
-        ("infuse", with_you(true)),
+        // Infuse signs for the primary only; with a target it holds that
+        // many builds of room (the rule Keep me powered was), else it
+        // infuses everything above the reserve.
+        ("infuse", if infuse.target_builds > 0 { format!("you \u{b7} {}", plural(infuse.target_builds as usize, "build", "builds")) } else { "you".into() }),
         ("sweep", format!("{} → you", plural(sweepers, "replicant", "replicants"))),
-        ("keep_powered", format!("you · {}", plural(keep.target_builds as usize, "build", "builds"))),
         ("replicate", format!("{all} of {} ceiling", rep.ceiling)),
         ("cluster_work", format!("difficulty ≤ {}", crew_work::get().difficulty_threshold)),
         ("cluster_sign", "cluster proofs".into()),
@@ -821,11 +1053,51 @@ fn scopes() -> HashMap<&'static str, String> {
 }
 
 
+/// The SQL behind [`order_rollup`]: `tx_attempts` since `?1`, rolled up by
+/// context head, except that a proof completion keeps its kind
+/// (`pow_complete:5-1:build` → `pow_complete::build`), so a build or raid
+/// proof counts under Build or Raid, never Harvest (MODEL §1 accounting).
+/// The failure outcomes are `telemetry::tx_summary`'s.
+const ORDER_ROLLUP_SQL: &str = "SELECT CASE
+           WHEN substr(context, 1, 13) = 'pow_complete:' AND instr(substr(context, 14), ':') > 0
+             THEN 'pow_complete::' || substr(substr(context, 14), instr(substr(context, 14), ':') + 1)
+           WHEN instr(context, ':') > 0 THEN substr(context, 1, instr(context, ':') - 1)
+           ELSE context END AS ctx,
+         COUNT(*) AS attempts,
+         SUM(CASE WHEN outcome='success' THEN 1 ELSE 0 END) AS successes,
+         SUM(CASE WHEN outcome IN ('chain_error','timeout','bridge_error','rate_limited','work_failure','block_quota') THEN 1 ELSE 0 END) AS failures,
+         SUM(CASE WHEN outcome='skipped' THEN 1 ELSE 0 END) AS skipped
+       FROM tx_attempts WHERE ts_ms >= ?1 GROUP BY ctx";
+
+/// [`ORDER_ROLLUP_SQL`] on `conn`: rows shaped like `tx_summary`'s
+/// `by_context` (`{context, attempts, successes, failures, skipped}`).
+pub fn order_rollup_on(conn: &rusqlite::Connection, since_ms: f64) -> Result<Vec<Value>, String> {
+    let mut stmt = conn.prepare(ORDER_ROLLUP_SQL).map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map([since_ms], |r| {
+            Ok(json!({
+                "context": r.get::<_, String>(0)?,
+                "attempts": r.get::<_, i64>(1)?,
+                "successes": r.get::<_, i64>(2)?,
+                "failures": r.get::<_, i64>(3)?,
+                "skipped": r.get::<_, i64>(4)?,
+            }))
+        })
+        .map_err(|e| e.to_string())?;
+    rows.map(|r| r.map_err(|e| e.to_string())).collect()
+}
+
+/// The last `window_ms` of signing, by Order-attributable context head.
+fn order_rollup(window_ms: f64) -> Option<Vec<Value>> {
+    let conn = crate::mcp::telemetry::read_conn().ok()?;
+    order_rollup_on(&conn, now_millis() - window_ms).ok()
+}
+
 /// Signed attempts (refused included) in the last hour, per Order.
 fn used_per_order() -> HashMap<&'static str, u64> {
     let mut out: HashMap<&'static str, u64> = HashMap::new();
-    let Ok(sum) = crate::mcp::telemetry::tx_summary(3_600_000.0) else { return out };
-    for row in sum["by_context"].as_array().cloned().unwrap_or_default() {
+    let Some(rows) = order_rollup(3_600_000.0) else { return out };
+    for row in rows {
         let ctx = row["context"].as_str().unwrap_or("");
         let signed = row["attempts"].as_u64().unwrap_or(0).saturating_sub(row["skipped"].as_u64().unwrap_or(0));
         if let Some(o) = order_of_context(ctx).or_else(|| (ctx == "auto_raid_abort").then(|| def("raid")).flatten()) {
@@ -833,6 +1105,47 @@ fn used_per_order() -> HashMap<&'static str, u64> {
         }
     }
     out
+}
+
+/// The Orders yield table's hour (K0 part 21, A9): per Order that signed,
+/// what it signed, what the chain refused and its cost in transactions,
+/// from the `tx_attempts` rollup by context head ([`order_rollup_on`]: a
+/// build or raid proof completion counts as Build or Raid). Won α and yield are not
+/// recorded per Order yet, so they are absent (the table draws them
+/// empty), never 0. `None` when the ledger cannot be read. Pure over the
+/// rollup's rows.
+pub fn last_hour_of(by_context: &[Value], from_ms: f64, to_ms: f64) -> Value {
+    let mut per: BTreeMap<&'static str, (u64, u64, u64)> = BTreeMap::new();
+    for row in by_context {
+        let ctx = row["context"].as_str().unwrap_or("");
+        let Some(o) = order_of_context(ctx).or_else(|| (ctx == "auto_raid_abort").then(|| def("raid")).flatten()) else { continue };
+        let n = |k: &str| row[k].as_u64().unwrap_or(0);
+        let e = per.entry(o.id).or_insert((0, 0, 0));
+        e.0 += n("successes");
+        e.1 += n("failures");
+        e.2 += n("attempts").saturating_sub(n("skipped"));
+    }
+    let rows: Vec<Value> = ORDERS
+        .iter()
+        .filter_map(|d| {
+            let (signed, refused, tx) = *per.get(d.id)?;
+            (tx > 0).then(|| json!({ "id": d.id, "name": d.name, "signed": signed, "refused": refused, "cost": { "tx": tx } }))
+        })
+        .collect();
+    let sum = |i: usize| per.values().map(|t| [t.0, t.1, t.2][i]).sum::<u64>();
+    json!({
+        "from_ms": from_ms,
+        "to_ms": to_ms,
+        "rows": rows,
+        "total": { "signed": sum(0), "refused": sum(1), "tx": sum(2) },
+    })
+}
+
+/// [`last_hour_of`] over the live ledger.
+fn last_hour() -> Option<Value> {
+    let rows = order_rollup(3_600_000.0)?;
+    let now = now_millis();
+    Some(last_hour_of(&rows, now - 3_600_000.0, now))
 }
 
 /// A loop's own cap when it has one (Response's shots/h, Cluster sign's
@@ -935,18 +1248,26 @@ async fn signing(app: Option<&tauri::AppHandle>) -> Value {
 
 // ── Commands ─────────────────────────────────────────────────────────────────
 
-/// `{orders:[OrderRow], counts:{running, holding, blocked}, signing:{queued,
-/// paused}}`.
+/// `{orders:[OrderRow], counts:{running, holding, blocked}, rooms:{industry |
+/// military | system: {running, holding, blocked, blocked_by?}},
+/// signing:{queued, paused}}`.
 #[tauri::command(rename_all = "snake_case")]
 pub async fn mcp_orders_status(app: tauri::AppHandle) -> Result<Value, String> {
-    let orders = tokio::task::spawn_blocking(rows).await.map_err(|e| e.to_string())?;
+    let (orders, hour) = tokio::task::spawn_blocking(|| (rows(), last_hour())).await.map_err(|e| e.to_string())?;
     let counts = counts(&orders);
-    Ok(json!({
+    let rooms = room_counts(&orders);
+    let mut out = json!({
         "orders": orders,
         "counts": counts,
+        "rooms": rooms,
         "signing": signing(Some(&app)).await,
         "held": held_ids(),
-    }))
+    });
+    // A9: the yield table's hour (absent when the ledger cannot be read).
+    if let Some(h) = hour {
+        out["last_hour"] = h;
+    }
+    Ok(out)
 }
 
 /// `scope`: `"stand_down"` · `"all"` · `{ids:[…]}` → `{held, dropped_writes,
@@ -998,17 +1319,217 @@ mod tests {
     }
 
     #[test]
-    fn the_catalogue_has_one_row_per_switch_in_five_groups() {
-        assert_eq!(ORDERS.len(), 15);
-        let in_group = |g: Group| ORDERS.iter().filter(|o| o.group == g).count();
-        assert_eq!(
-            [in_group(Group::Combat), in_group(Group::Economy), in_group(Group::Armada), in_group(Group::Cluster), in_group(Group::Upkeep)],
-            [4, 5, 1, 2, 3]
-        );
+    fn fourteen_orders_in_three_rooms_in_band_order() {
+        assert_eq!(ORDERS.len(), 14, "Keep me powered is Infuse's room rule (B1)");
+        let band = |r: Room| in_room(r).map(|o| o.name).collect::<Vec<_>>();
+        assert_eq!(band(Room::Industry), ["Harvest", "Build", "Infuse", "Sweep", "Replicate", "Cluster work", "Cluster sign"]);
+        assert_eq!(band(Room::Military), ["Defend", "Response", "Raid", "Patrol", "Rebuild losses"]);
+        assert_eq!(band(Room::System), ["Delegation", "Damage control"]);
+        assert!(Room::Industry.on_strip() && Room::Military.on_strip() && !Room::System.on_strip(), "System is counted in Health");
         let mut ids: Vec<&str> = ORDERS.iter().map(|o| o.id).collect();
         ids.sort();
         ids.dedup();
         assert_eq!(ids.len(), ORDERS.len());
+        // Units as the band prints them (M1, I1).
+        let unit = |id: &str| def(id).unwrap().unit;
+        assert_eq!(
+            ["harvest", "build", "infuse", "sweep", "raid", "patrol", "rebuild_losses", "defend", "response"].map(unit),
+            ["proofs/h", "signed/h", "infuses/h", "sends/h", "acts/h", "raids/h", "builds/h", "guards/h", "shots/h"]
+        );
+        assert_eq!(Room::parse("Military"), Some(Room::Military));
+        assert_eq!(Room::parse("system"), Some(Room::System));
+        assert_eq!(Room::parse("galaxy"), None);
+    }
+
+    #[test]
+    fn keep_me_powered_names_infuse_and_an_old_hold_moves_onto_it() {
+        assert_eq!(by_name("Keep me powered").map(|d| d.id), Some("infuse"));
+        assert_eq!(by_name("keep_powered").map(|d| d.id), Some("infuse"));
+        assert!(def("keep_powered").is_none());
+        let mut f = HoldFile::default();
+        f.held.insert("keep_powered".into(), Hold { at_ms: 5.0, by: "YOU".into(), scope: "ids".into(), was_on: true, stash: None });
+        let m = migrate_holds(f);
+        assert_eq!(m.held.keys().collect::<Vec<_>>(), ["infuse"]);
+        assert!(m.held["infuse"].was_on && m.held["infuse"].at_ms == 5.0);
+        // Infuse already held: its own hold stands.
+        let mut f = HoldFile::default();
+        f.held.insert("keep_powered".into(), Hold { at_ms: 5.0, ..Default::default() });
+        f.held.insert("infuse".into(), Hold { at_ms: 9.0, ..Default::default() });
+        assert_eq!(migrate_holds(f).held["infuse"].at_ms, 9.0);
+    }
+
+    /// CANON "Orders by room" at 07:13: Replicate blocked by power, Patrol
+    /// held by YOU at 06:31, the rest running.
+    fn canon_rows() -> Vec<OrderRow> {
+        ORDERS
+            .iter()
+            .map(|d| {
+                let mut i = RowInputs { on: true, ..Default::default() };
+                if d.id == "replicate" {
+                    i.blocked = Some("energy room is 0 (share 1.5 of 1.8 kW)".into());
+                }
+                if d.id == "patrol" {
+                    i.on = false;
+                    i.hold = Some(Hold { at_ms: 1.0, by: "YOU".into(), scope: "ids".into(), was_on: true, stash: Some(json!(["0-9"])) });
+                }
+                row_of(d, &i)
+            })
+            .collect()
+    }
+
+    /// r24 I1: Infuse under its reserve and Sweep with no replicant at its
+    /// minimum are idle, not blocked: they wait and count as running.
+    #[test]
+    fn infuse_under_its_reserve_and_an_empty_sweep_wait_and_count_as_running() {
+        assert_eq!(waits_of("infuse", "nothing to infuse: balance 4820000000 ualpha \u{2264} 4862 g reserve (4862000000 ualpha)").as_deref(), Some("42 \u{3b1} under reserve"));
+        assert_eq!(waits_of("infuse", "nothing to infuse: balance 5 ualpha \u{2264} 5 g reserve (5 ualpha)").as_deref(), Some("at reserve"));
+        assert_eq!(waits_of("sweep", "no player is holding 5 Alpha or more with 8+ charge").as_deref(), Some("no replicant holds 5 \u{3b1}"));
+        assert_eq!(waits_of("infuse", "no reactor would raise power"), None, "a real block stays a block");
+        assert_eq!(waits_of("replicate", "nothing to infuse: balance 1 ualpha"), None, "only Infuse and Sweep wait");
+        let mut rows = canon_rows();
+        for r in rows.iter_mut() {
+            let d = ORDERS.iter().find(|d| d.id == r.id).unwrap();
+            let reason = match r.id {
+                "infuse" => "nothing to infuse: balance 4820000000 ualpha \u{2264} 4862 g reserve (4862000000 ualpha)",
+                "sweep" => "no player is holding 5 Alpha or more with 8+ charge",
+                _ => continue,
+            };
+            *r = row_of(d, &RowInputs { on: true, blocked: Some(reason.into()), ..Default::default() });
+        }
+        let inf = rows.iter().find(|r| r.id == "infuse").unwrap();
+        assert_eq!((inf.state, inf.blocked_by.as_deref(), inf.waits.as_deref()), ("running", None, Some("42 \u{3b1} under reserve")));
+        let sw = rows.iter().find(|r| r.id == "sweep").unwrap();
+        assert_eq!((sw.state, sw.waits.as_deref()), ("running", Some("no replicant holds 5 \u{3b1}")));
+        assert_eq!(serde_json::to_value(sw).unwrap()["waits"], json!("no replicant holds 5 \u{3b1}"));
+        assert!(serde_json::to_value(rows.iter().find(|r| r.id == "build").unwrap()).unwrap().get("waits").is_none());
+        assert_eq!(strip_words(&rows), "Industry 6 running \u{b7} 1 blocked by power \u{b7} Military 4 running \u{b7} 1 holding");
+        // A held Infuse holds; it does not wait.
+        let held = row_of(ORDERS.iter().find(|d| d.id == "infuse").unwrap(), &RowInputs { on: false, blocked: Some("nothing to infuse: balance 1 ualpha \u{2264} 5 g reserve (5000000 ualpha)".into()), ..Default::default() });
+        assert_eq!((held.state, held.waits), ("holding", None));
+    }
+
+    #[test]
+    fn counts_per_room_and_the_strip_words_on_the_canon_fixture() {
+        let rows = canon_rows();
+        assert_eq!(counts_of(&rows, Room::Industry), json!({"running": 6, "holding": 0, "blocked": 1, "blocked_by": "power"}));
+        assert_eq!(counts_of(&rows, Room::Military), json!({"running": 4, "holding": 1, "blocked": 0}));
+        assert_eq!(counts_of(&rows, Room::System), json!({"running": 2, "holding": 0, "blocked": 0}));
+        assert_eq!(strip_words(&rows), "Industry 6 running \u{b7} 1 blocked by power \u{b7} Military 4 running \u{b7} 1 holding");
+        let rc = room_counts(&rows);
+        assert_eq!(rc.as_object().unwrap().keys().collect::<Vec<_>>(), ["industry", "military", "system"]);
+        // Every row names its room; the held Patrol keeps `was_on`.
+        let patrol = rows.iter().find(|r| r.id == "patrol").unwrap();
+        assert_eq!((patrol.room, patrol.state), ("military", "holding"));
+        assert!(patrol.hold.as_ref().unwrap().was_on);
+        let v = serde_json::to_value(patrol).unwrap();
+        assert_eq!(v["room"], "military");
+        assert_eq!(v["hold"]["was_on"], true);
+        // Two different causes name none.
+        let mut two = rows.clone();
+        let h = two.iter_mut().find(|r| r.id == "harvest").unwrap();
+        h.state = "blocked";
+        h.blocked_by = Some("charge".into());
+        assert_eq!(room_words(&two, Room::Industry), "Industry 5 running \u{b7} 2 blocked");
+    }
+
+    #[test]
+    fn patrol_stash_takes_a_guild_only_while_patrol_is_held_and_resume_restores_it() {
+        let _l = test_lock();
+        holds().held.remove("patrol");
+        assert!(!stash_patrol_guild("0-1", true), "not held: the caller writes the hunt list");
+        assert_eq!(patrol_stash(), None);
+        // Held with an empty hunt list: nothing to restore yet.
+        holds().held.insert("patrol".into(), Hold { at_ms: 1.0, by: "YOU".into(), scope: "ids".into(), was_on: false, stash: None });
+        assert_eq!(patrol_stash(), Some(vec![]));
+        assert!(stash_patrol_guild("0-1", true));
+        assert!(stash_patrol_guild("0-11", true));
+        assert!(stash_patrol_guild("0-1", true), "twice is once");
+        assert_eq!(patrol_stash(), Some(vec!["0-1".to_string(), "0-11".to_string()]));
+        assert!(holds().held["patrol"].was_on, "a stash with guilds turns Patrol on at Resume");
+        assert!(stash_patrol_guild("0-1", false));
+        assert_eq!(patrol_stash(), Some(vec!["0-11".to_string()]), "exact ids: removing 0-1 keeps 0-11");
+        assert!(stash_patrol_guild("0-11", false));
+        assert!(!holds().held["patrol"].was_on);
+        assert_eq!(holds().held["patrol"].stash, None);
+        holds().held.remove("patrol");
+        // Resume joins the stash with whatever the live list holds.
+        assert_eq!(join_guilds(&["0-7".into()], &["0-1".into(), "0-7".into()]), vec!["0-7".to_string(), "0-1".to_string()]);
+    }
+
+    #[test]
+    fn a_rival_set_while_patrol_is_held_goes_into_the_stash_first() {
+        // r24 B7: Set standing → Rival while Patrol is held writes the hold's
+        // stash (first), never the live hunt list; leaving Rival takes it out.
+        use crate::mcp::auto_raid::{hunt_first, stop_hunting, HuntWrite};
+        let _l = test_lock();
+        holds().held.insert("patrol".into(), Hold { at_ms: 1.0, by: "YOU".into(), scope: "ids".into(), was_on: true, stash: Some(json!(["0-9"])) });
+        assert_eq!(hunt_first("0-8"), HuntWrite::Held);
+        assert_eq!(patrol_stash(), Some(vec!["0-8".to_string(), "0-9".to_string()]), "a Rival leads the restored list");
+        assert_eq!(stop_hunting("0-8"), HuntWrite::Held);
+        assert_eq!(patrol_stash(), Some(vec!["0-9".to_string()]));
+        holds().held.remove("patrol");
+    }
+
+    #[test]
+    fn rebuild_losses_starts_as_build_or_response_was() {
+        assert!(rebuild_losses_first_switch(false, true, false), "Build's walk rebuilt Command Ships");
+        assert!(rebuild_losses_first_switch(false, false, true), "Response's triage did too");
+        assert!(rebuild_losses_first_switch(true, false, false));
+        assert!(!rebuild_losses_first_switch(false, false, false));
+    }
+
+    #[test]
+    fn holding_build_never_holds_the_rebuild_and_holding_rebuild_losses_does() {
+        let _l = test_lock();
+        let pid = crate::mcp::types::PlayerId::parse("1-4302").unwrap();
+        let ctx = crate::mcp::auto_build::rebuild_context(&pid);
+        assert_eq!(order_of_context(ctx.as_str()).map(|o| o.id), Some("rebuild_losses"));
+        let build = json!({"playerId": "1-4302", "structTypeId": 1, "operatingAmbit": 2, "slot": 0});
+        holds().held.insert("build".into(), Hold::default());
+        assert!(held_refusal(ctx.as_str(), "/structs.structs.MsgStructBuildInitiate", &build).is_none(), "Build held: the rebuild still signs");
+        holds().held.remove("build");
+        holds().held.insert("rebuild_losses".into(), Hold::default());
+        let w = held_refusal(ctx.as_str(), "/structs.structs.MsgStructBuildInitiate", &build).expect("held");
+        assert!(w.ends_with("not sent \u{b7} Order Rebuild losses holding"), "{w}");
+        assert!(!rebuild_losses_on(), "a held Order does not rebuild");
+        holds().held.remove("rebuild_losses");
+        // The walk's line is Rebuild losses', on the player.
+        let l = crate::mcp::auto_build::rebuild_line("1-4302", "land", 0);
+        assert_eq!(l.order.as_deref(), Some("Rebuild losses"));
+        assert_eq!(l.words, "rebuild started \u{b7} 1-4302's Command Ship \u{b7} fleet land slot 0");
+    }
+
+    #[test]
+    fn the_rollup_files_build_and_raid_proofs_under_their_own_orders() {
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        conn.execute_batch(crate::mcp::telemetry::TEST_SCHEMA).unwrap();
+        let put = |ctx: &str, outcome: &str| {
+            conn.execute(
+                "INSERT INTO tx_attempts (ts_ms, context, action, outcome) VALUES (?1, ?2, 'x', ?3)",
+                rusqlite::params![100.0, ctx, outcome],
+            )
+            .unwrap();
+        };
+        put("pow_complete:5-1:mine", "success");
+        put("pow_complete:5-2:refine", "success");
+        put("pow_complete:5-3:build", "success");
+        put("pow_complete:5-4:build", "chain_error");
+        put("pow_complete:9-4219:raid", "success");
+        put("pow_complete:5-5", "success");
+        put("auto_build:1-9", "success");
+        put("cmd_rebuild:1-9", "success");
+        let rows = order_rollup_on(&conn, 0.0).unwrap();
+        let h = last_hour_of(&rows, 0.0, 1.0);
+        let by: BTreeMap<&str, (u64, u64)> = h["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| (r["id"].as_str().unwrap(), (r["signed"].as_u64().unwrap(), r["refused"].as_u64().unwrap())))
+            .collect();
+        assert_eq!(by["harvest"], (3, 0), "mine, refine and a row from before the kind");
+        assert_eq!(by["build"], (2, 1), "two build proofs and the walk's build");
+        assert_eq!(by["raid"], (1, 0));
+        assert_eq!(by["rebuild_losses"], (1, 0));
     }
 
     #[test]
@@ -1016,8 +1537,9 @@ mod tests {
         assert_eq!(HoldScope::parse(&json!("stand_down")).unwrap(), HoldScope::StandDown);
         assert_eq!(HoldScope::parse(&json!("all")).unwrap(), HoldScope::All);
         assert_eq!(
-            HoldScope::parse(&json!({"ids": ["Keep me powered", "raid", "raid"]})).unwrap().ids(),
-            vec!["raid".to_string(), "keep_powered".to_string()]
+            HoldScope::parse(&json!({"ids": ["raid", "Keep me powered", "raid"]})).unwrap().ids(),
+            vec!["infuse".to_string(), "raid".to_string()],
+            "list order; Keep me powered is Infuse"
         );
         assert!(HoldScope::parse(&json!({"ids": ["nope"]})).is_err());
         assert!(HoldScope::parse(&json!(3)).is_err());
@@ -1075,6 +1597,7 @@ mod tests {
         assert_eq!(v["budget"], json!({"used": 3, "limit": 12, "unit": "shots/h"}));
         assert_eq!(v["set_by"], json!({"actor": "AGENT", "at_ms": 9.0}));
         assert_eq!(v["group"], "Combat");
+        assert_eq!(v["room"], "military");
         assert!(v.get("blocked_by").is_none());
     }
 
@@ -1153,5 +1676,27 @@ mod tests {
         assert!(held_refusal("auto_raid_abort:1-9", "/structs.structs.MsgFleetMove", &json!({})).is_none());
         holds().held.remove("raid");
         assert!(held_refusal("auto_raid_siege:1-9", "/structs.structs.MsgStructAttack", &shot).is_none());
+    }
+
+    // A9: the Orders yield table reads `last_hour` from the ledger's rollup.
+    #[test]
+    fn the_last_hour_counts_each_order_that_signed_and_invents_no_yield() {
+        let by = vec![
+            json!({ "context": "auto_harvest", "attempts": 40, "successes": 38, "failures": 1, "skipped": 1 }),
+            json!({ "context": "auto_build", "attempts": 9, "successes": 8, "failures": 1, "skipped": 0 }),
+            json!({ "context": "auto_raid_abort", "attempts": 1, "successes": 1, "failures": 0, "skipped": 0 }),
+            json!({ "context": "auto_raid_siege", "attempts": 3, "successes": 3, "failures": 0, "skipped": 0 }),
+            json!({ "context": "board", "attempts": 5, "successes": 5, "failures": 0, "skipped": 0 }),
+            json!({ "context": "auto_sweep", "attempts": 2, "successes": 0, "failures": 0, "skipped": 2 }),
+        ];
+        let h = last_hour_of(&by, 1.0, 2.0);
+        let rows = h["rows"].as_array().unwrap();
+        let ids: Vec<&str> = rows.iter().map(|r| r["id"].as_str().unwrap()).collect();
+        assert_eq!(ids, ["harvest", "build", "raid"], "list order; a window's acts and an all-skipped Order have no row");
+        assert_eq!(rows[2]["signed"], 4, "the abort counts as Raid's");
+        assert_eq!((rows[0]["signed"].as_u64(), rows[0]["refused"].as_u64(), rows[0]["cost"]["tx"].as_u64()), (Some(38), Some(1), Some(39)));
+        assert!(rows.iter().all(|r| r.get("yield").is_none() && r.get("won").is_none()), "no α per Order is recorded: absent, never 0");
+        assert_eq!(h["total"], json!({ "signed": 50, "refused": 2, "tx": 52 }));
+        assert_eq!((h["from_ms"].as_f64(), h["to_ms"].as_f64()), (Some(1.0), Some(2.0)));
     }
 }

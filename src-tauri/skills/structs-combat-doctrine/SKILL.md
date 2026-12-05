@@ -1,6 +1,6 @@
 ---
 name: structs-combat-doctrine
-description: "How Structs combat resolves and how to pick shots: ambits and reach, blocking vs countering, counter-immune > cross-ambit > same-ambit, the blocker ladder and the charge race, the Command Ship that moves and shoots, and what each hull is for. Load before any attack, strike, defence assignment, fleet build-out, or when a shot was blocked, countered or refused as unreachable."
+description: "How Structs combat resolves and how to pick shots: ambits and reach, blocking vs countering, counter-immune > cross-ambit > same-ambit, the blocker ladder and the charge race, the Command Ship that moves and shoots, what each hull is for, and the versioned doctrine with Protect my own planet and fleet. Load before any attack, strike, defence assignment, fleet build-out, or when a shot was blocked, countered or refused as unreachable."
 chain: v0.23.0
 ---
 
@@ -123,7 +123,29 @@ unless the defender has a repair network, so re-check before a second attempt.
 - `structs_sequence {steps:[…], abort_if:{cmd_hp_below, stop_if_offline}}`:
   a guarded chain paced to charge.
 - `structs_doctrine {command:"lists", list_action:"show", kind:"grudge"}`:
-  Rivals (list `grudge`), priority guilds, allies, Protected.
+  Rivals (list `grudge`), Rival guilds (Patrol hunts them first), priority
+  guilds, Allies and Partners (the same veto; a Partner carries its own
+  label), Protected, and whether Protect is on.
+
+## Doctrine is versioned
+
+The player's combat settings (Defend, Response, Raid, Patrol, Rebuild losses,
+the combat lists, the rules of engagement and Protect) are the **doctrine**,
+shown in Military › Doctrine. Each change to a combat Order's settings, each
+Protect flip and each War plan adopt saves a version, by YOU, AGENT or GUILD:
+
+- `structs_doctrine {command:"versions"}`: every version, newest first, with
+  what changed, Protect's state, and the record lived under it (absent when
+  nothing was recorded, never zero).
+- `{command:"restore", v}` brings a version's settings back; `{command:"undo", v}`
+  puts back the doctrine from before it. Each is a version of its own and
+  never touches Protect or an Order's switch.
+
+**Protect my own planet and fleet** (default on) makes Defend guard the
+primary's Command Ship and Response recall the primary's fleet and reactivate
+its Command Ship when its planet is raided. That ends any raid the primary is
+leading, which is the point: home first. It is the player's setting; change it
+(`structs_doctrine {command:"set", protect_own}`) only when asked.
 
 ## Error messages that mislead
 

@@ -211,6 +211,7 @@ fn main() {
             mcp::influence::terminal_influence_planet,
             mcp::influence::terminal_influence_me,
             mcp::influence_stream::terminal_influence_tape,
+            mcp::contest::mcp_contest,
             mcp::terminal::terminal_series_metrics,
             mcp::charts::terminal_chart_catalog,
             mcp::charts::terminal_chart_series,
@@ -438,6 +439,56 @@ fn main() {
             updater::updater_supported,
             updater::download_and_install_update,
             updater::relaunch_app,
+            mcp::status::mcp_status,
+            // r24 1B: signer_for, the held guilds, Show accounts
+            mcp::signer::mcp_signer_for,
+            mcp::signer::mcp_held_guilds,
+            mcp::ui_prefs::mcp_ui_prefs,
+            mcp::ui_prefs::mcp_ui_prefs_set,
+            // r24 1C: the chart kit's queries.
+            mcp::viz::viz_day,
+            mcp::viz::viz_flow,
+            mcp::viz::viz_pulse,
+            mcp::viz::viz_wall,
+            mcp::viz::viz_timeline,
+            mcp::viz::viz_record,
+            mcp::viz::viz_health,
+            // r24 2B: Protect my own planet and fleet (Settings, Doctrine).
+            mcp::protect::mcp_protect,
+            mcp::protect::mcp_protect_set,
+            // r24 5I: the Industry room's Harvest waves and guild purses.
+            mcp::industry::mcp_harvest_waves,
+            mcp::industry::mcp_alpha_stores,
+            // r24 6B: Diplomacy (between us, the war account, the standings).
+            mcp::diplomacy::mcp_diplomacy,
+            // r24 6C: the planet room as a raid's crowd; its beats, opt-in.
+            mcp::tally::mcp_raid_room,
+            matrix::rooms::mcp_raid_room_beats_set,
+            mcp::war_record::mcp_harm,
+            mcp::war_record::mcp_erasures,
+            mcp::war_record::mcp_service_record,
+            mcp::war_record::mcp_rival,
+            mcp::war_record::mcp_chronicle,
+            // r24 6E: Guild command (C1): rallies, the Cluster priority, the War plan, the ladder.
+            matrix::ping::matrix_rally_post,
+            mcp::guild_command::mcp_guild_command,
+            mcp::guild_command::mcp_rally_answer,
+            mcp::guild_command::mcp_rally_claim,
+            mcp::guild_command::mcp_rally_tally,
+            mcp::guild_command::mcp_guild_priority_set,
+            mcp::guild_command::mcp_war_plan_publish,
+            mcp::guild_command::mcp_war_plan_preview,
+            mcp::guild_command::mcp_war_plan_adopt,
+            mcp::guild_command::mcp_war_plan_decline,
+            mcp::guild_command::mcp_guild_ladder_set,
+            mcp::doctrine_versions::mcp_doctrine,
+            mcp::doctrine_versions::mcp_doctrine_versions,
+            mcp::doctrine_versions::mcp_doctrine_decisions,
+            mcp::doctrine_versions::mcp_doctrine_save,
+            mcp::doctrine_versions::mcp_doctrine_restore,
+            mcp::doctrine_versions::mcp_doctrine_undo,
+            mcp::doctrine_versions::mcp_doctrine_replay,
+            mcp::doctrine_versions::mcp_doctrine_fights,
         ])
         .manage(std::sync::Arc::new(hasher::types::TaskRegistry::new()))
         .setup(|app| {
@@ -767,6 +818,19 @@ try {{
             // Orders: holds, the signer pause and the revision log behind
             // `set by` and Undo (after the loops have loaded their settings).
             mcp::order_book::start(app.handle().clone());
+
+            // r24 1A: the machine's one verdict, kept (StatusChanged, the
+            // menu bar, Health's Verdict lane).
+            mcp::status::start(app.handle().clone());
+            // The daily rollup: each completed six-hour slot of the record,
+            // kept a year (the 14d and 30d rungs read it).
+            mcp::rollup::start();
+            // r24 2B: an install with no Protect file gets the default (on),
+            // recorded once as a version (`Protect on · default`).
+            mcp::protect::start();
+            mcp::doctrine_versions::start();
+            // r24 B11: the contest switch (`contest-changed`).
+            mcp::contest::start(app.handle().clone());
 
             // Rust-side update check — webview-independent, so a build that
             // breaks its own frontend can still download + stage its replacement

@@ -110,8 +110,16 @@ Another player can submit your proofs, and you theirs:
   flight per address), so spreading submission across addresses adds
   throughput. One proof per object per block: a duplicate completion is
   rejected.
-- The `crew` block of the standing orders runs this
-  (`structs_policy {command:"orders", config:{action:"show"}}`).
+- The **Cluster** runs this: the `crew` block of the standing orders
+  (`structs_policy {command:"orders", config:{action:"show"}}`) and two
+  Industry Orders, Cluster work (the hashing) and Cluster sign (submitting
+  the completions). Members are **in sync** (Synchronized) or
+  not; a hash ask in a guild rally is answered by being in sync.
+- **Cluster priority.** A guild member whose on-chain rank meets the guild's
+  ladder can direct the Cluster (Guilds & Galaxy › Guild command › Direct ▸):
+  a member's own mine or refine goes first from the next rendezvous, ahead
+  of pay. The app reads the priority on its own; `structs_comms {command:"guild"}`
+  shows it.
 
 ## Troubleshooting
 

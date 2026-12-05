@@ -537,6 +537,7 @@ async fn board_invoke(
         "mcp_energy" => from_result(board_pages::mcp_energy().await),
         "mcp_work" => from_result(board_pages::mcp_work_impl(&st.registry).await),
         "mcp_health" => from_result(board_pages::mcp_health().await),
+        "mcp_status" => from_result(crate::mcp::status::mcp_status(st.app.clone()).await),
         "mcp_allocations" => from_result(board_pages::mcp_allocations().await),
         /* Explore → Player. Both are READS about somebody else, so they carry
          * no write authority and belong on the same side of the impl split as
@@ -1190,13 +1191,13 @@ async fn board_invoke(
             Some(i) => from_result(crate::mcp::terminal::terminal_tearsheet(i).await),
             None => err_json("id required".into()),
         },
-        // Money moves: the token is the operator, and the impl signs as the
-        // primary exactly as the native door does.
+        // Money moves: the token is the operator, and the impl signs as
+        // `signer_for` names exactly as the native door does.
         "terminal_guild_bank_mint" => match (
             body.get("amountAlpha").and_then(|v| v.as_u64()),
             body.get("amountToken").and_then(|v| v.as_u64()),
         ) {
-            (Some(a), Some(t)) => from_result(crate::mcp::terminal::terminal_guild_bank_mint(st.app.clone(), a, t).await),
+            (Some(a), Some(t)) => from_result(crate::mcp::terminal::terminal_guild_bank_mint(st.app.clone(), a, t, s("guildId")).await),
             _ => err_json("amountAlpha + amountToken required".into()),
         },
         "terminal_guild_bank_redeem" => match (
@@ -1204,7 +1205,7 @@ async fn board_invoke(
             body.get("amount").and_then(|v| v.as_u64()),
             body.get("minAmountAlpha").and_then(|v| v.as_u64()),
         ) {
-            (Some(d), Some(a), Some(m)) => from_result(crate::mcp::terminal::terminal_guild_bank_redeem(st.app.clone(), d, a, m).await),
+            (Some(d), Some(a), Some(m)) => from_result(crate::mcp::terminal::terminal_guild_bank_redeem(st.app.clone(), d, a, m, s("player")).await),
             _ => err_json("denom + amount + minAmountAlpha required".into()),
         },
         "terminal_rank_quote" => match body.get("targetRank").and_then(|v| v.as_u64()) {
@@ -1284,13 +1285,14 @@ async fn board_invoke(
             opt("subject").and_then(|v| serde_json::from_value(v).ok()),
             s("actor"),
             count("limit"),
+            s("scope"),
         )),
         "mcp_feed_mark_seen" => ok_json(feed::mcp_feed_mark_seen(num("at_ms"))),
         "mcp_feed_open" => match s("id") {
             Some(id) => from_result(feed::mcp_feed_open(id)),
             None => err_json("id required".into()),
         },
-        "mcp_needs_you" => ok_json(crate::mcp::needs_you::mcp_needs_you()),
+        "mcp_needs_you" => ok_json(crate::mcp::needs_you::mcp_needs_you(s("scope"))),
         // Orders: the book, holds, the signer switch, and revisions.
         "mcp_orders_status" => from_result(order_book::mcp_orders_status(st.app.clone()).await),
         "mcp_orders_hold" => match order_book::HoldScope::parse(&body.get("scope").cloned().unwrap_or(Value::Null)) {
@@ -1414,6 +1416,7 @@ async fn board_invoke(
                     opt("subject"),
                     opt("refs").and_then(|v| serde_json::from_value::<Vec<Value>>(v).ok()),
                     s("words"),
+                    strings("rooms"),
                 )
                 .await,
             ),
@@ -1522,12 +1525,135 @@ async fn board_invoke(
             Some(t) => from_result(crate::mcp::terminal::terminal_scout(t).await),
             None => err_json("target required".into()),
         },
+        // The chart kit's queries (r24 1C): reads, routed as they are.
+        "viz_day" => from_result(crate::mcp::viz::viz_day(s("window"), s("scope")).await),
+        "viz_flow" => from_result(crate::mcp::viz::viz_flow(s("window"), s("scope")).await),
+        "viz_pulse" => from_result(crate::mcp::viz::viz_pulse(s("window"), s("scope")).await),
+        "viz_wall" => from_result(
+            crate::mcp::viz::viz_wall(s("window"), s("scope"), s("groupBy").or_else(|| s("group_by"))).await,
+        ),
+        "viz_timeline" => from_result(crate::mcp::viz::viz_timeline(s("window"), s("scope"), s("planet")).await),
+        "viz_record" => from_result(crate::mcp::viz::viz_record(s("window"), s("scope")).await),
+        "viz_health" => from_result(crate::mcp::viz::viz_health(s("window"), s("scope")).await),
         // Every Command page calls these at load. A browser has no Tauri
         // window to register listeners for, and no host windows to turn into
         // deck windows: answer each with its command's own no-op shape, so a
         // page load is not an error. Never moves a window on the host.
         "events_listening" => ok_json(Value::Null),
         "terminal_deck_migrate" => ok_json(deck_migrate_web()),
+        // r24 1B: who signs (signer_for), the guilds your identities own,
+        // and Show accounts.
+        "mcp_signer_for" => match (s("verb"), s("object")) {
+            (Some(v), Some(o)) => from_result(crate::mcp::signer::mcp_signer_for(v, o).await),
+            _ => err_json("verb and object required".into()),
+        },
+        "mcp_held_guilds" => from_result(crate::mcp::signer::mcp_held_guilds().await),
+        "mcp_ui_prefs" => from_result(crate::mcp::ui_prefs::mcp_ui_prefs().await),
+        "mcp_ui_prefs_set" => from_result(crate::mcp::ui_prefs::mcp_ui_prefs_set(flag("showAccounts").or_else(|| flag("show_accounts"))).await),
+        // r24 2B: Protect my own planet and fleet.
+        "mcp_protect" => from_result(crate::mcp::protect::mcp_protect().await),
+        "mcp_protect_set" => match flag("protectOwn").or_else(|| flag("protect_own")) {
+            Some(on) => from_result(crate::mcp::protect::set_impl(on).await),
+            None => err_json("protect_own (on or off) required".into()),
+        },
+        // r24 B11: is a contest running (the contest parts' switch).
+        "mcp_contest" => ok_json(crate::mcp::contest::mcp_contest()),
+        // r24 5I: Harvest's waves and the guild purses you can spend.
+        "mcp_harvest_waves" => from_result(crate::mcp::industry::mcp_harvest_waves(s("window")).await),
+        "mcp_alpha_stores" => from_result(crate::mcp::industry::mcp_alpha_stores().await),
+        // r24 6B: Diplomacy (a read; Set standing writes through mcp_config_set).
+        "mcp_diplomacy" => from_result(crate::mcp::diplomacy::mcp_diplomacy(s("window"), s("guild"), strings("yours")).await),
+        // r24 6C: the planet room as a raid's crowd, and its beats (opt-in).
+        "mcp_raid_room" => match s("planetId") {
+            Some(p) => from_result(crate::mcp::tally::mcp_raid_room(p).await),
+            None => err_json("planetId required".into()),
+        },
+        "mcp_raid_room_beats_set" => match (s("planetId"), flag("on")) {
+            (Some(p), Some(on)) => from_result(crate::matrix::rooms::mcp_raid_room_beats_set(st.app.clone(), p, on).await),
+            _ => err_json("planetId and on required".into()),
+        },
+        // r24 6A: the war's record for P1 and H1.
+        "mcp_harm" => from_result(crate::mcp::war_record::mcp_harm(s("window")).await),
+        "mcp_erasures" => from_result(crate::mcp::war_record::mcp_erasures(s("window"), s("planet"), s("player")).await),
+        "mcp_service_record" => match s("player") {
+            Some(p) => from_result(crate::mcp::war_record::mcp_service_record(p).await),
+            None => err_json("player required".into()),
+        },
+        "mcp_rival" => match s("player") {
+            Some(p) => from_result(crate::mcp::war_record::mcp_rival(p).await),
+            None => err_json("player required".into()),
+        },
+        // r24 6D: Doctrine (T1). Save, Restore and Undo are local writes.
+        "mcp_doctrine" => from_result(crate::mcp::doctrine_versions::mcp_doctrine(s("window")).await),
+        "mcp_doctrine_versions" => from_result(crate::mcp::doctrine_versions::mcp_doctrine_versions().await),
+        "mcp_doctrine_fights" => from_result(crate::mcp::doctrine_versions::mcp_doctrine_fights(s("window")).await),
+        "mcp_doctrine_decisions" => match (num("fromMs").or_else(|| num("from_ms")), num("toMs").or_else(|| num("to_ms"))) {
+            (Some(a), Some(b)) => from_result(crate::mcp::doctrine_versions::mcp_doctrine_decisions(a, b, s("subject")).await),
+            _ => err_json("from_ms and to_ms required".into()),
+        },
+        "mcp_doctrine_save" => match opt("rule") {
+            Some(r) => from_result(crate::mcp::doctrine_versions::save_impl(r, s("retire")).await),
+            None => err_json("rule required".into()),
+        },
+        "mcp_doctrine_restore" => match num("v") {
+            Some(v) => from_result(crate::mcp::doctrine_versions::restore_impl(v as u32).await),
+            None => err_json("v required".into()),
+        },
+        "mcp_doctrine_undo" => match num("v") {
+            Some(v) => from_result(crate::mcp::doctrine_versions::undo_impl(v as u32).await),
+            None => err_json("v required".into()),
+        },
+        "mcp_doctrine_replay" => match (s("planet"), num("height")) {
+            (Some(p), Some(h)) => from_result(crate::mcp::doctrine_versions::mcp_doctrine_replay(p, h as u64, num("horizon").map(|x| x as u64)).await),
+            _ => err_json("planet and height required".into()),
+        },
+        "mcp_chronicle" => match s("guild") {
+            Some(g) => from_result(crate::mcp::war_record::mcp_chronicle(g, s("window")).await),
+            None => err_json("guild required".into()),
+        },
+        // r24 6E: Guild command (C1): rallies, the Cluster priority, the War plan, the ladder.
+        "matrix_rally_post" => match s("planet") {
+            Some(p) => from_result(
+                crate::matrix::ping::matrix_rally_post(s("guild_id"), p, s("member"), s("attacker"), s("fleet"), s("home"), strings("asks"), flag("direct"), s("words")).await,
+            ),
+            None => err_json("planet required".into()),
+        },
+        "mcp_guild_command" => from_result(crate::mcp::guild_command::mcp_guild_command(s("guild")).await),
+        "mcp_rally_answer" => match (s("eventId"), s("answer")) {
+            (Some(e), Some(a)) => from_result(crate::mcp::guild_command::mcp_rally_answer(e, a, flag("on")).await),
+            _ => err_json("eventId and answer required".into()),
+        },
+        "mcp_rally_claim" => match s("eventId") {
+            Some(e) => from_result(crate::mcp::guild_command::mcp_rally_claim(e, flag("release")).await),
+            None => err_json("eventId required".into()),
+        },
+        "mcp_rally_tally" => match s("eventId") {
+            Some(e) => from_result(crate::mcp::guild_command::mcp_rally_tally(e)),
+            None => err_json("eventId required".into()),
+        },
+        "mcp_guild_priority_set" => match opt("item") {
+            Some(i) => from_result(crate::mcp::guild_command::mcp_guild_priority_set(i, num("untilMs"), flag("undo")).await),
+            None => err_json("item required".into()),
+        },
+        "mcp_war_plan_publish" => match opt("lines") {
+            Some(l) => from_result(crate::mcp::guild_command::mcp_war_plan_publish(l).await),
+            None => err_json("lines required".into()),
+        },
+        "mcp_war_plan_preview" => from_result(crate::mcp::guild_command::mcp_war_plan_preview(count("version").map(|v| v as u32))),
+        "mcp_war_plan_adopt" => match count("version") {
+            Some(v) => from_result(
+                crate::mcp::guild_command::mcp_war_plan_adopt(v as u32, opt("lines").and_then(|l| serde_json::from_value::<Vec<usize>>(l).ok())).await,
+            ),
+            None => err_json("version required".into()),
+        },
+        "mcp_war_plan_decline" => match count("version") {
+            Some(v) => from_result(crate::mcp::guild_command::mcp_war_plan_decline(v as u32).await),
+            None => err_json("version required".into()),
+        },
+        "mcp_guild_ladder_set" => match (count("rally"), count("direct"), count("publish")) {
+            (Some(r), Some(d), Some(p)) => from_result(crate::mcp::guild_command::mcp_guild_ladder_set(r as u64, d as u64, p as u64).await),
+            _ => err_json("rally, direct and publish required".into()),
+        },
         other => (
             StatusCode::NOT_FOUND,
             Json(json!({ "error": format!("unknown command '{other}'") })),
@@ -1566,6 +1692,19 @@ mod route_tests {
         "mcp_board_prices_set", "mcp_notify_route_set", "mcp_seat_hold",
         "crew_grant", "crew_revoke", "crew_open_guild", "crew_close_guild",
         "crew_help_guild", "crew_help_player",
+        "mcp_status",
+        "mcp_signer_for", "mcp_held_guilds", "mcp_ui_prefs", "mcp_ui_prefs_set",
+        "viz_day", "viz_flow", "viz_pulse", "viz_wall", "viz_timeline", "viz_record", "viz_health",
+        "mcp_protect", "mcp_protect_set",
+        "mcp_contest",
+        "mcp_harvest_waves", "mcp_alpha_stores",
+        "mcp_diplomacy",
+        "mcp_raid_room", "mcp_raid_room_beats_set",
+        "mcp_harm", "mcp_erasures", "mcp_service_record", "mcp_rival", "mcp_chronicle",
+        "matrix_rally_post", "mcp_guild_command", "mcp_rally_answer", "mcp_rally_claim", "mcp_rally_tally",
+        "mcp_guild_priority_set", "mcp_war_plan_publish", "mcp_war_plan_preview", "mcp_war_plan_adopt",
+        "mcp_war_plan_decline", "mcp_guild_ladder_set",
+        "mcp_doctrine", "mcp_doctrine_versions", "mcp_doctrine_decisions", "mcp_doctrine_save", "mcp_doctrine_restore", "mcp_doctrine_undo", "mcp_doctrine_replay", "mcp_doctrine_fights",
     ];
 
     /// Called by a board page, registered, and still unrouted. These predate

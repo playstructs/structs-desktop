@@ -170,11 +170,43 @@ const contestCalls = calls.filter((c) => /^terminal_influence/.test(c));
 check('the cards asked the influence commands', contestCalls.length > 5);
 const src = read('frontend/board-terminal-contest.js');
 const invoked = [...src.matchAll(/invoke\('([a-z_]+)'/g)].map((m) => m[1]);
-check('the module invokes only influence reads', invoked.length > 0 && invoked.every((c) => /^terminal_influence(_\w+)?$/.test(c)), invoked.join());
+check('the module invokes only influence reads (and the contest flag)', invoked.length > 0 && invoked.every((c) => /^terminal_influence(_\w+)?$/.test(c) || c === 'mcp_contest'), invoked.join());
 check('nothing in the module signs, queues or acts', !/mcp_action|mcp_struct_act|sign_with|tx_retry|mcp_players\(/.test(src));
 const rust = read('src-tauri/src/mcp/influence.rs') + read('src-tauri/src/mcp/influence_stream.rs');
 check('the Rust side only GETs', !/\.post\(|post_public|\bsign\b|sign_with|tx_retry/.test(rust.replace(/\/\/.*$/gm, '')));
 check('every contest command is reachable from the web board', ['terminal_influence"', 'terminal_influence_hunt', 'terminal_influence_territory', 'terminal_influence_planet', 'terminal_influence_me', 'terminal_influence_tape'].every((c) => read('src-tauri/src/mcp/web_board.rs').includes(c)));
+
+// ── r24 G1 · standings rank by sectors led, then points (a room view) ──
+const canon = X.matrix([
+  { guild_id: '0-12', sector: 44, points: '600', overall_points: '1200' }, { guild_id: '0-1', sector: 44, points: '300', overall_points: '1000' },
+  { guild_id: '0-9', sector: 44, points: '300', overall_points: '600' }, { guild_id: '0-12', sector: 127, points: '600', overall_points: '1200' },
+  { guild_id: '0-9', sector: 127, points: '300', overall_points: '600' }, { guild_id: '0-1', sector: 999, points: '700', overall_points: '1000' },
+  { guild_id: '0-18', sector: 999, points: '100', overall_points: '100' }, { guild_id: '0-16', sector: 44, points: '0', overall_points: '0' },
+  { guild_id: '0-17', sector: 44, points: '0', overall_points: '0' }], [44, 127, 999]);
+const ranked = X.bySectors(canon, [44, 127, 999]);
+check('G1: Rekt Gang 2 sectors · 1,200, Orbital Hydro 1 · 1,000, Bad Kids, Ashfall; Tidewright and Lantern share 5th',
+  ranked.map((r) => r.rank + ':' + r.guild_id + ':' + r.led.join('+') + ':' + r.points).join(' ') === '1:0-12:44+127:1200 2:0-1:999:1000 3:0-9::600 4:0-18::100 5:0-16::0 5:0-17::0',
+  ranked.map((r) => r.rank + ':' + r.guild_id + ':' + r.led.join('+') + ':' + r.points).join(' '));
+// A guild ahead on points but behind on sectors ranks below (2-8812's landing: sectors decide).
+const flip = X.bySectors(X.matrix([{ guild_id: 'a', sector: 44, points: '1300', overall_points: '1300' }, { guild_id: 'b', sector: 127, points: '100', overall_points: '1350' },
+  { guild_id: 'b', sector: 999, points: '100', overall_points: '1350' }, { guild_id: 'a', sector: 999, points: '0', overall_points: '1300' }], [44, 127, 999]), [44, 127, 999]);
+check('sectors led outrank points', flip[0].guild_id === 'b' && flip[0].led.length === 2);
+check('Command reads the same pure pieces (window.StructsContest)', w.StructsContest && w.StructsContest.bySectors === X.bySectors && typeof w.StructsContest.pickContest === 'function');
+
+// ── r24 K4 · no contest running: the cards step aside, no error text ──
+{
+  const dom2 = await JSDOM.fromFile(harness, { url: pathToFileURL(harness).href + '?view=terminal&contest=0', runScripts: 'dangerously', resources: 'usable', pretendToBeVisual: true });
+  const w2 = dom2.window, d2 = w2.document;
+  await until(() => w2.Board && w2.Board.Terminal && w2.Board.Terminal.add && w2.Board.Terminal.contest);
+  const T2 = w2.Board.Terminal;
+  const added = ['contest', 'standings', 'race'].map((type) => T2.add(type, {}, 2));
+  const cardsOf = () => added.map((c) => d2.querySelector('.tm-card[data-card="' + c.id + '"]'));
+  const gone = await until(() => cardsOf().every((n) => n && n.getAttribute('data-ctx') === 'contest'), 8000);
+  check('no contest: CONTEST, STANDINGS and RACE draw nothing and step aside', !!gone && cardsOf().every((n) => n.hidden && !/[A-Za-z]/.test(text(n.querySelector('.tm-body, .tm-card-body') || { textContent: '' }))), cardsOf().map((n) => n && n.outerHTML.slice(0, 120)).join(' | '));
+  check('…no error text, no placeholder', cardsOf().every((n) => !/No Sector Blitz|No contest|error/i.test(text(n))));
+  check('…and they never asked /api/influence', !(w2.__HARNESS_CALLS__ || []).some((c) => c.cmd === 'terminal_influence'));
+  dom2.window.close();
+}
 
 console.log(failures ? `\n${failures} FAILED` : '\nall passed');
 process.exit(failures ? 1 : 0);

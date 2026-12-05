@@ -130,7 +130,11 @@ pub fn frame(kind: &str, subj: Option<&Value>, refs: &[Value], note: &str) -> Re
 }
 
 /// The ping a message carries, or `None`. Strict: the whole frame or nothing.
+/// A rally (`structs.rally`, r24 G1) is a ping of kind `rally`.
 pub fn parse(content: &Value) -> Option<Value> {
+    if content.get(KEY).is_none() {
+        return content.get(RALLY_KEY).and_then(parse_rally);
+    }
     let f = content.get(KEY)?;
     if f.get("v").and_then(|v| v.as_u64()) != Some(1) {
         return None;
@@ -152,6 +156,9 @@ pub fn parse(content: &Value) -> Option<Value> {
 /// The words every client reads: the kind, the ids (so they unfurl), the Note.
 pub fn body_for(frame: &Value) -> String {
     let kind = frame.get("kind").and_then(|k| k.as_str()).unwrap_or("");
+    if kind == "rally" {
+        return rally_body(frame);
+    }
     let mut parts = vec![label(kind).unwrap_or("Ping").to_string()];
     let ids: Vec<&str> = match frame.get("subject").and_then(|s| s.get("id")).and_then(|i| i.as_str()) {
         Some(id) => vec![id],
@@ -216,6 +223,181 @@ impl Choice {
     }
 }
 
+// ── r24 G1 · the Rally frame (board C1 frames 1–2c; CANON r12/r13) ─────────
+//
+// A rally is a ping for one raid on a member: the raid (planet, the member,
+// the attacker and his fleet), the asks (Raid his home · Contribute · Watch),
+// whether it also went to the member directly, and the poster's Note. It rides
+// beside its body under `structs.rally` exactly as a ping rides under
+// `structs.ping`, and `parse` hands it to the window as a ping of kind
+// `rally`.
+//
+// **A rally never leaves the guild** (CANON r12): it posts only to the guild's
+// private room and, optionally, to the raided member directly. It never
+// resolves an object room — the planet's room is public and the raider reads
+// it — and `rally_rooms` refuses one if it is ever handed one.
+
+/// The key a rally frame rides under beside a message body.
+pub const RALLY_KEY: &str = "structs.rally";
+/// What a rally may ask for, in the Ticket's order.
+pub const RALLY_ASKS: [&str; 3] = ["raid", "contribute", "watch"];
+
+fn typed(id: Option<&str>, code: u8) -> Result<Option<String>, String> {
+    match id.map(str::trim).filter(|s| !s.is_empty()) {
+        None => Ok(None),
+        Some(id) => match super::refs::parse_id(id) {
+            Some((t, _)) if t == code => Ok(Some(id.to_string())),
+            _ => Err(format!("{id} is not the thing a rally names there")),
+        },
+    }
+}
+
+/// The rally frame, validated: the one way one is made, sent or read.
+///   planet   the member's planet under raid (`2-…`, required)
+///   member   the raided member (`1-…`)
+///   attacker the raider (`1-…`) and his fleet (`9-…`)
+///   home     the raider's own planet, the target of `raid` (`2-…`)
+pub fn rally_frame(
+    planet: &str,
+    member: Option<&str>,
+    attacker: Option<&str>,
+    fleet: Option<&str>,
+    home: Option<&str>,
+    asks: &[String],
+    direct: bool,
+    note: &str,
+) -> Result<Value, String> {
+    let planet = typed(Some(planet), 2)?.ok_or("a rally names the planet under raid")?;
+    let member = typed(member, 1)?;
+    let attacker = typed(attacker, 1)?;
+    let fleet = typed(fleet, 9)?;
+    let home = typed(home, 2)?;
+    if home.as_deref() == Some(planet.as_str()) {
+        return Err("the raider's home is not the planet under raid".into());
+    }
+    let mut out_asks: Vec<&str> = Vec::new();
+    for a in asks {
+        let a = a.trim();
+        let Some(k) = RALLY_ASKS.iter().find(|k| **k == a) else {
+            return Err(format!("{a} is not something a rally asks for"));
+        };
+        if !out_asks.contains(k) {
+            out_asks.push(k);
+        }
+    }
+    // In the Ticket's order, whatever order they came in.
+    out_asks.sort_by_key(|a| RALLY_ASKS.iter().position(|k| k == a));
+    if out_asks.contains(&"raid") && home.is_none() {
+        return Err("Raid asks for the raider's home, and none is named".into());
+    }
+    if direct && member.is_none() {
+        return Err("Direct names the raided member".into());
+    }
+    Ok(json!({
+        "v": 1,
+        "kind": "rally",
+        "raid": { "planet": planet, "member": member, "attacker": attacker, "fleet": fleet },
+        "home": home,
+        "asks": out_asks,
+        "direct": direct,
+        "note": clean_note(note)?,
+    }))
+}
+
+/// The rally a message carries, or `None`. Strict: the whole frame or nothing.
+pub fn parse_rally(f: &Value) -> Option<Value> {
+    if f.get("v").and_then(|v| v.as_u64()) != Some(1) {
+        return None;
+    }
+    let raid = f.get("raid")?;
+    let s = |v: Option<&Value>| -> Option<Option<String>> {
+        match v {
+            None | Some(Value::Null) => Some(None),
+            Some(Value::String(x)) => Some(Some(x.clone())),
+            _ => None,
+        }
+    };
+    let asks: Vec<String> = match f.get("asks") {
+        Some(Value::Array(a)) => a.iter().map(|x| x.as_str().map(String::from)).collect::<Option<Vec<_>>>()?,
+        None | Some(Value::Null) => Vec::new(),
+        _ => return None,
+    };
+    let note = match f.get("note") {
+        Some(Value::String(x)) => x.as_str(),
+        None | Some(Value::Null) => "",
+        _ => return None,
+    };
+    let planet = s(raid.get("planet"))??;
+    rally_frame(
+        &planet,
+        s(raid.get("member"))?.as_deref(),
+        s(raid.get("attacker"))?.as_deref(),
+        s(raid.get("fleet"))?.as_deref(),
+        s(f.get("home"))?.as_deref(),
+        &asks,
+        f.get("direct").and_then(|d| d.as_bool()).unwrap_or(false),
+        note,
+    )
+    .ok()
+}
+
+/// `Rally · 2-6377 · 2-5851 · Grell on Mirelle. His home is open.`
+pub fn rally_body(frame: &Value) -> String {
+    let mut parts = vec!["Rally".to_string()];
+    let ids: Vec<&str> = [frame.pointer("/raid/planet"), frame.get("home")]
+        .into_iter()
+        .flatten()
+        .filter_map(|v| v.as_str())
+        .collect();
+    if !ids.is_empty() {
+        parts.push(ids.join(", "));
+    }
+    if let Some(n) = frame.get("note").and_then(|n| n.as_str()).filter(|n| !n.is_empty()) {
+        parts.push(n.to_string());
+    }
+    parts.join(" \u{b7} ")
+}
+
+/// One room a rally could go to: its id and whether it is an object room.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RallyRoom {
+    pub room: String,
+    pub object: bool,
+}
+
+/// Where a rally posts: the guild's own room, always, and the member's DM
+/// when Direct is on — never anything else. Refuses an object room outright
+/// (a planet's room is public: the raider reads it). Pure.
+pub fn rally_rooms(guild: Option<RallyRoom>, direct: Option<RallyRoom>) -> Result<Vec<String>, String> {
+    let guild = guild.ok_or("no guild room to rally in")?;
+    let mut out = Vec::new();
+    for r in std::iter::once(guild).chain(direct) {
+        if r.object {
+            return Err("a rally never posts in an object room: the planet's room is public".into());
+        }
+        if !r.room.starts_with('!') {
+            return Err("that is not a room".into());
+        }
+        if !out.contains(&r.room) {
+            out.push(r.room);
+        }
+    }
+    Ok(out)
+}
+
+/// Where one ping posts: `room` first, then `rooms`, each once, blanks
+/// dropped. Pure.
+pub fn room_list(room: String, rooms: Vec<String>) -> Vec<String> {
+    let mut wanted: Vec<String> = Vec::new();
+    for r in std::iter::once(room).chain(rooms) {
+        let r = r.trim().to_string();
+        if !r.is_empty() && !wanted.contains(&r) {
+            wanted.push(r);
+        }
+    }
+    wanted
+}
+
 // ── Commands ────────────────────────────────────────────────────────────────
 
 /// The session a ping speaks as: a session key (`0-1`, `0-1#1-4127`), or
@@ -245,18 +427,77 @@ pub async fn matrix_ping_post(
     subject: Option<Value>,
     refs: Option<Vec<Value>>,
     words: Option<String>,
+    rooms: Option<Vec<String>>,
 ) -> Result<Value, String> {
     let guild_id = guild_or_primary(guild_id)?;
     let session = super::session_for(&guild_id)?;
     let f = frame(&kind, subject.as_ref(), &refs.unwrap_or_default(), words.as_deref().unwrap_or(""))?;
-    let room = room.trim();
-    if room.is_empty() {
+    // r24 6E: one act may post to several rooms (Post in + Direct ▸); each
+    // room once, in the order given, the first being `room`.
+    let wanted = room_list(room, rooms.unwrap_or_default());
+    if wanted.is_empty() {
         return Err("post it where?".into());
     }
-    let room_id = super::resolve_subject(&guild_id, &session, room).await?;
     let body = body_for(&f);
-    let event_id = super::client::send_keyed(&session, &room_id, &body, KEY, f.clone()).await?;
-    Ok(json!({ "event_id": event_id, "room_id": room_id, "guild_id": guild_id, "ping": f, "body": body }))
+    let mut posted: Vec<Value> = Vec::new();
+    for r in &wanted {
+        let room_id = super::resolve_subject(&guild_id, &session, r).await?;
+        let event_id = super::client::send_keyed(&session, &room_id, &body, KEY, f.clone()).await?;
+        posted.push(json!({ "event_id": event_id, "room_id": room_id }));
+    }
+    let first = posted[0].clone();
+    Ok(json!({ "event_id": first["event_id"], "room_id": first["room_id"], "posted": posted, "guild_id": guild_id, "ping": f, "body": body }))
+}
+
+/// Post a rally (r24 G1): to the guild's own room and, with `direct`, to the
+/// raided member — in one act. Refused when the poster's on-chain rank is
+/// below the guild's ladder for posting a rally (G9), and when any room it
+/// would land in is an object room (it never asks for one).
+#[tauri::command(rename_all = "snake_case")]
+#[allow(clippy::too_many_arguments)]
+pub async fn matrix_rally_post(
+    guild_id: Option<String>,
+    planet: String,
+    member: Option<String>,
+    attacker: Option<String>,
+    fleet: Option<String>,
+    home: Option<String>,
+    asks: Option<Vec<String>>,
+    direct: Option<bool>,
+    words: Option<String>,
+) -> Result<Value, String> {
+    let guild_id = guild_or_primary(guild_id)?;
+    let session = super::session_for(&guild_id)?;
+    let direct = direct.unwrap_or(false);
+    let f = rally_frame(
+        &planet,
+        member.as_deref(),
+        attacker.as_deref(),
+        fleet.as_deref(),
+        home.as_deref(),
+        &asks.unwrap_or_default(),
+        direct,
+        words.as_deref().unwrap_or(""),
+    )?;
+    let chain_guild = super::store::guild_of(&guild_id).to_string();
+    crate::mcp::guild_command::may_now(&chain_guild, crate::mcp::guild_command::Right::Rally)?;
+    let guild = super::client::guild_room(&guild_id).map(|r| RallyRoom { object: super::client::is_object_room(&guild_id, &r.room_id), room: r.room_id });
+    let dm = match (direct, f.pointer("/raid/member").and_then(|m| m.as_str())) {
+        (true, Some(m)) => {
+            let rid = super::resolve_subject(&guild_id, &session, m).await?;
+            Some(RallyRoom { object: super::client::is_object_room(&guild_id, &rid), room: rid })
+        }
+        _ => None,
+    };
+    let rooms = rally_rooms(guild, dm)?;
+    let body = rally_body(&f);
+    let mut posted: Vec<Value> = Vec::new();
+    for room_id in &rooms {
+        let event_id = super::client::send_keyed(&session, room_id, &body, RALLY_KEY, f.clone()).await?;
+        posted.push(json!({ "event_id": event_id, "room_id": room_id }));
+    }
+    crate::mcp::guild_command::note_rally_posted(&chain_guild, &posted[0], &f);
+    Ok(json!({ "posted": posted, "guild_id": guild_id, "rally": f, "body": body }))
 }
 
 /// `Undo (Remove for everyone)`: redact the ping. The homeserver refuses
@@ -416,6 +657,54 @@ mod tests {
         // `1-194` inside `1-1945` is a different player, never a match.
         assert_eq!(parse(&json!({ KEY: { "v": 1, "kind": "target", "subject": s("player", "1-1945") } }))
             .and_then(|f| f["subject"]["id"].as_str().map(String::from)), Some("1-1945".into()));
+    }
+
+    fn grell_rally() -> Value {
+        rally_frame("2-6377", Some("1-3371"), Some("1-2788"), Some("9-2788"), Some("2-5851"),
+            &["watch".into(), "raid".into(), "contribute".into()], true, "Grell on Mirelle. His home is open.").unwrap()
+    }
+
+    #[test]
+    fn a_rally_never_resolves_an_object_room() {
+        let f = grell_rally();
+        // The frame names the planet under raid, but carries no room at all:
+        // the only rooms it can go to are the ones `rally_rooms` is handed.
+        assert!(f.get("room").is_none());
+        let guild = || Some(RallyRoom { room: "!oh:h".into(), object: false });
+        let dm = Some(RallyRoom { room: "!dm:h".into(), object: false });
+        assert_eq!(rally_rooms(guild(), dm).unwrap(), ["!oh:h", "!dm:h"], "the guild room, then her DM");
+        assert_eq!(rally_rooms(guild(), None).unwrap(), ["!oh:h"]);
+        // The planet's room, handed in by mistake as either, is refused.
+        let planet = Some(RallyRoom { room: "!planet-2-6377:h".into(), object: true });
+        assert!(rally_rooms(guild(), planet.clone()).unwrap_err().contains("never posts in an object room"));
+        assert!(rally_rooms(planet, None).is_err());
+        assert!(rally_rooms(None, None).unwrap_err().contains("no guild room"));
+    }
+
+    #[test]
+    fn a_rally_frame_is_whole_and_reads_back_as_a_ping() {
+        let f = grell_rally();
+        assert_eq!(f["kind"], "rally");
+        assert_eq!(f["asks"], json!(["raid", "contribute", "watch"]), "the Ticket's order");
+        assert_eq!(rally_body(&f), "Rally \u{b7} 2-6377, 2-5851 \u{b7} Grell on Mirelle. His home is open.");
+        let content = json!({ "msgtype": "m.text", "body": rally_body(&f), RALLY_KEY: f.clone() });
+        assert_eq!(parse(&content), Some(f.clone()), "the window reads the rally off `ping`");
+        // Raid needs a home; Direct needs a member; ids are what they say.
+        assert!(rally_frame("2-6377", None, None, None, None, &["raid".into()], false, "").is_err());
+        assert!(rally_frame("2-6377", None, None, None, None, &[], true, "").is_err());
+        assert!(rally_frame("1-3371", None, None, None, None, &[], false, "").is_err());
+        assert!(rally_frame("2-6377", None, None, None, Some("2-6377"), &[], false, "").is_err());
+        assert!(rally_frame("2-6377", None, None, None, None, &["shout".into()], false, "").is_err());
+        let mut bad = f.clone();
+        bad["raid"]["planet"] = json!("2-6377x");
+        assert_eq!(parse(&json!({ RALLY_KEY: bad })), None);
+    }
+
+    #[test]
+    fn one_ping_posts_once_per_room() {
+        // matrix_ping_post's room list: `room` first, each once.
+        assert_eq!(room_list("!oh:h".into(), vec!["1-3371".into(), "!oh:h".into(), " ".into()]), ["!oh:h", "1-3371"]);
+        assert!(room_list(" ".into(), vec![]).is_empty());
     }
 
     #[test]

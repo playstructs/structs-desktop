@@ -668,6 +668,7 @@ async fn handle_alarm(
             crate::mcp::loop_util::invalidate_all_player_structs();
         }
         let g = crate::mcp::combat_lists::record_attack(atk, None, dmg, lost, 0.0);
+        crate::mcp::telemetry::decision("auto_response", crate::mcp::telemetry::rule::RESPONSE_GRUDGE, crate::mcp::telemetry::Outcome::Fired, alarm.planet_id.as_str(), format!("{atk}, grudge {}", g.attacks));
         crate::mcp::telemetry::tlog_kv(
             "auto_response",
             crate::mcp::telemetry::Sev::Notice,
@@ -683,6 +684,7 @@ async fn handle_alarm(
     // co-located shooter with no charge ready while the raid ran.
     if let Some(defender) = &alarm.defender_player {
         crate::mcp::combat_lists::hold_for_combat(defender.as_str());
+        crate::mcp::telemetry::decision("auto_response", crate::mcp::telemetry::rule::RESPONSE_HOLD_CHARGE, crate::mcp::telemetry::Outcome::Fired, alarm.planet_id.as_str(), format!("charge held for {defender}"));
     }
 
     // ── 3. Hardening. ──
@@ -727,13 +729,19 @@ async fn handle_alarm(
                 format!("{}: could not reactivate Command Ship: {e}", alarm.planet_id),
             );
         }
-        if let Err(e) = recall_fleet(app, client, defender.as_str()).await {
-            crate::mcp::telemetry::tlog(
-                "auto_response",
-                crate::mcp::telemetry::Sev::Warn,
-                format!("{}: could not recall fleet: {e}", alarm.planet_id),
-            );
-        }
+        let recalled = match recall_fleet(app, client, defender.as_str()).await {
+            Ok(r) => r,
+            Err(e) => {
+                crate::mcp::telemetry::tlog(
+                    "auto_response",
+                    crate::mcp::telemetry::Sev::Warn,
+                    format!("{}: could not recall fleet: {e}", alarm.planet_id),
+                );
+                false
+            }
+        };
+        // r24 T1:3: the player's own rules, in their place after the recall.
+        player_rules_after_recall(app, alarm, defender.as_str(), recalled, attacker_player.as_deref()).await;
     }
 
     // The cooldown exists so one skirmish does not produce dozens of incidents.
@@ -753,12 +761,7 @@ async fn handle_alarm(
     // vulnerable window. The roster walk rebuilds it eventually; an incident
     // is the moment we KNOW, so start it now. Spawned so it never consumes
     // the response window, and idempotent against the walk doing it first.
-    let defender_index = {
-        let reg = crate::mcp::virtual_players::REGISTRY
-            .read()
-            .unwrap_or_else(|e| e.into_inner());
-        alarm.defender_player.as_ref().and_then(|d| reg.find(d.as_str()).map(|p| p.index))
-    };
+    let defender_index = alarm.defender_player.as_ref().and_then(|d| defender_signer(d.as_str()));
     if let Some(idx) = defender_index {
         let app2 = app.clone();
         let pid = alarm.defender_player.clone();
@@ -995,11 +998,9 @@ async fn handle_alarm(
     if planned == 0 && alarm.is_raid && cfg.autonomy != Autonomy::Advise && !plan.rows.iter().any(|r| r.reachable) {
         if let Some(ambit) = bring_command_ship(app, client, alarm, &fire_target).await {
             run.acted();
-            crate::mcp::board_feed::push(
-                app,
-                crate::mcp::board_feed::Severity::Notice,
-                "auto_response",
-                format!("{} under attack — Command Ship moved to {ambit} to reach {fire_target}", alarm.label),
+            crate::mcp::feed::report(
+                response_line(format!("{} under attack — Command Ship moved to {ambit} to reach {fire_target}", alarm.label), alarm)
+                    .sev(crate::mcp::feed::Severity::Notice),
             );
             return Ok(true);
         }
@@ -1056,11 +1057,9 @@ async fn handle_alarm(
                 )
             })
             .collect();
-        crate::mcp::board_feed::push(
-            app,
-            crate::mcp::board_feed::Severity::Important,
-            "auto_response",
-            format!(
+        crate::mcp::feed::report(
+            response_line(
+                format!(
                 "{} under attack — PLAN: {} shot(s) at {} ({}), ~{:.1} dmg vs {:.0} HP\n{}",
                 alarm.label,
                 planned,
@@ -1070,6 +1069,9 @@ async fn handle_alarm(
                 plan.tgt_hp,
                 lines.join("\n")
             ),
+                alarm,
+            )
+            .sev(crate::mcp::feed::Severity::Important),
         );
     } else {
         let granted = reserve_shots(planned, cfg.max_shots_per_hour);
@@ -1125,11 +1127,9 @@ async fn handle_alarm(
             run.blocked(format!("{granted} shot(s) at {fire_target} all failed — see the tx ledger"));
             return Err(format!("{granted} shot(s) at {fire_target} ({target_kind}) all failed"));
         }
-        crate::mcp::board_feed::push(
-            app,
-            crate::mcp::board_feed::Severity::Important,
-            "auto_response",
-            format!(
+        crate::mcp::feed::report(
+            response_line(
+                format!(
                 "{} under attack — fired {}/{} shot(s) at {} ({}), ~{:.1} projected dmg vs {:.0} HP{}",
                 alarm.label,
                 fired,
@@ -1144,9 +1144,15 @@ async fn handle_alarm(
                     ""
                 }
             ),
+                alarm,
+            )
+            .sev(crate::mcp::feed::Severity::Important),
         );
     }
 
+    if fired > 0 {
+        crate::mcp::telemetry::decision("auto_response", crate::mcp::telemetry::rule::RESPONSE_SHOOT, crate::mcp::telemetry::Outcome::Fired, alarm.planet_id.as_str(), format!("{fired} shot(s) at {fire_target}"));
+    }
     run.acted();
     mark_incident(&cooldown_key);
     record_incident(Incident {
@@ -1253,12 +1259,17 @@ fn incoming_summary(a: Option<&crate::mcp::tools::intel::AttackEvent>) -> String
 }
 
 fn alert(app: &tauri::AppHandle, alarm: &Alarm, why: &str) {
-    crate::mcp::board_feed::push(
-        app,
-        crate::mcp::board_feed::Severity::Important,
-        "auto_response",
-        format!("{} ({}) under attack — {}", alarm.label, alarm.planet_id, why),
+    let _ = app;
+    crate::mcp::feed::report(
+        response_line(format!("{} ({}) under attack — {}", alarm.label, alarm.planet_id, why), alarm)
+            .sev(crate::mcp::feed::Severity::Important),
     );
+}
+
+/// Response's report on the planet under attack (`Map ›`), naming the ids
+/// its words carry.
+fn response_line(words: String, alarm: &Alarm) -> crate::mcp::feed::FeedLine {
+    crate::mcp::feed::FeedLine::order("Response", crate::mcp::feed::clean(&words)).naming_ids().at(&alarm.planet_id)
 }
 
 fn in_cooldown(key: &str, cooldown_secs: u64) -> bool {
@@ -1400,6 +1411,32 @@ fn should_restore_command_ship(cmd: &str, cmd_online: bool) -> bool {
     !cmd.is_empty() && !cmd_online
 }
 
+/// The index that signs `player`'s own defence (recall, reactivate, the
+/// Command Ship rebuild): a roster player's own index; the primary's index 0
+/// only with Protect my own planet and fleet on (precedent `auto_infuse`).
+/// Off, the primary has none: exactly the loop before Protect. Pure.
+pub fn response_signer(roster_index: Option<u32>, is_primary: bool, protect_own: bool) -> Option<u32> {
+    match roster_index {
+        Some(i) => Some(i),
+        None if is_primary && protect_own => Some(0),
+        None => None,
+    }
+}
+
+/// [`response_signer`] for a live player id.
+fn defender_signer(player: &str) -> Option<u32> {
+    let roster = crate::mcp::virtual_players::REGISTRY
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .players
+        .iter()
+        .find(|v| v.player_id.as_deref() == Some(player))
+        .map(|v| v.index);
+    let is_primary = !player.is_empty()
+        && crate::game_state::GAME_STATE.read().ok().and_then(|g| g.player_id.clone()).as_deref() == Some(player);
+    response_signer(roster, is_primary, crate::mcp::protect::on())
+}
+
 /// Bring `player`'s fleet home if it is off station, restoring their shields.
 ///
 /// Returns `Ok(())` when there is nothing to do as well as when the recall was
@@ -1412,13 +1449,13 @@ async fn recall_fleet(
     app: &tauri::AppHandle,
     client: &CosmosClient,
     player: &str,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     let pl = client.entity("player", player).await?;
     let p = pl.get("Player");
     let home = p.and_then(|x| x.get("planetId")).and_then(|x| x.as_str()).unwrap_or("");
     let fleet = p.and_then(|x| x.get("fleetId")).and_then(|x| x.as_str()).unwrap_or("");
     if home.is_empty() || fleet.is_empty() {
-        return Ok(());
+        return Ok(false);
     }
     let fl = client.entity("fleet", fleet).await?;
     let f = fl.get("Fleet");
@@ -1436,15 +1473,13 @@ async fn recall_fleet(
         )
     };
     if !should_recall(status, at, home, cmd_online) {
-        return Ok(());
+        return Ok(false);
     }
-    let Some(index) = crate::mcp::virtual_players::REGISTRY.read().ok().and_then(|r| {
-        r.players
-            .iter()
-            .find(|v| v.player_id.as_deref() == Some(player))
-            .map(|v| v.index)
-    }) else {
-        return Ok(()); // the primary signs elsewhere; nothing to do here
+    // A roster player signs with its own key; the primary only with Protect
+    // on, at index 0. Off, the primary is left to steer his own fleet.
+    let Some(index) = defender_signer(player) else {
+        note_unsigned(crate::mcp::telemetry::rule::RESPONSE_RECALL, home, player);
+        return Ok(false);
     };
     crate::mcp::tx_retry::sign_with_retry(
         app,
@@ -1459,7 +1494,8 @@ async fn recall_fleet(
         crate::mcp::telemetry::Sev::Notice,
         format!("recalled {player}'s fleet {fleet} from {at} to {home} — shields restored"),
     );
-    Ok(())
+    crate::mcp::telemetry::decision("auto_response", crate::mcp::telemetry::rule::RESPONSE_RECALL, crate::mcp::telemetry::Outcome::Fired, home, format!("fleet {fleet} home"));
+    Ok(true)
 }
 
 /// Switch `player`'s Command Ship back on if it is off, restoring their shields.
@@ -1506,13 +1542,11 @@ async fn restore_command_ship(
     if !crate::mcp::loop_util::parse_bool(attrs.and_then(|x| x.get("isBuilt"))) {
         return Ok(());
     }
-    let Some(index) = crate::mcp::virtual_players::REGISTRY.read().ok().and_then(|r| {
-        r.players
-            .iter()
-            .find(|v| v.player_id.as_deref() == Some(player))
-            .map(|v| v.index)
-    }) else {
-        return Ok(()); // the primary signs elsewhere; nothing to do here
+    // A roster player signs with its own key; the primary only with Protect
+    // on, at index 0. Off, the primary is left to steer his own fleet.
+    let Some(index) = defender_signer(player) else {
+        note_unsigned(crate::mcp::telemetry::rule::RESPONSE_REACTIVATE, cmd, player);
+        return Ok(());
     };
     crate::mcp::tx_retry::sign_with_retry(
         app,
@@ -1527,7 +1561,82 @@ async fn restore_command_ship(
         crate::mcp::telemetry::Sev::Notice,
         format!("reactivated {player}'s Command Ship {cmd} — shields restored"),
     );
+    crate::mcp::telemetry::decision("auto_response", crate::mcp::telemetry::rule::RESPONSE_REACTIVATE, crate::mcp::telemetry::Outcome::Fired, cmd, format!("Command Ship {cmd} on"));
     Ok(())
+}
+
+/// r24 T1:3: run the player's own Response rules after the recall (their
+/// place in Response's steps). A rule fires only when every condition it
+/// was built with holds now; a fact the app cannot read holds nothing.
+/// `Guard the Extractor` = the fleet home, then its Command Ship (or a
+/// Starfighter) guards the planet's Extractor: one Defense set, charged.
+async fn player_rules_after_recall(app: &tauri::AppHandle, alarm: &Alarm, defender: &str, recalled: bool, raider: Option<&str>) {
+    use crate::mcp::doctrine_versions::{Cond, Then};
+    use crate::mcp::telemetry::{decision, rule, Outcome};
+    let rules = crate::mcp::doctrine_versions::player_rules();
+    for r in rules.rules.iter().filter(|r| r.order == "response") {
+        let Then::RecallGuard { guard, ward } = &r.then else { continue };
+        let subject = format!("{} · {}", alarm.planet_id, r.name);
+        // Protect: the primary has a signer only with it on (defender_signer).
+        let fleet_of = |s: &crate::mcp::perception::Snapshot| s.player_row(defender).and_then(|p| p.get("fleetId")).and_then(|v| v.as_str()).map(String::from);
+        let holds = r.when.iter().all(|c| match c {
+            Cond::RaidOpens => alarm.is_raid,
+            Cond::FleetAway => recalled,
+            Cond::RaiderRival => raider.is_some_and(crate::mcp::combat_lists::is_rival),
+            Cond::ExtractorNearRipe { minutes } => crate::mcp::doctrine_versions::extractor_near_ripe(&alarm.planet_id, *minutes) == Some(true),
+            Cond::CommandIn { ambit } => crate::mcp::perception::with_snapshot(|s| {
+                let f = fleet_of(s)?;
+                s.structs.values().find(|x| x.location_id == f && type_named(&x.type_id).as_deref() == Some("Command Ship")).map(|x| x.operating_ambit.eq_ignore_ascii_case(ambit))
+            })
+            .flatten()
+                == Some(true),
+        });
+        if !holds {
+            continue;
+        }
+        if r.who == "you" {
+            decision("auto_response", rule::RESPONSE_PLAYER, Outcome::Held, subject, "waits for you");
+            crate::mcp::feed::report(response_line(format!("{} matched · your fleet was away · {} guards your {} when you act", r.name, guard, ward), alarm).sev(crate::mcp::feed::Severity::Important));
+            continue;
+        }
+        let pair = crate::mcp::perception::with_snapshot(|s| {
+            let f = fleet_of(s)?;
+            let g = s.structs.values().filter(|x| x.location_id == f && type_named(&x.type_id).as_deref() == Some(guard.as_str())).map(|x| x.id.clone()).min()?;
+            let w = s.structs.values().filter(|x| x.location_type == "planet" && x.location_id == alarm.planet_id && type_named(&x.type_id).as_deref() == Some(ward.as_str())).map(|x| x.id.clone()).min()?;
+            Some((g, w))
+        })
+        .flatten();
+        let Some((g, w)) = pair else {
+            decision("auto_response", rule::RESPONSE_PLAYER, Outcome::Held, subject, format!("no {guard} or {ward} read"));
+            continue;
+        };
+        let Some(index) = defender_signer(defender) else {
+            note_unsigned(rule::RESPONSE_PLAYER, &subject, defender);
+            continue;
+        };
+        match crate::mcp::tx_retry::sign_with_retry(app, index, "/structs.structs.MsgStructDefenseSet", json!({ "defenderStructId": g, "protectedStructId": w }), &format!("auto_response:{defender}")).await {
+            Ok(_) => decision("auto_response", rule::RESPONSE_PLAYER, Outcome::Fired, subject, format!("{guard} {g} guards {ward} {w}")),
+            Err(e) => decision("auto_response", rule::RESPONSE_PLAYER, Outcome::Held, subject, e),
+        }
+    }
+}
+
+/// A struct type's name from its id (the game's catalogue).
+fn type_named(type_id: &str) -> Option<String> {
+    let id: u64 = type_id.parse().ok()?;
+    let gs = crate::game_state::GAME_STATE.read().ok()?;
+    gs.struct_types.values().find(|t| t.id == id).map(|t| t.name.clone())
+}
+
+/// r24 D2: a Response act that matched but has nobody to sign it. For the
+/// primary with Protect off that is the setting holding it.
+fn note_unsigned(rule: &'static str, subject: &str, player: &str) {
+    let why = if crate::mcp::virtual_players::is_team_player(player) && !crate::mcp::protect::on() {
+        "Protect my own planet and fleet is off".to_string()
+    } else {
+        format!("no signer for {player}")
+    };
+    crate::mcp::telemetry::decision("auto_response", rule, crate::mcp::telemetry::Outcome::Held, subject, why);
 }
 
 /// Is this fleet a raider we can actually shoot at `planet_id`?
@@ -1828,6 +1937,30 @@ mod tests {
     /// bringing the fleet home cleared `blockStartRaid` in one block with the
     /// raider still parked. But it is only available with an ONLINE command
     /// struct, which is exactly the case a freshly-decapitated player is NOT in.
+    /// Golden (r24 B4): with Protect off, who signs a defence is exactly
+    /// what it was: a roster player its own index, the primary nobody.
+    #[test]
+    fn protect_off_is_the_loop_before_protect() {
+        for (roster, primary) in [(Some(4219), false), (Some(3), false), (None, true), (None, false)] {
+            assert_eq!(response_signer(roster, primary, false), roster, "{roster:?} primary={primary}");
+        }
+        // Every signing site goes through the one switch-aware lookup; none
+        // reads the roster for an index of its own any more.
+        let src = include_str!("auto_response.rs");
+        let body = &src[..src.find("#[cfg(test)]").unwrap()];
+        assert_eq!(body.matches("defender_signer(").count(), 5, "recall, reactivate, triage, the player's own rule (r24 T1:3) + the fn itself");
+        assert!(!body.contains("the primary signs elsewhere"));
+    }
+
+    /// Protect on: the primary's recall, reactivate and Command Ship rebuild
+    /// sign at index 0; a roster player keeps its own key.
+    #[test]
+    fn protect_on_signs_the_primarys_defence_at_index_0() {
+        assert_eq!(response_signer(None, true, true), Some(0));
+        assert_eq!(response_signer(Some(4219), false, true), Some(4219));
+        assert_eq!(response_signer(None, false, true), None, "an unknown player is never signed for");
+    }
+
     #[test]
     fn recall_only_when_away_and_able() {
         const HOME: &str = "2-7324";

@@ -157,11 +157,34 @@ pub fn order_tasks(tasks: &mut [CrewTask], epoch: u64) {
 /// machine that has not yet seen a rate falls into a nonce race on that
 /// task, which is the same thing that happens for any other lag.
 pub fn order_tasks_paid(tasks: &mut [CrewTask], epoch: u64, rates: &std::collections::HashMap<String, f64>) {
+    // r24 G8: the guild's Cluster priority is read AHEAD of pay. Every
+    // machine in sync reads the same frame, so this stays one ordering.
+    let priority = crate::mcp::guild_command::priority_now(epoch);
+    order_tasks_ranked(tasks, epoch, rates, &priority);
+}
+
+/// r24 G8: the order with the guild's priority first — `(player, task,
+/// object?)` keys in the guild's order, members' own mine and refine only —
+/// then the paid order as before (best rate, cheapest, the stable hash).
+/// Ids compare whole. Pure.
+pub fn order_tasks_ranked(
+    tasks: &mut [CrewTask],
+    epoch: u64,
+    rates: &std::collections::HashMap<String, f64>,
+    priority: &[(String, TaskType, Option<String>)],
+) {
     let at = epoch_block(epoch);
     let rate = |t: &CrewTask| rates.get(&t.owner_player).copied().unwrap_or(0.0);
+    let rank = |t: &CrewTask| {
+        priority
+            .iter()
+            .position(|(p, k, o)| *p == t.owner_player && *k == t.task && o.as_deref().map_or(true, |o| o == t.object_id))
+            .unwrap_or(usize::MAX)
+    };
     tasks.sort_by(|a, b| {
-        rate(b)
-            .total_cmp(&rate(a))
+        rank(a)
+            .cmp(&rank(b))
+            .then_with(|| rate(b).total_cmp(&rate(a)))
             .then_with(|| {
                 let da = calculate_difficulty(at.saturating_sub(a.block_start), a.difficulty_target);
                 let db = calculate_difficulty(at.saturating_sub(b.block_start), b.difficulty_target);

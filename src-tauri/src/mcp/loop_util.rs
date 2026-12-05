@@ -867,7 +867,7 @@ mod tests {
         assert_eq!(Context::parse("pow_complete:").player(), None);
         assert_eq!(Context::parse("nocolon").player(), None);
         // Built the typed way, a struct cannot even be offered as the player.
-        assert_eq!(Context::completion(&crate::mcp::types::StructId::parse("5-234309").unwrap()).player(), None);
+        assert_eq!(Context::completion(&crate::mcp::types::StructId::parse("5-234309").unwrap(), crate::mcp::types::TaskType::Mine).player(), None);
     }
 
     /// Chain v0.21.0 moved the ore clocks from the struct to the planet. The

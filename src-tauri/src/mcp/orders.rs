@@ -70,7 +70,8 @@ struct Meta {
     note: String,
     #[serde(default)]
     history: Vec<Revision>,
-    /// The orders in force when `halt` ran; `resume` re-applies them.
+    /// The orders in force when an older version's `halt` ran; `resume`
+    /// re-applies them (halting is Hold all now).
     #[serde(default)]
     halted_from: Option<Orders>,
     /// Mandates live here: they have no other home.
@@ -257,45 +258,9 @@ pub fn apply(proposed: Orders, author: &str) -> Result<(Orders, Vec<String>), Ve
     }
 }
 
-/// The orders with every economy and upkeep loop switched off. Pure.
-pub fn halted(o: &Orders) -> Orders {
-    let mut h = o.clone();
-    h.harvest.enabled = false;
-    h.build.enabled = false;
-    h.infuse.enabled = false;
-    h.sweep.enabled = false;
-    h.replicate.enabled = false;
-    h.crew.enabled = false;
-    h
-}
-
-/// What a halt cannot recall: completions solved and waiting to be signed,
-/// and signs already holding a slot.
-fn unresolved() -> Value {
-    serde_json::json!({
-        "completions_waiting_to_sign": crate::hasher::completions_in_flight().len(),
-        "signing_gate": crate::mcp::tx_gate::snapshot(),
-        "note": "transactions already broadcast cannot be recalled; they settle or fail on the chain",
-    })
-}
-
-/// The kill switch: stop every economy and upkeep loop at once, remembering
-/// what was in force. Combat loops are untouched (rules of engagement).
-pub fn halt(author: &str, reason: &str) -> Result<Value, Vec<String>> {
-    let live = current();
-    if !(live.harvest.enabled || live.build.enabled || live.infuse.enabled || live.sweep.enabled || live.replicate.enabled || live.crew.enabled) {
-        return Ok(serde_json::json!({ "halted": false, "why": "every economy loop is already off", "unresolved": unresolved() }));
-    }
-    let mut stop = halted(&live);
-    stop.note = format!("HALT: {reason}");
-    let (_, changes) = apply(stop, author)?;
-    let mut m = meta();
-    m.halted_from = Some(live);
-    crate::mcp::config_store::save_config(META_FILE, &m);
-    Ok(serde_json::json!({ "halted": true, "switched_off": changes, "unresolved": unresolved() }))
-}
-
-/// Re-apply the orders that were in force before the last halt.
+/// Re-apply the orders that were in force before the last halt. Halting is
+/// now Hold all (`order_book::hold`); this is only for a halt an older
+/// version recorded in `halted_from`.
 pub fn resume(author: &str) -> Result<Value, Vec<String>> {
     let Some(mut before) = meta().halted_from else {
         return Err(vec!["nothing to resume: no halt is recorded".into()]);
@@ -455,19 +420,6 @@ mod tests {
         let mut b = doc();
         b.assignments.insert("1-5".into(), "bait".into());
         assert_eq!(diff(&a, &b), vec!["assignments.1-5: (unset) → \"bait\"".to_string()]);
-    }
-
-    #[test]
-    fn a_halt_switches_off_every_economy_loop_and_nothing_else() {
-        let mut d = doc();
-        d.harvest.enabled = true;
-        d.crew.enabled = true;
-        d.harvest.difficulty_threshold = 9;
-        let h = halted(&d);
-        assert!(!h.harvest.enabled && !h.build.enabled && !h.infuse.enabled && !h.sweep.enabled && !h.replicate.enabled && !h.crew.enabled);
-        assert_eq!(h.harvest.difficulty_threshold, 9, "settings are kept for resume");
-        let changes = diff(&d, &h);
-        assert!(changes.iter().all(|c| c.contains(".enabled:")), "{changes:?}");
     }
 
     #[test]

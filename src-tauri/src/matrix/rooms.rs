@@ -361,6 +361,186 @@ async fn ensure_once(
     Ok((status, v))
 }
 
+// ── r24 6C (S2, G5): a raid's beats as notices in the planet's room ─────────
+//
+// The crowd reacts to a beat, so the room carries the raid's REGISTRY beats
+// (`feed::beat_of`), one notice each: `Raid 2-8812 · block 2,591,376 ·
+// Tollan-3's Battleship destroyed Halcyon's Command Ship`. Public chain words
+// only (no proof, odds or hash rate). Opt-in per planet room: nothing is
+// posted until this install turns a room on, which is also when it joins.
+
+const BEATS_FILE: &str = "planet_room_beats.json";
+
+/// A planet room this install posts beats to: the room, and the Comms
+/// session (`store::key_for`) that speaks there.
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct BeatRoom {
+    pub room_id: String,
+    pub session: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct BeatRooms {
+    /// Planet id (whole) → its room.
+    pub planets: std::collections::BTreeMap<String, BeatRoom>,
+}
+
+static BEAT_ROOMS: std::sync::LazyLock<std::sync::RwLock<BeatRooms>> =
+    std::sync::LazyLock::new(|| std::sync::RwLock::new(crate::mcp::config_store::load_config(BEATS_FILE)));
+
+/// The room a planet's beats go to, when this install turned it on.
+pub fn beats_on(planet: &str) -> Option<BeatRoom> {
+    BEAT_ROOMS.read().ok().and_then(|b| b.planets.get(planet.trim()).cloned())
+}
+
+/// Any planet room on at all: the GRASS hook's one cheap check.
+pub fn beats_any() -> bool {
+    BEAT_ROOMS.read().map(|b| !b.planets.is_empty()).unwrap_or(false)
+}
+
+/// Pure: the notice a beat posts. The planet is whole and the block grouped.
+pub fn beat_body(planet: &str, block: u64, words: &str) -> String {
+    format!("Raid {planet} · block {} · {words}", crate::mcp::ticket::fmt_block(block))
+}
+
+/// Pure: a notice's beat, read back: `(block, words)`. Only a notice about
+/// exactly this planet: `Raid 2-881 · …` is never 2-8812's (a whole id ends
+/// at its ` · `), and anything that is not this grammar is not a beat.
+pub fn parse_beat(planet: &str, body: &str) -> Option<(u64, String)> {
+    let head = format!("Raid {} · block ", planet.trim());
+    let rest = body.strip_prefix(&head)?;
+    let (num, words) = rest.split_once(" · ")?;
+    if num.is_empty() || !num.chars().all(|c| c.is_ascii_digit() || c == ',') {
+        return None;
+    }
+    let block: u64 = num.replace(',', "").parse().ok()?;
+    let words = words.trim();
+    if block == 0 || words.is_empty() {
+        return None;
+    }
+    Some((block, words.to_string()))
+}
+
+/// What GRASS repeats (a frame can arrive twice) is posted once.
+static POSTED: std::sync::LazyLock<std::sync::Mutex<std::collections::VecDeque<String>>> =
+    std::sync::LazyLock::new(|| std::sync::Mutex::new(std::collections::VecDeque::new()));
+
+/// Pure: whether this beat is new to `seen` (and remember it, newest 200).
+pub fn first_post(seen: &mut std::collections::VecDeque<String>, key: &str) -> bool {
+    if seen.iter().any(|k| k == key) {
+        return false;
+    }
+    seen.push_back(key.to_string());
+    while seen.len() > 200 {
+        seen.pop_front();
+    }
+    true
+}
+
+/// Post one beat to the planet's room, when that room is on. Off the GRASS
+/// thread; a failed post is dropped (the beat is still in the feed and the
+/// battle log).
+pub fn post_beat(planet: &str, block: u64, words: &str) {
+    let Some(room) = beats_on(planet) else { return };
+    let body = beat_body(planet, block, words);
+    let fresh = POSTED.lock().map(|mut s| first_post(&mut s, &body)).unwrap_or(false);
+    if !fresh {
+        return;
+    }
+    tauri::async_runtime::spawn(async move {
+        let Ok(session) = super::session_for(&room.session) else { return };
+        if let Err(e) = super::client::send(&session, &room.room_id, &body, "m.notice").await {
+            eprintln!("[Comms] beat to {}: {e}", room.room_id);
+        }
+    });
+}
+
+fn save_beat_rooms(next: &BeatRooms) -> Result<(), String> {
+    crate::mcp::config_store::try_save_config(BEATS_FILE, next)?;
+    if let Ok(mut b) = BEAT_ROOMS.write() {
+        *b = next.clone();
+    }
+    Ok(())
+}
+
+/// Turn a planet room's beats on (join the room, asking the owner guild to
+/// make it first when it does not exist) or off. Answers `{planet, beats_on}`.
+#[tauri::command]
+pub async fn mcp_raid_room_beats_set(app: tauri::AppHandle, planet_id: String, on: bool) -> Result<Value, String> {
+    let planet = planet_id.trim().to_string();
+    if kind_word(&planet) != Some("planet") {
+        return Err(format!("{planet} is not a planet"));
+    }
+    let mut next = BEAT_ROOMS.read().map(|b| b.clone()).unwrap_or_default();
+    if !on {
+        next.planets.remove(&planet);
+        save_beat_rooms(&next)?;
+        return Ok(json!({ "planet": planet, "beats_on": false }));
+    }
+    let guild = super::own_guild_id().ok_or("Comms is not connected — open Comms to sign in")?;
+    let key = super::store::key_for(&guild, None);
+    let session = super::session_for(&key)?;
+    let host = owner_guild_or_why(&planet).await?;
+    let alias = alias_on(&planet, &host.server).ok_or_else(|| format!("{planet} does not get a room"))?;
+    let room_id = match super::client::room_id_for_alias(&session, &alias).await? {
+        Some(id) => {
+            super::client::join_via(&session, &id, &host.server).await?;
+            id
+        }
+        None => {
+            let made = ensure(&app, &key, &planet, &host).await?;
+            super::client::join_via(&session, &made.room_id, &made.server).await?;
+            made.room_id
+        }
+    };
+    next.planets.insert(planet.clone(), BeatRoom { room_id, session: key });
+    save_beat_rooms(&next)?;
+    Ok(json!({ "planet": planet, "beats_on": true }))
+}
+
+#[cfg(test)]
+mod beat_tests {
+    use super::*;
+
+    #[test]
+    fn a_beat_notice_reads_back_whole() {
+        let body = beat_body("2-8812", 2_591_376, "Tollan-3's Battleship destroyed Halcyon's Command Ship");
+        assert_eq!(body, "Raid 2-8812 · block 2,591,376 · Tollan-3's Battleship destroyed Halcyon's Command Ship");
+        assert_eq!(parse_beat("2-8812", &body), Some((2_591_376, "Tollan-3's Battleship destroyed Halcyon's Command Ship".into())));
+    }
+
+    #[test]
+    fn another_planets_beat_is_not_this_ones() {
+        // The prefix trap: 2-881 is a prefix of 2-8812, and 2-8812 of 2-88120.
+        let body = beat_body("2-8812", 2_591_376, "landed");
+        assert_eq!(parse_beat("2-881", &body), None);
+        assert_eq!(parse_beat("2-88120", &body), None);
+        assert_eq!(parse_beat("2-8812", "Raid 2-8812 · block soon · landed"), None);
+        assert_eq!(parse_beat("2-8812", "Raid 2-8812 · block 2,591,376 · "), None);
+        assert_eq!(parse_beat("2-8812", "cmd ship at 2. who has charge"), None);
+    }
+
+    #[test]
+    fn a_repeated_frame_posts_once() {
+        let mut seen = std::collections::VecDeque::new();
+        assert!(first_post(&mut seen, "a"));
+        assert!(!first_post(&mut seen, "a"));
+        for i in 0..250 {
+            first_post(&mut seen, &i.to_string());
+        }
+        assert!(seen.len() <= 200);
+        assert!(first_post(&mut seen, "a"), "an old beat forgotten past the window posts again");
+    }
+
+    #[test]
+    fn rooms_start_off() {
+        let fresh: BeatRooms = serde_json::from_str("{}").unwrap();
+        assert!(fresh.planets.is_empty());
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

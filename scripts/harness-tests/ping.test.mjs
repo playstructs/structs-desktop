@@ -107,7 +107,7 @@ function key(w, node, k, extra) { node.dispatchEvent(new w.KeyboardEvent('keydow
   const order = [...t.querySelectorAll('.pg-postin, [data-plan]')];
   check('…Post in sits directly above the plan', order.length === 2 && order[0].classList.contains('pg-postin'));
   const plan = t.querySelector('[data-plan]');
-  check('plan: Post Need power · ‹4-7› · to Orbital Hydro · 42 members ↵', /^Post Need power · .*4-7 · to Orbital Hydro · 42 members ↵$/.test(words(plan)) && plan.classList.contains('pri'), words(plan));
+  check('plan: Post Need power · ‹4-7› · to Orbital Hydro · 42 members ↵', /^Post Need power · .*4-7 · to Orbital Hydro · 42 members Enter$/.test(words(plan)) && plan.classList.contains('pri'), words(plan));
   check('…Enter applies (↵, signs nothing)', plan.getAttribute('data-key') === 'enter');
   note.value = 'use Dockside';
   note.dispatchEvent(new w.Event('input', { bubbles: true }));
@@ -178,11 +178,12 @@ function key(w, node, k, extra) { node.dispatchEvent(new w.KeyboardEvent('keydow
   check('…under the command strip', !!band && band.previousElementSibling && band.previousElementSibling.id === 'cmd-strip');
   const btns = band ? [...band.querySelectorAll('button')].map(words) : [];
   check('…Act as Brask-14 here · Keep Vesk (the second names who it is now)', btns.join('|') === 'Act as Brask-14 here|Keep Vesk', btns.join('|'));
-  check('…nothing switched by itself', /^Vesk/.test(words(d.getElementById('cmd-as'))));
+  // r24 S2: ACTING AS left the strip (SCOPE ▾ is there, and never signs); the band stays for Comms identity.
+  check('…nothing switched by itself (the strip shows SCOPE ▾, no ACTING AS)', !d.getElementById('cmd-as') && !!d.getElementById('cmd-scope') && !(w.StructsPing.actingAs));
   check('…and focus was not moved to it', d.activeElement !== band);
   band.querySelector('button[data-act="switch"]').dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
   await tick(20);
-  check('Act as Brask-14 here: the strip acts as Brask-14, the band clears', /^Brask-14 · 1-4127/.test(words(d.getElementById('cmd-as'))) && !d.querySelector('.pg-band'), words(d.getElementById('cmd-as')));
+  check('Act as Brask-14 here: Command\'s Comms identity is Brask-14, the band clears, the strip keeps SCOPE ▾', !!w.StructsPing.actingAs && w.StructsPing.actingAs.id === '1-4127' && !d.querySelector('.pg-band') && !!d.getElementById('cmd-scope'), JSON.stringify(w.StructsPing.actingAs));
   check('…and Comms is offered the same in return', H.acting.some((a) => a.from === 'command' && a.player_id === '1-4127'), JSON.stringify(H.acting));
   // A ping posted now speaks as Brask-14.
   const pane3 = await openDossier(w, 'substation', '4-7');
@@ -193,6 +194,30 @@ function key(w, node, k, extra) { node.dispatchEvent(new w.KeyboardEvent('keydow
     t4.querySelector('[data-plan]').dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
     await until(() => H.posts.length === 2);
     check('…and posts as Brask-14 (guild_id #1-4127: that player on the primary\'s guild)', (H.posts[1] || {}).guild_id === '#1-4127', JSON.stringify(H.posts[1]));
+  }
+
+  // ── r24 6E: one Ping, two rooms (Post in + Direct ▸) ──
+  console.log('— Command: one Ping posts to two rooms (Direct ▸ beside Post in)');
+  const pane5 = await openDossier(w, 'substation', '4-7');
+  pressMenuVerb(w, pane5, 'ping');
+  const t6 = await until(() => { const s = ticketIn(pane5); return s && /Orbital Hydro/.test(words(s.querySelector('[data-plan]'))) ? s : (s && s.querySelector('.pg-kind-menu [data-kind="need_power"]') && !/Need power/.test(words(s.querySelector('.pg-kind'))) ? (s.querySelector('.pg-kind-menu [data-kind="need_power"]').dispatchEvent(new w.MouseEvent('click', { bubbles: true })), null) : null); });
+  check('the Ping Ticket opens on Orbital Hydro', !!t6);
+  if (t6) {
+    t6.querySelector('.pg-room').dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+    t6.querySelector('.pg-postin [data-direct]').dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+    const dIn = await until(() => t6.querySelector('input.pg-direct'));
+    dIn.value = '1-3371';
+    key(w, dIn, 'Enter');
+    const also = await until(() => t6.querySelector('.pg-also'));
+    check('Direct ▸ adds a second room beside Post in (+ Direct · 1-3371 ×), Post in stays Orbital Hydro',
+      !!also && /^\+ Direct · 1-3371/.test(words(also)) && /^Orbital Hydro/.test(words(t6.querySelector('.pg-room'))), also && words(also));
+    const n0 = H.posts.length;
+    t6.querySelector('[data-plan]').dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+    await until(() => H.posts.length === n0 + 1);
+    const p6 = H.posts[n0] || {};
+    check('…one act posts to both: room = the guild room, rooms = [1-3371]', p6.room === '!orbital-hydro:h' && JSON.stringify(p6.rooms) === '["1-3371"]', JSON.stringify(p6));
+    const r6 = await until(() => pane5.querySelector('p.res[data-result="ping"]'));
+    check('…✓ Posted to Orbital Hydro and Direct · 1-3371 · Need power', !!r6 && /Posted to Orbital Hydro and Direct · 1-3371 · Need power/.test(words(r6)), r6 && words(r6));
   }
   w.close();
 }
@@ -264,7 +289,7 @@ function pingMsg(id, over) {
   const refsWords = [...tk.querySelectorAll('.pg-refs [role=listitem]')].map((r) => words(r.querySelector('.t')));
   check('Status fills Refs by rule: the guild\'s substation, then the guild', refsWords.length === 2 && /4-4$/.test(refsWords[0]) && /0-5$/.test(refsWords[1]), refsWords.join(' | '));
   check('…each ref has its × named "Remove ‹ref›"', [...tk.querySelectorAll('.pg-refs [role=listitem] .lb')].every((b) => /^Remove .+ \d+-\d+$/.test(b.getAttribute('aria-label') || '')));
-  check('…plan: Post Status · 2 refs · to SN.Corporation · 12 members ↵', /^Post Status · 2 refs · to SN\.Corporation · 12 members ↵$/.test(words(tk.querySelector('[data-plan]'))), words(tk.querySelector('[data-plan]')));
+  check('…plan: Post Status · 2 refs · to SN.Corporation · 12 members ↵', /^Post Status · 2 refs · to SN\.Corporation · 12 members Enter$/.test(words(tk.querySelector('[data-plan]'))), words(tk.querySelector('[data-plan]')));
   const tnote = tk.querySelector('input.pg-note');
   check('…focus moves to the Note', sr.activeElement === tnote);
   tnote.value = 'next shift: feed 4-4 first';

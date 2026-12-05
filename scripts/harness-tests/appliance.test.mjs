@@ -78,8 +78,8 @@ check('`Limit · power · North Ring · share 1.5 of 1.8 kW`, North Ring a Dossi
   words(lim.querySelector('[data-limit-words]')) === 'Limit · power · North Ring · share 1.5 of 1.8 kW' && lim.querySelector('a.ref') && words(lim.querySelector('[data-says]')) === 'Limited by power: North Ring, share 1.5 of 1.8 kilowatts'
     && lim.querySelector('[data-limit-words]').getAttribute('aria-hidden') === 'true' && q('[data-apl-meter]').getAttribute('aria-describedby') === lim.id);
 const plan = q('[data-apl="plan"]');
-check('the plan slot: filled (.btn.pri.lg.wrap), phrases in one .segs, keycap ⌘↵, named by its phrases',
-  plan.classList.contains('pri') && plan.classList.contains('lg') && plan.classList.contains('wrap') && plan.querySelectorAll('.segs > .pl').length === 2 && words(plan.querySelector('.kbd')) === '⌘↵'
+check('the plan slot: filled (.btn.pri.lg.wrap), phrases in one .segs, keycaps Cmd Enter (r24 K3: words), named by its phrases',
+  plan.classList.contains('pri') && plan.classList.contains('lg') && plan.classList.contains('wrap') && plan.querySelectorAll('.segs > .pl').length === 2 && words(plan.querySelector('.v-keys')) === 'Cmd Enter'
     && plan.getAttribute('aria-label') === 'Feed North Ring +90.6 kW, 8 kW Dockside' && plan.querySelector('.segs > .pl:last-child .kbd'));
 keyOn(plan, 'Enter');
 keyOn(plan, 'Enter', { metaKey: true });

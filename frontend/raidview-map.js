@@ -851,9 +851,14 @@
     return [L, R];
   }
 
+  /* The raid's end (r24 6A, P1:1 = S2:4's grammar): the band, the head, then the
+   * payoff as three beats in CANON's order (ore taken · the contest while one runs ·
+   * the one Next line), Broke · by our fire, and his own act in its own group. Ore
+   * is ore: never priced in α (CANON r6). Focus lands once on `After action ›`. */
   function endBand(sn, seat, box) {
     var e = mem.ended, st = e.status;
     var won = st === 'raidSuccessful';
+    var P = window.Payoff, W = P && P.words;
     var bandWord = { raidSuccessful: 'Raid landed', attackerDefeated: 'Attacker defeated', attackerRetreated: 'Attacker left', demilitarized: 'Raid voided' }[st];
     var outcome = { raidSuccessful: 'landed', attackerDefeated: 'attacker defeated', attackerRetreated: 'attacker left', demilitarized: 'voided' }[st];
     box.classList.add('end');
@@ -861,34 +866,105 @@
       var winner = won ? nameOf(mem.raider) : (st === 'attackerDefeated' ? nameOf(mem.owner) : '');
       bandWord = winner ? winner + ' wins' : bandWord;
     }
-    box.appendChild(el('p', 'band sui-text-display', bandWord));
-    var head = seat === 'spectator' && won ? 'Raid ' + mem.planet + SEP + nameOf(mem.raider) + ' landed' : 'Raid ' + mem.planet + SEP + outcome;
-    box.appendChild(line('hd sui-text-paragraph', [head]));
-    var ore = won ? mem.lastOre : 0;
-    var take = [];
-    if (ore != null) take.push(commas(ore) + ' ore taken');
-    // Realized Net, sides only: ore taken at board prices less what was lost,
-    // priced; the defender keeps what was at risk on arrival.
+    var bandP = el('p', 'band sui-text-display', bandWord);
+    bandP.setAttribute('role', 'status');
+    box.appendChild(bandP);
     var lost = lostOf(sn, seat);
-    var p = orePrice();
-    if (seat === 'commander' && won && ore != null && p != null && lost.priced != null) {
-      var net = ore * p - lost.priced;
-      take.push(frag(['Net ' + (net >= 0 ? '+' : '−') + commas(Math.abs(net)) + ' ', el('span', 'lc', 'α')]));
+    var head = seat === 'spectator' && won ? 'Raid ' + mem.planet + SEP + nameOf(mem.raider) + ' landed' : 'Raid ' + mem.planet + SEP + outcome;
+    var hd = [head];
+    if (seat === 'commander') {
+      if (sn.height != null) hd.push('block ' + commas(sn.height));
+      if (mem.raider) hd.push(nameOf(mem.raider));
+      if (mem.fleet) hd.push('fleet ' + mem.fleet + (won ? ' home' : ''));
+      hd.push(lost.words);
     }
-    if (seat === 'defender' && !won && mem.firstOdds && mem.firstOdds.atRisk != null) {
-      take.push(frag(['Net +' + commas(mem.firstOdds.atRisk) + ' ', el('span', 'lc', 'α'), ' kept']));
+    box.appendChild(line('hd sui-text-paragraph', hd));
+    var ore = won ? mem.lastOre : 0;
+    var emptied = won && sn.stored_ore != null && Number(sn.stored_ore) === 0;
+    var beats = el('ul', 'p1-beats');
+    beats.setAttribute('aria-label', 'What the landing won');
+    if (ore != null && (won || seat !== 'commander')) {
+      // Payoff's words when it has loaded; the same words until then.
+      var taken = W ? W.oreTaken(ore, emptied, 'his') : commas(ore) + ' ore taken' + (emptied ? SEP + 'his store emptied' : '');
+      var li = el('li', 'odds sui-text-display', taken);
+      if (won && ore && seat !== 'defender') li.appendChild(el('span', 'hint', SEP + nameOf(mem.owner) + ' −' + commas(ore)));
+      beats.appendChild(li);
     }
-    if (take.length) box.appendChild(line('odds sui-text-display', take));
-    // The kill is a headline (DESIGN §8c r22).
+    if (beats.firstChild) box.appendChild(beats);
+    // The kill is a headline (DESIGN §8c r22): Broke · by our fire, with what it means.
     var structs = (e.structs || []).concat(sn.structs || []);
     var killed = structs.filter(function (s) { return s.is_command && s.destroyed && !mem.startDead[s.id]; })[0];
-    if (killed) box.appendChild(line('odds sui-text-display', [frag([sref(killed, sn), ' destroyed'])]));
-    if (seat !== 'spectator') {
-      var s2 = [];
-      if (seat === 'commander' && mem.firstNet != null) s2.push('forecast ~' + commas(mem.firstNet) + ' α');
-      s2.push(lost.words);
-      box.appendChild(line('s2 sui-text-paragraph', s2));
+    if (killed) {
+      var broke = el('div', 'p1-broke');
+      broke.setAttribute('role', 'group');
+      broke.setAttribute('aria-label', seat === 'defender' ? 'Broke, by their fire' : 'Broke, by our fire');
+      broke.appendChild(line('odds sui-text-display', [frag([sref(killed, sn), ' destroyed']), seat === 'commander' && won ? 'he can\'t shut the window' : null, seat === 'commander' ? lost.words : null]));
+      box.appendChild(broke);
+    } else if (seat === 'defender') {
+      box.appendChild(line('s2 sui-text-paragraph', [lost.words]));
     }
+    if (seat !== 'commander' || !won) return;
+    // The one Next line (S2:4): the raider's queue and its pace, read once; and his
+    // own act during the raid in its own group, never under our fire.
+    var next = box.appendChild(el('p', 's2 sui-text-paragraph p1-next'));
+    var own = box.appendChild(el('div', 'p1-own'));
+    own.setAttribute('role', 'group');
+    own.setAttribute('aria-label', 'His own act');
+    var doors = box.appendChild(el('p', 'p1-doors'));
+    var aa = doors.appendChild(el('a', 'door', 'After action '));
+    aa.href = 'javascript:void(0)';
+    aa.appendChild(el('span', 'opn v-dir', '›')).setAttribute('aria-hidden', 'true');
+    aa.setAttribute('data-after', mem.planet || '');
+    aa.addEventListener('click', function (ev) { ev.preventDefault(); withPayoff(function (PO) { PO.open(mem.planet); }); });
+    endReads(next, own);
+    // Focus lands once on After action ›, after the band's polite status (CANON r7).
+    if (!mem.afterFocused) {
+      mem.afterFocused = true;
+      setTimeout(function () { try { aa.focus({ preventScroll: true }); } catch (x) { try { aa.focus(); } catch (y) { /* gone */ } } }, 0);
+    }
+  }
+  /* payoff.js (the words and the reads) loads on demand, only in the raid window
+   * itself: a framed card (embed=1) never draws an end band, so it never loads it. */
+  var payoffLoading = null;
+  function withPayoff(cb) {
+    if (window.Payoff) { cb(window.Payoff); return; }
+    if (doc.documentElement.hasAttribute('data-embed')) return;
+    if (!payoffLoading) {
+      payoffLoading = [];
+      var sc = doc.createElement('script');
+      sc.src = 'payoff.js';
+      sc.onload = function () { var q = payoffLoading; payoffLoading = null; q.forEach(function (f) { if (window.Payoff) f(window.Payoff); }); };
+      doc.head.appendChild(sc);
+    }
+    payoffLoading.push(cb);
+  }
+  /* The raider's queue and the planet's erasures, read once per raid end (Payoff.landing). */
+  function endReads(next, own) {
+    var fill = function (P) {
+      var r = mem.endRead, W = P.words;
+      if (!r) return;
+      next.textContent = '';
+      var q = r.queue != null ? W.queue(r.queue, r.refineries) : null;
+      if (q) {
+        next.appendChild(doc.createTextNode('Next' + SEP + q + SEP));
+        var d = next.appendChild(el('a', 'door', 'Refining pace '));
+        d.href = 'javascript:void(0)';
+        d.appendChild(el('span', 'opn v-dir', '›')).setAttribute('aria-hidden', 'true');
+        d.addEventListener('click', function (ev) { ev.preventDefault(); P.goCommand('power', 'harvest'); });
+        if (r.queue) next.appendChild(el('span', 'pill warn', 'raidable: ' + nameOf(mem.raider) + ' now holds ' + commas(r.queue) + ' ore'));
+      }
+      own.textContent = '';
+      (r.own || []).forEach(function (x) {
+        var w = W.ownAct(x, r.block_ms);
+        if (w) own.appendChild(line('s2 sui-text-paragraph', ['His own act', w]));
+      });
+    };
+    withPayoff(function (P) {
+      if (mem.endRead) { fill(P); return; }
+      if (mem.endReading || !mem.planet) return;
+      mem.endReading = true;
+      P.landing(mem.planet, mem.raider).then(function (r) { mem.endRead = r; fill(P); });
+    });
   }
   function lostOf(sn, seat) {
     var mineSide = seat === 'commander' ? 'attacker' : 'defender';

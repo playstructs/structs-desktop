@@ -616,11 +616,11 @@ pub fn maybe_complete_virtual(app_handle: &AppHandle, snap: &TaskStateSnapshot) 
         // nothing queryable. A 15-day, ~600k-solve futile-mining incident went
         // undetected precisely because of that blind spot. Now every completion
         // is ledgered like any other tx (sequence-mismatch retry only).
-        // `pow_complete:<struct>` — or, for a raid, the fleet id, which the
-        // free-form parse keeps verbatim (it names no player either way).
+        // `pow_complete:<struct>:<kind>` — or, for a raid, the fleet id, which
+        // the free-form parse keeps verbatim (it names no player either way).
         let context = match struct_id.as_ref() {
-            Some(sid) => crate::mcp::types::Context::completion(sid),
-            None => crate::mcp::types::Context::parse(&format!("pow_complete:{object_id}")),
+            Some(sid) => crate::mcp::types::Context::completion(sid, task_kind),
+            None => crate::mcp::types::Context::parse(&format!("pow_complete:{object_id}:{}", task_kind.as_str().to_ascii_lowercase())),
         };
         // A completion is a charged action like any other: hold the owner's
         // charge window for it, and do not queue into a block in which a
@@ -854,7 +854,6 @@ pub fn ensure_gpu_init() -> bool {
     GPU_AVAILABLE.load(std::sync::atomic::Ordering::SeqCst)
 }
 
-#[tauri::command]
 /// Core hash start logic, usable from both Tauri commands and MCP tools
 pub fn start_hash_task_core(
     params: TaskParams,

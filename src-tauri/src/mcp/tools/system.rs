@@ -13,7 +13,7 @@ use serde_json::json;
 
 use crate::hasher::types::now_millis;
 use crate::mcp::telemetry::{self, EventFilter, Sev};
-use crate::mcp::{board_feed, loop_util, watchdog};
+use crate::mcp::{loop_util, watchdog};
 
 #[derive(Debug, Deserialize)]
 pub struct SystemParams {
@@ -50,7 +50,9 @@ pub async fn execute(params: SystemParams) -> Vec<Content> {
     match params.command.as_str() {
         // One-page health: the first thing an agent should look at.
         "status" => {
-            let health = watchdog::health_snapshot();
+            // The one verdict (`status`: ok · degraded · stopped, and
+            // `verdict` with its parts) on top of the watchdog's detail.
+            let health = crate::mcp::status::health_json();
             let loops = tokio::task::spawn_blocking(move || telemetry::loop_health(window_ms))
                 .await
                 .unwrap_or_else(|e| Err(e.to_string()));
@@ -202,13 +204,17 @@ pub async fn execute(params: SystemParams) -> Vec<Content> {
             }))
         }
 
-        // The Team Ops board feed, until now only visible in the board window.
+        // The one feed (mcp/feed.rs): every line with its actor, subject and
+        // door, newest first, as History and Now read it.
         "feed" => {
-            let entries = board_feed::recent(limit);
-            if entries.is_empty() {
-                vec![Content::text("Board feed is empty.")]
+            let since = params.since_ms;
+            let v = tokio::task::spawn_blocking(move || crate::mcp::feed::mcp_feed_lines(since, None, None, None, Some(limit), None))
+                .await
+                .unwrap_or_else(|e| json!({ "lines": [], "error": e.to_string() }));
+            if v["lines"].as_array().is_none_or(|l| l.is_empty()) {
+                vec![Content::text("The feed has no lines yet.")]
             } else {
-                text(json!(entries))
+                text(v)
             }
         }
 

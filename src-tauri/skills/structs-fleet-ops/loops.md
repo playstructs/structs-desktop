@@ -27,8 +27,10 @@ immediately (when enabled).
 Builds out each player's free slots one charge-paced build per scan with the
 profile's loadout (by default shields, then fleet defenders, then Ore Bunkers,
 power-gated) and completes each build once its proof difficulty is at or below
-`complete_difficulty` (default 4). It also rebuilds a lost Command Ship. Idles
-when every slot is full.
+`complete_difficulty` (default 4). A lost Command Ship is rebuilt by the
+**Rebuild losses** Order on the same walk, under its own switch (policy
+`auto_rebuild_losses`): holding Build never stops a rebuild; holding Rebuild
+losses does. Idles when every slot is full.
 
 ## autodefend
 
@@ -45,11 +47,15 @@ See `structs-raid-ops` (reference.md).
 
 ## infuse
 
-`structs_players {command:"infuse", args:{keep_grams, enabled, interval_secs, now}}`
+`structs_players {command:"infuse", args:{keep_grams, target_builds, enabled, interval_secs, now}}`
 
-Keeps `keep_grams` of the primary's Alpha in reserve and infuses the rest,
-signed as the primary. `now:true` runs once; `enabled:true` repeats on the
-interval. Verify with `structs_players {command:"capacity"}`.
+One Order, one reserve. Keeps `keep_grams` of the primary's Alpha in reserve
+and, with `target_builds` 0, infuses the rest, signed as the primary. With
+`target_builds` N (the room rule, which was once its own "Keep me powered"
+switch) it infuses only what holds N builds of power room above the reserve.
+`now:true` runs once (under the room rule, one scan of the enabled Order);
+`enabled:true` repeats on the interval. Verify with
+`structs_players {command:"capacity"}`.
 
 ## sweep (standing orders)
 
@@ -70,10 +76,10 @@ entry substation must still offer `min_share_mw` per connection), hashing room
 (CPU load and hasher backlog) and `ceiling` (0 = unlimited). New players take
 profiles by quota over each profile's replication weight.
 
-## crew (standing orders)
+## crew (standing orders): the Cluster
 
-The `crew` block runs delegated hashing (other players' machines finishing our
-proofs, or ours finishing theirs). See `structs-proof-of-work`.
+The `crew` block runs the Cluster: delegated hashing (other players' machines
+finishing our proofs, or ours finishing theirs). See `structs-proof-of-work`.
 
 ## Mandates
 

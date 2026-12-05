@@ -18,7 +18,6 @@ use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex};
 
 use crate::hasher::types::now_millis;
-use crate::mcp::board_feed;
 use crate::mcp::config_store;
 
 // ── Severity ──
@@ -91,6 +90,11 @@ pub struct PowSolveRow {
     pub iterations: Option<u64>,
     pub hashrate: Option<f64>,
     pub struct_type: Option<String>,
+    /// The planet the proof's work sits on, and whose it is, read from the
+    /// snapshot when the proof landed (`None` = the snapshot did not know).
+    /// The heartbeat bins proofs by scope with these.
+    pub planet_id: Option<String>,
+    pub owner_id: Option<String>,
 }
 
 enum Msg {
@@ -113,6 +117,9 @@ enum Msg {
     TxBuild(TxBuildRow),
     Grass(GrassRow),
     Ui(UiRow),
+    /// r24 D2: one rule's decision; `keep` writes the row (counts always go
+    /// to the rollup with it).
+    Decision(DecisionRow),
 }
 
 /// A transaction at BUILD time — logged before the signer sees it.
@@ -131,6 +138,9 @@ pub struct GrassRow {
     pub category: String,
     pub subject: Option<String>,
     pub detail: Option<String>,
+    /// Whose frame it is ([`grass_owner`]), indexed with the category and
+    /// time so a scoped chart never scans the whole galaxy's record.
+    pub owner_id: Option<String>,
 }
 
 #[derive(serde::Deserialize)]
@@ -169,6 +179,9 @@ const UI_MAX_ROWS: u64 = 500_000;
 /// PoW solves are the highest-volume stream (670k rows / 46 MB observed before
 /// the futile-mining fix); time retention alone let it dominate the DB.
 const POW_MAX_ROWS: u64 = 500_000;
+/// r24 D2: decisions are deduplicated per rule and subject (one row per ten
+/// minutes while nothing changes), so this is a safety net only.
+const DECISIONS_MAX_ROWS: u64 = 500_000;
 
 static WRITER: LazyLock<Option<SyncSender<Msg>>> = LazyLock::new(init_writer);
 /// Messages dropped because the queue was full (or the writer died) —
@@ -271,7 +284,9 @@ CREATE TABLE IF NOT EXISTS pow_solves (
   duration_ms       REAL NOT NULL,
   iterations        INTEGER,
   hashrate          REAL,
-  struct_type       TEXT
+  struct_type       TEXT,
+  planet_id         TEXT,
+  owner_id          TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_pow_ts ON pow_solves(ts_ms);
 
@@ -299,7 +314,8 @@ CREATE TABLE IF NOT EXISTS grass_events (
   ts_ms     REAL NOT NULL,
   category  TEXT NOT NULL,
   subject   TEXT,
-  detail    TEXT
+  detail    TEXT,
+  owner_id  TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_grass_ts  ON grass_events(ts_ms);
 CREATE INDEX IF NOT EXISTS idx_grass_cat ON grass_events(category, ts_ms);
@@ -307,6 +323,21 @@ CREATE INDEX IF NOT EXISTS idx_grass_cat ON grass_events(category, ts_ms);
 -- UI interactions: which control, in which window, on which page. Labels and
 -- identities only — never field VALUES, so this can never capture what someone
 -- typed (addresses, amounts, names).
+-- r24 D2: what each doctrine rule decided (Fired · Held · Overruled), with
+-- the rule id the Doctrine room counts by. Seven days, like every stream;
+-- the counts also go to the daily rollup (owner 'doctrine') for longer windows.
+CREATE TABLE IF NOT EXISTS decisions (
+  id        INTEGER PRIMARY KEY,
+  ts_ms     REAL NOT NULL,
+  loop_name TEXT NOT NULL,
+  rule      TEXT NOT NULL,
+  outcome   TEXT NOT NULL,
+  subject   TEXT,
+  words     TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_decisions_ts ON decisions(ts_ms);
+CREATE INDEX IF NOT EXISTS idx_decisions_rule ON decisions(rule, ts_ms);
+
 CREATE TABLE IF NOT EXISTS ui_events (
   id       INTEGER PRIMARY KEY,
   ts_ms    REAL NOT NULL,
@@ -325,12 +356,59 @@ fn open_writer_conn(path: &std::path::Path) -> Result<Connection, rusqlite::Erro
     conn.pragma_update(None, "synchronous", "NORMAL")?;
     conn.pragma_update(None, "busy_timeout", 2000)?;
     conn.execute_batch(SCHEMA)?;
-    // Schema version for future migrations (0 = fresh; 1 = current layout).
-    let ver: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
-    if ver < 1 {
-        conn.pragma_update(None, "user_version", 1)?;
-    }
+    migrate(&conn)?;
+    crate::mcp::rollup::ensure_schema(&conn)?;
     Ok(conn)
+}
+
+/// Schema version (0 = fresh; 1 = the first layout; 2 = owner columns).
+const SCHEMA_VERSION: i64 = 2;
+
+/// Bring an older `state.db` up to [`SCHEMA_VERSION`]. Additive only: a
+/// column is added when it is missing (a fresh file already has it from
+/// [`SCHEMA`]), and the indexes that need it are created after.
+///
+/// Rows written before version 2 carry no `owner_id`; they are not rewritten
+/// here (a million-row UPDATE on the writer thread would back up every
+/// producer). [`backfill_grass_owners`] fills them in small slices off this
+/// thread, and they age out of the seven-day record anyway.
+pub(crate) fn migrate(conn: &Connection) -> Result<(), rusqlite::Error> {
+    let has = |table: &str, col: &str| -> Result<bool, rusqlite::Error> {
+        let mut st = conn.prepare(&format!("SELECT 1 FROM pragma_table_info('{table}') WHERE name = ?1"))?;
+        st.exists([col])
+    };
+    for (table, col) in [("grass_events", "owner_id"), ("pow_solves", "planet_id"), ("pow_solves", "owner_id")] {
+        if !has(table, col)? {
+            conn.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {col} TEXT"))?;
+        }
+    }
+    // §4 risk 5: a scoped chart asks for one category, one owner, one span.
+    conn.execute_batch(
+        "CREATE INDEX IF NOT EXISTS idx_grass_cat_owner ON grass_events(category, owner_id, ts_ms);
+         CREATE INDEX IF NOT EXISTS idx_pow_task_owner ON pow_solves(task_type, owner_id, ts_ms);",
+    )?;
+    let ver: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+    if ver < SCHEMA_VERSION {
+        conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+    }
+    Ok(())
+}
+
+/// Fill `owner_id` on up to `max` older grass rows that have none (newest
+/// first), on a connection of the caller's. Returns how many it set; 0 means
+/// the record is done. Rows with no owner at all (a block, a module
+/// account) get the empty string so they are not visited again.
+pub(crate) fn backfill_grass_owners(conn: &Connection, max: usize) -> Result<usize, rusqlite::Error> {
+    let n = conn.execute(
+        "UPDATE grass_events SET owner_id = COALESCE(
+             NULLIF(NULLIF(json_extract(detail, '$.owner_id'), ''), 'noPlayer'),
+             NULLIF(NULLIF(json_extract(detail, '$.player_id'), ''), 'noPlayer'),
+             NULLIF(json_extract(detail, '$.attackerPlayerId'), ''),
+             '')
+         WHERE id IN (SELECT id FROM grass_events WHERE owner_id IS NULL ORDER BY id DESC LIMIT ?1)",
+        [max as i64],
+    )?;
+    Ok(n)
 }
 
 fn writer_loop(path: std::path::PathBuf, rx: Receiver<Msg>) {
@@ -373,16 +451,20 @@ fn writer_loop(path: std::path::PathBuf, rx: Receiver<Msg>) {
     }
 }
 
+fn insert_event(conn: &Connection, e: &EventRow) -> Result<usize, rusqlite::Error> {
+    conn.execute(
+        "INSERT INTO events (ts_ms, component, severity, message, kv) VALUES (?1,?2,?3,?4,?5)",
+        rusqlite::params![e.ts_ms, e.component, e.severity, e.message, e.kv],
+    )
+}
+
 fn apply_batch(conn: &Connection, batch: Vec<Msg>) -> Result<(), rusqlite::Error> {
     conn.execute_batch("BEGIN")?;
     let res = (|| -> Result<(), rusqlite::Error> {
         for msg in batch {
             match msg {
                 Msg::Event(e) => {
-                    conn.execute(
-                        "INSERT INTO events (ts_ms, component, severity, message, kv) VALUES (?1,?2,?3,?4,?5)",
-                        rusqlite::params![e.ts_ms, e.component, e.severity, e.message, e.kv],
-                    )?;
+                    insert_event(conn, &e)?;
                 }
                 Msg::LoopStart { run_id, loop_name, started_ms } => {
                     conn.execute(
@@ -417,9 +499,12 @@ fn apply_batch(conn: &Connection, batch: Vec<Msg>) -> Result<(), rusqlite::Error
                 }
                 Msg::Grass(g) => {
                     conn.execute(
-                        "INSERT INTO grass_events (ts_ms, category, subject, detail) VALUES (?1,?2,?3,?4)",
-                        rusqlite::params![g.ts_ms, g.category, g.subject, g.detail],
+                        "INSERT INTO grass_events (ts_ms, category, subject, detail, owner_id) VALUES (?1,?2,?3,?4,?5)",
+                        rusqlite::params![g.ts_ms, g.category, g.subject, g.detail, g.owner_id.as_deref().unwrap_or("")],
                     )?;
+                }
+                Msg::Decision(d) => {
+                    insert_decision(conn, &d)?;
                 }
                 Msg::Ui(u) => {
                     conn.execute(
@@ -430,12 +515,13 @@ fn apply_batch(conn: &Connection, batch: Vec<Msg>) -> Result<(), rusqlite::Error
                 }
                 Msg::PowSolve(p) => {
                     conn.execute(
-                        "INSERT INTO pow_solves (ts_ms, object_id, task_type, engine, difficulty, difficulty_target, duration_ms, iterations, hashrate, struct_type)
-                         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",
+                        "INSERT INTO pow_solves (ts_ms, object_id, task_type, engine, difficulty, difficulty_target, duration_ms, iterations, hashrate, struct_type, planet_id, owner_id)
+                         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)",
                         rusqlite::params![
                             p.ts_ms, p.object_id, p.task_type, p.engine, p.difficulty as i64,
                             p.difficulty_target as i64, p.duration_ms,
-                            p.iterations.map(|v| v as i64), p.hashrate, p.struct_type
+                            p.iterations.map(|v| v as i64), p.hashrate, p.struct_type,
+                            p.planet_id, p.owner_id
                         ],
                     )?;
                 }
@@ -452,9 +538,15 @@ fn apply_batch(conn: &Connection, batch: Vec<Msg>) -> Result<(), rusqlite::Error
     }
 }
 
-fn sweep_retention(conn: &Connection, now: f64) -> Result<(), rusqlite::Error> {
+/// Tables the seven-day sweep never touches: the daily rollup keeps its own
+/// year ([`crate::mcp::rollup::prune`]). They are named here so the rule is
+/// written down where the sweep is, and a test holds it.
+pub(crate) const RETENTION_EXEMPT: &[&str] = &["daily_rollup", "pair_rollup", "rollup_slots"];
+
+pub(crate) fn sweep_retention(conn: &Connection, now: f64) -> Result<(), rusqlite::Error> {
     let cutoff = now - RETENTION_MS;
-    // Time is the real bound; every stream gets the same window.
+    // Time is the real bound; every stream gets the same window (the rollup
+    // tables in RETENTION_EXEMPT are not streams and are not listed).
     for (table, ts_col) in [
         ("events", "ts_ms"),
         ("loop_runs", "started_ms"),
@@ -482,6 +574,13 @@ fn sweep_retention(conn: &Connection, now: f64) -> Result<(), rusqlite::Error> {
             [cap as i64],
         )?;
     }
+    // r24 D2: the decision log keeps the same seven days. Tolerant: an older
+    // database (or a test's) may not have the table yet.
+    let _ = conn.execute("DELETE FROM decisions WHERE ts_ms < ?1", [cutoff]);
+    let _ = conn.execute(
+        "DELETE FROM decisions WHERE id IN (SELECT id FROM decisions ORDER BY id DESC LIMIT -1 OFFSET ?1)",
+        [DECISIONS_MAX_ROWS as i64],
+    );
     let _ = conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE)");
     Ok(())
 }
@@ -547,19 +646,93 @@ pub fn tlog_kv(component: &'static str, sev: Sev, msg: impl AsRef<str>, kv: Valu
     }));
 }
 
-/// `tlog` that also lands in the Team Ops board feed so the player sees it.
-/// Warn maps to a Notice entry, Error to Important (which keeps the existing
-/// consent-gated auto-open behavior in `board_feed::push`).
+/// `tlog` that also lands on the attributed feed (and Team Ops' copy of it)
+/// so the player sees it. Warn is a notice line, Error an important one.
+/// The component names the actor (`feed::actor_of_source`): a loop is its
+/// ORDER, a part of the machine the record's voice.
 pub fn tlog_feed(app: &tauri::AppHandle, component: &'static str, sev: Sev, msg: impl AsRef<str>) {
+    let _ = app;
     let m = msg.as_ref().to_string();
     tlog(component, sev, &m);
     let feed_sev = match sev {
-        Sev::Error => board_feed::Severity::Important,
-        Sev::Warn => board_feed::Severity::Notice,
-        _ => board_feed::Severity::Info,
+        Sev::Error => crate::mcp::feed::Severity::Important,
+        Sev::Warn => crate::mcp::feed::Severity::Notice,
+        _ => crate::mcp::feed::Severity::Info,
     };
-    board_feed::push(app, feed_sev, component, m);
+    crate::mcp::feed::from_board_feed(feed_sev, component, &m, None);
 }
+
+// ── 1A · the machine's verdict, kept (Health's Verdict lane) ──
+
+/// The `events` component the verdict is recorded under.
+pub const STATUS_COMPONENT: &str = "status";
+
+/// One verdict row: written once a minute and on every change of verdict by
+/// `status::start` (`message` = `Degraded · relay 2 · 11 of 12 OK`, `kv` =
+/// `{verdict, words, ok, of, sick:[{key, state, since_ms}]}`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct StatusRow {
+    pub ts_ms: f64,
+    pub severity: Sev,
+    pub message: String,
+    pub kv: Value,
+}
+
+impl StatusRow {
+    fn event(&self) -> EventRow {
+        EventRow {
+            ts_ms: self.ts_ms,
+            component: STATUS_COMPONENT,
+            severity: self.severity.as_str(),
+            message: self.message.clone(),
+            kv: Some(self.kv.to_string()),
+        }
+    }
+}
+
+/// Keep a verdict row. Quiet: no stderr line (one a minute would bury the log).
+pub fn record_status(row: StatusRow) {
+    send(Msg::Event(row.event()));
+}
+
+/// Write a verdict row on `conn` exactly as the writer thread does.
+pub(crate) fn write_status_row(conn: &Connection, row: &StatusRow) -> Result<usize, String> {
+    insert_event(conn, &row.event()).map_err(|e| e.to_string())
+}
+
+/// The verdict rows since `since_ms`, oldest first: `{ts_ms, severity,
+/// message, kv}`.
+pub(crate) fn status_rows(conn: &Connection, since_ms: f64) -> Result<Vec<Value>, String> {
+    let mut st = conn
+        .prepare(
+            "SELECT ts_ms, severity, message, kv FROM events
+             WHERE component = ?1 AND ts_ms >= ?2 ORDER BY ts_ms ASC, id ASC",
+        )
+        .map_err(|e| e.to_string())?;
+    let rows = st
+        .query_map(rusqlite::params![STATUS_COMPONENT, since_ms], |r| {
+            Ok(json!({
+                "ts_ms": r.get::<_, f64>(0)?,
+                "severity": r.get::<_, String>(1)?,
+                "message": r.get::<_, String>(2)?,
+                "kv": r.get::<_, Option<String>>(3)?
+                    .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+                    .unwrap_or(Value::Null),
+            }))
+        })
+        .map_err(|e| e.to_string())?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
+}
+
+/// Health's Verdict lane: the verdict rows of the last `window_ms`.
+pub fn status_history(window_ms: f64) -> Result<Vec<Value>, String> {
+    let conn = open_read()?;
+    status_rows(&conn, now_millis() - window_ms)
+}
+
+/// The schema, for a test that writes into an in-memory database.
+#[cfg(test)]
+pub(crate) const TEST_SCHEMA: &str = SCHEMA;
 
 // ── Loop liveness handles ──
 
@@ -697,7 +870,44 @@ pub fn record_grass(category: &str, subject: &str, detail: &Value) {
         category: category.to_string(),
         subject: (!subject.is_empty()).then(|| subject.to_string()),
         detail: (!detail.is_null()).then(|| detail.to_string()),
+        owner_id: grass_owner(detail),
     }));
+}
+
+/// Whose a GRASS frame is: a ledger row's `owner_id` (a player or a guild
+/// vault), else a planet frame's `player_id`, else a volley's attacker.
+/// `noPlayer` and empty strings are nobody. Pure.
+pub fn grass_owner(detail: &Value) -> Option<String> {
+    ["owner_id", "player_id", "attackerPlayerId"]
+        .iter()
+        .filter_map(|k| detail.get(*k).and_then(|v| v.as_str()))
+        .find(|s| !s.is_empty() && *s != "noPlayer")
+        .map(String::from)
+}
+
+/// The owner and planet of a proof's object, from the snapshot: a struct
+/// (its owner; its planet, or its fleet's planet), a fleet (a raid), or a
+/// planet. `(None, None)` when the snapshot does not hold it.
+fn solve_owner(object_id: &str) -> (Option<String>, Option<String>) {
+    let s_of = |v: Option<&Value>, k: &str| v.and_then(|r| r.get(k)).and_then(|x| x.as_str()).filter(|x| !x.is_empty()).map(String::from);
+    crate::mcp::perception::with_snapshot(|s| {
+        if let Some(row) = s.struct_row(object_id) {
+            let planet = match row.location_type.as_str() {
+                "planet" => Some(row.location_id.clone()).filter(|p| !p.is_empty()),
+                "fleet" => s_of(s.fleet_row(&row.location_id), "locationId"),
+                _ => None,
+            };
+            return (Some(row.owner.clone()).filter(|o| !o.is_empty()), planet);
+        }
+        if let Some(f) = s.fleet_row(object_id) {
+            return (s_of(Some(f), "owner"), s_of(Some(f), "locationId"));
+        }
+        if let Some(p) = s.planet_row(object_id) {
+            return (s_of(Some(p), "owner"), Some(object_id.to_string()));
+        }
+        (None, None)
+    })
+    .unwrap_or((None, None))
 }
 
 /// Record one UI interaction. Batched by the frontend; see `log_ui_events`.
@@ -738,7 +948,10 @@ pub fn record_solve(snap: &crate::hasher::types::TaskStateSnapshot, engine: &'st
         .read()
         .ok()
         .and_then(|gs| gs.get_struct_type_name(&snap.object_id));
+    let (owner_id, planet_id) = solve_owner(&snap.object_id);
     record_pow_solve(PowSolveRow {
+        planet_id,
+        owner_id,
         ts_ms: now_millis(),
         object_id: snap.object_id.clone(),
         task_type: snap.task_type.clone().unwrap_or_default(),
@@ -752,7 +965,215 @@ pub fn record_solve(snap: &crate::hasher::types::TaskStateSnapshot, engine: &'st
     });
 }
 
+// ── r24 D2: the per-rule decision log ──
+//
+// Every pick, veto, gate and act a combat loop decides carries the id of the
+// doctrine rule that decided it, so the Doctrine room can say what each rule
+// did: Fired (it acted), Held (it matched and a gate, the cap, a hold or a
+// setting stopped it) or Overruled (a person or a higher rule undid it). The
+// rows live seven days in `decisions`; each kept row also adds 1 to the daily
+// rollup under the owner [`DECISION_OWNER`] (metric [`decision_metric`]), so
+// a 14-day or 30-day count reads the rollup.
+
+/// Rule ids, one per rule the Doctrine room draws (frontend/doctrine.js maps
+/// them to `Raider · n` and their sentences). Stable: they are stored.
+pub mod rule {
+    // Raid
+    pub const RAID_VETO: &str = "raid.veto";
+    pub const RAID_REST: &str = "raid.rest";
+    pub const RAID_OPEN_WINDOW: &str = "raid.open_window";
+    pub const RAID_SIEGE: &str = "raid.siege";
+    pub const RAID_RIVALS_FIRST: &str = "raid.rivals_first";
+    pub const RAID_GIVE_UP: &str = "raid.give_up";
+    pub const RAID_COOLDOWN: &str = "raid.cooldown";
+    pub const RAID_SHIELD_GRIND: &str = "raid.shield_grind";
+    pub const RAID_CMD_MOVE: &str = "raid.cmd_move";
+    pub const RAID_MIN_SCORE: &str = "raid.min_score";
+    pub const RAID_ONE_PER_PLANET: &str = "raid.one_per_planet";
+    // Patrol
+    pub const PATROL_HUNT: &str = "patrol.hunt";
+    // Defend
+    pub const DEFEND_GUARD: &str = "defend.guard";
+    // Response
+    pub const RESPONSE_GRUDGE: &str = "response.grudge";
+    pub const RESPONSE_HOLD_CHARGE: &str = "response.hold_charge";
+    pub const RESPONSE_REACTIVATE: &str = "response.reactivate";
+    pub const RESPONSE_RECALL: &str = "response.recall";
+    pub const RESPONSE_SHOOT: &str = "response.shoot";
+    /// A rule the player wrote (T1:3), run by Response; the subject names it.
+    pub const RESPONSE_PLAYER: &str = "response.player";
+    /// Every id, for a reader that validates what it is given.
+    pub const ALL: &[&str] = &[
+        RAID_VETO, RAID_REST, RAID_OPEN_WINDOW, RAID_SIEGE, RAID_RIVALS_FIRST, RAID_GIVE_UP, RAID_COOLDOWN,
+        RAID_SHIELD_GRIND, RAID_CMD_MOVE, RAID_MIN_SCORE, RAID_ONE_PER_PLANET, PATROL_HUNT, DEFEND_GUARD,
+        RESPONSE_GRUDGE, RESPONSE_HOLD_CHARGE, RESPONSE_REACTIVATE, RESPONSE_RECALL, RESPONSE_SHOOT, RESPONSE_PLAYER,
+    ];
+}
+
+/// The rollup owner the decision counts are kept under (never a player, a
+/// guild or the galaxy, so no record reader sums them by accident).
+pub const DECISION_OWNER: &str = "doctrine";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Outcome {
+    Fired,
+    Held,
+    Overruled,
+}
+
+impl Outcome {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Outcome::Fired => "fired",
+            Outcome::Held => "held",
+            Outcome::Overruled => "overruled",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct DecisionRow {
+    pub ts_ms: f64,
+    pub loop_name: &'static str,
+    pub rule: &'static str,
+    pub outcome: Outcome,
+    /// What it was about: a planet, a player, a struct (whole ids).
+    pub subject: String,
+    pub words: String,
+}
+
+/// `rule:raid.veto:held`, the rollup metric a decision counts under. Pure.
+pub fn decision_metric(rule: &str, outcome: Outcome) -> String {
+    format!("rule:{rule}:{}", outcome.as_str())
+}
+
+/// One row per (rule, outcome, subject) per this long while nothing
+/// changes: a scan every two minutes over the same resting planet is one
+/// decision, not thirty an hour.
+const DECISION_REPEAT_MS: f64 = 10.0 * 60_000.0;
+
+/// Is this decision worth a row, or a repeat of one written under ten
+/// minutes ago? Fired is always kept (each is an act). Pure over `seen`.
+pub fn keep_decision(seen: &mut HashMap<String, f64>, rule: &str, outcome: Outcome, subject: &str, now_ms: f64) -> bool {
+    if outcome == Outcome::Fired {
+        return true;
+    }
+    let key = format!("{rule}|{}|{subject}", outcome.as_str());
+    match seen.get(&key) {
+        Some(t) if now_ms - *t < DECISION_REPEAT_MS => false,
+        _ => {
+            if seen.len() > 20_000 {
+                seen.retain(|_, t| now_ms - *t < DECISION_REPEAT_MS);
+            }
+            seen.insert(key, now_ms);
+            true
+        }
+    }
+}
+
+static DECISION_SEEN: LazyLock<Mutex<HashMap<String, f64>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+
+/// Record one rule's decision. Never blocks: a repeat is dropped here, the
+/// rest go to the writer thread.
+pub fn decision(loop_name: &'static str, rule: &'static str, outcome: Outcome, subject: impl Into<String>, words: impl Into<String>) {
+    let now = now_millis();
+    let subject = subject.into();
+    let keep = DECISION_SEEN.lock().map(|mut m| keep_decision(&mut m, rule, outcome, &subject, now)).unwrap_or(true);
+    if !keep {
+        return;
+    }
+    send(Msg::Decision(DecisionRow { ts_ms: now, loop_name, rule, outcome, subject, words: words.into() }));
+}
+
+/// Write a decision row and its count (the writer's half; tests call it on
+/// an in-memory database).
+pub(crate) fn insert_decision(conn: &Connection, d: &DecisionRow) -> Result<(), rusqlite::Error> {
+    conn.execute(
+        "INSERT INTO decisions (ts_ms, loop_name, rule, outcome, subject, words) VALUES (?1,?2,?3,?4,?5,?6)",
+        rusqlite::params![d.ts_ms, d.loop_name, d.rule, d.outcome.as_str(), d.subject, d.words],
+    )?;
+    crate::mcp::rollup::hook_add(conn, DECISION_OWNER, &decision_metric(d.rule, d.outcome), 1.0, d.ts_ms)?;
+    Ok(())
+}
+
+/// Counts per rule over `[from_ms, to_ms)`: `{rule: {fired, held, overruled}}`.
+/// Up to seven days read the rows themselves; longer windows read the
+/// rollup's six-hour slots (each slot that meets the window counts whole).
+/// A rule with no decision is absent, never 0.
+pub fn decision_counts(conn: &Connection, from_ms: f64, to_ms: f64) -> Result<Value, String> {
+    let mut out = serde_json::Map::new();
+    let mut put = |rule: String, outcome: String, n: f64| {
+        let e = out.entry(rule).or_insert_with(|| json!({}));
+        if let Some(m) = e.as_object_mut() {
+            let had = m.get(&outcome).and_then(|v| v.as_f64()).unwrap_or(0.0);
+            m.insert(outcome, json!(had + n));
+        }
+    };
+    if to_ms - from_ms <= RETENTION_MS {
+        let mut st = conn
+            .prepare("SELECT rule, outcome, COUNT(*) FROM decisions WHERE ts_ms >= ?1 AND ts_ms < ?2 GROUP BY rule, outcome")
+            .map_err(|e| e.to_string())?;
+        let rows = st
+            .query_map(rusqlite::params![from_ms, to_ms], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?)))
+            .map_err(|e| e.to_string())?;
+        for r in rows {
+            let (rule, outcome, n) = r.map_err(|e| e.to_string())?;
+            put(rule, outcome, n as f64);
+        }
+    } else {
+        let mut st = conn
+            .prepare("SELECT metric, SUM(value) FROM daily_rollup WHERE owner_id = ?1 AND metric LIKE 'rule:%' AND slot_ms >= ?2 AND slot_ms < ?3 GROUP BY metric")
+            .map_err(|e| e.to_string())?;
+        let rows = st
+            .query_map(rusqlite::params![DECISION_OWNER, crate::mcp::rollup::slot_start(from_ms), to_ms as i64], |r| Ok((r.get::<_, String>(0)?, r.get::<_, f64>(1)?)))
+            .map_err(|e| e.to_string())?;
+        for r in rows {
+            let (metric, n) = r.map_err(|e| e.to_string())?;
+            let mut parts = metric.splitn(3, ':');
+            let (Some(_), Some(rule), Some(outcome)) = (parts.next(), parts.next(), parts.next()) else { continue };
+            put(rule.to_string(), outcome.to_string(), n);
+        }
+    }
+    Ok(Value::Object(out))
+}
+
+/// Decision rows in `[from_ms, to_ms)`, oldest first; with `subject`, only
+/// those about that object (a whole id, never a prefix).
+pub fn decisions_in(conn: &Connection, from_ms: f64, to_ms: f64, subject: Option<&str>, limit: usize) -> Result<Vec<Value>, String> {
+    let mut st = conn
+        .prepare(
+            "SELECT ts_ms, loop_name, rule, outcome, subject, words FROM decisions
+             WHERE ts_ms >= ?1 AND ts_ms < ?2 AND (?3 IS NULL OR subject = ?3) ORDER BY ts_ms LIMIT ?4",
+        )
+        .map_err(|e| e.to_string())?;
+    let rows = st
+        .query_map(rusqlite::params![from_ms, to_ms, subject, limit.clamp(1, 5000) as i64], |r| {
+            Ok(json!({
+                "t_ms": r.get::<_, f64>(0)?, "loop": r.get::<_, String>(1)?, "rule": r.get::<_, String>(2)?,
+                "outcome": r.get::<_, String>(3)?, "subject": r.get::<_, Option<String>>(4)?, "words": r.get::<_, Option<String>>(5)?,
+            }))
+        })
+        .map_err(|e| e.to_string())?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
+}
+
 // ── Query API (read-only; call via spawn_blocking from async contexts) ──
+
+/// A read-only connection to `state.db`, for modules that query it directly
+/// (the viz queries, the rollup's reads). Call from a blocking context.
+pub fn read_conn() -> Result<Connection, String> {
+    open_read()
+}
+
+/// A read-write connection to `state.db` beside the writer thread's (WAL
+/// lets both write; the busy timeout waits out the writer's batches). For
+/// the rollup, which writes rarely and in one transaction. Blocking.
+pub fn write_conn() -> Result<Connection, String> {
+    let path = db_path().ok_or("no config dir")?;
+    let conn = Connection::open(&path).map_err(|e| format!("telemetry db unavailable: {e}"))?;
+    let _ = conn.pragma_update(None, "busy_timeout", 5000);
+    Ok(conn)
+}
 
 fn open_read() -> Result<Connection, String> {
     let path = db_path().ok_or("no config dir")?;
@@ -1402,6 +1823,52 @@ mod tests {
         assert_eq!(Sev::parse("bogus"), None);
     }
 
+    /// A version-1 `state.db` gains the owner columns and their indexes; a
+    /// second open changes nothing; old rows get their owner in slices.
+    #[test]
+    fn an_old_state_db_migrates_to_owner_columns() {
+        let c = Connection::open_in_memory().unwrap();
+        c.execute_batch(
+            "CREATE TABLE grass_events (id INTEGER PRIMARY KEY, ts_ms REAL NOT NULL, category TEXT NOT NULL, subject TEXT, detail TEXT);
+             CREATE TABLE pow_solves (id INTEGER PRIMARY KEY, ts_ms REAL NOT NULL, object_id TEXT NOT NULL, task_type TEXT NOT NULL, engine TEXT NOT NULL,
+               difficulty INTEGER NOT NULL, difficulty_target INTEGER NOT NULL, duration_ms REAL NOT NULL, iterations INTEGER, hashrate REAL, struct_type TEXT);
+             PRAGMA user_version = 1;",
+        )
+        .unwrap();
+        c.execute("INSERT INTO grass_events (ts_ms, category, detail) VALUES (1, 'mined', '{\"owner_id\":\"1-5\",\"player_id\":\"1-5\"}')", []).unwrap();
+        c.execute("INSERT INTO grass_events (ts_ms, category, detail) VALUES (2, 'minted', '{\"owner_id\":null,\"player_id\":\"noPlayer\"}')", []).unwrap();
+        c.execute("INSERT INTO grass_events (ts_ms, category, detail) VALUES (3, 'struct_attack', '{\"attackerPlayerId\":\"1-7\"}')", []).unwrap();
+        migrate(&c).unwrap();
+        migrate(&c).unwrap();
+        let cols = |t: &str| -> Vec<String> {
+            let mut st = c.prepare(&format!("SELECT name FROM pragma_table_info('{t}')")).unwrap();
+            st.query_map([], |r| r.get(0)).unwrap().map(|r| r.unwrap()).collect()
+        };
+        assert!(cols("grass_events").contains(&"owner_id".to_string()));
+        assert!(cols("pow_solves").contains(&"planet_id".to_string()) && cols("pow_solves").contains(&"owner_id".to_string()));
+        let v: i64 = c.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
+        assert_eq!(v, SCHEMA_VERSION);
+        let idx: i64 = c.query_row("SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name IN ('idx_grass_cat_owner','idx_pow_task_owner')", [], |r| r.get(0)).unwrap();
+        assert_eq!(idx, 2);
+        assert_eq!(backfill_grass_owners(&c, 2).unwrap(), 2);
+        assert_eq!(backfill_grass_owners(&c, 10).unwrap(), 1);
+        assert_eq!(backfill_grass_owners(&c, 10).unwrap(), 0, "a filled row is never visited again");
+        let owners: Vec<String> = {
+            let mut st = c.prepare("SELECT owner_id FROM grass_events ORDER BY id").unwrap();
+            st.query_map([], |r| r.get(0)).unwrap().map(|r| r.unwrap()).collect()
+        };
+        assert_eq!(owners, vec!["1-5", "", "1-7"]);
+    }
+
+    #[test]
+    fn a_frame_s_owner_is_its_ledger_owner_then_its_player_then_its_attacker() {
+        assert_eq!(grass_owner(&json!({"owner_id": "0-18", "player_id": "noPlayer"})).as_deref(), Some("0-18"));
+        assert_eq!(grass_owner(&json!({"owner_id": null, "player_id": "1-9"})).as_deref(), Some("1-9"));
+        assert_eq!(grass_owner(&json!({"player_id": "noPlayer"})), None);
+        assert_eq!(grass_owner(&json!({"attackerPlayerId": "1-3"})).as_deref(), Some("1-3"));
+        assert_eq!(grass_owner(&Value::Null), None);
+    }
+
     /// run_ids must be unique across a rapid burst (same-millisecond starts).
     #[test]
     fn run_ids_unique_in_burst() {
@@ -1444,5 +1911,78 @@ mod pow_percentile_tests {
             assert_eq!(p90_index(n), n - 1, "n={n} is degenerate and must be suppressed");
         }
         assert!(p90_index(MIN + 1) < MIN, "the first reported sample size is honest");
+    }
+}
+
+#[cfg(test)]
+mod decision_tests {
+    use super::*;
+
+    fn db() -> Connection {
+        let c = Connection::open_in_memory().unwrap();
+        c.execute_batch(TEST_SCHEMA).unwrap();
+        crate::mcp::rollup::ensure_schema(&c).unwrap();
+        c
+    }
+
+    fn row(ts: f64, rule: &'static str, outcome: Outcome, subject: &str) -> DecisionRow {
+        DecisionRow { ts_ms: ts, loop_name: "auto_raid", rule, outcome, subject: subject.into(), words: format!("{rule} on {subject}") }
+    }
+
+    /// r24 D2: each row carries the rule that decided it, and its count
+    /// goes to the rollup under the doctrine owner (never a player's row).
+    #[test]
+    fn decision_rows_carry_rule_ids_and_counts_fold_into_the_rollup() {
+        let c = db();
+        let t0 = 1_764_000_000_000.0;
+        insert_decision(&c, &row(t0, rule::RAID_VETO, Outcome::Held, "2-21")).unwrap();
+        insert_decision(&c, &row(t0 + 1.0, rule::RAID_VETO, Outcome::Held, "2-210")).unwrap();
+        insert_decision(&c, &row(t0 + 2.0, rule::RAID_OPEN_WINDOW, Outcome::Fired, "2-8812")).unwrap();
+        insert_decision(&c, &row(t0 + 3.0, rule::RESPONSE_RECALL, Outcome::Held, "2-4410")).unwrap();
+
+        let rows = decisions_in(&c, t0, t0 + 10.0, None, 100).unwrap();
+        assert_eq!(rows.len(), 4);
+        assert!(rows.iter().all(|r| rule::ALL.contains(&r["rule"].as_str().unwrap())), "every row names a rule");
+        assert_eq!(rows[0]["rule"], "raid.veto");
+        assert_eq!(rows[0]["outcome"], "held");
+        // A whole id, never a prefix: 2-21 is not 2-210.
+        assert_eq!(decisions_in(&c, t0, t0 + 10.0, Some("2-21"), 100).unwrap().len(), 1);
+
+        let short = decision_counts(&c, t0, t0 + 3_600_000.0).unwrap();
+        assert_eq!(short["raid.veto"]["held"], 2.0);
+        assert_eq!(short["raid.open_window"]["fired"], 1.0);
+        assert!(short.get("raid.rest").is_none(), "a rule with no decision is absent, not 0");
+
+        let owners: Vec<String> = c
+            .prepare("SELECT DISTINCT owner_id FROM daily_rollup").unwrap()
+            .query_map([], |r| r.get(0)).unwrap().map(|r| r.unwrap()).collect();
+        assert_eq!(owners, vec![DECISION_OWNER.to_string()]);
+        let long = decision_counts(&c, t0 - 13.0 * 86_400_000.0, t0 + 86_400_000.0).unwrap();
+        assert_eq!(long["raid.veto"]["held"], 2.0, "14 d reads the rollup: {long}");
+        assert_eq!(long["response.recall"]["held"], 1.0);
+        assert_eq!(decision_metric(rule::DEFEND_GUARD, Outcome::Fired), "rule:defend.guard:fired");
+    }
+
+    #[test]
+    fn a_repeat_inside_ten_minutes_is_one_decision_but_an_act_is_always_kept() {
+        let mut seen = HashMap::new();
+        let t = 1_000_000.0;
+        assert!(keep_decision(&mut seen, rule::RAID_REST, Outcome::Held, "2-5307", t));
+        assert!(!keep_decision(&mut seen, rule::RAID_REST, Outcome::Held, "2-5307", t + 120_000.0));
+        assert!(keep_decision(&mut seen, rule::RAID_REST, Outcome::Held, "2-530", t + 120_000.0), "another planet");
+        assert!(keep_decision(&mut seen, rule::RAID_REST, Outcome::Held, "2-5307", t + 600_000.0), "ten minutes on");
+        assert!(keep_decision(&mut seen, rule::RAID_OPEN_WINDOW, Outcome::Fired, "2-5307", t));
+        assert!(keep_decision(&mut seen, rule::RAID_OPEN_WINDOW, Outcome::Fired, "2-5307", t + 1.0));
+    }
+
+    #[test]
+    fn the_sweep_keeps_seven_days_of_decisions() {
+        let c = db();
+        let now = 1_764_000_000_000.0;
+        insert_decision(&c, &row(now - 8.0 * 86_400_000.0, rule::RAID_VETO, Outcome::Held, "2-1")).unwrap();
+        insert_decision(&c, &row(now - 86_400_000.0, rule::RAID_VETO, Outcome::Held, "2-2")).unwrap();
+        sweep_retention(&c, now).unwrap();
+        let n: i64 = c.query_row("SELECT COUNT(*) FROM decisions", [], |r| r.get(0)).unwrap();
+        assert_eq!(n, 1);
     }
 }

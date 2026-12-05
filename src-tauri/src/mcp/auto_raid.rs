@@ -279,6 +279,64 @@ pub fn set(cfg: AutoRaidConfig) {
     crate::mcp::config_store::save_config(FILENAME, &cfg);
 }
 
+// ── Patrol's hunt list, written by a guild's standing (r24 B7) ───────────────
+
+/// What a standing's write to Patrol's hunt list did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum HuntWrite {
+    /// `hunt_guilds` now reads this list.
+    Written(Vec<String>),
+    /// Nothing to change.
+    Unchanged,
+    /// Patrol is held: the change went into the hold's stash
+    /// (`order_book::stash_patrol_guild`), and Resume restores it. The live
+    /// list is untouched, since writing it would end the hold.
+    Held,
+}
+
+/// `guild` first on the hunt list, the rest in their order. Whole ids
+/// only ("0-1" is not "0-11"). Pure.
+pub fn with_hunt_first(list: &[String], guild: &str) -> Vec<String> {
+    let mut out = vec![guild.to_string()];
+    out.extend(list.iter().filter(|g| g.trim() != guild).cloned());
+    out
+}
+
+/// The hunt list without `guild`. Whole ids only. Pure.
+pub fn without_hunt(list: &[String], guild: &str) -> Vec<String> {
+    list.iter().filter(|g| g.trim() != guild).cloned().collect()
+}
+
+fn write_hunt(guild: &str, hunt: bool, next: impl FnOnce(&[String]) -> Vec<String>) -> HuntWrite {
+    // While Patrol is held its list lives in the hold's stash: write there,
+    // and Resume restores it with this change.
+    if crate::mcp::order_book::stash_patrol_guild(guild, hunt) {
+        return HuntWrite::Held;
+    }
+    let mut cfg = get();
+    let list = next(&cfg.hunt_guilds);
+    if list == cfg.hunt_guilds {
+        return HuntWrite::Unchanged;
+    }
+    cfg.hunt_guilds = list.clone();
+    set(cfg);
+    HuntWrite::Written(list)
+}
+
+/// A guild set to Rival: Patrol hunts it first. `hunt_bots_only` and
+/// `hunt_skips_rest` are left as the player set them.
+pub fn hunt_first(guild: &str) -> HuntWrite {
+    if guild.trim().is_empty() {
+        return HuntWrite::Unchanged;
+    }
+    write_hunt(guild.trim(), true, |l| with_hunt_first(l, guild.trim()))
+}
+
+/// A guild no longer a Rival leaves Patrol's hunt list.
+pub fn stop_hunting(guild: &str) -> HuntWrite {
+    write_hunt(guild.trim(), false, |l| without_hunt(l, guild.trim()))
+}
+
 pub fn force_reset_running() {
     RUN_GEN.fetch_add(1, Ordering::SeqCst);
     RUNNING.store(false, Ordering::SeqCst);
@@ -659,6 +717,58 @@ pub fn gate(c: &Candidate, cfg: &AutoRaidConfig, cooldown_remaining_mins: f64) -
     None
 }
 
+// ── r24 D2: which doctrine rule a gate is ───────────────────────────────────
+
+/// The rule a [`gate`] reason belongs to (Raider · 1, 2, 3, 7 …). Pure;
+/// `None` for a reason that is no rule of the doctrine (no planet, no record).
+pub fn gate_rule(why: &str) -> Option<&'static str> {
+    use crate::mcp::telemetry::rule;
+    let w = why.trim_start();
+    Some(if w.starts_with("vetoed") {
+        rule::RAID_VETO
+    } else if w.starts_with("resting") {
+        rule::RAID_REST
+    } else if w.starts_with("ore ") {
+        rule::RAID_OPEN_WINDOW
+    } else if w.starts_with("nothing standing to kill") {
+        rule::PATROL_HUNT
+    } else if w.starts_with("fleet ") && w.contains("already raiding") || w.starts_with("our own raid is under way") {
+        rule::RAID_ONE_PER_PLANET
+    } else if w.starts_with("shields up") {
+        rule::RAID_SIEGE
+    } else if w.starts_with("target cooldown") {
+        rule::RAID_COOLDOWN
+    } else {
+        return None;
+    })
+}
+
+/// What held a candidate this scan: its gate's rule, else the score floor.
+/// Pure.
+pub fn held_by(c: &Candidate, cfg: &AutoRaidConfig) -> Option<(&'static str, String)> {
+    match c.blocked_by.as_deref() {
+        Some(why) => gate_rule(why).map(|r| (r, why.to_string())),
+        None if c.score < cfg.min_score => Some((
+            crate::mcp::telemetry::rule::RAID_MIN_SCORE,
+            format!("score {:.0}, under {:.0}", c.score, cfg.min_score),
+        )),
+        None => None,
+    }
+}
+
+/// The rule that sends a raid at this target: a hunt is Patrol's, an open
+/// window Raider · 3's, a shut one the siege's. Pure.
+pub fn send_rule(c: &Candidate) -> &'static str {
+    use crate::mcp::telemetry::rule;
+    if c.hunted {
+        rule::PATROL_HUNT
+    } else if c.vulnerable {
+        rule::RAID_OPEN_WINDOW
+    } else {
+        rule::RAID_SIEGE
+    }
+}
+
 // ── P5-R: Rivals first (N1), the raid cap (N9), Call off ───────────────────
 
 /// A candidate's pick rank, compared before the score: `(hunt, rival)`. A
@@ -776,8 +886,8 @@ pub async fn call_off(app: &tauri::AppHandle, fleet_or_planet: &str) -> Result<E
         .ok_or_else(|| format!("no raid of ours in flight at {fleet_or_planet}"))?;
     if let Ok(mut a) = ACTIVE.lock() {
         if let Some(e) = a.get_mut(&ex.raider_player) {
-            e.returning = Some("called off".into());
-            e.note = "called off".into();
+            e.returning = Some("left".into());
+            e.note = "left".into();
         }
     }
     persist_memory();
@@ -981,6 +1091,12 @@ async fn scan(
     if let Ok(mut b) = BOARD.lock() {
         *b = board.clone();
     }
+    // r24 D2: what each gate and the score floor held this scan.
+    for c in &board {
+        if let Some((rule, why)) = held_by(c, cfg) {
+            crate::mcp::telemetry::decision("auto_raid", rule, crate::mcp::telemetry::Outcome::Held, c.planet_id.as_str(), why);
+        }
+    }
 
     // ── Phase C: dispatch the best GO, if we have room and a raider. ──
     // Every early return below is a DIFFERENT reason the loop did nothing, and
@@ -1074,6 +1190,13 @@ async fn scan(
     let in_flight = in_flight();
     if in_flight >= cfg.max_concurrent_raids {
         run.blocked(cap_words(in_flight, cfg.max_concurrent_raids));
+        crate::mcp::telemetry::decision(
+            "auto_raid",
+            send_rule(&target),
+            crate::mcp::telemetry::Outcome::Held,
+            target.planet_id.as_str(),
+            format!("{} raids already out", in_flight),
+        );
         return;
     }
 
@@ -1086,11 +1209,9 @@ async fn scan(
             why: target.vulnerability_reason.clone(),
             at_ms: crate::hasher::types::now_millis(),
         });
-        crate::mcp::board_feed::push(
-            app,
-            crate::mcp::board_feed::Severity::Notice,
-            "auto_raid",
-            format!(
+        crate::mcp::feed::report(
+            raid_line(
+                format!(
                 "GO recommendation: {} ({}) — {:.0} ore, shield {} (~{:.0} min proof), {} defenders, score {:.0}. {}",
                 target.name,
                 target.planet_id,
@@ -1101,6 +1222,9 @@ async fn scan(
                 target.score,
                 target.vulnerability_reason
             ),
+                &target.planet_id,
+            )
+            .sev(crate::mcp::feed::Severity::Notice),
         );
         return;
     }
@@ -1115,9 +1239,14 @@ async fn scan(
         match dispatch(app, &client, cfg, &target).await {
             Dispatch::Sent(msg) => {
                 sent += 1;
+                // r24 D2: the rule that sent it, and Rivals first when it ranked the pick.
+                crate::mcp::telemetry::decision("auto_raid", send_rule(&target), crate::mcp::telemetry::Outcome::Fired, target.planet_id.as_str(), msg.clone());
+                if !target.hunted && cfg.rivals_first && rival(&target) {
+                    crate::mcp::telemetry::decision("auto_raid", crate::mcp::telemetry::rule::RAID_RIVALS_FIRST, crate::mcp::telemetry::Outcome::Fired, target.planet_id.as_str(), format!("{} ranked first · a Rival", target.name));
+                }
                 run.acted(); // clears any blocked reason from an earlier scan
                 run.actions.fetch_add(1, Ordering::Relaxed);
-                crate::mcp::board_feed::push(app, crate::mcp::board_feed::Severity::Important, "auto_raid", msg);
+                crate::mcp::feed::report(raid_line(msg, &target.planet_id).sev(crate::mcp::feed::Severity::Important));
                 if !target.hunted {
                     return;
                 }
@@ -2316,9 +2445,10 @@ async fn supervise(
         let mut hunted_out = false;
         if elapsed_mins > cfg.give_up_after_mins as f64 {
             abort = Some(format!("gave up after {} min", cfg.give_up_after_mins));
+            crate::mcp::telemetry::decision("auto_raid", crate::mcp::telemetry::rule::RAID_GIVE_UP, crate::mcp::telemetry::Outcome::Fired, ex.target_planet.as_str(), format!("called home after {} min", cfg.give_up_after_mins));
         }
         if called_off.contains(&ex.raider_player) {
-            abort = Some("Patrol called off".into());
+            abort = Some("no longer hunted".into());
         }
         // A raider without a Command Ship can neither raid nor move; the
         // expedition is over. There is deliberately no "recall at N HP" rule:
@@ -2417,10 +2547,12 @@ async fn supervise(
                     ex.siege_shots += 1;
                     ex.idle_rounds = 0;
                     hunt_shot = true;
+                    crate::mcp::telemetry::decision("auto_raid", crate::mcp::telemetry::rule::PATROL_HUNT, crate::mcp::telemetry::Outcome::Fired, ex.target_planet.as_str(), "hunt shot");
                     run.actions.fetch_add(1, Ordering::Relaxed);
                 }
                 Hunt::Moved => {
                     ex.cmd_moves += 1;
+                    crate::mcp::telemetry::decision("auto_raid", crate::mcp::telemetry::rule::RAID_CMD_MOVE, crate::mcp::telemetry::Outcome::Fired, ex.target_planet.as_str(), "Command Ship moved into reach");
                     ex.idle_rounds = 0;
                     hunt_shot = true;
                 }
@@ -2481,6 +2613,7 @@ async fn supervise(
                 if cfg.sieges() {
                     match siege_round(app, client, &ex).await {
                         Siege::Fired => {
+                            crate::mcp::telemetry::decision("auto_raid", crate::mcp::telemetry::rule::RAID_SIEGE, crate::mcp::telemetry::Outcome::Fired, ex.target_planet.as_str(), "siege shot at the Command Ship");
                             ex.siege_shots += 1;
                             ex.idle_rounds = 0;
                             ex.note = format!("siege — {} shots spent", ex.siege_shots);
@@ -2489,6 +2622,7 @@ async fn supervise(
                         }
                         Siege::Moved(ambit) => {
                             ex.cmd_moves += 1;
+                            crate::mcp::telemetry::decision("auto_raid", crate::mcp::telemetry::rule::RAID_CMD_MOVE, crate::mcp::telemetry::Outcome::Fired, ex.target_planet.as_str(), format!("Command Ship moved to {ambit}"));
                             ex.idle_rounds = 0;
                             ex.note = format!("siege — Command Ship moved to {ambit}");
                             ACTIVE.lock().unwrap().insert(ex.raider_player.clone(), ex);
@@ -2605,14 +2739,15 @@ async fn supervise(
                             ex.proof_ended_ms = None;
                             ex.note = "raid proof running".into();
                             run.actions.fetch_add(1, Ordering::Relaxed);
-                            crate::mcp::board_feed::push(
-                                app,
-                                crate::mcp::board_feed::Severity::Important,
-                                "auto_raid",
-                                format!(
-                                    "{}: raid clock armed at {} — proof started against {}",
-                                    ex.raider_player, ex.target_planet, ex.target_player
-                                ),
+                            crate::mcp::feed::report(
+                                raid_line(
+                                    format!(
+                                        "{}: raid clock armed at {} — proof started against {}",
+                                        ex.raider_player, ex.target_planet, ex.target_player
+                                    ),
+                                    &ex.target_planet,
+                                )
+                                .sev(crate::mcp::feed::Severity::Important),
                             );
                         }
                         Err(e) => crate::mcp::telemetry::tlog(
@@ -2630,6 +2765,7 @@ async fn supervise(
                     let spent = shield_grind_round(app, client, &ex).await;
                     if spent > 0 {
                         ex.siege_shots += spent;
+                        crate::mcp::telemetry::decision("auto_raid", crate::mcp::telemetry::rule::RAID_SHIELD_GRIND, crate::mcp::telemetry::Outcome::Fired, ex.target_planet.as_str(), format!("{spent} shield hulls shot"));
                     }
                 }
             }
@@ -2654,6 +2790,7 @@ async fn supervise(
                     None => format!("{} recalled from {} — {}", ex.raider_player, ex.target_planet, why),
                     Some(e) => format!("{} could not be recalled from {} ({}), retrying: {}", ex.raider_player, ex.target_planet, why, e),
                 };
+                crate::mcp::feed::report(raid_line(said.clone(), &ex.target_planet).sev(crate::mcp::feed::Severity::Notice));
                 if at_home {
                     ACTIVE.lock().unwrap().remove(&ex.raider_player);
                 } else {
@@ -2661,7 +2798,7 @@ async fn supervise(
                     ex.returning = Some(why);
                     ACTIVE.lock().unwrap().insert(ex.raider_player.clone(), ex);
                 }
-                crate::mcp::board_feed::push(app, crate::mcp::board_feed::Severity::Notice, "auto_raid", said);
+
             }
             None => {
                 ACTIVE.lock().unwrap().insert(ex.raider_player.clone(), ex);
@@ -3326,11 +3463,24 @@ pub async fn raid_now_by(app: &tauri::AppHandle, target: &str, raider: Option<&s
                 .ok()
                 .and_then(|a| a.values().find(|e| e.target_planet == candidate.planet_id && e.returning.is_none()).map(|e| e.fleet_id.clone()))
                 .ok_or("dispatched, but the expedition wasn't recorded")?;
-            crate::mcp::board_feed::push(app, crate::mcp::board_feed::Severity::Important, "auto_raid", msg.clone());
+            // A hand raid is whoever asked for it (a window, the agent), not
+            // the Raid Order; War's Raid Ticket writes its own line around it.
+            crate::mcp::feed::report(
+                crate::mcp::feed::FeedLine::acting(crate::mcp::feed::clean(&msg))
+                    .sev(crate::mcp::feed::Severity::Important)
+                    .naming_ids()
+                    .at(&candidate.planet_id),
+            );
             Ok((fleet, msg))
         }
         Dispatch::NoRaider(why) | Dispatch::OutOfReach(why) | Dispatch::Failed(why) => Err(why),
     }
+}
+
+/// Raid's report on the planet it is about (`Map ›`), naming every player
+/// and fleet its words carry.
+pub fn raid_line(words: String, planet: &str) -> crate::mcp::feed::FeedLine {
+    crate::mcp::feed::FeedLine::order("Raid", crate::mcp::feed::clean(&words)).naming_ids().at(planet)
 }
 
 /// A player or planet id as a scored candidate, with the vetoes applied
@@ -3390,6 +3540,21 @@ pub async fn expedition_outcome(ex: &Expedition) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// r24 B7: a guild Rival goes FIRST on Patrol's hunt list; the rest keep
+    /// their order; whole ids only; leaving Rival takes it off.
+    #[test]
+    fn a_guild_rival_goes_first_on_the_hunt_list() {
+        let l = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(with_hunt_first(&l(&["0-9"]), "0-8"), l(&["0-8", "0-9"]), "Rekt Gang first, then Bad Kids");
+        assert_eq!(with_hunt_first(&l(&["0-9", "0-8"]), "0-8"), l(&["0-8", "0-9"]), "moved, not doubled");
+        assert_eq!(with_hunt_first(&l(&["0-11"]), "0-1"), l(&["0-1", "0-11"]), "0-1 is not 0-11");
+        assert_eq!(without_hunt(&l(&["0-8", "0-9", "0-81"]), "0-8"), l(&["0-9", "0-81"]));
+        assert_eq!(with_hunt_first(&[], "0-8"), l(&["0-8"]));
+        // Patrol's own knobs keep their defaults: bots first, no rest skip.
+        let c = AutoRaidConfig::default();
+        assert!(c.hunt_bots_only && !c.hunt_skips_rest);
+    }
 
     #[test]
     fn a_raid_at_risk_names_its_planet_why_and_raider() {
@@ -3457,6 +3622,41 @@ mod tests {
             score: 0.0,
             blocked_by: None,
         }
+    }
+
+    /// r24 D2: every gate the scan applies is a doctrine rule, so a held
+    /// decision always names the rule (Raider · 1, 2, 3, 7, the floor).
+    #[test]
+    fn decision_rows_carry_rule_ids_for_every_gate() {
+        use crate::mcp::telemetry::rule;
+        isolate_lists();
+        let cfg = AutoRaidConfig { min_ore: 1_000.0, min_score: 40.0, ..AutoRaidConfig::default() };
+        let mut c = cand();
+        c.raided_hours_ago = Some(3.0);
+        c.blocked_by = gate(&c, &cfg, 0.0);
+        assert_eq!(held_by(&c, &cfg).map(|h| h.0), Some(rule::RAID_REST));
+        c.raided_hours_ago = None;
+        c.blocked_by = gate(&c, &cfg, 0.0);
+        assert_eq!(held_by(&c, &cfg).map(|h| h.0), Some(rule::RAID_OPEN_WINDOW), "{:?}", c.blocked_by);
+        c.stored_ore = 4_000.0;
+        c.blocked_by = gate(&c, &cfg, 30.0);
+        assert_eq!(held_by(&c, &cfg).map(|h| h.0), Some(rule::RAID_COOLDOWN));
+        c.blocked_by = None;
+        c.score = 38.0;
+        let (r, why) = held_by(&c, &cfg).unwrap();
+        assert_eq!((r, why.as_str()), (rule::RAID_MIN_SCORE, "score 38, under 40"));
+        c.score = 60.0;
+        assert_eq!(held_by(&c, &cfg), None, "a pick is not held");
+        assert_eq!(gate_rule("vetoed (own team, allied guild, or protected)"), Some(rule::RAID_VETO));
+        assert_eq!(gate_rule("fleet 9-1 is already raiding here — a second fleet is inert"), Some(rule::RAID_ONE_PER_PLANET));
+        assert_eq!(gate_rule("shields up — cautious posture raids only open windows"), Some(rule::RAID_SIEGE));
+        assert_eq!(gate_rule("no planet"), None);
+        assert_eq!(send_rule(&c), rule::RAID_OPEN_WINDOW);
+        c.vulnerable = false;
+        assert_eq!(send_rule(&c), rule::RAID_SIEGE);
+        c.hunted = true;
+        assert_eq!(send_rule(&c), rule::PATROL_HUNT);
+        assert!(rule::ALL.iter().all(|r| r.contains('.')));
     }
 
     #[test]

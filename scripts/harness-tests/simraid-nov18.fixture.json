@@ -1,0 +1,53 @@
+{
+  "about": "r24 6D (T1:2-4): Kestrin's Nov 18 raid on Vesk's planet 2-4410 as SimRaid replays it from the record. Snapshot at the arrival block 2,399,190 (Vesk's fleet away at Marrow's 2-6031 since 23:02, mine clock from 2,391,998); the recorded acts are the activity log's (three Battleship shots on the Extractor, the landing at 228 with 410 ore). Rules are doctrine v1 (built-ins) and v5 (Guard the Extractor).",
+  "seed": "2-4410@2399190",
+  "snapshot": {
+    "planet_id": "2-4410", "owner": "1-195", "height": 2399190,
+    "planetary_shield": 38, "block_start_raid": 2399190, "raid_status": "shieldsVulnerable",
+    "raiding_fleet": "9-2207", "raider_id": "1-2207", "stored_ore": 410,
+    "owner_last_action": 2399100, "raider_last_action": 2399180,
+    "structs": [
+      { "id": "5-9021", "type_id": 1, "owner": "1-195", "side": "defender", "category": "fleet", "ambit": "space", "slot": 0, "health": 6, "online": true, "built": true, "is_command": true },
+      { "id": "5-9040", "type_id": 3, "owner": "1-195", "side": "defender", "category": "fleet", "ambit": "space", "slot": 1, "health": 3, "online": true, "built": true },
+      { "id": "5-9033", "type_id": 14, "owner": "1-195", "side": "defender", "category": "planet", "ambit": "land", "slot": 0, "health": 6, "online": true, "built": true },
+      { "id": "5-9034", "type_id": 15, "owner": "1-195", "side": "defender", "category": "planet", "ambit": "land", "slot": 1, "health": 6, "online": true, "built": true },
+      { "id": "5-3185", "type_id": 1, "owner": "1-2207", "side": "attacker", "category": "fleet", "ambit": "space", "slot": 0, "health": 6, "online": true, "built": true, "is_command": true },
+      { "id": "5-3187", "type_id": 2, "owner": "1-2207", "side": "attacker", "category": "fleet", "ambit": "space", "slot": 1, "health": 3, "online": true, "built": true, "protects": "5-3185" }
+    ],
+    "sim": {
+      "defender_fleet": "9-195", "defender_fleet_away": true, "raider_arrived": 2399190,
+      "mine_clock_start": 2391998, "block_secs": 5.9, "hash_rate": 6200000,
+      "owner_capacity_mw": 2000000, "owner_load_mw": 1150000, "raider_capacity_mw": 1000000, "raider_load_mw": 185000
+    }
+  },
+  "recorded": {
+    "from": 2399190, "to": 2399310, "raider": { "id": "1-2207", "fleet": "9-2207" },
+    "acts": [
+      { "block": 2399190, "kind": "arrive", "fleet": "9-2207" },
+      { "block": 2399196, "kind": "attack", "struct": "5-3187", "target": "5-9033", "ws": "primaryWeapon", "by": "1-2207" },
+      { "block": 2399202, "kind": "attack", "struct": "5-3187", "target": "5-9033", "ws": "primaryWeapon", "by": "1-2207" },
+      { "block": 2399208, "kind": "attack", "struct": "5-3187", "target": "5-9033", "ws": "primaryWeapon", "by": "1-2207" },
+      { "block": 2399228, "kind": "landed", "ore": 410, "fleet": "9-2207" }
+    ]
+  },
+  "rules": {
+    "v1": [
+      { "id": "vesk-1", "act": "grudge" },
+      { "id": "vesk-2", "act": "hold_charge" },
+      { "id": "vesk-3", "act": "reactivate", "needs_protect": true },
+      { "id": "vesk-4", "act": "recall", "needs_protect": true },
+      { "id": "vesk-5", "act": "shoot", "own_hulls": false },
+      { "id": "vesk-6", "act": "advise", "hp": 3 },
+      { "id": "defend", "act": "defend", "needs_protect": true }
+    ],
+    "v5": [
+      { "id": "vesk-1", "act": "grudge" },
+      { "id": "vesk-2", "act": "hold_charge" },
+      { "id": "vesk-3", "act": "reactivate", "needs_protect": true },
+      { "id": "vesk-4", "act": "recall_guard", "guard": "Command Ship", "ward": "Ore Extractor", "needs_protect": true, "name": "Guard the Extractor" },
+      { "id": "vesk-5", "act": "shoot", "own_hulls": true },
+      { "id": "vesk-6", "act": "advise", "hp": 3 },
+      { "id": "defend", "act": "defend", "needs_protect": true }
+    ]
+  }
+}

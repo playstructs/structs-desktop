@@ -676,7 +676,7 @@
       // The act state recommends (B9:3): filled, ↵ applies it (a local write).
       var pg = r.appendChild(el('span', 'pg'));
       var b = pg.appendChild(btn('btn pri'));
-      put(b, ['Resume Cluster sign' + SEP + w.length + ' waiting ', el('span', 'kbd', '↵')]);
+      put(b, ['Resume Cluster sign' + SEP + w.length + ' waiting ', window.Ticket && window.Ticket.keycaps ? window.Ticket.keycaps('enter', { d: doc }) : el('kbd', 'kbd v-key', 'Enter')]);   // r24 K3
       b.setAttribute('data-clu', 'resume-sign');
       b.addEventListener('click', act);
     }

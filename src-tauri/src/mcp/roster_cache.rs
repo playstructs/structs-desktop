@@ -1165,7 +1165,12 @@ async fn run_sweep_inner(app: &tauri::AppHandle) {
             format!("renamed {launched} player(s) this sweep; none left pending")
         };
         crate::mcp::telemetry::tlog("callsign", crate::mcp::telemetry::Sev::Info, msg.clone());
-        crate::mcp::board_feed::push(app, crate::mcp::board_feed::Severity::Info, "callsign", msg);
+        let _ = app;
+        crate::mcp::feed::report(
+            crate::mcp::feed::FeedLine::new(crate::mcp::feed::Actor::Registry, msg)
+                .about(crate::mcp::feed::Ref::system("callsign", "Callsigns"))
+                .sev(crate::mcp::feed::Severity::Info),
+        );
     }
 
     let mut st = ROSTER.write().unwrap_or_else(|e| e.into_inner());

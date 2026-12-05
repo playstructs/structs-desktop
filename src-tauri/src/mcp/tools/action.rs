@@ -581,12 +581,8 @@ async fn action_move_fleet(app_handle: &tauri::AppHandle, args: &Value) -> Vec<C
     // Ship. Moving BACK home (retreat) is always allowed.
     if destination != home_planet {
         if let Some(reason) = crate::mcp::policy::home_guard_block_reason() {
-            crate::mcp::board_feed::push(
-                app_handle,
-                crate::mcp::board_feed::Severity::Notice,
-                "home_guard",
-                format!("blocked fleet move to {} — {}", destination, reason),
-            );
+            let _ = app_handle;
+            crate::mcp::feed::report(crate::mcp::feed::home_guard_line(format!("Move not sent · home guard · {reason}"), &destination));
             return vec![Content::text(format!(
                 "BLOCKED — {}\nRaid with an expendable vplayer instead (structs_players act), or adjust via structs_policy set primary_home_guard.",
                 reason
@@ -736,12 +732,8 @@ async fn action_raid(
     // open) for the whole PoW wait — the exact pattern behind every historical
     // Command Ship loss. Blocked while the pile/power make that a bad gamble.
     if let Some(reason) = crate::mcp::policy::home_guard_block_reason() {
-        crate::mcp::board_feed::push(
-            app_handle,
-            crate::mcp::board_feed::Severity::Notice,
-            "home_guard",
-            format!("blocked primary raid on {} — {}", target_id, reason),
-        );
+        let _ = app_handle;
+        crate::mcp::feed::report(crate::mcp::feed::home_guard_line(format!("Raid not sent · home guard · {reason}"), &target_id));
         return vec![Content::text(format!(
             "BLOCKED — {}\nRaid with an expendable vplayer instead (structs_players act {{action:raid}}), or adjust via structs_policy set primary_home_guard.",
             reason

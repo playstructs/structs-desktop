@@ -47,7 +47,7 @@ replicant).
 |---|---|
 | `bait` (Decoy) | mines only, so ore piles up as a lure for raiders |
 | `productive` | runs the flywheel: mine → refine → send Alpha to the primary |
-| `raider` | the expendable offensive arm autoraid flies; keeps a refinery to launder seized ore |
+| `raider` | the expendable offensive arm autoraid flies; keeps a refinery to refine seized ore |
 | `founder` | made only by `found_guild`; holds a guild; never changes role |
 
 `structs_players {command:"role", player, role}` sets one.
@@ -85,9 +85,16 @@ Native loops run in the app with their own settings; each is off until enabled.
 | autodefend | assigns idle combat structs to defend | `structs_players autodefend` |
 | autoresponse | answers raids on the team | `structs_players autoresponse` |
 | autoraid | picks raid targets and dispatches raiders | `structs_players autoraid` |
-| infuse | keeps N g of the primary's Alpha, infuses the rest | `structs_players infuse` |
+| infuse | keeps N g of the primary's Alpha in reserve; infuses the rest, or with `target_builds` only what holds that many builds of room (was Keep me powered) | `structs_players infuse` |
 | sweep | sends virtual players' Alpha to the primary past a threshold | standing orders `sweep` |
 | replicate | creates new virtual players as room allows | standing orders `replicate` |
+| Rebuild losses | rebuilds a destroyed Command Ship, from autobuild's walk and from autoresponse | policy `auto_rebuild_losses` (its own switch; holding Build does not stop it) |
+
+Each loop is an **Order** with a room: Industry (Harvest, Build, Infuse,
+Sweep, Replicate, Cluster work, Cluster sign), Military (Defend, Response,
+Raid, Patrol, Rebuild losses), System (Delegation, Damage control).
+`structs_policy {command:"orders", config:{action:"status"}}` reads every
+Order's state by room, as the player's Orders band does.
 
 Pairings that matter:
 
@@ -112,8 +119,9 @@ document:
 - `structs_policy {command:"orders", config:{action:"show"}}`.
 - `{action:"check", document}` / `{action:"diff", document}` before
   `{action:"apply", document, author?}` (all or nothing).
-- `{action:"halt", reason?}`: every economy and upkeep loop off at once;
-  `{action:"resume"}` restores the previous orders.
+- `{action:"hold", scope:"stand_down"|"all"|{ids:[…]}}` holds Orders
+  (`halt` is the same as scope `"all"`); `{action:"resume", ids?}` releases
+  them.
 - `{action:"save", name}`, `{action:"library"}`, `{action:"load", name}`,
   `{action:"history"}`.
 - **Mandates**: `mandates: {"auto_sweep": {"max_tx_per_hour": N}}` caps how many
@@ -125,7 +133,7 @@ document:
 
 `structs_system {command:"loops"}` (liveness per loop), `{command:"schedule"}`
 (why each loop ran or skipped), `{command:"tx"}` (failures by loop). A healthy
-economy always shows proof completions in the tx ledger.
+economy always shows proof completions in the tx record.
 
 Do not risk distinctive players (unusual loadouts, hand-named) in experiments;
 prefer interchangeable generated workers. The primary is never an experiment

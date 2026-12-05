@@ -20,7 +20,7 @@ use crate::mcp::policy::POLICY_ENGINE;
 
 #[derive(Debug, Deserialize)]
 pub struct DoctrineParams {
-    /// "set" | "show" | "tick".
+    /// "set" | "show" | "tick" | "lists" | "versions" | "restore" | "undo" | "war_plan".
     pub command: String,
     /// set: defensive | aggressive | raid.
     #[serde(default)]
@@ -48,18 +48,36 @@ pub struct DoctrineParams {
     /// doesn't collide with the top-level `command`.
     #[serde(default)]
     pub list_action: Option<String>,
-    /// lists: grudge | priority_guild | ally | protected.
+    /// lists: grudge | priority_guild | ally | partner | rival_guild | protected.
+    /// partner = an allied guild labelled Partner (the same veto as ally);
+    /// rival_guild = a guild Patrol hunts first.
     #[serde(default)]
     pub kind: Option<String>,
-    /// lists: the player id (grudge/protected) or guild id (priority_guild/ally).
+    /// lists: the player id (grudge/protected) or guild id (priority_guild/ally/partner/rival_guild).
     #[serde(default)]
     pub id: Option<String>,
     /// lists: priority multiplier for a grudge or guild.
     #[serde(default)]
     pub weight: Option<f64>,
-    /// lists: free-text reason, shown on the WAR page.
+    /// lists: free-text reason, shown in Military › Rivals & allies.
     #[serde(default)]
     pub note: Option<String>,
+    /// set: Protect my own planet and fleet (Defend guards the primary's
+    /// Command Ship; Response recalls its fleet and reactivates its Command
+    /// Ship). On by default.
+    #[serde(default)]
+    pub protect_own: Option<bool>,
+    /// restore / undo: the doctrine version (vN). war_plan: the War plan
+    /// version (default the newest).
+    #[serde(default)]
+    pub v: Option<u32>,
+    /// war_plan: show (default) | adopt | decline.
+    #[serde(default)]
+    pub plan_action: Option<String>,
+    /// war_plan adopt: the plan's line indexes to adopt (default every line
+    /// that changes something of yours).
+    #[serde(default)]
+    pub lines: Option<Vec<usize>>,
 }
 
 /// Apply a named preset: a coherent bundle of doctrine values + auto-loop
@@ -180,10 +198,13 @@ pub async fn execute(params: DoctrineParams) -> Vec<Content> {
         "show" => show_doctrine(),
         "tick" => tick_doctrine().await,
         "lists" => lists(params),
-        other => vec![Content::text(format!(
-            "structs_doctrine: unknown command '{}'. Use set | show | tick | lists.",
+        "versions" => versions().await,
+        "restore" | "undo" => restore_or_undo(&params.command, params.v).await,
+        "war_plan" => war_plan(params).await,
+        other => crate::mcp::handler::fail(format!(
+            "structs_doctrine: unknown command '{}'. Use set | show | tick | lists | versions | restore | undo | war_plan.",
             other
-        ))],
+        )),
     }
 }
 
@@ -237,14 +258,35 @@ fn lists(p: DoctrineParams) -> Vec<Content> {
         };
         out.push_str(&format!("  Priority guilds: {}\n", list("priority_guilds")));
         out.push_str(&format!("  Allied guilds (kind ally, never picked as a target): {}\n", list("allies")));
+        out.push_str(&format!("  Partners (kind partner, never picked as a target): {}\n", list("partners")));
+        let rivals: Vec<String> = snap
+            .get("rival_guilds")
+            .and_then(|v| v.as_array())
+            .map(|a| a.iter().filter_map(|r| r.get("guild_id").and_then(|g| g.as_str()).map(String::from)).collect())
+            .unwrap_or_default();
+        out.push_str(&format!(
+            "  Rival guilds (kind rival_guild, Patrol hunts them first): {}\n",
+            if rivals.is_empty() { "(none)".to_string() } else { rivals.join(", ") }
+        ));
+        if let Some(c) = snap.get("counts") {
+            out.push_str(&format!(
+                "  {} · {}\n",
+                c["allied_words"].as_str().unwrap_or_default(),
+                c["rival_words"].as_str().unwrap_or_default()
+            ));
+        }
+        out.push_str(&format!(
+            "  Protect my own planet and fleet: {}\n",
+            if crate::mcp::protect::on() { "on" } else { "off" }
+        ));
         out.push_str(&format!("  Protected (kind protected, never picked as a target): {}\n", list("protected_players")));
-        out.push_str("\nEdit with {command:\"lists\", list_action:\"add\"|\"remove\"|\"mute\"|\"unmute\", kind:\"grudge\"|\"priority_guild\"|\"ally\"|\"protected\", id, weight?, note?}.\n");
+        out.push_str("\nEdit with {command:\"lists\", list_action:\"add\"|\"remove\"|\"mute\"|\"unmute\", kind:\"grudge\"|\"priority_guild\"|\"ally\"|\"partner\"|\"rival_guild\"|\"protected\", id, weight?, note?}.\n");
         return vec![Content::text(out)];
     }
 
     let Some(id) = p.id.clone().filter(|s| !s.is_empty()) else {
         return vec![Content::text(
-            "lists: 'id' required (a player id for grudge/protected, a guild id for priority_guild/ally).".to_string(),
+            "lists: 'id' required (a player id for grudge/protected, a guild id for priority_guild/ally/partner/rival_guild).".to_string(),
         )];
     };
     let msg = match (kind, action) {
@@ -278,13 +320,28 @@ fn lists(p: DoctrineParams) -> Vec<Content> {
             let g = cl::upsert_priority_guild(&id, None, p.weight);
             format!("guild {id} → priority weight {:.1}; every member gains that bonus", g.weight)
         }
-        ("ally", a) => {
+        ("ally", a) | ("partner", a) => {
             let allied = a != "remove";
-            cl::set_ally(&id, allied);
+            let k = if kind == "partner" { cl::AllyKind::Partner } else { cl::AllyKind::Ally };
+            cl::set_ally(&id, allied.then_some(k));
             format!(
-                "guild {id} {} the allied guilds (never picked as a target)",
-                if allied { "added to" } else { "REMOVED from" }
+                "guild {id} {} the allied guilds as {} (never picked as a target)",
+                if allied { "added to" } else { "REMOVED from" },
+                k.word()
             )
+        }
+        ("rival_guild", a) => {
+            let st = if a == "remove" { cl::GuildStanding::None } else { cl::GuildStanding::Rival };
+            let w = cl::set_guild_standing(&id, None, st);
+            let hunt = match w {
+                crate::mcp::auto_raid::HuntWrite::Held => " (Patrol is held: the change waits in its hold and applies when you resume)",
+                _ => "",
+            };
+            if st == cl::GuildStanding::Rival {
+                format!("guild {id} set to Rival: Patrol hunts them first{hunt}")
+            } else {
+                format!("guild {id} is no longer a Rival and leaves Patrol's hunt list{hunt}")
+            }
         }
         ("protected", a) => {
             let prot = a != "remove";
@@ -294,7 +351,7 @@ fn lists(p: DoctrineParams) -> Vec<Content> {
                 if prot { "added to" } else { "REMOVED from" }
             )
         }
-        (other, _) => format!("unknown kind '{other}' — use grudge | priority_guild | ally | protected."),
+        (other, _) => format!("unknown kind '{other}' — use grudge | priority_guild | ally | partner | rival_guild | protected."),
     };
     vec![Content::text(msg)]
 }
@@ -379,6 +436,13 @@ fn set_doctrine(p: DoctrineParams) -> Vec<Content> {
     if let Some(hp) = retreat_cmd_below {
         out.push_str(&format!("  retreat_cmd_below: HP {}\n", hp));
     }
+    if let Some(on) = p.protect_own {
+        // Recorded as a version by whoever acts (AGENT inside a tool call).
+        match crate::mcp::protect::flip(on, crate::mcp::feed::acting_actor(), None) {
+            Ok(_) => out.push_str(&format!("  protect my own planet and fleet: {}\n", if on { "on" } else { "off" })),
+            Err(e) => out.push_str(&format!("  protect my own planet and fleet: not changed ({e})\n")),
+        }
+    }
     out.push_str("\nRun structs_doctrine {command:\"tick\"} on a loop to execute the doctrine.\n");
     vec![Content::text(out)]
 }
@@ -393,8 +457,123 @@ fn show_doctrine() -> Vec<Content> {
     out.push_str(&format!("  autonomy: {}\n", autonomy));
     out.push_str(&format!("  auto_counterattack: {}\n", if on("auto_counterattack") { "ON" } else { "off" }));
     out.push_str(&format!("  auto_retreat_if_cmd_below: {}\n", if on("auto_retreat_if_cmd_below") { "ON" } else { "off" }));
-    out.push_str("\nSet with structs_doctrine {command:\"set\", posture, pinned_target, auto_counter, retreat_cmd_below, autonomy}.\n");
+    drop(engine);
+    out.push_str(&format!(
+        "  Protect my own planet and fleet: {}\n",
+        if crate::mcp::protect::on() { "on" } else { "off" }
+    ));
+    match crate::mcp::doctrine_versions::current() {
+        Some(v) => out.push_str(&format!(
+            "  doctrine in force: {}\n",
+            version_words(v.v, &v.by, &v.words)
+        )),
+        None => out.push_str("  doctrine in force: no version recorded yet\n"),
+    }
+    out.push_str("\nSet with structs_doctrine {command:\"set\", posture, pinned_target, auto_counter, retreat_cmd_below, autonomy, protect_own}; every version: {command:\"versions\"}.\n");
     vec![Content::text(out)]
+}
+
+/// `v5 · AGENT · Raid: floor 40 ore` (the first version has no author).
+fn version_words(v: u32, by: &str, words: &str) -> String {
+    if by.is_empty() {
+        format!("v{v} · {words}")
+    } else {
+        format!("v{v} · {by} · {words}")
+    }
+}
+
+/// How many versions `versions` prints (newest first).
+const VERSIONS_SHOWN: usize = 20;
+
+/// `structs_doctrine versions`: Military › Doctrine › Versions, newest
+/// first: who saved each, what changed, Protect's state, and the record
+/// lived under it (`heard: false` when nothing was recorded, never zeros).
+async fn versions() -> Vec<Content> {
+    let view = match tokio::task::spawn_blocking(crate::mcp::doctrine_versions::versions_view).await {
+        Ok(v) => v,
+        Err(e) => return crate::mcp::handler::fail(format!("structs_doctrine versions: {e}")),
+    };
+    let rows = view["versions"].as_array().cloned().unwrap_or_default();
+    let total = rows.len();
+    let shown: Vec<serde_json::Value> = rows.into_iter().take(VERSIONS_SHOWN).collect();
+    let mut out = json!({
+        "versions": shown,
+        "protect": view["protect"],
+        "how": "restore {v} or undo {v}: each saves a version of its own; Protect and the Orders' switches stay as they are.",
+    });
+    if total > VERSIONS_SHOWN {
+        out["more"] = json!(total - VERSIONS_SHOWN);
+    }
+    vec![Content::text(serde_json::to_string_pretty(&out).unwrap_or_default())]
+}
+
+/// `restore {v}` / `undo {v}`: a local write (signs nothing), saved as a
+/// version by AGENT.
+async fn restore_or_undo(command: &str, v: Option<u32>) -> Vec<Content> {
+    let Some(v) = v else {
+        return crate::mcp::handler::fail(format!("structs_doctrine {command}: 'v' required (a version number from {{command:\"versions\"}})."));
+    };
+    let r = if command == "restore" {
+        crate::mcp::doctrine_versions::restore_impl(v).await
+    } else {
+        crate::mcp::doctrine_versions::undo_impl(v).await
+    };
+    match r {
+        Ok(view) => {
+            let n = view["v"].as_u64().unwrap_or(0) as u32;
+            let mut out = format!(
+                "Saved {}\n",
+                version_words(n, view["by"].as_str().unwrap_or(""), view["words"].as_str().unwrap_or(""))
+            );
+            for l in view["lines"].as_array().into_iter().flatten().filter_map(|l| l.as_str()) {
+                out.push_str(&format!("  {l}\n"));
+            }
+            out.push_str("Protect and the Orders' switches are unchanged.\n");
+            vec![Content::text(out)]
+        }
+        Err(e) => crate::mcp::handler::fail(format!("structs_doctrine {command} v{v}: {e}")),
+    }
+}
+
+/// `war_plan {plan_action?, v?, lines?}`: the War plan the guild you serve
+/// in published (Guilds & Galaxy › Guild command). Show what each line
+/// changes for you; adopt writes the chosen lines as ONE doctrine version
+/// (by GUILD); decline changes nothing. Both answers are posted to the plan.
+async fn war_plan(p: DoctrineParams) -> Vec<Content> {
+    use crate::mcp::guild_command as gc;
+    let pretty = |v: serde_json::Value| vec![Content::text(serde_json::to_string_pretty(&v).unwrap_or_default())];
+    let action = p.plan_action.as_deref().unwrap_or("show");
+    // Adopt and decline name a version; absent, the newest published.
+    let version = match p.v {
+        Some(v) => Ok(v),
+        None => gc::mcp_war_plan_preview(None).map(|v| v["plan"]["version"].as_u64().unwrap_or(0) as u32),
+    };
+    match action {
+        "show" => match gc::mcp_war_plan_preview(p.v) {
+            Ok(v) => pretty(v),
+            Err(e) => crate::mcp::handler::fail(format!("war_plan: {e}")),
+        },
+        "adopt" => match version {
+            Ok(v) => {
+                // Adopt writes inside `order_revisions::without_revision`
+                // and saves its one version (by GUILD): no AGENT revision.
+                let r = gc::mcp_war_plan_adopt(v, p.lines.clone()).await;
+                match r {
+                    Ok(out) => pretty(out),
+                    Err(e) => crate::mcp::handler::fail(format!("war_plan adopt v{v}: {e}")),
+                }
+            }
+            Err(e) => crate::mcp::handler::fail(format!("war_plan: {e}")),
+        },
+        "decline" => match version {
+            Ok(v) => match gc::mcp_war_plan_decline(v).await {
+                Ok(out) => pretty(out),
+                Err(e) => crate::mcp::handler::fail(format!("war_plan decline v{v}: {e}")),
+            },
+            Err(e) => crate::mcp::handler::fail(format!("war_plan: {e}")),
+        },
+        other => crate::mcp::handler::fail(format!("war_plan: unknown plan_action '{other}' — use show | adopt | decline.")),
+    }
 }
 
 /// The loop body: read the doctrine, assess live state, return the prioritized
@@ -489,9 +668,54 @@ async fn tick_doctrine() -> Vec<Content> {
         out.push_str(&format!("  {}\n", step));
     }
     if autonomy == "auto" {
-        out.push_str("\n(autonomy=auto) Execute the defensive steps now; surface a structs_ui prompt before any irreversible offensive move. Re-tick after acting.\n");
+        out.push_str("\n(autonomy=auto) Execute the defensive steps now; surface a structs_board component prompt (mode \"prompt\") before any irreversible offensive move. Re-tick after acting.\n");
     } else {
         out.push_str("\n(autonomy=advise) Execute the top step via the named tool, then re-tick. Switch to autonomy=auto to let defensive responses fire without confirmation.\n");
     }
     vec![Content::text(out)]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn params(command: &str) -> DoctrineParams {
+        serde_json::from_value(json!({ "command": command })).expect("params")
+    }
+
+    fn text_of(c: &[Content]) -> String {
+        c.iter().filter_map(|x| x.as_text().map(|t| t.text.clone())).collect::<Vec<_>>().join("\n")
+    }
+
+    #[test]
+    fn a_version_reads_number_author_and_words() {
+        assert_eq!(version_words(5, "AGENT", "Raid: floor 40 ore"), "v5 · AGENT · Raid: floor 40 ore");
+        assert_eq!(version_words(1, "", "as found"), "v1 · as found");
+    }
+
+    #[tokio::test]
+    async fn restore_and_undo_name_the_version_they_need() {
+        for c in ["restore", "undo"] {
+            let t = text_of(&execute(params(c)).await);
+            assert!(t.contains("'v' required"), "{c}: {t}");
+        }
+    }
+
+    #[tokio::test]
+    async fn the_new_commands_are_named_when_one_is_unknown() {
+        let t = text_of(&execute(params("nonsense")).await);
+        for c in ["versions", "restore", "undo", "war_plan"] {
+            assert!(t.contains(c), "{t}");
+        }
+        let mut p = params("war_plan");
+        p.plan_action = Some("burn".into());
+        let t = text_of(&execute(p).await);
+        assert!(t.contains("show | adopt | decline"), "{t}");
+    }
+
+    #[test]
+    fn the_params_take_the_new_fields() {
+        let p: DoctrineParams = serde_json::from_value(json!({ "command": "war_plan", "plan_action": "adopt", "v": 3, "lines": [0, 2] })).unwrap();
+        assert_eq!((p.v, p.plan_action.as_deref(), p.lines), (Some(3), Some("adopt"), Some(vec![0, 2])));
+    }
 }

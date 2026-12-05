@@ -138,7 +138,6 @@ for (const f of readdirSync(root + '/frontend')
 // in a way no static check would show.
 for (const [html, why] of [
   ['board.html', 'board.js aliases the ladders at module load'],
-  ['transfer.html', 'the Pay window prints Alpha'],
   ['index.html', 'the debug panel formats Alpha, ore and power'],
 ]) {
   const src = readFileSync(root + '/frontend/' + html, 'utf8');

@@ -372,20 +372,19 @@ async fn scan(app: &tauri::AppHandle, cfg: &AutoSweepConfig, run: &LoopRun) {
 
     if n_ok > 0 {
         run.acted();
-        crate::mcp::board_feed::push(
-            app,
-            crate::mcp::board_feed::Severity::Notice,
-            "auto_sweep",
-            format!(
-                "swept {total:.1} Alpha from {n_ok} player(s) to the primary{}{}",
+        let _ = app;
+        let primary = crate::game_state::GAME_STATE.read().ok().and_then(|g| g.player_id.clone()).unwrap_or_default();
+        let line = crate::mcp::feed::FeedLine::order("Sweep", format!(
+                "swept {total:.1} α from {n_ok} player(s) to you{}{}",
                 if n_failed > 0 { format!(" · {n_failed} failed") } else { String::new() },
                 if eligible > taking {
                     format!(" · {} still over threshold", eligible - taking)
                 } else {
                     String::new()
                 }
-            ),
-        );
+            ))
+            .sev(crate::mcp::feed::Severity::Notice);
+        crate::mcp::feed::report(if primary.is_empty() { line } else { line.naming(crate::mcp::feed::Ref::player(&primary)) });
     } else if n_failed > 0 {
         run.blocked(format!("{n_failed} send(s) failed — see the tx ledger"));
     }

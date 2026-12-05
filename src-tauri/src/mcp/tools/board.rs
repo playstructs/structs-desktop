@@ -95,22 +95,12 @@ pub async fn execute(
         let enabled = match op {
             "on" => {
                 let e = crate::mcp::web_board::set_enabled(true);
-                crate::mcp::board_feed::push(
-                    app,
-                    crate::mcp::board_feed::Severity::Notice,
-                    "web_board",
-                    "web dashboard ENABLED (token-authenticated /board)",
-                );
+                crate::mcp::feed::report(access_line("turned the web dashboard on"));
                 e
             }
             "off" => {
                 let e = crate::mcp::web_board::set_enabled(false);
-                crate::mcp::board_feed::push(
-                    app,
-                    crate::mcp::board_feed::Severity::Notice,
-                    "web_board",
-                    "web dashboard disabled",
-                );
+                crate::mcp::feed::report(access_line("turned the web dashboard off"));
                 e
             }
             _ => crate::mcp::web_board::is_enabled(),
@@ -124,7 +114,7 @@ pub async fn execute(
                 crate::mcp::web_board::board_url()
             )
         } else {
-            "Web dashboard: disabled (default). Enable with structs_board {web:\"on\"} or in Team Ops · Config — \
+            "Web dashboard: disabled (default). Enable with structs_board {web:\"on\"} or in System › Settings › Access — \
              then share the returned URL; the bearer token in it grants FULL operator control to whoever holds it."
                 .to_string()
         };
@@ -145,7 +135,7 @@ pub async fn execute(
     if params.open && app.get_webview_window("board").is_none() {
         match crate::mcp::board_feed::build_board_window(app) {
             Ok(_) => out.push_str(
-                "\nOpened the native Command window (Team Ops while the command layer is off) — it refreshes on its own (auto every 10s + a Refresh button); no need to loop structs_board.\n",
+                "\nOpened the Command window — it refreshes on its own; no need to loop structs_board.\n",
             ),
             Err(e) => out.push_str(&format!("\n(couldn't open the Command window: {})\n", e)),
         }
@@ -158,12 +148,12 @@ pub async fn execute(
     // Team/vplayer info never renders in the MAIN game window; `push` pipes a
     // one-line summary into the board's event feed instead.
     if params.push {
-        crate::mcp::board_feed::push(
-            app,
-            crate::mcp::board_feed::Severity::Notice,
-            "board",
-            render.push_line,
-        );
+        // The agent's own summary: an AGENT line about nothing in particular.
+        let mut l = crate::mcp::feed::FeedLine::new(crate::mcp::feed::Actor::Agent, crate::mcp::feed::clean(&render.push_line))
+            .sev(crate::mcp::feed::Severity::Notice)
+            .naming_ids();
+        l.subject = Some(crate::mcp::feed::Ref::new("agent", "board", Some("Agent".into())));
+        crate::mcp::feed::report(l);
     }
 
     vec![Content::text(out)]
@@ -177,6 +167,71 @@ struct BoardRender {
     text: String,
     inner_html: String,
     push_line: String,
+}
+
+/// The room a Needs-you row answers in, as the rail names it.
+fn room_name(r: crate::mcp::needs_you::Room) -> &'static str {
+    use crate::mcp::needs_you::Room;
+    match r {
+        Room::Now => "Now",
+        Room::Industry => "Industry",
+        Room::Military => "Military",
+        Room::Galaxy => "Guilds & Galaxy",
+        Room::System => "System",
+    }
+}
+
+/// The verdict, Needs you and Orders, as the Command window's shell reads
+/// them (one status, one list of rows, one Orders strip): the agent's text.
+fn command_lines() -> String {
+    let st = crate::mcp::status::current();
+    let rows = crate::mcp::needs_you::refresh();
+    let lines = crate::mcp::needs_you::status();
+    let strip = crate::mcp::order_book::strip_words(&crate::mcp::order_book::rows());
+    command_text(&st, &rows, &lines, &strip)
+}
+
+/// How many Needs-you rows the text lists before `n more in Now`.
+const ROWS_SHOWN: usize = 12;
+
+/// The shell's reads as text. Pure.
+fn command_text(
+    st: &crate::mcp::status::Status,
+    rows: &[crate::mcp::needs_you::NeedRow],
+    lines: &[crate::mcp::needs_you::StatusLine],
+    strip: &str,
+) -> String {
+    use crate::mcp::needs_you::Room;
+    let mut out = format!(
+        "Status: {}{} ({})\n",
+        st.word,
+        if st.words.is_empty() { String::new() } else { format!(" · {}", st.words) },
+        st.ok_of
+    );
+    let rooms = [Room::Now, Room::Industry, Room::Military, Room::Galaxy, Room::System];
+    let badges: Vec<String> = rooms
+        .iter()
+        .map(|r| (r, rows.iter().filter(|x| x.room == *r).count()))
+        .filter(|(_, n)| *n > 0)
+        .map(|(r, n)| format!("{} {}", room_name(*r), n))
+        .collect();
+    out.push_str(&format!(
+        "Needs you {}{}\n",
+        rows.len(),
+        if badges.is_empty() { String::new() } else { format!(" — {}", badges.join(" · ")) }
+    ));
+    for r in rows.iter().take(ROWS_SHOWN) {
+        out.push_str(&format!("   [{}] {} · {} · {}\n", room_name(r.room), r.title, r.reason, r.plan.label));
+    }
+    if rows.len() > ROWS_SHOWN {
+        out.push_str(&format!("   {} more in Now\n", rows.len() - ROWS_SHOWN));
+    }
+    // Uncounted lines under the list (Power's trouble): never a row.
+    for l in lines {
+        out.push_str(&format!("   ({}, not counted) {} · {}\n", room_name(l.room), l.title, l.words));
+    }
+    out.push_str(&format!("Orders: {strip}\n"));
+    out
 }
 
 async fn render_board(registry: &Arc<TaskRegistry>) -> BoardRender {
@@ -264,9 +319,13 @@ async fn render_board(registry: &Arc<TaskRegistry>) -> BoardRender {
         recs.push("Hold — nothing urgent; the Decoys are watching and grinding.".into());
     }
 
+    // ── The Command shell's three reads: the verdict, Needs you, Orders ──
+    let command = tokio::task::spawn_blocking(command_lines).await.unwrap_or_default();
+
     // ── Text board (agent) ──
     let mut out = String::new();
     out.push_str("══ COMMAND BOARD ══\n");
+    out.push_str(&command);
     out.push_str(&format!(
         "Primary {} {} — charge {} ({}) · power {}/{} ({:.0}% free) · {}/{} structs online · ore {} alpha {}\n",
         pid, name, charge, if charge_ready { "READY" } else { "charging" },
@@ -599,6 +658,28 @@ mod component_tests {
         assert_eq!(validate_component("prompt", &json!({"kind":"dialogue"})).unwrap(), "dialogue");
     }
 
+    /// r24 Phase 7: the agent's board text carries the shell's three reads
+    /// in the rooms' words.
+    #[test]
+    fn the_board_text_reads_the_verdict_needs_you_by_room_and_orders() {
+        use crate::mcp::needs_you::{self as ny, Room};
+        assert_eq!(
+            [Room::Now, Room::Industry, Room::Military, Room::Galaxy, Room::System].map(room_name),
+            ["Now", "Industry", "Military", "Guilds & Galaxy", "System"]
+        );
+        let st = crate::mcp::status::verdict_of(Vec::new(), 0.0);
+        let mut rows = ny::raid_advise_rows(&[ny::RaidPlan { planet: "2-7".into(), owner_name: "Kestrin".into(), ore: 66.0, why: String::new(), at_ms: 1.0 }]);
+        rows.extend(ny::join_row("0-5", &[("1-9".into(), "Wren".into(), None)], ""));
+        let t = command_text(&st, &rows, &[], "Industry 6 running · 1 blocked by power · Military 4 running · 1 holding");
+        assert!(t.starts_with("Status: OK"), "{t}");
+        assert!(t.contains("Needs you 2 — Military 1 · Guilds & Galaxy 1\n"), "{t}");
+        assert!(t.contains("   [Military] Raid · 2-7 · Kestrin"), "{t}");
+        assert!(t.contains("   [Guilds & Galaxy] Wren · 1-9"), "{t}");
+        assert!(t.contains("Orders: Industry 6 running · 1 blocked by power · Military 4 running · 1 holding\n"), "{t}");
+        let none = command_text(&st, &[], &[], "Industry 0 running · Military 0 running");
+        assert!(none.contains("Needs you 0\n"), "{none}");
+    }
+
     #[test]
     fn missing_kind_errors() {
         assert!(validate_component("notify", &json!({"title":"x"})).is_err());
@@ -619,4 +700,11 @@ mod component_tests {
         // …but allowed in notify mode
         assert!(validate_component("notify", &json!({"kind":"hud_badge"})).is_ok());
     }
+}
+
+/// A web-dashboard switch flipped by the agent: about System › Access.
+fn access_line(words: &str) -> crate::mcp::feed::FeedLine {
+    crate::mcp::feed::FeedLine::acting(words)
+        .about(crate::mcp::feed::Ref::system("access", "Access"))
+        .sev(crate::mcp::feed::Severity::Notice)
 }

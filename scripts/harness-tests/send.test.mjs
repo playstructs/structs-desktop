@@ -80,7 +80,7 @@ let w = dom.window, d = w.document;
 const host = () => d.getElementById('cmd-native-ledger');
 const tk = () => host() && host().querySelector('section.pnl[data-ticket="send"]');
 await until(() => tk() && tk().querySelector('.fld .pick') && /Orrin/.test(words(tk())), 20000);
-check('Ledger draws Send itself: tabs Balances · Send · Signing · History', [...d.querySelectorAll('#cmd-tabs [role="tab"]')].map(words).join(',') === 'Balances,Send,Signing,History'
+check('Ledger draws Send itself: tabs Balances · Send · History (Signing moved to System, r24 5Y)', [...d.querySelectorAll('#cmd-tabs [role="tab"]')].map(words).join(',') === 'Balances,Send,History'
   && d.querySelector('#cmd-tabs [data-tab="send"]').getAttribute('aria-selected') === 'true' && !host().classList.contains('hidden'));
 const bal = host().querySelector('[data-card="balances"]');
 const kvs = [...bal.querySelectorAll('dt')].map((t) => words(t) + '=' + words(t.nextElementSibling));
@@ -109,7 +109,7 @@ type(tk().querySelector('input.snd-amt'), '40');
 await until(() => /Send 40 α to Orrin/.test(words(plan())));
 const eff = () => [...tk().querySelectorAll('dl.eff > div')].map((x) => words(x.querySelector('dt')) + ': ' + words(x.querySelector('dd')));
 check('typed 40: Available 4,820 α · After 4,780 α · Signs send 1 · 1 signature', eff().join(' | ') === 'Available: 4,820 α | After: 4,780 α | Signs: send 1 · 1 signature', eff().join(' | '));
-check('filled plan `Send 40 α to Orrin · 1-311 ⌘↵` (no Undo returns a Send)', words(plan()) === 'Send 40 α to Orrin · 1-311 ⌘↵' && plan().classList.contains('pri') && plan().getAttribute('data-key') === 'cmd-enter'
+check('filled plan `Send 40 α to Orrin · 1-311 ⌘↵` (no Undo returns a Send)', words(plan()) === 'Send 40 α to Orrin · 1-311 Cmd Enter' && plan().classList.contains('pri') && plan().getAttribute('data-key') === 'cmd-enter'
   && !!plan().querySelector('.val .cur'), words(plan()));
 type(tk().querySelector('input[id^="snd-memo"]'), 'for Dockside');
 key(tk().querySelector('input.snd-amt'), 'Enter');
@@ -228,13 +228,13 @@ const eff2 = () => [...t2.querySelectorAll('dl.eff > div')].map((x) => words(x.q
 plan = () => t2.querySelector('[data-plan="send"]');
 await until(() => /send to 3/.test(eff2().join('|')));
 check('Total 42 α · After 4,778 α · Signs `send to 3 · 1 signature` (one transaction carries all three)', eff2().join(' | ') === 'Total: 42 α | After: 4,778 α | Signs: send to 3 · 1 signature', eff2().join(' | '));
-check('plan `Send 42 α · Quell, Ilse, Pike ⌘↵`', words(plan()) === 'Send 42 α · Quell, Ilse, Pike ⌘↵' && plan().classList.contains('pri'), words(plan()));
+check('plan `Send 42 α · Quell, Ilse, Pike ⌘↵`', words(plan()) === 'Send 42 α · Quell, Ilse, Pike Cmd Enter' && plan().classList.contains('pri'), words(plan()));
 type(toRows()[1].querySelector('input'), '10');
 await until(() => /Total: 40 α/.test(eff2().join('|')));
 check('Ilse 12 → 10: Total 40 α, the plan follows', /Send 40 α · Quell, Ilse, Pike/.test(words(plan())));
 toRows()[2].querySelector('button.lb.op').click();
-await until(() => toRows().length === 2 && /Quell, Ilse ⌘↵$/.test(words(plan())));
-check('− removes Pike: To · 2, `Send 34 α · Quell, Ilse`, focus back on the + To control', words(t2.querySelector('.fld [role="group"]').previousSibling) === 'To · 2' && words(plan()) === 'Send 34 α · Quell, Ilse ⌘↵'
+await until(() => toRows().length === 2 && /Quell, Ilse Cmd Enter$/.test(words(plan())));
+check('− removes Pike: To · 2, `Send 34 α · Quell, Ilse`, focus back on the + To control', words(t2.querySelector('.fld [role="group"]').previousSibling) === 'To · 2' && words(plan()) === 'Send 34 α · Quell, Ilse Cmd Enter'
   && d.activeElement && words(d.activeElement) === '+ To', words(plan()));
 t2.querySelector('.btns .lb').click();
 const newTo = await until(() => t2.querySelector('.snd-new input.snd-find'));
@@ -285,7 +285,8 @@ await until(() => tk() && tk().querySelector('.fld .pick') && /Orrin/.test(words
   check('Balances: 192,301,039,988 ualpha reads Alpha 192,301.04 α; 300,000,000 uhydro reads Hydro token 300', kv2.slice(0, 2).join(' | ') === 'Alpha=192,301.04 α | Hydro token=300', kv2.join(' | '));
   const picks2 = [...tk().querySelectorAll('.fld .pick')];
   check('From ▾ Vesk · 1-195: the live primary (no err, fresh), named by chain_name, not "primary"', words(picks2[0]) === 'Vesk · 1-195 ▾', words(picks2[0]));
-  check('Acting as Vesk · 1-195, never the stale Trainee · 1-90001', /^Vesk · 1-195$/.test(words(d.getElementById('cmd-as'))), words(d.getElementById('cmd-as')));
+  // r24 S2: ACTING AS left the strip; the primary Command reads (SCOPE ▾'s Me) is still the live one.
+  check('the primary is Vesk · 1-195, never the stale Trainee · 1-90001', !!w.Command.state.me && w.Command.state.me.player_id === '1-195' && !d.getElementById('cmd-as'), JSON.stringify(w.Command.state.me));
   check('the stale primary row is not a From choice', !/1-90001|Trainee/.test(tk().innerHTML));
   type(tk().querySelector('input.snd-amt'), '3');
   await until(() => /Send 3 α to Orrin/.test(words(plan())));
@@ -294,6 +295,69 @@ await until(() => tk() && tk().querySelector('.fld .pick') && /Orrin/.test(words
   await until(() => signs(w).length === 1);
   check('⌘↵ signs amount 3,000,000 (base units) for 3 α typed, from 1-195', signs(w).length === 1 && signs(w)[0].args.from === '1-195'
     && JSON.stringify(signs(w)[0].args.to) === JSON.stringify([{ player: '1-311', alpha: 3, amount: 3000000 }]), JSON.stringify(signs(w)));
+}
+dom.window.close();
+
+// ══════════════════════════════════════════════════════════════════════════
+// r24 C1 — From lists every purse you can spend; a treasury signs `guild_send`
+// ══════════════════════════════════════════════════════════════════════════
+console.log('— From: every purse you can spend (r24 C1, I1:7)');
+dom = await load('?fixture=power&industry=1#/ledger/send');
+w = dom.window; d = w.document;
+await until(() => tk() && tk().querySelector('.fld .pick'), 20000);
+{
+  tk().querySelector('.fld .pick').click();
+  await tick();
+  const items = [...tk().querySelectorAll('.menu [role="menuitemradio"]')];
+  const said = items.map((x) => words(x));
+  check('From ▾ lists your vault first, your replicants, then each guild treasury you hold a right on',
+    said[0] === 'Vesk · 1-195' && said.some((x) => /^R-0 · 1-4000$/.test(x)) && said.slice(-4).join(' / ') === 'Lantern treasury · 0-17 / Ashfall treasury · 0-18 / Tidewright treasury · 0-16 / Orbital Hydro treasury · 0-1', said.join(' / '));
+  tk().querySelector('.menu [data-value="guild:0-1"]').click();
+  await until(() => words(tk().querySelector('.fld .pick')) === 'Orbital Hydro treasury · 0-1 ▾', 3000);
+  w.Send.ledger.h.setTo({ player: '1-311', name: 'Orrin' });
+  type(tk().querySelector('input.snd-amt'), '40');
+  await until(() => /2,360/.test(words(tk())) && /Signs as/.test(words(tk())), 5000);
+  check('picking the treasury: the act is guild_send, its vault moves `2,400 → 2,360 α`, Orrin +40 α, Signs as the app\'s `Vesk · 1-195 · Treasury · Orbital Hydro rank 3`',
+    !!tk().querySelector('[data-plan="guild_send"]') && eff().join(' | ') === 'Orbital Hydro treasury: 2,400 → 2,360 α | Orrin · 1-311: +40 α | Signs as: Vesk · 1-195 · Treasury · Orbital Hydro rank 3 | Signs: send 1 · 1 signature', eff().join(' | '));
+  const gplan = tk().querySelector('[data-plan="guild_send"]');
+  check('…the plan says where it comes from: `Send 40 α to Orrin · 1-311 from Orbital Hydro treasury Cmd Enter`', [...gplan.querySelectorAll('.pl')].map(words).join(' · ') === 'Send 40 α to Orrin · 1-311 from Orbital Hydro treasury Cmd Enter', words(gplan));
+  tk().querySelector('.fld .pick').click();
+  await tick();
+  tk().querySelector('.menu [data-value="1-195"]').click();
+  await until(() => tk().querySelector('[data-plan="send"]') && /^Available/.test(eff()[0] || ''), 5000);
+  check('back to your own vault: the act is send again, with Available / After, signed as `Vesk · 1-195 · your vault`', !!tk().querySelector('[data-plan="send"]') && /^Available: [0-9,.]+ α$/.test(eff()[0]) && /Signs as: Vesk · 1-195 · your vault/.test(eff().join(" | ")), eff().join(' | '));
+}
+dom.window.close();
+dom = await load('?fixture=power&industry=1&dimtreasury=1#/ledger/send');
+w = dom.window; d = w.document;
+await until(() => tk() && tk().querySelector('.fld .pick'), 20000);
+{
+  tk().querySelector('.fld .pick').click();
+  await tick();
+  const it = tk().querySelector('.menu [data-value="guild:0-1"]');
+  check('a treasury nobody you hold can spend: in the list, dim, `needs Corvane (Treasury on 0-1)`, and not pickable',
+    it && it.getAttribute('aria-disabled') === 'true' && /needs Corvane \(Treasury on 0-1\)$/.test(words(it)) && (it.click(), words(tk().querySelector('.fld .pick')) === 'Vesk · 1-195 ▾'), it && words(it));
+}
+dom.window.close();
+
+// r24 Phase 5 (5G → 5I): Guilds & Galaxy's Send ▸ opens From that guild's treasury.
+dom = await load('?fixture=power&industry=1#/ledger/send');
+w = dom.window; d = w.document;
+await until(() => tk() && tk().querySelector('.fld .pick'), 20000);
+{
+  const box = d.body.appendChild(d.createElement('div'));
+  const h = await w.Send.open(box, { from: { kind: 'guild', guild: '0-18', name: 'Ashfall' }, to: [] });
+  const t = () => box.querySelector('section[data-send]');
+  await until(() => t() && t().querySelector('.fld .pick'), 5000);
+  check('opts.from {kind: guild} (G1\'s Send ▸): From opens on that treasury, named as the From list names it; the act is guild_send', words(t().querySelector('.fld .pick')) === 'Ashfall treasury · 0-18 ▾'
+    && t().getAttribute('data-ticket') === 'guild_send', t() && words(t().querySelector('.fld .pick')));
+  h.setTo({ player: '1-311', name: 'Orrin' });
+  type(t().querySelector('input.snd-amt'), '10');
+  await until(() => t().querySelector('[data-plan="guild_send"]') && /40 → 30/.test(words(t())), 5000);
+  const e2 = [...t().querySelectorAll('dl.eff > div')].map((x) => words(x.querySelector('dt')) + ': ' + words(x.querySelector('dd'))).join(' | ');
+  check('…its Effect moves Ashfall\'s vault, Signs as its founder: `Ashfall treasury: 40 → 30 α | Orrin · 1-311: +10 α | Signs as: Ashfall Ops · 1-5124 · …`', !!t().querySelector('[data-plan="guild_send"]')
+    && /^Ashfall treasury: 40 → 30 α \| Orrin · 1-311: \+10 α \| Signs as: Ashfall Ops · 1-5124 · your founder account · Treasury/.test(e2), e2);
+  if (h.close) h.close('cancel');
 }
 dom.window.close();
 

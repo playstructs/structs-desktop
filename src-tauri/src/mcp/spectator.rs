@@ -794,6 +794,79 @@ pub fn simraid_inputs(planet_id: &str, block_start_raid: u64, owner_power: Optio
     Value::Object(m)
 }
 
+/// r24 D4: a recorded fight's acts for SimRaid's `plan: 'recorded'`, from
+/// the planet's `planet_activity` rows (raw indexer items, any order) in
+/// blocks `[from, to]`: the raider's arrival, every shot (attacker struct,
+/// target, weapon system), the landing and its ore, and how it ended. The
+/// raider is the fleet whose arrival opens the span. Pure.
+pub fn recorded_acts(rows: &[Value], from: u64, to: u64) -> Value {
+    let detail = |item: &Value| -> Value {
+        match item.get("detail") {
+            Some(Value::String(s)) => serde_json::from_str(s).unwrap_or(Value::Null),
+            Some(v) => v.clone(),
+            None => Value::Null,
+        }
+    };
+    let mut items: Vec<(u64, &Value)> = rows
+        .iter()
+        .filter_map(|r| num_u64(r.get("block_height")?).map(|b| (b, r)))
+        .filter(|(b, _)| *b >= from && *b <= to)
+        .collect();
+    items.sort_by_key(|(b, _)| *b);
+    let mut acts = Vec::new();
+    let mut raider_fleet: Option<String> = None;
+    let mut raider: Option<String> = None;
+    let mut t_ms: Option<f64> = None;
+    for (b, item) in items {
+        let d = detail(item);
+        let cat = item.get("category").and_then(|c| c.as_str()).unwrap_or("");
+        if t_ms.is_none() {
+            t_ms = item
+                .get("time")
+                .and_then(|t| t.as_str())
+                .and_then(|t| chrono::DateTime::parse_from_str(&format!("{t}00"), "%Y-%m-%d %H:%M:%S%.f%z").ok())
+                .map(|t| t.timestamp_millis() as f64);
+        }
+        match cat {
+            "fleet_arrive" => {
+                let fleet = str_of(d.get("fleet_id"));
+                if raider_fleet.is_none() {
+                    raider_fleet = fleet.clone();
+                }
+                acts.push(json!({ "block": b, "kind": "arrive", "fleet": fleet }));
+            }
+            "struct_attack" => {
+                let target = d
+                    .get("eventAttackShotDetail")
+                    .and_then(|v| v.as_array())
+                    .and_then(|a| a.first())
+                    .and_then(|s| str_of(s.get("targetStructId")));
+                let by = str_of(d.get("attackerPlayerId"));
+                if raider.is_none() && raider_fleet.is_some() {
+                    raider = by.clone();
+                }
+                acts.push(json!({
+                    "block": b, "kind": "attack", "struct": str_of(d.get("attackerStructId")), "target": target,
+                    "ws": str_of(d.get("weaponSystem")).unwrap_or_else(|| "primaryWeapon".into()), "by": by,
+                }));
+            }
+            "raid_status" => {
+                let status = str_of(d.get("status")).unwrap_or_default();
+                let kind = match status.as_str() {
+                    "raidSuccessful" => "landed",
+                    "attackerDefeated" => "defeated",
+                    "attackerRetreated" => "left",
+                    "demilitarized" | "raidVoided" => "voided",
+                    _ => continue,
+                };
+                acts.push(json!({ "block": b, "kind": kind, "ore": d.get("seized_ore").and_then(num_u64), "fleet": str_of(d.get("fleet_id")) }));
+            }
+            _ => {}
+        }
+    }
+    json!({ "from": from, "to": to, "t_ms": t_ms, "raider": { "id": raider, "fleet": raider_fleet }, "acts": acts })
+}
+
 /// Where the planet owner's fleet stands, for [`defenses_secure`].
 #[derive(Debug, PartialEq)]
 enum Station {
@@ -2588,6 +2661,32 @@ mod stream_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// r24 D4: Nov 18 as the activity log has it: Kestrin's arrival at 190,
+    /// three Battleship shots on the Extractor, the landing at 228 with 410
+    /// ore. Rows before the span are not his.
+    #[test]
+    fn a_raid_log_becomes_the_recorded_plan() {
+        let row = |b: u64, cat: &str, d: serde_json::Value| json!({ "block_height": b, "category": cat, "detail": d.to_string(), "time": "2026-11-18 04:18:02.1+00" });
+        let shot = |b: u64| row(b, "struct_attack", json!({ "attackerStructId": "5-3187", "attackerPlayerId": "1-2207", "weaponSystem": "primaryWeapon", "eventAttackShotDetail": [{ "targetStructId": "5-9033" }] }));
+        let rows = vec![
+            row(2_399_228, "raid_status", json!({ "status": "raidSuccessful", "fleet_id": "9-2207", "seized_ore": "410" })),
+            shot(2_399_208), shot(2_399_196), shot(2_399_202),
+            row(2_399_190, "fleet_arrive", json!({ "fleet_id": "9-2207" })),
+            row(2_399_100, "fleet_arrive", json!({ "fleet_id": "9-1" })),
+        ];
+        let r = recorded_acts(&rows, 2_399_190, 2_399_300);
+        assert_eq!(r["raider"]["fleet"], "9-2207");
+        assert_eq!(r["raider"]["id"], "1-2207");
+        let acts = r["acts"].as_array().unwrap();
+        let kinds: Vec<&str> = acts.iter().map(|a| a["kind"].as_str().unwrap()).collect();
+        assert_eq!(kinds, vec!["arrive", "attack", "attack", "attack", "landed"]);
+        let blocks: Vec<u64> = acts.iter().map(|a| a["block"].as_u64().unwrap()).collect();
+        assert_eq!(blocks, vec![2_399_190, 2_399_196, 2_399_202, 2_399_208, 2_399_228]);
+        assert_eq!(acts[1]["target"], "5-9033");
+        assert_eq!(acts[4]["ore"], 410);
+        assert!(r["t_ms"].as_f64().is_some());
+    }
     use crate::mcp::event_buffer::GameEvent;
 
     #[test]

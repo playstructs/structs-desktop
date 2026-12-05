@@ -1207,6 +1207,37 @@ pub(crate) fn parse_num(v: Option<&Value>) -> Option<f64> {
     v.and_then(|x| x.as_f64().or_else(|| x.as_str().and_then(|s| s.parse::<f64>().ok())))
 }
 
+/// The guilds a player of ours stands in (the primary's, each founder's),
+/// from the snapshot.
+fn held_guilds() -> Vec<String> {
+    let team: std::collections::HashSet<String> =
+        crate::mcp::virtual_players::collect_targets(true).into_iter().map(|(p, _, _)| p.as_str().to_string()).collect();
+    crate::mcp::perception::with_snapshot(|s| {
+        let mut out: Vec<String> = team
+            .iter()
+            .filter_map(|p| s.player_row(p))
+            .filter_map(|r| r.get("guildId").or_else(|| r.get("guild_id")).and_then(|g| g.as_str()).filter(|g| !g.is_empty()).map(String::from))
+            .collect();
+        out.sort();
+        out.dedup();
+        out
+    })
+    .unwrap_or_default()
+}
+
+/// A guild's member count from the snapshot; `None` before one is loaded.
+fn guild_member_count(gid: &str) -> Option<usize> {
+    crate::mcp::perception::with_snapshot(|s| {
+        (!s.players.is_empty()).then(|| {
+            s.players
+                .values()
+                .filter(|r| r.get("guildId").or_else(|| r.get("guild_id")).and_then(|g| g.as_str()) == Some(gid))
+                .count()
+        })
+    })
+    .flatten()
+}
+
 /// Every guild bank as the API answers, plus this app's sampled ratio ring
 /// per guild. Cached a minute; sampled at most hourly.
 #[tauri::command]
@@ -1242,25 +1273,72 @@ pub async fn terminal_guild_banks() -> Result<Value, String> {
             })
         })
         .collect();
+    // The guilds we hold (the primary's and each founder's: every guild a
+    // player of ours stands in) also get their vault α and member count in
+    // each hourly sample — the per-guild series G1:2 and N1:4 draw. Read only
+    // for the guilds whose sample is due; a read that fails is left out of
+    // the sample (absent, never 0).
+    let due_of = |ring: &BankRing, gid: &str| {
+        ring.samples.get(gid).and_then(|v| v.last()).and_then(|l| l.get("ts_ms")).and_then(|t| t.as_f64()).map(|t| now - t >= 3_600_000.0).unwrap_or(true)
+    };
+    let held_due: Vec<String> = {
+        let ring = lock(&BANKS);
+        held_guilds().into_iter().filter(|g| due_of(&ring, g)).collect()
+    };
+    let mut held: std::collections::BTreeMap<String, (Option<u128>, Option<usize>)> = std::collections::BTreeMap::new();
+    for gid in held_due {
+        let vault = crate::mcp::guild_economy::vault_balance(&client, &gid, "ualpha").await.ok();
+        held.insert(gid.clone(), (vault, guild_member_count(&gid)));
+    }
     // Sample, at most hourly per guild.
     {
         let mut ring = lock(&BANKS);
         let mut changed = false;
         for b in &banks {
             let gid = b["guild_id"].as_str().unwrap_or("");
-            if gid.is_empty() || b["ratio"].is_null() {
+            if gid.is_empty() || (b["ratio"].is_null() && !held.contains_key(gid)) {
                 continue;
             }
+            let extra = held.remove(gid);
             let v = ring.samples.entry(gid.to_string()).or_default();
             let due = v.last().and_then(|l| l.get("ts_ms")).and_then(|t| t.as_f64()).map(|t| now - t >= 3_600_000.0).unwrap_or(true);
             if due {
-                v.push(json!({ "ts_ms": now, "height": height, "ratio": b["ratio"], "collateral": b["collateral"], "supply": b["supply"] }));
+                let mut row = json!({ "ts_ms": now, "height": height, "ratio": b["ratio"], "collateral": b["collateral"], "supply": b["supply"] });
+                if let Some((vault, members)) = extra {
+                    if let Some(x) = vault {
+                        row["vault_ualpha"] = json!(x as f64);
+                    }
+                    if let Some(m) = members {
+                        row["members"] = json!(m);
+                    }
+                }
+                v.push(row);
                 if v.len() > BANK_RING {
                     let drop = v.len() - BANK_RING;
                     v.drain(0..drop);
                 }
                 changed = true;
             }
+        }
+        // A held guild with no bank row still gets its vault and members.
+        for (gid, (vault, members)) in held {
+            if vault.is_none() && members.is_none() {
+                continue;
+            }
+            let v = ring.samples.entry(gid).or_default();
+            let mut row = json!({ "ts_ms": now, "height": height });
+            if let Some(x) = vault {
+                row["vault_ualpha"] = json!(x as f64);
+            }
+            if let Some(m) = members {
+                row["members"] = json!(m);
+            }
+            v.push(row);
+            if v.len() > BANK_RING {
+                let drop = v.len() - BANK_RING;
+                v.drain(0..drop);
+            }
+            changed = true;
         }
         if changed {
             crate::mcp::config_store::save_config(BANK_FILE, &*ring);
@@ -1445,36 +1523,69 @@ pub async fn terminal_tearsheet(id: String) -> Result<Value, String> {
 // ── Guild bank: mint and redeem ─────────────────────────────────────────────
 //
 // The two tickets the terminal repo signs in the browser, here through the
-// app's own ledger (`tx_retry`, index 0 = the primary). Amounts arrive as
-// base units — ualpha in, uguild.<id> out — and are echoed back so the card
-// can say exactly what was asked.
+// app's own ledger (`tx_retry`). Who signs is `signer_for` (r24 A2): Mint on
+// a guild signs as the identity you hold that owns it or holds Mint and
+// Treasury there (a founder for its guild), with the guild named in the
+// message; Redeem signs as the holder of the tokens. Amounts arrive as base
+// units — ualpha in, uguild.<id> out — and are echoed back so the card can
+// say exactly what was asked.
 
-fn creator_address() -> Result<String, String> {
-    crate::game_state::GAME_STATE
-        .read()
-        .ok()
-        .and_then(|gs| gs.wallet_address.clone())
-        .ok_or_else(|| "not signed in to the game".to_string())
+/// Pure: the Mint message `res` signs on `guild_id`: (HD index, payload).
+/// Nobody held → the refusal in the Ticket's words.
+pub fn mint_plan(res: &crate::mcp::signer::Resolution, guild_id: &str, amount_alpha: u64, amount_token: u64) -> Result<(u32, Value), String> {
+    let s = res.signer().ok_or_else(|| format!("Mint not sent · {}", res.needs_words().unwrap_or_default()))?;
+    if s.held.address.is_empty() {
+        return Err("Mint not sent · the signer's address is not known yet".into());
+    }
+    Ok((
+        s.index(),
+        json!({ "creator": s.held.address, "guildId": guild_id, "amountAlpha": amount_alpha.to_string(), "amountToken": amount_token.to_string() }),
+    ))
+}
+
+/// Pure: the Redeem message `res` signs: (HD index, payload).
+pub fn redeem_plan(res: &crate::mcp::signer::Resolution, denom: &str, amount: u64, min_amount_alpha: u64) -> Result<(u32, Value), String> {
+    let s = res.signer().ok_or_else(|| format!("Redeem not sent · {}", res.needs_words().unwrap_or_default()))?;
+    if s.held.address.is_empty() {
+        return Err("Redeem not sent · the signer's address is not known yet".into());
+    }
+    Ok((
+        s.index(),
+        json!({
+            "creator": s.held.address,
+            "amountToken": { "denom": denom, "amount": amount.to_string() },
+            "minAmountAlpha": min_amount_alpha.to_string(),
+        }),
+    ))
 }
 
 /// Mint guild tokens against alpha: `amount_alpha` ualpha goes into the
 /// guild's collateral pool, `amount_token` uguild come out. Since v0.22 the
 /// Alpha is spent from — and the tokens issued into — the GUILD vault.
+/// `guild_id` defaults to the primary's guild.
 #[tauri::command]
-pub async fn terminal_guild_bank_mint(app: tauri::AppHandle, amount_alpha: u64, amount_token: u64) -> Result<Value, String> {
+pub async fn terminal_guild_bank_mint(app: tauri::AppHandle, amount_alpha: u64, amount_token: u64, guild_id: Option<String>) -> Result<Value, String> {
     if amount_alpha == 0 || amount_token == 0 {
         return Err("both the alpha in and the tokens out are required".into());
     }
-    let creator = creator_address()?;
-    let payload = json!({ "creator": creator, "amountAlpha": amount_alpha.to_string(), "amountToken": amount_token.to_string() });
-    let res = crate::mcp::tx_retry::sign_with_retry(&app, 0, "/structs.structs.MsgGuildBankMint", payload, "terminal guild bank mint").await?;
-    Ok(json!({ "ok": true, "amount_alpha": amount_alpha, "amount_token": amount_token,
-               "tx": res.get("transactionHash").and_then(|h| h.as_str()).unwrap_or("(pending)") }))
+    let guild = guild_id
+        .map(|g| g.trim().to_string())
+        .filter(|g| !g.is_empty())
+        .or_else(|| crate::game_state::GAME_STATE.read().ok().and_then(|gs| gs.guild_id.clone()))
+        .filter(|g| g.starts_with("0-"))
+        .ok_or("name the guild to mint for")?;
+    let res = crate::mcp::signer::signer_for("mint", &guild).await?;
+    let (index, payload) = mint_plan(&res, &guild, amount_alpha, amount_token)?;
+    let tx = crate::mcp::tx_retry::sign_with_retry(&app, index, "/structs.structs.MsgGuildBankMint", payload, "terminal guild bank mint").await?;
+    Ok(json!({ "ok": true, "guild_id": guild, "amount_alpha": amount_alpha, "amount_token": amount_token,
+               "signs_as": res.json(),
+               "tx": tx.get("transactionHash").and_then(|h| h.as_str()).unwrap_or("(pending)") }))
 }
 
-/// Redeem guild tokens for their share of the collateral.
+/// Redeem guild tokens for their share of the collateral. `player` is the
+/// holder (a held identity); default the primary.
 #[tauri::command]
-pub async fn terminal_guild_bank_redeem(app: tauri::AppHandle, denom: String, amount: u64, min_amount_alpha: u64) -> Result<Value, String> {
+pub async fn terminal_guild_bank_redeem(app: tauri::AppHandle, denom: String, amount: u64, min_amount_alpha: u64, player: Option<String>) -> Result<Value, String> {
     if amount == 0 {
         return Err("an amount of tokens is required".into());
     }
@@ -1486,15 +1597,17 @@ pub async fn terminal_guild_bank_redeem(app: tauri::AppHandle, denom: String, am
     if !denom.starts_with("uguild.") {
         return Err(format!("{denom} is not a guild token"));
     }
-    let creator = creator_address()?;
-    let payload = json!({
-        "creator": creator,
-        "amountToken": { "denom": denom, "amount": amount.to_string() },
-        "minAmountAlpha": min_amount_alpha.to_string(),
-    });
-    let res = crate::mcp::tx_retry::sign_with_retry(&app, 0, "/structs.structs.MsgGuildBankRedeem", payload, "terminal guild bank redeem").await?;
+    let holder = player
+        .map(|p| p.trim().to_string())
+        .filter(|p| !p.is_empty() && p != "primary")
+        .or_else(|| crate::game_state::GAME_STATE.read().ok().and_then(|gs| gs.player_id.clone()))
+        .ok_or("not signed in to the game")?;
+    let res = crate::mcp::signer::signer_for("redeem", &holder).await?;
+    let (index, payload) = redeem_plan(&res, &denom, amount, min_amount_alpha)?;
+    let tx = crate::mcp::tx_retry::sign_with_retry(&app, index, "/structs.structs.MsgGuildBankRedeem", payload, "terminal guild bank redeem").await?;
     Ok(json!({ "ok": true, "denom": denom, "amount": amount, "min_amount_alpha": min_amount_alpha,
-               "tx": res.get("transactionHash").and_then(|h| h.as_str()).unwrap_or("(pending)") }))
+               "signs_as": res.json(),
+               "tx": tx.get("transactionHash").and_then(|h| h.as_str()).unwrap_or("(pending)") }))
 }
 
 // ── Guild rank sales and founding (v0.22) ───────────────────────────────────
@@ -1630,7 +1743,18 @@ pub async fn terminal_found_check_endpoint(guild_id: String, endpoint: String) -
 /// invites (with each applicant's draw and age), and resolved history.
 #[tauri::command]
 pub async fn terminal_guild_membership(guild_id: Option<String>) -> Result<Value, String> {
-    crate::mcp::guild_membership::board(guild_id).await
+    let mut v = crate::mcp::guild_membership::board(guild_id).await?;
+    // r24 G1: the treasury's own tokens beside its α (Your guilds' `40 α ·
+    // 60 tokens`), in whole tokens; left out when the vault was not read.
+    if let Some(gid) = v["guild_id"].as_str().map(String::from) {
+        let client = crate::mcp::cosmos_client::CosmosClient::new();
+        if let Ok(t) = crate::mcp::guild_economy::vault_balance(&client, &gid, &format!("uguild.{gid}")).await {
+            if v["treasury"].is_object() {
+                v["treasury"]["tokens"] = json!(t as f64 / 1_000_000.0);
+            }
+        }
+    }
+    Ok(v)
 }
 
 /// The way into one guild for you: its doors, and your power before and after.
@@ -2152,12 +2276,7 @@ pub async fn terminal_fleet_move(
     let home = crate::game_state::GAME_STATE.read().ok().and_then(|g| g.planet_id.clone()).unwrap_or_default();
     if is_primary && destination != home {
         if let Some(reason) = crate::mcp::policy::home_guard_block_reason() {
-            crate::mcp::board_feed::push(
-                &app,
-                crate::mcp::board_feed::Severity::Notice,
-                "home_guard",
-                format!("blocked fleet move to {destination} — {reason}"),
-            );
+            crate::mcp::feed::report(crate::mcp::feed::home_guard_line(format!("Move not sent · home guard · {reason}"), &destination));
             return Err(format!("BLOCKED — {reason}"));
         }
     }
@@ -2294,8 +2413,14 @@ pub async fn terminal_guild_members(guild_id: String) -> Result<Value, String> {
                 if let Some(sb) = sub {
                     row["substation_id"] = json!(sb);
                 }
-                if let Some(pl) = planet {
+                if let Some(pl) = planet.as_deref() {
                     row["planet_id"] = json!(pl);
+                }
+                // r24 G7: under attack, our armada and Cluster (C1:1).
+                if let Some(extra) = crate::mcp::guild_command::roster_extra(&id, planet.as_deref()).as_object() {
+                    for (k, v) in extra {
+                        row[k.as_str()] = v.clone();
+                    }
                 }
             }
             Some(row)

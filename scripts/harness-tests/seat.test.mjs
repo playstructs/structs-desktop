@@ -82,8 +82,8 @@ await until(() => O.location.hash === '#/code/' + CODE && od.querySelector('#dk-
 check('⌥↵ opens it once: the deck, read only, on Vesk\'s seat', O.location.hash === '#/code/' + CODE && words(od.querySelector('#dk-head [data-seat]')) === 'Vesk’s seat · read only · can hold', words(od.getElementById('dk-head')));
 check('…the palette closes', host.classList.contains('hidden'));
 const strip = () => od.getElementById('cmd-status');
-await until(() => /Vesk’s Orders 13 running/.test(words(strip())), 8000);
-check('the strip is Vesk\'s: Vesk\'s Orders 13 running · 1 holding · 1 blocked by power', words(strip().querySelector('[data-status="seat"]')) === 'Vesk’s Orders 13 running · 1 holding · 1 blocked by power', words(strip()));
+await until(() => /Vesk’s Orders 12 running/.test(words(strip())), 8000);
+check('the strip is Vesk\'s: Vesk\'s Orders 12 running · 1 holding · 1 blocked by power (14 Orders: Keep me powered is Infuse\'s room rule)', words(strip().querySelector('[data-status="seat"]')) === 'Vesk’s Orders 12 running · 1 holding · 1 blocked by power', words(strip()));
 const hold = () => od.getElementById('dk-seat-hold');
 check('…ending in Hold ▾, "Hold Vesk\'s Orders, menu"', hold() && hold().getAttribute('aria-label') === 'Hold Vesk’s Orders, menu' && hold().getAttribute('aria-haspopup') === 'menu');
 check('no plan, no Pause signer, no signed act on a seat', !od.querySelector('#dk-seat [data-plan]') && !/Pause signer/.test(words(od.body)));
@@ -93,13 +93,13 @@ check('the seat\'s cards about Vesk read Vesk, read only: Orders · Vesk, Power 
 console.log('— Hold ▾ › Stand down reaches Vesk\'s app, under Vesk\'s grant');
 hold().click();
 const menu = od.querySelector('#cmd-status [role=menu]');
-check('Hold ▾ has two items: Stand down · 6 Orders, Hold all Orders · 15', menu && [...menu.querySelectorAll('[role=menuitem]')].map((b) => b.textContent).join('|') === 'Stand down · 6 Orders|Hold all Orders · 15', menu && words(menu));
+check('Hold ▾ has two items: Stand down · 6 Orders, Hold all Orders · 14', menu && [...menu.querySelectorAll('[role=menuitem]')].map((b) => b.textContent).join('|') === 'Stand down · 6 Orders|Hold all Orders · 14', menu && words(menu));
 menu.querySelector('[data-menu="stand_down"]').click();
 const toastEl = await until(() => od.querySelector('#tk-float [data-seat-toast]'), 8000);
 check('Orrin: ✓ Stood down 6 Orders on Vesk\'s seat · Orrin · until Vesk resumes + Resume 6', toastEl && said(toastEl.querySelector('[role=status]')) === '✓ Stood down 6 Orders on Vesk’s seat · Orrin · until Vesk resumes'
   && words(toastEl.querySelector('[data-act="seat-resume"]')) === 'Resume 6', words(toastEl));
 check('…the toast takes focus', od.activeElement === toastEl);
-check('…and the strip reads Vesk\'s Orders 7 running · 7 holding · 1 blocked by power', /^Vesk’s Orders 7 running · 7 holding · 1 blocked by power/.test(words(strip().querySelector('[data-status="seat"]'))), words(strip()));
+check('…and the strip reads Vesk\'s Orders 6 running · 7 holding · 1 blocked by power', /^Vesk’s Orders 6 running · 7 holding · 1 blocked by power/.test(words(strip().querySelector('[data-status="seat"]'))), words(strip()));
 const sentHold = calls(O, 'mcp_seat_hold')[0];
 check('Orrin\'s app sent one act: {code, scope stand_down, owner 1-195}', sentHold && sentHold.args.code === CODE && sentHold.args.scope === 'stand_down' && sentHold.args.owner === '1-195', JSON.stringify(sentHold && sentHold.args));
 const heldNow = VO.status().held;

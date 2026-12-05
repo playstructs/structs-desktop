@@ -182,9 +182,10 @@ pub fn caption(state: &Value) -> Option<Note> {
     let s = |k: &str| state.get(k).and_then(|v| v.as_str()).unwrap_or("");
     let n = |k: &str| state.get(k).and_then(|v| v.as_f64()).unwrap_or(0.0);
 
-    // Something is broken and will stay broken until a person looks.
+    // Work has stopped. Degraded stays in the menu bar: its fallback carries
+    // the work and there is nothing for a person to do (Y1 1a, the HUD rule).
     let trouble = s("trouble");
-    if !trouble.is_empty() {
+    if !trouble.is_empty() && s("verdict") == "stopped" {
         return Some(Note { text: trouble.to_string(), tone: "bad", door: "board" });
     }
     // Somebody did work for us and has not been paid. Actionable, and the one
@@ -214,19 +215,67 @@ pub struct Note {
     pub door: &'static str,
 }
 
-/// The continuous readout — the menu bar's job, not the pet's.
-///
-/// A number that changes every few minutes belongs somewhere the eye can
-/// ignore it. Putting it on the pet meant a slab of grey saying `— α / h`,
-/// which is a large amount of somebody's screen spent on "no news".
-fn rate_line(state: &Value) -> String {
-    match state.get("alpha_per_hour").and_then(|v| v.as_f64()) {
-        // Confirmed, so it may be a number.
-        Some(v) => format!("+{} α / h", fmt_alpha(v)),
-        // Not confirmed. An em dash, never a zero: a zero is a claim.
-        None => "— α / h".into(),
+/// The day's α net in the menu bar's words (Y1 note 1): `+140 α today`,
+/// `−480 α today`; an em dash until the record has been read, never a zero
+/// it has not earned. No hourly rate: the day's α came in waves, so ÷ 24 h
+/// would describe a flow that never happened. Pure.
+pub fn day_net_words(state: &Value) -> String {
+    match state.get("alpha_today").and_then(|v| v.as_f64()) {
+        Some(u) => {
+            let a = u / 1_000_000.0;
+            let sign = if a >= 0.05 { "+" } else if a <= -0.05 { "\u{2212}" } else { "" };
+            format!("{sign}{} \u{3b1} today", whole_alpha(a.abs()))
+        }
+        None => "\u{2014} \u{3b1} today".into(),
     }
 }
+
+/// `140`, `1,946`, `1.6`: whole α with thousands separators, one decimal
+/// under ten.
+fn whole_alpha(a: f64) -> String {
+    if a < 10.0 {
+        let t = format!("{:.1}", a);
+        return t.trim_end_matches('0').trim_end_matches('.').to_string();
+    }
+    let n = a.round() as u64;
+    let digits = n.to_string();
+    let mut out = String::new();
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// The armada's α net over the last 24 h (refined + received − infused −
+/// sent out, `viz_day` at Scope Armada), in ualpha: read off the caller's
+/// thread every five minutes, `None` until the first read answers.
+fn day_alpha_net() -> Option<f64> {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static CACHE: OnceLock<Mutex<(f64, Option<f64>)>> = OnceLock::new();
+    static RUNNING: AtomicBool = AtomicBool::new(false);
+    let cache = CACHE.get_or_init(|| Mutex::new((0.0, None)));
+    let now = now_millis();
+    let (at, v) = cache.lock().map(|c| *c).unwrap_or((0.0, None));
+    if (at == 0.0 || now - at > DAY_NET_EVERY_MS) && !RUNNING.swap(true, Ordering::SeqCst) {
+        std::thread::spawn(move || {
+            let read = (|| {
+                let conn = crate::mcp::telemetry::read_conn().ok()?;
+                let ctx = crate::mcp::viz::Ctx::live(now_millis());
+                let d = crate::mcp::viz::day(&conn, &ctx, crate::mcp::viz::Window::H24, &crate::mcp::viz::Scope::Armada).ok()?;
+                d.pointer("/totals/alpha_net_ualpha").and_then(|x| x.as_f64())
+            })();
+            if let Ok(mut c) = cache.lock() {
+                *c = (now_millis(), read.or(c.1));
+            }
+            RUNNING.store(false, Ordering::SeqCst);
+        });
+    }
+    v
+}
+const DAY_NET_EVERY_MS: f64 = 5.0 * 60_000.0;
 
 /// Gather what the pet draws. One read, pushed; the window never polls.
 pub fn state(_app: &tauri::AppHandle) -> Value {
@@ -258,13 +307,18 @@ pub fn state(_app: &tauri::AppHandle) -> Value {
         .sum();
 
     let slow = slow_figures();
+    // The machine's one verdict (status.rs): the menu bar's mark and first
+    // row, and the pet's caption when work has stopped.
+    let st = crate::mcp::status::current();
     let mut v = json!({
         "pfp": pfp,
         "crew_working": work.enabled && crews.iter().any(|c| c.role.grinds()),
         "crew_helped": crate::mcp::crew_work::helped_total(),
         "owed_base": owed,
         "alpha_per_hour": alpha_ph,
-        "trouble": slow.trouble,
+        "alpha_today": day_alpha_net(),
+        "trouble": trouble_of(&st),
+        "verdict": st.verdict.as_str(),
         "at_ms": now_millis(),
         // The menu's rows (option A, proposals/tray-menu.md): the HUD strip
         // in words, from figures the app already holds — no chain read here.
@@ -291,17 +345,16 @@ pub fn state(_app: &tauri::AppHandle) -> Value {
 
 /// A power-used figure older than this is not shown (an em dash instead).
 const POWER_MAX_AGE_MS: f64 = 10.0 * 60_000.0;
-/// The Orders table and the health snapshot are re-read at most this often.
+/// The Orders table is re-read at most this often.
 const SLOW_EVERY_MS: f64 = 15_000.0;
 
 #[derive(Clone, Default)]
 struct SlowFigures {
     at_ms: f64,
-    trouble: String,
     replicate_blocked_by: Option<String>,
 }
 
-/// The two figures that cost more than a lock to read, throttled.
+/// The figure that costs more than a lock to read, throttled.
 fn slow_figures() -> SlowFigures {
     static CACHE: OnceLock<Mutex<SlowFigures>> = OnceLock::new();
     let cache = CACHE.get_or_init(|| Mutex::new(SlowFigures::default()));
@@ -317,7 +370,6 @@ fn slow_figures() -> SlowFigures {
         .map(|r| r.blocked_by.unwrap_or_else(|| "power".into()));
     let fresh = SlowFigures {
         at_ms: now,
-        trouble: trouble_of(&crate::mcp::watchdog::health_snapshot()),
         replicate_blocked_by,
     };
     if let Ok(mut c) = cache.lock() {
@@ -326,21 +378,14 @@ fn slow_figures() -> SlowFigures {
     fresh
 }
 
-/// What is broken, in a few words, from the watchdog's health snapshot — or
-/// "" when nothing is. Only `degraded` counts (every write stopped, the sync
-/// stalled, the node behind the chain, a loop stuck); `warn` is not worth a
-/// mark in the menu bar. Pure.
-pub fn trouble_of(h: &Value) -> String {
-    if h.get("status").and_then(|v| v.as_str()) != Some("degraded") {
+/// What is wrong with the machine, as its one verdict says it
+/// (`System degraded · relay 2`, `System stopped · signer link`), or "" while
+/// it is OK. Pure.
+pub fn trouble_of(s: &crate::mcp::status::Status) -> String {
+    if s.verdict == crate::mcp::status::Verdict::Ok {
         return String::new();
     }
-    if h.pointer("/signing_bridge/down").and_then(|v| v.as_bool()).unwrap_or(false) {
-        return "signing stopped".into();
-    }
-    if let Some(name) = h.get("loops_wedged").and_then(|v| v.as_array()).and_then(|a| a.first()).and_then(|v| v.as_str()) {
-        return format!("{name} stuck");
-    }
-    "sync or chain behind".into()
+    s.line.clone()
 }
 
 /// Whom our machine contributes to, when a working crew has a real name.
@@ -451,33 +496,26 @@ fn tray_slot() -> &'static Mutex<Option<TrayIcon>> {
     TRAY.get_or_init(|| Mutex::new(None))
 }
 
-/// The menu-bar line for a state. Pure, so the wording is testable.
-///
-/// Follows the same honesty rule as the caption: the rate is whatever
-/// `caption` decided, including the em dash when nothing is confirmed. A
-/// trailing mark says whether anybody needs to do something: `!` when
-/// something is broken, else the Needs-you count when it is above 0. (The old
-/// `↗` for "contributing hash power" went: nobody could read it, and the
-/// Cluster row says it in words.)
+/// The menu-bar line for a state. Pure, so the wording is testable (Y1
+/// note 1): the verdict word, then the day's α net, `Degraded · +140 α
+/// today`; while the verdict is OK the title is the net alone. The menu's
+/// first row carries the verdict's parts and Needs you its count, so the
+/// title adds no mark.
 pub fn tray_title(state: &Value) -> String {
-    let line1 = rate_line(state);
-    let trouble = state.get("trouble").and_then(|v| v.as_str()).unwrap_or("");
-    let needs = state.get("needs").and_then(|v| v.as_u64()).unwrap_or(0);
-    let mark = if !trouble.is_empty() {
-        " · !".to_string()
-    } else if needs > 0 {
-        format!(" · {needs}")
-    } else {
-        String::new()
-    };
-    format!(" {line1}{mark}")
+    let net = day_net_words(state);
+    match state.get("verdict").and_then(|v| v.as_str()) {
+        Some("degraded") => format!(" Degraded \u{b7} {net}"),
+        Some("stopped") => format!(" Stopped \u{b7} {net}"),
+        _ => format!(" {net}"),
+    }
 }
 
 /// The words of the menu's live rows (option A: the HUD strip in words). Pure.
 /// A figure the app has not read is an em dash, never a zero.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct TrayRows {
-    /// `System degraded · ‹what›`, only while something is broken.
+    /// `System degraded · ‹parts›` / `System stopped · ‹parts›`, only while
+    /// the verdict is not OK.
     pub trouble: Option<String>,
     pub needs: String,
     pub power: String,
@@ -511,7 +549,7 @@ pub fn tray_rows(state: &Value) -> TrayRows {
         }
     }
     TrayRows {
-        trouble: (!trouble.is_empty()).then(|| format!("System degraded \u{b7} {trouble}")),
+        trouble: (!trouble.is_empty()).then(|| trouble.to_string()),
         needs,
         power,
         replicants,
@@ -747,11 +785,13 @@ mod tests {
     }
 
     #[test]
-    fn something_broken_gets_words() {
-        let n = caption(&json!({ "trouble": "signing is wedged" })).unwrap();
-        assert_eq!(n.text, "signing is wedged");
+    fn stopped_work_gets_words() {
+        let n = caption(&json!({ "trouble": "System stopped \u{b7} signer link", "verdict": "stopped" })).unwrap();
+        assert_eq!(n.text, "System stopped \u{b7} signer link");
         assert_eq!(n.tone, "bad");
         assert_eq!(n.door, "board");
+        // Degraded keeps the desktop calm: the fallback carries the work.
+        assert_eq!(caption(&json!({ "trouble": "System degraded \u{b7} relay 2", "verdict": "degraded" })), None);
     }
 
     /// The one thing nothing else in the app nags about.
@@ -765,7 +805,7 @@ mod tests {
 
     #[test]
     fn a_problem_outranks_a_debt() {
-        let n = caption(&json!({ "trouble": "signing is wedged", "owed_base": 900.0 })).unwrap();
+        let n = caption(&json!({ "trouble": "System stopped \u{b7} signer link", "verdict": "stopped", "owed_base": 900.0 })).unwrap();
         assert_eq!(n.tone, "bad");
     }
 
@@ -773,32 +813,34 @@ mod tests {
     /// with it: a figure this app has not confirmed is an em dash, never a
     /// zero. A zero is a claim.
     #[test]
-    fn the_menu_bar_does_not_invent_a_rate() {
+    fn the_menu_bar_does_not_invent_a_net() {
         assert!(tray_title(&json!({})).contains("\u{2014}"));
         assert!(!tray_title(&json!({})).contains('0'));
     }
 
     #[test]
-    fn a_confirmed_rate_is_a_number_in_the_menu_bar() {
-        let t = tray_title(&json!({ "alpha_per_hour": 95_000_000.0 }));
-        assert!(t.contains('+') && t.contains("\u{3b1} / h"), "{t}");
+    fn a_read_net_is_the_days_alpha_in_the_menu_bar() {
+        assert_eq!(tray_title(&json!({ "alpha_today": 140_000_000.0 })).trim(), "+140 \u{3b1} today");
+        assert_eq!(tray_title(&json!({ "alpha_today": -480_000_000.0 })).trim(), "\u{2212}480 \u{3b1} today");
+        assert_eq!(tray_title(&json!({ "alpha_today": 1_946_400_000.0 })).trim(), "+1,946 \u{3b1} today");
+        assert_eq!(tray_title(&json!({ "alpha_today": 1_600_000.0 })).trim(), "+1.6 \u{3b1} today");
+        assert_eq!(tray_title(&json!({ "alpha_today": 0.0 })).trim(), "0 \u{3b1} today");
+        assert!(!tray_title(&json!({ "alpha_per_hour": 95_000_000.0 })).contains("/ h"), "no hourly rate");
     }
 
-    /// The title's mark says whether anybody needs to do something: `!` when
-    /// something is broken, else the Needs-you count. Contributing hash power
-    /// is no longer a mark (the `↗` nobody could read); the Cluster row says it.
+    /// Y1 note 1: the verdict word leads the title only while it is not OK;
+    /// the needs count and contributing hash power are not marks (the
+    /// menu's rows say them).
     #[test]
-    fn the_menu_bar_marks_trouble_and_the_needs_count() {
-        let idle = tray_title(&json!({}));
-        let working = tray_title(&json!({ "crew_working": true }));
-        let none = tray_title(&json!({ "needs": 0 }));
-        let three = tray_title(&json!({ "needs": 3 }));
-        let bad = tray_title(&json!({ "trouble": "signing stopped", "needs": 3 }));
-        assert!(!idle.contains('!') && !idle.contains('\u{2197}'), "{idle}");
+    fn the_menu_bar_leads_with_the_verdict_only_when_not_ok() {
+        let idle = tray_title(&json!({ "alpha_today": 140_000_000.0 }));
+        let working = tray_title(&json!({ "alpha_today": 140_000_000.0, "crew_working": true }));
+        let three = tray_title(&json!({ "alpha_today": 140_000_000.0, "needs": 3, "verdict": "ok" }));
+        let bad = tray_title(&json!({ "alpha_today": 140_000_000.0, "verdict": "stopped", "trouble": "System stopped \u{b7} signer link", "needs": 3 }));
         assert_eq!(working, idle, "contributing is not a mark");
-        assert_eq!(none, idle, "a count of 0 adds nothing");
-        assert!(three.ends_with(" \u{b7} 3"), "{three}");
-        assert!(bad.ends_with(" \u{b7} !"), "trouble outranks the count: {bad}");
+        assert_eq!(three, idle, "the count is the menu's row, not the title's");
+        assert_eq!(bad.trim(), "Stopped \u{b7} +140 \u{3b1} today");
+        assert!(!bad.contains('!'));
     }
 
     /// Option A's rows: the HUD strip in words. A figure not read is an em
@@ -835,18 +877,19 @@ mod tests {
     #[test]
     fn a_trouble_row_only_while_something_is_broken() {
         assert_eq!(tray_rows(&json!({ "trouble": "" })).trouble, None);
-        assert_eq!(tray_rows(&json!({ "trouble": "signing stopped" })).trouble.as_deref(), Some("System degraded \u{b7} signing stopped"));
+        assert_eq!(
+            tray_rows(&json!({ "trouble": "System degraded \u{b7} relay 2" })).trouble.as_deref(),
+            Some("System degraded \u{b7} relay 2")
+        );
     }
 
-    /// Trouble comes from the watchdog, and only `degraded` counts.
+    /// Trouble is the one verdict's sentence, and only while it is not OK
+    /// (the Degraded and Stopped cases are `status::tests`').
     #[test]
-    fn trouble_is_the_watchdogs_degraded_state() {
-        assert_eq!(trouble_of(&json!({ "status": "ok" })), "");
-        assert_eq!(trouble_of(&json!({ "status": "warn", "loops_overdue": ["auto_sweep"] })), "");
-        assert_eq!(trouble_of(&json!({ "status": "degraded", "signing_bridge": { "down": true }, "loops_wedged": ["auto_defend"] })), "signing stopped");
-        assert_eq!(trouble_of(&json!({ "status": "degraded", "signing_bridge": { "down": false }, "loops_wedged": ["auto_defend"] })), "auto_defend stuck");
-        assert_eq!(trouble_of(&json!({ "status": "degraded", "loops_wedged": [] })), "sync or chain behind");
-        assert_eq!(trouble_of(&json!({})), "");
+    fn trouble_is_empty_while_the_verdict_is_ok() {
+        let ok = crate::mcp::status::verdict_of(Vec::new(), 0.0);
+        assert_eq!(ok.line, "System OK");
+        assert_eq!(trouble_of(&ok), "");
     }
 
     #[test]

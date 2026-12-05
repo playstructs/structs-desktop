@@ -101,3 +101,18 @@ pub mod web_board;
 pub mod ui_bridge;
 pub mod virtual_players;
 pub mod vplayer_bridge;
+pub mod status; // r24 1A: the one verdict
+pub mod signer;
+pub mod ui_prefs;
+pub mod rollup;
+pub mod viz;
+// r24 2B: Protect my own planet and fleet (Defend and Response).
+pub mod protect;
+pub mod contest; // r24 B11: is a contest running
+pub mod record_hooks; // r24 B10: hours erased, hulls rebuilt
+pub mod industry; // r24 5I: Harvest waves, the guild purses you can spend
+pub mod diplomacy; // r24 6B: what lies between us and another guild (D1)
+pub mod tally; // r24 6C (G5): reaction tallies, the raid room's crowd
+pub mod war_record; // r24 6A: Harm, erasures, service records, rivals, a guild's week
+pub mod guild_command; // r24 6E: rallies, the ladder, Cluster priority, the War plan (C1)
+pub mod doctrine_versions; // r24 6D (D1): doctrine versions, the player's rules, Restore and Undo

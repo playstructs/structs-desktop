@@ -310,6 +310,24 @@
     read: function () { return readModel().then(function (m) { Replicate.last = m; return m; }); },
     spec: function (m, ctx) { return spec(m, ctx.handle, ctx); },
   };
-  var Replicate = root.Replicate = { read: readModel, model: model, spec: spec, step: step, appliance: appliance, last: null };
+  /* r24 5I: the same appliance inside a room (Industry › Workforce): drawn into
+   * `host`, re-read after a result or when asked (handle.refresh). The window's
+   * doors are left out: the room is already Command. → Promise<handle|null> */
+  function mount(host) {
+    var A = root.Appliance;
+    if (!A || !host) return Promise.resolve(null);
+    var h = A.draw(host, { title: 'Replicate', key: 'replicate' });
+    var ctx = { handle: h, kind: 'replicate', needs: 0 };
+    ctx.refresh = function () {
+      return readModel().then(function (m) {
+        Replicate.last = m;
+        if (host.isConnected !== false) h.update(spec(m, h, ctx));
+        return h;
+      }, function () { return h; });
+    };
+    h.refresh = ctx.refresh;
+    return ctx.refresh();
+  }
+  var Replicate = root.Replicate = { read: readModel, model: model, spec: spec, step: step, appliance: appliance, mount: mount, last: null };
   if (root.Appliance) root.Appliance.register('replicate', appliance);
 })(typeof window !== 'undefined' ? window : this);

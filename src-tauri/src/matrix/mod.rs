@@ -2816,35 +2816,24 @@ pub async fn matrix_open_transfer(
     }
 
     let intent = resolve_payable(&player_id).await?;
-    let name = intent.get("name").and_then(|v| v.as_str()).unwrap_or(&player_id).to_string();
     set_pending_transfer(&intent);
 
-    // A SMALL window that does this one thing, rather than the six-area
-    // console. Team Ops was the first home for this only because that is where
-    // the transfer command was gated; a one-line payment does not belong
-    // behind a dashboard, and a single-purpose surface is a narrower place to
-    // sign from than a general one.
-    if let Some(w) = app.get_webview_window("transfer") {
-        let _ = w.unminimize();
-        let _ = w.set_focus();
-        // Already open: re-address it instead of stacking a second window. The
-        // parked intent is the fallback for a window still booting.
-        let _ = crate::mcp::events::emit(&app, crate::mcp::events::AppEvent::TransferIntent(intent.clone()));
-    } else {
-        use tauri::{WebviewUrl, WebviewWindowBuilder};
-        WebviewWindowBuilder::new(&app, "transfer", WebviewUrl::App("transfer.html".into()))
-            .title(format!("Send Alpha — {name}"))
-            .inner_size(420.0, 460.0)
-            .resizable(true)
-            .build()
-            .map_err(|e| format!("couldn't open the transfer window: {e}"))?;
+    // Ledger · Send in Command is the one Send: it claims the parked intent
+    // when it draws (a new window, or Command moving to the tab), and is told
+    // to claim it when it is already on screen.
+    let was_open = app.get_webview_window("board").is_some();
+    crate::mcp::board_feed::open_board_window(app.clone(), Some("ledger/send".into()))?;
+    if was_open {
+        if let Some(w) = app.get_webview_window("board") {
+            let _ = w.eval("window.Send && window.Send.takePending && window.Send.takePending();");
+        }
     }
     Ok(intent)
 }
 
-/// A transfer Comms asked Team Ops to pre-fill. Same replay problem as a
-/// pending room: the ask usually OPENS the board, so the event fires into
-/// nothing.
+/// A recipient Comms asked Ledger · Send to pre-fill. Parked rather than
+/// sent: the ask usually OPENS the board, and a window still booting hears
+/// no event.
 static PENDING_TRANSFER: RwLock<Option<Value>> = RwLock::new(None);
 
 fn set_pending_transfer(intent: &Value) {
@@ -2853,7 +2842,7 @@ fn set_pending_transfer(intent: &Value) {
     }
 }
 
-/// Take the transfer Team Ops was asked to pre-fill, if any. Consuming: a
+/// Take the recipient Ledger · Send was asked to pre-fill, if any. Consuming: a
 /// pre-fill already delivered must not reappear and silently re-address a
 /// form the player has since retyped.
 #[tauri::command(async)]

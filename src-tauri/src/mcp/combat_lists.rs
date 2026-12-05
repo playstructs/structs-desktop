@@ -131,15 +131,95 @@ pub struct GuildWeight {
     pub weight: f64,
 }
 
+/// How an allied guild stands with us. Both are the same veto (Raid and
+/// Patrol never pick their members); a Partner is the label the app keeps on
+/// top of it (CANON r10/r11: Partner = allied-guild veto + an app label).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AllyKind {
+    #[default]
+    Ally,
+    Partner,
+}
+
+impl AllyKind {
+    pub fn word(self) -> &'static str {
+        match self {
+            AllyKind::Ally => "Ally",
+            AllyKind::Partner => "Partner",
+        }
+    }
+
+    /// `ally` / `partner` (any case).
+    pub fn parse(s: &str) -> Option<Self> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "ally" | "allies" | "allied" => Some(AllyKind::Ally),
+            "partner" | "partners" => Some(AllyKind::Partner),
+            _ => None,
+        }
+    }
+}
+
+/// One guild on the allied list: never picked by Raid or Patrol.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(from = "AllyOnFile")]
+pub struct Ally {
+    pub guild_id: String,
+    pub kind: AllyKind,
+    /// When it took this standing. Absent for an entry written before the
+    /// app kept the date (never invented).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub since_ms: Option<f64>,
+}
+
+/// An allied entry as files hold it: the bare guild id older builds wrote
+/// (an Ally), or the full entry.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum AllyOnFile {
+    Id(String),
+    Entry {
+        guild_id: String,
+        #[serde(default)]
+        kind: AllyKind,
+        #[serde(default)]
+        since_ms: Option<f64>,
+    },
+}
+
+impl From<AllyOnFile> for Ally {
+    fn from(f: AllyOnFile) -> Self {
+        match f {
+            AllyOnFile::Id(guild_id) => Ally { guild_id, kind: AllyKind::Ally, since_ms: None },
+            AllyOnFile::Entry { guild_id, kind, since_ms } => Ally { guild_id, kind, since_ms },
+        }
+    }
+}
+
+/// A guild set to Rival (r24 B7): Patrol hunts it first. Kept here for the
+/// standing's display; the effect lives in Raid's `hunt_guilds`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RivalGuild {
+    pub guild_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub since_ms: Option<f64>,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct CombatLists {
     #[serde(default)]
     pub grudges: Vec<Grudge>,
     #[serde(default)]
     pub priority_guilds: Vec<GuildWeight>,
-    /// Guild ids we will never attack. Seeded with our own guild.
+    /// Guilds we will never attack: Allies and Partners. Seeded with our own
+    /// guild. A file from before r24 holds bare ids; each reads as an Ally.
     #[serde(default)]
-    pub allies: Vec<String>,
+    pub allies: Vec<Ally>,
+    /// Guilds set to Rival (Patrol hunts them first).
+    #[serde(default)]
+    pub rival_guilds: Vec<RivalGuild>,
     /// Individual players we will never attack, regardless of guild.
     #[serde(default)]
     pub protected_players: Vec<String>,
@@ -232,8 +312,8 @@ pub fn seed_own_guild(guild_id: &str) {
             return;
         }
         l.own_guild_seeded = true;
-        if !l.allies.iter().any(|g| g == guild_id) {
-            l.allies.push(guild_id.to_string());
+        if !l.allies.iter().any(|a| a.guild_id == guild_id) {
+            l.allies.push(Ally { guild_id: guild_id.to_string(), kind: AllyKind::Ally, since_ms: Some(now_millis()) });
         }
     });
 }
@@ -318,6 +398,11 @@ pub fn clear_combat_holds() {
     }
 }
 
+/// Replace the whole lists (a doctrine version's Restore, r24 D1).
+pub fn replace(lists: CombatLists) {
+    with_mut(|l| *l = lists);
+}
+
 #[cfg(test)]
 pub fn set_for_test(lists: CombatLists) {
     TEST_LISTS.with(|t| *t.borrow_mut() = Some(lists));
@@ -341,7 +426,8 @@ pub fn is_vetoed(player_id: &str, guild_id: Option<&str>) -> bool {
         return true;
     }
     match guild_id {
-        Some(g) if !g.is_empty() => l.allies.iter().any(|a| a == g),
+        // Ally or Partner alike: a Partner is the same veto.
+        Some(g) if !g.is_empty() => l.allies.iter().any(|a| a.guild_id == g),
         _ => false,
     }
 }
@@ -379,6 +465,27 @@ pub fn guild_weight(guild_id: Option<&str>) -> f64 {
 /// Record one confirmed attack against us. Creates the grudge if new, refreshes
 /// its expiry, and accumulates the harm tally. Returns the updated row so the
 /// caller can log/notify with the running count.
+/// Ore a raider took from one of ours (a raid's seized-ore frame): add it to
+/// that attacker's record without counting another attack.
+pub fn record_ore_lost(attacker_player_id: &str, ore: f64) {
+    if ore <= 0.0 {
+        return;
+    }
+    let now = now_millis();
+    with_mut(|l| {
+        let idx = match l.grudges.iter().position(|g| g.player_id == attacker_player_id) {
+            Some(i) => i,
+            None => {
+                l.grudges.push(Grudge::new(attacker_player_id, GrudgeSource::Auto, now));
+                l.grudges.len() - 1
+            }
+        };
+        let g = &mut l.grudges[idx];
+        g.ore_lost += ore;
+        g.last_seen_ms = now;
+    });
+}
+
 pub fn record_attack(
     attacker_player_id: &str,
     guild_id: Option<&str>,
@@ -506,15 +613,162 @@ pub fn remove_priority_guild(guild_id: &str) -> bool {
     })
 }
 
-pub fn set_ally(guild_id: &str, allied: bool) {
-    with_mut(|l| {
-        l.allies.retain(|g| g != guild_id);
-        if allied {
-            l.allies.push(guild_id.to_string());
+/// Put `guild_id` on the allied list as `kind` (`None` takes it off). A
+/// guild keeps its `since` while its kind is unchanged; a new kind starts
+/// it again. A guild that is allied is no Rival.
+pub fn set_ally(guild_id: &str, kind: Option<AllyKind>) {
+    let now = now_millis();
+    with_mut(|l| set_ally_in(l, guild_id, kind, now));
+}
+
+/// [`set_ally`] on a value. Pure.
+pub fn set_ally_in(l: &mut CombatLists, guild_id: &str, kind: Option<AllyKind>, now: f64) {
+    let was = l.allies.iter().find(|a| a.guild_id == guild_id).cloned();
+    l.allies.retain(|a| a.guild_id != guild_id);
+    if let Some(kind) = kind {
+        let since_ms = match was {
+            Some(w) if w.kind == kind => w.since_ms,
+            _ => Some(now),
+        };
+        l.allies.push(Ally { guild_id: guild_id.to_string(), kind, since_ms });
+        l.rival_guilds.retain(|r| r.guild_id != guild_id);
+    }
+    // An explicit removal must survive the next launch.
+    l.own_guild_seeded = true;
+}
+
+/// This guild's allied kind, if it is on the list.
+pub fn ally_kind(guild_id: &str) -> Option<AllyKind> {
+    get().allies.iter().find(|a| a.guild_id == guild_id).map(|a| a.kind)
+}
+
+// ── Guild standing (r24 B5–B7) ───────────────────────────────────────────────
+
+/// A guild's standing as Set standing ▾ offers it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GuildStanding {
+    None,
+    Rival,
+    Ally,
+    Partner,
+}
+
+impl GuildStanding {
+    pub fn parse(s: &str) -> Option<Self> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "" | "none" | "no standing" | "clear" => Some(GuildStanding::None),
+            "rival" | "rival_guild" => Some(GuildStanding::Rival),
+            other => AllyKind::parse(other).map(|k| match k {
+                AllyKind::Ally => GuildStanding::Ally,
+                AllyKind::Partner => GuildStanding::Partner,
+            }),
         }
-        // An explicit removal must survive the next launch.
-        l.own_guild_seeded = true;
-    });
+    }
+}
+
+/// [`set_guild_standing`] on a value: one standing per guild. Pure.
+pub fn set_guild_standing_in(l: &mut CombatLists, guild_id: &str, label: Option<String>, standing: GuildStanding, now: f64) {
+    match standing {
+        GuildStanding::Ally => set_ally_in(l, guild_id, Some(AllyKind::Ally), now),
+        GuildStanding::Partner => set_ally_in(l, guild_id, Some(AllyKind::Partner), now),
+        GuildStanding::Rival => {
+            if l.allies.iter().any(|a| a.guild_id == guild_id) {
+                set_ally_in(l, guild_id, None, now);
+            }
+            match l.rival_guilds.iter_mut().find(|r| r.guild_id == guild_id) {
+                Some(r) => {
+                    if label.is_some() {
+                        r.label = label;
+                    }
+                }
+                None => l.rival_guilds.push(RivalGuild { guild_id: guild_id.to_string(), label, since_ms: Some(now) }),
+            }
+        }
+        GuildStanding::None => {
+            if l.allies.iter().any(|a| a.guild_id == guild_id) {
+                set_ally_in(l, guild_id, None, now);
+            }
+            l.rival_guilds.retain(|r| r.guild_id != guild_id);
+        }
+    }
+}
+
+/// Set a guild's standing. Rival also puts it first on Patrol's hunt list
+/// (`hunt_guilds`) and any other standing takes it off (CANON r11: a guild
+/// Rival is Patrol's hunt list, "first", and nothing else). Returns what the
+/// hunt list write did.
+pub fn set_guild_standing(guild_id: &str, label: Option<String>, standing: GuildStanding) -> crate::mcp::auto_raid::HuntWrite {
+    let was_rival = is_rival_guild(guild_id);
+    let now = now_millis();
+    with_mut(|l| set_guild_standing_in(l, guild_id, label, standing, now));
+    match standing {
+        GuildStanding::Rival => crate::mcp::auto_raid::hunt_first(guild_id),
+        _ if was_rival => crate::mcp::auto_raid::stop_hunting(guild_id),
+        _ => crate::mcp::auto_raid::HuntWrite::Unchanged,
+    }
+}
+
+/// Is this guild set to Rival? Whole ids only.
+pub fn is_rival_guild(guild_id: &str) -> bool {
+    !guild_id.is_empty() && get().rival_guilds.iter().any(|r| r.guild_id == guild_id)
+}
+
+/// `Yours n · Allies n · Partners n` and `Rivals n · n guild · n players`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
+pub struct StandingCounts {
+    /// Guilds that are ours: our own guild (seeded onto the list) and any
+    /// other the caller names as ours.
+    pub yours: usize,
+    pub allies: usize,
+    pub partners: usize,
+    pub rival_guilds: usize,
+    /// Active player Rivals (grudges not muted, not lapsed).
+    pub rival_players: usize,
+}
+
+impl StandingCounts {
+    pub fn rivals(&self) -> usize {
+        self.rival_guilds + self.rival_players
+    }
+
+    /// `Yours 1 · Allies 0 · Partners 1`.
+    pub fn allied_words(&self) -> String {
+        format!("Yours {} · Allies {} · Partners {}", self.yours, self.allies, self.partners)
+    }
+
+    /// `Rivals 3 · 1 guild · 2 players` (never a bare `Rivals n`).
+    pub fn rival_words(&self) -> String {
+        let n = |k: usize, one: &str, many: &str| format!("{k} {}", if k == 1 { one } else { many });
+        format!("Rivals {} · {} · {}", self.rivals(), n(self.rival_guilds, "guild", "guilds"), n(self.rival_players, "player", "players"))
+    }
+}
+
+/// Counts for the lists. `yours`: the guilds that are ours (an allied entry
+/// for one of them counts as Yours, not as an Ally). Pure.
+pub fn standing_counts(l: &CombatLists, yours: &[String], now: f64) -> StandingCounts {
+    let mut ours: Vec<&str> = yours.iter().map(String::as_str).filter(|g| !g.is_empty()).collect();
+    ours.sort_unstable();
+    ours.dedup();
+    let mine = |g: &str| ours.contains(&g);
+    StandingCounts {
+        yours: ours.len(),
+        allies: l.allies.iter().filter(|a| a.kind == AllyKind::Ally && !mine(&a.guild_id)).count(),
+        partners: l.allies.iter().filter(|a| a.kind == AllyKind::Partner && !mine(&a.guild_id)).count(),
+        rival_guilds: l.rival_guilds.len(),
+        rival_players: l.grudges.iter().filter(|g| !g.muted && !g.is_expired(now)).count(),
+    }
+}
+
+/// The guilds that are ours, as far as this process knows without a chain
+/// read: the primary's own guild.
+fn own_guilds() -> Vec<String> {
+    crate::game_state::GAME_STATE
+        .read()
+        .ok()
+        .and_then(|g| g.guild_id.clone())
+        .filter(|g| !g.is_empty())
+        .into_iter()
+        .collect()
 }
 
 pub fn set_protected(player_id: &str, protected: bool) {
@@ -539,8 +793,14 @@ pub fn prune_expired() -> usize {
 /// Everything the WAR page needs, already sorted the way it renders: hottest
 /// grudge first.
 pub fn snapshot_json() -> serde_json::Value {
+    snapshot_with(&own_guilds())
+}
+
+/// [`snapshot_json`] counting `yours` as our guilds.
+pub fn snapshot_with(yours: &[String]) -> serde_json::Value {
     let now = now_millis();
     let l = get();
+    let counts = standing_counts(&l, yours, now);
     let mut grudges: Vec<&Grudge> = l.grudges.iter().collect();
     grudges.sort_by(|a, b| b.heat().partial_cmp(&a.heat()).unwrap_or(std::cmp::Ordering::Equal));
     serde_json::json!({
@@ -563,13 +823,43 @@ pub fn snapshot_json() -> serde_json::Value {
             "heat": g.heat(),
         })).collect::<Vec<_>>(),
         "priority_guilds": l.priority_guilds,
-        "allies": l.allies,
+        // Every guild never picked (Allies and Partners): the shape older
+        // pages read as a list of ids.
+        "allies": l.allies.iter().map(|a| a.guild_id.clone()).collect::<Vec<_>>(),
+        // r24 B5: each allied guild with its kind and since.
+        "allied": l.allies,
+        "partners": l.allies.iter().filter(|a| a.kind == AllyKind::Partner).map(|a| a.guild_id.clone()).collect::<Vec<_>>(),
+        "rival_guilds": l.rival_guilds,
+        "yours": yours,
+        "counts": {
+            "yours": counts.yours,
+            "allies": counts.allies,
+            "partners": counts.partners,
+            "rivals": counts.rivals(),
+            "rival_guilds": counts.rival_guilds,
+            "rival_players": counts.rival_players,
+            "allied_words": counts.allied_words(),
+            "rival_words": counts.rival_words(),
+        },
         "protected_players": l.protected_players,
     })
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn ore_a_raider_takes_lands_on_their_record_without_another_attack() {
+        set_for_test(CombatLists::default());
+        record_attack("1-2207", Some("0-12"), 2, 0, 0.0);
+        record_ore_lost("1-2207", 310.0);
+        record_ore_lost("1-2207", 0.0);
+        let g = get().grudges.into_iter().find(|g| g.player_id == "1-2207").expect("grudge");
+        assert_eq!(g.attacks, 1, "ore taken is not a second attack");
+        assert_eq!(g.ore_lost, 310.0);
+        record_ore_lost("1-3127", 40.0);
+        assert!(get().grudges.iter().any(|g| g.player_id == "1-3127" && g.ore_lost == 40.0), "a raider with no record gets one");
+    }
+
     use super::*;
 
     /// Defence must never be restrained by the ally/protected veto.
@@ -593,6 +883,92 @@ mod tests {
             "auto_response must not gate defence on the ally veto — a guild-mate who \
              raids us gets fought like anyone else. Offending line(s): {calls:?}"
         );
+    }
+
+    /// r24 B5: a file from before kinds (`"allies": ["0-7"]`) loads each id
+    /// as an Ally, keeps the veto, and writes back as entries.
+    #[test]
+    fn old_string_allies_load_as_ally_and_keep_the_veto() {
+        let old: CombatLists = serde_json::from_str(r#"{"allies": ["0-7"], "own_guild_seeded": true}"#).unwrap();
+        assert_eq!(old.allies, vec![Ally { guild_id: "0-7".into(), kind: AllyKind::Ally, since_ms: None }]);
+        set_for_test(old.clone());
+        assert!(is_vetoed("1-900", Some("0-7")), "the migrated ally still vetoes");
+        assert!(!is_vetoed("1-900", Some("0-70")), "whole ids only");
+        let back = serde_json::to_value(&old).unwrap();
+        assert_eq!(back["allies"][0], serde_json::json!({ "guild_id": "0-7", "kind": "ally" }), "no invented since");
+        let again: CombatLists = serde_json::from_value(back).unwrap();
+        assert_eq!(again.allies, old.allies, "the new shape reads back");
+        let mixed: CombatLists = serde_json::from_str(r#"{"allies": ["0-7", {"guild_id": "0-12", "kind": "partner", "since_ms": 5.0}]}"#).unwrap();
+        assert_eq!(mixed.allies[1].kind, AllyKind::Partner);
+        assert_eq!(mixed.allies[1].since_ms, Some(5.0));
+    }
+
+    /// r24 B5/B6: a Partner vetoes exactly like an Ally (no `never_raid`
+    /// list); the snapshot's `allies` still lists every vetoed guild id.
+    #[test]
+    fn a_partner_vetoes_like_an_ally() {
+        set_for_test(CombatLists::default());
+        set_ally("0-12", Some(AllyKind::Partner));
+        set_ally("0-7", Some(AllyKind::Ally));
+        assert!(is_vetoed("1-1", Some("0-12")) && is_vetoed("1-2", Some("0-7")));
+        assert_eq!(ally_kind("0-12"), Some(AllyKind::Partner));
+        let snap = snapshot_with(&[]);
+        assert_eq!(snap["allies"], serde_json::json!(["0-12", "0-7"]));
+        assert_eq!(snap["partners"], serde_json::json!(["0-12"]));
+        assert_eq!(snap["allied"][0]["kind"], "partner");
+        set_ally("0-12", None);
+        assert!(!is_vetoed("1-1", Some("0-12")), "No standing lifts the veto");
+    }
+
+    #[test]
+    fn a_kind_keeps_its_since_until_it_changes() {
+        let mut l = CombatLists::default();
+        set_ally_in(&mut l, "0-12", Some(AllyKind::Ally), 100.0);
+        set_ally_in(&mut l, "0-12", Some(AllyKind::Ally), 200.0);
+        assert_eq!(l.allies[0].since_ms, Some(100.0));
+        set_ally_in(&mut l, "0-12", Some(AllyKind::Partner), 300.0);
+        assert_eq!((l.allies.len(), l.allies[0].kind, l.allies[0].since_ms), (1, AllyKind::Partner, Some(300.0)));
+    }
+
+    /// `Yours 4 · Allies 0 · Partners 1` and `Rivals 3 · 1 guild · 2
+    /// players` on CANON's fixture: our guild seeded on the list counts as
+    /// Yours, not Allies.
+    #[test]
+    fn counts_read_yours_allies_partners_and_a_qualified_rivals() {
+        let mut l = CombatLists::default();
+        set_ally_in(&mut l, "0-1", Some(AllyKind::Ally), 1.0); // Orbital Hydro, seeded
+        set_ally_in(&mut l, "0-12", Some(AllyKind::Partner), 1.0); // Lumen Accord
+        set_guild_standing_in(&mut l, "0-8", Some("Rekt Gang".into()), GuildStanding::Rival, 1.0);
+        l.grudges.push(g(GrudgeSource::Auto, 3, 1, 0.0)); // Kestrin
+        let mut vell = Grudge::new("1-77", GrudgeSource::Manual, 1.0);
+        vell.attacks = 1;
+        l.grudges.push(vell);
+        let mut muted = Grudge::new("1-78", GrudgeSource::Manual, 1.0);
+        muted.muted = true;
+        l.grudges.push(muted);
+        let yours: Vec<String> = ["0-1", "0-18", "0-19", "0-20", "0-1"].iter().map(|s| s.to_string()).collect();
+        let c = standing_counts(&l, &yours, 2.0);
+        assert_eq!(c.allied_words(), "Yours 4 · Allies 0 · Partners 1");
+        assert_eq!(c.rival_words(), "Rivals 3 · 1 guild · 2 players");
+        assert_eq!(standing_counts(&l, &[], 2.0).allied_words(), "Yours 0 · Allies 1 · Partners 1", "unknown ours reads as an ally");
+    }
+
+    /// One standing per guild: Rival and Ally/Partner exclude each other;
+    /// No standing clears both.
+    #[test]
+    fn one_standing_per_guild() {
+        let mut l = CombatLists::default();
+        set_guild_standing_in(&mut l, "0-8", None, GuildStanding::Partner, 1.0);
+        set_guild_standing_in(&mut l, "0-8", Some("Rekt Gang".into()), GuildStanding::Rival, 2.0);
+        assert!(l.allies.is_empty() && l.rival_guilds.len() == 1);
+        set_guild_standing_in(&mut l, "0-8", None, GuildStanding::Ally, 3.0);
+        assert!(l.rival_guilds.is_empty() && l.allies[0].kind == AllyKind::Ally);
+        set_guild_standing_in(&mut l, "0-8", None, GuildStanding::None, 4.0);
+        assert!(l.allies.is_empty() && l.rival_guilds.is_empty());
+        assert_eq!(GuildStanding::parse("Partner"), Some(GuildStanding::Partner));
+        assert_eq!(GuildStanding::parse("rival"), Some(GuildStanding::Rival));
+        assert_eq!(GuildStanding::parse("none"), Some(GuildStanding::None));
+        assert_eq!(GuildStanding::parse("never_raid"), None, "no such list (B6)");
     }
 
     // These tests exercise the pure logic on hand-built values rather than the

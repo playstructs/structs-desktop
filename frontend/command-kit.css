@@ -1430,3 +1430,41 @@ html[data-view="deck"] #cmd-strip,html[data-view="deck"] #cmd-rail,html[data-vie
 #cmd-status{flex-wrap:wrap;row-gap:var(--spacing-xs);text-align:left}
 #cmd-status>*{max-width:100%;min-width:0}
 #cmd-status>span:not(.rowx):not(.grow),#cmd-status>.rowx>span{overflow:hidden;text-overflow:ellipsis}
+/* r24 K3 · K6 · K8 (V1 frame 1 note 13): keycaps, reading-order arrows, the switched-off rule.
+ * A key is the kit's .kbd with .v-key, its name in words or a glyph the pixel font has
+ * (Cmd, Ctrl off a Mac, Shift, Enter, Esc, Tab, ← → ↑ ↓, a letter), never ⌘ ⇧ ↵ ⌥, which
+ * DirectiveZero draws as ×. A cap shows its word as written: text-transform none, so a
+ * cap inside an uppercase run (.btn, a tag) keeps its case. A chord is caps side by side
+ * in .v-keys, always left to right (never "K Cmd" in RTL); a keycap never flips. */
+.s .kbd.v-key{min-width:20px;text-align:center;color:var(--text);border-bottom-width:3px;margin-inline-end:3px;vertical-align:1px;text-transform:none;letter-spacing:0;font-variant:normal}
+.v-keys{display:inline-flex;direction:ltr;unicode-bidi:isolate;white-space:nowrap}
+/* right to left: an arrow that points along the reading order flips (the flow's →, 6 → 4, a door's ›, a plan's ▸) */
+.v-dir{display:inline-block}
+[dir="rtl"] .v-dir{transform:scaleX(-1)}
+/* a rule that was off: --off blinds with a solid edge on the row's inline start; never the amber 'dark' stripes */
+.v-offrule{position:relative;padding-inline-start:20px}
+.v-offrule::before{content:"";position:absolute;inset-block:0;inset-inline-start:0;width:12px;background:repeating-linear-gradient(180deg,transparent 0 2px,var(--off) 2px 4px,transparent 4px 8px);box-shadow:inset 2px 0 0 var(--off);pointer-events:none}
+[dir="rtl"] .v-offrule::before{box-shadow:inset -2px 0 0 var(--off)}
+/* high contrast: the cap outlined in the .hc line token; forced colours: the system's */
+.hc .kbd.v-key{color:var(--white);border-color:var(--line)}
+@media (forced-colors: active){.kbd.v-key{color:CanvasText;border-color:CanvasText;background:Canvas}.v-offrule::before{background:repeating-linear-gradient(180deg,transparent 0 2px,GrayText 2px 4px,transparent 4px 8px);box-shadow:inset 2px 0 0 GrayText}}
+/* r24 B2 · a room's Orders band (M1 frame 4): a held Order draws its hold on the switch, hollow knob and amber edge; the last act wraps, never an ellipsis */
+.tog.held i{border-color:var(--warn)}.tog.held i::after{background:var(--well);border:thin solid var(--warn);box-sizing:border-box}
+.ord-band .ord-bl .s2{flex:1 1 auto;white-space:normal;overflow:visible;text-overflow:clip}
+
+/* ── r24 S1–S2 · the shell: SCOPE ▾ in ACTING AS's place (N1 frame 1) and a
+   room's parts above its part's tabs. Tokens only. */
+.scope-pk{position:relative;display:inline-flex;align-items:center;gap:var(--spacing-md);flex:0 0 auto}
+.scope-pk>.menu{position:absolute;top:100%;left:0;z-index:30;min-width:320px}
+[dir="rtl"] .scope-pk>.menu{left:auto;right:0}
+.menu.v-scope>button>img{width:16px;height:16px;object-fit:contain;image-rendering:pixelated;flex:0 0 auto}
+.menu.v-scope>button>img.sp{transform:scale(1.75)}
+.menu.v-scope>button>.v-sn{min-width:120px;font-weight:500;color:var(--text-hi)}
+.menu.v-scope>.grp{padding:var(--spacing-sm) var(--spacing-lg) 0;color:var(--hint)}
+.rail>.grow{flex:1 1 auto}
+/* r24 5G · Guilds & Galaxy: V1's plan voice (the verb in the button's caps; the person, the substation, an amount in the body face, so an α is never capitalised), a stepper's typed value, the table's numbers to the right */
+.btn .ob{font-family:'DirectiveZero',ui-monospace,monospace;text-transform:none;letter-spacing:0}
+.inp.stp>input{all:unset;width:6ch;font:inherit;color:inherit}
+.rg-tbl td.num{text-align:right}
+/* r24 Phase 5 · a room's lead (I1, M1, Y1): its head and Orders band above its tabs; nothing drawn, no space */
+.cmd-lead:empty{display:none}

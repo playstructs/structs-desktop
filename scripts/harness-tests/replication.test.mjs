@@ -127,5 +127,21 @@ const text = (n) => (n && n.textContent || '').replace(/\s+/g, ' ').trim();
   }
 }
 
+// ── r24 5I: the Replicate appliance inside Industry › Workforce (Replicate.mount) ──
+{
+  const cmd = resolve(repo, 'frontend', '_harness_command.html');
+  const mem = () => { const m = new Map(); return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => { m.set(k, String(v)); }, removeItem: (k) => { m.delete(k); }, clear: () => m.clear() }; };
+  const dom = await JSDOM.fromFile(cmd, { url: pathToFileURL(cmd).href + '?fixture=power&industry=1#/power/replicate', runScripts: 'dangerously', resources: 'usable', pretendToBeVisual: true,
+    beforeParse(w) { Object.defineProperty(w, 'localStorage', { configurable: true, value: mem() }); w.focus = () => {}; } });
+  const w = dom.window, d = w.document;
+  const apl = () => d.querySelector('#cmd-native-power [data-card="replicate"] .apl');
+  await until(() => apl() && apl().querySelector('[data-apl="plan"]'), 20000);
+  check('Industry › Workforce mounts the Replicate appliance (Replicate.mount): the window\'s own model, `412` `of 500 ceiling`, room 0 · 41 waiting',
+    typeof w.Replicate.mount === 'function' && /412\s*of 500 ceiling/.test(text(apl())) && /room 0/.test(text(apl())) && /41 waiting/.test(text(apl())), text(apl()).slice(0, 160));
+  check('…its plan is the one Feed (the Dockside leg nobody you hold can sign is not in it)', /Feed North Ring \+82\.6 kW/.test(text(apl().querySelector('[data-apl="plan"]'))) && !/Dockside/.test(text(apl().querySelector('[data-apl="plan"]'))), text(apl().querySelector('[data-apl="plan"]')));
+  check('…and the room draws no window doors (it is already Command)', !apl().querySelector('[data-apl="door-command"]'));
+  dom.window.close();
+}
+
 console.log(failures ? failures + ' failing check(s)' : 'all checks passed');
 process.exit(failures ? 1 : 0);

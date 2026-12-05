@@ -141,6 +141,11 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
     && T.suggestFor('').filter((o) => o.group !== 'Comms' && o.group !== 'Charts' && o.group !== 'Training').length === T.types().length
     && T.suggestFor('').filter((o) => o.group === 'Comms').length === 7,
     T.types().length + ' types, ' + T.suggestFor('').length + ' rows');
+  // r24 S1: over the game there is no Command, so a room's name is not a word
+  // here, and LEDGER / SITREP (Command places only) are not offered.
+  check('over the game the rooms\' names are no command (NOW, INDUSTRY, MILITARY, GUILDS & GALAXY, SYSTEM)',
+    ['NOW', 'INDUSTRY', 'MILITARY', 'GUILDS & GALAXY', 'SYSTEM'].every((x) => T.parse(x) === null && T.roomRows(x).length === 0)
+    && T.retiredRows('LEDGER').length === 0 && T.retiredRows('SITREP').length === 0);
   /* Typing must not lose what the empty list showed: `COM` used to walk the
    * card words only and offer a chart, with COMMS nowhere. */
   const typed = (l) => T.suggestFor(l).map((r) => r.words).join(' | ');

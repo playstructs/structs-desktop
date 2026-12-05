@@ -106,52 +106,17 @@ pub fn share_of(usable: f64, connection_count: u64, maximum: u64) -> u64 {
 
 /// Who stands to administer an object, as the keeper decides it
 /// (`permissionCheck`, v0.23) — everything after the signing key's own bits,
-/// which [`signer_lacks`] checks. `Some(reason)` = allowed.
-pub struct Standing<'a> {
-    pub me: &'a str,
-    pub owner: &'a str,
-    /// When `owner` is a guild (`0-…`): that guild's owner.
-    pub owner_guild_owner: Option<&'a str>,
-    /// The `{object}@{me}` permission record's value (0 = none).
-    pub direct_bits: u64,
-    /// `(permissions, rank)` rows from
-    /// `/structs/guild_rank_permission/object/{object}/guild/{my guild}`.
-    pub rank_records: &'a [(u64, u64)],
-    /// My guild rank (lower number = more senior); `None` = guildless.
-    pub my_rank: Option<u64>,
-}
-
-pub fn standing_of(s: &Standing, need: u64) -> Option<&'static str> {
-    if s.owner == s.me {
-        return Some("you own it");
-    }
-    if s.owner_guild_owner == Some(s.me) {
-        return Some("you own the guild that owns it");
-    }
-    if s.direct_bits & need == need {
-        return Some("you hold a direct grant on it");
-    }
-    // Rank leg (`GetPermissionsGuildRank`): every wanted bit must have a
-    // registered rank; the worst of them must be ≥ my rank. Admin is never
-    // rank-derived.
-    if let (Some(my_rank), true) = (s.my_rank, need & bits::ADMIN == 0) {
-        let mut worst: Option<u64> = None;
-        for bit in 0..64u32 {
-            let b = 1u64 << bit;
-            if need & b == 0 {
-                continue;
-            }
-            let slot = s.rank_records.iter().filter(|(p, _)| p & b != 0).map(|(_, r)| *r).max().unwrap_or(0);
-            if slot == 0 {
-                return None;
-            }
-            worst = Some(worst.map_or(slot, |w: u64| w.min(slot)));
-        }
-        if worst.is_some_and(|w| w >= my_rank) {
-            return Some("your guild rank grants it");
-        }
-    }
-    None
+/// which [`signer_lacks`] checks. The one rights reader is
+/// [`crate::mcp::signer::Rights`]; this names its answer. `Some(reason)` =
+/// allowed.
+pub fn standing_of(r: &crate::mcp::signer::Rights, need: u64) -> Option<&'static str> {
+    use crate::mcp::signer::Via;
+    r.grants(need).map(|via| match via {
+        Via::Owner => "you own it",
+        Via::GuildOwner => "you own the guild that owns it",
+        Via::Direct => "you hold a direct grant on it",
+        Via::Rank { .. } | Via::Member { .. } => "your guild rank grants it",
+    })
 }
 
 /// One player connected to the station: id, own capacity, draw (mW).
@@ -241,7 +206,7 @@ async fn standing(client: &CosmosClient, me: &str, substation_id: &str, owner: &
     } else {
         None
     };
-    let direct_bits = client.permission_value(substation_id, me).await.unwrap_or(0);
+    let direct = client.permission_value(substation_id, me).await.unwrap_or(0);
     let rank_records = if guild.is_empty() {
         Vec::new()
     } else {
@@ -251,10 +216,16 @@ async fn standing(client: &CosmosClient, me: &str, substation_id: &str, owner: &
             .map(|v| crate::mcp::crew::parse_rank_records(&v))
             .unwrap_or_default()
     };
-    standing_of(
-        &Standing { me, owner, owner_guild_owner: owner_guild_owner.as_deref(), direct_bits, rank_records: &rank_records, my_rank },
-        bits::UPDATE,
-    )
+    let rights = crate::mcp::signer::Rights {
+        who: me.to_string(),
+        owner: owner.to_string(),
+        owner_guild_owner,
+        direct,
+        ranked: crate::mcp::signer::ranked_from_records(&rank_records, my_rank),
+        guild: guild.to_string(),
+        rank: my_rank,
+    };
+    standing_of(&rights, bits::UPDATE)
 }
 
 /// The substations the primary may run: its own, its guild's, and any it
@@ -443,8 +414,19 @@ pub async fn execute_as(app: &tauri::AppHandle, signer: &Signer, substation_id: 
         return Err(format!("refused: {}", why.join("; ")));
     }
     let plan = plan(substation_id, action, args)?;
-    let res = crate::mcp::tx_retry::sign_once(app, signer.index, plan.type_url, plan.payload, format!("substation:{action}")).await?;
-    crate::mcp::board_feed::push(app, crate::mcp::board_feed::Severity::Notice, "energy", plan.summary.clone());
+    let summary = plan.summary.clone();
+    let res = crate::mcp::feed::reported(
+        "Substation",
+        crate::mcp::feed::Severity::Notice,
+        crate::mcp::tx_retry::sign_once(app, signer.index, plan.type_url, plan.payload, format!("substation:{action}")),
+        |_| {
+            crate::mcp::feed::FeedLine::acting(summary.clone())
+                .about(crate::mcp::feed::Ref::new("substation", substation_id, None))
+                .sev(crate::mcp::feed::Severity::Notice)
+                .naming_ids()
+        },
+    )
+    .await?;
     Ok(json!({
         "ok": true,
         "summary": plan.summary,
@@ -533,8 +515,16 @@ mod tests {
         assert!(knocked_offline(&players, 5_000, 6_000).is_empty(), "a raise knocks nobody off");
     }
 
-    fn st<'a>(owner: &'a str, ggo: Option<&'a str>, direct: u64, ranks: &'a [(u64, u64)], my_rank: Option<u64>) -> Standing<'a> {
-        Standing { me: "1-7", owner, owner_guild_owner: ggo, direct_bits: direct, rank_records: ranks, my_rank }
+    fn st(owner: &str, ggo: Option<&str>, direct: u64, ranks: &[(u64, u64)], my_rank: Option<u64>) -> crate::mcp::signer::Rights {
+        crate::mcp::signer::Rights {
+            who: "1-7".into(),
+            owner: owner.into(),
+            owner_guild_owner: ggo.map(String::from),
+            direct,
+            ranked: crate::mcp::signer::ranked_from_records(ranks, my_rank),
+            guild: "0-2".into(),
+            rank: my_rank,
+        }
     }
 
     /// keeper permissionCheck, after the key's own bits.

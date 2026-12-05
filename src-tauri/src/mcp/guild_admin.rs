@@ -625,22 +625,25 @@ pub fn rank_bits(grants: &[(u64, u64)], rank: u64) -> u64 {
     grants.iter().filter(|(r, _)| rank > 0 && rank <= *r).fold(0, |acc, (_, b)| acc | b)
 }
 
-/// Pure: standing problems for `plan` given what the chain holds. Admin can
-/// only come from ownership or a direct grant (v0.22); other bits may also
-/// come from a rank grant.
-pub fn standing_gap(plan: &Plan, owner: bool, direct: u64, ranked: u64) -> Option<String> {
-    if plan.standing_bits == 0 || owner {
+/// Pure: standing problems for `plan` given what the chain holds, read by
+/// the one rights reader (`signer::Rights`). Admin can only come from
+/// ownership or a direct grant (v0.22); other bits may also come from a rank
+/// grant.
+pub fn standing_gap(plan: &Plan, rights: &crate::mcp::signer::Rights) -> Option<String> {
+    if plan.standing_bits == 0 || rights.grants(plan.standing_bits).is_some() {
         return None;
     }
-    let via_rank = if plan.standing_bits & bits::ADMIN != 0 { 0 } else { ranked };
-    let have = direct | via_rank;
-    (have & plan.standing_bits != plan.standing_bits).then(|| {
-        format!(
-            "you hold no {} grant on this guild{}",
-            bits::describe(plan.standing_bits & !have),
-            if plan.standing_bits & bits::ADMIN != 0 { " (since v0.22 admin must be granted directly — a rank no longer gives it)" } else { "" }
-        )
-    })
+    let via_rank = if plan.standing_bits & bits::ADMIN != 0 { 0 } else { rights.ranked };
+    // Direct and rank are separate legs; when each holds part, name them all.
+    let missing = match plan.standing_bits & !(rights.direct | via_rank) {
+        0 => plan.standing_bits,
+        m => m,
+    };
+    Some(format!(
+        "you hold no {} grant on this guild{}",
+        bits::describe(missing),
+        if plan.standing_bits & bits::ADMIN != 0 { " (since v0.22 admin must be granted directly — a rank no longer gives it)" } else { "" }
+    ))
 }
 
 /// Everything an officer (or a would-be member) needs to see about a guild:
@@ -826,7 +829,16 @@ pub async fn preview_as(signer: &Signer, guild_id: Option<String>, action: &str,
         } else {
             0
         };
-        if let Some(gap) = standing_gap(&plan, owner, direct, ranked) {
+        let rights = crate::mcp::signer::Rights {
+            who: me.clone(),
+            owner: g.get("owner").and_then(|o| o.as_str()).unwrap_or("").to_string(),
+            owner_guild_owner: None,
+            direct,
+            ranked,
+            guild: own_guild.clone(),
+            rank: (member && my_rank > 0).then_some(my_rank),
+        };
+        if let Some(gap) = standing_gap(&plan, &rights) {
             warnings.push(gap);
         }
     }
@@ -1176,15 +1188,24 @@ pub(crate) mod tests {
     #[test]
     fn admin_standing_comes_only_from_owner_or_a_direct_grant() {
         let p = plan("0-1", "1-9", "entry_rank", &json!({ "rank": 50 })).unwrap();
-        assert!(standing_gap(&p, true, 0, 0).is_none(), "the owner");
-        assert!(standing_gap(&p, false, bits::ADMIN, 0).is_none(), "a direct grant");
-        let gap = standing_gap(&p, false, 0, bits::ADMIN).expect("a rank grant no longer gives admin");
+        let r = |owner: bool, direct: u64, ranked: u64| crate::mcp::signer::Rights {
+            who: "1-9".into(),
+            owner: if owner { "1-9".into() } else { "1-1".into() },
+            direct,
+            ranked,
+            guild: "0-1".into(),
+            rank: Some(3),
+            ..Default::default()
+        };
+        assert!(standing_gap(&p, &r(true, 0, 0)).is_none(), "the owner");
+        assert!(standing_gap(&p, &r(false, bits::ADMIN, 0)).is_none(), "a direct grant");
+        let gap = standing_gap(&p, &r(false, 0, bits::ADMIN)).expect("a rank grant no longer gives admin");
         assert!(gap.contains("granted directly"), "{gap}");
 
         // Operational bits may still come from rank.
         let p = plan("0-1", "1-9", "kick", &json!({ "player": "1-2" })).unwrap();
-        assert!(standing_gap(&p, false, 0, bits::GUILD_MEMBERSHIP).is_none());
-        assert!(standing_gap(&p, false, 0, 0).is_some());
+        assert!(standing_gap(&p, &r(false, 0, bits::GUILD_MEMBERSHIP)).is_none());
+        assert!(standing_gap(&p, &r(false, 0, 0)).is_some());
     }
 
     #[test]

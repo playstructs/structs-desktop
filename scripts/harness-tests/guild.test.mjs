@@ -77,7 +77,7 @@ const eff = (t) => [...t.querySelectorAll('dl.eff > div')].map((x) => words(x.qu
 // B11:1 — Requests
 // ══════════════════════════════════════════════════════════════════════════
 console.log('— Requests (B11:1)');
-let dom = await load('?fixture=guild#/guild/requests');
+let dom = await load('?fixture=guild&rooms=0#/guild/requests');
 let w = dom.window, d = w.document;
 const sec = () => d.getElementById('cmd-native-guild');
 await until(() => sec() && sec().querySelector('[data-card="requests"] [data-request]') && sec().querySelector('[data-card="needs"]'), 20000);
@@ -114,7 +114,7 @@ check('Power from ▾ `Dockside · 4-9 · share 2.5 kW` (the first with room); d
   words(pf()) === 'Dockside · 4-9 · share 2.5 kW ▾' && words(d.getElementById(pf().getAttribute('aria-describedby'))) === 'North Ring · 4-7 · share 1.5 → 1.44 kW', words(pf()) + ' / ' + words(tk.querySelector('.fld .warn')));
 check('Effect · Members · Signs (Members from the request\'s own need)', eff(tk).join(' | ') === 'Effect: Dockside · 4-9 · 12 → 13 connections · share 2.5 kW | Members: Saltglass 1.4 kW · online | Signs: approve 1 · 1 signature', eff(tk).join(' | '));
 const plan = () => tk.querySelector('[data-plan="approve"]');
-check('plan `Approve 1 · Saltglass · Dockside · 4-9 ⌘↵` (three phrases; no Undo returns an approval)', [...plan().querySelectorAll('.pl')].map(words).join(' / ') === 'Approve 1 / Saltglass / Dockside · 4-9 ⌘↵'
+check('plan `Approve 1 · Saltglass · Dockside · 4-9 ⌘↵` (three phrases; no Undo returns an approval)', [...plan().querySelectorAll('.pl')].map(words).join(' / ') === 'Approve 1 / Saltglass / Dockside · 4-9 Cmd Enter'
   && plan().classList.contains('pri') && plan().getAttribute('aria-label') === 'Approve 1, Saltglass, Dockside · 4-9', [...plan().querySelectorAll('.pl')].map(words).join(' / ') + ' | ' + plan().getAttribute('aria-label'));
 check('focus lands on Power from', d.activeElement === pf());
 check('main shows where the request would draw (`Where Saltglass draw`): North Ring amber, Dockside chosen', words(sec().querySelector('[data-card="where"] h2')) === 'Where Saltglass draw'
@@ -131,7 +131,7 @@ await until(() => pane().querySelector('.gld-took'));
 check('under it, the substation that took them: `Dockside · 4-9 · 13 connections · share 2.5 kW`', words(pane().querySelector('.gld-took')) === 'Dockside · 4-9 · 13 connections · share 2.5 kW', words(pane().querySelector('.gld-took')));
 check('the line sits under the vitals', (() => { const v = pane().querySelector('.dos-v'); let n = v; while (n && !(n.contains && n.contains(res))) n = n.nextElementSibling; return !!n; })());
 await until(() => !d.querySelector('#cmd-tabs [data-tab="requests"] .badge') && !sec().querySelector('[data-card="requests"]'));
-check('the request resolves: the Requests tab drops its badge; the Guild rail badge counts 1', !d.querySelector('#cmd-tabs [data-tab="requests"] .badge') && words(d.querySelector('#cmd-rail [data-section="guild"] .badge')) === '1');
+check('the request resolves: the Requests tab drops its badge; the Guild section counts 1 (the rail, `?rooms=0`)', !d.querySelector('#cmd-tabs [data-tab="requests"] .badge') && words(d.querySelector('#cmd-rail [data-section="guild"] .badge')) === '1');
 res.querySelector('button.door.more').click();
 const mi = () => [...res.querySelectorAll('.menu [role="menuitem"]')];
 check('the result\'s ⋯: ▲ Remove from guild · Saltglass (press and hold)', mi().map((b) => (b.classList.contains('dz') ? '▲ ' : '') + words(b).replace(/ Press and hold.*$/, '')).join(',') === '▲ Remove from guild · Saltglass');
@@ -143,7 +143,7 @@ dom.window.close();
 
 // B11:1b / B11:2 — two requests, one Ticket
 console.log('— two requests, one Approve (B11:1b, B11:2)');
-dom = await load('?fixture=guild&requests=2#/guild/requests');
+dom = await load('?fixture=guild&rooms=0&requests=2#/guild/requests');
 w = dom.window; d = w.document;
 await until(() => sec() && sec().querySelectorAll('[data-card="requests"] [data-request]').length === 2, 20000);
 const all = () => sec().querySelector('[data-gld="all"]');
@@ -184,7 +184,7 @@ dom.window.close();
 // B11:3 — Members → Offline members
 // ══════════════════════════════════════════════════════════════════════════
 console.log('— Members (B11:3)');
-dom = await load('?fixture=guild#/guild/members');
+dom = await load('?fixture=guild&rooms=0#/guild/members');
 w = dom.window; d = w.document;
 await until(() => sec() && sec().querySelector('[data-show]'), 20000);
 const showW = () => [...sec().querySelectorAll('[data-show]')].map((b) => words(b) + ':' + b.getAttribute('aria-checked')).join(',');
@@ -241,7 +241,7 @@ dom.window.close();
 
 // Follow-up: the Rank field (B11:2), once the app takes approve's rank.
 console.log('— Approve · Rank (B11:2, follow-up)');
-dom = await load('?fixture=guild&rank=1#/guild/requests');
+dom = await load('?fixture=guild&rooms=0&rank=1#/guild/requests');
 w = dom.window; d = w.document;
 await until(() => sec() && sec().querySelector('[data-gld="approve"]'), 20000);
 sec().querySelector('[data-gld="approve"]').click();
@@ -260,7 +260,7 @@ check('rank 10: the args carry it; Signs `approve 1 · rank 1 · 2 signatures`; 
 dom.window.close();
 
 // Escaping: names are other players' words.
-dom = await load('?fixture=guild&hostile=1#/guild/requests');
+dom = await load('?fixture=guild&rooms=0&hostile=1#/guild/requests');
 w = dom.window; d = w.document;
 await until(() => sec() && sec().querySelectorAll('[data-request]').length === 2, 20000);
 check('a hostile request name is text', !w.__PWN__ && !sec().querySelector('[data-card="requests"] img[src="x"]') && /<img src=x/.test(words(sec().querySelector('[data-request="1-666"]'))));
@@ -273,6 +273,22 @@ await until(() => sec().querySelector('[data-show]'));
 sec().querySelector('[data-show="offline"]').click();
 await tick(30);
 check('a hostile member name in Offline members is text', !w.__PWN__ && /<img src=x/.test(words(sec().querySelector('[data-member="1-666"]'))));
+dom.window.close();
+
+// ══════════════════════════════════════════════════════════════════════════
+// r24 5G — in the room, the guild you serve opens on this section's view
+// ══════════════════════════════════════════════════════════════════════════
+console.log('— The guild you serve, inside Guilds & Galaxy (r24 5G)');
+dom = await load('?fixture=guild#/guild');
+w = dom.window; d = w.document;
+const row01 = await until(() => d.querySelector('.rg-tbl tr[data-guild="0-1"]'), 20000);
+check('rooms on: #/guild is the room, Orbital Hydro one of Your guilds', !!row01 && !d.getElementById('cmd-parts'));
+key(row01, 'Enter');
+const gc = await until(() => d.querySelector('.rg-guild[data-open="0-1"][data-guild-command="0-1"] [data-gctab="members"][aria-selected="true"]'), 20000);
+check('Enter on the guild you serve opens Guild command in the room (r24 6E; owner question 13)', !!gc && w.StructsScope.get() === 'guild:0-1');
+key(gc, 'ArrowLeft');
+const inRoom = await until(() => d.querySelector('.rg-guild[data-open="0-1"] [data-card="members"] [data-member]'), 20000);
+check('…its Overview tab is this section\'s Members view', !!inRoom);
 dom.window.close();
 
 console.log(failures ? '\n' + failures + ' FAILED' : '\nall passed');

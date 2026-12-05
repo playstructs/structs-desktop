@@ -166,6 +166,10 @@
     var args = String(target).indexOf('9-') === 0 ? { planetId: null, fleetId: target } : { planetId: target, fleetId: null };
     return read('mcp_raid_state', args).then(function (d) { return d && d.snapshot ? d.snapshot : null; });
   }
+  /* Activity is the attributed feed (FeedLine.activityTab, mcp_feed_lines by
+   * subject). When that does not answer, the tab says so — never the old
+   * board feed. */
+  function activityNotRead(p) { p.appendChild(state('Activity not read')); }
   function feedAbout(id, source) {
     return read('mcp_board_feed').then(function (rows) {
       return (Array.isArray(rows) ? rows : []).filter(function (r) {
@@ -437,14 +441,7 @@
               });
               if (!hulls.length) p.appendChild(state('No structs read'));
             },
-            activity: function (p, nav) {
-              return feedAbout(id).then(function (rows) {
-                var lines = vsYou.slice(0, 6).map(function (x) {
-                  return { tm: hhmm(x.updated_ms), actor: 'THEM', ic: 'them', pin: !!x.live, t: [name || id, ' raided ', { ref: { kind: 'planet', id: x.planet_id } }, SEP, str(x.status)] };
-                }).concat(boardLines(rows));
-                p.appendChild(lines.length ? feed(lines, nav) : state('No activity'));
-              });
-            },
+            activity: activityNotRead,
             map: function (p, nav) {
               if (!planet) { p.appendChild(state('No planet')); return; }
               return snapOf(planet).then(function (snap) { p.appendChild(snap ? planetMap(snap, C, nav) : state('Map not read')); });
@@ -522,7 +519,7 @@
               ['Refine', num(rep.refine_eta_s) != null ? 'done in ~' + Math.max(1, Math.round(rep.refine_eta_s / 60)) + ' min' : null],
             ], nav));
           },
-          activity: function (p, nav) { return feedAbout(id).then(function (rows) { p.appendChild(rows.length ? feed(boardLines(rows), nav) : state('No activity')); }); },
+          activity: activityNotRead,
           map: function (p, nav) {
             if (!planet) { p.appendChild(state('No planet')); return; }
             return snapOf(planet).then(function (snap) { p.appendChild(snap ? planetMap(snap, C, nav) : state('Map not read')); });
@@ -536,12 +533,21 @@
 
   READ.guild = function (id, C) {
     return Promise.all([refOf(id), read('terminal_guild_membership', { guildId: id }), read('mcp_game_stats_snapshot'),
-      read('terminal_substations'), read('terminal_guild_members', { guildId: id })]).then(function (r) {
+      read('terminal_substations'), read('terminal_guild_members', { guildId: id }),
+      read('mcp_signer_for', { verb: 'approve', object: id }), read('mcp_ui_prefs'),
+      read('mcp_diplomacy', { guild: id })]).then(function (r) {
       var ref = r[0] || {}, mem = r[1] && str(r[1].guild_id) === id ? r[1] : null, stats = r[2] || {}, subs = r[3] || {}, members = r[4] || {};
+      // r24 6B: between us (the pair rollup) and our standing, for a guild that is not ours.
+      var dip = r[7] || null;
+      var dg = dip && dip.guilds && dip.guilds[0] && str(dip.guilds[0].guild_id) === id ? dip.guilds[0] : null;
       var me = (mem && mem.me) || {};
-      var member = C.myGuild === id || !!me.member && str(me.guild_id) === id;
-      var officer = member && !!(me.owner || me.can_answer);
-      var role = window.StructsVerbs.roleOf('guild', { id: id, officer: officer, member: member, myGuild: C.myGuild });
+      // C6: a guild any identity you hold owns is yours (signer_for), so Join is never offered on it.
+      var sa = r[5] && r[5].held === true ? r[5] : null;
+      var owned = !!sa && sa.via === 'guild_owner';
+      var showAccounts = !!(r[6] && r[6].show_accounts);
+      var member = owned || C.myGuild === id || !!me.member && str(me.guild_id) === id;
+      var officer = member && !!(owned || me.can_answer);
+      var role = window.StructsVerbs.roleOf('guild', { id: id, owned: owned, officer: officer, member: member, myGuild: C.myGuild });
       var g = ((stats.guilds) || []).filter(function (x) { return x && str(x.guild_id) === id; })[0] || {};
       var en = ((stats.guild_energy) || []).filter(function (x) { return x && str(x.guild_id) === id; })[0] || null;
       var reqs = officer && mem ? (mem.requests || []) : [];
@@ -556,10 +562,17 @@
       if (rows.length) vit.push(chip([commas(onlineN), { u: 'online' }]));
       if (en && num(en.capacity) != null) vit.push(chip([{ val: kw(en.capacity) }, ' in']));
       if (officer) vit.push(chip(['Requests ', el('span', 'badge', reqs.length)]));
+      var stand = role === 'spectator' && dip && dip.lists && window.Diplomacy ? window.Diplomacy.standingOf(id, dip.lists) : null;
+      if (role === 'spectator' && dg && dg.totals) {
+        var by = num(dg.totals.raids_by && dg.totals.raids_by.total) || 0, on = num(dg.totals.raids_on && dg.totals.raids_on.total) || 0;
+        vit.push(chip(['vs us' + SEP + commas(by) + ' by us' + SEP + commas(on) + ' on us']));
+      }
+      var standWords = { none: 'none', rival: 'Rival' + SEP + 'Patrol hunts them first', ally: 'Ally' + SEP + 'never picked', partner: 'Partner' + SEP + 'never picked' }[stand] || null;
       return {
         kind: 'guild', id: id, title: name,
         art: { src: /^img\/[a-z0-9_\-\/]+\.(png|gif)$/i.test(logo) ? logo : IC + 'icon-players.png' },
-        sub: member ? [C.myName ? C.myName + ': ' : '', officer ? 'officer' : 'member', me.rank != null ? SEP + 'rank ' + me.rank : '']
+        sub: owned ? ['owner', showAccounts && sa ? [SEP + str(sa.label) + SEP, { id: str(sa.id) }] : null]
+          : member ? [C.myName ? C.myName + ': ' : '', officer ? 'officer' : 'member', me.rank != null ? SEP + 'rank ' + me.rank : '']
           : (ref.owner && ref.owner.id ? ['owner ', personRef(ref.owner.id, ref.owner.name)] : []),
         pill: member ? { cls: 'you', t: 'Guild' } : null,
         vitals: vit,
@@ -573,10 +586,11 @@
             });
             if (gsubs.length) p.appendChild(h3('Substations' + SEP + gsubs.length));
             gsubs.forEach(function (s) { p.appendChild(substationRow(s, nav)); });
-            p.appendChild(kv([['Planets complete', g.planets_complete != null ? commas(g.planets_complete) : null],
+            p.appendChild(kv([['Standing', standWords],
+              ['Planets complete', g.planets_complete != null ? commas(g.planets_complete) : null],
               ['Alpha', g.alpha != null ? alpha(g.alpha) : null], ['Tag', ref.tag ? str(ref.tag) : null]], nav));
           },
-          activity: function (p, nav) { return feedAbout(id).then(function (rows) { p.appendChild(rows.length ? feed(boardLines(rows), nav) : state('No activity')); }); },
+          activity: activityNotRead,
           map: function (p, nav) {
             if (!rows.length) { p.appendChild(state('No members read')); return; }
             p.appendChild(h3('Members' + SEP + commas(count != null ? count : rows.length)));
@@ -709,12 +723,7 @@
             structRows(snap, C, nav, function (s) { return s.category !== 'planet'; }).forEach(function (n) { p.appendChild(n); });
             if (!snap) p.appendChild(state('Map not read'));
           },
-          activity: function (p, nav) {
-            return feedAbout(id).then(function (rows) {
-              var lines = raids.map(raidLine).concat(boardLines(rows));
-              p.appendChild(lines.length ? feed(lines, nav) : state('No activity'));
-            });
-          },
+          activity: activityNotRead,
           map: function (p, nav) { p.appendChild(snap ? planetMap(snap, C, nav) : state('Map not read')); },
           power: function (p) { p.appendChild(state('No power reading for a fleet')); },
           record: function (p, nav) { p.appendChild(raids.length ? feed(raids.map(raidLine), nav) : state('No raids recorded')); },
@@ -767,7 +776,7 @@
                 ['Guarded by', guardedBy.length ? joinParts(guardedBy.map(function (g) { return { sref: g, ctx: { owner: false } }; })) : null],
               ], nav));
             },
-            activity: function (p, nav) { return feedAbout(id).then(function (rows) { p.appendChild(rows.length ? feed(boardLines(rows), nav) : state('No activity')); }); },
+            activity: activityNotRead,
             map: function (p, nav) { p.appendChild(snap ? planetMap(snap, C, nav, { select: id }) : state('Map not read')); },
             power: function (p) { p.appendChild(kv([['State', ref.destroyed ? 'destroyed' : (online ? 'online' : 'offline')], ['Built', ref.built === false ? 'no' : 'yes']])); },
             record: function (p) { p.appendChild(kv([['Work', ref.work_text ? str(ref.work_text) : null], ['HP', hp != null && max != null ? hp + ' of ' + max : null]])); },
@@ -799,7 +808,7 @@
               ['Standing', s && s.standing ? str(s.standing) : null], ['Closing', s && s.closing ? 'yes' : null],
               ['Share uncapped', s && s.capped ? kw(s.uncapped_share_mw) : null]], nav));
           },
-          activity: function (p, nav) { return feedAbout(id).then(function (rows) { p.appendChild(rows.length ? feed(boardLines(rows), nav) : state('No activity')); }); },
+          activity: activityNotRead,
           map: function (p) { p.appendChild(state(row0.connection_count != null ? commas(row0.connection_count) + ' connections' : 'No connections read')); },
           power: function (p, nav) {
             p.appendChild(h3('In' + SEP + (kw(row0.capacity_mw) || '—')));
@@ -841,10 +850,7 @@
             p.appendChild(kv([['Guild', gId ? [{ ref: { kind: 'guild', id: gId } }] : null], ['Infusers', rx && rx.infusers != null ? commas(rx.infusers) : null],
               ['Validator', rx ? rawWords(str(rx.status).replace(/^BOND_STATUS_/, '')) : null]], nav));
           },
-          activity: function (p, nav) {
-            var lines = pend.map(function (x) { return { tm: '', actor: 'REGISTRY', t: [str(x.player_name || x.player_id), ' defusing ', alpha(x.amount_ualpha)] }; });
-            return feedAbout(id).then(function (rows) { lines = lines.concat(boardLines(rows)); p.appendChild(lines.length ? feed(lines, nav) : state('No activity')); });
-          },
+          activity: activityNotRead,
           power: function (p, nav) {
             if (!infs.length) p.appendChild(state('Nothing infused'));
             infs.forEach(function (x) {
@@ -890,7 +896,7 @@
             p.appendChild(kv([['Owner', owner ? [personRef(owner, ref.owner && ref.owner.name)] : null], ['Substation', sub ? [{ ref: { kind: 'substation', id: sub } }] : null],
               ['Duration', mine ? commas(mine.duration_min) + '–' + commas(mine.duration_max) + ' blocks' : (pv.duration_min_text ? str(pv.duration_min_text) + '–' + str(pv.duration_max_text) : null)]], nav));
           },
-          activity: function (p, nav) { return feedAbout(id).then(function (rows) { p.appendChild(rows.length ? feed(boardLines(rows), nav) : state('No activity')); }); },
+          activity: activityNotRead,
           power: function (p, nav) {
             p.appendChild(kv([['Capacity', mine ? kw(mine.capacity_min) + '–' + kw(mine.capacity_max) : (pv.capacity_min_text ? str(pv.capacity_min_text) + '–' + str(pv.capacity_max_text) : null)],
               ['Sold', mine ? kw(sold) : null]]));
@@ -932,7 +938,7 @@
               ['With', a.counterparty ? [personRef(a.counterparty, C.names[a.counterparty])] : null],
               ['Ends', a.end_block != null ? ['block ', commas(a.end_block), SEP, 'in ' + inTime(a.blocks_remaining)] : null]], nav));
           },
-          activity: function (p, nav) { return feedAbout(id).then(function (rows) { p.appendChild(rows.length ? feed(boardLines(rows), nav) : state('No activity')); }); },
+          activity: activityNotRead,
           power: function (p) {
             if (!a) { p.appendChild(state('No reading')); return; }
             p.appendChild(kv([['Capacity', kw(a.capacity)], ['Rate', rateWords], ['Per block', a.per_block != null ? commas(a.per_block) + ' ' + (den === 'alpha' ? 'α' : den) : null]]));
@@ -1026,7 +1032,7 @@
             p.appendChild(kv(Object.keys(cfg).filter(function (k) { var v = cfg[k]; return v == null || typeof v !== 'object'; }).slice(0, 16)
               .map(function (k) { return [k.replace(/_/g, ' '), str(cfg[k])]; })));
           },
-          activity: function (p, nav) { p.appendChild(lines.length ? feed(boardLines(lines), nav) : state('No activity')); },
+          activity: activityNotRead,
           record: function (p) { p.appendChild(kv([['Acts in feed', commas(lines.length)]])); },
         },
       };
@@ -1066,7 +1072,7 @@
                 s2: joinParts([str(l.target), str(l.ambit)]), chips: [chip(['× ' + str(l.want)])] }));
             });
           },
-          activity: function (p, nav) { return feedAbout(key).then(function (rows) { p.appendChild(rows.length ? feed(boardLines(rows), nav) : state('No activity')); }); },
+          activity: activityNotRead,
           record: function (p) { p.appendChild(kv([['Replicants', commas(n)], ['Schema', b && b.schema != null ? str(b.schema) : null]])); },
         },
       };
@@ -1129,7 +1135,7 @@
         popOut(m.kind, m.id, m.hideId || /^(player|replicant|guild|reactor|order|behaviour)$/.test(m.kind) ? m.title : null);
         if (opts.command && opts.command.closeDossier) opts.command.closeDossier();
       });
-      head.appendChild(el('span', 'kbd', 'Esc'));
+      head.appendChild(window.Ticket && window.Ticket.keycaps ? window.Ticket.keycaps('esc', { d: doc }) : el('kbd', 'kbd v-key', 'Esc'));   // r24 K3
     } else {
       windowBar(host, m, opts, trail);
     }
@@ -1212,9 +1218,8 @@
       panel.setAttribute('aria-labelledby', 'dos-tab-' + t);
       panel.setAttribute('data-tab', t);
       var fn = m.tabs && m.tabs[t];
-      // P2-S: Activity is the attributed feed (FeedLine, mcp_feed_lines by subject)
-      // once the app answers it, word for word as Sitrep and ⌘K draw it; this
-      // kind's own reader otherwise.
+      // P2-S: Activity is the attributed feed (FeedLine, mcp_feed_lines by subject),
+      // word for word as Sitrep and ⌘K draw it; `Activity not read` if it fails.
       if (t === 'activity' && window.FeedLine && window.FeedLine.activityTab) fn = window.FeedLine.activityTab(m.kind, m.id, fn, { me: m.ctx && m.ctx.ours, nav: nav });
       var done = null;
       try { done = fn ? fn(panel, nav) : null; } catch (e) { panel.appendChild(state('Not read')); }
@@ -1253,7 +1258,7 @@
       btn.appendChild(doc.createTextNode(e.plan || e.label));
       if (e.mark) { btn.appendChild(doc.createTextNode(' ')); btn.appendChild(el('span', 'opn', e.mark)); }
       if (!live) btn.setAttribute('aria-disabled', 'true');
-      else btn.addEventListener('click', function () { act(m, e.key); });
+      else btn.addEventListener('click', function () { act(m, e.key, btn); });
     });
     var more = bar.appendChild(el('button', 'door more', '⋯'));
     more.type = 'button';
@@ -1310,6 +1315,8 @@
   // The look and talk verbs Phase 1 can take. Everything that writes waits for the Ticket.
   function handler(m, key) {
     var t = m.targets || {};
+    // ── r24 6B: a guild that is not yours: Target · Trade · Talk · Standing (diplomacy.js) ──
+    if (m.kind === 'guild' && window.Diplomacy && (key === 'target' || key === 'trade' || key === 'talk' || key === 'standing')) return function (src) { return dipVerb(m, key, src); };
     // ── P4-G: Send and Approve open their Ticket (send.js, guild.js) in this Dossier ──
     if (m._host && ((key === 'send' && window.Send) || (key === 'approve' && window.GuildSection))) return function () { return openActTicket(m, key); };
     // ── P2-T: the struct acts open their Ticket (ticket.js) ──
@@ -1401,10 +1408,30 @@
       return window.GuildSection.approve(m.kind === 'player' ? [String(m.id)] : [], Object.assign({ host: box }, o));
     }).catch(function () { o.onClose('cancel'); });
   }
-  function act(m, key) {
+  function act(m, key, src) {
     var fn = handler(m, key);
     if (!fn) return;
-    try { var p = fn(); if (p && p.catch) p.catch(function () {}); } catch (e) { /* nothing to undo */ }
+    try { var p = fn(src); if (p && p.catch) p.catch(function () {}); } catch (e) { /* nothing to undo */ }
+  }
+  /* ── r24 6B: a guild's Target ▸ · Trade ▸ · Talk ▸ · Standing ▾ act through
+   * Diplomacy (D1:3): Standing ▾ and Target ▸ open their menu under the button;
+   * a result sits under the vitals, with Undo, and the Dossier re-reads. */
+  function dipVerb(m, key, src) {
+    var host = m._host;
+    var slot = el('div', 'tk-res');
+    var under = function () {
+      var v = host && host.querySelector('.dos-v');
+      if (v && v.parentNode) v.parentNode.insertBefore(slot, v.nextSibling); else if (host) host.appendChild(slot);
+      return slot;
+    };
+    return window.Diplomacy.verb(key, m, {
+      anchor: src || null,
+      slot: under,
+      redraw: function () {
+        if (!host) return null;
+        return render(host, m.kind, m.id, Object.assign({}, host._dosOpts || {}, { tab: null })).then(function () { under(); });
+      },
+    });
   }
   function goSection(sec) {
     var C = window.Command;

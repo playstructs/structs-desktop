@@ -65,7 +65,6 @@ pub enum AppEvent {
     /// A raid window's events, namespaced by its label so two open raid
     /// windows cannot cross-deliver.
     Raid { label: String, name: &'static str, payload: Value },
-    TransferIntent(Value),
     /// Comms keeps its `matrix::` namespace; it goes through the same path.
     Matrix { name: String, payload: Value },
     /// The desktop companion's whole state, pushed on a change.
@@ -103,6 +102,14 @@ pub enum AppEvent {
     // the whole table after a change.
     NotifyRoute(Value),
     NotifyRoutes(Value),
+    /// 1A: the machine's verdict or a part's state changed (`mcp/status.rs`);
+    /// the payload is the whole `Status`. Every window: Command's System,
+    /// the game window's HUD, the board family.
+    StatusChanged(Value),
+    /// r24 B11: whether a contest runs changed (`mcp/contest.rs`); the
+    /// payload is `{running: Contest | null}`. Every contest part shows only
+    /// while one runs.
+    ContestChanged(Value),
 }
 
 impl AppEvent {
@@ -122,7 +129,6 @@ impl AppEvent {
             Self::UiDirective { .. } => "mcp_ui_directive".into(),
             Self::Board { name, .. } => (*name).into(),
             Self::Raid { label, name, .. } => format!("{name}::{label}"),
-            Self::TransferIntent(_) => "transfer-intent".into(),
             Self::Matrix { name, .. } => name.clone(),
             Self::Companion(_) => "companion".into(),
             Self::Replication(_) => "replication".into(),
@@ -133,6 +139,8 @@ impl AppEvent {
             Self::TicketProgress(_) => "ticket-progress".into(),
             Self::NotifyRoute(_) => "notify-route".into(),   // P6-S
             Self::NotifyRoutes(_) => "notify-routes".into(), // P6-S
+            Self::StatusChanged(_) => "status-changed".into(),
+            Self::ContestChanged(_) => "contest-changed".into(),
         }
     }
 
@@ -158,7 +166,6 @@ impl AppEvent {
             // can never cross-deliver.
             Self::Raid { label, .. } if label.starts_with(BOARD_CARD_PREFIX) => Audience::Board,
             Self::Raid { label, .. } => Audience::Window(label.clone()),
-            Self::TransferIntent(_) => Audience::Window("transfer".into()),
             Self::Matrix { .. } => Audience::All,
             Self::Companion(_) => Audience::Window(crate::mcp::companion::LABEL.into()),
             Self::Replication(_) => Audience::Board,
@@ -166,13 +173,15 @@ impl AppEvent {
             Self::FeedLine(_) | Self::NeedsYouChanged { .. } | Self::OrdersChanged { .. } => Audience::Board,
             Self::TicketProgress(_) => Audience::Board,
             Self::NotifyRoute(_) | Self::NotifyRoutes(_) => Audience::All,   // P6-S
+            Self::StatusChanged(_) => Audience::All,
+            Self::ContestChanged(_) => Audience::All,
         }
     }
 
     pub fn payload(&self) -> Value {
         match self {
             Self::HashProgress(v) | Self::HashComplete(v) | Self::TxRequest(v) | Self::VplayerRequest(v)
-            | Self::TxqRequest(v) | Self::TransferIntent(v) | Self::Companion(v) | Self::Replication(v) => v.clone(),
+            | Self::TxqRequest(v) | Self::Companion(v) | Self::Replication(v) => v.clone(),
             Self::ForceResync { hard } => json!({ "hard": hard }),
             Self::TaskOverrides { max_concurrent } => json!({ "maxConcurrent": max_concurrent }),
             Self::HashEnabled { enabled } => json!({ "enabled": enabled }),
@@ -185,6 +194,8 @@ impl AppEvent {
             Self::OrdersChanged { reason } => json!({ "reason": reason }),
             Self::TicketProgress(v) => v.clone(),
             Self::NotifyRoute(v) | Self::NotifyRoutes(v) => v.clone(),   // P6-S
+            Self::StatusChanged(v) => v.clone(),
+            Self::ContestChanged(v) => v.clone(),
         }
     }
 }
@@ -283,9 +294,6 @@ fn expected_listeners(name: &str, announced: &[String]) -> Vec<String> {
     if name.starts_with("raid") && name.contains("::") {
         return name.rsplit("::").next().map(|l| pick(&|x| x == l)).unwrap_or_default();
     }
-    if name == "transfer-intent" {
-        return pick(&|l| l == "transfer");
-    }
     // The game's TaskManager listens for these only while it owns a hash
     // task; under the native pool it never does, so nobody listening is the
     // normal state, not a dead listener.
@@ -298,6 +306,10 @@ fn expected_listeners(name: &str, announced: &[String]) -> Vec<String> {
     if name == "feed-line" || name == "needs-you-changed" || name == "orders-changed" || name == "ticket-progress"
         || name == "notify-route" || name == "notify-routes"   // P6-S: any window may hear a row fire
     {
+        return Vec::new();
+    }
+    // The verdict is for any window that draws it; none is obliged to.
+    if name == "status-changed" {
         return Vec::new();
     }
     if name.starts_with("board-") || name.starts_with("grass-") || name == "game-stats-update" {
@@ -371,7 +383,6 @@ mod tests {
             (AppEvent::Raid { label: "raid-2-1".into(), name: "raid:attack", payload: Value::Null }, "raid:attack::raid-2-1"),
             (AppEvent::Companion(Value::Null), "companion"),
             (AppEvent::Replication(Value::Null), "replication"),
-            (AppEvent::TransferIntent(Value::Null), "transfer-intent"),
             (AppEvent::Matrix { name: "matrix::rooms".into(), payload: Value::Null }, "matrix::rooms"),
             (AppEvent::Sound { name: "sound-config", payload: Value::Null }, "sound-config"),
             (AppEvent::FeedLine(crate::mcp::feed::FeedLine::new(crate::mcp::feed::Actor::You, "x")), "feed-line"),
@@ -380,6 +391,8 @@ mod tests {
             (AppEvent::TicketProgress(Value::Null), "ticket-progress"),
             (AppEvent::NotifyRoute(Value::Null), "notify-route"),   // P6-S
             (AppEvent::NotifyRoutes(Value::Null), "notify-routes"), // P6-S
+            (AppEvent::StatusChanged(Value::Null), "status-changed"),
+            (AppEvent::ContestChanged(Value::Null), "contest-changed"),
         ];
         for (ev, name) in &pins {
             assert_eq!(ev.name(), *name);
@@ -399,7 +412,6 @@ mod tests {
         let card = AppEvent::Raid { label: "board:planet-1".into(), name: "raid-snapshot", payload: Value::Null };
         assert_eq!(card.audience(), Audience::Board);
         assert_eq!(card.name(), "raid-snapshot::board:planet-1");
-        assert_eq!(AppEvent::TransferIntent(Value::Null).audience(), Audience::Window("transfer".into()));
         assert_eq!(AppEvent::TxRequest(Value::Null).audience(), Audience::Main);
         assert_eq!(AppEvent::Matrix { name: "matrix::seen".into(), payload: Value::Null }.audience(), Audience::All);
         // Every window plays its own cues, so the sound config and the trace go everywhere.
@@ -455,7 +467,6 @@ mod tests {
         assert!(expected_listeners("raid-delta::raid-2-77", &open).is_empty(), "that window is closed, not deaf");
         assert_eq!(expected_listeners("board-update", &open), vec!["board", "gamestats"]);
         assert_eq!(expected_listeners("structs:force-resync", &open), vec!["main"]);
-        assert!(expected_listeners("transfer-intent", &open).is_empty(), "Pay window closed");
         assert!(expected_listeners("hash_progress", &open).is_empty(), "the game listens per task, optionally");
     }
 }

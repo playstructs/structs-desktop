@@ -90,7 +90,11 @@
       own_kw: own, shared_kw: shared, rented_kw: rented, cap_kw: cap, draw_kw: draw, alloc_out_kw: allocOut,
       free_kw: Math.max(0, cap - draw), used: cap > 0 ? draw / cap : 0,
       wallet: num(e.wallet_g) || 0,
-      reactor: e.reactor ? { id: str(e.reactor.id), commission: num(e.reactor.commission) || 0.04 } : null,
+      // A9: the stakes behind Own and Shared, in grams of α; null when the
+      // app did not read them (never drawn as 0).
+      reactor: e.reactor ? { id: str(e.reactor.id), commission: num(e.reactor.commission) || 0.04,
+        infused_g: num(e.reactor.infused_ualpha) == null ? null : num(e.reactor.infused_ualpha) / 1e6,
+        fuel_g: num(e.reactor.fuel_ualpha) == null ? null : num(e.reactor.fuel_ualpha) / 1e6 } : null,
       substation: { id: str(e.substation && e.substation.id), name: str(e.substation && (e.substation.name || e.substation.id)), connections: num(e.substation && e.substation.connections) || 0 },
       offers: offers,
       selling: sell ? { provider: str(sell.provider_id), substation: str(sell.substation_id), offered_kw: (num(sell.offered_mw) || 0) / 1e6,
@@ -99,7 +103,8 @@
         return { provider: str(r.provider_id || r.providerId), name: str(r.provider_name || r.owner_name || r.provider_id || r.providerId),
           kw: (num(r.capacity) || 0) / 1e6, rate: num(r.rate) || null, ends_ms: num(r.ends_ms) || null, into: str(r.substation_name || r.substation_id || '') };
       }),
-      keep: e.keep || { enabled: false, target_builds: 3 },
+      // The Infuse Order's config (r24 B1: Keep me powered is its room rule).
+      infuse: e.infuse || null,
       guild: x.guild || (e.guild ? { id: str(e.guild.id), name: str(e.guild.name) } : null),
       needs: x.needs || [],
       lines: x.lines || [],
@@ -431,6 +436,8 @@
     var name = str(s.name || s.id);
     var dark = o.dark === false ? null : (z.dark && num(z.dark.kw) > 0 ? z.dark : null);
     var src = dark ? (o.source || defaultSource(z)) : null;
+    // r24 C5/I1: a leg nobody you hold can sign is never in the plan (it waits dim under ▾).
+    if (src && src.none_held && !o.source) { dark = null; src = null; }
     var waiting = num(o.waiting != null ? o.waiting : (z.births && z.births.waiting)) || 0;
     var b = o.births ? feedFor(z, waiting) : { kw: 0, alpha: 0 };
     var darkKw = dark ? (src && src.kind === 'treasury' && src.kw ? num(src.kw) : num(dark.kw)) : 0;
@@ -475,7 +482,8 @@
         var label = str(o.label || o.from);
         var g = root.Power && root.Power.last && root.Power.last.guild;
         return { id: str(o.from), name: treasury ? (g && g.name ? g.name + ' treasury' : 'Guild treasury') : label.split(' · ')[0], kind: treasury ? 'treasury' : 'substation',
-          share_from_kw: (num(o.share_mw) || 0) / 1e6, share_to_kw: (num(o.share_after_mw) || 0) / 1e6, alpha: (num(o.alpha_ualpha) || 0) / 1e6, kw: num(o.kw) || 0, carries: o.carries !== false };
+          share_from_kw: (num(o.share_mw) || 0) / 1e6, share_to_kw: (num(o.share_after_mw) || 0) / 1e6, alpha: (num(o.alpha_ualpha) || 0) / 1e6, kw: num(o.kw) || 0, carries: o.carries !== false,
+          none_held: o.none_held || null };
       }),
     };
     // P4-R's `proposal` is the sized Feed: its dark source leads From ▾.
@@ -701,14 +709,21 @@
     } else plan = { parts: ['Sell power'], key: 'open', plain: true, press: sellAlt.press };
     var alts = rents.slice();
     if (lead) alts.push(sellAlt); else alts.push(infuseAlt);
-    var keep = orderRow(m, 'keep_powered');
-    var keepOn = keep ? keep.on !== false && !keep.hold : !!m.keep.enabled;
-    var keepState = keep ? (keep.hold ? 'holding' : (keep.state === 'blocked' ? 'blocked by ' + str(keep.blocked_by) : str(keep.state || 'running'))) : (m.keep.enabled ? 'running' : 'holding');
-    var target = num(m.keep.target_builds) || 3;
-    var setTarget = function (n) {
-      var cfg = Object.assign({}, m.keep, { target_builds: n });
-      invoke('mcp_config_set', { domain: 'loop', payload: { loop: 'keep_powered', config: cfg } }).then(function () { m.keep.target_builds = n; h.update(applianceSpec(m, h, ctx)); }, function () { return null; });
+    // AUTO is the Infuse Order (Keep me powered is its room rule, r24 B1): its
+    // switch, its state, and its Target (builds of room it holds; none = it
+    // infuses everything above the reserve). Writes go through the loop config.
+    var inf = orderRow(m, 'infuse');
+    var cfg0 = m.infuse;
+    var infOn = inf ? inf.on !== false && !inf.hold : !!(cfg0 && cfg0.enabled);
+    var infState = inf ? (inf.hold ? 'holding' : (inf.state === 'blocked' ? 'blocked by ' + str(inf.blocked_by) : str(inf.state || 'running'))) : (cfg0 && cfg0.enabled ? 'running' : 'holding');
+    var target = cfg0 ? num(cfg0.target_builds) : null;
+    var writeInfuse = function (patch, done) {
+      if (!cfg0) return;
+      var cfg = Object.assign({}, cfg0, patch);
+      invoke('mcp_config_set', { domain: 'loop', payload: { loop: 'infuse', config: cfg } }).then(function () { Object.assign(cfg0, patch); if (done) done(); }, function () { return null; });
     };
+    var setTarget = function (n) { writeInfuse({ target_builds: n }, function () { h.update(applianceSpec(m, h, ctx)); }); };
+    var targetWords = target == null ? null : (target > 0 ? target + (target === 1 ? ' build' : ' builds') : 'none');
     return {
       title: 'Power', key: 'power', me: m.player,
       big: { value: kw(m.draw_kw), hint: ['of ', V(kw(m.cap_kw), 'kW')], warn: warn },
@@ -717,12 +732,12 @@
       chips: [{ parts: [V(kw(m.free_kw), 'kW'), ' free'], warn: warn }],
       plan: plan,
       alts: alts,
-      more: [{ parts: ['Hold Keep me powered'], press: function () { holdOrder('keep_powered').then(after); } }],
-      auto: { id: 'keep_powered', name: 'Keep me powered', on: keepOn, sub: ['Auto', keepState, 'set by ' + str(keep && keep.set_by && keep.set_by.actor || 'YOU')],
-        toggle: function (on) { invoke('mcp_energy_keep', { enabled: on }).then(after, function () { return null; }); },
-        knobs: [{ kind: 'stepper', key: 'target', label: 'Target', value: [V(target + ' builds')],
-          down: { name: 'Keep me powered target down', press: function () { setTarget(Math.max(1, target - 1)); } },
-          up: { name: 'Keep me powered target up', press: function () { setTarget(target + 1); } } }] },
+      more: [{ parts: ['Hold Infuse'], press: function () { holdOrder('infuse').then(after); } }],
+      auto: { id: 'infuse', name: 'Infuse', on: infOn, sub: ['Auto', infState, 'set by ' + str(inf && inf.set_by && inf.set_by.actor || 'YOU')],
+        toggle: function (on) { writeInfuse({ enabled: !!on }, after); },
+        knobs: targetWords == null ? [] : [{ kind: 'stepper', key: 'target', label: 'Target', value: [V(targetWords)],
+          down: { name: 'Infuse target down', press: function () { setTarget(Math.max(0, target - 1)); } },
+          up: { name: 'Infuse target up', press: function () { setTarget(target + 1); } } }] },
       sections: [{ key: 'sources', label: 'Sources', render: function (box) { sources(box, m); } }],
       lines: m.lines.slice(0, 3),
       says: 'Power. Draw ' + kw(m.draw_kw) + ' of ' + kw(m.cap_kw) + ' kilowatts, ' + pct(m.used) + ' percent. ' + kw(m.free_kw) + ' kilowatts free.',
@@ -747,9 +762,11 @@
       root.Appliance.parts(r.appendChild(el('span', 'chips')).appendChild(el('span', 'chip')), chip);
     };
     var REACTOR = { src: 'img/reactor-64x92.png', cls: 'sp' }, SUB = { src: 'img/sui/icon/icon-energy.png' };
-    row(REACTOR, 'Own', ['infused' + SEP + 'Reactor ', { id: m.reactor ? m.reactor.id : '—' }, SEP + '0 α'], [kw(m.own_kw), el('span', 'u', 'kW')]);
+    // The α staked behind each source (A9): read, or not drawn at all.
+    var staked = function (g) { return g == null ? [] : [SEP, V(alpha(g), 'α')]; };
+    row(REACTOR, 'Own', ['infused' + SEP + 'Reactor ', { id: m.reactor ? m.reactor.id : '—' }].concat(staked(m.reactor && m.reactor.infused_g)), [kw(m.own_kw), el('span', 'u', 'kW')]);
     // A substation with no name is drawn as its id ONCE, never `4-1 · 4-1`.
-    if (m.shared_kw > 0 || m.substation.id) row(SUB, 'Shared', (m.substation.name ? [str(m.substation.name) + SEP] : []).concat([{ id: m.substation.id }, SEP + 'guild' + SEP + '0 α']), [kw(m.shared_kw), el('span', 'u', 'kW')]);
+    if (m.shared_kw > 0 || m.substation.id) row(SUB, 'Shared', (m.substation.name ? [str(m.substation.name) + SEP] : []).concat([{ id: m.substation.id }, SEP + 'guild'], staked(m.reactor && m.reactor.fuel_g)), [kw(m.shared_kw), el('span', 'u', 'kW')]);
     m.rentals.forEach(function (r) {
       row(SUB, 'Rented', [r.name + SEP, { id: r.provider }, SEP, V(kw(r.kw), 'kW'), r.into ? ' into ' + r.into : '', r.ends_ms ? SEP + 'ends ' + hhmm(r.ends_ms) : ''], [kw(m.rented_kw), el('span', 'u', 'kW')]);
     });
@@ -758,7 +775,8 @@
   // ── The section (§1.9 Power; B8:2, B8:4, B8:4w, B8:5, B8:5r) ─────────────
   var TABS = [{ key: 'flow', label: 'Flow' }, { key: 'substations', label: 'Substations' }, { key: 'market', label: 'Market' },
     { key: 'agreements', label: 'Agreements' }, { key: 'infusions', label: 'Infusions' }];
-  var sec = { live: null, host: null, tab: 'flow', mode: null, feed: null };
+  var sec = { live: null, host: null, tab: 'flow', mode: null, feed: null, win: '24h' };
+  var ROOM_VIEWS = ['iflow', 'wall'];
   function ready() {
     if (sec.live != null) return Promise.resolve(sec.live);
     return invoke('terminal_energy', {}).then(function () { sec.live = true; return true; }, function () { sec.live = false; return false; });
@@ -773,9 +791,11 @@
     return p;
   }
   function words(p) { return (Array.isArray(p) ? p : [p]).map(function (x) { return typeof x === 'string' ? x : (x && x.val != null ? x.val + (x.unit ? ' ' + x.unit : '') : (x && x.textContent) || ''); }).join(''); }
-  function render(host, tab) {
+  function render(host, tab, ro) {
     sec.host = host;
-    sec.tab = TABS.some(function (t) { return t.key === tab; }) ? tab : 'flow';
+    if (ro) sec.ro = ro;   // r24 5I: the room's doors (Workforce ›)
+    // r24 5I: the Industry room draws two views of its own here (`iflow`, `wall`).
+    sec.tab = TABS.some(function (t) { return t.key === tab; }) || ROOM_VIEWS.indexOf(tab) >= 0 ? tab : 'flow';
     host.setAttribute('data-tab', sec.tab);
     return readModel().then(function (m) {
       Power.last = m;
@@ -799,15 +819,21 @@
     var body = host.appendChild(el('div', 'col pw-body'));
     if (tk.childNodes.length) body.classList.add('hidden');
     var after = function () { render(host, sec.tab); };
-    var opts = { host: tk, slot: res, onOpen: function () { body.classList.add('hidden'); }, onClose: function () { body.classList.remove('hidden'); } };
+    var opts = { host: tk, slot: res, onOpen: function () { body.classList.add('hidden'); }, onClose: function () { body.classList.remove('hidden'); }, door: sec.ro && sec.ro.door };
     sec.opts = opts; sec.after = after;
     if (sec.tab === 'flow') {
       var g3 = body.appendChild(el('div', 'grid3'));
       powerCard(g3, m);
       marketCard(g3, m, opts, after);
       ordersCard(g3, m);
-      var g2 = body.appendChild(el('div', 'grid2'));
-      flowCard(g2, m);
+      kitFlowCard(body, m, opts);
+    } else if (sec.tab === 'iflow') {
+      kitFlowCard(body, m, opts);
+    } else if (sec.tab === 'wall') {
+      wallCard(body, m, opts, after);
+      var gw = body.appendChild(el('div', 'grid2'));
+      powerCard(gw, m);
+      substationsCard(gw, m, opts, after);
     } else if (sec.tab === 'market') {
       marketCard(body, m, opts, after);
       agreementsCard(body, m);
@@ -909,7 +935,7 @@
   function ordersCard(host, m) {
     var p = card(host, 'Orders');
     var b = p.appendChild(el('div'));
-    ['keep_powered', 'infuse'].forEach(function (id) {
+    ['infuse'].forEach(function (id) {
       var o = orderRow(m, id);
       if (!o) return;
       var r = b.appendChild(el('div', 'row wrap'));
@@ -924,20 +950,6 @@
       r.appendChild(el('span', 'chips')).appendChild(el('span', 'pill st' + (o.state === 'blocked' ? ' warn' : ''), state));
     });
     if (!b.childNodes.length) b.appendChild(el('p', 'sm hint pnl-b', 'none'));
-  }
-  /* The flow as a list of lists (sources → you); the band chart is B8:2's. */
-  function flowCard(host, m) {
-    var p = card(host, ['Flow' + SEP + 'sources' + NB + '→' + NB + 'you']);
-    var b = p.appendChild(el('div', 'pnl-b'));
-    var l = b.appendChild(el('div', 'col'));
-    l.setAttribute('role', 'list');
-    l.setAttribute('aria-label', 'Sources');
-    sources(l, m);
-    var you = b.appendChild(el('div', 'row mine'));
-    you.setAttribute('role', 'listitem');
-    var w = you.appendChild(el('span', 'who'));
-    root.Appliance.parts(w.appendChild(el('span', 't')), ['You' + SEP, { id: m.player }]);
-    root.Appliance.parts(w.appendChild(el('span', 's2')), [V(kw(m.cap_kw), 'kW'), ' capacity' + SEP + 'draw ' + kw(m.draw_kw)]);
   }
   function agreementsCard(host, m) {
     var p = card(host, 'Your agreements');
@@ -992,6 +1004,376 @@
     root.Appliance.parts(ib.appendChild(el('span', 'pl')), infuseWords(ip.alpha, ip.kw).concat([' ', el('span', 'opn', '▸')]));
     ib.setAttribute('data-act', 'infuse');
     ib.addEventListener('click', function () { openTicket(infuseSpec(m, ip, { slot: opts.slot, onResult: after }), opts); });
+  }
+
+  // ── r24 5I · the kit flow (V1 frame 6; I1:1, 1z) ────────────────────────
+  // viz_flow's 24 h amounts drawn as V1's flow bands, on one scale up to its
+  // one post, where Vesk's choices are drawn larger and the post says so. Power
+  // is a readout under it (numbers first), never a band. A value viz_flow does
+  // not have is left out (no record), never drawn as 0. Below ~1,080 px of
+  // room (200%: WCAG 1.4.10 Reflow) the stages re-lay out one per row.
+  function PK() { return root.PixelKit || null; }
+  function cur(u) { return el('span', 'cur', u); }
+  function put(n, p) { return root.Appliance ? root.Appliance.parts(n, p) : n; }
+  function g0(v) { return v == null ? null : num(v); }
+  function ua(v) { return v == null || num(v) == null ? null : num(v) / 1e6; }
+  function signed(n) { return (n > 0 ? '+' : n < 0 ? '−' : '') + grp(Math.abs(n)); }
+  function scopeArg() { var S = root.StructsScope; return S && S.get ? S.get() : 'armada'; }
+  function scopeWord() { var S = root.StructsScope; return S && S.word ? S.word() : 'Armada'; }
+  function winWord(k) { return str(k).replace(/^(\d+)([hd])$/, '$1' + NB + '$2'); }
+  /* viz_flow → the amounts the flow draws, in ore and α (null = no record). */
+  function flowOf(v) {
+    var st = (v && v.stages) || {};
+    var by = st.to_refine_by_group_g || {};
+    var rates = (v && v.rates_per_h) || {};
+    return {
+      window: str(v && v.window) || sec.win, now: num(v && v.now_ms),
+      mined: g0(st.mined_g), taken: g0(st.taken_g), landings: g0(st.landings), lost: g0(st.lost_g), oreIn: g0(st.ore_in_g),
+      refined: ua(st.refined_ualpha), toRefine: g0(st.to_refine_g), raiders: g0(by.raider), productive: g0(by.productive),
+      swept: ua(st.swept_ualpha), held: ua(st.on_holders_ualpha), kept: ua(st.kept_ualpha), infused: ua(st.infused_ualpha),
+      paid: ua(st.paid_out_ualpha), oreNet: g0(st.ore_net_g), alphaNet: ua(st.alpha_net_ualpha),
+      rate: { mined: g0(rates.mined_g), refined: ua(rates.refined_ualpha), swept: ua(rates.swept_ualpha) },
+      gaps: (v && v.gaps) || [],
+    };
+  }
+  /* The smallest 1·2·5 step that fits `max` into `px` chart pixels. */
+  function niceScale(max, px) {
+    var steps = [1, 2, 5];
+    for (var e = 1; e < 1e9; e *= 10) for (var i = 0; i < 3; i++) if (max / (steps[i] * e) <= px) return steps[i] * e;
+    return 1e9;
+  }
+  function rateWord(r) { return r == null ? null : '~' + grp(r) + '/h'; }
+  function hhmmOf(ms) { return ms ? hhmm(ms) : ''; }
+  function crystal(kind) {
+    var i = el('img', 'v-ico v-in');
+    i.src = kind === 'ore' ? 'img/sui/icon/icon-alpha-ore.png' : 'img/sui/icon/icon-alpha-matter.png';
+    i.width = 12; i.height = 12; i.alt = ''; i.setAttribute('aria-hidden', 'true');
+    return i;
+  }
+  /* The flow's accessible name: every amount in words, in reading order. */
+  function flowSays(F) {
+    var w = ['Energy flow, ' + scopeWord().toLowerCase() + ', last ' + F.window + (F.now ? ' to ' + hhmm(F.now) : '') + '.'];
+    if (F.oreIn != null) w.push('Mine and raid: ore in ' + grp(F.oreIn) + '. Mined ' + grp(F.mined || 0) + '. Taken in raids ' + grp(F.taken || 0) + (F.landings != null ? ' in ' + F.landings + ' landings' : '') + '.');
+    if (F.refined != null) w.push('Refine: ' + grp(F.refined) + ' alpha.');
+    if (F.toRefine != null) w.push(grp(F.toRefine) + ' ore waiting to refine.');
+    if (F.lost != null) w.push(grp(F.lost) + ' ore lost to raids.');
+    if (F.swept != null) w.push('Sweep: ' + grp(F.swept) + ' alpha' + (F.held != null ? ', ' + grp(F.held) + ' still on replicants' : '') + '.');
+    if (F.kept != null || F.infused != null || F.paid != null) w.push('Kept ' + grp(F.kept || 0) + ', infused ' + grp(F.infused || 0) + ', paid out ' + grp(F.paid || 0) + '.');
+    if (F.alphaNet != null) w.push('Alpha net ' + signed(F.alphaNet) + '.');
+    return w.join(' ');
+  }
+  /* The wide flow: V1 frame 6's bands (the kit's worked example, frame 6). */
+  function flowWide(F) {
+    var K = PK();
+    var scale = niceScale(Math.max(F.oreIn || 0, F.swept || 0, 1), 110);
+    var px = function (q) { return q > 0 ? Math.max(1, Math.round(q / scale)) : 0; };
+    var post = F.swept > 0 ? niceScale(F.swept, 80) : scale;
+    var q = function (a) { return a > 0 ? Math.max(1, Math.round(a / post)) : 0; };
+    var hm = px(F.mined), ht = px(F.taken), yM = 30, yT = yM + Math.max(hm, 8) + 24;
+    var waitP = px(Math.max(0, (F.mined || 0) - (F.refined || 0))), yQ = yM + 24;
+    var h = Math.max(150, yT + ht + 30, yM + q(F.kept) + q(F.infused) + q(F.paid) + 60);
+    var c = K.chart(doc, { w: 540, h: h, label: flowSays(F) });
+    c.el.setAttribute('data-chart', 'flow');
+    var v = c.svg;
+    var ORE = ['dither', 'v-fyl', 'v-fy'], ALPHA = 'v-fy', REP = ['dither', 'v-fyb', 'v-fy'], SPENT = 'v-fl';
+    // sources: mined and taken, both to the Refine gate
+    if (hm) { v.rect(80, yM, 3, hm, 'v-fyh'); K.drawBand(v, { x0: 83, x1: 150, y0: yM, y1: yM, w: hm, fill: ORE }); v.rect(150, yM, 3, hm, 'v-fh'); }
+    if (ht) { v.rect(80, yT, 3, ht, 'v-fyh'); K.drawBand(v, { x0: 83, x1: 150, y0: yT, y1: yT, w: ht, fill: ORE }); v.rect(150, yT, 3, ht, 'v-fh'); }
+    // refine: α out solid; the ore that waits crosses down to one queue
+    if (px(F.refined)) { K.drawBand(v, { x0: 153, x1: 230, y0: yM, y1: yM, w: px(F.refined), fill: ALPHA }); v.rect(230, yM, 3, px(F.refined), 'v-fh'); }
+    if (waitP) K.drawBand(v, { x0: 153, x1: 230, xs: 178, xe: 206, y0: yM + px(F.refined), y1: yQ, w: waitP, fill: ORE });
+    if (ht) K.drawBand(v, { x0: 153, x1: 230, xs: 178, xe: 206, y0: yT, y1: yQ + waitP, w: ht, fill: ORE });
+    if (waitP + ht) { v.rect(230, yQ, 3, waitP + ht, 'v-fh'); v.rect(233, yQ, 24, waitP + ht, K.FORECAST || ['hatch']); }
+    // sweep: Vesk's share flat; what stays on the replicants crosses down
+    if (px(F.swept)) {
+      K.drawBand(v, { x0: 233, x1: 300, y0: yM, y1: yM, w: px(F.swept), fill: ALPHA });
+      v.rect(300, yM, 3, px(F.swept), 'v-fh');
+      K.drawBand(v, { x0: 303, x1: 392, y0: yM, y1: yM, w: px(F.swept), fill: ALPHA });
+    }
+    if (px(F.held)) K.drawBand(v, { x0: 233, x1: 300, xs: 255, xe: 279, y0: yM + px(F.swept), y1: yM + px(F.swept) + 6, w: px(F.held), fill: REP });
+    // the break post: larger after it, and the post says by how much
+    var yK = yM + q(F.kept), yI = yK + 34, yP = yI + Math.max(q(F.infused), 2) + 10;
+    if (F.swept > 0) {
+      K.drawPost(v, { x: 392, y: yM - 4, h: Math.max(16, q(F.swept) + 4) });
+      v.rect(395, yM, 5, q(F.swept), 'v-fyl');
+      v.rect(400, yM, 3, q(F.swept), 'v-fh');
+      if (q(F.kept)) { K.drawBand(v, { x0: 403, x1: 460, y0: yM, y1: yM, w: q(F.kept), fill: ALPHA }); v.rect(460, yM, 3, q(F.kept), 'v-fyl'); }
+      if (q(F.infused)) K.drawBand(v, { x0: 403, x1: 463, xs: 422, xe: 442, y0: yK, y1: yI, w: q(F.infused), fill: 'v-fyh' });
+      if (q(F.paid)) { K.drawBand(v, { x0: 403, x1: 460, xs: 420, xe: 442, y0: yK + q(F.infused), y1: yP, w: q(F.paid), fill: SPENT }); v.rect(460, yP, 3, q(F.paid), 'v-fh'); }
+    }
+    // nothing red when nothing was lost: a leak draws only when it carries something
+    K.drawLeak(v, { amount: F.lost || 0, x0: 83, x1: 150, y0: h - 12, y1: h - 12, w: px(F.lost) });
+    // the verb spine and its amounts (DOM words, never inside the svg)
+    var spine = function (verb, tail, x) { c.lab(put(el('span', 'v-sp'), [el('b', null, verb), tail ? ' ' + tail : '', ' ', put(el('span', 'v-dir'), '→')]), x, 0); };
+    spine('Mine', '+ raid', 80); spine('Refine', '', 230); spine('Sweep', '', 300);
+    var amt = function (kind, n, unit, rate, x, key) {
+      var l = c.lab([crystal(kind), NB, put(el('span', 'v-rv sm'), [grp(n) + ' ', cur(unit)]), rate ? ' ' : '', rate ? el('span', 'hint', rate) : ''], x, 8.5);
+      l.setAttribute('data-flow', key);
+      return l;
+    };
+    if (F.oreIn != null) amt('ore', F.oreIn, 'ore', null, 80, 'ore-in');
+    if (F.refined != null) amt('alpha', F.refined, 'α', rateWord(F.rate.refined), 230, 'refined');
+    if (F.swept != null) amt('alpha', F.swept, 'α', rateWord(F.rate.swept), 300, 'swept');
+    if (F.kept != null || F.infused != null || F.paid != null) {
+      var sp3 = put(el('span', 'v-sp3'), [put(el('span', 'v-sp'), el('b', null, 'Keep')), el('span', 'v-sp', '·'), put(el('span', 'v-sp'), el('b', null, 'Infuse')), el('span', 'v-sp', '·'),
+        put(el('span', 'v-sp'), el('b', null, 'Send out')), el('span', 'v-rv sm', F.kept == null ? '—' : grp(F.kept)), el('span', 'v-sp', '·'),
+        el('span', 'v-rv sm', F.infused == null ? '—' : grp(F.infused)), el('span', 'v-sp', '·'), put(el('span', 'v-rv sm'), [F.paid == null ? '—' : grp(F.paid), ' ', cur('α')])]);
+      c.lab(sp3, 400, 0).setAttribute('data-flow', 'sinks');
+    }
+    if (F.mined != null) c.lab(['Mined · ', el('b', 'v-n', grp(F.mined)), ' ', cur('ore')].concat(F.rate.mined != null ? [el('br'), el('span', 'hint', rateWord(F.rate.mined))] : []), 76, yM + hm / 2, 'rm sm').setAttribute('data-flow', 'mined');
+    if (F.taken != null) {
+      var tk = ['Taken in raids', el('br'), el('b', 'v-n', grp(F.taken)), ' ', cur('ore')];
+      if (F.landings) tk.push(el('br'), el('span', 'hint', F.landings + (F.landings === 1 ? ' landing' : ' landings')));
+      c.lab(tk, 76, yT, 'r sm').setAttribute('data-flow', 'taken');
+    }
+    if (F.productive) c.lab([el('b', 'v-n', signed(F.productive)), ' ', cur('ore'), ' today', el('br'), el('span', 'hint', 'on Productive')], 156, yM + px(F.refined) + 3, 'sm').setAttribute('data-flow', 'productive');
+    if (F.raiders) c.lab([el('b', 'v-n', grp(F.raiders)), ' ', cur('ore'), ' to refine', el('br'), el('span', 'hint', 'on raiders · raidable')], 260, yQ + waitP + ht + 8, 'sm').setAttribute('data-flow', 'raiders');
+    if (F.held != null) c.lab(['On replicants · ', el('b', 'v-n', grp(F.held)), ' ', cur('α')], 268, yM + px(F.swept) + 12, 'sm').setAttribute('data-flow', 'held');
+    if (F.swept > 0 && post !== scale) c.lab(['×' + Math.round(scale / post) + ' after the post', el('br'), '1 px = ' + post + ' ', cur('α'), ' (was ' + scale + ')'], 389, yM + q(F.swept) + 10, 'r xs hint');
+    if (F.kept != null) c.lab(['Kept · ', el('b', 'v-n', signed(F.kept)), ' ', cur('α')], 469, yM + q(F.kept) / 2, 'm sm').setAttribute('data-flow', 'kept');
+    if (F.infused != null) c.lab(['Infused · ', el('b', 'v-n', grp(F.infused)), ' ', cur('α')], 469, yI + q(F.infused) / 2, 'm sm').setAttribute('data-flow', 'infused');
+    if (F.paid != null) c.lab(['Paid out · ', el('b', 'v-n', grp(F.paid)), ' ', cur('α')], 469, yP + q(F.paid) / 2, 'm sm').setAttribute('data-flow', 'paid');
+    c.el.setAttribute('data-scale', String(scale));
+    c.el.setAttribute('data-post', String(post));
+    return K.brk(doc, c.el);
+  }
+  /* The flow at 200%: one stage per row, each its verb and amount, one bar on
+   * the grid (aria-hidden), its words listed under the bar (I1:1z). */
+  function flowStacked(F) {
+    var K = PK();
+    var list = el('div', 'col g12');
+    list.setAttribute('role', 'list');
+    list.setAttribute('aria-label', 'Energy flow, ' + scopeWord().toLowerCase() + ', last ' + F.window + ', one stage per row');
+    list.setAttribute('data-chart', 'flow-rows');
+    var oreScale = niceScale(Math.max(F.oreIn || 0, 1), 214), aScale = niceScale(Math.max(F.swept || F.refined || 0, 1), 160);
+    function row(key, verb, amount, unit, rate, segs, scale, words) {
+      var r = list.appendChild(el('div', 'col g4'));
+      r.setAttribute('role', 'listitem');
+      r.setAttribute('data-stage', key);
+      put(r.appendChild(el('div', 'rowx g8')), [el('b', null, verb), ' ', amount == null ? K.noRecord(doc) : put(el('span', 'v-rv sm'), [grp(amount) + ' ', cur(unit)]), rate ? ' ' : '', rate ? el('span', 'hint', rate) : '']);
+      var w = segs.reduce(function (t, x) { return t + (x.v > 0 ? Math.max(1, Math.round(x.v / scale)) : 0); }, 0);
+      if (w > 0) {
+        var c = K.chart(doc, { w: Math.max(w, 1), h: 6 });
+        c.el.setAttribute('aria-hidden', 'true');
+        var x = 0;
+        segs.forEach(function (sg) { var ww = sg.v > 0 ? Math.max(1, Math.round(sg.v / scale)) : 0; if (ww) c.svg.rect(x, 0, ww, 6, sg.fill); x += ww; });
+        r.appendChild(c.el);
+      }
+      var ul = r.appendChild(el('div', 'xs hint'));
+      put(ul, words.filter(Boolean).reduce(function (a, p, i) { return a.concat(i ? [SEP] : [], p); }, []));
+      return r;
+    }
+    var ORE = ['dither', 'v-fyl', 'v-fy'];
+    row('mine', 'Mine + raid', F.oreIn, 'ore', null, [{ v: F.mined, fill: ORE }, { v: F.taken, fill: 'v-fyl' }], oreScale,
+      [F.mined != null ? ['mined ', grp(F.mined), ' ', cur('ore')] : null, F.taken != null ? ['taken in raids ', grp(F.taken), ' ', cur('ore')] : null,
+        F.landings ? [F.landings + ' landings'] : null, '1 px = ' + oreScale + ' ore']);
+    row('refine', 'Refine', F.refined, 'α', rateWord(F.rate.refined), [{ v: F.refined, fill: 'v-fy' }, { v: F.raiders, fill: K.FORECAST || ['hatch'] }, { v: F.productive, fill: ORE }], oreScale,
+      [F.raiders ? [grp(F.raiders), ' ', cur('ore'), ' to refine on raiders'] : null, F.productive ? [signed(F.productive), ' ', cur('ore'), ' today on Productive'] : null,
+        F.lost != null ? ['lost to raids ', grp(F.lost)] : null]);
+    var postRow = list.appendChild(el('div', 'xs hint'));
+    postRow.setAttribute('role', 'separator');
+    postRow.textContent = '×' + Math.round(oreScale / aScale) + ' after the post · 1 px = ' + aScale + ' α';
+    row('sweep', 'Sweep', F.swept, 'α', rateWord(F.rate.swept), [{ v: F.swept, fill: 'v-fy' }, { v: F.held, fill: ['dither', 'v-fyb', 'v-fy'] }], aScale,
+      [F.held != null ? ['on replicants ', grp(F.held), ' ', cur('α')] : null]);
+    var sinks = (F.kept || 0) + (F.infused || 0) + (F.paid || 0);
+    row('sinks', 'Keep · Infuse · Send out', F.kept == null && F.infused == null && F.paid == null ? null : sinks, 'α', null,
+      [{ v: F.kept, fill: 'v-fy' }, { v: F.infused, fill: 'v-fyh' }, { v: F.paid, fill: 'v-fl' }], aScale,
+      [F.kept != null ? ['kept ', grp(F.kept)] : null, F.infused != null ? ['infused ', grp(F.infused)] : null, F.paid != null ? ['paid out ', grp(F.paid), ' ', cur('α')] : null]);
+    return list;
+  }
+  /* Room for the wide flow? At 200% (.z2, or a window under its 1,080 px) it re-lays out. */
+  function narrow(host) {
+    if (host.closest && host.closest('.z2')) return true;
+    var w = host.clientWidth || (doc.documentElement && doc.documentElement.clientWidth) || 0;
+    return w > 0 && w < 1080;
+  }
+  /* The Flow card: head (scope word, ladder, Table), the bands, the readout row,
+   * Power now and the foot (the two nets and the one Feed plan). */
+  function kitFlowCard(host, m, opts) {
+    var K = PK();
+    var p = host.appendChild(el('section', 'pnl'));
+    p.setAttribute('data-card', 'flow');
+    if (!K) { p.appendChild(el('p', 'sm hint pnl-b', 'no record yet')); return p; }
+    var body = el('div', 'pnl-b col g8');
+    var hd = K.head(doc, { title: ['Flow' + SEP + scopeWord() + SEP + winWord(sec.win)], age: 'now', ladder: { on: sec.win, onPick: function (k) { sec.win = k; if (sec.host) draw(sec.host, m); } } });
+    p.appendChild(hd);
+    p.appendChild(body);
+    var chartBox = body.appendChild(el('div', 'v-flowbox'));
+    var rd = body.appendChild(K.readout(doc, { id: 'pw-rd-flow' }));
+    var pwr = body.appendChild(el('div', 'rowx fw g12 v-pwr'));
+    pwr.setAttribute('data-part', 'power-now');
+    var foot = body.appendChild(el('div', 'rowx fw g12'));
+    foot.setAttribute('data-part', 'flow-foot');
+    // Power now, numbers first (CANON: never a band joined to α).
+    var pl = pwr.appendChild(el('span', 'rowx fw g12'));
+    pl.setAttribute('role', 'list');
+    pl.setAttribute('aria-label', 'Power now');
+    var me = pl.appendChild(el('span', 'v-pr'));
+    me.setAttribute('role', 'listitem');
+    me.setAttribute('data-power', 'me');
+    put(me, [m.name + ' ', put(el('b', 'v-n'), [kw(m.cap_kw) + ' ', cur('kW')]), SEP, el('span', pct(m.used) >= 90 ? 'warn' : null, pct(m.used) + '% used'), SEP, put(el('b', 'v-n'), [kw(m.free_kw) + ' ', cur('kW')]), ' free']);
+    var subId = m.substation && m.substation.id;
+    Promise.all([
+      invoke('viz_flow', { window: sec.win, scope: scopeArg() }).then(function (v) { return v; }, function () { return null; }),
+      subId ? feedSizing(subId) : Promise.resolve(null),
+    ]).then(function (r) {
+      var v = r[0], z = r[1] && r[1].sizing;
+      chartBox.textContent = '';
+      if (!v) { chartBox.appendChild(K.noRecord(doc)); return; }
+      var F = flowOf(v);
+      Power.lastFlow = F;
+      var shown = chartBox.appendChild(narrow(host) ? flowStacked(F) : flowWide(F));
+      chartBox.setAttribute('data-layout', narrow(host) ? 'rows' : 'wide');
+      // Table: the same amounts as rows (the head's Table button swaps them in).
+      var tb = hd.querySelector('button.lb[aria-pressed]');
+      if (tb) {
+        var cell = function (n, u) { return n == null ? 'no record' : grp(n) + ' ' + u; };
+        var tbl = chartBox.appendChild(K.table(doc, { caption: 'Flow' + SEP + winWord(F.window), cols: ['Stage', 'Amount'], rows: [
+          ['Mined', cell(F.mined, 'ore')], ['Taken in raids', cell(F.taken, 'ore')], ['Lost to raids', cell(F.lost, 'ore')], ['Refined', cell(F.refined, 'α')],
+          ['To refine', cell(F.toRefine, 'ore')], ['Swept', cell(F.swept, 'α')], ['On replicants', cell(F.held, 'α')], ['Kept', cell(F.kept, 'α')],
+          ['Infused', cell(F.infused, 'α')], ['Paid out', cell(F.paid, 'α')]] }));
+        K.tableToggle(tb, shown, tbl);
+      }
+      // 200%: re-lay out when the room the flow has crosses the line.
+      if (root.addEventListener && !sec.reflow) {
+        sec.reflow = function () { var box = sec.host && sec.host.querySelector('[data-card="flow"] .v-flowbox'); if (box && Power.lastFlow && (box.getAttribute('data-layout') === 'rows') !== narrow(box)) draw(sec.host, Power.last); };
+        root.addEventListener('resize', sec.reflow);
+      }
+      var vals = [winWord(F.window || sec.win) + (F.now ? ' to ' + hhmm(F.now) : '') + SEP + 'now'];
+      if (F.taken) {
+        vals.push('Taken in raids', put(el('span'), [el('b', 'v-n', grp(F.taken)), ' ', cur('ore'), F.landings ? ' in ' + F.landings + (F.landings === 1 ? ' landing' : ' landings') : '']));
+        if (F.raiders) vals.push(put(el('span'), [el('b', 'v-n', grp(F.raiders)), ' ', cur('ore'), ' to refine on raiders' + SEP + 'raidable']));
+      }
+      if (opts && opts.door) { var dr = el('a', 'door', 'Workforce ›'); dr.href = 'javascript:void(0)'; dr.addEventListener('click', function (e) { e.preventDefault(); opts.door('replicate'); }); vals.push(dr); }
+      rd.set({ values: vals });
+      // The dark substation's own readout, with no arrow (I1:1 note 3).
+      if (z && z.dark && num(z.dark.count) > 0) {
+        var dk = pl.appendChild(el('span', 'v-pr'));
+        dk.setAttribute('role', 'listitem');
+        dk.setAttribute('data-power', 'dark');
+        put(dk, [str(z.substation.name || z.substation.id) + ' ', el('span', 'id', str(z.substation.id)), SEP, el('span', 'warn', num(z.dark.count) + ' dark' + SEP + 'needs +' + kwW(num(z.dark.kw) || 0) + ' kW in')]);
+      }
+      // The foot: the two nets, the loss in words only, then the one Feed plan.
+      var sum = foot.appendChild(el('span', 'v-sum'));
+      var parts = [];
+      if (F.oreNet != null) parts.push(['Ore net ', el('b', 'v-n', signed(F.oreNet))]);
+      if (F.alphaNet != null) parts.push([cur('α'), ' net ', el('b', 'v-n', signed(F.alphaNet))]);
+      if (F.lost != null) parts.push([el('span', 'hint', grp(F.lost) + ' ore lost to raids')]);
+      put(sum, parts.reduce(function (a, x, i) { return a.concat(i ? [SEP] : [], x); }, []));
+      foot.appendChild(el('span', 'grow'));
+      if (z && z.dark && num(z.dark.count) > 0) feedButton(foot, z, m, opts);
+    });
+    return p;
+  }
+  /* The one Feed plan (CANON): births from you; the dark leg only when someone
+   * you hold can sign its source (else it waits dim under the Ticket's ▾). */
+  function feedButton(host, z, m, opts) {
+    var src = defaultSource(z);
+    var fp = feedPlan(z, { births: true, dark: !!(src && !src.none_held), player: m.player });
+    var b = host.appendChild(btn('btn pri wrap'));
+    b.setAttribute('data-act', 'feed');
+    b.setAttribute('data-plan', 'feed');
+    fp.parts.forEach(function (ph, i) {
+      var pl = b.appendChild(el('span', 'pl'));
+      if (i === 0) { put(pl, [el('span', 'vb', 'Feed'), ' ']); put(pl.appendChild(el('span', 'ob')), ph.slice(0).map(function (x, j) { return j === 0 && typeof x === 'string' ? x.replace(/^Feed /, '') : x; })); }
+      else put(pl.appendChild(el('span', 'ob')), ph);
+    });
+    b.lastChild.appendChild(doc.createTextNode(' '));
+    b.lastChild.appendChild(el('span', 'opn', '▸'));
+    b.setAttribute('aria-label', fp.words.replace(/ /g, ' ') + ', opens Ticket');
+    b.addEventListener('click', function () {
+      Power.feed({ substation: z.substation.id }, Object.assign({}, opts || {}, { births: true, key: 'open', player: m.player, as: { name: m.name, id: m.player }, onResult: function () { if (sec.host) render(sec.host, sec.tab); } }));
+    });
+    return b;
+  }
+
+  // ── r24 5I · the wall (V1 frame 5; I1:4, 4z, 4rtl) ──────────────────────
+  // Per substation in scope: paired bars (in: usable + what the station keeps;
+  // out: connections × share), the per-connection gauge (share against the
+  // cap, the dark members' need as an amber tick) and the wall, one cell per
+  // player in scope, five headroom steps. The svg marks flip in RTL (`.v-dir`);
+  // the words are DOM and run in the page's own direction.
+  function wallCard(host, m, opts, after) {
+    var K = PK();
+    var p = host.appendChild(el('section', 'pnl'));
+    p.setAttribute('data-card', 'wall');
+    if (!K) return p;
+    p.appendChild(K.head(doc, { title: ['Power' + SEP + scopeWord()], age: 'now', ladder: false, table: false }));
+    var body = p.appendChild(el('div', 'pnl-b col g8'));
+    var subsBox = body.appendChild(el('div', 'v-subs'));
+    subsBox.setAttribute('role', 'list');
+    subsBox.setAttribute('aria-label', 'Substations');
+    var rd = body.appendChild(K.readout(doc, { id: 'pw-rd-wall' }));
+    Promise.all([
+      invoke('viz_wall', { scope: scopeArg(), group_by: 'substation' }).then(function (v) { return v; }, function () { return null; }),
+      m.substation && m.substation.id ? feedSizing(m.substation.id) : Promise.resolve(null),
+    ]).then(function (r) {
+      var W = r[0], z = r[1] && r[1].sizing;
+      if (!W) { subsBox.appendChild(K.noRecord(doc)); return; }
+      var names = {};
+      if (m.substation && m.substation.id) names[m.substation.id] = m.substation.name;
+      if (z && z.substation) names[z.substation.id] = z.substation.name;
+      ((z && z.sources) || []).forEach(function (s0) { if (s0.kind === 'substation') names[s0.id] = s0.name; });
+      var hd = p.querySelector('.pnl-h h2');
+      var total = (W.cells || []).length;
+      if (hd) hd.textContent = 'Power' + SEP + scopeWord() + SEP + total + (total === 1 ? ' connection' : ' connections') + ' in scope';
+      var first = null;
+      (W.substations || []).forEach(function (S) {
+        var cells = (W.cells || []).filter(function (c0) { return c0.substation === S.id; });
+        var inKw = num(S.capacity_mw) == null ? null : num(S.capacity_mw) / 1e6;
+        var usable = inKw == null ? null : Math.floor(inKw * 9) / 10;
+        var conns = num(S.connections), share = num(S.share_mw) == null ? null : num(S.share_mw) / 1e6;
+        var sz = z && z.substation && z.substation.id === S.id ? z : null;
+        var cap = sz ? num(sz.substation.cap_kw) : null;
+        var need = num(S.largest_need_mw) != null ? num(S.largest_need_mw) / 1e6 : (sz && sz.dark ? num(sz.dark.need_kw) : null);
+        var row = subsBox.appendChild(el('div', 'v-srow' + (narrow(host) ? ' v-st' : '')));
+        row.setAttribute('role', 'listitem');
+        row.setAttribute('data-substation', S.id);
+        var nm = row.appendChild(el('div', 'col g2'));
+        // One name column for every substation, so the bars and the walls line up (V1 frame 5).
+        if (!narrow(host)) { nm.style.width = (124 * 2) + 'px'; nm.style.flexShrink = '0'; }
+        var ref = nm.appendChild(el('a', 'ref lbl'));
+        ref.href = 'javascript:void(0)';
+        put(ref, [names[S.id] ? names[S.id] + SEP : '', el('span', 'id', S.id)]);
+        ref.addEventListener('click', function (e) { e.preventDefault(); if (root.Command && root.Command.openDossier) root.Command.openDossier('substation', S.id); });
+        var vit = nm.appendChild(el('div', 'vit'));
+        var chip = function (parts, cls) { var x = vit.appendChild(el('span', cls || 'chip')); put(x, parts); return x; };
+        if (inKw != null) chip([el('bdi', 'val', kwW(inKw) + ' kW'), ' in']);
+        if (usable != null) chip([el('bdi', 'val', kwW(usable)), ' usable']);
+        if (conns != null) chip([el('bdi', 'val', String(conns)), ' connections']);
+        if (share != null) chip(['share ', el('bdi', null, kw(share) + ' kW')], 'pill' + (S.dark > 0 ? ' warn' : ''));
+        if (cap) chip(['cap ', el('bdi', 'val', kwW(cap) + ' kW')]);
+        if (S.dark > 0) chip([el('bdi', null, String(S.dark)), ' dark' + (sz && num(sz.dark.kw) > 0 ? SEP + 'needs +' + kwW(num(sz.dark.kw)) + ' kW in' : '')], 'pill warn');
+        var rowsN = Math.max(1, Math.ceil(cells.length / 12));
+        var c = K.chart(doc, { w: 344, h: Math.max(30, rowsN * 7 + 2), label: (names[S.id] || S.id) + ': ' + (inKw != null ? kwW(inKw) + ' kilowatts in, ' : '') + (conns != null ? conns + ' connections, ' : '') + (share != null ? 'share ' + kw(share) + ' each, ' : '') + S.dark + ' dark.' });
+        c.el.setAttribute('data-chart', 'power-' + S.id);
+        c.svg.el.setAttribute('class', c.svg.el.getAttribute('class') + ' v-dir');
+        var v = c.svg;
+        if (usable != null) K.drawBars(v, { x: 0, y: 6, h: 6, unit: 4, segs: [{ v: usable, fill: 'usable' }, { v: inKw - usable, fill: 'kept' }] });
+        if (conns != null && share != null && usable != null) K.drawBars(v, { x: 0, y: 14, h: 6, unit: 4, segs: [{ v: Math.min(usable, conns * share), fill: 'share' }, { v: Math.max(0, usable - conns * share), fill: 'unused' }] });
+        if (share != null) K.drawGauge(v, { x: 174, y: 10, unit: 20, max: 3, share: share, cap: cap || share, need: need });
+        var wallCells = cells.map(function (c0) { return { level: c0.level == null ? null : c0.level, dark: !!c0.dark, me: c0.id === m.player }; });
+        if (!first) { var di = cells.findIndex(function (c0) { return c0.dark; }); if (di >= 0) { first = { cell: cells[di], sub: S, i: di }; wallCells[di].cursor = true; } }
+        K.drawWall(v, { x: 260, y: 1, cols: 12, cell: 6, gap: 1, cells: wallCells });
+        row.appendChild(c.el);
+        if (S.dark > 0) {
+          var fb = row.appendChild(btn('btn'));
+          put(fb, ['Feed ', el('span', 'opn', '▸')]);
+          fb.setAttribute('data-act', 'feed');
+          fb.setAttribute('aria-label', 'Feed ' + (names[S.id] || S.id) + ' ' + S.id + ', opens Ticket');
+          fb.addEventListener('click', function () { Power.feed({ substation: S.id }, Object.assign({}, opts, { births: true, player: m.player, as: { name: m.name, id: m.player }, onResult: after })); });
+        }
+      });
+      if (first) {
+        var fc = first.cell;
+        rd.set({ values: [put(el('span'), [str(fc.name || fc.id) + SEP, el('span', 'id', fc.id)]), el('span', 'warn', 'dark'),
+          fc.draw_mw != null && fc.capacity_mw != null ? K.kv(doc, 'needs', kw((num(fc.draw_mw) - num(fc.capacity_mw)) / 1e6), 'kW') : null,
+          fc.share_mw != null ? K.kv(doc, 'share', kw(num(fc.share_mw) / 1e6), 'kW') : null,
+          (names[first.sub.id] || first.sub.id) + SEP + 'connection ' + (first.i + 1) + ' of ' + (W.cells || []).filter(function (c0) { return c0.substation === first.sub.id; }).length].filter(Boolean) });
+      } else rd.set({ values: ['no dark connection in scope'] });
+      body.appendChild(K.legendRamp(doc, 'headroom', { label: ' ', aria: 'Headroom', darkWord: 'dark · need above share' }));
+    });
+    return p;
   }
 
   // ── The openers (ticket.js routes plans here: Needs you, ⌘K, a line's inverse) ──
@@ -1078,6 +1460,9 @@
     feedSpec: feedSpec,
     infusePlan: infusePlan,
     isPowerLine: isPowerLine,
+    flowOf: flowOf,                 // r24 5I: viz_flow → the flow's amounts
+    feedButton: feedButton,         // r24 5I: the one Feed plan, as a button
+    lastFlow: null,
     fmt: { kw: kw, kwW: kwW, alpha: alpha, pct: pct },
     last: null,
   };

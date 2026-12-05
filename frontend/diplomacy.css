@@ -1,0 +1,52 @@
+/* Diplomacy (r24 6B, board D1): the presence cards, Compare, a guild's own
+ * record. Tokens only. The px here are D1's geometry: the 72 px portrait on a
+ * 76 px banner, the 20 px marks and their 44 px row label, the 24 px rows. */
+.dp-root{gap:8px}
+.dp-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.dp-counts{color:var(--text)}
+.dp-g4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;align-items:start}
+.dp-col .pnl-b{gap:8px}
+.dp-pres{display:flex;flex-direction:column;gap:8px;padding:0 0 8px;border-bottom:2px solid var(--line2)}
+.dp-pres:last-child{border-bottom:0;padding-bottom:0}
+.dp-pres.sel{box-shadow:inset 0 0 0 2px var(--you-line)}
+.dp-ban{display:flex;align-items:stretch;height:76px;border:2px solid var(--line2);background:var(--deep);overflow:hidden;image-rendering:pixelated}
+.dp-ban.them{border-color:var(--them)}
+.dp-ban.you{border-color:var(--you-line)}
+.dp-pf{position:relative;display:inline-block;flex:0 0 auto;background:var(--deep);image-rendering:pixelated}
+.dp-pf.s72{width:72px;height:72px}
+.dp-pf>img{position:absolute;inset:0;width:100%;height:100%;image-rendering:pixelated}
+.dp-pf>img.dp-gm{inset:12px;width:48px;height:48px}
+.dp-nm{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.dp-nmt{text-transform:uppercase;color:var(--text-hi)}
+.dp-hd h2.dp-nmt{font-size:16px;line-height:20px}
+.dp-cmp{display:inline-flex;align-items:center;gap:4px;margin-inline-start:auto}
+.dp-cmp .xs{color:var(--text)}
+.dp-sb{display:flex;align-items:center;gap:8px;color:var(--text)}
+.dp-form{display:flex;flex-direction:column;gap:4px;padding:4px 8px;background:var(--deep);border:1px solid var(--line2)}
+.dp-fr{display:grid;grid-template-columns:44px minmax(0,1fr) auto;align-items:center;gap:8px;min-height:24px}
+.dp-mks{display:flex;gap:4px;align-items:center;flex-wrap:wrap}
+.dp-mk{flex:0 0 auto}
+.dp-n{font-variant-numeric:tabular-nums;color:var(--text-hi)}
+.dp-why,.dp-sum,.dp-facts,.dp-standing,.dp-held,.dp-own{color:var(--text)}
+.dp-acts{gap:8px}
+.dp-allied{color:var(--text)}
+.pill.dp-ally{border-color:var(--you-line);color:var(--text);background:none}
+.dp-menu{position:relative;z-index:5;min-width:260px;margin-top:4px}
+.dp-menu>button{flex-direction:column;align-items:flex-start;gap:0;padding:4px 12px;white-space:normal}
+.dp-menu>button .s2{color:var(--hint)}
+.dp-menu>button.on{background:var(--you-body);box-shadow:inset 3px 0 0 var(--you)}
+.dp-menu>button.na{color:var(--off)}
+.dp-menu>button:focus{outline:2px solid var(--focus);outline-offset:-2px}
+.dp-cmp2 .pnl-b{gap:8px}
+.dp-pr{display:grid;grid-template-columns:minmax(0,200px) minmax(0,1fr);gap:12px;align-items:center;min-height:34px;border-bottom:1px solid var(--line2)}
+.dp-pr:last-child{border-bottom:0}
+.dp-pl{display:flex;flex-direction:column;min-width:0}
+.dp-pl .s2{color:var(--text)}
+.dp-grp{margin:4px 0 0}
+.dp-hd{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:12px;align-items:start}
+.dp-hdb{justify-content:flex-end}
+.dp-g2w{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:16px;align-items:start}
+.dp-g2w>.col{gap:12px}
+.hc .dp-ban,.hc .dp-form{background-color:var(--page)}
+[dir="rtl"] .dp-pl .s2,[dir="rtl"] p.s2,[dir="rtl"] .dp-sb{unicode-bidi:plaintext}
+@media (max-width:900px){.dp-g4{grid-template-columns:minmax(0,1fr)}.dp-g2w,.dp-hd{grid-template-columns:minmax(0,1fr)}}

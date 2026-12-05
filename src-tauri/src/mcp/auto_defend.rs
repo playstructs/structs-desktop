@@ -99,6 +99,7 @@ const CMD_GUARDS: usize = 2;
 const BLOCKER_GUARDS: usize = 2;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct AutoDefendConfig {
     /// Master on/off. Off by default — it auto-signs defense-set/clear txs.
     pub enabled: bool,
@@ -122,6 +123,32 @@ impl Default for AutoDefendConfig {
     fn default() -> Self {
         Self { enabled: false, interval_secs: 180, include_bait: true, include_raiders: true }
     }
+}
+
+/// Whose web one roster row is, and the index that signs it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WebSeat {
+    pub index: u32,
+    /// The primary's own planet and fleet (Protect my own planet and fleet).
+    pub own: bool,
+}
+
+/// Who signs a row's web. A roster player signs with its own index. The
+/// primary (a row with no index) is wired only with Protect on, and signs at
+/// HD index 0 (precedent `auto_infuse`). Off, the primary is skipped: exactly
+/// the loop before Protect existed. Pure.
+pub fn web_seat(index: Option<u32>, protect_own: bool) -> Option<WebSeat> {
+    match index {
+        Some(index) => Some(WebSeat { index, own: false }),
+        None if protect_own => Some(WebSeat { index: 0, own: true }),
+        None => None,
+    }
+}
+
+/// What Defend guards on the primary's own planet: the Command Ship only
+/// (CANON: Protect alone keeps the ore; the Extractor needs its own rule).
+pub fn own_protect() -> Vec<ProtectTarget> {
+    vec![ProtectTarget::plain(COMMAND_SHIP_TYPE)]
 }
 
 static CONFIG: LazyLock<RwLock<AutoDefendConfig>> = LazyLock::new(|| RwLock::new(load()));
@@ -725,7 +752,9 @@ async fn scan(
 ) {
     use crate::mcp::virtual_players::VPlayerRole;
     let client = CosmosClient::new();
-    let targets = crate::mcp::virtual_players::collect_targets(false);
+    // Protect my own planet and fleet: the primary joins the roster (r24 B4).
+    let protect_own = crate::mcp::protect::on();
+    let targets = crate::mcp::virtual_players::collect_targets(protect_own);
     let include_bait = cfg.include_bait;
     let include_raiders = cfg.include_raiders;
     let app = app_handle.clone();
@@ -749,25 +778,31 @@ async fn scan(
             let run = run_c.clone();
             let stats = stats.clone();
             async move {
-                let Some(idx) = idx_opt else { return }; // vplayers only (façade signer)
+                // Roster players sign with their own index; the primary only
+                // with Protect on, at index 0.
+                let Some(seat) = web_seat(idx_opt, protect_own) else { return };
+                let idx = seat.index;
                 run.players.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 // Whether this player maintains a web is a PROFILE capability.
                 // The loop-level include_bait / include_raiders flags remain as
                 // a roster-wide override on top, so an operator can still mute a
-                // whole role without editing every profile.
-                let caps = crate::mcp::profile::for_player(
-                    crate::mcp::virtual_players::profile_of(pid.as_str()).as_deref(),
-                    role,
-                )
-                .capabilities;
-                if !caps.auto_defends {
-                    return;
-                }
-                if !include_raiders && role == Some(VPlayerRole::Raider) {
-                    return;
-                }
-                if !include_bait && role == Some(VPlayerRole::Bait) {
-                    return;
+                // whole role without editing every profile. The primary under
+                // Protect has no role or profile: the setting is the say-so.
+                if !seat.own {
+                    let caps = crate::mcp::profile::for_player(
+                        crate::mcp::virtual_players::profile_of(pid.as_str()).as_deref(),
+                        role,
+                    )
+                    .capabilities;
+                    if !caps.auto_defends {
+                        return;
+                    }
+                    if !include_raiders && role == Some(VPlayerRole::Raider) {
+                        return;
+                    }
+                    if !include_bait && role == Some(VPlayerRole::Bait) {
+                        return;
+                    }
                 }
                 // Resolve THIS player's structs from its planet + fleet slot arrays;
                 // the guild struct-LIST endpoints are broken (return a global page,
@@ -853,7 +888,7 @@ async fn scan(
                     crate::mcp::virtual_players::profile_of(pid.as_str()).as_deref(),
                     role,
                 );
-                let mut protect = crate::mcp::profile::resolved_protect(&profile);
+                let mut protect = if seat.own { own_protect() } else { crate::mcp::profile::resolved_protect(&profile) };
                 if protect.is_empty() {
                     protect = DEFAULT_PROTECT.iter().map(|t| ProtectTarget::plain(*t)).collect();
                 }
@@ -975,16 +1010,20 @@ async fn scan(
                         drop(cache);
                         EDGE_BACKOFF.clear(&edge_key(edge));
                         run.actions.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        if !needs_clear {
+                            crate::mcp::telemetry::decision("auto_defend", crate::mcp::telemetry::rule::DEFEND_GUARD, crate::mcp::telemetry::Outcome::Fired, edge.protected.as_str(), format!("{} guards {}", edge.defender, edge.protected));
+                        }
                         crate::mcp::telemetry::tlog(
                             "auto_defend",
                             crate::mcp::telemetry::Sev::Info,
                             format!("{verb}: {} → {} [{}] (player {pid})", edge.defender, edge.protected, edge.why),
                         );
-                        crate::mcp::board_feed::push(
-                            &app,
-                            crate::mcp::board_feed::Severity::Info,
-                            "auto_defend",
-                            format!("{pid}: {} {} → {} ({})", verb, edge.defender, edge.protected, edge.why),
+                        crate::mcp::feed::report(
+                            crate::mcp::feed::FeedLine::order("Defend", format!("{pid}: {} {} → {} ({})", verb, edge.defender, edge.protected, edge.why))
+                                .about(crate::mcp::feed::Ref::new("struct", &edge.protected, None))
+                                .naming(crate::mcp::feed::Ref::new("struct", &edge.defender, None))
+                                .naming(crate::mcp::feed::Ref::player(pid.as_str()))
+                                .sev(crate::mcp::feed::Severity::Info),
                         );
                     }
                     Err(e) => {
@@ -1001,6 +1040,10 @@ async fn scan(
                             EDGE_BACKOFF.fail(&edge_key(edge));
                         }
                         let benign = e.contains("not_defending") || crate::mcp::tx_retry::was_skipped(&e) || e.contains("already discharged");
+                        // r24 D2: a guard that matched and waited for charge.
+                        if e.contains("charge") {
+                            crate::mcp::telemetry::decision("auto_defend", crate::mcp::telemetry::rule::DEFEND_GUARD, crate::mcp::telemetry::Outcome::Held, edge.protected.as_str(), "waited for charge");
+                        }
                         if benign || e.contains("cannot defend") {
                             ASSIGNED_CACHE.lock().unwrap().remove(&edge.defender);
                         }
@@ -1239,6 +1282,47 @@ mod tests {
         let replanned = as_map(&plan_web_reconcile(&hulls, &st, &warm, "p", &protect, CMD_GUARDS, BLOCKER_GUARDS, &wired));
         assert_ne!(replanned.get(&spare).map(String::as_str), Some("5-dead"));
         assert!(replanned.contains_key(&spare), "the freed hull is still wired somewhere");
+    }
+
+    /// Golden (r24 B4): with Protect off the roster is today's. Every row
+    /// keeps the index it had (`let Some(idx) = idx_opt else { return }`), the
+    /// primary is skipped, nothing is "own", and the roster asks for no
+    /// primary (`collect_targets(false)`).
+    #[test]
+    fn protect_off_is_the_loop_before_protect() {
+        let rows = [Some(3u32), Some(4219), None, Some(0), None];
+        let before: Vec<Option<u32>> = rows.to_vec();
+        let off: Vec<Option<u32>> = rows.iter().map(|i| web_seat(*i, false).map(|s| s.index)).collect();
+        assert_eq!(off, before);
+        assert!(rows.iter().filter_map(|i| web_seat(*i, false)).all(|s| !s.own));
+        let src = include_str!("auto_defend.rs");
+        let scan = &src[src.find("async fn scan(").unwrap()..];
+        assert!(scan.contains("collect_targets(protect_own)"), "the primary joins the roster only through the switch");
+        assert!(scan.contains("protect::on()"));
+        // The config file from before the struct-level default still loads.
+        let old: AutoDefendConfig = serde_json::from_str(r#"{"enabled": true, "interval_secs": 90}"#).unwrap();
+        assert!(old.enabled && old.include_bait && old.include_raiders);
+        assert_eq!(old.interval_secs, 90);
+    }
+
+    /// Protect on: the primary's row is wired, signs at index 0, and its web
+    /// is around its Command Ship (not the Extractor).
+    #[test]
+    fn protect_on_guards_the_primarys_command_ship_at_index_0() {
+        assert_eq!(web_seat(None, true), Some(WebSeat { index: 0, own: true }));
+        assert_eq!(web_seat(Some(4219), true), Some(WebSeat { index: 4219, own: false }), "a replicant keeps its own key");
+        let st = stats();
+        let cold = crate::mcp::variance::Temperament::default();
+        let hulls = vec![
+            hull_t("5-cmd", COMMAND_SHIP_TYPE, "land", "9-195"),
+            hull_t("5-ext", EXTRACTOR_TYPE, "land", "2-195"),
+            hull("5-tank", "9", "land", "9-195"),
+            hull("5-bb", "2", "space", "9-195"),
+        ];
+        let web = plan_web_stance(&hulls, &st, &cold, "1-195", &own_protect(), CMD_GUARDS, BLOCKER_GUARDS);
+        assert!(!web.is_empty(), "the primary gets a web");
+        assert_eq!(web[0].protected, "5-cmd", "the Command Ship takes the blocker");
+        assert!(web.iter().all(|e| e.protected != "5-ext"), "Protect alone does not guard the Extractor: {web:?}");
     }
 
     fn stance(ids: &[TypeId]) -> Vec<ProtectTarget> {

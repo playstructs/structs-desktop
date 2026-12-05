@@ -15,7 +15,14 @@
  *     losses: [{ side, type, type_id, in, count, alpha_each?, alpha? }],
  *                       // in = runs that lost at least one; count = total lost;
  *                       // alpha = count ÷ of × alpha_each (expected α per raid)
- *     runs: [{ run, result, block, stopped_by, shots, lost:[{id,type,side}], ore }],
+ *     runs: [{ run, result, block, stopped_by, shots, lost:[{id,type,side}], ore,
+ *              destroyed:[{id,type,block,side}], erased:[{id,type,work,blocks}],
+ *              hp:{id: health}, shut_at, rules }],
+ *                       // erased: a planetary Extractor's (Refinery's) clock
+ *                       // age at its destruction, from sim.mine_clock_start
+ *                       // (refine_clock_start); absent when no clock is given
+ *     same_every_run,   // every run ended the same way (result, losses,
+ *                       // erasures, ore)
  *                       // result: 'landed' | 'shut' | 'defeated' | 'held'
  *     proof: { clock_start, difficulty, shield, done:{from,to} } | null,
  *                       // done = the blocks the lottery is 5 % and 95 % through
@@ -28,7 +35,13 @@
  *
  *   opts = {
  *     runs: 20, seed: 'any string or number',
- *     plan: 'wait' | 'lock' | { target: '5-…' },
+ *     plan: 'wait' | 'lock' | 'recorded' | { target: '5-…' },
+ *            // 'recorded' (r24 D4): the raider's acts are the record's
+ *            // (opts.recorded.acts: { block, kind: 'attack' | 'landed' |
+ *            // 'left', struct, target, ws, by }): each shot is signed at its
+ *            // recorded block, the proof lands at its recorded block when
+ *            // the gate lets it (no lottery), and a shut window does not end
+ *            // the run (what the record did next still plays).
  *            // the raider's acts from now: 'wait' signs nothing more (the
  *            // proof against the defender); 'lock' shoots the defender's
  *            // Command Ship until destroyed (the lock lever); {target} shoots
@@ -44,7 +57,17 @@
  *           | [{ item: 'ore' | type name | 'struct:3', alpha }],   // mcp_board_prices rows
  *     types: [...],         // struct-type catalogue; default SimulatorTypes.types
  *     defender: { mode: 'human' | 'auto' | 'absent', p_awake, median,
- *                 awake_at, awake_median, scan_blocks },
+ *                 awake_at, awake_median, scan_blocks,
+ *                 rules, protect },
+ *            // rules (r24 D4): the doctrine's acts in their order, instead
+ *            // of the fixed reactivate → recall → shoot: [{ id, act:
+ *            // 'reactivate' | 'recall' | 'recall_guard' | 'recall_shoot' |
+ *            // 'shoot' | 'grudge' | 'hold_charge' | 'defend' | 'advise',
+ *            // needs_protect, guard, ward, own_hulls, hp }]. A rule that
+ *            // needs Protect my own planet and fleet does nothing while
+ *            // protect is false. Each run reports, per rule, the block it
+ *            // first fired or why it did not (rules: { id: { fired, why } }).
+ *     recorded: { acts: [...] },   // with plan 'recorded'
  *     raider: { id, fleet_id, last_action | charge, capacity_mw, load_mw,
  *               structs: [snapshot struct rows] },   // a raid not yet sent:
  *                                                    // it arrives next block
@@ -731,11 +754,32 @@
     var seat = opts.seat === 'defender' ? 'defender' : 'attacker';
     var plan = opts.plan || (m.presend ? 'lock' : 'wait');
     var wait = Math.max(0, Math.floor(num(opts.wait) || 0));
+    // r24 D4: a recorded fight plays the record's acts block by block.
+    var recorded = opts.recorded || sim.recorded || null;
+    var byBlock = null;
+    if (plan === 'recorded') {
+      if (!recorded || !Array.isArray(recorded.acts)) {
+        out.gaps.push({ key: 'recorded', why: 'no recorded acts for this fight' });
+        out.model = { seed: seed, plan: plan, seat: seat, runs: runs };
+        return out;
+      }
+      byBlock = {};
+      var lastAct = m.height;
+      recorded.acts.forEach(function (a) {
+        var b = num(a && a.block);
+        if (b == null || b <= m.height) return;
+        (byBlock[b] = byBlock[b] || []).push(a);
+        if (b > lastAct) lastAct = b;
+      });
+      if (opts.horizon == null) horizon = lastAct - m.height + 6;
+    }
 
     // The defender's attention.
     var dIn = Object.assign({}, sim.defender || {}, opts.defender || {});
     var mode = dIn.mode || 'human';
     var react = {
+      rules: Array.isArray(dIn.rules) ? dIn.rules : null,
+      protect: dIn.protect !== false,
       mode: mode,
       p_awake: num(dIn.p_awake), median: num(dIn.median), awake_median: num(dIn.awake_median),
       awake_at: num(dIn.awake_at),
@@ -773,7 +817,7 @@
     var book = priceBook(opts.prices || sim.prices, catalog);
     var landed = 0, lossTally = {};
     for (var i = 0; i < runs; i++) {
-      var r = oneRun(m, { seed: seed + '/' + i, rng: mulberry(hash32(seed + '|simraid|' + i)), plan: plan, wait: wait, horizon: horizon, perBlock: perBlock, react: react, trace: !!opts.trace });
+      var r = oneRun(m, { seed: seed + '/' + i, rng: mulberry(hash32(seed + '|simraid|' + i)), plan: plan, wait: wait, horizon: horizon, perBlock: perBlock, react: react, trace: !!opts.trace, byBlock: byBlock, clocks: { mine: num(sim.mine_clock_start), refine: num(sim.refine_clock_start) } });
       r.run = i + 1;
       if (r.result === 'landed') landed++;
       var perType = {};
@@ -788,6 +832,9 @@
       out.runs.push(r);
     }
     out.lands_first = landed;
+    // Did every run end the same way? (The recorded plan's claim: no dice.)
+    var sig = function (r) { return JSON.stringify([r.result, r.ore, r.lost.map(function (l) { return l.id; }).sort(), (r.erased || []).map(function (e) { return e.id + ':' + e.blocks; }), r.hp]); };
+    out.same_every_run = out.runs.every(function (r) { return sig(r) === sig(out.runs[0]); });
 
     // Losses, priced where the prices table names the type.
     var unpricedLoss = [];
@@ -838,13 +885,27 @@
     var awakeAt = sampleAwake(m, o, rng);
     var scan = Math.max(1, o.react.scan_blocks);
     var h0 = m.height + 1;
-    var res = { result: 'held', block: null, stopped_by: null, shots: 0, lost: [], ore: 0 };
+    var res = { result: 'held', block: null, stopped_by: null, shots: 0, lost: [], ore: 0, destroyed: [], erased: [], hp: {}, shut_at: null };
+    if (o.react.rules) res.rules = ruleReport(o.react);
+    var seenDead = {};
+    var planetIds = Object.keys(c.structs).filter(function (id) { return c.structs[id].owner === owner && c.structs[id].locationType === 'planet'; });
     var presend = m.presend, firstAct = h0 + o.wait;
 
     for (var h = h0; h <= m.height + o.horizon; h++) {
       var groups = [], cause = null;
       // The raider.
-      if (h >= firstAct) {
+      if (o.plan === 'recorded') {
+        (o.byBlock[h] || []).forEach(function (a) {
+          if (a.kind === 'attack' && a.struct && a.target) {
+            groups.push([[a.by || raider, attackMsg({ struct: { id: a.struct }, target: { id: a.target }, ws: a.ws || 'primaryWeapon' })]]);
+          } else if (a.kind === 'landed' && c.planet.raider === rf) {
+            var at = c.planet.clockStart ? difficulty(Math.max(0, h - c.planet.clockStart), c.planet.shield) : 64;
+            groups.push([[raider, { '@type': '/structs.structs.MsgPlanetRaidComplete', fleetId: rf, achieved: at }]]);
+          } else if (a.kind === 'left' && c.planet.raider === rf) {
+            groups.push([[raider, { '@type': '/structs.structs.MsgFleetMove', fleetId: rf, destination: 'home' }]]);
+          }
+        });
+      } else if (h >= firstAct) {
         if (presend && !c.planet.raider && !c.planet.defeated && !c.planet.landed && !c.fleets[rf].left) {
           groups.push([[raider, { '@type': '/structs.structs.MsgFleetMove', fleetId: rf, destination: c.planetId }]]);
           c.fleets[rf].left = true;
@@ -864,11 +925,11 @@
       // The defender.
       var acts = h >= awakeAt && (o.react.mode !== 'auto' || (h - awakeAt) % Math.round(scan) === 0);
       if (acts) {
-        var g = defenderActs(c, owner, h);
+        var g = o.react.rules ? ruleActs(c, owner, h, o.react, res.rules) : defenderActs(c, owner, h);
         if (g.length) { groups.push(g); cause = g.cause; }
       }
       // The proof: a hash in the block before lands now with this chance.
-      if (c.planet.raider === rf && c.planet.clockStart && c.vulnerable()) {
+      if (o.plan !== 'recorded' && c.planet.raider === rf && c.planet.clockStart && c.vulnerable()) {
         var age = h - c.planet.clockStart;
         if (age > 0 && rng() < landChance(age, c.planet.shield, o.perBlock)) {
           groups.push([[raider, { '@type': '/structs.structs.MsgPlanetRaidComplete', fleetId: rf, achieved: difficulty(age, c.planet.shield) }]]);
@@ -883,11 +944,31 @@
       var block = c.produceBlock();
       block.txs.forEach(function (tx) { if (tx.ok && tx.type === '/structs.structs.MsgStructAttack' && tx.signer === raider) res.shots++; });
       if (o.trace) (res.trace = res.trace || []).push({ block: h, txs: block.txs.map(function (tx) { return { signer: tx.signer, type: tx.type.split('.').pop(), ok: tx.ok, code: tx.code || null }; }), events: block.events.map(function (e) { return { category: e.category, detail: e.detail }; }) });
+      Object.keys(c.structs).forEach(function (id) {
+        if (!seenDead[id] && c.isDestroyed(c.structs[id]) && m.structs[id] && !(m.structs[id].status & STATUS.DESTROYED)) seenDead[id] = h;
+      });
+      Object.keys(m.structs).forEach(function (id) { if (!c.structs[id] && !seenDead[id] && !(m.structs[id].status & STATUS.DESTROYED)) seenDead[id] = h; });
       if (c.planet.landed) { res.result = 'landed'; res.block = h; res.ore = c.planet.taken || 0; break; }
       if (c.planet.defeated) { res.result = 'defeated'; res.block = h; res.stopped_by = 'destroyed ' + (c.fleets[rf].commandStruct || 'Command Ship'); break; }
       // A shut that reopened in the same block still restarted the clock.
-      if ((wasOpen || c.planet.opened) && c.planet.shut || wasOpen && !c.planet.clockStart) { res.result = 'shut'; res.block = h; res.stopped_by = cause || c.gateWhy(); break; }
+      if ((wasOpen || c.planet.opened) && c.planet.shut || wasOpen && !c.planet.clockStart) {
+        // The record plays on past a shut: what it did next is the story.
+        if (o.plan === 'recorded') { if (res.shut_at == null) { res.shut_at = h; res.stopped_by = cause || c.gateWhy(); } continue; }
+        res.result = 'shut'; res.block = h; res.stopped_by = cause || c.gateWhy(); break;
+      }
     }
+    if (o.plan === 'recorded' && res.result === 'held' && res.shut_at != null) { res.result = 'shut'; res.block = res.shut_at; }
+    // What fell when, and the work each lost rig had on its clock.
+    Object.keys(seenDead).sort().forEach(function (id) {
+      var w = m.structs[id], t = c.types[w.typeId];
+      var side = w.owner === owner ? 'defender' : 'attacker';
+      res.destroyed.push({ id: id, type: t.type, block: seenDead[id], side: side });
+      if (side !== 'defender' || w.locationType !== 'planet') return;
+      var work = t.type === 'Ore Extractor' ? 'mine' : t.type === 'Ore Refinery' ? 'refine' : null;
+      var anchor = work && o.clocks ? o.clocks[work] : null;
+      if (work && anchor != null && seenDead[id] >= anchor) res.erased.push({ id: id, type: t.type, work: work, blocks: seenDead[id] - anchor });
+    });
+    planetIds.forEach(function (id) { var x = c.structs[id]; res.hp[id] = x && !c.isDestroyed(x) ? x.health : 0; });
     Object.keys(c.structs).forEach(function (id) {
       var s = c.structs[id], was = m.structs[id];
       if (c.isDestroyed(s) && was && !(was.status & STATUS.DESTROYED)) {
@@ -903,6 +984,97 @@
       }
     });
     return res;
+  }
+
+  /* ── r24 D4: the defender's doctrine as rules ─────────────────────────── */
+
+  function ruleReport(react) {
+    var rep = {};
+    react.rules.forEach(function (r) {
+      rep[r.id] = { act: r.act, fired: null, why: null };
+    });
+    return rep;
+  }
+  function typeNamed(c, s) { var t = c.typeOf(s); return t && t.type; }
+  function firstOf(c, pred) {
+    var ids = Object.keys(c.structs).sort();
+    for (var i = 0; i < ids.length; i++) { var s = c.structs[ids[i]]; if (pred(s)) return s; }
+    return null;
+  }
+  /* One scan of the defender's rules, in their order. A rule acts at most
+   * once (recall, guard, reactivate); shoot acts every scan it can. */
+  function ruleActs(c, owner, h, react, rep) {
+    var out = [];
+    var df = c.defFleet();
+    var cmd = df && df.commandStruct && c.structs[df.commandStruct];
+    var note = function (r, why) { if (rep[r.id] && rep[r.id].fired == null && !rep[r.id].why) rep[r.id].why = why; };
+    var fire = function (r, cause) {
+      if (rep[r.id] && rep[r.id].fired == null) { rep[r.id].fired = h; rep[r.id].why = null; }
+      if (cause) out.cause = out.cause ? out.cause + ' · ' + cause : cause;   // a rule with no act names no cause
+    };
+    var home = false;
+    // Would a rule's act match now? (A rule held by Protect says so only
+    // when it matched: the board's `not matched` vs `Protect … is off`.)
+    function matches(r) {
+      if (r.act === 'reactivate') return !!(cmd && !c.isDestroyed(cmd) && !c.isOnline(cmd) && df.onStation);
+      if (/^recall/.test(r.act)) return !!(df && !df.onStation);
+      return !!c.planet.raider;
+    }
+    react.rules.forEach(function (r) {
+      if (r.needs_protect && !react.protect) { note(r, matches(r) ? 'protect_off' : 'not_matched'); return; }
+      var st = rep[r.id] || {};
+      switch (r.act) {
+        case 'grudge': case 'hold_charge': case 'defend':
+          if (c.planet.raider) fire(r, null);
+          return;
+        case 'advise':
+          if (cmd && !c.isDestroyed(cmd) && cmd.health < (num(r.hp) || 3)) fire(r, null); else note(r, 'not_matched');
+          return;
+        case 'reactivate':
+          if (st.fired != null) return;
+          if (cmd && !c.isDestroyed(cmd) && !c.isOnline(cmd) && df.onStation) {
+            out.push([owner, { '@type': '/structs.structs.MsgStructActivate', structId: cmd.id }]);
+            fire(r, 'reactivated ' + cmd.id);
+          } else note(r, cmd && !c.isOnline(cmd) ? 'away' : 'not_matched');
+          return;
+        case 'recall': case 'recall_guard': case 'recall_shoot':
+          if (st.fired != null) return;
+          if (!df || df.onStation) { if (!home) { note(r, 'not_matched'); return; } }
+          if (df && !df.onStation && !home) {
+            out.push([owner, { '@type': '/structs.structs.MsgFleetMove', fleetId: df.id, destination: 'home' }]);
+            home = true;
+          }
+          if (r.act === 'recall_guard') {
+            var guard = firstOf(c, function (s) { return s.owner === owner && s.locationType === 'fleet' && typeNamed(c, s) === (r.guard || 'Command Ship') && !c.isDestroyed(s); });
+            var ward = firstOf(c, function (s) { return s.owner === owner && s.locationType === 'planet' && typeNamed(c, s) === (r.ward || 'Ore Extractor') && !c.isDestroyed(s); });
+            if (!guard || !ward) { note(r, 'no_guard'); return; }
+            out.push([owner, { '@type': '/structs.structs.MsgStructDefenseSet', defenderStructId: guard.id, protectedStructId: ward.id }]);
+            fire(r, 'recalled ' + df.id + ' · ' + guard.id + ' guards ' + ward.id);
+            return;
+          }
+          if (r.act === 'recall_shoot') {
+            var rf0 = c.raiderFleet(), rc0 = rf0 && rf0.commandStruct && c.structs[rf0.commandStruct];
+            if (rc0 && !c.isDestroyed(rc0)) {
+              var guardT = blockerOf(c, rc0) || rc0;
+              var shot0 = firstOf(c, function (s) { return s.owner === owner && s.locationType === 'fleet' && !c.isDestroyed(s) && weaponSystems(c.typeOf(s)).length; });
+              if (shot0) out.push([owner, attackMsg({ struct: shot0, target: guardT, ws: weaponSystems(c.typeOf(shot0))[0] })]);
+            }
+          }
+          fire(r, 'recalled ' + df.id);
+          return;
+        case 'shoot':
+          var rf = c.raiderFleet();
+          var rcmd = rf && rf.commandStruct && c.structs[rf.commandStruct];
+          if (!rcmd || c.isDestroyed(rcmd)) { note(r, 'not_matched'); return; }
+          if (r.own_hulls === false) { note(r, 'own_hulls_out'); return; }
+          var target = blockerOf(c, rcmd) || rcmd;
+          var shot = (df && (df.onStation || home)) ? pickShot(c, owner, target, h) : null;
+          if (shot) { out.push([owner, attackMsg(shot)]); fire(r, 'shot by ' + shot.struct.id); }
+          else note(r, 'nothing_on_station');
+          return;
+      }
+    });
+    return out;
   }
 
   /* The gate's verbs in order (§5b): Activate the Command Ship (a free

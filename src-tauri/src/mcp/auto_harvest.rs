@@ -353,6 +353,16 @@ async fn scan(
         .filter(|(_, _, caps)| cfg.refine && caps.refines)
         .map(|(p, _, _)| p.as_str().to_string())
         .collect();
+    // B9: this scan's view of each cohort's wave; closed waves are logged.
+    {
+        let exec = crate::mirror::rules::earliest_execution(now.tip);
+        let closed = WAVES.lock().unwrap_or_else(|p| p.into_inner()).observe(&now.forecasts, exec, now_millis(), |f| {
+            f.kind == crate::mirror::forecast::Kind::Mine || refiners.contains(&f.owner)
+        });
+        for w in &closed {
+            log_wave(w);
+        }
+    }
     let mut plan = plan(&now.forecasts, |owner| refiners.contains(owner));
     // A worker with no refinery has no refine forecast, so `plan` cannot
     // see its pile: on 0.1.507 five such workers sat "ready" every scan, kept
@@ -457,6 +467,7 @@ async fn scan(
                 for pick in plan.picks.get(pid.as_str()).into_iter().flatten() {
                     let sid = &pick.struct_id;
                     if already_queued(&registry, pick) {
+                        WAVES.lock().unwrap_or_else(|p| p.into_inner()).note_tried(sid);
                         continue;
                     }
                     // ── CHAIN RE-VERIFY before committing GPU work. ──
@@ -526,6 +537,7 @@ async fn scan(
                     }
                     let params = TaskParams::for_ore(sid, pick.kind.as_str(), anchor, pick.range);
                     if crate::hasher::start_hash_task_core(params, app.clone(), &registry).is_ok() {
+                        WAVES.lock().unwrap_or_else(|p| p.into_inner()).note_tried(sid);
                         if let Some(idx) = idx_opt {
                             crate::hasher::register_vplayer_hash(sid.clone(), idx, pick.kind);
                         }
@@ -642,11 +654,11 @@ async fn scan(
                                         crate::mcp::telemetry::Sev::Notice,
                                         format!("explored (planet {} mined out) for {}", planet_id, pid),
                                     );
-                                    crate::mcp::board_feed::push(
-                                        &app,
-                                        crate::mcp::board_feed::Severity::Notice,
-                                        "auto_harvest",
-                                        format!("{} explored to a fresh planet ({} mined out)", pid, planet_id),
+                                    crate::mcp::feed::report(
+                                        crate::mcp::feed::FeedLine::order("Harvest", format!("{} explored to a fresh planet ({} mined out)", pid, planet_id))
+                                            .about(crate::mcp::feed::Ref::player(pid.as_str()))
+                                            .naming(crate::mcp::feed::Ref::place(planet_id.as_str()))
+                                            .sev(crate::mcp::feed::Severity::Notice),
                                     );
                                 }
                                 Err(e) => {
@@ -675,11 +687,10 @@ async fn scan(
             crate::mcp::telemetry::Sev::Info,
             format!("started {} task(s)", started),
         );
-        crate::mcp::board_feed::push(
-            app_handle,
-            crate::mcp::board_feed::Severity::Info,
-            "auto_harvest",
-            format!("started {} mine/refine task(s)", started),
+        crate::mcp::feed::report(
+            crate::mcp::feed::FeedLine::order("Harvest", format!("started {} mine/refine task(s)", started))
+                .about(crate::mcp::feed::Ref::system("hashing", "Hashing"))
+                .sev(crate::mcp::feed::Severity::Info),
         );
     }
 }
@@ -689,6 +700,267 @@ async fn scan(
 /// asked of the chain right before the sign.
 fn explore_due(planet_ore: f64, stored_ore: f64, drained_only: bool) -> bool {
     planet_ore <= 0.0 && (!drained_only || stored_ore <= 0.0)
+}
+
+// ── The harvest wave log (r24 B9) ───────────────────────────────────────────
+//
+// A cohort's wave is the set of rigs whose ore clocks ripen together. Each
+// scan, every mine (and wanted refine) forecast whose ripe height has come
+// joins the open wave of its kind that ripened within WAVE_SPAN blocks of it,
+// or opens one. A rig LANDED when its planet's clock moved past the anchor it
+// ripened on (the chain restarted it: the proof was signed and included).
+// WAVE_SETTLE blocks after its span the wave closes and is logged to
+// telemetry (`harvest_wave`): its block, rigs, landings, and for every rig
+// short its cause, read from the chain's own checks on the last scan that saw
+// it (mined out · under raid · owner offline · rig offline · …). A rig the
+// chain would have accepted that never landed is `hasher idle` (no proof was
+// started for it) or `proof not landed` (one was). A rig with no check to go
+// on is counted short with no cause: never a guess.
+
+/// Rigs ripening within this many blocks of a wave's first ride with it.
+pub const WAVE_SPAN: u64 = 600;
+/// Blocks after the span before a wave is closed and logged.
+pub const WAVE_SETTLE: u64 = 600;
+/// The telemetry component the log is written under.
+pub const WAVE_COMPONENT: &str = "harvest_wave";
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct WaveRig {
+    pub owner: String,
+    pub planet: Option<String>,
+    pub anchor: u64,
+    pub due: u64,
+    pub landed: bool,
+    /// A proof task was started (or found running) for this rig's cycle.
+    pub tried: bool,
+    /// The last scan's word: `None` = ready (every check met), `Some(rule)`
+    /// = the chain's blocking rule, `Some("")` = undecided.
+    pub blocked: Option<&'static str>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Wave {
+    pub kind: &'static str,
+    /// The block its first rig ripened at.
+    pub block: u64,
+    pub opened_ms: f64,
+    pub rigs: std::collections::BTreeMap<String, WaveRig>,
+}
+
+/// A closed wave, as logged.
+#[derive(Clone, Debug, PartialEq)]
+pub struct WaveLog {
+    pub kind: &'static str,
+    pub block: u64,
+    pub rigs: usize,
+    pub landed: usize,
+    /// Short rigs by cause (the chain's words).
+    pub causes: std::collections::BTreeMap<&'static str, usize>,
+    /// Short rigs with nothing to go on.
+    pub unread: usize,
+    /// `(rig, owner, cause)` for each short rig.
+    pub short: Vec<(String, String, Option<&'static str>)>,
+}
+
+impl WaveLog {
+    /// `Mine wave at block 2,593,984 · 36 rigs · 34 landed · 2 short:
+    /// mined out 2`.
+    pub fn words(&self) -> String {
+        let kind = if self.kind == "mine" { "Mine" } else { "Refine" };
+        let mut w = format!(
+            "{kind} wave at block {} · {} rig{} · {} landed",
+            crate::mcp::ticket::fmt_block(self.block),
+            self.rigs,
+            if self.rigs == 1 { "" } else { "s" },
+            self.landed
+        );
+        let short = self.rigs - self.landed;
+        if short > 0 {
+            let mut parts: Vec<String> = self.causes.iter().map(|(c, n)| format!("{c} {n}")).collect();
+            if self.unread > 0 {
+                parts.push(format!("no cause read {}", self.unread));
+            }
+            w.push_str(&format!(" · {short} short: {}", parts.join(" · ")));
+        }
+        w
+    }
+}
+
+/// The chain's refusal rule in the log's words.
+pub fn cause_words(rule: &str) -> &'static str {
+    match rule {
+        "empty" | "complete" => "mined out",
+        "under_raid" => "under raid",
+        "player_offline" => "owner offline",
+        "offline" | "not_mining" | "not_refining" => "rig offline",
+        "destroyed" => "rig destroyed",
+        "ore" => "no ore to refine",
+        _ => "refused",
+    }
+}
+
+/// The order the chain's checks are read in for a cause: the rig first, then
+/// its owner, then the planet.
+const CAUSE_ORDER: &[&str] = &["destroyed", "offline", "player_offline", "under_raid", "empty", "complete", "not_mining", "not_refining", "ore"];
+
+#[derive(Default)]
+pub struct WaveBook {
+    open: Vec<Wave>,
+    /// rig → the anchor already logged (a blocked rig stays due on the same
+    /// anchor; it is told once).
+    told: std::collections::HashMap<String, u64>,
+    /// The first execution height observed: rigs that ripened long before
+    /// it were not watched ripening and are not logged.
+    since: Option<u64>,
+}
+
+impl WaveBook {
+    /// One scan's forecasts at execution height `exec`. Answers the waves
+    /// that closed. Pure.
+    pub fn observe(
+        &mut self,
+        forecasts: &[crate::mirror::forecast::Forecast],
+        exec: u64,
+        now_ms: f64,
+        wanted: impl Fn(&crate::mirror::forecast::Forecast) -> bool,
+    ) -> Vec<WaveLog> {
+        use crate::mirror::forecast::{CheckState, Kind, Status};
+        let since = *self.since.get_or_insert(exec);
+        let mut seen: std::collections::HashSet<&str> = std::collections::HashSet::new();
+        for f in forecasts {
+            let kind = match f.kind {
+                Kind::Mine => "mine",
+                Kind::Refine => "refine",
+                _ => continue,
+            };
+            if !wanted(f) {
+                continue;
+            }
+            seen.insert(f.subject.as_str());
+            // A rig already riding a wave: did its clock move on?
+            if let Some(r) = self.open.iter_mut().filter(|w| w.kind == kind).find_map(|w| w.rigs.get_mut(&f.subject)) {
+                if f.anchor > r.anchor {
+                    r.landed = true;
+                } else if f.anchor == r.anchor && !r.landed {
+                    r.blocked = match f.status {
+                        Status::Ready => None,
+                        Status::Blocked => CAUSE_ORDER
+                            .iter()
+                            .find(|rule| f.checks.iter().any(|c| c.rule == **rule && c.state == CheckState::Blocked))
+                            .copied()
+                            .or_else(|| f.checks.iter().find(|c| c.state == CheckState::Blocked).map(|c| c.rule)),
+                        Status::Uncertain | Status::Waiting => r.blocked.or(Some("")),
+                    };
+                }
+                continue;
+            }
+            let Some(due) = f.ready_height.filter(|h| *h <= exec) else { continue };
+            if f.anchor == 0 || self.told.get(&f.subject) == Some(&f.anchor) {
+                continue;
+            }
+            if due + WAVE_SPAN < since {
+                self.told.insert(f.subject.clone(), f.anchor);
+                continue;
+            }
+            let blocked = match f.status {
+                Status::Ready => None,
+                Status::Blocked => CAUSE_ORDER
+                    .iter()
+                    .find(|rule| f.checks.iter().any(|c| c.rule == **rule && c.state == CheckState::Blocked))
+                    .copied()
+                    .or_else(|| f.checks.iter().find(|c| c.state == CheckState::Blocked).map(|c| c.rule)),
+                _ => Some(""),
+            };
+            let rig = WaveRig { owner: f.owner.clone(), planet: f.planet.clone(), anchor: f.anchor, due, landed: false, tried: false, blocked };
+            match self.open.iter_mut().find(|w| w.kind == kind && w.block.abs_diff(due) <= WAVE_SPAN) {
+                Some(w) => {
+                    w.block = w.block.min(due);
+                    w.rigs.insert(f.subject.clone(), rig);
+                }
+                None => {
+                    let mut rigs = std::collections::BTreeMap::new();
+                    rigs.insert(f.subject.clone(), rig);
+                    self.open.push(Wave { kind, block: due, opened_ms: now_ms, rigs });
+                }
+            }
+        }
+        // A rig the snapshot no longer forecasts (destroyed, moved, left the
+        // roster) has no check to read: its old word no longer stands.
+        for r in self.open.iter_mut().flat_map(|w| w.rigs.iter_mut()).filter(|(id, r)| !r.landed && !seen.contains(id.as_str())).map(|(_, r)| r) {
+            r.blocked = Some("");
+        }
+        let (done, open): (Vec<Wave>, Vec<Wave>) = std::mem::take(&mut self.open).into_iter().partition(|w| exec > w.block + WAVE_SPAN + WAVE_SETTLE);
+        self.open = open;
+        let mut out: Vec<WaveLog> = done.into_iter().map(|w| self.close(w)).collect();
+        out.sort_by_key(|l| (l.block, l.kind));
+        out
+    }
+
+    fn close(&mut self, w: Wave) -> WaveLog {
+        let mut log = WaveLog { kind: w.kind, block: w.block, rigs: w.rigs.len(), landed: 0, causes: Default::default(), unread: 0, short: vec![] };
+        for (id, r) in w.rigs {
+            self.told.insert(id.clone(), r.anchor);
+            if r.landed {
+                log.landed += 1;
+                continue;
+            }
+            let cause = match r.blocked {
+                None if r.tried => Some("proof not landed"),
+                None => Some("hasher idle"),
+                Some("") => None,
+                Some(rule) => Some(cause_words(rule)),
+            };
+            match cause {
+                Some(c) => *log.causes.entry(c).or_insert(0) += 1,
+                None => log.unread += 1,
+            }
+            log.short.push((id, r.owner, cause));
+        }
+        log
+    }
+
+    /// A proof task was started (or is running) for `rig`.
+    pub fn note_tried(&mut self, rig: &str) {
+        for w in self.open.iter_mut() {
+            if let Some(r) = w.rigs.get_mut(rig) {
+                r.tried = true;
+            }
+        }
+    }
+
+    /// Rigs riding open waves.
+    pub fn open_rigs(&self) -> usize {
+        self.open.iter().map(|w| w.rigs.len()).sum()
+    }
+}
+
+static WAVES: LazyLock<Mutex<WaveBook>> = LazyLock::new(|| Mutex::new(WaveBook::default()));
+
+/// Write one closed wave to telemetry.
+fn log_wave(w: &WaveLog) {
+    let sev = if w.landed == w.rigs { crate::mcp::telemetry::Sev::Info } else { crate::mcp::telemetry::Sev::Notice };
+    crate::mcp::telemetry::tlog_kv(
+        WAVE_COMPONENT,
+        sev,
+        w.words(),
+        serde_json::json!({
+            "kind": w.kind, "block": w.block, "rigs": w.rigs, "landed": w.landed,
+            "short": w.rigs - w.landed, "causes": w.causes, "unread": w.unread,
+            "short_rigs": w.short.iter().take(100).map(|(id, owner, c)| serde_json::json!({ "id": id, "owner": owner, "cause": c })).collect::<Vec<_>>(),
+        }),
+    );
+}
+
+/// The waves logged in the last `window_ms`, newest first (`{ts_ms,
+/// message, kv}`). Blocking (SQLite).
+#[allow(dead_code)] // read by Phase 5/6 (Industry's heartbeat, the Record and History)
+pub fn wave_log(window_ms: f64) -> Result<Vec<serde_json::Value>, String> {
+    crate::mcp::telemetry::query_events(&crate::mcp::telemetry::EventFilter {
+        component: Some(WAVE_COMPONENT.into()),
+        severity_min: None,
+        since_ms: Some(now_millis() - window_ms),
+        limit: 1000,
+    })
 }
 
 #[cfg(test)]
@@ -761,6 +1033,90 @@ mod tests {
             exact: true,
             checks,
         }
+    }
+
+    /// A mine forecast for the wave tests: `anchor`, ripe at `due`.
+    fn rig(sid: &str, anchor: u64, due: u64, status: crate::mirror::forecast::Status, checks: Vec<crate::mirror::forecast::Check>) -> crate::mirror::forecast::Forecast {
+        let mut f = fc(crate::mirror::forecast::Kind::Mine, sid, "1-1", status, checks);
+        f.anchor = anchor;
+        f.ready_height = Some(due);
+        f
+    }
+
+    #[test]
+    fn a_wave_that_lands_whole_is_logged_once_with_its_block_and_rigs() {
+        use crate::mirror::forecast::Status;
+        let mut b = super::WaveBook::default();
+        let at = 2_593_984;
+        // Cohort B ripens: three rigs within a few blocks.
+        let ripe = vec![rig("5-1", 2_586_000, at, Status::Ready, vec![]), rig("5-2", 2_586_002, at + 2, Status::Ready, vec![]), rig("5-3", 2_586_005, at + 5, Status::Ready, vec![])];
+        assert!(b.observe(&ripe, at + 6, 0.0, |_| true).is_empty());
+        assert_eq!(b.open_rigs(), 3);
+        b.note_tried("5-1");
+        // Their proofs land: each planet's clock restarts.
+        let landed = vec![rig("5-1", at + 40, at + 8_000, Status::Waiting, vec![]), rig("5-2", at + 41, at + 8_000, Status::Waiting, vec![]), rig("5-3", at + 45, at + 8_000, Status::Waiting, vec![])];
+        assert!(b.observe(&landed, at + 100, 0.0, |_| true).is_empty(), "still settling");
+        let logs = b.observe(&landed, at + super::WAVE_SPAN + super::WAVE_SETTLE + 1, 0.0, |_| true);
+        assert_eq!(logs.len(), 1);
+        let w = &logs[0];
+        assert_eq!((w.kind, w.block, w.rigs, w.landed), ("mine", at, 3, 3));
+        assert_eq!(w.words(), "Mine wave at block 2,593,984 · 3 rigs · 3 landed");
+        assert!(b.observe(&landed, at + 5_000, 0.0, |_| true).is_empty(), "told once");
+    }
+
+    #[test]
+    fn a_short_wave_carries_the_chains_cause_never_a_guess() {
+        use crate::mirror::forecast::Status;
+        let mut b = super::WaveBook::default();
+        let at = 10_000;
+        let first = vec![
+            rig("5-1", 1_000, at, Status::Ready, vec![]),
+            rig("5-2", 1_000, at, Status::Blocked, vec![blocked("empty")]),
+            rig("5-3", 1_000, at, Status::Blocked, vec![blocked("player_offline"), blocked("under_raid")]),
+            rig("5-4", 1_000, at, Status::Ready, vec![]),
+            rig("5-5", 1_000, at, Status::Uncertain, vec![]),
+            rig("5-6", 1_000, at, Status::Ready, vec![]),
+        ];
+        b.observe(&first, at + 1, 0.0, |_| true);
+        b.note_tried("5-4");
+        // 5-1 lands; 5-4's proof was started but never landed; nothing was
+        // started for 5-6; 5-5 was never decided.
+        let later = vec![
+            rig("5-1", at + 30, at + 9_000, Status::Waiting, vec![]),
+            rig("5-2", 1_000, at, Status::Blocked, vec![blocked("empty")]),
+            rig("5-3", 1_000, at, Status::Blocked, vec![blocked("player_offline"), blocked("under_raid")]),
+            rig("5-4", 1_000, at, Status::Ready, vec![]),
+            rig("5-5", 1_000, at, Status::Uncertain, vec![]),
+            rig("5-6", 1_000, at, Status::Ready, vec![]),
+        ];
+        let w = b.observe(&later, at + super::WAVE_SPAN + super::WAVE_SETTLE + 1, 0.0, |_| true).remove(0);
+        assert_eq!((w.rigs, w.landed), (6, 1));
+        assert_eq!(w.causes.get("mined out"), Some(&1));
+        assert_eq!(w.causes.get("owner offline"), Some(&1), "the rig's owner is read before the planet");
+        assert_eq!(w.causes.get("proof not landed"), Some(&1));
+        assert_eq!(w.causes.get("hasher idle"), Some(&1));
+        assert_eq!(w.unread, 1, "an undecided rig gets no cause");
+        assert_eq!(w.words(), "Mine wave at block 10,000 · 6 rigs · 1 landed · 5 short: hasher idle 1 · mined out 1 · owner offline 1 · proof not landed 1 · no cause read 1");
+        // The mined-out rig stays due on the same anchor: it is not told again.
+        assert!(b.observe(&later, at + 5_000, 0.0, |_| true).is_empty());
+        assert_eq!(b.open_rigs(), 0);
+    }
+
+    #[test]
+    fn rigs_ripe_long_before_the_first_scan_and_unwanted_refines_are_not_waves() {
+        use crate::mirror::forecast::{Kind, Status};
+        let mut b = super::WaveBook::default();
+        let mut bait = fc(Kind::Refine, "5-9", "1-7", Status::Ready, vec![]);
+        bait.ready_height = Some(50_000);
+        let old = rig("5-1", 1_000, 10_000, Status::Blocked, vec![blocked("empty")]);
+        b.observe(&[old.clone(), bait.clone()], 50_000, 0.0, |f| f.kind == Kind::Mine);
+        assert_eq!(b.open_rigs(), 0, "the 10,000 rig was not watched ripening; the bait never refines");
+        // Waves of different kinds, or far apart, are separate.
+        let a = rig("5-2", 49_000, 50_100, Status::Ready, vec![]);
+        let mut r = fc(Kind::Refine, "5-3", "1-1", Status::Ready, vec![]);
+        r.ready_height = Some(50_100);
+        b.observe(&[a, r], 50_200, 0.0, |_| true);
+        assert_eq!(b.open.len(), 2);
     }
 
     fn blocked(rule: &'static str) -> crate::mirror::forecast::Check {

@@ -41,7 +41,7 @@ use crate::hasher::types::now_millis;
 use crate::mcp::events::AppEvent;
 use crate::mcp::telemetry::{tlog, LoopRun, Sev};
 use crate::mcp::virtual_players::{self, VPlayerRole, REGISTRY};
-use crate::mcp::{board_feed, capacity};
+use crate::mcp::capacity;
 
 const FILENAME: &str = "auto_replicate.json";
 const QUEUE_CACHE: &str = "replication_queue";
@@ -556,7 +556,7 @@ async fn round(app: &tauri::AppHandle, cfg: &AutoReplicateConfig, run: &std::syn
 
     if cfg.dry_run {
         let names: Vec<String> = jobs.iter().map(|(i, s)| format!("{} ({s})", crate::mcp::callsign::name_for(*i))).collect();
-        board_feed::push(app, board_feed::Severity::Notice, "replicate", format!("dry run: would replicate {} — {}", jobs.len(), names.join(", ")));
+        crate::mcp::feed::report(replicate_line(format!("dry run · would replicate {} · {}", jobs.len(), names.join(", "))).sev(crate::mcp::feed::Severity::Notice));
         return;
     }
 
@@ -569,11 +569,9 @@ async fn round(app: &tauri::AppHandle, cfg: &AutoReplicateConfig, run: &std::syn
         persist(&s);
     }
     announce(app);
-    board_feed::push(
-        app,
-        board_feed::Severity::Notice,
-        "replicate",
-        format!("replicating {}{}", jobs.len(), why.map(|w| format!(" · {} held ({w})", q().pending as usize - jobs.len())).unwrap_or_default()),
+    crate::mcp::feed::report(
+        replicate_line(format!("replicating {}{}", jobs.len(), why.map(|w| format!(" · {} held ({w})", q().pending as usize - jobs.len())).unwrap_or_default()))
+            .sev(crate::mcp::feed::Severity::Notice),
     );
 
     let guild_id = crate::game_state::GAME_STATE.read().ok().and_then(|g| g.guild_id.clone()).filter(|s| !s.is_empty());
@@ -604,17 +602,15 @@ async fn round(app: &tauri::AppHandle, cfg: &AutoReplicateConfig, run: &std::syn
                     s.births.retain(|t| *t >= keep);
                     persist(&s);
                     drop(s);
-                    board_feed::push(
-                        &app,
-                        board_feed::Severity::Info,
-                        "replicate",
-                        format!(
+                    let born = sp.player_id.clone().unwrap_or_default();
+                    let line = replicate_line(crate::mcp::feed::clean(&format!(
                             "replicated {} ({snap}){}{}",
                             sp.name,
                             sp.player_id.as_deref().map(|p| format!(" · {p}")).unwrap_or_default(),
                             if sp.explored { "" } else { " · explore pending" }
-                        ),
-                    );
+                        )));
+                    let line = if born.is_empty() { line } else { line.about(crate::mcp::feed::Ref::new("player", &born, Some(sp.name.clone()))) };
+                    crate::mcp::feed::report(line.sev(crate::mcp::feed::Severity::Info));
                 }
                 Err(e) => {
                     // The press stays queued for the next round; the reason is
@@ -884,6 +880,14 @@ pub async fn mcp_replicate_status() -> Result<Value, String> {
     Ok(out)
 }
 // ── end Phase 4 ──
+
+/// Replicate's report: about the armada (its door the roster), naming the
+/// ids its words carry.
+pub(crate) fn replicate_line(words: String) -> crate::mcp::feed::FeedLine {
+    crate::mcp::feed::FeedLine::order("Replicate", words)
+        .about(crate::mcp::feed::Ref::system("roster", "Armada"))
+        .naming_ids()
+}
 
 #[cfg(test)]
 mod tests {

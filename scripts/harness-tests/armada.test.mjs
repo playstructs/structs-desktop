@@ -56,7 +56,7 @@ function key(w, target, k, init = {}) {
 
 // ══════════════════════════════════════════════════════════════════════════
 console.log('— Replicants: the grid (B4:1)');
-const dom = await load('?fixture=armada#/armada');
+const dom = await load('?fixture=armada&rooms=0#/armada');
 const w = dom.window, d = w.document;
 const host = await until(() => { const h = d.getElementById('cmd-native-armada'); return h && h.querySelector('table[role="grid"] tbody tr') ? h : null; }, 20000);
 check('Command draws the Armada itself (CommandNative.armada): no deck frame', !!host && !host.classList.contains('hidden') && !d.getElementById('cmd-deck'));
@@ -93,10 +93,11 @@ check('row Says (B4:1 AX): "Brask-14, not checked, Productive, charge 4 of 5, Ha
   rows()[0].getAttribute('aria-label') === 'Brask-14, not checked, Productive, charge 4 of 5, Harvest, signing', rows()[0].getAttribute('aria-label'));
 check('…aria-rowindex counts from the header', rows()[0].getAttribute('aria-rowindex') === '2' && rows()[11].getAttribute('aria-rowindex') === '13');
 const groupBtns = () => [...host.querySelectorAll('.arm-groups > button[data-group]')];
-check('group buttons ⌘1 Raiders 142 · ⌘2 Miners 236 · ⌘3 Decoys 34, then + Group ›',
-  groupBtns().map((b) => fold(b.textContent)).join(',') === '⌘1Raiders 142,⌘2Miners 236,⌘3Decoys 34'.replace(/⌘(\d)/g, '⌘$1') || groupBtns().map((b) => fold(b.textContent)).join(',') === '⌘1 Raiders 142,⌘2 Miners 236,⌘3 Decoys 34',
+// r24 K3: the group keycaps are words (`Cmd 1`), a chord of two caps.
+check('group buttons Cmd 1 Raiders 142 · Cmd 2 Miners 236 · Cmd 3 Decoys 34, then + Group ›',
+  groupBtns().map((b) => fold(b.textContent)).join(',') === 'Cmd 1Raiders 142,Cmd 2Miners 236,Cmd 3Decoys 34' || groupBtns().map((b) => fold(b.textContent)).join(',') === 'Cmd 1 Raiders 142,Cmd 2 Miners 236,Cmd 3 Decoys 34',
   groupBtns().map((b) => fold(b.textContent)).join(','));
-check('…each its keycap first and aria-keyshortcuts Meta+n', groupBtns().every((b, i) => b.firstChild.classList.contains('kbd') && b.firstChild.textContent === '⌘' + (i + 1) && b.getAttribute('aria-keyshortcuts') === 'Meta+' + (i + 1))
+check('…each its keycap first and aria-keyshortcuts Meta+n', groupBtns().every((b, i) => b.firstChild.classList.contains('v-keys') && fold(b.firstChild.textContent) === 'Cmd ' + (i + 1) && b.getAttribute('aria-keyshortcuts') === 'Meta+' + (i + 1))
   && fold(host.querySelector('[data-act="add-group"]').textContent) === '+ Group ›');
 check('the filter row: View: All ▾ · Behaviour: Any ▾ · Filter 412', [...host.querySelectorAll('.arm-roster .rowx .pick')].map((p) => fold(p.textContent)).join(',') === 'View: All ▾,Behaviour: Any ▾'
   && host.querySelector('[data-filter="replicants"]').placeholder === 'Filter 412');
@@ -155,8 +156,8 @@ console.log('— ⌘1–⌘9 groups, saved per account');
 rows()[0].focus();
 key(w, d.activeElement, '1', { metaKey: true, code: 'Digit1' });
 await tick(40);
-const bar = () => { const b = host.querySelector('.arm-selbar'); return b ? [b.querySelector('.pill.fill-you'), b.querySelector('.kbd'), b.querySelector('.kbd') && b.querySelector('.kbd').nextSibling].map((x) => fold(x && x.textContent)).join(' ') : ''; };
-check('⌘1 recalls Raiders: 142 checked, the bar `142 selected ⌘1 Raiders`', Object.keys(A.state.checked).length === 142 && bar() === '142 selected ⌘1 Raiders', bar());
+const bar = () => { const b = host.querySelector('.arm-selbar'); return b ? [b.querySelector('.pill.fill-you'), b.querySelector('.v-keys'), b.querySelector('.v-keys') && b.querySelector('.v-keys').nextSibling].map((x) => fold(x && x.textContent)).join(' ') : ''; };
+check('⌘1 recalls Raiders: 142 checked, the bar `142 selected Cmd 1 Raiders`', Object.keys(A.state.checked).length === 142 && bar() === '142 selected Cmd 1 Raiders', bar());
 check('…the group button pressed, focus kept in the table', groupBtns()[0].getAttribute('aria-pressed') === 'true' && !!d.activeElement.closest('table[role="grid"]'));
 await tick(40);
 check('…announced politely: "142 selected, group Raiders"', fold(host.querySelector('.sr[role="status"]').textContent) === '142 selected, group Raiders', host.querySelector('.sr[role="status"]').textContent);
@@ -169,20 +170,20 @@ key(w, d.body, '4', { metaKey: true, shiftKey: true, code: 'Digit4' });
 const stored = JSON.parse(w.localStorage.getItem('structs.armada.groups.1-195'));
 check('⇧⌘4 saves the checked replicants as ⌘4, in this browser for this account (structs.armada.groups.1-195)',
   stored && stored.groups && stored.groups['4'] && stored.groups['4'].ids.sort().join(',') === '1-4127,1-4337' && stored.groups['4'].name === 'Group 4', JSON.stringify(stored && stored.groups['4']));
-check('…its button joins the row: ⌘4 Group 4 2', fold(groupBtns()[3] && groupBtns()[3].textContent) === '⌘4Group 4 2' || fold(groupBtns()[3] && groupBtns()[3].textContent) === '⌘4 Group 4 2', fold(groupBtns()[3] && groupBtns()[3].textContent));
+check('…its button joins the row: Cmd 4 Group 4 2', fold(groupBtns()[3] && groupBtns()[3].textContent) === 'Cmd 4Group 4 2' || fold(groupBtns()[3] && groupBtns()[3].textContent) === 'Cmd 4 Group 4 2', fold(groupBtns()[3] && groupBtns()[3].textContent));
 check('Armada.groupOf names a replicant\'s group (the first that holds it)', A.groupOf('1-4219') === 1 && A.groupOf('1-4290') === 3 && A.groups()['4'].ids.indexOf('1-4337') >= 0);
 check('no other key was written', [...w.localStorage._mem.keys()].filter((k) => /armada/.test(k)).join(',') === 'structs.armada.groups.1-195');
 const mem = Object.fromEntries(w.localStorage._mem);
 
 console.log('— …restored in a new window');
-const dom2 = await load('?fixture=armada&groups=0#/armada', mem);
+const dom2 = await load('?fixture=armada&groups=0&rooms=0#/armada', mem);
 const w2 = dom2.window, d2 = w2.document;
 const host2 = await until(() => { const h = d2.getElementById('cmd-native-armada'); return h && h.querySelector('table[role="grid"] tbody tr') ? h : null; }, 20000);
-const gb2 = () => [...host2.querySelectorAll('.arm-groups > button[data-group]')].map((b) => fold(b.textContent).replace(/^⌘(\d)\s*/, '⌘$1 ')).join(',');
-check('the saved groups come back: ⌘1 Raiders 142 · ⌘2 Miners 236 · ⌘3 Decoys 34 · ⌘4 Group 4 2', gb2() === '⌘1 Raiders 142,⌘2 Miners 236,⌘3 Decoys 34,⌘4 Group 4 2', gb2());
+const gb2 = () => [...host2.querySelectorAll('.arm-groups > button[data-group]')].map((b) => fold(b.textContent).replace(/^Cmd (\d)\s*/, 'Cmd $1 ')).join(',');
+check('the saved groups come back: Cmd 1 Raiders 142 · Cmd 2 Miners 236 · Cmd 3 Decoys 34 · Cmd 4 Group 4 2', gb2() === 'Cmd 1 Raiders 142,Cmd 2 Miners 236,Cmd 3 Decoys 34,Cmd 4 Group 4 2', gb2());
 key(w2, d2.body, '4', { metaKey: true, code: 'Digit4' });
 check('…⌘4 recalls the same two', Object.keys(w2.Armada.state.checked).sort().join(',') === '1-4127,1-4337');
-const dom3 = await load('?fixture=armada&groups=0#/armada', {});
+const dom3 = await load('?fixture=armada&groups=0&rooms=0#/armada', {});
 const host3 = await until(() => { const h = dom3.window.document.getElementById('cmd-native-armada'); return h && h.querySelector('table[role="grid"] tbody tr') ? h : null; }, 20000);
 check('a browser with nothing saved has no groups (only + Group ›)', host3.querySelectorAll('.arm-groups > button[data-group]').length === 0 && !!host3.querySelector('[data-act="add-group"]'));
 dom3.window.close();
@@ -262,8 +263,8 @@ key(w, d.activeElement && d.activeElement.getAttribute('role') === 'radio' ? d.a
 await until(() => calls(w, 'mcp_behaviour_preview').slice(-1)[0].args.behaviour === 'bait' && plan() && plan().classList.contains('pri'));
 check('← moves To to Decoy (radio keys) and prices it again', radios()[2].getAttribute('aria-checked') === 'true' && d.activeElement === radios()[2]
   && fold(radios()[2].textContent) === 'Decoy · 34 → 176' && eff()[0] === 'Behaviours: Bait 34 → 176 · Raider 142 → 0', eff()[0]);
-check('…a Net that does not fall (a later build) fills the plan: its Net phrase, ↵ keycap, Enter its key', plan().classList.contains('pri') && plan().querySelector('.kbd').textContent === '↵' && plan().getAttribute('data-key') === 'enter'
-  && fold(plan().textContent) === 'Set 142 to Decoy Net by 06:00 ~4,400 → ~4,900 ↵', fold(plan().textContent));
+check('…a Net that does not fall (a later build) fills the plan: its Net phrase, ↵ keycap, Enter its key', plan().classList.contains('pri') && plan().querySelector('.kbd').textContent === 'Enter' && plan().getAttribute('data-key') === 'enter'
+  && fold(plan().textContent) === 'Set 142 to Decoy Net by 06:00 ~4,400 → ~4,900 Enter', fold(plan().textContent));
 check('one fill per window while the Ticket is open', d.querySelectorAll('.btn.pri').length === 1, d.querySelectorAll('.btn.pri').length);
 H.net = { label: 'Net by 06:00', from: '~4,400', to: '~1,550', falls: true };
 key(w, radios()[2], 'ArrowRight');
@@ -323,13 +324,15 @@ console.log('— Groups tab');
 w.location.hash = '#/armada/groups';
 await until(() => host.querySelector('table[aria-label="Groups"] tbody tr[data-group]'));
 const grows = [...host.querySelectorAll('table[aria-label="Groups"] tbody tr')].map((r) => [...r.children].slice(0, 3).map((c) => fold(c.textContent)).join(' | '));
-check('one row a group: ⌘1 Raiders 142 Raider 142 …', grows[0] === '⌘1 Raiders | 142 | Raider 142' && grows[1] === '⌘2 Miners | 236 | Productive 236' && grows.length === 3, grows.join(' // '));
+check('one row a group: Cmd 1 Raiders 142 Raider 142 …', grows[0] === 'Cmd 1 Raiders | 142 | Raider 142' && grows[1] === 'Cmd 2 Miners | 236 | Productive 236' && grows.length === 3, grows.join(' // '));
 
 // ══════════════════════════════════════════════════════════════════════════
 console.log('— Structs across the armada (B4:5)');
 w.location.hash = '#/armada/structs';
 const st = await until(() => host.querySelector('table.arm-st tbody tr[data-id]') && host.querySelector('table.arm-st'));
-const sc0 = calls(w, 'mcp_armada_structs')[0];
+// r24 5M: the wall beside the Replicants table reads the weakest-first page (500); the table its own.
+check('the wall read the weakest-first page: mcp_armada_structs({sort: hp_share, page: 0, page_size: 500})', calls(w, 'mcp_armada_structs').some((c) => c.args.sort === 'hp_share' && c.args.page_size === 500));
+const sc0 = calls(w, 'mcp_armada_structs').filter((c) => c.args.page_size !== 500)[0];
 check('read from mcp_armada_structs({sort: hp_share, filter: "", page: 0, page_size: 15}) (armada.rs\'s args)',
   sc0 && sc0.args.sort === 'hp_share' && sc0.args.filter === '' && sc0.args.page === 0 && sc0.args.page_size === 15 && Object.keys(sc0.args).sort().join(',') === 'filter,page,page_size,sort', JSON.stringify(sc0 && sc0.args));
 check('a grid named "Structs, Vesk and 412 replicants", 1,249 rows by aria-rowcount', st.getAttribute('role') === 'grid' && st.getAttribute('aria-label') === 'Structs, Vesk and 412 replicants' && st.getAttribute('aria-rowcount') === '1249');
@@ -434,7 +437,7 @@ check('the selected row\'s bar rides under it: role none, a region "Dossier: Sta
   rbar && rbar.getAttribute('role') === 'none' && rbar.previousSibling.getAttribute('data-id') === '5-43903' && rbar.querySelector('[role="region"]').getAttribute('aria-label') === 'Dossier: Starfighter 5-43903'
   && fold(rbar.querySelector('h2.sr').textContent) === 'Starfighter 5-43903');
 const gp = rbar.querySelector('[data-plan="guard"]');
-check('…Guard\'s plan filled: `Guard Starfighter with Frigate · charge Oriel-88 5 → 0 ↵` (Ticket.plan)', gp.classList.contains('pri') && fold(gp.textContent) === 'Guard Starfighter with Frigate charge Oriel-88 5 → 0 ↵'
+check('…Guard\'s plan filled: `Guard Starfighter with Frigate · charge Oriel-88 5 → 0 ↵` (Ticket.plan)', gp.classList.contains('pri') && fold(gp.textContent) === 'Guard Starfighter with Frigate charge Oriel-88 5 → 0 Enter'
   && gp.getAttribute('data-key') === 'enter', fold(gp.textContent));
 check('…then Attack (no Ticket yet: dim) · Deactivate · ⋯ (Copy id)', [...rbar.querySelectorAll('[data-verb]')].map((b) => b.getAttribute('data-verb')).join(',') === 'guard,attack,deactivate'
   && rbar.querySelector('[data-verb="attack"]').getAttribute('aria-disabled') === 'true' && rbar.querySelector('.door.more').getAttribute('aria-label') === 'Starfighter 5-43903, more');
@@ -472,6 +475,50 @@ console.log('— ⌘1 from another tab jumps back with the group recalled');
 key(w, d.body, '2', { metaKey: true, code: 'Digit2' });
 await until(() => /#\/armada\/replicants/.test(w.location.hash) && host.querySelector('.arm-selbar'));
 check('⌘2 on Structs → Replicants, Miners recalled', /replicants/.test(w.location.hash) && Object.keys(A.state.checked).length === 236 && A.state.active === '2');
+
+// ══════════════════════════════════════════════════════════════════════════
+// r24 5M · the Military room's Force (M1:5): the Armada, its wall beside the table
+console.log('— Military › Force (r24 5M)');
+{
+  const domF = await load('?fixture=armada#/armada');
+  const wf = domF.window, df = wf.document;
+  // r24 6C (S2:1): Force opens on the hangar; the Armada's views are one press away.
+  const fh0 = await until(() => { const h = df.getElementById('cmd-native-war'); return h && h.querySelector('.mil-hangar .hg-pnl') ? h : null; }, 20000);
+  check('#/armada lands on Military › Force (the room replaces the parts row)', !!fh0 && /#\/war\/force$/.test(wf.location.hash) && !df.getElementById('cmd-parts') && fh0.getAttribute('data-tab') === 'force', wf.location.hash);
+  check('…the rail marks Military; the window bar reads Command · Military', df.querySelector('#cmd-rail a.on') && df.querySelector('#cmd-rail a.on').getAttribute('data-room') === 'military' && fold(df.getElementById('cmd-title').textContent) === 'Command · Military');
+  const views = fh0 ? [...fh0.querySelectorAll('.mil-views [role=radio]')].map((b) => fold(b.textContent) + (b.getAttribute('aria-checked') === 'true' ? '*' : '')) : [];
+  check('Force\'s views: Hangar* · Replicants · Behaviours · Structs · Groups (S2:1, then the Armada\'s own)', views.join('|') === 'Hangar*|Replicants|Behaviours|Structs|Groups', views.join('|'));
+  fh0.querySelector('.mil-views [data-view=replicants]').click();
+  const fh = await until(() => { const h = df.getElementById('cmd-native-war'); return h && h.querySelector('.mil-armada table[role="grid"] tbody tr') && h.querySelector('[data-wall=hulls] .v-wallg') ? h : null; }, 20000);
+  check('…Replicants draws the Armada and hides the hangar', !!fh && fh.querySelector('.mil-hangar').classList.contains('hidden') && !fh.querySelector('.mil-armada').classList.contains('hidden'));
+  const wall = fh && fh.querySelector('[data-wall=hulls]');
+  const split = wall && wall.parentNode;
+  check('the wall sits beside the table (one row, wall first)', split && split.classList.contains('grid2') && split.children[0] === wall && split.children[1].querySelector('table[role="grid"]'));
+  const groupsF = wall ? [...wall.querySelectorAll('.v-wallg')] : [];
+  check('…a wall per group: Vesk, then Productive · Raiders · Decoys, each 33 cells wide', groupsF.length >= 4 && groupsF.every((g) => g.getAttribute('data-cols') === '33')
+    && groupsF.every((g) => { const sv = g.querySelector('svg'); return sv && Number(sv.getAttribute('width')) === 2 * (33 * 5 + 1); }), groupsF.map((g) => g.getAttribute('aria-label')).join(' / '));
+  check('…named by name with its ⌘n hint (Raiders, Cmd 1)', groupsF.some((g) => /^Raiders, 142 planets/.test(g.getAttribute('aria-label')) && g.getAttribute('aria-keyshortcuts') === 'Meta+1'), groupsF.map((g) => g.getAttribute('aria-label') + ' ' + g.getAttribute('aria-keyshortcuts')).join(' / '));
+  const lg = wall ? [...wall.querySelectorAll('.v-lg [role=listitem]')].map((x) => fold(x.textContent)).join('|') : '';
+  check('…the weakest-hull legend: full · ≥ ⅔ · ≥ ½ · ≥ ⅓ · less · dark', lg === 'full|≥ ⅔|≥ ½|≥ ⅓|less|dark', lg);
+  const rg = groupsF.find((g) => /^Raiders/.test(g.getAttribute('aria-label')));
+  rg.focus();
+  key(wf, rg, 'ArrowRight');
+  await tick(50);
+  check('arrows move by cell and the readout says it (role=status)', /, Raider/.test(fold(wall.querySelector('.v-tip.st').textContent)), fold(wall.querySelector('.v-tip.st') && wall.querySelector('.v-tip.st').textContent));
+  key(wf, rg, 'Enter');
+  await tick(50);
+  check('Enter opens that player\'s Dossier', wf.Command.dossier && wf.Command.dossier.kind === 'replicant', JSON.stringify(wf.Command.dossier));
+  fh.querySelector('.mil-views [data-view=behaviours]').click();
+  await until(() => fh.querySelector('.mil-armada').getAttribute('data-tab') === 'behaviours');
+  check('Behaviours is a view of Force', fh.querySelector('.mil-armada').getAttribute('data-tab') === 'behaviours');
+  // ⌘1 from another tab lands on Force with the group recalled.
+  wf.location.hash = '#/war/record';
+  await until(() => fh.getAttribute('data-tab') === 'record');
+  key(wf, df.body, '1', { metaKey: true, code: 'Digit1' });
+  await until(() => /#\/war\/force$/.test(wf.location.hash) && wf.Armada.state.active === '1', 10000);
+  check('⌘1 elsewhere in the room → Force, Raiders recalled', /#\/war\/force$/.test(wf.location.hash) && wf.Armada.state.active === '1' && Object.keys(wf.Armada.state.checked).length === 142, wf.location.hash + ' ' + wf.Armada.state.active);
+  domF.window.close();
+}
 
 console.log('— hygiene');
 check('no page errors', (w.__HARNESS_ERRORS__ || []).length === 0, JSON.stringify(w.__HARNESS_ERRORS__));

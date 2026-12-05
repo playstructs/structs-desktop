@@ -257,5 +257,21 @@ const type = (w, input, value) => { input.value = value; input.dispatchEvent(new
   check('Check the URL says plainly when it is not live yet', /not live: .*404/.test(f.textContent));
 }
 
+// ── r24 5G · Found ▸ in Your guilds' head (G1:1) opens the staged FOUND card ──
+{
+  const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
+  const cmdHarness = resolve(repo, 'frontend', '_harness_command.html');
+  const mem = new Map();
+  const dom3 = await JSDOM.fromFile(cmdHarness, { url: pathToFileURL(cmdHarness).href + '?fixture=guilds#/guild', runScripts: 'dangerously', resources: 'usable', pretendToBeVisual: true,
+    beforeParse(w3) { Object.defineProperty(w3, 'localStorage', { configurable: true, value: { getItem: (k) => (mem.has(k) ? mem.get(k) : null), setItem: (k, v) => mem.set(k, String(v)), removeItem: (k) => mem.delete(k) } }); w3.focus = () => {}; } });
+  const w3 = dom3.window, d3 = w3.document;
+  const found = await until(() => d3.querySelector('[data-rg="found"]'), 15000);
+  check('Your guilds\' head carries Found ▸', !!found && found.textContent.replace(/\s+/g, ' ').trim() === 'Found ▸' && found.getAttribute('aria-label') === 'Found a guild. Opens Ticket.');
+  found.dispatchEvent(new w3.MouseEvent('click', { bubbles: true }));
+  await until(() => w3.__HARNESS_GUILDS__.opened.length, 4000);
+  check('…which opens the FOUND card', (w3.__HARNESS_GUILDS__.opened[0] || {}).kind === 'found');
+  dom3.window.close();
+}
+
 console.log(failures ? `\n${failures} FAILED` : '\nall founding checks passed');
 process.exit(failures ? 1 : 0);

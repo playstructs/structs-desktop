@@ -11,9 +11,12 @@
 //! Remediation (reset a wedged single-flight guard, cancel a stalled hash
 //! task, re-nudge the sync tick) runs only while the `watchdog_remediate`
 //! policy is enabled (default on). Every finding and every remedy is logged to
-//! the telemetry `events` table (component `watchdog`) and the board feed; a
-//! native notification fires only when the same remedy has failed twice in a
-//! row — detection is loud, healing is quiet.
+//! the telemetry `events` table (component `watchdog`); a finding (once an
+//! episode) and its first fix are ORDER Damage control's lines on the
+//! attributed feed; a native notification fires only when the same remedy
+//! has failed twice in a row — detection is loud, healing is quiet. The
+//! machine's verdict is not decided here: `status::status()` judges what
+//! [`watch`] measures.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -24,7 +27,7 @@ use tauri::{Emitter, Manager};
 
 use crate::hasher::types::{now_millis, TaskRegistry};
 use crate::mcp::policy::POLICY_ENGINE;
-use crate::mcp::telemetry::{tlog_feed, tlog_kv, Sev};
+use crate::mcp::telemetry::{tlog, tlog_kv, Sev};
 use crate::mcp::{auto_build, auto_defend, auto_harvest, auto_infuse};
 
 /// Self-throttle: run detections at most this often.
@@ -300,6 +303,9 @@ struct Finding {
     key: String,
     severity: Sev,
     message: String,
+    /// The same finding in the player's words, for Damage control's feed line
+    /// (the log keeps `message`).
+    words: String,
     /// Worth a native notification if it persists. False for a condition the
     /// app already adapts to by itself.
     notify: bool,
@@ -330,6 +336,44 @@ fn loop_configs() -> [(&'static str, bool, f64); 9] {
         ("delegation", dg.enabled, dg.interval_secs as f64 * 1000.0),
         ("auto_replicate", rp.enabled, rp.interval_secs as f64 * 1000.0),
     ]
+}
+
+/// A loop's Order name for a feed line (`auto_build` → `Build`).
+fn order_word(loop_name: &str) -> String {
+    crate::mcp::feed::order_of(loop_name).unwrap_or_else(|| loop_name.to_string())
+}
+
+/// What Damage control did about a finding, in the words of its feed line;
+/// `None` for a finding with no remedy worth a line. Pure.
+pub fn fix_words(key: &str) -> Option<String> {
+    let (head, rest) = key.split_once(':').unwrap_or((key, ""));
+    Some(match head {
+        "sync" => "nudged the clock".to_string(),
+        "vplayer_bridge" | "vplayer_client_saturated" => "restarted signer link".to_string(),
+        "wedged" => format!("restarted {}", order_word(rest)),
+        "hash" => format!("restarted proof {rest}"),
+        _ => return None,
+    })
+}
+
+/// Damage control's line on the attributed feed (the Faults lane) — the
+/// watchdog's only voice there. `board_feed` is not used: its bridge would
+/// carry the line a second time.
+fn feed_line(sev: Sev, words: &str) {
+    if cfg!(test) || words.is_empty() {
+        return;
+    }
+    let mut line = crate::mcp::feed::FeedLine::new(crate::mcp::feed::Actor::Order, words);
+    line.order = Some("Damage control".into());
+    line.severity = Some(
+        match sev {
+            Sev::Error => "important",
+            Sev::Warn => "notice",
+            _ => "info",
+        }
+        .into(),
+    );
+    crate::mcp::feed::push(line);
 }
 
 fn reset_loop_guard(name: &str) {
@@ -366,6 +410,7 @@ fn detect(app: &tauri::AppHandle, now: f64) -> Vec<Finding> {
                 "sync tick stalled: no game-state sync for {age_s}s (interval {}s)",
                 (sync_interval / 1000.0) as u64
             ),
+            words: format!("clock stalled \u{b7} no sync for {age_s} s"),
             notify: true,
             remedy: Some(Box::new(|app: &tauri::AppHandle| {
                 // The JS handler is debounced, so an extra tick is always safe.
@@ -384,6 +429,7 @@ fn detect(app: &tauri::AppHandle, now: f64) -> Vec<Finding> {
             key: format!("capacity:{}", resource.as_str()),
             severity: Sev::Warn,
             message: format!("{} saturated: {why}", resource.as_str()),
+            words: format!("{} saturated", resource.as_str().replace('_', " ")),
             notify: false,
             remedy: None,
         });
@@ -405,6 +451,7 @@ fn detect(app: &tauri::AppHandle, now: f64) -> Vec<Finding> {
                     ((now - stat.failing_since_ms) / 60_000.0) as u64,
                     why.map(|w| format!(" — {w}")).unwrap_or_default()
                 ),
+                words: format!("{} failing \u{b7} {} scans did nothing", order_word(name), stat.failing_runs),
                 notify: true,
                 remedy: None, // what it keeps being refused is the thing to fix
             });
@@ -434,6 +481,7 @@ fn detect(app: &tauri::AppHandle, now: f64) -> Vec<Finding> {
                 key: format!("wedged:{name}"),
                 severity: Sev::Error,
                 message: format!("{name} wedged: guard held with no sign of life for {mins} min"),
+                words: format!("{} stuck \u{b7} no sign of life for {mins} min", order_word(name)),
                 notify: true,
                 remedy: Some(Box::new(move |_| {
                     reset_loop_guard(&name_owned);
@@ -458,6 +506,7 @@ fn detect(app: &tauri::AppHandle, now: f64) -> Vec<Finding> {
                         "{name} overdue: enabled but no completed scan for {mins} min (interval {}s)",
                         (interval_ms / 1000.0) as u64
                     ),
+                    words: format!("{} overdue \u{b7} no scan for {mins} min", order_word(name)),
                     notify: true,
                     remedy: None, // next healthy sync tick runs it; nothing to force
                 });
@@ -488,6 +537,7 @@ fn detect(app: &tauri::AppHandle, now: f64) -> Vec<Finding> {
                 "signing bridge unresponsive: {timeouts} consecutive round-trips timed out, \
                  silent for {silent_s}s — no transaction can land until it answers"
             ),
+            words: format!("signer link silent {silent_s} s \u{b7} {timeouts} answers missed"),
             notify: true,
             remedy: if since_reload < BRIDGE_RELOAD_COOLDOWN_MS {
                 None // still inside the cooldown of the previous reload
@@ -553,6 +603,7 @@ fn detect(app: &tauri::AppHandle, now: f64) -> Vec<Finding> {
             message: "signing client saturated: the webview answers but cannot reach the node — \
                       signs are failing fast while the connection pool drains"
                 .into(),
+            words: "signer link saturated \u{b7} signs failing fast".into(),
             notify: true,
             remedy: if since_reload < BRIDGE_RELOAD_COOLDOWN_MS {
                 None // give fail-fast + the previous reload their chance first
@@ -613,6 +664,11 @@ fn detect(app: &tauri::AppHandle, now: f64) -> Vec<Finding> {
                                  at zero iterations (starved behind easier proofs, or a dead worker)"
                             )
                         },
+                        words: if ever_ran {
+                            format!("proof {id} stalled \u{b7} no progress for {mins} min")
+                        } else {
+                            format!("proof {id} never started \u{b7} waiting {mins} min")
+                        },
                         notify: true,
                         remedy: Some(Box::new(move |app: &tauri::AppHandle| {
                             // REMOVE + cancel, not just cancel: a zombie task
@@ -658,12 +714,12 @@ fn detect(app: &tauri::AppHandle, now: f64) -> Vec<Finding> {
                             if restarts > MAX_HASH_RESTARTS {
                                 // The end of the line for this task: said to
                                 // the player, not only to the log.
-                                tlog_feed(
-                                    app,
+                                tlog(
                                     "watchdog",
                                     Sev::Error,
                                     format!("hash task {id} dropped after {MAX_HASH_RESTARTS} restarts without progress"),
                                 );
+                                feed_line(Sev::Error, &format!("dropped proof {id} \u{b7} {MAX_HASH_RESTARTS} restarts without progress"));
                                 return format!(
                                     "removed stalled hash task {id} after {MAX_HASH_RESTARTS} restarts — \
                                      the hash engine is not making progress on it"
@@ -734,7 +790,8 @@ pub fn check(app: &tauri::AppHandle) {
     for f in findings {
         let ep = episodes.entry(f.key.clone()).or_default();
         if ep.sighted(now) {
-            tlog_feed(app, "watchdog", f.severity, &f.message);
+            tlog("watchdog", f.severity, &f.message);
+            feed_line(f.severity, &f.words);
         }
 
         // A key that was remediated last check and is still firing = the
@@ -749,6 +806,12 @@ pub fn check(app: &tauri::AppHandle) {
         if let (true, Some(remedy)) = (remediate, f.remedy) {
             let did = remedy(app);
             ep.remedies += 1;
+            // The fix is Damage control's line too, once an episode.
+            if ep.remedies == 1 {
+                if let Some(w) = fix_words(&f.key) {
+                    feed_line(Sev::Notice, &w);
+                }
+            }
             tlog_kv(
                 "watchdog",
                 Sev::Notice,
@@ -766,11 +829,27 @@ pub fn check(app: &tauri::AppHandle) {
     episodes.retain(|_, e| now - e.last_seen_ms <= EPISODE_GAP_MS);
 }
 
-// ── Health snapshot (for GET /health and structs_system status) ──
+// ── What the watchdog measures (for `status()`, GET /health, structs_system) ──
 
-/// Shallow liveness summary. Deliberately contains no player data and no
-/// token — it is served unauthenticated on the localhost-only MCP port.
-pub fn health_snapshot() -> Value {
+/// The watchdog's measurements that `status::status()` judges: the sync
+/// tick, the loops, and whether the signing bridge is past its launch grace.
+/// No verdict here — the one verdict is `status()`'s.
+#[derive(Debug, Clone, Default)]
+pub struct Watch {
+    /// A game-state sync has run at least once this launch.
+    pub synced: bool,
+    pub sync_age_ms: f64,
+    pub sync_interval_ms: f64,
+    pub sync_stalled: bool,
+    pub loops_overdue: Vec<&'static str>,
+    pub loops_wedged: Vec<&'static str>,
+    pub loops_failing: Vec<&'static str>,
+    pub uptime_ms: f64,
+    /// Long enough since launch that a silent bridge is a dead one.
+    pub past_bridge_grace: bool,
+}
+
+pub fn watch() -> Watch {
     let now = now_millis();
     let app_start = *APP_START_MS;
     let sync_last = SYNC_LAST_RUN_MS.load(Ordering::Relaxed) as f64;
@@ -813,38 +892,38 @@ pub fn health_snapshot() -> Value {
             overdue.push(name);
         }
     }
+    Watch {
+        synced: sync_last > 0.0,
+        sync_age_ms,
+        sync_interval_ms: sync_interval,
+        sync_stalled: sync_age_ms > SYNC_STALL_FACTOR * sync_interval,
+        loops_overdue: overdue,
+        loops_wedged: wedged,
+        loops_failing: failing,
+        uptime_ms: now - app_start,
+        past_bridge_grace: now - app_start > BRIDGE_GRACE_MS,
+    }
+}
 
-    let sync_stalled = sync_age_ms > SYNC_STALL_FACTOR * sync_interval;
-    // A dead signing bridge is the most severe state the app can be in — every
-    // write is stopped — so it outranks a stalled sync in the summary. It used
-    // to be invisible here, which is why an 18-minute total write outage read
-    // as "ok".
+/// The detail behind `status()`: every subsystem's own figures. Deliberately
+/// contains no player data and no token — it is served unauthenticated on
+/// the localhost-only MCP port (inside `status::health_json`). It carries no
+/// verdict of its own: the one verdict is `status::status()`'s.
+pub fn health_snapshot() -> Value {
+    let w = watch();
     let bridge = crate::mcp::vplayer_bridge::health();
-    let bridge_down =
-        bridge["down"].as_bool().unwrap_or(false) && now - app_start > BRIDGE_GRACE_MS;
-    // A reactor node behind the chain is the same severity as a dead bridge
-    // — every write is accepted and none lands — and it was equally
-    // invisible here: 75 minutes of "ok" on 2026-09-12 with nothing landing.
-    let node_behind = crate::mcp::chain_health::lcd_stalled();
-    let status = if bridge_down || sync_stalled || node_behind || !wedged.is_empty() {
-        "degraded"
-    } else if !overdue.is_empty() || !failing.is_empty() {
-        "warn"
-    } else {
-        "ok"
-    };
     json!({
-        "status": status,
         "signing_bridge": bridge,
         "chain": crate::mcp::chain_health::status(),
         "grass": crate::mcp::grass_native::health(),
         "guild_auth": crate::mcp::guild_auth::health(),
-        "sync_age_ms": sync_age_ms as u64,
-        "sync_interval_ms": sync_interval as u64,
-        "loops_overdue": overdue,
-        "loops_wedged": wedged,
-        "loops_failing": failing,
-        "uptime_s": ((now - app_start) / 1000.0) as u64,
+        "sync_age_ms": w.sync_age_ms as u64,
+        "sync_interval_ms": w.sync_interval_ms as u64,
+        "sync_stalled": w.sync_stalled,
+        "loops_overdue": w.loops_overdue,
+        "loops_wedged": w.loops_wedged,
+        "loops_failing": w.loops_failing,
+        "uptime_s": (w.uptime_ms / 1000.0) as u64,
         "telemetry_dropped": crate::mcp::telemetry::dropped_count(),
         // Our own pressure on the shared Guild API — total since launch plus
         // a per-minute rate, so "is this client hammering /api" is a lookup.
@@ -967,5 +1046,28 @@ mod tests {
         let s = m.get("auto_build").unwrap();
         assert!(s.running);
         assert!(s.last_progress_ms > 0.0, "progress stamp recorded");
+    }
+
+    /// Damage control's fix lines speak the machine room's part names
+    /// (CANON: `restarted signer link`), never the code's.
+    #[test]
+    fn a_fix_is_said_in_the_parts_words() {
+        assert_eq!(fix_words("vplayer_bridge").as_deref(), Some("restarted signer link"));
+        assert_eq!(fix_words("vplayer_client_saturated").as_deref(), Some("restarted signer link"));
+        assert_eq!(fix_words("sync").as_deref(), Some("nudged the clock"));
+        assert_eq!(fix_words("wedged:auto_build").as_deref(), Some("restarted Build"));
+        assert_eq!(fix_words("hash:5-12").as_deref(), Some("restarted proof 5-12"));
+        assert_eq!(fix_words("overdue:auto_sweep"), None, "no remedy, no fix line");
+        assert_eq!(fix_words("capacity:reads"), None);
+    }
+
+    /// The watchdog measures; it no longer judges. `health_snapshot` carries
+    /// no `status` of its own (the one verdict is `status::status()`).
+    #[test]
+    fn the_snapshot_has_no_verdict_of_its_own() {
+        let src = include_str!("watchdog.rs");
+        let body = &src[src.find("pub fn health_snapshot()").unwrap()..src.find("#[cfg(test)]\nmod tests").unwrap()];
+        assert!(!body.contains("\"status\":"), "health_snapshot must not carry a verdict");
+        assert!(!src[..src.find("#[cfg(test)]\nmod tests").unwrap()].contains("tlog_feed"), "Damage control speaks through feed::push");
     }
 }

@@ -20,6 +20,11 @@
 //!           indexer's activity aggregates (30d)
 //!   telemetry the Telemetry card's daily figures — the app's own
 //!           `onboarding_history` rows
+//!   ledger  what the record says a scope (`me`, `armada`, `guild:<id>`,
+//!           `galaxy`) mined, refined, infused, sent, seized, raided — the
+//!           daily rollup's six-hour slots, a year deep (`rollup.rs`)
+//!   vault   a guild's vault α and member count — the bank ring's hourly
+//!           samples for the guilds a player of ours stands in
 //!
 //! Every answer is resampled to `points` even slots: null before the first
 //! sample, carried forward after (a reading nobody took is not a zero).
@@ -143,6 +148,34 @@ const PROVIDER_METRICS: &[(&str, &str, &str)] = &[
     // the maximum — a series that is always a lie is worse than none.
     ("capacity_max", "power", "capacity"),
 ];
+/// The rollup's metrics, by scope. `alpha_net` / `ore_net` are derived per
+/// slot (refined + in − infused − out; mined + taken − refined − lost).
+const LEDGER_METRICS: &[(&str, &str, &str)] = &[
+    ("ore_mined", "ore", "ore mined"),
+    ("ore_seized_in", "ore", "ore taken in raids"),
+    ("ore_seized_out", "ore", "ore lost to raids"),
+    ("ore_refined", "ore", "ore refined"),
+    ("ore_net", "ore", "ore net"),
+    ("alpha_refined", "alpha", "alpha refined"),
+    ("alpha_infused", "alpha", "alpha infused"),
+    ("alpha_in", "alpha", "alpha received"),
+    ("alpha_out", "alpha", "alpha sent"),
+    ("alpha_net", "alpha", "alpha net"),
+    ("raids_by_landed", "count", "raids landed by us"),
+    ("raids_by_defeated", "count", "raids defeated, ours"),
+    ("raids_on_landed", "count", "raids landed on us"),
+    ("raids_on_repelled", "count", "raids on us repelled"),
+    ("hulls_lost", "count", "hulls lost"),
+    ("hulls_killed", "count", "hulls destroyed by us"),
+    ("proofs_mine", "count", "mine proofs"),
+    ("proofs_refine", "count", "refine proofs"),
+    ("proofs_build", "count", "build proofs"),
+    ("proofs_raid", "count", "raid proofs"),
+];
+const VAULT_METRICS: &[(&str, &str, &str)] = &[
+    ("vault_ualpha", "alpha", "vault alpha"),
+    ("members", "count", "members"),
+];
 const BANK_METRICS: &[(&str, &str, &str)] = &[
     ("ratio", "ratio", "alpha per token"),
     ("collateral", "alpha", "collateral"),
@@ -219,6 +252,8 @@ pub fn terminal_chart_catalog() -> Value {
             { "source": "activity", "label": "a player's activity, per day", "subject": "player", "metrics": activity },
             { "source": "traffic", "label": "the galaxy's activity", "subject": null, "metrics": traffic },
             { "source": "telemetry", "label": "new players, by day", "subject": null, "metrics": list(crate::mcp::onboarding_history::METRICS) },
+            { "source": "ledger", "label": "the record, by six hours", "subject": "scope", "metrics": list(LEDGER_METRICS) },
+            { "source": "vault", "label": "a guild's vault", "subject": "guild", "metrics": list(VAULT_METRICS) },
         ],
         "windows": [21600, 86400, 604800, 2592000],
         "market_samples": lock(&MARKET).samples.len(),
@@ -372,8 +407,72 @@ async fn fetch_one(req: &SeriesReq, start_s: u64, end_s: u64, window_s: u64) -> 
             };
             Ok((crate::mcp::onboarding_history::samples(&req.metric), unit.to_string(), label.to_string()))
         }
+        "ledger" => {
+            let Some((unit, label)) = unit_of(LEDGER_METRICS, &req.metric) else {
+                return Err(format!("unknown ledger metric {}", req.metric));
+            };
+            let scope = crate::mcp::viz::Scope::parse(req.subject.as_deref())?;
+            let metric = req.metric.clone();
+            let (from, to) = (start_s as i64 * 1000, end_s as i64 * 1000);
+            let samples = tokio::task::spawn_blocking(move || ledger_samples(&scope, &metric, from, to))
+                .await
+                .map_err(|e| e.to_string())??;
+            Ok((samples, unit.to_string(), format!("{label} · {}", req.subject.as_deref().unwrap_or("armada"))))
+        }
+        "vault" => {
+            let gid = req.subject.clone().unwrap_or_default();
+            let Some((unit, label)) = unit_of(VAULT_METRICS, &req.metric) else {
+                return Err(format!("unknown vault metric {}", req.metric));
+            };
+            let banks = crate::mcp::terminal::terminal_guild_banks().await?;
+            let rows = banks.get("history").and_then(|h| h.get(&gid)).and_then(|v| v.as_array()).cloned().unwrap_or_default();
+            Ok((ring_samples(&rows, &req.metric), unit.to_string(), format!("{gid} {label}")))
+        }
         other => Err(format!("unknown source {other}")),
     }
+}
+
+/// One rollup metric for one scope, a sample per six-hour slot. A slot the
+/// rollup never wrote (after its first) is `NaN`, which the series carries
+/// as `null`: a gap, never yesterday's value and never a zero. Before the
+/// first slot there are no samples at all.
+fn ledger_samples(scope: &crate::mcp::viz::Scope, metric: &str, from_ms: i64, to_ms: i64) -> Result<Vec<(f64, f64)>, String> {
+    let conn = crate::mcp::telemetry::read_conn()?;
+    let ctx = crate::mcp::viz::Ctx::live(crate::hasher::types::now_millis());
+    let owners = crate::mcp::viz::rollup_owners_of(scope, &ctx);
+    let first = crate::mcp::rollup::slot_start(from_ms as f64);
+    let written = crate::mcp::rollup::written_slots(&conn, first, to_ms)?;
+    let rows = crate::mcp::rollup::read_owner_slots(&conn, &owners, first, to_ms)?;
+    Ok(ledger_series(scope, metric, first, to_ms, &written, &rows))
+}
+
+/// Pure: the samples of [`ledger_samples`].
+fn ledger_series(
+    scope: &crate::mcp::viz::Scope,
+    metric: &str,
+    first: i64,
+    to_ms: i64,
+    written: &BTreeMap<i64, u32>,
+    rows: &BTreeMap<i64, BTreeMap<String, f64>>,
+) -> Vec<(f64, f64)> {
+    let mut out = Vec::new();
+    let Some(start) = written.keys().next().copied() else { return out };
+    let mut s = first.max(start);
+    while s < to_ms {
+        let v = if written.contains_key(&s) {
+            let m = crate::mcp::viz::slot_metrics(scope, rows.get(&s));
+            match metric {
+                "alpha_net" => crate::mcp::viz::alpha_net(&m),
+                "ore_net" => crate::mcp::viz::ore_net(&m),
+                k => m.get(k).copied().unwrap_or(0.0),
+            }
+        } else {
+            f64::NAN
+        };
+        out.push((s as f64, v));
+        s += crate::mcp::rollup::SLOT_MS;
+    }
+    out
 }
 
 const HOUR_MS: f64 = 3_600_000.0;
@@ -558,7 +657,7 @@ mod tests {
     fn the_catalogue_names_every_source() {
         let c = terminal_chart_catalog();
         let sources: Vec<&str> = c["sources"].as_array().unwrap().iter().map(|s| s["source"].as_str().unwrap()).collect();
-        assert_eq!(sources, vec!["stat", "galaxy", "bank", "market", "provider", "chain", "activity", "traffic", "telemetry"]);
+        assert_eq!(sources, vec!["stat", "galaxy", "bank", "market", "provider", "chain", "activity", "traffic", "telemetry", "ledger", "vault"]);
         assert_eq!(c["sources"][0]["metrics"].as_array().unwrap().len(), STAT_METRICS.len());
         assert!(c["sources"][3]["metrics"].as_array().unwrap().iter().any(|m| m["metric"] == "best"));
     }
@@ -624,5 +723,26 @@ mod tests {
         assert_eq!(r.providers["10-4"][0]["free_w"], 3500.0);
         assert_eq!(r.providers["10-4"][0]["rate"], 2.0, "the rate lives under `provider` in a market reading");
         assert!(r.providers["10-5"][0]["rate"].is_null());
+    }
+
+    #[test]
+    fn the_ledger_source_is_a_gap_where_the_rollup_never_wrote() {
+        use crate::mcp::rollup::SLOT_MS;
+        let scope = crate::mcp::viz::Scope::Armada;
+        let s0 = 1_796_256_000_000i64;
+        let written: BTreeMap<i64, u32> = [(s0 + SLOT_MS, 360), (s0 + 3 * SLOT_MS, 360)].into_iter().collect();
+        let mut rows: BTreeMap<i64, BTreeMap<String, f64>> = BTreeMap::new();
+        rows.insert(s0 + SLOT_MS, [("ore_mined".to_string(), 5.0), ("ore_refined".to_string(), 2.0)].into_iter().collect());
+        let out = ledger_series(&scope, "ore_mined", s0, s0 + 4 * SLOT_MS, &written, &rows);
+        // Nothing before the rollup's first slot; a real zero where it wrote
+        // an empty slot; NaN (null on the wire) where it never wrote.
+        assert_eq!(out.len(), 3);
+        assert_eq!(out[0], ((s0 + SLOT_MS) as f64, 5.0));
+        assert!(out[1].1.is_nan());
+        assert_eq!(out[2], ((s0 + 3 * SLOT_MS) as f64, 0.0));
+        assert_eq!(ledger_series(&scope, "ore_net", s0, s0 + 2 * SLOT_MS, &written, &rows)[0].1, 3.0);
+        let vals = locf(&out, s0 as f64, SLOT_MS as f64, 4);
+        assert_eq!(serde_json::to_value(&vals).unwrap(), json!([null, 5.0, null, 0.0]));
+        assert!(ledger_series(&scope, "ore_mined", s0, s0 + SLOT_MS, &BTreeMap::new(), &rows).is_empty());
     }
 }

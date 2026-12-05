@@ -182,7 +182,7 @@ p4.click();
 const t5 = await until(() => { const t = d.querySelector('.apl-tk section[data-ticket="rejoin"]'); return t && t.querySelector('[data-plan="rejoin"]') ? t : null; });
 check('the Rejoin Ticket: Hash right → granted · My proxy → granted · Signs `grant hash right 1 · grant proxy 1 · 2 signatures`', eff(t5).join(' | ') === 'Hash right: Orbital Hydro → granted | My proxy: Quell · 1-529 → granted | Signs: grant hash right 1 · grant proxy 1 · 2 signatures', eff(t5).join(' | '));
 const p5 = t5.querySelector('[data-plan="rejoin"]');
-check('plan `Rejoin Orbital Hydro cluster · 2 grants ⌘↵` (no Undo returns a grant)', words(p5) === 'Rejoin Orbital Hydro cluster · 2 grants ⌘↵' && p5.classList.contains('pri'), words(p5));
+check('plan `Rejoin Orbital Hydro cluster · 2 grants ⌘↵` (no Undo returns a grant)', words(p5) === 'Rejoin Orbital Hydro cluster · 2 grants Cmd Enter' && p5.classList.contains('pri'), words(p5));
 key(p5, 'Enter');
 await tick(150);
 check('Enter does not sign it', !calls(w).includes('crew_open_guild'));
@@ -224,7 +224,7 @@ const prow = [...sec().querySelectorAll('[data-card="proofs"] tbody tr')].map((r
 check('Proofs keyed planet · kind · for · started; the running one is yours (teal)', prow.join(' // ') === '2-6120 · mine | Ilse | 06:52 | you 2.1 MH/s | running // 2-6120 · mine | Ilse | 06:14 | finished 06:28 | waits for Cluster sign // 2-4410 · refine | Quell | 06:40 | finished 07:02 | waits for Cluster sign // 2-4410 · mine | own work | — | your machine 10.3 | running'
   && !!sec().querySelector('[data-card="proofs"] td.you'), prow.join(' // '));
 const signRow = () => sec().querySelector('[data-order="cluster_sign"]');
-check('Cluster sign: holding · set by AGENT; its filled `Resume Cluster sign · 2 waiting ↵`', /holding · set by AGENT/.test(words(signRow())) && words(sec().querySelector('[data-clu="resume-sign"]')) === 'Resume Cluster sign · 2 waiting ↵'
+check('Cluster sign: holding · set by AGENT; its filled `Resume Cluster sign · 2 waiting Enter`', /holding · set by AGENT/.test(words(signRow())) && words(sec().querySelector('[data-clu="resume-sign"]')) === 'Resume Cluster sign · 2 waiting Enter'
   && sec().querySelector('[data-clu="resume-sign"]').classList.contains('pri') && sec().querySelectorAll('.btn.pri').length === 1);
 const ph = [...sec().querySelectorAll('[data-card="pherals"] .row')].map((r) => words(r.querySelector('a.t')) + ' / ' + words(r.querySelector('.s2')));
 check('Pherals for you: not hashing for you · 4.1 MH/s idle', ph[0] === 'Quell · 1-529 / not hashing for you · 4.1 MH/s idle' && ph.length === 3, ph.join(' | '));

@@ -698,7 +698,7 @@
           var ledger = Object.keys(byPheral).map(function (k) { return byPheral[k]; })
             .sort(function (a, b) { return (b.owed - a.owed) || (b.paid - a.paid); });
           if (ledger.length) {
-            cap(host, 'Ledger');
+            cap(host, 'History');
             var head = H.el('div', 'tm-ledger is-head');
             ['pheral', 'proofs', 'difficulty', 'owed', 'state'].forEach(function (t, i) {
               head.appendChild(H.el('div', 'fstat-l' + (i ? ' tm-ledger-r' : ''), t));
@@ -2589,9 +2589,6 @@
    * amount is the only number you are deciding, so it is the only number
    * drawn large; balance, what you would be left with, and which queue signs
    * it are facts beside it.
-   *
-   * `transfer.html` stays: Comms still opens it as its own window, which is a
-   * window, and there it is right.
    */
   T.register('deliver', {
     label: 'Deliver', cadenceMs: 0,

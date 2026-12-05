@@ -24,6 +24,8 @@
 //   GuildSection.where(requests, sub)   → the substations' share after approving
 //   GuildSection.state                  the section's live state (tests read it)
 //   Ticket.openers.approve              a Needs-you row's `Approve · Dockside ▸` lands here
+//   r24 5G: GuildSection.yours · inbox · page · mint · fund · send (see "every guild
+//   you hold" below); room-guilds.js draws the Guilds & Galaxy room from them.
 //
 // SOURCES (the app's commands; every field below is read when present):
 //   terminal_guild_membership({guildId:null}) → {guild_id, me:{rank, can_answer},
@@ -321,6 +323,8 @@
             if (p && p.refusal) pv.refusal = p.refusal;
             if (p && Array.isArray(p.signs) && p.signs.length) pv.signs = p.signs;
             if (p && p.built_at_block) pv.built_at_block = p.built_at_block;
+            // r24 A3/C4: who signs, as the app resolved it (Signs as; expect_signer at sign).
+            ['signs_as', 'signs_as_list', 'none_held'].forEach(function (k) { if (p && p[k]) pv[k] = p[k]; });
             return pv;
           });
         },
@@ -342,6 +346,31 @@
           reload();
         },
       }).then(function (t) { if (t && t.root) t.root.setAttribute('data-approve', S.reqs.join(',')); return t; });
+    });
+  }
+  /* r24 C4: Approve on a guild this section does not show (a Needs-you row
+   * for a guild one of your founders answers for). The app's preview draws
+   * the plan, the Effect on that guild's substation and Signs as; args.guild
+   * makes it sign as that guild's answerer, and the Ticket holds it to the
+   * signer it showed (expect_signer). */
+  function approveFor(gid, ids, a, o) {
+    var T = Tk();
+    if (!T || !T.chain || !ids.length) return Promise.resolve(null);
+    o = o || {};
+    var host = o.host || (T.float ? T.float() : null);
+    if (!host) return Promise.resolve(null);
+    var sub = str(a.substation_id || a.substation);
+    return T.chain(host, {
+      act: 'approve', key: 'cmd-enter',
+      title: ['Approve ' + ids.length],
+      slot: o.slot || host,
+      onOpen: function () { if (o.onOpen) o.onOpen(); },
+      onClose: function (why) { if (o.onClose) o.onClose(why); },
+      args: function () {
+        var x = { guild: gid, guild_id: gid, requests: ids.slice() };
+        if (sub) x.substation = sub;
+        return x;
+      },
     });
   }
   /* Follow-up: the Approve Ticket's Rank pick: the entry rank (default) and
@@ -452,8 +481,13 @@
     T.openers.approve = function (plan, how, o) {
       var a = (plan && plan.args) || {};
       var ids = (a.player_ids || a.requests || (a.player_id ? [a.player_id] : [])).map(str);
-      var go = function () { return approve(ids, { substation: a.substation_id || a.substation || null, host: o && o.host, slot: o && o.slot, onOpen: o && o.onOpen, onClose: o && o.onClose }); };
-      return G.model ? go() : read().then(go);
+      var gid = str(a.guild || a.guild_id);   // r24 C4: whose Approve this is
+      var go = function (m) {
+        // A guild other than this section's (a founder's): its own Ticket.
+        if (gid && (!m || m.guild_id !== gid)) return approveFor(gid, ids, a, o);
+        return approve(ids, { substation: a.substation_id || a.substation || null, host: o && o.host, slot: o && o.slot, onOpen: o && o.onOpen, onClose: o && o.onClose });
+      };
+      return G.model ? go(G.model) : read().then(go, function () { return go(null); });
     };
   })();
 
@@ -819,6 +853,545 @@
     });
   }
 
+  // ── r24 5G · every guild you hold (G1; MODEL §4, CANON "Accounts stay out
+  // of the way") ──────────────────────────────────────────────────────────
+  // The room (room-guilds.js) draws Your guilds from these models and opens
+  // an owned guild on its page (G1:2): treasury, people and power, with Mint ▸
+  // (C2), Send ▸ (C1, send.js) and Fund ▸ (C3). A model names no account:
+  // who signs is the Ticket's Signs as (the app's preview, signer_for).
+  //
+  //   GuildSection.yours()           → Promise<[guild model]>: the guild the primary
+  //                                    serves in first, then each guild an identity of
+  //                                    yours owns (mcp_held_guilds), in that order
+  //   GuildSection.inbox(models)     → [{row, guild, name, who, words}] one request per
+  //                                    person across every guild (Needs you's rows)
+  //   GuildSection.page(host, gid, o) the owned guild's page (G1:2)
+  //   GuildSection.mint(gid, o)      the Mint Ticket (G1:4): act 'mint' {guild, alpha, tokens}
+  //   GuildSection.fund(gid, o)      the Fund Ticket (G1:5): act 'fund' {guild, from, alpha}
+  //   GuildSection.send(gid, o)      Send ▸: send.js's Send.open, From the treasury
+  var RIGHTS = ['Treasury', 'Mint', 'Infuse', 'Admit', 'Grant'];
+  var BIT_RIGHT = { 'token transfer': 'Treasury', 'token mint': 'Mint', 'token infuse': 'Infuse', 'membership': 'Admit', 'admin': 'Grant' };
+  function rightsOf(labels) {
+    var have = {};
+    (labels || []).forEach(function (l) { var r = BIT_RIGHT[str(l)]; if (r) have[r] = true; });
+    return RIGHTS.filter(function (r) { return have[r]; });
+  }
+  function alphaOf(ualpha) { var x = num(ualpha); return x == null ? null : x / 1e6; }
+  function alphaWords(a) {
+    var x = num(a);
+    if (x == null) return '';
+    var r = Math.round(x * 100) / 100;
+    return r.toLocaleString('en-US', { maximumFractionDigits: 2 }) + ' α';
+  }
+  function plural(n, one, many) { return fmt(n) + ' ' + (n === 1 ? one : (many || one + 's')); }
+  var Y = { models: null, by: {}, names: {}, pages: {}, uid: 0 };
+  /* One guild, read for the room: the overview (name, owner, ranks, rank
+   * sale, members) and the membership board (requests, treasury, token). */
+  function readGuild(gid, role, heldName) {
+    return Promise.all([
+      read0('terminal_guild_admin_overview', { guildId: gid }),
+      read0('terminal_guild_membership', { guildId: gid }),
+    ]).then(function (r) {
+      var ov = r[0] || {}, mb = r[1] || {};
+      var me = ov.me || {};
+      var owner = role === 'owner' || !!(mb.me && mb.me.owner && mb.me.guild_id === gid);
+      var rank = num(me.rank != null ? me.rank : (mb.me && mb.me.guild_id === gid ? mb.me.rank : null));
+      var rights = owner ? RIGHTS.slice() : rightsOf((me.rank_bits || []).concat(me.direct_bits || []));
+      var sale = ov.rank_sale || null;
+      var saleOn = sale ? (sale.join_enabled === true || sale.join_enabled === 'true' || (num(sale.base_price) || 0) > 0) : null;
+      var tre = mb.treasury || {};
+      // Mint is read, not assumed: a member mints only with Mint and Treasury; with
+      // no rank granted Mint, only the owner can (G1:1 note 3).
+      var grants = Array.isArray(ov.rank_grants) ? ov.rank_grants : [];
+      var rankMints = grants.some(function (g) { return (g.labels || []).indexOf('token mint') >= 0; });
+      return {
+        id: gid,
+        name: str(ov.name || heldName || mb.name || gid),
+        role: owner ? 'owner' : 'member',
+        rank: owner ? null : rank,
+        rights: rights,
+        owner: str(ov.owner || mb.owner || ''),
+        members: num(ov.member_count != null ? ov.member_count : mb.members),
+        online: num(mb.online),
+        requests: (mb.requests || []).map(function (q) {
+          return { player_id: str(q.player_id), name: str(q.name || q.player_id), draw_mw: num(q.draw_mw), since_ms: msOf(q.since), substation_id: str(q.substation_id || '') };
+        }),
+        alpha: alphaOf(tre.alpha != null ? tre.alpha * 1e6 : null),
+        tokens: num(tre.tokens),
+        per_token: mb.token && mb.token.alpha_per_token != null ? num(mb.token.alpha_per_token) : null,
+        sale: saleOn == null ? null : { on: saleOn, min: num(sale.minimum_rank), entry: num(ov.entry_rank) },
+        mints: owner || rights.indexOf('Mint') >= 0,
+        rankMints: rankMints,
+        entry: str((mb.policy && (mb.policy.entry_substation || mb.policy.substation)) || ov.entry_substation_id || ''),
+        power: mb.power || null,
+      };
+    });
+  }
+  function yours() {
+    return Promise.all([read0('mcp_held_guilds'), read0('terminal_guild_membership', { guildId: null })]).then(function (r) {
+      var list = [];
+      var mine = r[1] && r[1].guild_id ? str(r[1].guild_id) : '';
+      var held = ((r[0] && r[0].guilds) || []).filter(function (g) { return g && g.guild_id; });
+      if (mine && !held.some(function (g) { return str(g.guild_id) === mine; })) list.push([mine, 'member', null]);
+      held.forEach(function (g) { list.push([str(g.guild_id), 'owner', g.name]); });
+      return Promise.all(list.map(function (x) { return readGuild(x[0], x[1], x[2]); }));
+    }).then(function (models) {
+      // The owners' names (a member guild's `owner Corvane · 1-1`), one read.
+      // …and an owned guild's entry substation (its Power card).
+      var ids = models.filter(function (m) { return m.role === 'member' && m.owner; }).map(function (m) { return m.owner; })
+        .concat(models.filter(function (m) { return m.role === 'owner' && m.entry; }).map(function (m) { return m.entry; }));
+      var named = ids.length ? read0('matrix_refs', { ids: ids }) : Promise.resolve(null);
+      return named.then(function (refs) {
+        ((refs && refs.refs) || []).forEach(function (x) { if (x && x.id) Y.names[str(x.id)] = str(x.title || x.id); });
+        models.forEach(function (m) { m.owner_name = Y.names[m.owner] || null; Y.by[m.id] = m; });
+        Y.models = models;
+        return models;
+      });
+    });
+  }
+  /* One inbox across every guild (G1:1 frame 2): Needs you's join rows, one
+   * per person and guild, newest first, in N1's words. */
+  function inbox(models) {
+    var by = {};
+    (models || Y.models || []).forEach(function (m) { by[m.id] = m; });
+    var seen = {};
+    var out = [];
+    needs().forEach(function (row) {
+      if (!row.plan || row.plan.act !== 'approve') return;
+      var a = row.plan.args || {};
+      var gid = str(a.guild || a.guild_id);
+      var ids = (a.player_ids || a.requests || []).map(str);
+      var key = gid + '|' + ids.join(',');
+      if (seen[key]) return;
+      seen[key] = true;
+      var m = by[gid] || null;
+      var who = str((row.subject && row.subject.label) || ids[0] || '');
+      var q = m ? m.requests.filter(function (x) { return ids.indexOf(x.player_id) >= 0; })[0] : null;
+      var gname = m ? m.name : (/asks to join (.+?) · /.exec(str(row.reason)) || [])[1] || gid;
+      var sub = str(row.plan.label).replace(/^Approve(?: \d+)?\s*·\s*/, '');
+      out.push({ row: row, guild: gid, name: gname, who: who, ids: ids, req: q, sub: sub, since_ms: q ? q.since_ms : null });
+    });
+    out.sort(function (x, y) { return (y.since_ms || 0) - (x.since_ms || 0); });
+    return out;
+  }
+  /* `asks to join Ashfall · needs 1.1 kW · 06:51` (N1's string, time last). */
+  function askWords(it) {
+    if (!it.req) return [str(it.row.reason)];
+    var parts = ['asks to join ' + it.name];
+    if (it.req.draw_mw != null) parts.push(SEP + 'needs ', kwVal(it.req.draw_mw));
+    if (it.req.since_ms) parts.push(SEP + hhmm(it.req.since_ms));
+    return parts;
+  }
+  /* `Approve Wren · Ashfall Yard ▸`: the verb in the button's caps, the person
+   * and the substation in the body face (V1's plan voice). */
+  function askPlan(it, filled, opts) {
+    var b = btn('btn wrap' + (filled ? ' pri' : ''));
+    var sg = b.appendChild(el('span', 'segs'));
+    sg.appendChild(el('span', 'pl', 'Approve'));
+    sg.appendChild(el('span', 'pl ob', it.who + (it.sub ? SEP + it.sub : '')));
+    put(b, [' ', el('span', 'opn', '▸')]);
+    b.setAttribute('data-gld', 'ask');
+    b.setAttribute('data-guild', it.guild);
+    b.setAttribute('aria-label', 'Approve ' + it.who + (it.sub ? ', ' + it.sub : '') + '. Opens Ticket.');
+    b.addEventListener('click', function () {
+      var N = window.StructsNeeds;
+      if (N && N.press) N.press(it.row, Object.assign({ how: 'click', from: 'guild' }, opts && opts.place ? opts.place() : {}));
+    });
+    b.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' && e.shiftKey) { e.preventDefault(); e.stopPropagation(); nav('player', it.ids[0]); }
+    });
+    return b;
+  }
+  function askRow(it, i, opts) {
+    var r = el('div', 'row wrap' + (i === 0 ? ' sel' : ''));
+    r.setAttribute('role', 'listitem');
+    r.setAttribute('data-ask', it.ids.join(','));
+    r.setAttribute('data-guild', it.guild);
+    r.appendChild(portrait(it.row.subject && it.row.subject.pfp));
+    var who = r.appendChild(el('span', 'who'));
+    who.appendChild(ref([it.who + SEP, idSpan(it.ids[0])], 'player', it.ids[0], 't'));
+    put(who.appendChild(el('span', 's2')), askWords(it));
+    var pg = r.appendChild(el('span', 'pg'));
+    pg.appendChild(askPlan(it, i === 0, opts));
+    return r;
+  }
+
+  // ── The owned guild's page (G1:2) ───────────────────────────────────────
+  var LADDER_NO = { '1h': 'sampled hourly, so no 1h' };
+  function headWords(m, extra) {
+    var w = [m.role === 'owner' ? 'owner' : 'member' + (m.rank != null ? SEP + 'rank ' + m.rank : '')];
+    if (m.members != null) w.push(plural(m.members, 'member'));
+    if (m.members != null && m.online != null) w.push(m.online >= m.members ? 'all online' : fmt(m.online) + ' online');
+    if (extra && extra.in_mw != null) w.push(kw1(extra.in_mw) + ' kW in');
+    if (m.requests.length) w.push(plural(m.requests.length, 'request'));
+    return w.join(SEP);
+  }
+  /* The vault series in the window's bins: one value per hour from the bank
+   * ring's samples; an hour with no sample is a gap (`no record`), never 0. */
+  function vaultSeries(samples, key, nowMs) {
+    var hours = key === '30d' ? 720 : key === '24h' ? 24 : key === '8h' ? 8 : 168;
+    var start = nowMs - hours * 3600e3;
+    var vals = [];
+    for (var i = 0; i < hours; i++) vals.push(null);
+    (samples || []).forEach(function (s) {
+      var t = num(s.ts_ms), v = num(s.vault_ualpha);
+      if (t == null || v == null || t < start || t > nowMs) return;
+      var k = Math.min(hours - 1, Math.floor((t - start) / 3600e3));
+      vals[k] = v / 1e6;
+    });
+    return vals;
+  }
+  function page(host, gid, o) {
+    o = o || {};
+    var m = Y.by[gid];
+    var P = Y.pages[gid] || (Y.pages[gid] = { win: '7d' });
+    host.textContent = '';
+    var col = host.appendChild(el('div', 'col gld-page'));
+    col.setAttribute('data-guild-page', gid);
+    var tk = col.appendChild(el('div', 'gld-tk'));
+    tk.setAttribute('data-ticket-host', '');
+    var res = col.appendChild(el('div', 'gld-res'));
+    var body = col.appendChild(el('div', 'col gld-cards'));
+    P.tk = tk; P.res = res; P.body = body;
+    var place = function () {
+      return { host: tk, slot: res, onOpen: function () { body.classList.add('hidden'); }, onClose: function () { body.classList.remove('hidden'); } };
+    };
+    P.place = place;
+    if (!m) { body.appendChild(el('p', 'sm hint', gid)); return Promise.resolve(null); }
+    return Promise.all([
+      read0('terminal_guild_banks'),
+      read0('terminal_guild_bank_history', { guildId: gid }),
+    ]).then(function (r) {
+      var banks = r[0] || {}, hist = r[1] || {};
+      var bank = ((banks.banks || []).filter(function (b) { return str(b.guild_id) === gid; })[0]) || null;
+      var samples = (banks.history && banks.history[gid]) || [];
+      var lastVault = samples.filter(function (s) { return num(s.vault_ualpha) != null; }).slice(-1)[0];
+      drawPage(body, m, { bank: bank, samples: samples, hist: hist, place: place, P: P, in_mw: lastVault && null });
+      if (o.onDrawn) o.onDrawn();
+      return m;
+    });
+  }
+  function drawPage(body, m, d) {
+    body.textContent = '';
+    var hd = body.appendChild(el('div', 'pnl-h gld-head'));
+    put(hd.appendChild(el('h2', 't')), [m.name + SEP, idSpan(m.id)]);
+    hd.appendChild(el('span', 'xs hint', headWords(m, d)));
+    hd.appendChild(el('span', 'grow'));
+    var room = hd.appendChild(btn('door', 'Room'));
+    room.addEventListener('click', function () { invoke('matrix_open', { subject: m.id, draft: null }).catch(function () { return null; }); });
+    var g2 = body.appendChild(el('div', 'grid2'));
+    g2.appendChild(treasuryCard(m, d));
+    g2.appendChild(whoCanCard(m));
+    var g3 = body.appendChild(el('div', 'grid2'));
+    g3.appendChild(membersCard(m, d));
+    var pw = powerCard(m);
+    if (pw) g3.appendChild(pw);
+  }
+  function readout(value, words) {
+    var r = el('div', 'gld-rd');
+    put(r.appendChild(el('span', 'val')), value);
+    r.appendChild(doc.createTextNode(' '));
+    r.appendChild(el('span', 'xs hint', words));
+    return r;
+  }
+  function treasuryCard(m, d) {
+    var p = card('Treasury', { key: 'treasury' });
+    var P = d.P;
+    var h = p.querySelector('.pnl-h');
+    var K = window.PixelKit;
+    if (K && K.ladder) {
+      var lad = K.ladder(doc, { on: P.win, onPick: function (k) { if (LADDER_NO[k]) return; P.win = k; drawChart(); } });
+      Array.prototype.forEach.call(lad.querySelectorAll('[data-rung]'), function (b) {
+        var why = LADDER_NO[b.getAttribute('data-rung')];
+        if (!why) return;
+        b.setAttribute('aria-disabled', 'true');
+        b.title = why;
+        var did = 'gld-no-' + (++Y.uid);
+        var dsc = el('span', 'sr', why);
+        dsc.id = did;
+        dsc.hidden = true;
+        p.appendChild(dsc);
+        b.setAttribute('aria-describedby', did);
+      });
+      h.appendChild(lad);
+    }
+    var b = p.appendChild(el('div', 'pnl-b'));
+    var rd = b.appendChild(el('div', 'gld-rds'));
+    rd.setAttribute('role', 'list');
+    var bank = d.bank || {};
+    var items = [];
+    if (m.alpha != null) items.push(readout([fmt(m.alpha) + ' ', cur('α')], 'treasury'));
+    if (m.tokens != null) items.push(readout(fmt(m.tokens), plural(m.tokens, 'token').replace(/^[\d,]+ /, '') + ' in it'));
+    if (num(bank.collateral) != null) items.push(readout([alphaWords(alphaOf(bank.collateral)).replace(/ α$/, '') + ' ', cur('α')], 'collateral'));
+    if (num(bank.supply) != null) items.push(readout(fmt(num(bank.supply) / 1e6), 'supply'));
+    var per = m.per_token != null ? m.per_token : num(bank.ratio);
+    if (per != null) items.push(readout(Number(per).toFixed(2), 'α per token'));
+    items.forEach(function (x) { x.setAttribute('role', 'listitem'); rd.appendChild(x); });
+    var chart = b.appendChild(el('div', 'gld-chart'));
+    function drawChart() {
+      chart.textContent = '';
+      if (!K || !K.spark) return;
+      var vals = vaultSeries(d.samples, P.win, Date.now());
+      var known = vals.filter(function (v) { return v != null; });
+      var label = 'Treasury α, ' + P.win + (known.length ? ', now ' + alphaWords(known[known.length - 1]) : ', no record');
+      chart.appendChild(K.spark(doc, { w: 220, h: 32, values: vals, label: label, min: 0 }));
+      if (!known.length && K.noRecord) chart.appendChild(K.noRecord(doc));
+    }
+    drawChart();
+    // The last act the guild API's 30 days of token movements can name; a send
+    // from the vault is not recorded there, so it is never claimed.
+    var series = (d.hist && d.hist.series) || [];
+    var week = Date.now() - 7 * 864e5;
+    var acts = series.filter(function (x) { var t = Date.parse(x.bucket); return (num(x.minted) || num(x.burned)) && (!isFinite(t) || t >= week); });
+    var last = acts.slice(-1)[0];
+    b.appendChild(el('p', 'xs hint gld-last', last ? 'last ' + ((num(last.minted) ? 'mint' : 'redeem')) + SEP + str(last.bucket).replace('T', ' ') : 'no mint or redeem in 7 d'));
+    var bs = b.appendChild(el('div', 'btns'));
+    var empty = m.alpha != null && m.alpha <= 0;
+    var why = null;
+    if (empty) { why = el('span', 'xs hint', 'Send, Mint' + SEP + '0 α in it'); why.id = 'gld-why-' + (++Y.uid); }
+    [['Mint', function () { mint(m.id, d.place()); }, empty || !m.mints], ['Send', function () { send(m.id, d.place()); }, empty], ['Fund', function () { fund(m.id, d.place()); }, false]].forEach(function (x) {
+      var bt = bs.appendChild(btn('btn'));
+      put(bt, [x[0] + ' ', el('span', 'opn', '▸')]);
+      bt.setAttribute('data-gld', x[0].toLowerCase());
+      bt.setAttribute('aria-label', x[0] + '. Opens Ticket.');
+      if (x[2]) { bt.classList.add('na'); bt.setAttribute('aria-disabled', 'true'); if (why) bt.setAttribute('aria-describedby', why.id); }
+      else bt.addEventListener('click', x[1]);
+    });
+    if (why) bs.appendChild(why);
+    return p;
+  }
+  function rightPills(list, host) {
+    var ch = host.appendChild(el('span', 'chips'));
+    ch.setAttribute('role', 'list');
+    list.forEach(function (r) { var x = ch.appendChild(el('span', 'pill', r)); x.setAttribute('role', 'listitem'); });
+    return ch;
+  }
+  function whoCanCard(m) {
+    var p = card('Who can', { key: 'who', hint: m.role === 'owner' ? 'yours, as owner' : 'yours, rank ' + m.rank });
+    var b = p.appendChild(el('div', 'pnl-b'));
+    if (m.rights.length) rightPills(m.rights, b); else b.appendChild(el('p', 'xs hint', 'no rights here'));
+    return p;
+  }
+  function membersCard(m, d) {
+    var p = card(m.members != null ? 'Members' + SEP + fmt(m.members) : 'Members', { key: 'members' });
+    var list = p.appendChild(el('div'));
+    list.setAttribute('role', 'list');
+    list.setAttribute('aria-label', 'Requests');
+    var asks = inbox().filter(function (it) { return it.guild === m.id; });
+    asks.forEach(function (it, i) { list.appendChild(askRow(it, i, { place: d.place })); });
+    var w = [];
+    if (m.members != null) w.push(plural(m.members, 'member'));
+    if (m.members != null && m.online != null) w.push(m.online >= m.members ? 'all online' : fmt(m.online) + ' online');
+    if (asks.length === 1) w.push(asks[0].who + ' waiting'); else if (asks.length) w.push(asks.length + ' waiting');
+    if (w.length) p.appendChild(el('p', 'xs hint', w.join(SEP)));
+    return p;
+  }
+  function powerCard(m) {
+    if (!m.entry) return null;
+    var p = card('Power', { key: 'power' });
+    var b = p.appendChild(el('div', 'pnl-b'));
+    var r = b.appendChild(el('div', 'row'));
+    var who = r.appendChild(el('span', 'who'));
+    who.appendChild(ref([(Y.names[m.entry] || 'Entry substation') + SEP, idSpan(m.entry)], 'substation', m.entry, 't'));
+    var w = m.power || {};
+    var bits = ['entry'];
+    if (num(w.connections) != null) bits.push(plural(num(w.connections), 'connection'));
+    var sp = put(who.appendChild(el('span', 's2')), bits.join(SEP));
+    if (num(w.share_now_mw) != null) put(sp, [SEP + 'share ', kwVal(w.share_now_mw)]);
+    return p;
+  }
+
+  // ── Mint ▸ (C2, G1:4) ───────────────────────────────────────────────────
+  function stepper(box, label, s2, get, setv, t, id) {
+    var f = box.appendChild(el('div', 'fld'));
+    var lab = f.appendChild(el('label', null, label));
+    var box2 = f.appendChild(el('span', 'inp stp'));
+    var inp = box2.appendChild(el('input', 'num'));
+    inp.type = 'text';
+    inp.setAttribute('inputmode', 'decimal');
+    inp.id = 'gld-' + id + '-' + (++Y.uid);
+    lab.setAttribute('for', inp.id);
+    inp.setAttribute('data-gld', id);
+    inp.value = fmt(get());
+    var minus = box2.appendChild(btn('lb', '−'));
+    minus.setAttribute('aria-label', label + ', less');
+    var plus = box2.appendChild(btn('lb', '+'));
+    plus.setAttribute('aria-label', label + ', more');
+    var hint = f.appendChild(el('div', 'xs hint s2'));
+    hint.id = inp.id + '-d';
+    inp.setAttribute('aria-describedby', hint.id);
+    function paint() { hint.textContent = ''; put(hint, s2()); }
+    function to(v) { setv(Math.max(0, Math.round(v * 100) / 100)); inp.value = fmt(get()); paint(); t.update(); }
+    inp.addEventListener('input', function () { var v = Number(String(inp.value).replace(/,/g, '')); if (isFinite(v)) { setv(Math.max(0, v)); paint(); t.update(); } });
+    minus.addEventListener('click', function () { to(get() - 1); });
+    plus.addEventListener('click', function () { to(get() + 1); });
+    paint();
+    return { input: inp, paint: paint, set: function (v) { setv(v); inp.value = fmt(get()); paint(); } };
+  }
+  /* V1's plan voice: the verb in the button's caps, the rest in the body face
+   * (`.ob`), so an α is never set in caps (`Mint` · `20 Ashfall tokens` · `20 α
+   * from the treasury`). */
+  function planOf(label) {
+    if (!label) return null;
+    var ph = str(label).split(' · ');
+    var m = /^(\S+)\s+(.*)$/.exec(ph[0]);
+    var out = m ? [[m[1]], [el('span', 'ob', m[2])]] : [[ph[0]]];
+    ph.slice(1).forEach(function (x) { out.push([el('span', 'ob', x)]); });
+    return out;
+  }
+  function chainPv(act, a, extra) {
+    return read0('mcp_ticket_preview', { act: act, args: a }).then(function (p) {
+      p = p || {};
+      var pv = { effect: p.effect || [], signs: p.signs, signs_words: p.signs_words, built_at_block: p.built_at_block, refusal: p.refusal,
+        plan: planOf(p.plan && p.plan.label) || [act === 'mint' ? 'Mint' : 'Fund'] };
+      ['signs_as', 'signs_as_list', 'none_held', 'plain'].forEach(function (k) { if (p[k] != null) pv[k] = p[k]; });
+      if (extra) extra(p, pv);
+      return pv;
+    });
+  }
+  function mint(gid, o) {
+    var T = Tk();
+    var m = Y.by[gid];
+    if (!T || !T.chain || !m) return Promise.resolve(null);
+    o = o || {};
+    var per = m.per_token != null && m.per_token > 0 ? m.per_token : 1;
+    // Opens on the treasury's own price: Tokens out follows Alpha in at it.
+    var S = { alpha: m.alpha != null ? Math.min(20, Math.floor(m.alpha / 2)) : 0, tokens: null, tied: true };
+    S.tokens = Math.round(S.alpha / per * 100) / 100;
+    var C = window.Command;
+    if (C && C.openDossier) C.openDossier('guild', gid);
+    var tokF = null;
+    return T.chain(o.host, {
+      act: 'mint', key: 'cmd-enter',
+      title: ['Mint' + SEP + m.name + SEP, idSpan(gid)],
+      slot: o.slot, onOpen: o.onOpen, onClose: o.onClose,
+      fields: function (box, t) {
+        stepper(box, 'Alpha in', function () { return m.alpha != null ? ['of ' + alphaWords(m.alpha) + ' in the ' + m.name + ' treasury'] : []; },
+          function () { return S.alpha; }, function (v) { S.alpha = v; if (S.tied && tokF) tokF.set(Math.round(v / per * 100) / 100); }, t, 'alpha');
+        tokF = stepper(box, 'Tokens out', function () { return ['at ' + Number(per).toFixed(2) + ' α per token' + SEP + 'to the treasury']; },
+          function () { return S.tokens; }, function (v) { S.tokens = v; }, t, 'tokens');
+        tokF.input.addEventListener('input', function () { S.tied = false; });
+      },
+      args: function () { return { guild: gid, alpha: S.alpha, tokens: S.tokens }; },
+      preview: function (a) { return chainPv('mint', a); },
+      result: function (res) { return { words: [str((res && res.result && res.result.words) || 'Minted')] }; },
+      onResult: function () { if (o.onClose) o.onClose('result'); reloadYours(); },
+    });
+  }
+
+  // ── Fund ▸ (C3, G1:5): which purse pays ─────────────────────────────────
+  function purseWords(op) {
+    var sa = op.signs_as || null;
+    var bal = op.balance_ualpha != null ? alphaWords(alphaOf(op.balance_ualpha)) : null;
+    var head, tail = [];
+    if (op.kind === 'vault') {
+      head = 'Your vault' + SEP + str(op.name) + SEP + str(op.id);
+      if (bal) tail.push(bal);
+      tail.push('you sign');
+    } else {
+      head = str(op.name) + ' treasury';
+      if (bal) tail.push(bal);
+      if (sa && sa.kind === 'founder') tail.push('your founder ' + str(sa.label) + ' signs');
+      else if (sa) { tail.push('you sign'); if (sa.right) tail.push(str(sa.right) + ' right'); }
+    }
+    if (op.none_held) tail.push(str(op.none_held.words || 'nobody you hold signs'));
+    return { head: head, tail: tail.join(SEP), warn: op.foreign ? (op.owner_name ? str(op.owner_name) + '\'s guild' : 'another guild') + ' → a guild you own' : null };
+  }
+  function fund(gid, o) {
+    var T = Tk();
+    var m = Y.by[gid];
+    if (!T || !T.chain || !m) return Promise.resolve(null);
+    o = o || {};
+    var S = { from: null, alpha: 0, options: [], can: null };
+    var C = window.Command;
+    if (C && C.openDossier) C.openDossier('guild', gid);
+    var radios = null, foot = null, amt = null;
+    function paintFrom(t) {
+      if (!radios) return;
+      radios.textContent = '';
+      S.options.forEach(function (op, i) {
+        var on = op.id === S.from;
+        var w = purseWords(op);
+        var b = radios.appendChild(btn('row wrap' + (on ? ' sel' : '') + (op.can_pay ? '' : ' na')));
+        b.setAttribute('role', 'radio');
+        b.setAttribute('aria-checked', on ? 'true' : 'false');
+        b.setAttribute('data-from', str(op.id));
+        b.tabIndex = on ? 0 : -1;
+        if (!op.can_pay) b.setAttribute('aria-disabled', 'true');
+        var who = b.appendChild(el('span', 'who'));
+        who.appendChild(el('span', 't', w.head));
+        who.appendChild(el('span', 's2', w.tail));
+        if (w.warn) who.appendChild(el('span', 's2 warn', w.warn));
+        b.addEventListener('click', function () { if (op.can_pay) choose(op.id, true, t); });
+      });
+      if (foot) foot.textContent = S.can != null ? S.can + ' can pay' : '';
+    }
+    function choose(id, focus, t) {
+      S.from = id;
+      paintFrom(t);
+      if (focus) { var r = radios.querySelector('[aria-checked="true"]'); if (r) r.focus(); }
+      if (amt) amt.paint();
+      t.update();
+    }
+    function balOf(id) { var op = S.options.filter(function (x) { return x.id === id; })[0]; return op && op.balance_ualpha != null ? alphaOf(op.balance_ualpha) : null; }
+    return T.chain(o.host, {
+      act: 'fund', key: 'cmd-enter',
+      title: ['Fund' + SEP + m.name + SEP, idSpan(gid)],
+      slot: o.slot, onOpen: o.onOpen, onClose: o.onClose,
+      focus: '.fld [role="radio"][aria-checked="true"], .fld input',
+      fields: function (box, t) {
+        var f = box.appendChild(el('div', 'fld'));
+        var lab = f.appendChild(el('label', null, 'From'));
+        lab.id = 'gld-from-' + (++Y.uid);
+        radios = f.appendChild(el('div', 'col gld-from'));
+        radios.setAttribute('role', 'radiogroup');
+        radios.setAttribute('aria-labelledby', lab.id);
+        foot = f.appendChild(el('span', 'xs hint'));
+        foot.id = lab.id + '-n';
+        radios.setAttribute('aria-describedby', foot.id);
+        radios.addEventListener('keydown', function (e) {
+          var keys = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 };
+          if (!keys[e.key]) return;
+          e.preventDefault(); e.stopPropagation();
+          var ok = S.options.filter(function (x) { return x.can_pay; });
+          var i = ok.map(function (x) { return x.id; }).indexOf(S.from);
+          var nx = ok[(i + keys[e.key] + ok.length) % ok.length];
+          if (nx) choose(nx.id, true, t);
+        });
+        amt = stepper(box, 'Amount', function () { var b = balOf(S.from); return b != null ? ['of ' + alphaWords(b)] : []; },
+          function () { return S.alpha; }, function (v) { S.alpha = v; }, t, 'amount');
+      },
+      args: function () { var a = { guild: gid, alpha: S.alpha }; if (S.from) a.from = S.from; return a; },
+      preview: function (a) {
+        return chainPv('fund', a, function (p, pv) {
+          if (Array.isArray(p.options)) S.options = p.options;
+          if (p.can_pay != null) S.can = num(p.can_pay);
+          if (!S.from) S.from = str(p.from || (S.options[0] && S.options[0].id) || '');
+          // Nothing typed yet: no refusal, a plain plan.
+          if (p.refusal && p.refusal.code === 'zero') { delete pv.refusal; pv.plain = true; }
+          paintFrom(T.current);
+          if (amt) amt.paint();
+        });
+      },
+      result: function (res) { return { words: [str((res && res.result && res.result.words) || 'Funded')] }; },
+      onResult: function () { if (o.onClose) o.onClose('result'); reloadYours(); },
+    });
+  }
+  /* Send ▸ (C1): the one Send Ticket (send.js), From the guild's treasury.
+   * Until send.js lists guild treasuries in From (track 5I), the door still
+   * opens Send, whose From names the purse it signs from. */
+  function send(gid, o) {
+    var Sd = window.Send;
+    var m = Y.by[gid];
+    if (!Sd || !Sd.open) return Promise.resolve(null);
+    o = o || {};
+    var C = window.Command;
+    if (C && C.openDossier) C.openDossier('guild', gid);
+    return Sd.open(o.host, { from: { kind: 'guild', guild: gid, name: m ? m.name : gid }, to: [], slot: o.slot, onOpen: o.onOpen, onClose: o.onClose });
+  }
+  var reloaders = [];
+  function reloadYours() { return yours().then(function (ms) { reloaders.forEach(function (f) { try { f(ms); } catch (e) { /* a gone host */ } }); return ms; }); }
+
   var N0 = window.StructsNeeds;
   if (N0 && N0.on) { try { N0.on(function () { if (G.host && !G.approving) draw(); }); } catch (e) { /* no source */ } }
 
@@ -836,5 +1409,19 @@
     approve: approve,
     where: function (reqs, sub) { return where(reqs, sub); },
     state: G,
+    // r24 5G (G1): every guild you hold, one inbox, the owned guild's page and its Tickets.
+    RIGHTS: RIGHTS,
+    yours: yours,
+    reload: reloadYours,
+    onReload: function (fn) { reloaders.push(fn); return function () { reloaders = reloaders.filter(function (f) { return f !== fn; }); }; },
+    model: function (gid) { return Y.by[gid] || null; },
+    models: function () { return Y.models ? Y.models.slice() : null; },
+    inbox: inbox,
+    askRow: askRow,
+    askWords: askWords,
+    page: page,
+    mint: mint,
+    fund: fund,
+    send: send,
   };
 })();

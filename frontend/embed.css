@@ -8,7 +8,7 @@
  *
  * Here the page keeps its CONTENT (its nav bar is the card's header, its body
  * screen is the card's surface) and gives up its FRAME. One file rather than
- * three copies: chat.html, transfer.html and raidview.html all link it, and
+ * three copies: chat.html and raidview.html both link it, and
  * `frontend/css/` is regenerated on release so it cannot live there.
  *
  * Set `?embed=1`; each page stamps `data-embed` on its root from that.

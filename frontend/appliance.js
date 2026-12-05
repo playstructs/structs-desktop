@@ -83,7 +83,13 @@
     if (cls) n.className = cls;
     if (text != null) n.textContent = String(text);
     return n;
+  }  /* r24 K3: a keycap in words (Ticket.keycaps: `Shift Cmd H`, never glyphs). */
+  function keycap(key, signs) {
+    var T = window.Ticket;
+    if (T && typeof T.keycaps === 'function') return T.keycaps(key, { d: doc, signs: !!signs });
+    return el('kbd', 'kbd v-key', key);
   }
+
   function btn(cls, text) { var b = el('button', cls, text); b.type = 'button'; return b; }
   function val(v) {
     var s = el('span', 'val' + (v.warn ? ' warn' : ''));
@@ -270,7 +276,7 @@
         P.parts.forEach(function (ph) { pl = parts(sg.appendChild(el('span', 'pl')), ph); });
         pb.setAttribute('aria-label', P.parts.map(function (ph) { return words(parts(el('span'), ph)); }).join(', '));
       } else pl = parts(pb.appendChild(el('span', 'pl')), P.parts);
-      if (filled) { pl.appendChild(doc.createTextNode(' ')); pl.appendChild(el('span', 'kbd', P.key === 'cmd-enter' ? '⌘↵' : '↵')); }
+      if (filled) { pl.appendChild(doc.createTextNode(' ')); pl.appendChild(keycap(P.key === 'cmd-enter' ? 'cmd-enter' : 'enter', true)); }
       if (P.key === 'open') { pl.appendChild(doc.createTextNode(' ')); pl.appendChild(el('span', 'opn', '▸')); }
       if (P.name) pb.setAttribute('aria-label', P.name);
       pb.addEventListener('click', function () { if (P.press) P.press('click'); });

@@ -38,7 +38,7 @@ later moves the player to a fresh planet (see step 7).
 
 Call `structs_dashboard` and walk the player through what they own. Explain:
 
-- **Ore**: mined from the planet. Stored ore can be stolen in a raid. It is not
+- **Ore**: mined from the planet. Stored ore can be seized in a raid. It is not
   a bank asset and can never be sent to anyone.
 - **Alpha**: refined from ore (one ore refines into 1 g of Alpha =
   1,000,000 ualpha). Alpha is safe from raids and powers everything.
@@ -89,6 +89,9 @@ Explain in one paragraph:
 - Defence assignments (`defend`) put fleet structs in front of the Command Ship
   and other structs. Since v0.21 only fleet structs can defend; planetary
   structs never do.
+- **Protect my own planet and fleet** is on by default: when the home planet
+  is raided, the defence loops guard the Command Ship and bring the fleet
+  home. The player can turn it off in System › Settings.
 
 Check `structs_policy {command:"list"}` and confirm `power_alert` and
 `combat_alert` are on. If not, set them:
@@ -103,8 +106,12 @@ come along, and the structs must be rebuilt on the new planet.
 
 ## 8. What's next
 
-- Show `structs_system {command:"status"}`: the health view the player or the
-  agent can check any time.
+- Show where things live in the Command window: **Now** (what needs the
+  player, and the day so far), **Industry** (the economy), **Military** (the
+  fleet and raids), **Guilds & Galaxy** (the guild and everyone else) and
+  **System** (Health, Signing, Settings). `structs_board` reads the status
+  verdict and Needs you; `structs_system {command:"status"}` is the full
+  health view.
 - Suggest ONE doctrine preset as training wheels:
   `structs_doctrine {command:"set", preset:"economy"}` (mine, refine, infuse
   flywheel; combat notify-only). The others are `turtle` (maximum defence),

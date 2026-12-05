@@ -1870,6 +1870,8 @@
       }
       var ret = retiredOf(line);
       if (ret && ret.r.section) return { kind: 'place', section: ret.r.section, line: ret.r.line, to: ret.r.to };
+      var rw = roomWordOf(line);
+      if (rw) return { kind: 'place', section: rw.r.room, room: rw.r.room, line: null, to: rw.r.to };
     }
     /* Subject first: `2-29604 LOG`, `1-61 WALLET`. Rewritten into the
      * word-first form rather than handled twice, so one dispatch decides what
@@ -2474,11 +2476,27 @@
     CREW: { to: 'Cluster', section: 'cluster', line: 'CLUSTER' },
     WATCH: { to: 'Map', section: null, line: 'MAP' },
     AGENT: { to: 'Orders / Activity', section: 'orders', line: null },
+    // r24 S1: the rooms renamed two places (CANON, MODEL "Ledger is gone").
+    SITREP: { to: 'Now', section: 'sitrep', line: null },
+    LEDGER: { to: 'History', section: 'ledger', line: null },
   };
   Terminal.RETIRED = RETIRED;
   function retiredOf(line) {
     var t = String(line || '').trim().toUpperCase().replace(/\s+/g, ' ');
     return RETIRED[t] ? { word: t, r: RETIRED[t] } : null;
+  }
+  /* r24 S1 · Command's rooms, typed by name: a place in Command only (the
+   * room opens the part it was last on). Not commands anywhere else. */
+  var ROOM_WORDS = {
+    NOW: { to: 'Now', room: 'now' }, INDUSTRY: { to: 'Industry', room: 'industry' }, MILITARY: { to: 'Military', room: 'military' },
+    'GUILDS & GALAXY': { to: 'Guilds & Galaxy', room: 'galaxy' }, 'GUILDS AND GALAXY': { to: 'Guilds & Galaxy', room: 'galaxy', typedOnly: true },
+    GUILDS: { to: 'Guilds & Galaxy', room: 'galaxy', typedOnly: true }, GALAXY: { to: 'Guilds & Galaxy', room: 'galaxy', typedOnly: true },
+    SYSTEM: { to: 'System', room: 'system' },
+  };
+  Terminal.ROOM_WORDS = ROOM_WORDS;
+  function roomWordOf(line) {
+    var t = String(line || '').trim().toUpperCase().replace(/\s+/g, ' ');
+    return ROOM_WORDS[t] ? { word: t, r: ROOM_WORDS[t] } : null;
   }
 
   /* Who hosts this palette. Command in this window, or Command as the parent
@@ -2753,7 +2771,7 @@
       return rows;
     }
     if (/\s/.test(q)) return [];
-    if (WORDS[q.toUpperCase()] || COMMS_WORDS[q.toUpperCase()] || retiredOf(q)) return [];
+    if (WORDS[q.toUpperCase()] || COMMS_WORDS[q.toUpperCase()] || retiredOf(q) || (commandHost() && roomWordOf(q))) return [];
     if (ID_RE.test(q) || /^bh-[\w-]+$/i.test(q)) push({ kind: subjectKindOf(q), id: q });
     (data.hits || []).forEach(function (h) {
       var name = h && (h.username || h.name);
@@ -2776,6 +2794,12 @@
     var target = host ? (hit.r.section ? hit.word : hit.r.line) : hit.r.line;
     if (!target) return [];
     return [{ line: target, words: hit.word, alias: hit.r.to, what: '', run: true, group: 'Places' }];
+  };
+  /* r24 S1: a room's name, typed whole in Command, is its place. */
+  Terminal.roomRows = function (line) {
+    var hit = roomWordOf(line);
+    if (!hit || !commandHost()) return [];
+    return [{ line: hit.word, words: hit.word, alias: hit.r.to, what: '', run: true, group: 'Places' }];
   };
 
   /* ── The empty palette: what is waiting, then where you were ─────────────
@@ -2901,7 +2925,7 @@
       var rows = N.rows(), count = N.count();
       if (!count || !rows.length) return [];
       var out = rows.slice(0, NEEDS_IN_PALETTE).map(function (row) { return p2sNeedRow(row, count, false); });
-      if (rows.length > NEEDS_IN_PALETTE) out.push(Object.assign(p2sDoorRow('All ' + count + ' in Sitrep', { section: 'sitrep', line: 'NEXT' }), { count: count }));
+      if (rows.length > NEEDS_IN_PALETTE) out.push(Object.assign(p2sDoorRow('All ' + count + ' in Now', { section: 'sitrep', line: 'NEXT' }), { count: count }));
       return out;
     },
     /* At Needs you 0: the same plain Next group Sitrep draws (never filled,
@@ -2910,13 +2934,19 @@
       var N = window.StructsNeeds;
       var next = N && window.FeedLine && N.count() === 0 ? N.next() : [];
       if (next.length) return next.slice(0, 2).map(function (row) { return p2sNeedRow(row, 0, true); });
-      return [{ place: { section: 'sitrep', line: 'NEXT' }, line: 'NEXT', words: 'Sitrep', what: '', run: true }];
+      return [{ place: { section: 'sitrep', line: 'NEXT' }, line: 'NEXT', words: 'Now', what: '', run: true }];
     },
     since: function () {
       var F = window.StructsFeed;
       if (!F || !window.FeedLine) return [];
       var lines = F.since();
       if (!lines.length) return [];
+      // r24 S4 (5N): ⌘K reads Since you left in Now's order, what mattered first
+      // (a raid on us, a loss, a landing), then the rest; each line keeps its own door.
+      if (F.lead) {
+        var sp = F.lead(lines);
+        lines = sp.lead.map(function (c) { return lines.filter(function (l) { return l === c || (c.id != null && l.id === c.id); })[0] || c; }).concat(sp.rest);
+      }
       F.noteRead();
       var out = [];
       lines.slice(0, SINCE_IN_PALETTE).forEach(function (line) {
@@ -3027,7 +3057,7 @@
         var who = r.appendChild(H.el('span', 'who'));
         var t = who.appendChild(H.el('span', 't', 'Stand down'));
         t.appendChild(document.createTextNode(' '));
-        t.appendChild(H.el('span', 'kbd', '↵'));
+        t.appendChild(window.Ticket && window.Ticket.keycaps ? window.Ticket.keycaps('enter') : H.el('kbd', 'kbd v-key', 'Enter'));   // r24 K3
         who.appendChild(H.el('span', 's2', STAND_DOWN_S2));
         return r;
       },
@@ -3064,8 +3094,11 @@
   /* A retired word's place: a Command section, or what it ran before. */
   function goPlace(place) {
     var host = commandHost();
-    if (host && place.section) {
-      try { host.C.go(place.section); } catch (e) { return false; }
+    if (host && (place.section || place.room)) {
+      try {
+        if (place.room && typeof host.C.goRoom === 'function') host.C.goRoom(place.room);
+        else host.C.go(place.section);
+      } catch (e) { return false; }
       tellHost('ran');
       return true;
     }
@@ -3481,7 +3514,7 @@
       var q = Terminal.searchSubject(line);
       var hits = q == null ? null : searchCache[q];
       var subs = Terminal.subjectRows(line, { hits: hits || [], places: places });
-      var words = Terminal.retiredRows(line).concat(suggestFor(line));
+      var words = Terminal.retiredRows(line).concat(Terminal.roomRows(line), suggestFor(line));
       if (subs.length) {
         // The subject leads; the card words after it are the Terminal's.
         words.forEach(function (r) { if (!r.group) r.group = 'Cards'; });
@@ -4060,7 +4093,7 @@
           { label: 'planets', value: planets == null ? null : H.fmtInt(planets) },
           { label: 'raids', value: raids == null ? null : H.fmtInt(raids) },
           { label: 'mined', value: mined == null ? null : H.fmtOre(mined) },
-          { label: 'stolen', value: seized == null ? null : H.fmtOre(seized) },
+          { label: 'seized', value: seized == null ? null : H.fmtOre(seized) },
           atk == null ? null : { label: 'attacks 30d', value: H.fmtInt(atk), title: 'attacks made in the last 30 days' },
           hit == null ? null : { label: 'attacked 30d', value: H.fmtInt(hit), title: 'attacks taken in the last 30 days' },
         ] : [];
@@ -5272,7 +5305,7 @@
           strip.appendChild(H.statTile(['Planet', 'home'], String(st.planet_id || '—')));
           strip.appendChild(H.statTile(['Fleet', 'id'], String(st.fleet_id || '—')));
           host.appendChild(strip);
-          [['ore', 'Ore'], ['planets', 'Planets completed'], ['raids', 'Raids launched'], ['activity', 'Activity · 30 days'], ['ledger', 'Ledger']].forEach(function (sec) {
+          [['ore', 'Ore'], ['planets', 'Planets completed'], ['raids', 'Raids launched'], ['activity', 'Activity · 30 days'], ['ledger', 'History']].forEach(function (sec) {
             var box = sheetSection(sec[1], t[sec[0]]);
             if (box) host.appendChild(box);
           });
@@ -5439,6 +5472,10 @@
     // fetch bytes of a file ALREADY in it, report cues. Never pick or set a
     // file — those stay with the Terminal's own designer card.
     sound_config_get: 1, sound_bytes: 1, sound_trace: 1,
+    // r24 6C: the planet room as the raid's crowd (a read), and its beats
+    // opt-in, which joins that room like matrix_object_room_create. Nothing
+    // that moves value.
+    mcp_raid_room: 1, mcp_raid_room_beats_set: 1,
   };
   Terminal.frameMayInvoke = function (cmd) {
     var name = String(cmd || '');

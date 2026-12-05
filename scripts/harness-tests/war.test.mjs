@@ -52,7 +52,7 @@ function memStorage(w, shared) {
   return mem;
 }
 const errors = [];
-function load(query, hash = '#/war') {
+function load(query, hash = '#/war/targets') {
   return JSDOM.fromFile(harness, {
     url: pathToFileURL(harness).href + query + hash, runScripts: 'dangerously', resources: 'usable', pretendToBeVisual: true,
     beforeParse(w) {
@@ -73,22 +73,24 @@ const host = (d) => d.getElementById('cmd-native-war');
 const tabWords = (d) => [...d.querySelectorAll('#cmd-tabs [role=tab]')].map(words).join('|');
 
 // ══════════════════════════════════════════════════════════════════════════
-// B6:1 — Targets, ranked by Net for the raiders' reach
+// B6:1 / M1:3 — Targets, ranked by expected ore for the raiders' reach (r24 5M:
+// ore as ore, never priced in α; War is the Military room's)
 // ══════════════════════════════════════════════════════════════════════════
 console.log('— Targets (B6:1)');
 let dom = await load('?fixture=war');
 let w = dom.window, d = w.document;
 await until(() => host(d) && host(d).querySelector('tbody tr'), 25000);
 const W = w.War.state;
-check('War is a native section: B6\'s five tabs', tabWords(d) === 'Targets|Raids|Posture|Lists|Incidents', tabWords(d));
+check('War draws in the Military room (r24 5M): M1\'s seven tabs', /^Readiness( \d+)?\|Record\|Targets\|Raids( \d+)?\|Force\|Rivals & allies\|Doctrine$/.test(tabWords(d)), tabWords(d));
 const seg = host(d).querySelector('[role=radiogroup][aria-label=Show]');
 check('Show radiogroup: Raidable 23 · Window open 2 · Rivals 3 (counts from the app)', seg && [...seg.children].map(words).join('|') === 'Raidable 23|Window open 2|Rivals 3', seg && [...seg.children].map(words).join('|'));
 check('…Raidable checked', seg && seg.querySelector('[aria-checked=true]').getAttribute('data-show') === 'all');
 const table = host(d).querySelector('table.war-targets');
 check('the table is a grid named Targets', table && table.getAttribute('role') === 'grid' && table.getAttribute('aria-label') === 'Targets');
 const heads = [...table.querySelectorAll('thead th')].map(words);
-check('8 headers: Target Window Ore Shield Def. Net Loss Picked', heads.join('|') === 'Target|Window|Ore|Shield|Def.|Net|Loss|Picked', heads.join('|'));
-check('…Def. is named Defenders; Net is sorted descending', table.querySelectorAll('thead th')[4].getAttribute('aria-label') === 'Defenders' && table.querySelectorAll('thead th')[5].getAttribute('aria-sort') === 'descending');
+check('8 headers (M1:3): Target Window Ore Expected ore · 20 runs Hull lost in Shield Contest points', heads.join('|') === 'Target|Window|Ore|Expected ore|20 runs|Hull lost in|Shield|Contest points', heads.join('|'));
+check('…Expected ore is sorted descending; Contest points is a contest part', table.querySelectorAll('thead th')[3].getAttribute('aria-sort') === 'descending' && table.querySelectorAll('thead th')[7].getAttribute('data-ctx') === 'contest');
+check('…the app is asked for the board by expected ore', calls(w, 'mcp_war_targets').filter((c) => c.args && c.args.page_size !== 1).every((c) => c.args.sort === 'expected'));
 // The two passes: the board, then the board priced with SimRaid's runs.
 const tc = calls(w, 'mcp_war_targets').filter((c) => c.args && c.args.page_size !== 1);
 const priced = tc.filter((c) => c.args.sims);
@@ -98,25 +100,26 @@ check('…each run seeded by the row\'s own sim_seed (2-8812@2590718)', sim88 &&
 check('…every visible row was priced', priced.length && Object.keys(priced[priced.length - 1].args.sims).length >= 20, priced.length && Object.keys(priced[priced.length - 1].args.sims).length);
 check('…SimRaid got the board prices as they are (mcp_board_prices rows)', calls(w, 'mcp_board_prices').length >= 1);
 const rows = [...table.querySelectorAll('tbody tr')];
-const nets = rows.map((r) => r.querySelector('td.yl .val')).map((v) => v ? Number(words(v).replace(/[~α ,]/g, '').replace('−', '-')) : null);
-check('rows sort by Net, high to low', nets.every((n, i) => i === 0 || n == null || nets[i - 1] == null || nets[i - 1] >= n), nets.join(','));
+const nets = rows.map((r) => words(r.children[3])).map((v) => v ? Number(v.replace(/[~ ,]/g, '').replace('−', '-')) : null);
+check('rows sort by expected ore, high to low', nets.every((n, i) => i === 0 || n == null || nets[i - 1] == null || nets[i - 1] >= n), nets.join(','));
+check('no α anywhere in Targets (ore is ore)', !/α/.test(words(table)));
 const hal = table.querySelector('tr[data-planet="2-8812"]');
 const halCells = hal ? [...hal.children].map(words) : [];
 check('Halcyon leads: name · id, planet · guild · ambit, Priority', /^Halcyon · 1-3318 2-8812 · 0-9 · space Priority$/.test(halCells[0]), halCells[0]);
 check('…Window by kind: `open ·` then `Command Ship offline since 06:12`', halCells[1] === 'open · Command Ship offline since 06:12', halCells[1]);
-check('…Ore 3,900 · Shield 37 · Def. 0', halCells[2] === '3,900' && halCells[3] === '37' && halCells[4] === '0', halCells.slice(2, 5).join('|'));
-check('…Net `~n α` with Expected ore under it, both from the runs', /^~[\d,]+ α ~[\d,]+ ore$/.test(halCells[5]), halCells[5]);
-check('…Picked ✓', halCells[7] === '✓', halCells[7]);
+check('…Ore 3,900 · Shield `37 · 0 defenders`', halCells[2] === '3,900' && halCells[6] === '37 · 0 defenders', halCells[2] + '|' + halCells[6]);
+check('…Expected ore `~n` from the runs, the 20 runs drawn as a strip named by its counts', /^~[\d,]+$/.test(halCells[3]) && /^Halcyon: \d+ of 20 runs land/.test(hal.children[4].querySelector('svg').getAttribute('aria-label')), halCells[3] + ' | ' + (hal.children[4].querySelector('svg') && hal.children[4].querySelector('svg').getAttribute('aria-label')));
+check('…its contest: `+300 · sector 44`', halCells[7] === '+300 · sector 44', halCells[7]);
 const kes = table.querySelector('tr[data-planet="2-5307"]');
 const kesCells = kes ? [...kes.children].map(words) : [];
-check('Kestrin: Rival pill (them), `open · fleet away · one move shuts it`', /Rival$/.test(kesCells[0]) && kes.querySelector('.pill.them.std') && kesCells[1] === 'open · fleet away · one move shuts it', kesCells[0] + ' | ' + kesCells[1]);
-check('…Picked gives the gate that drops it: `ore 310 · min 1,000`', kesCells[7] === 'ore 310 · min 1,000', kesCells[7]);
-const lossCells = rows.map((r) => words(r.children[6]));
-check('Loss is priced from the same runs (`n Type · k of 20 · −α`) or `none`', lossCells.every((c) => c === 'none' || /^(\d+ [A-Za-z ]+ · \d+ of 20 · −[\d,]+ α)( · \d+ [A-Za-z ]+ · \d+ of 20 · −[\d,]+ α)*$/.test(c)), lossCells.filter((c) => c !== 'none').slice(0, 2).join(' / '));
+check('Kestrin: Rival pill (them), `open · fleet away · one move shuts it`', /Rival · not picked/.test(kesCells[0]) && kes.querySelector('.pill.them.std') && kesCells[1] === 'open · fleet away · one move shuts it', kesCells[0] + ' | ' + kesCells[1]);
+check('…the gate that drops it under its name: `not picked · ore 310 · min 1,000`', /not picked · ore 310 · min 1,000$/.test(kesCells[0]), kesCells[0]);
+const lossCells = rows.map((r) => words(r.children[5]));
+check('Hull lost in: `k of 20` from the same runs, or `none`', lossCells.every((c) => c === 'none' || c === '' || /^\d+ of 20$/.test(c)), lossCells.slice(0, 4).join(' / '));
 const strip = host(d).querySelector('.pnl .strip');
 check('footer: `1–n of 23 · order picks 19 · 1 protected · not listed` + Lists ›', /^1–\d+ of 23 · order picks 19 · 1 protected · not listed/.test(words(strip)) && /Lists ›$/.test(words(strip)), words(strip));
 check('a Protected player is never named in Targets', !/1-248|Phoniffer/.test(words(host(d))));
-check('row says its line (name, planet, window, Net, Picked)', /^1, Halcyon, planet 2-8812, window open, Command Ship offline, Priority, ore 3,900, shield 37, 0 defenders\. Net about [\d,]+ alpha, about [\d,]+ ore expected\. Picked\.$/.test(hal.getAttribute('aria-label')), hal.getAttribute('aria-label'));
+check('row says its line (name, planet, window, expected ore, runs, Picked)', /^1, Halcyon, planet 2-8812, window open, Command Ship offline, Priority, ore 3,900, shield 37, 0 defenders\. About [\d,]+ ore expected\. Halcyon: \d+ of 20 runs land(, \d+ shut with a hull lost)?\. Picked\.$/.test(hal.getAttribute('aria-label')), hal.getAttribute('aria-label'));
 check('one tab stop in the grid', [...table.querySelectorAll('tbody tr')].filter((r) => r.tabIndex === 0).length === 1);
 // Focus follows: ↓ moves and the pane opens that player's Dossier.
 const first = table.querySelector('tbody tr[tabindex="0"]');
@@ -134,7 +137,7 @@ await until(() => host(d).querySelector('[data-show=all][aria-checked=true]') &&
 const reach = host(d).querySelector('[data-reach]');
 reach.click();
 const rm = reach.parentNode.querySelector('[role=menu]');
-check('Reach of ⌘1 Raiders ▾ (it opens on ⌘1): All raiders + ⌘1 Raiders (4 replicants)', /^Reach of ⌘1 Raiders ▾$/.test(words(reach)) && rm && [...rm.querySelectorAll('[role=menuitemradio]')].map(words).join('|') === 'All raiders|⌘1 Raiders 4 replicants', rm && [...rm.querySelectorAll('[role=menuitemradio]')].map(words).join('|'));
+check('Reach of Cmd 1 Raiders ▾ (it opens on ⌘1; r24 K3: the keycap in words): All raiders + ⌘1 Raiders (4 replicants)', /^Reach of Cmd 1 Raiders ▾$/.test(words(reach)) && rm && [...rm.querySelectorAll('[role=menuitemradio]')].map(words).join('|') === 'All raiders|⌘1 Raiders 4 replicants', rm && [...rm.querySelectorAll('[role=menuitemradio]')].map(words).join('|'));
 keyOn(w, rm, 'Escape');
 check('…Esc closes it back to the pick', !reach.parentNode.querySelector('[role=menu]') && reach.getAttribute('aria-expanded') === 'false');
 
@@ -211,7 +214,7 @@ check('the preview carries the SimRaid run as `sim` (no Prize row, no odds gap)'
 check('…the same seed and lead as Targets: the Ticket\'s n is Targets\' n', pv1 && pv1.args.args.sim.seed === '2-8812@2590718' && pv1.args.args.sim.lands_first === tgtSim.sim.lands_first && e1.some((e) => e === 'Odds: lands first in ' + tgtSim.sim.lands_first + ' of 20'), pv1 && pv1.args.args.sim.lands_first + ' vs ' + tgtSim.sim.lands_first);
 check('Signs: `move 1 · raid proof 1 · 2 signatures`', e1.indexOf('Signs: move 1 · raid proof 1 · 2 signatures') >= 0);
 const p1 = T1.querySelector('[data-plan]');
-check('filled plan `Raid 2-8812 · Tollan-3 ⌘↵` (no Undo returns a raid)', p1.classList.contains('pri') && p1.getAttribute('data-key') === 'cmd-enter' && words(p1) === 'Raid 2-8812 · Tollan-3 ⌘↵', words(p1));
+check('filled plan `Raid 2-8812 · Tollan-3 ⌘↵` (no Undo returns a raid)', p1.classList.contains('pri') && p1.getAttribute('data-key') === 'cmd-enter' && words(p1) === 'Raid 2-8812 · Tollan-3 Cmd Enter', words(p1));
 check('Simulate 2-8812 › after Cancel', words(T1.querySelector('.btns').lastChild) === 'Simulate 2-8812 ›');
 check('no Next ▾ (the app keeps no follow-up raider: a named gap)', !T1.querySelector('[data-next]'));
 // The lead menu: a dark raider is listed, not pickable.
@@ -250,7 +253,7 @@ const lr = await until(() => host(d) && host(d).querySelector('.war-live [data-r
 check('Raids 1 · Live · 1', /Raids 1/.test(tabWords(d)) && words(host(d).querySelector('.pnl-h h2')) === 'Live · 1', tabWords(d));
 check('the row: `Raid · 2-8812 · Tollan-3` + Map › + ⋯', lr && /^Raid · 2-8812 · Tollan-3/.test(words(lr.querySelector('.who .t'))) && /Map ›/.test(words(lr.querySelector('.chips'))) && lr.querySelector('.door.more'));
 const s2 = words(lr.querySelector('.s2'));
-check('…its line is the readout\'s compact form: gate · lands first n of 20 · done ~381–383 · Net', /^window open · lands first \d+ of 20 · done ~381–383 · Net [~−][\d,]+ α$/.test(s2), s2);
+check('…its line is the readout\'s compact form: gate · lands first n of 20 · done ~381–383 · ~n ore expected (ore is ore)', /^window open · lands first \d+ of 20 · done ~381–383 · ~[\d,]+ ore expected$/.test(s2), s2);
 const race = host(d).querySelector('.race');
 check('readout: role=group named `Raid on 2-8812`', race.getAttribute('role') === 'group' && race.getAttribute('aria-label') === 'Raid on 2-8812');
 check('…it leads with the gate: `Raid 2-8812 · window open · Halcyon\'s Command Ship offline · HP 2 of 6`', words(race.firstChild) === 'Raid 2-8812 · window open · Halcyon\'s Command Ship offline · HP 2 of 6', words(race.firstChild));
@@ -278,10 +281,10 @@ await holdPress(w, lev);
 const cRes = await until(() => host(d).querySelector('.war-res p.res [role=status]'), 15000);
 const cs = calls(w, 'mcp_ticket_sign');
 check('press and hold signs raid_call_off {fleet: 9-4219}', cs.length === 1 && cs[0].args.act === 'raid_call_off' && cs[0].args.args.fleet === '9-4219', JSON.stringify(cs.map((c) => c.args)));
-check('result `✓ Called off Raid 2-8812 · fleet 9-4219 home · block 2,591,371`, nothing to undo', cRes && words(cRes) === '✓ Called off Raid 2-8812 · fleet 9-4219 home · block 2,591,371' && !cRes.parentNode.querySelector('button'), words(cRes));
+check('result `✓ Left Raid 2-8812 · fleet 9-4219 home · block 2,591,371` (the chain\'s word, never "called off"), nothing to undo', cRes && words(cRes) === '✓ Left Raid 2-8812 · fleet 9-4219 home · block 2,591,371' && !cRes.parentNode.querySelector('button'), words(cRes));
 await until(() => !/Raids \d/.test(tabWords(d)), 10000);
 check('…the raid leaves: Raids (no count)', /\|Raids\|/.test(tabWords(d)), tabWords(d));
-check('Last raid on us: `THEM … raided 2-4410 · attacker left · 0 ore taken` + Incidents ›', /raided 2-4410 · attacker left · 0 ore taken/.test(words(host(d))) && /Incidents ›/.test(words(host(d))));
+check('Last raid on us: `THEM … raided 2-4410 · attacker left · 0 ore taken` + Record › (Incidents is the Record now)', /raided 2-4410 · attacker left · 0 ore taken/.test(words(host(d))) && /Record ›/.test(words(host(d))));
 
 // The raid Dossier's ⋯ ▲ Call off (trusted: the Command window)
 dom.window.close();
@@ -293,14 +296,16 @@ const dz = await until(() => d.querySelector('#dossier-pane .menu .dz[data-verb=
 check('the raid Dossier (attacker): ⋯ ▲ Call off is live', dz && !dz.classList.contains('na') && dz.getAttribute('aria-disabled') !== 'true', dz && dz.outerHTML.slice(0, 120));
 await holdPress(w, dz);
 const dRes = await until(() => d.querySelector('#dossier-pane .tk-res p.res [role=status]'), 15000);
-check('…press and hold signs raid_call_off for 2-8812; the result sits under the vitals', calls(w, 'mcp_ticket_sign').some((c) => c.args.act === 'raid_call_off' && c.args.args.planet === '2-8812') && dRes && /^✓ Called off Raid 2-8812 · fleet 9-4219 home/.test(words(dRes)), dRes && words(dRes));
+check('…press and hold signs raid_call_off for 2-8812; the result sits under the vitals', calls(w, 'mcp_ticket_sign').some((c) => c.args.act === 'raid_call_off' && c.args.args.planet === '2-8812') && dRes && /^✓ Left Raid 2-8812 · fleet 9-4219 home/.test(words(dRes)), dRes && words(dRes));
 
 // ══════════════════════════════════════════════════════════════════════════
 // B6:4 / 4r — Posture with the live raid behind; Rivals first
 // ══════════════════════════════════════════════════════════════════════════
 console.log('— Posture (B6:4, 4r)');
 dom.window.close();
-dom = await load('?fixture=war&live=1', '#/war/posture');
+// r24 6D: with rooms on, #/war/posture lands on Military › Doctrine (T1,
+// doctrine.test.mjs); B6's Posture view lives on in the old rail until Phase 7.
+dom = await load('?fixture=war&live=1&rooms=0', '#/war/posture');
 w = dom.window; d = w.document;
 await until(() => host(d) && host(d).querySelector('[data-posture]') && host(d).querySelector('.war-orders [data-order]') && host(d).querySelector('.race'), 25000);
 check('the live raid is its own strip: `Live raid · 2-8812` with its readout', /^Live raid · 2-8812/.test(words(host(d).querySelector('.pnl-h'))) && host(d).querySelector('.race .hd'));
@@ -348,7 +353,14 @@ dom = await load('?fixture=war', '#/war/lists');
 w = dom.window; d = w.document;
 await until(() => host(d) && host(d).querySelector('[data-list=patrol]'), 25000);
 const cards = [...host(d).querySelectorAll('[data-list]')].map((c) => words(c.querySelector('h2')));
-check('five lists, named §2\'s way: Rivals · 3, Priority · 1, Protected · 1, Decoys · 2, Patrol · 1', cards.join('|') === 'Rivals · 3|Priority · 1|Protected · 1|Decoys · 2|Patrol · 1', cards.join('|'));
+check('the lists, named §2\'s way, Rivals qualified with names (r24 M1:6), Yours with every owned guild (mcp_held_guilds)',
+  cards.join('|') === 'Rivals 4 · 1 guild (Rekt Gang) · 3 players (Kestrin, Quillon, Kell)|Priority · 1|Protected · 1|Yours · 4|Allies · 0|Partners · 1|Decoys · 2|Patrol · 1', cards.join('|'));
+check('…the one standing line: `Rivals 4 · … · Partners 1`', words(host(d).querySelector('[data-standing]')) === 'Rivals 4 · 1 guild (Rekt Gang) · 3 players (Kestrin, Quillon, Kell) · Partners 1', words(host(d).querySelector('[data-standing]')));
+const gRow = host(d).querySelector('[data-list=rivals] .row[data-id="0-12"]');
+check('a Rival guild row: Rekt Gang · 0-12, `Rival guild · Patrol hunts them first` (first, never only)', gRow && /^Rekt Gang · 0-12/.test(words(gRow.querySelector('.t'))) && words(gRow.querySelector('.s2')) === 'Rival guild · Patrol hunts them first' && !/only/i.test(words(gRow)), gRow && words(gRow));
+const lumen = host(d).querySelector('[data-list=partners] .row[data-id="0-31"]');
+check('a Partner row: 0-31, `since Nov 20 · never picked`, Partner pill; our own guild sits under Yours, not Allies', lumen && words(lumen.querySelector('.s2')) === 'since Nov 20 · never picked' && words(lumen.querySelector('.pill')) === 'Partner'
+  && host(d).querySelector('[data-list=yours] .row[data-id="0-1"]') && !host(d).querySelector('[data-list=allies] .row'), lumen && words(lumen));
 check('no retired words (Grudge, Never attack, Bait, Hunt)', !/Grudge|Never attack|\bBait\b|\bHunt\b/.test(words(host(d))));
 const kRow = host(d).querySelector('[data-list=rivals] .row[data-id="1-2207"]');
 check('a Rival row: Kestrin · 1-2207, `guild 0-12 · 3 attacks on us`, Rival pill', kRow && /^Kestrin · 1-2207/.test(words(kRow.querySelector('.t'))) && words(kRow.querySelector('.s2')) === 'guild 0-12 · 3 attacks on us' && kRow.querySelector('.pill.them.std'));
@@ -357,14 +369,27 @@ kRow.querySelector('button.lb').click();
 const lres = await until(() => host(d).querySelector('.war-res p.res [role=status]'), 15000);
 check('Remove writes combat_lists {remove, grudge}; `✓ Removed Kestrin from Rivals` + Undo', calls(w, 'mcp_config_set').some((c) => c.args.domain === 'combat_lists' && c.args.payload.action === 'remove' && c.args.payload.kind === 'grudge' && c.args.payload.id === '1-2207')
   && lres && words(lres) === '✓ Removed Kestrin from Rivals', lres && words(lres));
-await until(() => /Rivals · 2/.test(words(host(d).querySelector('[data-list=rivals] h2'))), 10000);
+await until(() => /^Rivals 3 · 1 guild \(Rekt Gang\) · 2 players \(Quillon, Kell\)$/.test(words(host(d).querySelector('[data-list=rivals] h2'))), 10000);
 host(d).querySelector('.war-res [data-inverse=undo]').click();
-await until(() => /Rivals · 3/.test(words(host(d).querySelector('[data-list=rivals] h2'))), 10000);
+await until(() => /^Rivals 4 · 1 guild \(Rekt Gang\) · 3 players/.test(words(host(d).querySelector('[data-list=rivals] h2'))), 10000);
 check('Undo puts Kestrin back (weight and guild kept)', calls(w, 'mcp_config_set').some((c) => c.args.payload && c.args.payload.action === 'add' && c.args.payload.id === '1-2207' && c.args.payload.weight === 1.5));
 const pin = host(d).querySelector('[data-list=patrol] input');
 pin.value = '0-21';
 host(d).querySelector('[data-add=patrol]').click();
 await until(() => /Patrol · 2/.test(words(host(d).querySelector('[data-list=patrol] h2'))), 10000);
+// Partner (r24 B5): a guild id added to Partners writes {kind: partner}, the
+// allied-guild veto with its own label.
+const parIn = host(d).querySelector('[data-list=partners] input');
+parIn.value = '0-44';
+host(d).querySelector('[data-add=partners]').click();
+await until(() => /Partners · 2/.test(words(host(d).querySelector('[data-list=partners] h2'))), 10000);
+check('Partners adds a guild as {add, partner}', calls(w, 'mcp_config_set').some((c) => c.args.domain === 'combat_lists' && c.args.payload.kind === 'partner' && c.args.payload.action === 'add' && c.args.payload.id === '0-44'));
+// A Rival guild (r24 B7) is set by its standing: {kind: guild, standing: rival}.
+const rivIn = host(d).querySelector('[data-list=rivals] input');
+rivIn.value = '0-55';
+host(d).querySelector('[data-add=rivals]').click();
+await until(() => /^Rivals 5 · 2 guilds \(Rekt Gang, 0-55\) · 3 players/.test(words(host(d).querySelector('[data-list=rivals] h2'))), 10000);
+check('a guild id added to Rivals sets its standing to Rival (Patrol picks it first)', calls(w, 'mcp_config_set').some((c) => c.args.domain === 'combat_lists' && c.args.payload.kind === 'guild' && c.args.payload.standing === 'rival' && c.args.payload.id === '0-55'));
 check('Patrol adds a guild through Raid\'s own config (hunt_guilds)', calls(w, 'mcp_config_set').some((c) => c.args.domain === 'loop' && c.args.payload.loop === 'raid' && c.args.payload.config.hunt_guilds.join() === '0-12,0-21'));
 
 // ══════════════════════════════════════════════════════════════════════════
@@ -377,6 +402,12 @@ await until(() => host(d) && host(d).querySelector('tbody tr'), 25000);
 host(d).querySelector('.strip [aria-label="Next page"]') && host(d).querySelector('.strip [aria-label="Next page"]').click();
 await sleep(1500);
 check('a hostile name is drawn as text (never markup)', !w.__PWN__ && !host(d).querySelector('img[src=x]'));
+dom.window.close();
+dom = await load('?fixture=war&hostile=1', '#/war/lists');
+w = dom.window; d = w.document;
+await until(() => host(d) && host(d).querySelector('[data-list=rivals] .row[data-id="0-12"]'), 25000);
+await sleep(300);
+check('a hostile Rival guild label is drawn as text (never markup)', !w.__PWN__ && !host(d).querySelector('img[src=x]') && /<img/.test(words(host(d).querySelector('[data-list=rivals] .row[data-id="0-12"]'))));
 
 // ══════════════════════════════════════════════════════════════════════════
 // B6:2a — the Simulator window's raid mode

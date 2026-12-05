@@ -188,6 +188,150 @@ pub async fn run(
     compare(&world, player, &planet_id, from, to, state, aim).ok_or_else(|| format!("{player}'s planet {planet_id} could not be projected (no rigs at {from}?)"))
 }
 
+// ── r24 D4: a recorded fight's planet, at its height, for SimRaid ────────────
+
+fn n_of(v: Option<&Value>) -> Option<u64> {
+    crate::mcp::types::numeric_u64(v)
+}
+
+fn s_of(v: Option<&Value>) -> Option<String> {
+    v.and_then(|x| x.as_str()).map(str::trim).filter(|s| !s.is_empty()).map(String::from)
+}
+
+fn yes(v: Option<&Value>) -> Option<bool> {
+    match v? {
+        Value::Bool(b) => Some(*b),
+        Value::String(s) => Some(s.eq_ignore_ascii_case("true")),
+        _ => None,
+    }
+}
+
+/// One struct entity (`{Struct, structAttributes}`) as a SimRaid row. `side`
+/// is whose it is at this planet. A fact the read lacks is left out (SimRaid
+/// lists what it assumed), never filled in. Pure.
+pub fn simraid_struct(e: &Value, side: &str) -> Option<Value> {
+    let r = e.get("Struct")?;
+    let a = e.get("structAttributes");
+    let mut m = serde_json::Map::new();
+    m.insert("id".into(), json!(s_of(r.get("id"))?));
+    m.insert("type_id".into(), json!(n_of(r.get("type"))?));
+    m.insert("owner".into(), json!(s_of(r.get("owner"))));
+    m.insert("side".into(), json!(side));
+    let category = if s_of(r.get("locationType")).as_deref() == Some("planet") { "planet" } else { "fleet" };
+    m.insert("category".into(), json!(category));
+    m.insert("ambit".into(), json!(s_of(r.get("operatingAmbit")).unwrap_or_default().to_lowercase()));
+    m.insert("slot".into(), json!(n_of(r.get("slot")).unwrap_or(0)));
+    if let Some(h) = n_of(a.and_then(|a| a.get("health"))) {
+        m.insert("health".into(), json!(h));
+    }
+    let status = n_of(a.and_then(|a| a.get("status")));
+    let bit = |b: u64, named: &str| yes(a.and_then(|a| a.get(named))).or(status.map(|s| s & b != 0));
+    use crate::mcp::perception::status;
+    for (k, b, named) in [("online", status::ONLINE, "isOnline"), ("built", status::BUILT, "isBuilt"), ("destroyed", status::DESTROYED, "isDestroyed"), ("hidden", status::HIDDEN, "isHidden")] {
+        if let Some(v) = bit(b, named) {
+            m.insert(k.into(), json!(v));
+        }
+    }
+    Some(Value::Object(m))
+}
+
+/// The SimRaid snapshot of a planet from pinned entity reads (`player`,
+/// `planet`, the owner's `fleet` and `structs`, and the raider's when one
+/// stood there). Pure.
+#[allow(clippy::too_many_arguments)]
+pub fn simraid_from_entities(
+    height: u64,
+    player: &Value,
+    planet: &Value,
+    fleet: Option<&Value>,
+    structs: &[Value],
+    raider: Option<(&Value, &Value, &[Value])>,
+    block_secs: f64,
+) -> Value {
+    let p = planet.get("Planet");
+    let pa = planet.get("planetAttributes");
+    let owner = s_of(p.and_then(|x| x.get("owner"))).unwrap_or_default();
+    let home = s_of(p.and_then(|x| x.get("id"))).unwrap_or_default();
+    let mut rows: Vec<Value> = structs.iter().filter_map(|e| simraid_struct(e, "defender")).collect();
+    let f = fleet.and_then(|f| f.get("Fleet"));
+    let away = f.map(|f| s_of(f.get("locationId")).as_deref() != Some(home.as_str()) || s_of(f.get("status")).as_deref() != Some("onStation"));
+    let mut sim = serde_json::Map::new();
+    if let Some(a) = away {
+        sim.insert("defender_fleet_away".into(), json!(a));
+    }
+    if let Some(id) = f.and_then(|f| s_of(f.get("id"))) {
+        sim.insert("defender_fleet".into(), json!(id));
+    }
+    if let Some(at) = f.and_then(|f| s_of(f.get("locationId"))).filter(|at| *at != home) {
+        sim.insert("defender_fleet_at".into(), json!(at));
+    }
+    for (k, name) in [("mine_clock_start", "blockStartOreMine"), ("refine_clock_start", "blockStartOreRefine"), ("raider_arrived", "blockRaiderArrived")] {
+        if let Some(v) = n_of(pa.and_then(|a| a.get(name))).filter(|v| *v > 0) {
+            sim.insert(k.into(), json!(v));
+        }
+    }
+    sim.insert("block_secs".into(), json!(block_secs));
+    let g = player.get("gridAttributes");
+    let mut out = json!({
+        "planet_id": home, "owner": owner, "height": height,
+        "planetary_shield": n_of(pa.and_then(|a| a.get("planetaryShield"))),
+        "block_start_raid": n_of(pa.and_then(|a| a.get("blockStartRaid"))).unwrap_or(0),
+        "stored_ore": n_of(g.and_then(|g| g.get("ore"))),
+        "owner_last_action": n_of(g.and_then(|g| g.get("lastAction"))),
+        "raiding_fleet": Value::Null, "raider_id": Value::Null,
+    });
+    if let Some((rp, rf, rs)) = raider {
+        let rid = s_of(rp.get("Player").and_then(|x| x.get("id")));
+        out["raider_id"] = json!(rid);
+        out["raiding_fleet"] = json!(s_of(rf.get("Fleet").and_then(|x| x.get("id"))));
+        out["raider_last_action"] = json!(n_of(rp.get("gridAttributes").and_then(|g| g.get("lastAction"))));
+        rows.extend(rs.iter().filter_map(|e| simraid_struct(e, "attacker")));
+    }
+    out["structs"] = Value::Array(rows);
+    out["sim"] = Value::Object(sim);
+    out
+}
+
+/// Read `planet` as the chain held it at `height` (every read pinned) and
+/// shape it for SimRaid. The raider is the first fleet in the planet's queue
+/// that is not the owner's. Read-only.
+pub async fn simraid_at(client: &crate::mcp::cosmos_client::CosmosClient, planet: &str, height: u64) -> Result<Value, String> {
+    let pl = entity_at(client, "planet", planet, height).await?;
+    let owner = pl.get("Planet").and_then(|x| x.get("owner")).and_then(|x| x.as_str()).unwrap_or("").to_string();
+    if owner.is_empty() {
+        return Err(format!("{planet} had no owner at {height}"));
+    }
+    let p = entity_at(client, "player", &owner, height).await?;
+    let fleet_id = p.get("Player").and_then(|x| x.get("fleetId")).and_then(|x| x.as_str()).unwrap_or("").to_string();
+    let fleet = if fleet_id.is_empty() { None } else { entity_at(client, "fleet", &fleet_id, height).await.ok() };
+    let mut ids = struct_ids(pl.get("Planet"));
+    ids.extend(struct_ids(fleet.as_ref().and_then(|f| f.get("Fleet"))));
+    let mut structs = Vec::new();
+    for id in ids {
+        if let Ok(e) = entity_at(client, "struct", &id, height).await {
+            structs.push(e);
+        }
+    }
+    let first = pl.get("Planet").and_then(|x| x.get("locationListStart")).and_then(|x| x.as_str()).unwrap_or("").to_string();
+    let mut raider = None;
+    if !first.is_empty() && first != fleet_id {
+        if let Ok(rf) = entity_at(client, "fleet", &first, height).await {
+            let rid = rf.get("Fleet").and_then(|x| x.get("owner")).and_then(|x| x.as_str()).unwrap_or("").to_string();
+            if let Ok(rp) = entity_at(client, "player", &rid, height).await {
+                let mut rs = Vec::new();
+                for id in struct_ids(rf.get("Fleet")) {
+                    if let Ok(e) = entity_at(client, "struct", &id, height).await {
+                        rs.push(e);
+                    }
+                }
+                raider = Some((rp, rf, rs));
+            }
+        }
+    }
+    let block_secs = crate::hasher::difficulty::ESTIMATED_BLOCK_TIME_MS / 1000.0;
+    Ok(simraid_from_entities(height, &p, &pl, fleet.as_ref(), &structs, raider.as_ref().map(|(a, b, c)| (a, b, c.as_slice())), block_secs))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -241,6 +385,36 @@ mod tests {
         assert_eq!(moved.clock_rule_held, Some(false));
         let raided = compare(&world_then(), "1-1", "2-1", 1_000, 1_250, Now { buried: 3, mine_clock: 1_200, raid_seen: true }, 1).unwrap();
         assert_eq!(raided.clock_rule_held, None, "a raid shifts the clock: not judged");
+    }
+
+    /// r24 D4: Vesk's planet at 2,399,190 as SimRaid reads it: his fleet
+    /// away, the mine clock from 2,391,998, Kestrin's Battleship at the planet.
+    #[test]
+    fn a_pinned_planet_becomes_a_simraid_snapshot() {
+        let player = json!({"Player": {"id": "1-195", "planetId": "2-4410", "fleetId": "9-195"}, "gridAttributes": {"ore": "410", "lastAction": "2399100"}});
+        let planet = json!({"Planet": {"id": "2-4410", "owner": "1-195", "land": ["5-9033"], "locationListStart": "9-2207"},
+            "planetAttributes": {"planetaryShield": "38", "blockStartRaid": "2399190", "blockStartOreMine": "2391998"}});
+        let fleet = json!({"Fleet": {"id": "9-195", "owner": "1-195", "locationId": "2-6031", "status": "away", "space": ["5-9021"], "commandStruct": "5-9021"}});
+        let ex = json!({"Struct": {"id": "5-9033", "type": "14", "owner": "1-195", "locationType": "planet", "locationId": "2-4410", "operatingAmbit": "land", "slot": "0"}, "structAttributes": {"health": "6", "status": "7"}});
+        let cmd = json!({"Struct": {"id": "5-9021", "type": "1", "owner": "1-195", "locationType": "fleet", "locationId": "9-195", "operatingAmbit": "space"}, "structAttributes": {"health": "6", "isOnline": true, "isBuilt": true}});
+        let rp = json!({"Player": {"id": "1-2207"}, "gridAttributes": {"lastAction": "2399180"}});
+        let rf = json!({"Fleet": {"id": "9-2207", "owner": "1-2207", "space": ["5-3187"], "commandStruct": "5-3185"}});
+        let bs = json!({"Struct": {"id": "5-3187", "type": "2", "owner": "1-2207", "locationType": "fleet", "operatingAmbit": "SPACE"}, "structAttributes": {"health": "3", "status": "7"}});
+        let s = simraid_from_entities(2_399_190, &player, &planet, Some(&fleet), &[ex, cmd], Some((&rp, &rf, &[bs])), 5.9);
+        assert_eq!(s["owner"], "1-195");
+        assert_eq!(s["planetary_shield"], 38);
+        assert_eq!(s["stored_ore"], 410);
+        assert_eq!(s["sim"]["defender_fleet_away"], true);
+        assert_eq!(s["sim"]["mine_clock_start"], 2_391_998);
+        assert_eq!(s["raider_id"], "1-2207");
+        assert_eq!(s["raiding_fleet"], "9-2207");
+        let structs = s["structs"].as_array().unwrap();
+        assert_eq!(structs.len(), 3);
+        let ex = structs.iter().find(|x| x["id"] == "5-9033").unwrap();
+        assert_eq!((ex["category"].as_str(), ex["ambit"].as_str(), ex["online"].as_bool(), ex["health"].as_u64()), (Some("planet"), Some("land"), Some(true), Some(6)));
+        let bs = structs.iter().find(|x| x["id"] == "5-3187").unwrap();
+        assert_eq!((bs["side"].as_str(), bs["ambit"].as_str()), (Some("attacker"), Some("space")));
+        assert!(structs.iter().find(|x| x["id"] == "5-9021").unwrap().get("hidden").is_none(), "an unread fact is left out");
     }
 
     #[test]

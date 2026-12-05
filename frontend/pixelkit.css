@@ -1,0 +1,124 @@
+/* The pixel chart kit's parts (frontend/pixelkit.css): r24 K1, K2, K4, K5, K8.
+ *
+ * V1's marked style block (proposals/command-layer/boards/V1Viz.dc.html), promoted: the
+ * `.v-*` chart parts, then the game art parts every room copies (frame 8). The tokens are
+ * the Command kit's (command-kit.css on `.s`); `.hc` swaps them for high contrast, so a
+ * chart restyles without a redraw. Spacing is snapped to the SUI scale (V1's 6/10/14 px
+ * gaps read as 4/8/12/16); the parts' geometry is V1's own px. Frame-specific offsets
+ * (frame 5's axis indent, the 200% card widths) stay with the page that draws the frame.
+ */
+
+/* ---- the chart: rects only, on the 2 px grid; every fill is a token ---- */
+.v-svg{display:block;flex:0 0 auto;shape-rendering:crispEdges;image-rendering:pixelated;overflow:visible}
+.v-svg .v-fy{fill:var(--you)}.v-svg .v-fyh{fill:var(--you-hi)}.v-svg .v-fyl{fill:var(--you-line)}.v-svg .v-fyb{fill:var(--you-body)}
+.v-svg .v-ft{fill:var(--them)}.v-svg .v-ftb{fill:var(--them-body)}.v-svg .v-fw{fill:var(--warn)}.v-svg .v-fwb{fill:var(--warn-body)}
+.v-svg .v-ftx{fill:var(--text)}.v-svg .v-fh{fill:var(--hint)}.v-svg .v-fo{fill:var(--off)}.v-svg .v-fl{fill:var(--line)}.v-svg .v-fl2{fill:var(--line2)}
+.v-svg .v-fs2{fill:var(--surf2)}.v-svg .v-fsf{fill:var(--surf)}.v-svg .v-fdp{fill:var(--deep)}.v-svg .v-fsc{fill:var(--sec)}
+.v-cnv{display:block;flex:0 0 auto;image-rendering:pixelated}
+.v-ch{position:relative;flex:0 0 auto;text-align:left}
+.v-ch>.v-svg,.v-ch>.v-cnv{position:absolute;left:0;top:0}
+.v-lab{position:absolute;white-space:nowrap;line-height:16px;font-variant-numeric:tabular-nums}
+.v-lab.r{transform:translateX(-100%)}.v-lab.c{transform:translateX(-50%)}.v-lab.m{transform:translateY(-50%)}
+.v-lab.rm{transform:translate(-100%,-50%)}.v-lab.rb{transform:translate(-100%,-100%)}.v-lab.cb{transform:translate(-50%,-100%)}.v-lab.b{transform:translateY(-100%)}
+.v-lab.r{text-align:right}
+.v-pl{background:var(--deep);padding:0 4px}
+.v-pb{gap:12px;padding:12px}
+.v-rd{position:absolute;display:flex;flex-direction:column;gap:0;white-space:nowrap}
+.v-rv{font:500 20px/24px 'DirectiveZero',monospace;font-variant-numeric:tabular-nums;color:var(--text-hi)}
+.v-rv.sm{font-size:16px;line-height:20px}
+.v-n{font-weight:500;color:var(--text-hi)}
+/* corner brackets round a plot (investor-deck style): two 10 px L's in --line */
+.v-brk{position:relative;align-self:flex-start;padding:8px 12px}
+.v-brk::before,.v-brk::after{content:"";position:absolute;width:10px;height:10px;pointer-events:none}
+.v-brk::before{left:0;top:0;box-shadow:inset 2px 2px 0 var(--line)}
+.v-brk::after{right:0;bottom:0;box-shadow:inset -2px -2px 0 var(--line)}
+.v-brk.v-top{margin-top:8px}
+/* legend row: a mark, then its words */
+.v-lg{display:flex;flex-wrap:wrap;align-items:center;gap:4px 16px;font-size:13px;line-height:18px;color:var(--text);text-align:left}
+.v-lg>span{display:inline-flex;align-items:center;gap:8px}
+.v-sw{width:16px;height:16px;position:static}.v-sw.w{width:24px}
+.v-gl{width:10px;height:10px;position:static}
+/* readout row (.v-tip.st): THE chart tooltip. A fixed row under the axis, never over a plot; two lines reserved so nothing moves */
+.v-tip{display:flex;flex-direction:column;justify-content:center;gap:4px;min-height:56px;max-width:100%;align-self:flex-start;padding:4px 8px;background:var(--deep);border:2px solid var(--line);white-space:normal;text-align:left}
+.v-tip .fl{border-bottom:0;padding:0;grid-template-columns:auto 16px minmax(0,1fr) auto}
+.v-tipv{display:flex;flex-wrap:wrap;gap:4px 16px;color:var(--hint)}
+.v-kv{min-width:260px;align-self:flex-start}
+.v-kv dd{white-space:nowrap}
+/* substation rows: name and vitals, then the chart, then the group's plan */
+.v-subs{display:flex;flex-direction:column;gap:8px}
+.v-srow{display:flex;align-items:center;gap:16px;min-height:60px;padding:4px 0;border-bottom:1px solid var(--line2)}
+.v-srow:last-child{border-bottom:0}
+.v-srow.v-st{flex-direction:column;align-items:flex-start;gap:8px}
+/* the head's scope word: the strip's Scope ▾ read on the card, not a control */
+.v-scw{display:inline-flex;align-items:center;gap:4px;margin-left:8px;color:var(--text)}
+[dir="rtl"] .v-scw{margin-left:0;margin-right:8px}
+/* the flow's verb spine: a verb over its amount; the last head is three verbs over three amounts */
+.v-sp{color:var(--hint);font-size:13px;line-height:16px;white-space:nowrap}
+.v-sp b{font-weight:500;color:var(--text)}
+.v-sp3{display:inline-grid;grid-template-columns:repeat(5,max-content);column-gap:4px;row-gap:1px;align-items:baseline;white-space:nowrap}
+.v-sp3>.v-sp{line-height:16px}
+/* the Table toggle swaps the chart for its table */
+.v-table[hidden],.v-ch[hidden]{display:none}
+
+/* ---- motion: data wipes in column by column; a hovered series blinks twice (on/off, never a fade) ---- */
+/* fill backwards only: once wiped, nothing clips (labels hang outside the plot) */
+.v-wipe{animation:v-wipe .6s steps(24,end) backwards}
+[dir="rtl"] .v-wipe{animation-name:v-wipe-rtl}
+@keyframes v-wipe{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0 0 0 0)}}
+@keyframes v-wipe-rtl{from{clip-path:inset(0 0 0 100%)}to{clip-path:inset(0 0 0 0)}}
+.v-blink{animation:v-blink .4s steps(1,end) 2}
+@keyframes v-blink{50%{visibility:hidden}}
+@media (prefers-reduced-motion: reduce){.v-wipe,.v-blink{animation:none!important}}
+
+/* .v-dir, .v-offrule and the keycaps (.v-key, .v-keys) live in command-kit.css: every Command surface links it */
+
+/* ---- contextual contest parts: present only while a contest runs (PixelKit.contest also takes them out of the DOM) ---- */
+.no-contest [data-ctx="contest"]{display:none!important}
+
+/* ---- forced colours: the system palette, shape carries the meaning (teal maps to Highlight) ---- */
+@media (forced-colors: active){
+  .v-svg .v-fy,.v-svg .v-fyh,.v-svg .v-fyl,.v-svg .v-fyb,.v-svg .v-fsc{fill:Highlight}
+  .v-svg .v-ft,.v-svg .v-ftb,.v-svg .v-fw,.v-svg .v-ftx,.v-svg .v-fl{fill:CanvasText}
+  .v-svg .v-fh,.v-svg .v-fo,.v-svg .v-fl2{fill:GrayText}
+  .v-svg .v-fs2,.v-svg .v-fsf,.v-svg .v-fdp,.v-svg .v-fwb{fill:Canvas}
+  .v-tip{border-color:CanvasText}
+}
+
+/* ---- game art parts (V1 frame 8): the webapp's own art; N1, I1, M1, G1, Y1, P1, D1, S2, H1 use these ---- */
+/* struct sprite: a 128 px file whose art is drawn doubled in its middle 64 px; shown at 64 px (2x) or 32 px (1x), never smaller */
+.v-spr{position:relative;display:inline-block;flex:0 0 auto;width:64px;height:64px;overflow:hidden;vertical-align:middle}
+.v-spr>img{position:absolute;left:-32px;top:-32px;width:128px;height:128px;image-rendering:pixelated;pointer-events:none}
+.v-spr.s1{width:32px;height:32px}
+.v-spr.s1>img{left:-16px;top:-16px;width:64px;height:64px}
+/* selected (your focus) and targeted (theirs): the game's focus brackets over the sprite, same size */
+.v-spr.sel::after,.v-spr.tgt::after{content:"";position:absolute;inset:0;background:0 0/100% 100% no-repeat;image-rendering:pixelated}
+.v-spr.sel::after{background-image:url(img/focus/focus-friendly.png)}
+.v-spr.tgt::after{background-image:url(img/focus/focus-enemy.png)}
+/* composed portrait: five 72 px layers back to front (background, arms, body, neck, head); 72 px = 2x, 36 px = 1x; a 2 px ring says side */
+.v-pfp{position:relative;display:inline-block;flex:0 0 auto;width:72px;height:72px;overflow:hidden;vertical-align:middle;background:var(--deep)}
+.v-pfp>img{position:absolute;left:0;top:0;width:100%;height:100%;image-rendering:pixelated}
+.v-pfp.s1{width:36px;height:36px}
+.v-pfp.us{box-shadow:0 0 0 2px var(--you-line)}.v-pfp.them{box-shadow:0 0 0 2px var(--them)}
+/* planetary shield state (ours _player, theirs _raid_enemy): 48 x 24 = 2x, 24 x 12 = 1x in a text line */
+.v-shd{display:inline-block;width:48px;height:24px;image-rendering:pixelated;vertical-align:middle}
+.v-shd.s1{width:24px;height:12px;vertical-align:-1px}
+/* focus caret (friendly = yours, enemy = theirs): 6 x 16 at 1x, 12 x 32 at 2x */
+.v-crt{display:inline-block;width:6px;height:16px;image-rendering:pixelated;vertical-align:-3px;margin-inline-end:4px}
+.v-crt.x2{width:12px;height:32px;vertical-align:middle}
+.v-ico{display:inline-block;flex:0 0 auto;image-rendering:pixelated;vertical-align:middle}
+/* art inside a 16 px text line: it hangs over the line, the line keeps its height */
+.v-in{margin-block:-8px}.v-pfp.s1.v-in{margin-block:-10px;margin-inline-end:6px}.v-spr.s1.v-in{margin-inline-end:4px}
+/* the sprite chip: picture, then words (name · id · state) */
+.v-sch{display:inline-flex;align-items:center;gap:8px;padding:2px 8px 2px 2px;background:var(--deep);border:1px solid var(--line2);white-space:nowrap}
+.v-sch.dmg{border-color:var(--them-body)}
+.v-grp{display:flex;flex-direction:column;align-items:flex-start;gap:2px}
+.v-tipv .v-pfp.s1,.v-pfp.v-gap{margin-inline-end:6px}
+/* moving art (gifonce.js): a looping GIF plays one loop, then rests on its first frame (.rest);
+   prefers-reduced-motion never plays it; a live scene's Pause (.v-pause, aria-pressed) holds every moving part (WCAG 2.2.2) */
+.v-gif{position:relative;display:inline-block;flex:0 0 auto;line-height:0;vertical-align:middle}
+.v-gif>img,.v-gif>canvas{image-rendering:pixelated}
+.v-gif .v-gif-rest{display:none}
+.v-gif.rest .v-gif-run,.v-live.paused .v-gif-run{display:none}
+.v-gif.rest .v-gif-rest,.v-live.paused .v-gif-rest{display:inline-block}
+@media (prefers-reduced-motion: reduce){.v-gif .v-gif-run{display:none}.v-gif .v-gif-rest{display:inline-block}}
+.v-live.paused *{animation-play-state:paused!important}

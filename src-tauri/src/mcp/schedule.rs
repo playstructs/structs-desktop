@@ -295,7 +295,6 @@ pub fn on_sync(app: &AppHandle) {
     // grantable before any other loop touches it.
     spawn!(app, |a| crate::mcp::delegation::tick(a, false));
     spawn!(app, |a| crate::mcp::auto_replicate::tick(a, false));
-    spawn!(app, |a| crate::mcp::energy_card::tick(a));
     spawn!(app, |a| crate::mcp::rates::tick(a));
 }
 
@@ -315,7 +314,6 @@ pub fn table() -> Vec<(&'static str, Lane, Wake)> {
         ("crew_pay", Economy, Cadence),
         ("delegation", Upkeep, Cadence),
         ("auto_replicate", Upkeep, Cadence),
-        ("energy_card", Upkeep, Cadence),
         ("rates", Upkeep, Cadence),
     ]
 }

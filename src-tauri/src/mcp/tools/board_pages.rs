@@ -14,7 +14,7 @@ use tauri::Manager;
 
 use crate::hasher::types::TaskRegistry;
 use crate::mcp::telemetry;
-use crate::mcp::{auto_build, auto_defend, auto_harvest, auto_infuse, board_feed, roster_cache};
+use crate::mcp::{auto_build, auto_defend, auto_harvest, auto_infuse, feed, roster_cache};
 
 /// Guard for every command that signs, spends or rewrites config.
 ///
@@ -883,13 +883,15 @@ pub async fn mcp_collect_retained_impl(app: tauri::AppHandle, player: Option<Str
     crate::mcp::send_guard::validate_send(&from, &vault, &total.to_string()).map_err(|e| format!("refused: {e}"))?;
     let payload = json!({ "fromAddress": from, "toAddress": vault, "amount": coins });
     let index = preview["player"]["index"].as_u64().map(|i| i as u32).unwrap_or(0);
-    let res = crate::mcp::tx_retry::sign_once(&app, index, "/structs.structs.MsgPlayerSend", payload, "board:collect_retained").await?;
-    board_feed::push(
-        &app,
-        board_feed::Severity::Notice,
-        "transfer",
-        format!("moved retained balances of {} into the vault", preview["player"]["name"].as_str().unwrap_or("a player")),
-    );
+    let who = preview["player"]["name"].as_str().unwrap_or("a player").to_string();
+    let who_id = preview["player"]["player_id"].as_str().unwrap_or("").to_string();
+    let res = feed::reported(
+        "Collect",
+        feed::Severity::Notice,
+        crate::mcp::tx_retry::sign_once(&app, index, "/structs.structs.MsgPlayerSend", payload, "board:collect_retained"),
+        |_| transfer_line(format!("moved retained balances of {who} into the vault"), &who_id),
+    )
+    .await?;
     Ok(json!({ "ok": true, "moved": preview["coins"], "tx": res.get("transactionHash").and_then(|h| h.as_str()).unwrap_or("(pending)") }))
 }
 
@@ -1181,7 +1183,8 @@ pub async fn mcp_transfer_execute_impl(
         }
     };
 
-    let result = match index {
+    let sent_words = format!("sent {} from {name} to {}", crate::mcp::ticket_acts::amount_words(&denom, amount_str.parse::<f64>().unwrap_or(0.0)), feed::name_of(&to));
+    let result = feed::reported("Send", feed::Severity::Important, async { match index {
         // A vplayer signs through the same bridge every loop uses.
         Some(i) => crate::mcp::tx_retry::sign_with_retry(&app, i, type_url, payload, "board:transfer").await,
         // The primary signs with the device key (HD index 0 — a registered key
@@ -1192,7 +1195,8 @@ pub async fn mcp_transfer_execute_impl(
         None => crate::mcp::tx_retry::sign_once_coded(&app, 0, type_url, payload, "board:transfer")
             .await
             .map_err(|(e, code)| if code.is_some() { format!("refused: {e}") } else { e }),
-    };
+    } }, |_| transfer_line(sent_words.clone(), &to).naming(feed::Ref::player(&player_id)))
+    .await;
 
     match result {
         Ok(sent) => {
@@ -1202,21 +1206,9 @@ pub async fn mcp_transfer_execute_impl(
                 .and_then(|h| h.as_str())
                 .unwrap_or_default()
                 .to_string();
-            board_feed::push(
-                &app,
-                board_feed::Severity::Notice,
-                "transfer",
-                format!("Sent {amount_str} {denom} from {name} to {to}"),
-            );
             Ok(json!({ "ok": true, "sent": amount_str, "denom": denom, "to": to, "tx": tx }))
         }
         Err(e) => {
-            board_feed::push(
-                &app,
-                board_feed::Severity::Important,
-                "transfer",
-                format!("Transfer from {name} failed: {e}"),
-            );
             Err(e)
         }
     }
@@ -1631,17 +1623,15 @@ pub async fn mcp_allocation_set_power_impl(
         ));
     }
     let payload = json!({ "allocationId": allocation_id, "power": power_mw.round() as i64 });
-    match crate::mcp::tx_retry::sign_as_primary(&app, "/structs.structs.MsgAllocationUpdate", payload, "board:allocation_update").await {
+    let words = format!("set allocation {allocation_id} to {:.2} kW", power_mw / MW_PER_KW);
+    let signed = feed::reported(
+        "Allocation",
+        feed::Severity::Notice,
+        crate::mcp::tx_retry::sign_as_primary(&app, "/structs.structs.MsgAllocationUpdate", payload, "board:allocation_update"),
+        |_| allocation_line(words.clone(), &allocation_id),
+    );
+    match signed.await {
         Ok(_) => {
-            crate::mcp::board_feed::push(
-                &app,
-                crate::mcp::board_feed::Severity::Notice,
-                "allocation",
-                format!(
-                    "allocation {allocation_id} set to {:.2} kW",
-                    power_mw / MW_PER_KW
-                ),
-            );
             Ok(json!({ "ok": true, "power_mw": power_mw }))
         }
         Err(e) => Err(e),
@@ -1692,16 +1682,15 @@ pub async fn mcp_allocation_connect_impl(
         }
     }
     let payload = json!({ "allocationId": allocation_id, "destinationId": destination_id });
-    match crate::mcp::tx_retry::sign_as_primary(
-        &app, "/structs.structs.MsgSubstationAllocationConnect", payload, "board:allocation_connect",
-    ).await {
+    let words = format!("allocation {allocation_id} now feeds {destination_id}");
+    let signed = feed::reported(
+        "Connect",
+        feed::Severity::Notice,
+        crate::mcp::tx_retry::sign_as_primary(&app, "/structs.structs.MsgSubstationAllocationConnect", payload, "board:allocation_connect"),
+        |_| allocation_line(words.clone(), &allocation_id).about(feed::Ref::new("substation", &destination_id, None)),
+    );
+    match signed.await {
         Ok(_) => {
-            crate::mcp::board_feed::push(
-                &app,
-                crate::mcp::board_feed::Severity::Notice,
-                "allocation",
-                format!("allocation {allocation_id} now feeds {destination_id}"),
-            );
             Ok(json!({ "ok": true }))
         }
         Err(e) => Err(e),
@@ -1753,20 +1742,50 @@ pub async fn mcp_allocation_create_impl(
         "allocationType": allocation_type,
         "power": power_mw.round() as i64,
     });
-    match crate::mcp::tx_retry::sign_as_primary(&app, "/structs.structs.MsgAllocationCreate", payload, "board:allocation_create").await {
+    let words = format!("created a {allocation_type} allocation of {:.2} kW from {source_object_id}", power_mw / MW_PER_KW);
+    let signed = feed::reported(
+        "Allocation",
+        feed::Severity::Notice,
+        crate::mcp::tx_retry::sign_as_primary(&app, "/structs.structs.MsgAllocationCreate", payload, "board:allocation_create"),
+        |_| {
+            let l = feed::FeedLine::acting(words.clone()).sev(feed::Severity::Notice).naming_ids();
+            match feed::Ref::of_id(&source_object_id) {
+                Some(r) => l.about(r),
+                None => l.about(feed::Ref::system("power", "Power")),
+            }
+        },
+    );
+    match signed.await {
         Ok(_) => {
-            crate::mcp::board_feed::push(
-                &app,
-                crate::mcp::board_feed::Severity::Notice,
-                "allocation",
-                format!(
-                    "created a {allocation_type} allocation of {:.2} kW from {source_object_id}",
-                    power_mw / MW_PER_KW
-                ),
-            );
             Ok(json!({ "ok": true }))
         }
         Err(e) => Err(e),
+    }
+}
+
+/// A setting changed from a window or by the agent: whoever is acting,
+/// about the part of the machine it sets (its place in Command the door).
+pub(crate) fn config_line(words: String, part: &str) -> feed::FeedLine {
+    let label = feed::Door::system(part).label;
+    feed::FeedLine::acting(words).about(feed::Ref::system(part, &label)).sev(feed::Severity::Notice)
+}
+
+/// A Send or a collect as its one line: whoever is acting, about the
+/// recipient (a player, a guild), a notice.
+pub(crate) fn transfer_line(words: String, to: &str) -> feed::FeedLine {
+    let l = feed::FeedLine::acting(words).sev(feed::Severity::Notice);
+    match feed::Ref::of_id(to) {
+        Some(r) => l.about(r),
+        None => l.about(feed::Ref::system("signing", "Signing")),
+    }
+}
+
+/// An allocation change as its one line: about the allocation, a notice.
+pub(crate) fn allocation_line(words: String, allocation_id: &str) -> feed::FeedLine {
+    let l = feed::FeedLine::acting(words).sev(feed::Severity::Notice);
+    match feed::Ref::of_id(allocation_id) {
+        Some(r) => l.about(r),
+        None => l.about(feed::Ref::system("power", "Power")),
     }
 }
 
@@ -1778,7 +1797,8 @@ pub async fn mcp_allocation_create_impl(
 /// far the AIMD controller has backed off, and whether telemetry is dropping.
 #[tauri::command]
 pub async fn mcp_health() -> Result<Value, String> {
-    let mut h = crate::mcp::watchdog::health_snapshot();
+    // The one verdict (status.rs) on top of the watchdog's detail.
+    let mut h = crate::mcp::status::health_json();
     if let Some(obj) = h.as_object_mut() {
         obj.insert(
             "concurrency".into(),
@@ -1804,6 +1824,11 @@ pub async fn mcp_health() -> Result<Value, String> {
 static AGENT_LAST_CALL_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 pub fn note_agent_call() {
     AGENT_LAST_CALL_MS.store(crate::hasher::types::now_millis() as u64, std::sync::atomic::Ordering::Relaxed);
+}
+/// 1A: when an agent last called a tool this run (status.rs · Agent).
+pub fn agent_last_call_ms() -> Option<u64> {
+    let last = AGENT_LAST_CALL_MS.load(std::sync::atomic::Ordering::Relaxed);
+    (last > 0).then_some(last)
 }
 
 // ── WAR ──────────────────────────────────────────────────────────────────────
@@ -1909,12 +1934,12 @@ async fn config_set_domain(
                     .map_err(|_| "policy engine unavailable")?;
                 engine.set_policy(&name, enabled, config);
             }
-            board_feed::push(
-                &app,
-                board_feed::Severity::Notice,
-                "config",
-                format!("policy {} → {}", name, if enabled { "ON" } else { "off" }),
-            );
+            // An Order's own switch is a revision (order_revisions writes its
+            // line, with Undo); any other policy is a setting.
+            if !matches!(name.as_str(), "watchdog_remediate" | "auto_rebuild_losses") {
+                let _ = app;
+                feed::report(config_line(format!("set policy {} {}", name, if enabled { "on" } else { "off" }), "policies"));
+            }
             Ok(json!({ "ok": true }))
         }
         // Row-scoped, like `combat_lists` — the loadout is an ordered table and
@@ -1986,12 +2011,7 @@ async fn config_set_domain(
                 }
                 other => return Err(format!("profile: unknown action '{other}'")),
             };
-            crate::mcp::board_feed::push(
-                &app,
-                crate::mcp::board_feed::Severity::Notice,
-                "config",
-                summary.clone(),
-            );
+            feed::report(config_line(summary.clone(), "behaviours").naming_ids());
             return Ok(serde_json::json!({ "ok": true, "summary": summary }));
         }
         "loop" => {
@@ -2141,7 +2161,9 @@ async fn config_set_domain(
                 }
                 other => return Err(format!("unknown loop '{other}'")),
             };
-            board_feed::push(&app, board_feed::Severity::Notice, "config", summary);
+            // The change is the Order's revision: `mcp_config_set_impl`
+            // observes it after this returns and writes its line (with Undo).
+            let _ = summary;
             Ok(json!({ "ok": true, "loops": loops_json() }))
         }
         "hash" => {
@@ -2189,12 +2211,7 @@ async fn config_set_domain(
             }
             if !changes.is_empty() {
                 crate::hasher::persist_config();
-                board_feed::push(
-                    &app,
-                    board_feed::Severity::Notice,
-                    "config",
-                    format!("hash: {}", changes.join(", ")),
-                );
+                feed::report(config_line(format!("set hashing · {}", changes.join(" · ")), "engine"));
             }
             Ok(json!({ "ok": true, "hash": crate::mcp::tools::hasher::hash_config_json() }))
         }
@@ -2230,12 +2247,7 @@ async fn config_set_domain(
             if changes.is_empty() {
                 return Err("notify: nothing to set (enabled, group or channel)".into());
             }
-            board_feed::push(
-                &app,
-                board_feed::Severity::Notice,
-                "config",
-                format!("notify: {}", changes.join(", ")),
-            );
+            feed::report(config_line(format!("set notifications · {}", changes.join(" · ")), "notifications"));
             Ok(json!({
                 "ok": true,
                 "notifications": crate::notifications::config_json(),
@@ -2256,25 +2268,19 @@ async fn config_set_domain(
                 id: None,
                 weight: None,
                 note: None,
+                protect_own: None,
+                v: None,
+                plan_action: None,
+                lines: None,
             };
             let out = crate::mcp::tools::doctrine::execute(params).await;
             let text = out
                 .first()
                 .and_then(|c| c.as_text().map(|t| t.text.clone()))
                 .unwrap_or_default();
-            board_feed::push(
-                &app,
-                board_feed::Severity::Notice,
-                "config",
-                format!(
-                    "doctrine set{}",
-                    payload
-                        .get("preset")
-                        .and_then(|v| v.as_str())
-                        .map(|p| format!(" (preset {p})"))
-                        .unwrap_or_default()
-                ),
-            );
+            // Defend, Response, Raid and Patrol are Orders: the doctrine change
+            // is their revision (`mcp_config_set_impl` writes it, with Undo).
+            let _ = &app;
             Ok(json!({ "ok": true, "detail": text }))
         }
         // ── Grudge / guild lists, edited one row at a time from the WAR page. ──
@@ -2323,10 +2329,30 @@ async fn config_set_domain(
                     let g = cl::upsert_priority_guild(&id, s("label"), f("weight"));
                     format!("priority guild {id} → weight {:.1}", g.weight)
                 }
-                ("ally", a) => {
-                    let allied = a != "remove";
-                    cl::set_ally(&id, allied);
-                    format!("guild {id} {}", if allied { "set to ally" } else { "no longer an ally" })
+                ("ally", "remove") | ("partner", "remove") => {
+                    cl::set_ally(&id, None);
+                    format!("guild {id} no longer allied")
+                }
+                // r24 B5: an allied guild is an Ally or a Partner (the same
+                // veto); `ally_kind` picks, default Ally.
+                ("ally", _) | ("partner", _) => {
+                    let k = if kind == "partner" { Some(cl::AllyKind::Partner) } else { s("ally_kind").as_deref().and_then(cl::AllyKind::parse) };
+                    let k = k.unwrap_or(cl::AllyKind::Ally);
+                    cl::set_ally(&id, Some(k));
+                    format!("guild {id} set to {}", k.word())
+                }
+                // r24 B5–B7: Set standing ▾ on a guild (none · rival · ally
+                // · partner). Rival also puts it first on Patrol's hunt list.
+                ("guild", _) => {
+                    let want = s("standing").unwrap_or_default();
+                    let st = cl::GuildStanding::parse(&want).ok_or_else(|| format!("combat_lists: unknown standing '{want}'"))?;
+                    cl::set_guild_standing(&id, s("label"), st);
+                    match st {
+                        cl::GuildStanding::None => format!("guild {id} no standing"),
+                        cl::GuildStanding::Rival => format!("guild {id} set to Rival · Patrol hunts them first"),
+                        cl::GuildStanding::Ally => format!("guild {id} set to Ally"),
+                        cl::GuildStanding::Partner => format!("guild {id} set to Partner"),
+                    }
                 }
                 ("protected", a) => {
                     let prot = a != "remove";
@@ -2335,7 +2361,11 @@ async fn config_set_domain(
                 }
                 (other, _) => return Err(format!("combat_lists: unknown kind '{other}'")),
             };
-            board_feed::push(&app, board_feed::Severity::Notice, "war", summary);
+            let l = config_line(format!("set {summary}"), "doctrine");
+            feed::report(match feed::Ref::of_id(&id) {
+                Some(r) => l.about(r),
+                None => l,
+            });
             Ok(json!({ "ok": true, "lists": cl::snapshot_json() }))
         }
         "web_board" => {
@@ -2344,12 +2374,7 @@ async fn config_set_domain(
                 .and_then(|v| v.as_bool())
                 .ok_or("web_board: enabled (bool) required")?;
             crate::mcp::web_board::set_enabled(enabled);
-            board_feed::push(
-                &app,
-                board_feed::Severity::Notice,
-                "web_board",
-                format!("web dashboard → {}", if enabled { "ENABLED" } else { "off" }),
-            );
+            feed::report(config_line(format!("turned the web dashboard {}", if enabled { "on" } else { "off" }), "access"));
             Ok(json!({
                 "ok": true,
                 "web_board": {
@@ -2367,12 +2392,7 @@ async fn config_set_domain(
                 .and_then(|v| v.as_bool())
                 .ok_or("companion: enabled (bool) required")?;
             crate::mcp::companion::set_enabled(&app, enabled);
-            board_feed::push(
-                &app,
-                board_feed::Severity::Notice,
-                "companion",
-                format!("companion → {}", if enabled { "ENABLED" } else { "off" }),
-            );
+            feed::report(config_line(format!("turned the companion {}", if enabled { "on" } else { "off" }), "access"));
             Ok(json!({ "ok": true, "companion": { "enabled": enabled } }))
         }
         other => Err(format!("unknown config domain '{other}'")),
@@ -2606,12 +2626,8 @@ pub async fn mcp_role_pfp_set_impl(
             .collect()
     };
     let n = targets.len();
-    board_feed::push(
-        &app,
-        board_feed::Severity::Notice,
-        "appearance",
-        format!("{role} look updated — restyling {n} player(s)"),
-    );
+    let by = feed::acting_actor();
+    feed::report(config_line(format!("set the {role} look · restyling {n} player(s)"), "appearance"));
 
     let app2 = app.clone();
     let role2 = role.clone();
@@ -2648,12 +2664,10 @@ pub async fn mcp_role_pfp_set_impl(
             },
         )
         .await;
-        board_feed::push(
-            &app2,
-            board_feed::Severity::Notice,
-            "appearance",
-            format!("{role2} restyle complete ({n} player(s))"),
-        );
+        // The spawned task left the caller's scope: the actor was read before.
+        let mut done = config_line(format!("restyled {n} {role2} player(s)"), "appearance");
+        done.actor = by;
+        feed::report(done);
         roster_cache::trigger_sweep(app2.clone(), 0.0);
     });
 
@@ -2734,12 +2748,7 @@ pub async fn mcp_tx_mutate_impl(
     .await?;
     if op == "cancel" && result.get("ok").and_then(|v| v.as_bool()).unwrap_or(false) {
         let short: String = id.chars().take(8).collect();
-        board_feed::push(
-            &app,
-            board_feed::Severity::Info,
-            "txq",
-            format!("cancelled queued tx {short}…"),
-        );
+        feed::report(config_line(format!("cancelled queued transaction {short}…"), "signing").sev(feed::Severity::Info));
     }
     Ok(result)
 }

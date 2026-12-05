@@ -60,7 +60,8 @@ const CASES = [
   ['player', '1-195', 'you', ALL5, ['Rent', 'Infuse', 'Sell', 'Send'], ['Map', 'Room'], []],
   ['replicant', '1-4127', 'you', ALL5, ['Set behaviour', 'Act as', 'Send', 'Map'], ['Room'], []],
   ['guild', '0-1', 'officer', ALL5, ['Approve', 'Send', 'Map', 'Room'], ['Ping ▸'], ['Remove from guild']],
-  ['guild', '0-12', 'spectator', ALL5, ['Join', 'Send', 'Map', 'Room'], ['Ping ▸'], []],
+  // r24 6B (D1:3): a guild that is not yours leads Target · Trade · Talk · Standing.
+  ['guild', '0-12', 'spectator', ALL5, ['Target ▸', 'Trade ▸', 'Talk ▸', 'Standing ▾'], ['Join', 'Send', 'Map', 'Room', 'Ping ▸'], []],
   ['planet', '2-4410', 'you', ALL5, ['Guard', 'Map', 'Room', 'Ping ▸'], [], []],
   ['planet', '2-8812', 'other', ALL5, ['Raid', 'Map', 'Room', 'Ping ▸'], ['Simulate'], []],
   ['fleet', '9-195', 'you', ALL5, ['Move', 'Raid', 'Map', 'Room'], [], []],
@@ -79,12 +80,13 @@ const CASES = [
 ];
 const KINDS13 = ['player', 'replicant', 'guild', 'planet', 'fleet', 'struct', 'substation', 'reactor', 'provider', 'agreement', 'raid', 'order', 'behaviour'];
 // A verb that writes is drawn disabled in Phase 1; these never write.
-const READS = new Set(['Map', 'Room', 'Message', 'Simulate', 'Log']);
+const READS = new Set(['Map', 'Room', 'Message', 'Simulate', 'Log', 'Trade ▸', 'Talk ▸']);   // r24 6B: a guild's Trade ▸ and Talk ▸ open a place, never write
 // Phase 2 (P2-T): these four open their Ticket (ticket.js); ticket.test.mjs covers them.
 // Live verbs: the struct acts' Ticket (P2-T) and a replicant's Set behaviour (Armada's Ticket, P3).
 const TICKETED = new Set(['Guard', 'Clear guard', 'Activate', 'Deactivate', 'Set behaviour', 'Ping ▸',   // P6-C: Ping ▸ opens its Ticket
   'Infuse', 'Rent', 'Sell', 'Withdraw', 'Feed', 'Send', 'Approve',
-  'Raid']);   // P5-W: Raid opens the Raid Ticket (war.js)   // P4-P: the Phase 4 chain acts open their Ticket (Ticket.chain)
+  'Raid',   // P5-W: Raid opens the Raid Ticket (war.js)
+  'Target ▸', 'Standing ▾']);   // r24 6B: a guild's Target and Standing open Diplomacy's menus (diplomacy.js)   // P4-P: the Phase 4 chain acts open their Ticket (Ticket.chain)
 
 async function open(w, kind, id) {
   const pane = w.document.getElementById('dossier-pane');
@@ -311,6 +313,37 @@ for (const [kind, id, title] of [['planet', '2-4410', 'Dossier · Planet 2-4410'
   check(kind + ' pop-out: no pane head (Pop out / Esc)', !pane.querySelector('.pnl-h'));
   check(kind + ' pop-out: no rail, strip or deck', !d.getElementById('cmd-rail') && !d.getElementById('cmd-strip') && !d.getElementById('cmd-deckhost'));
   check(kind + ' pop-out: the same tabs and bar', pane.querySelector('.tabs.sm[role=tablist]') && pane.querySelectorAll('.vbar > .btn').length >= 1);
+  w.close();
+}
+
+// ── r24 C6: a guild you own through a founder is yours ─────────────────────
+console.log('— a guild a held founder owns');
+{
+  const dom = await load('?fixture=dossier#/sitrep');
+  const w = dom.window;
+  await until(() => w.Command && w.Dossier && w.StructsVerbs && w.Command.state.me);
+  const V = w.StructsVerbs;
+  check('roleOf: an owned guild is "owner", before officer or member', V.roleOf('guild', { id: '0-12', owned: true, officer: false, member: false }) === 'owner');
+  check('an owner is never offered Join; Approve and Remove are its', !V.forKind('guild', { role: 'owner' }).some((e) => e.key === 'join')
+    && V.forKind('guild', { role: 'owner' }).some((e) => e.key === 'approve') && V.forKind('guild', { role: 'owner' }).some((e) => e.key === 'remove_from_guild'));
+  const EVIL = '<img src=x onerror=window.__pwn=1>';
+  let prefs = { show_accounts: false };
+  w.__HARNESS_FIXTURES__.mcp_ui_prefs = () => prefs;
+  w.__HARNESS_FIXTURES__.mcp_signer_for = (a) => (a && a.object === '0-12'
+    ? { held: true, label: EVIL, id: '1-5124', index: 3015, kind: 'founder', right: 'Admit', via: 'guild_owner', words: EVIL + ' · 1-5124 · your founder account · Admit' }
+    : { none_held: true, object: a && a.object, who_can: '1-1', right: 'Admit', words: 'needs Corvane (Admit on 0-1)' });
+  let pane = await open(w, 'guild', '0-12');
+  const bar = barWords(pane);
+  check('Rekt Gang, owned through a founder, reads as owner', pane.querySelector('.vbar').getAttribute('data-role') === 'owner', pane.querySelector('.vbar').getAttribute('data-role'));
+  check('…its bar offers Approve, never Join', bar.includes('Approve') && !bar.includes('Join'), bar.join(' · '));
+  const hint = () => words(pane.querySelector('.dos-h .xs.hint'));
+  check('…the header says owner, and keeps the account out of the way', hint() === 'owner', hint());
+  prefs = { show_accounts: true };
+  pane = await open(w, 'guild', '0-1');
+  pane = await open(w, 'guild', '0-12');
+  check('Show accounts names the founder account beside owner', hint() === 'owner · ' + EVIL + ' · 1-5124', hint());
+  check('…as text, never markup', !pane.querySelector('.dos-h img[src=x]') && !w.__pwn);
+  check('no page errors', (w.__HARNESS_ERRORS__ || []).length === 0, (w.__HARNESS_ERRORS__ || []).join(' | '));
   w.close();
 }
 

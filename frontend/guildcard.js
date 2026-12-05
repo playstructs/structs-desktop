@@ -8,6 +8,8 @@
  *   StructsGuildCard.row(g, opts)    one aligned line for leaderboards
  *   StructsGuildCard.chip(g, opts)   one inline line, for a guild named
  *                                    inside something else
+ *   StructsGuildCard.relation(role)  'owner' | 'member' | 'rival' → the badge
+ *                                    {text: 'Yours' | 'Guild' | 'Rival', mod}
  *
  *   g.prefix  '#1'   rank, before the name (row only)
  *
@@ -168,10 +170,26 @@
     return node;
   }
 
+  /* ── your relation to a guild (r24 G1, D1, M1) ────────────────────────
+   * One word per relation, the same on every surface: `Yours` for a guild an
+   * identity of yours owns, `Guild` for the one you serve in, `Rival` for a
+   * guild you set as Rival. A card's `badge` takes it as is; the rooms draw it
+   * as a pill. Nothing else gets a word (no tag on every name). */
+  var RELATION = {
+    owner: { text: 'Yours', mod: 'solid' },
+    member: { text: 'Guild', mod: 'default' },
+    rival: { text: 'Rival', mod: 'destructive' },
+  };
+  function relation(role) {
+    var r = RELATION[str(role)];
+    return r ? { text: r.text, mod: r.mod } : null;
+  }
+
   root.StructsGuildCard = {
     emblem: emblem,
     card: card,
     row: row,
     chip: chip,
+    relation: relation,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

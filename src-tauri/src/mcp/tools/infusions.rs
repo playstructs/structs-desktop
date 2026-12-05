@@ -1493,13 +1493,21 @@ fn coin(amount_ualpha: f64) -> Value {
     json!({ "denom": "ualpha", "amount": (amount_ualpha.round() as u64).to_string() })
 }
 
-fn feed(app: &tauri::AppHandle, msg: String) {
-    crate::mcp::board_feed::push(
-        app,
-        crate::mcp::board_feed::Severity::Notice,
-        "infusion",
-        msg,
-    );
+/// An infusion act's one line: whoever is acting, naming the reactors and
+/// players its words carry, a notice.
+pub(crate) fn infusion_line(words: String) -> crate::mcp::feed::FeedLine {
+    let l = crate::mcp::feed::FeedLine::acting(words).sev(crate::mcp::feed::Severity::Notice).naming_ids();
+    match l.refs.iter().find(|r| r.kind == "reactor").cloned() {
+        Some(r) => l.about(r),
+        None => l.about(crate::mcp::feed::Ref::system("power", "Power")),
+    }
+}
+
+/// A reactor restart's one line: whoever is acting, about the reactor.
+fn restart_line(reactor_id: &str) -> crate::mcp::feed::FeedLine {
+    crate::mcp::feed::FeedLine::acting(format!("restarted reactor {reactor_id} from live staking"))
+        .about(crate::mcp::feed::Ref::new("reactor", reactor_id, None))
+        .sev(crate::mcp::feed::Severity::Notice)
 }
 
 /// Stake Alpha into a reactor. Raises the holder's own capacity by
@@ -1522,6 +1530,18 @@ pub async fn mcp_infusion_infuse_impl(
     reactor_id: String,
     amount_ualpha: f64,
 ) -> Result<Value, String> {
+    infuse_as(app, address, reactor_id, amount_ualpha, "board:infuse").await
+}
+
+/// Infuse under a context head: `board:infuse` for a window, `auto_infuse`
+/// for the Infuse Order's room rule (its infusions are that Order's, not YOU's).
+pub async fn infuse_as(
+    app: tauri::AppHandle,
+    address: String,
+    reactor_id: String,
+    amount_ualpha: f64,
+    context_head: &str,
+) -> Result<Value, String> {
     let preview = mcp_infusion_preview(
         "infuse".into(),
         address.clone(),
@@ -1540,26 +1560,29 @@ pub async fn mcp_infusion_infuse_impl(
     if validator.is_empty() {
         return Err(format!("reactor {reactor_id} has no validator address"));
     }
-    let tx = sign_as(
-        &app,
-        &address,
-        "/structs.structs.MsgReactorInfuse",
-        json!({
-            "validatorAddress": validator,
-            "amount": coin(amount_ualpha),
-        }),
-        &format!("board:infuse:{}", preview["player_id"].as_str().unwrap_or("")),
-        Stake::FromVault,
+    let tx = crate::mcp::feed::reported(
+        "Infuse",
+        crate::mcp::feed::Severity::Notice,
+        sign_as(
+            &app,
+            &address,
+            "/structs.structs.MsgReactorInfuse",
+            json!({
+                "validatorAddress": validator,
+                "amount": coin(amount_ualpha),
+            }),
+            &format!("{context_head}:{}", preview["player_id"].as_str().unwrap_or("")),
+            Stake::FromVault,
+        ),
+        |_| infusion_line(
+            format!(
+                "{} infused {:.4} g Alpha into reactor {reactor_id}",
+                preview["player_name"].as_str().unwrap_or("a player"),
+                amount_ualpha / UALPHA_PER_GRAM
+            ),
+        ),
     )
     .await?;
-    feed(
-        &app,
-        format!(
-            "{} infused {:.4} g Alpha into reactor {reactor_id}",
-            preview["player_name"].as_str().unwrap_or("a player"),
-            amount_ualpha / UALPHA_PER_GRAM
-        ),
-    );
     Ok(json!({ "ok": true, "tx": tx, "preview": preview }))
 }
 
@@ -1598,26 +1621,29 @@ pub async fn mcp_infusion_defuse_impl(
         ));
     }
     let validator = preview.get("validator").and_then(|v| v.as_str()).unwrap_or("").to_string();
-    let tx = sign_as(
-        &app,
-        &address,
-        "/structs.structs.MsgReactorDefuse",
-        json!({
-            "validatorAddress": validator,
-            "amount": coin(amount_ualpha),
-        }),
-        &format!("board:defuse:{}", preview["player_id"].as_str().unwrap_or("")),
-        Stake::AtPosition,
+    let tx = crate::mcp::feed::reported(
+        "Defuse",
+        crate::mcp::feed::Severity::Notice,
+        sign_as(
+            &app,
+            &address,
+            "/structs.structs.MsgReactorDefuse",
+            json!({
+                "validatorAddress": validator,
+                "amount": coin(amount_ualpha),
+            }),
+            &format!("board:defuse:{}", preview["player_id"].as_str().unwrap_or("")),
+            Stake::AtPosition,
+        ),
+        |_| infusion_line(
+            format!(
+                "{} started defusing {:.4} g Alpha from reactor {reactor_id}",
+                preview["player_name"].as_str().unwrap_or("a player"),
+                amount_ualpha / UALPHA_PER_GRAM
+            ),
+        ),
     )
     .await?;
-    feed(
-        &app,
-        format!(
-            "{} started defusing {:.4} g Alpha from reactor {reactor_id}",
-            preview["player_name"].as_str().unwrap_or("a player"),
-            amount_ualpha / UALPHA_PER_GRAM
-        ),
-    );
     Ok(json!({ "ok": true, "tx": tx, "preview": preview }))
 }
 
@@ -1674,27 +1700,30 @@ pub async fn mcp_infusion_migrate_impl(
     if src.is_empty() || dst.is_empty() {
         return Err("could not resolve both reactors' validator addresses".into());
     }
-    let tx = sign_as(
-        &app,
-        &address,
-        "/structs.structs.MsgReactorBeginMigration",
-        json!({
-            "validatorSrcAddress": src,
-            "validatorDstAddress": dst,
-            "amount": coin(amount_ualpha),
-        }),
-        &format!("board:migrate:{}", preview["player_id"].as_str().unwrap_or("")),
-        Stake::AtPosition,
+    let tx = crate::mcp::feed::reported(
+        "Migrate",
+        crate::mcp::feed::Severity::Notice,
+        sign_as(
+            &app,
+            &address,
+            "/structs.structs.MsgReactorBeginMigration",
+            json!({
+                "validatorSrcAddress": src,
+                "validatorDstAddress": dst,
+                "amount": coin(amount_ualpha),
+            }),
+            &format!("board:migrate:{}", preview["player_id"].as_str().unwrap_or("")),
+            Stake::AtPosition,
+        ),
+        |_| infusion_line(
+            format!(
+                "{} is migrating {:.4} g Alpha from reactor {from_reactor_id} to {to_reactor_id}",
+                preview["player_name"].as_str().unwrap_or("a player"),
+                amount_ualpha / UALPHA_PER_GRAM
+            ),
+        ),
     )
     .await?;
-    feed(
-        &app,
-        format!(
-            "{} is migrating {:.4} g Alpha from reactor {from_reactor_id} to {to_reactor_id}",
-            preview["player_name"].as_str().unwrap_or("a player"),
-            amount_ualpha / UALPHA_PER_GRAM
-        ),
-    );
     Ok(json!({ "ok": true, "tx": tx, "preview": preview }))
 }
 
@@ -1730,26 +1759,29 @@ pub async fn mcp_infusion_cancel_defusion_impl(
              and must come from the pending row"
         ));
     }
-    let tx = sign_as(
-        &app,
-        &address,
-        "/structs.structs.MsgReactorCancelDefusion",
-        json!({
-            "validatorAddress": validator,
-            "amount": coin(amount_ualpha),
-            "creationHeight": creation_height,
-        }),
-        "board:cancel_defusion",
-        Stake::AtPosition,
+    let tx = crate::mcp::feed::reported(
+        "Cancel defusion",
+        crate::mcp::feed::Severity::Notice,
+        sign_as(
+            &app,
+            &address,
+            "/structs.structs.MsgReactorCancelDefusion",
+            json!({
+                "validatorAddress": validator,
+                "amount": coin(amount_ualpha),
+                "creationHeight": creation_height,
+            }),
+            "board:cancel_defusion",
+            Stake::AtPosition,
+        ),
+        |_| infusion_line(
+            format!(
+                "cancelled a defusion of {:.4} g Alpha (height {creation_height})",
+                amount_ualpha / UALPHA_PER_GRAM
+            ),
+        ),
     )
     .await?;
-    feed(
-        &app,
-        format!(
-            "cancelled a defusion of {:.4} g Alpha (height {creation_height})",
-            amount_ualpha / UALPHA_PER_GRAM
-        ),
-    );
     Ok(json!({ "ok": true, "tx": tx }))
 }
 
@@ -1787,16 +1819,20 @@ pub async fn mcp_infusion_restart_impl(
         .ok()
         .and_then(|g| g.wallet_address.clone())
         .unwrap_or_default();
-    let tx = sign_as(
-        &app,
-        &address,
-        "/structs.structs.MsgReactorRestart",
-        json!({ "validatorAddress": validator }),
-        "board:reactor_restart",
-        Stake::Unused,
+    let tx = crate::mcp::feed::reported(
+        "Restart",
+        crate::mcp::feed::Severity::Notice,
+        sign_as(
+            &app,
+            &address,
+            "/structs.structs.MsgReactorRestart",
+            json!({ "validatorAddress": validator }),
+            "board:reactor_restart",
+            Stake::Unused,
+        ),
+        |_| restart_line(&reactor_id),
     )
     .await?;
-    feed(&app, format!("restarted reactor {reactor_id} from live staking"));
     Ok(json!({ "ok": true, "tx": tx }))
 }
 

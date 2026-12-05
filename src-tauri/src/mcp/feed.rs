@@ -76,6 +76,50 @@ impl Ref {
     pub fn new(kind: &str, id: &str, label: Option<String>) -> Ref {
         Ref { kind: kind.into(), id: id.into(), label, ..Default::default() }
     }
+    /// A planet (`2-…`) or a fleet (`9-…`), by the id's kind.
+    pub fn place(id: &str) -> Ref {
+        Ref::new(place_kind(id), id, None)
+    }
+    pub fn player(id: &str) -> Ref {
+        Ref::new("player", id, None)
+    }
+    /// An Order, by its name (`Build`): the Order Dossier's id.
+    pub fn order(name: &str) -> Ref {
+        Ref::new("order", name, Some(name.to_string()))
+    }
+    /// A part of the machine (`chain`, `signing`, `hashing`, a setting).
+    pub fn system(part: &str, label: &str) -> Ref {
+        Ref::new("system", part, Some(label.to_string()))
+    }
+    /// Any chain id, its kind read from the id (`4-7` → substation).
+    /// `None` for anything that is not a whole chain id.
+    pub fn of_id(id: &str) -> Option<Ref> {
+        use crate::mcp::types::ObjectKind as K;
+        let o = crate::mcp::types::ObjectId::parse(id.trim()).ok()?;
+        let kind = match o.kind {
+            K::Guild => "guild",
+            K::Player => "player",
+            K::Planet => "planet",
+            K::Reactor => "reactor",
+            K::Substation => "substation",
+            K::Struct => "struct",
+            K::Allocation => "allocation",
+            K::Infusion => "infusion",
+            K::Address => return None,
+            K::Fleet => "fleet",
+            K::Provider => "provider",
+            K::Agreement => "agreement",
+        };
+        Some(Ref::new(kind, id.trim(), None))
+    }
+}
+
+/// `fleet` for a `9-…` id, else `planet` (the only two places a line stands on).
+fn place_kind(id: &str) -> &'static str {
+    match crate::mcp::types::ObjectId::parse(id) {
+        Ok(o) if o.kind == crate::mcp::types::ObjectKind::Fleet => "fleet",
+        _ => "planet",
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -92,6 +136,118 @@ pub struct Door {
     pub id: String,
 }
 
+impl Door {
+    /// `Map ›`: the Raid View on a planet or fleet.
+    pub fn map(place: &str) -> Door {
+        Door { label: "Map".into(), kind: "map".into(), id: place.into() }
+    }
+    /// `Log ›`: an Order's Activity. Only for an act the Order itself
+    /// retries: Since you left keeps such a line in the Stream.
+    #[allow(dead_code)]
+    pub fn log(order: &str) -> Door {
+        Door { label: "Log".into(), kind: "log".into(), id: order.into() }
+    }
+    /// An object's Dossier (`Order ›`, `Guild ›`, `Substation ›`); a part of
+    /// the machine opens its place in Command instead.
+    pub fn dossier(r: &Ref) -> Door {
+        match r.kind.as_str() {
+            "system" => return Door::system(&r.id),
+            // No Dossier of their own: they are read on Power.
+            "allocation" | "infusion" => return Door::system("power"),
+            _ => {}
+        }
+        Door { label: capital(&r.kind), kind: r.kind.clone(), id: r.id.clone() }
+    }
+    /// A place in Command (`Power ›`, `Health ›`): `section` or `section/tab`.
+    pub fn section(path: &str, label: &str) -> Door {
+        Door { label: label.into(), kind: "section".into(), id: path.into() }
+    }
+    /// Where a part of the machine is read (`Ref::system`): its place in
+    /// Command, never a Dossier (the machine has none).
+    pub fn system(part: &str) -> Door {
+        let (path, label) = match part {
+            "chain" | "hashing" | "watchdog" => ("system/health", "Health"),
+            // r24 5Y: Signing lives in System (the machine signs).
+            "signing" | "tx" | "txq" => ("system/signing", "Signing"),
+            "engine" | "hash" => ("system/engine", "Engine"),
+            "notifications" | "notify" => ("system/notifications", "Notifications"),
+            "access" | "web_board" | "companion" => ("system/access", "Access"),
+            "doctrine" => ("system/doctrine", "Doctrine"),
+            "behaviours" | "profiles" | "appearance" | "callsign" | "roles" => ("armada/behaviours", "Behaviours"),
+            "policies" => ("orders/policies", "Policies"),
+            "power" => ("power", "Power"),
+            "roster" | "armada" => ("armada/roster", "Armada"),
+            _ => ("system/log", "Systems log"),
+        };
+        Door::section(path, label)
+    }
+}
+
+/// How loudly a line is told. `Info` = routine chatter (a mine started, a
+/// defender assigned). `Notice` = worth a glance. `Important` = the player
+/// should know now (combat involving us, power critical). Since you left
+/// leads with notice and important (`worthTelling`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Severity {
+    Info,
+    Notice,
+    Important,
+}
+
+impl Severity {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Severity::Info => "info",
+            Severity::Notice => "notice",
+            Severity::Important => "important",
+        }
+    }
+    pub fn parse(s: &str) -> Severity {
+        match s {
+            "important" => Severity::Important,
+            "notice" => Severity::Notice,
+            _ => Severity::Info,
+        }
+    }
+}
+
+/// A line's routing row (B14:3), named by the source that knows it rather
+/// than read back out of the words. `as_str` is the row's key in
+/// `notifications::ROUTES`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Route {
+    RaidOnUs,
+    RaidOutcome,
+    RaidEndOurs,
+    OrderBlocked,
+    AgentActed,
+    OrderActed,
+    SeatHold,
+    SigningFailed,
+    ClusterBounty,
+    SystemDegraded,
+    JoinRequest,
+}
+
+impl Route {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Route::RaidOnUs => "raid_on_us",
+            Route::RaidOutcome => "raid_outcome",
+            Route::RaidEndOurs => "raid_end_ours",
+            Route::OrderBlocked => "order_blocked",
+            Route::AgentActed => "agent_acted",
+            Route::OrderActed => "order_acted",
+            Route::SeatHold => "seat_hold",
+            Route::SigningFailed => "signing_failed",
+            Route::ClusterBounty => "cluster_bounty",
+            Route::SystemDegraded => "system_degraded",
+            Route::JoinRequest => "join_request",
+        }
+    }
+}
+
 /// The line's one inverse (§5c). `act` + `args` are an `mcp_struct_act`
 /// action and its args (`args.player` is the signer); `charge` is what it
 /// costs; `until_block` is the block it becomes payable — before it the UI
@@ -105,6 +261,16 @@ pub struct Inverse {
     pub charge: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub until_block: Option<u64>,
+}
+
+/// An Order's signatures folded into one line: how many it signed and how
+/// many the chain (or the gate) refused, by kind (`mine`, `refine`, `send`…).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Tally {
+    pub signed: u64,
+    pub refused: u64,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub kinds: std::collections::BTreeMap<String, u64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -153,6 +319,13 @@ pub struct FeedLine {
     /// stored: the record keeps it (Activity, Ledger); the stream skips it.
     #[serde(default, skip_serializing_if = "is_false")]
     pub quiet: bool,
+    /// An Order fold's counts (`order:‹name›:‹hour›`); the words say them too.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tally: Option<Tally>,
+    /// Its routing row, when the source named one ([`route_of`] reads the
+    /// actor otherwise).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub route: Option<Route>,
 }
 
 fn is_false(b: &bool) -> bool {
@@ -180,7 +353,84 @@ impl FeedLine {
             more: None,
             fold_key: None,
             quiet: false,
+            tally: None,
+            route: None,
         }
+    }
+
+    // ── A source's own line (A6): actor, subject, door, severity ──
+
+    /// An Order's report (`ORDER Build · …`): about the Order itself, its
+    /// door its Dossier, until [`at`](Self::at) puts it on a place.
+    pub fn order(name: &str, words: impl Into<String>) -> FeedLine {
+        let mut l = FeedLine::new(Actor::Order, words);
+        let r = Ref::order(name);
+        l.door = Some(Door::dossier(&r));
+        l.subject = Some(r);
+        l.order = Some(name.to_string());
+        l
+    }
+    /// An act of whoever is acting now: AGENT inside a tool call, else YOU.
+    pub fn acting(words: impl Into<String>) -> FeedLine {
+        FeedLine::new(acting_actor(), words)
+    }
+    pub fn sev(mut self, s: Severity) -> FeedLine {
+        self.severity = Some(s.as_str().to_string());
+        self
+    }
+    /// What the line is about. Its Dossier becomes the door, unless a door
+    /// of another kind (a Map, a place in Command) was set.
+    pub fn about(mut self, r: Ref) -> FeedLine {
+        let follows_subject = match (&self.door, &self.subject) {
+            (None, _) => true,
+            (Some(d), Some(s)) => d.kind == s.kind && d.id == s.id,
+            (Some(_), None) => false,
+        };
+        if follows_subject {
+            self.door = Some(Door::dossier(&r));
+        }
+        self.subject = Some(r);
+        self
+    }
+    /// The line stands on a planet or fleet: that is its subject, `Map ›`
+    /// its door. An empty or non-place id changes nothing.
+    pub fn at(mut self, place: &str) -> FeedLine {
+        let p = place.trim();
+        let is_place = crate::mcp::types::ObjectId::parse(p)
+            .is_ok_and(|o| matches!(o.kind, crate::mcp::types::ObjectKind::Planet | crate::mcp::types::ObjectKind::Fleet));
+        if is_place {
+            self.subject = Some(Ref::place(p));
+            self.door = Some(Door::map(p));
+        }
+        self
+    }
+    pub fn door_to(mut self, d: Door) -> FeedLine {
+        self.door = Some(d);
+        self
+    }
+    /// Another object the words name (linked where its id appears).
+    pub fn naming(mut self, r: Ref) -> FeedLine {
+        if !r.id.is_empty() && !self.refs.iter().any(|x| x.id == r.id) && self.subject.as_ref().map_or(true, |s| s.id != r.id) {
+            self.refs.push(r);
+        }
+        self
+    }
+    /// Every whole chain id in the words, as refs (`1-195: …` names a player).
+    pub fn naming_ids(mut self) -> FeedLine {
+        let ids: Vec<Ref> = self
+            .words
+            .split(|c: char| !(c.is_ascii_digit() || c == '-'))
+            .filter(|t| t.len() >= 3 && t.contains('-'))
+            .filter_map(Ref::of_id)
+            .collect();
+        for r in ids {
+            self = self.naming(r);
+        }
+        self
+    }
+    pub fn routed(mut self, r: Route) -> FeedLine {
+        self.route = Some(r);
+        self
     }
     /// The time a log sorts it by: a fold's last line, else its own time.
     pub fn last_ms(&self) -> f64 {
@@ -262,7 +512,14 @@ pub fn acting_actor() -> Actor {
 pub fn order_of(context: &str) -> Option<String> {
     let head = crate::mcp::mandate::loop_of(context).trim();
     let name = match head {
-        "auto_harvest" | "pow_complete" | "auto_refine" => "Harvest",
+        // A completion's kind is its third segment (`pow_complete:5-1:build`);
+        // rows written before it was added have none and stay Harvest.
+        "pow_complete" => match context.split(':').nth(2).map(str::trim) {
+            Some("build") => "Build",
+            Some("raid") => "Raid",
+            _ => "Harvest",
+        },
+        "auto_harvest" | "auto_refine" => "Harvest",
         "auto_build" => "Build",
         "auto_defend" | "home_guard" => "Defend",
         "auto_response" | "auto_counterattack" | "auto_retreat_if_cmd_below" => "Response",
@@ -274,7 +531,9 @@ pub fn order_of(context: &str) -> Option<String> {
         "delegation" => "Delegation",
         "watchdog" => "Damage control",
         "cmd_rebuild" | "auto_rebuild_losses" => "Rebuild losses",
-        "keep_powered" | "energy_keep" => "Keep me powered",
+        // r24 B1: Keep me powered is Infuse's room rule; its old rows are
+        // Infuse's.
+        "keep_powered" | "energy_keep" => "Infuse",
         h if h.starts_with("auto_raid") => "Raid",
         h if h.starts_with("crew_") => "Cluster work",
         h if h.starts_with("auto_") => {
@@ -410,6 +669,16 @@ fn humanize(action: &str) -> String {
 fn capital(s: &str) -> String {
     let mut c = s.chars();
     c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default()
+}
+
+/// `/structs.structs.MsgStructBuildInitiate` → `Struct build initiate`.
+pub fn humanize_action(action: &str) -> String {
+    capital(&humanize(action))
+}
+
+/// A chain refusal's first clause, lower-cased, for a line's words.
+pub fn short_words(raw: &str) -> String {
+    short_reason(raw)
 }
 
 /// What a transaction says on its line. `refs_of` names a struct id
@@ -825,7 +1094,14 @@ fn emit(line: &FeedLine) {
     let row = route_of(line);
     if let Some(row) = row {
         if FIRES_FROM_FEED.contains(&row) && !line.live {
-            let target = line.door.as_ref().map(|d| d.id.clone()).or_else(|| line.subject.as_ref().map(|s| s.id.clone()));
+            // Only a place opens the map (a door to an Order is not a target).
+            let target = line
+                .door
+                .as_ref()
+                .map(|d| d.id.clone())
+                .into_iter()
+                .chain(line.subject.as_ref().map(|s| s.id.clone()))
+                .find_map(|t| crate::notifications::map_target(Some(&t)));
             let os_here = !matches!(row, "raid_outcome" | "system_degraded");
             crate::notifications::fire(row, &line.id, &line.words, target.as_deref(), os_here);
         }
@@ -849,12 +1125,21 @@ const FIRES_FROM_FEED: &[&str] = &[
 /// Pure: which routing row a line belongs to. `None` = no row (it always
 /// shows).
 pub fn route_of(l: &FeedLine) -> Option<&'static str> {
+    if let Some(r) = l.route {
+        // A raid fold's row follows its state: live, then its outcome.
+        if r == Route::RaidOnUs && !l.live {
+            return Some(Route::RaidOutcome.as_str());
+        }
+        return Some(r.as_str());
+    }
     let w = l.words.as_str();
     let raid_head = l.fold_key.as_deref().is_some_and(|k| k.starts_with("raid:"));
     if raid_head && l.actor == Actor::Them {
         return Some(if l.live { "raid_on_us" } else { "raid_outcome" });
     }
-    let raid_end = w.starts_with("Raid ") && ["· landed", "· voided", "· attacker defeated", "· attacker left", "· called off"].iter().any(|e| w.contains(e));
+    // Word heads below: the lines of sources outside the A6 set (seat.rs,
+    // crew_pay.rs, war.rs) that do not name their row yet.
+    let raid_end = w.starts_with("Raid ") && ["· landed", "· voided", "· attacker defeated", "· attacker left", "· left"].iter().any(|e| w.contains(e));
     if raid_end && l.actor != Actor::Them && l.actor != Actor::Registry {
         return Some("raid_end_ours");
     }
@@ -895,11 +1180,153 @@ pub fn order_lines(orders: &[&str], limit: usize) -> Vec<FeedLine> {
     routed_lines(picked)
 }
 
-/// Add a finished line: stored, persisted, sent to the windows.
+// ── An Order's signatures, folded ───────────────────────────────────────────
+
+/// A stretch of an Order's work ends after ten quiet minutes, and never spans
+/// two clock hours (so a Sweep that sends every minute is still an hourly line).
+pub const ORDER_FOLD_MS: f64 = 10.0 * 60_000.0;
+
+/// Pure: the fold key for `order` at `t_ms`.
+pub fn order_fold_key(order: &str, t_ms: f64) -> String {
+    format!("order:{order}:{}", (t_ms / 3_600_000.0).floor() as i64)
+}
+
+/// Pure: a transaction type as the kind a commander counts (`mine`, `refine`,
+/// `build`, `raid`, `send`, `guard`, `attack`, `infuse`), else the type's last
+/// word.
+pub fn kind_of_action(action: &str) -> String {
+    let a = action.to_ascii_lowercase();
+    let k = if a.contains("refin") {
+        "refine"
+    } else if a.contains("mine") || a.contains("miner") {
+        "mine"
+    } else if a.contains("build") {
+        "build"
+    } else if a.contains("raid") {
+        "raid"
+    } else if a.contains("vaultsend") || a.contains("vault_send") || a.contains("send") {
+        "send"
+    } else if a.contains("defense") || a.contains("guard") {
+        "guard"
+    } else if a.contains("attack") {
+        "attack"
+    } else if a.contains("infuse") {
+        "infuse"
+    } else {
+        return a.rsplit(|c| c == '.' || c == '/' || c == '_').next().unwrap_or(&a).trim_start_matches("msg").to_string();
+    };
+    k.to_string()
+}
+
+/// Pure: one folded signature's own words (`mine` / `mine · refused · charge 0 of 5`).
+fn action_words(action: &str, why: Option<&str>) -> String {
+    let k = kind_of_action(action);
+    match why {
+        Some(w) => format!("{k} · refused · {w}"),
+        None => k,
+    }
+}
+
+/// Pure: a fold's words from its tally: `120 signed · mine 96 · refine 24 · 2 refused`.
+pub fn tally_words(t: &Tally) -> String {
+    let mut kinds: Vec<(&String, &u64)> = t.kinds.iter().collect();
+    kinds.sort_by(|a, b| b.1.cmp(a.1).then(a.0.cmp(b.0)));
+    let mut w = format!("{} signed", t.signed);
+    for (k, n) in kinds.into_iter().take(3) {
+        w.push_str(&format!(" · {k} {n}"));
+    }
+    if t.refused > 0 {
+        w.push_str(&format!(" · {} refused", t.refused));
+    }
+    w
+}
+
+/// Fold one of `order`'s signatures (`refused` = the chain or the gate said
+/// no) into its open line. Pure over `store`; returns the head.
+pub fn fold_order_tx(store: &mut Store, order: &str, child: FeedLine, refused: bool, kind: &str) -> FeedLine {
+    let key = order_fold_key(order, child.t_ms);
+    let order_name = order.to_string();
+    store.fold(
+        &key,
+        ORDER_FOLD_MS,
+        child,
+        |_| {
+            let mut h = FeedLine::new(Actor::Order, String::new());
+            h.order = Some(order_name);
+            h.tally = Some(Tally::default());
+            h
+        },
+        |h| {
+            let t = h.tally.get_or_insert_with(Tally::default);
+            if refused {
+                t.refused += 1;
+            } else {
+                t.signed += 1;
+                *t.kinds.entry(kind.to_string()).or_insert(0) += 1;
+            }
+            h.severity = (t.refused > 0).then(|| "notice".to_string());
+            h.words = tally_words(t);
+        },
+    )
+}
+
+/// Add a finished line: stored, persisted, sent to the windows (and copied
+/// to Team Ops' event feed until Phase 7 retires it).
 pub fn push(line: FeedLine) -> FeedLine {
     let line = store().push(line);
     emit(&line);
+    crate::mcp::board_feed::mirror(APP.get(), &line);
     line
+}
+
+/// A source's report of its own act (A6): pushed, unless a Ticket act or a
+/// hand raid around it writes the one line itself (`as_quiet`). Returns the
+/// line as stored, `None` when muted.
+pub fn report(line: FeedLine) -> Option<FeedLine> {
+    if quiet() {
+        return None;
+    }
+    Some(push(line))
+}
+
+/// Sign through `fut` and write ONE line for it: `ok`'s words when it
+/// landed, `‹what› not sent · ‹why›` (at `err_sev`) when it did not. The
+/// transaction's own generic line (`signed allocation update`) is muted
+/// under it. Inside an act that writes its own line, nothing is written here.
+pub async fn reported<T, F>(what: &str, err_sev: Severity, fut: F, ok: impl FnOnce(&T) -> FeedLine) -> Result<T, String>
+where
+    F: std::future::Future<Output = Result<T, String>>,
+{
+    if quiet() {
+        return fut.await;
+    }
+    let res = as_quiet(fut).await;
+    match &res {
+        Ok(v) => {
+            push(ok(v));
+        }
+        Err(e) => {
+            push(not_sent(what, e).sev(err_sev));
+        }
+    }
+    res
+}
+
+/// The home guard held the primary's own move or raid: the act's line, in
+/// the voice of whoever asked for it, on the place it would have gone. Pure
+/// but for the actor.
+pub fn home_guard_line(words: String, place: &str) -> FeedLine {
+    FeedLine::acting(words).sev(Severity::Notice).at(place)
+}
+
+/// Pure: an act that did not land, in its own voice (`Send not sent · …`);
+/// the chain's words under ⋯ (`more`).
+pub fn not_sent(what: &str, err: &str) -> FeedLine {
+    let raw = err.trim().strip_prefix("refused:").unwrap_or(err).trim();
+    let mut l = FeedLine::acting(format!("{what} not sent · {}", short_reason(raw)));
+    l.severity = Some(Severity::Notice.as_str().into());
+    l.more = Some(json!({ "code": Value::Null, "words": err }));
+    l
 }
 
 /// Bind the app (events) and start the Needs-you source. Call once at setup.
@@ -922,6 +1349,18 @@ pub fn note_tx(context: &str, action: &str, payload: &Value, err: Option<(&str, 
     let scope = current_scope();
     let (actor, order) = actor_of(context, scope.as_ref());
     if actor == Actor::Order {
+        // The armada's own signatures: one line per Order per stretch of work
+        // (`ORDER Harvest · 120 signed · mine 96 · refine 24`), never one per
+        // proof, and never dropped (the owner could not see the armada work).
+        if let Some(order) = order {
+            let mut child = FeedLine::new(Actor::Order, action_words(action, err.map(|(t, _, _)| short_reason(t)).as_deref()));
+            child.order = Some(order.clone());
+            if err.is_some() {
+                child.severity = Some("notice".into());
+            }
+            let head = fold_order_tx(&mut store(), &order, child, err.is_some(), &kind_of_action(action));
+            emit(&head);
+        }
         return;
     }
     let (primary, block) = crate::game_state::GAME_STATE
@@ -974,20 +1413,66 @@ pub fn gate_words(rule: &str, detail: &str, ready_at: Option<u64>) -> String {
     rule.replace('_', " ")
 }
 
-/// An Order's own report (`board_feed::push` from a loop) as an ORDER line.
-/// Only loop sources are bridged: window audits are YOU's transactions,
-/// already on the feed from `note_tx`.
-pub fn from_board_feed(severity: &str, source: &str, message: &str, target: Option<&str>) {
-    let Some(order) = order_of(source) else { return };
-    let mut line = FeedLine::new(Actor::Order, clean_words(message));
-    line.order = Some(order);
-    line.severity = Some(severity.to_string());
-    if let Some(t) = target.filter(|t| !t.is_empty()) {
-        let kind = if t.starts_with("9-") { "fleet" } else { "planet" };
-        line.subject = Some(Ref::new(kind, t, None));
-        line.door = Some(Door { label: "Map".into(), kind: kind.into(), id: t.into() });
+/// Sources that are a part of the machine speaking: the record's own voice.
+const MACHINE_SOURCES: &[&str] = &["chain", "tx", "txq", "hasher", "hashing", "telemetry", "perception", "grass", "signer", "pow", "lcd", "bridge"];
+/// Sources that report an act the player (a window) or the agent asked for.
+const ACT_SOURCES: &[&str] = &[
+    "transfer", "allocation", "energy", "infusion", "config", "war", "appearance", "web_board", "companion",
+    "board", "launch", "guild", "founding", "treasury", "provider", "substation", "callsign", "pfp", "policy",
+];
+
+/// Pure: who speaks for a board-feed source tag. Nothing is dropped: a loop
+/// is its ORDER, a threat assessment is THEM, a part of the machine is
+/// REGISTRY, `agent` is AGENT, and an act's audit is whoever is acting
+/// (YOU from a window, AGENT inside a tool call). An unknown tag is the
+/// record's voice.
+pub fn actor_of_source(source: &str) -> (Actor, Option<String>) {
+    let s = source.trim();
+    let head = s.split(':').next().unwrap_or(s);
+    if MACHINE_SOURCES.contains(&head) {
+        return (Actor::Registry, None);
     }
-    push(line);
+    if let Some(order) = order_of(s) {
+        return (Actor::Order, Some(order));
+    }
+    match head {
+        // The primary's and the team's threat assessments: the enemy's acts on us.
+        "combat" | "team" | "threats" => (Actor::Them, None),
+        "agent" | "mcp" => (Actor::Agent, None),
+        h if ACT_SOURCES.contains(&h) => (acting_actor(), None),
+        _ => (Actor::Registry, None),
+    }
+}
+
+/// Pure: a board-feed entry as a line: its actor (above), its subject (the
+/// place when it has one, else the Order or the part of the machine), its
+/// door, and the severity it was pushed with.
+pub fn source_line(severity: Severity, source: &str, message: &str, target: Option<&str>) -> FeedLine {
+    let (actor, order) = actor_of_source(source);
+    let words = clean_words(message);
+    let head = source.trim().split(':').next().unwrap_or("").to_string();
+    let line = match (&order, actor) {
+        (Some(o), _) => FeedLine::order(o, words),
+        (None, Actor::Them) => FeedLine::new(Actor::Them, words),
+        (None, a) => FeedLine::new(a, words).about(Ref::system(&head, &capital(&head.replace('_', " ")))),
+    };
+    let mut line = line.sev(severity).naming_ids();
+    if let Some(t) = target.filter(|t| !t.trim().is_empty()) {
+        line = line.at(t);
+    }
+    line
+}
+
+/// A board-feed entry (board_feed.rs's `push` shim, `telemetry::tlog_feed`)
+/// on the attributed feed. Every source becomes a line.
+pub fn from_board_feed(severity: Severity, source: &str, message: &str, target: Option<&str>) -> Option<FeedLine> {
+    report(source_line(severity, source, message, target))
+}
+
+/// A report's words as a line takes them: the first line, its leading
+/// shout (`🚨`, `⚠`) dropped.
+pub fn clean(message: &str) -> String {
+    clean_words(message)
 }
 
 /// A board-feed message as line words: its first line, without shouting.
@@ -1049,15 +1534,18 @@ fn fmt_amount(v: f64) -> String {
 }
 
 /// The record's words for a raid status (`attackerDefeated` → `attacker
-/// defeated`). `None` for a status that is not an end.
-pub fn status_words(status: &str) -> (String, bool) {
-    let end = crate::mcp::raid_view::TERMINAL_STATUSES.contains(&status) || matches!(status, "raidVoided" | "raidCancelled");
+/// defeated`) and whether it ends the raid. The chain's one
+/// `attackerRetreated` is worded by whose fleet left: ours (`fleet_ours`)
+/// `left`, theirs `attacker left` (CANON r5; V1 note 7). The chain never
+/// emits a cancelled raid, so no status reads "called off".
+pub fn status_words(status: &str, fleet_ours: bool) -> (String, bool) {
+    let end = crate::mcp::raid_view::TERMINAL_STATUSES.contains(&status) || status == "raidVoided";
     let w = match status {
         "attackerDefeated" => "attacker defeated".to_string(),
+        "attackerRetreated" if fleet_ours => "left".to_string(),
         "attackerRetreated" => "attacker left".to_string(),
         "raidSuccessful" => "landed".to_string(),
         "demilitarized" | "raidVoided" => "voided".to_string(),
-        "raidCancelled" => "called off".to_string(),
         "initiated" => "raider arrived".to_string(),
         other => humanize(other),
     };
@@ -1127,7 +1615,8 @@ fn raid_frame(planet: &str, child: FeedLine, update: impl FnOnce(&mut RaidTally)
                 h.pinned = ours_primary;
                 h.severity = Some(if ours_primary { "important" } else { "notice" }.into());
                 h.subject = Some(Ref::new("planet", planet, None));
-                h.door = Some(Door { label: "Map".into(), kind: "planet".into(), id: planet.into() });
+                h.door = Some(Door::map(planet));
+                h.route = Some(Route::RaidOnUs);
                 h
             },
             |h| {
@@ -1150,6 +1639,14 @@ fn raid_frame(planet: &str, child: FeedLine, update: impl FnOnce(&mut RaidTally)
 
 /// One GRASS frame. Cheap unless it concerns one of our players.
 pub fn on_grass(event: &crate::mcp::event_buffer::GameEvent) {
+    // r24 B10: hours erased and hulls rebuilt, written to the rollup.
+    crate::mcp::record_hooks::on_grass(event);
+    // r24 6C: a raid beat goes to its planet's room, when that room is on.
+    if crate::matrix::rooms::beats_any() {
+        if let Some(b) = beat_of(event, &name_of) {
+            crate::matrix::rooms::post_beat(&b.planet, b.block, &b.words);
+        }
+    }
     match event.category.as_str() {
         "raid_status" => on_raid_status(event),
         "struct_attack" => on_attack(event),
@@ -1162,6 +1659,123 @@ pub fn on_grass(event: &crate::mcp::event_buffer::GameEvent) {
 
 fn s_of(v: &Value, k: &str) -> Option<String> {
     v.get(k).and_then(|x| x.as_str()).filter(|s| !s.is_empty()).map(String::from)
+}
+
+// ── r24 6C: a raid's beats, as the planet's room hears them ──────────────────
+
+/// One beat of a raid in public words: REGISTRY's voice, either side named,
+/// never a proof, odds or a hash rate (no chain state shows those to a
+/// spectator). Any raid, ours or not: the room is the planet's.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Beat {
+    pub planet: String,
+    pub block: u64,
+    pub words: String,
+}
+
+/// A chain number that may arrive as text (`"4"`) or as a number.
+fn n_of(v: Option<&Value>) -> Option<u64> {
+    match v? {
+        Value::Number(n) => n.as_u64(),
+        Value::String(s) => s.trim().parse().ok(),
+        _ => None,
+    }
+}
+
+/// A struct type's name; a bare type id says `struct` rather than a number.
+fn type_word(v: Option<String>) -> String {
+    match v {
+        Some(t) if !t.chars().all(|c| c.is_ascii_digit()) => t,
+        _ => "struct".into(),
+    }
+}
+
+/// `Halcyon's Command Ship`, or `a Command Ship` when nobody is named.
+fn owned(name: &str, what: &str) -> String {
+    if name.is_empty() {
+        format!("a {what}")
+    } else {
+        format!("{name}'s {what}")
+    }
+}
+
+/// A GRASS frame as a raid beat (`None` for a frame that is not one).
+/// `names` turns a player id into the name the app knows; a struct's type
+/// comes from the snapshot.
+pub fn beat_of(event: &crate::mcp::event_buffer::GameEvent, names: &dyn Fn(&str) -> String) -> Option<Beat> {
+    beat_with(event, names, &|sid: &str| struct_facts(sid).0)
+}
+
+/// Pure: [`beat_of`] with the struct-type reader given.
+pub fn beat_with(
+    event: &crate::mcp::event_buffer::GameEvent,
+    names: &dyn Fn(&str) -> String,
+    types: &dyn Fn(&str) -> Option<String>,
+) -> Option<Beat> {
+    let d = &event.detail;
+    let planet = crate::mcp::spectator::planet_of(event)?;
+    let block = n_of(d.get("block_height"))
+        .filter(|b| *b > 0)
+        .or_else(|| crate::game_state::GAME_STATE.read().ok().map(|g| g.current_block_height).filter(|b| *b > 0))?;
+    let words = match event.category.as_str() {
+        "raid_status" => {
+            let status = s_of(d, "status").or_else(|| s_of(d, "raid_status"))?;
+            let fleet = s_of(d, "fleet_id").or_else(|| s_of(d, "raiding_fleet"));
+            match status.as_str() {
+                "initiated" => match fleet {
+                    Some(f) => format!("fleet {f} arrived"),
+                    None => "raider arrived".into(),
+                },
+                "raidSuccessful" => match n_of(d.get("seized_ore")) {
+                    Some(ore) => format!("landed · {} ore taken", crate::mcp::ticket::fmt_block(ore)),
+                    None => "landed".into(),
+                },
+                "attackerRetreated" => "attacker left".into(),
+                "attackerDefeated" => "attacker defeated".into(),
+                "demilitarized" | "raidVoided" => "voided".into(),
+                _ => return None,
+            }
+        }
+        "struct_attack" => {
+            let shots: Vec<&Value> = d.get("eventAttackShotDetail").and_then(|s| s.as_array()).map(|a| a.iter().collect()).unwrap_or_default();
+            let destroyed = |s: &Value| matches!(s.get("targetDestroyed"), Some(Value::Bool(true))) || s_of(s, "targetDestroyed").as_deref() == Some("true");
+            let shot: &Value = shots.iter().copied().find(|s| destroyed(s)).or_else(|| shots.first().copied())?;
+            let atk = names(&s_of(d, "attackerPlayerId").unwrap_or_default());
+            let def = names(&s_of(shot, "targetPlayerId").unwrap_or_default());
+            let gun = owned(&atk, &type_word(s_of(d, "attackerStructType")));
+            let hull = owned(&def, &type_word(s_of(shot, "targetStructType")));
+            let mut w = if destroyed(shot) {
+                format!("{gun} destroyed {hull}")
+            } else {
+                match (n_of(shot.get("targetHealthBefore")), n_of(shot.get("targetHealthAfter"))) {
+                    (Some(a), Some(b)) => format!("{gun} hit {hull} · {a} → {b}"),
+                    _ => format!("{gun} hit {hull}"),
+                }
+            };
+            let countered = matches!((n_of(d.get("attackerHealthBefore")), n_of(d.get("attackerHealthAfter"))), (Some(a), Some(b)) if b < a);
+            if countered {
+                w.push_str(" · countered");
+            }
+            if shots.len() > 1 {
+                w.push_str(&format!(" · {} shots", shots.len()));
+            }
+            w
+        }
+        // A struct going offline (not destroyed): `Halcyon's Refinery offline`.
+        "struct_status" => {
+            const ONLINE: u64 = 4;
+            const DESTROYED: u64 = 32;
+            let (now, was) = (n_of(d.get("status"))?, n_of(d.get("status_old"))?);
+            if was & ONLINE == 0 || now & ONLINE != 0 || now & DESTROYED != 0 {
+                return None;
+            }
+            let sid = s_of(d, "struct_id")?;
+            let owner = event.subject.rsplit('.').next().filter(|o| o.starts_with("1-")).map(|o| names(o)).unwrap_or_default();
+            format!("{} offline", owned(&owner, &type_word(types(&sid))))
+        }
+        _ => return None,
+    };
+    Some(Beat { planet, block, words })
 }
 
 fn on_raid_status(event: &crate::mcp::event_buffer::GameEvent) {
@@ -1178,7 +1792,8 @@ fn on_raid_status(event: &crate::mcp::event_buffer::GameEvent) {
     if attacker.as_deref().is_some_and(crate::mcp::virtual_players::is_team_player) {
         return;
     }
-    let (words, ended) = status_words(&status);
+    let fleet_ours = attacker.as_deref().is_some_and(crate::mcp::virtual_players::is_team_player);
+    let (words, ended) = status_words(&status, fleet_ours);
     let mut child = FeedLine::new(Actor::Registry, format!("Raid {planet} · {words}"));
     child.subject = Some(Ref::new("raid", &planet, None));
     let name = attacker.as_deref().map(name_of);
@@ -1254,7 +1869,7 @@ fn on_attack(event: &crate::mcp::event_buffer::GameEvent) {
             h.refs = c.refs.clone();
             if !place.is_empty() {
                 h.subject = Some(Ref::new("planet", &place, None));
-                h.door = Some(Door { label: "Map".into(), kind: "planet".into(), id: place.clone() });
+                h.door = Some(Door::map(&place));
             }
             h
         },
@@ -1290,6 +1905,11 @@ fn on_ore_taken(event: &crate::mcp::event_buffer::GameEvent) {
         raids.keys().find(|p| planet_owner(p).as_deref() == Some(pid.as_str())).cloned()
     };
     let Some(planet) = planet else { return };
+    // The raider's record carries what they took (it read 0 for every raid).
+    let attacker = RAIDS.lock().unwrap_or_else(|e| e.into_inner()).get(&planet).and_then(|t| t.attacker.clone());
+    if let Some(atk) = attacker {
+        crate::mcp::combat_lists::record_ore_lost(&atk, amount);
+    }
     let mut child = FeedLine::new(Actor::Registry, format!("Raid {planet} · {} ore taken", fmt_amount(amount)));
     child.subject = Some(Ref::new("raid", &planet, None));
     raid_frame(&planet, child, |t| t.ore_taken += amount, false);
@@ -1301,17 +1921,13 @@ fn on_membership(event: &crate::mcp::event_buffer::GameEvent) {
         Ok(gs) => (gs.player_id.clone().unwrap_or_default(), gs.guild_id.clone().unwrap_or_default()),
         Err(_) => return,
     };
-    if my_guild.is_empty() || a.guild != my_guild || a.player.is_empty() || a.player == me {
+    // Our guild, or one a founder of ours holds (Needs you reads their asks).
+    let ours = (!my_guild.is_empty() && a.guild == my_guild) || crate::mcp::needs_you::is_held_guild(&a.guild);
+    if !ours || a.player.is_empty() || a.player == me {
         return;
     }
-    let who = name_of(&a.player);
-    let words = match (a.kind.as_str(), a.status.as_str()) {
-        ("request", "proposed") => format!("{who} asked to join"),
-        ("request", "approved") | ("invite", "approved") | ("direct", "approved") | ("proxy", "approved") => format!("{who} joined"),
-        ("request", "denied") => format!("{who} was turned down"),
-        ("invite", "proposed") => format!("{} invited {who}", name_of(&a.proposer)),
-        _ => return,
-    };
+    let Some(line) = membership_line(&a, &name_of(&a.player), &name_of(&a.proposer)) else { return };
+    let words = line.words.clone();
     // One line per change: GRASS repeats frames.
     let dup = store()
         .all()
@@ -1322,9 +1938,28 @@ fn on_membership(event: &crate::mcp::event_buffer::GameEvent) {
     if dup {
         return;
     }
-    let mut line = FeedLine::new(Actor::Guild, words);
-    line.subject = Some(Ref::new("player", &a.player, Some(who)));
     push(line);
+}
+
+/// Pure: a membership change as GUILD's line about the player (`Wren asked
+/// to join`), the guild named; an ask is routed as a join request and told
+/// in Since you left. `None` for a change nobody needs to read.
+pub fn membership_line(a: &crate::mcp::guild_membership::App, who: &str, proposer: &str) -> Option<FeedLine> {
+    let words = match (a.kind.as_str(), a.status.as_str()) {
+        ("request", "proposed") => format!("{who} asked to join"),
+        ("request", "approved") | ("invite", "approved") | ("direct", "approved") | ("proxy", "approved") => format!("{who} joined"),
+        ("request", "denied") => format!("{who} was turned down"),
+        ("invite", "proposed") => format!("{proposer} invited {who}"),
+        _ => return None,
+    };
+    let mut line = FeedLine::new(Actor::Guild, words).about(Ref::new("player", &a.player, Some(who.to_string())));
+    if !a.guild.is_empty() {
+        line = line.naming(Ref::new("guild", &a.guild, None));
+    }
+    if a.kind == "request" && a.status == "proposed" {
+        line = line.routed(Route::JoinRequest).sev(Severity::Notice);
+    }
+    Some(line)
 }
 
 /// Planets of ours with a raid line still live (the stream saw it start and
@@ -1353,12 +1988,85 @@ pub fn recent_raid_on(planet: &str, since_ms: f64) -> Option<(Option<String>, Op
     Some((a.map(|r| r.id.clone()), a.and_then(|r| r.label.clone())))
 }
 
+// ── r24 S2 · Scope (Me · Armada · Guild ‹id› · Galaxy) ───────────────────────
+// A scope filters which lines are shown, never what a line says or does.
+
+/// Who a line is about: each object it names, as its owner's player id, or
+/// the guild id for a guild. A struct, planet or fleet is read through
+/// `owner_of` (the snapshot) when its ref does not carry its owner. Pure.
+pub fn line_parties(l: &FeedLine, owner_of: &dyn Fn(&str) -> Option<String>) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut add = |who: Option<String>| {
+        if let Some(w) = who.filter(|w| !w.is_empty()) {
+            if !out.contains(&w) {
+                out.push(w);
+            }
+        }
+    };
+    let party = |r: &Ref| match r.kind.as_str() {
+        "player" | "replicant" | "guild" => Some(r.id.clone()),
+        "order" | "agent" | "behaviour" | "section" | "system" => None,
+        _ => r.owner.clone().or_else(|| owner_of(&r.id)),
+    };
+    if let Some(s) = &l.subject {
+        add(party(s));
+    }
+    for r in &l.refs {
+        add(party(r));
+    }
+    for c in &l.lines {
+        for p in line_parties(c, owner_of) {
+            add(Some(p));
+        }
+    }
+    out
+}
+
+/// Whether `l` is shown under `scope`. A line that names nobody (an Order's
+/// or the machine's report, your own act) is the armada's, so Me and Armada
+/// keep it; an Order's line is always the armada's. Galaxy keeps every
+/// line. Pure: `ctx` says who is who, `owner_of` who owns an object.
+pub fn line_in_scope(l: &FeedLine, scope: &crate::mcp::viz::Scope, ctx: &crate::mcp::viz::Ctx, owner_of: &dyn Fn(&str) -> Option<String>) -> bool {
+    use crate::mcp::viz::Scope;
+    if *scope == Scope::Galaxy {
+        return true;
+    }
+    let parties = line_parties(l, owner_of);
+    match scope {
+        Scope::Guild(_) => parties.iter().any(|p| scope.has(ctx, p, None)),
+        _ => {
+            if parties.is_empty() {
+                return matches!(l.actor, Actor::You | Actor::Agent | Actor::Order | Actor::Registry);
+            }
+            if *scope == Scope::Armada && l.actor == Actor::Order {
+                return true;
+            }
+            parties.iter().any(|p| scope.has(ctx, p, None))
+        }
+    }
+}
+
+/// The snapshot's owner of a planet, fleet or struct.
+fn owner_live(id: &str) -> Option<String> {
+    crate::mcp::perception::with_snapshot(|s| {
+        let field = |v: Option<&Value>| v.and_then(|r| r.get("owner")).and_then(|o| o.as_str()).filter(|o| !o.is_empty()).map(String::from);
+        match id.split_once('-').map(|(k, _)| k) {
+            Some("2") => field(s.planet_row(id)),
+            Some("9") => field(s.fleet_row(id)),
+            Some("5") => s.struct_row(id).map(|r| r.owner.clone()).filter(|o| !o.is_empty()),
+            _ => None,
+        }
+    })
+    .flatten()
+}
+
 // ── Commands ─────────────────────────────────────────────────────────────────
 
-/// `mcp_feed_lines({since_ms?, until_ms?, subject?:{kind,id}, actor?, limit?})`
-/// → `{lines, left_at_ms?}`. Lines are pinned first, then newest first.
+/// `mcp_feed_lines({since_ms?, until_ms?, subject?:{kind,id}, actor?, limit?, scope?})`
+/// → `{lines, left_at_ms?, scope?}`. Lines are pinned first, then newest first.
 /// `actor` is `YOU`|`AGENT`|`ORDER`|`GUILD`|`THEM`|`REGISTRY`, or `ORDER
-/// ‹name›` for one Order.
+/// ‹name›` for one Order. `scope` (`me`|`armada`|`guild:‹id›`|`galaxy`, r24
+/// S2) keeps the lines about that scope; absent, every line.
 #[tauri::command(async, rename_all = "snake_case")]
 pub fn mcp_feed_lines(
     since_ms: Option<f64>,
@@ -1366,12 +2074,30 @@ pub fn mcp_feed_lines(
     subject: Option<SubjectQ>,
     actor: Option<String>,
     limit: Option<usize>,
+    scope: Option<String>,
 ) -> Value {
-    let q = Query { since_ms, until_ms, subject, actor, limit };
-    let lines = routed_lines(store().query(&q));   // P6-S: each line's `quiet` (B14:3 Feed column)
+    let scope = match scope.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        None => None,
+        Some(s) => match crate::mcp::viz::Scope::parse(Some(s)) {
+            Ok(sc) => Some(sc),
+            Err(e) => return json!({ "lines": [], "error": e }),
+        },
+    };
+    let want = limit.unwrap_or(200).clamp(1, 1000);
+    let q = Query { since_ms, until_ms, subject, actor, limit: Some(if scope.is_some() { 1000 } else { want }) };
+    let mut lines = store().query(&q);
+    if let Some(sc) = &scope {
+        let ctx = crate::mcp::viz::Ctx::live(now_millis());
+        lines.retain(|l| line_in_scope(l, sc, &ctx, &owner_live));
+        lines.truncate(want);
+    }
+    let lines = routed_lines(lines);   // P6-S: each line's `quiet` (B14:3 Feed column)
     let mut out = json!({ "lines": lines });
     if let Some(at) = left_at() {
         out["left_at_ms"] = json!(at);
+    }
+    if let Some(sc) = &scope {
+        out["scope"] = json!(sc.key());
     }
     out
 }
@@ -1409,7 +2135,11 @@ mod tests {
         assert_eq!(actor_of("crew_work:5-1", None), (Actor::Order, Some("Cluster work".into())));
         assert_eq!(actor_of("crew_submit:5-1", None), (Actor::Order, Some("Cluster sign".into())));
         assert_eq!(actor_of("cmd_rebuild:1-9", None), (Actor::Order, Some("Rebuild losses".into())));
-        assert_eq!(actor_of("pow_complete:5-234309", None), (Actor::Order, Some("Harvest".into())));
+        assert_eq!(actor_of("pow_complete:5-234309", None), (Actor::Order, Some("Harvest".into())), "a row from before the kind segment");
+        assert_eq!(actor_of("pow_complete:5-234309:mine", None), (Actor::Order, Some("Harvest".into())));
+        assert_eq!(actor_of("pow_complete:5-234309:refine", None), (Actor::Order, Some("Harvest".into())));
+        assert_eq!(actor_of("pow_complete:5-234309:build", None), (Actor::Order, Some("Build".into())));
+        assert_eq!(actor_of("pow_complete:9-4219:raid", None), (Actor::Order, Some("Raid".into())));
         assert_eq!(actor_of("auto_sweep", None), (Actor::Order, Some("Sweep".into())));
         assert_eq!(actor_of("auto_novel_loop", None), (Actor::Order, Some("Novel_loop".into())));
         // The agent: its tools' contexts, and anything signed inside a tool call.
@@ -1520,7 +2250,7 @@ mod tests {
         tally.hits += 2;
         tally.destroyed.push("Starfighter".into());
         head = s.fold(key, 0.0, line_at(Actor::Them, "Kestrin destroyed your Starfighter", 2_000.0), make, |h| h.words = raid_words(&tally));
-        tally.outcome = Some(status_words("attackerRetreated").0);
+        tally.outcome = Some(status_words("attackerRetreated", false).0);
         head = s.fold(key, 0.0, line_at(Actor::Registry, "Raid 2-4410 · attacker left", 4_000.0), make, |h| h.words = raid_words(&tally));
         head = s.close(key).unwrap_or(head);
         assert_eq!(s.all().len(), 1, "every frame folded into one line");
@@ -1574,6 +2304,34 @@ mod tests {
     }
 
     #[test]
+    fn an_orders_signatures_fold_into_one_line_per_stretch() {
+        let mut s = Store::default();
+        let t0 = 7.0 * 3_600_000.0 + 60_000.0; // 07:01
+        let sig = |t: f64, w: &str| { let mut l = line_at(Actor::Order, w, t); l.order = Some("Harvest".into()); l };
+        fold_order_tx(&mut s, "Harvest", sig(t0, "mine"), false, "mine");
+        fold_order_tx(&mut s, "Harvest", sig(t0 + 60_000.0, "mine"), false, "mine");
+        fold_order_tx(&mut s, "Harvest", sig(t0 + 120_000.0, "refine"), false, "refine");
+        let h = fold_order_tx(&mut s, "Harvest", sig(t0 + 180_000.0, "mine · refused · stale"), true, "mine");
+        assert_eq!(s.all().len(), 1, "one line for the stretch");
+        assert_eq!(h.words, "3 signed · mine 2 · refine 1 · 1 refused");
+        assert_eq!(h.tally.as_ref().map(|t| (t.signed, t.refused)), Some((3, 1)));
+        assert_eq!(h.severity.as_deref(), Some("notice"), "a refusal marks the line");
+        assert_eq!(h.order.as_deref(), Some("Harvest"));
+        assert_eq!(h.lines.len(), 4, "the signatures stay under it");
+        // Another Order is its own line; a new clock hour starts a new line.
+        fold_order_tx(&mut s, "Sweep", sig(t0 + 200_000.0, "send"), false, "send");
+        assert_eq!(s.all().len(), 2);
+        fold_order_tx(&mut s, "Harvest", sig(8.0 * 3_600_000.0 + 1.0, "mine"), false, "mine");
+        assert_eq!(s.all().len(), 3, "never spans two clock hours");
+        // Kinds are what a commander counts.
+        assert_eq!(kind_of_action("/structs.structs.MsgStructOreMinerComplete"), "mine");
+        assert_eq!(kind_of_action("/structs.structs.MsgStructOreRefineryComplete"), "refine");
+        assert_eq!(kind_of_action("/structs.structs.MsgStructBuildComplete"), "build");
+        assert_eq!(kind_of_action("/structs.structs.MsgPlanetRaidComplete"), "raid");
+        assert_eq!(kind_of_action("/structs.structs.MsgVaultSend"), "send");
+    }
+
+    #[test]
     fn hits_outside_a_raid_fold_while_they_keep_coming() {
         let mut s = Store::default();
         let make = |c: &FeedLine| FeedLine::new(Actor::Them, c.words.clone());
@@ -1590,8 +2348,19 @@ mod tests {
         assert_eq!(raid_words(&t), "1-9 raided 2-4410");
         let t = RaidTally { planet: "2-4410".into(), attacker_name: Some("Kestrin".into()), hits: 3, outcome: Some("landed".into()), ore_taken: 3900.0, ..Default::default() };
         assert_eq!(raid_words(&t), "Kestrin raided 2-4410 · 3 hits · landed · 3900 ore taken");
-        assert_eq!(status_words("attackerDefeated"), ("attacker defeated".into(), true));
-        assert_eq!(status_words("initiated"), ("raider arrived".into(), false));
+        assert_eq!(status_words("attackerDefeated", false), ("attacker defeated".into(), true));
+        assert_eq!(status_words("initiated", false), ("raider arrived".into(), false));
+    }
+
+    #[test]
+    fn a_retreat_is_worded_by_whose_fleet_left_and_nothing_is_called_off() {
+        assert_eq!(status_words("attackerRetreated", true), ("left".into(), true), "our fleet left");
+        assert_eq!(status_words("attackerRetreated", false), ("attacker left".into(), true), "theirs did");
+        // The chain never emits a cancelled raid: no status says "called off".
+        assert!(!status_words("raidCancelled", true).0.contains("called off"));
+        assert!(!status_words("raidCancelled", false).1, "not a chain end");
+        // Our own raid that left routes as a raid end of ours.
+        assert_eq!(route_of(&FeedLine::new(Actor::Order, "Raid 2-5307 · left · block 2,591,346")), Some("raid_end_ours"));
     }
 
     #[test]
@@ -1648,5 +2417,302 @@ mod tests {
         // A quiet line keeps its record shape; `quiet` only appears when set.
         let v = serde_json::to_value(FeedLine::new(Actor::You, "x")).unwrap();
         assert!(v.get("quiet").is_none());
+    }
+
+    // ── A6: every source is a line with an actor, a subject and a door ──
+
+    fn door_of(l: &FeedLine) -> (String, String, String) {
+        let d = l.door.clone().expect("a door");
+        (d.label, d.kind, d.id)
+    }
+    fn subject_of(l: &FeedLine) -> (String, String) {
+        let s = l.subject.clone().expect("a subject");
+        (s.kind, s.id)
+    }
+
+    #[test]
+    fn chain_family_speaks_as_the_record_with_its_place_in_system() {
+        let stall = crate::mcp::chain_health::chain_line("the node is 40 blocks behind", true);
+        assert_eq!(stall.actor, Actor::Registry);
+        assert_eq!(subject_of(&stall), ("system".into(), "chain".into()));
+        assert_eq!(door_of(&stall), ("Health".into(), "section".into(), "system/health".into()));
+        assert_eq!(stall.severity.as_deref(), Some("important"));
+        assert_eq!(crate::mcp::chain_health::chain_line("caught up", false).severity.as_deref(), Some("notice"));
+        // A game-window transaction that never landed: YOU's, its words under ⋯.
+        let settle = crate::mcp::event_buffer::settle_line("/structs.structs.MsgStructBuildInitiate", "out of gas. gasWanted 1", Some(11));
+        assert_eq!(settle.actor, Actor::You);
+        assert_eq!(settle.words, "Struct build initiate did not land · out of gas");
+        assert_eq!(door_of(&settle), ("Signing".into(), "section".into(), "system/signing".into()));
+        assert_eq!(route_of(&settle), Some("signing_failed"));
+        // The policy engine: power on the primary's face, a struct by its id.
+        let power = crate::game_state::policy_line("power_alert", "power_critical", "load 98%", Severity::Important, "1-195");
+        assert_eq!((power.actor, subject_of(&power)), (Actor::Registry, ("player".into(), "1-195".into())));
+        assert_eq!(door_of(&power), ("Power".into(), "section".into(), "power".into()));
+        let built = crate::game_state::policy_line("info", "struct_built", "Struct 5-9021 has finished building", Severity::Notice, "1-195");
+        assert_eq!(subject_of(&built), ("struct".into(), "5-9021".into()));
+        assert_eq!(door_of(&built), ("Struct".into(), "struct".into(), "5-9021".into()));
+        assert_eq!(built.words, "Struct 5-9021 has finished building");
+        let rebuild = crate::game_state::policy_line("auto_rebuild_losses", "rebuild", "5-1", Severity::Notice, "1-195");
+        assert_eq!((rebuild.actor, rebuild.order.as_deref()), (Actor::Order, Some("Rebuild losses")));
+    }
+
+    #[test]
+    fn transfer_family_is_whoever_acts_about_who_gets_it() {
+        let sent = crate::mcp::tools::board_pages::transfer_line("sent 5 α from Vesk to Corvane".into(), "1-1");
+        assert_eq!(sent.actor, Actor::You, "a window's act (no agent scope)");
+        assert_eq!(subject_of(&sent), ("player".into(), "1-1".into()));
+        assert_eq!(door_of(&sent), ("Player".into(), "player".into(), "1-1".into()));
+        assert_eq!(sent.severity.as_deref(), Some("notice"));
+        let to_guild = crate::mcp::tools::board_pages::transfer_line("sent 5 α to Orbital Hydro".into(), "0-1");
+        assert_eq!(door_of(&to_guild), ("Guild".into(), "guild".into(), "0-1".into()));
+        // An allocation has no Dossier: its door is Power.
+        let alloc = crate::mcp::tools::board_pages::allocation_line("set allocation 6-12 to 2.00 kW".into(), "6-12");
+        assert_eq!(subject_of(&alloc), ("allocation".into(), "6-12".into()));
+        assert_eq!(door_of(&alloc), ("Power".into(), "section".into(), "power".into()));
+        let inf = crate::mcp::tools::infusions::infusion_line("Vesk infused 1.5000 g Alpha into reactor 3-14".into());
+        assert_eq!(door_of(&inf), ("Reactor".into(), "reactor".into(), "3-14".into()));
+        // An Order's money: ORDER Infuse (Keep me powered is its room rule),
+        // door Power, naming the player.
+        let keep = crate::mcp::auto_infuse::infuse_line("infused 1.50 α into reactor 3-14".into(), "1-195");
+        assert_eq!((keep.actor, keep.order.as_deref()), (Actor::Order, Some("Infuse")));
+        assert_eq!(actor_of("keep_powered:1-195", None), (Actor::Order, Some("Infuse".into())), "Keep me powered's old rows are Infuse's");
+        assert_eq!(door_of(&keep), ("Power".into(), "section".into(), "power".into()));
+        assert!(keep.refs.iter().any(|r| r.id == "1-195"));
+        // Inside an agent's tool call, the same act is AGENT's.
+        let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        let agent = rt.block_on(as_agent(async { crate::mcp::tools::board_pages::transfer_line("sent 5 α".into(), "1-1") }));
+        assert_eq!(agent.actor, Actor::Agent);
+        // A refusal is the act's own line, its chain words under ⋯.
+        let no = not_sent("Send", "refused: insufficient funds. 4 held");
+        assert_eq!(no.words, "Send not sent · insufficient funds");
+        assert_eq!(route_of(&no), Some("signing_failed"));
+    }
+
+    #[test]
+    fn raid_family_stands_on_the_planet_with_map_as_its_door() {
+        let armed = crate::mcp::auto_raid::raid_line("1-4251: raid clock armed at 2-8812 — proof started against 1-2207".into(), "2-8812")
+            .sev(Severity::Important);
+        assert_eq!((armed.actor, armed.order.as_deref()), (Actor::Order, Some("Raid")));
+        assert_eq!(subject_of(&armed), ("planet".into(), "2-8812".into()));
+        assert_eq!(door_of(&armed), ("Map".into(), "map".into(), "2-8812".into()));
+        assert!(armed.refs.iter().any(|r| r.kind == "player" && r.id == "1-4251") && armed.refs.iter().any(|r| r.id == "1-2207"));
+        assert_eq!(route_of(&armed), Some("order_acted"));
+        // A threat assessment: THEM on the place, important.
+        let threat = crate::game_state::threat_line("⚠ 2 team threat(s): Kestrin at 2-4410\nmore", Some("2-4410"));
+        assert_eq!(threat.actor, Actor::Them);
+        assert_eq!(threat.words, "2 team threat(s): Kestrin at 2-4410");
+        assert_eq!(door_of(&threat), ("Map".into(), "map".into(), "2-4410".into()));
+        assert_eq!(threat.severity.as_deref(), Some("important"));
+        // The home guard holds our own move: the act's line, on its place.
+        let held = home_guard_line("Move not sent · home guard · ore pile 4,000".into(), "2-9");
+        assert_eq!((held.actor, door_of(&held).1), (Actor::You, "map".into()));
+        // A fleet is a fleet, never a planet (ids by kind, not by prefix text).
+        assert_eq!(subject_of(&FeedLine::order("Raid", "x").at("9-4219")), ("fleet".into(), "9-4219".into()));
+        assert_eq!(subject_of(&FeedLine::order("Raid", "x").at("not-a-place")), ("order".into(), "Raid".into()));
+        // A raid fold names its row by its source, live then its outcome.
+        let mut head = FeedLine::new(Actor::Them, "Kestrin raided 2-4410").routed(Route::RaidOnUs);
+        head.live = true;
+        assert_eq!(route_of(&head), Some("raid_on_us"));
+        head.live = false;
+        assert_eq!(route_of(&head), Some("raid_outcome"));
+    }
+
+    #[test]
+    fn guild_family_names_the_player_and_routes_the_ask() {
+        let a = crate::mcp::guild_membership::App {
+            guild: "0-18".into(),
+            player: "1-6011".into(),
+            kind: "request".into(),
+            status: "proposed".into(),
+            proposer: String::new(),
+            substation: "4-31".into(),
+        };
+        let l = membership_line(&a, "Wren", "").unwrap();
+        assert_eq!((l.actor, l.words.as_str()), (Actor::Guild, "Wren asked to join"));
+        assert_eq!(subject_of(&l), ("player".into(), "1-6011".into()));
+        assert_eq!(door_of(&l), ("Player".into(), "player".into(), "1-6011".into()));
+        assert!(l.refs.iter().any(|r| r.kind == "guild" && r.id == "0-18"));
+        assert_eq!((l.route, l.severity.as_deref()), (Some(Route::JoinRequest), Some("notice")), "an ask leads Since you left");
+        assert_eq!(route_of(&l), Some("join_request"));
+        let joined = membership_line(&crate::mcp::guild_membership::App { status: "approved".into(), ..a.clone() }, "Wren", "").unwrap();
+        assert_eq!((joined.words.as_str(), joined.route), ("Wren joined", None));
+        assert!(membership_line(&crate::mcp::guild_membership::App { kind: "invite".into(), status: "denied".into(), ..a }, "Wren", "").is_none());
+        // A guild act through the shim: whoever acts, about the guild part.
+        let founding = source_line(Severity::Notice, "guild", "founded 0-18 · Ashfall", None);
+        assert_eq!(founding.actor, Actor::You);
+        assert!(founding.refs.iter().any(|r| r.kind == "guild" && r.id == "0-18"));
+        assert!(founding.door.is_some());
+    }
+
+    #[test]
+    fn cluster_and_armada_work_reports_are_their_orders() {
+        let rep = crate::mcp::auto_replicate::replicate_line("replicated Night-7 (raider) · 1-9001".into());
+        assert_eq!((rep.actor, rep.order.as_deref()), (Actor::Order, Some("Replicate")));
+        assert_eq!(subject_of(&rep), ("system".into(), "roster".into()));
+        assert_eq!(door_of(&rep), ("Armada".into(), "section".into(), "armada/roster".into()));
+        assert!(rep.refs.iter().any(|r| r.id == "1-9001"));
+        let mass = crate::mcp::tools::mass_action::armada_line(Actor::Agent, "launched 3 of 3 player(s)".into(), Ref::system("roster", "Armada"));
+        assert_eq!((mass.actor, door_of(&mass).2), (Actor::Agent, "armada/roster".into()));
+        // A loop's shim tag is its ORDER, its Order's Dossier the door.
+        let harvest = source_line(Severity::Info, "auto_harvest", "started 12 mine/refine task(s)", None);
+        assert_eq!((harvest.actor, harvest.order.as_deref()), (Actor::Order, Some("Harvest")));
+        assert_eq!(door_of(&harvest), ("Order".into(), "order".into(), "Harvest".into()));
+        let work = source_line(Severity::Notice, "crew_work", "finished mine on 2-6120 for 1-874", Some("2-6120"));
+        assert_eq!((work.order.as_deref(), door_of(&work).1), (Some("Cluster work"), "map".into()));
+        // An Order's line with no Log door is still told (worthTelling).
+        assert_ne!(door_of(&harvest).1, "log");
+    }
+
+    #[test]
+    fn from_board_feed_drops_no_source() {
+        // Every tag the app has pushed (and an unknown one) is a line with an actor.
+        let tags = [
+            "auto_raid", "auto_response", "auto_defend", "auto_harvest", "auto_build", "auto_infuse", "auto_sweep", "replicate",
+            "delegation", "home_guard", "watchdog", "combat", "team", "chain", "tx", "hasher", "agent", "board", "web_board",
+            "companion", "config", "war", "transfer", "allocation", "energy", "infusion", "guild", "launch", "sweep",
+            "appearance", "callsign", "txq", "power_alert", "something_new",
+        ];
+        for t in tags {
+            let l = source_line(Severity::Notice, t, "🚨 words for 2-4410\nsecond line", None);
+            assert_eq!(l.words, "words for 2-4410", "{t}");
+            assert_eq!(l.severity.as_deref(), Some("notice"), "{t} keeps its severity");
+            if l.actor != Actor::Them {
+                assert!(l.subject.is_some() && l.door.is_some(), "{t} has a subject and a door");
+            }
+        }
+        assert_eq!(actor_of_source("combat").0, Actor::Them);
+        assert_eq!(actor_of_source("chain").0, Actor::Registry);
+        assert_eq!(actor_of_source("agent").0, Actor::Agent);
+        assert_eq!(actor_of_source("transfer").0, Actor::You);
+        assert_eq!(actor_of_source("watchdog"), (Actor::Order, Some("Damage control".into())));
+        assert_eq!(actor_of_source("something_new").0, Actor::Registry);
+        // A target puts the line on its place.
+        let t = source_line(Severity::Important, "team", "1 team threat(s)", Some("2-4410"));
+        assert_eq!((t.actor, door_of(&t).1), (Actor::Them, "map".into()));
+    }
+
+    /// r24 S2: Me keeps lines about the primary's objects, Armada the
+    /// team's and every Order's, a Guild its own and its members', Galaxy
+    /// every line. A line that names nobody is ours.
+    #[test]
+    fn scope_keeps_the_lines_about_that_scope() {
+        use crate::mcp::viz::{Ctx, Scope};
+        let fleet_owner = |_: &str| None;
+        let guild_of = |p: &str| match p { "1-195" | "1-4310" => Some("0-1".to_string()), "1-2207" => Some("0-7".to_string()), _ => None };
+        let ctx = Ctx {
+            now_ms: 0.0,
+            primary: Some("1-195".into()),
+            team: ["1-195", "1-4310"].iter().map(|s| s.to_string()).collect(),
+            groups: Default::default(),
+            lk: crate::mcp::rollup::Lookups { fleet_owner: &fleet_owner, guild_of: &guild_of },
+        };
+        let owner_of = |id: &str| match id { "2-4410" => Some("1-195".to_string()), "2-5307" => Some("1-900".to_string()), _ => None };
+        let mut on_us = FeedLine::new(Actor::Them, "Kestrin raided 2-4410");
+        on_us.subject = Some(Ref::player("1-2207"));
+        on_us.refs = vec![Ref::place("2-4410")];
+        let mut loss = FeedLine::new(Actor::Order, "· Oriel-88 at 2-5307 · 2 Starfighters lost");
+        loss.order = Some("Raid".into());
+        loss.refs = vec![Ref::player("1-4310"), Ref::place("2-5307")];
+        let mut ask = FeedLine::new(Actor::Guild, "Wren asked to join Ashfall");
+        ask.subject = Some(Ref::player("1-6011"));
+        ask.refs = vec![Ref::new("guild", "0-18", Some("Ashfall".into()))];
+        let sweep = FeedLine::new(Actor::Order, "· sent 30 α to Vesk");
+        let mut them = FeedLine::new(Actor::Them, "Kestrin raided 2-9999");
+        them.subject = Some(Ref::player("1-2207"));
+        let lines = [&on_us, &loss, &ask, &sweep, &them];
+        let keep = |sc: &Scope| lines.iter().map(|l| line_in_scope(l, sc, &ctx, &owner_of)).collect::<Vec<_>>();
+        assert_eq!(keep(&Scope::Me), [true, false, false, true, false], "Me: our planet, our own reports");
+        assert_eq!(keep(&Scope::Armada), [true, true, false, true, false], "Armada: and the replicants' Orders");
+        assert_eq!(keep(&Scope::Guild("0-18".into())), [false, false, true, false, false], "Ashfall: its own ask");
+        assert_eq!(keep(&Scope::Guild("0-1".into())), [true, true, false, false, false], "Orbital Hydro: its members");
+        assert_eq!(keep(&Scope::Galaxy), [true; 5]);
+        // A fold's own lines count: the parties of the raid's lines are the raid's.
+        let mut fold = FeedLine::new(Actor::Them, "a raid");
+        fold.lines = vec![on_us.clone()];
+        assert!(line_in_scope(&fold, &Scope::Me, &ctx, &owner_of));
+    }
+}
+
+#[cfg(test)]
+mod beat_tests {
+    //! r24 6C: a raid's beats as the planet room hears them (S2 frame 3's words).
+    use super::*;
+    use crate::mcp::event_buffer::GameEvent;
+
+    fn ev(category: &str, detail: Value) -> GameEvent {
+        GameEvent { category: category.into(), subject: "structs.planet.2-8812".into(), detail, timestamp: 0.0 }
+    }
+    fn names(pid: &str) -> String {
+        match pid {
+            "1-4219" => "Tollan-3".into(),
+            "1-3318" => "Halcyon".into(),
+            _ => String::new(),
+        }
+    }
+
+    #[test]
+    fn the_kill_names_both_sides_and_nothing_private() {
+        let b = beat_of(
+            &ev("struct_attack", json!({
+                "planet_id": "2-8812", "block_height": "2591376",
+                "attackerPlayerId": "1-4219", "attackerStructType": "Battleship",
+                "attackerHealthBefore": "3", "attackerHealthAfter": "3",
+                "eventAttackShotDetail": [{ "targetPlayerId": "1-3318", "targetStructType": "Command Ship",
+                    "targetHealthBefore": "2", "targetHealthAfter": "0", "targetDestroyed": true }],
+            })),
+            &names,
+        )
+        .expect("a beat");
+        assert_eq!(b, Beat { planet: "2-8812".into(), block: 2_591_376, words: "Tollan-3's Battleship destroyed Halcyon's Command Ship".into() });
+        for w in ["proof", "odds", "of 20", "MH/s", "hash"] {
+            assert!(!b.words.contains(w), "{w} in a public beat");
+        }
+    }
+
+    #[test]
+    fn a_hit_says_its_hp_and_a_counter() {
+        let b = beat_of(
+            &ev("struct_attack", json!({
+                "planet_id": "2-8812", "block_height": 2591362,
+                "attackerPlayerId": "1-3318", "attackerStructType": "Frigate",
+                "attackerHealthBefore": 3, "attackerHealthAfter": 2,
+                "eventAttackShotDetail": [{ "targetPlayerId": "1-4219", "targetStructType": "Frigate",
+                    "targetHealthBefore": "3", "targetHealthAfter": "1", "targetDestroyed": false }],
+            })),
+            &names,
+        )
+        .unwrap();
+        assert_eq!(b.words, "Halcyon's Frigate hit Tollan-3's Frigate · 3 → 1 · countered");
+    }
+
+    #[test]
+    fn raid_status_beats_and_the_frames_that_are_not() {
+        let at = |status: &str, extra: Value| {
+            let mut d = json!({ "planet_id": "2-8812", "block_height": "2591382", "status": status, "fleet_id": "9-4219" });
+            if let (Some(o), Some(e)) = (d.as_object_mut(), extra.as_object()) {
+                o.extend(e.clone());
+            }
+            beat_of(&ev("raid_status", d), &names).map(|b| b.words)
+        };
+        assert_eq!(at("initiated", json!({})).as_deref(), Some("fleet 9-4219 arrived"));
+        assert_eq!(at("raidSuccessful", json!({ "seized_ore": "3900" })).as_deref(), Some("landed · 3,900 ore taken"));
+        assert_eq!(at("attackerRetreated", json!({})).as_deref(), Some("attacker left"));
+        assert_eq!(at("shieldsVulnerable", json!({})), None, "not a beat");
+        assert_eq!(beat_of(&ev("struct_move", json!({ "planet_id": "2-8812", "block_height": "1" })), &names), None);
+    }
+
+    #[test]
+    fn a_struct_going_offline_is_a_beat_and_coming_online_is_not() {
+        let types = |sid: &str| (sid == "5-33142").then(|| "Refinery".to_string());
+        let frame = |now: u64, was: u64| GameEvent {
+            category: "struct_status".into(),
+            subject: "structs.planet.2-8812.1-3318".into(),
+            detail: json!({ "status": now, "status_old": was, "struct_id": "5-33142", "block_height": 2591375 }),
+            timestamp: 0.0,
+        };
+        let off = beat_with(&frame(3, 7), &names, &types).expect("offline is a beat");
+        assert_eq!((off.planet.as_str(), off.block, off.words.as_str()), ("2-8812", 2_591_375, "Halcyon's Refinery offline"));
+        assert_eq!(beat_with(&frame(7, 3), &names, &types), None, "online");
+        assert_eq!(beat_with(&frame(32 | 3, 7), &names, &types), None, "a destroy is the attack's beat");
     }
 }

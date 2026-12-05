@@ -64,7 +64,7 @@ impl McpServer {
             .route(
                 "/health",
                 axum08::routing::get(|| async {
-                    axum08::Json(crate::mcp::watchdog::health_snapshot())
+                    axum08::Json(crate::mcp::status::health_json())
                 }),
             )
             .merge(crate::mcp::web_board::router(web_state))

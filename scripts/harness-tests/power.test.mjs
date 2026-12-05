@@ -11,7 +11,7 @@
 import { JSDOM } from 'jsdom';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dirname, resolve } from 'node:path';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const harness = resolve(repo, 'frontend', '_harness_command.html');
@@ -77,8 +77,8 @@ check('one meter, the binding quantity: `draw` · `92%` (labels never repeat the
 check('the meter is amber with its tick at capacity', !!apl().querySelector('[data-apl-meter] .bar i.w') && !!apl().querySelector('[data-apl-meter] .bar b'));
 check('chip `1.5 kW free` (amber)', words(apl().querySelector('.apl-top .pill.warn')) === '1.5 kW free');
 check('no Limit line (no rental runs: nothing binds)', !apl().querySelector('[data-limit]'));
-check('the plan slot is filled: `Infuse 1.5 α → +1.4 kW ⌘↵` (Infuse leads the fix, §8d 41)',
-  plan().classList.contains('pri') && fold(words(plan())) === 'Infuse 1.5 α → +1.4 kW ⌘↵' && plan().getAttribute('data-key') === 'cmd-enter', words(plan()));
+check('the plan slot is filled: `Infuse 1.5 α → +1.4 kW Cmd Enter` (Infuse leads the fix, §8d 41; r24 K3 word caps)',
+  plan().classList.contains('pri') && fold(words(plan())) === 'Infuse 1.5 α → +1.4 kW Cmd Enter' && plan().getAttribute('data-key') === 'cmd-enter', words(plan()));
 // ▾ and ⋯
 apl().querySelector('[data-apl="alts"]').click();
 await tick();
@@ -97,25 +97,29 @@ check('focus moves into the menu; ↓ walks it; Esc closes back to ▾', (() => 
 apl().querySelector('[data-apl="more"]').click();
 await tick();
 menu = apl().querySelector('.menu[aria-label="Power, more"]');
-check('⋯ holds Hold Keep me powered (no ▲ on the ▾)', menu && words(menu) === 'Hold Keep me powered');
+check('⋯ holds Hold Infuse (no ▲ on the ▾; Keep me powered is Infuse\'s room rule, r24 B1)', menu && words(menu) === 'Hold Infuse');
 menu.querySelector('button').click();
 await tick(60);
-check('Hold Keep me powered holds that Order', calls(w, 'mcp_orders_hold').some((c) => JSON.stringify(c.args.scope) === JSON.stringify({ ids: ['keep_powered'] })));
+check('Hold Infuse holds that Order', calls(w, 'mcp_orders_hold').some((c) => JSON.stringify(c.args.scope) === JSON.stringify({ ids: ['infuse'] })));
 A = apl();
 const auto = A.querySelector('.apl-auto');
-check('AUTO: the Keep me powered switch, `Auto · running · set by YOU`, its knob `Target 3 builds`',
-  auto && auto.querySelector('[role="switch"][aria-label="Keep me powered"][aria-checked="true"]') && words(auto.querySelector('.s2')).replace(/\s/g, '') === 'Auto·running·setbyYOU'.replace(/\s/g, '').replace(/·/g, '') + '' || /Auto.*running.*set by YOU/.test(words(auto.querySelector('.s2'))),
+check('AUTO: the Infuse switch, `Auto · running · set by YOU`, its knob `Target 3 builds`',
+  auto && auto.querySelector('[role="switch"][aria-label="Infuse"][aria-checked="true"]') && /Auto.*running.*set by YOU/.test(words(auto.querySelector('.s2'))),
   auto && words(auto));
-check('the Target stepper: − + line buttons named by the knob', !!auto.querySelector('[aria-label="Keep me powered target down"]') && !!auto.querySelector('[aria-label="Keep me powered target up"]') && /Target 3 builds/.test(words(auto.querySelector('.inp.stp'))));
-auto.querySelector('[aria-label="Keep me powered target up"]').click();
+check('no Keep me powered row or switch is left in the appliance', !/Keep me powered/.test(words(A)), words(A));
+check('the Target stepper: − + line buttons named by the knob', !!auto.querySelector('[aria-label="Infuse target down"]') && !!auto.querySelector('[aria-label="Infuse target up"]') && /Target 3 builds/.test(words(auto.querySelector('.inp.stp'))));
+auto.querySelector('[aria-label="Infuse target up"]').click();
 await tick(60);
-check('the knob writes Keep me powered\'s config (target 4)', calls(w, 'mcp_config_set').some((c) => c.args.payload && c.args.payload.loop === 'keep_powered' && c.args.payload.config.target_builds === 4));
+check('the knob writes Infuse\'s config (target 4, the rest of it kept)', calls(w, 'mcp_config_set').some((c) => c.args.payload && c.args.payload.loop === 'infuse' && c.args.payload.config.target_builds === 4
+  && c.args.payload.config.keep_grams === 5 && c.args.payload.config.enabled === true));
 const src = [...apl().querySelectorAll('[data-apl-sec="sources"] [data-source]')].map(rowWords);
-check('rows: Own `infused · Reactor 3-14 · 0 α` 16.9 kW · Shared `North Ring · 4-7 · guild · 0 α` 1.5 kW (no Rented row)',
-  src.length === 2 && src[0] === 'Own | infused · Reactor 3-14 · 0 α | 16.9kW' && src[1] === 'Shared | North Ring · 4-7 · guild · 0 α | 1.5kW', src.join(' / '));
+check('rows: Own `infused · Reactor 3-14 · 17.6 α` 16.9 kW · Shared `North Ring · 4-7 · guild · 1,250 α` 1.5 kW (no Rented row; A9: the stakes the app read)',
+  src.length === 2 && src[0] === 'Own | infused · Reactor 3-14 · 17.6 α | 16.9kW' && src[1] === 'Shared | North Ring · 4-7 · guild · 1,250 α | 1.5kW', src.join(' / '));
+// A9: power.js prints no hard-coded `0 α`; a stake the app did not read is not drawn.
+check('power.js carries no literal `0 α`', !/['"][^'"]*\b0 α/.test(readFileSync(resolve(repo, 'frontend', 'power.js'), 'utf8')));
 const log = apl().querySelector('.feed[role="log"]');
-check('the last 3 lines, newest first (06:55 Keep me powered · 06:40 North Ring · 05:10 Infuse)',
-  log && [...log.querySelectorAll('.fl .tm')].map(words).join(',') === '06:55,06:40,05:10' && /ORDER Keep me powered reserved 1.5 kW for 3 builds/.test(words(log)), log && words(log));
+check('the last 3 lines, newest first (06:55 Infuse\'s room rule · 06:40 North Ring · 05:10 Infuse)',
+  log && [...log.querySelectorAll('.fl .tm')].map(words).join(',') === '06:55,06:40,05:10' && /ORDER Infuse infused 1.50 α into reactor 3-14 · room for 3 builds/.test(words(log)), log && words(log));
 check('doors: `Open in Command ›` and `4 need you ›`', words(apl().querySelector('[data-apl="door-command"]')) === 'Open in Command ›' && words(apl().querySelector('[data-apl="door-needs"]')) === '4 need you ›');
 apl().querySelector('[data-apl="door-command"]').click();
 await tick();
@@ -290,7 +294,7 @@ check('Says speaks the Limit as a state; it is the meter\'s description',
   words(lim.querySelector('[data-says]')) === 'Limited by power: North Ring, share 1.5 of 1.8 kilowatts' && rm.getAttribute('aria-describedby') === lim.id);
 const rplan = () => rp().querySelector('[data-apl="plan"]');
 check('the Limit\'s fix fills the slot: `Feed North Ring +90.6 kW · 8 kW Dockside · 86 α from you ⌘↵`',
-  rplan().classList.contains('pri') && [...rplan().querySelectorAll('.pl')].map(words).join(' · ') === 'Feed North Ring +90.6 kW · 8 kW Dockside · 86 α from you ⌘↵' && rplan().getAttribute('data-key') === 'cmd-enter',
+  rplan().classList.contains('pri') && [...rplan().querySelectorAll('.pl')].map(words).join(' · ') === 'Feed North Ring +90.6 kW · 8 kW Dockside · 86 α from you Cmd Enter' && rplan().getAttribute('data-key') === 'cmd-enter',
   [...rplan().querySelectorAll('.pl')].map(words).join(' · '));
 rp().querySelector('[data-apl="alts"]').click();
 await tick();
@@ -365,13 +369,19 @@ dom.window.close();
 // ══════════════════════════════════════════════════════════════════════════
 // B8:2, B8:5, B8:5r — the Power section: Market Rent | Sell, the Feed Ticket in main
 // ══════════════════════════════════════════════════════════════════════════
+// r24 5I: with rooms on, Power's section is the Industry room (industry.test.mjs);
+// the section's own tabs are tested on the old rail (`?rooms=0`, owner question 11).
 console.log('— Power section (B8:2, B8:3, B8:5)');
-dom = await load('?fixture=power#/power');
+dom = await load('?fixture=power&rooms=0#/power');
 w = dom.window; d = w.document;
 const host = () => d.getElementById('cmd-native-power');
 await until(() => host() && host().querySelector('[data-card="market"] [data-offer]'), 20000);
 const tabWords = () => [...d.querySelectorAll('#cmd-tabs [role="tab"]')].map((t) => words(t)).join(' | ');
 check('Command draws Power itself: tabs Flow · Substations · Market · Agreements · Infusions', tabWords() === 'Flow | Substations | Market | Agreements | Infusions' && !d.getElementById('cmd-deck'), tabWords());
+await until(() => host().querySelector('[data-card="flow"] .v-flowbox') && /no record yet/.test(words(host().querySelector('[data-card="flow"]'))), 5000);
+check('r24 5I: the Flow tab is the kit flow card, not the list of sources; with no viz_flow it says `no record yet` (never a 0 band)',
+  !!host().querySelector('[data-card="flow"] .v-flowbox') && !host().querySelector('[data-card="flow"] svg.v-svg rect') && !/sources → you/.test(words(host())) && /no record yet/.test(words(host().querySelector('[data-card="flow"]'))),
+  words(host().querySelector('[data-card="flow"]')).slice(0, 160));
 const mk = () => host().querySelector('[data-card="market"]');
 check('Market `1.0 kW for 600 blocks · ~53 min` in Rent mode: Ridgeline · 10-4 `1 α/kW·block · 600 α` Rent ▸ · Vantage · 10-11 `2 α/kW·block · 1,200 α` Rent ▸',
   words(mk().querySelector('h2')) === 'Market · 1.0 kW for 600 blocks · ~53 min'
@@ -390,7 +400,7 @@ check('the app\'s rows: Cost `1.0 kW × 600 blocks × 1 = 600 α` (no second Cos
   effOf(tk).join(' | ') === 'Cost: 1.0 kW × 600 blocks × 1 = 600 α | Lands on: North Ring · share 1.5 → 1.54 kW | Your power used: 92% → 92% | You: 4,820 → 4,220 α | Signs: rent 1 · connect 1 · 2 signatures', effOf(tk).join(' | '));
 let rplanB = tk.querySelector('[data-plan="rent"]');
 check('filled `Rent 1.0 kW · Ridgeline · 600 blocks · 600 α ⌘↵` (no Undo returns a Rent)',
-  rplanB.classList.contains('pri') && [...rplanB.querySelectorAll('.pl')].map(words).join(' · ') === 'Rent 1.0 kW · Ridgeline · 600 blocks · 600 α ⌘↵', words(rplanB));
+  rplanB.classList.contains('pri') && [...rplanB.querySelectorAll('.pl')].map(words).join(' · ') === 'Rent 1.0 kW · Ridgeline · 600 blocks · 600 α Cmd Enter', words(rplanB));
 check('the cards stand aside while the Ticket is open (one fill per window)', host().querySelector('.pw-body').classList.contains('hidden') && d.querySelectorAll('.btn.pri').length === 1);
 keyOn(w, tk, 'Escape');
 await tick();
@@ -424,7 +434,7 @@ check('Effect (both lines) and Signs `infuse 1 · allocate 2 · connect 2 · 5 s
   effOf(tk).filter((x) => !/^(Dark|Your births):/.test(x)).join(' | ') === 'Effect: North Ring share 1.5 → 2.5 kW (cap) · room 41 | Back online: Fenwick, Orrin + 4 replicants | Dockside · 4-9: share 2.5 → 2.0 kW | Your power: 85% → 81% | You: 4,778.5 → 4,692.5 α | Signs: infuse 1 · allocate 2 · connect 2 · 5 signatures',
   effOf(tk).join(' | '));
 let fp = () => tk.querySelector('[data-plan="feed"]');
-check('filled `Feed North Ring +90.6 kW · 8 kW Dockside · 86 α from you ⌘↵`', fp().classList.contains('pri') && [...fp().querySelectorAll('.pl')].map(words).join(' · ') === 'Feed North Ring +90.6 kW · 8 kW Dockside · 86 α from you ⌘↵', words(fp()));
+check('filled `Feed North Ring +90.6 kW · 8 kW Dockside · 86 α from you ⌘↵`', fp().classList.contains('pri') && [...fp().querySelectorAll('.pl')].map(words).join(' · ') === 'Feed North Ring +90.6 kW · 8 kW Dockside · 86 α from you Cmd Enter', words(fp()));
 tk.querySelector('.fld .pick').click();
 await tick();
 check('Dark from\'s menu lists the treasury second (for an officer holding the Treasury right): `Orbital Hydro treasury · infuse 9 α → 8.6 kW`',
@@ -434,7 +444,7 @@ keyOn(w, lines()[1].querySelector('[role="checkbox"]'), ' ');
 lines()[1].querySelector('[role="checkbox"]').click();
 await until(() => /^Feed North Ring \+8 kW · from Dockside/.test([...fp().querySelectorAll('.pl')].map(words).join(' · ')), 3000);
 check('unchecking Your births: the dark-only plan `Feed North Ring +8 kW · from Dockside ⌘↵`, Signs `allocate 1 · connect 1 · 2 signatures`',
-  [...fp().querySelectorAll('.pl')].map(words).join(' · ') === 'Feed North Ring +8 kW · from Dockside ⌘↵' && effOf(tk).slice(-1)[0] === 'Signs: allocate 1 · connect 1 · 2 signatures', [...fp().querySelectorAll('.pl')].map(words).join(' · ') + ' / ' + effOf(tk).slice(-1)[0]);
+  [...fp().querySelectorAll('.pl')].map(words).join(' · ') === 'Feed North Ring +8 kW · from Dockside Cmd Enter' && effOf(tk).slice(-1)[0] === 'Signs: allocate 1 · connect 1 · 2 signatures', [...fp().querySelectorAll('.pl')].map(words).join(' · ') + ' / ' + effOf(tk).slice(-1)[0]);
 lines()[1].querySelector('[role="checkbox"]').click();
 await until(() => /86 α/.test(words(fp())), 3000);
 keyOn(w, fp(), 'Enter');
@@ -473,7 +483,7 @@ box.textContent = '';
 w.StructsNeeds.press(darkRow, { how: 'enter', host: box, slot: box });
 await until(() => box.querySelector('section[data-ticket="feed"] [data-plan]'), 5000);
 check('the North Ring row (▸) opens the one Feed Ticket in its host: same H2, same plan',
-  words(box.querySelector('section[data-ticket="feed"] h2')) === 'Feed · North Ring · 4-7' && [...box.querySelectorAll('[data-plan="feed"] .pl')].map(words).join(' · ') === 'Feed North Ring +90.6 kW · 8 kW Dockside · 86 α from you ⌘↵');
+  words(box.querySelector('section[data-ticket="feed"] h2')) === 'Feed · North Ring · 4-7' && [...box.querySelectorAll('[data-plan="feed"] .pl')].map(words).join(' · ') === 'Feed North Ring +90.6 kW · 8 kW Dockside · 86 α from you Cmd Enter');
 w.Ticket.current && w.Ticket.current.close('cancel');
 // The Dossier's bar (Ticket.open routes a chain act to its opener).
 box.textContent = '';
@@ -487,7 +497,7 @@ dom.window.close();
 
 // An energy card without `load_mw`: no Allocated out row (never a made-up 0).
 console.log('— no load_mw');
-dom = await load('?fixture=power&noload=1#/power');
+dom = await load('?fixture=power&noload=1&rooms=0#/power');
 w = dom.window; d = w.document;
 await until(() => host() && host().querySelector('.grid3 > section dl.kv'), 20000);
 {
@@ -498,7 +508,7 @@ dom.window.close();
 
 // Escaping: a hostile provider name and guild name reach the page as text.
 console.log('— escaping');
-dom = await load('?fixture=power#/power/market');
+dom = await load('?fixture=power&rooms=0#/power/market');
 w = dom.window; d = w.document;
 await until(() => w.__HARNESS_FIXTURES__ && w.__HARNESS_POWER__, 10000);
 const base = w.__HARNESS_FIXTURES__.terminal_energy;

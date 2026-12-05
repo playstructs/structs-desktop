@@ -289,8 +289,19 @@ pub async fn execute_as(app: &tauri::AppHandle, signer: &Signer, provider_id: &s
     let client = CosmosClient::new();
     let p = client.query_entity("provider", provider_id).await?;
     let plan = plan(provider_id, action, args, Limits::of(p.get("Provider").unwrap_or(&Value::Null)))?;
-    let res = crate::mcp::tx_retry::sign_once(app, signer.index, plan.type_url, plan.payload, format!("provider:{action}")).await?;
-    crate::mcp::board_feed::push(app, crate::mcp::board_feed::Severity::Notice, "energy", plan.summary.clone());
+    let summary = plan.summary.clone();
+    let res = crate::mcp::feed::reported(
+        "Provider",
+        crate::mcp::feed::Severity::Notice,
+        crate::mcp::tx_retry::sign_once(app, signer.index, plan.type_url, plan.payload, format!("provider:{action}")),
+        |_| {
+            crate::mcp::feed::FeedLine::acting(summary.clone())
+                .about(crate::mcp::feed::Ref::new("provider", provider_id, None))
+                .sev(crate::mcp::feed::Severity::Notice)
+                .naming_ids()
+        },
+    )
+    .await?;
     Ok(json!({
         "ok": true,
         "summary": plan.summary,

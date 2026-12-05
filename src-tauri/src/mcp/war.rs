@@ -1511,12 +1511,14 @@ pub async fn sign(app: &tauri::AppHandle, act: &str, args: &Value) -> Result<Val
             match auto_raid::call_off(app, &at).await {
                 Ok(ex) => {
                     let block = tip();
-                    let words = format!("called off Raid {} · fleet {} home", ex.target_planet, ex.fleet_id);
+                    // The chain's word for a raid whose fleet goes home is
+                    // "left" (CANON r5): never "called off".
+                    let words = format!("left Raid {} · fleet {} home", ex.target_planet, ex.fleet_id);
                     let mut line = FeedLine::new(feed::acting_actor(), words.clone());
                     line.block = Some(block);
                     line.subject = Some(Ref::new("planet", &ex.target_planet, None));
                     let line = if cfg!(test) { line } else { feed::push(line) };
-                    Ok(json!({ "ok": true, "key": key, "result": { "words": format!("Called off Raid {} · fleet {} home", ex.target_planet, ex.fleet_id), "block": block }, "line": line, "steps": [{ "msg": "move", "done": true }] }))
+                    Ok(json!({ "ok": true, "key": key, "result": { "words": format!("Left Raid {} · fleet {} home", ex.target_planet, ex.fleet_id), "block": block }, "line": line, "steps": [{ "msg": "move", "done": true }] }))
                 }
                 Err(e) => Ok(json!({ "ok": false, "key": key, "refusal": { "words": format!("Call off not sent · {e}"), "code": "stopped" } })),
             }
@@ -1825,6 +1827,42 @@ mod tests {
         assert!(p.gaps.iter().any(|g| g["key"] == "odds"));
         assert_eq!(signs_words(&p.signs), "move 1 · raid proof 1 · 2 signatures");
         assert_eq!(p.sim_seed, "2-8812@2591354");
+    }
+
+    /// r24 B15 (C1 item 3): the Orders' 24 h rest gate binds the Orders, not
+    /// a hand claim. A target the Raid Order leaves alone as resting still
+    /// gets a Raid Ticket that plans, and nothing on the hand path (preview,
+    /// target read, send) consults the gate or the rest.
+    #[test]
+    fn a_hand_raid_on_a_resting_target_plans() {
+        let mut c = cand("1-3366", "Calder", "2-8812", 3_900.0, true, "Command Ship offline");
+        c.raided_hours_ago = Some(3.0);
+        let cfg = AutoRaidConfig::default();
+        assert!(gate_only(&c, &cfg, &[]).is_some_and(|g| g.starts_with("resting")), "the Order leaves Calder alone");
+        let p = plan_raid(&halcyon(), &tollan(), &pctx(), None);
+        assert!(p.refusal.is_none(), "a hand raid on a resting target is refused: {:?}", p.refusal);
+
+        let war = include_str!("war.rs");
+        let war = &war[..war.find("#[cfg(test)]").unwrap()];
+        let body = |src: &'static str, sig: &str| -> String {
+            let at = src.find(sig).unwrap_or_else(|| panic!("{sig}"));
+            let rest = &src[at..];
+            rest[..rest.find("\n}\n").map(|e| e + 3).unwrap_or(rest.len())].to_string()
+        };
+        let raid = include_str!("auto_raid.rs");
+        for (src, sig) in [
+            (war, "pub fn plan_raid("),
+            (war, "async fn preview_raid("),
+            (war, "async fn target_facts("),
+            (raid, "pub async fn raid_now_by("),
+            (raid, "async fn dispatch_with("),
+            (raid, "pub async fn target_candidate("),
+        ] {
+            let b = body(src, sig);
+            for bad in ["gate(", "gate_now(", "RAID_REST_HOURS", "raided_hours_ago", "skips_rest("] {
+                assert!(!b.contains(bad), "{sig} reads `{bad}`: a hand raid would meet the Orders' rest gate");
+            }
+        }
     }
 
     #[test]

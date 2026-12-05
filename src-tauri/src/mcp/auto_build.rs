@@ -455,6 +455,11 @@ pub(crate) async fn ensure_command_ship(
     pid: &crate::mcp::types::PlayerId,
     index: u32,
 ) -> Option<String> {
+    // The rebuild is the Rebuild losses Order's act (r24 B3): its switch
+    // gates it, whoever asks.
+    if !crate::mcp::order_book::rebuild_losses_on() {
+        return None;
+    }
     // A player's fleet shares its index (fleet 9-N belongs to player 1-N).
     let fleet = crate::mcp::types::FleetId::from_index(pid.index());
     let fleet_id = fleet.to_string();
@@ -495,17 +500,17 @@ pub(crate) async fn ensure_command_ship(
         index,
         "/structs.structs.MsgStructBuildInitiate",
         payload,
-        crate::mcp::types::Context::player_action("cmd_rebuild", pid),
+        rebuild_context(pid),
     )
     .await
     {
         Ok(_) => {
-            crate::mcp::telemetry::tlog_feed(
-                app,
+            crate::mcp::telemetry::tlog(
                 "auto_build",
                 crate::mcp::telemetry::Sev::Notice,
-                format!("{pid}: Command Ship destroyed — rebuild initiated immediately ({amb} slot {slot})"),
+                format!("{pid}: Command Ship destroyed — rebuild initiated ({amb} slot {slot})"),
             );
+            crate::mcp::feed::report(rebuild_line(pid.as_str(), amb, slot));
             Some(format!("rebuild initiated ({amb} slot {slot})"))
         }
         Err(e) => {
@@ -517,6 +522,22 @@ pub(crate) async fn ensure_command_ship(
             None
         }
     }
+}
+
+/// The context a Command Ship rebuild signs under, wherever it starts (the
+/// roster walk or Response's triage): `cmd_rebuild:‹player›`, which
+/// `feed::order_of` files under Rebuild losses, so holding Build never holds
+/// it and holding Rebuild losses does (r24 B3).
+pub(crate) fn rebuild_context(pid: &crate::mcp::types::PlayerId) -> crate::mcp::types::Context {
+    crate::mcp::types::Context::player_action("cmd_rebuild", pid)
+}
+
+/// Rebuild losses' report: `rebuild started · 1-4302's Command Ship · fleet
+/// land slot 0`, on the player whose ship it is.
+pub(crate) fn rebuild_line(pid: &str, amb: &str, slot: impl std::fmt::Display) -> crate::mcp::feed::FeedLine {
+    crate::mcp::feed::FeedLine::order("Rebuild losses", format!("rebuild started \u{b7} {pid}'s Command Ship \u{b7} fleet {amb} slot {slot}"))
+        .about(crate::mcp::feed::Ref::player(pid))
+        .sev(crate::mcp::feed::Severity::Notice)
 }
 
 fn ambit_to_enum(a: &str) -> i64 {
@@ -1105,6 +1126,13 @@ async fn scan(
                 // rebuild for want of one.
                 let cmd_alive = present.contains("Command Ship");
                 if !cmd_alive {
+                    // The rebuild is Rebuild losses' act, not Build's (r24
+                    // B3): it signs `cmd_rebuild`, and Rebuild losses' switch
+                    // gates it (held or off, nothing else is buildable for a
+                    // command-less fleet either, so the walk moves on).
+                    if !crate::mcp::order_book::rebuild_losses_on() {
+                        return;
+                    }
                     let (type_id, draw) = {
                         let gs = crate::game_state::GAME_STATE.read().unwrap();
                         match gs.struct_types.values().find(|t| t.name.eq_ignore_ascii_case("Command Ship")) {
@@ -1148,7 +1176,7 @@ async fn scan(
                         idx,
                         "/structs.structs.MsgStructBuildInitiate",
                         payload,
-                        crate::mcp::types::Context::player_action("auto_build", &pid),
+                        rebuild_context(&pid),
                     )
                     .await;
                     match res {
@@ -1163,12 +1191,7 @@ async fn scan(
                                 crate::mcp::telemetry::Sev::Notice,
                                 format!("rebuilding LOST Command Ship for {pid} (fleet {} slot {})", amb, slot),
                             );
-                            crate::mcp::board_feed::push(
-                                &app,
-                                crate::mcp::board_feed::Severity::Notice,
-                                "auto_build",
-                                format!("{} lost its Command Ship — rebuild initiated (fleet {} slot {})", pid, amb, slot),
-                            );
+                            crate::mcp::feed::report(rebuild_line(pid.as_str(), amb, slot));
                         }
                         Err(e) if is_count_cap_reject(&e) => {
                             // We actually do have one (stale read) — benign; no backoff.
@@ -1354,11 +1377,9 @@ async fn scan(
         initiates.load(std::sync::atomic::Ordering::Relaxed),
     );
     if nc + ni > 0 {
-        crate::mcp::board_feed::push(
-            app_handle,
-            crate::mcp::board_feed::Severity::Info,
-            "auto_build",
-            format!("{} build completion(s) started, {} build(s) initiated", nc, ni),
+        crate::mcp::feed::report(
+            crate::mcp::feed::FeedLine::order("Build", format!("{} build completion(s) started · {} build(s) initiated", nc, ni))
+                .sev(crate::mcp::feed::Severity::Info),
         );
     }
 }

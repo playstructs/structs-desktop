@@ -415,14 +415,13 @@ fn retune_one(
                 ),
             );
             if direction == Move::Fell {
-                crate::mcp::board_feed::push(
-                    app,
-                    crate::mcp::board_feed::Severity::Important,
-                    "auto_raid",
-                    format!(
-                        "shield grind paid: {planet_id} raid proof now needs difficulty \
-                         {required_now} (was {required_was})"
-                    ),
+                let _ = app;
+                crate::mcp::feed::report(
+                    crate::mcp::auto_raid::raid_line(
+                        format!("shield grind paid: {planet_id} raid proof now needs difficulty {required_now} (was {required_was})"),
+                        &planet_id,
+                    )
+                    .sev(crate::mcp::feed::Severity::Important),
                 );
             }
             if required_now > super::difficulty_start() {

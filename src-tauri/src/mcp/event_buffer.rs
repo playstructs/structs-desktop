@@ -280,12 +280,22 @@ fn note_failed_settlement(app: &tauri::AppHandle, event: &GameEvent) {
         translated: Some(msg.clone()),
         duration_ms: 0.0,
     });
-    crate::mcp::telemetry::tlog_feed(
-        app,
-        "tx",
-        crate::mcp::telemetry::Sev::Warn,
-        msg,
-    );
+    crate::mcp::telemetry::tlog("tx", crate::mcp::telemetry::Sev::Warn, &msg);
+    let _ = app;
+    crate::mcp::feed::report(settle_line(action, reason, code));
+}
+
+/// A transaction the game window sent that did not land, as YOU's line:
+/// `Struct build initiate did not land · out of gas`, the chain's words
+/// under ⋯ (routed as a signing failure), its door System's signing view.
+pub fn settle_line(action: &str, reason: &str, code: Option<i64>) -> crate::mcp::feed::FeedLine {
+    use crate::mcp::feed::{Actor, FeedLine, Ref, Severity};
+    let what = crate::mcp::feed::humanize_action(action);
+    let mut l = FeedLine::new(Actor::You, format!("{what} did not land · {}", crate::mcp::feed::short_words(reason)))
+        .about(Ref::system("signing", "Signing"))
+        .sev(Severity::Notice);
+    l.more = Some(serde_json::json!({ "code": code, "words": reason }));
+    l
 }
 
 /// Back-fill for the board GRASS page: newest events (oldest→newest order for

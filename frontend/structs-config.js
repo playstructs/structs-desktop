@@ -506,7 +506,7 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
       'ongoing':            { defending: 'Your Planet is under attack!', attacking: 'Your raid is in progress' },
       'attackerDefeated':   { defending: 'Raid repelled! The attacker has been defeated', attacking: 'Your Fleet was defeated in the raid' },
       'attackerRetreated':  { defending: 'The attacker has retreated from your Planet', attacking: 'Your Fleet has retreated' },
-      'raidSuccessful':     { defending: 'Raid successful — Ore was stolen from your Planet!', attacking: 'Raid successful — Ore has been seized!' },
+      'raidSuccessful':     { defending: 'Raid successful — Ore was seized from your Planet!', attacking: 'Raid successful — Ore has been seized!' },
       'demilitarized':      { defending: 'Your Planet has been demilitarized', attacking: 'The target Planet has been demilitarized' }
     };
 
@@ -574,7 +574,7 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
           if (ctx && planetId === ctx.planetId) {
             var msg = msgs ? msgs.defending : 'Raid status changed on your Planet';
             if (status === 'raidSuccessful' && detail.seized_ore) {
-              msg = formatUnit(detail.seized_ore, 'ore') + ' Ore was stolen from your Planet!';
+              msg = formatUnit(detail.seized_ore, 'ore') + ' Ore was seized from your Planet!';
             }
             return msg;
           }
@@ -4410,7 +4410,11 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
   // board.html keeps): three chips, REPLICANTS · POWER USED · CLUSTER, then the
   // ⌘K keycap with the Needs-you count. No raid chip: raids on us are common
   // enough that one would sit there for good (owner, 2026-12-03); they reach
-  // the player through Needs you, Alert and the feed. A chip opens its
+  // the player through Needs you, Alert and the feed. The machine's verdict
+  // (Rust's status(), mcp_status) reaches the HUD only when work has STOPPED:
+  // an amber lead chip `System · stopped · signer link` that opens System /
+  // Health (Y1 1a). Degraded never does — its fallback carries the work and
+  // there is nothing for the pilot to do. A chip opens its
   // appliance, the keycap opens ⌘K empty; F6 focuses the
   // strip (F6 again gives the keyboard back to the game). Calm: a chip whose
   // cause has cleared is plain with no state word; at Needs you 0 the keycap
@@ -4436,7 +4440,7 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
 
     var HOST_ID = 'structs-hud-strip';
     var NB = ' ';
-    var S = { replicants: null, replicate: null, used: null, cluster: 'in sync', needs: 0 };
+    var S = { replicants: null, replicate: null, used: null, cluster: 'in sync', needs: 0, status: null };
     var host = null, nav = null;
 
     function ask(cmd, args) {
@@ -4447,6 +4451,13 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
     /* The chips at this moment: a function of the state, nothing else (§3a one story). */
     function chips(m) {
       var out = [];
+      // Y1 1a: Stopped leads, in the place a live raid would take; Degraded stays off the game.
+      var st = m.status;
+      if (st && st.verdict === 'stopped') {
+        var why = String(st.words || '');
+        out.push({ key: 'system', k: 'System', v: 'stopped' + (why ? ' · ' + why : ''), cls: 'warn',
+          label: 'System stopped' + (why ? ', ' + why : '') + ', open System Health' });
+      }
       var rep = m.replicants == null ? '—' : Number(m.replicants).toLocaleString('en-US');
       // P6-S: a chip's state shows only while its routing row (B14:3) has HUD on.
       var hudOn = function (row) { var r = m.routes && m.routes[row]; return !r || !r.hud || r.hud.on !== false; };
@@ -4520,7 +4531,7 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
     /* Icons are the game's: the corners' sprite icons where one fits, the
      * glyph font otherwise. Power uses the corner's own pair — energy, and
      * energy-insufficient in the warning colour once it is at 90% or more. */
-    var ICON = { replicate: 'sui-icon-players', power: 'sui-icon-energy', cluster: 'icon-computer' };
+    var ICON = { replicate: 'sui-icon-players', power: 'sui-icon-energy', cluster: 'icon-computer', system: 'sui-icon-attention' };
     function item(key, tip, name) {
       var a = document.createElement('a');
       a.className = 'sui-resource';
@@ -4571,6 +4582,7 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
         window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: true, bubbles: true, cancelable: true }));
         return;
       }
+      if (key === 'system') { ask('open_board_window', { section: 'system/health' }).catch(function () {}); return; }
       ask('mcp_appliance_window', { kind: key }).catch(function (err) {
         if (!missing(err)) return null;
         return ask('open_terminal_card_new', { kind: LEGACY[key] || key, params: {} });
@@ -4605,7 +4617,8 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
         if (cfg && cfg.enabled != null) S.cluster = cfg.enabled ? 'in sync' : 'me';
       }, function () {});
       var q = ask('mcp_notify_routes').then(function (d) { S.routes = routeMap(d); }, function () {});   // P6-S
-      return Promise.all([a, b, c, n, k, q]).then(paint);
+      var v = ask('mcp_status').then(function (d) { if (d && d.verdict) S.status = d; }, function () {});   // r24 1A
+      return Promise.all([a, b, c, n, k, q, v]).then(paint);
     }
     // P6-S: the routing table as {row: dests}.
     function routeMap(d) {
@@ -4614,6 +4627,7 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
       return out;
     }
     if (window.StructsEvents) window.StructsEvents.listen('notify-routes', function (e) { S.routes = routeMap(e && e.payload); paint(); });
+    if (window.StructsEvents) window.StructsEvents.listen('status-changed', function (e) { var d = e && e.payload; if (d && d.verdict) { S.status = d; paint(); } });
 
     window.StructsHUD = { chips: chips, keycapLabel: keycapLabel, state: S, paint: paint, read: read, press: press };
     var start = function () { read(); setInterval(read, 15000); };

@@ -44,14 +44,16 @@
       if (/[?&]host=command\b/.test(location.search || '')) {
         document.documentElement.setAttribute('data-host', 'command');
         /* Framed in Command, the keys that belong to the window (⌘K, Esc,
-           G then a letter) go to it: a palette inside the deck would cover
-           only the deck. Capture phase, before the Terminal's own ⌘K. */
+           G then a room's letter, ⇧⌘H Hold all) go to it: a palette inside
+           the deck would cover only the deck. Capture phase, before the
+           Terminal's own ⌘K. */
         window.addEventListener('keydown', function (e) {
           var k = String(e.key || '').toLowerCase();
           var cmdK = (e.metaKey || e.ctrlKey) && !e.altKey && k === 'k';
+          var holdAll = (e.metaKey || e.ctrlKey) && e.shiftKey && !e.altKey && k === 'h';
           var t = e.target, typing = t && t.tagName && /^(input|textarea|select)$/i.test(t.tagName);
-          if (!cmdK && (typing || e.metaKey || e.ctrlKey || e.altKey) && k !== 'escape') return;
-          if (cmdK) { e.preventDefault(); e.stopImmediatePropagation(); }
+          if (!cmdK && !holdAll && (typing || e.metaKey || e.ctrlKey || e.altKey) && k !== 'escape') return;
+          if (cmdK || holdAll) { e.preventDefault(); e.stopImmediatePropagation(); }
           var mine = String(location.origin || '');
           try {
             window.parent.postMessage({ structs: 'command', act: 'key', key: e.key, metaKey: e.metaKey, ctrlKey: e.ctrlKey, altKey: e.altKey, shiftKey: e.shiftKey },

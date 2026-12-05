@@ -42,6 +42,17 @@ const words = (n) => (n ? n.textContent.replace(/[\s ]+/g, ' ').trim() : '');
 // A status span's words without its ✓ mark (aria-hidden).
 const said = (n) => { if (!n) return ''; const c = n.cloneNode(true); c.querySelectorAll('[aria-hidden=true]').forEach((x) => x.remove()); return words(c); };
 
+// The accessible name a button's content gives (enough of accname for these parts):
+// aria-hidden subtrees drop, a role=img speaks its aria-label, text speaks itself.
+function accName(n) {
+  if (!n) return '';
+  if (n.nodeType === 3) return n.textContent;
+  if (n.nodeType !== 1 || n.getAttribute('aria-hidden') === 'true') return '';
+  if (n.getAttribute('role') === 'img') return ' ' + (n.getAttribute('aria-label') || '') + ' ';
+  return [...n.childNodes].map(accName).join('');
+}
+const named = (n) => accName(n).replace(/[\s\u00a0]+/g, ' ').trim();
+
 function memStorage(w) {
   const mem = new Map();
   Object.defineProperty(w, 'localStorage', { configurable: true, value: {
@@ -51,10 +62,11 @@ function memStorage(w) {
 }
 
 // ── ⌘K as the overlay window loads it ─────────────────────────────────────
-async function bootPalette() {
+// The keycaps name the platform's key (r24 K3): the harness is a Mac unless a boot says otherwise.
+async function bootPalette(platform = 'MacIntel') {
   const dom = await JSDOM.fromFile(harness, {
     url: pathToFileURL(harness).href + '?view=palette&fixture=ticket', runScripts: 'dangerously', resources: 'usable', pretendToBeVisual: true,
-    beforeParse(w) { memStorage(w); w.focus = () => {}; },
+    beforeParse(w) { memStorage(w); w.focus = () => {}; Object.defineProperty(w.navigator, 'platform', { configurable: true, value: platform }); },
   });
   const w = dom.window, d = w.document;
   await until(() => d.getElementById('tm-palette') && w.Board && w.Board.Terminal && w.Ticket && w.__HARNESS_TICKET__ && w.__HARNESS_FIXTURES__.mcp_ticket_preview);
@@ -160,12 +172,13 @@ async function openGuard(env) {
   check('Charge and Signs are dl.eff read rows, never .kv', !t.querySelector('.kv'));
   const plan = t.querySelector('.btns > .btn.pri');
   check('the plan is on the filled button: Guard Command Ship with Starfighter · charge Vesk 5 → 0 ↵',
-    plan && plan.classList.contains('lg') && plan.classList.contains('wrap') && words(plan) === 'Guard Command Ship with Starfighter charge Vesk 5 → 0 ↵'
-    && words(plan.querySelector('.kbd')) === '↵' && plan.querySelectorAll('.pl').length === 2 && words(plan.querySelector('.pl .val')) === 'charge Vesk 5 → 0', plan && words(plan));
+    plan && plan.classList.contains('lg') && plan.classList.contains('wrap') && words(plan) === 'Guard Command Ship with Starfighter charge Vesk 5 → 0 Enter'
+    && words(plan.querySelector('.kbd')) === 'Enter' && plan.querySelectorAll('.pl').length === 2 && words(plan.querySelector('.pl .val')) === 'charge Vesk 5 → 0', plan && words(plan));
   check('…the struct names are icon + type word, the id only in the title (§2e)',
     [...plan.querySelectorAll('.sref')].map((s) => s.getAttribute('title')).join() === '5-9021,5-9040' && !/5-90/.test(words(t)));
   check('Cancel carries Esc; no hint line, no header keycap',
     words(t.querySelector('.btns > .btn:not(.pri)')) === 'Cancel Esc' && !t.querySelector('.pnl-h .kbd') && !/signs ·|Esc cancels/.test(words(t)));
+  check('K3: Cancel\'s Esc is a word cap (kbd.kbd.v-key)', [...t.querySelectorAll('.btns > .btn:not(.pri) kbd.kbd.v-key')].map((k) => k.textContent).join('|') === 'Esc');
   check('one fill per window: the plan is the only filled button', env.fills() === 1, String(env.fills()));
   check('focus lands on With', env.active() === pick);
   const pv = env.calls().filter((c) => c.cmd === 'mcp_ticket_preview').slice(-1)[0];
@@ -264,7 +277,7 @@ async function openGuard(env) {
   check('Signs: activate 1 · guard 1 · 2 signatures', dls.includes('Signs: activate 1 · guard 1 · 2 signatures'), dls.join(' / '));
   const plan = t.querySelector('.btns > .btn.pri');
   check('the button became the next valid move: Activate Starfighter, then Guard · charge Vesk 5 → 0, 1 → 0 at +1 block ↵',
-    plan && words(plan) === 'Activate Starfighter, then Guard charge Vesk 5 → 0, 1 → 0 at +1 block ↵', plan && words(plan));
+    plan && words(plan) === 'Activate Starfighter, then Guard charge Vesk 5 → 0, 1 → 0 at +1 block Enter', plan && words(plan));
   check('focus moves to the button', env.active() === plan);
   check('still one fill', env.fills() === 1);
 
@@ -321,7 +334,7 @@ async function openGuard(env) {
   check('no chain code in the drawn line (lint: codes live under ⋯ only)', !/2021|code|already used/.test(words(al)) && !/2021/.test(words(t.querySelector('.pnl-b')).replace(words(t.querySelector('.menu') || t), '')));
   const retry = t.querySelector('.btns > .btn.pri');
   check('the next move is filled: Retry · charge Vesk 1 → 0 at +1 block ↵',
-    retry && retry.classList.contains('fx') && words(retry) === 'Retry charge Vesk 1 → 0 at +1 block ↵', retry && words(retry));
+    retry && retry.classList.contains('fx') && words(retry) === 'Retry charge Vesk 1 → 0 at +1 block Enter', retry && words(retry));
   check('focus moves to Retry', env.active() === retry);
   const more = t.querySelector('.btns > button.door.more');
   check('⋯ is named by its line: "Guard Command Ship 5-9021 not sent, more"', more && more.getAttribute('aria-label') === 'Guard Command Ship 5-9021 not sent, more' && more.getAttribute('aria-haspopup') === 'menu');
@@ -373,8 +386,17 @@ async function openGuard(env) {
   const b3 = T.planButton(Object.assign({}, plan, { key: 'open' }));
   const b4 = T.planButton(Object.assign({}, plan, { plain: true }));
   check('the keycap follows the key: ↵ / ⌘↵; a ▸ plan ends in .opn with no keycap; a plain plan is unfilled with none',
-    words(b1.querySelector('.kbd')) === '↵' && words(b2.querySelector('.kbd')) === '⌘↵' && !b3.querySelector('.kbd') && words(b3.querySelector('.opn')) === '▸'
+    words(b1.querySelector('.kbd')) === 'Enter' && words(b2.querySelector('.v-keys')) === 'Cmd Enter' && !b3.querySelector('.kbd') && words(b3.querySelector('.opn')) === '▸'
     && b3.lastElementChild.lastElementChild.classList.contains('opn') && !b4.classList.contains('pri') && !b4.querySelector('.kbd') && b1.classList.contains('pri'));
+
+  // r24 K3 (V1 frame 1 note 13): word caps, never ⌘ ↵ glyphs; spoken as words.
+  const caps = (b) => [...b.querySelectorAll('kbd.kbd.v-key')].map((k) => k.textContent);
+  check('K3: a ⌘↵ plan\'s caps read `Cmd` `Enter` in one left-to-right chord (.v-keys dir=ltr), no glyph',
+    caps(b2).join('|') === 'Cmd|Enter' && b2.querySelector('.v-keys[dir="ltr"]') && !/[⌘↵⇧⌥]/.test(b2.textContent), caps(b2).join('|') + ' / ' + b2.textContent);
+  check('K3: …its accessible name ends `Command Enter signs`', named(b2).endsWith('Command Enter signs'), named(b2));
+  check('K3: an Enter plan\'s cap reads `Enter`, spoken `Enter signs`', caps(b1).join('|') === 'Enter' && named(b1).endsWith('Enter signs'), named(b1));
+  check('K3: a cap keeps its word as written, never uppercased (.v-key, text-transform none in command-kit.css)',
+    /\.s \.kbd\.v-key\{[^}]*text-transform:none/.test(readFileSync(resolve(repo, 'frontend', 'command-kit.css'), 'utf8')) && caps(b2)[1] === 'Enter');
 
   console.log('— a Needs-you row\'s plan (feedline.js → Ticket.fromNeed)');
   const row = { key: 'cs-unguarded', subject: { kind: 'struct', id: '5-9021', label: 'Command Ship' }, title: 'Command Ship',
@@ -466,7 +488,7 @@ async function openGuard(env) {
   check('the Ticket opens in the pane, in the page (the kit is linked: no shadow root)', !!sec && !pane.querySelector('[data-ticket-host]') || !!sec);
   check('…and takes the pane below the header: vitals, tabs and bar step aside',
     pane.querySelector('.dos-v').classList.contains('hidden') && bar().classList.contains('hidden') && !pane.querySelector('.dos-h').classList.contains('hidden'));
-  check('…the same Ticket as in ⌘K, without the field chips', words(sec.querySelector('.btns > .btn.pri')) === 'Guard Command Ship with Starfighter charge Vesk 5 → 0 ↵' && !pane.querySelector('.cmd'));
+  check('…the same Ticket as in ⌘K, without the field chips', words(sec.querySelector('.btns > .btn.pri')) === 'Guard Command Ship with Starfighter charge Vesk 5 → 0 Enter' && !pane.querySelector('.cmd'));
   check('one fill in Command too', d.querySelectorAll('.btn.pri').length === 1, String(d.querySelectorAll('.btn.pri').length));
   // Esc closes the Ticket, not the Dossier (Command's own Esc stands aside).
   w.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
@@ -506,7 +528,7 @@ async function openGuard(env) {
   const dt = await until(() => pane.querySelector('section[data-ticket=deactivate] .btns .btn'));
   const dRows = [...pane.querySelectorAll('section[data-ticket=deactivate] dl.eff > div')].map((x) => words(x.querySelector('dt')) + ': ' + words(x.querySelector('dd')));
   check('Deactivate needs no charge: no Charge row; Signs deactivate 1 · 1 signature; plan Deactivate Frigate ↵',
-    !dRows.some((r) => /^Charge/.test(r)) && dRows.includes('Signs: deactivate 1 · 1 signature') && words(pane.querySelector('section[data-ticket=deactivate] .btns > .btn.pri')) === 'Deactivate Frigate ↵', dRows.join(' / '));
+    !dRows.some((r) => /^Charge/.test(r)) && dRows.includes('Signs: deactivate 1 · 1 signature') && words(pane.querySelector('section[data-ticket=deactivate] .btns > .btn.pri')) === 'Deactivate Frigate Enter', dRows.join(' / '));
   block(2591350);
   pane.querySelector('section[data-ticket=deactivate] .btns > .btn.pri').dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
   const r3 = await until(() => pane.querySelector('.tk-res p.res[data-result=deactivate]'));
@@ -532,6 +554,228 @@ async function openGuard(env) {
   check('…a click still signs it', acts().slice(-1)[0].args.action === 'activate');
   check('no page errors', (w.__HARNESS_ERRORS__ || []).length === 0, (w.__HARNESS_ERRORS__ || []).join(' | '));
   dom.window.close();
+}
+
+// ── An agent's question: the Needs-you row's Answer Ticket ────────────────
+// ui_bridge prompts are Needs-you rows (needs_you.rs agent_rows); Command has
+// no overlay, so this Ticket is the only place they can be answered.
+{
+  console.log('— an agent question opens Answer: the message, a choice each, the choice on the button');
+  const env = await bootPalette();
+  const { w, d } = env;
+  w.__HARNESS_FIXTURES__.mcp_ui_response = null;
+  const host = d.body.appendChild(d.createElement('div'));
+  const plan = { act: 'answer', key: 'open', label: 'Answer', subject: { kind: 'agent', id: 'd1', label: 'Agent' },
+    args: { directive_id: 'd1', title: 'Approve this plan?', message: 'Plan of 2 steps\n1. <b>guard</b>',
+      choices: [{ label: 'Approve', value: 'approve' }, { label: 'Reject', value: 'reject' }] } };
+  check('Ticket handles the answer act', w.Ticket.handles('answer'));
+  w.Ticket.press(plan, 'click', { host, slot: host });
+  const root = () => host.shadowRoot || host;
+  const sec = await until(() => root().querySelector('section[data-ticket=answer]'));
+  check('the Ticket is titled with the question', sec && words(sec.querySelector('h2')) === 'Approve this plan?', sec && words(sec.querySelector('h2')));
+  const msg = sec && sec.querySelector('.pnl-b p.sm');
+  check('the whole message is drawn as text, never markup', msg && msg.textContent === 'Plan of 2 steps\n1. <b>guard</b>' && !msg.querySelector('b'));
+  const radios = sec ? [...sec.querySelectorAll('[role=radio]')] : [];
+  check('one radio per choice, the first checked', radios.map(words).join('|') === 'Approve|Reject' && radios[0].getAttribute('aria-checked') === 'true');
+  radios[1].dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+  const pb = await until(() => { const b = root().querySelector('section[data-ticket=answer] .btns > .btn[data-plan]'); return b && /^Reject/.test(words(b)) ? b : null; });
+  check('the plan button says the choice', !!pb, pb && words(pb));
+  pb.dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+  const call = await until(() => env.calls().filter((c) => c.cmd === 'mcp_ui_response')[0]);
+  check('answering sends mcp_ui_response with the chosen value',
+    call && call.args.response.directive_id === 'd1' && call.args.response.value === 'reject' && call.args.response.cancelled === false, JSON.stringify(call && call.args));
+  const res = await until(() => root().querySelector('p.res[data-result=answer]'));
+  check('…and leaves a result line', res && /Answered · Approve this plan\? · Reject/.test(said(res.querySelector('[role=status]'))), res && words(res));
+  check('no page errors', (w.__HARNESS_ERRORS__ || []).length === 0, (w.__HARNESS_ERRORS__ || []).join(' | '));
+  w.close();
+}
+
+// ── A raid on us: the Needs-you Map and Attack plans do something ─────────
+{
+  console.log('— a raid row\'s Map opens the planet; its Attack is a Ticket that signs the shot');
+  const env = await bootPalette();
+  const { w, d } = env;
+  w.__HARNESS_FIXTURES__.mcp_raid_view_open = null;
+  w.__HARNESS_FIXTURES__.mcp_struct_act = 'queued';
+  check('Ticket handles map and attack', w.Ticket.handles('map') && w.Ticket.handles('attack'));
+  await w.Ticket.press({ act: 'map', key: 'open', label: 'Map 2-4410', args: { planet_id: '2-4410' } }, 'click', {});
+  const mp = await until(() => env.calls().filter((c) => c.cmd === 'mcp_raid_view_open')[0]);
+  check('Map 2-4410 opens its Map window', mp && mp.args.planetId === '2-4410', JSON.stringify(mp && mp.args));
+  const host = d.body.appendChild(d.createElement('div'));
+  w.Ticket.press({ act: 'attack', key: 'cmd-enter', label: 'Attack Command Ship 5-3185 · Starfighter 5-9040 · HP 6 → 3 · charge Vesk 5 → 2',
+    charge: { owner: 'Vesk', from: 5, to: 2 }, args: { player: 'primary', attacker_id: '5-9040', target_id: '5-3185', weapon: 'primary' } }, 'click', { host, slot: host });
+  const root = () => host.shadowRoot || host;
+  // The Effect draws once the preview resolves: wait for the plan button.
+  await until(() => root().querySelector('section[data-ticket=attack] .btns > .btn[data-plan]'));
+  const sec = root().querySelector('section[data-ticket=attack]');
+  const eff = sec ? [...sec.querySelectorAll('dl.eff > div')].map((x) => words(x.querySelector('dt')) + ': ' + words(x.querySelector('dd'))) : [];
+  check('the Attack Ticket names the shot, the charge and who signs', eff.includes('Charge: Vesk 5 → 2') && eff.includes('Signs as: you') && eff.some((e) => /^Shot: Attack Command Ship 5-3185/.test(e)), eff.join(' / '));
+  root().querySelector('section[data-ticket=attack] .btns > .btn[data-plan]').dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+  const act = await until(() => env.calls().filter((c) => c.cmd === 'mcp_struct_act').slice(-1)[0]);
+  check('…and signs mcp_struct_act attack with the planned shooter and target', act && act.args.action === 'attack' && act.args.args.attacker_id === '5-9040' && act.args.args.target_id === '5-3185', JSON.stringify(act && act.args));
+  check('no page errors', (w.__HARNESS_ERRORS__ || []).length === 0, (w.__HARNESS_ERRORS__ || []).join(' | '));
+  w.close();
+}
+
+// ── r24 A3: Signs as, and a plan nobody you hold can sign ─────────────────
+{
+  console.log('— Signs as names the founder; NoneHeld draws the plan dim with Ping ▸');
+  const env = await bootPalette();
+  const { w, d } = env;
+  w.__HARNESS_FIXTURES__.mcp_ticket_sign = { ok: true, result: { words: 'Approved Wren on Ashfall Yard', block: 2591341 } };
+  const host = d.body.appendChild(d.createElement('div'));
+  const root = () => host.shadowRoot || host;
+  const founder = { label: 'Ashfall Ops', id: '1-5124', index: 3015, kind: 'founder', right: 'Admit', via: 'guild_owner', words: 'Ashfall Ops · 1-5124 · your founder account · Admit' };
+  const pvApprove = {
+    plan: ['Approve Wren · Ashfall Yard'], effect: [{ label: 'Ashfall Yard', value: '9 → 10 connections · share 2.0 → 1.8 kW' }],
+    signs: [{ msg: 'approve', count: 1 }], signs_words: 'approve 1 · 1 signature', signatures: 1,
+    signs_as: founder, signs_as_list: [founder], built_at_block: 2591340,
+  };
+  w.Ticket.chain(host, { act: 'approve', title: 'Approve', key: 'cmd-enter', preview: () => pvApprove, args: () => ({ requests: ['1-3402'], guild: '0-18' }), slot: host });
+  await until(() => root().querySelector('section[data-ticket=approve] .btns > .btn[data-plan]'));
+  let sec = root().querySelector('section[data-ticket=approve]');
+  const rows = [...sec.querySelectorAll('dl.eff > div')];
+  const eff = rows.map((x) => words(x.querySelector('dt')) + ': ' + words(x.querySelector('dd')));
+  check('Signs as reads the board\'s words (G1:3, N1:5)', eff.includes('Signs as: Ashfall Ops · 1-5124 · your founder account · Admit'), eff.join(' / '));
+  const saRow = rows.find((x) => words(x.querySelector('dt')) === 'Signs as');
+  check('…its id is the .id span', saRow && saRow.querySelector('dd .id') && words(saRow.querySelector('dd .id')) === '1-5124');
+  check('…and it sits before Signs, in the one Effect dl', eff.indexOf('Signs as: Ashfall Ops · 1-5124 · your founder account · Admit') === eff.length - 2 && /^Signs: approve 1/.test(eff[eff.length - 1]), eff.join(' / '));
+  sec.querySelector('.btns > .btn[data-plan]').dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+  const signed = await until(() => env.calls().filter((c) => c.cmd === 'mcp_ticket_sign').slice(-1)[0]);
+  check('signing holds the app to the signer it showed (expect_signer)', signed && signed.args.args.expect_signer === '1-5124' && signed.args.args.guild === '0-18', JSON.stringify(signed && signed.args));
+
+  // NoneHeld: the Dockside leg (I1:4, CANON r2 Panel C).
+  const EVIL = '<img src=x onerror=window.__pwn=1>';
+  const pvNone = {
+    plan: ['Feed North Ring 8 kW from Dockside'], effect: [{ label: 'North Ring', value: 'share 1.5 → 1.8 kW' }],
+    signs: [{ msg: 'allocate', count: 1 }, { msg: 'connect', count: 1 }], signs_words: 'allocate 1 · connect 1 · 2 signatures', signatures: 2,
+    none_held: { none_held: true, object: '4-9', who_can: '1-1', who_name: EVIL, right: 'Source allocation', words: 'needs ' + EVIL + ' (Source allocation on 4-9)' },
+  };
+  let pinged = null;
+  const realPing = w.StructsPing;
+  w.StructsPing = Object.assign({}, realPing || {}, { open: (o) => { pinged = o; return Promise.resolve(null); } });
+  const before = env.calls().filter((c) => c.cmd === 'mcp_ticket_sign').length;
+  const host2 = d.body.appendChild(d.createElement('div'));
+  const root2 = () => host2.shadowRoot || host2;
+  w.Ticket.chain(host2, { act: 'feed', title: 'Feed', key: 'cmd-enter', preview: () => pvNone, args: () => ({ substation: '4-7' }), slot: host2 });
+  await until(() => root2().querySelector('section[data-ticket=feed] .btns > .btn[data-plan]'));
+  sec = root2().querySelector('section[data-ticket=feed]');
+  const plan = sec.querySelector('.btns > .btn[data-plan]');
+  check('the plan draws dim (.na, aria-disabled), never a fill', plan.classList.contains('na') && plan.getAttribute('aria-disabled') === 'true' && !plan.classList.contains('pri'));
+  check('…with no keycap: it is no Enter target', !plan.querySelector('.kbd, kbd') && plan.getAttribute('data-key') === 'none', plan.outerHTML);
+  const needs = sec.querySelector('.btns .needs');
+  check('beside it, who can: needs ‹who› (right on object) · Ping ▸', needs && words(needs) === 'needs ' + EVIL + ' (Source allocation on 4-9) · Ping ▸', words(needs));
+  check('…the name is text, never markup', needs && !needs.querySelector('img') && !w.__pwn);
+  const ping = needs && needs.querySelector('button.lb');
+  check('Ping ▸ names whom and what for', ping && ping.getAttribute('aria-label') === 'Ping ' + EVIL + ' 1-1 about 4-9', ping && ping.getAttribute('aria-label'));
+  check('the plan names its reason for AT', plan.getAttribute('aria-describedby') && sec.querySelector('#' + plan.getAttribute('aria-describedby')));
+  plan.dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+  env.key(plan, { key: 'Enter', metaKey: true });
+  await tick(120);
+  check('pressing the dim plan signs nothing', env.calls().filter((c) => c.cmd === 'mcp_ticket_sign').length === before);
+  ping.dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+  check('Ping ▸ opens the Ping Ticket about who can', pinged && pinged.subject && pinged.subject.id === '1-1' && pinged.subject.kind === 'player', JSON.stringify(pinged && pinged.subject));
+  w.StructsPing = realPing;
+  check('no page errors', (w.__HARNESS_ERRORS__ || []).length === 0, (w.__HARNESS_ERRORS__ || []).join(' | '));
+  w.close();
+}
+
+// ══════════════════════════════════════════════════════════════════════════
+// r24 K7 · one refusal grammar: ‹Act› not sent · ‹reason› · back at block N · in ~T
+// ══════════════════════════════════════════════════════════════════════════
+{
+  console.log('— K7 · every Ticket refusal speaks one grammar');
+  const env = await bootPalette();
+  const { w, d } = env;
+  const T = w.Ticket;
+  const unread = T.chainRefusal(d.body.appendChild(d.createElement('div')), { act: 'guard', words: 'Guard 5-9021 not sent · charge 0 of 5 · back at block 2,591,345' });
+  check('before the app has read a block: back at block N, and no invented time', words(unread.querySelector('[role=alert]')) === 'Guard 5-9021 not sent · charge 0 of 5 · back at block 2,591,345',
+    words(unread.querySelector('[role=alert]')));
+  env.block(2591344);
+  await tick(40);
+  const refusal = (act, text, retry) => {
+    const host = d.body.appendChild(d.createElement('div'));
+    const n = T.chainRefusal(host, { act, words: text }, retry ? { label: 'Retry', name: 'Retry', press: () => {} } : null);
+    return { n, said: words(n.querySelector('[role=alert]')) };
+  };
+  let r = refusal('approve', 'Approve Wren not sent · signer changed since the preview · now Vesk · 1-195', true);
+  check('the app\'s sentence keeps its act and reason: Approve Wren not sent · signer changed since the preview · now Vesk · 1-195 + Retry',
+    r.said === 'Approve Wren not sent · signer changed since the preview · now Vesk · 1-195' && words(r.n.querySelector('[data-retry]')) === 'Retry', r.said);
+  r = refusal('guard', 'Guard 5-9021 not sent · charge 0 of 5 · back at block 2,591,345', true);
+  check('a charge refusal gains its time, as the Ticket draws it: … · back at block 2,591,345 · in ~6 s',
+    r.said === 'Guard 5-9021 not sent · charge 0 of 5 · back at block 2,591,345 · in ~6 s' && r.n.querySelectorAll('[role=alert] .val').length === 2, r.said);
+  r = refusal('guard', 'Guard 5-9021 not sent · charge 0 of 5 · back at block 2,591,345 · in ~6 s');
+  check('…never twice', r.said === 'Guard 5-9021 not sent · charge 0 of 5 · back at block 2,591,345 · in ~6 s', r.said);
+  r = refusal('send', 'rpc error: account sequence mismatch, expected 12, got 11 (code 32)', true);
+  check('words that don\'t parse are the reason under the act: Send not sent · rpc error: account sequence mismatch, expected 12, got 11',
+    r.said === 'Send not sent · rpc error: account sequence mismatch, expected 12, got 11', r.said);
+  const more = r.n.querySelector('button.door.more');
+  check('…the chain\'s code is not in the line; it sits under ⋯ (named by its line)', !/code|32\b/.test(r.said) && more && more.getAttribute('aria-label') === 'Send not sent, more', more && more.getAttribute('aria-label'));
+  more && more.dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+  const items = [...r.n.querySelectorAll('.menu [role=menuitem]')].map(words);
+  check('…its menu: Copy code 32 · the chain\'s words', items.join(' | ') === 'Copy code 32 · rpc error: account sequence mismatch, expected 12, got 11', items.join(' | '));
+  r = refusal('approve', 'failed to execute message; charge already used this block (code 2021)', true);
+  check('a chain charge error: the reason, then when it can go: back at block 2,591,345 · in ~6 s',
+    r.said === 'Approve not sent · failed to execute message; charge already used this block · back at block 2,591,345 · in ~6 s', r.said);
+  const EVIL = '<img src=x onerror=window.__pwn=1>';
+  r = refusal('revoke_allocation', EVIL);
+  check('hostile words are the reason, as text: never markup, never dropped', r.said === 'Revoke allocation not sent · ' + EVIL && !r.n.querySelector('img') && !w.__pwn, r.said);
+  r = refusal('send', '');
+  check('no words: the act alone, no dangling separator', r.said === 'Send not sent', r.said);
+  r = refusal('sell', 'Sell stopped at provider · 2 of 3 signed · the substation was signed but has not appeared yet', true);
+  check('a walk that stopped part way is no "not sent": Sell stopped at provider · 2 of 3 signed · …',
+    r.said === 'Sell stopped at provider · 2 of 3 signed · the substation was signed but has not appeared yet', r.said);
+
+  // The chain Ticket's preview refusal (its alert) and a sign refusal read the same grammar.
+  const host = d.body.appendChild(d.createElement('div'));
+  const root = () => host.shadowRoot || host;
+  w.__HARNESS_FIXTURES__.mcp_ticket_sign = { ok: false, key: 'send-x', refusal: { words: 'Send to Wren not sent · 5,000 α of 4,780 α held', code: 'send_refused' }, steps: [] };
+  T.chain(host, { act: 'send', title: 'Send', key: 'cmd-enter', args: () => ({ to: ['1-6011'] }), slot: host,
+    preview: () => ({ plan: ['Send 1 α · Wren'], effect: [], signs: [{ msg: 'send', count: 1 }], signatures: 1, refusal: { words: 'Send to Wren not sent · charge 0 of 5 · back at block 2,591,345' } }) });
+  const al = await until(() => root().querySelector('section[data-ticket=send] p.warn:not(.hidden) [role=alert]'));
+  check('the chain Ticket\'s alert: Send to Wren not sent · charge 0 of 5 · back at block 2,591,345 · in ~6 s',
+    words(al) === 'Send to Wren not sent · charge 0 of 5 · back at block 2,591,345 · in ~6 s', words(al));
+  const host2 = d.body.appendChild(d.createElement('div'));
+  const root2 = () => host2.shadowRoot || host2;
+  T.chain(host2, { act: 'send', title: 'Send', key: 'cmd-enter', args: () => ({ to: ['1-6011'] }), slot: host2,
+    preview: () => ({ plan: ['Send 5,000 α · Wren'], effect: [], signs: [{ msg: 'send', count: 1 }], signatures: 1 }) });
+  await until(() => root2().querySelector('section[data-ticket=send] .btns > .btn[data-plan]'));
+  root2().querySelector('section[data-ticket=send] .btns > .btn[data-plan]').dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+  const sr = await until(() => root2().querySelector('[data-refusal=send]') || d.querySelector('[data-refusal=send]'));
+  check('a sign refusal: Send to Wren not sent · 5,000 α of 4,780 α held + Retry',
+    sr && words(sr.querySelector('[role=alert]')) === 'Send to Wren not sent · 5,000 α of 4,780 α held' && words(sr.querySelector('[data-retry]')) === 'Retry', sr && words(sr));
+  check('no page errors', (w.__HARNESS_ERRORS__ || []).length === 0, (w.__HARNESS_ERRORS__ || []).join(' | '));
+  w.close();
+}
+{
+  console.log('— K7 · the struct Ticket: a chain error that isn\'t charge keeps its words');
+  const env = await bootPalette();
+  const t0 = await openGuard(env);
+  const EVIL = '<img src=x onerror=window.__pwn=1>';
+  env.H.reject = 'Error: tx failed: out of gas ' + EVIL + ' (code 11)';
+  env.key(t0.querySelector('.fld .pick'), { key: 'Enter' });
+  const t = await until(() => env.ticket() && env.ticket().getAttribute('data-state') === 'refused' && env.ticket());
+  const al = t && t.querySelector('p.sm.warn > [role=alert]');
+  check('Guard Command Ship not sent · tx failed: out of gas ‹words, as text›', al && words(al) === 'Guard Command Ship not sent · tx failed: out of gas ' + EVIL && !al.querySelector('img[onerror]') && !env.w.__pwn, al && words(al));
+  const more = t && t.querySelector('.btns > button.door.more');
+  more && more.dispatchEvent(new env.w.MouseEvent('click', { bubbles: true }));
+  const items = t ? [...t.querySelectorAll('.menu [role=menuitem]')].map(words) : [];
+  check('…its code only under ⋯: Copy code 11 · …', !/code 11/.test(words(al)) && items.length === 1 && /^Copy code 11 · tx failed: out of gas/.test(items[0]), items.join(' | '));
+  env.w.close();
+}
+
+// ══════════════════════════════════════════════════════════════════════════
+// r24 K3 off a Mac: Ctrl, spoken "Control Enter signs"
+// ══════════════════════════════════════════════════════════════════════════
+{
+  console.log('— keycaps off a Mac');
+  const env = await bootPalette('Win32');
+  const T = env.w.Ticket;
+  const plan = await T.plan('guard', { protected_id: '5-9021', defender_id: '5-9040' }, { kind: 'struct', id: '5-9021', where: '2-4410' });
+  const b = T.planButton(Object.assign({}, plan, { key: 'cmd-enter' }));
+  check('off a Mac the chord reads `Ctrl` `Enter`, spoken `Control Enter signs`',
+    [...b.querySelectorAll('kbd.v-key')].map((k) => k.textContent).join('|') === 'Ctrl|Enter' && named(b).endsWith('Control Enter signs'), named(b));
+  env.w.close();
 }
 
 console.log(failures ? `\n${failures} failure(s)` : '\nall ok');

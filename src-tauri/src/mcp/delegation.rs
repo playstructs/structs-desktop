@@ -377,11 +377,11 @@ async fn scan(app: &tauri::AppHandle, cfg: &DelegationConfig, run: &LoopRun) {
             }
         );
         tlog("delegation", Sev::Info, msg.clone());
-        crate::mcp::board_feed::push(
-            app,
-            crate::mcp::board_feed::Severity::Info,
-            "delegation",
-            msg,
+        let _ = app;
+        crate::mcp::feed::report(
+            crate::mcp::feed::FeedLine::order("Delegation", msg)
+                .about(crate::mcp::feed::Ref::system("roster", "Armada"))
+                .sev(crate::mcp::feed::Severity::Info),
         );
     } else if n_failed > 0 {
         run.blocked(format!("{n_failed} grant(s) failed — see the tx ledger"));

@@ -8,9 +8,14 @@
 //   Orders.live()                      → bool
 //   Orders.refresh()                   → Promise<status>
 //   Orders.status() · Orders.rows() · Orders.counts()
-//   Orders.strip(el, extra)            draws the status strip's Orders and Signing
-//                                      segments, Resume n, Hashing, and Hold ▾;
+//   Orders.strip(el, extra)            draws the status strip's Orders (per room:
+//                                      Industry · Military; System is Health's) and
+//                                      Signing segments, Resume n, Work, and Hold ▾;
 //                                      false (draws nothing) until live
+//   Orders.band(host, room)            one room's Orders band (M1 4, I1): one line per
+//                                      Order (switch · name · state · last hour · last
+//                                      act · Resume); room 'industry'|'military'|'system'
+//   Orders.roomOf(row) · Orders.ROOMS  the room an Order lives in (Rust's `room`)
 //   Orders.openHold() · closeHold() · esc()
 //   Orders.hold(scope) · Orders.resume(ids) · Orders.pauseSigner(paused)
 //   Orders.revert(rev) · Orders.redo(rev)
@@ -22,7 +27,8 @@
 // THE CONTRACT (PHASE3_BRIEF; P3-R writes the Rust):
 //   mcp_orders_status() → {orders:[OrderRow], counts:{running, holding, blocked},
 //     signing:{queued, paused}}
-//   OrderRow = {id, name, group, scope, state:'running'|'holding'|'blocked',
+//   OrderRow = {id, name, group, room:'industry'|'military'|'system', scope,
+//     state:'running'|'holding'|'blocked',
 //     blocked_by?, budget:{used, limit, unit}, last_act?:{t_ms, words}, set_by:{actor,
 //     at_ms}, autonomy?:'auto'|'advise', spends_charge}
 //   mcp_orders_hold({scope:'stand_down'|'all'|{ids}}) → {held, dropped_writes, resume_n}
@@ -47,15 +53,21 @@
   var GROUPS = [['combat', 'Combat'], ['economy', 'Economy'], ['armada', 'Armada'], ['cluster', 'Cluster'], ['upkeep', 'Upkeep']];
   var GROUP_WORD = {};
   GROUPS.forEach(function (g) { GROUP_WORD[g[0]] = g[1]; });
+  // r24 B2: every Order lives in one room (CANON "Orders by room (14)"); the strip
+  // counts Industry and Military, System's two are counted in Health.
+  var ROOMS = [['industry', 'Industry'], ['military', 'Military'], ['system', 'System']];
+  var ROOM_WORD = {};
+  ROOMS.forEach(function (g) { ROOM_WORD[g[0]] = g[1]; });
+  var STRIP_ROOMS = ['industry', 'military'];
   var FILTERS = ['ALL', 'YOU', 'AGENT', 'ORDER', 'GUILD', 'THEM', 'REGISTRY'];
   var BY_KEY = 'structs.orders.by';
   var HELD_KEY = 'structs.orders.held';
   // What a held defender gives up, as state (DESIGN §1 rule 7 Hold previews; B5:2).
   var GIVES_UP = { response: 'no reply', defend: 'guards not kept' };
   var MENU_GIVES_UP = [['response', 'Response no reply'], ['defend', 'Defend · guards not kept']];
-  // Hold all names what the upkeep Orders stop doing (B5:2 Hold all's line).
-  var HOLD_ALL_OFF = ['damage_control', 'keep_powered'];
-  var NAME_OF = { damage_control: 'Damage control', keep_powered: 'Keep me powered', cluster_work: 'Cluster work', cluster_sign: 'Cluster sign', rebuild_losses: 'Rebuild losses' };
+  // Hold all names what the System Orders stop doing (B5:2 Hold all's line).
+  var HOLD_ALL_OFF = ['damage_control'];
+  var NAME_OF = { damage_control: 'Damage control', cluster_work: 'Cluster work', cluster_sign: 'Cluster sign', rebuild_losses: 'Rebuild losses' };
   // Pause signer stops our signers; a click in the game window itself still signs (P3R_REPORT gaps).
   var GAME_SIGNS = 'game window still signs';
   var WINDOWS = [['hour', 'Last hour', 3600e3], ['6h', 'Last 6 h', 6 * 3600e3], ['day', 'Last 24 h', 24 * 3600e3]];
@@ -68,7 +80,13 @@
     if (cls) n.className = cls;
     if (text != null) n.textContent = String(text);
     return n;
+  }  /* r24 K3: a keycap in words (Ticket.keycaps: `Shift Cmd H`, never glyphs). */
+  function keycap(key, signs) {
+    var T = window.Ticket;
+    if (T && typeof T.keycaps === 'function') return T.keycaps(key, { d: doc, signs: !!signs });
+    return el('kbd', 'kbd v-key', key);
   }
+
   function tx(t) { return doc.createTextNode(String(t)); }
   function store() { try { return window.localStorage; } catch (e) { return null; } }
   function load(key, dflt) { var s = store(); try { var v = s && s.getItem(key); return v == null ? dflt : JSON.parse(v); } catch (e) { return dflt; } }
@@ -110,6 +128,7 @@
     undone: {},                          // rev → {at_ms, actor} undone here, until the history says so
     result: null,                        // the Activity result line {rev, kind:'undo'|'redo'}
     offs: [],
+    bands: [],                           // mounted room bands [{host, room}]
   };
 
   // ── Rows ────────────────────────────────────────────────────────────────
@@ -135,6 +154,9 @@
   }
   function byKey(key) { return rows().filter(function (r) { return is(r, key); })[0] || null; }
   function groupOf(row) { var g = str(row && row.group).toLowerCase(); return GROUP_WORD[g] ? g : 'upkeep'; }
+  /* The room Rust names (`room`); null for a row without one (an older shape). */
+  function roomOf(row) { var g = str(row && row.room).toLowerCase(); return ROOM_WORD[g] ? g : null; }
+  function hasRooms() { return rows().some(function (r) { return !!roomOf(r); }); }
   function stateOf(row) { var s = str(row && row.state).toLowerCase(); return s === 'holding' || s === 'blocked' ? s : 'running'; }
   /* The state words, lower case (§2 Order states): running · holding · blocked by ‹what›. */
   function stateWords(row) {
@@ -145,11 +167,13 @@
     return s === 'blocked' ? 'blocked' + (row.blocked_by ? ' by ' + str(row.blocked_by) : '') : s;
   }
   function spenders() { return rows().filter(function (r) { return !!r.spends_charge; }); }
-  /* Counted from the rows the section draws, so the strip and the rows can't disagree. */
-  function counts() {
+  /* Counted from the rows the section draws, so the strip and the rows can't disagree.
+   * With a room, only that room's Orders (B2: `counts(room)`). */
+  function counts(room) {
     var c = { total: 0, running: 0, holding: 0, blocked: 0, by: null };
     var bys = {};
-    rows().forEach(function (r) {
+    var list = room ? rows().filter(function (r) { return roomOf(r) === room; }) : rows();
+    list.forEach(function (r) {
       c.total++;
       c[stateOf(r)]++;
       if (stateOf(r) === 'blocked') bys[str(r.blocked_by)] = 1;
@@ -157,7 +181,7 @@
     var k = Object.keys(bys);
     if (k.length === 1 && k[0]) c.by = k[0];
     // ── P5-W: one Order blocked by raids carries its detail to the strip (N9) ──
-    if (c.blocked === 1 && c.by === 'raids') { var br = rows().filter(function (r) { return stateOf(r) === 'blocked'; })[0]; if (br && br.blocked_detail) c.by = 'raids' + ' · ' + str(br.blocked_detail); }
+    if (c.blocked === 1 && c.by === 'raids') { var br = list.filter(function (r) { return stateOf(r) === 'blocked'; })[0]; if (br && br.blocked_detail) c.by = 'raids' + ' · ' + str(br.blocked_detail); }
     // ── end P5-W ──
     return c;
   }
@@ -208,6 +232,7 @@
   function changed() {
     if (S.onChange) { try { S.onChange(); } catch (e) { /* the strip redraws next read */ } }
     paintTabs();
+    paintBands();
     if (S.host && !S.host.classList.contains('hidden')) draw();
     if (S.menu) paintMenu();
     // A group hold's toast counts what is still held, as the strip does (B5:3).
@@ -222,13 +247,9 @@
   // ── The strip (DESIGN §1 rule 7; B5 frames 1, 2r, 3) ─────────────────────
   function strip(s, extra) {
     if (!S.live || !S.status) return false;
-    var c = counts();
     var o = el('span', 'rowx');
     o.setAttribute('data-status', 'orders');
-    var w = el('span', null, 'Orders ' + countWords(c).join(SEP));
-    if (c.blocked) { w.appendChild(tx(SEP)); w.appendChild(el('span', 'warn', blockedWords(c))); }
-    w.setAttribute('data-counts', [c.running, c.holding, c.blocked].join(','));
-    o.appendChild(w);
+    o.appendChild(stripWords());
     var n = stillHeld().length;
     if (n) o.appendChild(resumeButton(n, 'strip'));
     s.appendChild(o);
@@ -246,7 +267,7 @@
       sg.textContent = 'Signing ' + g.queued + ' queued';
     }
     s.appendChild(sg);
-    if (extra && extra.hashing) s.appendChild(el('span', null, 'Hashing ' + extra.hashing)).setAttribute('data-status', 'hashing');
+    if (extra && extra.hashing) s.appendChild(el('span', null, 'Work ' + extra.hashing)).setAttribute('data-status', 'hashing');
     s.appendChild(el('span', 'grow'));
     var hold = el('button', 'lb');
     hold.type = 'button';
@@ -261,6 +282,27 @@
     s.appendChild(hold);
     S.holdBtn = hold;
     return true;
+  }
+  /* The Orders words: per room (`Industry 6 running · 1 blocked by power · Military
+   * 4 running · 1 holding`; CANON "Orders by room"), or, for rows that name no room,
+   * the one `Orders …` count. */
+  function stripWords() {
+    var w = el('span');
+    var put = function (label, c, room) {
+      var seg = el('span', null, label + ' ' + countWords(c).join(SEP));
+      if (c.blocked) { seg.appendChild(tx(SEP)); seg.appendChild(el('span', 'warn', blockedWords(c))); }
+      seg.setAttribute('data-counts', [c.running, c.holding, c.blocked].join(','));
+      if (room) seg.setAttribute('data-room', room);
+      return seg;
+    };
+    if (!hasRooms()) { var c0 = counts(); var one = put('Orders', c0, null); w.setAttribute('data-counts', one.getAttribute('data-counts')); while (one.firstChild) w.appendChild(one.firstChild); return w; }
+    STRIP_ROOMS.forEach(function (room) {
+      var c = counts(room);
+      if (!c.total) return;
+      if (w.childNodes.length) w.appendChild(tx(SEP));
+      w.appendChild(put(ROOM_WORD[room], c, room));
+    });
+    return w;
   }
   function resumeButton(n, from) {
     var b = el('button', 'lb', resumeLabel(n));
@@ -306,7 +348,7 @@
       b.setAttribute('aria-describedby', h.id);
     }
     b.appendChild(words);
-    if (key) b.appendChild(el('span', 'kbd', key));
+    if (key) b.appendChild(keycap(key));   // r24 K3: `Shift Cmd H`, never glyphs
     b.addEventListener('focus', function () { onItemFocus(b); });
     b.addEventListener('mouseenter', function () { moveTo(b); });
     b.addEventListener('click', function () { applyItem(act); });
@@ -560,11 +602,12 @@
   }
 
   // ── The section (B5:1–3): tabs, cards, one row per Order ────────────────
+  /* The section's tabs: All, then one per room (the room filter, B2). */
   function tabs() {
     var rs = rows();
     var out = [{ key: 'all', label: 'All ' + rs.length }];
-    GROUPS.forEach(function (g) {
-      var n = rs.filter(function (r) { return groupOf(r) === g[0]; }).length;
+    ROOMS.forEach(function (g) {
+      var n = rs.filter(function (r) { return roomOf(r) === g[0]; }).length;
       if (n) out.push({ key: g[0], label: g[1] + ' ' + n });
     });
     out.push({ key: 'activity', label: 'Activity' });
@@ -582,19 +625,19 @@
   }
   function ageWords() { var s = Math.max(0, Math.round((now() - S.readAt) / 1000)); return s < 60 ? s + ' s' : Math.round(s / 60) + ' min'; }
 
-  function card(group, list) {
+  function card(room, list) {
     var c = el('section', 'pnl');
-    c.setAttribute('data-group', group);
+    c.setAttribute('data-room', room);
     var h = el('div', 'pnl-h');
-    var h2 = el('h2', 't', GROUP_WORD[group]);
+    var h2 = el('h2', 't', ROOM_WORD[room]);
     h2.id = newId('h');
     c.setAttribute('aria-labelledby', h2.id);
     h.appendChild(h2);
     h.appendChild(el('span', 'xs hint', ageWords()));
     h.appendChild(el('span', 'grow'));
-    h.appendChild(moreButton(GROUP_WORD[group], [{ label: 'New order' }]));
+    h.appendChild(moreButton(ROOM_WORD[room], [{ label: 'New order' }]));
     c.appendChild(h);
-    var g = S.status && S.status.groups && S.status.groups[group];
+    var g = S.status && S.status.groups && S.status.groups[room];
     if (g && g.s2) c.appendChild(el('div', 'sm s2 ord-bat', g.s2));
     list.forEach(function (r) { c.appendChild(orderRow(r)); });
     return c;
@@ -777,18 +820,15 @@
   function drawOrders(host) {
     var rs = rows();
     var by = {};
-    rs.forEach(function (r) { (by[groupOf(r)] = by[groupOf(r)] || []).push(r); });
+    rs.forEach(function (r) { var k = roomOf(r); if (k) (by[k] = by[k] || []).push(r); });
     if (S.tab === 'all') {
       var grid = el('div', 'grid3 ait');
-      var col = function (gs) {
+      // Three cards read column by column in tab order: Industry · Military · System.
+      ROOMS.forEach(function (g) {
         var c = el('div', 'col');
-        gs.forEach(function (g) { if (by[g]) c.appendChild(card(g, by[g])); });
-        return c;
-      };
-      // Five cards read column by column in tab order: Combat · Economy · Armada, Cluster, Upkeep.
-      grid.appendChild(col(['combat']));
-      grid.appendChild(col(['economy']));
-      grid.appendChild(col(['armada', 'cluster', 'upkeep']));
+        if (by[g[0]]) c.appendChild(card(g[0], by[g[0]]));
+        grid.appendChild(c);
+      });
       host.appendChild(grid);
     } else {
       var one = el('div', 'grid3 ait');
@@ -797,6 +837,117 @@
       one.appendChild(c);
       host.appendChild(one);
     }
+  }
+
+  // ── A room's Orders band (M1 frame 4, I1; r24 B2) ───────────────────────
+  /* One line per Order of the room, every one of them, in Rust's order: switch ·
+   * name · state · what it did in the last hour · last act · its control. A held
+   * Order draws its hold on the switch itself and its name says it (`Patrol, on,
+   * held until you resume`); Resume keeps its own column. The last act wraps,
+   * never an ellipsis. Player text is set as text. */
+  function rateWords(b) {
+    if (!b || num(b.used) == null) return '';
+    return num(b.used) + (b.limit != null && num(b.limit) != null ? ' of ' + num(b.limit) : '') + ' ' + unitWords(b.unit);
+  }
+  function wasOn(r) { return !!(r && r.hold && typeof r.hold === 'object' && r.hold.was_on); }
+  function bandRow(r, room) {
+    var st = stateOf(r), held = isHeld(r);
+    var on = held ? wasOn(r) : isOn(r);
+    var row = el('div', 'row wrap ord-bl' + (st === 'blocked' ? ' warn' : ''));
+    row.setAttribute('data-order', str(r.id));
+    row.setAttribute('data-state', st);
+    if (held) row.setAttribute('data-held', '');
+    var pillId = newId('bst'), lastId = newId('bla');
+    var tog = el('span', 'tog' + (on ? ' on' : '') + (held ? ' held' : ''));
+    tog.setAttribute('role', 'switch');
+    tog.setAttribute('aria-checked', on ? 'true' : 'false');
+    tog.setAttribute('aria-label', held ? baseName(r) + ', ' + (on ? 'on' : 'off') + ', held until you resume' : baseName(r));
+    tog.setAttribute('aria-describedby', pillId + ' ' + lastId);
+    tog.tabIndex = 0;
+    tog.appendChild(el('i'));
+    if (!on && !held) {
+      tog.setAttribute('aria-disabled', 'true');
+      row.setAttribute('data-off', '');
+    } else {
+      var flip = function () { bandToggle(r, room); };
+      tog.addEventListener('click', flip);
+      tog.addEventListener('keydown', function (e) { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); flip(); } });
+    }
+    row.appendChild(tog);
+    var a = el('a', 't', baseName(r));
+    a.href = '#';
+    a.setAttribute('data-order-link', str(r.id));
+    a.addEventListener('click', function (e) { e.preventDefault(); openDossier('order', str(r.id)); });
+    row.appendChild(a);
+    // r24 I1: on with nothing to do reads `idle` and its wait (`waits: 42 α under reserve`); it counts as running.
+    var waits = !held && st === 'running' && r.waits ? str(r.waits) : '';
+    var pill = el('span', 'pill st' + (st === 'blocked' ? ' warn' : ''), waits ? 'idle' : stateWords(r));
+    pill.id = pillId;
+    row.appendChild(pill);
+    var rate = rateWords(r.budget);
+    if (rate) row.appendChild(el('span', 'val ord-rate', rate));
+    var last = el('span', 's2');
+    last.id = lastId;
+    if (held) {
+      var h = r.hold && typeof r.hold === 'object' ? r.hold : {};
+      last.appendChild(tx('held by ' + str(h.by || 'YOU') + (h.at_ms ? ' ' + hhmm(h.at_ms) : '') + SEP + 'until you resume'));
+    } else if (waits) {
+      last.appendChild(tx('waits: '));
+      waits.split('α').forEach(function (p, i) { if (i) last.appendChild(el('span', 'cur', 'α')); if (p) last.appendChild(tx(p)); });
+    } else if (r.last_act && (r.last_act.words || r.last_act.t_ms)) {
+      var la = r.last_act;
+      var w = el('span', la.warn ? 'warn' : null);
+      w.appendChild(tx('last' + (la.t_ms ? ' ' + hhmm(la.t_ms) : '') + ' '));
+      if (window.FeedLine && window.FeedLine.wordsInto) window.FeedLine.wordsInto(w, str(la.words).replace(/^·\s*/, ''), la.refs || [], { doc: doc });
+      else w.appendChild(tx(str(la.words).replace(/^·\s*/, '')));
+      last.appendChild(w);
+    }
+    row.appendChild(last);
+    if (held) {
+      var rb = el('button', 'lb', 'Resume');
+      rb.type = 'button';
+      rb.setAttribute('data-act', 'resume');
+      rb.setAttribute('aria-label', 'Resume ' + baseName(r));
+      rb.addEventListener('click', function () { bandToggle(r, room); });
+      row.appendChild(rb);
+    }
+    return row;
+  }
+  function bandToggle(r, room) {
+    var id = str(r.id);
+    var p = isHeld(r) ? resume([id]) : hold({ ids: [id] });
+    return p.then(function () {
+      S.bands.forEach(function (b) {
+        if (b.room !== room || !b.host.isConnected) return;
+        var t = b.host.querySelector('[data-order="' + cssEsc(id) + '"] [role=switch]');
+        if (t) { try { t.focus(); } catch (e) { /* fine */ } }
+      });
+    }).catch(function () { return null; });
+  }
+  function drawBand(host, room) {
+    host.innerHTML = '';
+    host.classList.add('ord-band');
+    host.setAttribute('data-room', room);
+    host.setAttribute('role', 'region');
+    host.setAttribute('aria-label', (ROOM_WORD[room] || room) + ' Orders');
+    rows().filter(function (r) { return roomOf(r) === room; }).forEach(function (r) { host.appendChild(bandRow(r, room)); });
+  }
+  /* Mount a room's band; it redraws with every read until unmounted. */
+  function band(host, room) {
+    room = str(room).toLowerCase();
+    if (!host || !ROOM_WORD[room]) return null;
+    S.bands = S.bands.filter(function (b) { return b.host !== host && b.host.isConnected; });
+    S.bands.push({ host: host, room: room });
+    drawBand(host, room);
+    return host;
+  }
+  function paintBands() {
+    S.bands = S.bands.filter(function (b) { return b.host.isConnected; });
+    S.bands.forEach(function (b) {
+      var keep = doc.activeElement && b.host.contains(doc.activeElement) ? focusKey(doc.activeElement) : null;
+      drawBand(b.host, b.room);
+      if (keep) { var n = b.host.querySelector(keep); if (n) { try { n.focus(); } catch (e) { /* fine */ } } }
+    });
   }
 
   // ── Activity (B5:4–4b, K0 part 21) ──────────────────────────────────────
@@ -1239,7 +1390,7 @@
     m.id = str(r.id);
     m.title = baseName(r);
     m.hideId = true;
-    var sub = ['Order', SEP, GROUP_WORD[groupOf(r)]];
+    var sub = ['Order', SEP, ROOM_WORD[roomOf(r)] || GROUP_WORD[groupOf(r)]];
     if (r.scope) { sub.push(SEP); sub.push(scopeNode(r.scope)); }
     if (r.autonomy && !new RegExp('(^|· )' + str(r.autonomy) + '$').test(str(r.scope))) sub.push(SEP + str(r.autonomy));
     m.sub = sub;
@@ -1398,7 +1549,10 @@
     handlesInverse: handlesInverse,
     inverse: inverse,
     GROUPS: GROUPS,
+    ROOMS: ROOMS,
     FILTERS: FILTERS,
+    band: band,
+    roomOf: roomOf,
     start: start,
     ready: ready,
     live: function () { return !!S.live; },

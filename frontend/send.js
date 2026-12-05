@@ -11,7 +11,11 @@
 // ── API ────────────────────────────────────────────────────────────────────
 //   Send.open(host, opts)  → Promise<handle> (Ticket.chain's): draws the Send Ticket
 //       opts.to      [{player, name?, alpha?, role?}]   one or more recipients
-//       opts.from    {player, name?}                    default: the acting player
+//       opts.from    {player, name?, guild?}            default: the acting player; a guild's
+//                    treasury is {player: guild id, name, guild: guild id} (r24 C1: act
+//                    'guild_send', signed by who holds its Treasury right), or
+//                    {kind: 'guild', guild, name?} (Guilds & Galaxy's Send ▸): From
+//                    opens on that treasury, named as the From list names it
 //       opts.asset   a denom ('ualpha' default; a guild token 'uguild.0-1')
 //       opts.memo    string (one recipient only)
 //       opts.multi   true: draw To rows even for one recipient (`+ To` adds rows)
@@ -22,6 +26,13 @@
 //   Send.fromPlan(plan)    → opts from a Needs-you / feed plan {act:'send', args:{to, amount_ualpha | to:[{player, alpha}]}}
 //   Send.recent()          → [{player, name}] recent recipients (local, per account)
 //   Send.EXEC_ONE          the app's one-recipient Send (the fallback signer)
+//   Send.stores()          → Promise<[purse]> the guild purses you can spend (mcp_alpha_stores)
+//
+// r24 C1: From lists every purse you can spend: your own vault, your replicants and
+// each guild treasury you hold a right on (mcp_alpha_stores). A treasury nobody you
+// hold can sign is in the list dim, with its reason (`needs Corvane (Treasury on
+// 0-1)`). Picking one makes the act `guild_send` (args {guild, denom, to}); the
+// Ticket's Signs as row is the app's own (the preview's signs_as).
 //
 // The Ticket is ticket.js's chain Ticket (Ticket.chain, P4-P): act 'send', args
 // {from, denom, to:[{player, alpha, amount (base units)}], memo?}. It signs through
@@ -94,6 +105,27 @@
       return p ? { player: str(p.player_id), name: window.StructsRef.playerName(p) || str(p.player_id) } : { player: 'primary', name: 'you' };
     });
   }
+  /* r24 C1: the guild purses (mcp_alpha_stores): [{guild_id, name, owner_name,
+   * role, rank?, vault_ualpha|null, signs_as?|none_held?}]. None on an app
+   * without the read. */
+  var storesP = null, storesAt = 0;
+  function stores() {
+    if (!storesP || Date.now() - storesAt > 30000) {
+      storesAt = Date.now();
+      storesP = read('mcp_alpha_stores').then(function (d) { return (d && Array.isArray(d.guilds)) ? d.guilds : []; });
+    }
+    return storesP;
+  }
+  function treasuryName(g) { return str(g.name || g.guild_id) + ' treasury'; }
+  /* A guild purse's assets: its vault's Alpha (an unread vault has none to offer). */
+  function purseAssets(guild) {
+    return stores().then(function (gs) {
+      var g = gs.filter(function (x) { return str(x.guild_id) === str(guild); })[0];
+      var base = g ? num(g.vault_ualpha) : null;
+      return base == null ? [] : [{ denom: 'ualpha', label: 'Alpha', exp: 6, base: base, amount: base / 1e6, unit: 'α' }];
+    });
+  }
+  function assetsOf(from) { return from && from.guild ? purseAssets(from.guild) : balances(from && from.player); }
   /* A denom's exponent: the registry's, when it knew the denom (it names it);
    * an unknown `u…` denom is micro-units, anything else whole units. */
   function expOf(a) {
@@ -190,6 +222,15 @@
         it.setAttribute('role', 'menuitemradio');
         it.setAttribute('aria-checked', i.value === value ? 'true' : 'false');
         it.setAttribute('data-value', i.value);
+        // r24 C1: a purse nobody you hold can spend stays in the list, dim, with its reason.
+        if (i.dim) {
+          it.classList.add('na');
+          it.setAttribute('aria-disabled', 'true');
+          var why = it.appendChild(el('span', 's2 hint', ' ' + i.dim));
+          why.id = 'snd-why-' + (++seq);
+          it.setAttribute('aria-describedby', why.id);
+          return;
+        }
         it.addEventListener('click', function () { show(false); value = i.value; paint(); b.focus(); onPick(i.value, i); });
       });
     }
@@ -418,6 +459,14 @@
   }
 
   // ── The Ticket ──────────────────────────────────────────────────────────
+  /* opts.from, read: a player's vault, or a guild's treasury by either shape
+   * ({player: gid, guild: gid} or {kind: 'guild', guild: gid}). */
+  function fromOf(f) {
+    if (!f) return null;
+    var g = f.guild || (str(f.kind) === 'guild' ? (f.id || f.player) : null);
+    if (g) return { player: str(g), name: str(f.name || g), guild: str(g) };
+    return { player: str(f.player), name: str(f.name || f.player), guild: null };
+  }
   function open(host, opts) {
     opts = Object.assign({}, opts || {});
     var T = Tk();
@@ -426,18 +475,22 @@
       to: (opts.to || []).filter(function (r) { return r && r.player; }).map(function (r) {
         return { player: str(r.player), name: str(r.name || r.player), kind: r.kind ? str(r.kind) : 'player', alpha: num(r.alpha), role: r.role ? str(r.role) : null };
       }),
-      from: opts.from ? { player: str(opts.from.player), name: str(opts.from.name || opts.from.player) } : null,
+      from: fromOf(opts.from),
       asset: str(opts.asset || 'ualpha'),
       memo: str(opts.memo || ''),
-      assets: [], ids: [],
+      assets: [], ids: [], purses: [],
       multi: !!opts.multi || (opts.to || []).length > 1,
     };
     var n = ++seq;
-    var ready = Promise.all([S.from ? Promise.resolve(S.from) : me(), roster()]).then(function (r) {
+    var ready = Promise.all([S.from ? Promise.resolve(S.from) : me(), roster(), stores()]).then(function (r) {
       S.from = S.from || r[0];
       S.ids = r[1];
+      S.purses = r[2] || [];
+      // A treasury From reads as the From list names it (`Ashfall treasury`).
+      var pu = S.from.guild ? S.purses.filter(function (g) { return str(g.guild_id) === S.from.guild; })[0] : null;
+      if (pu) S.from.name = treasuryName(pu);
       recentFor = (window.StructsRef.primary(S.ids) || {}).player_id || S.from.player;
-      return balances(S.from.player).then(function (a) { S.assets = a; });
+      return assetsOf(S.from).then(function (a) { S.assets = a; });
     });
     return ready.then(function () { return T.chain(host, specOf(S, opts, n)); }).then(function (h) {
       if (h && h.root) h.root.setAttribute('data-send', S.multi ? 'many' : 'one');
@@ -466,10 +519,17 @@
         var nm = window.StructsRef.playerName(x) || str(x.player_id);
         return { value: str(x.player_id), label: nm + ' · ' + str(x.player_id), parts: [nm + SEP, idSpan(x.player_id)], name: nm };
       });
-      if (!idents.some(function (i) { return i.value === S.from.player; })) idents.unshift({ value: S.from.player, label: S.from.name, parts: [S.from.name + SEP, idSpan(S.from.player)], name: S.from.name });
-      f1.appendChild(picker('From', idents, S.from.player, function (v, it) {
-        S.from = { player: v, name: it.name };
-        balances(v).then(function (a) { S.assets = a; h.update(); });
+      // r24 C1: then every guild treasury you hold a right on (dim with its reason when nobody you hold can sign).
+      (S.purses || []).forEach(function (g) {
+        var nm = treasuryName(g), gid = str(g.guild_id);
+        idents.push({ value: 'guild:' + gid, label: nm + ' · ' + gid, parts: [nm + SEP, idSpan(gid)], name: nm, guild: gid,
+          dim: g.none_held ? str(g.none_held.words || 'nobody you hold can send from it') : null });
+      });
+      var fromKey = S.from.guild ? 'guild:' + S.from.guild : S.from.player;
+      if (!idents.some(function (i) { return i.value === fromKey; })) idents.unshift({ value: fromKey, label: S.from.name, parts: [S.from.name + SEP, idSpan(S.from.player)], name: S.from.name, guild: S.from.guild });
+      f1.appendChild(picker('From', idents, fromKey, function (v, it) {
+        S.from = it.guild ? { player: it.guild, name: it.name, guild: it.guild } : { player: v, name: it.name };
+        assetsOf(S.from).then(function (a) { S.assets = a; if (!asset() && a[0]) S.asset = a[0].denom; h.update(); });
       }, function (it) { return it.label.replace(' · ', ' '); }));
       var f2 = row.appendChild(el('div', 'fld'));
       var tid = 'snd-to-' + n;
@@ -609,6 +669,12 @@
       var tot = total(S.to);
       var rows = [];
       if (opts.compact) rows.push({ label: 'From', value: [S.from.name + SEP, idSpan(S.from.player), SEP + (a ? a.label : 'Alpha')] });
+      // r24 C1: a treasury's own balance moves (I1:7): `Orbital Hydro treasury 2,400 → 2,360 α`, then each recipient's gain.
+      if (S.from.guild) {
+        if (have != null) rows.push({ label: S.from.name, value: [put(el('span', 'val'), [fmtA(have) + NB + '→' + NB + fmtA(have - tot) + ' ', cur(unit)])], warn: tot > have + 1e-9 });
+        S.to.filter(function (r) { return r.player && num(r.alpha) > 0; }).forEach(function (r) { rows.push({ label: str(r.name || r.player) + SEP + str(r.player), value: [put(el('span', 'val'), ['+' + fmtA(r.alpha) + ' ', cur(unit)])] }); });
+        return rows;
+      }
       if (S.multi) rows.push({ label: 'Total', value: [val(tot, unit)] });
       else if (!opts.compact && have != null) rows.push({ label: 'Available', value: [val(have, unit)] });
       if (have != null && tot > 0) rows.push({ label: 'After', value: [val(have - tot, unit)], warn: tot > have + 1e-9 });
@@ -622,6 +688,7 @@
         return { player: r.player, alpha: x, amount: Math.round(x * Math.pow(10, exp)) };
       }) };
       if (!S.multi && S.memo) out.memo = S.memo;
+      if (S.from.guild) { out.guild = S.from.guild; delete out.from; }
       return out;
     }
     /* Nothing to send yet (no To, an amount still empty): the plan reads No change (§5c Opens on). */
@@ -631,7 +698,7 @@
       var pv = {
         effect: localRows(),
         signs: S.to.length > 1 ? 'send to ' + S.to.length + SEP + '1 signature' : 'send 1' + SEP + '1 signature',
-        plan: planParts(S.to, unitWord()),
+        plan: planParts(S.to, unitWord()).concat(S.from.guild ? [' from ' + S.from.name] : []),
       };
       if (!ok && !empty()) {
         // Short of what it spends: the refusal in the act's voice (P4-R's words).
@@ -641,8 +708,10 @@
       if (!S.to.length || S.to.some(function (r) { return !r.player; })) return Promise.resolve(pv);
       // The app's preview: the block the Ticket is built at, and (once it is a real
       // Send) its refusal and its Signs.
-      return read('mcp_ticket_preview', { act: 'send', args: a }).then(function (p) {
+      return read('mcp_ticket_preview', { act: actOf(), args: a }).then(function (p) {
         if (p && (p.built_at_block || p.block)) pv.built_at_block = p.built_at_block || p.block;
+        // r24 A3: who signs is the app's (Signs as), for every purse.
+        ['signs_as', 'signs_as_list', 'none_held', 'signers'].forEach(function (k) { if (p && p[k]) pv[k] = p[k]; });
         if (!ok) return pv;
         if (p && p.refusal) pv.refusal = p.refusal;
         if (p && Array.isArray(p.signs) && p.signs.length) pv.signs = p.signs;
@@ -653,10 +722,13 @@
         return pv;
       });
     }
+    /* r24 C1: a treasury signs as `guild_send` (read at sign time, so a From change counts). */
+    function actOf() { return S.from && S.from.guild ? 'guild_send' : 'send'; }
     return {
-      act: 'send',
+      get act() { return actOf(); },
+      key: 'cmd-enter',   // a spend: no Undo returns it (guild_send is not a verb of its own)
       title: 'Send',
-      as: S.from ? { name: S.from.name, id: S.from.player } : null,
+      get as() { return S.from && !S.from.guild ? { name: S.from.name, id: S.from.player } : null; },
       slot: opts.slot,
       onOpen: opts.onOpen,
       onClose: opts.onClose,
@@ -674,7 +746,7 @@
       result: function (res) {
         var to = S.to.slice();
         remember(to);
-        return { words: resultParts(to, unitWord()), about: label(to) };
+        return { words: resultParts(to, unitWord()).concat(S.from.guild ? [' from ' + S.from.name] : []), about: label(to) };
       },
       _state: S,
     };
@@ -791,22 +863,41 @@
         left.appendChild(balancesCard(r[0], ore));
         var first = recentList()[0];
         left.appendChild(recentCard(function (rr) { if (L.h && L.h.setTo) L.h.setTo(rr); }));
+        // A recipient handed over by Comms (matrix_open_transfer): a player id
+        // the app resolved on chain, claimed once.
+        var handed = pending();
         function again() {
-          return open(tk, {
-            to: first ? [{ player: first.player, name: first.name }] : [],
-            slot: function () { return res; },
-            onTo: function (rr) { var C = window.Command; if (C && C.openDossier && rr.kind !== 'address') C.openDossier(rr.kind || 'player', rr.player); },
-            onResult: function (lineEl) {
-              // The Ticket closed on its result (§5c After a result); Send opens again for the next transfer.
-              if (L.host !== host) return;
-              first = recentList()[0];
-              setTimeout(function () { again().then(function () { if (lineEl && lineEl.focus) lineEl.focus(); }); }, 0);
-            },
-          }).then(function (h) { L.h = h; return h; });
+          return handed.then(function (h) {
+            handed = Promise.resolve(null);
+            var to = h || first;
+            return open(tk, {
+              to: to ? [{ player: to.player, name: to.name }] : [],
+              slot: function () { return res; },
+              onTo: function (rr) { var C = window.Command; if (C && C.openDossier && rr.kind !== 'address') C.openDossier(rr.kind || 'player', rr.player); },
+              onResult: function (lineEl) {
+                // The Ticket closed on its result (§5c After a result); Send opens again for the next transfer.
+                if (L.host !== host) return;
+                first = recentList()[0];
+                setTimeout(function () { again().then(function () { if (lineEl && lineEl.focus) lineEl.focus(); }); }, 0);
+              },
+            }).then(function (hh) { L.h = hh; return hh; });
+          });
         }
         return again();
       });
     });
+  }
+  /* Comms' Send α: the parked recipient (matrix_take_pending_transfer), by
+   * player id only; an address Comms might carry is never used. */
+  function pending() {
+    return read('matrix_take_pending_transfer').then(function (x) {
+      return x && x.playerId ? { player: str(x.playerId), name: x.name ? str(x.name) : null, kind: 'player' } : null;
+    });
+  }
+  /* Already on Ledger · Send when Comms asks: address the open Ticket. */
+  function takePending() {
+    if (!L.host || !L.h || !L.h.setTo) return Promise.resolve(null);
+    return pending().then(function (r) { if (r && L.h && L.h.setTo) L.h.setTo(r); return r; });
   }
   (window.CommandNative = window.CommandNative || {}).ledger = {
     ready: function () { return Promise.resolve(!!(Tk() && Tk().chain)); },
@@ -822,6 +913,8 @@
     fromPlan: fromPlan,
     recent: function () { return recentList(); },
     ledger: L,
+    takePending: takePending,
     EXEC_ONE: EXEC_ONE,
+    stores: stores,
   };
 })();

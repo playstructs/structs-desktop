@@ -36,7 +36,23 @@ export const RETIRED = [
   ['Raid View', /\bRaid View\b|\bRAID VIEW\b/i],
   ['DM', /\bDMs?\b/],
   ['Blocked', /\bBlocked\b|\bBLOCKED\b/],
+  // Voided by the r24 boards (proposals/command-layer/rounds/r24/CANON.md;
+  // IMPLEMENTATION.md §0). Ore is seized, never stolen; a raid that ends early
+  // "left"; History, not Ledger; the strip says Work; Patrol hunts a guild
+  // first, never only; a Rivals count always says what it counts; α is never
+  // uppercased into the capital letter Α.
+  ['stolen', /\bstolen\b|\bStolen\b|\bSTOLEN\b/],
+  ['steal', /\bsteal(s|ing)?\b|\bSteal(s|ing)?\b|\bSTEAL(S|ING)?\b/],
+  ['Ledger', /\bLedger\b|\bLEDGER\b/],
+  ['called off', /\bcalled off\b/i],
+  ['only Rekt Gang', /\bonly Rekt Gang\b/i],
+  ['bare Rivals n', /\bRivals \d+\b(?! ·)/],
+  ['Α (uppercased α)', /\u0391/],
+  ['Hashing on the strip', /\bHashing\b/],
 ];
+
+// A word voided only in some files: the status strip draws in these two.
+export const ONLY_IN = { 'Hashing on the strip': ['orders.js', 'command.js'] };
 
 // The same words in lower case inside prose: any literal that is not one
 // snake/kebab key, id, selector or path token.
@@ -61,11 +77,20 @@ export const ALLOW = {
   'chat-refs.js': [
     ['Pay', 'Pay', 'reads an older app\'s ref-menu label and redraws it as Send'],
   ],
+  // G1:5's From radiogroup is described `4 can pay`: which purse pays (MODEL §4
+  // ambiguity 1), a verb about money, not the retired Pay act.
+  'guild.js': [['Pay', ' can pay', 'G1:5 From: `4 can pay` (which purse pays), not the retired Pay act']],
   // Combat blocking is a game mechanic (a defender blocks a shot; a tile blocks
   // a deploy), not an Order state: its own capitalised label.
   'raidview-sheet.js': [['Blocked', 'Blocked', 'map legend: a tile no struct can deploy to']],
   'simulator.js': [['Blocked', 'Blocked by defenders', 'a battle stat: shots a defender blocked']],
   'structs-achievements.js': [['Blocked', 'Blocked', 'an achievement stat: damage blocked by defenders']],
+  // Waiting on a build phase (IMPLEMENTATION.md §3). Each goes when its phase lands;
+  // the unused-allowance check then fails until the line is deleted here.
+  'board-pages.js': [
+    ['Ledger', 'Ledger entry', 'Phase 7: Team Ops pages retire'],
+    ['Ledger', 'GUILD LEDGER', 'Phase 7: Team Ops pages retire'],
+  ],
 };
 
 // ── String extraction (JS) ─────────────────────────────────────────────────
@@ -142,8 +167,14 @@ export function htmlStrings(src) {
 export function scan() {
   const files = readdirSync(fe).filter((f) => !f.startsWith('_') && /\.(js|html)$/.test(f)).sort();
   const hits = [];
-  for (const f of files) {
-    const src = readFileSync(resolve(fe, f), 'utf8');
+  for (const f of files) hits.push(...scanText(f, readFileSync(resolve(fe, f), 'utf8')).hits);
+  return { files, hits };
+}
+
+/** One file's hits, from its source text (`f` names it: .html or .js). */
+export function scanText(f, src) {
+  const hits = [];
+  {
     const strs = f.endsWith('.html') ? htmlStrings(src) : jsStrings(src);
     for (const s of strs) {
       const prose = !/^[a-z0-9_\-./#|${}…*]*$/.test(s.text.trim());   // a key, id, selector or path is one token
@@ -154,14 +185,19 @@ export function scan() {
       const pats = RETIRED.concat(prose ? RETIRED_PROSE : []);
       const seen = new Set();
       for (const [word, re] of pats) {
+        if (ONLY_IN[word] && !ONLY_IN[word].includes(f)) continue;
         if (!re.test(s.text) || seen.has(word)) continue;
+        // The retired word is the old Order *name* Hunt. In a sentence that
+        // names Patrol, "hunt(s)" is Patrol's own verb (CANON r7, r11:
+        // `Patrol hunts them first`, `Patrol: hunt ‹guild› first`).
+        if (word === 'Hunt' && /\bPatrol\b/.test(s.text)) continue;
         seen.add(word);
         const allow = (ALLOW[f] || []).find((a) => a[0] === word && s.text.includes(a[1]));
         hits.push({ file: f, line: s.line, word, text: s.text.replace(/\s+/g, ' ').slice(0, 140), allowed: allow ? allow[2] : null });
       }
     }
   }
-  return { files, hits };
+  return { hits };
 }
 
 const isMain = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
@@ -178,7 +214,14 @@ if (isMain) {
   check('it reads literals and template text, not comments or regexes', t.map((s) => s.text).join('|') === "Pay|Grudge|x ${…} y|Crew", t.map((s) => s.text).join('|'));
   const h = htmlStrings('<a title="Team Ops">Pay</a><!-- DM --><script>// Crew\nvar x = "Hunt";</script><style>.Bait{}</style>');
   check('html: text, named attributes and script literals; no comments or styles', h.map((s) => s.text).sort().join('|') === 'Hunt|Pay|Team Ops', h.map((s) => s.text).join('|'));
-  check('every retired pattern leaves keys alone', !RETIRED.some(([, re]) => re.test('hunt_guilds crew_links grudges bait blocked_by team-ops')));
+  check('a "hunt" inside a Patrol sentence is Patrol\'s verb, a bare one is the retired name', (() => {
+    const { hits } = scanText('x.js', "var a = 'Patrol hunts them first'; var b = 'Hunt ▸';");
+    return hits.length === 1 && hits[0].text === 'Hunt ▸';
+  })());
+  check('every retired pattern leaves keys alone', !RETIRED.some(([, re]) => re.test('hunt_guilds crew_links grudges bait blocked_by team-ops ledger_rows raid_call_off')));
+  const voided = (w, t) => RETIRED.find(([x]) => x === w)[1].test(t);
+  check('a Rivals count that says what it counts passes; a bare one fails', !voided('bare Rivals n', 'Rivals 3 · 1 guild · 2 players') && voided('bare Rivals n', 'Rivals 3'));
+  check('α passes; the capital letter Α fails', !voided('Α (uppercased α)', '1,920 α') && voided('Α (uppercased α)', '1,920 Α'));
   console.log(`— ${files.length} hand-authored frontend files`);
   const by = {};
   hits.filter((x) => !x.allowed).forEach((x) => { (by[x.word] = by[x.word] || []).push(x); });

@@ -13,10 +13,14 @@
 //!   with no defender, raided in the last day, and a hull of its own there
 //!   that can guard it (Defend signs for replicants only, N8).
 //! * **Power ≥ 90%** — from the synced game state; the plan infuses to 85%.
-//! * **Join requests** — pending requests to our guild that the signer may
-//!   answer (an LCD read, refreshed every two minutes).
+//! * **Join requests** — pending requests to every guild where one of our
+//!   identities holds Admit (`guild_membership::pending_by_held_guild`, the
+//!   rights reader; refreshed every two minutes). Each row's plan carries
+//!   `guild`, so the Approve Ticket signs as that identity.
 //! * **Substation with dark members** — a substation one of our players is
 //!   on whose share leaves members dark (the snapshot's grid).
+//! * **The agent asks** — a question the agent or an ask-mode policy waits
+//!   on (`ui_bridge` prompts); answered in its Ticket, gone when it times out.
 //!
 //! Recomputed on a 15 s cadence and whenever a source nudges (a GRASS raid
 //! or membership frame, an advise plan, a landed transaction); a change in
@@ -50,9 +54,72 @@ pub struct Plan {
     pub charge: Option<Charge>,
 }
 
+/// The room that answers a row (its rail badge): Now · Industry · Military
+/// · Guilds & Galaxy · System (MODEL option B; CANON: badges 0/1/1/2/0).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Room {
+    Now,
+    Industry,
+    Military,
+    Galaxy,
+    System,
+}
+
+/// What a row is, named by its source (never read back out of its key).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NeedKind {
+    /// A watched raid on a planet of ours.
+    RaidOnUs,
+    /// Response's advise plan outside a watched raid.
+    Response,
+    /// The primary's Command Ship, raided and unguarded.
+    Unguarded,
+    /// Raid's advise recommendation.
+    RaidAdvise,
+    /// A question the agent or an ask-mode policy waits on.
+    Agent,
+    /// Join requests to a guild we hold.
+    Join,
+    /// A substation of ours with dark members.
+    Dark,
+    /// r24 G2: a guild rally (guild_command.rs): every member gets it.
+    Rally,
+    /// r24 G10: a War plan published to the guild, with settings to adopt.
+    WarPlan,
+}
+
+impl NeedKind {
+    /// The room that answers it.
+    pub fn room(self) -> Room {
+        match self {
+            NeedKind::RaidOnUs | NeedKind::Response | NeedKind::Unguarded | NeedKind::RaidAdvise => Room::Military,
+            // C1:2m / 4a: the rally and the War plan are counted in Military.
+            NeedKind::Rally | NeedKind::WarPlan => Room::Military,
+            NeedKind::Dark => Room::Industry,
+            NeedKind::Join => Room::Galaxy,
+            NeedKind::Agent => Room::Now,
+        }
+    }
+    /// Its routing row (B14:3). `None`: always shown, no row can hide it.
+    pub fn route(self) -> Option<&'static str> {
+        match self {
+            NeedKind::RaidOnUs | NeedKind::Response => Some("raid_on_us"),
+            NeedKind::Unguarded => Some("struct_unguarded"),
+            NeedKind::Join => Some("join_request"),
+            NeedKind::Dark => Some("member_offline"),
+            NeedKind::RaidAdvise | NeedKind::Agent | NeedKind::Rally | NeedKind::WarPlan => None,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct NeedRow {
     pub key: String,
+    pub kind: NeedKind,
+    /// The room that answers it (`kind.room()`), for the rail badge.
+    pub room: Room,
     pub subject: Ref,
     pub title: String,
     pub reason: String,
@@ -224,6 +291,8 @@ pub fn raid_on_us_rows(raids: &[RaidOnUs], shots: &HashMap<String, ShotPlan>) ->
             let title = format!("Raid on us · {}", r.planet);
             NeedRow {
                 key: format!("raid-on-us:{}", r.planet),
+                kind: NeedKind::RaidOnUs,
+                room: NeedKind::RaidOnUs.room(),
                 subject: Ref::new("raid", &r.planet, Some(title.clone())),
                 title,
                 reason: if reason.is_empty() { "raid live".into() } else { reason.join(" · ") },
@@ -243,6 +312,8 @@ pub fn response_rows(shots: &HashMap<String, ShotPlan>, covered: &[String]) -> V
             let title = format!("{} · {}", p.target_label, p.planet);
             NeedRow {
                 key: format!("response:{}", p.planet),
+                kind: NeedKind::Response,
+                room: NeedKind::Response.room(),
                 subject: Ref::new("planet", &p.planet, None),
                 title,
                 reason: format!("under attack at {} · Response on advise", p.planet),
@@ -264,6 +335,8 @@ pub fn raid_advise_rows(plans: &[RaidPlan]) -> Vec<NeedRow> {
             }
             NeedRow {
                 key: format!("raid:{}", p.planet),
+                kind: NeedKind::RaidAdvise,
+                room: NeedKind::RaidAdvise.room(),
                 subject: Ref::new("raid", &p.planet, Some(title.clone())),
                 title,
                 reason: reason.into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · "),
@@ -339,6 +412,8 @@ pub fn unguarded_rows(ships: &[CmdShip]) -> Vec<NeedRow> {
         let title = format!("Command Ship · {}", s.id);
         out.push(NeedRow {
             key: format!("unguarded:{}", s.id),
+            kind: NeedKind::Unguarded,
+            room: NeedKind::Unguarded.room(),
             subject: Ref { kind: "struct".into(), id: s.id.clone(), label: Some(title.clone()), type_name: Some("Command Ship".into()), slot: None, owner: Some(s.owner.clone()) },
             title,
             reason: reason.join(" · "),
@@ -349,19 +424,36 @@ pub fn unguarded_rows(ships: &[CmdShip]) -> Vec<NeedRow> {
     out
 }
 
-/// The primary's power, from the synced game state (milliwatts).
+/// The primary's power: draw and supply from the synced game state
+/// (milliwatts), the wallet as the slow read last found it and the reserve
+/// Infuse keeps (grams of α).
 pub struct Power {
     pub player: String,
     pub name: String,
     pub draw_mw: f64,
     pub supply_mw: f64,
-    pub commission: f64,
-    pub address: Option<String>,
-    pub reactor: Option<String>,
+    pub wallet_g: Option<f64>,
+    pub reserve_g: f64,
 }
 
-/// `Power used 92% · 1.5 kW free` → `Infuse 1.5 α → +1.4 kW`, sized to 85%.
-pub fn power_row(p: &Power) -> Option<NeedRow> {
+/// A line under the lists that waits on nobody: never a row, never counted
+/// in Needs you, a badge or the HUD (CANON sign-off polish: the Power
+/// trouble). It names its object's owner and opens its room.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct StatusLine {
+    pub key: String,
+    pub room: Room,
+    pub subject: Ref,
+    pub title: String,
+    pub words: String,
+    pub door: crate::mcp::feed::Door,
+}
+
+/// Power at 90% used or more: `92% used · 42 α under reserve` (or
+/// `· 1.5 kW free` when the wallet is above the reserve or unread), the
+/// owner's face, `Power ›`, no plan: nothing is infused from the reserve,
+/// and a rent is offered only where it would clear the shortfall (B13).
+pub fn power_status(p: &Power) -> Option<StatusLine> {
     if p.supply_mw <= 0.0 || p.player.is_empty() {
         return None;
     }
@@ -369,29 +461,69 @@ pub fn power_row(p: &Power) -> Option<NeedRow> {
     if used < 0.90 {
         return None;
     }
-    let free = (p.supply_mw - p.draw_mw).max(0.0);
-    let need_mw = (p.draw_mw / 0.85 - p.supply_mw).max(0.0);
-    let grams = crate::mcp::energy_card::grams_for(need_mw.max(1.0), p.commission);
-    let gain_mw = grams * 1_000_000.0 * (1.0 - p.commission);
-    let title = format!("Power · {} · {}", p.name, p.player);
-    Some(NeedRow {
+    let pct = (used * 100.0).round() as i64;
+    let under = p.wallet_g.map(|w| p.reserve_g - w).filter(|u| *u > 0.0);
+    let words = match under {
+        Some(u) => format!("{pct}% used · {} α under reserve", alpha(u.ceil())),
+        None => format!("{pct}% used · {} kW free", kw((p.supply_mw - p.draw_mw).max(0.0))),
+    };
+    Some(StatusLine {
         key: format!("power:{}", p.player),
+        room: Room::Industry,
         subject: Ref::new("player", &p.player, Some(p.name.clone())),
-        title,
-        reason: format!("Power used {}% · {} kW free", (used * 100.0).floor() as i64, kw(free)),
-        plan: Plan {
-            label: format!("Infuse {} α → +{} kW", alpha(grams), kw(gain_mw)),
-            act: "infuse".into(),
-            args: json!({
-                "address": p.address,
-                "reactor_id": p.reactor,
-                "amount_ualpha": (grams * 1_000_000.0).round(),
-            }),
-            key: "cmd-enter",
-            charge: None,
-        },
-        since_ms: None,
+        title: format!("Power · {} · {}", p.name, p.player),
+        words,
+        door: crate::mcp::feed::Door::section("power", "Power"),
     })
+}
+
+/// Pending join requests to one guild we hold, and who may answer them.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct GuildAsks {
+    pub guild: String,
+    pub guild_name: String,
+    /// The identity the rights reader found holding Admit there (the
+    /// primary, or a founder): the Approve Ticket's signer.
+    pub held_by: String,
+    pub substation: String,
+    /// (player id, name, first seen ms).
+    pub asks: Vec<(String, String, Option<f64>)>,
+}
+
+/// One row per guild with asks (each its own Approve), in the order the
+/// guilds are held: the primary's own guild first, then the founders'.
+pub fn join_rows(guilds: &[GuildAsks]) -> Vec<NeedRow> {
+    let rows: Vec<NeedRow> = guilds
+        .iter()
+        .filter_map(|g| {
+            let mut r = join_row(&g.guild, &g.asks, &g.substation)?;
+            if !g.guild_name.is_empty() {
+                r.reason = format!("{} {}", r.reason, g.guild_name);
+            }
+            if !g.held_by.is_empty() {
+                r.plan.args["held_by"] = json!(g.held_by);
+            }
+            Some(r)
+        })
+        .collect();
+    rows
+}
+
+/// Pure: the Approve rows' inputs from the guilds we answer for
+/// (`guild_membership::pending_by_held_guild`, the one read): each guild with
+/// requests, its signer's player as `held_by`, its substation the first
+/// request's own, else the guild's entry substation.
+pub fn guild_asks(held: &[crate::mcp::guild_membership::HeldRequests], name: impl Fn(&str) -> String) -> Vec<GuildAsks> {
+    held.iter()
+        .filter(|h| !h.requests.is_empty())
+        .map(|h| GuildAsks {
+            guild: h.guild.guild_id.clone(),
+            guild_name: h.guild.name.clone(),
+            held_by: h.guild.signer.player_id().to_string(),
+            substation: h.requests.iter().map(|a| a.substation.clone()).find(|s| !s.is_empty()).unwrap_or_else(|| h.policy.entry_substation.clone()),
+            asks: h.requests.iter().map(|a| (a.player.clone(), name(&a.player), None)).collect(),
+        })
+        .collect()
 }
 
 /// Pending join requests to our guild (one row however many: one Approve).
@@ -409,13 +541,18 @@ pub fn join_row(guild: &str, asks: &[(String, String, Option<f64>)], substation:
     let at = if substation.is_empty() { String::new() } else { format!(" · {substation}") };
     Some(NeedRow {
         key: format!("join:{guild}"),
+        kind: NeedKind::Join,
+        room: NeedKind::Join.room(),
         subject,
         title,
         reason: if n == 1 { "asks to join".into() } else { "ask to join".into() },
         plan: Plan {
             label: if n == 1 { format!("Approve{at}") } else { format!("Approve {n}{at}") },
             act: "approve".into(),
+            // C4: `guild` names whose Approve this is; the Ticket resolves
+            // the signer for that guild (its founder, when a founder answers).
             args: json!({
+                "guild": guild,
                 "guild_id": guild,
                 "player_ids": asks.iter().map(|a| a.0.clone()).collect::<Vec<_>>(),
                 "substation_id": substation,
@@ -528,6 +665,8 @@ pub fn dark_rows(subs: &[DarkSub]) -> Vec<NeedRow> {
             };
             NeedRow {
                 key: format!("dark:{}", s.id),
+                kind: NeedKind::Dark,
+                room: NeedKind::Dark.room(),
                 subject: Ref::new("substation", &s.id, Some(title.clone())),
                 title,
                 reason: format!("share {} kW · {people} dark", kw(s.share_mw)),
@@ -662,15 +801,14 @@ fn cmd_ships() -> Vec<CmdShip> {
 fn power() -> Option<Power> {
     let gs = crate::game_state::GAME_STATE.read().ok()?;
     let pid = gs.player_id.clone()?;
-    let slow = SLOW.lock().ok().map(|s| (s.commission, s.reactor.clone())).unwrap_or((0.04, None));
+    let wallet_g = SLOW.lock().ok().and_then(|s| s.wallet_g);
     Some(Power {
         name: name_of(&pid),
         player: pid,
         draw_mw: gs.total_load(),
         supply_mw: gs.total_capacity(),
-        commission: slow.0,
-        address: gs.wallet_address.clone(),
-        reactor: slow.1,
+        wallet_g,
+        reserve_g: crate::mcp::auto_infuse::reserve_grams(),
     })
 }
 
@@ -801,67 +939,107 @@ async fn refresh_sized() {
 #[derive(Default)]
 struct Slow {
     at: f64,
-    commission: f64,
-    reactor: Option<String>,
-    guild: String,
-    entry_substation: String,
-    asks: Vec<(String, String, Option<f64>)>,
+    /// The primary's wallet (grams of α), when read.
+    wallet_g: Option<f64>,
+    /// Every guild we hold with pending asks we may answer.
+    joins: Vec<GuildAsks>,
+    /// Every guild whose asks we may answer (asks or not).
+    held: Vec<String>,
 }
 
-static SLOW: LazyLock<Mutex<Slow>> = LazyLock::new(|| Mutex::new(Slow { commission: 0.04, ..Default::default() }));
+static SLOW: LazyLock<Mutex<Slow>> = LazyLock::new(|| Mutex::new(Slow::default()));
 const SLOW_TTL_MS: f64 = 120_000.0;
 static SLOW_RUNNING: AtomicBool = AtomicBool::new(false);
+
+/// A guild one of ours may answer asks for (an identity of ours holds
+/// Admit there, by the rights reader), as the last slow read found it.
+pub fn is_held_guild(guild: &str) -> bool {
+    !guild.is_empty() && SLOW.lock().map(|s| s.held.iter().any(|g| g == guild)).unwrap_or(false)
+}
 
 async fn refresh_slow() {
     if SLOW_RUNNING.swap(true, Ordering::SeqCst) {
         return;
     }
     let client = crate::mcp::cosmos_client::CosmosClient::new();
-    let (me, guild) = crate::game_state::GAME_STATE
-        .read()
-        .map(|g| (g.player_id.clone().unwrap_or_default(), g.guild_id.clone().unwrap_or_default()))
-        .unwrap_or_default();
-    let mut slow = Slow { at: now_millis(), commission: 0.04, guild: guild.clone(), ..Default::default() };
-    if !guild.is_empty() {
-        if let Ok(gp) = crate::mcp::guild_power::resolve_guild_power(&client, &guild).await {
-            slow.commission = gp.reactor_commission;
-            slow.reactor = Some(gp.reactor_id.clone()).filter(|r| !r.is_empty());
-            slow.entry_substation = gp.substation_id.clone();
-        }
-        let requests: Vec<crate::mcp::guild_membership::App> = crate::mcp::guild_membership::pending(&client)
+    let me = crate::game_state::GAME_STATE.read().map(|g| g.player_id.clone().unwrap_or_default()).unwrap_or_default();
+    let mut slow = Slow { at: now_millis(), ..Default::default() };
+    if !me.is_empty() {
+        slow.wallet_g = client
+            .query_entity("player", &me)
             .await
-            .into_iter()
-            .filter(|a| a.guild == guild && a.kind == "request" && a.player != me)
-            .collect();
-        if !requests.is_empty() {
-            let may_answer = match crate::mcp::guild_membership::standing(&client, &guild).await {
-                Ok((st, g)) => st.can_answer(&crate::mcp::guild_membership::Policy::from_guild(&g)),
-                Err(_) => false,
-            };
-            if may_answer {
-                slow.asks = requests.iter().map(|a| (a.player.clone(), name_of(&a.player), None)).collect();
-                if let Some(sub) = requests.iter().map(|a| a.substation.clone()).find(|s| !s.is_empty()) {
-                    slow.entry_substation = sub;
-                }
-            }
-        }
+            .ok()
+            .and_then(|p| crate::mcp::types::numeric_f64(p.pointer("/playerInventory/rocks/amount")))
+            .map(|u| u / 1_000_000.0);
     }
+    // Every guild one of ours may answer for (A7 reads, C4): the one rights
+    // reader names the identity holding Admit there, per guild.
+    let held = crate::mcp::guild_membership::pending_by_held_guild(&client).await;
+    slow.held = held.iter().map(|h| h.guild.guild_id.clone()).collect();
+    slow.joins = guild_asks(&held, name_of);
     if let Ok(mut s) = SLOW.lock() {
         // Keep when each ask was first seen.
-        for a in slow.asks.iter_mut() {
-            a.2 = s.asks.iter().find(|b| b.0 == a.0).and_then(|b| b.2).or(Some(now_millis()));
+        for g in slow.joins.iter_mut() {
+            let before = s.joins.iter().find(|b| b.guild == g.guild);
+            for a in g.asks.iter_mut() {
+                a.2 = before.and_then(|b| b.asks.iter().find(|x| x.0 == a.0)).and_then(|x| x.2).or(Some(now_millis()));
+            }
         }
         *s = slow;
     }
     refresh_sized().await;   // Follow-up
+    crate::mcp::guild_command::refresh().await;   // r24 G2–G6
     SLOW_RUNNING.store(false, Ordering::SeqCst);
     nudge();
 }
 
+// ── The agent's questions ────────────────────────────────────────────────────
+
+/// Pure: a question the agent or a policy waits on (`ui_bridge` prompts),
+/// one row each. Its plan opens the Answer Ticket (the whole message and
+/// every choice); the reason is the message's first line.
+pub fn agent_rows(asks: &[crate::mcp::ui_bridge::AgentAsk]) -> Vec<NeedRow> {
+    asks.iter()
+        .map(|a| {
+            let first = a.message.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("");
+            let reason = if first.chars().count() > 140 {
+                format!("{}…", first.chars().take(139).collect::<String>().trim_end())
+            } else if first.is_empty() {
+                "asks you".to_string()
+            } else {
+                first.to_string()
+            };
+            let label = if a.choices.len() == 1 { a.choices[0].0.clone() } else { "Answer".to_string() };
+            NeedRow {
+                key: format!("agent:{}", a.id),
+                kind: NeedKind::Agent,
+                room: NeedKind::Agent.room(),
+                subject: Ref::new("agent", &a.id, Some("Agent".into())),
+                title: a.title.clone(),
+                reason,
+                plan: Plan {
+                    label,
+                    act: "answer".into(),
+                    args: json!({
+                        "directive_id": a.id,
+                        "title": a.title,
+                        "message": a.message,
+                        "choices": a.choices.iter().map(|(l, v)| json!({ "label": l, "value": v })).collect::<Vec<_>>(),
+                    }),
+                    key: "open",
+                    charge: None,
+                },
+                since_ms: Some(a.at_ms),
+            }
+        })
+        .collect()
+}
+
 // ── Assembly ─────────────────────────────────────────────────────────────────
 
-/// Every row, in the order Sitrep draws them: threats first, then the
-/// player's own power, then the guild's asks.
+/// Every row, in the order Sitrep draws them: threats first, then dark
+/// substations, then each held guild's asks (CANON N1: Guard · Feed ·
+/// Saltglass · Wren). Power is not a row: it is a [`status`] line.
 pub fn compute() -> Vec<NeedRow> {
     let now = now_millis();
     let shots = live_shots(now);
@@ -869,20 +1047,27 @@ pub fn compute() -> Vec<NeedRow> {
     let covered: Vec<String> = raids.iter().map(|r| r.planet.clone()).collect();
     let mut rows = Vec::new();
     rows.extend(raid_on_us_rows(&raids, &shots));
+    // r24 G2: a rally that names our planet rides on its raid row; every
+    // other open rally, and a War plan to adopt, is a row of its own.
+    crate::mcp::guild_command::mark_my_raids(&mut rows);
+    rows.extend(crate::mcp::guild_command::needs_rows());
     rows.extend(response_rows(&shots, &covered));
     rows.extend(unguarded_rows(&cmd_ships()));
     rows.extend(raid_advise_rows(&live_raids(now)));
-    if let Some(p) = power() {
-        rows.extend(power_row(&p));
-    }
-    if let Ok(s) = SLOW.lock() {
-        rows.extend(join_row(&s.guild, &s.asks, &s.entry_substation));
-    }
+    rows.extend(agent_rows(&crate::mcp::ui_bridge::open_asks()));
     rows.extend(dark_rows(&dark_subs()));
+    if let Ok(s) = SLOW.lock() {
+        rows.extend(join_rows(&s.joins));
+    }
     // One row per key, first wins.
     let mut seen = std::collections::HashSet::new();
     rows.retain(|r| seen.insert(r.key.clone()));
     rows
+}
+
+/// The uncounted status lines under the lists (today: Power's trouble).
+pub fn status() -> Vec<StatusLine> {
+    power().as_ref().and_then(power_status).into_iter().collect()
 }
 
 static LAST: LazyLock<Mutex<Vec<String>>> = LazyLock::new(|| Mutex::new(Vec::new()));
@@ -907,52 +1092,52 @@ pub fn nudge() {
 
 // ── P6-S · the routing table's Needs you column (B14:3) ──────────────────────
 
-/// Pure: the routing row a Needs-you key belongs to (`None`: always shown).
-pub fn route_of_key(key: &str) -> Option<&'static str> {
-    let head = key.split(':').next().unwrap_or("");
-    Some(match head {
-        "raid-on-us" | "response" => "raid_on_us",
-        "unguarded" => "struct_unguarded",
-        "power" => "power_used",
-        "join" => "join_request",
-        "dark" => "member_offline",
-        _ => return None,
-    })
-}
-
-/// Pure: drop the rows whose routing row has Needs you off.
+/// Pure: drop the rows whose routing row has Needs you off (by the row's
+/// kind; a kind with no row always shows).
 pub fn routed_rows(rows: Vec<NeedRow>, needs_on: impl Fn(&str) -> bool) -> Vec<NeedRow> {
-    rows.into_iter().filter(|r| route_of_key(&r.key).map_or(true, |row| needs_on(row))).collect()
+    rows.into_iter().filter(|r| r.kind.route().map_or(true, |row| needs_on(row))).collect()
 }
 
 static PRESENT: LazyLock<Mutex<std::collections::HashSet<String>>> = LazyLock::new(|| Mutex::new(std::collections::HashSet::new()));
 
 /// Fire each row that has just appeared (its Alert / HUD / Sound, and the
 /// OS banner for rows whose source has no channel of its own).
-fn fire_new(rows: &[NeedRow]) {
-    let now: std::collections::HashSet<String> = rows.iter().map(|r| r.key.clone()).collect();
-    let fresh: Vec<&NeedRow> = {
+fn fire_new(rows: &[NeedRow], lines: &[StatusLine]) {
+    let now: std::collections::HashSet<String> = rows.iter().map(|r| r.key.clone()).chain(lines.iter().map(|l| l.key.clone())).collect();
+    let (fresh, fresh_lines): (Vec<&NeedRow>, Vec<&StatusLine>) = {
         let mut p = PRESENT.lock().unwrap_or_else(|e| e.into_inner());
         let f = rows.iter().filter(|r| !p.contains(&r.key)).collect();
+        let fl = lines.iter().filter(|l| !p.contains(&l.key)).collect();
         *p = now;
-        f
+        (f, fl)
     };
     for r in fresh {
-        let Some(row) = route_of_key(&r.key) else { continue };
+        let Some(row) = r.kind.route() else { continue };
         let os_here = matches!(row, "struct_unguarded" | "member_offline");
         let words = format!("{} · {}", r.title, r.reason);
         let cause = format!("{}@{}", r.key, now_millis() as u64);
         crate::notifications::fire(row, &cause, &words, Some(&r.subject.id), os_here);
+    }
+    // Power's trouble keeps its alert (its routing row), though no row waits.
+    for l in fresh_lines {
+        let words = format!("{} · {}", l.title, l.words);
+        let cause = format!("{}@{}", l.key, now_millis() as u64);
+        crate::notifications::fire("power_used", &cause, &words, Some(&l.subject.id), false);
     }
 }
 
 /// Recompute; tell the windows when the rows changed. Returns the rows.
 pub fn refresh() -> Vec<NeedRow> {
     let all = compute();
-    fire_new(&all);   // P6-S
+    let lines = status();
+    fire_new(&all, &lines);   // P6-S
     let rows = routed_rows(all, |row| crate::notifications::routed(row, "needs"));   // P6-S
     COUNT.store(rows.len(), Ordering::Relaxed);
-    let keys: Vec<String> = rows.iter().map(|r| format!("{}|{}|{}", r.key, r.reason, r.plan.label)).collect();
+    let keys: Vec<String> = rows
+        .iter()
+        .map(|r| format!("{}|{}|{}", r.key, r.reason, r.plan.label))
+        .chain(lines.iter().map(|l| format!("{}|{}", l.key, l.words)))
+        .collect();
     let changed = LAST.lock().map(|mut l| {
         let c = *l != keys;
         *l = keys;
@@ -988,11 +1173,139 @@ pub fn start(app: tauri::AppHandle) {
     });
 }
 
-/// `mcp_needs_you()` → `{rows, count}`.
+// ── r24 S2 · Scope ───────────────────────────────────────────────────────────
+// SCOPE ▾ (Me · Armada · Guild ‹each› · Galaxy) sorts rows into "in" and
+// "outside"; it never removes a row from the count, and never touches a
+// row's plan or who signs it (CANON "Scope never changes a plan").
+
+/// The scopes a row sits in; Galaxy holds every row.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct RowScope {
+    pub me: bool,
+    pub armada: bool,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub guilds: Vec<String>,
+}
+
+/// Which scopes `row` sits in. Its owner is the player its plan signs as or
+/// its subject's owner (a raid or Command Ship row with neither is the
+/// primary's); a dark substation is the armada's when one of ours is on it
+/// and belongs to the guilds `sub_guilds` names; a join request belongs to
+/// its guild only. Pure.
+pub fn row_scope(row: &NeedRow, primary: Option<&str>, team: &std::collections::HashSet<String>, sub_guilds: &dyn Fn(&str) -> Vec<String>) -> RowScope {
+    let arg = |k: &str| row.plan.args.get(k).and_then(|v| v.as_str()).map(str::to_string).filter(|s| !s.is_empty());
+    let mut rs = RowScope::default();
+    match row.kind {
+        NeedKind::Join => {
+            if let Some(g) = arg("guild").or_else(|| arg("guild_id")) {
+                rs.guilds.push(g);
+            }
+        }
+        NeedKind::Dark => {
+            rs.armada = true;
+            rs.guilds = sub_guilds(&row.subject.id);
+        }
+        NeedKind::RaidAdvise => {}
+        // A guild's rally or War plan belongs to its guild (and to me: it waits on me).
+        NeedKind::Rally | NeedKind::WarPlan => {
+            rs.me = true;
+            rs.armada = true;
+            if let Some(g) = arg("guild") {
+                rs.guilds.push(g);
+            }
+        }
+        NeedKind::RaidOnUs | NeedKind::Response | NeedKind::Unguarded | NeedKind::Agent => {
+            let owner = arg("player").filter(|p| p != "primary").or_else(|| row.subject.owner.clone()).or_else(|| primary.map(String::from));
+            if let Some(o) = owner {
+                rs.me = primary == Some(o.as_str());
+                rs.armada = rs.me || team.contains(&o);
+            }
+        }
+    }
+    rs
+}
+
+/// Whether a row tagged `rs` is in `scope`.
+pub fn row_in(rs: &RowScope, scope: &crate::mcp::viz::Scope) -> bool {
+    use crate::mcp::viz::Scope;
+    match scope {
+        Scope::Me => rs.me,
+        Scope::Armada => rs.armada,
+        Scope::Guild(g) => rs.guilds.iter().any(|x| x == g),
+        Scope::Galaxy => true,
+    }
+}
+
+/// The reply: every row as it is (each tagged with its `scope`), the count
+/// of every row, the keys in `scope`, and how many rows each scope holds
+/// (the SCOPE ▾ menu's badges). Pure.
+pub fn scoped_reply(rows: &[NeedRow], tags: &[RowScope], scope: &crate::mcp::viz::Scope, status: &[StatusLine]) -> Value {
+    let mut guilds: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
+    for t in tags {
+        for g in &t.guilds {
+            *guilds.entry(g.clone()).or_insert(0) += 1;
+        }
+    }
+    let out: Vec<Value> = rows
+        .iter()
+        .zip(tags)
+        .map(|(r, t)| {
+            let mut v = serde_json::to_value(r).unwrap_or(Value::Null);
+            v["scope"] = serde_json::to_value(t).unwrap_or(Value::Null);
+            v
+        })
+        .collect();
+    json!({
+        "count": rows.len(),
+        "rows": out,
+        "status": status,
+        "scope": scope.key(),
+        "in_scope": rows.iter().zip(tags).filter(|(_, t)| row_in(t, scope)).map(|(r, _)| r.key.clone()).collect::<Vec<_>>(),
+        "scopes": {
+            "me": tags.iter().filter(|t| t.me).count(),
+            "armada": tags.iter().filter(|t| t.armada).count(),
+            "galaxy": rows.len(),
+            "guilds": guilds,
+        },
+    })
+}
+
+/// The guilds of our players on a substation (the snapshot).
+fn sub_guilds_live(team: &std::collections::HashSet<String>) -> impl Fn(&str) -> Vec<String> + '_ {
+    move |sub: &str| {
+        crate::mcp::perception::with_snapshot(|s| {
+            let str_of = |v: Option<&Value>, a: &str, b: &str| {
+                v.and_then(|r| r.get(a).or_else(|| r.get(b))).and_then(|x| x.as_str()).filter(|x| !x.is_empty()).map(String::from)
+            };
+            let mut out: Vec<String> = team
+                .iter()
+                .filter(|p| str_of(s.player_row(p), "substationId", "substation_id").as_deref() == Some(sub))
+                .filter_map(|p| str_of(s.player_row(p), "guildId", "guild_id"))
+                .collect();
+            out.sort();
+            out.dedup();
+            out
+        })
+        .unwrap_or_default()
+    }
+}
+
+/// `mcp_needs_you({scope?})` → `{rows, count, status, scope, in_scope,
+/// scopes}`. `count` is every row (a scope never hides one from the count);
+/// `status` holds the uncounted lines under them (Power's trouble); each
+/// row carries its `scope` tags, `in_scope` the keys in the asked scope
+/// (default Armada).
 #[tauri::command(async)]
-pub fn mcp_needs_you() -> Value {
+pub fn mcp_needs_you(scope: Option<String>) -> Value {
+    let sc = match crate::mcp::viz::Scope::parse(scope.as_deref()) {
+        Ok(s) => s,
+        Err(_) => crate::mcp::viz::Scope::Galaxy,
+    };
     let rows = refresh();
-    json!({ "count": rows.len(), "rows": rows })
+    let ctx = crate::mcp::viz::Ctx::live(now_millis());
+    let subs = sub_guilds_live(&ctx.team);
+    let tags: Vec<RowScope> = rows.iter().map(|r| row_scope(r, ctx.primary.as_deref(), &ctx.team, &subs)).collect();
+    scoped_reply(&rows, &tags, &sc, &status())
 }
 
 // ── Tests ────────────────────────────────────────────────────────────────────
@@ -1104,26 +1417,178 @@ mod tests {
         assert_eq!((r.plan.label.as_str(), r.plan.key), ("Activate 5-9040, then Guard", "open"));
     }
 
+    // B13 (CANON sign-off polish): under reserve, Power is an uncounted
+    // status line with its room's door and no plan, never a counted row.
     #[test]
-    fn power_at_ninety_percent_infuses_back_to_eighty_five() {
+    fn under_reserve_power_is_a_status_line_not_a_counted_row() {
         let p = Power {
             player: "1-195".into(),
             name: "Vesk".into(),
-            draw_mw: 18_400_000.0,
-            supply_mw: 19_900_000.0,
-            commission: 0.04,
-            address: Some("structs1x".into()),
-            reactor: Some("3-1".into()),
+            draw_mw: 16_900_000.0,
+            supply_mw: 18_400_000.0,
+            wallet_g: Some(458.0),
+            reserve_g: 500.0,
         };
-        let r = power_row(&p).unwrap();
-        assert_eq!(r.title, "Power · Vesk · 1-195");
-        assert_eq!(r.reason, "Power used 92% · 1.5 kW free");
-        // 18.4 / 0.85 − 19.9 = 1.747 kW needed → 1.82 α at 4% → +1.7 kW.
-        assert_eq!(r.plan.label, "Infuse 1.82 α → +1.7 kW");
-        assert_eq!(r.plan.key, "cmd-enter", "no Undo returns an infuse");
-        assert_eq!(r.plan.args["reactor_id"], "3-1");
-        let calm = Power { draw_mw: 16_900_000.0, ..p };
-        assert!(power_row(&calm).is_none(), "85% needs nothing");
+        let l = power_status(&p).unwrap();
+        assert_eq!(l.words, "92% used · 42 α under reserve");
+        assert_eq!(l.title, "Power · Vesk · 1-195");
+        assert_eq!((l.subject.kind.as_str(), l.subject.id.as_str(), l.subject.label.as_deref()), ("player", "1-195", Some("Vesk")), "the owner's face");
+        assert_eq!((l.door.label.as_str(), l.door.kind.as_str(), l.door.id.as_str()), ("Power", "section", "power"));
+        assert_eq!(l.room, Room::Industry);
+        let v = serde_json::to_value(&l).unwrap();
+        assert!(v.get("plan").is_none(), "no plan: nothing is infused from the reserve");
+        // Above the reserve (or unread) it says what is free; calm says nothing.
+        let above = Power { wallet_g: Some(900.0), ..Power { player: "1-195".into(), name: "Vesk".into(), draw_mw: 18_400_000.0, supply_mw: 19_900_000.0, wallet_g: None, reserve_g: 500.0 } };
+        assert_eq!(power_status(&above).unwrap().words, "92% used · 1.5 kW free");
+        let calm = Power { draw_mw: 16_900_000.0, ..above };
+        assert!(power_status(&calm).is_none(), "85% is no trouble");
+    }
+
+    /// CANON's four rows at 2,591,340: Guard (Military), Feed North Ring
+    /// (Industry), Saltglass → Orbital Hydro and Wren → Ashfall (Guilds &
+    /// Galaxy). Rooms 0/1/1/2/0, Needs you 4; Power is not among them.
+    #[test]
+    fn canon_rows_count_four_by_room() {
+        let mut rows = unguarded_rows(&[cmd()]);
+        rows.extend(dark_rows(&[DarkSub { id: "4-7".into(), share_mw: 1_500_000.0, dark_named: vec!["Fenwick".into(), "Orrin".into()], dark_replicants: 4, need_mw: 2_000_000.0, connections: 24, dark_ours: 4, sized: None }]));
+        rows.extend(join_rows(&[
+            GuildAsks { guild: "0-1".into(), guild_name: "Orbital Hydro".into(), held_by: "1-195".into(), substation: "4-9".into(), asks: vec![("1-3402".into(), "Saltglass".into(), Some(6.0))] },
+            GuildAsks { guild: "0-18".into(), guild_name: "Ashfall".into(), held_by: "1-5124".into(), substation: "4-31".into(), asks: vec![("1-6011".into(), "Wren".into(), Some(5.0))] },
+        ]));
+        assert_eq!(rows.len(), 4);
+        let count = |room: Room| rows.iter().filter(|r| r.room == room).count();
+        assert_eq!([count(Room::Now), count(Room::Industry), count(Room::Military), count(Room::Galaxy), count(Room::System)], [0, 1, 1, 2, 0]);
+        let v = serde_json::to_value(&rows[0]).unwrap();
+        assert_eq!((v["room"].as_str(), v["kind"].as_str()), (Some("military"), Some("unguarded")));
+    }
+
+    fn canon_rows() -> Vec<NeedRow> {
+        let mut rows = unguarded_rows(&[cmd()]);
+        rows.extend(dark_rows(&[DarkSub { id: "4-7".into(), share_mw: 1_500_000.0, dark_named: vec!["Fenwick".into(), "Orrin".into()], dark_replicants: 4, need_mw: 2_000_000.0, connections: 24, dark_ours: 4, sized: None }]));
+        rows.extend(join_rows(&[
+            GuildAsks { guild: "0-1".into(), guild_name: "Orbital Hydro".into(), held_by: "1-195".into(), substation: "4-9".into(), asks: vec![("1-3402".into(), "Saltglass".into(), Some(6.0))] },
+            GuildAsks { guild: "0-18".into(), guild_name: "Ashfall".into(), held_by: "1-5124".into(), substation: "4-31".into(), asks: vec![("1-6011".into(), "Wren".into(), Some(5.0))] },
+        ]));
+        rows
+    }
+
+    fn canon_tags(rows: &[NeedRow]) -> Vec<RowScope> {
+        let team: std::collections::HashSet<String> = ["1-195", "1-4219", "1-5124"].iter().map(|s| s.to_string()).collect();
+        let subs = |s: &str| if s == "4-7" { vec!["0-1".to_string()] } else { Vec::new() };
+        rows.iter().map(|r| row_scope(r, Some("1-195"), &team, &subs)).collect()
+    }
+
+    /// CANON sign-off polish: Scope badges Me 1 · Armada 2 · Galaxy 4; the
+    /// menu's guilds Orbital Hydro 2 (Saltglass, North Ring) · Ashfall 1
+    /// (Wren); Scope Armada splits `2 in Armada · 2 outside Armada`.
+    #[test]
+    fn canon_scopes_count_me_1_armada_2_galaxy_4() {
+        use crate::mcp::viz::Scope;
+        let rows = canon_rows();
+        let tags = canon_tags(&rows);
+        let v = scoped_reply(&rows, &tags, &Scope::Armada, &[]);
+        assert_eq!(v["count"], 4, "a scope never takes a row out of the count");
+        assert_eq!((v["scopes"]["me"].as_u64(), v["scopes"]["armada"].as_u64(), v["scopes"]["galaxy"].as_u64()), (Some(1), Some(2), Some(4)));
+        assert_eq!(v["scopes"]["guilds"]["0-1"], 2);
+        assert_eq!(v["scopes"]["guilds"]["0-18"], 1);
+        assert_eq!(v["in_scope"], json!(["unguarded:5-9021", "dark:4-7"]));
+        let ash = scoped_reply(&rows, &tags, &Scope::Guild("0-18".into()), &[]);
+        assert_eq!(ash["in_scope"], json!(["join:0-18"]));
+        let me = scoped_reply(&rows, &tags, &Scope::Me, &[]);
+        assert_eq!(me["in_scope"], json!(["unguarded:5-9021"]));
+        let all = scoped_reply(&rows, &tags, &Scope::Galaxy, &[]);
+        assert_eq!(all["in_scope"].as_array().map(|a| a.len()), Some(4));
+        assert_eq!(v["rows"][0]["scope"], json!({ "me": true, "armada": true }));
+        assert_eq!(v["rows"][1]["scope"], json!({ "me": false, "armada": true, "guilds": ["0-1"] }));
+    }
+
+    /// A row's plan and signer are the same under every scope: the rows
+    /// array is byte for byte the same; only `in_scope` moves.
+    #[test]
+    fn scope_never_changes_a_rows_plan_or_signer() {
+        use crate::mcp::viz::Scope;
+        let rows = canon_rows();
+        let tags = canon_tags(&rows);
+        let scopes = [Scope::Me, Scope::Armada, Scope::Guild("0-1".into()), Scope::Guild("0-18".into()), Scope::Galaxy];
+        let replies: Vec<Value> = scopes.iter().map(|s| scoped_reply(&rows, &tags, s, &[])).collect();
+        for r in &replies[1..] {
+            assert_eq!(r["rows"], replies[0]["rows"]);
+            assert_eq!(r["count"], replies[0]["count"]);
+        }
+        for (i, row) in rows.iter().enumerate() {
+            let v = &replies[0]["rows"][i];
+            assert_eq!(v["plan"], serde_json::to_value(&row.plan).unwrap(), "the plan is the row's own");
+        }
+        assert_eq!(replies[0]["rows"][3]["plan"]["args"]["held_by"], "1-5124", "Wren's Approve still signs as Ashfall's founder under Scope Me");
+        assert_eq!(replies[0]["rows"][0]["plan"]["args"]["player"], "1-195");
+    }
+
+    use crate::mcp::guild_membership::{held_requests_of, App};
+    use crate::mcp::signer::{pick, need_of, Held, Kind, OwnerChain, Rights};
+
+    fn held_ids() -> Vec<Held> {
+        let h = |index: u32, pid: &str, name: &str, kind: Kind| Held { index, player_id: pid.into(), address: format!("structs1{index}"), name: name.into(), label: String::new(), kind };
+        vec![h(0, "1-195", "Vesk", Kind::Primary), h(3015, "1-5124", "Ashfall Ops", Kind::Founder), h(3016, "1-5130", "Cinder Ops", Kind::Founder)]
+    }
+    fn request(guild: &str, player: &str, sub: &str) -> App {
+        App { guild: guild.into(), player: player.into(), kind: "request".into(), status: "proposed".into(), proposer: player.into(), substation: sub.into() }
+    }
+    fn guild_obj(name: &str, request: &str) -> Value {
+        json!({ "Guild": { "name": name, "joinInfusionMinimumBypassByRequest": request, "entrySubstationId": "4-31" } })
+    }
+    /// The rights reader's answer for `approve` on `guild`, owned by `owner`,
+    /// with `rights` read for the identities scanned.
+    fn resolve(guild: &str, owner: &str, rights: &[Rights]) -> crate::mcp::signer::Resolution {
+        let chain = OwnerChain { object: guild.into(), owner: owner.into(), guild: Some(guild.into()), guild_owner: Some(owner.into()) };
+        pick(&need_of("approve"), &chain, &held_ids(), rights)
+    }
+
+    /// A7 + C4: Wren asks to join Ashfall 0-18; the rights reader finds
+    /// Ashfall Ops (the founder that owns it) holding Admit, so the row's own
+    /// Approve carries `guild: 0-18` and signs as Ashfall Ops.
+    #[test]
+    fn wren_asks_to_join_a_founder_guild_and_gets_its_own_row() {
+        let apps = vec![request("0-18", "1-6011", "4-31"), request("0-99", "1-777", ""), request("0-18", "1-195", ""), request("0-180", "1-8", "")];
+        let res = resolve("0-18", "1-5124", &[]);
+        let held = held_requests_of(&[("0-18".into(), guild_obj("Ashfall", "permissioned"), res)], &apps, "1-195");
+        assert_eq!(held.len(), 1);
+        let s = &held[0].guild.signer;
+        assert_eq!((s.held.name.as_str(), s.right), ("Ashfall Ops", Some("Admit")), "the founder holds Admit");
+        assert_eq!(s.words(), "Ashfall Ops · 1-5124 · your founder account · Admit");
+        assert_eq!(held[0].requests.iter().map(|a| a.player.as_str()).collect::<Vec<_>>(), vec!["1-6011"], "a stranger's guild, a prefix guild (0-180) and our own ask are not rows");
+        let rows = join_rows(&guild_asks(&held, |p| if p == "1-6011" { "Wren".into() } else { p.into() }));
+        let r = &rows[0];
+        assert_eq!((r.title.as_str(), r.reason.as_str()), ("Wren · 1-6011", "asks to join Ashfall"));
+        assert_eq!((r.kind, r.room), (NeedKind::Join, Room::Galaxy));
+        assert_eq!(r.plan.args["guild"], "0-18", "the Ticket signs as 0-18's answerer");
+        assert_eq!(r.plan.args["guild_id"], "0-18");
+        assert_eq!(r.plan.args["held_by"], "1-5124");
+        assert_eq!(r.plan.label, "Approve · 4-31");
+    }
+
+    /// A founder in a guild it does not own, with no direct or rank grant of
+    /// Admit, answers nothing: no row, and the guild is not held. Only a
+    /// `member` request level opens answering to a plain member.
+    #[test]
+    fn a_founder_without_admit_gets_no_row() {
+        let apps = vec![request("0-40", "1-6020", "")];
+        let cinder = Rights { who: "1-5130".into(), owner: "1-9".into(), guild: "0-40".into(), rank: Some(5), ..Default::default() };
+        let res = resolve("0-40", "1-9", &[cinder.clone()]);
+        assert!(matches!(res.signer().map(|s| &s.via), Some(crate::mcp::signer::Via::Member { .. })), "a member, not a holder of Admit");
+        let held = held_requests_of(&[("0-40".into(), guild_obj("Cinder", "permissioned"), res.clone())], &apps, "1-195");
+        assert!(held.is_empty());
+        assert!(join_rows(&guild_asks(&held, |p: &str| p.to_string())).is_empty());
+        // A rank grant of Admit reaching rank 5 makes it a holder: one row.
+        let ranked = Rights { ranked: crate::mcp::guild_admin::bits::GUILD_MEMBERSHIP, ..cinder.clone() };
+        let held = held_requests_of(&[("0-40".into(), guild_obj("Cinder", "permissioned"), resolve("0-40", "1-9", &[ranked]))], &apps, "1-195");
+        assert_eq!(held.len(), 1);
+        assert_eq!(join_rows(&guild_asks(&held, |p: &str| p.to_string()))[0].plan.args["held_by"], "1-5130");
+        // The guild's own policy may open answering to any member.
+        let held = held_requests_of(&[("0-40".into(), guild_obj("Cinder", "member"), res)], &apps, "1-195");
+        assert_eq!(held.len(), 1, "request level `member`");
+        // A closed request level: nobody answers, not even the owner.
+        let held = held_requests_of(&[("0-18".into(), guild_obj("Ashfall", "closed"), resolve("0-18", "1-5124", &[]))], &[request("0-18", "1-6011", "")], "1-195");
+        assert!(held.is_empty());
     }
 
     #[test]
@@ -1212,6 +1677,33 @@ mod tests {
     }
 
     #[test]
+    fn an_agent_question_is_one_row_that_opens_its_answer() {
+        use crate::mcp::ui_bridge::AgentAsk;
+        let long = "x".repeat(200);
+        let asks = vec![
+            AgentAsk { id: "d1".into(), title: "Approve this plan?".into(), message: "Plan of 2 steps\n1. guard".into(),
+                choices: vec![("Approve".into(), json!("approve")), ("Reject".into(), json!("reject"))], at_ms: 7.0 },
+            AgentAsk { id: "d2".into(), title: "Agent asks".into(), message: long, choices: vec![("OK".into(), json!("ok"))], at_ms: 8.0 },
+        ];
+        let rows = agent_rows(&asks);
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].key, "agent:d1");
+        assert_eq!(rows[0].reason, "Plan of 2 steps");
+        assert_eq!(rows[0].plan.label, "Answer");
+        assert_eq!(rows[0].plan.act, "answer");
+        assert_eq!(rows[0].plan.key, "open");
+        assert_eq!(rows[0].plan.args["choices"][1], json!({"label": "Reject", "value": "reject"}));
+        assert_eq!(rows[0].since_ms, Some(7.0));
+        // One choice is the plan's own words; a long first line is cut.
+        assert_eq!(rows[1].plan.label, "OK");
+        assert_eq!(rows[1].reason.chars().count(), 140);
+        assert!(rows[1].reason.ends_with('…'));
+        // Always shown: no routing row can hide a question.
+        assert_eq!(rows[0].kind.route(), None);
+        assert_eq!(rows[0].room, Room::Now);
+    }
+
+    #[test]
     fn rows_serialise_to_the_contract_shape() {
         let r = &unguarded_rows(&[cmd()])[0];
         let v = serde_json::to_value(r).unwrap();
@@ -1224,21 +1716,23 @@ mod tests {
         assert!(v.get("since_ms").is_none());
     }
 
-    // P6-S: the B14:3 Needs you column drops a row's needs, nothing else.
+    // P6-S: the B14:3 Needs you column drops a row's needs, nothing else;
+    // a row's routing row is its kind's, never its key's head.
     #[test]
     fn needs_you_follows_the_routing_table() {
-        assert_eq!(route_of_key("raid-on-us:2-4410"), Some("raid_on_us"));
-        assert_eq!(route_of_key("response:2-4410"), Some("raid_on_us"));
-        assert_eq!(route_of_key("join:0-12"), Some("join_request"));
-        assert_eq!(route_of_key("dark:4-9"), Some("member_offline"));
-        assert_eq!(route_of_key("raid:2-8812"), None);
-        let rows = vec![
-            join_row("0-12", &[("1-1".into(), "Saltglass".into(), None)], "4-9").unwrap(),
-            power_row(&Power { player: "1-195".into(), name: "Vesk".into(), draw_mw: 92e6, supply_mw: 100e6, commission: 0.04, address: None, reactor: None }).unwrap(),
-        ];
+        assert_eq!(NeedKind::RaidOnUs.route(), Some("raid_on_us"));
+        assert_eq!(NeedKind::Response.route(), Some("raid_on_us"));
+        assert_eq!(NeedKind::Join.route(), Some("join_request"));
+        assert_eq!(NeedKind::Dark.route(), Some("member_offline"));
+        assert_eq!(NeedKind::Unguarded.route(), Some("struct_unguarded"));
+        assert_eq!(NeedKind::RaidAdvise.route(), None);
+        let mut rows = join_rows(&[GuildAsks { guild: "0-12".into(), asks: vec![("1-1".into(), "Saltglass".into(), None)], ..Default::default() }]);
+        rows.extend(unguarded_rows(&[cmd()]));
+        // A row whose key looks like another kind is still routed by its kind.
+        rows[1].key = "join:5-9021".into();
         let kept = routed_rows(rows.clone(), |row| row != "join_request");
         assert_eq!(kept.len(), 1);
-        assert!(kept[0].key.starts_with("power:"));
+        assert_eq!(kept[0].kind, NeedKind::Unguarded);
         assert_eq!(routed_rows(rows, |_| true).len(), 2);
     }
 }

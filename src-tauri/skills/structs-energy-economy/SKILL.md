@@ -45,12 +45,15 @@ mine → refine → Alpha → infuse → more capacity → more structs.
 
 1. Mining and refining run as proofs (see `structs-proof-of-work`); the harvest
    loop completes them when cheap.
-2. Refine promptly: stored ore is raid bait, Alpha is safe.
+2. Refine promptly: stored ore is what a raid seizes; Alpha is safe.
 3. Infuse surplus Alpha into a reactor to grow your **own** capacity. Keep a
-   reserve. The primary's rule:
+   reserve. The primary's **Infuse** Order:
    `structs_players {command:"infuse", args:{keep_grams:10, now:true}}`
    (`enabled:true` runs it on its interval). It infuses the guild reactor only
-   while that raises power.
+   while that raises power. With `target_builds:N` it infuses only what holds
+   N builds of power room above the reserve (the room rule, which used to be
+   its own "Keep me powered" switch); 0 infuses everything above the reserve.
+   One switch, one reserve. The player sees it in Industry › Power.
 4. With virtual players, the sweep loop sends their Alpha to the primary first
    (`structs-fleet-ops`).
 
@@ -105,6 +108,8 @@ provider on a substation they control:
 - Keep the primary's power margin above the next build's draw.
 - If offline: deactivate the least useful struct, or infuse. Never let the
   Command Ship's power lapse.
+- Power at 90% used or more shows under Needs you as an uncounted Power line
+  (it waits on nobody, so it is never a Needs-you row).
 - An allocation commits power at the source the moment it is created; an
   unconnected allocation strands it. Always connect in the same plan.
 - If a signed infuse or send times out, check the balance before retrying; it

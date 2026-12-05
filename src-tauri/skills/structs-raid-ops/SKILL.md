@@ -1,6 +1,6 @@
 ---
 name: structs-raid-ops
-description: "The Structs raid playbook for attack and defence: what makes a planet raidable, the siege (kill the Command Ship to open the window), one raid per planet, the ~4-minute response window, the raid proof, voided raids, sending a raider with structs_players raid, the autoraid and autoresponse loops, postures and the Patrol Order. Load when planning or running a raid, when our planet is raided, or when checking threats."
+description: "The Structs raid playbook for attack and defence: what makes a planet raidable, the siege (kill the Command Ship to open the window), one raid per planet, the ~4-minute response window, the raid proof, voided raids, sending a raider with structs_players raid, the autoraid and autoresponse loops, postures and the Patrol Order, and rallying the guild (rally, answers, the raid claim). Load when planning or running a raid, when our planet or a guild-mate's is raided, or when checking threats."
 chain: v0.23.0
 ---
 
@@ -64,8 +64,8 @@ sends one raider virtual player (a player whose profile grants raids; never
 the primary) at the target immediately. The siege, the proof and the trip home
 then run on their own, even with the autoraid loop off. On a client that
 supports MCP Tasks it returns a task that narrates the expedition; cancelling
-the task stops it. It is refused for our own team, allied guilds and protected
-players.
+the task stops it. It is refused for our own team, Allies, Partners and
+Protected players.
 
 ## Choosing a target
 
@@ -98,7 +98,9 @@ In order of value per transaction:
    (53 of 53 on record). Fire every co-located shooter at it, least counter
    risk first; a doomed shot beats no shot.
 4. **Command Ship destroyed? Rebuild at once.** Without it the planet is
-   instantly raidable and the fleet cannot move.
+   instantly raidable and the fleet cannot move. The **Rebuild losses** Order
+   does this on its own when it is on (Military Orders); holding it stops the
+   rebuild.
 5. As a last resort, exploring voids the raid and keeps all stored ore, at the
    cost of every planetary struct on the old planet.
 
@@ -108,8 +110,36 @@ exploring.
 
 The autoresponse loop does steps 1 to 3 natively:
 `structs_players {command:"autoresponse", args:{enabled:true, autonomy:"auto"}}`.
-In `advise` it plans and fires nothing; `structs_system {command:"status"}`
-shows `WILL_NOT_FIRE` when that is the case.
+In `advise` it plans and fires nothing: its shot plan waits as a Needs-you row
+(Military); `structs_system {command:"status"}` shows `WILL_NOT_FIRE` when
+that is the case. For the primary's own planet, Defend and Response act only
+while **Protect my own planet and fleet** is on (the default; see
+`structs-combat-doctrine`).
+
+## Rallying the guild
+
+A raid on a guild-mate is a guild matter. The guild's own room (members only,
+never the planet's public room, which the raider can read) carries the
+**rally**, and every member gets it as a Needs-you row offering what they can
+do:
+
+- `structs_comms {command:"guild"}`: the ladder (who may post a rally, direct
+  the Cluster, publish the War plan, by on-chain rank), your rights, open
+  rallies with their tallies, and the claim.
+- `structs_comms {command:"rally", rally:{planet, member?, attacker?, fleet?, home?, asks?:["raid","contribute","watch"], direct?}, body?}`:
+  post one (refused below the ladder's rank; `raid` needs the raider's
+  `home`; `direct` also sends it to the raided member).
+- Answers: **Defending** is posted when your fleet comes home while a rally
+  names your planet; **Raiding** is the claim; **Contributing** and **Can't**
+  are given by hand (`{command:"rally_answer", event_id, key:"contributing"|"cant"}`).
+  The tally counts members only and names only those who acted.
+- `{command:"rally_claim", event_id}` claims the raider's home: **one visitor
+  slot**, so the first claim holds it and every other member reads `taken by
+  ‹name›`. Claim only when the player means to send the raid (then send it:
+  `structs_players raid`); `on:false` releases it.
+
+When the raid ends the rally closes with its payoff, one GUILD line in the
+guild's Log.
 
 ## Threat check
 

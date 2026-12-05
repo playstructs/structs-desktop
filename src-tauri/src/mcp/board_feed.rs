@@ -13,31 +13,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{LazyLock, Mutex};
 
 use serde::Serialize;
-use tauri::{Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
+use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 
 use crate::hasher::types::now_millis;
 
-/// How loudly an entry should be surfaced. `Info` = routine automation chatter
-/// (a mine started, a defender assigned). `Notice` = worth a glance (economy
-/// milestone, policy state change). `Important` = the player should know NOW
-/// (combat involving us, power critical) — auto-opens the board window when
-/// the player has opted in via the `board_auto_open` policy.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Severity {
-    Info,
-    Notice,
-    Important,
-}
-
-impl Severity {
-    fn as_str(self) -> &'static str {
-        match self {
-            Severity::Info => "info",
-            Severity::Notice => "notice",
-            Severity::Important => "important",
-        }
-    }
-}
+/// How loudly an entry is surfaced: the feed's own [`Severity`]
+/// (`crate::mcp::feed::Severity`), re-exported for the old call sites.
+pub use crate::mcp::feed::Severity;
 
 #[derive(Debug, Clone, Serialize)]
 pub struct FeedEntry {
@@ -62,34 +44,54 @@ static FEED: LazyLock<Mutex<VecDeque<FeedEntry>>> =
     LazyLock::new(|| Mutex::new(VecDeque::with_capacity(FEED_CAP)));
 static LAST_AUTO_OPEN: LazyLock<Mutex<f64>> = LazyLock::new(|| Mutex::new(0.0));
 
-/// Pipe an entry into the board feed. Safe to call from any thread/context
-/// (sync, no awaits). Emits live to the board window when it's open;
-/// `Important` entries also auto-open the window (debounced, and only if the
-/// player enabled the `board_auto_open` policy).
+/// The shim (A6): a board-feed entry becomes a line on the attributed feed
+/// (`feed::source_line` names its actor, subject and door), and every line
+/// is copied back here by [`mirror`]. Nothing in the app calls this any
+/// more; it stays for code that has not moved, until Phase 7 deletes the file.
+#[allow(dead_code)]
 pub fn push(app: &tauri::AppHandle, severity: Severity, source: &str, message: impl Into<String>) {
     push_target(app, severity, source, message, None);
 }
 
-/// `push` for a row about a place: the board offers to open the Map Viewer
-/// on `target` (a planet or fleet id) from the row.
+/// [`push`] for a row about a place (a planet or fleet id).
+#[allow(dead_code)]
 pub fn push_target(app: &tauri::AppHandle, severity: Severity, source: &str, message: impl Into<String>, target: Option<String>) {
-    let entry = FeedEntry {
-        ts_ms: now_millis(),
-        severity: severity.as_str(),
-        source: source.to_string(),
-        message: message.into(),
-        target: target.and_then(|t| crate::notifications::map_target(Some(&t))),
+    let _ = app;
+    let target = target.and_then(|t| crate::notifications::map_target(Some(&t)));
+    crate::mcp::feed::from_board_feed(severity, source, &message.into(), target.as_deref());
+}
+
+/// Pure: a feed line as Team Ops' entry. Its source tag is the Order's name
+/// or the actor's word; its target the place the line stands on.
+pub fn entry_of(line: &crate::mcp::feed::FeedLine) -> FeedEntry {
+    let source = line.order.clone().unwrap_or_else(|| line.actor.as_str().to_lowercase());
+    let target = line
+        .door
+        .as_ref()
+        .filter(|d| d.kind == "map")
+        .map(|d| d.id.clone())
+        .or_else(|| line.subject.as_ref().filter(|s| s.kind == "planet" || s.kind == "fleet").map(|s| s.id.clone()));
+    let severity = match line.severity.as_deref().map(Severity::parse).unwrap_or(Severity::Info) {
+        Severity::Important => "important",
+        Severity::Notice => "notice",
+        Severity::Info => "info",
     };
+    FeedEntry { ts_ms: line.t_ms, severity, source, message: line.words.clone(), target }
+}
+
+/// Team Ops' copy of a feed line: its ring (the back-fill and the agent's
+/// `structs_system feed`), its live row, and the consent-gated auto-open on
+/// an important line. Called by `feed::push` for every line.
+pub fn mirror(app: Option<&tauri::AppHandle>, line: &crate::mcp::feed::FeedLine) {
+    let entry = entry_of(line);
     if let Ok(mut feed) = FEED.lock() {
         if feed.len() >= FEED_CAP {
             feed.pop_front();
         }
         feed.push_back(entry.clone());
     }
-
-    // An Order's own report is also its line on the attributed feed.
-    crate::mcp::feed::from_board_feed(entry.severity, &entry.source, &entry.message, entry.target.as_deref());
-    if severity == Severity::Important {
+    let Some(app) = app else { return };
+    if entry.severity == "important" {
         ensure_board_open(app);
     }
     // emit_to (not emit): Tauri v2 `emit` broadcasts to every window; target the
@@ -369,6 +371,17 @@ mod tests {
         assert_eq!(board_section("Power"), None);
         assert_eq!(board_section("power');alert(1);//"), None);
         assert_eq!(board_section("power/x y"), None);
+    }
+
+    #[test]
+    fn a_feed_line_is_team_ops_entry() {
+        use crate::mcp::feed::{Door, FeedLine};
+        let l = FeedLine::order("Defend", "set 4 defenders").sev(Severity::Notice).at("2-4410");
+        let e = entry_of(&l);
+        assert_eq!((e.source.as_str(), e.severity, e.message.as_str(), e.target.as_deref()), ("Defend", "notice", "set 4 defenders", Some("2-4410")));
+        let y = FeedLine::new(crate::mcp::feed::Actor::You, "moved 5 α").door_to(Door::section("power", "Power"));
+        let e = entry_of(&y);
+        assert_eq!((e.source.as_str(), e.severity, e.target), ("you", "info", None));
     }
 
     #[test]

@@ -58,9 +58,10 @@
   var I = 'img/sui/icon/';
   function sprite(slug) { return 'img/structs/' + slug + '/' + slug + '-struct-base.png'; }
   var SECTIONS = [
-    { key: 'sitrep', label: 'Sitrep', letter: 'S', icon: I + 'icon-player-indicator.png', tabs: [
+    // r24 S1/S4: Sitrep is the Now room's (sitrep.js); its Stream is the Log.
+    { key: 'sitrep', label: 'Now', letter: 'S', icon: I + 'icon-player-indicator.png', tabs: [
       { key: 'now', label: 'Now', cards: [['next', {}, 2], ['raids', {}, 1], ['feed', { span: '24' }, 3]] },
-      { key: 'stream', label: 'Stream', cards: [['feed', { span: '24' }, 3]] },
+      { key: 'stream', label: 'Log', cards: [['feed', { span: '24' }, 3]] },
     ] },
     // P5-W: B6's five tabs. war.js draws Targets · Raids · Posture · Lists (a native
     // that owns some tabs); Incidents, and every tab on an app whose War reads
@@ -92,10 +93,11 @@
     // P4-G: Ledger and Guild carry B14's and B11's tabs. send.js draws Ledger / Send
     // and guild.js draws Members · Requests · Power (natives that own some tabs,
     // `owns(tab)`); every tab keeps a deck for an app whose sources don't answer.
-    { key: 'ledger', label: 'Ledger', letter: 'L', icon: I + 'icon-alpha-matter.png', tabs: [
+    // r24 S1: the section once called Ledger is History (CANON; MODEL "Ledger is gone").
+    { key: 'ledger', label: 'History', letter: 'L', icon: I + 'icon-alpha-matter.png', tabs: [
       { key: 'balances', label: 'Balances', cards: [['wallet', {}, 1], ['bank', {}, 1], ['ore', {}, 1], ['banks', {}, 3]] },
       { key: 'send', label: 'Send', cards: [['deliver', {}, 2], ['wallet', {}, 1]] },
-      { key: 'signing', label: 'Signing', cards: [['queue', {}, 1], ['results', {}, 2]] },
+      // r24 5Y: Signing moved to System (`#/ledger/signing` lands on System › Signing, MOVED).
       { key: 'history', label: 'History', cards: [['results', {}, 3]] },
     ] },
     { key: 'guild', label: 'Guild', letter: 'U', icon: sprite('orb-shield'), sp: true, tabs: [
@@ -127,6 +129,96 @@
   ] };
   var ALL = SECTIONS.concat([SYSTEM]);
   function sectionOf(key) { for (var i = 0; i < ALL.length; i++) if (ALL[i].key === key) return ALL[i]; return null; }
+
+  // ── r24 S1 · Rooms: Now · Industry · Military · Guilds & Galaxy, then My
+  // decks, then System's gear (MODEL option B; boards N1, I1, M1, G1, Y1).
+  // The keys are Rust's (needs_you.rs Room), so a row's `room` is its rail
+  // badge. `?rooms=0` keeps the old ten-section rail until Phase 7 (owner
+  // question 11).
+  //
+  // A room (r24 Phase 5):
+  //   parts   every section whose routes land in it (the rail lights it).
+  //   home    the sections the room draws itself, with its own `tabs`
+  //           (window.CommandRoom[room key], below); the hash keeps a home
+  //           section's key (`#/power/harvest`, `#/war/force`, `#/guild/galaxy`).
+  //           A room with no tabs is drawn by its one part (Now = Sitrep,
+  //           System = system.js), as before.
+  //   start   a home section's first tab, when it is not the room's first.
+  //   alias   an old tab key of a home section → the room's tab (the hash is
+  //           rewritten: `#/war/lists` → `#/war/rivals`).
+  //   decks   old deck tabs a home section keeps by route only (Phase 7 retires
+  //           them): they draw that section's deck under the section's own tabs.
+  //   moved   an older route → its new place (`armada` → `war/force`); the
+  //           first match wins, `section/tab` before `section`. The old route
+  //           reaches the room as `via` ({section, tab}).
+  //   lead    the room draws its lead (head, Orders band) ABOVE its tabs
+  //           (I1, M1, Y1): Command gives it `#cmd-lead`, before `#cmd-tabs`.
+  //   bare    the tabs over which the room draws no tab row (N1: Now).
+  // Room files only draw: no room file changes these tables at runtime
+  // (command.test.mjs checks the sources).
+  var ROOMS = [
+    { key: 'now', label: 'Now', letter: 'N', icon: I + 'icon-player-indicator.png', parts: ['sitrep'], bare: ['now'] },
+    { key: 'industry', label: 'Industry', letter: 'I', icon: I + 'icon-energy.png', parts: ['power', 'orders', 'cluster', 'ledger'], home: ['power'], lead: true,
+      tabs: [{ key: 'flow', label: 'Flow' }, { key: 'harvest', label: 'Harvest' }, { key: 'alpha', label: 'Alpha' }, { key: 'power', label: 'Power' }, { key: 'market', label: 'Market' }, { key: 'replicate', label: 'Workforce' }],
+      alias: { substations: 'power', infusions: 'power', reactors: 'power', agreements: 'market', workforce: 'replicate' },
+      moved: { 'armada/replicate': 'power/replicate' } },
+    { key: 'military', label: 'Military', letter: 'M', icon: I + 'icon-enemy-indicator.png', parts: ['war', 'armada'], home: ['war'], lead: true,
+      tabs: [{ key: 'readiness', label: 'Readiness' }, { key: 'record', label: 'Record' }, { key: 'targets', label: 'Targets' }, { key: 'raids', label: 'Raids' }, { key: 'force', label: 'Force' }, { key: 'rivals', label: 'Rivals & allies' }, { key: 'doctrine', label: 'Doctrine' }],
+      alias: { lists: 'rivals', posture: 'doctrine', after: 'raids' }, decks: { war: ['incidents'] },
+      moved: { armada: 'war/force' } },
+    { key: 'galaxy', label: 'Guilds & Galaxy', said: 'Guilds and Galaxy', letter: 'G', icon: sprite('orb-shield'), sp: true, parts: ['guild', 'galaxy'], home: ['guild', 'galaxy'], start: { galaxy: 'galaxy' },
+      tabs: [{ key: 'yours', label: 'Your guilds' }, { key: 'diplomacy', label: 'Diplomacy' }, { key: 'galaxy', label: 'Galaxy' }, { key: 'telemetry', label: 'Telemetry' }],
+      alias: { members: 'yours', requests: 'yours', power: 'yours' }, decks: { guild: ['ranks', 'treasury'], galaxy: ['explore', 'stats', 'contest'] },
+      moved: { 'system/telemetry': 'galaxy/telemetry', 'guild/chronicle': 'guild/yours', 'guild/command': 'guild/yours' } },
+  ];
+  var SYSTEM_ROOM = { key: 'system', label: 'System', letter: null, icon: sprite('generator'), sp: true, parts: ['system'], lead: true };
+  var ALL_ROOMS = ROOMS.concat([SYSTEM_ROOM]);
+  // Moves that hold with or without rooms: Signing lives in System (r24 5Y).
+  var MOVED = { 'ledger/signing': 'system/signing' };
+  function roomByKey(key) { for (var i = 0; i < ALL_ROOMS.length; i++) if (ALL_ROOMS[i].key === key) return ALL_ROOMS[i]; return null; }
+  /* The room a section sits in. */
+  function roomOf(sectionKey) {
+    for (var i = 0; i < ALL_ROOMS.length; i++) if (ALL_ROOMS[i].parts.indexOf(sectionKey) >= 0) return ALL_ROOMS[i];
+    return ROOMS[0];
+  }
+  function homeOf(room) { return room.home || room.parts; }
+  function roomHasTab(room, key) { return !!room.tabs && room.tabs.some(function (t) { return t.key === key; }); }
+  /* Where an older route lands now: [section, tab] or null. */
+  function movedTo(sec, tab) {
+    var tables = [MOVED].concat(roomsOn ? ALL_ROOMS.map(function (r) { return r.moved || {}; }) : []);
+    var keys = tab ? [sec + '/' + tab, sec] : [sec];
+    for (var k = 0; k < keys.length; k++) {
+      for (var i = 0; i < tables.length; i++) {
+        var to = tables[i][keys[k]];
+        if (to) { var p = to.split('/'); return [p[0], p[1] || null]; }
+      }
+    }
+    return null;
+  }
+  /* The room's tab a route opens, when the room draws it itself; null when
+   * the section draws (a room without tabs, a part that is not home, an old
+   * deck tab kept by route). */
+  function roomTab(room, sec, tab) {
+    if (!roomsOn || !room || !room.tabs || homeOf(room).indexOf(sec) < 0) return null;
+    if (tab && room.decks && (room.decks[sec] || []).indexOf(tab) >= 0) return null;
+    if (tab && roomHasTab(room, tab)) return tab;
+    return (room.start && room.start[sec]) || room.tabs[0].key;
+  }
+  var ROOMS_KEY = 'structs.command.rooms';
+  /* Rooms are on unless `?rooms=0` turned them off (remembered, like
+   * `command_layer`); `?rooms=1` turns them back on. */
+  var roomsOn = (function () {
+    var m = /[?&]rooms=([01])(?=&|$|#)/.exec(location.search || '');
+    var s = null;
+    try { s = window.localStorage; } catch (e) { s = null; }
+    try { if (m && s) s.setItem(ROOMS_KEY, m[1]); } catch (e) { /* the URL still decides */ }
+    if (m) return m[1] === '1';
+    try { return !s || s.getItem(ROOMS_KEY) !== '0'; } catch (e) { return true; }
+  })();
+  /* The section a room opens on: the last of its home sections visited there
+   * (this window), else its first. */
+  var lastPart = {};
+  function partOf(room) { var p = lastPart[room.key], h = homeOf(room); return p && h.indexOf(p) >= 0 ? p : h[0]; }
   function tabOf(sec, key) {
     for (var i = 0; i < sec.tabs.length; i++) if (sec.tabs[i].key === key) return sec.tabs[i];
     return sec.tabs[0];
@@ -308,14 +400,40 @@
   function togglePalette() { if (paletteOpen) closePalette(); else openPalette(); }
 
   // ── State ───────────────────────────────────────────────────────────────
-  var state = { section: 'sitrep', tab: null, deck: null, myDecks: [], dossier: null, me: null, gPending: 0 };
+  var state = { section: 'sitrep', tab: null, deck: null, via: null, myDecks: [], dossier: null, me: null, gPending: 0 };
   var HASH_RE = /^#\/?([a-z]+)(?:\/([A-Za-z0-9_-]+))?/;
+  function rewrite(sec, tab) {
+    var h = '#/' + sec + (tab ? '/' + tab : '');
+    // A page whose history refuses it (a file: page) moves the hash instead:
+    // its hashchange reads the new place again.
+    try { history.replaceState(null, '', h); } catch (e) { location.hash = h; }
+  }
   function readHash() {
     var m = HASH_RE.exec(location.hash || '');
     if (!m) return;
+    state.via = null;
     if (m[1] === 'code' && m[2]) { state.deck = 'code:' + m[2]; return; }   // P6-D: a code opened once (⌥↵)
     if (m[1] === 'deck' && m[2]) { state.deck = m[2]; return; }
-    if (sectionOf(m[1])) { state.section = m[1]; state.tab = m[2] || null; state.deck = null; }
+    var sec = m[1], tab = m[2] || null;
+    if (!sectionOf(sec)) return;
+    // r24 Phase 5: an older route lands where its place lives now, and a home
+    // section's old tab key on the room's tab; the hash says the new place.
+    var to = movedTo(sec, tab);
+    if (to && sectionOf(to[0])) { state.via = { section: sec, tab: tab }; sec = to[0]; tab = to[1]; rewrite(sec, tab); }
+    var room = roomsOn ? roomOf(sec) : null;
+    if (tab && room && room.alias && room.alias[tab] && homeOf(room).indexOf(sec) >= 0 && roomTab(room, sec, tab) !== tab) {
+      tab = room.alias[tab];
+      rewrite(sec, tab);
+    }
+    state.section = sec; state.tab = tab; state.deck = null;
+  }
+  /* What draws the main now: {room, tab} when a room draws itself (its file
+   * registered window.CommandRoom[key]), else null. */
+  function roomDraw() {
+    if (state.deck) return null;
+    var room = roomsOn ? roomOf(state.section) : null;
+    var t = roomTab(room, state.section, state.tab);
+    return t && roomNat(room) ? { room: room, tab: t } : null;
   }
 
   // ── Drawing ─────────────────────────────────────────────────────────────
@@ -330,10 +448,24 @@
     a.appendChild(doc.createTextNode(sec.label));
     return a;
   }
+  /* r24 S1: a room's link opens the part it was last on. */
+  function roomLink(room) {
+    var a = el('a');
+    a.href = '#/' + partOf(room);
+    a.setAttribute('data-room', room.key);
+    var img = el('img', room.sp ? 'sp' : null);
+    img.src = room.icon;
+    img.alt = '';
+    a.appendChild(img);
+    a.appendChild(doc.createTextNode(room.label));
+    return a;
+  }
   function drawRail() {
     var rail = $('cmd-rail');
     rail.innerHTML = '';
-    SECTIONS.forEach(function (s) { rail.appendChild(railLink(s)); });
+    rail.setAttribute('aria-label', roomsOn ? 'Rooms' : 'Sections');
+    if (roomsOn) ROOMS.forEach(function (r) { rail.appendChild(roomLink(r)); });
+    else SECTIONS.forEach(function (s) { rail.appendChild(railLink(s)); });
     rail.appendChild(el('span', 'sep'));
     rail.appendChild(el('span', 'rail-h', 'My decks'));
     state.myDecks.forEach(function (n) {
@@ -347,28 +479,41 @@
     add.id = 'cmd-new-deck';
     add.addEventListener('click', function (e) { e.preventDefault(); newDeck(); });
     rail.appendChild(add);
+    // System is gear, not a room: it sits at the rail's foot (Y1, N1).
+    if (roomsOn) rail.appendChild(el('span', 'grow'));
     rail.appendChild(el('span', 'sep'));
-    rail.appendChild(railLink(SYSTEM));
+    rail.appendChild(roomsOn ? roomLink(SYSTEM_ROOM) : railLink(SYSTEM));
     markRail();
     paintNeeds();
   }
   /* Needs you (DESIGN §3a, one source: StructsNeeds in feedline.js). A violet
-   * rail badge counts the acts waiting in that section (their sum is Needs
-   * you); the ⌘K field carries the whole count, and so does its name. */
+   * rail badge counts the acts waiting in that room (Rust's `room`; their sum
+   * is Needs you: Now 0 · Industry 1 · Military 1 · Guilds & Galaxy 2 ·
+   * System 0 = 4); the ⌘K field carries the whole count, and so does its
+   * name. A room's part carries its own share (I1's `Power 1`). */
+  function badge(a, n, said) {
+    var old = a.querySelector('.badge');
+    if (old) a.removeChild(old);
+    if (n > 0) {
+      a.appendChild(el('span', 'badge', n));
+      a.setAttribute('aria-label', said + ', ' + n + ' waiting');
+    } else a.removeAttribute('aria-label');
+  }
   function paintNeeds() {
     var N = window.StructsNeeds;
     var count = N ? N.count() : 0;
     var by = N ? N.bySection() : {};
-    Array.prototype.forEach.call($('cmd-rail').querySelectorAll('a[data-section]'), function (a) {
-      var old = a.querySelector('.badge');
-      if (old) a.removeChild(old);
-      var n = by[a.getAttribute('data-section')] || 0;
-      var sec = sectionOf(a.getAttribute('data-section'));
-      if (n > 0) {
-        a.appendChild(el('span', 'badge', n));
-        a.setAttribute('aria-label', sec.label + ', ' + n + ' waiting');
-      } else a.removeAttribute('aria-label');
-    });
+    if (roomsOn) {
+      var rooms = N && N.byRoom ? N.byRoom() : {};
+      Array.prototype.forEach.call($('cmd-rail').querySelectorAll('a[data-room]'), function (a) {
+        var r = roomByKey(a.getAttribute('data-room'));
+        badge(a, rooms[r.key] || 0, r.said || r.label);
+      });
+    } else {
+      Array.prototype.forEach.call($('cmd-rail').querySelectorAll('a[data-section]'), function (a) {
+        badge(a, by[a.getAttribute('data-section')] || 0, sectionOf(a.getAttribute('data-section')).label);
+      });
+    }
     var k = $('cmd-k');
     if (!k) return;
     var b = k.querySelector('.badge');
@@ -379,10 +524,13 @@
       k.appendChild(b);
     }
     k.setAttribute('aria-label', 'Search or command. Command palette, ' + (count > 0 ? count + ' need you' : 'nothing needs you'));
+    if (window.StructsScope && window.StructsScope.isOpen()) window.StructsScope.repaint();
   }
   function markRail() {
+    var room = state.deck ? null : roomOf(state.section).key;
     Array.prototype.forEach.call($('cmd-rail').querySelectorAll('a'), function (a) {
-      var on = state.deck ? a.getAttribute('data-deck') === state.deck : a.getAttribute('data-section') === state.section;
+      var on = state.deck ? a.getAttribute('data-deck') === state.deck
+        : roomsOn ? a.getAttribute('data-room') === room : a.getAttribute('data-section') === state.section;
       a.classList.toggle('on', on);
       if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
     });
@@ -393,15 +541,20 @@
     var list = el('div');
     list.setAttribute('role', 'tablist');
     var sec = state.deck ? null : sectionOf(state.section);
-    list.setAttribute('aria-label', sec ? sec.label : state.deck);
+    var rd = roomDraw();
+    list.setAttribute('aria-label', rd ? (rd.room.said || rd.room.label) : sec ? sec.label : state.deck);
     var tabs = sec ? sec.tabs : [{ key: state.deck, label: state.deck }];
     var current = sec ? tabOf(sec, state.tab).key : state.deck;
     // P6-D: a deck's own tabs (decks.js); + Tab and a section's ⋯ follow them.
     var DK = window.StructsDecks;
     if (!sec && DK) { tabs = DK.deckTabs(state.deck); current = DK.currentTab(state.deck) || tabs[0].key; }
-    // P3-O: a native section's own tab words (Orders: All 14 · Combat 4 · … · Activity).
-    var own = natTabs(sec);
-    if (own) {
+    // P3-O: a native's own tab words (Orders: All 14 · Combat 4 · … · Activity);
+    // r24 Phase 5: a room's own tabs (its native may word them: `Readiness 1`).
+    var own = natTabs();
+    if (rd) {
+      tabs = own || rd.room.tabs;
+      current = rd.tab;
+    } else if (own) {
       tabs = own;
       current = own.some(function (t) { return t.key === state.tab; }) ? state.tab : own[0].key;
     }
@@ -417,8 +570,12 @@
       list.appendChild(b);
     });
     bar.appendChild(list);
+    // r24 Phase 5: a room that draws no tab row over this tab (N1: Now).
+    var r = roomsOn && sec ? roomOf(sec.key) : null;
+    bar.classList.toggle('hidden', !!(r && r.bare && homeOf(r).indexOf(sec.key) >= 0 && r.bare.indexOf(current) >= 0));
     bar.appendChild(el('span', 'grow'));
-    if (DK) DK.tabsTail(bar, sec);   // P6-D
+    // A room with its own tabs is no deck: its ⋯ (Copy to My decks) is a section's.
+    if (DK) DK.tabsTail(bar, rd ? null : sec);   // P6-D
     // System holds the one setting this window owns: whether it is the board.
     if (sec && sec.key === 'system') {
       var lab = el('label', 'ckl');
@@ -437,7 +594,7 @@
     }
   }
   function title() {
-    var sec = state.deck ? null : sectionOf(state.section);
+    var sec = state.deck ? null : (roomsOn ? roomOf(state.section) : sectionOf(state.section));
     var words = sec ? sec.label : (window.StructsDecks ? window.StructsDecks.title(state.deck) : state.deck);   // P6-D
     $('cmd-title').textContent = 'Command' + NBSP_DOT + words;
     doc.title = 'Command · ' + words;
@@ -453,8 +610,8 @@
 
   // ── Sitrep, drawn here (sitrep.js) once its sources answer ──────────────
   // Sitrep · Now and Stream are Command's own cards (B2): Needs you, Since you
-  // left, the Stream. Until the app answers mcp_needs_you / mcp_feed_lines
-  // (the app before its Rust half), Sitrep stays the Terminal deck it was.
+  // left, the Stream. If mcp_needs_you / mcp_feed_lines do not answer, it
+  // says `Sitrep not read · Retry` (showDown), never the old Terminal cards.
   var sitrep = { live: null, host: null };
   function sitrepNative() { return !state.deck && state.section === 'sitrep' && sitrep.live === true && !!window.Sitrep; }
   function showSitrep() {
@@ -478,42 +635,81 @@
   // ── P3-O · native sections: a section that draws itself, as Sitrep does ──
   // A section file registers (load order free; command.html loads it first):
   //   window.CommandNative[sectionKey] = {
-  //     ready()                      → Promise<bool>: its sources answer (until
-  //                                    they do, the section stays its deck)
+  //     ready()                      → Promise<bool>: its sources answer (false:
+  //                                    `‹Section› not read · Retry`, natDown)
   //     tabs()                       → [{key, label}] its tab strip (optional)
   //     render(host, tab, {command}) · unmount(host) }
   // Each gets its own host `#cmd-native-‹key›` in the deck's place. orders.js
   // registers 'orders'.
-  var nat = { live: {}, host: {} };
+  //
+  // r24 Phase 5 · a room that draws itself registers the same shape by its
+  // room key, in its own registry (a room key may be a section's: `galaxy`):
+  //   window.CommandRoom[roomKey] = { ready(), tabs()?, render(host, tab, ctx), unmount(host) }
+  // `tab` is one of the room's tabs (ROOMS above); ctx = {command, lead, via}:
+  //   lead  the room's `#cmd-lead` (above the tabs) when the room has one
+  //   via   the older route that landed here ({section, tab}), else null
+  // Its host is its first home section's (`#cmd-native-power`, `-war`, `-guild`).
+  var nat = { live: {}, host: {}, drew: {} };
   function natOf(key) { var R = window.CommandNative; return R && R[key] ? R[key] : null; }
-  function natLive() {
+  function roomNat(room) { var R = window.CommandRoom; return room && R && R[room.key] ? R[room.key] : null; }
+  /* Who draws the main: a room's native, a section's, or nobody (its deck). */
+  function drawer() {
     if (state.deck) return null;
+    var rd = roomDraw();
+    var rn = rd ? roomNat(rd.room) : null;
+    if (rn) return { live: 'room:' + rd.room.key, host: homeOf(rd.room)[0], n: rn, label: rd.room.label, tab: rd.tab, room: rd.room };
     var n = natOf(state.section);
+    if (!n) return null;
+    var sec = sectionOf(state.section);
     // P4-G: a native that owns only some tabs (`owns(tab)`) leaves the rest to their deck.
-    if (n && n.owns && !n.owns(tabOf(sectionOf(state.section), state.tab).key)) return null;
-    return n && nat.live[state.section] === true ? n : null;
+    if (n.owns && !n.owns(tabOf(sec, state.tab).key)) return null;
+    var room = roomsOn ? roomOf(state.section) : null;
+    return { live: state.section, host: state.section, n: n, label: sec.label, tab: state.tab, room: room && homeOf(room).indexOf(state.section) >= 0 ? room : null };
   }
-  /* Asks a section's ready() once; true while that first answer is pending. */
+  function natLive() {
+    var d = drawer();
+    return d && nat.live[d.live] === true ? d : null;
+  }
+  /* Asks a native's ready() once; true while that first answer is pending. */
   function natAsk() {
-    if (state.deck) return false;
-    var key = state.section, n = natOf(key);
-    if (!n) return false;
+    var d = drawer();
+    if (!d) return false;
+    var key = d.live, n = d.n;
     if (nat.live[key] !== undefined) return nat.live[key] === null;
     nat.live[key] = null;
     Promise.resolve().then(function () { return n.ready(); })
       .then(function (ok) { nat.live[key] = !!ok; }, function () { nat.live[key] = false; })
-      .then(function () { if (!state.deck && state.section === key) render(); });
+      .then(function () { var now = drawer(); if (now && now.live === key) render(); });
     return true;
   }
+  // r24 Phase 5: the lead above the tabs (I1, M1, Y1 draw the Orders band
+  // there). Emptied when another room, a deck or a section is drawn.
+  var lead = { el: null, room: null };
+  function leadFor(room) {
+    if (!room || !room.lead || !roomsOn) {
+      if (lead.el) { lead.el.textContent = ''; lead.el.classList.add('hidden'); }
+      lead.room = null;
+      return null;
+    }
+    if (!lead.el) {
+      lead.el = el('div', 'col cmd-lead');
+      lead.el.id = 'cmd-lead';
+      $('cmd-main').insertBefore(lead.el, $('cmd-tabs'));
+    }
+    if (lead.room !== room.key) { lead.el.textContent = ''; lead.room = room.key; }
+    lead.el.classList.remove('hidden');
+    return lead.el;
+  }
   function natShow() {
-    var n = natLive(), key = n ? state.section : null;
+    var d = natLive(), key = d ? d.host : null;
     Object.keys(nat.host).forEach(function (k) {
       if (k === key) return;
       nat.host[k].classList.add('hidden');
-      var o = natOf(k);
+      var o = nat.drew[k];
       if (o && o.unmount) { try { o.unmount(nat.host[k]); } catch (e) { /* gone */ } }
+      delete nat.drew[k];
     });
-    if (!n) return false;
+    if (!d) { leadFor(null); return false; }
     var host = $('cmd-deckhost');
     if (deckFrame) deckFrame.classList.add('hidden');
     if (sitrep.host) sitrep.host.classList.add('hidden');
@@ -522,20 +718,66 @@
       nat.host[key].id = 'cmd-native-' + key;
       host.appendChild(nat.host[key]);
     }
+    // One host, one drawer at a time.
+    var was = nat.drew[key];
+    if (was && was !== d.n && was.unmount) { try { was.unmount(nat.host[key]); } catch (e) { /* gone */ } }
+    nat.drew[key] = d.n;
     nat.host[key].classList.remove('hidden');
-    host.setAttribute('aria-label', sectionOf(key).label);
-    n.render(nat.host[key], state.tab, { command: Command });
+    host.setAttribute('aria-label', d.label);
+    d.n.render(nat.host[key], d.tab, { command: Command, lead: leadFor(d.room), via: state.via });
     return true;
   }
-  function natTabs(sec) {
-    var n = sec && natLive();
-    var t = n && n.tabs ? n.tabs() : null;
+  /* A section that draws itself never turns back into Terminal cards: when
+   * its sources do not answer, it says so (`Orders not read · Retry`) in the
+   * deck's place. A tab the section does not own (`owns(tab)` false) is still
+   * its deck. */
+  var downEl = null;
+  function hideDown() { if (downEl) downEl.classList.add('hidden'); }
+  function showDown(label, retry) {
+    var host = $('cmd-deckhost');
+    if (deckFrame) deckFrame.classList.add('hidden');
+    if (sitrep.host) sitrep.host.classList.add('hidden');
+    if (!downEl) {
+      downEl = el('div', 'cmd-native cmd-down');
+      downEl.id = 'cmd-down';
+      host.appendChild(downEl);
+    }
+    downEl.textContent = '';
+    var p = downEl.appendChild(el('p', 'sm warn'));
+    p.tabIndex = -1;
+    p.appendChild(el('span', null, label + ' not read')).setAttribute('role', 'alert');
+    p.appendChild(doc.createTextNode(' '));
+    var b = p.appendChild(el('button', 'lb', 'Retry'));
+    b.type = 'button';
+    b.setAttribute('aria-label', 'Retry, read ' + label + ' again');
+    b.addEventListener('click', retry);
+    downEl.classList.remove('hidden');
+    host.setAttribute('aria-label', label);
+    return true;
+  }
+  function natDown() {
+    var d = drawer();
+    if (!d || nat.live[d.live] !== false) return false;
+    var key = d.live;
+    leadFor(null);
+    return showDown(d.label, function () { delete nat.live[key]; render(); });
+  }
+  function natTabs() {
+    var d = natLive();
+    var t = d && d.n.tabs ? d.n.tabs() : null;
     return t && t.length ? t : null;
   }
 
   function showDeck() {
+    hideDown();
+    if (!natLive()) leadFor(null);   // the lead is a room's only while its native draws
     if (natAsk()) return;            // P3-O: a native section's first answer
     if (natShow()) return;           // P3-O: the section draws itself
+    if (natDown()) return;           // its sources did not answer: say so
+    if (!state.deck && state.section === 'sitrep' && sitrep.live === false) {
+      showDown(sectionOf('sitrep').label, function () { sitrep.live = null; showDeck(); });
+      return;
+    }
     if (!state.deck && state.section === 'sitrep' && sitrep.live === null && window.Sitrep) {
       // Asked once at boot; the deck waits the moment it takes to answer.
       window.Sitrep.ready().then(function (ok) { sitrep.live = !!ok; showDeck(); });
@@ -582,22 +824,48 @@
 
   function render() {
     readHash();
+    if (!state.deck) lastPart[roomOf(state.section).key] = state.section;
     drawRail();
     drawTabs();
     title();
     showDeck();
     if (window.StructsDecks) { window.StructsDecks.paint(state); drawStatus(); }   // P6-D: deck head, seat, Tickets
+    applyContest();
   }
 
-  // ── Command strip: acting as, chips, the block clock ────────────────────
-  function drawActing(row) {
-    var as = $('cmd-as');
-    as.innerHTML = '';
-    if (!row) { as.appendChild(el('span', 'hint', 'no player')); return; }
-    var who = window.StructsRef.playerName(row) || String(row.player_id);
-    as.appendChild(doc.createTextNode(who + NBSP_DOT));
-    as.appendChild(el('span', 'id', row.player_id));
-    as.setAttribute('aria-label', 'Acting as ' + who + ', ' + row.player_id);
+  // ── Command strip: SCOPE ▾, chips, the block clock ──────────────────────
+  // r24 S2: ACTING AS left the strip. SCOPE ▾ (scope.js) sits in its place:
+  // it filters what the rooms show and never decides who signs (the plan
+  // names its signer: signer_for, the Ticket's Signs as). The Comms band's
+  // `acting_as` stays for Comms identity only.
+  function mountScope() {
+    var host = $('cmd-scope-host'), Sc = window.StructsScope;
+    if (!host || !Sc) return;
+    Sc.mount(host, {
+      rows: function () { return window.StructsNeeds ? window.StructsNeeds.rows() : []; },
+      get me() { return state.me ? { id: String(state.me.player_id), name: window.StructsRef.playerName(state.me) || String(state.me.player_id) } : null; },
+      get replicants() { return state.roster ? Math.max(0, state.roster.length - 1) : null; },
+    });
+    Sc.on(function () { render(); });
+  }
+  /* The menu's guilds: each one an identity of yours owns (mcp_held_guilds),
+   * then the one your primary serves in (its roster row). */
+  function readScopeGuilds() {
+    var Sc = window.StructsScope;
+    if (!Sc) return Promise.resolve(null);
+    return invoke('mcp_held_guilds').catch(function () { return null; }).then(function (d) {
+      var list = [];
+      var me = state.me;
+      if (me && me.guild_id) list.push({ id: String(me.guild_id), name: me.guild_name ? String(me.guild_name) : String(me.guild_id), role: 'member' });
+      ((d && d.guilds) || []).forEach(function (g) {
+        if (!g || !g.guild_id) return;
+        var id = String(g.guild_id);
+        var at = list.filter(function (x) { return x.id === id; })[0];
+        if (at) { at.role = 'owner'; if (g.name) at.name = String(g.name); } else list.push({ id: id, name: g.name ? String(g.name) : id, role: 'owner' });
+      });
+      Sc.setGuilds(list);
+      return list;
+    });
   }
   /* Alert chips, at most three, each opening its object: a live raid on us
    * (red, fill) and Power used 90% or more (amber). Nothing else draws here
@@ -616,7 +884,7 @@
     }).catch(function () {});
   }
   var ROW_GO = { join_request: ['guild', 'requests'], system_degraded: ['system', 'health'], seat_hold: ['orders'], order_blocked: ['orders'],
-    agent_acted: ['orders'], order_acted: ['orders'], signing_failed: ['ledger', 'signing'], cluster_bounty: ['cluster'], power_used: ['power'], mention_direct: null };
+    agent_acted: ['orders'], order_acted: ['orders'], signing_failed: ['system', 'signing'], cluster_bounty: ['cluster'], power_used: ['power'], mention_direct: null };
   function onRouteFired(e) {
     var p = e && e.payload;
     if (!p || !p.alert || !p.row || p.row === 'raid_on_us' || p.row === 'power_used') return;   // those two are the live chips
@@ -685,7 +953,29 @@
   }
 
   // ── Status strip: live counts where a source exists ─────────────────────
-  var status = { orders: null, signing: null, hashing: null };
+  // r24 S3: `Industry 6 running · 1 blocked by power · Military 4 running ·
+  // 1 holding · Signing 3 queued · Work 12.4 MH/s · Cluster in sync · Hold ▾`
+  // (orders.js draws the rooms' counts; System's Orders are counted in
+  // Health, not here). While the machine is Stopped its verdict leads
+  // (status.rs, the one verdict): `System stopped · signer link ›`.
+  var status = { orders: null, signing: null, hashing: null, verdict: null };
+  function verdictSeg(s) {
+    var v = status.verdict;
+    // Only Stopped: a Degraded machine's fallback carries the work, so it stays
+    // in Health and the menu bar (CANON 07:13: N1's strip has no verdict while
+    // relay 2 is down; Y1 note 2's calm rule).
+    if (!v || v.verdict !== 'stopped' || !v.line) return;
+    var a = el('a', 'warn', String(v.line) + ' ');
+    a.href = 'javascript:void(0)';
+    a.setAttribute('data-status', 'verdict');
+    a.appendChild(el('span', 'opn', '›')).setAttribute('aria-hidden', 'true');
+    a.setAttribute('aria-label', String(v.line) + ', open System Health');
+    a.addEventListener('click', function (e) { e.preventDefault(); Command.go('system', 'health'); });
+    s.insertBefore(a, s.firstChild);
+  }
+  function readVerdict() {
+    return invoke('mcp_status').then(function (d) { status.verdict = d || null; drawStatus(); }).catch(function () { return null; });
+  }
   // P4-G: `Cluster in sync` (DESIGN §3 status strip) after Hashing, from cluster.js's model.
   function clusterSeg(s) {
     var m = window.Cluster && window.Cluster.state && window.Cluster.state.model;
@@ -700,11 +990,12 @@
     if (window.StructsDecks && window.StructsDecks.strip(s, state)) return;   // P6-D: a seat's strip (B13:4b)
     // P3-O: once mcp_orders_status answers, Orders (orders.js) draws the Orders
     // and Signing counts, Resume n and the live Hold ▾ (DESIGN §1 rule 7).
-    if (window.Orders && window.Orders.strip(s, status)) { clusterSeg(s); return; }
+    if (window.Orders && window.Orders.strip(s, status)) { clusterSeg(s); verdictSeg(s); return; }
     if (status.orders != null) s.appendChild(el('span', null, 'Orders ' + status.orders + ' running')).setAttribute('data-status', 'orders');
     if (status.signing != null) s.appendChild(el('span', null, 'Signing ' + status.signing + ' queued')).setAttribute('data-status', 'signing');
-    if (status.hashing != null) s.appendChild(el('span', null, 'Hashing ' + status.hashing)).setAttribute('data-status', 'hashing');
+    if (status.hashing != null) s.appendChild(el('span', null, 'Work ' + status.hashing)).setAttribute('data-status', 'hashing');
     clusterSeg(s);
+    verdictSeg(s);
     s.appendChild(el('span', 'grow'));
     // The one stop control (DESIGN §1.7) arrives with Orders (Phase 3).
     var hold = el('button', 'lb na');
@@ -724,14 +1015,17 @@
     return invoke('mcp_roster').then(function (snap) {
       var rows = (snap && snap.rows) || [];
       var me = window.StructsRef.primary(rows);   // a stale primary row (err, old read) never wins
+      var first = !state.me && me;
       state.me = me;
+      state.roster = rows.filter(function (r) { return r && r.player_id; });
       // Feed lines say "your" for every identity on this roster (§1.6, §2e).
       if (window.StructsFeed) window.StructsFeed.setMe(rows.map(function (r) { return r && r.player_id; }).filter(Boolean));
-      drawActing(state.acting ? { player_id: state.acting.id, name: state.acting.name } : me);   // P6-C: the band's Act as … here
+      if (window.StructsScope) window.StructsScope.repaint();
+      if (first) readScopeGuilds();
       var pct = me && Number(me.capacity) > 0 ? Math.round(100 * Number(me.load) / Number(me.capacity)) : null;
       chips.power = pct != null && pct >= 90 ? { key: 'power', cls: 'warn', words: 'Power used ' + pct + '%', kind: 'player', target: me.player_id } : null;
       drawChips();
-    }).catch(function () { if (!state.me) drawActing(null); });
+    }).catch(function () { return null; });
   }
   function readRaids() {
     return invoke('mcp_raids').then(function (d) {
@@ -765,12 +1059,20 @@
   }
 
   // ── The Dossier pane ────────────────────────────────────────────────────
+  /* r24 K3: a keycap in words (Ticket.keycaps: `Cmd` `K`, never ⌘), or the
+   * plain word when ticket.js is not loaded. */
+  function keycap(key, words) {
+    var T2 = window.Ticket;
+    if (T2 && typeof T2.keycaps === 'function') { try { return T2.keycaps(key, { d: doc }); } catch (e) { /* the word */ } }
+    var k = el('kbd', 'kbd v-key', words);
+    return k;
+  }
   function kindWord(kind) { return KINDS[kind] || 'Object'; }
   function drawDossierFallback(host, kind, id, where) {
     var head = el('div', 'pnl-h');
     head.appendChild(el('span', 't', 'Dossier'));
     head.appendChild(el('span', 'grow'));
-    if (where !== 'window') head.appendChild(el('span', 'kbd', 'Esc'));
+    if (where !== 'window') head.appendChild(keycap('esc', 'Esc'));
     host.appendChild(head);
     var h = el('div', 'dos-h');
     var name = el('h2', 'lbl');
@@ -798,8 +1100,14 @@
       togglePalette();
       return;
     }
+    // r24: ⇧⌘H pressed in the deck is the strip's Hold all (orders.js owns it here).
+    if (fromFrame && (e.metaKey || e.ctrlKey) && e.shiftKey && !e.altKey && low === 'h') {
+      if (window.Orders && window.Orders.toggleAll) { var p = window.Orders.toggleAll(); if (p && p.catch) p.catch(function () { return null; }); }
+      return;
+    }
     if (key === 'Escape') {
       if (paletteOpen) { closePalette(); return; }
+      if (window.StructsScope && window.StructsScope.esc()) return;   // r24 S2: an open SCOPE ▾
       // P2-T: an open Ticket takes Esc itself (it closes the Ticket, not the Dossier).
       if (window.Ticket && window.Ticket.current) return;
       // P3-O: an open Hold ▾ menu takes Esc (focus returns to Hold ▾).
@@ -810,18 +1118,32 @@
     }
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     if (!fromFrame && editable(e.target)) return;
-    if (low === 'g') { state.gPending = Date.now(); return; }
+    // G then a letter: a room (G N · G I · G M · G G), or with `?rooms=0` a section.
     if (state.gPending && Date.now() - state.gPending < 1500) {
       state.gPending = 0;
+      if (roomsOn) {
+        var room = ROOMS.filter(function (r) { return r.letter.toLowerCase() === low; })[0];
+        if (room) Command.goRoom(room.key);
+        return;
+      }
       var sec = SECTIONS.filter(function (s) { return s.letter && s.letter.toLowerCase() === low; })[0];
       if (sec) location.hash = '#/' + sec.key;
+      return;
     }
+    if (low === 'g') state.gPending = Date.now();
   }
 
   // ── Public ──────────────────────────────────────────────────────────────
   var Command = window.Command = {
     SECTIONS: SECTIONS,
     SYSTEM: SYSTEM,
+    ROOMS: ROOMS,
+    SYSTEM_ROOM: SYSTEM_ROOM,
+    MOVED: MOVED,
+    roomsOn: roomsOn,
+    roomOf: function (section) { return roomOf(section).key; },
+    /* r24 Phase 5: the room's tab a route opens when the room draws it, else null. */
+    roomTab: function (section, tab) { return roomsOn ? roomTab(roomOf(section), section, tab || null) : null; },
     KINDS: KINDS,
     kindOf: kindOf,
     deckName: function (section, tab) { var s = sectionOf(section); return s ? deckName(s, tabOf(s, tab)) : null; },
@@ -829,7 +1151,22 @@
     route: route,
     state: state,
     redrawStatus: function () { drawStatus(); },   // P6-D
-    go: function (section, tab) { location.hash = '#/' + section + (tab ? '/' + tab : ''); },
+    /* A section (`war`, `system/signing`), or a room's key (`industry`):
+     * a room opens the section it was last on, or its tab (`military`,
+     * `doctrine` → `#/war/doctrine`). */
+    go: function (section, tab) {
+      if (!sectionOf(section) && roomByKey(section)) {
+        if (!tab) { Command.goRoom(section); return; }
+        section = partOf(roomByKey(section));
+      }
+      location.hash = '#/' + section + (tab ? '/' + tab : '');
+    },
+    goRoom: function (key) {
+      var r = roomByKey(key);
+      if (!r) return false;
+      location.hash = '#/' + partOf(r);
+      return true;
+    },
     openPalette: openPalette,
     closePalette: closePalette,
     get dossier() { return state.dossier ? { kind: state.dossier.kind, id: state.dossier.id } : null; },
@@ -889,6 +1226,22 @@
     Command.openDossier(kind, id, { where: 'window' });
   }
 
+  // ── r24 K4 · the contest switch ─────────────────────────────────────────
+  // `[data-ctx="contest"]` parts are in the page only while a contest runs
+  // (mcp_contest at load, then contest-changed); with none the layout closes up.
+  var contest = { on: null };
+  function setContest(p) {
+    contest.on = !!(p && p.running);
+    applyContest();
+  }
+  function applyContest() {
+    if (contest.on == null || !window.PixelKit) return;
+    window.PixelKit.contest(doc.documentElement, contest.on);
+  }
+  function readContest() {
+    return invoke('mcp_contest').then(setContest, function () { return null; });
+  }
+
   // ── Boot ────────────────────────────────────────────────────────────────
   function boot() {
     T = window.__TAURI__ || null;
@@ -905,6 +1258,13 @@
     if (param('view') === 'deck' && window.StructsDecks) window.StructsDecks.deckWindow(param('deck'));   // P6-D: the deck window (B13:1c)
     if (window.StructsDecks) window.StructsDecks.start(Command);   // P6-D
     $('cmd-k').addEventListener('click', function () { togglePalette(); });
+    // r24 K3: the ⌘K field's keycap in words (`Cmd K`; `Ctrl K` off a Mac).
+    var kcap = $('cmd-k').querySelector('.v-keys, .kbd');
+    if (kcap && window.Ticket && window.Ticket.keycaps) kcap.parentNode.replaceChild(window.Ticket.keycaps('⌘K', { d: doc }), kcap);
+    // r24 K8: high contrast from the system (prefers-contrast / forced-colors).
+    if (window.PixelKit) window.PixelKit.contrast(doc.documentElement);
+    // r24 S2: SCOPE ▾ in ACTING AS's old place.
+    mountScope();
     // Needs you and the feed: this window owns the one copy; ⌘K reads it.
     if (window.StructsNeeds) window.StructsNeeds.on(paintNeeds);
     if (window.Sitrep) window.Sitrep.ready();
@@ -920,12 +1280,16 @@
     // or ?dossier=raid:2-4410.
     var dl = param('dossier');
     if (dl) { var at = dl.indexOf(':'); Command.openDossier(at > 0 ? dl.slice(0, at) : null, at > 0 ? dl.slice(at + 1) : dl); }
-    readRoster(); readRaids(); readStatus(); readDecks();
+    readRoster(); readRaids(); readStatus(); readDecks(); readVerdict(); readContest();
     // P6-S: the routing table's Alert column and its fired rows (B14:3).
     readRoutes();
     if (window.StructsEvents) {
       window.StructsEvents.listen('notify-route', onRouteFired);
       window.StructsEvents.listen('notify-routes', function () { readRoutes(); });
+      // r24 S3: the one verdict (status.rs StatusChanged).
+      window.StructsEvents.listen('status-changed', function (e) { var p = e && e.payload; if (p && p.verdict) { status.verdict = p; drawStatus(); } else readVerdict(); });
+      // r24 K4: contest parts only while a contest runs (contest.rs ContestChanged).
+      window.StructsEvents.listen('contest-changed', function (e) { setContest(e && e.payload); });
     }
     if (window.Cluster) window.Cluster.read().then(drawStatus, function () { return null; });   // P4-G
     setInterval(readRoster, 30000);
@@ -942,7 +1306,6 @@
             var primary = String(who.id) === String(state.me.player_id);
             state.acting = primary ? null : who;
             P.actingAs = primary ? null : who;
-            drawActing(primary ? state.me : { player_id: who.id, name: who.name });
             P.acting.announce('command', who);
           } });
       });

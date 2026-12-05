@@ -185,7 +185,7 @@ for (const file of FEDERATED) {
 // stops it. A CLEAR (`= ''`) is allowed: it writes no markup.
 {
   console.log('\n— windows that never build markup');
-  for (const file of ['frontend/chat.js', 'frontend/chat-refs.js', 'frontend/chat-complete.js', 'frontend/chat-reactions.js', 'frontend/chat-commands.js', 'frontend/chat-work.js', 'frontend/chat-channels.js', 'frontend/chat-search.js', 'frontend/chat-people.js', 'frontend/chat-connection.js', 'frontend/chat-pins.js', 'frontend/chat-presence.js', 'frontend/chat-message.js', 'frontend/chat-scroll.js', 'frontend/chat-room.js', 'frontend/chat-tabs.js', 'frontend/chat-rent.js', 'frontend/transfer.js']) {
+  for (const file of ['frontend/chat.js', 'frontend/chat-refs.js', 'frontend/chat-complete.js', 'frontend/chat-reactions.js', 'frontend/chat-commands.js', 'frontend/chat-work.js', 'frontend/chat-channels.js', 'frontend/chat-search.js', 'frontend/chat-people.js', 'frontend/chat-connection.js', 'frontend/chat-pins.js', 'frontend/chat-presence.js', 'frontend/chat-message.js', 'frontend/chat-scroll.js', 'frontend/chat-room.js', 'frontend/chat-tabs.js', 'frontend/chat-rent.js']) {
     const code = readFileSync(root + '/' + file, 'utf8')
       .replace(/\/\*[\s\S]*?\*\//g, '')
       .split('\n').map((l) => l.replace(/\/\/.*$/, '')).join('\n');
@@ -270,11 +270,6 @@ const chat = ['chat.js', 'chat-refs.js', 'chat-complete.js', 'chat-reactions.js'
   check('the recipient search resolves by id too, taking no caller-supplied address',
     !/addr|address|to\s*:/i.test(bySearch.slice(0, bySearch.indexOf(')')))
     && /resolve_payable\(/.test(bySearch.slice(0, 900)));
-  // The window sends the id it was given, never an address it holds.
-  const pay = readFileSync(root + '/frontend/transfer.js', 'utf8');
-  const askLine = pay.slice(pay.indexOf("invoke('matrix_resolve_payable'")).slice(0, 90).replace(/\s+/g, ' ');
-  check('the Pay window asks by player id alone',
-    /invoke\('matrix_resolve_payable', \{ playerId: r\.player_id \}\)/.test(askLine), askLine);
 
   // 3. The window side sends the id and nothing else.
   const call = chat.slice(chat.indexOf("invoke('matrix_open_transfer'"), )
@@ -290,7 +285,7 @@ const chat = ['chat.js', 'chat-refs.js', 'chat-complete.js', 'chat-reactions.js'
   const client = readFileSync(root + '/src-tauri/src/matrix/client.rs', 'utf8');
   const sites = (client.match(/identity::sanitize_body\(/g) || []).length;
   check('message bodies, edits and reply fallbacks are sanitised at ingestion (3+ sites)', sites >= 3, String(sites));
-  const windows = ['chat.js', 'chat-refs.js', 'chat-complete.js', 'chat-reactions.js', 'chat-commands.js', 'chat-work.js', 'chat-channels.js', 'chat-search.js', 'chat-people.js', 'chat-connection.js', 'chat-pins.js', 'chat-presence.js', 'chat-message.js', 'chat-scroll.js', 'chat-room.js', 'chat-tabs.js', 'chat-rent.js', 'chatrow.js', 'raidview.js', 'raidview-comms.js', 'raidview-log.js', 'raidview-sheet.js', 'raidview-hud.js', 'raidview-pip.js', 'transfer.js']
+  const windows = ['chat.js', 'chat-refs.js', 'chat-complete.js', 'chat-reactions.js', 'chat-commands.js', 'chat-work.js', 'chat-channels.js', 'chat-search.js', 'chat-people.js', 'chat-connection.js', 'chat-pins.js', 'chat-presence.js', 'chat-message.js', 'chat-scroll.js', 'chat-room.js', 'chat-tabs.js', 'chat-rent.js', 'chatrow.js', 'raidview.js', 'raidview-comms.js', 'raidview-log.js', 'raidview-sheet.js', 'raidview-hud.js', 'raidview-pip.js']
     .map((f) => readFileSync(root + '/frontend/' + f, 'utf8')).join('\n');
   check('no window reads formatted_body', !/formatted_body/.test(windows));
   const ident = readFileSync(root + '/src-tauri/src/matrix/identity.rs', 'utf8');
@@ -304,38 +299,15 @@ const chat = ['chat.js', 'chat-refs.js', 'chat-complete.js', 'chat-reactions.js'
   //    nobody. An earlier version wired this on the board at module load —
   //    before `Board.T` existed — so it silently never registered and Pay
   //    appeared to do nothing at all.
-  const tx = readFileSync(root + '/frontend/transfer.js', 'utf8');
-  check('the Pay window claims whatever was parked for it',
-    /invoke\('matrix_take_pending_transfer'\)/.test(tx));
-  check('…and also answers a re-address while already open',
-    /listen\('transfer-intent'/.test(tx));
-  // The recipient is chain-resolved before it ever reaches this window; the
-  // window must not offer a way to type one.
-  check('the Pay window never lets a destination be typed',
-    !/id="tx-to"/.test(readFileSync(root + '/frontend/transfer.html', 'utf8')));
-  check('…it spends only what the SERVER previewed',
-    /to: S\.preview\.to/.test(tx) && /amount: S\.preview\.amount/.test(tx));
-
-  // 5. "all" means the EXACT balance, never the printed one.
-  //
-  // The ladder rounds to two decimals, so a balance of 9,400,000,999 ualpha
-  // prints as "9.4Kg"; reading that off the screen and typing it back asks for
-  // 9,400,000,000 and strands the rest. The control therefore carries a
-  // base-unit override that bypasses the text parse — and typing has to clear
-  // it, or editing the box would silently still send everything.
-  // Spelled against the ASSET rather than a hardcoded `S.alpha`, since the
-  // window sends guild tokens too. `transfer.test.mjs` asserts the behaviour
-  // itself — that "all" spends the un-printable remainder as well — which is
-  // the check that actually matters; this one just keeps the override present.
-  check('the Pay window can send the whole balance exactly',
-    /S\.exact = asset\(\)\.amount/.test(tx));
-  check('…preferring that over anything parsed from the box',
-    /S\.exact != null[\s\S]{0,80}baseUnits/.test(tx));
-  check('…and typing takes the number back',
-    /addEventListener\('input'[\s\S]{0,300}S\.exact = null/.test(tx));
-  check('…as does a new recipient, and a completed send',
-    (tx.match(/S\.exact = null/g) || []).length >= 3,
-    String((tx.match(/S\.exact = null/g) || []).length));
+  const snd = readFileSync(root + '/frontend/send.js', 'utf8');
+  check('Ledger · Send claims whatever was parked for it',
+    /read\('matrix_take_pending_transfer'\)/.test(snd));
+  check('…and is told to claim it while already open',
+    /window\.Send\.takePending\(\)/.test(readFileSync(root + '/src-tauri/src/matrix/mod.rs', 'utf8')) && /takePending: takePending/.test(snd));
+  // The recipient crosses as a chain-resolved player id; an address the
+  // hand-off carries is never what Send fills in.
+  const claim = snd.slice(snd.indexOf('function pending()'), snd.indexOf('function takePending()'));
+  check('the parked hand-off fills To by player id alone', /player: str\(x\.playerId\)/.test(claim) && !/x\.to\b/.test(claim), claim);
 
   // 5. And it does not invoke the executing command at all. Comments are
   //    stripped first: this file NAMES that command in prose explaining why it

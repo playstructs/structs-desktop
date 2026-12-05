@@ -11,7 +11,7 @@
 // file gives the page a bridge of the same shape that asks the PARENT to
 // invoke and to listen on its behalf, by message. The parent (board-
 // terminal.js) answers only same-origin frames and only its own cards.
-// Loaded FIRST on chat.html and transfer.html, before events.js.
+// Loaded FIRST on chat.html, raidview.html and board.html, before events.js.
 (function () {
   if (window.__TAURI__) return;
   var p = window.parent;

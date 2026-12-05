@@ -61,12 +61,19 @@
   var VERBS = {
     raid: { label: 'Raid', group: 'act', writes: 'sign', inverse: { label: 'Call off', dz: true } },
     standing: { label: 'Standing', group: 'act', writes: 'local', inverse: { label: 'Undo' } },
+    // r24 6B (D1): a guild that is not yours. Target ▸ = Patrol on that guild first,
+    // or Military's Targets on it; Trade ▸ its Market; Talk ▸ its room (diplomacy.js).
+    target: { label: 'Target', group: 'act', writes: 'local', mark: '▸', inverse: { label: 'Undo' } },
+    trade: { label: 'Trade', group: 'act', writes: null, mark: '▸' },
+    talk: { label: 'Talk', group: 'talk', writes: null, mark: '▸' },
     send: { label: 'Send', group: 'act', writes: 'sign', inverse: null },
     rent: { label: 'Rent', group: 'act', writes: 'sign', inverse: null },
     infuse: { label: 'Infuse', group: 'act', writes: 'sign', inverse: null },
     sell: { label: 'Sell', group: 'act', writes: 'sign', inverse: { label: 'Undo (Withdraw)' } },
     set_behaviour: { label: 'Set behaviour', group: 'act', writes: 'local', inverse: { label: 'Undo' } },
     act_as: { label: 'Act as', group: 'act', writes: 'local', inverse: null },
+    // An agent's question (Needs you `agent:` rows): in no kind's bar; ticket.js opens it.
+    answer: { label: 'Answer', group: 'act', writes: 'local', inverse: null },
     approve: { label: 'Approve', group: 'act', writes: 'sign', inverse: { label: 'Remove from guild', dz: true } },
     join: { label: 'Join', group: 'act', writes: 'sign', inverse: null },
     decline: { label: 'Decline', group: 'act', writes: 'sign', inverse: null, more: true },
@@ -130,8 +137,11 @@
     ],
     replicant: [['set_behaviour', ALL], ['act_as', ALL], ['send', ALL], ['map', ALL], ['room', ALL]],
     guild: [
-      ['approve', ['officer']], ['join', ['spectator']], ['send', ALL], ['map', ALL], ['room', ALL],
-      ['ping', ALL], ['remove_from_guild', ['officer']],
+      ['approve', ['officer', 'owner']],
+      // r24 6B (D1:3): a guild that is not yours leads with Target · Trade · Talk · Standing.
+      ['target', ['spectator']], ['trade', ['spectator']], ['talk', ['spectator']], ['standing', ['spectator']],
+      ['join', ['spectator']], ['send', ALL], ['map', ALL], ['room', ALL],
+      ['ping', ALL], ['remove_from_guild', ['officer', 'owner']],
     ],
     planet: [
       ['guard', ['you']], ['raid', ['other']], ['map', ALL], ['room', ALL], ['ping', ALL], ['simulate', ['other']],
@@ -161,7 +171,7 @@
   var ROLES = {
     player: ['other', 'guildmate', 'you', 'proxy', 'request'],
     replicant: ['you'],
-    guild: ['spectator', 'member', 'officer'],
+    guild: ['spectator', 'member', 'officer', 'owner'],
     planet: ['other', 'guildmate', 'member', 'you'],
     fleet: ['other', 'guildmate', 'member', 'you'],
     struct: ['other', 'guildmate', 'member', 'you'],
@@ -197,7 +207,9 @@
     infuse: 1, rent: 1, sell: 1, withdraw: 1, feed: 1, approve: 1, send: 1,
     // P5-W: Raid opens the Raid Ticket and ▲ Call off signs (war.js openers on
     // Ticket.chain; act `raid_call_off`). A surface still needs war.js loaded.
-    raid: 1, call_off: 1 };
+    raid: 1, call_off: 1,
+    // r24 6B: a guild's Target ▸ (diplomacy.js; a local write with Undo).
+    target: 1 };
 
   function str(v) { return v == null ? '' : String(v); }
   function list(x) { return x == null ? [] : (Array.isArray(x) ? x.map(str) : [str(x)]); }
@@ -222,6 +234,7 @@
         return 'other';
       case 'replicant': return 'you';
       case 'guild':
+        if (f.owned) return 'owner';   // r24 C6: any identity you hold owns it (signer_for)
         if (f.officer) return 'officer';
         if (f.member || (f.myGuild && str(f.myGuild) === str(f.id))) return 'member';
         return 'spectator';
@@ -320,6 +333,9 @@
       var v = VERBS[key];
       var reason = dimReason(v, kind, st);
       var e = entry(v, { reason: reason, na: !!reason || (ro && !!v.writes && !LIVE[key]) });
+      // r24 6B: a guild's Standing is a menu of standings (D1:3 `Standing ▾`).
+      // It is live on a guild only (a player's Standing keeps its own path).
+      if (kind === 'guild' && key === 'standing') { e.mark = '▾'; e.na = !!reason; }
       // The raid defender's talk verbs wait under ⋯ (§5d raid bars).
       if (kind === 'raid' && role === 'defender' && (key === 'ping' || key === 'room')) e.more = true;
       out.push(e);

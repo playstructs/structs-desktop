@@ -884,6 +884,39 @@
     #rv-map [role=gridcell]:focus-visible { outline: var(--spacing-xs) solid var(--text-body);
       outline-offset: calc(var(--spacing-xs) * -2); box-shadow: inset 0 0 0 calc(var(--spacing-xs) * 2) var(--border-neutral-dark); }
     /* ── /P5-M ── */
+    /* ── r24 6C (S2): Pause, play-once art, the crowd ──
+       K5's play-once part (GifOnce, gifonce.js; rules as pixelkit.css has
+       them): a GIF plays one loop, then rests on its first frame; reduced
+       motion never plays it; Pause holds every moving part of the stage. */
+    .v-gif { position: relative; display: inline-block; flex: 0 0 auto; line-height: 0; vertical-align: middle; }
+    .v-gif > img, .v-gif > canvas { image-rendering: pixelated; max-width: 100%; max-height: 100%; }
+    .v-gif .v-gif-rest { display: none; }
+    .v-gif.rest .v-gif-run, .v-live.paused .v-gif-run { display: none; }
+    .v-gif.rest .v-gif-rest, .v-live.paused .v-gif-rest { display: inline-block; }
+    @media (prefers-reduced-motion: reduce) { .v-gif .v-gif-run { display: none; } .v-gif .v-gif-rest { display: inline-block; } }
+    .v-live.paused * { animation-play-state: paused !important; }
+    .rv-marker.v-gif { position: absolute; }
+    .rv-pending .v-gif { max-width: 100%; max-height: 100%; }
+    .rv-target-selected.v-gif > * { width: 100%; height: 100%; }
+    /* The bar over the scene: `32 in the room` · Pause (S2:2). */
+    .rv-scene-bar { flex: 0 0 auto; display: flex; align-items: center; justify-content: flex-end; gap: var(--spacing-md);
+      padding: var(--spacing-xs) var(--spacing-md); }
+    html[data-only] .rv-scene-bar { display: none; }
+    .rv-pause[aria-pressed="true"] { box-shadow: inset 0 0 0 calc(var(--spacing-xs) / 2) var(--accent-primary); }
+    #rv-race .rv-clock { margin: 0; text-align: left; }
+    /* The crowd (S2:3): reactions per block, the beats, the latest beat's keys. */
+    #rv-crowd { flex: 0 0 auto; padding: var(--spacing-sm) var(--spacing-md); text-align: left;
+      box-shadow: inset 0 calc(var(--spacing-xs) / -4) 0 var(--border-subtle); }
+    #rv-crowd p { margin: 0 0 var(--spacing-xs); }
+    .rv-crowd-bars { display: flex; align-items: flex-end; gap: var(--spacing-xs); height: var(--spacing-xxxl); }
+    .rv-crowd-bar { flex: 1 1 0; min-height: calc(var(--spacing-xs) / 4); height: calc(var(--rv-bar) * 100%); background: var(--accent-primary); }
+    .rv-crowd-ends { display: flex; justify-content: space-between; color: var(--text-hint); }
+    .rv-beats { list-style: none; margin: 0 0 var(--spacing-sm); padding: 0; }
+    .rv-beat .b { color: var(--text-hint); }
+    .rv-beat .n { float: right; }
+    .rv-chips { list-style: none; margin: 0 0 var(--spacing-sm); padding: 0; display: flex; flex-wrap: wrap; gap: var(--spacing-sm); }
+    .rv-chip { padding: 0 var(--spacing-sm); box-shadow: inset 0 0 0 calc(var(--spacing-xs) / 2) var(--border); }
+    .rv-chip .n { color: var(--text-hint); }
 </style>
 </head>
 <body>
@@ -1141,6 +1174,9 @@
   <script src="simulator-chain.js"></script>
   <script src="simraid.js"></script>
   <script src="raidview-map.js"></script>
+  <!-- r24 6C: play-once art and the planet room's crowd -->
+  <script src="gifonce.js"></script>
+  <script src="raidview-crowd.js"></script>
   <script src="raidview.js"></script>
 </body>
 </html>

@@ -19,13 +19,14 @@
 //! own substation → provider), Back online (pause the least-needed structs,
 //! Command Ship last, plus an infuse).
 //!
-//! "Keep me powered" is a small loop of its own, NOT auto_infuse: auto_infuse
-//! stakes everything above a reserve, this one infuses only enough to hold a
-//! few builds of room.
+//! "Keep me powered" is no longer a loop of its own (r24 B1): it is the
+//! Infuse Order's room rule (`auto_infuse`, `target_builds`). [`config`] and
+//! [`set_keep`] remain as a view of that rule for the card's switch and the
+//! web board.
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::sync::{LazyLock, Mutex, RwLock};
+use std::sync::{LazyLock, Mutex};
 
 use crate::hasher::types::now_millis;
 use crate::mcp::cosmos_client::CosmosClient;
@@ -39,15 +40,16 @@ const FALLBACK_BUILD_MW: f64 = 500_000.0;
 pub const BLOCK_SECS: f64 = 5.3;
 const SLOW_TTL_MS: f64 = 60_000.0;
 
-// ── Keep me powered ─────────────────────────────────────────────────────────
+// ── Keep me powered = Infuse's room rule (r24 B1) ───────────────────────────
 
-const FILENAME: &str = "energy_card.json";
-
+/// Infuse's room rule, seen the way the card's Keep-me-powered switch saw it:
+/// the switch is Infuse's, the reserve is Infuse's, the target is the room
+/// rule's (0 = Infuse puts in everything above the reserve).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct KeepPoweredConfig {
     pub enabled: bool,
-    /// Hold at least this many builds of room.
+    /// Hold at least this many builds of room (0 = no target).
     pub target_builds: u32,
     /// Never infuse the wallet below this many grams.
     pub reserve_grams: f64,
@@ -56,24 +58,30 @@ pub struct KeepPoweredConfig {
 
 impl Default for KeepPoweredConfig {
     fn default() -> Self {
-        Self { enabled: false, target_builds: 3, reserve_grams: 5.0, interval_secs: 300 }
+        keep_view(&crate::mcp::auto_infuse::AutoInfuseConfig::default())
     }
 }
 
-static CONFIG: LazyLock<RwLock<KeepPoweredConfig>> =
-    LazyLock::new(|| RwLock::new(crate::mcp::config_store::load_config(FILENAME)));
-static LAST_TICK: LazyLock<Mutex<f64>> = LazyLock::new(|| Mutex::new(0.0));
+/// The view of an Infuse config. Pure.
+pub fn keep_view(c: &crate::mcp::auto_infuse::AutoInfuseConfig) -> KeepPoweredConfig {
+    KeepPoweredConfig { enabled: c.enabled, target_builds: c.target_builds, reserve_grams: c.keep_grams as f64, interval_secs: c.interval_secs }
+}
 
+/// Infuse's room rule as the card sees it.
 pub fn config() -> KeepPoweredConfig {
-    CONFIG.read().map(|c| c.clone()).unwrap_or_default()
+    keep_view(&crate::mcp::auto_infuse::get())
 }
 
+/// Write the card's view back into Infuse (its switch, target, reserve and
+/// interval); returns the view as stored.
 pub fn set_keep(cfg: KeepPoweredConfig) -> KeepPoweredConfig {
-    if let Ok(mut c) = CONFIG.write() {
-        *c = cfg.clone();
-    }
-    crate::mcp::config_store::save_config(FILENAME, &cfg);
-    cfg
+    let mut c = crate::mcp::auto_infuse::get();
+    c.enabled = cfg.enabled;
+    c.target_builds = cfg.target_builds;
+    c.keep_grams = cfg.reserve_grams.max(0.0).ceil() as u64;
+    c.interval_secs = cfg.interval_secs.max(60);
+    crate::mcp::auto_infuse::set(c);
+    config()
 }
 
 // ── Pure pieces (tested) ────────────────────────────────────────────────────
@@ -169,6 +177,9 @@ struct Slow {
     /// what we route into that substation = what is on offer).
     provider: Option<(String, String, f64)>,
     offers: Vec<Value>,
+    /// A9: the primary's stake in the guild's reactor (ualpha); `None` when
+    /// it could not be read (an absent infusion is a real 0).
+    infused_ualpha: Option<f64>,
 }
 static SLOW: LazyLock<Mutex<Slow>> = LazyLock::new(|| Mutex::new(Slow::default()));
 
@@ -394,7 +405,15 @@ async fn slow(client: &CosmosClient, pid: &str, guild_id: &str, my_sub_id: &str,
                 .collect()
         })
         .unwrap_or_default();
-    let s = Slow { at: now, guild, rented_mw, rentals, selling, income_per_block, destinations, my_sub, provider, offers };
+    let infused_ualpha = match (guild.as_ref().map(|g| g.reactor_id.clone()).filter(|r| !r.is_empty()), crate::game_state::GAME_STATE.read().ok().and_then(|g| g.wallet_address.clone()).filter(|a| !a.is_empty())) {
+        (Some(rid), Some(address)) => match client.lcd_get(&format!("/structs/infusion/{rid}/{address}")).await {
+            Ok(v) => Some(num(v.pointer("/Infusion/fuel"))),
+            Err(e) if crate::mcp::cosmos_client::is_absent_object(&e) => Some(0.0),
+            Err(_) => None,
+        },
+        _ => None,
+    };
+    let s = Slow { at: now, guild, rented_mw, rentals, selling, income_per_block, destinations, my_sub, provider, offers, infused_ualpha };
     if let Ok(mut c) = SLOW.lock() {
         *c = s.clone();
     }
@@ -499,9 +518,21 @@ pub async fn terminal_energy(fresh: Option<bool>) -> Result<Value, String> {
         "build_mw": build, "unit": unit, "unit_mw": unit_mw, "replicants": replicants,
         "room": room, "spare_mw": spare,
         "wallet_g": wallet_g, "address": address, "player_id": pid,
-        "reactor": s.guild.as_ref().map(|g| json!({
-            "id": g.reactor_id, "commission": g.reactor_commission, "ready": !g.reactor_validator.is_empty(),
-        })),
+        "reactor": s.guild.as_ref().map(|g| {
+            let mut r = json!({
+                "id": g.reactor_id, "commission": g.reactor_commission, "ready": !g.reactor_validator.is_empty(),
+            });
+            // A9: what the guild's reactor holds staked (Shared's α), only
+            // when the reactor was read (an unread one leaves its fuel at 0).
+            if !g.reactor_validator.is_empty() || g.reactor_fuel > 0.0 {
+                r["fuel_ualpha"] = json!(g.reactor_fuel);
+            }
+            // A9: the primary's own stake in it (Own's α), when read.
+            if let Some(u) = s.infused_ualpha {
+                r["infused_ualpha"] = json!(u);
+            }
+            r
+        }),
         "substation": { "id": substation_id, "connections": my_connections as u64 },
         "destinations": s.destinations,
         "rented_total_mw": s.rented_mw,
@@ -516,6 +547,9 @@ pub async fn terminal_energy(fresh: Option<bool>) -> Result<Value, String> {
         "block_secs": BLOCK_SECS,
         "online_plan": { "infuse_g": infuse_g, "pause": pause },
         "keep": cfg,
+        // The Infuse Order's whole config (its room rule included): what the
+        // Power appliance's AUTO row writes back through `mcp_config_set`.
+        "infuse": crate::mcp::auto_infuse::get(),
     }))
 }
 
@@ -821,88 +855,22 @@ pub async fn mcp_energy_sell_impl(app: tauri::AppHandle, power_mw: f64, rate: u6
         "energy:sell:provider",
     )
     .await?;
-    crate::mcp::board_feed::push(
-        &app,
-        crate::mcp::board_feed::Severity::Notice,
-        "energy",
-        format!("selling {:.1} kW on {substation} at {rate} ualpha per mW·block", power_mw / MW_PER_KW),
+    crate::mcp::feed::report(
+        crate::mcp::feed::FeedLine::acting(format!("selling {:.1} kW on {substation} at {rate} ualpha per mW·block", power_mw / MW_PER_KW))
+            .about(crate::mcp::feed::Ref::new("substation", &substation, None))
+            .sev(crate::mcp::feed::Severity::Notice),
     );
     invalidate();
     Ok(json!({ "ok": true, "allocation_id": allocation, "substation_id": substation }))
 }
 
-/// The card's switch.
+/// The card's switch: Infuse's (Keep me powered is its room rule).
 #[tauri::command(async)]
 pub fn mcp_energy_keep(window: tauri::WebviewWindow, enabled: bool) -> Result<Value, String> {
     crate::mcp::tools::board_pages::require_trusted(&window)?;
     let mut cfg = config();
     cfg.enabled = enabled;
     Ok(json!(set_keep(cfg)))
-}
-
-// ── The loop ────────────────────────────────────────────────────────────────
-
-/// Hold `target_builds` of room: when the player is below it, infuse just
-/// enough (above the wallet reserve) to get back to it. Never pauses structs,
-/// never rents, never touches allocations.
-pub async fn tick(app: &tauri::AppHandle) {
-    let cfg = config();
-    if !cfg.enabled {
-        return;
-    }
-    let now = now_millis();
-    {
-        let mut last = LAST_TICK.lock().unwrap_or_else(|p| p.into_inner());
-        if now - *last < cfg.interval_secs as f64 * 1000.0 {
-            return;
-        }
-        *last = now;
-    }
-    let Ok(v) = terminal_energy(Some(false)).await else { return };
-    let headroom = num(v.get("headroom_mw"));
-    let build = num(v.get("build_mw")).max(1.0);
-    let want = cfg.target_builds as f64 * build;
-    if headroom >= want {
-        return;
-    }
-    let commission = v.pointer("/reactor/commission").and_then(|c| c.as_f64()).unwrap_or(0.04);
-    let spendable = (num(v.get("wallet_g")) - cfg.reserve_grams).max(0.0);
-    let grams = grams_for(want - headroom, commission).min(spendable);
-    if grams < 0.01 {
-        return;
-    }
-    let (Some(address), Some(pid)) = (
-        v.get("address").and_then(|a| a.as_str()).filter(|a| !a.is_empty()),
-        v.get("player_id").and_then(|p| p.as_str()).filter(|p| !p.is_empty()),
-    ) else {
-        return;
-    };
-    // The guild's reactor while it still raises power; otherwise the best
-    // reactor that does (v0.22 portfolio bonus — more stake in a concentrated
-    // reactor can lower power, which is the opposite of keeping you powered).
-    let client = CosmosClient::new();
-    let prefer = v.pointer("/reactor/id").and_then(|r| r.as_str());
-    let reactor = match crate::mcp::tools::infusions::plan_infuse_target(&client, pid, grams * UALPHA_PER_GRAM, prefer).await {
-        Ok(Some((id, _, _))) => id,
-        Ok(None) => {
-            let msg = format!("keep me powered: no reactor would raise power with {grams:.2} g — kept it liquid");
-            crate::mcp::board_feed::push(app, crate::mcp::board_feed::Severity::Notice, "energy", msg);
-            return;
-        }
-        Err(_) => return,
-    };
-    let res = crate::mcp::tools::infusions::mcp_infusion_infuse_impl(
-        app.clone(),
-        address.to_string(),
-        reactor.clone(),
-        grams * UALPHA_PER_GRAM,
-    )
-    .await;
-    let msg = match res {
-        Ok(_) => format!("kept you powered: infused {grams:.2} g into reactor {reactor}"),
-        Err(e) => format!("keep me powered: infuse {grams:.2} g failed — {e}"),
-    };
-    crate::mcp::board_feed::push(app, crate::mcp::board_feed::Severity::Notice, "energy", msg);
 }
 
 #[cfg(test)]

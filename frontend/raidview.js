@@ -582,6 +582,8 @@
   }
 
   function beaconMarker(ambit) {
+    // r24 6C (K5): the beacon plays once and rests on the game's own still.
+    if (window.GifOnce) return gifLayer('img/tiles/beacon/' + ambit + '.gif', 'img/tiles/beacon/og-' + ambit + '.png', 'rv-marker');
     return markerImg('rv-marker', [
       'img/tiles/beacon/' + ambit + '.gif',
       'img/tiles/beacon/og-' + ambit + '.png',
@@ -1674,6 +1676,11 @@
     // that will not serve the query is no worse off than it is today.
     burstPlayed += 1;
     img.src = url || (burstPlayed > 1 ? burstPath(variant) + '?' + burstPlayed : burstPath(variant));
+    // r24 6C (K5): under reduced motion the selection shows its first frame.
+    if (reducedMotion() && window.GifOnce) {
+      img = window.GifOnce.mount(document, { src: img.src, alt: '' });
+      img.classList.add('rv-target-selected');
+    }
     mount.appendChild(img);
     burstPlays[variant] = { el: img, url: url, timer: setTimeout(function () {
       if (img.parentNode) img.remove();
@@ -1919,7 +1926,7 @@
     if (old) old.remove();
     if (!state.pendingBuilds[key] || occupied(mount)) return;
     var box = el('div', 'rv-pending');
-    box.appendChild(layer('img/structs/deployment-indicator/deployment-indicator.gif', ''));
+    box.appendChild(gifLayer('img/structs/deployment-indicator/deployment-indicator.gif', null, ''));
     mount.appendChild(box);
   }
 
@@ -2438,7 +2445,7 @@
     // A struct still being built shows the deployment indicator, not a hull —
     // MapStructLayerComponent.renderStruct's !isBuilt() branch.
     if (s.built === false) {
-      node.appendChild(layer('img/structs/deployment-indicator/deployment-indicator.gif', ''));
+      node.appendChild(gifLayer('img/structs/deployment-indicator/deployment-indicator.gif', null, ''));
       return;
     }
     if (!art) return;                                   // unknown type: no art, no crash
@@ -2586,7 +2593,7 @@
       return;
     }
     queue.push(ev);
-    if (!playing) playNext();
+    if (!playing && !scene.paused) playNext();
   }
 
   function playNext() {
@@ -2610,6 +2617,8 @@
       }
       return;
     }
+    // r24 6C: Pause holds the next beat; Resume plays it (resume() calls back here).
+    if (scene.paused) { playing = false; return; }
     var wasIdle = !playing;
     playing = true;
     // First event of a sequence: clear the persistent icons so a reaction
@@ -2794,7 +2803,8 @@
       done();
     };
 
-    if (!mount || !window.lottie || !names.length) { finish(); return; }
+    // r24 6C: with reduced motion the scene cuts straight to the frame after.
+    if (!mount || !window.lottie || !names.length || reducedMotion()) { finish(); return; }
     // The game hides the HUD tile while any animation plays over it
     // (MapStructHUDLayerComponent on ANIMATION): a health bar over an
     // explosion is noise, and the bar is redrawn on the way back.
@@ -2884,6 +2894,8 @@
   var idleAnims = {};
   function startIdle(s) {
     if (!IDLE_TYPES[s.type_slug] || !window.lottie) return;
+    // r24 6C: reduced motion shows the still; nothing on the scene loops.
+    if (reducedMotion()) return;
     // The game plays the loop only while the struct is ONLINE
     // (showStructStill: offline → loop stops, still shows).
     if (s.online === false || s.built === false) return;
@@ -3995,6 +4007,151 @@
     document.addEventListener('dragstart', function (e) { if (pointerId !== null) e.preventDefault(); });
   }
 
+  // ── r24 6C (S2 frames 2–4): the scene's motion, the room's crowd, and the
+  // spectator's words ─────────────────────────────────────────────────────────
+  // · Moving art plays once and rests on its first frame (K5's GifOnce); under
+  //   prefers-reduced-motion it is a still, idle loops stay stills and a hit
+  //   cuts straight to the frame after it.
+  // · Pause (WCAG 2.2.2) holds the whole scene: lottie frozen, the next beat
+  //   held in the queue, GIFs at rest, CSS motion paused.
+  // · `32 in the room` and the reactions per beat come from the planet room
+  //   (mcp_raid_room, the G5 tally; raidview-crowd.js draws them).
+  // · A spectator's readout prints no proof, odds or hash rate (none is public
+  //   chain state): the raid clock instead, `raid clock · 22 blocks`.
+  var scene = { paused: false, room: null, roomAt: 0, roomBusy: false };
+  function reducedMotion() {
+    var G = window.GifOnce;
+    return G ? G.reduced(window) : !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  }
+  /* A GIF on the scene: plays once, then rests (on `still` when the game ships
+   * one, else its first frame). Without the kit it is the plain layer. */
+  function gifLayer(src, still, cls) {
+    var G = window.GifOnce;
+    if (!G) return layer(src, cls);
+    var box = G.mount(document, { src: src, still: still || null, alt: '' });
+    box.classList.add('rv-gif');
+    if (cls) box.classList.add(cls);
+    return box;
+  }
+  function setPaused(on) {
+    on = !!on;
+    if (scene.paused === on) return;
+    scene.paused = on;
+    var L = window.lottie;
+    if (L) {
+      try { if (on) { if (L.freeze) L.freeze(); else L.pause(); } else if (L.unfreeze) L.unfreeze(); else L.play(); } catch (e) { /* no animations */ }
+    }
+    var stage = document.getElementById('rv-stage');
+    if (stage) stage.classList.toggle('paused', on);
+    var btn = document.getElementById('rv-pause');
+    if (btn) btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    if (!on && queue.length && !playing) playNext();
+  }
+  /* The bar over the scene: `32 in the room` · Pause. Not in a Terminal card
+   * or the Simulator (each has its own frame and controls). */
+  function initScene() {
+    var left = document.getElementById('rv-left');
+    var stage = document.getElementById('rv-stage');
+    if (!left || !stage || document.getElementById('rv-scene-bar')) return;
+    if (params.embed === '1' || params.sim === '1') return;
+    var bar = el('div', 'rv-scene-bar');
+    bar.id = 'rv-scene-bar';
+    var n = el('span', 'rv-room-n sui-text-label hidden');
+    n.id = 'rv-room-n';
+    bar.appendChild(n);
+    var b = el('button', 'sui-screen-btn rv-pause', 'Pause');
+    b.id = 'rv-pause';
+    b.type = 'button';
+    bar.appendChild(b);
+    left.insertBefore(bar, left.firstChild);
+    if (window.GifOnce) window.GifOnce.pause(stage, b);
+    else stage.classList.add('v-live');
+    // GifOnce toggles the class and aria-pressed; this holds the rest.
+    b.addEventListener('click', function () { setPaused(stage.classList.contains('paused')); });
+  }
+  function crowdPlanet() {
+    if (TARGET && TARGET.kind === 'planet') return TARGET.id;
+    var sn = state.snapshot;
+    return sn && sn.planet_id ? String(sn.planet_id) : null;
+  }
+  function renderCrowd() {
+    var room = scene.room;
+    var n = document.getElementById('rv-room-n');
+    var words = window.RaidCrowd && room ? window.RaidCrowd.inRoomWords(room) : null;
+    if (n) { n.textContent = words || ''; n.classList.toggle('hidden', !words); }
+    var chat = document.getElementById('rv-chat');
+    var old = document.getElementById('rv-crowd');
+    if (old) old.remove();
+    if (!chat || !room || !window.RaidCrowd || params.sim === '1') return;
+    var node = window.RaidCrowd.render(document, room, {
+      upTo: state.height || (state.snapshot && state.snapshot.height) || null,
+      onBeats: function (on) {
+        var p = crowdPlanet();
+        if (!p) return;
+        window.__TAURI__.core.invoke('mcp_raid_room_beats_set', { planetId: p, on: on })
+          .then(function () { scene.roomAt = 0; refreshCrowd(true); })
+          .catch(function (e) { note(String(e), 'sui-mod-warning'); });
+      },
+    });
+    if (!node) return;
+    node.id = 'rv-crowd';
+    var head = document.getElementById('rv-chat-head');
+    chat.insertBefore(node, head ? head.nextSibling : chat.firstChild);
+  }
+  /* Read the planet room (every 30 s, sooner after a beat). */
+  function refreshCrowd(force) {
+    var T = window.__TAURI__, p = crowdPlanet();
+    if (!T || !T.core || !p || params.sim === '1' || scene.roomBusy) return Promise.resolve(scene.room);
+    if (!force && scene.roomAt && Date.now() - scene.roomAt < 30000) return Promise.resolve(scene.room);
+    scene.roomBusy = true;
+    return Promise.resolve(T.core.invoke('mcp_raid_room', { planetId: p })).then(function (r) {
+      scene.room = r || null;
+    }, function () { /* no room read: nothing drawn, never a 0 */ }).then(function () {
+      scene.roomBusy = false;
+      scene.roomAt = Date.now();
+      renderCrowd();
+      return scene.room;
+    });
+  }
+  /* The spectator's readout: RaidMap draws the race for every seat; for a
+   * spectator this strips what is not public (the odds, the proof line, a
+   * lever) and says the raid clock. The end band's take stays. */
+  var PRIVATE_WORDS = /lands first|of 20 runs|\bproof\b|difficulty|done ~|MH\/s|hash|\bNet\b/i;
+  function spectatorSeat() {
+    var sn = state.snapshot;
+    return !!(sn && window.RaidMap && window.RaidMap.seatOf && window.RaidMap.seatOf(sn) === 'spectator');
+  }
+  function scrubSpectator() {
+    if (!spectatorSeat()) return;
+    var box = document.getElementById('rv-race');
+    if (box && !box.classList.contains('end')) {
+      Array.prototype.forEach.call(box.querySelectorAll('.odds, .pl, .pr, .lev'), function (n) { n.remove(); });
+      var mid = box.querySelector('.sb-c');
+      var sn = state.snapshot, start = Number(sn && sn.block_start_raid) || 0;
+      var h = Number(state.height || (sn && sn.height)) || 0;
+      var clock = box.querySelector('.rv-clock');
+      if (mid && start && h >= start) {
+        var w = 'raid clock' + ' · ' + (h - start) + (h - start === 1 ? ' block' : ' blocks');
+        if (!clock) { clock = el('p', 'rv-clock sui-text-paragraph'); var hd = mid.querySelector('.hd'); mid.insertBefore(clock, hd ? hd.nextSibling : mid.firstChild); }
+        if (clock.textContent !== w) clock.textContent = w;
+      }
+    }
+    var mv = document.getElementById('rv-move');
+    if (mv && mv.querySelector('.lev')) { mv.innerHTML = ''; mv.classList.add('hidden'); }
+    var live = document.getElementById('rv-race-live');
+    if (live && PRIVATE_WORDS.test(live.textContent || '')) {
+      var hdN = box && box.querySelector('.hd');
+      live.textContent = hdN ? hdN.textContent : '';
+    }
+  }
+  function watchSpectator() {
+    if (!window.MutationObserver) return;
+    ['rv-race', 'rv-move', 'rv-race-live'].forEach(function (id) {
+      var n = document.getElementById(id);
+      if (n) new MutationObserver(scrubSpectator).observe(n, { childList: true, subtree: true, characterData: true });
+    });
+  }
+
   function boot() {
     var T = window.__TAURI__;
     if (!T || !T.event) { setTimeout(boot, 150); return; }
@@ -4055,7 +4212,11 @@
     window.StructsEvents.listen(scoped('raid-snapshot'), function (e) { applySnapshot(e.payload || {}); });
     window.StructsEvents.listen(scoped('raid-delta'), function (e) { applyDelta(e.payload || {}); });
     window.StructsEvents.listen(scoped('raid-attacks'), function (e) { applyAttacks(e.payload || {}); });
-    window.StructsEvents.listen(scoped('raid-log'), function (e) { applyLog(e.payload || {}); });
+    window.StructsEvents.listen(scoped('raid-log'), function (e) {
+      applyLog(e.payload || {});
+      // r24 6C: a beat just happened; its notice and first reactions follow.
+      setTimeout(function () { refreshCrowd(true); }, 4000);
+    });
     window.StructsEvents.listen(scoped('raid-tx'), function (e) { applyTxSettled(e.payload || {}); });
     window.StructsEvents.listen(scoped('raid-block'), function (e) { applyBlock(e.payload || {}); });
     window.StructsEvents.listen(scoped('raid-target-moved'), function (e) {
@@ -4073,6 +4234,10 @@
     initCheatsheets();
     initLog();
     wireFoot();
+    // r24 6C: Pause and the crowd over the scene; the spectator's words.
+    initScene();
+    watchSpectator();
+    setInterval(refreshCrowd, 30000);
 
     // Scrolling the animating tile back into view retracts the bubble, and
     // scrolling it out mid-fight brings the bubble back — the same
@@ -4099,6 +4264,8 @@
       if (Array.isArray(d.catalog)) state.catalog = d.catalog;
       var have = state.snapshot ? (state.snapshot.fetched_at_ms || 0) : -1;
       if ((d.snapshot.fetched_at_ms || 0) > have) applySnapshot(d);
+      refreshCrowd(true);
+      scrubSpectator();
     }).catch(function (e) {
       note('could not load the planet: ' + e, 'sui-mod-destructive');
     });
@@ -4196,6 +4363,13 @@
     chargeSufficient: chargeSufficient,
     stealthClass: stealthClass,
     STATUS: STATUS,
+    // r24 6C: the scene's Pause, the crowd, the spectator's words.
+    _scene: scene,
+    _setPaused: setPaused,
+    _enqueue: enqueue,
+    _refreshCrowd: refreshCrowd,
+    _scrubSpectator: scrubSpectator,
+    reducedMotion: reducedMotion,
   };
 
   // ── P5-M: the Map layer (raidview-map.js) reads the board through these. ──

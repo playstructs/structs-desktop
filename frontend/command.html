@@ -11,6 +11,13 @@
   <link rel="stylesheet" href="css/sui/sui.css" />
   <link rel="stylesheet" href="css/main.css" />
   <link rel="stylesheet" href="command-kit.css" />
+  <!-- r24 Phase 3's kit (V1): the chart parts, the glyphs, play-once art -->
+  <link rel="stylesheet" href="pixelkit.css" />
+  <link rel="stylesheet" href="room-now.css" />
+  <link rel="stylesheet" href="diplomacy.css" />
+  <link rel="stylesheet" href="doctrine.css" />
+  <link rel="stylesheet" href="hangar.css" />
+  <link rel="stylesheet" href="guild-command.css" />
 </head>
 <body>
   <!-- Structs Command (DESIGN §3): the commander's seat. Loaded in the board
@@ -21,13 +28,14 @@
   <div class="win cmd-win" id="command">
     <div class="win-bar"><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span><span id="cmd-title">Command</span><span class="grow"></span><span id="cmd-bar-doors" class="rowx"></span></div>
     <header class="cstrip" id="cmd-strip">
-      <span class="lbl-s hint">Acting as</span><span class="as" id="cmd-as"></span>
-      <button type="button" class="cmd sm grow" id="cmd-k" aria-label="Search or command. Command palette"><span class="ghost">Search or command</span><span class="grow"></span><span class="kbd">⌘K</span></button>
+      <!-- r24 S2: SCOPE ▾ (scope.js) where ACTING AS was; it never decides who signs -->
+      <span class="scope-pk" id="cmd-scope-host"></span>
+      <button type="button" class="cmd sm grow" id="cmd-k" aria-label="Search or command. Command palette" aria-keyshortcuts="Meta+K"><span class="ghost">Search or command</span><span class="grow"></span><span class="v-keys" dir="ltr"><kbd class="kbd v-key">Cmd</kbd> <kbd class="kbd v-key">K</kbd></span></button>
       <span class="rowx" id="cmd-chips"></span>
       <span class="clock" id="cmd-clock"></span>
     </header>
     <div class="win-body" id="cmd-body">
-      <nav class="rail" id="cmd-rail" aria-label="Sections"></nav>
+      <nav class="rail" id="cmd-rail" aria-label="Rooms"></nav>
       <main class="main cmd-main" id="cmd-main">
         <div class="tabs" id="cmd-tabs"></div>
         <div class="cmd-deckhost" id="cmd-deckhost" role="tabpanel"></div>
@@ -49,12 +57,22 @@
   <script src="verbs.js"></script>
   <script src="dossier.js"></script>
   <script src="ticket.js"></script>
+  <!-- r24 Phase 3's kit, before the rooms that draw with it -->
+  <script src="glyphs.js"></script>
+  <script src="pixelkit.js"></script>
+  <script src="gifonce.js"></script>
+  <!-- r24 S2: SCOPE ▾ -->
+  <script src="scope.js"></script>
   <!-- P6-C: the Ping Ticket, its landed card and ACTING AS (chat-ping.js) -->
   <script src="chat-ping.js"></script>
   <!-- The one feed line and its two sources (StructsFeed, StructsNeeds), then
        Sitrep, which Command draws in its own main once those answer. -->
   <script src="feedline.js"></script>
+  <script src="payoff.js"></script>
+  <script src="history.js"></script>
   <script src="sitrep.js"></script>
+  <!-- r24 5N: the Now room's Day card and live count (viz_day on the kit) -->
+  <script src="room-now.js"></script>
   <!-- P3-O: Orders (the loops, Hold ▾, the strip counts, Activity) -->
   <script src="orders.js"></script>
   <!-- P3-A: Armada (the replicant grid, ⌘1–⌘9 groups, Set behaviour, the struct table) -->
@@ -69,6 +87,12 @@
   <script src="send.js"></script>
   <script src="cluster.js"></script>
   <script src="guild.js"></script>
+  <!-- r24 5G: the Guilds & Galaxy room (guild.js's pages, the contest's pure pieces, the relation words) -->
+  <script src="guildcard.js"></script>
+  <script src="board-terminal-contest.js"></script>
+  <script src="guild-command.js"></script>
+  <script src="room-guilds.js"></script>
+  <script src="diplomacy.js"></script>
   <!-- P6-S: System (Health · Notifications · Settings · Prices · Systems log) and Ledger / Signing -->
   <script src="ledger.js"></script>
   <script src="system.js"></script>
@@ -80,6 +104,13 @@
   <script src="simulator-chain.js"></script>
   <script src="simraid.js"></script>
   <script src="war.js"></script>
+  <!-- r24 5I: the Industry room (Flow · Harvest · Alpha · Power · Market · Workforce) -->
+  <script src="room-industry.js"></script>
   <script src="command.js"></script>
+  <!-- r24 5M: the Military room (after command.js: it gives the room its tabs) -->
+  <!-- r24 6C: the hangar (Military › Force) -->
+  <script src="hangar.js"></script>
+  <script src="doctrine.js"></script>
+  <script src="room-military.js"></script>
 </body>
 </html>

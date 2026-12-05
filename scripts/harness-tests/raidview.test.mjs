@@ -1745,6 +1745,120 @@ check('pipRequestHide forgets the struct immediately (no stale re-show)', RV._pi
     /URL\.createObjectURL\(blob\)/.test(src) && /URL\.revokeObjectURL/.test(src));
 }
 
+// ── r24 6C (S2 frames 2–4): Pause, still art under reduced motion, the crowd,
+// and a spectator's readout with no proof, odds or hash ─────────────────────
+async function boot6c(qs, reduce) {
+  const dm = await JSDOM.fromFile(harness, {
+    url: pathToFileURL(harness).href + '?' + qs,
+    runScripts: 'dangerously', resources: 'usable', pretendToBeVisual: true,
+    beforeParse(window) {
+      window.HTMLCanvasElement.prototype.getContext = () => ({
+        fillStyle: null, fillRect() {}, drawImage() {}, getImageData: () => ({ data: [] }),
+        clearRect() {}, canvas: { width: 0, height: 0 },
+      });
+      if (reduce) {
+        window.matchMedia = (q) => ({ matches: /prefers-reduced-motion: reduce/.test(q), media: q,
+          addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} });
+      }
+    },
+  });
+  const ww = dm.window;
+  await until(() => ww.RaidView && ww.RaidView._state && ww.RaidView._state.snapshot);
+  return ww;
+}
+{
+  console.log('\n— r24 6C: Pause stops scene motion');
+  const d = w.document;
+  const btn = d.getElementById('rv-pause');
+  const stage = d.getElementById('rv-stage');
+  check('the scene has a Pause toggle (WCAG 2.2.2), unpressed', !!btn && btn.getAttribute('aria-pressed') === 'false' && stage.classList.contains('v-live'));
+  const L = w.lottie || (w.lottie = {});
+  let frozen = 0, thawed = 0;
+  L.freeze = () => { frozen++; };
+  L.unfreeze = () => { thawed++; };
+  btn.click();
+  check('pressed: the stage holds (GIFs rest, CSS motion paused) and every lottie freezes',
+    btn.getAttribute('aria-pressed') === 'true' && stage.classList.contains('paused') && RV._scene.paused && frozen === 1);
+  const q = RV._queue();
+  const before = q.length;
+  let ended = 0;
+  RV._enqueue({ structId: '5-none', names: [], onEnd: () => { ended++; } });
+  check('…a beat that arrives while paused waits in the queue, unplayed', q.length === before + 1 && ended === 0 && !RV._playing());
+  btn.click();
+  check('Resume: lottie thaws and the held beat plays', btn.getAttribute('aria-pressed') === 'false' && !stage.classList.contains('paused')
+    && thawed === 1 && ended === 1 && q.length === before);
+  // A GIF on a paused stage shows its still (the kit's rule, in this window's CSS).
+  const css = [...d.querySelectorAll('style')].map((x) => x.textContent).join('\n');
+  check('…the paused stage swaps every GIF for its still, and pauses CSS motion',
+    /\.v-live\.paused \.v-gif-run\s*\{\s*display:\s*none/.test(css.replace(/, \.v-live/g, '\n.v-live')) || /\.v-live\.paused \.v-gif-run/.test(css));
+  check('…and CSS animation holds', /\.v-live\.paused \*\s*\{\s*animation-play-state:\s*paused/.test(css));
+}
+{
+  console.log('\n— r24 6C: under reduced motion GIFs are stills');
+  const ww = await boot6c('planet=2-1&label=raid-harness', true);
+  const d = ww.document, R = ww.RaidView;
+  const gifs = [...d.querySelectorAll('#rv-map img')].filter((i) => /\.gif(\?|$)/.test(i.getAttribute('src') || ''));
+  const beacons = d.querySelectorAll('#rv-map .rv-marker.v-gif');
+  check('reduced motion is read', R.reducedMotion() === true);
+  check('every beacon is the play-once part, resting from the start', beacons.length > 0 && [...beacons].every((b) => b.classList.contains('rest')), beacons.length);
+  check('…no GIF on the scene plays: each is the hidden run of a resting part',
+    gifs.length > 0 && gifs.every((i) => i.classList.contains('v-gif-run') && i.parentNode.classList.contains('rest')), gifs.length);
+  check('…its still is the game\'s own (og-*.png)', [...beacons].every((b) => /img\/tiles\/beacon\/og-[a-z]+\.png$/.test((b.querySelector('.v-gif-rest') || {}).getAttribute('src') || '')));
+  const idle = d.getElementById(R.domId('idle', '5-6'));
+  check('…an online Ore Extractor idles as its still, not a loop', !!idle && !idle.firstChild && !R._state.structsById['5-6'].destroyed);
+  R._enqueue({ structId: '5-1', names: ['IMPACT_LAND', 'SHAKE_LAND'], healthAfter: 1 });
+  check('…a hit cuts straight to the frame after it', R._state.liveHealth['5-1'] === 1 && R._queue().length === 0);
+  ww.close();
+}
+{
+  console.log('\n— r24 6C: the crowd (32 in the room, reactions per beat); a hostile name stays text');
+  const d = w.document;
+  // Earlier checks moved this window's head; the room's beat is at 4,200,700.
+  RV._state.height = 4200710;
+  await RV._refreshCrowd(true);
+  const crowd = await until(() => d.getElementById('rv-crowd'));
+  check('the room count is its joined players', (d.getElementById('rv-room-n') || {}).textContent === '3 in the room');
+  const word = crowd && crowd.querySelector('.rv-beat .w');
+  check('a hostile player name in a beat renders as text', !!word && /^<img src=x onerror=/.test(word.textContent) && !crowd.querySelector('img') && w.__PWN__ === undefined, crowd && crowd.outerHTML.slice(0, 600));
+  check('…and a hostile reaction key too', !d.getElementById('pwnkey') && [...crowd.querySelectorAll('.rv-chip .k')].some((k) => k.textContent === '<b id="pwnkey">x</b>'));
+  const opt = crowd.querySelector('.rv-crowd-opt');
+  check('beats to this room: an opt-in, off', !!opt && opt.getAttribute('aria-pressed') === 'false');
+  opt.click();
+  const set = await until(() => (w.__HARNESS_CROWD__.sets || [])[0]);
+  check('…pressed, it asks for this planet\'s room by its whole id', !!set && set.planetId === '2-1' && set.on === true, JSON.stringify(set));
+  const on = await until(() => { const b = d.querySelector('#rv-crowd .rv-crowd-opt'); return b && b.getAttribute('aria-pressed') === 'true' && b; });
+  check('…and reads back on', !!on);
+}
+{
+  console.log('\n— r24 6C: the spectator view prints no proof, odds or hash');
+  const PRIVATE = /lands first|of 20|\bproof\b|difficulty|done ~|MH\/s|hash|\bNet\b/i;
+  const ws = await boot6c('planet=2-8812&label=raid-harness&fixture=map&seat=spectator&block=2591376', false);
+  const d = ws.document;
+  const box = await until(() => { const b = d.getElementById('rv-race'); return b && b.querySelector('.rv-clock') && b; });
+  const said = () => [box, d.getElementById('rv-move'), d.getElementById('rv-race-live')].map((n) => (n ? n.textContent : '')).join(' | ');
+  check('a spectator\'s readout: the raid clock, as the chain shows it', !!box && box.querySelector('.rv-clock').textContent === 'raid clock · 22 blocks', box && box.textContent);
+  check('…and no proof, odds or hash anywhere in it', !PRIVATE.test(said()), said());
+  // Live updates must not bring them back (RaidMap redraws every block).
+  ws.RaidMap.render();
+  await new Promise((r) => setTimeout(r, 50));
+  check('…after a redraw too', !PRIVATE.test(said()) && !!box.querySelector('.rv-clock'), said());
+  await ws.RaidView._refreshCrowd(true);
+  const crowd = await until(() => d.getElementById('rv-crowd'));
+  check('32 in the room (the planet room\'s joined players)', d.getElementById('rv-room-n').textContent === '32 in the room');
+  const beats = crowd ? [...crowd.querySelectorAll('.rv-beat')].map((li) => li.querySelector('.b').textContent + ':' + (li.querySelector('.n') || {}).textContent) : [];
+  check('reactions per beat, none past the current block', beats.join(' ') === '354:0 356:2 361:3 362:4 375:6 376:23', beats.join(' '));
+  check('…the kill\'s reactions as keys with their meaning as their name',
+    crowd.querySelector('.rv-crowd-to').textContent === 'Reactions to the kill · 23'
+    && [...crowd.querySelectorAll('.rv-chip')].map((c) => c.getAttribute('aria-label')).join(' | ') === 'GG, good game, 11 | o7, salute, 7 | plus one, 5');
+  ws.close();
+  // The control: the commander's seat on the same raid does print odds, so
+  // the checks above are about the seat and not an empty readout.
+  const wc = await boot6c('planet=2-8812&label=raid-harness&fixture=map&seat=commander&block=2591376', false);
+  const odds = await until(() => { const b = wc.document.getElementById('rv-race'); return b && b.querySelector('.odds'); });
+  check('…the commander, on the same raid, still reads the odds', !!odds && /lands first in \d+ of 20/.test(odds.textContent), odds && odds.textContent);
+  wc.close();
+}
+
 console.log(failures ? failures + ' failure(s)' : 'all checks passed');
 w.close();
 process.exit(failures ? 1 : 0);

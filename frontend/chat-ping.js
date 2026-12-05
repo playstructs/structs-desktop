@@ -489,7 +489,9 @@
               var v = dIn.value.trim();
               if (!v) return;
               e.preventDefault(); e.stopPropagation();
-              st.room = { room: v, label: 'Direct' + SEP + v, audience: '', kind: 'direct' };
+              // r24 6E: Direct is a second room beside Post in (one act, both rooms).
+              if (st.room) st.direct = { room: v, label: 'Direct' + SEP + v, audience: '', kind: 'direct' };
+              else st.room = { room: v, label: 'Direct' + SEP + v, audience: '', kind: 'direct' };
               drawPostIn();
               t.update();
             });
@@ -507,6 +509,14 @@
       };
       [].forEach.call(menu.children, function (it) { it.addEventListener('click', function () { choose(it); }); });
       wireMenu(pick, menu, choose);
+      // r24 6E: the second room, with its own remove.
+      if (st.direct) {
+        var also = fld.appendChild(el('span', 'pg-also'));
+        also.appendChild(doc.createTextNode('+ ' + st.direct.label + ' '));
+        var x = also.appendChild(btn('lb', '×'));
+        x.setAttribute('aria-label', 'Remove ' + st.direct.label);
+        x.addEventListener('click', function () { st.direct = null; drawPostIn(); t.update(); });
+      }
     }
 
     return whoAmI(o).then(function (me) {
@@ -559,17 +569,19 @@
             refs: st.kind === 'status' ? st.refs.map(function (r) { return { kind: r.kind, id: r.id }; }) : [],
             words: str(st.note).trim(),
           };
-          var room = st.room, kind = st.kind, subj = st.subject, nrefs = st.refs.length;
+          var room = st.room, kind = st.kind, subj = st.subject, nrefs = st.refs.length, also = st.direct;
+          if (also && also.room !== room.room) args.rooms = [also.room];
           return invoke('matrix_ping_post', args).then(function (res) {
             var what = kind === 'status' ? [SEP + nrefs + (nrefs === 1 ? ' ref' : ' refs')] : [SEP, named(subj)];
-            var words = ['Posted to ' + room.label + SEP + labelOf(kind)].concat(what);
+            var words = ['Posted to ' + room.label + (args.rooms ? ' and ' + also.label : '') + SEP + labelOf(kind)].concat(what);
             return {
               words: words,
               about: 'Posted to ' + room.label + ', ' + labelOf(kind),
               undoLabel: 'Undo (Remove for everyone)',
               posted: res,
               undo: function () {
-                return invoke('matrix_ping_redact', { guild_id: o.guildId || null, room: (res && res.room_id) || room.room, event_id: res && res.event_id })
+                var all = (res && res.posted) || [{ room_id: (res && res.room_id) || room.room, event_id: res && res.event_id }];
+                return Promise.all(all.map(function (p) { return invoke('matrix_ping_redact', { guild_id: o.guildId || null, room: p.room_id, event_id: p.event_id }); }))
                   .then(function () { return { words: ['Removed for everyone' + SEP + labelOf(kind)].concat(what) }; });
               },
             };
@@ -644,8 +656,112 @@
     });
   }
   /* ctx: { el?, refUnfurl(card, key), invoke?, render(), roomId, guildId, myId, openDossier(kind, id, name) } */
+  // ── r24 6E · the rally card (C1:2c): rows, the four answers, who answered ──
+  // A rally lands once, in the guild's private room. Its rows read live like a
+  // ping's; its answers are reactions in the game's art. Defending and Raiding
+  // are posted only by their acts (shown as tallies); Contributing and Can't
+  // are buttons named by their action. The tally counts guild members only and
+  // names only those who acted; Can't is a count (mcp_rally_tally, Rust).
+  var ANSWERS = [
+    { key: ':defending:', word: 'Defending', art: 'img/sui/icon/icon-defending.png', act: true },
+    { key: ':raiding:', word: 'Raiding', art: 'img/journal/fleet.png', act: true },
+    { key: ':contributing:', word: 'Contributing', art: 'img/journal/extractor-icon.png', button: true },
+    { key: ':cant:', word: 'Can\u2019t', art: 'img/sui/icon/icon-energy-deactivated.png', button: true },
+  ];
+  function rallyCard(m, ctx) {
+    var p = m.ping;
+    var refs = [{ kind: 'planet', id: str(p.raid && p.raid.planet) }];
+    if (p.home) refs.push({ kind: 'planet', id: str(p.home) });
+    var box = card(Object.assign({}, m, { ping: { kind: 'status', refs: refs, note: p.note } }), ctx);
+    if (!box) return null;
+    box.setAttribute('data-ping', 'rally');
+    box.setAttribute('aria-label', 'Rally, ' + str(m.sender_name || '') + ', ' + refs.length + ' refs');
+    var k = box.querySelector('.chat-ping-kind');
+    if (k) k.textContent = 'Rally';
+    var asks = (p.asks || []).map(function (a) { return a === 'raid' ? 'Raid ' + str(p.home) + ' (a claim)' : a === 'contribute' ? 'Contribute' : 'Watch'; });
+    if (asks.length) box.appendChild(el('div', 'chat-ping-asks sui-text-hint', 'asks: ' + asks.join(SEP)));
+    var grp = box.appendChild(el('div', 'chat-ping-answers'));
+    grp.setAttribute('role', 'group');
+    grp.setAttribute('aria-label', 'Answers');
+    var who = el('ul', 'chat-ping-who hidden');
+    who.id = 'pg-who-' + Math.random().toString(36).slice(2, 8);
+    var mine = {};
+    (m.reactions || []).forEach(function (r) { if (r && r.mine) mine[r.key] = true; });
+    var parts = {};
+    ANSWERS.forEach(function (a) {
+      var tallyId = 'pg-t-' + Math.random().toString(36).slice(2, 8);
+      var said = el('span', 'sui-text-hint chat-ping-tally');
+      said.id = tallyId;
+      var node;
+      if (a.button) {
+        node = grp.appendChild(el('a', 'sui-badge chat-reaction ' + (mine[a.key] ? 'sui-mod-warning' : 'sui-mod-default')));
+        node.href = 'javascript:void(0)';
+        node.setAttribute('role', 'button');
+        node.setAttribute('aria-pressed', mine[a.key] ? 'true' : 'false');
+        node.setAttribute('aria-label', 'Answer ' + a.word);
+        node.setAttribute('aria-describedby', tallyId);
+        node.addEventListener('click', function (e) {
+          e.preventDefault(); e.stopPropagation();
+          var on = node.getAttribute('aria-pressed') !== 'true';
+          invoke('mcp_rally_answer', { eventId: m.event_id, answer: a.key, on: on }).then(function () {
+            node.setAttribute('aria-pressed', on ? 'true' : 'false');
+            node.className = 'sui-badge chat-reaction ' + (on ? 'sui-mod-warning' : 'sui-mod-default');
+            fill();
+          }, function () { return null; });
+        });
+      } else {
+        node = grp.appendChild(el('span', 'sui-badge sui-mod-default chat-reaction'));
+      }
+      node.setAttribute('data-answer', a.key);
+      var im = node.appendChild(el('img', 'chat-reaction-struct'));
+      im.src = a.art;
+      im.alt = '';
+      node.appendChild(el('span', null, ' ' + a.word + ' '));
+      var n = node.appendChild(el('span', 'chat-reaction-count', ''));
+      grp.appendChild(said);
+      parts[a.key] = { count: n, said: said };
+    });
+    var tog = box.appendChild(el('a', 'chat-ping-whobtn'));
+    tog.href = 'javascript:void(0)';
+    tog.setAttribute('role', 'button');
+    tog.setAttribute('aria-expanded', 'false');
+    tog.setAttribute('aria-controls', who.id);
+    tog.textContent = 'Who answered';
+    tog.addEventListener('click', function (e) {
+      e.preventDefault();
+      var open = who.classList.toggle('hidden') === false;
+      tog.setAttribute('aria-expanded', open ? 'true' : 'false');
+    });
+    box.appendChild(who);
+    function fill() {
+      return read('mcp_rally_tally', { eventId: m.event_id }).then(function (t) {
+        var keys = (t && t.tally && t.tally.keys) || [];
+        var claim = t && t.claim;
+        who.textContent = '';
+        ANSWERS.forEach(function (a) {
+          var kc = keys.filter(function (x) { return x.key === a.key; })[0];
+          var c = kc ? kc.count : (t ? 0 : null);
+          var P = parts[a.key];
+          P.count.textContent = c == null ? '' : String(c);
+          // Can't is a count: nobody is named for it, whatever arrives.
+          var names = kc && kc.names && a.key !== ':cant:' ? kc.names.slice() : [];
+          var held = a.key === ':raiding:' && claim && names.length ? ', holds the slot' : '';
+          P.said.textContent = c == null ? '' : c + ' so far' + (names.length ? ': ' + names.join(', ') + held : '') + (a.act ? ', posted by the act' : '');
+          if (c) {
+            var li = who.appendChild(el('li'));
+            li.appendChild(el('span', 'sui-text-label-block', a.word + ' ' + c));
+            if (names.length) li.appendChild(el('span', null, ' ' + names.join(', ') + held));
+          }
+        });
+      });
+    }
+    fill();
+    return box;
+  }
+
   function card(m, ctx) {
     var p = m && m.ping;
+    if (p && p.kind === 'rally') return rallyCard(m, ctx);
     if (!p || !labelOf(p.kind)) return null;
     ctx = ctx || {};
     var refs = refsOfPing(p);
@@ -752,6 +868,8 @@
     open: open,
     inDossier: inDossier,
     card: card,
+    rallyCard: rallyCard,
+    ANSWERS: ANSWERS,
     liveWords: liveWords,
     titleOf: titleOf,
     tellRoom: function () { return guildRoom; },

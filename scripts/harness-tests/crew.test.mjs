@@ -252,7 +252,7 @@ const text = (n) => (n ? n.textContent.replace(/\s+/g, ' ').trim() : '');
   check('…and the settle button says what it will do, in the singular when there is one',
     /Settle 90\u03bcg to 1 pheral(?!s)/.test(body), body.slice(0, 500));
   check('the ledger shows each pheral with what is owed and its state',
-    /1-61/.test(body) && /owed/.test(body) && /1-248/.test(body) && /paid/.test(body) && /Ledger/.test(body), body.slice(0, 600));
+    /1-61/.test(body) && /owed/.test(body) && /1-248/.test(body) && /paid/.test(body) && /History/.test(body), body.slice(0, 600));
   check('…and whether it has been paid', /paid/.test(body));
 
   // A settled credit and an unsettled one must not look alike.

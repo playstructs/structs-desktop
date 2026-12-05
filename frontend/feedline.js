@@ -114,6 +114,18 @@
     if (kind === 'map') return invoke('mcp_raid_view_open', id.indexOf('9-') === 0 ? { fleetId: id } : { planetId: id }).catch(function () { return null; });
     if (kind === 'room') return invoke('matrix_open', { subject: id || null, draft: null }).catch(function () { return null; });
     if (kind === 'log') return openDossier('order', id, { tab: 'activity' });
+    // r24 6A (P1:3): a raid's `Record ›` opens its After action in Military › Raids.
+    if (kind === 'raid' && str(door.label) === 'Record' && /^2-\d+$/.test(id)) {
+      var cw = commandWin(), PO = (cw && cw.Payoff) || window.Payoff;
+      if (PO && PO.open) { PO.open(id, { window: '30d' }); return true; }
+    }
+    // A place in Command (`Power ›`, `Health ›`): `section` or `section/tab` (feed.rs
+    // Door::section), or a room's key; Command.go opens it in its room (r24 S1).
+    if (kind === 'section') {
+      var w = commandWin(), m = /^([a-z]+)(?:\/([A-Za-z0-9_-]+))?$/.exec(id);
+      if (w && m && typeof w.Command.go === 'function') { w.Command.go(m[1], m[2] || null); return true; }
+      return null;
+    }
     if (DOSSIER_KINDS[kind]) return openDossier(kind, id);
     return null;
   }
@@ -373,7 +385,7 @@
         var a = el(doc, 'button', null, it.label);
         a.type = 'button';
         a.setAttribute('role', 'menuitem');
-        if (it.key) a.appendChild(el(doc, 'span', 'kbd', it.key));
+        if (it.key) a.appendChild(keycaps(doc, it.key));
         a.addEventListener('click', function (ev) { ev.stopPropagation(); wrap.removeChild(menu); menu = null; b.setAttribute('aria-expanded', 'false'); it.run(); });
         menu.appendChild(a);
       });
@@ -514,6 +526,107 @@
     return wrap;
   }
 
+  // ── r24 6A (H1:1): the Log by watch ────────────────────────────────────
+  // A watch is four clock hours (the naval watches: Middle 00–04, Morning 04–08,
+  // Forenoon 08–12, Afternoon 12–16, Dog 16–20, First 20–24). Its head is its clock
+  // times only, clipped to the window (`04:00–07:13`); the naval name is the
+  // heading's title. Its tally rides on the same row, the same string seen and spoken.
+  var WATCH_NAMES = ['Middle', 'Morning', 'Forenoon', 'Afternoon', 'Dog', 'First'];
+  function watchStart(ms) { var d = new Date(Number(ms)); d.setHours(Math.floor(d.getHours() / 4) * 4, 0, 0, 0); return d.getTime(); }
+  function watchName(ms) { return WATCH_NAMES[Math.floor(new Date(Number(ms)).getHours() / 4)] + ' watch'; }
+  var RAID_ORDERS = { raid: 1, patrol: 1 };
+  /* What the Log keeps in view: people (every voice and request, every raid both
+   * ways, your and the agent's acts) and the contest's lines. The machine folds
+   * into `n more` at the end of its watch (Harvest, Infuse, rebuilds, the grid's
+   * REGISTRY lines, Damage control). Pure. */
+  function keptInLog(l) {
+    if (!l) return false;
+    var a = str(l.actor);
+    if (a === 'THEM' || a === 'GUILD' || a === 'YOU' || a === 'AGENT') return true;
+    if (a === 'ORDER') return !!RAID_ORDERS[str(l.order).toLowerCase()];
+    if (a === 'REGISTRY') return isContestLine(l);
+    return false;
+  }
+  function isContestLine(l) { return /\b(Sector Blitz|contest)\b/i.test(str(l && l.words)); }
+  var OUTCOMES = ['attacker left', 'landed', 'defeated', 'voided', 'repelled', 'left'];
+  function outcomeOf(w) {
+    w = str(w);
+    for (var i = 0; i < OUTCOMES.length; i++) if (new RegExp('(^|[·\\s])' + OUTCOMES[i] + '(\\s|$|·|,)').test(w)) return OUTCOMES[i];
+    return null;
+  }
+  function numIn(re, w) { var m = re.exec(str(w)); return m ? Number(m[1].replace(/,/g, '')) : null; }
+  /* A watch's tally (CANON H1:1): `by us 2 · 2 hulls lost · 53 mined`, `by us 1 landed
+   * · on us 2 · 0 ore lost · 62 refined`, `by us 1 defeated · 1 Command Ship lost ·
+   * 54 mined`. Raids by us name their outcome when they share one; on us carries the
+   * ore lost; hulls name their type when there is one. A part with nothing is left
+   * out (never a `0` invented). Pure. */
+  function watchHead(lines) {
+    var by = [], on = [], oreLost = 0, oreRead = false, hulls = 0, hullType = null, mined = null, refined = null;
+    (lines || []).forEach(function (l) {
+      var w = str(l.words), a = str(l.actor);
+      if (a === 'ORDER' && RAID_ORDERS[str(l.order).toLowerCase()]) {
+        var o = outcomeOf(w);
+        if (o) by.push(o);
+      }
+      if (a === 'THEM' && /\braided\b/.test(w)) {
+        on.push(outcomeOf(w));
+        var t = numIn(/([\d,]+) ore taken/, w);
+        if (t != null) { oreLost += t; oreRead = true; }
+        else if (/\b(repelled|attacker left)\b/.test(w)) oreRead = true;
+      }
+      if (a !== 'THEM') {
+        var n = numIn(/(\d+) hulls lost/, w);
+        if (n != null) { hulls += n; hullType = null; }
+        else {
+          var m = /\b((?:[A-Z][a-z]+ )*[A-Z][a-z]+) lost\b/.exec(w);
+          if (m && !/\bhulls?\b/i.test(m[1])) { hulls += 1; hullType = hulls === 1 ? m[1] : null; }
+        }
+      }
+      if (a === 'ORDER' && str(l.order).toLowerCase() === 'harvest') {
+        var mi = numIn(/([\d,]+) (?:mine|mined)\b/i, w), re = numIn(/([\d,]+) (?:refine|refined)\b/i, w);
+        if (mi != null) mined = (mined || 0) + mi;
+        if (re != null) refined = (refined || 0) + re;
+      }
+    });
+    var parts = [];
+    if (by.length) {
+      var same = by.every(function (o) { return o === by[0]; });
+      parts.push('by us ' + by.length + (same ? ' ' + by[0] : ''));
+    }
+    if (on.length) {
+      parts.push('on us ' + on.length);
+      if (oreRead) parts.push(oreLost.toLocaleString('en-US') + ' ore lost');
+    }
+    if (hulls) parts.push(hulls === 1 && hullType ? '1 ' + hullType + ' lost' : hulls + ' hull' + (hulls === 1 ? '' : 's') + ' lost');
+    if (mined != null) parts.push(mined.toLocaleString('en-US') + ' mined');
+    if (refined != null) parts.push(refined.toLocaleString('en-US') + ' refined');
+    return parts.join(SEP);
+  }
+  /* The window's lines by watch, newest watch first: [{from, to, name, words, lines,
+   * kept, folded, head}]. `o.from`/`o.to` clip the oldest and newest watch
+   * (`22:40–00:00`, `04:00–07:13`). A fold sorts by its last line. Pure. */
+  function watches(lines, o) {
+    o = o || {};
+    var by = {};
+    (lines || []).forEach(function (l) {
+      var t = lastMs(l);
+      if (!t) return;
+      var k = watchStart(t);
+      (by[k] = by[k] || []).push(l);
+    });
+    return Object.keys(by).map(Number).sort(function (a, b) { return b - a; }).map(function (k) {
+      var ls = by[k].slice().sort(function (a, b) { return lastMs(b) - lastMs(a); });
+      var from = o.from != null && o.from > k ? Number(o.from) : k;
+      var end = k + 4 * 3600000;
+      var to = o.to != null && o.to < end ? Number(o.to) : end;
+      var endWord = to === end && new Date(end).getHours() === 0 ? '00:00' : hhmm(to);
+      return {
+        from: from, to: to, name: watchName(k), words: hhmm(from) + '–' + endWord,
+        lines: ls, kept: ls.filter(keptInLog), folded: ls.filter(function (l) { return !keptInLog(l); }), head: watchHead(ls),
+      };
+    });
+  }
+
   function fold(s) { return str(s).replace(/[\s ]+/g, ' ').trim(); }
   /* What a line reads: its time, its words, then each control, one space
    * apart (the columns are cells, not words, so textContent runs them together). */
@@ -556,7 +669,18 @@
     lead.appendChild(im);
     return lead;
   }
-  var KEYCAP = { enter: '↵', 'cmd-enter': '⌘↵' };
+  var KEYCAP = { enter: 1, 'cmd-enter': 1 };
+  /* r24 K3: the caps in words (`Cmd` `Enter`, spoken "Command Enter signs"), drawn by the
+   * Ticket's one keycap part; never a ⌘ ↵ glyph the pixel font lacks. */
+  function keycaps(doc, key, o) {
+    var T = typeof window !== 'undefined' ? window.Ticket : null;
+    if (T && T.keycaps) return T.keycaps(key, Object.assign({ d: doc }, o || {}));
+    // ticket.js loads first in every window that draws a feed line; this is its shape
+    var keys = el(doc, 'span', 'v-keys');
+    keys.setAttribute('dir', 'ltr');
+    (key === 'cmd-enter' ? ['Cmd', 'Enter'] : [key === 'enter' ? 'Enter' : String(key)]).forEach(function (w, i) { if (i) keys.appendChild(doc.createTextNode(' ')); keys.appendChild(el(doc, 'kbd', 'kbd v-key', w)); });
+    return keys;
+  }
   function structRefs(row) {
     return [row.subject].concat(row.refs || []).filter(function (r) { return r && r.kind === 'struct'; });
   }
@@ -587,7 +711,7 @@
       tail = cp;
     }
     if (plan.key === 'open') { tail.appendChild(doc.createTextNode(' ')); tail.appendChild(el(doc, 'span', 'opn', '▸')); }
-    else if (sel && KEYCAP[plan.key]) tail.appendChild(el(doc, 'span', 'kbd', KEYCAP[plan.key]));
+    else if (sel && KEYCAP[plan.key]) { tail.appendChild(doc.createTextNode(' ')); tail.appendChild(keycaps(doc, plan.key, { signs: true })); }
     b.addEventListener('click', function (e) {
       e.stopPropagation();
       if (opts.onPlan) opts.onPlan(row);
@@ -617,8 +741,11 @@
     if (row.reason) who.appendChild(wordsInto(el(doc, 'span', 's2'), str(row.reason), refs, Object.assign({}, ctx, { owner: false })));
     r.appendChild(who);
     var pg = el(doc, 'span', 'pg');
-    pg.appendChild(planButton(row, opts, ctx));
-    if (!opts.plain && row.subject && row.subject.id != null) {
+    // r24 6E: a guild rally's doors (Raid ▸ a claim · Contribute · Watch · Can't) and a War plan's.
+    var GC = window.GuildCommand;
+    if (!(GC && GC.rowDoors && GC.rowDoors(row, pg, opts, ctx))) pg.appendChild(planButton(row, opts, ctx));
+    // An agent's question has no Dossier: its Ticket is the whole of it.
+    if (!opts.plain && row.subject && row.subject.id != null && row.subject.kind !== 'agent') {
       var s = row.subject;
       pg.appendChild(moreMenu([{ label: 'Dossier', key: '⇧↵', run: function () { (ctx.nav || defaultNav)(str(s.kind), str(s.id)); } }], fold(t.textContent), ctx));
     }
@@ -653,6 +780,10 @@
     words: words,
     arrange: arrange,
     time: timeOf,
+    watches: watches,          // r24 6A: the Log by watch (H1:1)
+    watchHead: watchHead,
+    keptInLog: keptInLog,
+    isContestLine: isContestLine,
     wordsInto: function (parent, t, refs, opts) { return wordsInto(parent, t, refs, ctxOf(opts)); },
   };
 
@@ -706,8 +837,51 @@
     if (l.actor === 'ORDER' && l.door && l.door.kind === 'log') return false;
     return l.severity === 'notice' || l.severity === 'important';
   }
+  /* r24 S4 · what mattered since you left (CANON r7/r8): a raid on us, a loss,
+   * a landing, in that order. Read from the line's own fields: a THEM line or
+   * a raid-on-us route (a raid on us), `lost` in its words (hulls lost), an
+   * Order's `landed`. Pure. */
+  var MATTER = ['on_us', 'loss', 'landing'];
+  function mattered(l) {
+    if (!l) return null;
+    var w = str(l.words), route = str(l.route);
+    if (l.actor === 'THEM' || route === 'raid_on_us') return 'on_us';
+    if (/\blost\b/i.test(w)) return 'loss';
+    if (l.actor === 'ORDER' && /\blanded\b/i.test(w)) return 'landing';
+    return null;
+  }
+  /* The planet a line happened at, for its `Record ›` door. */
+  function placeOf(l) {
+    var d = l && l.door;
+    if (d && (d.kind === 'map' || d.kind === 'planet' || d.kind === 'raid') && /^2-\d+$/.test(str(d.id))) return str(d.id);
+    var refs = [l && l.subject].concat((l && l.refs) || []);
+    for (var i = 0; i < refs.length; i++) { var r = refs[i]; if (r && (r.kind === 'planet' || r.kind === 'raid') && r.id != null) return str(r.id); }
+    var m = /\b(2-\d+)\b/.exec(str(l && l.words));
+    return m ? m[1] : null;
+  }
+  /* Since you left, led by what mattered: the newest line of each kind (a
+   * raid on us, a loss, a landing), each with a `Record ›` door; the rest
+   * fold into the Log. With nothing that mattered, the newest three lead.
+   * → {lead, rest}; the lines are copies (the store is never changed). */
+  function lead(lines) {
+    lines = lines || [];
+    var picked = [];
+    MATTER.forEach(function (k) {
+      var best = null;
+      lines.forEach(function (l) { if (mattered(l) === k && picked.indexOf(l) < 0 && (!best || lastMs(l) > lastMs(best))) best = l; });
+      if (best) picked.push(best);
+    });
+    if (!picked.length) return { lead: lines.slice(0, 3), rest: lines.slice(3) };
+    var out = picked.map(function (l) {
+      var at = placeOf(l);
+      return Object.assign({}, l, { door: at ? { label: 'Record', kind: 'raid', id: at } : { label: 'Record', kind: 'section', id: 'military' } });
+    });
+    return { lead: out, rest: lines.filter(function (l) { return picked.indexOf(l) < 0; }) };
+  }
   var StructsFeed = window.StructsFeed = {
     owner: false,
+    mattered: mattered,
+    lead: lead,
     EVENT: FEED_EVENT,
     snapshot: function () { var h = hostOf('StructsFeed'); if (h) return h.snapshot(); return { lines: feed.lines.slice(), left_at_ms: feed.leftAt, read: feed.read }; },
     lines: function () { var h = hostOf('StructsFeed'); return h ? h.lines() : feed.lines.slice(); },
@@ -784,18 +958,26 @@
   };
 
   // ── StructsNeeds ───────────────────────────────────────────────────────
-  var needs = { rows: [], count: 0, next: [], cleared: [], read: false };
+  var needs = { rows: [], count: 0, next: [], cleared: [], status: [], read: false };
   var needsBus = emitter();
-  /* The section a row's act lives in (its rail badge). A row may name it. */
+  /* The room that answers a row, as Rust names it (needs_you.rs NeedRow.room):
+   * now · industry · military · galaxy · system. No guess here: a row with
+   * no room is Now's. */
+  var ROOMS = ['now', 'industry', 'military', 'galaxy', 'system'];
+  function roomOf(row) {
+    var r = str(row && row.room);
+    return ROOMS.indexOf(r) >= 0 ? r : 'now';
+  }
+  /* The part of its room a row is answered on (r24 S1: Command's rooms hold
+   * today's sections as parts until Phase 5): Industry's rows on Power,
+   * Military's in War, Guilds & Galaxy's in Guild. The rail badge is the
+   * room's (`byRoom`); the part's own badge is this (`bySection`). A row may
+   * still name its section. */
+  var ROOM_SECTION = { now: 'sitrep', industry: 'power', military: 'war', galaxy: 'guild', system: 'system' };
   function sectionOf(row) {
     if (!row) return 'sitrep';
     if (row.section) return str(row.section);
-    var k = str(row.subject && row.subject.kind), act = str(row.plan && row.plan.act);
-    if (/^(infuse|rent|sell|power)/i.test(act)) return 'power';
-    if (/^(approve|join|guild|feed)/i.test(act) || k === 'guild' || k === 'substation') return 'guild';
-    if (k === 'order' || k === 'behaviour') return 'orders';
-    if (k === 'struct' || k === 'fleet' || k === 'raid' || k === 'planet' || /^(guard|attack|raid|defend)/i.test(act)) return 'war';
-    return 'sitrep';
+    return ROOM_SECTION[roomOf(row)];
   }
   function needsSet(d) {
     d = d || {};
@@ -803,6 +985,8 @@
     needs.count = d.count != null && isFinite(Number(d.count)) ? Number(d.count) : needs.rows.length;
     needs.next = Array.isArray(d.next) ? d.next.filter(Boolean) : [];
     needs.cleared = Array.isArray(d.cleared) ? d.cleared.filter(Boolean) : [];
+    // Uncounted lines under the lists (Power's trouble): never in count().
+    needs.status = Array.isArray(d.status) ? d.status.filter(Boolean) : [];
     needs.read = true;
     var snap = StructsNeeds.snapshot();
     needsBus.emit(snap);
@@ -820,10 +1004,19 @@
     snapshot: function () {
       var h = hostOf('StructsNeeds');
       if (h) return h.snapshot();
-      return { count: needs.count, rows: needs.rows.slice(), next: needs.next.slice(), cleared: needs.cleared.slice(), read: needs.read };
+      return { count: needs.count, rows: needs.rows.slice(), next: needs.next.slice(), cleared: needs.cleared.slice(), status: needs.status.slice(), read: needs.read };
     },
+    /* The uncounted status lines ({key, room, subject, title, words, door}). */
+    status: function () { var h = hostOf('StructsNeeds'); return h && h.status ? h.status() : needs.status.slice(); },
     section: sectionOf,
-    /* Per rail section: { war: 1, power: 1, guild: 2 }. Sums to count(). */
+    room: roomOf,
+    /* Per room: { now: 0, industry: 1, military: 1, galaxy: 2, system: 0 }. Sums to count(). */
+    byRoom: function () {
+      var out = { now: 0, industry: 0, military: 0, galaxy: 0, system: 0 };
+      StructsNeeds.rows().forEach(function (r) { out[roomOf(r)] += 1; });
+      return out;
+    },
+    /* Per part (a room's section): { war: 1, power: 1, guild: 2 }. Sums to count(). */
     bySection: function () {
       var out = {};
       StructsNeeds.rows().forEach(function (r) { var s = sectionOf(r); out[s] = (out[s] || 0) + 1; });
@@ -832,7 +1025,9 @@
     refresh: function () {
       var h = hostOf('StructsNeeds');
       if (h) return h.refresh();
-      return invoke('mcp_needs_you', {}).then(function (d) { needsSet(d); return StructsNeeds.snapshot(); });
+      // r24 S2: the scope tags each row (`row.scope`); it never changes a row or the count.
+      var sc = window.StructsScope ? window.StructsScope.feedArgs() : {};
+      return invoke('mcp_needs_you', sc).then(function (d) { needsSet(d); return StructsNeeds.snapshot(); });
     },
     on: function (fn) { var h = hostOf('StructsNeeds'); return h ? h.on(fn) : needsBus.on(fn); },
     set: needsSet,
@@ -841,6 +1036,7 @@
      * Ticket in opts.host (§5c Keys). Results land in opts.slot.
      *   opts: { how: 'enter' | 'cmd-enter' | 'click', host, slot, form, from } */
     press: function (row, opts) {
+      if (window.GuildCommand && window.GuildCommand.press(row, opts || {})) return true;   // r24 6E
       var T = ticket();
       if (!T || !row || !row.plan) return false;
       opts = opts || {};

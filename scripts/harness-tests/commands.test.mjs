@@ -35,8 +35,9 @@ const files = [];
   }
 })(src);
 
-// The attribute, any further attributes, then the signature.
-const CMD = /#\[tauri::command(?:\(([^\]]*)\))?\]\s*(?:#\[[^\]]*\]\s*)*pub\s+(async\s+)?fn\s+(\w+)/g;
+// The attribute, any further attributes or `///` doc lines, then the signature.
+// (A doc line under the attribute once hid hasher/mod.rs start_hash_task_core.)
+const CMD = /#\[tauri::command(?:\(([^\]]*)\))?\]\s*(?:(?:#\[[^\]]*\]|\/\/[^\n]*)\s*)*pub\s+(async\s+)?fn\s+(\w+)/g;
 let total = 0;
 const onMain = [];
 for (const f of files) {

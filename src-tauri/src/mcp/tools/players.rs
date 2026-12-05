@@ -160,8 +160,17 @@ pub async fn struct_act_impl(
     if !ALLOWED.contains(&action.as_str()) {
         return Err(format!("'{action}' is not a struct action the map offers"));
     }
+    // The object picks the signer (`signer_for`, r24 A2): the acting
+    // struct's owner, or for a build the player whose planet it is. The
+    // window's `player` is only the fallback while the owner can't be read.
     // "primary" and the primary's own id both mean HD index 0.
     let primary = crate::game_state::GAME_STATE.read().ok().and_then(|g| g.player_id.clone());
+    let object = acting_object(&action, &args).unwrap_or_else(|| player_id_of(&player, primary.as_deref()));
+    let player = match crate::mcp::signer::signer_for(&action, &object).await {
+        Ok(crate::mcp::signer::Resolution::Held(s)) => s.player_id().to_string(),
+        Ok(none) => return Err(format!("Error: {action} not sent · {}", none.needs_words().unwrap_or_default())),
+        Err(_) => player,
+    };
     let key = if primary.as_deref() == Some(player.as_str()) { "primary".to_string() } else { player };
     let client = CosmosClient::new();
     let out = execute(
@@ -191,6 +200,27 @@ pub async fn struct_act_impl(
         return Err(text);
     }
     Ok(text)
+}
+
+/// Pure: the struct a map action acts with (whose owner signs it); `None`
+/// for a build, which acts on the player's own planet.
+pub fn acting_object(action: &str, args: &Value) -> Option<String> {
+    let key = match action {
+        "attack" => "attacker_id",
+        "defend" | "defense_clear" => "defender_id",
+        "build" => return None,
+        _ => "struct_id",
+    };
+    args.get(key).and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty()).map(String::from)
+}
+
+/// The player id a window's `player` names: "primary"/"0" → the primary, a
+/// registry key (index, address, id) → its player, else as written.
+fn player_id_of(player: &str, primary: Option<&str>) -> String {
+    if matches!(player, "primary" | "0") {
+        return primary.unwrap_or("").to_string();
+    }
+    REGISTRY.read().ok().and_then(|r| r.find(player).and_then(|p| p.player_id.clone())).unwrap_or_else(|| player.to_string())
 }
 
 /// The façade answers in prose. Everything it says when a message did NOT go
@@ -383,7 +413,7 @@ pub async fn execute(
             let note = match role {
                 VPlayerRole::Bait => "Decoy: mines only; ore accumulates on its planet as a lure for raiders (no refinery, no transfers).",
                 VPlayerRole::Productive => "runs the flywheel: mine → refine → send alpha to the primary (drive it with structs_players economy).",
-                VPlayerRole::Raider => "expendable offensive arm for auto_raid: no extractor, keeps a refinery to launder seized ore into Alpha. Losing its Command Ship is affordable — the primary never leaves home.",
+                VPlayerRole::Raider => "expendable offensive arm for auto_raid: no extractor, keeps a refinery to refine seized ore into Alpha. Losing its Command Ship is affordable — the primary never leaves home.",
                 VPlayerRole::Founder => "holds a guild for the primary: no planet, never swept; made only by the founding plan.",
             };
             vec![Content::text(format!(
@@ -933,7 +963,7 @@ pub async fn execute(
                 cfg.include_primary_shooters,
                 if changed { " (updated)" } else { "" },
                 if cfg.enabled {
-                    "Watch the WAR page's INCIDENTS card. In `advise` it posts the plan; set autonomy:\"auto\" to have it fire."
+                    "In `advise` it posts its shot plan as a Needs-you row (Military) and fires nothing; set autonomy:\"auto\" to have it fire."
                 } else {
                     "Set {enabled:true} to arm it. It starts in `advise`, so it will show you the shot plan before it ever signs."
                 }
@@ -1320,7 +1350,8 @@ pub async fn execute(
 
         // Configurable "keep N grams, infuse the rest" rule for the PRIMARY.
         // Grows the primary's own capacity via MsgReactorInfuse signed at HD
-        // index 0 (the primary's key). Args: keep_grams, enabled (auto-run), now.
+        // index 0 (the primary's key). Args: keep_grams, target_builds (the room
+        // rule, was Keep me powered), enabled (auto-run), now.
         "raid" => {
             let target = params.args.get("target").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
             if target.is_empty() {
@@ -1351,18 +1382,45 @@ pub async fn execute(
                 cfg.interval_secs = v.max(60);
                 changed = true;
             }
+            // The room rule (was Keep me powered): hold this many builds of
+            // room, infusing only what that needs; 0 = everything above the
+            // reserve.
+            if let Some(v) = a.get("target_builds").and_then(|v| v.as_u64()) {
+                cfg.target_builds = v.min(u32::MAX as u64) as u32;
+                changed = true;
+            }
             if changed {
                 crate::mcp::auto_infuse::set(cfg.clone());
             }
             let run_now = a.get("now").and_then(|v| v.as_bool()).unwrap_or(false);
+            let rule = if cfg.target_builds > 0 {
+                format!(
+                    "infuse only what holds {} build{} of room (the room rule, was Keep me powered)",
+                    cfg.target_builds,
+                    if cfg.target_builds == 1 { "" } else { "s" }
+                )
+            } else {
+                "infuse the rest".to_string()
+            };
             let mut out = format!(
-                "Primary infuse rule {} — keep {} g in reserve, infuse the rest · auto every {}s.{}\n",
+                "Infuse {} — keep {} g in reserve, {} · auto every {}s.{}\n",
                 if cfg.enabled { "ON (auto)" } else { "OFF (manual)" },
                 cfg.keep_grams,
+                rule,
                 cfg.interval_secs,
                 if changed { " (updated)" } else { "" }
             );
-            if run_now {
+            if run_now && cfg.target_builds > 0 {
+                // The room rule decides how much; only the Order's own scan
+                // runs it (a plain infuse would put in everything above the
+                // reserve).
+                if cfg.enabled {
+                    crate::mcp::auto_infuse::tick(app_handle, true).await;
+                    out.push_str("Ran one Infuse scan under the room rule; what it signed is on the feed (structs_system feed).");
+                } else {
+                    out.push_str("The room rule runs only in the Order's own scan: pass {enabled:true, now:true}, or set target_builds:0 to infuse everything above the reserve now.");
+                }
+            } else if run_now {
                 match crate::mcp::auto_infuse::infuse_primary_excess(app_handle, cfg.keep_grams).await {
                     Ok(r) => out.push_str(&format!(
                         "Infused {} ualpha (~{:.2} g) into reactor {}, kept {} g. tx {}\nVerify: structs_players capacity (primary capacity should rise; the reactor was chosen because it raises power after the diversity bonus).",
@@ -2573,6 +2631,17 @@ mod roster_tests {
 #[cfg(test)]
 mod struct_act_tests {
     use super::*;
+
+    #[test]
+    fn the_acting_struct_picks_the_signer() {
+        assert_eq!(acting_object("attack", &json!({ "attacker_id": "5-1", "target_id": "5-2" })).as_deref(), Some("5-1"));
+        assert_eq!(acting_object("defend", &json!({ "defender_id": "5-3", "protected_id": "5-4" })).as_deref(), Some("5-3"));
+        assert_eq!(acting_object("defense_clear", &json!({ "defender_id": "5-3" })).as_deref(), Some("5-3"));
+        assert_eq!(acting_object("activate", &json!({ "struct_id": "5-5" })).as_deref(), Some("5-5"));
+        assert_eq!(acting_object("generator_infuse", &json!({ "struct_id": "5-6" })).as_deref(), Some("5-6"));
+        assert_eq!(acting_object("build", &json!({ "struct_type": "Starfighter" })), None, "a build acts on the player's planet");
+        assert_eq!(acting_object("activate", &json!({ "struct_id": " " })), None);
+    }
 
     #[test]
     fn deploy_sends_the_structs_own_location_type() {

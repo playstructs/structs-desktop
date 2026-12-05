@@ -961,6 +961,18 @@ pub fn remove(id: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Replace every user profile (a doctrine version's Restore, r24 D1). The
+/// stored set is validated as a whole first: one bad profile refuses all.
+pub fn replace_store(s: ProfileStore) {
+    if s.custom.values().any(|p| validate(p).is_err()) {
+        return;
+    }
+    if let Ok(mut w) = STORE.write() {
+        *w = s.clone();
+    }
+    crate::mcp::config_store::save_config(FILENAME, &s);
+}
+
 #[cfg(test)]
 pub fn set_for_test(s: ProfileStore) {
     if let Ok(mut w) = STORE.write() {

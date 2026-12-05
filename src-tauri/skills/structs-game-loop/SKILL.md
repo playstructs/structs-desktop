@@ -11,7 +11,11 @@ verified, then a short report.
 
 1. **CHECK.** `structs_dashboard`. It shows the player's state, power,
    structs, fleet, running hash tasks, resources, running tasks and unread
-   Comms messages.
+   Comms messages. Then `structs_board` (no arguments): the status verdict
+   (OK · Degraded · Stopped), **Needs you** (the count, then each row with the
+   room that answers it) and the Orders by room. A Needs-you row is something
+   waiting on the player: a raid on us, an advise plan, a question, a join
+   request, a rally, a War plan to adopt.
 2. **ASSESS** each dimension:
    - Power: load vs capacity, margin, risk of going offline.
    - Economy: ore pipeline (mining, refining, Alpha), idle extractors or
@@ -36,6 +40,23 @@ Priority order when several things need doing: a live raid on us (see
 `structs-raid-ops`) > Command Ship down or offline > power about to go
 offline > idle economy > expansion.
 
+## Where the player sees it
+
+The Command window has five rooms. Name them when you tell the player where
+to look:
+
+| room | holds |
+|---|---|
+| **Now** | Needs you, the day so far, live raids, Since you left, the Log |
+| **Industry** | Flow · Harvest · Alpha · Power · Market · Workforce, the Industry Orders, Cluster, History |
+| **Military** | Readiness · Record · Targets · Raids · Force · Rivals & allies · Doctrine, the Military Orders |
+| **Guilds & Galaxy** | Your guilds (Guild command for the guild you serve in) · Diplomacy · Galaxy · Telemetry |
+| **System** | Health (the verdict and its parts) · Signing · Settings |
+
+Words the player reads: ore is **seized** in a raid (the game's word for it); the
+record of what moved is **History**; a guild is a **Rival**, an **Ally** or a
+**Partner**; Patrol **hunts** a Rival guild first.
+
 ## Playing on the player's behalf
 
 The agent plays the full game: economy, combat, fleet, guild and Comms. The
@@ -54,14 +75,25 @@ server does not stop to ask the player; act on the player's goals.
 
 Prefer a standing order over repeating the same action every tick:
 
+- The standing work is 14 **Orders** in three rooms: Industry (Harvest,
+  Build, Infuse, Sweep, Replicate, Cluster work, Cluster sign), Military
+  (Defend, Response, Raid, Patrol, Rebuild losses) and System (Delegation,
+  Damage control). `structs_policy {command:"orders", config:{action:"status"}}`
+  reads each one's state (running · holding · blocked by ‹what›).
 - Economy loops (harvest, build, infuse, sweep, replication) live in one
   versioned document: `structs_policy {command:"orders", config:{action:"show"}}`.
   Change it with `{action:"check", document}` then `{action:"apply", document}`.
-  `{action:"halt"}` stops every economy loop at once; `{action:"resume"}`
-  restores them.
+  `{action:"hold", scope:"stand_down"}` holds the six Orders that spend
+  charge; `{action:"halt"}` holds every Order, combat included;
+  `{action:"resume"}` releases them.
 - Combat rules of engagement live in `structs_doctrine`
   (`{command:"show"}`, `{command:"tick"}` for the next move within the
-  mandate: retreat > defend > attack > hold).
+  mandate: retreat > defend > attack > hold). Each change to a combat Order
+  saves a **doctrine version** (`{command:"versions"}`; `restore`/`undo` {v}).
+- **Protect my own planet and fleet** is on by default: Defend guards the
+  primary's Command Ship and Response recalls its fleet when its planet is
+  raided. It is the player's setting (System › Settings); change it only when
+  asked (`structs_doctrine {command:"set", protect_own}`).
 
 ## When something seems off
 

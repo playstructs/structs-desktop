@@ -19,10 +19,16 @@
 // is credited once), so nothing here adds members up to a guild total except
 // the repeat-win count, which exists to show exactly that gap.
 //
-// Loaded after board-terminal.js; registers into Board.Terminal.
+// Loaded after board-terminal.js; registers into Board.Terminal. Command
+// (command.html) loads it too, for its pure pieces only (window.StructsContest:
+// the Guilds & Galaxy room draws standings from the same model; r24 5G).
+//
+// r24 K4 / B11: every card reads the app's contest flag (contest.rs,
+// `mcp_contest`). With no contest running the card draws nothing and steps
+// aside (`data-ctx="contest"`, hidden): no error text, no placeholder.
 (function () {
   'use strict';
-  var Board = window.Board, T = Board.Terminal, H = Board.helpers;
+  var Board = window.Board || null, T = Board && Board.Terminal, H = Board && Board.helpers;
   var invoke = function (cmd, args) { return Board.T.core.invoke(cmd, args || {}); };
   var add = function (type, params, w) { return T.add(type, params, w); };
 
@@ -215,6 +221,28 @@
     return H.duration(Math.round(blocks * BLOCK_MS / 1000)) + ' ago';
   }
 
+  /* r24 G1: standings rank by sectors led, then points (contests.md); equal
+   * guilds share a rank (Tidewright and Lantern both 5th at 0 · 0). */
+  function bySectors(mx, sectors) {
+    var rows = mx.guilds.map(function (g) {
+      var led = sectors.filter(function (s) { return (mx.leaders[s] || []).indexOf(g.guild_id) >= 0; });
+      return { guild_id: g.guild_id, led: led, points: g.overall };
+    });
+    rows.sort(function (a, b) { return b.led.length - a.led.length || b.points - a.points || (a.guild_id < b.guild_id ? -1 : 1); });
+    var rank = 0;
+    rows.forEach(function (r, i) {
+      var p = rows[i - 1];
+      if (!p || p.led.length !== r.led.length || p.points !== r.points) rank = i + 1;
+      r.rank = rank;
+    });
+    return rows;
+  }
+  window.StructsContest = {
+    SECTORS: SECTORS, pickContest: pickContest, matrix: matrix, bySectors: bySectors, scoringSectors: scoringSectors,
+    seriesOf: seriesOf, bucketFor: bucketFor, leadTimeline: leadTimeline, errText: errText,
+  };
+  if (!T || !H) return;   // Command: the pure pieces only
+
   // ── Reads ──
   var CACHE = {};
   /* One read shared by every card that asks within `ttl`. A failed read is
@@ -231,8 +259,24 @@
   function contests() {
     return cached('contests', 60000, function () { return api('contests', { limit: 100 }).then(function (e) { return (e && e.data) || []; }); });
   }
+  /* The app's flag: `null` = no contest runs; `undefined` = an app that has
+   * no flag (the call refuses), which keeps reading /api/influence. */
+  var heard = false;
+  function running() {
+    // Heard from the first card that asks, never at load (the palette boots asking nothing).
+    if (!heard && window.StructsEvents && window.StructsEvents.listen) {
+      heard = true;
+      try { window.StructsEvents.listen('contest-changed', function () { delete CACHE.flag; }); } catch (e) { /* no events here */ }
+    }
+    return cached('flag', 30000, function () { return Board.T.core.invoke('mcp_contest', {}); })
+      .then(function (f) { return f && Object.prototype.hasOwnProperty.call(f, 'running') ? f.running : undefined; }, function () { return undefined; });
+  }
+  var NO_CONTEST = { noContest: true };
   function resolve(p) {
-    return contests().then(function (list) {
+    return running().then(function (on) {
+      if (on === null) throw NO_CONTEST;
+      return contests();
+    }).then(function (list) {
       var c = pickContest(list, p && p.contest);
       if (!c) throw new Error(p && p.contest ? 'No contest #' + p.contest : 'No Sector Blitz contest yet');
       return { contest: c, all: list };
@@ -331,13 +375,25 @@
     if (m.source_height && m.height && num(m.source_height) > num(m.height)) f.title = 'Chain indexed to ' + fmt(m.source_height);
     host.appendChild(f);
   }
+  /* No contest runs: the card is absent, the layout closes up (K4). */
+  function stepAside(host) {
+    host.innerHTML = '';
+    host.setAttribute('data-ctx', 'contest');
+    var card = host.closest ? host.closest('.tm-card') : null;
+    if (card) { card.setAttribute('data-ctx', 'contest'); card.hidden = true; }
+  }
   function failed(host, e) {
+    if (e && e.noContest) { stepAside(host); return; }
     host.innerHTML = '';
     var msg = errText(e);
     var kind = /no complete published|not found|No Sector Blitz|No contest/i.test(msg) ? 'info' : 'error';
     host.appendChild(H.stateBlock(kind, msg));
   }
-  function loading(host, text) { if (!host.firstChild) host.appendChild(H.stateBlock('loading', text)); }
+  function loading(host, text) {
+    var card = host.closest ? host.closest('.tm-card') : null;
+    if (card && card.getAttribute('data-ctx') === 'contest') { card.hidden = false; card.removeAttribute('data-ctx'); host.removeAttribute('data-ctx'); }
+    if (!host.firstChild) host.appendChild(H.stateBlock('loading', text));
+  }
   function watchPlanet(planetId) {
     if (!planetId) return;
     if (Board.canSpectate && Board.canSpectate() && Board.openSpectatorWindow) {
@@ -1424,6 +1480,7 @@
     SECTORS: SECTORS, pickContest: pickContest, matrix: matrix, pathToLead: pathToLead, worthFor: worthFor,
     repeatWins: repeatWins, bucketFor: bucketFor, seriesOf: seriesOf, paceOf: paceOf, leadTimeline: leadTimeline,
     tapeRows: tapeRows, liveRow: liveRow, keepRow: keepRow, errText: errText, sectorLabel: sectorLabel, argsParser: argsParser, leadEffect: leadEffect,
+    bySectors: bySectors, running: running,
     clearCache: function () { CACHE = {}; },
   };
 })();

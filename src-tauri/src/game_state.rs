@@ -428,16 +428,12 @@ pub async fn sync_game_state(
         // Pipe into the Team Ops feed. Power problems are the silent
         // planet-opener (offline CMD ⇒ raidable), so they rate Important.
         let sev = if event.policy == "power_alert" && event.action.contains("critical") {
-            crate::mcp::board_feed::Severity::Important
+            crate::mcp::feed::Severity::Important
         } else {
-            crate::mcp::board_feed::Severity::Notice
+            crate::mcp::feed::Severity::Notice
         };
-        crate::mcp::board_feed::push(
-            &app_handle,
-            sev,
-            &event.policy,
-            format!("{} — {}", event.action, event.detail),
-        );
+        let primary = GAME_STATE.read().ok().and_then(|g| g.player_id.clone()).unwrap_or_default();
+        crate::mcp::feed::report(policy_line(&event.policy, &event.action, &event.detail, sev, &primary));
     }
 
     // ── Tier 1/2 autonomous threat response ──
@@ -503,13 +499,7 @@ pub async fn sync_game_state(
             // Important feed entry (which can auto-open the Team Ops window if
             // the player opted in) are the alert surfaces. Agent/automation
             // visuals never overlay the game view.
-            crate::mcp::board_feed::push_target(
-                &app_handle,
-                crate::mcp::board_feed::Severity::Important,
-                "combat",
-                format!("{} — {}", assess.headline, assess.detail),
-                target,
-            );
+            crate::mcp::feed::report(threat_line(&format!("{} — {}", assess.headline, assess.detail), target.as_deref()));
         }
         // Tier 1 — per-policy response.
         for r in assess.responses {
@@ -546,7 +536,7 @@ pub async fn sync_game_state(
                     tokio::spawn(async move {
                         let comp = serde_json::json!({
                             "kind": "dialogue",
-                            "title": format!("⚡ Agent: {}", pol),
+                            "title": format!("Agent · {}", pol),
                             "message": rec,
                             "buttons": [
                                 {"label": "Approve", "value": "approve"},
@@ -604,13 +594,7 @@ pub async fn sync_game_state(
                 crate::notifications::notify_on_target("team_threat", &title, &body, planet.as_deref());
                 // Vplayer info stays OUT of the main game window: pipe it into
                 // the Team Ops feed instead (Important ⇒ the window auto-opens).
-                crate::mcp::board_feed::push_target(
-                    &app_handle,
-                    crate::mcp::board_feed::Severity::Important,
-                    "team",
-                    format!("{} team threat(s): {}", n, body),
-                    planet,
-                );
+                crate::mcp::feed::report(threat_line(&format!("{} team threat(s): {}", n, body), planet.as_deref()));
             }
         }
     }
@@ -786,6 +770,50 @@ pub async fn notify_hash_complete(
 pub async fn conn_log(msg: String) -> Result<(), String> {
     crate::mcp::telemetry::tlog("conn", crate::mcp::telemetry::Sev::Notice, &msg);
     Ok(())
+}
+
+
+/// A policy engine event as a line. `power_alert` is the record's voice
+/// about the primary's power (door: Power); `info` names the struct it is
+/// about; `combat_mode` is the app's own sync cadence; a policy that is an
+/// Order's switch is that ORDER. Pure.
+pub fn policy_line(policy: &str, action: &str, detail: &str, sev: crate::mcp::feed::Severity, primary: &str) -> crate::mcp::feed::FeedLine {
+    use crate::mcp::feed::{Actor, Door, FeedLine, Ref};
+    let words = if policy == "info" { detail.to_string() } else { format!("{} · {detail}", action.replace('_', " ")) };
+    let line = match policy {
+        "power_alert" => {
+            let l = FeedLine::new(Actor::Registry, words);
+            let l = if primary.is_empty() { l.about(Ref::system("power", "Power")) } else { l.about(Ref::player(primary)) };
+            l.door_to(Door::system("power"))
+        }
+        "info" => {
+            let subject = detail.split_whitespace().map(|w| w.trim_matches(|c: char| !(c.is_ascii_digit() || c == '-'))).find_map(Ref::of_id);
+            let l = FeedLine::new(Actor::Registry, words);
+            match subject {
+                Some(r) => l.about(r),
+                None => l.about(Ref::system("log", "Systems log")),
+            }
+        }
+        "combat_mode" => FeedLine::new(Actor::Registry, words).about(Ref::system("engine", "Engine")),
+        other => match crate::mcp::feed::order_of(other) {
+            Some(order) => FeedLine::order(&order, words),
+            None => FeedLine::new(Actor::Registry, words).about(Ref::system("policies", "Policies")),
+        },
+    };
+    line.sev(sev)
+}
+
+/// A threat assessment (the primary's or the team's) as THEM's line on the
+/// place it is about, `Map ›` its door. Important. Pure.
+pub fn threat_line(words: &str, place: Option<&str>) -> crate::mcp::feed::FeedLine {
+    use crate::mcp::feed::{Actor, FeedLine, Severity};
+    let l = FeedLine::new(Actor::Them, words.trim_start_matches(|c: char| !c.is_alphanumeric()).lines().next().unwrap_or("").to_string())
+        .sev(Severity::Important)
+        .naming_ids();
+    match place {
+        Some(p) => l.at(p),
+        None => l,
+    }
 }
 
 /// Tests that move the process-global head, or that assume it is 0 (the

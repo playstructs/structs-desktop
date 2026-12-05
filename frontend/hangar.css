@@ -1,0 +1,46 @@
+/* The hangar (r24 6C; board S2 frame 1). Sprites draw at whole fractions of
+   their 128 px canvas: a box is half its image (the hull fills the canvas's
+   central half), so a 16 box shows the image at 32, a 32 box at 64, a 64 box
+   at 128. Sizes come off the SUI scale; every colour is a Command kit token. */
+.hg-pnl{min-width:0}
+.hg-body{gap:var(--spacing-sm)}
+.hg-g{display:flex;flex-direction:column;min-width:0;border:calc(var(--spacing-xs) / 2) solid var(--line2);background:var(--well);outline:none}
+.hg-g:focus-visible{border-color:var(--focus)}
+.hg-gh{display:flex;align-items:center;flex-wrap:wrap;gap:var(--spacing-sm);padding:var(--spacing-xs) var(--spacing-sm)}
+.hg-gh .grow{flex:1}
+.hg-sub{margin:0;padding:0 var(--spacing-sm) var(--spacing-xs)}
+.hg-ground{position:relative;background-repeat:repeat;background-size:calc(var(--spacing-xxxl) * 4);image-rendering:pixelated}
+.hg-sky{display:flex;align-items:center;justify-content:center;gap:var(--spacing-xxl);padding:var(--spacing-md) var(--spacing-lg);min-height:calc(var(--spacing-xxxl) * 6)}
+.hg-wedge{display:grid;grid-auto-columns:var(--spacing-lg);grid-auto-rows:var(--spacing-lg);gap:var(--spacing-xs)}
+.hg-near{display:flex;flex-direction:column;gap:var(--spacing-sm)}
+.hg-n{position:relative;display:inline-flex;align-items:center;gap:var(--spacing-xs)}
+.hg-n.dark .hg-sp{box-shadow:0 0 0 calc(var(--spacing-xs) / 2) var(--warn)}
+.hg-n.building .hg-sp{outline:calc(var(--spacing-xs) / 2) dashed var(--hint)}
+.hg-num{color:var(--text-hi)}
+.hg-sp{position:relative;display:inline-block;flex:none;overflow:hidden;line-height:0}
+.hg-sp img{position:absolute;left:-50%;top:-50%;width:200%;height:200%;image-rendering:pixelated}
+.hg-sp.sz16{width:var(--spacing-lg);height:var(--spacing-lg)}
+.hg-sp.sz32{width:var(--spacing-xxxl);height:var(--spacing-xxxl)}
+.hg-sp.sz64{width:calc(var(--spacing-xxxl) * 2);height:calc(var(--spacing-xxxl) * 2)}
+.hg-sp.dark{filter:brightness(.45)}
+.hg-key{list-style:none;margin:0;padding:var(--spacing-sm);display:grid;grid-template-columns:repeat(auto-fill,minmax(calc(var(--spacing-xxxl) * 6),1fr));gap:var(--spacing-sm)}
+.hg-k{display:flex;align-items:flex-start;gap:var(--spacing-sm);min-width:0}
+.hg-k .who{display:flex;flex-direction:column;min-width:0}
+.hg-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr) minmax(0,1fr);gap:var(--spacing-sm)}
+.hg-dock{display:flex;align-items:flex-end;justify-content:center;flex-wrap:wrap;gap:var(--spacing-md);padding:var(--spacing-md)}
+.hg-hull{position:relative;display:inline-flex;flex-direction:column;align-items:center;gap:var(--spacing-xs)}
+.hg-hp{display:flex;gap:calc(var(--spacing-xs) / 2)}
+.hg-hp i{width:var(--spacing-sm);height:var(--spacing-xs);box-shadow:inset 0 0 0 calc(var(--spacing-xs) / 4) var(--you)}
+.hg-hp i.on{background:var(--you)}
+.hg-tag{color:var(--text-hi);background:var(--ink);padding:0 var(--spacing-xs)}
+.hg-act{padding:var(--spacing-sm)}
+.hg-field{display:flex;flex-direction:column;justify-content:space-between;gap:var(--spacing-sm);padding:var(--spacing-sm);flex:1;min-height:calc(var(--spacing-xxxl) * 5)}
+.hg-rigs{display:flex;flex-wrap:wrap;gap:var(--spacing-xs)}
+.hg-plates{display:flex;flex-wrap:wrap;gap:var(--spacing-sm)}
+.hg-plate{align-self:flex-start;background:var(--ink);color:var(--text-hi);padding:var(--spacing-xs) var(--spacing-sm)}
+.hg-legend{display:flex;flex-wrap:wrap;gap:var(--spacing-md);margin:0}
+.hg-lg{display:inline-flex;align-items:center;gap:var(--spacing-xs)}
+.hg-lg i{display:inline-block;width:var(--spacing-md);height:var(--spacing-md);box-shadow:inset 0 0 0 calc(var(--spacing-xs) / 2) var(--line)}
+.hg-lg.dark i{box-shadow:inset 0 0 0 calc(var(--spacing-xs) / 2) var(--warn)}
+.hg-lg.building i{box-shadow:none;outline:calc(var(--spacing-xs) / 2) dashed var(--hint);outline-offset:calc(var(--spacing-xs) / -2)}
+.hg-lg.hp i{height:var(--spacing-xs);background:var(--you);box-shadow:none}

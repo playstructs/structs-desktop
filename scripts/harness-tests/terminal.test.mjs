@@ -1667,7 +1667,8 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
       const refused = [...called].filter((c) => !may(c) && !SIM_HOST_ONLY.has(c));
       check('…and every command those pages actually invoke is on the list',
         refused.length === 0, refused.join(', '));
-      check('…which is a real restriction, not a list of everything', called.size < 20 && !may('terminal_layout_set'),
+      // 20 since r24 6C (the planet room's crowd and its beats opt-in).
+      check('…which is a real restriction, not a list of everything', called.size <= 20 && !may('terminal_layout_set'),
         String(called.size));
     }
 

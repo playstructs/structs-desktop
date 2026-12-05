@@ -351,7 +351,7 @@ pub const ROUTES: &[RouteRow] = &[
         allowed: &["os", "alert", "feed"], defaults: &["alert", "feed"], locked: &[], cue: None },
     RouteRow { key: "cluster_bounty", label: "Cluster bounty owed", group: "Orders and seats", opens: "Cluster appliance",
         allowed: &["os", "alert", "feed", "hud"], defaults: &["feed", "hud"], locked: &[], cue: None },
-    RouteRow { key: "signing_failed", label: "Signing failed", group: "Orders and seats", opens: "Ledger / Signing",
+    RouteRow { key: "signing_failed", label: "Signing failed", group: "Orders and seats", opens: "System / Signing",
         allowed: NO_NEEDS_HUD, defaults: &["feed"], locked: &[], cue: None },
     // Comms and system
     RouteRow { key: "mention_direct", label: "Mention or Direct", group: "Comms and system", opens: "Comms · the room",

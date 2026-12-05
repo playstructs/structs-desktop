@@ -116,18 +116,28 @@ function camelOf(snake) {
 
 
 const calls = [];
+// A file's own one-line wrappers around invoke: `function read0(cmd, args) {
+// return invoke(cmd, args)… }`. The r24 room files reach Rust through them
+// (`read0('mcp_diplomacy', {…})`), and a call through a wrapper is exactly as
+// able to misspell a command or an argument as a bare invoke.
+const WRAPPER = /function\s+([A-Za-z0-9_]+)\s*\(\s*cmd\s*,\s*args\s*\)\s*\{[^}]*?\binvoke\(\s*cmd\s*,\s*args\s*\)/g;
+const wrapped = [];
 for (const f of front) {
   const src = readFileSync(root + '/' + f, 'utf8');
   // invoke('name', { … }) — only the TOP-LEVEL keys of the literal, which is
   // all Tauri looks at. A flat split on commas walks into nested objects and
   // reports their keys as arguments: `{request: {mode, args}}` came out as
   // three arguments named request, mode and args.
-  const re = /invoke\(\s*'([a-z0-9_]+)'\s*(?:,\s*(\{))?/g;
+  const names = ['invoke', ...[...src.matchAll(WRAPPER)].map((w) => w[1]).filter((n) => n !== 'invoke')];
+  const re = new RegExp('\\b(' + names.join('|') + ")\\(\\s*'([a-z0-9_]+)'\\s*(?:,\\s*(\\{))?", 'g');
   let m;
   while ((m = re.exec(src))) {
-    calls.push({ cmd: m[1], args: m[2] ? topLevelKeys(src, re.lastIndex - 1) : [], file: f });
+    calls.push({ cmd: m[2], args: m[3] ? topLevelKeys(src, re.lastIndex - 1) : [], file: f, via: m[1] });
+    if (m[1] !== 'invoke') wrapped.push(m[2]);
   }
 }
+check('calls through a file\'s own invoke wrappers are checked too',
+  wrapped.length > 20, String(wrapped.length));
 check('the window makes calls to check', calls.length > 40, String(calls.length));
 
 // ── Every called command exists, is registered, and takes those arguments ───
@@ -190,6 +200,94 @@ check('…and every one is registered in the handler list',
   unregistered.length === 0, unregistered.join('; '));
 check('…and every argument matches its parameter name',
   badArgs.length === 0, badArgs.slice(0, 8).join('; '));
+
+/* ── r24: the Command rooms' commands, end to end ─────────────────────────
+ *
+ * Every command Phases 1–6 registered (IMPLEMENTATION §5) is defined, is
+ * registered, runs off the main thread, and has an arm in the web board's
+ * dispatcher (`web_board.rs board_invoke`) and its allow-list
+ * (`COMMAND_ROUTED`), so the rooms work over the web board as they do in the
+ * window. The arm must read every argument a window sends to that command
+ * (camelCase or snake_case): an arm that reads `guildId` while the window
+ * sends `guild_id` answers as if the argument were absent.
+ */
+{
+  console.log('\n— r24 commands: defined, registered, routed over the web');
+  const R24 = [
+    // 1A · 1B
+    'mcp_status', 'mcp_signer_for', 'mcp_held_guilds', 'mcp_ui_prefs', 'mcp_ui_prefs_set',
+    // 1C · the chart kit's reads
+    'viz_day', 'viz_flow', 'viz_pulse', 'viz_wall', 'viz_timeline', 'viz_record', 'viz_health',
+    // 2B · 2C
+    'mcp_protect', 'mcp_protect_set', 'mcp_contest',
+    // 5I
+    'mcp_harvest_waves', 'mcp_alpha_stores',
+    // 6A · 6B · 6C
+    'mcp_diplomacy', 'mcp_raid_room', 'mcp_raid_room_beats_set',
+    'mcp_harm', 'mcp_erasures', 'mcp_service_record', 'mcp_rival', 'mcp_chronicle',
+    // 6E · Guild command
+    'matrix_rally_post', 'mcp_guild_command', 'mcp_rally_answer', 'mcp_rally_claim', 'mcp_rally_tally',
+    'mcp_guild_priority_set', 'mcp_war_plan_publish', 'mcp_war_plan_preview', 'mcp_war_plan_adopt',
+    'mcp_war_plan_decline', 'mcp_guild_ladder_set',
+    // 6D · Doctrine
+    'mcp_doctrine', 'mcp_doctrine_versions', 'mcp_doctrine_decisions', 'mcp_doctrine_save',
+    'mcp_doctrine_restore', 'mcp_doctrine_undo', 'mcp_doctrine_replay', 'mcp_doctrine_fights',
+  ];
+  // Routed and registered, but no window calls them yet: named, with why.
+  const UNCALLED = {
+    mcp_guild_ladder_set: 'Ranks (C1:5) shows the ladder; setting it is the owner\'s act, with no window control yet (6E)',
+    mcp_doctrine_decisions: 'a fight\'s decision rows for the web board and later windows; Doctrine reads them through its replay (6D)',
+  };
+  const web = readFileSync(rustDir + '/mcp/web_board.rs', 'utf8');
+  const body = web.slice(web.indexOf('async fn board_invoke('), web.indexOf('\n        other => ('));
+  const allow = web.slice(web.indexOf('const COMMAND_ROUTED'), web.indexOf('const LEGACY_UNROUTED'));
+  // The arm of one command: its line to the next top-level arm.
+  const armOf = (c) => {
+    const m = new RegExp('\\n {8}"(?:[a-z0-9_]+"\\s*\\|\\s*")*' + c + '"(?:\\s*\\|\\s*"[a-z0-9_]+")*\\s*=>').exec(body);
+    if (!m) return null;
+    const rest = body.slice(m.index + 1);
+    const next = rest.slice(1).search(/\n {8}(?:"[a-z0-9_]+"|other) /);
+    return next === -1 ? rest : rest.slice(0, next + 1);
+  };
+  const asyncCmd = new Set();
+  for (const f of rustFiles(rustDir)) {
+    const src = readFileSync(f, 'utf8');
+    for (const m of src.matchAll(/#\[tauri::command(?:\(([^\]]*)\))?\]\s*(?:(?:#\[[^\]]*\]|\/\/[^\n]*)\s*)*pub\s+(async\s+)?fn\s+(\w+)/g)) {
+      if (m[2] || /\basync\b/.test(m[1] || '')) asyncCmd.add(m[3]);
+    }
+  }
+  const missing = [], unregistered = [], onMain = [], unrouted = [], unallowed = [], unread = [], uncalled = [];
+  for (const c of R24) {
+    if (!commands.has(c)) { missing.push(c); continue; }
+    if (!registered.has(c)) unregistered.push(c);
+    if (!asyncCmd.has(c)) onMain.push(c);
+    const arm = armOf(c);
+    if (!arm) unrouted.push(c);
+    if (!allow.includes('"' + c + '"')) unallowed.push(c);
+    const sites = calls.filter((x) => x.cmd === c);
+    if (!sites.length && !UNCALLED[c]) uncalled.push(c);
+    if (!arm) continue;
+    for (const site of sites) {
+      for (const a of site.args) {
+        const snake = camelToSnake(a), camel = camelOf(snake);
+        if (!arm.includes('"' + a + '"') && !arm.includes('"' + snake + '"') && !arm.includes('"' + camel + '"')) {
+          unread.push(c + '.' + a + ' (' + site.file + ')');
+        }
+      }
+    }
+  }
+  check('the list is the r24 set (' + R24.length + ' commands)', R24.length === 44, String(R24.length));
+  check('every r24 command exists in Rust', missing.length === 0, missing.join(', '));
+  check('…is registered in generate_handler!', unregistered.length === 0, unregistered.join(', '));
+  check('…runs off the main thread', onMain.length === 0, onMain.join(', '));
+  check('…has an arm in the web board\'s dispatcher', unrouted.length === 0, unrouted.join(', '));
+  check('…is on the web board\'s allow-list (COMMAND_ROUTED)', unallowed.length === 0, unallowed.join(', '));
+  check('…is called by a window, or named in UNCALLED with why', uncalled.length === 0, uncalled.join(', '));
+  check('…and its web arm reads every argument a window sends it', unread.length === 0, [...new Set(unread)].slice(0, 8).join('; '));
+  for (const c of Object.keys(UNCALLED)) {
+    check(c + ' is still uncalled (else drop it from UNCALLED)', !calls.some((x) => x.cmd === c));
+  }
+}
 
 /* ── Every area in the manifest is reachable ───────────────────────────────
  *

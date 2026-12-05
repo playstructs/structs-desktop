@@ -127,7 +127,7 @@ check('Start from: Blank and the five starters (DESIGN §8)', radioWords.join('|
 const pt = tk().querySelector('[role=radio][data-value="power-trader"]');
 check('each starter is described by its four cards', pt && pt.getAttribute('aria-checked') === 'true' && d.getElementById(pt.getAttribute('aria-describedby')).textContent === 'Power, Market, Your agreements, Signing');
 const plan = () => tk() && tk().querySelector('[data-plan]');
-check('the plan: Create deck · Power trader ↵ (decks are local: Enter)', words(plan()) === 'Create deck · Power trader ↵' && plan().getAttribute('data-key') === 'enter', words(plan()));
+check('the plan: Create deck · Power trader ↵ (decks are local: Enter)', words(plan()) === 'Create deck · Power trader Enter' && plan().getAttribute('data-key') === 'enter', words(plan()));
 check('Signs · none', /Signs\s*none/.test(words(tk().querySelector('dl.eff'))), words(tk().querySelector('dl.eff')));
 key(w, tk(), 'Enter');
 await until(() => H.store['Power-trader'] && /#\/deck\/Power-trader/.test(w.location.hash) && d.querySelector('#dk-res .res'));
@@ -142,10 +142,16 @@ check('Undo removes it again', !H.store['Power-trader'] && calls(w, 'terminal_wo
 
 // ══════════════════════════════════════════════════════════════════════════
 console.log('— Copy to My decks ▸ (B13:3)');
+// r24 Phase 5: a room that draws itself (Military) is no deck and has no ⋯;
+// War's old deck tab, kept by route, is the War section's, and copies it.
+const WL = w.Command.SECTIONS.find((x) => x.key === 'war').label;
 w.location.hash = '#/war';
-await until(() => d.querySelector('#cmd-tabs [data-act="section-more"][aria-label="War section, more"]'));
+await until(() => d.querySelector('#cmd-tabs [role="tablist"][aria-label="Military"]'));
+check('a room with its own tabs carries no Copy to My decks ⋯ (it is no deck)', !d.querySelector('#cmd-tabs [data-act="section-more"]'));
+w.location.hash = '#/war/incidents';
+await until(() => d.querySelector('#cmd-tabs [data-act="section-more"][aria-label="' + WL + ' section, more"]'));
 const sm = d.querySelector('#cmd-tabs [data-act="section-more"]');
-check('a section\'s ⋯ is named for it', sm.getAttribute('aria-label') === 'War section, more');
+check('a section\'s ⋯ is named for it', sm.getAttribute('aria-label') === WL + ' section, more');
 sm.click();
 menu = d.querySelector('#cmd-tabs [role=menu]');
 check('…and holds Copy to My decks ▸', menu && words(menu) === 'Copy to My decks ▸');
@@ -172,9 +178,9 @@ check('…and holds Copy to My decks ▸', menu && words(menu) === 'Copy to My d
   menu = open();
 }
 menu.querySelector('[role=menuitem]').click();
-await until(() => tk() && words(tk().querySelector('h2')) === 'Copy War into My decks');
+await until(() => tk() && words(tk().querySelector('h2')) === 'Copy ' + WL + ' into My decks');
 const nameBox = tk().querySelector('#dk-copy-name');
-check('Name reads War (copy) (DESIGN §2)', nameBox && nameBox.value === 'War (copy)');
+check('Name reads War (copy) (DESIGN §2)', nameBox && nameBox.value === WL + ' (copy)');
 const WAR = w.Command.SECTIONS.find((x) => x.key === 'war');
 const tabCks = [...tk().querySelectorAll('[role=group] [role=checkbox]')];
 const want = WAR.tabs.map((t) => t.label + ' · ' + t.cards.length).join('|');
@@ -182,16 +188,16 @@ check('a switch per tab, each with its placements', tabCks.map((c) => words(c.pa
 tabCks[tabCks.length - 1].click();
 await tick(30);
 const kept = WAR.tabs.slice(0, -1);
-check('the plan counts the tabs ticked: Copy → War (copy) · n tabs ↵', words(plan()) === 'Copy → War (copy) · ' + kept.length + ' tab' + (kept.length === 1 ? '' : 's') + ' ↵', words(plan()));
+check('the plan counts the tabs ticked: Copy → War (copy) · n tabs ↵', words(plan()) === 'Copy → ' + WL + ' (copy) · ' + kept.length + ' tab' + (kept.length === 1 ? '' : 's') + ' Enter', words(plan()));
 key(w, tk(), 'Enter');
-await until(() => H.store['War-copy'] && d.querySelector('#dk-res .res'));
-st = H.store['War-copy'];
+await until(() => H.store[WL + '-copy'] && d.querySelector('#dk-res .res'));
+st = H.store[WL + '-copy'];
 const nCards = kept.reduce((n, t) => n + t.cards.length, 0);
-check('the copy keeps the ticked tabs and every card\'s settings, each card on its tab', st && st.title === 'War (copy)' && st.tabs.map((t) => t.label).join() === kept.map((t) => t.label).join()
+check('the copy keeps the ticked tabs and every card\'s settings, each card on its tab', st && st.title === WL + ' (copy)' && st.tabs.map((t) => t.label).join() === kept.map((t) => t.label).join()
   && st.cards.length === nCards && st.cards.every((c) => kept.some((t) => t.key === c.tab)) && st.from.section === 'war', JSON.stringify(st && st.cards));
-check('✓ War (copy) added to My decks · n tabs', said(res()).startsWith('✓ War (copy) added to My decks · ' + kept.length + ' tab'), words(res()));
-await until(() => fT() && fT().state.ws === w.StructsDecks.vname('War-copy', kept[0].key), 10000);
-check('the copy opens on its first tab', tabs().map((t) => t.textContent).join('|') === kept.map((t) => t.label).join('|') && fT().state.ws === w.StructsDecks.vname('War-copy', kept[0].key), fT() && fT().state.ws);
+check('✓ War (copy) added to My decks · n tabs', said(res()).startsWith('✓ ' + WL + ' (copy) added to My decks · ' + kept.length + ' tab'), words(res()));
+await until(() => fT() && fT().state.ws === w.StructsDecks.vname(WL + '-copy', kept[0].key), 10000);
+check('the copy opens on its first tab', tabs().map((t) => t.textContent).join('|') === kept.map((t) => t.label).join('|') && fT().state.ws === w.StructsDecks.vname(WL + '-copy', kept[0].key), fT() && fT().state.ws);
 
 // ══════════════════════════════════════════════════════════════════════════
 console.log('— Share (B13:4 → 4′)');
@@ -213,7 +219,7 @@ check('Can hold names its one right', words(holdCk().parentNode) === 'Can hold V
 // Post in Orbital Hydro: a plain post (Enter).
 [...tk().querySelectorAll('[role=radio][data-value]')].find((r) => r.getAttribute('data-value') === '!orbital-hydro:h').click();
 await tick(30);
-check('Post in Orbital Hydro: Post DECK … to Orbital Hydro ↵', words(plan()) === 'Post DECK ' + codeText + ' · to Orbital Hydro ↵' && plan().getAttribute('data-key') === 'enter', words(plan()));
+check('Post in Orbital Hydro: Post DECK … to Orbital Hydro ↵', words(plan()) === 'Post DECK ' + codeText + ' · to Orbital Hydro Enter' && plan().getAttribute('data-key') === 'enter', words(plan()));
 // Vesk's seat + Can hold → Direct only, ⌘↵.
 seatR().querySelector('[data-value="owner"]').click();
 await tick(30);
@@ -226,7 +232,7 @@ const to = tk().querySelector('#dk-share-to');
 to.value = '1-311';
 to.dispatchEvent(new w.Event('input', { bubbles: true }));
 await tick(30);
-check('the plan names the grant and signs with ⌘↵: Post DECK … · can stand down Vesk\'s Orders · to 1-311 ⌘↵', words(plan()) === 'Post DECK ' + codeText + ' · can stand down Vesk’s Orders · to 1-311 ⌘↵' && plan().getAttribute('data-key') === 'cmd-enter', words(plan()));
+check('the plan names the grant and signs with ⌘↵: Post DECK … · can stand down Vesk\'s Orders · to 1-311 ⌘↵', words(plan()) === 'Post DECK ' + codeText + ' · can stand down Vesk’s Orders · to 1-311 Cmd Enter' && plan().getAttribute('data-key') === 'cmd-enter', words(plan()));
 key(w, tk(), 'Enter');
 await tick(60);
 check('Enter does not post a grant', !calls(w, 'mcp_deck_share').length);
@@ -291,9 +297,9 @@ console.log('\n— a native section after a deck-backed one hides the deck frame
   w.dispatchEvent(new w.Event('hashchange'));   // another render: the deck's paint runs again
   await tick(200);
   check('System (native): the deck frame is hidden by a display:none rule', hiddenByCss(w, fr), fr.className);
-  w.location.hash = '#/orders/policies';
+  w.location.hash = '#/guild/ranks';
   await until(() => !hiddenByCss(w, fr), 15000);
-  check('back to a deck-backed tab (Orders · Policies): the frame shows again', !hiddenByCss(w, fr), fr.className);
+  check('back to a deck-backed tab (Guild · Ranks): the frame shows again', !hiddenByCss(w, fr), fr.className);
   dom.window.close();
 }
 

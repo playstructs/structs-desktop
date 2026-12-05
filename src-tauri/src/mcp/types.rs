@@ -714,11 +714,14 @@ impl Context {
             subject: Some(player.to_string()),
         }
     }
-    /// A proof-of-work completion for `object`: `pow_complete:5-234309`.
-    /// Names no player — the reservation comes from the struct's owner.
-    pub fn completion(object: &StructId) -> Self {
+    /// A proof-of-work completion for `object`: `pow_complete:5-234309:mine`.
+    /// Names no player — the reservation comes from the struct's owner. The
+    /// proof's kind rides as a third segment so a build or raid proof is not
+    /// counted as Harvest; the head and subject stay as the ledger has always
+    /// written them (older rows have no third segment).
+    pub fn completion(object: &StructId, kind: TaskType) -> Self {
         Self {
-            text: format!("pow_complete:{object}"),
+            text: format!("pow_complete:{object}:{}", kind.as_str().to_ascii_lowercase()),
             player: None,
             subject: Some(object.to_string()),
         }
@@ -865,8 +868,9 @@ mod tests {
         assert_eq!(c.player().map(|p| p.as_str()), Some("1-635"));
         assert_eq!(c.subject(), Some("1-635"));
         assert_eq!(c.source(), "auto_defend");
-        let c = Context::completion(&StructId::parse("5-234309").unwrap());
-        assert_eq!(c.as_str(), "pow_complete:5-234309");
+        let c = Context::completion(&StructId::parse("5-234309").unwrap(), TaskType::Build);
+        assert_eq!(c.as_str(), "pow_complete:5-234309:build");
+        assert_eq!(c.source(), "pow_complete");
         assert_eq!(c.player(), None, "a struct id is not a player");
         assert_eq!(c.subject(), Some("5-234309"), "the ledger column keeps the raw token");
         // Free strings: the same answers the two hand parsers used to give.

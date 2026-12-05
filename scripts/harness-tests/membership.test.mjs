@@ -120,5 +120,23 @@ const T = w.Board.Terminal;
 check('REQUESTS / INVITES / JOIN are words', T.WORDS.REQUESTS[0] === 'members' && T.WORDS.INVITES[0] === 'guildinbox' && T.WORDS.JOIN[0] === 'guild');
 check('every new card keeps the card SDK contract', ['members', 'guildinbox'].every((t) => { const ty = T.types().find((x) => x.type === t); return ty && !(ty.sdkErrors || []).length; }));
 
+// ── r24 5G · one inbox across every guild you hold (G1:1, Command) ──────────
+{
+  const cmdHarness = resolve(repo, 'frontend', '_harness_command.html');
+  const mem = new Map();
+  const dom3 = await JSDOM.fromFile(cmdHarness, { url: pathToFileURL(cmdHarness).href + '?fixture=guilds#/guild', runScripts: 'dangerously', resources: 'usable', pretendToBeVisual: true,
+    beforeParse(w3) { Object.defineProperty(w3, 'localStorage', { configurable: true, value: { getItem: (k) => (mem.has(k) ? mem.get(k) : null), setItem: (k, v) => mem.set(k, String(v)), removeItem: (k) => mem.delete(k) } }); w3.focus = () => {}; } });
+  const w3 = dom3.window, d3 = w3.document;
+  await until(() => d3.querySelector('[data-card="requests"] [data-ask]'), 15000);
+  const G3 = w3.GuildSection;
+  const box = G3.inbox(G3.models());
+  check('the room reads every guild you hold: the one you serve and the three you own', G3.models().map((m) => m.id + ':' + m.role).join() === '0-1:member,0-16:owner,0-17:owner,0-18:owner');
+  check('each guild\'s requests come from its own membership read', G3.model('0-18').requests.map((q) => q.player_id).join() === '1-6011' && G3.model('0-1').requests.map((q) => q.player_id).join() === '1-3402');
+  check('one inbox: one row per person and guild, from Needs you\'s join rows', box.length === 2 && box.map((x) => x.guild + ':' + x.ids.join()).join() === '0-1:1-3402,0-18:1-6011');
+  const asked = (w3.__HARNESS_CALLS__ || []).filter((c) => c.cmd === 'terminal_guild_membership').map((c) => (c.args && c.args.guildId) || 'own');
+  check('…a membership read per held guild (whole ids)', ['0-1', '0-16', '0-17', '0-18'].every((g) => asked.includes(g)), asked.join());
+  dom3.window.close();
+}
+
 console.log(failures ? `\n${failures} FAILED` : '\nall membership checks passed');
 process.exit(failures ? 1 : 0);

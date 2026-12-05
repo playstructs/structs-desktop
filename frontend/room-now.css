@@ -1,0 +1,19 @@
+/* The Now room (r24 Phase 5N, board N1): what sitrep.js and room-now.js draw that the
+ * Command kit (command-kit.css) and the chart kit (pixelkit.css) do not already have.
+ * Every colour is a token; the px are N1's marker target and its focus ring. */
+
+/* a Day marker is a button over its 20 px glyph: a 24 px target, centred on its minute */
+.v-hit{position:absolute;width:24px;height:24px;padding:0;margin:0;border:0;background:transparent;cursor:pointer}
+.v-hit:hover,.v-hit:focus-visible{outline:2px solid var(--text);outline-offset:-2px}
+.v-tip[hidden]{display:none}
+
+/* Since you left: its one state line when nothing is left to tell */
+.sitrep-none{margin:0;color:var(--hint)}
+
+/* Power's status line sits under the lists, uncounted: a row without a plan */
+.sitrep-status{border-bottom:0}
+.sitrep-status .pg{margin-inline-start:auto}
+
+/* a guild's collapsed day (N1:4): its readouts in a row, each a value over its words */
+.now-rds{align-items:flex-start}
+.now-rd{display:flex;flex-direction:column;gap:0}

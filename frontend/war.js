@@ -13,8 +13,9 @@
 //   Posture   the live raid strip, War orders, and Raid's posture as a Ticket that
 //             signs nothing (`Posture ▾`, Min score, Give up after, Rivals first)
 //             whose Effect is auto_raid's own re-run (`mcp_ticket_preview posture`).
-//   Lists     Rivals · Priority · Protected · Decoys · Patrol, each a local write
-//             with Undo (combat_lists; Patrol is Raid's hunt_guilds).
+//   Lists     Rivals (guilds and players) · Priority · Protected · Yours · Allies ·
+//             Partners · Decoys · Patrol, each a local write with Undo
+//             (combat_lists; a Rival guild and Patrol are Raid's hunt_guilds).
 //   Incidents the Terminal deck (command.js: a native section may own some tabs).
 //
 // ── API ────────────────────────────────────────────────────────────────────
@@ -68,7 +69,13 @@
   var BLOCK_S = 5.3;            // measured block time (Rust energy_card::BLOCK_SECS); boards drew 5.9
   var RUNS = 20;
   var TABS = [['targets', 'Targets'], ['raids', 'Raids'], ['posture', 'Posture'], ['lists', 'Lists'], ['incidents', 'Incidents']];
-  var OWN = { targets: 1, raids: 1, posture: 1, lists: 1 };
+  var OWN = { targets: 1, raids: 1, posture: 1, lists: 1, record: 1 };
+  // r24 5M: the Military room (room-military.js) hosts these tabs under its own
+  // keys: Rivals & allies draws Lists, Doctrine (a stub until Phase 6) draws
+  // Posture, and Record replaces Incidents.
+  var MIL_DRAWS = { rivals: 'lists', doctrine: 'posture' };
+  var MIL_KEY = { lists: 'rivals', posture: 'doctrine', incidents: 'record' };
+  function milOn() { return !!(window.MilitaryRoom && window.MilitaryRoom.on); }
   var ICON = 'img/sui/icon/';
   var POSTURES = [['cautious', 'Cautious'], ['opportunist', 'Opportunist'], ['aggressive', 'Aggressive']];
 
@@ -78,7 +85,13 @@
     if (cls) n.className = cls;
     if (text != null) n.textContent = String(text);
     return n;
+  }  /* r24 K3: a keycap in words (Ticket.keycaps: `Shift Cmd H`, never glyphs). */
+  function keycap(key, signs) {
+    var T = window.Ticket;
+    if (T && typeof T.keycaps === 'function') return T.keycaps(key, { d: doc, signs: !!signs });
+    return el('kbd', 'kbd v-key', key);
   }
+
   function btn(cls, text) { var b = el('button', cls, text); b.type = 'button'; return b; }
   function put(host, parts) {
     (Array.isArray(parts) ? parts : [parts]).forEach(function (p) {
@@ -103,6 +116,8 @@
   function alphaVal(n, cls) { return val([approx(n) + ' ', cur('α')], cls); }
   function nw(parts) { return put(el('span', 'nw'), parts); }
   function words(n) { return n ? n.textContent.replace(/[\s ]+/g, ' ').trim() : ''; }
+  var MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  function dayWord(ms) { if (num(ms) == null) return ''; var d = new Date(Number(ms)); return MON[d.getMonth()] + ' ' + d.getDate(); }
   function hhmm(ms) { if (!ms) return ''; var d = new Date(Number(ms)); return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2); }
   function age(ms) { var s = Math.max(0, Math.round((Date.now() - (ms || Date.now())) / 1000)); return s < 2 ? 'now' : (s < 60 ? s + ' s' : Math.round(s / 60) + ' min'); }
   function ambWord(a) { a = str(a).toLowerCase(); return a; }
@@ -282,7 +297,17 @@
     show: 'all', reach: undefined, page: 0, sel: null, checked: {}, focus: null,
     targets: null, sims: {}, bundle: null, raids: null, roster: null, prices: null, rate: {},
     snaps: {}, fleetSnaps: {}, raidSel: null, readAt: 0, busy: false, tk: null,
+    contest: null, rec: null, recWin: '24h', recAt: 0, held: null,
   };
+  /* r24 K4: contest parts are in the page only while a contest runs
+   * (mcp_contest, then contest-changed); unknown counts as none. */
+  function applyContest() { var PK = window.PixelKit; if (PK && W.host) PK.contest(W.host, W.contest === true); }
+  var contestHeard = false;
+  function hearContest() {
+    if (contestHeard || !window.StructsEvents) return;
+    contestHeard = true;
+    window.StructsEvents.listen('contest-changed', function (e) { W.contest = !!(e && e.payload && e.payload.running); applyContest(); });
+  }
 
   function primary() { return window.StructsRef.primary((W.roster && W.roster.rows) || []); }
   function rosterRow(id) { return ((W.roster && W.roster.rows) || []).filter(function (r) { return str(r.player_id) === str(id); })[0] || null; }
@@ -304,7 +329,8 @@
     if (g && Object.keys(g).length) return g;
     var p = primary();
     if (!p) return {};
-    try { return JSON.parse(window.localStorage.getItem('structs.armada.groups.' + p.player_id) || '{}') || {}; } catch (e) { return {}; }
+    // The Armada keeps {v, groups}; an older copy is the groups alone.
+    try { var d = JSON.parse(window.localStorage.getItem('structs.armada.groups.' + p.player_id) || '{}') || {}; return d.groups && typeof d.groups === 'object' ? d.groups : d; } catch (e) { return {}; }
   }
   function raiders() {
     var rows = ((W.roster && W.roster.rows) || []).filter(function (r) {
@@ -408,7 +434,7 @@
    * → the board again with the runs, sorted by Net, one page. */
   function readTargets() {
     var filter = SHOW[W.show] || 'all';
-    return read0('mcp_war_targets', { sort: 'net', filter: filter, page: 0, page_size: 500 }).then(function (all) {
+    return read0('mcp_war_targets', { sort: 'expected', filter: filter, page: 0, page_size: 500 }).then(function (all) {
       if (!all) return null;
       var rows = all.rows || [];
       var taken = {};
@@ -428,7 +454,7 @@
           var s = W.sims[str(r.planet)];
           if (s && s.sim) sims[str(r.planet)] = slim(s.sim);
         });
-        var args = { sort: 'net', filter: filter, page: W.page, page_size: pageSize() };
+        var args = { sort: 'expected', filter: filter, page: W.page, page_size: pageSize() };
         if (Object.keys(sims).length) args.sims = sims;
         return read0('mcp_war_targets', args).then(function (t) { return t || all; });
       });
@@ -442,7 +468,9 @@
   }
   function readAll(force) {
     if (!force && W.readAt && Date.now() - W.readAt < 2000 && W.targets) return Promise.resolve(W);
-    return Promise.all([read0('mcp_roster'), read0('mcp_war_bundle'), read0('mcp_raids'), readPrices(), readRates()]).then(function (r) {
+    return Promise.all([read0('mcp_roster'), read0('mcp_war_bundle'), read0('mcp_raids'), readPrices(), readRates(), read0('mcp_contest'), read0('mcp_held_guilds')]).then(function (r) {
+      if (r[5]) W.contest = !!r[5].running;
+      if (r[6]) W.held = (r[6].guilds || []).filter(Boolean);
       W.roster = r[0] || W.roster;
       // The reach group opens on ⌘1 when the armada has groups (B6:1 `Reach of ⌘1 Raiders ▾`).
       if (W.reach === undefined) { var gk = Object.keys(groups()).sort(); W.reach = gk.length ? gk[0] : null; }
@@ -471,7 +499,9 @@
   }
   function render(host, tab, ctx) {
     W.opts = ctx || {};
-    var tk = OWN[tab] ? tab : 'targets';
+    hearContest();
+    var tk = MIL_DRAWS[tab] || tab;
+    tk = OWN[tk] ? tk : 'targets';
     if (W.host !== host || !W.body) {
       W.host = host;
       host.innerHTML = '';
@@ -497,6 +527,8 @@
     else if (W.tab === 'raids') drawRaids(W.body);
     else if (W.tab === 'posture') drawPosture(W.body);
     else if (W.tab === 'lists') drawLists(W.body);
+    else if (W.tab === 'record') drawRecord(W.body);
+    applyContest();
   }
   function redraw(force) { return readAll(force).then(function () { if (W.host) { draw(); relabel(); } }); }
   /* Tab words follow the count (Raids 3 after a send). */
@@ -507,7 +539,7 @@
   }
   function go(tab) {
     var C = Cmd();
-    if (C && C.go && C.state && C.state.section !== undefined) { C.go('war', tab); return true; }
+    if (C && C.go && C.state && C.state.section !== undefined) { C.go('war', milOn() ? (MIL_KEY[tab] || tab) : tab); return true; }
     return false;
   }
 
@@ -529,6 +561,42 @@
     return null;
   }
   function checkedList() { return Object.keys(W.checked).filter(function (k) { return W.checked[k]; }); }
+  /* The runs that lose a hull: the most any one hull type is lost in. */
+  function hullRuns(sim) {
+    if (!sim || sim.lands_first == null) return null;
+    return attackerLosses(sim).reduce(function (m, l) { return Math.max(m, num(l.in) || 0); }, 0);
+  }
+  function hullLostWords(sim) {
+    var n = hullRuns(sim);
+    if (n == null) return null;
+    return n ? n + ' of ' + (num(sim.of) || RUNS) : 'none';
+  }
+  function runSays(sim, name) {
+    var of = num(sim.of) || RUNS, lands = num(sim.lands_first) || 0, lost = Math.min(of - lands, hullRuns(sim) || 0);
+    return name + ': ' + lands + ' of ' + of + ' runs land' + (lost ? ', ' + lost + ' shut with a hull lost' : '');
+  }
+  /* The Simulator's 20 runs as a strip (M1:3): height codes the outcome, not
+   * tone (lands full · shut with a hull lost · shut), so it reads in high
+   * contrast. Hull losses are drawn among the shut runs first. */
+  function runStrip(sim, name) {
+    var PK = window.PixelKit;
+    if (!PK || !sim || sim.lands_first == null) return null;
+    var of = num(sim.of) || RUNS, lands = num(sim.lands_first) || 0, lost = Math.min(of - lands, hullRuns(sim) || 0);
+    var s = PK.svg(doc, of * 3, 8, { label: runSays(sim, name) });
+    for (var i = 0; i < of; i++) {
+      var h = i < lands ? 8 : (i < lands + lost ? 5 : 2);
+      s.rect(i * 3, 8 - h, 2, h, i < lands ? 'v-fy' : 'v-fh');
+    }
+    s.el.setAttribute('data-runs', lands + '/' + lost + '/' + of);
+    return s.el;
+  }
+  /* A row's contest words, as the app sends them (`+300 · sector 44`). */
+  function contestWords(c) {
+    if (!c) return null;
+    if (c.words) return str(c.words);
+    if (num(c.points) == null) return null;
+    return (num(c.points) > 0 ? '+' + commas(c.points) : '0') + (c.sector != null ? SEP + 'sector ' + c.sector : '');
+  }
   function drawTargets(body) {
     var t = W.targets || {};
     var rows = t.rows || [];
@@ -578,7 +646,7 @@
     var gs = groups();
     var pick = top.appendChild(btn('pick'));
     var g0 = W.reach != null ? gs[W.reach] : null;
-    put(pick, g0 ? ['Reach of ', el('span', 'kbd', '⌘' + W.reach), ' ' + str(g0.name) + ' ▾'] : ['Reach of all raiders ▾']);
+    put(pick, g0 ? ['Reach of ', keycap('⌘' + W.reach), ' ' + str(g0.name) + ' ▾'] : ['Reach of all raiders ▾']);
     pick.setAttribute('aria-label', 'Reach of ' + (g0 ? str(g0.name) : 'all raiders'));
     pick.setAttribute('data-reach', '');
     menu(pick, function () {
@@ -596,9 +664,13 @@
     var thead = table.appendChild(el('thead'));
     var hr = thead.appendChild(el('tr'));
     hr.setAttribute('role', 'row');
-    var heads = (boxes ? [['Select', 'ckc']] : []).concat([['Target'], ['Window'], ['Ore', 'r'], ['Shield', 'r'], ['Def.', 'r', 'Defenders'], ['Net', 'r'], ['Loss']]).concat(boxes ? [] : [['Picked']]);
+    // r24 M1:3: ore as ore, never priced in α (CANON r6): ranked by Expected ore,
+    // the Simulator's 20 runs beside it, the hull risk its own column, the
+    // contest a landing scores (only while a contest runs, K4).
+    var heads = (boxes ? [['Select', 'ckc']] : []).concat([['Target'], ['Window'], ['Ore', 'r'], ['Expected ore', 'r'], ['20 runs'], ['Hull lost in'], ['Shield', 'r'], ['Contest points', null, null, 'contest']]);
     heads.forEach(function (h) {
       var th = hr.appendChild(el('th', h[1] || null));
+      if (h[3]) th.setAttribute('data-ctx', h[3]);
       th.setAttribute('role', 'columnheader');
       if (h[0] === 'Select') {
         var all = th.appendChild(btn('ck'));
@@ -610,7 +682,7 @@
         all.addEventListener('click', function () { var on = checkedList().length < rows.length; rows.forEach(function (r) { W.checked[str(r.planet)] = on; }); draw(); });
       } else th.textContent = h[0];
       if (h[2]) th.setAttribute('aria-label', h[2]);
-      if (h[0] === 'Net') th.setAttribute('aria-sort', 'descending');
+      if (h[0] === 'Expected ore') th.setAttribute('aria-sort', 'descending');
     });
     var tbody = table.appendChild(el('tbody'));
     var trs = [];
@@ -649,29 +721,26 @@
       if (row.reach && row.reach.ambit) sub.appendChild(doc.createTextNode(SEP + ambWord(row.reach.ambit)));
       var sp = standingPill(row);
       if (sp) { sub.appendChild(doc.createTextNode(' ')); sub.appendChild(sp); }
-      if (boxes && row.gate && row.gate.picked === false && row.gate.blocked_by) {
+      // The gate that drops a row, under its name (the board has no Picked column).
+      if (row.gate && row.gate.picked === false && row.gate.blocked_by) {
         sub.appendChild(doc.createTextNode(SEP + 'not picked' + SEP + str(row.gate.blocked_by)));
       }
       var cell = function (cls) { var c = tr.appendChild(el('td', cls || null)); c.setAttribute('role', 'gridcell'); return c; };
       windowCell(cell(), row.window);
       cell('r').textContent = num(row.stored_ore) != null ? commas(row.stored_ore) : '';
-      cell('r').textContent = num(row.shield) != null ? commas(row.shield) : '';
-      cell('r').textContent = num(row.defenders) != null ? String(row.defenders) : '';
-      var tn = cell('r yl');
-      if (num(row.net_alpha) != null) {
-        tn.appendChild(alphaVal(num(row.net_alpha)));
-        if (num(row.expected_ore) != null) { tn.appendChild(el('br')); tn.appendChild(el('span', 'xs hint', approx(num(row.expected_ore)) + ' ore')); }
-      } else if (num(row.expected_ore) != null) {
-        tn.appendChild(el('span', 'xs hint', approx(num(row.expected_ore)) + ' ore'));
-      }
+      cell('r').textContent = num(row.expected_ore) != null ? approx(num(row.expected_ore)) : '';
+      var ts = cell();
+      var strip = runStrip(sim, str(row.name || row.player));
+      if (strip) ts.appendChild(strip);
       var tl = cell();
-      var lp = lossParts(sim);
-      if (lp) put(tl, lp);
-      if (!boxes) {
-        var tp = cell();
-        if (row.gate && row.gate.picked) tp.textContent = '✓';
-        else if (row.gate && row.gate.blocked_by) str(row.gate.blocked_by).split(/\s*·\s*/).forEach(function (w, j) { if (j) tp.appendChild(doc.createTextNode(SEP)); tp.appendChild(el('span', 'nw', w)); });
-      }
+      var hl = hullLostWords(sim);
+      if (hl) tl.textContent = hl;
+      var tsh = cell('r');
+      if (num(row.shield) != null) tsh.textContent = commas(row.shield) + (num(row.defenders) != null ? SEP + row.defenders + (row.defenders === 1 ? ' defender' : ' defenders') : '');
+      var tc = cell();
+      tc.setAttribute('data-ctx', 'contest');
+      var cw = contestWords(row.contest);
+      if (cw) tc.textContent = cw;
       tr.setAttribute('aria-label', rowSays(row, sim, i));
       tr.addEventListener('click', function () { focusRow(tr, true); });
       tr.addEventListener('focus', function () { W.focus = planet; });
@@ -721,7 +790,8 @@
     if (num(row.shield) != null) w.push('shield ' + row.shield);
     if (num(row.defenders) != null) w.push(row.defenders + (row.defenders === 1 ? ' defender' : ' defenders'));
     var s = w.join(', ') + '.';
-    if (num(row.net_alpha) != null) s += ' Net about ' + signed(row.net_alpha) + ' alpha' + (num(row.expected_ore) != null ? ', about ' + commas(row.expected_ore) + ' ore expected' : '') + '.';
+    if (num(row.expected_ore) != null) s += ' About ' + commas(row.expected_ore) + ' ore expected.';
+    if (sim && sim.lands_first != null) s += ' ' + runSays(sim, str(row.name || row.player)) + '.';
     if (row.gate) s += row.gate.picked ? ' Picked.' : (row.gate.blocked_by ? ' Not picked: ' + str(row.gate.blocked_by).replace(/\s*·\s*/g, ', ') + '.' : '');
     return s;
   }
@@ -774,13 +844,18 @@
     var inCommand = C && C.state && doc.getElementById('cmd-main') && !/[?&]view=(dossier|appliance)/.test(location.search || '');
     if (inCommand) {
       if (opts.onClose) { try { opts.onClose('cancel'); } catch (e) { /* the caller's own business */ } }
-      var ready = function () { return W.host && W.tkHost; };
+      var ready = function () { return W.host && W.tkHost && shown(); };
       if (!(C.state.section === 'war' && ready())) C.go('war', 'targets');
       return waitFor(ready, 3000).then(function () {
         return then({ host: W.tkHost, slot: function () { return W.resSlot; }, war: true });
       });
     }
     return then({ host: opts.host || (Tk() && Tk().float()), slot: opts.slot || null, onClose: opts.onClose, onResult: opts.onResult, war: false });
+  }
+  /* War's host is on screen (a room may keep it in a hidden pane). */
+  function shown() {
+    for (var n = W.host; n && n.classList; n = n.parentNode) if (n.classList.contains('hidden')) return false;
+    return !!W.host;
   }
   function waitFor(fn, ms) {
     return new Promise(function (resolve) {
@@ -831,7 +906,7 @@
         function paint() {
           b.textContent = '';
           var g = W.reach != null ? groups()[W.reach] : null;
-          put(b, [g ? el('span', 'kbd', '⌘' + W.reach) : null, g ? ' ' : null, cur.lead ? nameOf(cur.lead.player_id) : 'no raider', ' ▾']);
+          put(b, [g ? keycap('⌘' + W.reach) : null, g ? ' ' : null, cur.lead ? nameOf(cur.lead.player_id) : 'no raider', ' ▾']);
           d.textContent = cur.lead ? leadDesc(cur.lead) : '';
         }
         paint();
@@ -1019,7 +1094,7 @@
     var slot = typeof opts.slot === 'function' ? opts.slot() : (opts.slot || W.resSlot || T.float());
     return Promise.resolve(slot).then(function (sl) {
       return T.signAct('raid_call_off', o.fleet ? { fleet: str(o.fleet) } : { planet: str(o.planet) }).then(function (res) {
-        var line = T.chainLine(sl, res, { words: [res.words || 'Called off Raid ' + str(o.planet || at)] });
+        var line = T.chainLine(sl, res, { words: [res.words || 'Left Raid ' + str(o.planet || at)] });
         if (opts.onClose) { try { opts.onClose('result'); } catch (e) { /* caller */ } }
         if (opts.onResult) { try { opts.onResult([line], res); } catch (e) { /* caller */ } }
         W.readAt = 0;
@@ -1112,7 +1187,7 @@
         put(segs.appendChild(el('span')), ['done ', val(dn.long)]);
         put(segs.appendChild(el('span')), ['in ', val(spanWords(Math.max(0, dn.from - h), Math.max(0, dn.to - h)))]);
       }
-      if (sim && num(sim.net_alpha) != null) segs.appendChild(el('span')).appendChild(nw(['Net ', alphaVal(num(sim.net_alpha))]));
+      if (sim && num(sim.expected_ore) != null) segs.appendChild(el('span', null, approx(num(sim.expected_ore)) + ' ore expected'));
     }
     // The threat: the gate's Command Ship can come back while its owner's charge pays Activate.
     var cs = g.cs;
@@ -1153,10 +1228,14 @@
     var dn = doneWords(sim);
     if (dn && g.open) bits.push('done ' + dn.short);
     var out = [bits.join(SEP)];
-    if (sim && num(sim.net_alpha) != null) { out.push(SEP); out.push(nw(['Net ', alphaVal(num(sim.net_alpha))])); }
+    // M1:1b: the raid in its own units, ore as ore (CANON r6).
+    if (sim && num(sim.expected_ore) != null && g.open) { out.push(SEP); out.push(nw([approx(num(sim.expected_ore)) + ' ore expected'])); }
     return out;
   }
   function drawRaids(body) {
+    // r24 6A (P1:1–3): a raid's After action leads Raids when one was opened.
+    var PO = window.Payoff, after = PO && PO.pending ? PO.pending() : null;
+    if (after) PO.after(body.appendChild(el('div', 'war-after-host')), after);
     var live = liveRaids();
     // Open gates first (2b′ note 2).
     var pnl = body.appendChild(el('div', 'pnl'));
@@ -1220,7 +1299,7 @@
       var lh = lp.appendChild(el('div', 'pnl-h'));
       lh.appendChild(el('h2', 't', 'Last raid on us'));
       lh.appendChild(el('span', 'grow'));
-      lh.appendChild(door('Incidents', function () { if (!go('incidents')) return; }));
+      lh.appendChild(door(milOn() ? 'Record' : 'Incidents', function () { if (!go('incidents')) return; }));
       var FL = window.FeedLine;
       var line = { id: 'war-last-' + last.planet_id, t_ms: last.updated_ms, actor: 'THEM', subject: { kind: 'planet', id: str(last.planet_id) },
         words: (last.attacker ? nameOf(last.attacker) + ' raided ' : 'raided ') + str(last.planet_id) + SEP + rawStatus(last.status) + (num(last.seized_ore) != null ? SEP + commas(last.seized_ore) + ' ore taken' : '') };
@@ -1531,15 +1610,29 @@
     var line = T.localLine(slot, { act: 'standing', words: words, undo: undoFn });
     try { line.focus(); } catch (e) { /* fine */ }
   }
+  /* `Rivals 3 · 1 guild (Rekt Gang) · 2 players (Kestrin, Vell)`: a Rivals
+   * count always says what it counts (CANON r12), names included (M1:6).
+   * guilds/players are counts or lists of names. */
+  function rivalWords(guilds, players) {
+    var n = function (x, one, many) {
+      var list = Array.isArray(x) ? x : null, k = list ? list.length : x;
+      var names = list && list.length ? ' (' + list.slice(0, 3).join(', ') + (list.length > 3 ? ' + ' + (list.length - 3) + ' more' : '') + ')' : '';
+      return k + ' ' + (k === 1 ? one : many) + names;
+    };
+    var count = function (x) { return Array.isArray(x) ? x.length : x; };
+    return 'Rivals ' + (count(guilds) + count(players)) + SEP + n(guilds, 'guild', 'guilds') + SEP + n(players, 'player', 'players');
+  }
   function drawLists(body) {
     var l = (W.bundle && W.bundle.lists) || {};
+    // M1:6's one line: who is a Rival, and the Partners beside them.
+    var sumP = body.appendChild(el('p', 'sm war-standing'));
     var grid = body.appendChild(el('div', 'grid3 war-lists'));
     var slot = W.resSlot;
     function card(key, title, items, o) {
       var p = grid.appendChild(el('div', 'pnl'));
       p.setAttribute('data-list', key);
       var h = p.appendChild(el('div', 'pnl-h'));
-      h.appendChild(el('h2', 't', title + SEP + items.length));
+      h.appendChild(el('h2', 't', o.heading || (title + SEP + items.length)));
       if (o.door) { h.appendChild(el('span', 'grow')); h.appendChild(o.door); }
       var b = p.appendChild(el('div', 'pnl-b'));
       if (!items.length) b.appendChild(el('p', 'hint', 'None'));
@@ -1582,14 +1675,30 @@
         inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); go2(); } });
       }
     }
-    var rivals = (l.grudges || []).map(function (g) {
+    // A Rival guild (r24 B7): Patrol picks it first. A Rival player is the
+    // app's grudge. One card, the count qualified.
+    var guildSet = function (id, standing, label) { return listSet({ action: 'set', kind: 'guild', id: id, standing: standing, label: label || undefined }); };
+    var rivalGuilds = (l.rival_guilds || []).map(function (r) {
+      return { id: r.guild_id, name: r.label || null, kind: 'guild', s2: 'Rival guild' + SEP + 'Patrol hunts them first', pill: pill('them std', 'Rival'), raw: r, guild: true };
+    });
+    var rivalPlayers = (l.grudges || []).map(function (g) {
       return { id: g.player_id, name: g.label, kind: 'player', s2: [g.guild_id ? 'guild ' + g.guild_id : null, num(g.attacks) != null ? g.attacks + ' attacks on us' : null].filter(Boolean).join(SEP),
         pill: g.muted ? pill(null, 'muted') : (g.expired ? pill(null, 'lapsed') : pill('them std', 'Rival')), raw: g };
     });
-    card('rivals', 'Rivals', rivals, {
-      remove: function (it) { var g = it.raw; return listSet({ action: 'remove', kind: 'grudge', id: it.id }).then(function () { return function () { return listSet({ action: 'add', kind: 'grudge', id: it.id, label: g.label, guild_id: g.guild_id, weight: g.weight }).then(function () { W.readAt = 0; redraw(true); return { words: ['Rival ' + str(g.label || it.id) + ' back'] }; }); }; }); },
-      add: function (id) { return listSet({ action: 'add', kind: 'grudge', id: id }).then(function () { return function () { return listSet({ action: 'remove', kind: 'grudge', id: id }).then(function () { W.readAt = 0; redraw(true); return { words: ['Removed ' + id + ' from Rivals'] }; }); }; }); },
-      placeholder: 'player id',
+    var activePlayers = (l.grudges || []).filter(function (g) { return !g.muted && !g.expired; }).map(function (g) { return str(g.label || g.player_id); });
+    var guildNames = rivalGuilds.map(function (r) { return str(r.name || r.id); });
+    var rivalHead = rivalWords(guildNames, activePlayers);
+    card('rivals', 'Rivals', rivalGuilds.concat(rivalPlayers), {
+      heading: rivalHead,
+      remove: function (it) {
+        if (it.guild) { var r = it.raw; return guildSet(it.id, 'none').then(function () { return function () { return guildSet(it.id, 'rival', r.label).then(function () { W.readAt = 0; redraw(true); return { words: ['Rival ' + str(r.label || it.id) + ' back'] }; }); }; }); }
+        var g = it.raw; return listSet({ action: 'remove', kind: 'grudge', id: it.id }).then(function () { return function () { return listSet({ action: 'add', kind: 'grudge', id: it.id, label: g.label, guild_id: g.guild_id, weight: g.weight }).then(function () { W.readAt = 0; redraw(true); return { words: ['Rival ' + str(g.label || it.id) + ' back'] }; }); }; });
+      },
+      add: function (id) {
+        if (/^0-/.test(id)) return guildSet(id, 'rival').then(function () { return function () { return guildSet(id, 'none').then(function () { W.readAt = 0; redraw(true); return { words: ['Removed ' + id + ' from Rivals'] }; }); }; });
+        return listSet({ action: 'add', kind: 'grudge', id: id }).then(function () { return function () { return listSet({ action: 'remove', kind: 'grudge', id: id }).then(function () { W.readAt = 0; redraw(true); return { words: ['Removed ' + id + ' from Rivals'] }; }); }; });
+      },
+      placeholder: 'player or guild id',
     });
     var prio = (l.priority_guilds || []).map(function (g) { return { id: g.guild_id, kind: 'guild', s2: g.weight != null ? '×' + g.weight : null, raw: g }; });
     card('priority', 'Priority', prio, {
@@ -1603,15 +1712,306 @@
       add: function (id) { return listSet({ action: 'add', kind: 'protected', id: id }).then(function () { return function () { return listSet({ action: 'remove', kind: 'protected', id: id }).then(function () { W.readAt = 0; redraw(true); return { words: ['Removed ' + id + ' from Protected'] }; }); }; }); },
       placeholder: 'player id',
     });
+    // Yours · Allies · Partners (r24 B5): every guild never picked. Our own
+    // guilds are Yours; an outside guild is an Ally or a Partner (the same
+    // veto, its own label).
+    var yours = (l.yours || []).map(String);
+    var heldNames = {};
+    (W.held || []).forEach(function (g) { var id = str(g.guild_id); if (!id) return; heldNames[id] = g.name ? str(g.name) : null; if (yours.indexOf(id) < 0) yours.push(id); });
+    var allied = Array.isArray(l.allied) ? l.allied : (l.allies || []).map(function (g) { return { guild_id: g, kind: 'ally' }; });
+    var isYours = function (g) { return yours.indexOf(str(g)) >= 0; };
+    var me = primary();
+    var ownGuild = me && me.guild_id ? str(me.guild_id) : ((l.yours || [])[0] ? str(l.yours[0]) : null);
+    card('yours', 'Yours', yours.map(function (g) {
+      var own = g === ownGuild;
+      var name = own ? (me && me.guild_name ? str(me.guild_name) : null) : (heldNames[g] || null);
+      return { id: g, name: name, kind: 'guild', s2: own ? 'your guild' : 'yours' + SEP + 'owner', pill: own ? pill('fill-you', 'Guild') : pill('you', 'Yours') };
+    }), {});
+    var alliedRow = function (a, word) {
+      var since = dayWord(a.since_ms);
+      return { id: a.guild_id, kind: 'guild', s2: [since ? 'since ' + since : null, 'never picked'].filter(Boolean).join(SEP), pill: pill(word === 'Ally' ? 'you std' : 'you', word), raw: a };
+    };
+    [['allies', 'Allies', 'ally', 'Ally'], ['partners', 'Partners', 'partner', 'Partner']].forEach(function (k) {
+      var rows = allied.filter(function (a) { return str(a.kind || 'ally') === k[2] && !isYours(a.guild_id); }).map(function (a) { return alliedRow(a, k[3]); });
+      card(k[0], k[1], rows, {
+        remove: function (it) { return listSet({ action: 'remove', kind: k[2], id: it.id }).then(function () { return function () { return listSet({ action: 'add', kind: k[2], id: it.id }).then(function () { W.readAt = 0; redraw(true); return { words: [k[3] + ' ' + it.id + ' back'] }; }); }; }); },
+        add: function (id) { return listSet({ action: 'add', kind: k[2], id: id }).then(function () { return function () { return listSet({ action: 'remove', kind: k[2], id: id }).then(function () { W.readAt = 0; redraw(true); return { words: ['Removed ' + id + ' from ' + k[1]] }; }); }; }); },
+        placeholder: 'guild id',
+      });
+    });
+    var partnerN = allied.filter(function (a) { return str(a.kind || 'ally') === 'partner' && !isYours(a.guild_id); }).length;
+    sumP.textContent = rivalHead + SEP + 'Partners ' + partnerN;
+    sumP.setAttribute('data-standing', '');
     var decoys = ((W.roster && W.roster.rows) || []).filter(function (r) { return r && (r.role === 'bait' || /bait|decoy/i.test(str(r.profile))); })
       .map(function (r) { return { id: r.player_id, name: str(r.name || r.player_id), kind: 'replicant', s2: r.planet_id ? 'planet ' + r.planet_id : null }; });
     card('decoys', 'Decoys', decoys.slice(0, 12), { door: door('Armada', function () { var C = Cmd(); if (C && C.go) C.go('armada'); }) });
     var hunt = (raidCfg().hunt_guilds || []).map(function (g) { return { id: g, kind: 'guild' }; });
+    drawHarm(body);
     card('patrol', 'Patrol', hunt, {
       remove: function (it) { var before = (raidCfg().hunt_guilds || []).slice(); return patrolSet(before.filter(function (g) { return g !== it.id; })).then(function () { return function () { return patrolSet(before).then(function () { W.readAt = 0; redraw(true); return { words: ['Patrol ' + it.id + ' back'] }; }); }; }); },
       add: function (id) { var before = (raidCfg().hunt_guilds || []).slice(); return patrolSet(before.concat([id])).then(function () { return function () { return patrolSet(before).then(function () { W.readAt = 0; redraw(true); return { words: ['Removed ' + id + ' from Patrol'] }; }); }; }); },
       placeholder: 'guild id',
     });
+  }
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // Record (M1:2): the day's after-action over the record (viz_record)
+  // ══════════════════════════════════════════════════════════════════════════
+  var GLYPH = {
+    by_us: { landed: 'landed', defeated: 'defeated', voided: 'voided', left: 'left' },
+    on_us: { landed: 'landed_on_us', repelled: 'repelled', attacker_left: 'attacker_left', voided: 'voided' },
+    hulls: { lost: 'lost', hit: 'hit', rebuild_started: 'building', rebuilt: 'rebuilt' },
+    you: { held: 'held' },
+  };
+  var LANES = [['by_us', 'By us'], ['on_us', 'On us'], ['hulls', 'Hulls'], ['you', 'You']];
+  var KIND_WORD = { landed: 'landed', defeated: 'defeated', voided: 'voided', left: 'left', attacker_left: 'attacker left', repelled: 'repelled', lost: 'lost', hit: 'hit', rebuild_started: 'rebuild started', rebuilt: 'rebuilt', held: 'held' };
+  function scopeArg() { var Sc = window.StructsScope; var a = Sc && Sc.feedArgs ? Sc.feedArgs() : {}; return a.scope || 'armada'; }
+  function scopeWordOf() { var Sc = window.StructsScope; return Sc && Sc.word ? Sc.word() : null; }
+  var FIGHT_ORDERS = { raid: 1, patrol: 1, defend: 1, response: 1, 'rebuild losses': 1 };
+  /* A feed line the After action keeps: THEM, an Order that fought, a hold of yours. */
+  function fought(l) {
+    if (!l) return false;
+    if (l.actor === 'THEM') return true;
+    if (l.actor === 'ORDER') return !!FIGHT_ORDERS[str(l.order).toLowerCase()];
+    if (l.actor === 'YOU') return /^(held|resumed|stand down)/i.test(str(l.words));
+    return false;
+  }
+  function readRecord(win) {
+    var now = clockNow();
+    var span = (window.PixelKit && window.PixelKit.rung(win) || { ms: 86400000 }).ms;
+    return Promise.all([read0('viz_record', { window: win, scope: scopeArg() }), readPrices(),
+      read0('mcp_feed_lines', { since_ms: now - span, until_ms: now, limit: 500 })]).then(function (r) {
+      var lines = Array.isArray(r[2]) ? r[2] : ((r[2] && r[2].lines) || []);
+      W.rec = { d: r[0], win: win, at: Date.now(), lines: lines.filter(fought), from: now - span };
+      return W.rec;
+    });
+  }
+  function clockNow() { return window.StructsClock && window.StructsClock.now ? window.StructsClock.now() : Date.now(); }
+  function priceOf(item) {
+    var r = (W.prices || []).filter(function (x) { return x && str(x.item) === item; })[0];
+    return r && num(r.alpha) != null ? { alpha: num(r.alpha), name: r.name ? str(r.name) : null } : null;
+  }
+  function typeName(t) {
+    var p = priceOf('struct:' + t);
+    if (p && p.name) return p.name;
+    var R = window.StructsRef, x = R && R.type ? R.type(t) : null;
+    return x && x.word ? str(x.word) : 'type ' + t;
+  }
+  function plural(n, word) { return n === 1 ? word : (/s$/.test(word) ? word : word + 's'); }
+  /* `4 hulls lost (2 Command Ships, 1 Starfighter, 1 Stealth Bomber)` when the types are read. */
+  function hullWords(d) {
+    var n = num(d.hulls_lost);
+    if (n == null) return null;
+    var t = d.hulls_lost_types, parts = [];
+    if (t && typeof t === 'object') Object.keys(t).filter(function (k) { return k !== 'unknown' && num(t[k]); })
+      .sort(function (a, b) { return num(t[b]) - num(t[a]); })
+      .forEach(function (k) { parts.push(t[k] + ' ' + plural(num(t[k]), typeName(k))); });
+    return commas(n) + ' ' + plural(n, 'hull') + ' lost' + (parts.length ? ' (' + parts.join(', ') + ')' : '');
+  }
+  function blocksWords(blocks) {
+    var b = num(blocks);
+    if (b == null) return null;
+    var mins = Math.round(b * BLOCK_S / 60);
+    return '~' + (mins >= 60 ? Math.floor(mins / 60) + ' h ' + (mins % 60) + ' m' : mins + ' m');
+  }
+  function goHarm() {
+    if (!go('lists')) { W.tab = 'lists'; draw(); }
+    waitFor(function () { return doc.getElementById('war-harm'); }, 3000).then(function (h) { if (h) { try { h.focus(); } catch (e) { /* jsdom */ } } });
+  }
+  function drawRecord(body) {
+    var R = W.rec;
+    if (!R || R.win !== W.recWin || Date.now() - R.at > 60000) {
+      var wait = body.appendChild(el('p', 'hint p8', 'Reading the record'));
+      wait.setAttribute('role', 'status');
+      readRecord(W.recWin).then(function () { if (W.host && W.tab === 'record') draw(); });
+      return;
+    }
+    var d = R.d;
+    var PK = window.PixelKit;
+    var pnl = body.appendChild(el('div', 'pnl war-record'));
+    var from = d ? num(d.from_ms) : R.from, to = d ? num(d.now_ms) : clockNow();
+    var range = PK ? PK.dayWord(from) + ' ' + PK.hhmm(from) + ' – ' + PK.dayWord(to) + ' ' + PK.hhmm(to) : '';
+    var head = PK ? PK.head(doc, { title: 'Record' + SEP + range, age: age(R.at), scope: scopeWordOf(), more: false,
+      ladder: { on: W.recWin, missing: d && d.first_record_ms == null && W.recWin === '30d' ? ['30d'] : [], onPick: function (k) { W.recWin = k; draw(); } } }) : el('div', 'pnl-h', 'Record');
+    pnl.appendChild(head);
+    var b = pnl.appendChild(el('div', 'pnl-b col'));
+    if (!d) {
+      var p0 = b.appendChild(el('p', 'sm warn'));
+      p0.appendChild(el('span', null, 'Record not read')).setAttribute('role', 'alert');
+      p0.appendChild(doc.createTextNode(' '));
+      var rt = p0.appendChild(btn('lb', 'Retry'));
+      rt.addEventListener('click', function () { W.rec = null; draw(); });
+      return;
+    }
+    // The day in its own units: ore is shown as ore, never priced in α (CANON r6;
+    // M1:2 draws no Net).
+    var day = [];
+    if (num(d.ore_taken_g) != null) day.push('+' + commas(d.ore_taken_g) + ' ore seized');
+    var hw = hullWords(d);
+    if (hw) day.push(hw);
+    if (num(d.hulls_rebuilt) != null) day.push(commas(d.hulls_rebuilt) + ' rebuilt');
+    var started = d.marker_counts && d.marker_counts.hulls ? num(d.marker_counts.hulls.rebuild_started) : null;
+    if (started != null && num(d.hulls_rebuilt) != null && started - num(d.hulls_rebuilt) > 0) day.push((started - num(d.hulls_rebuilt)) + ' building');
+    var dl = b.appendChild(el('p', 'sm war-day'));
+    dl.setAttribute('data-record', 'day');
+    if (!day.length) dl.appendChild(PK ? PK.noRecord(doc) : el('span', 'hint', 'no record yet'));
+    else dl.appendChild(doc.createTextNode(day.join(SEP)));
+    if (PK) b.appendChild(recordLanes(d, PK));
+    // By outcome, then Harm and the After action.
+    var g2 = body.appendChild(el('div', 'grid2'));
+    g2.appendChild(outcomeCard(d, PK));
+    g2.appendChild(harmDoorCard(d));
+    body.appendChild(afterAction(R));
+  }
+  function recordLanes(d, PK) {
+    var starts = d.bins || [], n = starts.length;
+    var box = el('div', 'col war-lanes');
+    if (!n) { box.appendChild(PK.noRecord(doc)); return box; }
+    var col = Math.max(1, Math.floor(300 / n)), x0 = 30;
+    var a = PK.axis({ start: num(starts[0]), bin: num(d.bin_ms), n: n, x0: x0, col: col, now: num(d.now_ms) });
+    var marks = d.markers || [];
+    var tops = [], top = 2, heights = [];
+    var placed = LANES.map(function (ln) {
+      var ms = marks.filter(function (m) { return m && m.lane === ln[0] && GLYPH[ln[0]] && GLYPH[ln[0]][m.kind]; })
+        .map(function (m) { return { t: num(m.t_ms), glyph: GLYPH[ln[0]][m.kind], m: m }; });
+      var L = PK.layoutLane(a, ms);
+      var h = Math.max(1, L.rows) * PK.LANE;
+      tops.push(top); heights.push(h); top += h + 2;
+      return ms;
+    });
+    var H = top + 10;
+    var ch = PK.chart(doc, { w: x0 + a.width + 2, h: H, label: 'Record by lane, ' + LANES.map(function (l, i) { return l[1] + ' ' + placed[i].length; }).join(', ') });
+    LANES.forEach(function (ln, i) {
+      PK.drawLane(ch.svg, a, { top: tops[i], marks: placed[i] });
+      ch.lab(ln[1], 0, tops[i] + 2, 'xs hint');
+    });
+    var tk = PK.ticks(a, {});
+    tk.forEach(function (t) { ch.lab(t.text, t.x, top + 1, 'xs hint c'); });
+    if (tk.now) { PK.drawNow(ch.svg, tk.now.x, 0, top); ch.lab('now', tk.now.x, top + 1, 'xs hint c'); }
+    box.appendChild(ch.el);
+    var ro = PK.readout(doc, { id: 'war-rec-ro' });
+    var all = [];
+    LANES.forEach(function (ln, i) { placed[i].forEach(function (p) { all.push({ lane: ln[1], p: p }); }); });
+    all.sort(function (x, y) { return x.p.t - y.p.t; });
+    function sayAt(k) {
+      var x = all[k];
+      if (!x) return;
+      var m = x.p.m;
+      ro.set({ values: [PK.hhmm(x.p.t) + SEP + x.lane + SEP + (KIND_WORD[m.kind] || m.kind) + (num(m.count) > 1 ? ' · ' + m.count : '') + (m.words ? SEP + str(m.words) : '')] });
+    }
+    PK.keys(ch.el, { n: Math.max(1, all.length), lanes: 1, readout: ro, onMove: function (i) { sayAt(i); } });
+    ch.el.setAttribute('aria-label', 'Record by lane, ' + all.length + ' marks');
+    box.appendChild(ro);
+    // The legend: one swatch per outcome drawn, with its count.
+    var G = window.StructsGlyphs, items = [];
+    LANES.forEach(function (ln, i) {
+      var cnt = {};
+      placed[i].forEach(function (p) { cnt[p.glyph] = (cnt[p.glyph] || 0) + (num(p.m.count) || 1); });
+      var keys = Object.keys(cnt);
+      if (!keys.length) return;
+      items.push({ head: ln[1] });
+      keys.forEach(function (g) { items.push({ mark: G ? G.swatch(doc, g) : null, word: (G && G.get(g) ? G.get(g).word : g) + SEP + cnt[g] }); });
+    });
+    if (items.length) box.appendChild(PK.legend(doc, { aria: 'Markers', items: items }));
+    // Table: the same marks as rows.
+    var tbl = PK.table(doc, { caption: 'Record marks', cols: ['Time', 'Lane', 'Outcome', 'Line'], rows: all.map(function (x) { return [PK.hhmm(x.p.t), x.lane, KIND_WORD[x.p.m.kind] || x.p.m.kind, str(x.p.m.words || '')]; }) });
+    box.appendChild(tbl);
+    var tb = W.host && W.host.querySelector('.war-record .pnl-h button.lb');
+    if (tb && tb.textContent === 'Table') PK.tableToggle(tb, ch.el, tbl); else tbl.hidden = true;
+    return box;
+  }
+  function glyphStrip(PK, list) {
+    if (!list.length) return null;
+    var s = PK.svg(doc, list.length * 12, 10);
+    list.forEach(function (g, i) { PK.drawGlyph(s, g, i * 12, 0, 2); });
+    return s.el;
+  }
+  function outcomeCard(d, PK) {
+    var p = el('div', 'pnl war-outcome');
+    var h = p.appendChild(el('div', 'pnl-h'));
+    h.appendChild(el('h2', 't', 'By outcome' + SEP + str(d.window || W.recWin)));
+    var b = p.appendChild(el('div', 'pnl-b'));
+    var dl = b.appendChild(el('dl', 'kv'));
+    function rowOf(label, side, keys, glyphs) {
+      var o = d[side] || {};
+      var bits = [], strip = [];
+      keys.forEach(function (k, i) {
+        var v = num(o[k]);
+        if (v == null) return;
+        if (v > 0) bits.push((KIND_WORD[k === 'left' && side === 'raids_on' ? 'attacker_left' : k] || k) + ' ' + commas(v));
+        for (var j = 0; j < Math.min(v, 40); j++) strip.push(glyphs[i]);
+      });
+      dl.appendChild(el('dt', null, label));
+      var dd = dl.appendChild(el('dd'));
+      if (num(o.total) == null) { dd.appendChild(PK ? PK.noRecord(doc) : el('span', 'hint', 'no record yet')); return; }
+      var art = PK ? glyphStrip(PK, strip) : null;
+      if (art) { dd.appendChild(art); dd.appendChild(doc.createTextNode(' ')); }
+      dd.appendChild(doc.createTextNode(bits.length ? bits.join(SEP) : 'none'));
+    }
+    rowOf('By us', 'raids_by', ['landed', 'defeated', 'voided', 'left'], ['landed', 'defeated', 'voided', 'left']);
+    rowOf('On us', 'raids_on', ['landed', 'repelled', 'left', 'voided'], ['landed_on_us', 'repelled', 'attacker_left', 'voided']);
+    dl.appendChild(el('dt', null, 'Ore in'));
+    var oi = dl.appendChild(el('dd'));
+    if (num(d.ore_taken_g) == null) oi.appendChild(PK ? PK.noRecord(doc) : el('span', 'hint', 'no record yet'));
+    else oi.textContent = commas(d.ore_taken_g) + ' seized' + (num(d.ore_taken_g) > 0 ? SEP + 'to refine on raiders' : '');
+    dl.appendChild(el('dt', null, 'Ore out'));
+    var oo = dl.appendChild(el('dd'));
+    if (num(d.ore_lost_g) == null) oo.appendChild(PK ? PK.noRecord(doc) : el('span', 'hint', 'no record yet'));
+    else oo.textContent = commas(d.ore_lost_g) + ' lost';
+    dl.appendChild(el('dt', null, 'Hulls'));
+    var hh = dl.appendChild(el('dd'));
+    var hw = hullWords(d);
+    if (!hw) hh.appendChild(PK ? PK.noRecord(doc) : el('span', 'hint', 'no record yet'));
+    else hh.textContent = [hw].concat(num(d.hulls_rebuilt) != null ? [commas(d.hulls_rebuilt) + ' rebuilt'] : []).join(SEP);
+    return p;
+  }
+  /* Harm · 14 d's door (M1:2): the ledger itself lives in Rivals & allies. */
+  function harmDoorCard(d) {
+    var p = el('div', 'pnl war-harmdoor');
+    var h = p.appendChild(el('div', 'pnl-h'));
+    h.appendChild(el('h2', 't', 'Harm' + SEP + '14 d'));
+    h.appendChild(el('span', 'grow'));
+    h.appendChild(door(['Harm', SEP + '14 d'], goHarm, 'Harm, 14 days, in Rivals and allies'));
+    var b = p.appendChild(el('div', 'pnl-b'));
+    var e = d.erased_blocks || {};
+    var ours = blocksWords(e.dealt), theirs = blocksWords(e.by_fire);
+    var words = [];
+    if (ours) words.push('erased by our fire in ' + str(d.window || W.recWin) + ': ' + ours);
+    if (theirs) words.push('by theirs ' + theirs);
+    b.appendChild(words.length ? el('p', 'xs', words.join(SEP)) : el('p', 'xs hint', 'no hours erased in ' + str(d.window || W.recWin)));
+    return p;
+  }
+  function afterAction(R) {
+    var p = el('div', 'pnl war-after');
+    var h = p.appendChild(el('div', 'pnl-h'));
+    h.appendChild(el('h2', 't', 'After action'));
+    h.appendChild(el('span', 'xs hint', age(R.at)));
+    var b = p.appendChild(el('div', 'pnl-b'));
+    var FL = window.FeedLine, shown = R.lines.slice(0, 5);
+    if (!shown.length) b.appendChild(el('p', 'hint', 'No fights'));
+    else if (FL && FL.list) b.appendChild(FL.list(shown, { nav: nav, label: 'After action' }));
+    else shown.forEach(function (l) { b.appendChild(el('p', 'xs', str(l.words))); });
+    var more = R.lines.length - shown.length;
+    if (more > 0) {
+      var PK = window.PixelKit;
+      b.appendChild(door(more + ' more since ' + (PK ? PK.hhmm(R.from) : ''), function () { var C = Cmd(); if (C && C.go) C.go('sitrep', 'stream'); }, more + ' more in the Log'));
+    }
+    return p;
+  }
+  /* Harm · 14 d (P1:4): the per-guild ledger is Phase 6's (payoff.js); this is
+   * its home and the Record's door lands here. */
+  function drawHarm(body) {
+    var p = body.appendChild(el('div', 'pnl war-harm'));
+    p.id = 'war-harm';
+    p.tabIndex = -1;
+    p.setAttribute('role', 'region');
+    p.setAttribute('aria-label', 'Harm, 14 days');
+    var h = p.appendChild(el('div', 'pnl-h'));
+    h.appendChild(el('h2', 't', 'Harm' + SEP + '14 d'));
+    var b = p.appendChild(el('div', 'pnl-b'));
+    var P = window.Payoff;
+    if (P && typeof P.harm === 'function') { try { P.harm(b, { window: '14d' }); return; } catch (e) { b.textContent = ''; } }
+    b.appendChild(window.PixelKit ? window.PixelKit.noRecord(doc) : el('span', 'hint', 'no record yet'));
   }
 
   // ══════════════════════════════════════════════════════════════════════════

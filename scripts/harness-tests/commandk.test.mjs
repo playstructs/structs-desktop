@@ -227,6 +227,10 @@ function memStorage(w) {
     && T.RETIRED.FLEET.to === 'Armada / Structs' && T.RETIRED['TEAM OPS'].to === 'Command' && T.RETIRED.AGENT.to === 'Orders / Activity');
   check('…a Command-only place is not offered where it cannot go', T.retiredRows('TEAM OPS').length === 0 && T.retiredRows('agent').length === 0);
   check('…while FLEET with an id is still the fleet', T.parse('FLEET 9-12').type === 'map');
+  // r24 S1: two more retired words (Command places only), and the rooms' names.
+  check('…LEDGER → History and SITREP → Now (Command places only: not offered here)', T.RETIRED.LEDGER.to === 'History' && T.RETIRED.SITREP.to === 'Now'
+    && T.retiredRows('ledger').length === 0 && T.retiredRows('sitrep').length === 0);
+  check('…a room\'s name is no command outside Command (INDUSTRY parses to nothing, offers nothing)', T.parse('INDUSTRY') === null && T.roomRows('industry').length === 0 && T.parse('NOW') === null);
 
   // ── The empty state ──────────────────────────────────────────────────────
   await type('');
@@ -332,6 +336,31 @@ function memStorage(w) {
   await type('team ops');
   check('…TEAM OPS → Command and AGENT → Orders / Activity are offered here', T.retiredRows('team ops').length === 1 && T.retiredRows('agent').length === 1
     && /TEAM OPS.*→ Command/.test(pd.querySelector('.tm-suggest-row').textContent));
+  key({ key: 'Escape' });
+
+  // r24 S1: Ledger is History; the rooms are places by name.
+  C.openPalette();
+  await until(() => !pd.getElementById('tm-palette').hidden, 3000);
+  await type('ledger');
+  check('LEDGER answers with its new name, "→ History", a place', /LEDGER.*→ History/.test(pd.querySelector('.tm-suggest-row').textContent) && T.parse('ledger').kind === 'place' && T.parse('ledger').section === 'ledger',
+    pd.querySelector('.tm-suggest-row') && pd.querySelector('.tm-suggest-row').textContent);
+  key({ key: 'Enter' });
+  await until(() => /#\/ledger/.test(w.location.hash), 3000);
+  check('…Enter goes to History, in Industry', /#\/ledger/.test(w.location.hash) && d.querySelector('#cmd-rail a.on').getAttribute('data-room') === 'industry', w.location.hash);
+  C.openPalette();
+  await until(() => !pd.getElementById('tm-palette').hidden, 3000);
+  await type('military');
+  check('a room\'s name resolves in Command: MILITARY → Military, a place (room military)', T.parse('military').kind === 'place' && T.parse('military').room === 'military'
+    && /MILITARY.*→ Military/.test(pd.querySelector('.tm-suggest-row').textContent) && pd.querySelector('.tm-suggest-group').textContent === 'Places');
+  key({ key: 'Enter' });
+  await until(() => /#\/war/.test(w.location.hash) && d.querySelector('#cmd-rail a.on') && d.querySelector('#cmd-rail a.on').getAttribute('data-room') === 'military' && host.classList.contains('hidden'), 3000);
+  check('…Enter opens the room on its part (War)', /#\/war/.test(w.location.hash) && d.querySelector('#cmd-rail a.on').getAttribute('data-room') === 'military' && host.classList.contains('hidden'), w.location.hash);
+  check('…every room answers by name, Guilds & Galaxy as typed', ['now', 'industry', 'military', 'guilds & galaxy', 'guilds', 'galaxy', 'system'].every((wd) => T.parse(wd) && T.parse(wd).kind === 'place')
+    && T.parse('guilds & galaxy').room === 'galaxy' && T.parse('Industry').to === 'Industry');
+  C.openPalette();
+  await until(() => !pd.getElementById('tm-palette').hidden, 3000);
+  await type('sitrep');
+  check('SITREP answers "→ Now"', /SITREP.*→ Now/.test(pd.querySelector('.tm-suggest-row').textContent));
   key({ key: 'Escape' });
 
   C.openPalette();

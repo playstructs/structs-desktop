@@ -328,6 +328,44 @@ console.log('\n— the defender’s seat (B7:5-shaped: shields up, Response on a
   check('the defender seat prices what is at risk, not a raider’s Net', r.at_risk_alpha === r.lands_first / 20 * 1240 && r.net_alpha === undefined);
 }
 
+/* ── 4b. r24 D4: a recorded fight replayed (T1:2–4, Nov 18) ──────────── */
+console.log('\n— Nov 18 replayed from the record (plan \'recorded\', simraid-nov18.fixture.json)');
+{
+  const N = JSON.parse(read('scripts/harness-tests/simraid-nov18.fixture.json'));
+  const replay = (rules, protect, extra = {}) => SimRaid.run(N.snapshot, Object.assign({ seed: N.seed, plan: 'recorded', recorded: N.recorded, defender: { mode: 'auto', rules: N.rules[rules], protect } }, extra));
+  const hm = (blocks, secs) => { const m = Math.round(blocks * secs / 60); return Math.floor(m / 60) + ' h ' + (m % 60) + ' m'; };
+
+  const v1 = replay('v1', false);
+  const ex = (r) => r.destroyed.find((d) => d.id === '5-9033');
+  check('v1 as lived: the Extractor destroyed at 208 in every run', v1.runs.every((r) => ex(r) && ex(r).block === 2399208), JSON.stringify(v1.runs[0].destroyed));
+  const er = v1.runs[0].erased.find((e) => e.id === '5-9033');
+  check('…~11 h 49 m of mining erased (7,210 blocks × 5.9 s from the clock at 2,391,998)', er && er.blocks === 7210 && hm(er.blocks, 5.9) === '11 h 49 m', JSON.stringify(er));
+  check('…and he lands at 228 with the 410 ore, 20 of 20', v1.lands_first === 20 && v1.runs.every((r) => r.result === 'landed' && r.block === 2399228 && r.ore === 410));
+  check('…20 of 20 the same (no dice: his shots are the record\'s)', v1.of === 20 && v1.same_every_run === true);
+  check('…the proof lands at its recorded block, never by lottery', replay('v1', false, { seed: 'other' }).runs.every((r) => r.block === 2399228));
+  const rep = v1.runs[0].rules;
+  check('…what each rule did under v1: grudge and charge held fired; Bring it home held by Protect; own hulls out',
+    rep['vesk-1'].fired != null && rep['vesk-2'].fired != null && rep['vesk-3'].why === 'not_matched' && rep['vesk-4'].why === 'protect_off' && rep['vesk-5'].why === 'own_hulls_out' && rep.defend.why === 'protect_off', JSON.stringify(rep));
+  check('…nothing assumed (the record states it all)', v1.assumed.length === 0, JSON.stringify(v1.assumed));
+
+  const alone = replay('v1', true);
+  check('Protect alone (v1, on): Response brings the fleet home at 191–194 and the window shuts', alone.runs.every((r) => r.shut_at >= 2399191 && r.shut_at <= 2399194 && /^recalled 9-195$/.test(r.stopped_by)), alone.runs.map((r) => r.shut_at).join());
+  check('…the 410 ore is kept, 20 of 20', alone.lands_first === 0 && alone.runs.every((r) => r.ore === 0));
+  check('…but the Extractor still falls at 208 (Protect guards only the Command Ship)', alone.runs.every((r) => ex(r) && ex(r).block === 2399208 && r.erased.some((e) => e.blocks === 7210)));
+  check('…20 of 20 the same', alone.same_every_run === true);
+
+  const v5 = replay('v5', true);
+  check('v5 (Guard the Extractor, Protect on): the Extractor is kept in 20 of 20 runs', v5.runs.every((r) => !ex(r) && r.hp['5-9033'] > 0), v5.runs.map((r) => r.hp['5-9033']).join());
+  check('…0 h erased and the 410 ore kept, 20 of 20', v5.runs.every((r) => r.erased.length === 0 && r.ore === 0) && v5.lands_first === 0);
+  check('…his Battleship falls by 202', v5.runs.every((r) => r.destroyed.some((d) => d.id === '5-3187' && d.block <= 2399202)));
+  check('…the rule fired at the first scan, 191–194', v5.runs.every((r) => r.rules['vesk-4'].fired >= 2399191 && r.rules['vesk-4'].fired <= 2399194));
+  const off5 = replay('v5', false);
+  check('v5 with Protect off: the rule waits on it (the record plays as lived)', off5.runs.every((r) => r.rules['vesk-4'].why === 'protect_off' && ex(r) && ex(r).block === 2399208) && off5.lands_first === 20);
+  check('the same seed reproduces a replay exactly', JSON.stringify(replay('v5', true)) === JSON.stringify(v5));
+  const none = SimRaid.run(N.snapshot, { seed: N.seed, plan: 'recorded' });
+  check('plan \'recorded\' with no record: no odds, the record named', none.lands_first === null && none.gaps.some((g) => g.key === 'recorded'));
+}
+
 /* ── 5. Gaps ────────────────────────────────────────────────────────────── */
 console.log('\n— gaps: named, never filled in');
 {

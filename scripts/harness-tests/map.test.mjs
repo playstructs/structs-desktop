@@ -183,20 +183,25 @@ function apply(w, snap) {
   apply(w, end);
   const eb = race(w);
   check('the end: a band, no bar', eb.classList.contains('end') && text(eb.querySelector('.band')) === 'Raid landed' && !eb.querySelector('.pr'), text(eb));
-  check('…head names object and outcome', text(eb.querySelector('.hd')) === 'Raid 2-8812 · landed', text(eb.querySelector('.hd')));
+  // r24 6A (P1:1 = S2:4): the head names the block, raider and fleet; ore is ore (never
+  // priced in α, CANON r6), the kill says what it means, focus lands on After action ›.
+  check('…head names object, outcome, block, raider and fleet', text(eb.querySelector('.hd')) === 'Raid 2-8812 · landed · block 2,591,382 · Tollan-3 · fleet 9-4219 home · lost none', text(eb.querySelector('.hd')));
   const lines = Array.from(eb.querySelectorAll('.odds')).map(text);
-  check('…the take and the realized Net (no tilde)', lines[0] === '3,900 ore taken · Net +3,900 α', lines[0]);
-  check('…the kill is a headline', lines[1] === 'Halcyon\'s Command Ship destroyed', lines[1]);
-  check('…forecast and losses in small print', text(eb.querySelector('.s2')) === 'forecast ~2,340 α · lost none', text(eb.querySelector('.s2')));
+  check('…the take as ore, his store emptied, his loss beside it (no α, no Net)', lines[0] === '3,900 ore taken · his store emptied · Halcyon −3,900' && !/α|Net/.test(text(eb)), lines[0]);
+  check('…the kill is a headline: `he can\'t shut the window`', lines[1] === 'Halcyon\'s Command Ship destroyed · he can\'t shut the window · lost none', lines[1]);
+  check('…`After action ›` closes the band; his own act has its own group', !!eb.querySelector('a.door[data-after="2-8812"]') && !!eb.querySelector('[role=group][aria-label="His own act"]'));
   check('…and the fold is the raid\'s: Land still folds at the end', !!d.querySelector('#rv-map .rv-amb.fold.land'));
 }
 
 // ── Spectator (B7:2) ────────────────────────────────────────────────────────
 {
   const w = await load('planet=2-8812&fixture=map&seat=spectator');
-  const box = await until(() => { const b = race(w); return b && b.querySelector('.odds') && b; });
+  // r24 6C (S2:3, CANON r8–r10): a spectator sees no odds and no proof line,
+  // only the raid clock (block_start_raid is public chain state).
+  const box = await until(() => { const b = race(w); return b && b.querySelector('.rv-clock') && b; });
   check('spectator: neutral readout', box && box.classList.contains('ntr') && w.document.getElementById('rv-map').classList.contains('ntr'));
-  check('…the same gate and odds', /window open/.test(text(box.querySelector('.hd'))) && text(box.querySelector('.odds')) === 'proof lands first in 12 of 20');
+  check('…the same gate, and the raid clock where the odds were', /window open/.test(text(box.querySelector('.hd'))) && !box.querySelector('.odds')
+    && /^raid clock · \d+ blocks$/.test(text(box.querySelector('.rv-clock'))), text(box && box.querySelector('.rv-clock')));
   check('…a plain threat pill', box.querySelector('.pill') && !box.querySelector('.pill.them'));
   check('…no Net and no lever', !/Net/.test(both(w)) && !w.document.querySelector('.lev') && move(w).classList.contains('hidden'));
   check('…no done range it cannot know (the raider\'s hash rate)', !/done/.test(text(box)) && !box.querySelector('.pr'));

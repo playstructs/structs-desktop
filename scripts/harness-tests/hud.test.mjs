@@ -59,6 +59,7 @@ async function boot(at, opts = {}) {
     calls.push({ cmd, args });
     const W = world(state.at);
     if (cmd === 'mcp_appliance_window' && opts.noWindow) return Promise.reject('Command mcp_appliance_window not found');
+    if (cmd === 'mcp_status' && opts.status) return Promise.resolve(JSON.parse(JSON.stringify(opts.status)));
     if (cmd in W) return Promise.resolve(JSON.parse(JSON.stringify(W[cmd])));
     return Promise.resolve({ ok: true });
   } } };
@@ -189,6 +190,30 @@ x.state.at = 2591348;
 await x.w.StructsHUD.read();
 check('a re-read redraws the chips and keeps focus on the same chip', x.d.activeElement === strip(x.d).querySelector('[data-chip="power"]') && said(strip(x.d).querySelector('[data-chip="power"]')) === 'Power used 85%');
 
+// ── r24 1A: the machine's verdict on the HUD (Y1 1a) ──
+console.log('— the verdict on the HUD: Stopped only');
+{
+  const verdict = (v, words) => ({ verdict: v, word: v === 'ok' ? 'OK' : v[0].toUpperCase() + v.slice(1), words, ok_of: '11 of 12 OK', parts: [] });
+  check('the HUD reads the one verdict (mcp_status), deciding none', /ask\('mcp_status'\)/.test(block) && !/['"]degraded['"]/.test(block));
+  let v = await boot(2591340, { status: verdict('degraded', 'relay 2') });
+  await until(() => strip(v.d) && strip(v.d).querySelectorAll('a').length === 4 && v.calls.some((c2) => c2.cmd === 'mcp_status'));
+  await tick(50);
+  check('Degraded never reaches the HUD (its fallback carries the work)', !strip(v.d).querySelector('[data-chip="system"]'), chips(v.d).join(' | '));
+  v = await boot(2591340, { status: verdict('stopped', 'signer link') });
+  await until(() => strip(v.d) && strip(v.d).querySelector('[data-chip="system"]'));
+  const sys = strip(v.d).querySelector('[data-chip="system"]');
+  check('Stopped leads, amber: `System stopped · signer link`', chips(v.d)[0] === 'warn:System stopped · signer link', chips(v.d).join(' | '));
+  check('…with the game\'s attention icon', !!sys.querySelector('i.sui-icon.sui-icon-md.sui-icon-attention'));
+  check('…named `System stopped, signer link, open System Health`', sys.getAttribute('aria-label') === 'System stopped, signer link, open System Health', sys.getAttribute('aria-label'));
+  v.w.dispatchEvent(new v.w.KeyboardEvent('keydown', { key: 'F6', bubbles: true, cancelable: true }));
+  check('…and is F6\'s first stop', v.d.activeElement === sys);
+  sys.click();
+  await tick();
+  check('…opening System / Health', v.calls.some((c2) => c2.cmd === 'open_board_window' && c2.args.section === 'system/health'));
+  check('the pure chips() agrees', v.w.StructsHUD.chips({ replicants: 1, used: 10, cluster: 'in sync', status: verdict('stopped', 'clock') })[0].v === 'stopped · clock'
+    && v.w.StructsHUD.chips({ replicants: 1, used: 10, cluster: 'in sync', status: verdict('degraded', 'relay 2') }).every((c2) => c2.key !== 'system'));
+}
+
 // ══════════════════════════════════════════════════════════════════════════
 // ⌘K's pinned `Stand down ↵`
 // ══════════════════════════════════════════════════════════════════════════
@@ -206,8 +231,8 @@ const rows = T.emptyRows();
 const sd = rows.filter((r) => r.standDown)[0];
 check('the empty palette pins `Stand down` under Pinned', sd && sd.group === 'Pinned' && rows.indexOf(sd) === rows.length - 1);
 const node = sd.node(true);
-check('subject → verb: `Stand down ↵` over the .s2 preview `6 Orders · Response no reply · guards not kept`',
-  words(node.querySelector('.t')) === 'Stand down ↵' && words(node.querySelector('.s2')) === '6 Orders · Response no reply · guards not kept' && node.classList.contains('sel'));
+check('subject → verb: `Stand down Enter` (r24 K3: a word keycap) over the .s2 preview `6 Orders · Response no reply · guards not kept`',
+  words(node.querySelector('.t')) === 'Stand down Enter' && words(node.querySelector('.s2')) === '6 Orders · Response no reply · guards not kept' && node.classList.contains('sel'));
 check('Says: "Stand down. 6 Orders, Response no reply, guards not kept. Enter: Stand down."', sd.says === 'Stand down. 6 Orders, Response no reply, guards not kept. Enter: Stand down.');
 // Draw the palette so its Ticket slot exists, then press Enter on the row.
 const cmd = pd.getElementById('tm-cmd');
