@@ -119,6 +119,12 @@ const BUDGET = {
   // the 96px tile track, all sized to pixel art rather than to a type scale.
   'structs-achievements.js':  [0, 0],
   'structs-achievements.css': [0, 25],
+  // The sound system (⌘K SOUNDS card, the designer). Budgeted at what it shipped
+  // with; it may fall, never rise.
+  'sound.js':                 [0, 0],
+  'sound-catalogue.js':       [0, 0],
+  'board-terminal-sound.js':  [0, 0],
+  'sound-designer.css':       [0, 7],
   'chat-work.js':       [0, 0],
   'chat-channels.js':   [0, 0],
   'chat-search.js':     [0, 0],
@@ -193,7 +199,7 @@ const BUDGET = {
   // strip — the one Comms signal that reaches you with no Comms card open.
   // board.html −1 (2026-09-09): the id chip's hairline moved to chat-rows.css
   // with the chip itself — one implementation for every window.
-  'board.html':         [2, 125],
+  'board.html':         [2, 124],
   'board.js':           [0, 0],
   // The shared SUI builders (Team Ops' H.* aliases, the Battle Simulator):
   // SUI markup and tokens only.

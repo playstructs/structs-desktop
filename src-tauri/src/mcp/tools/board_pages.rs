@@ -2272,6 +2272,7 @@ async fn config_set_domain(
                 v: None,
                 plan_action: None,
                 lines: None,
+                window: None,
             };
             let out = crate::mcp::tools::doctrine::execute(params).await;
             let text = out

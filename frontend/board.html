@@ -1592,7 +1592,7 @@
     .tm-status .fstat-l.is-bad { color: var(--text-enemy-primary); }
     .tm-status .fstat-l.is-sep { color: var(--text-hint); }
     .tm-dots { display: flex; gap: var(--spacing-sm); margin-left: auto; }
-    .tm-dot { width: 10px; height: 10px; background: var(--border-subtle); }
+    .tm-dot { width: var(--spacing-md); height: var(--spacing-md); background: var(--border-subtle); }
     .tm-dot.is-pheral { background: var(--text-warning); }
     .tm-dot.is-proxy { background: var(--accent-primary); }
     .tm-hero { display: flex; flex-direction: column; align-items: center; gap: var(--spacing-sm); padding: var(--spacing-xxl) 0 var(--spacing-lg); }
@@ -1626,26 +1626,26 @@
        between them is the headroom. No battery — that is the charge bar. */
     .en { display: flex; flex-direction: column; gap: var(--spacing-md); text-align: left; }
     .en-head { display: flex; flex-direction: column; gap: var(--spacing-xs); padding-top: var(--spacing-sm); }
-    #board-layout .en-v { color: var(--text-player-primary); font-size: 30px; line-height: 1.1; }
+    #board-layout .en-v { color: var(--text-player-primary); font-size: 16px; line-height: 1.5; }
     #board-layout .en-v.is-warn { color: var(--text-warning); }
     #board-layout .en-v.is-bad { color: var(--text-enemy-primary); }
     .en-barwrap { display: flex; flex-direction: column; gap: var(--spacing-sm); padding-top: var(--spacing-lg); }
-    .en-bar { position: relative; display: flex; gap: 3px; height: 32px; padding: 3px; background: var(--surface-neutral-body);
-      box-shadow: 0 0 0 2px var(--text-player-primary); }
-    .en-seg { display: block; height: 100%; min-width: 2px; }
+    .en-bar { position: relative; display: flex; gap: var(--spacing-xs); height: var(--icon-lg); padding: var(--spacing-xs); background: var(--surface-neutral-body);
+      box-shadow: 0 0 0 var(--spacing-xs) var(--text-player-primary); }
+    .en-seg { display: block; height: 100%; min-width: var(--spacing-xs); }
     .en-seg.is-own, .en-sw.is-own { background: var(--text-player-primary); }
     .en-seg.is-shared, .en-sw.is-shared { background: var(--accent-secondary); }
     .en-seg.is-rented, .en-sw.is-rented { background: var(--text-neutral-primary); }
     .en-seg.is-extra { background: repeating-linear-gradient(45deg, var(--text-player-primary) 0 3px, transparent 3px 7px); }
     .en-seg.is-over { background: repeating-linear-gradient(45deg, var(--text-enemy-primary) 0 3px, transparent 3px 7px); }
     .en-seg.is-rest { background: transparent; min-width: 0; }
-    .en-gap { position: absolute; top: 3px; bottom: 3px; margin-left: 3px; box-shadow: inset 0 0 0 2px var(--text-body); pointer-events: none; }
-    .en-mark { position: absolute; top: -6px; bottom: -6px; width: 3px; margin-left: 2px; background: var(--text-body); }
-    .en-mark-l { position: absolute; top: -22px; transform: translateX(-50%); white-space: nowrap; font-size: 10px; color: var(--text-body); }
+    .en-gap { position: absolute; top: var(--spacing-xs); bottom: var(--spacing-xs); margin-left: var(--spacing-xs); box-shadow: inset 0 0 0 var(--spacing-xs) var(--text-body); pointer-events: none; }
+    .en-mark { position: absolute; top: calc(-1 * var(--spacing-sm)); bottom: calc(-1 * var(--spacing-sm)); width: var(--spacing-xs); margin-left: var(--spacing-xs); background: var(--text-body); }
+    .en-mark-l { position: absolute; top: calc(-1 * var(--spacing-xl)); transform: translateX(-50%); white-space: nowrap; font-size: 8px; color: var(--text-body); }
     .en-mark-l.is-right { transform: translateX(-100%); }
     .en-legend { display: flex; flex-wrap: wrap; gap: var(--spacing-xs) var(--spacing-lg); }
     .en-leg { display: inline-flex; align-items: center; gap: var(--spacing-xs); }
-    .en-sw { display: inline-block; width: 10px; height: 10px; }
+    .en-sw { display: inline-block; width: var(--icon-xs); height: var(--icon-xs); }
     .en-leg-v { color: var(--text-player-primary); }
     .en-hero { display: flex; flex-direction: column; align-items: center; gap: var(--spacing-md); padding: var(--spacing-md) 0 var(--spacing-sm); }
     #board-layout .en-hero > a.sui-screen-btn { width: 100%; height: auto; justify-content: center; padding: var(--spacing-md) var(--spacing-xl); }

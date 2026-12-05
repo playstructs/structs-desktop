@@ -20,7 +20,7 @@ use crate::mcp::policy::POLICY_ENGINE;
 
 #[derive(Debug, Deserialize)]
 pub struct DoctrineParams {
-    /// "set" | "show" | "tick" | "lists" | "versions" | "restore" | "undo" | "war_plan".
+    /// "set" | "show" | "tick" | "lists" | "versions" | "by_us" | "restore" | "undo" | "war_plan".
     pub command: String,
     /// set: defensive | aggressive | raid.
     #[serde(default)]
@@ -71,6 +71,9 @@ pub struct DoctrineParams {
     /// version (default the newest).
     #[serde(default)]
     pub v: Option<u32>,
+    /// by_us: 24h | 7d | 14d (default) | 30d.
+    #[serde(default)]
+    pub window: Option<String>,
     /// war_plan: show (default) | adopt | decline.
     #[serde(default)]
     pub plan_action: Option<String>,
@@ -199,10 +202,11 @@ pub async fn execute(params: DoctrineParams) -> Vec<Content> {
         "tick" => tick_doctrine().await,
         "lists" => lists(params),
         "versions" => versions().await,
+        "by_us" => by_us(params.window).await,
         "restore" | "undo" => restore_or_undo(&params.command, params.v).await,
         "war_plan" => war_plan(params).await,
         other => crate::mcp::handler::fail(format!(
-            "structs_doctrine: unknown command '{}'. Use set | show | tick | lists | versions | restore | undo | war_plan.",
+            "structs_doctrine: unknown command '{}'. Use set | show | tick | lists | versions | by_us | restore | undo | war_plan.",
             other
         )),
     }
@@ -507,6 +511,49 @@ async fn versions() -> Vec<Content> {
     vec![Content::text(serde_json::to_string_pretty(&out).unwrap_or_default())]
 }
 
+/// `structs_doctrine by_us`: Military › Doctrine › By us · replayed. The sends
+/// we really made (how each ended) and, per version, its re-pick of the same
+/// moments: counts, raids and hunts, targets not in the lived set, the first
+/// picks. Landed and ore for a version need its picks replayed (SimRaid, in
+/// the window): said, never guessed.
+async fn by_us(window: Option<String>) -> Vec<Content> {
+    let v = match crate::mcp::raid_scans::mcp_doctrine_by_us(window).await {
+        Ok(v) => v,
+        Err(e) => return crate::mcp::handler::fail(format!("structs_doctrine by_us: {e}")),
+    };
+    vec![Content::text(serde_json::to_string_pretty(&by_us_brief(&v)).unwrap_or_default())]
+}
+
+/// The agent's reading of `mcp_doctrine_by_us`: each version's picks cut to
+/// the first five. Pure.
+pub fn by_us_brief(v: &serde_json::Value) -> serde_json::Value {
+    if v["heard"] != json!(true) {
+        return json!({ "heard": false, "words": "No raid scan has sent since the record began." });
+    }
+    let versions: Vec<serde_json::Value> = v["versions"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|mut x| {
+            if let Some(p) = x.get_mut("picks").and_then(|p| p.as_array_mut()) {
+                let n = p.len();
+                p.truncate(5);
+                if n > 5 {
+                    x["more_picks"] = json!(n - 5);
+                }
+            }
+            x
+        })
+        .collect();
+    json!({
+        "heard": true, "from_ms": v["from_ms"], "first_ms": v["first_ms"], "scans": v["scans"],
+        "lived": v["lived"], "versions": versions,
+        "replay": "landed, ore and hulls for a version come from replaying its picks: Military › Doctrine › Versions › Replay all",
+        "private": true,
+    })
+}
+
 /// `restore {v}` / `undo {v}`: a local write (signs nothing), saved as a
 /// version by AGENT.
 async fn restore_or_undo(command: &str, v: Option<u32>) -> Vec<Content> {
@@ -688,6 +735,19 @@ mod tests {
     }
 
     #[test]
+    fn by_us_reads_the_record_and_cuts_each_versions_picks_to_five() {
+        assert_eq!(by_us_brief(&json!({ "heard": false }))["heard"], json!(false));
+        let picks: Vec<serde_json::Value> = (0..8).map(|i| json!({ "planet": format!("2-{i}") })).collect();
+        let v = json!({ "heard": true, "scans": 3, "lived": { "sends": 8 }, "versions": [{ "v": 2, "read": true, "picks": picks }, { "v": 3, "same_as": 2 }] });
+        let b = by_us_brief(&v);
+        assert_eq!(b["versions"][0]["picks"].as_array().map(|p| p.len()), Some(5));
+        assert_eq!(b["versions"][0]["more_picks"], json!(3));
+        assert_eq!(b["versions"][1]["same_as"], json!(2));
+        assert_eq!(b["lived"]["sends"], json!(8));
+        assert!(b["replay"].as_str().is_some_and(|w| w.contains("Replay all")), "landed is the replay's, and it says where");
+    }
+
+    #[test]
     fn a_version_reads_number_author_and_words() {
         assert_eq!(version_words(5, "AGENT", "Raid: floor 40 ore"), "v5 · AGENT · Raid: floor 40 ore");
         assert_eq!(version_words(1, "", "as found"), "v1 · as found");
@@ -704,7 +764,7 @@ mod tests {
     #[tokio::test]
     async fn the_new_commands_are_named_when_one_is_unknown() {
         let t = text_of(&execute(params("nonsense")).await);
-        for c in ["versions", "restore", "undo", "war_plan"] {
+        for c in ["versions", "by_us", "restore", "undo", "war_plan"] {
             assert!(t.contains(c), "{t}");
         }
         let mut p = params("war_plan");

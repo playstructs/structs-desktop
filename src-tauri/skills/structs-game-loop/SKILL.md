@@ -90,6 +90,8 @@ Prefer a standing order over repeating the same action every tick:
   (`{command:"show"}`, `{command:"tick"}` for the next move within the
   mandate: retreat > defend > attack > hold). Each change to a combat Order
   saves a **doctrine version** (`{command:"versions"}`; `restore`/`undo` {v}).
+  Before restoring one, `{command:"by_us"}` shows what each version would
+  have sent at the moments we really sent, beside how those sends went.
 - **Protect my own planet and fleet** is on by default: Defend guards the
   primary's Command Ship and Response recalls its fleet when its planet is
   raided. It is the player's setting (System › Settings); change it only when
