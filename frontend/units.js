@@ -14,10 +14,13 @@
   'use strict';
 
   var SCALES = {
-    // milliwatts in (1 TW = 1e15 mW; the server's table divides by 1e18)
-    power: [[16, 1e15, 'TW'], [10, 1e9, 'MW'], [6, 1e6, 'KW'], [3, 1e3, 'W'], [0, 1, 'mW']],
-    // ualpha in (1 g Alpha = 1e6 ualpha — "Alpha" and "gram" are the same unit)
-    alpha: [[16, 1e18, 'Tg'], [10, 1e9, 'Kg'], [6, 1e6, 'g'], [3, 1e3, 'mg'], [0, 1, 'μg']],
+    // milliwatts in. The top rung divides by 1e18 and says TW, exactly as the
+    // game database's UNIT_DISPLAY_FORMAT does (the owner's spec: an
+    // intentional MW → TW jump, no GW). Every screen reads one ladder.
+    power: [[16, 1e18, 'TW'], [10, 1e9, 'MW'], [6, 1e6, 'KW'], [3, 1e3, 'W'], [0, 1, 'mW']],
+    // ualpha in (1 α = 1e6 ualpha). Alpha's own unit, not grams, so alpha and
+    // ore stay apart in a mixed view: 50mα, 1.5α, 17.01Kα (owner's spec).
+    alpha: [[16, 1e18, 'Tα'], [10, 1e9, 'Kα'], [6, 1e6, 'α'], [3, 1e3, 'mα'], [0, 1, 'μα']],
     // grams in
     ore: [[12, 1e12, 'Tg'], [4, 1e3, 'Kg'], [0, 1, 'g']],
   };
@@ -29,6 +32,9 @@
   }
 
   function stepFor(raw, ladder) {
+    if (Number(raw) === 0) {
+      for (var z = 0; z < ladder.length; z++) if (ladder[z][2] === 'W' || ladder[z][2] === 'α' || ladder[z][2] === 'g') return ladder[z];
+    }
     var len = String(Math.abs(Math.trunc(Number(raw)))).length;
     for (var i = 0; i < ladder.length; i++) {
       if (len >= ladder[i][0]) return ladder[i];
@@ -36,8 +42,12 @@
     return ladder[ladder.length - 1];
   }
 
+  // An exact zero reads on the plain rung ("0α", "0W", "0g"), not the bottom
+  // one: "0μα" names a precision nobody asked about.
+  var ZERO = { power: 'W', alpha: 'α', ore: 'g' };
   function fmtScale(raw, kind) {
     if (raw == null || isNaN(raw)) return '—';
+    if (Number(raw) === 0) return '0' + ZERO[kind];
     var step = stepFor(raw, SCALES[kind]);
     return trim2(Number(raw) / step[1]) + step[2];
   }
@@ -59,7 +69,7 @@
     if (!ladder) return null;
     var s = String(text == null ? '' : text).trim().replace(/,/g, '');
     if (!s) return null;
-    var m = /^(-?\d*\.?\d+)\s*([A-Za-zμ]*)$/.exec(s);
+    var m = /^(-?\d*\.?\d+)\s*([A-Za-zμα]*)$/.exec(s);
     if (!m) return null;
     var n = Number(m[1]);
     if (!isFinite(n)) return null;
@@ -67,16 +77,21 @@
     if (!suffix) {
       // No unit: the ladder's display unit — 'g' for alpha and ore, 'mW' for
       // power. That is the rung the game treats as the plain name of the thing.
-      var base = kind === 'power' ? 'mW' : 'g';
+      var base = kind === 'power' ? 'mW' : kind === 'alpha' ? 'α' : 'g';
       return Math.round(n * mulFor(base, ladder));
     }
     var mul = mulFor(suffix, ladder);
     return mul == null ? null : Math.round(n * mul);
   }
 
+  /* What a player may type for each alpha rung: the printed label, the same
+   * in plain letters (the pixel fonts have no α or μ), and the gram labels an
+   * older screen printed, so a figure copied off one still reads. */
+  var ALPHA_TYPED = { 'Tα': ['Ta', 'Tg'], 'Kα': ['Ka', 'Kg'], 'α': ['a', 'g'], 'mα': ['ma', 'mg'], 'μα': ['ua', 'μa', 'μg', 'ug'] };
   function mulFor(suffix, ladder) {
     for (var i = 0; i < ladder.length; i++) {
-      if (ladder[i][2] === suffix) return ladder[i][1];
+      var lab = ladder[i][2];
+      if (lab === suffix || (ALPHA_TYPED[lab] || []).indexOf(suffix) >= 0) return ladder[i][1];
     }
     return null;
   }
@@ -124,7 +139,12 @@
     return fmtDuration((Date.now() - ms) / 1000, opts);
   }
 
+  /* Is `u` a rung of these ladders? Such a unit sits tight on its number, as
+   * the HUD prints it ("18.4KW", "1.5α"); any other keeps its space ("600 blocks"). */
+  var LADDER_UNIT = /^(mW|W|KW|MW|TW|μα|mα|α|Kα|Tα|g|Kg|Tg)$/;
+  function isLadderUnit(u) { return LADDER_UNIT.test(String(u == null ? '' : u)); }
   root.StructsUnits = {
+    isLadderUnit: isLadderUnit,
     SCALES: SCALES,
     trim2: trim2,
     stepFor: stepFor,

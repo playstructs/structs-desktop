@@ -129,11 +129,11 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
     const mkt = d.querySelector('#tm-market-1');
     const tiles = [...mkt.querySelectorAll('.fstat')].map((t) => t.textContent.replace(/\s+/g, ' ').trim());
     check('the board opens with the market: best, median, and how much is actually for sale',
-      tiles.length === 3 && /16\.36Kg/.test(tiles[0]) && /best/i.test(tiles[0])
-        && /49\.09Kg/.test(tiles[1]) && /1\.05MW/.test(tiles[2]), tiles.join(' | '));
+      tiles.length === 3 && /16\.36K\u03b1/.test(tiles[0]) && /best/i.test(tiles[0])
+        && /49\.09K\u03b1/.test(tiles[1]) && /1\.05MW/.test(tiles[2]), tiles.join(' | '));
     const cmp = [...mkt.querySelectorAll('.xp-compare')].map((n) => n.textContent.replace(/\s+/g, ' ').trim());
     check('…and every offer leads with that one comparable unit, cheapest first',
-      cmp.join(' , ') === '16.36Kg / kW / day , 49.09Kg / kW / day', cmp.join(' , '));
+      cmp.join(' , ') === '16.36Kα / kW / day , 49.09Kα / kW / day', cmp.join(' , '));
     check('…while the seller\'s own quote stays beside it, per MILLIWATT — the unit the chain charges in',
       /1 \/ mW \/ blk/.test(offers[0].textContent.replace(/\s+/g, ' ')) && /3 ohm \/ mW \/ blk/i.test(offers[1].textContent.replace(/\s+/g, ' ')),
       offers[1].textContent.replace(/\s+/g, ' '));
@@ -1342,7 +1342,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
     if (kept) {
       kept.querySelector('.pc-act[title="Move to vault"]').click();
       await until(() => d.querySelector('.ops-modal-overlay'));
-      check('…which confirms first, naming the amount and the vault', /2\.5g|2\.50g/i.test(d.querySelector('.ops-modal-overlay').textContent) && /your vault/.test(d.querySelector('.ops-modal-overlay').textContent), d.querySelector('.ops-modal-overlay').textContent);
+      check('…which confirms first, naming the amount and the vault', /2\.5\u03b1|2\.50\u03b1/i.test(d.querySelector('.ops-modal-overlay').textContent) && /your vault/.test(d.querySelector('.ops-modal-overlay').textContent), d.querySelector('.ops-modal-overlay').textContent);
       check('…and moves nothing before the confirm', !(w.__HARNESS_CALLS__ || []).some((c) => c.cmd === 'mcp_collect_retained'));
       [...d.querySelectorAll('.ops-modal-overlay .sui-message-system-modal-cta-btn-wrapper a')][1].click();
       await until(() => (w.__HARNESS_CALLS__ || []).some((c) => c.cmd === 'mcp_collect_retained'));
@@ -1461,7 +1461,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
      * a balance a millionth of the truth. */
     const amount = node.querySelector('.amount-input');
     const facts = () => node.querySelector('.deliver-facts').textContent;
-    check('the balance is the PRECISE holding, not the floored display figure', /40\.23Kg/.test(facts()), facts());
+    check('the balance is the PRECISE holding, not the floored display figure', /40\.23K\u03b1/.test(facts()), facts());
     /* The picker is always there, even holding one thing: the list IS the
      * answer to "what can I send", and a control that only appears once you
      * happen to hold a second token is one nobody knows exists. */
@@ -1472,7 +1472,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
       denoms().join(' | '));
     check('…offering only what the SERVER says may leave a wallet — ore is not a bank asset',
       !denoms().some((t) => /ore/i.test(t)), denoms().join(' | '));
-    check('…and each option says how much of it you hold', /40\.23Kg/.test(denoms()[0]), denoms()[0]);
+    check('…and each option says how much of it you hold', /40\.23K\u03b1/.test(denoms()[0]), denoms()[0]);
 
     /* A guild token is not on Alpha's ladder: it has whatever exponent and
      * display name its guild chose, read off the chain. Without them there
@@ -1488,7 +1488,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
       [...node.querySelectorAll('.amount-unit option')].map((o) => o.value).join(','));
     picker().value = 'ualpha';
     picker().dispatchEvent(new w.Event('change', { bubbles: true }));
-    await until(() => /40\.23Kg/.test(node.querySelector('.deliver-facts').textContent));
+    await until(() => /40\.23K\u03b1/.test(node.querySelector('.deliver-facts').textContent));
 
     amount.value = '5';
     amount.dispatchEvent(new w.Event('input', { bubbles: true }));
@@ -1497,16 +1497,16 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
     // the round trip landed.
     await until(() => /primary signing queue/.test(facts()));
     check('an amount previews what it costs you and which queue signs it',
-      /35\.23Kg/.test(facts()) && /primary signing queue/.test(facts()), facts());
+      /35\.23K\u03b1/.test(facts()) && /primary signing queue/.test(facts()), facts());
     const cta = () => node.querySelector('.deliver-actions a');
-    check('…and the button says what it will do, not "submit"', / Send 5Kg/.test(cta().textContent), cta().textContent);
+    check('…and the button says what it will do, not "submit"', / Send 5K\u03b1/.test(cta().textContent), cta().textContent);
     /* …and says it in a face that HAS the units. `sui-screen-btn` is
      * ExtremeHazard, all-caps with no lowercase, so a 1μg send read "SEND 1MG"
      * — a thousandfold misreading on the control that states what is about to
      * be signed. The quantity is drawn in DirectiveZero instead. */
     check('…with the quantity in the face that can spell μg, mg and Kg apart',
       cta().querySelector('.deliver-qty') !== null
-      && cta().querySelector('.deliver-qty').textContent === '5Kg',
+      && cta().querySelector('.deliver-qty').textContent === '5Kα',
       cta().innerHTML);
     check('…and is live, because the preview says the chain would take it', !cta().classList.contains('deliver-off'));
 

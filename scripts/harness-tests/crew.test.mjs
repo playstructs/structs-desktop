@@ -242,15 +242,15 @@ const text = (n) => (n ? n.textContent.replace(/\s+/g, ' ').trim() : '');
   // Money is on the game's own ladder here as everywhere else: 90 ualpha is
   // `90\u03bcg`, not a bare integer beside a wire denom.
   check('what is owed is shown against what the epoch has already spent',
-    /owed/.test(body) && /this epoch/.test(body) && /40\u03bcg \/ 0\.5mg/.test(body), body.slice(0, 300));
-  check('…and what would be paid right now', /due now/.test(body) && /90\u03bcg/.test(body));
+    /owed/.test(body) && /this epoch/.test(body) && /40\u03bc\u03b1 \/ 0\.5m\u03b1/.test(body), body.slice(0, 300));
+  check('…and what would be paid right now', /due now/.test(body) && /90\u03bc\u03b1/.test(body));
 
   // Every receipt names the work and its difficulty, because that is what the
   // amount was computed from. A row showing only an amount cannot be checked.
   check('a receipt names the worker, the object and the difficulty',
     /1-61/.test(body) && /5-2184/.test(body) && /difficulty 9/.test(body), body.slice(-400));
   check('…and the settle button says what it will do, in the singular when there is one',
-    /Settle 90\u03bcg to 1 pheral(?!s)/.test(body), body.slice(0, 500));
+    /Settle 90\u03bc\u03b1 to 1 pheral(?!s)/.test(body), body.slice(0, 500));
   check('the ledger shows each pheral with what is owed and its state',
     /1-61/.test(body) && /owed/.test(body) && /1-248/.test(body) && /paid/.test(body) && /History/.test(body), body.slice(0, 600));
   check('…and whether it has been paid', /paid/.test(body));

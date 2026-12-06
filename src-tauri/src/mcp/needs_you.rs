@@ -137,21 +137,14 @@ fn charge_words(c: &Charge) -> String {
     format!("charge {} {} → {}", c.owner, c.from, c.to)
 }
 
+/// mW → the game's power ladder (`14.7MW`, `1.5KW`).
 fn kw(mw: f64) -> String {
-    let k = mw / 1_000_000.0;
-    if (k - k.round()).abs() < 0.05 {
-        format!("{}", k.round() as i64)
-    } else {
-        format!("{k:.1}")
-    }
+    crate::mcp::tools::format::format_power(mw)
 }
 
+/// WHOLE α → the game's Alpha ladder (`42α`, `17.01Kα`); the label carries α.
 fn alpha(g: f64) -> String {
-    if (g - g.round()).abs() < 1e-9 {
-        format!("{}", g.round() as i64)
-    } else {
-        format!("{}", (g * 100.0).round() / 100.0)
-    }
+    crate::mcp::tools::format::format_alpha_whole(g)
 }
 
 // ── Advise plans (N7) ────────────────────────────────────────────────────────
@@ -449,7 +442,7 @@ pub struct StatusLine {
     pub door: crate::mcp::feed::Door,
 }
 
-/// Power at 90% used or more: `92% used · 42 α under reserve` (or
+/// Power at 90% used or more: `92% used · 42α under reserve` (or
 /// `· 1.5 kW free` when the wallet is above the reserve or unread), the
 /// owner's face, `Power ›`, no plan: nothing is infused from the reserve,
 /// and a rent is offered only where it would clear the shortfall (B13).
@@ -464,8 +457,8 @@ pub fn power_status(p: &Power) -> Option<StatusLine> {
     let pct = (used * 100.0).round() as i64;
     let under = p.wallet_g.map(|w| p.reserve_g - w).filter(|u| *u > 0.0);
     let words = match under {
-        Some(u) => format!("{pct}% used · {} α under reserve", alpha(u.ceil())),
-        None => format!("{pct}% used · {} kW free", kw((p.supply_mw - p.draw_mw).max(0.0))),
+        Some(u) => format!("{pct}% used · {} under reserve", alpha(u.ceil())),
+        None => format!("{pct}% used · {} free", kw((p.supply_mw - p.draw_mw).max(0.0))),
     };
     Some(StatusLine {
         key: format!("power:{}", p.player),
@@ -661,7 +654,12 @@ pub fn dark_rows(subs: &[DarkSub]) -> Vec<NeedRow> {
                     }
                     (plan.clone(), "cmd-enter")
                 }
-                None => (if gap > 0.0 { format!("Feed {} +{} kW", s.id, kw(gap)) } else { format!("Feed {}", s.id) }, "open"),
+                // Unsized, the row only opens the Ticket that sizes the Feed. It
+                // used to print the share gap here ("Feed 4-1 +14697.7 kW") while
+                // the Ticket it opened said +24,436 kW (what goes IN, a tenth
+                // kept by the station, plus births): two figures, one label. The
+                // number is the Ticket's to say.
+                None => (format!("Feed {}", s.id), "open"),
             };
             NeedRow {
                 key: format!("dark:{}", s.id),
@@ -669,7 +667,7 @@ pub fn dark_rows(subs: &[DarkSub]) -> Vec<NeedRow> {
                 room: NeedKind::Dark.room(),
                 subject: Ref::new("substation", &s.id, Some(title.clone())),
                 title,
-                reason: format!("share {} kW · {people} dark", kw(s.share_mw)),
+                reason: format!("share {} · {people} dark", kw(s.share_mw)),
                 plan: Plan {
                     label,
                     act: "feed".into(),
@@ -1430,7 +1428,7 @@ mod tests {
             reserve_g: 500.0,
         };
         let l = power_status(&p).unwrap();
-        assert_eq!(l.words, "92% used · 42 α under reserve");
+        assert_eq!(l.words, "92% used · 42α under reserve");
         assert_eq!(l.title, "Power · Vesk · 1-195");
         assert_eq!((l.subject.kind.as_str(), l.subject.id.as_str(), l.subject.label.as_deref()), ("player", "1-195", Some("Vesk")), "the owner's face");
         assert_eq!((l.door.label.as_str(), l.door.kind.as_str(), l.door.id.as_str()), ("Power", "section", "power"));
@@ -1439,7 +1437,7 @@ mod tests {
         assert!(v.get("plan").is_none(), "no plan: nothing is infused from the reserve");
         // Above the reserve (or unread) it says what is free; calm says nothing.
         let above = Power { wallet_g: Some(900.0), ..Power { player: "1-195".into(), name: "Vesk".into(), draw_mw: 18_400_000.0, supply_mw: 19_900_000.0, wallet_g: None, reserve_g: 500.0 } };
-        assert_eq!(power_status(&above).unwrap().words, "92% used · 1.5 kW free");
+        assert_eq!(power_status(&above).unwrap().words, "92% used · 1.5KW free");
         let calm = Power { draw_mw: 16_900_000.0, ..above };
         assert!(power_status(&calm).is_none(), "85% is no trouble");
     }
@@ -1624,12 +1622,15 @@ mod tests {
         };
         let r = &dark_rows(&[s.clone()])[0];
         assert_eq!(r.title, "Substation · 4-7");
-        assert_eq!(r.reason, "share 1.5 kW · Fenwick, Orrin + 4 replicants dark");
-        assert_eq!((r.plan.label.as_str(), r.plan.key), ("Feed 4-7 +7.2 kW", "open"));
+        assert_eq!(r.reason, "share 1.5KW · Fenwick, Orrin + 4 replicants dark");
+        // Unsized: no figure of its own (the Ticket it opens sizes the Feed, and
+        // the live row's "+14697.7 kW" contradicted that Ticket's "+24,436 kW").
+        assert_eq!((r.plan.label.as_str(), r.plan.key), ("Feed 4-7", "open"));
+        assert_eq!(r.plan.args["add_mw"], json!(7_200_000.0), "the gap still travels to the Ticket as an argument");
         // Follow-up (DESIGN §3a): sized, the row prints what ⌘↵ signs, under the name.
         let sized = DarkSub {
             sized: Some((
-                "Feed North Ring +90.6 kW · 8 kW Dockside · 86 α from you".into(),
+                "Feed North Ring +90.56KW · 8KW Dockside · 86α from you".into(),
                 json!({ "sources": [{ "from": "4-9", "kw": 8.0 }], "births": { "player": "1-195", "alpha": 86.0 } }),
                 "North Ring".into(),
             )),
@@ -1637,7 +1638,7 @@ mod tests {
         };
         let z = &dark_rows(&[sized])[0];
         assert_eq!(z.title, "North Ring · 4-7");
-        assert_eq!((z.plan.label.as_str(), z.plan.key), ("Feed North Ring +90.6 kW · 8 kW Dockside · 86 α from you", "cmd-enter"));
+        assert_eq!((z.plan.label.as_str(), z.plan.key), ("Feed North Ring +90.56KW · 8KW Dockside · 86α from you", "cmd-enter"));
         assert_eq!(z.plan.args["substation_id"], "4-7");
         assert_eq!(z.plan.args["sources"][0]["from"], "4-9");
         assert_eq!(z.plan.args["births"]["alpha"], 86.0);

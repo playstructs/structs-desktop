@@ -555,7 +555,7 @@ fn ready_facts_read_the_command_ship_its_guard_and_the_charge() {
     put_struct(&mut s, "5-9021", "1", 7, 0); // Command Ship, online
     put_struct(&mut s, "5-9040", "3", 7, 0); // Starfighter, 3 a shot
     put_struct(&mut s, "5-9044", "4", 7, 0); // Frigate, 5 a shot
-    let mut g = [0u64; 15];
+    let mut g = [0u64; crate::mcp::perception::GRID_N];
     g[GRID_ATTRS.iter().position(|x| *x == "lastAction").unwrap()] = 2_591_335;
     s.grid.insert("1-195".into(), g);
     let costs: HashMap<String, Option<u64>> = [("1".into(), Some(3)), ("3".into(), Some(3)), ("4".into(), Some(5))].into_iter().collect();

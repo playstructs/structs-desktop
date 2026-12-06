@@ -10,8 +10,9 @@
 //   Sitrep.SINCE_MAX                   lines Since you left leads with at most
 //
 // r24 5N (board N1): Now draws no tab row (the Log opens from `n more in the
-// Log ›`). Needs you (two thirds), Since you left (a third), then the Day card
-// (room-now.js: viz_day on the kit, the live count). Power's trouble is an
+// Log ›`). r25 A: the head's one sentence, the window's numbers and your machines
+// (room-now.js), Needs you and Since you left stacked at the right edge as alerts,
+// then the Day card (room-now.js: viz_day on the kit, the live count). Power's trouble is an
 // uncounted status line under the Needs-you lists. A row's Ticket and its
 // result open in place, under the row whose plan was pressed.
 //
@@ -446,16 +447,30 @@
     if (!host || !window.FeedLine) return;
     host.innerHTML = '';
     host.setAttribute('data-tab', S.tab);
-    var grid = el('div', 'grid3 ait');
     // r24 6A (H1:1): the Log by watch (history.js); the old Stream stays as its fallback.
-    if (S.tab === 'stream') grid.appendChild(window.StructsHistory ? window.StructsHistory.logCard({ nav: nav }) : streamCard());
-    else {
-      grid.appendChild(needsCard());
-      grid.appendChild(sinceCard());
-      // The Day (N1:1): room-now.js keeps one card across these redraws.
-      if (window.NowRoom && window.PixelKit) grid.appendChild(window.NowRoom.dayCard({ nav: nav, leftAt: window.StructsFeed ? window.StructsFeed.leftAt() : null }));
+    if (S.tab === 'stream') {
+      var grid = el('div', 'grid3 ait');
+      grid.appendChild(window.StructsHistory ? window.StructsHistory.logCard({ nav: nav }) : streamCard());
+      host.appendChild(grid);
+      return;
     }
-    host.appendChild(grid);
+    // r25 A (Alerts at the edge): the one sentence, then the window's numbers and your
+    // machines, with what needs you and what happened stacked at the right edge; the
+    // Day below. room-now.js keeps the head, the brief and the Day across these redraws.
+    var NR = window.NowRoom;
+    var leftAt = window.StructsFeed ? window.StructsFeed.leftAt() : null;
+    var room = el('div', 'now-a');
+    if (NR && NR.head) room.appendChild(NR.head({ nav: nav, leftAt: leftAt, needs: window.StructsNeeds ? window.StructsNeeds.count() : 0 }));
+    var cols = el('div', 'now-cols');
+    if (NR && NR.brief) cols.appendChild(NR.brief({ nav: nav }));
+    var side = el('aside', 'now-alerts');
+    side.setAttribute('aria-label', 'Alerts');
+    side.appendChild(needsCard());
+    side.appendChild(sinceCard());
+    cols.appendChild(side);
+    room.appendChild(cols);
+    if (NR && window.PixelKit) room.appendChild(NR.dayCard({ nav: nav, leftAt: leftAt }));
+    host.appendChild(room);
   }
   // N1 draws no tab row over Now (the Log opens from `n more in the Log ›`, and
   // its own tab row brings you back): Command's ROOMS `now` says so (`bare`).

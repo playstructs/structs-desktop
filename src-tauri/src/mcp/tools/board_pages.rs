@@ -1524,12 +1524,12 @@ pub fn power_change_refusal(
     let projected_load = load_mw - current_power_mw + new_power_mw;
     if projected_load > capacity_mw {
         return Some(format!(
-            "that would put your load at {:.2} kW against {:.2} kW of capacity. \
+            "that would put your load at {} against {} of capacity. \
              The chain brownouts an object whose load exceeds its capacity and \
              DESTROYS its allocations in creation order — reduce the amount or \
              raise capacity first.",
-            projected_load / MW_PER_KW,
-            capacity_mw / MW_PER_KW
+            crate::mcp::tools::format::format_power(projected_load),
+            crate::mcp::tools::format::format_power(capacity_mw)
         ));
     }
     None
@@ -1623,7 +1623,7 @@ pub async fn mcp_allocation_set_power_impl(
         ));
     }
     let payload = json!({ "allocationId": allocation_id, "power": power_mw.round() as i64 });
-    let words = format!("set allocation {allocation_id} to {:.2} kW", power_mw / MW_PER_KW);
+    let words = format!("set allocation {allocation_id} to {}", crate::mcp::tools::format::format_power(power_mw));
     let signed = feed::reported(
         "Allocation",
         feed::Severity::Notice,
@@ -1742,7 +1742,7 @@ pub async fn mcp_allocation_create_impl(
         "allocationType": allocation_type,
         "power": power_mw.round() as i64,
     });
-    let words = format!("created a {allocation_type} allocation of {:.2} kW from {source_object_id}", power_mw / MW_PER_KW);
+    let words = format!("created a {allocation_type} allocation of {} from {source_object_id}", crate::mcp::tools::format::format_power(power_mw));
     let signed = feed::reported(
         "Allocation",
         feed::Severity::Notice,
@@ -2086,9 +2086,9 @@ async fn config_set_domain(
                     let c: crate::mcp::auto_sweep::AutoSweepConfig =
                         serde_json::from_value(cfg).map_err(|e| e.to_string())?;
                     let s = format!(
-                        "auto_sweep → {} (at {} Alpha, {} per scan)",
+                        "auto_sweep → {} (at {}, {} per scan)",
                         if c.enabled { "ON" } else { "off" },
-                        c.min_send_alpha,
+                        crate::mcp::tools::format::format_alpha_whole(c.min_send_alpha),
                         c.max_sends_per_scan
                     );
                     crate::mcp::auto_sweep::set(c);

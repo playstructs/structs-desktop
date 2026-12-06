@@ -779,7 +779,7 @@ pub fn provider_terms(power_mw: f64, max_days: f64) -> (u64, u64, u64, u64) {
 
 pub async fn mcp_energy_sell_impl(app: tauri::AppHandle, power_mw: f64, rate: u64, max_days: f64) -> Result<Value, String> {
     if !power_mw.is_finite() || power_mw < MW_PER_KW {
-        return Err("sell at least 1 kW".into());
+        return Err("sell at least 1KW".into());
     }
     if rate == 0 {
         return Err("the price must be at least 1 ualpha per mW per block".into());
@@ -856,7 +856,7 @@ pub async fn mcp_energy_sell_impl(app: tauri::AppHandle, power_mw: f64, rate: u6
     )
     .await?;
     crate::mcp::feed::report(
-        crate::mcp::feed::FeedLine::acting(format!("selling {:.1} kW on {substation} at {rate} ualpha per mW·block", power_mw / MW_PER_KW))
+        crate::mcp::feed::FeedLine::acting(format!("selling {} on {substation} at {rate} ualpha per mW·block", crate::mcp::tools::format::format_power(power_mw)))
             .about(crate::mcp::feed::Ref::new("substation", &substation, None))
             .sev(crate::mcp::feed::Severity::Notice),
     );

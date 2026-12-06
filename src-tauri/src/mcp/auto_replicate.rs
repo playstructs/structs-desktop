@@ -756,7 +756,7 @@ pub async fn entry_substation() -> Option<String> {
     guild_power(false).await.map(|g| g.substation_id).filter(|s| !s.is_empty())
 }
 
-/// Pure: the Limit line's parts (`Limit · power · 4-7 · share 1.5 of 1.8 kW`)
+/// Pure: the Limit line's parts (`Limit · power · 4-7 · share 1.5 of 1.8KW`)
 /// for the first bound that binds, `None` while nothing binds: a bound binds
 /// only while the room is under what waits (§6).
 pub fn limit_of(why: Option<&str>, room: usize, waiting: usize, sig: &Signals, cfg: &AutoReplicateConfig, sub: (&str, f64)) -> Option<Value> {
@@ -764,9 +764,11 @@ pub fn limit_of(why: Option<&str>, room: usize, waiting: usize, sig: &Signals, c
     if room >= waiting.max(1) {
         return None;
     }
-    let kw = |mw: f64| format!("{:.1}", mw / 1_000_000.0);
     let (what, at, state) = match why {
-        "energy" => ("power", sub.0.to_string(), format!("share {} of {} kW", kw(sub.1), kw(cfg.min_share_mw))),
+        "energy" => ("power", sub.0.to_string(), {
+            let (share, floor) = crate::mcp::tools::format::power_pair(sub.1, cfg.min_share_mw);
+            format!("share {share} of {floor}")
+        }),
         "chain" => ("power", sub.0.to_string(), "unread".to_string()),
         "ceiling" => ("ceiling", String::new(), format!("{} of {}", sig.replicants, cfg.ceiling)),
         "hashing" => (
@@ -916,7 +918,7 @@ mod tests {
         let (room, why) = room_for(&cfg, &sig);
         assert_eq!((room, why), (0, Some("energy")));
         let l = limit_of(why, room, 41, &sig, &cfg, ("4-7", 1_500_000.0)).unwrap();
-        assert_eq!(l["words"], "Limit · power · 4-7 · share 1.5 of 1.8 kW");
+        assert_eq!(l["words"], "Limit · power · 4-7 · share 1.5 of 1.8KW");
         assert_eq!(l["what"], "power");
         // Room for everyone waiting: nothing binds, no Limit line.
         assert!(limit_of(Some("energy"), 5, 5, &sig, &cfg, ("4-7", 2.5e6)).is_none());

@@ -196,8 +196,8 @@ pub async fn infuse_primary_excess(
     .await?
     else {
         return Err(format!(
-            "no reactor would raise power with {} ualpha (portfolio concentration or stake caps) — kept liquid",
-            infuse
+            "no reactor would raise power with {} (portfolio concentration or stake caps) — kept liquid",
+            crate::mcp::tools::format::format_alpha(infuse as f64)
         ));
     };
 
@@ -274,15 +274,15 @@ async fn infuse_for_room(app: &tauri::AppHandle, cfg: &AutoInfuseConfig) -> Resu
     let reactor = match crate::mcp::tools::infusions::plan_infuse_target(&client, pid, grams * UALPHA_PER_GRAM as f64, prefer).await? {
         Some((id, _, _)) => id,
         None => {
-            crate::mcp::feed::report(infuse_line(format!("no reactor would raise power with {grams:.2} α · kept it liquid"), pid));
+            crate::mcp::feed::report(infuse_line(format!("no reactor would raise power with {} · kept it liquid", crate::mcp::tools::format::format_alpha_whole(grams)), pid));
             return Ok(None);
         }
     };
     let res = crate::mcp::tools::infusions::infuse_as(app.clone(), address.to_string(), reactor.clone(), grams * UALPHA_PER_GRAM as f64, "auto_infuse").await;
     let line = match &res {
-        Ok(_) => infuse_line(format!("infused {grams:.2} α into reactor {reactor} \u{b7} room for {}", builds_words(cfg.target_builds)), pid)
+        Ok(_) => infuse_line(format!("infused {} into reactor {reactor} \u{b7} room for {}", crate::mcp::tools::format::format_alpha_whole(grams), builds_words(cfg.target_builds)), pid)
             .about(crate::mcp::feed::Ref::new("reactor", &reactor, None)),
-        Err(e) => infuse_line(format!("infuse {grams:.2} α not sent \u{b7} {}", crate::mcp::feed::short_words(e)), pid),
+        Err(e) => infuse_line(format!("infuse {} not sent \u{b7} {}", crate::mcp::tools::format::format_alpha_whole(grams), crate::mcp::feed::short_words(e)), pid),
     };
     crate::mcp::feed::report(line);
     res.map(|_| Some((grams, reactor, pid.to_string())))
@@ -319,7 +319,7 @@ pub async fn tick(app_handle: &tauri::AppHandle, force: bool) {
                 crate::mcp::telemetry::tlog(
                     "auto_infuse",
                     crate::mcp::telemetry::Sev::Notice,
-                    format!("room rule: infused {grams:.2} g into {reactor} (target {} builds, kept {} g)", cfg.target_builds, cfg.keep_grams),
+                    format!("room rule: infused {} into {reactor} (target {} builds, kept {})", crate::mcp::tools::format::format_alpha_whole(grams), cfg.target_builds, crate::mcp::tools::format::format_alpha_whole(cfg.keep_grams as f64)),
                 );
             }
             Ok(None) => {}
@@ -337,15 +337,15 @@ pub async fn tick(app_handle: &tauri::AppHandle, force: bool) {
                     "auto_infuse",
                     crate::mcp::telemetry::Sev::Notice,
                     format!(
-                        "infused {} ualpha into {} (kept {} g), tx {}",
-                        r.infused_ualpha, r.reactor_id, cfg.keep_grams, r.tx
+                        "infused {} into {} (kept {}), tx {}",
+                        crate::mcp::tools::format::format_alpha(r.infused_ualpha as f64), r.reactor_id, crate::mcp::tools::format::format_alpha_whole(cfg.keep_grams as f64), r.tx
                     ),
                 );
                 let _ = app_handle;
                 crate::mcp::feed::report(
                     crate::mcp::feed::FeedLine::order(
                         "Infuse",
-                        format!("infused {:.1} α into reactor {} · kept {} α", r.infused_ualpha as f64 / 1_000_000.0, r.reactor_id, cfg.keep_grams),
+                        format!("infused {} into reactor {} · kept {}", crate::mcp::tools::format::format_alpha(r.infused_ualpha as f64), r.reactor_id, crate::mcp::tools::format::format_alpha_whole(cfg.keep_grams as f64)),
                     )
                     .sev(crate::mcp::feed::Severity::Notice)
                     .about(crate::mcp::feed::Ref::new("reactor", &r.reactor_id, None)),
@@ -439,7 +439,7 @@ mod tests {
 
     #[test]
     fn its_line_is_order_infuse_with_power_as_its_door() {
-        let l = infuse_line("infused 1.50 α into reactor 3-14".into(), "1-195");
+        let l = infuse_line("infused 1.5α into reactor 3-14".into(), "1-195");
         assert_eq!((l.actor, l.order.as_deref()), (crate::mcp::feed::Actor::Order, Some("Infuse")));
         assert!(l.refs.iter().any(|r| r.id == "1-195"));
     }

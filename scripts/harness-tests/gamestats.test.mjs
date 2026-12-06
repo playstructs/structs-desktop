@@ -67,8 +67,8 @@ async function until(fn, ms = 5000) {
     first.querySelector('.pc-id')?.textContent + ' | ' + first.querySelector('.pc-guild')?.textContent);
   check('string numerics format (players tile)', body.textContent.includes('2,662'));
   // No word under the number: the glyph says alpha, the title says it on hover.
-  check('default metric is alpha, Kg ladder',
-    !!first.querySelector('.pc-res .sui-icon-alpha-matter') && /49\.34Kg/.test(first.textContent)
+  check('default metric is alpha, on the α ladder (Kα)',
+    !!first.querySelector('.pc-res .sui-icon-alpha-matter') && /49\.34K\u03b1/.test(first.textContent)
     && !/alpha/.test(first.textContent),
     first.textContent.slice(0, 80));
   check('a leaderboard row is the shared player row', first.classList.contains('pc-row'));

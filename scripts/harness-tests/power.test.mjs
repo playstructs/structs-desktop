@@ -72,19 +72,19 @@ const big = () => apl().querySelector('[data-apl-big]');
 const meterLab = () => [...apl().querySelectorAll('[data-apl-meter] .lab > span')].map(words);
 const plan = () => apl().querySelector('[data-apl="plan"]');
 check('the window is the appliance: its H1 in the window bar, focused on open', words(d.querySelector('.win-bar h1')) === 'Power' && d.activeElement === d.querySelector('.win-bar h1'), d.activeElement && d.activeElement.outerHTML.slice(0, 80));
-check('big `16.9` `of 18.4 kW`, amber (its chip is amber at 92%)', words(big()) === '16.9 of 18.4 kW' && big().querySelector('.big.warn'), words(big()));
+check('big `16.9` `of 18.4KW`, amber (its chip is amber at 92%)', words(big()) === '16.9KW of 18.4KW' && big().querySelector('.big.warn'), words(big()));
 check('one meter, the binding quantity: `draw` · `92%` (labels never repeat the big number)', meterLab().join('|') === 'draw|92%' && apl().querySelectorAll('[data-apl-meter]').length === 1, meterLab().join('|'));
 check('the meter is amber with its tick at capacity', !!apl().querySelector('[data-apl-meter] .bar i.w') && !!apl().querySelector('[data-apl-meter] .bar b'));
-check('chip `1.5 kW free` (amber)', words(apl().querySelector('.apl-top .pill.warn')) === '1.5 kW free');
+check('chip `1.5 kW free` (amber)', words(apl().querySelector('.apl-top .pill.warn')) === '1.5KW free');
 check('no Limit line (no rental runs: nothing binds)', !apl().querySelector('[data-limit]'));
 check('the plan slot is filled: `Infuse 1.5 α → +1.4 kW Cmd Enter` (Infuse leads the fix, §8d 41; r24 K3 word caps)',
-  plan().classList.contains('pri') && fold(words(plan())) === 'Infuse 1.5 α → +1.4 kW Cmd Enter' && plan().getAttribute('data-key') === 'cmd-enter', words(plan()));
+  plan().classList.contains('pri') && fold(words(plan())) === 'Infuse 1.5α → +1.4KW Cmd Enter' && plan().getAttribute('data-key') === 'cmd-enter', words(plan()));
 // ▾ and ⋯
 apl().querySelector('[data-apl="alts"]').click();
 await tick();
 let menu = apl().querySelector('.menu[aria-label="Power, alternatives"]');
 check('▾ is a menu: both Rents with their totals, then `Sell power ▸`',
-  menu && [...menu.querySelectorAll('[role="menuitem"]')].map(words).join(' | ') === 'Rent 1.0 kW · Ridgeline · 600 blocks · 600 α | Rent 1.0 kW · Vantage · 600 blocks · 1,200 α | Sell power ▸',
+  menu && [...menu.querySelectorAll('[role="menuitem"]')].map(words).join(' | ') === 'Rent 1KW · Ridgeline · 600 blocks · 600α | Rent 1KW · Vantage · 600 blocks · 1.2Kα | Sell power ▸',
   menu && [...menu.querySelectorAll('[role="menuitem"]')].map(words).join(' | '));
 check('focus moves into the menu; ↓ walks it; Esc closes back to ▾', (() => {
   const items = [...menu.querySelectorAll('[role="menuitem"]')];
@@ -114,7 +114,7 @@ check('the knob writes Infuse\'s config (target 4, the rest of it kept)', calls(
   && c.args.payload.config.keep_grams === 5 && c.args.payload.config.enabled === true));
 const src = [...apl().querySelectorAll('[data-apl-sec="sources"] [data-source]')].map(rowWords);
 check('rows: Own `infused · Reactor 3-14 · 17.6 α` 16.9 kW · Shared `North Ring · 4-7 · guild · 1,250 α` 1.5 kW (no Rented row; A9: the stakes the app read)',
-  src.length === 2 && src[0] === 'Own | infused · Reactor 3-14 · 17.6 α | 16.9kW' && src[1] === 'Shared | North Ring · 4-7 · guild · 1,250 α | 1.5kW', src.join(' / '));
+  src.length === 2 && src[0] === 'Own | infused · Reactor 3-14 · 17.6α | 16.9KW' && src[1] === 'Shared | North Ring · 4-7 · guild · 1.25Kα | 1.5KW', src.join(' / '));
 // A9: power.js prints no hard-coded `0 α`; a stake the app did not read is not drawn.
 check('power.js carries no literal `0 α`', !/['"][^'"]*\b0 α/.test(readFileSync(resolve(repo, 'frontend', 'power.js'), 'utf8')));
 const log = apl().querySelector('.feed[role="log"]');
@@ -143,10 +143,10 @@ check('⌘↵ signs Infuse 1.5 α as the plan said (one mcp_ticket_sign, re-chec
 check('B8:1a result under the meter: `✓ Infused 1.5 α · +1.4 kW · block 2,591,348`, no inverse (the line ends at its block)',
   res && words(res.querySelector('[role="status"]')) === '✓ Infused 1.5 α · +1.4 kW · block 2,591,348' && !res.querySelector('button'), res && words(res));
 check('the line takes focus (tabindex −1); the status span holds words only', res.getAttribute('tabindex') === '-1' && d.activeElement === res && !res.querySelector('[role="status"] button'));
-await until(() => words(big()) === '16.9 of 19.8 kW', 5000);
-check('B8:1a after: big `16.9 of 19.8 kW` in text colour, `85%`, `2.9 kW free`', words(big()) === '16.9 of 19.8 kW' && !big().querySelector('.warn') && meterLab()[1] === '85%' && words(apl().querySelector('.apl-top .pill')) === '2.9 kW free', words(big()) + ' ' + meterLab().join('|'));
+await until(() => words(big()) === '16.9KW of 19.84KW', 5000);
+check('B8:1a after: big `16.9 of 19.8 kW` in text colour, `85%`, `2.9 kW free`', words(big()) === '16.9KW of 19.84KW' && !big().querySelector('.warn') && meterLab()[1] === '85%' && words(apl().querySelector('.apl-top .pill')) === '2.94KW free', words(big()) + ' ' + meterLab().join('|'));
 check('the plan slot is plain `Sell power ▸` (nothing filled for the act just signed)', !plan().classList.contains('pri') && words(plan()) === 'Sell power ▸' && plan().getAttribute('data-key') === 'open', words(plan()));
-check('Own reads 18.3 kW (1.5 α × 0.96 = 1.44 kW)', /\| 18\.3kW$/.test(rowWords(apl().querySelector('[data-source="own"]'))), rowWords(apl().querySelector('[data-source="own"]')));
+check('Own reads 18.3 kW (1.5 α × 0.96 = 1.44 kW)', /\| 18\.34KW$/.test(rowWords(apl().querySelector('[data-source="own"]'))), rowWords(apl().querySelector('[data-source="own"]')));
 check('the result line stays under the meter after the re-read', !!apl().querySelector('[data-apl-slot] .res [role="status"]'));
 check('`1 needs you ›` (singular; Guard, Approve and Infuse are signed)', words(apl().querySelector('[data-apl="door-needs"]')) === '1 needs you ›', words(apl().querySelector('[data-apl="door-needs"]')));
 
@@ -161,8 +161,8 @@ check('Sell power ▸ opens the Sell Ticket in place (it covers the plan slot an
 check('header `Sell · as Vesk · 1-195 · built at block 2,591,348 · N s`', words(tk.querySelector('.pnl-h h2')) === 'Sell' && /^as Vesk · 1-195 · built at block 2,591,348 · \d+ s$/.test(words(tk.querySelector('.pnl-h .hint'))), words(tk.querySelector('.pnl-h')));
 const fld = (label) => [...tk.querySelectorAll('.fld')].filter((f) => words(f.querySelector('label')) === label)[0];
 check('Amount `1.0 kW` · `of your 2.9 kW free` (a spinbutton with − + line buttons, 1 kW minimum)',
-  fld('Amount') && fld('Amount').querySelector('input').value === '1.0 kW' && words(fld('Amount').querySelector('.s2')) === 'of your 2.9 kW free'
-    && fld('Amount').querySelector('[aria-label="Amount down, 1 kW minimum"]') && fld('Amount').querySelector('input').getAttribute('role') === 'spinbutton');
+  fld('Amount') && fld('Amount').querySelector('input').value === '1KW' && words(fld('Amount').querySelector('.s2')) === 'of your 2.94KW free'
+    && fld('Amount').querySelector('[aria-label="Amount down, 1 kilowatt minimum"]') && fld('Amount').querySelector('input').getAttribute('role') === 'spinbutton');
 check('Rate `1 α/kW·block` · `≈ 16,302 α/kW·day · market 1–2`', fld('Rate').querySelector('input').value === '1 α/kW·block' && words(fld('Rate').querySelector('.s2')) === '≈ 16,302 α/kW·day · market 1–2', words(fld('Rate')));
 check('Days `1 to 3 d`', fld('Days').querySelector('input').value === '1 to 3 d');
 const who = () => tk.querySelector('[role="radiogroup"]');
@@ -173,7 +173,7 @@ check('Effect as the app returns it: Your power used 85% → 90% (amber) · Free
     && !!tk.querySelector('dl.eff .val.warn'), effOf(tk).join(' | '));
 let sp = () => tk.querySelector('[data-plan="sell"]');
 check('the plan is PLAIN (its Effect adds amber, §5c): no fill, no keycap, words `Sell 1.0 kW · open market · 1 α/kW·block`',
-  !sp().classList.contains('pri') && !sp().querySelector('.kbd') && [...sp().querySelectorAll('.pl')].map(words).join(' · ') === 'Sell 1.0 kW · open market · 1 α/kW·block', words(sp()));
+  !sp().classList.contains('pri') && !sp().querySelector('.kbd') && [...sp().querySelectorAll('.pl')].map(words).join(' · ') === 'Sell 1KW · open market · 1 α/kW·block', words(sp()));
 check('focus starts on Amount', d.activeElement === fld('Amount').querySelector('input'));
 keyOn(w, sp(), 'Enter');
 await tick(60);
@@ -184,8 +184,8 @@ await until(() => /guild access 1/.test(effOf(tk).join('|')), 3000);
 check('4g: → picks Orbital Hydro; Buyers `Orbital Hydro members` (the app\'s `0-1 members`, named here); Signs `… · guild access 1 · 4 signatures · 4 blocks`',
   words(who().querySelector('[aria-checked="true"]')) === 'Orbital Hydro members, any rank' && effOf(tk).indexOf('Buyers: Orbital Hydro members') >= 0
     && effOf(tk).slice(-1)[0] === 'Signs: allocate 1 · substation 1 · provider 1 · guild access 1 · 4 signatures · 4 blocks', effOf(tk).join(' | '));
-check('4g plan `Sell 1.0 kW · Orbital Hydro only · 1 α/kW·block` (plain)', [...sp().querySelectorAll('.pl')].map(words).join(' · ') === 'Sell 1.0 kW · Orbital Hydro only · 1 α/kW·block' && !sp().classList.contains('pri'));
-check('the plan\'s phrases sit in one .segs (the kit draws the dots, never one alone on a line)', !!sp().querySelector('.segs > .pl') && sp().getAttribute('aria-label') === 'Sell 1.0 kW, Orbital Hydro only, 1 α/kW·block', sp().getAttribute('aria-label'));
+check('4g plan `Sell 1.0 kW · Orbital Hydro only · 1 α/kW·block` (plain)', [...sp().querySelectorAll('.pl')].map(words).join(' · ') === 'Sell 1KW · Orbital Hydro only · 1 α/kW·block' && !sp().classList.contains('pri'));
+check('the plan\'s phrases sit in one .segs (the kit draws the dots, never one alone on a line)', !!sp().querySelector('.segs > .pl') && sp().getAttribute('aria-label') === 'Sell 1KW, Orbital Hydro only, 1 α/kW·block', sp().getAttribute('aria-label'));
 const progress = [];
 const slotEl = apl().querySelector('[data-apl-slot]');
 const mo = new w.MutationObserver(() => { const p = slotEl.querySelector('[data-progress] [role="status"]'); if (p) { const t = words(p); if (progress[progress.length - 1] !== t) progress.push(t); } });
@@ -202,16 +202,16 @@ res = apl().querySelector('[data-apl-slot] .res');
 check('B8:4 `✓ Offering 1.0 kW · Orbital Hydro only · 1 α/kW·block · block 2,591,352` + `Undo (Withdraw)` (never `Selling`)',
   words(res.querySelector('[role="status"]')) === '✓ Offering 1.0 kW · Orbital Hydro only · 1 α/kW·block · block 2,591,352' && words(res.querySelector('[data-inverse]')) === 'Undo (Withdraw)', words(res));
 check('the inverse is the line\'s last control, named by its act', res.lastElementChild === res.querySelector('[data-inverse]') && /^Undo \(Withdraw\), Offering 1\.0 kW/.test(res.querySelector('[data-inverse]').getAttribute('aria-label')));
-await until(() => words(big()) === '16.9 of 18.8 kW', 5000);
-check('the offered 1.0 kW leaves your capacity: `16.9 of 18.8 kW` · `90%` amber · `1.9 kW free`', words(big()) === '16.9 of 18.8 kW' && meterLab()[1] === '90%' && !!big().querySelector('.warn'), words(big()) + ' ' + meterLab().join('|'));
+await until(() => words(big()) === '16.9KW of 18.84KW', 5000);
+check('the offered 1.0 kW leaves your capacity: `16.9 of 18.8 kW` · `90%` amber · `1.9 kW free`', words(big()) === '16.9KW of 18.84KW' && meterLab()[1] === '90%' && !!big().querySelector('.warn'), words(big()) + ' ' + meterLab().join('|'));
 check('Power used reached 90% again, so Infuse leads the plan slot again', /^Infuse/.test(words(plan())) && plan().classList.contains('pri'), words(plan()));
 apl().querySelector('[data-apl-slot] [data-inverse]').click();
 await until(() => /Withdrew/.test(words(apl().querySelector('[data-apl-slot] .res'))), 5000);
 res = apl().querySelector('[data-apl-slot] .res');
 check('B8:4w Undo (Withdraw) signs `withdraw_offer`: `✓ Withdrew offer · 1.0 kW · block 2,591,353`, no inverse',
   signs(w, 'withdraw_offer').length === 1 && words(res.querySelector('[role="status"]')) === '✓ Withdrew offer · 1.0 kW · block 2,591,353' && !res.querySelector('button'), words(res));
-await until(() => words(big()) === '16.9 of 19.8 kW', 5000);
-check('the 1.0 kW comes back: `16.9 of 19.8 kW` · `85%`', words(big()) === '16.9 of 19.8 kW' && meterLab()[1] === '85%');
+await until(() => words(big()) === '16.9KW of 19.84KW', 5000);
+check('the 1.0 kW comes back: `16.9 of 19.8 kW` · `85%`', words(big()) === '16.9KW of 19.84KW' && meterLab()[1] === '85%');
 
 // A half-built Sell resumes from its missing step.
 w.__HARNESS_POWER__.provider = null;
@@ -264,13 +264,13 @@ await tick();
 await until(() => apl().querySelector('.apl-tk section[data-ticket="sell"] [data-plan]'), 5000);
 tk = apl().querySelector('.apl-tk section[data-ticket="sell"]');
 check('local Sell Effect at 92%: Penalties · Your power used 92% → 97% (amber) · Free 1.5 → 0.5 kW · Earns · Signs 3 · 3 blocks',
-  effOf(tk).join(' | ') === 'Penalties: none | Your power used: 92% → 97% | Free: 1.5 → 0.5 kW | Earns: 16,302 α a day while rented | Signs: allocate 1 · substation 1 · provider 1 · 3 signatures · 3 blocks', effOf(tk).join(' | '));
+  effOf(tk).join(' | ') === 'Penalties: none | Your power used: 92% → 97% | Free: 1.5 → 0.5KW | Earns: 16.3Kα a day while rented | Signs: allocate 1 · substation 1 · provider 1 · 3 signatures · 3 blocks', effOf(tk).join(' | '));
 tk.querySelector('.btns .btn:not([data-plan])').click();
 await tick();
 check('Cancel closes the Ticket; the plan slot and rows come back', !apl().querySelector('.apl-tk section') && !apl().querySelector('.apl-body').classList.contains('hidden'));
 keyOn(w, plan(), 'Enter', { metaKey: true });
 await until(() => apl().querySelector('[data-apl-slot] .res [role="status"]'), 5000);
-check('the frontend\'s own result words read the same: `✓ Infused 1.5 α · +1.4 kW · block 2,591,348`', words(apl().querySelector('[data-apl-slot] .res [role="status"]')) === '✓ Infused 1.5 α · +1.4 kW · block 2,591,348', words(apl().querySelector('[data-apl-slot] .res')));
+check('the frontend\'s own result words read the same: `✓ Infused 1.5 α · +1.4 kW · block 2,591,348`', words(apl().querySelector('[data-apl-slot] .res [role="status"]')) === '✓ Infused 1.5α · +1.44KW · block 2,591,348', words(apl().querySelector('[data-apl-slot] .res')));
 dom.window.close();
 
 // ══════════════════════════════════════════════════════════════════════════
@@ -294,12 +294,12 @@ check('Says speaks the Limit as a state; it is the meter\'s description',
   words(lim.querySelector('[data-says]')) === 'Limited by power: North Ring, share 1.5 of 1.8 kilowatts' && rm.getAttribute('aria-describedby') === lim.id);
 const rplan = () => rp().querySelector('[data-apl="plan"]');
 check('the Limit\'s fix fills the slot: `Feed North Ring +90.6 kW · 8 kW Dockside · 86 α from you ⌘↵`',
-  rplan().classList.contains('pri') && [...rplan().querySelectorAll('.pl')].map(words).join(' · ') === 'Feed North Ring +90.6 kW · 8 kW Dockside · 86 α from you Cmd Enter' && rplan().getAttribute('data-key') === 'cmd-enter',
+  rplan().classList.contains('pri') && [...rplan().querySelectorAll('.pl')].map(words).join(' · ') === 'Feed North Ring +90.56KW · 8KW Dockside · 86α from you Cmd Enter' && rplan().getAttribute('data-key') === 'cmd-enter',
   [...rplan().querySelectorAll('.pl')].map(words).join(' · '));
 rp().querySelector('[data-apl="alts"]').click();
 await tick();
 check('▾ `+8 kW · Dockside only · 0 α · Replicate stays blocked by power` · `Replicate +1 · Night Raider` · `Queue +10` · `Choose behaviour ▸`',
-  [...rp().querySelectorAll('.menu [role="menuitem"]')].map(words).join(' | ') === '+8 kW · Dockside only · 0 α · Replicate stays blocked by power | Replicate +1 · Night Raider | Queue +10 | Choose behaviour ▸',
+  [...rp().querySelectorAll('.menu [role="menuitem"]')].map(words).join(' | ') === '+8KW · Dockside only · 0α · Replicate stays blocked by power | Replicate +1 · Night Raider | Queue +10 | Choose behaviour ▸',
   [...rp().querySelectorAll('.menu [role="menuitem"]')].map(words).join(' | '));
 keyOn(w, rp().querySelector('.menu [role="menuitem"]'), 'Escape');
 rp().querySelector('[data-apl="more"]').click();
@@ -316,11 +316,11 @@ check('quota rows as meters: `Decoy · 34 · 8% · 7 under · next after Night R
   words(quota('decoy').querySelector('.lab > span')) === 'Decoy · 34 · 8% · 7 under · next after Night Raider' && words(quota('night_raider').querySelector('.lab > span')) === 'Night Raider · 0 · 0% · 41 under',
   words(quota('decoy').querySelector('.lab > span')) + ' / ' + words(quota('night_raider').querySelector('.lab > span')));
 check('Night Raider + is described by its knock-on: `Night Raider 10 → 15% · Raider 25 → 20% · births waiting 41 → 62 · Feed +90.6 → +132.8 kW · 86 → 130 α from you`',
-  desc('night_raider', 'up') === 'Night Raider 10 → 15% · Raider 25 → 20% · births waiting 41 → 62 · Feed +90.6 → +132.8 kW · 86 → 130 α from you', desc('night_raider', 'up'));
+  desc('night_raider', 'up') === 'Night Raider 10 → 15% · Raider 25 → 20% · births waiting 41 → 62 · Feed +90.56KW → +132.8KW · 86α → 130α from you', desc('night_raider', 'up'));
 check('Night Raider −: `… Decoy 10 → 15% · births waiting 41 → 21 · Feed +90.6 → +50.2 kW · 86 → 44 α from you`',
-  desc('night_raider', 'down') === 'Night Raider 10 → 5% · Decoy 10 → 15% · births waiting 41 → 21 · Feed +90.6 → +50.2 kW · 86 → 44 α from you', desc('night_raider', 'down'));
+  desc('night_raider', 'down') === 'Night Raider 10 → 5% · Decoy 10 → 15% · births waiting 41 → 21 · Feed +90.56KW → +50.24KW · 86α → 44α from you', desc('night_raider', 'down'));
 check('Decoy +: `Decoy 10 → 15% · Raider 25 → 20% · Decoy 7 → 28 under, after Night Raider · births waiting 41, unchanged · Feed +90.6 kW`',
-  desc('decoy', 'up') === 'Decoy 10 → 15% · Raider 25 → 20% · Decoy 7 → 28 under, after Night Raider · births waiting 41, unchanged · Feed +90.6 kW', desc('decoy', 'up'));
+  desc('decoy', 'up') === 'Decoy 10 → 15% · Raider 25 → 20% · Decoy 7 → 28 under, after Night Raider · births waiting 41, unchanged · Feed +90.56KW', desc('decoy', 'up'));
 check('Productive − and Raider − take the offset to Night Raider; Productive + from Raider',
   /^Productive 55 → 50% · Night Raider 10 → 15%/.test(desc('productive', 'down')) && /^Raider 25 → 20% · Night Raider 10 → 15%/.test(desc('raider', 'down')) && /^Productive 55 → 60% · Raider 25 → 20% · births waiting 41, unchanged/.test(desc('productive', 'up')));
 quota('night_raider').querySelector('[data-step="night_raider:up"]').click();
@@ -384,18 +384,18 @@ check('Industry draws Power\'s tabs: Flow · Harvest · Alpha · Power · Market
 const mk = () => host().querySelector('[data-card="market"]');
 check('Market `1.0 kW for 600 blocks · ~53 min` in Rent mode: Ridgeline · 10-4 `1 α/kW·block · 600 α` Rent ▸ · Vantage · 10-11 `2 α/kW·block · 1,200 α` Rent ▸',
   words(mk().querySelector('h2')) === 'Market · 1.0 kW for 600 blocks · ~53 min'
-    && [...mk().querySelectorAll('[data-offer]')].map(readRow).join(' / ') === 'Ridgeline · 10-4 | 1 α/kW·block · 600 α | Rent ▸ / Vantage · 10-11 | 2 α/kW·block · 1,200 α | Rent ▸', [...mk().querySelectorAll('[data-offer]')].map(readRow).join(' / '));
+    && [...mk().querySelectorAll('[data-offer]')].map(readRow).join(' / ') === 'Ridgeline · 10-4 | 1 α/kW·block · 600α | Rent ▸ / Vantage · 10-11 | 2 α/kW·block · 1.2Kα | Rent ▸', [...mk().querySelectorAll('[data-offer]')].map(readRow).join(' / '));
 check('Rent ▸ named `Rent from Ridgeline 10-4`; Market\'s Rent · Sell is a radio group', mk().querySelector('[data-offer="10-4"] button').getAttribute('aria-label') === 'Rent from Ridgeline 10-4' && mk().querySelector('[role="radiogroup"][aria-label="Market"]'));
 mk().querySelector('[data-offer="10-4"] button').click();
 await until(() => host().querySelector('.pw-tk section[data-ticket="rent"] [data-plan]'), 5000);
 tk = host().querySelector('.pw-tk section[data-ticket="rent"]');
 check('B8:3 the Rent Ticket in main: Provider `Ridgeline · 10-4 · 1 α/kW·block · cheapest of 2 ▾`, Amount `1.0 kW`, Blocks `600 · ~53 min`',
-  words(tk.querySelector('.pick')) === 'Ridgeline · 10-4 · 1 α/kW·block · cheapest of 2 ▾' && tk.querySelectorAll('.fld input')[0].value === '1.0 kW' && tk.querySelectorAll('.fld input')[1].value === '600 · ~53 min', words(tk.querySelector('.pick')));
+  words(tk.querySelector('.pick')) === 'Ridgeline · 10-4 · 1 α/kW·block · cheapest of 2 ▾' && tk.querySelectorAll('.fld input')[0].value === '1KW' && tk.querySelectorAll('.fld input')[1].value === '600 · ~53 min', words(tk.querySelector('.pick')));
 check('the app\'s rows: Cost `1.0 kW × 600 blocks × 1 = 600 α` (no second Cost) · Lands on `North Ring · share 1.5 → 1.54 kW` · power 92% → 92% · You · Signs `rent 1 · connect 1 · 2 signatures`',
   effOf(tk).join(' | ') === 'Cost: 1.0 kW × 600 blocks × 1 = 600 α | Lands on: North Ring · share 1.5 → 1.54 kW | Your power used: 92% → 92% | You: 4,820 → 4,220 α | Signs: rent 1 · connect 1 · 2 signatures', effOf(tk).join(' | '));
 let rplanB = tk.querySelector('[data-plan="rent"]');
 check('filled `Rent 1.0 kW · Ridgeline · 600 blocks · 600 α ⌘↵` (no Undo returns a Rent)',
-  rplanB.classList.contains('pri') && [...rplanB.querySelectorAll('.pl')].map(words).join(' · ') === 'Rent 1.0 kW · Ridgeline · 600 blocks · 600 α Cmd Enter', words(rplanB));
+  rplanB.classList.contains('pri') && [...rplanB.querySelectorAll('.pl')].map(words).join(' · ') === 'Rent 1KW · Ridgeline · 600 blocks · 600α Cmd Enter', words(rplanB));
 check('the cards stand aside while the Ticket is open (one fill per window)', host().querySelector('.pw-body').classList.contains('hidden') && d.querySelectorAll('.btn.pri').length === 1);
 keyOn(w, tk, 'Escape');
 await tick();
@@ -411,8 +411,8 @@ w.location.hash = '#/power/substations';
 await until(() => host().querySelector('[data-substation="4-7"] [data-act="feed"]') && powerCard(), 8000);
 const pc = powerCard();
 check('the Power card: `16.9 of 18.4 kW`, draw 92%, `1.5 kW free`, Capacity 18.4 kW · Allocated out 2 kW (the grid load, not an offer)',
-  words(pc.querySelector('.rowx')) === '16.9 of 18.4 kW' && [...pc.querySelectorAll('.meter .lab span')].map(words).join('|') === 'draw|92%' && words(pc.querySelector('.pill.warn')) === '1.5 kW free'
-    && [...pc.querySelectorAll('dl.kv > *')].map(words).join('|') === 'Capacity|18.4 kW|Allocated out|2 kW', [...pc.querySelectorAll('dl.kv > *')].map(words).join('|'));
+  words(pc.querySelector('.rowx')) === '16.9KW of 18.4KW' && [...pc.querySelectorAll('.meter .lab span')].map(words).join('|') === 'draw|92%' && words(pc.querySelector('.pill.warn')) === '1.5KW free'
+    && [...pc.querySelectorAll('dl.kv > *')].map(words).join('|') === 'Capacity|18.4KW|Allocated out|2KW', [...pc.querySelectorAll('dl.kv > *')].map(words).join('|'));
 check('Substations: North Ring · 4-7 with its reason and `Feed ▸` (named, opens Ticket)',
   readRow(host().querySelector('[data-substation="4-7"]')) === 'North Ring · 4-7 | share 1.5 kW · Fenwick, Orrin + 4 replicants dark · pinged 06:46 | Feed ▸' && host().querySelector('[data-substation="4-7"] [data-act="feed"]').getAttribute('aria-label') === 'Feed North Ring · 4-7, opens Ticket',
   readRow(host().querySelector('[data-substation="4-7"]')));
@@ -422,30 +422,30 @@ tk = host().querySelector('.pw-tk section[data-ticket="feed"]');
 check('B8:5 H2 `Feed · North Ring · 4-7`, header `as Vesk · 1-195 · built at block …`', words(tk.querySelector('h2')) === 'Feed · North Ring · 4-7' && /^as Vesk · 1-195 · built at block 2,591,340 · \d+ s$/.test(words(tk.querySelector('.pnl-h .hint'))), words(tk.querySelector('.pnl-h')));
 const needed = [...tk.querySelectorAll('dl.eff[aria-label="Needed"] > div')].map((x) => words(x.querySelector('dt')) + ': ' + words(x.querySelector('dd')));
 check('Needed, two read rows: `Dark · North Ring · 6 of 24 dark · need 1.8 kW · share 1.5 kW · guild` · `Your births · 41 waiting · room 0 · min share 1.8 kW`',
-  needed.join(' | ') === 'Dark: North Ring · 6 of 24 dark · need 1.8 kW · share 1.5 kW · guild | Your births: 41 waiting · room 0 · min share 1.8 kW', needed.join(' | '));
+  needed.join(' | ') === 'Dark: North Ring · 6 of 24 dark · need 1.8KW · share 1.5KW · guild | Your births: 41 waiting · room 0 · min share 1.8KW', needed.join(' | '));
 const lines = () => [...tk.querySelectorAll('.ckl')];
 check('Amount, two `.ck` lines naming their payers: `8 kW · 6 dark · from Dockside · 0 α` (on) · `82.6 kW · your 41 births waiting · 86 α from you · ~2.1 α a birth` (on)',
-  lines().length === 2 && /^8 kW · 6 dark · from Dockside · 0 α/.test(words(lines()[0])) && /^82\.6 kW · your 41 births waiting · 86 α from you · ~2\.1 α a birth/.test(words(lines()[1]))
+  lines().length === 2 && /^8KW · 6 dark · from Dockside · 0α/.test(words(lines()[0])) && /^82\.56KW · your 41 births waiting · 86α from you · ~2\.1α a birth/.test(words(lines()[1]))
     && lines().every((l) => l.querySelector('[role="checkbox"]').getAttribute('aria-checked') === 'true'), lines().map(words).join(' | '));
 check('focus lands on the first Amount line', d.activeElement === lines()[0].querySelector('[role="checkbox"]'));
-check('Dark from ▾ `Dockside · 4-9 · share 2.5 → 2.0 kW ▾`', words(tk.querySelector('.fld .pick')) === 'Dockside · 4-9 · share 2.5 → 2.0 kW ▾', words(tk.querySelector('.fld .pick')));
+check('Dark from ▾ `Dockside · 4-9 · share 2.5 → 2.0 kW ▾`', words(tk.querySelector('.fld .pick')) === 'Dockside · 4-9 · share 2.5 → 2KW ▾', words(tk.querySelector('.fld .pick')));
 check('Effect (both lines) and Signs `infuse 1 · allocate 2 · connect 2 · 5 signatures`',
   effOf(tk).filter((x) => !/^(Dark|Your births):/.test(x)).join(' | ') === 'Effect: North Ring share 1.5 → 2.5 kW (cap) · room 41 | Back online: Fenwick, Orrin + 4 replicants | Dockside · 4-9: share 2.5 → 2.0 kW | Your power: 85% → 81% | You: 4,778.5 → 4,692.5 α | Signs: infuse 1 · allocate 2 · connect 2 · 5 signatures',
   effOf(tk).join(' | '));
 let fp = () => tk.querySelector('[data-plan="feed"]');
-check('filled `Feed North Ring +90.6 kW · 8 kW Dockside · 86 α from you ⌘↵`', fp().classList.contains('pri') && [...fp().querySelectorAll('.pl')].map(words).join(' · ') === 'Feed North Ring +90.6 kW · 8 kW Dockside · 86 α from you Cmd Enter', words(fp()));
+check('filled `Feed North Ring +90.6 kW · 8 kW Dockside · 86 α from you ⌘↵`', fp().classList.contains('pri') && [...fp().querySelectorAll('.pl')].map(words).join(' · ') === 'Feed North Ring +90.56KW · 8KW Dockside · 86α from you Cmd Enter', words(fp()));
 tk.querySelector('.fld .pick').click();
 await tick();
 check('Dark from\'s menu lists the treasury second (for an officer holding the Treasury right): `Orbital Hydro treasury · infuse 9 α → 8.6 kW`',
-  [...tk.querySelectorAll('.menu [role="menuitem"]')].map(words).join(' | ') === 'Dockside · 4-9 · share 2.5 → 2.0 kW | Orbital Hydro treasury · infuse 9 α → 8.6 kW', [...tk.querySelectorAll('.menu [role="menuitem"]')].map(words).join(' | '));
+  [...tk.querySelectorAll('.menu [role="menuitem"]')].map(words).join(' | ') === 'Dockside · 4-9 · share 2.5 → 2KW | Orbital Hydro treasury · infuse 9α → 8.64KW', [...tk.querySelectorAll('.menu [role="menuitem"]')].map(words).join(' | '));
 keyOn(w, tk.querySelector('.menu [role="menuitem"]'), 'Escape');
 keyOn(w, lines()[1].querySelector('[role="checkbox"]'), ' ');
 lines()[1].querySelector('[role="checkbox"]').click();
-await until(() => /^Feed North Ring \+8 kW · from Dockside/.test([...fp().querySelectorAll('.pl')].map(words).join(' · ')), 3000);
+await until(() => /^Feed North Ring \+8KW · from Dockside/.test([...fp().querySelectorAll('.pl')].map(words).join(' · ')), 3000);
 check('unchecking Your births: the dark-only plan `Feed North Ring +8 kW · from Dockside ⌘↵`, Signs `allocate 1 · connect 1 · 2 signatures`',
-  [...fp().querySelectorAll('.pl')].map(words).join(' · ') === 'Feed North Ring +8 kW · from Dockside Cmd Enter' && effOf(tk).slice(-1)[0] === 'Signs: allocate 1 · connect 1 · 2 signatures', [...fp().querySelectorAll('.pl')].map(words).join(' · ') + ' / ' + effOf(tk).slice(-1)[0]);
+  [...fp().querySelectorAll('.pl')].map(words).join(' · ') === 'Feed North Ring +8KW · from Dockside Cmd Enter' && effOf(tk).slice(-1)[0] === 'Signs: allocate 1 · connect 1 · 2 signatures', [...fp().querySelectorAll('.pl')].map(words).join(' · ') + ' / ' + effOf(tk).slice(-1)[0]);
 lines()[1].querySelector('[role="checkbox"]').click();
-await until(() => /86 α/.test(words(fp())), 3000);
+await until(() => /86α/.test(words(fp())), 3000);
 keyOn(w, fp(), 'Enter');
 await tick(60);
 check('Enter does not sign a Feed (no Undo returns it)', signs(w, 'feed').length === 0);
@@ -482,7 +482,7 @@ box.textContent = '';
 w.StructsNeeds.press(darkRow, { how: 'enter', host: box, slot: box });
 await until(() => box.querySelector('section[data-ticket="feed"] [data-plan]'), 5000);
 check('the North Ring row (▸) opens the one Feed Ticket in its host: same H2, same plan',
-  words(box.querySelector('section[data-ticket="feed"] h2')) === 'Feed · North Ring · 4-7' && [...box.querySelectorAll('[data-plan="feed"] .pl')].map(words).join(' · ') === 'Feed North Ring +90.6 kW · 8 kW Dockside · 86 α from you Cmd Enter');
+  words(box.querySelector('section[data-ticket="feed"] h2')) === 'Feed · North Ring · 4-7' && [...box.querySelectorAll('[data-plan="feed"] .pl')].map(words).join(' · ') === 'Feed North Ring +90.56KW · 8KW Dockside · 86α from you Cmd Enter');
 w.Ticket.current && w.Ticket.current.close('cancel');
 // The Dossier's bar (Ticket.open routes a chain act to its opener).
 box.textContent = '';
@@ -501,7 +501,7 @@ w = dom.window; d = w.document;
 await until(() => powerCard(), 20000);
 {
   const kv = [...powerCard().querySelectorAll('dl.kv > *')].map(words).join('|');
-  check('no load_mw: the Power card draws Capacity alone, no Allocated out row', kv === 'Capacity|18.4 kW', kv);
+  check('no load_mw: the Power card draws Capacity alone, no Allocated out row', kv === 'Capacity|18.4KW', kv);
 }
 dom.window.close();
 

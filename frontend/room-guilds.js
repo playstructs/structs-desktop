@@ -194,6 +194,11 @@
     reasons.forEach(function (r) { put(td.appendChild(el('div', 's2 xs hint')), r); });
     return td;
   }
+  /* A name and its id, the id once when the object has no name of its own ("0-1 · 0-1" read as a stutter). */
+  function named(name, id) {
+    var n = String(name == null ? '' : name).trim();
+    return n && n !== String(id) ? [n + SEP, idSpan(id)] : [idSpan(id)];
+  }
   function yoursView(body) {
     var G = GS();
     var ms = R.models || [];
@@ -218,9 +223,9 @@
       var c1 = tr.appendChild(el('td'));
       var t = c1.appendChild(el('a', 'ref t'));
       t.href = 'javascript:void(0)';
-      put(t, [m.name + SEP, idSpan(m.id)]);
+      put(t, named(m.name, m.id));
       t.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); open(m.id); });
-      if (m.role === 'member' && m.owner) put(c1.appendChild(el('div', 's2')), ['owner ' + (m.owner_name || m.owner) + SEP, idSpan(m.owner)]);
+      if (m.role === 'member' && m.owner) put(c1.appendChild(el('div', 's2')), ['owner '].concat(named(m.owner_name, m.owner)));
       var pl = pill(m);
       if (pl) c1.appendChild(pl);
       tr.appendChild(youCell(m));
@@ -255,6 +260,8 @@
     if (money.length) p.appendChild(el('p', 'xs hint rg-money', money.join(SEP)));
     // One inbox across every guild (Needs you's rows; Wren once).
     var asks = G ? G.inbox(ms) : [];
+    // Nothing waiting: the table takes the whole width instead of half beside an empty column.
+    if (!asks.length) g.className = 'col rg-yours';
     if (asks.length) {
       var q = g.appendChild(card('Requests' + SEP + asks.length, { key: 'requests', hint: 'all your guilds' + SEP + 'now' }));
       var list = q.appendChild(el('div'));

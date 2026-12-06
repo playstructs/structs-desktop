@@ -54,21 +54,9 @@ fn maximum_arg(args: &Value) -> Result<u64, String> {
     }
 }
 
-/// "7.42 kW" — mW as a player reads it, for summaries.
+/// "7.42KW" — mW on the game's power ladder, for summaries.
 pub fn fmt_mw(mw: u64) -> String {
-    let w = mw as f64 / 1000.0;
-    let (v, unit) = if w >= 1e9 {
-        (w / 1e9, "GW")
-    } else if w >= 1e6 {
-        (w / 1e6, "MW")
-    } else if w >= 1e3 {
-        (w / 1e3, "kW")
-    } else {
-        (w, "W")
-    };
-    let s = format!("{v:.2}");
-    let s = s.trim_end_matches('0').trim_end_matches('.');
-    format!("{s} {unit}")
+    crate::mcp::tools::format::format_power(mw as f64)
 }
 
 /// Pure: validate and build the message.
@@ -453,7 +441,7 @@ mod tests {
         assert_eq!(p.type_url, TYPE_URL);
         assert_eq!(p.payload, json!({ "substationId": "4-12", "connectionCapacityMaximum": "5000000" }));
         assert_eq!(p.key_bits, bits::UPDATE);
-        assert_eq!(p.summary, "Cap each player on 4-12 at 5 kW");
+        assert_eq!(p.summary, "Cap each player on 4-12 at 5KW");
         let off = plan("4-12", "connection_max", &json!({ "value": "0" })).unwrap();
         assert_eq!(off.maximum, 0);
         assert_eq!(off.summary, "Remove 4-12's per-player cap");
@@ -546,9 +534,9 @@ mod tests {
 
     #[test]
     fn mw_reads_as_watts() {
-        assert_eq!(fmt_mw(7_422_388), "7.42 kW");
-        assert_eq!(fmt_mw(5_000_000), "5 kW");
-        assert_eq!(fmt_mw(500), "0.5 W");
-        assert_eq!(fmt_mw(2_500_000_000), "2.5 MW");
+        assert_eq!(fmt_mw(7_422_388), "7.42KW");
+        assert_eq!(fmt_mw(5_000_000), "5KW");
+        assert_eq!(fmt_mw(500), "0.5W");
+        assert_eq!(fmt_mw(2_500_000_000), "2.5MW");
     }
 }

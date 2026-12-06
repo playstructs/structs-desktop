@@ -2276,7 +2276,7 @@ mod tests {
         raid.pinned = true;
         let raid = s.push(raid);
         s.push(line_at(Actor::Guild, "Saltglass asked to join", 5_000.0));
-        s.push(line_at(Actor::Registry, "North Ring · share 1.5 kW", 3_000.0));
+        s.push(line_at(Actor::Registry, "North Ring · share 1.5KW", 3_000.0));
         let q = s.query(&Query::default());
         assert_eq!(q[0].id, raid.id, "pinned first");
         assert_eq!(q[1].words, "Saltglass asked to join", "then newest first");
@@ -2463,29 +2463,29 @@ mod tests {
 
     #[test]
     fn transfer_family_is_whoever_acts_about_who_gets_it() {
-        let sent = crate::mcp::tools::board_pages::transfer_line("sent 5 α from Vesk to Corvane".into(), "1-1");
+        let sent = crate::mcp::tools::board_pages::transfer_line("sent 5α from Vesk to Corvane".into(), "1-1");
         assert_eq!(sent.actor, Actor::You, "a window's act (no agent scope)");
         assert_eq!(subject_of(&sent), ("player".into(), "1-1".into()));
         assert_eq!(door_of(&sent), ("Player".into(), "player".into(), "1-1".into()));
         assert_eq!(sent.severity.as_deref(), Some("notice"));
-        let to_guild = crate::mcp::tools::board_pages::transfer_line("sent 5 α to Orbital Hydro".into(), "0-1");
+        let to_guild = crate::mcp::tools::board_pages::transfer_line("sent 5α to Orbital Hydro".into(), "0-1");
         assert_eq!(door_of(&to_guild), ("Guild".into(), "guild".into(), "0-1".into()));
         // An allocation has no Dossier: its door is Power.
-        let alloc = crate::mcp::tools::board_pages::allocation_line("set allocation 6-12 to 2.00 kW".into(), "6-12");
+        let alloc = crate::mcp::tools::board_pages::allocation_line("set allocation 6-12 to 2KW".into(), "6-12");
         assert_eq!(subject_of(&alloc), ("allocation".into(), "6-12".into()));
         assert_eq!(door_of(&alloc), ("Power".into(), "section".into(), "power".into()));
-        let inf = crate::mcp::tools::infusions::infusion_line("Vesk infused 1.5000 g Alpha into reactor 3-14".into());
+        let inf = crate::mcp::tools::infusions::infusion_line("Vesk infused 1.5α into reactor 3-14".into());
         assert_eq!(door_of(&inf), ("Reactor".into(), "reactor".into(), "3-14".into()));
         // An Order's money: ORDER Infuse (Keep me powered is its room rule),
         // door Power, naming the player.
-        let keep = crate::mcp::auto_infuse::infuse_line("infused 1.50 α into reactor 3-14".into(), "1-195");
+        let keep = crate::mcp::auto_infuse::infuse_line("infused 1.5α into reactor 3-14".into(), "1-195");
         assert_eq!((keep.actor, keep.order.as_deref()), (Actor::Order, Some("Infuse")));
         assert_eq!(actor_of("keep_powered:1-195", None), (Actor::Order, Some("Infuse".into())), "Keep me powered's old rows are Infuse's");
         assert_eq!(door_of(&keep), ("Power".into(), "section".into(), "power".into()));
         assert!(keep.refs.iter().any(|r| r.id == "1-195"));
         // Inside an agent's tool call, the same act is AGENT's.
         let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
-        let agent = rt.block_on(as_agent(async { crate::mcp::tools::board_pages::transfer_line("sent 5 α".into(), "1-1") }));
+        let agent = rt.block_on(as_agent(async { crate::mcp::tools::board_pages::transfer_line("sent 5α".into(), "1-1") }));
         assert_eq!(agent.actor, Actor::Agent);
         // A refusal is the act's own line, its chain words under ⋯.
         let no = not_sent("Send", "refused: insufficient funds. 4 held");
@@ -2621,7 +2621,7 @@ mod tests {
         let mut ask = FeedLine::new(Actor::Guild, "Wren asked to join Ashfall");
         ask.subject = Some(Ref::player("1-6011"));
         ask.refs = vec![Ref::new("guild", "0-18", Some("Ashfall".into()))];
-        let sweep = FeedLine::new(Actor::Order, "· sent 30 α to Vesk");
+        let sweep = FeedLine::new(Actor::Order, "· sent 30α to Vesk");
         let mut them = FeedLine::new(Actor::Them, "Kestrin raided 2-9999");
         them.subject = Some(Ref::player("1-2207"));
         let lines = [&on_us, &loss, &ask, &sweep, &them];

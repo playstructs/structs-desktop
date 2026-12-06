@@ -54,9 +54,13 @@ use std::sync::{LazyLock, Mutex, RwLock};
 
 use super::cosmos_client::CosmosClient;
 
+/// How many `structs.grid` attribute types the chain has (v0.23 added
+/// `connectionCapacityMaximum`, the substation per-connection cap).
+pub const GRID_N: usize = 16;
+
 /// `structs.grid` attribute types, indexed by the numeric prefix of
 /// `attributeId` (`{attr}-{objectType}-{index}`).
-pub const GRID_ATTRS: [&str; 15] = [
+pub const GRID_ATTRS: [&str; GRID_N] = [
     "ore",
     "fuel",
     "capacity",
@@ -72,7 +76,28 @@ pub const GRID_ATTRS: [&str; 15] = [
     "nonce",
     "ready",
     "checkpointBlock",
+    "connectionCapacityMaximum",
 ];
+
+/// Grid rows as saved by any release: a cache written before v0.23 holds 15
+/// values per object, and losing the whole snapshot to one added attribute
+/// would cost a cold start's LCD burst. Short rows are padded with 0 (the
+/// chain's own "no row" for the new attribute: unlimited); longer ones keep
+/// what fits.
+fn grid_rows<'de, D: serde::Deserializer<'de>>(d: D) -> Result<HashMap<String, [u64; GRID_N]>, D::Error> {
+    use serde::Deserialize;
+    let raw: HashMap<String, Vec<u64>> = HashMap::deserialize(d)?;
+    Ok(raw
+        .into_iter()
+        .map(|(k, v)| {
+            let mut a = [0u64; GRID_N];
+            for (slot, x) in a.iter_mut().zip(v) {
+                *slot = x;
+            }
+            (k, a)
+        })
+        .collect())
+}
 
 /// `structs.struct_attribute` types. `typeCount` rows live on PLAYER ids.
 pub const STRUCT_ATTRS: [&str; 7] = [
@@ -185,7 +210,8 @@ pub struct Snapshot {
     pub structs: HashMap<String, StructRow>,
     pub struct_attrs: HashMap<String, [u64; 7]>,
     pub planet_attrs: HashMap<String, [u64; 16]>,
-    pub grid: HashMap<String, [u64; 15]>,
+    #[serde(deserialize_with = "grid_rows")]
+    pub grid: HashMap<String, [u64; GRID_N]>,
     pub players: HashMap<String, Value>,
     pub planets: HashMap<String, Value>,
     pub fleets: HashMap<String, Value>,
@@ -1413,7 +1439,7 @@ pub fn absorb_planet_entity(entity: &Value) {
                 }
             }
             if let Some(ga) = entity.get("gridAttributes") {
-                let g2 = s.grid.entry(id).or_insert([0; 15]);
+                let g2 = s.grid.entry(id).or_insert([0; GRID_N]);
                 for (i, n) in GRID_ATTRS.iter().enumerate() {
                     if let Some(v) = ga.get(*n) {
                         g2[i] = to_u64(Some(v));
@@ -2583,6 +2609,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_snapshot_saved_before_v0_23_still_loads_its_grid() {
+        // 15 values per object: what every cache written by a v0.22 build holds.
+        let old = json!({ "height": 7, "grid": { "4-1": [0, 0, 41_614_900_000u64, 4_000, 0, 0, 7_400_000, 5078, 0, 0, 0, 0, 0, 0, 0] } });
+        let s: Snapshot = serde_json::from_value(old).expect("an old cache must not be thrown away");
+        let g = s.grid["4-1"];
+        assert_eq!(g[GRID_ATTRS.iter().position(|n| *n == "connectionCount").unwrap()], 5078);
+        assert_eq!(g[GRID_ATTRS.iter().position(|n| *n == "connectionCapacityMaximum").unwrap()], 0, "no row = unlimited");
+        // And a new one round-trips all 16.
+        let back: Snapshot = serde_json::from_value(serde_json::to_value(&s).unwrap()).unwrap();
+        assert_eq!(back.grid["4-1"], g);
+    }
+
+    #[test]
     fn a_fresh_slot_map_fills_empty_slots_and_never_clears_one() {
         let mut row = json!({"land": ["5-1", "", ""], "space": ["", "5-9"]});
         let fresh = json!({"land": ["5-1", "5-2", ""], "space": ["5-7", ""], "air": ["", "5-4"]});
@@ -2653,7 +2692,7 @@ mod tests {
     fn live_entity_5_1() -> Value {
         json!({"Struct":{"id":"5-1","index":"1","type":"1","creator":"structs1enc","owner":"1-2","locationType":"fleet","locationId":"9-2","operatingAmbit":"space","slot":"0"},
           "structAttributes":{"health":"6","status":"7","blockStartBuild":"0","blockStartOreMine":"0","blockStartOreRefine":"0","protectedStructIndex":"0","typeCount":"0","isMaterialized":true,"isBuilt":true,"isOnline":true,"isHidden":false,"isDestroyed":false,"isLocked":false},
-          "gridAttributes":{"ore":"0","fuel":"0","capacity":"0","load":"0","structsLoad":"0","power":"0","connectionCapacity":"0","connectionCount":"0","allocationPointerStart":"0","allocationPointerEnd":"0","proxyNonce":"0","lastAction":"0","nonce":"0","ready":"0","checkpointBlock":"0"},
+          "gridAttributes":{"ore":"0","fuel":"0","capacity":"0","load":"0","structsLoad":"0","power":"0","connectionCapacity":"0","connectionCount":"0","allocationPointerStart":"0","allocationPointerEnd":"0","proxyNonce":"0","lastAction":"0","nonce":"0","ready":"0","checkpointBlock":"0","connectionCapacityMaximum":"0"},
           "structDefenders":[]})
     }
     fn galaxy() -> Snapshot {

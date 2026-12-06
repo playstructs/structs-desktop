@@ -49,11 +49,11 @@ use serde_json::{json, Value};
 use crate::mcp::cosmos_client::CosmosClient;
 use crate::mcp::loop_util::parse_f64 as num;
 use crate::mcp::tools::board_pages::require_trusted;
+use crate::mcp::tools::format::{format_alpha, format_power};
 
 /// 1 gram of Alpha = 1e6 ualpha, and `ReactorFuelToEnergyConversion = 1`, so a
 /// gram of fuel at ratio 1 is 1e6 mW = 1 kW of power before commission.
 const UALPHA_PER_GRAM: f64 = 1_000_000.0;
-const MW_PER_KW: f64 = 1_000_000.0;
 
 // ── Pure helpers (unit-tested; these are the rules, not the plumbing) ────────
 
@@ -125,21 +125,21 @@ pub fn defuse_refusal(
     let removable = (row_fuel_ualpha - row_defusing_ualpha).max(0.0);
     if defuse_ualpha > removable {
         return Some(format!(
-            "only {:.4} g is still removable here ({:.4} g staked, {:.4} g already defusing)",
-            removable / UALPHA_PER_GRAM,
-            row_fuel_ualpha / UALPHA_PER_GRAM,
-            row_defusing_ualpha / UALPHA_PER_GRAM
+            "only {} is still removable here ({} staked, {} already defusing)",
+            format_alpha(removable),
+            format_alpha(row_fuel_ualpha),
+            format_alpha(row_defusing_ualpha)
         ));
     }
     let projected = capacity_mw - capacity_lost_mw;
     if load_mw > projected {
         return Some(format!(
-            "that removes {:.2} kW of capacity, leaving {:.2} kW against {:.2} kW of allocated load. \
+            "that removes {} of capacity, leaving {} against {} of allocated load. \
              The chain brownouts an object whose load exceeds its capacity and DESTROYS its \
              allocations in creation order — lower your allocations first, or defuse less.",
-            capacity_lost_mw / MW_PER_KW,
-            projected / MW_PER_KW,
-            load_mw / MW_PER_KW
+            format_power(capacity_lost_mw),
+            format_power(projected),
+            format_power(load_mw)
         ));
     }
     None
@@ -153,9 +153,9 @@ pub fn infuse_refusal(infuse_ualpha: f64, balance_ualpha: f64) -> Option<String>
     }
     if infuse_ualpha > balance_ualpha {
         return Some(format!(
-            "that is {:.4} g but this player holds {:.4} g of liquid Alpha",
-            infuse_ualpha / UALPHA_PER_GRAM,
-            balance_ualpha / UALPHA_PER_GRAM
+            "that is {} but this player holds {} of liquid Alpha",
+            format_alpha(infuse_ualpha),
+            format_alpha(balance_ualpha)
         ));
     }
     None
@@ -554,9 +554,9 @@ async fn stake_headroom(client: &CosmosClient, reactor_id: &str) -> (bool, Optio
 fn cap_refusal(reactor_id: &str, amount_ualpha: f64, cap: (bool, Option<f64>)) -> Option<String> {
     match cap {
         (true, Some(room)) if amount_ualpha > room => Some(format!(
-            "reactor {reactor_id} is at its stake cap: it can take {:.4} g more, not {:.4} g",
-            room / UALPHA_PER_GRAM,
-            amount_ualpha / UALPHA_PER_GRAM
+            "reactor {reactor_id} is at its stake cap: it can take {} more, not {}",
+            format_alpha(room),
+            format_alpha(amount_ualpha)
         )),
         _ => None,
     }
@@ -1199,11 +1199,11 @@ pub async fn mcp_infusion_preview(
                 .or_else(|| {
                     (net < 0.0).then(|| {
                         format!(
-                            "that LOWERS {}'s power by {:.2} kW: it adds {:.2} kW here but                              concentrates the portfolio, cutting the diversity bonus by {:.2} kW —                              infuse a different reactor",
+                            "that LOWERS {}'s power by {}: it adds {} here but                              concentrates the portfolio, cutting the diversity bonus by {} —                              infuse a different reactor",
                             holder.name,
-                            -net / MW_PER_KW,
-                            gained / MW_PER_KW,
-                            (bonus_before - bonus_after) / MW_PER_KW
+                            format_power(-net),
+                            format_power(gained),
+                            format_power(bonus_before - bonus_after)
                         )
                     })
                 });
@@ -1314,10 +1314,10 @@ pub async fn mcp_infusion_preview(
                 Some("amount must be more than zero".into())
             } else if amount_ualpha > (row_fuel - row_defusing).max(0.0) {
                 Some(format!(
-                    "only {:.4} g is movable here ({:.4} g staked, {:.4} g already defusing)",
-                    (row_fuel - row_defusing).max(0.0) / UALPHA_PER_GRAM,
-                    row_fuel / UALPHA_PER_GRAM,
-                    row_defusing / UALPHA_PER_GRAM
+                    "only {} is movable here ({} staked, {} already defusing)",
+                    format_alpha((row_fuel - row_defusing).max(0.0)),
+                    format_alpha(row_fuel),
+                    format_alpha(row_defusing)
                 ))
             } else if let Some(why) = cap_refusal(&to_id, amount_ualpha, (cap_active, redelegation_room)) {
                 Some(why)
@@ -1328,12 +1328,12 @@ pub async fn mcp_infusion_preview(
                 let net = gained - lost + bonus_change;
                 if net < 0.0 && load > capacity + net {
                     Some(format!(
-                        "that destination pays {:.2} kW less than the source, leaving {:.2} kW \
-                         against {:.2} kW of allocated load — the chain would brownout and \
+                        "that destination pays {} less than the source, leaving {} \
+                         against {} of allocated load — the chain would brownout and \
                          DESTROY your allocations in creation order",
-                        -net / MW_PER_KW,
-                        (capacity + net) / MW_PER_KW,
-                        load / MW_PER_KW
+                        format_power(-net),
+                        format_power(capacity + net),
+                        format_power(load)
                     ))
                 } else {
                     let in_flight = redelegations_for(&client, &address)
@@ -1576,9 +1576,9 @@ pub async fn infuse_as(
         ),
         |_| infusion_line(
             format!(
-                "{} infused {:.4} g Alpha into reactor {reactor_id}",
+                "{} infused {} into reactor {reactor_id}",
                 preview["player_name"].as_str().unwrap_or("a player"),
-                amount_ualpha / UALPHA_PER_GRAM
+                format_alpha(amount_ualpha)
             ),
         ),
     )
@@ -1637,9 +1637,9 @@ pub async fn mcp_infusion_defuse_impl(
         ),
         |_| infusion_line(
             format!(
-                "{} started defusing {:.4} g Alpha from reactor {reactor_id}",
+                "{} started defusing {} from reactor {reactor_id}",
                 preview["player_name"].as_str().unwrap_or("a player"),
-                amount_ualpha / UALPHA_PER_GRAM
+                format_alpha(amount_ualpha)
             ),
         ),
     )
@@ -1717,9 +1717,9 @@ pub async fn mcp_infusion_migrate_impl(
         ),
         |_| infusion_line(
             format!(
-                "{} is migrating {:.4} g Alpha from reactor {from_reactor_id} to {to_reactor_id}",
+                "{} is migrating {} from reactor {from_reactor_id} to {to_reactor_id}",
                 preview["player_name"].as_str().unwrap_or("a player"),
-                amount_ualpha / UALPHA_PER_GRAM
+                format_alpha(amount_ualpha)
             ),
         ),
     )
@@ -1776,8 +1776,8 @@ pub async fn mcp_infusion_cancel_defusion_impl(
         ),
         |_| infusion_line(
             format!(
-                "cancelled a defusion of {:.4} g Alpha (height {creation_height})",
-                amount_ualpha / UALPHA_PER_GRAM
+                "cancelled a defusion of {} (height {creation_height})",
+                format_alpha(amount_ualpha)
             ),
         ),
     )

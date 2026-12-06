@@ -1498,7 +1498,7 @@
     return (Array.isArray(v) ? v : [v]).map(function (x) {
       if (x && typeof x === 'object' && !x.nodeType && x.val != null) {
         var sp = el('span', 'val' + (x.warn ? ' warn' : ''), x.val);
-        if (x.unit) { sp.appendChild(doc.createTextNode(' ')); sp.appendChild(el('span', 'cur', x.unit)); }   // P4-P: a value with its unit
+        if (x.unit) { if (!(root.StructsUnits && root.StructsUnits.isLadderUnit(x.unit))) sp.appendChild(doc.createTextNode(' ')); sp.appendChild(el('span', 'cur', x.unit)); }   // P4-P: a value with its unit (a ladder rung sits tight)
         return sp;
       }
       // P4-P: an id ({id}) and a link to its Dossier ({ref, kind, id}), as appliance.js draws them.

@@ -137,7 +137,7 @@ mod tests {
 
     #[test]
     fn the_mirror_names_its_own_release() {
-        assert_eq!(mirror_version(), "0.22.0");
+        assert_eq!(mirror_version(), "0.23.0");
     }
 
     #[test]

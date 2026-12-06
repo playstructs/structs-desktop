@@ -1466,5 +1466,9 @@ html[data-view="deck"] #cmd-strip,html[data-view="deck"] #cmd-rail,html[data-vie
 .btn .ob{font-family:'DirectiveZero',ui-monospace,monospace;text-transform:none;letter-spacing:0}
 .inp.stp>input{all:unset;width:6ch;font:inherit;color:inherit}
 .rg-tbl td.num{text-align:right}
+/* Telemetry's framed card fills the room: without a height down the column chain the frame kept the browser's 150 px default and cut the card after its filter row */
+.cmd-native[data-tab="telemetry"]{display:flex;flex-direction:column}
+.cmd-native[data-tab="telemetry"]>.rg-body,.cmd-native[data-tab="telemetry"] .rg-cards{flex:1 1 auto;min-height:0}
+.rg-telemetry{flex:1 1 auto;width:100%;min-height:0}
 /* r24 Phase 5 · a room's lead (I1, M1, Y1): its head and Orders band above its tabs; nothing drawn, no space */
 .cmd-lead:empty{display:none}

@@ -87,6 +87,13 @@ pub fn whole(x: f64) -> String {
     }
 }
 
+/// Whole α on the game's Alpha ladder with a real minus: `2220` → `2.22Kα`,
+/// `-120` → `−120α`. Pure.
+pub fn alpha_words(x: f64) -> String {
+    let a = crate::mcp::tools::format::format_alpha_whole(x.abs());
+    if x < 0.0 && a != "0α" { format!("{MINUS}{a}") } else { a }
+}
+
 /// A wait in time per §8c: under 60 s whole seconds, from 60 s minutes to
 /// the half; a range `~A–B s` while B < 120 s, else `~A–B min`. Pure.
 pub fn span_words(a_blocks: u64, b_blocks: u64, secs_per_block: f64) -> String {
@@ -767,7 +774,7 @@ pub fn net_rows(sim: &Value, prize: f64) -> (Vec<Value>, Vec<Value>) {
                 .map(|l| {
                     let n = l["count"].as_u64().unwrap_or(1);
                     let per_run = (n as f64 / l["in"].as_u64().unwrap_or(1).max(1) as f64).round().max(1.0) as u64;
-                    let price = l.get("alpha").and_then(|a| a.as_f64()).map(|a| format!(" ({MINUS}{} α)", whole(a.abs()))).unwrap_or_default();
+                    let price = l.get("alpha").and_then(|a| a.as_f64()).map(|a| format!(" ({MINUS}{})", crate::mcp::tools::format::format_alpha_whole(a.abs()))).unwrap_or_default();
                     format!("loses {per_run} {} in {} of {of}{price}", l["type"].as_str().unwrap_or("hull"), l["in"].as_u64().unwrap_or(0))
                 })
                 .collect()
@@ -783,9 +790,12 @@ pub fn net_rows(sim: &Value, prize: f64) -> (Vec<Value>, Vec<Value>) {
     parts.extend(lost);
     match net {
         Some(n) => {
-            let mut v = vec![format!("~{} α", whole(n))];
+            let mut v = vec![format!("~{}", alpha_words(n))];
             v.extend(parts);
-            rows.push(eff("Net", v.join(" · ")));
+            let mut row = eff("Net", v.join(" · "));
+            // The number itself, so a bulk plan adds Nets without reading words.
+            row["alpha"] = json!(n);
+            rows.push(row);
         }
         None => {
             if !parts.is_empty() {
@@ -1245,10 +1255,10 @@ pub fn plan_bulk(pairs: &[(TargetFacts, RaiderFacts, RaidPlan)], x: &PlanCtx) ->
     // Net: the rows' Nets added, only when every row has one.
     let nets: Option<Vec<f64>> = pairs
         .iter()
-        .map(|(_, _, p)| p.effect.iter().find(|e| e["label"] == "Net").and_then(|e| e["value"].as_str()).and_then(lead_number))
+        .map(|(_, _, p)| p.effect.iter().find(|e| e["label"] == "Net").and_then(|e| e["alpha"].as_f64().or_else(|| e["value"].as_str().and_then(lead_number))))
         .collect();
     if let Some(ns) = nets.filter(|v| !v.is_empty()) {
-        effect.push(eff("Net", format!("~{} α", whole(ns.iter().sum()))));
+        effect.push(eff("Net", format!("~{}", alpha_words(ns.iter().sum()))));
     }
     let homes: Vec<String> = pairs.iter().filter(|(_, r, _)| !r.home.is_empty()).map(|(_, r, _)| r.home.clone()).collect();
     if !homes.is_empty() {
@@ -1889,7 +1899,7 @@ mod tests {
         assert_eq!(p.refusal.unwrap(), ("Raid 2-8812 not sent · Protected".into(), "protected".into()));
         let mut r = tollan();
         r.short_mw = Some(400_000.0);
-        assert_eq!(plan_raid(&halcyon(), &r, &pctx(), None).refusal.unwrap().0, "Raid 2-8812 not sent · Tollan-3 dark · needs 0.4 kW");
+        assert_eq!(plan_raid(&halcyon(), &r, &pctx(), None).refusal.unwrap().0, "Raid 2-8812 not sent · Tollan-3 dark · needs 0.4KW");
         let mut r = tollan();
         r.shot = Some(None);
         assert_eq!(plan_raid(&halcyon(), &r, &pctx(), None).refusal.unwrap().0, "Raid 2-8812 not sent · Tollan-3 can't reach space");
@@ -1956,7 +1966,7 @@ mod tests {
         assert_eq!(label, "Raid 3 planets · 3 raiders");
         assert_eq!(signs_words(&signs), "move 3 · attack 6 · raid proof 3 · 12 signatures");
         let get = |l: &str| effect.iter().find(|e| e["label"] == l).and_then(|e| e["value"].as_str()).unwrap().to_string();
-        assert_eq!(get("Net"), "~3,110 α");
+        assert_eq!(get("Net"), "~3.11Kα");
         assert_eq!(get("Home"), "3 windows open while away · 2-5520 · 2-5602 · 2-5611 · 0 ore at risk");
         assert_eq!(get("Raid order"), "blocked by raids · 3 in flight, max 2 · until one ends");
         // A refused pair refuses the Ticket, naming its planet.
@@ -1972,7 +1982,7 @@ mod tests {
             "losses": [{ "side": "attacker", "type": "Starfighter", "in": 8, "count": 8, "alpha": 120.0 }, { "side": "defender", "type": "Frigate", "in": 1, "count": 1 }] });
         let (rows, gaps) = net_rows(&sim, 3_900.0);
         assert_eq!(rows[0]["value"], "lands first in 12 of 20");
-        assert_eq!(rows[1]["value"], "~2,220 α · ~2,340 ore expected · 3,900 if it lands · loses 1 Starfighter in 8 of 20 (\u{2212}120 α)");
+        assert_eq!(rows[1]["value"], "~2.22Kα · ~2,340 ore expected · 3,900 if it lands · loses 1 Starfighter in 8 of 20 (\u{2212}120α)");
         assert!(gaps.is_empty());
         let (rows, gaps) = net_rows(&json!({ "lands_first": 3, "of": 20, "expected_ore": 585.0, "gaps": [{ "key": "net_alpha", "why": "no price for Starfighter" }] }), 3_900.0);
         assert_eq!(rows[1]["label"], "Expected ore");

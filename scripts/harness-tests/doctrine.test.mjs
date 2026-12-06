@@ -70,6 +70,13 @@ console.log('— T1:1 the rules, by the loop that runs them');
   check('Doctrine is private, said once', (words(r).match(/Private · this doctrine and its replays stay on this machine/g) || []).length === 1);
   const lb = d.querySelector('[role="listbox"][aria-label="Behaviours and your planet"]');
   check('the behaviours listbox: Raiders · 142 players (selected), Productive, Decoy, your planet', !!lb && /Raiders · 142 players/.test(words(lb)) && /Productive · 236 players/.test(words(lb)) && /Decoy · 34 players/.test(words(lb)) && /Vesk · your planet/.test(words(lb)) && lb.querySelector('[aria-selected="true"]').getAttribute('data-beh') === 'raider');
+  {
+    // jsdom does no layout: ask the stylesheets. Unwrapped options ran out of the 300 px aside ("0 hu sent").
+    const rule = (el, prop, val) => [...d.styleSheets].some((ss) => { try { return [...ss.cssRules].some((x) => x.style && x.style.getPropertyValue(prop) === val && x.selectorText && el.matches(x.selectorText)); } catch (e) { return false; } });
+    const opt = lb && lb.querySelector('[data-beh="productive"]');
+    const seen = [...d.styleSheets].flatMap((ss) => { try { return [...ss.cssRules].filter((x) => x.selectorText && /dc-beh/.test(x.selectorText)).map((x) => x.selectorText + '{' + x.style.cssText + '}'); } catch (e) { return []; } });
+    check('…the list fills its aside and every option wraps', !!opt && rule(lb, 'width', '100%') && rule(opt, 'white-space', 'normal'), seen.join(' '));
+  }
   check('…the Raiders say what they sent: 99 raids and 1 hunt (22 + 75 + 2, and Patrol\'s 1)', /99 raids and 1 hunt sent/.test(words(lb)));
   check('Never picked / Picked first read the lists (Rivals qualified)', /Yours 4 · Allies 0 · Partners 1 \(Lumen Accord\) · Protected 1/.test(words(r)) && /Rivals 3 · 1 guild \(Rekt Gang\) · 2 players \(Kestrin, Vell\)/.test(words(r)));
   const grid = d.querySelector('table.dc-grid');

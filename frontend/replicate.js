@@ -45,6 +45,13 @@
   function P() { return root.Power || null; }
   function kw(x) { return P() ? P().fmt.kw(x) : (Math.round((num(x) || 0) * 10) / 10).toFixed(1); }
   function alpha(x) { return P() ? P().fmt.alpha(x) : grp(x); }
+  // Power and Alpha on the game's ladders, through Power's helpers (one rung table for every window).
+  function pw(x) { return P() ? P().fmt.pw(x) : kw(x) + ' kW'; }
+  function al(x) { return P() ? P().fmt.al(x) : alpha(x) + ' α'; }
+  // A power unit read aloud: "1.8 kW" / "1.8KW" / "41.6MW" → kilowatts, megawatts (the app's own state words arrive written).
+  var SPOKEN = { mW: 'milliwatts', W: 'watts', kW: 'kilowatts', KW: 'kilowatts', MW: 'megawatts', TW: 'terawatts' };
+  function spoken(t) { return String(t).replace(/(\d)\s*(mW|kW|KW|MW|TW|W)\b/g, function (m, d, u) { return d + ' ' + SPOKEN[u]; }); }
+  function said(x) { return P() ? P().fmt.pwSaid(x) : kw(x) + ' kilowatts'; }
   function to(a, b) { return a + NB + '→' + NB + b; }
   function word(id, label) {
     var l = str(label || id);
@@ -102,10 +109,10 @@
       var label = typeof L.where === 'object' && L.where && L.where.name ? str(L.where.name) : (where && where === subId ? subName : where);
       limit = { what: str(L.what), where: where ? { label: label, kind: 'substation', id: where } : null, state: str(L.state || '') };
     } else if (!st.state && room === 0 && /^(energy|power)$/.test(str(d.room_reason))) {
-      limit = { what: 'power', where: subId ? { label: subName, kind: 'substation', id: subId } : null, state: 'share ' + kw(share) + ' of ' + kw(minShare) + ' kW' };
+      limit = { what: 'power', where: subId ? { label: subName, kind: 'substation', id: subId } : null, state: 'share ' + pw(share) + ' of ' + pw(minShare), said: 'share ' + said(share) + ' of ' + said(minShare) };
     }
     if (limit) {
-      limit.says = 'Limited by ' + limit.what + (limit.where ? ': ' + limit.where.label : '') + (limit.state ? ', ' + String(limit.state).replace(/ kW\b/, ' kilowatts') : '');
+      limit.says = 'Limited by ' + limit.what + (limit.where ? ': ' + limit.where.label : '') + (limit.state ? ', ' + String(limit.said || spoken(limit.state)) : '');
     }
     var next = w.next;
     if (st.next && st.next.behaviour) next = quotas.filter(function (q) { return q.id === st.next.behaviour; })[0] || next;
@@ -162,8 +169,8 @@
       var a0 = P().feedPlan(m.sizing, { births: true, waiting: m.waiting });
       var a1 = P().feedPlan(m.sizing, { births: true, waiting: w.waiting });
       out.feed = a1;
-      if (w.waiting === m.waiting) words.push('Feed +' + kw(a0.kw) + ' kW');
-      else words.push('Feed ' + to('+' + kw(a0.kw), '+' + kw(a1.kw) + ' kW'), to(alpha(a0.alpha), alpha(a1.alpha) + ' α') + ' from you');
+      if (w.waiting === m.waiting) words.push('Feed +' + pw(a0.kw));
+      else words.push('Feed ' + to('+' + pw(a0.kw), '+' + pw(a1.kw)), to(al(a0.alpha), al(a1.alpha)) + ' from you');
     }
     out.words = words.join(SEP);
     return out;
@@ -221,7 +228,7 @@
         } };
       if (m.sizing.dark && num(m.sizing.dark.kw) > 0) {
         var dp = P().feedPlan(m.sizing, { births: false });
-        alts.push({ parts: ['+', V(P().fmt.kwW(dp.dark_kw), 'kW'), SEP + str(dp.source ? dp.source.name : '') + ' only' + SEP, V('0', 'α'), SEP + 'Replicate stays blocked by power'],
+        alts.push({ parts: [P().fmt.PW(dp.dark_kw, '+'), SEP + str(dp.source ? dp.source.name : '') + ' only' + SEP, P().fmt.AV(0), SEP + 'Replicate stays blocked by power'],
           press: function () { var X = root.Ticket; if (X) X.run(P().feedSpec(m.sizing, { births: false, player: m.player, slot: h.slot, onResult: after }), 'click', opts); } });
       }
     } else if (running) {

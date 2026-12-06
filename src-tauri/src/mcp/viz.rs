@@ -982,8 +982,17 @@ async fn pulse_forecast(ctx_team: Vec<String>, now_ms: f64) -> Vec<(String, Stri
 
 // ── viz_wall ─────────────────────────────────────────────────────────────────
 
-/// Headroom per connection, five steps (V1 frame 1): dark · under 0.25 kW ·
-/// 0.25–0.5 · 0.5–1.0 · 1.0 kW and up. `0` is dark.
+/// The headroom legend's words, on the power ladder: `under 0.25KW` ·
+/// `0.25–0.5KW` · `0.5–1KW` · `1KW and up`. Pure.
+fn headroom_legend() -> Value {
+    let (a, b) = crate::mcp::tools::format::power_pair(250_000.0, 500_000.0);
+    let (c, d) = crate::mcp::tools::format::power_pair(500_000.0, 1_000_000.0);
+    let one = crate::mcp::tools::format::format_power(1_000_000.0);
+    json!(["dark", format!("under {}", crate::mcp::tools::format::format_power(250_000.0)), format!("{a}–{b}"), format!("{c}–{d}"), format!("{one} and up")])
+}
+
+/// Headroom per connection, five steps (V1 frame 1): dark · under 0.25KW ·
+/// 0.25–0.5KW · 0.5–1KW · 1KW and up. `0` is dark.
 pub fn headroom_level(dark: bool, headroom_mw: f64) -> u8 {
     if dark {
         return 0;
@@ -1109,7 +1118,7 @@ pub fn wall(ctx: &Ctx, scope: &Scope, group_by: &str) -> Result<Value, String> {
         Ok(json!({
             "scope": scope.key(), "scope_word": scope.word(), "group_by": if by_sub { "substation" } else { "behaviour" },
             "height": s.height, "age_ms": s.age_ms(),
-            "legend": ["dark", "under 0.25 kW", "0.25–0.5", "0.5–1.0", "1.0 kW and up"],
+            "legend": headroom_legend(),
             "cells": cells, "groups": groups, "substations": subs,
         }))
     })

@@ -51,37 +51,21 @@ pub fn handles(act: &str) -> bool {
 
 // ── Words (pure) ─────────────────────────────────────────────────────────────
 
-/// `1_500_000` mW → `1.5 kW`.
+/// `1_500_000` mW → `1.5KW`: power on the game's ladder (mW/W/KW/MW/TW).
 pub fn kw(mw: f64) -> String {
-    format!("{:.1} kW", nz(mw / MW_PER_KW))
+    crate::mcp::tools::format::format_power(mw)
 }
 
-fn kw_plain(mw: f64) -> String {
-    format!("{:.1}", nz(mw / MW_PER_KW))
-}
-
-/// Two shares side by side, to two places when they differ by under 0.1 kW
-/// (a rental's slice: `1.5 → 1.54 kW`).
+/// Two shares side by side on ONE unit, written once on the right
+/// (a rental's slice: `1.5 → 1.54KW`).
 pub fn kw_pair(before: f64, after: f64) -> (String, String) {
-    if (after - before).abs() < 0.1 * MW_PER_KW && (after - before).abs() > 0.0 {
-        let t = |v: f64| {
-            let s = format!("{:.2}", v / MW_PER_KW);
-            s.trim_end_matches('0').trim_end_matches('.').to_string()
-        };
-        (t(before), format!("{} kW", t(after)))
-    } else {
-        (kw_plain(before), kw(after))
-    }
+    crate::mcp::tools::format::power_pair(before, after)
 }
 
-/// `8 kW`, `90.6 kW`: a whole kW drops its `.0` (the Feed's words).
-pub fn kw_trim(mw: f64) -> String {
-    let s = format!("{:.1}", nz(mw / MW_PER_KW));
-    format!("{} kW", s.strip_suffix(".0").unwrap_or(&s))
-}
-
-fn nz(v: f64) -> f64 {
-    if v == 0.0 || v.abs() < 0.05 && v < 0.0 { 0.0 } else { v }
+/// `before → after` power on one shared unit: `16.33 → 40.77MW`.
+fn kw_arrow(before: f64, after: f64) -> String {
+    let (b, a) = kw_pair(before, after);
+    format!("{b} → {a}")
 }
 
 /// Thousands separators: `14644` → `14,644`.
@@ -89,16 +73,16 @@ pub fn group(n: u64) -> String {
     crate::mcp::ticket::fmt_block(n)
 }
 
-/// ualpha → `4,778.5 α` (whole α when whole, else up to two places).
+/// ualpha → `4.78Kα`: Alpha on the game's ladder (μα/mα/α/Kα/Tα). The label
+/// carries the α, so text never appends another.
 pub fn alpha(ualpha: f64) -> String {
-    let a = (ualpha.max(0.0) / UALPHA * 100.0).round() / 100.0;
-    let whole = a.trunc() as u64;
-    let cents = ((a - whole as f64) * 100.0).round() as u64;
-    if cents == 0 {
-        return format!("{} α", group(whole));
-    }
-    let frac = format!("{cents:02}");
-    format!("{}.{} α", group(whole), frac.trim_end_matches('0'))
+    crate::mcp::tools::format::format_alpha(ualpha.max(0.0))
+}
+
+/// `before → after` Alpha on one shared unit: `4.82 → 4.72Kα`.
+fn alpha_arrow(before: f64, after: f64) -> String {
+    let (b, a) = crate::mcp::tools::format::alpha_pair(before.max(0.0), after.max(0.0));
+    format!("{b} → {a}")
 }
 
 pub fn pct(used: f64) -> String {
@@ -1151,7 +1135,7 @@ async fn preview_sell(args: &Value) -> Result<Preview, String> {
     // access on a provider already in place, whose terms a sale never
     // touches (§8d 46) — so the rate matters only when one is made.
     if (a.mw > 0 || facts.provider.is_none()) && a.mw < MW_PER_KW as u64 {
-        pv = pv.refuse("Sell not sent · 1 kW at least".into(), "below_minimum");
+        pv = pv.refuse("Sell not sent · 1KW at least".into(), "below_minimum");
     }
     if a.rate == 0 && facts.provider.is_none() {
         pv = pv.refuse("Sell not sent · the rate is 1 α/kW·block at least".into(), "rate_zero");
@@ -1165,7 +1149,7 @@ async fn preview_sell(args: &Value) -> Result<Preview, String> {
     }
     let after = r.shifted(-(a.mw as f64));
     pv.effect.push(used_row("Your power used", &r, &after));
-    pv.effect.push(eff("Free", format!("{} → {}", kw_plain(r.free()), kw(after.free()))));
+    pv.effect.push(eff("Free", kw_arrow(r.free(), after.free())));
     let blocks_day = 86400.0 / crate::mcp::energy_card::BLOCK_SECS;
     let earns = a.rate as f64 * a.mw as f64 * blocks_day;
     pv.effect.push(eff("Earns", format!("{} a day while rented", alpha(earns))));
@@ -1198,7 +1182,7 @@ async fn preview_withdraw(args: &Value) -> Result<Preview, String> {
             if let Ok(r) = reading(&client, &pid).await {
                 let after = r.shifted(offered);
                 pv.effect.push(used_row("Your power used", &r, &after));
-                pv.effect.push(eff("Free", format!("{} → {}", kw_plain(r.free()), kw(after.free()))));
+                pv.effect.push(eff("Free", kw_arrow(r.free(), after.free())));
             }
         }
         Err(why) => pv = pv.refuse(format!("Withdraw not sent · {why}"), "withdraw_refused"),
@@ -1343,7 +1327,7 @@ async fn preview_rent(args: &Value) -> Result<Preview, String> {
         }
         if t.denom == "ualpha" {
             if let Some(bal) = vault_balance(&client, &pid, "ualpha").await {
-                pv.effect.push(eff("You", format!("{} → {}", alpha(bal), alpha(bal - cost))));
+                pv.effect.push(eff("You", alpha_arrow(bal, bal - cost)));
                 if cost > bal {
                     pv = pv.refuse(format!("Rent not sent · {price} of {} held", alpha(bal)), "balance");
                 }
@@ -1419,7 +1403,7 @@ async fn preview_infuse(args: &Value) -> Result<Preview, String> {
                         let after = r.shifted(g);
                         let mine = owner == primary_id();
                         pv.effect.push(used_row(if mine { "Your power used" } else { "Power used" }, &r, &after));
-                        pv.effect.push(eff("Free", format!("{} → {}", kw_plain(r.free()), kw(after.free()))));
+                        pv.effect.push(eff("Free", kw_arrow(r.free(), after.free())));
                     }
                 }
             }
@@ -1429,7 +1413,7 @@ async fn preview_infuse(args: &Value) -> Result<Preview, String> {
             }
         }
         if ualpha == 0 {
-            pv = pv.refuse("Infuse not sent · 0 α".into(), "zero");
+            pv = pv.refuse("Infuse not sent · 0α".into(), "zero");
         }
         return Ok(pv);
     }
@@ -1445,7 +1429,7 @@ async fn preview_infuse(args: &Value) -> Result<Preview, String> {
     pv.extra.insert("reactor".into(), json!({ "id": reactor, "commission": commission }));
     pv.extra.insert("gain_mw".into(), json!(gain));
     if ualpha == 0 {
-        pv = pv.refuse("Infuse not sent · 0 α".into(), "zero");
+        pv = pv.refuse("Infuse not sent · 0α".into(), "zero");
     }
     if reactor.is_empty() {
         pv = pv.refuse("Infuse not sent · no reactor".into(), "no_reactor");
@@ -1457,10 +1441,10 @@ async fn preview_infuse(args: &Value) -> Result<Preview, String> {
         let after = r.shifted(gain);
         let mine = player == primary_id();
         pv.effect.push(used_row(if mine { "Your power used" } else { "Power used" }, &r, &after));
-        pv.effect.push(eff("Free", format!("{} → {}", kw_plain(r.free()), kw(after.free()))));
+        pv.effect.push(eff("Free", kw_arrow(r.free(), after.free())));
     }
     if let Some(bal) = vault_balance(&client, &player, "ualpha").await {
-        pv.effect.push(eff(if player == primary_id() { "You" } else { "Balance" }, format!("{} → {}", alpha(bal), alpha(bal - ualpha as f64))));
+        pv.effect.push(eff(if player == primary_id() { "You" } else { "Balance" }, alpha_arrow(bal, bal - ualpha as f64)));
         if ualpha as f64 > bal {
             pv = pv.refuse(format!("Infuse not sent · {} of {} held", alpha(ualpha as f64), alpha(bal)), "balance");
         }
@@ -1608,9 +1592,8 @@ async fn preview_feed(args: &Value) -> Result<Preview, String> {
     let share_after = sub.share_with(add_in, 0.0, 0);
     let capped = sub.cap > 0.0 && share_after >= sub.cap - 1.0;
     let row = format!(
-        "share {} → {}{} · room {}",
-        kw_plain(sub.share()),
-        kw(share_after),
+        "share {}{} · room {}",
+        kw_arrow(sub.share(), share_after),
         if capped { " (cap)" } else { "" },
         room_after(&sub, add_in, min_share()).max(0)
     );
@@ -1629,7 +1612,7 @@ async fn preview_feed(args: &Value) -> Result<Preview, String> {
     for s in sources.iter().filter(|s| s.kind == SourceKind::Substation) {
         if let Some(f) = sub_names.get(&s.from) {
             let after = f.share_with(0.0, s.mw as f64, 0);
-            let mut v = eff(&f.label(), format!("share {} → {}", kw_plain(f.share()), kw(after)));
+            let mut v = eff(&f.label(), format!("share {}", kw_arrow(f.share(), after)));
             if f.needs.iter().any(|(_, n)| *n <= f.share() && *n > after) {
                 v["warn"] = json!(true);
             }
@@ -1657,7 +1640,7 @@ async fn preview_feed(args: &Value) -> Result<Preview, String> {
     }
     if let Some(b) = births.as_ref().filter(|b| b.player == me) {
         if let Some(bal) = vault_balance(&client, &me, "ualpha").await {
-            pv.effect.push(eff("You", format!("{} → {}", alpha(bal), alpha(bal - b.ualpha as f64))));
+            pv.effect.push(eff("You", alpha_arrow(bal, bal - b.ualpha as f64)));
             if b.ualpha as f64 > bal {
                 pv = pv.refuse(format!("Feed {} not sent · {} of {} held", sub.short(), alpha(b.ualpha as f64), alpha(bal)), "balance");
             }
@@ -1722,15 +1705,15 @@ pub fn feed_words(short: &str, label: &str, total_mw: f64, payers: &[(f64, Strin
         result.push(format!("from {}", payers[0].1));
     } else {
         for (mw, who, _) in payers {
-            plan.push(format!("{} {who}", kw_trim(*mw)));
-            result.push(format!("{} from {who}", kw_trim(*mw)));
+            plan.push(format!("{} {who}", kw(*mw)));
+            result.push(format!("{} from {who}", kw(*mw)));
         }
         if let Some((ualpha, who)) = &births {
             plan.push(format!("{} from {who}", alpha(*ualpha)));
             result.push(format!("infused {} from {who}", alpha(*ualpha)));
         }
     }
-    let head = |name: &str| if plan.is_empty() { format!("{name} +{}", kw_trim(total_mw)) } else { format!("{name} +{} · ", kw_trim(total_mw)) };
+    let head = |name: &str| if plan.is_empty() { format!("{name} +{}", kw(total_mw)) } else { format!("{name} +{} · ", kw(total_mw)) };
     (format!("Feed {}{}", head(short), plan.join(" · ")), format!("{}{}", head(label), result.join(" · ")))
 }
 
@@ -1752,7 +1735,7 @@ async fn from_options(client: &CosmosClient, target: &SubFacts, mw: f64, commiss
             "from": f.id, "label": f.label(), "kw": mw / MW_PER_KW,
             "share_mw": f.share(), "share_after_mw": after,
             "carries": after >= own_need && after > 0.0,
-            "words": format!("{} · share {} → {}", f.label(), kw_plain(f.share()), kw(after)),
+            "words": format!("{} · share {}", f.label(), kw_arrow(f.share(), after)),
         });
         mark_signer(client, &mut o, "allocate", &f.id).await;
         out.push(o);
@@ -1827,7 +1810,7 @@ async fn preview_approve(args: &Value) -> Result<Preview, String> {
     let n_members = pv.steps.iter().filter(|s| matches!(s.op, Op::Approve { .. })).count();
     if let Some(f) = &sub {
         let n = n_members as u64;
-        pv.effect.push(eff(&f.label(), format!("{} → {} connections · share {} → {}", f.connections, f.connections + n, kw_plain(f.share()), kw(f.share_with(0.0, 0.0, n)))));
+        pv.effect.push(eff(&f.label(), format!("{} → {} connections · share {}", f.connections, f.connections + n, kw_arrow(f.share(), f.share_with(0.0, 0.0, n)))));
     }
     pv.effect.push(eff("Members", format!("+{n_members}")));
     if let Some(r) = rank {
@@ -1996,9 +1979,17 @@ pub struct BankFacts {
     pub supply: Option<f64>,
 }
 
-/// `40` from 40 α in base units (whole when whole, else up to two places).
+/// `40` from 40 whole tokens in base units (10⁶ per token; whole when whole,
+/// else up to two places). A count of tokens, not a ladder.
 fn amount_num(base: f64) -> String {
-    alpha(base).trim_end_matches(" α").to_string()
+    let a = (base.max(0.0) / UALPHA * 100.0).round() / 100.0;
+    let whole = a.trunc() as u64;
+    let cents = ((a - whole as f64) * 100.0).round() as u64;
+    if cents == 0 {
+        return group(whole);
+    }
+    let frac = format!("{cents:02}");
+    format!("{}.{}", group(whole), frac.trim_end_matches('0'))
 }
 
 /// `{guild, alpha | ualpha | amount_alpha, tokens | amount_token}` →
@@ -2028,7 +2019,7 @@ pub fn mint_preview(guild: &str, b: &BankFacts, ualpha: u64, tokens: u64) -> Pre
         ..Default::default()
     };
     let a = match b.vault_ualpha {
-        Some(v) => format!("{} → {}", amount_num(v), alpha(v - u)),
+        Some(v) => alpha_arrow(v, v - u),
         None => format!("−{}", alpha(u)),
     };
     let k = match b.vault_tokens {
@@ -2037,16 +2028,21 @@ pub fn mint_preview(guild: &str, b: &BankFacts, ualpha: u64, tokens: u64) -> Pre
     };
     pv.effect.push(eff(&format!("{name} treasury"), format!("{a} · {k}")));
     if let Some(c) = b.collateral {
-        pv.effect.push(eff("Collateral", format!("{} → {}", amount_num(c), alpha(c + u))));
+        pv.effect.push(eff("Collateral", alpha_arrow(c, c + u)));
     }
     if let Some(sup) = b.supply {
         pv.effect.push(eff("Supply", format!("{} → {}", amount_num(sup), amount_num(sup + t))));
     }
     if let (Some(c), Some(sup)) = (b.collateral, b.supply) {
-        let r = |c: f64, s: f64| if s > 0.0 { format!("{:.2}", c / s) } else { "none".into() };
-        let (was, now) = (r(c, sup), r(c + u, sup + t));
+        // µα per base unit = α per whole token, on the Alpha ladder.
+        let per = |c: f64, s: f64| (s > 0.0).then(|| c / s * UALPHA);
+        let words = match (per(c, sup), per(c + u, sup + t)) {
+            (Some(w), Some(n)) => alpha_arrow(w, n),
+            (w, n) => format!("{} → {}", w.map(alpha).unwrap_or_else(|| "none".into()), n.map(alpha).unwrap_or_else(|| "none".into())),
+        };
+        let (was, now) = (per(c, sup).map(alpha), per(c + u, sup + t).map(alpha));
         // The label is never `α …`: a dt is set in caps, and an uppercased α reads as A.
-        let mut row = eff("Price", format!("{was} → {now} α per token"));
+        let mut row = eff("Price", format!("{words} per token"));
         if was != now && sup > 0.0 {
             row["warn"] = json!(true);
         }
@@ -2212,13 +2208,13 @@ pub fn fund_preview(a: &FundArgs, target_name: &str, target_balance: Option<f64>
     pv.effect.push(eff(
         &format!("{target} treasury"),
         match target_balance {
-            Some(v) => format!("{} → {}", amount_num(v), alpha(v + u)),
+            Some(v) => alpha_arrow(v, v + u),
             None => format!("+{}", alpha(u)),
         },
     ));
     let label = if from.id == me { "You".to_string() } else if from.is_treasury() { format!("{} treasury", from.name) } else { from.name.clone() };
     if let Some(b) = from.balance {
-        pv.effect.push(eff(&label, format!("{} → {}", amount_num(b), alpha(b - u))));
+        pv.effect.push(eff(&label, alpha_arrow(b, b - u)));
     }
     if from.foreign() {
         let owner = from.owner_name.clone().unwrap_or_else(|| "its owner".into());
@@ -2230,7 +2226,7 @@ pub fn fund_preview(a: &FundArgs, target_name: &str, target_balance: Option<f64>
         pv.effect.push(eff("Stake", format!("{} of the {target} treasury", alpha(st as f64))));
     }
     if a.ualpha == 0 {
-        return pv.refuse(format!("Fund {target} not sent · 0 α"), "zero");
+        return pv.refuse(format!("Fund {target} not sent · 0α"), "zero");
     }
     if a.from == a.guild {
         return pv.refuse(format!("Fund {target} not sent · a treasury never funds itself"), "same");
@@ -2908,7 +2904,7 @@ async fn rebuild_steps(pv: &Value, act: &str, args: &Value) -> Result<Vec<Step>,
     })
 }
 
-/// The result's words (`Offering 1.0 kW · open market · 1 α/kW·block`) and
+/// The result's words (`Offering 1KW · open market · 1 α/kW·block`) and
 /// its feed line (the same words, lower-cased verb, after the actor).
 fn result_line(act: &str, args: &Value, pv: &Value, ctx: &Ctx, block: u64) -> (String, FeedLine) {
     let me = ctx.me.clone();
@@ -3188,14 +3184,17 @@ mod tests {
     fn feed_plan_and_result_read_as_the_tickets_draw_them() {
         let dark = vec![(8e6, "Dockside".to_string(), false)];
         let (plan, result) = feed_words("North Ring", "North Ring · 4-7", 8e6, &dark, None);
-        assert_eq!(plan, "Feed North Ring +8 kW · from Dockside");
-        assert_eq!(result, "North Ring · 4-7 +8 kW · from Dockside");
+        assert_eq!(plan, "Feed North Ring +8KW · from Dockside");
+        assert_eq!(result, "North Ring · 4-7 +8KW · from Dockside");
         let (plan, result) = feed_words("North Ring", "North Ring · 4-7", 90.56e6, &dark, Some((86e6, "you".into())));
-        assert_eq!(plan, "Feed North Ring +90.6 kW · 8 kW Dockside · 86 α from you");
-        assert_eq!(result, "North Ring · 4-7 +90.6 kW · 8 kW from Dockside · infused 86 α from you");
-        // A rental's slice reads to two places (§8c Rent branch).
-        assert_eq!(kw_pair(1.5e6, 1.5e6 + 0.9e6 / 24.0), ("1.5".to_string(), "1.54 kW".to_string()));
-        assert_eq!(kw_pair(1.5e6, 1.8e6), ("1.5".to_string(), "1.8 kW".to_string()));
+        assert_eq!(plan, "Feed North Ring +90.56KW · 8KW Dockside · 86α from you");
+        assert_eq!(result, "North Ring · 4-7 +90.56KW · 8KW from Dockside · infused 86α from you");
+        // A rental's slice reads to two places (§8c Rent branch), one unit
+        // for the pair, written once.
+        assert_eq!(kw_pair(1.5e6, 1.5e6 + 0.9e6 / 24.0), ("1.5".to_string(), "1.54KW".to_string()));
+        assert_eq!(kw_pair(1.5e6, 1.8e6), ("1.5".to_string(), "1.8KW".to_string()));
+        // The live Feed ticket: a 16.33MW share rising to 40.77MW.
+        assert_eq!(kw_arrow(16_330_800_000.0, 40_767_000_000.0), "16.33 → 40.77MW");
     }
 
     #[test]
@@ -3225,9 +3224,9 @@ mod tests {
     #[test]
     fn a_rent_result_says_when_it_ends() {
         // Follow-up: the UI no longer computes `to 08:13`.
-        assert_eq!(rent_until("1.0 kW · Ridgeline · 10-4 · 600 blocks · 600 α", 600, "08:13"), "1.0 kW · Ridgeline · 10-4 · 600 blocks to 08:13 · 600 α");
-        assert_eq!(rent_until("1.0 kW · 1,200 blocks · 1,200 α", 1200, "09:00"), "1.0 kW · 1,200 blocks to 09:00 · 1,200 α");
-        assert_eq!(rent_until("1.0 kW · 600 blocks", 600, ""), "1.0 kW · 600 blocks");
+        assert_eq!(rent_until("1KW · Ridgeline · 10-4 · 600 blocks · 600α", 600, "08:13"), "1KW · Ridgeline · 10-4 · 600 blocks to 08:13 · 600α");
+        assert_eq!(rent_until("1KW · 1,200 blocks · 1.2Kα", 1200, "09:00"), "1KW · 1,200 blocks to 09:00 · 1.2Kα");
+        assert_eq!(rent_until("1KW · 600 blocks", 600, ""), "1KW · 600 blocks");
     }
 
     fn founder_res() -> Resolution {
@@ -3441,10 +3440,10 @@ mod tests {
     #[test]
     fn rent_prices_whole_alpha_per_kw_block() {
         assert_eq!(rent_cost(1_000_000, 600, 1), 600_000_000.0);
-        assert_eq!(alpha(rent_cost(1_000_000, 600, 1)), "600 α");
+        assert_eq!(alpha(rent_cost(1_000_000, 600, 1)), "600α");
         let t = ProviderTerms { owner: "1-1".into(), substation: "4-1".into(), denom: "ualpha".into(), rate: 1, access: Some(Access::Open), cap_min: 1_000_000, cap_max: 5_000_000, dur_min: 100, dur_max: 50_000 };
         assert!(rent_refusal(&t, 1_000_000, 600).is_none());
-        assert_eq!(rent_refusal(&t, 500_000, 600).unwrap(), "1.0 kW at least");
+        assert_eq!(rent_refusal(&t, 500_000, 600).unwrap(), "1KW at least");
         assert_eq!(rent_refusal(&t, 1_000_000, 50).unwrap(), "100 blocks at least");
         let st = vec![todo(Op::Rent { provider: "10-4".into(), mw: 1_000_000, blocks: 600 }), todo(Op::RentConnect)];
         assert_eq!(signs_words(&st), "rent 1 · connect 1 · 2 signatures");
@@ -3452,20 +3451,22 @@ mod tests {
 
     #[test]
     fn words_follow_the_fixtures() {
-        assert_eq!(alpha(4_778_500_000.0), "4,778.5 α");
-        assert_eq!(alpha(86_000_000.0), "86 α");
-        assert_eq!(alpha(1_500_000.0), "1.5 α");
-        assert_eq!(alpha(14_644_000_000.0), "14,644 α");
-        assert_eq!(kw(1_440_000.0), "1.4 kW");
-        assert_eq!(kw(0.0), "0.0 kW");
-        // Infuse 1.5 α at 4% → +1.4 kW; 92% → 85% on the fixture.
+        assert_eq!(alpha(4_778_500_000.0), "4.78Kα");
+        assert_eq!(alpha(86_000_000.0), "86α");
+        assert_eq!(alpha(1_500_000.0), "1.5α");
+        assert_eq!(alpha(14_644_000_000.0), "14.64Kα");
+        assert_eq!(alpha(17_012_000_000.0), "17.01Kα");
+        assert_eq!(kw(1_440_000.0), "1.44KW");
+        assert_eq!(kw(14_697_700_000.0), "14.7MW");
+        assert_eq!(kw(0.0), "0W");
+        // Infuse 1.5α at 4% → +1.44KW; 92% → 85% on the fixture.
         let gain = crate::mcp::tools::infusions::capacity_gain_mw(1_500_000.0, 0.04);
-        assert_eq!(kw(gain), "1.4 kW");
+        assert_eq!(kw(gain), "1.44KW");
         let r = Reading { capacity: 16.9e6, load: 0.0, structs_load: 16.9e6, share: 1.5e6, ..Default::default() };
         assert_eq!(pct(r.used()), "92%");
         let after = r.shifted(1.4e6);
         assert_eq!(pct(after.used()), "85%");
-        // Sell 1.0 kW after the Infuse: 85% → 90%, amber.
+        // Sell 1KW after the Infuse: 85% → 90%, amber.
         let row = used_row("Your power used", &after, &after.shifted(-1e6));
         assert_eq!(row["value"], "85% → 90%");
         assert_eq!(row["warn"], true);
@@ -3552,11 +3553,11 @@ mod tests {
         assert_eq!(key, "mint@0-18", "Mint signs on the guild named, never the primary's");
         pv.signers = vec![Some((key, founder("1-5124", "Ashfall Ops", 3015, "0-18", "mint")))];
         let j = pv.to_json("mint", 2_591_340);
-        assert_eq!(j["plan"]["label"], "Mint 20 Ashfall tokens · 20 α from the treasury");
+        assert_eq!(j["plan"]["label"], "Mint 20 Ashfall tokens · 20α from the treasury");
         assert_eq!(j["plan"]["key"], "cmd-enter", "no Undo returns a mint");
         assert_eq!(
             effect_words(&j),
-            vec!["Ashfall treasury: 40 → 20 α · 60 → 80 tokens", "Collateral: 60 → 80 α", "Supply: 60 → 80", "Price: 1.00 → 1.00 α per token"]
+            vec!["Ashfall treasury: 40 → 20α · 60 → 80 tokens", "Collateral: 60 → 80α", "Supply: 60 → 80", "Price: 1 → 1α per token"]
         );
         assert!(j["effect"].as_array().unwrap().iter().all(|e| e.get("warn").is_none()), "the price holds: nothing amber");
         assert_eq!(j["signs_words"], "mint 1 · 1 signature");
@@ -3574,16 +3575,16 @@ mod tests {
     fn a_mint_that_moves_the_price_or_overspends_says_so() {
         let j = mint_preview("0-18", &ashfall_bank(), 20_000_000, 40_000_000).to_json("mint", 1);
         let per = j["effect"].as_array().unwrap().iter().find(|e| e["label"] == "Price").unwrap().clone();
-        assert_eq!(per["value"], "1.00 → 0.80 α per token");
+        assert_eq!(per["value"], "1 → 0.8α per token");
         assert_eq!(per["warn"], true, "a moved price is amber, so the plan draws plain");
         let j = mint_preview("0-18", &ashfall_bank(), 50_000_000, 50_000_000).to_json("mint", 1);
-        assert_eq!(j["refusal"]["words"], "Mint not sent · 50 α of 40 α in the treasury");
+        assert_eq!(j["refusal"]["words"], "Mint not sent · 50α of 40α in the treasury");
         let j = mint_preview("0-18", &ashfall_bank(), 0, 10_000_000).to_json("mint", 1);
         assert_eq!(j["refusal"]["code"], "zero");
         // A bank nobody read draws no invented collateral, supply or price.
         let bare = BankFacts { name: "Ashfall".into(), ..Default::default() };
         let j = mint_preview("0-18", &bare, 20_000_000, 20_000_000).to_json("mint", 1);
-        assert_eq!(effect_words(&j), vec!["Ashfall treasury: −20 α · +20 tokens"]);
+        assert_eq!(effect_words(&j), vec!["Ashfall treasury: −20α · +20 tokens"]);
     }
 
     fn g1_purses() -> Vec<Purse> {
@@ -3623,8 +3624,8 @@ mod tests {
         assert_eq!(key, "send@1-195");
         pv.signers = vec![Some((key, mine.res.clone().unwrap()))];
         let j = pv.to_json("fund", 2_591_340);
-        assert_eq!(j["plan"]["label"], "Fund Tidewright 100 α · from your vault");
-        assert_eq!(effect_words(&j), vec!["Tidewright treasury: 0 → 100 α", "You: 4,820 → 4,720 α"]);
+        assert_eq!(j["plan"]["label"], "Fund Tidewright 100α · from your vault");
+        assert_eq!(effect_words(&j), vec!["Tidewright treasury: 0 → 100α", "You: 4.82 → 4.72Kα"]);
         assert_eq!(j["signs_words"], "send 1 · 1 signature");
         assert_eq!(j["signs_as"]["words"], "Vesk · 1-195 · your vault");
         // The message is the vault send from the purse that pays.
@@ -3641,8 +3642,8 @@ mod tests {
         let key = pv.steps[0].op.signs_for("1-195", "0-1").map(|(v, o)| signer_key(v, &o)).unwrap();
         assert_eq!(key, "guild_send@0-17", "a treasury signs by its Treasury right, as the guild-vault send");
         let j = pv.to_json("fund", 1);
-        assert_eq!(j["plan"]["label"], "Fund Tidewright 100 α · from Lantern treasury");
-        assert_eq!(effect_words(&j), vec!["Tidewright treasury: 0 → 100 α", "Lantern treasury: 250 → 150 α"]);
+        assert_eq!(j["plan"]["label"], "Fund Tidewright 100α · from Lantern treasury");
+        assert_eq!(effect_words(&j), vec!["Tidewright treasury: 0 → 100α", "Lantern treasury: 250 → 150α"]);
         // Corvane's guild's money to a guild you own: the amber row.
         let a = fund_args(&json!({ "guild": "0-16", "alpha": 100, "from": "0-1" }), "1-195").unwrap();
         let oh = purses.iter().find(|p| p.id == "0-1").unwrap();
@@ -3654,7 +3655,7 @@ mod tests {
         let a = fund_args(&json!({ "guild": "0-16", "alpha": 100, "from": "0-18" }), "1-195").unwrap();
         let ash = purses.iter().find(|p| p.id == "0-18").unwrap();
         let j = fund_preview(&a, "Tidewright", Some(0.0), ash, "1-195").to_json("fund", 1);
-        assert_eq!(j["refusal"]["words"], "Fund Tidewright 100 α not sent · 40 α in Ashfall treasury");
+        assert_eq!(j["refusal"]["words"], "Fund Tidewright 100α not sent · 40α in Ashfall treasury");
     }
 
     #[test]

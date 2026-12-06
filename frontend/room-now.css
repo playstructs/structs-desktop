@@ -17,3 +17,48 @@
 /* a guild's collapsed day (N1:4): its readouts in a row, each a value over its words */
 .now-rds{align-items:flex-start}
 .now-rd{display:flex;flex-direction:column;gap:0}
+
+/* r25 A, "Alerts at the edge" (canvas N2): a calm page on the left (the one sentence,
+ * the window's three numbers, your machines) and what needs you stacked at the right
+ * edge. Three sizes only: the kit's .big (28) for the answer and the big numbers, 16 for
+ * sentences, the kit's .lbl-s (12) for labels. */
+.now-a{display:flex;flex-direction:column;gap:24px;text-align:left}
+.now-head{display:flex;flex-direction:column;gap:8px}
+.now-t1{margin:0;color:var(--text-hi);text-transform:none;letter-spacing:0}
+.now-sub,.now-t2{margin:0;font:500 16px/24px 'DirectiveZero',monospace;color:var(--hint)}
+.now-t2{color:var(--text)}
+.now-t2.hi{color:var(--text-hi)}
+.now-t2.hint{color:var(--hint)}
+.now-lbl{margin:0}
+.now-cols{display:flex;align-items:flex-start;gap:24px}
+.now-main{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:24px}
+.now-sec{display:flex;flex-direction:column;gap:12px}
+.now-tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.now-tile{background:var(--surf);border:2px solid var(--line2);padding:12px 16px;display:flex;flex-direction:column;gap:4px;min-width:0}
+.now-big{color:var(--text-hi)}
+.now-mach{display:grid;grid-template-columns:max-content max-content minmax(0,1fr);gap:4px 12px;align-items:baseline}
+.now-m{display:contents}
+.now-m a.now-t2{text-decoration:none}
+.now-m a.now-t2:hover,.now-m a.now-t2:focus-visible{text-decoration:underline}
+.now-dot{width:8px;height:8px;display:inline-block;align-self:center}
+.now-dot.ok{background:var(--you)}
+.now-dot.wait,.now-dot.warn{background:var(--warn)}
+.now-dot.off{background:var(--line2);box-shadow:inset 0 0 0 1px var(--line)}
+.now-m[data-tone="warn"] .now-t2:last-child{color:var(--warn)}
+
+/* The alerts: Needs you and Since you left, frameless; each waiting act is its own box. */
+.now-alerts{flex:0 0 380px;width:380px;min-width:0;display:flex;flex-direction:column;gap:24px}
+.now-alerts > .pnl{background:transparent;border:0}
+.now-alerts > .pnl > .pnl-h{background:transparent;border:0;padding:0 0 8px}
+.now-alerts > .pnl > .pnl-b{padding:0}
+.now-alerts .sitrep-list > .row,.now-alerts .sitrep-status{background:var(--surf);border:2px solid var(--line2);padding:8px 12px;margin-bottom:8px}
+.now-alerts .sitrep-list > .row.sel{border-color:var(--you-line)}
+.now-alerts .sitrep-list > .row > .pg{flex:1 1 100%;justify-content:flex-end}
+.now-alerts .sitrep-status{border-color:var(--warn)}
+.now-alerts .sitrep-list > .row .t{font:500 16px/24px 'DirectiveZero',monospace;color:var(--text-hi)}
+
+/* A narrow window stacks the alerts over the page: they still come first to the eye. */
+@media (max-width:1100px){
+  .now-cols{flex-direction:column-reverse;align-items:stretch}
+  .now-alerts{flex:0 0 auto;width:auto}
+}

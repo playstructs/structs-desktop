@@ -308,20 +308,21 @@ pub async fn execute(
                         else if ours.contains(owner) { " (your vplayer)" }
                         else { " (external)" }
                     };
+                    use crate::mcp::tools::format::{format_alpha, format_power};
                     let mut out = format!(
                         "Guild power — guild {} · substation {} (owner {}{}) · reactor {} (owner {}{})\n\
-                         Substation: capacity {:.1} kW · {} connections · {:.2} kW per connection · load {:.2} kW\n\
-                         Reactor: fuel {:.1} kW · capacity {:.1} kW · {}% commission\n\
-                         One more connection → {:.2} kW each.\n\
-                         Headroom at ~{:.1} kW/player: ~{} more players (guild-wide).\n\
+                         Substation: capacity {} · {} connections · {} per connection · load {}\n\
+                         Reactor: fuel {} · capacity {} · {}% commission\n\
+                         One more connection → {} each.\n\
+                         Headroom at ~{}/player: ~{} more players (guild-wide).\n\
                          Local virtual players: {} (hard cap: {}).\n",
                         gp.guild_id,
                         gp.substation_id, if gp.substation_owner.is_empty() { "?" } else { &gp.substation_owner }, mine(&gp.substation_owner),
                         gp.reactor_id, if gp.reactor_owner.is_empty() { "?" } else { &gp.reactor_owner }, mine(&gp.reactor_owner),
-                        gp.sub_capacity / 1e6, gp.sub_connection_count, gp.sub_connection_capacity / 1e6, gp.sub_load / 1e6,
-                        gp.reactor_fuel / 1e6, gp.reactor_capacity / 1e6, (gp.reactor_commission * 100.0) as i64,
-                        gp.share_if_one_more / 1e6,
-                        crate::mcp::guild_power::MIN_PLAYER_DRAW_MW / 1e6, gp.supportable_more,
+                        format_power(gp.sub_capacity), gp.sub_connection_count, format_power(gp.sub_connection_capacity), format_power(gp.sub_load),
+                        format_power(gp.reactor_fuel), format_power(gp.reactor_capacity), (gp.reactor_commission * 100.0) as i64,
+                        format_power(gp.share_if_one_more),
+                        format_power(crate::mcp::guild_power::MIN_PLAYER_DRAW_MW), gp.supportable_more,
                         nvp,
                         if MAX_VIRTUAL_PLAYERS == 0 { "unlimited".to_string() } else { MAX_VIRTUAL_PLAYERS.to_string() },
                     );
@@ -344,15 +345,15 @@ pub async fn execute(
                     let breakeven = free * conns / (1.0 - gp.reactor_commission);
                     out.push_str(&format!(
                         "\nSelf-host break-even (build your own substation for the {} vplayers):\n\
-                         Your infusable alpha: {:.0} ualpha → ~{:.2} kW personal capacity.\n\
-                         Split across {} vplayers = {:.2} kW each vs {:.2} kW FREE from the guild → self-host {}.\n\
-                         To MATCH the free power you'd need ~{:.0} ualpha (you have {:.0}).\n\
+                         Your infusable alpha: {} → ~{} personal capacity.\n\
+                         Split across {} vplayers = {} each vs {} FREE from the guild → self-host {}.\n\
+                         To MATCH the free power you'd need ~{} (you have {}).\n\
                          {}",
                         nvp,
-                        my_ualpha, infusable_w / 1e6,
-                        nvp, self_each / 1e6, free / 1e6,
+                        format_alpha(my_ualpha), format_power(infusable_w),
+                        nvp, format_power(self_each), format_power(free),
                         if self_each >= free { "WINS" } else { "LOSES (guild free power is better)" },
-                        breakeven, my_ualpha,
+                        format_alpha(breakeven), format_alpha(my_ualpha),
                         if self_each >= free {
                             "→ Worth considering for independence/scale; sequence: infuse → MsgAllocationCreate(source=you) → MsgSubstationCreate → MsgSubstationPlayerMigrate the vplayers.\n"
                         } else {
@@ -475,8 +476,8 @@ pub async fn execute(
                 };
                 let step = if alpha_raw >= MIN_SEND_UALPHA && !primary_pid.is_empty() {
                     format!(
-                        "send {:.0} ualpha → primary: structs_players act {{player:{}, action:\"player_send\", args:{{to:\"{}\", amount:\"{:.0}\"}}}}",
-                        alpha_raw, index, primary_pid, alpha_raw
+                        "send {} → primary: structs_players act {{player:{}, action:\"player_send\", args:{{to:\"{}\", amount:\"{:.0}\"}}}}",
+                        crate::mcp::tools::format::format_alpha(alpha_raw), index, primary_pid, alpha_raw
                     )
                 } else if ore > 0.0 {
                     format!(
@@ -490,8 +491,8 @@ pub async fn execute(
                     )
                 };
                 out.push_str(&format!(
-                    "  [idx {}] {} {} — ore {:.0} · alpha {:.0} ualpha → {}\n",
-                    index, pid, name, ore, alpha_raw, step
+                    "  [idx {}] {} {} — ore {:.0} · alpha {} → {}\n",
+                    index, pid, name, ore, crate::mcp::tools::format::format_alpha(alpha_raw), step
                 ));
             }
             // Ownership-aware infuse guidance. Infusing a reactor grows the
@@ -506,9 +507,9 @@ pub async fn execute(
             };
             const PRIMARY_INFUSE_MIN_UALPHA: f64 = 10_000_000.0;
             let infuse_lead = if primary_alpha >= PRIMARY_INFUSE_MIN_UALPHA {
-                format!("\nPrimary alpha {:.0} → ready to infuse the guild reactor", primary_alpha)
+                format!("\nPrimary alpha {} → ready to infuse the guild reactor", crate::mcp::tools::format::format_alpha(primary_alpha))
             } else {
-                format!("\nPrimary alpha {:.0} ualpha (infuse the reactor once it builds up)", primary_alpha)
+                format!("\nPrimary alpha {} (infuse the reactor once it builds up)", crate::mcp::tools::format::format_alpha(primary_alpha))
             };
             out.push_str(&infuse_lead);
             match &gp {
@@ -529,8 +530,8 @@ pub async fn execute(
                     ));
                     if we_own_sub {
                         out.push_str(&format!(
-                            "✓ You own substation {} — to close the loop, after infusing, connect/grow an Allocation INTO it (MsgSubstationAllocationConnect / MsgAllocationUpdate). That raises connectionCapacity ({:.2} kW now) for ALL {} connected players.\n",
-                            gp.substation_id, gp.sub_connection_capacity / 1e6, gp.sub_connection_count
+                            "✓ You own substation {} — to close the loop, after infusing, connect/grow an Allocation INTO it (MsgSubstationAllocationConnect / MsgAllocationUpdate). That raises connectionCapacity ({} now) for ALL {} connected players.\n",
+                            gp.substation_id, crate::mcp::tools::format::format_power(gp.sub_connection_capacity), gp.sub_connection_count
                         ));
                     } else {
                         out.push_str(
@@ -623,7 +624,7 @@ pub async fn execute(
             );
 
             let is_vplayer_host = host.is_some();
-            let m = |w: f64| format!("{:.2} kW", w / 1e6);
+            let m = |w: f64| crate::mcp::tools::format::format_power(w);
             // v0.22: the diversity bonus moves with every infuse — sometimes
             // against it. Say so, and name a better reactor when it does.
             let bonus_line = match crate::mcp::tools::infusions::infuse_effect(client, &host_pid, &gp.reactor_id, plan.infuse_ualpha, gp.reactor_commission).await {
@@ -645,14 +646,14 @@ pub async fn execute(
             let mut out = String::new();
             out.push_str(&format!(
                 "⚙ INFRASTRUCTURE PLAN ({} mode) — host {}\n\
-                 Host alpha {:.0} ualpha · struct draw {} · guild sub {} ({} conns, {} free/conn) · reactor {} (validator {}, {}% commission)\n\n\
-                 Amounts: infuse {:.0} ualpha → +{} personal capacity ({} lost to commission).\n\
+                 Host alpha {} · struct draw {} · guild sub {} ({} conns, {} free/conn) · reactor {} (validator {}, {}% commission)\n\n\
+                 Amounts: infuse {} → +{} personal capacity ({} lost to commission).\n\
                  Keep {} for your own expansion · donate {} into the shared pool.\n\
                  ⚠ Dilution: donating into a {}-connection substation returns only {} to YOUR connection (you subsidize the others). Self-expansion comes free from the kept capacity; donating is guild-support/positioning.\n\n",
                 mode, host_label,
-                alpha_ualpha, m(structs_load), gp.substation_id, gp.sub_connection_count, m(gp.sub_connection_capacity),
+                crate::mcp::tools::format::format_alpha(alpha_ualpha), m(structs_load), gp.substation_id, gp.sub_connection_count, m(gp.sub_connection_capacity),
                 gp.reactor_id, if gp.reactor_validator.is_empty() { "?" } else { &gp.reactor_validator }, (gp.reactor_commission * 100.0) as i64,
-                plan.infuse_ualpha, m(plan.gained_capacity_mw), m(plan.commission_mw),
+                crate::mcp::tools::format::format_alpha(plan.infuse_ualpha), m(plan.gained_capacity_mw), m(plan.commission_mw),
                 m(plan.keep_mw), m(plan.donate_mw),
                 gp.sub_connection_count, m(plan.own_share_gain_mw),
             ));
@@ -697,8 +698,8 @@ pub async fn execute(
                     Some((aid, cur_power)) => {
                         let new_power = cur_power.saturating_add(plan.donate_mw as u64);
                         out.push_str(&format!(
-                            "2. GROW your existing allocation {} into the guild pool (single-allocation policy — {:.0} kW → {:.0} kW):\n",
-                            aid, cur_power as f64 / 1e6, new_power as f64 / 1e6,
+                            "2. GROW your existing allocation {} into the guild pool (single-allocation policy — {} → {}):\n",
+                            aid, crate::mcp::tools::format::power_pair(cur_power as f64, new_power as f64).0, crate::mcp::tools::format::power_pair(cur_power as f64, new_power as f64).1,
                         ));
                         out.push_str(&wrap(
                             "/structs.structs.MsgAllocationUpdate",
@@ -1407,9 +1408,9 @@ pub async fn execute(
                 "infuse the rest".to_string()
             };
             let mut out = format!(
-                "Infuse {} — keep {} g in reserve, {} · auto every {}s.{}\n",
+                "Infuse {} — keep {} in reserve, {} · auto every {}s.{}\n",
                 if cfg.enabled { "ON (auto)" } else { "OFF (manual)" },
-                cfg.keep_grams,
+                crate::mcp::tools::format::format_alpha_whole(cfg.keep_grams as f64),
                 rule,
                 cfg.interval_secs,
                 if changed { " (updated)" } else { "" }
@@ -1427,11 +1428,10 @@ pub async fn execute(
             } else if run_now {
                 match crate::mcp::auto_infuse::infuse_primary_excess(app_handle, cfg.keep_grams).await {
                     Ok(r) => out.push_str(&format!(
-                        "Infused {} ualpha (~{:.2} g) into reactor {}, kept {} g. tx {}\nVerify: structs_players capacity (primary capacity should rise; the reactor was chosen because it raises power after the diversity bonus).",
-                        r.infused_ualpha,
-                        r.infused_ualpha as f64 / crate::mcp::auto_infuse::UALPHA_PER_GRAM as f64,
+                        "Infused {} into reactor {}, kept {}. tx {}\nVerify: structs_players capacity (primary capacity should rise; the reactor was chosen because it raises power after the diversity bonus).",
+                        crate::mcp::tools::format::format_alpha(r.infused_ualpha as f64),
                         r.reactor_id,
-                        cfg.keep_grams,
+                        crate::mcp::tools::format::format_alpha_whole(cfg.keep_grams as f64),
                         r.tx
                     )),
                     Err(e) => out.push_str(&format!("Did not infuse: {}", e)),
@@ -1506,13 +1506,13 @@ pub async fn execute(
                 {
                     return vec![Content::text(format!(
                         "BLOCKED: guild substation {} can't power another player. \
-                         capacity {:.1} kW / {} connections → {:.2} kW each if one more joins, \
-                         below the ~{:.1} kW minimum draw. Free capacity or grow the reactor first.",
+                         capacity {} / {} connections → {} each if one more joins, \
+                         below the ~{} minimum draw. Free capacity or grow the reactor first.",
                         gp.substation_id,
-                        gp.sub_capacity / 1e6,
+                        crate::mcp::tools::format::format_power(gp.sub_capacity),
                         gp.sub_connection_count,
-                        gp.share_if_one_more / 1e6,
-                        crate::mcp::guild_power::MIN_PLAYER_DRAW_MW / 1e6,
+                        crate::mcp::tools::format::format_power(gp.share_if_one_more),
+                        crate::mcp::tools::format::format_power(crate::mcp::guild_power::MIN_PLAYER_DRAW_MW),
                     ))];
                 }
             }
@@ -2618,7 +2618,7 @@ mod roster_tests {
         // Snapshot holds the player but no grid row: the cache's lastAction.
         assert_eq!(l.charge, Some(10));
         snap.grid.insert("1-7".into(), {
-            let mut g = [0u64; 15];
+            let mut g = [0u64; crate::mcp::perception::GRID_N];
             g[crate::mcp::perception::GRID_ATTRS.iter().position(|n| *n == "lastAction").unwrap()] = 95;
             g
         });

@@ -412,8 +412,23 @@ pub fn apply_claims(
 ) {
     claims.retain(|c| {
         let key = (c.target.clone(), c.ambit.clone());
-        if now_ms - c.at_ms > CLAIM_TTL_MS || occ.get(&key).is_some_and(|o| o.contains(&c.slot)) {
+        if now_ms - c.at_ms > CLAIM_TTL_MS {
             return false;
+        }
+        if occ.get(&key).is_some_and(|o| o.contains(&c.slot)) {
+            // The snapshot shows the slot taken, but a slot filled from a live
+            // read carries its id, not its type. Until the claim expires its
+            // type stays present: dropping it here made a player whose new
+            // extractor was only an id in slot 0 build a second one in slot 2,
+            // and the chain refused it at the one-per-player cap (2,129 such
+            // refusals on 2026-12-05).
+            return match &c.type_name {
+                Some(t) => {
+                    present.insert(t.clone());
+                    true
+                }
+                None => false,
+            };
         }
         occ.entry(key).or_default().insert(c.slot);
         if let Some(t) = &c.type_name {
@@ -642,6 +657,67 @@ async fn initiate_verified_on_chain(
         return InitiateCheck::SlotTaken;
     }
     InitiateCheck::Verified
+}
+
+/// Every struct id in a planet/fleet row's slot arrays (and a fleet's
+/// Command Ship), in slot order. Pure.
+fn slot_ids(row: &Value) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for amb in ["land", "water", "air", "space"] {
+        for v in row.get(amb).and_then(|a| a.as_array()).into_iter().flatten() {
+            if let Some(id) = v.as_str().filter(|x| !x.is_empty()) {
+                out.push(id.to_string());
+            }
+        }
+    }
+    if let Some(c) = row.get("commandStruct").and_then(|c| c.as_str()).filter(|c| !c.is_empty()) {
+        if !out.iter().any(|x| x == c) {
+            out.push(c.to_string());
+        }
+    }
+    out
+}
+
+/// Before initiating a one-per-player type: does the player already have
+/// one at this location, LIVE? The decision came from the snapshot, and the
+/// snapshot can hold a new struct as a bare id in its slot (filled by a live
+/// slot read) with no row to say what it is. One LCD read of the location,
+/// then a struct read only for ids the snapshot has no type for (usually
+/// none or one). A read that fails answers `Err` (do not sign blind).
+async fn already_has_live(client: &CosmosClient, pid: &crate::mcp::types::PlayerId, target: &str, type_name: &str) -> Result<bool, String> {
+    let kind = crate::mcp::types::LocationKind::parse(target).ok_or_else(|| format!("{target} is not a location"))?;
+    let Some(loc) = crate::mcp::verify::player_location(client, pid, kind).await? else { return Ok(false) };
+    let want = {
+        let gs = crate::game_state::GAME_STATE.read().unwrap();
+        gs.struct_types.values().find(|t| t.name.eq_ignore_ascii_case(type_name)).map(|t| t.id.to_string())
+    };
+    let Some(want) = want else { return Ok(false) };
+    let entity = client.query_entity(kind.as_str(), &loc.to_string()).await?;
+    let row = entity.get(kind.lcd_wrapper()).ok_or_else(|| format!("{loc}: no {}", kind.lcd_wrapper()))?;
+    for sid in slot_ids(row) {
+        let known = crate::mcp::perception::with_snapshot(|sn| sn.struct_row(&sid).map(|r| r.type_id.clone())).flatten();
+        let tid = match known {
+            Some(t) => t,
+            None => match client.query_entity("struct", &sid).await {
+                Ok(e) if crate::mcp::loop_util::standing_of(&e) => e
+                    .get("Struct")
+                    .and_then(|x| x.get("type"))
+                    .map(|t| match t {
+                        Value::Number(n) => n.to_string(),
+                        Value::String(v) => v.clone(),
+                        _ => String::new(),
+                    })
+                    .unwrap_or_default(),
+                Ok(_) => continue,
+                Err(e) if crate::mcp::cosmos_client::is_absent_object(&e) => continue,
+                Err(e) => return Err(e),
+            },
+        };
+        if tid == want {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -1327,6 +1403,25 @@ async fn scan(
                             // The PLAYER cannot initiate this scan — stop, don't re-read per entry.
                             InitiateCheck::NoCharge | InitiateCheck::ReadFailed => break,
                         }
+                        // One per player: a second is refused at the count cap
+                        // (it reads as "cannot handle new load requirements
+                        // (required: 1, available: 1)") after the signature is
+                        // spent. Ask the chain first.
+                        if ONE_PER_PLAYER.contains(&type_name.as_str()) && type_name != "Command Ship" {
+                            match already_has_live(&client, &pid, &target, &type_name).await {
+                                Ok(false) => {}
+                                Ok(true) => {
+                                    crate::mcp::telemetry::tlog(
+                                        "auto_build",
+                                        crate::mcp::telemetry::Sev::Notice,
+                                        format!("perception drift: {pid} already has {type_name} on chain — initiate skipped"),
+                                    );
+                                    TYPE_BACKOFF.fail(&format!("{pid}|{type_name}"));
+                                    continue;
+                                }
+                                Err(_) => break,
+                            }
+                        }
                     }
                     let res = crate::mcp::tx_retry::sign_with_retry(
                         &app,
@@ -1428,6 +1523,31 @@ mod tests {
         assert_eq!(have.get(&("planet".to_string(), "land".to_string(), "Ore Extractor".to_string())), Some(&1));
         assert!(present.contains("Ore Extractor"));
         assert_eq!(claims, vec![c(1, Some("Ore Extractor"), 1_000.0)], "slot 2 is in the snapshot now, slot 3 expired");
+    }
+
+    #[test]
+    fn slot_ids_reads_every_ambit_and_the_command_ship_once() {
+        let row = json!({ "land": ["5-1", "", "5-2", ""], "water": ["", ""], "air": [], "space": ["5-3"], "commandStruct": "5-9" });
+        assert_eq!(slot_ids(&row), vec!["5-1", "5-2", "5-3", "5-9"]);
+        let fleet = json!({ "land": ["5-9"], "commandStruct": "5-9" });
+        assert_eq!(slot_ids(&fleet), vec!["5-9"], "a Command Ship in a slot is not counted twice");
+        assert!(slot_ids(&json!({})).is_empty());
+    }
+
+    #[test]
+    fn a_claimed_type_stays_present_while_the_snapshot_knows_only_its_slot() {
+        let c = |slot, t: Option<&str>, at| Claim { target: "planet".into(), ambit: "land".into(), slot, type_name: t.map(String::from), at_ms: at };
+        // 1-3411, 2026-12-05: the extractor went into slot 0; a live read filled slot 0's id.
+        let mut claims = vec![c(0, Some("Ore Extractor"), 1_000.0)];
+        let mut occ: HashMap<(String, String), HashSet<u64>> = HashMap::new();
+        occ.entry(("planet".into(), "land".into())).or_default().insert(0);
+        let (mut have, mut present) = (HashMap::new(), HashSet::new());
+        apply_claims(&mut claims, 2_000.0, &mut occ, &mut have, &mut present);
+        assert!(present.contains("Ore Extractor"), "the slot's id alone must not make the extractor vanish");
+        assert!(have.is_empty(), "the slot is the snapshot's to count, not the claim's");
+        assert_eq!(claims.len(), 1, "kept until it expires");
+        apply_claims(&mut claims, CLAIM_TTL_MS + 1_001.0, &mut occ, &mut have, &mut HashSet::new());
+        assert!(claims.is_empty());
     }
 
     /// Reach masks for every fleet hull, each confirmed from a live `scout`

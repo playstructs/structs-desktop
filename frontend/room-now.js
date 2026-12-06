@@ -240,6 +240,7 @@
     return h;
   }
   function draw() {
+    paintBrief();
     var host = D.el;
     if (!host || !window.PixelKit) return;
     var focused = doc.activeElement && host.contains(doc.activeElement) ? doc.activeElement.getAttribute('data-mark') : null;
@@ -533,6 +534,197 @@
     body.appendChild(K.legend(doc, { aria: 'Markers', items: [{ mark: sw, word: 'join request' + SEP + (reqs ? reqs.length : 0) }] }));
   }
 
+  // ── The brief (r25 A, "Alerts at the edge"): the headline, the window's three
+  // numbers and your machines. Three sizes only (28 · 16 · 12), one fact per line,
+  // the game's ladders. The alerts beside it are Sitrep's Needs you and Since you left.
+  var WIN_HEAD = { '1h': 'Last hour', '8h': 'Last 8 hours', '24h': 'Last 24 hours', '7d': 'Last 7 days', '30d': 'Last 30 days' };
+  // Each Order in the words a player uses for what it does (System's two are Health's).
+  var VERB = { harvest: 'Mining', build: 'Building', infuse: 'Infusing', sweep: 'Sweeping', replicate: 'Replicating',
+    cluster_work: 'Cluster work', cluster_sign: 'Cluster signing', defend: 'Defending', response: 'Responding',
+    raid: 'Raiding', patrol: 'Patrolling', rebuild_losses: 'Rebuilding' };
+  var NOUN = { signed: 'builds' };
+  var B = { head: null, brief: null, opts: {}, hooked: false, seq: 0 };
+
+  function words(n, one, many) { return n === 1 ? one : grp(n) + ' ' + many; }
+  /* The one sentence the room leads with (pure). m: {needs, onUs, blocked, stuck (the one
+   * blocked machine line), running, replicants}. */
+  function headline(m) {
+    m = m || {};
+    var first = m.onUs > 0 ? (m.onUs === 1 ? 'A raid on you is live.' : grp(m.onUs) + ' raids on you are live.')
+      : m.needs > 0 ? (m.needs === 1 ? 'One thing needs you.' : grp(m.needs) + ' things need you.')
+      : 'Quiet.';
+    var second = m.blocked > 0 ? (m.blocked === 1 && m.stuck ? m.stuck.name + ' is ' + m.stuck.words + '.' : m.blocked === 1 ? 'One machine is stuck.' : grp(m.blocked) + ' machines are stuck.')
+      : m.running > 0 && m.replicants > 0 ? words(m.replicants, 'One replicant', 'replicants') + ' working.'
+      : m.running > 0 ? words(m.running, 'One machine', 'machines') + ' running.'
+      : '';
+    return second ? first + ' ' + second : first;
+  }
+  function awayWords(ms) {
+    var m = Math.round(ms / 60000);
+    if (m < 60) return words(Math.max(1, m), '1 minute', 'minutes');
+    var h = Math.round(m / 60);
+    if (h < 48) return words(h, '1 hour', 'hours');
+    return words(Math.round(h / 24), '1 day', 'days');
+  }
+  /* A signed figure on its ladder: +3.69Kg, −310α (never a bare 0 for unread). */
+  function ladder(v, kind) {
+    var U = window.StructsUnits;
+    if (v == null || !U) return null;
+    var f = kind === 'ore' ? U.fmtOre : kind === 'alpha' ? U.fmtAlpha : U.fmtWatts;
+    return (v < 0 ? '−' : v > 0 ? '+' : '') + f(Math.abs(v));
+  }
+  /* Power used over the scope's own rows: you (the primary) or the armada (every row
+   * with a capacity). A guild's or the galaxy's power is not ours to read here: null. */
+  function powerOf(scope) {
+    var rows = R.roster;
+    if (!rows) return null;
+    var list = scope === 'me' ? [primary()] : scope === 'armada' ? rows : [];
+    var load = 0, cap = 0, seen = false;
+    list.forEach(function (r) {
+      var c = r && num(r.capacity), l = r && num(r.load);
+      if (c == null || l == null) return;
+      cap += c; load += l; seen = true;
+    });
+    if (!seen || !(cap > 0)) return null;
+    return { pct: Math.round(100 * load / cap), free: Math.max(0, cap - load) };
+  }
+  function orderKey(r) { return str(r && r.id).toLowerCase().replace(/^auto_/, ''); }
+  function rateWords(b) {
+    var n = b && num(b.used);
+    if (!(n > 0)) return null;
+    var noun = str(b.unit).replace(/\/h$/, '') || 'acts';
+    noun = NOUN[noun] || noun;
+    if (n === 1) noun = noun.replace(/s$/, '');
+    return grp(n) + ' ' + noun + ' an hour';
+  }
+  /* One Order as a machine line (pure): null when it is switched off or System's. */
+  function machineOf(r) {
+    if (!r) return null;
+    var room = str(r.room).toLowerCase();
+    if (room === 'system') return null;
+    var key = orderKey(r);
+    var name = VERB[key] || str(r.name).split(' · ')[0];
+    var st = str(r.state).toLowerCase();
+    var held = 'on' in r ? !!r.hold : st === 'holding';
+    if ('on' in r && !r.on && !r.hold) return null;
+    if (held) return { id: str(r.id), name: name, tone: 'off', words: 'held until you resume' };
+    if (st === 'blocked') return { id: str(r.id), name: name, tone: 'warn', words: 'blocked' + (r.blocked_by ? ' by ' + str(r.blocked_by) : '') + (r.blocked_detail ? SEP + str(r.blocked_detail) : '') };
+    if (r.waits) return { id: str(r.id), name: name, tone: 'wait', words: 'waiting: ' + str(r.waits) };
+    return { id: str(r.id), name: name, tone: 'ok', words: rateWords(r.budget) || 'running' };
+  }
+  function machines() {
+    var O = window.Orders;
+    if (!O || !O.live || !O.live()) return null;
+    return O.rows().map(machineOf).filter(Boolean);
+  }
+  function onUs() {
+    if (!Array.isArray(R.raids)) return 0;
+    return R.raids.filter(function (r) { return r && r.live && r.our_side === 'defender'; }).length;
+  }
+  function hook() {
+    if (B.hooked) return;
+    B.hooked = true;
+    if (window.Orders && window.Orders.on) window.Orders.on(paintBrief);
+  }
+  /* The room's head: the one sentence, then block · time · how long you were away. */
+  function nowHead(opts) {
+    B.opts = Object.assign({}, B.opts, opts || {});
+    if (!B.head) {
+      B.head = el('header', 'now-head');
+      B.head.setAttribute('data-card', 'head');
+    }
+    hook();
+    paintHead();
+    return B.head;
+  }
+  function paintHead() {
+    var h = B.head;
+    if (!h) return;
+    h.innerHTML = '';
+    var ms = machines() || [];
+    var reps = (R.roster || []).filter(function (r) { return r && r.role !== 'primary' && r.player_id; }).length;
+    var t = el('h2', 'big now-t1', headline({ needs: Number(B.opts.needs) || 0, onUs: onUs(),
+      blocked: ms.filter(function (m) { return m.tone === 'warn'; }).length, stuck: ms.filter(function (m) { return m.tone === 'warn'; })[0] || null,
+      running: ms.filter(function (m) { return m.tone === 'ok' || m.tone === 'wait'; }).length, replicants: reps }));
+    h.appendChild(t);
+    var left = B.opts.leftAt != null ? Number(B.opts.leftAt) : null;
+    var sub = [window.NowRoom.block ? 'Block ' + grp(window.NowRoom.block) : null, hhmm(now()),
+      left != null && now() - left >= 60000 ? 'you were away ' + awayWords(now() - left) : null].filter(Boolean);
+    h.appendChild(el('p', 'now-sub', sub.join(SEP)));
+  }
+  /* The window's numbers and the machines: one element, kept across Sitrep's redraws. */
+  function brief(opts) {
+    B.opts = Object.assign({}, B.opts, opts || {});
+    if (!B.brief) {
+      B.brief = el('div', 'now-main');
+      B.brief.setAttribute('data-card', 'brief');
+    }
+    hook();
+    if (!R.roster) readRoster().then(paintBrief);
+    if (!R.raidsAt) readRaids().then(paintBrief);
+    drawBrief();
+    return B.brief;
+  }
+  function paintBrief() { drawBrief(); paintHead(); }
+  function tile(label, value, sub, key) {
+    var t = el('div', 'now-tile');
+    t.setAttribute('role', 'listitem');
+    t.setAttribute('data-tile', key);
+    t.appendChild(el('span', 'lbl-s hint', label));
+    if (value == null) t.appendChild(el('span', 'now-t2 hint', 'no record'));
+    else t.appendChild(put(el('span', 'big now-big'), el('bdi', null, value)));
+    if (sub) t.appendChild(el('span', 'now-t2 hint', sub));
+    return t;
+  }
+  function drawBrief() {
+    var host = B.brief;
+    if (!host) return;
+    host.innerHTML = '';
+    var v = D.scope === scopeKey() ? D.data : null;
+    var tot = (v && v.totals) || {};
+    var sec = el('section', 'now-sec');
+    var lid = 'now-win-' + (++B.seq);
+    var lab = el('h3', 'lbl-s hint now-lbl', WIN_HEAD[D.win] || 'Last 24 hours');
+    lab.id = lid;
+    sec.appendChild(lab);
+    var tiles = el('div', 'now-tiles');
+    tiles.setAttribute('role', 'list');
+    tiles.setAttribute('aria-labelledby', lid);
+    tiles.appendChild(tile('Ore held', ladder(num(tot.ore_net_g), 'ore'), null, 'ore'));
+    tiles.appendChild(tile('Alpha', ladder(num(tot.alpha_net_ualpha), 'alpha'), null, 'alpha'));
+    var p = powerOf(D.scope || scopeKey());
+    if (p) tiles.appendChild(tile('Power used', p.pct + '%', window.StructsUnits.fmtWatts(p.free) + ' free', 'power'));
+    sec.appendChild(tiles);
+    host.appendChild(sec);
+    var ms = machines();
+    if (!ms || !ms.length) return;
+    var ms2 = el('section', 'now-sec');
+    var mid = 'now-mach-' + B.seq;
+    var ml = el('h3', 'lbl-s hint now-lbl', 'Your machines');
+    ml.id = mid;
+    ms2.appendChild(ml);
+    var g = el('div', 'now-mach');
+    g.setAttribute('role', 'list');
+    g.setAttribute('aria-labelledby', mid);
+    ms.forEach(function (m) {
+      var r = el('div', 'now-m');
+      r.setAttribute('role', 'listitem');
+      r.setAttribute('data-order', m.id);
+      r.setAttribute('data-tone', m.tone);
+      var dot = el('span', 'now-dot ' + m.tone);
+      dot.setAttribute('aria-hidden', 'true');
+      r.appendChild(dot);
+      var a = el('a', 'now-t2 hi', m.name);
+      a.href = '#';
+      a.addEventListener('click', function (e) { e.preventDefault(); if (B.opts.nav) B.opts.nav('order', m.id); });
+      r.appendChild(a);
+      r.appendChild(el('span', 'now-t2', m.words));
+      g.appendChild(r);
+    });
+    ms2.appendChild(g);
+    host.appendChild(ms2);
+  }
+
   // The block the live count is read at (its name says it): the GRASS block frame.
   if (window.StructsEvents) {
     window.StructsEvents.listen('grass-event', function (e) {
@@ -543,6 +735,7 @@
       var h = d && Number(d.height);
       if (!(isFinite(h) && h > 0)) return;
       window.NowRoom.block = h;
+      if (B.head && B.head.isConnected) paintHead();
       var a = D.el && D.el.querySelector('a.door[data-live]');
       if (a) a.setAttribute('aria-label', liveName(Number(a.getAttribute('data-live'))));
     });
@@ -550,6 +743,10 @@
 
   window.NowRoom = {
     dayCard: dayCard,
+    head: nowHead,
+    brief: brief,
+    headline: headline,
+    machineOf: machineOf,
     refresh: refresh,
     liveCount: liveCount,
     glyphOf: glyphOf,

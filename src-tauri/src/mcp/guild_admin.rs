@@ -402,7 +402,7 @@ pub fn plan(guild_id: &str, me: &str, action: &str, args: &Value) -> Result<Plan
             mk(action, Side::Guild, "/structs.structs.MsgGuildUpdateJoinInfusionMinimum",
                json!({ "guildId": g, "joinInfusionMinimum": amount.to_string() }),
                GUILD_JOIN_CONSTRAINTS_UPDATE, GUILD_JOIN_CONSTRAINTS_UPDATE, None,
-               format!("Joining {g} directly needs {amount} ualpha infused"))
+               format!("Joining {g} directly needs {} infused", crate::mcp::tools::format::format_alpha(amount as f64)))
         }
         "bypass_request" | "bypass_invite" => {
             let level = arg_str(args, "level").unwrap_or_default();

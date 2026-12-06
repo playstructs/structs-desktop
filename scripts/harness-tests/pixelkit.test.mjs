@@ -96,8 +96,8 @@ const hcLg = d.querySelector('[data-frame="1"] .v-lg[aria-label="Five steps, hig
 const hcH = [...hcLg.querySelectorAll('[role=listitem]')].slice(0, 5).map((li) => { const r = rects(li.querySelector('svg')); return r.length > 1 ? +r[1].getAttribute('height') : 0; });
 check('high contrast drops tone for height: 0, 2, 4, 6, 8 of 8 in the legend', hcH.join() === '0,2,4,6,8', hcH.join());
 const hrLg = d.querySelector('[data-frame="1"] .v-lg[aria-label="Headroom per connection"]');
-check('headroom legend: dark (amber ring, warm core, diagonal) · under 0.25 kW · 0.25–0.5 · 0.5–1.0 · 1.0 kW and up',
-  [...hrLg.querySelectorAll('[role=listitem]')].map(words).join(' · ') === 'dark · under 0.25 kW · 0.25–0.5 · 0.5–1.0 · 1.0 kW and up'
+check('headroom legend: dark (amber ring, warm core, diagonal) · under 0.25KW · 0.25–0.5KW · 0.5–1KW · 1KW and up',
+  [...hrLg.querySelectorAll('[role=listitem]')].map(words).join(' · ') === 'dark · under 0.25KW · 0.25–0.5KW · 0.5–1KW · 1KW and up'
   && rects(hrLg.querySelector('[role=listitem] svg')).map((r) => r.getAttribute('class')).join() === 'v-fw,v-fwb,v-fw,v-fw,v-fw,v-fw,v-fw,v-fw');
 
 // ── the glyph table (K2) ─────────────────────────────────────────────────

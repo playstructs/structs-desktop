@@ -316,7 +316,10 @@ const BUDGET = {
   // r24 5N · the Now room: the Day card's JS draws with the kit (no px, no colour);
   // its CSS holds N1's 24 px marker target (width, height) and its 2 px focus ring.
   'room-now.js':        [0, 0],
-  'room-now.css':       [0, 3],
+  // +18 2026-12-06 r25 A (canvas N2, Alerts at the edge): the 380 px alert column and
+  // its 1100 px stacking breakpoint, 2 px tile and alert borders, the 8 px state dot,
+  // the 16 px sentence face; every gap and pad is on the 4/8/12/16/24 scale.
+  'room-now.css':       [0, 21],
   // r24 6B · Diplomacy (D1): the JS draws with the kit (no px, no colour); its CSS
   // holds D1's geometry (the 72 px portrait on its 76 px banner, the 44 px mark-row
   // label, the 24/34 px row floors) and the cards' gaps. Every colour is a token.

@@ -6,6 +6,7 @@
 //                                      own ⇧⌘H (Hold all ↔ Resume) and ⇧⌘Z (Redo)
 //   Orders.ready()                     → Promise<bool>: mcp_orders_status answers
 //   Orders.live()                      → bool
+//   Orders.on(fn)                      → off: fn() after every change (the Now room)
 //   Orders.refresh()                   → Promise<status>
 //   Orders.status() · Orders.rows() · Orders.counts()
 //   Orders.strip(el, extra)            draws the status strip's Orders (per room:
@@ -229,8 +230,12 @@
     if (S.held && !stillHeld().length) setHeld(null);
     changed();
   }
+  var listeners = [];
+  /* Hear every change of the Orders (the Now room's machines) → off(). */
+  function on(fn) { listeners.push(fn); return function () { listeners = listeners.filter(function (f) { return f !== fn; }); }; }
   function changed() {
     if (S.onChange) { try { S.onChange(); } catch (e) { /* the strip redraws next read */ } }
+    listeners.slice().forEach(function (f) { try { f(); } catch (e) { /* a gone room */ } });
     paintTabs();
     paintBands();
     if (S.host && !S.host.classList.contains('hidden')) draw();
@@ -1556,6 +1561,7 @@
     start: start,
     ready: ready,
     live: function () { return !!S.live; },
+    on: on,
     refresh: refresh,
     status: function () { return S.status; },
     rows: rows,

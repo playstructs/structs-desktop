@@ -119,12 +119,19 @@ pub fn decode_ambits(mask: u64) -> String {
 /// webapp's own `formatUnit` and the board's JS copy character for character:
 /// the unit is chosen by the INTEGER DIGIT-LENGTH of the raw value, the result
 /// is trimmed to at most two decimals, and the postfix is written the way the
-/// game writes it (`KW`, `Kg`, no space).
+/// game writes it (`KW`, `Kα`, `Kg`, no space).
 ///
 /// These previously used magnitude thresholds, `{:.1}`/`{:.2}` and a lower-case
 /// `kW`, so an MCP answer and the same figure in the HUD disagreed on both the
 /// precision and the spelling.
-fn ladder(raw: f64, steps: &[(usize, f64, &str)]) -> String {
+///
+/// An exact zero prints on the PLAIN rung (`0W`, `0α`, `0g`), never the bottom
+/// one (`0mW`, `0μα`): the webapp's JS copy does the same. Only exact 0 moves;
+/// 1 μα and 50 mW keep their rungs.
+fn ladder(raw: f64, steps: &[(usize, f64, &str)], plain: &str) -> String {
+    if raw == 0.0 {
+        return format!("0{plain}");
+    }
     let len = format!("{}", raw.abs().trunc() as i128).len();
     let step = steps
         .iter()
@@ -140,12 +147,24 @@ fn ladder(raw: f64, steps: &[(usize, f64, &str)]) -> String {
     format!("{}{}", txt, step.2)
 }
 
-/// Format Alpha Matter amount (ualpha → μg/mg/g/Kg/Tg)
+/// The Alpha rungs: ualpha → μα/mα/α/Kα/Tα, by the raw integer's digit length
+/// (≤2 μα, 3–5 mα, 6–9 α, 10–15 Kα, ≥16 Tα). Alpha carries its own symbol so
+/// it never reads as ore, which keeps the gram ladder.
+const ALPHA_STEPS: [(usize, f64, &str); 5] = [
+    (16, 1e18, "Tα"), (10, 1e9, "Kα"), (6, 1e6, "α"), (3, 1e3, "mα"), (0, 1.0, "μα"),
+];
+
+/// The power rungs: mW/W/KW/MW/TW (≤2 mW, 3–5 W, 6–9 KW, 10–15 MW, ≥16 TW).
+/// The top rung divides by 1e18 and there is no GW: that is the game's own
+/// table (the database does the same), kept on purpose.
+const POWER_STEPS: [(usize, f64, &str); 5] = [
+    (16, 1e18, "TW"), (10, 1e9, "MW"), (6, 1e6, "KW"), (3, 1e3, "W"), (0, 1.0, "mW"),
+];
+
+/// Format Alpha Matter amount (ualpha → μα/mα/α/Kα/Tα). The label already says
+/// α: text must not append a second one.
 pub fn format_alpha(ualpha: f64) -> String {
-    ladder(
-        ualpha,
-        &[(16, 1e18, "Tg"), (10, 1e9, "Kg"), (6, 1e6, "g"), (3, 1e3, "mg"), (0, 1.0, "μg")],
-    )
+    ladder(ualpha, &ALPHA_STEPS, "α")
 }
 
 /// Format an Alpha amount that arrived in WHOLE Alpha rather than ualpha.
@@ -154,26 +173,19 @@ pub fn format_alpha(ualpha: f64) -> String {
 /// Alpha — the same unit `AlphaManager.convertAlphaToUAlpha` multiplies by 10^6
 /// before signing. Feeding it to [`format_alpha`], which expects ualpha, under-
 /// reported every holding by a factor of a million: 7,546 Alpha printed as
-/// "7.55mg" when the player was actually holding 7.55Kg of the stuff.
+/// "7.55mα" when the player was actually holding 7.55Kα of the stuff.
 pub fn format_alpha_whole(alpha: f64) -> String {
     format_alpha(alpha * 1e6)
 }
 
 /// Format ore amount (g/Kg/Tg)
 pub fn format_ore(ore: f64) -> String {
-    ladder(ore, &[(12, 1e12, "Tg"), (4, 1e3, "Kg"), (0, 1.0, "g")])
+    ladder(ore, &[(12, 1e12, "Tg"), (4, 1e3, "Kg"), (0, 1.0, "g")], "g")
 }
 
 /// Format power (milliwatts → mW/W/KW/MW/TW)
-///
-/// A terawatt is 1e15 mW. The server's table divides its top rung by 1e18 —
-/// a petawatt labelled `TW` — and this copy inherited it; the rung's 16-digit
-/// threshold is kept, only the divisor is corrected.
 pub fn format_power(milliwatts: f64) -> String {
-    ladder(
-        milliwatts,
-        &[(16, 1e15, "TW"), (10, 1e9, "MW"), (6, 1e6, "KW"), (3, 1e3, "W"), (0, 1.0, "mW")],
-    )
+    ladder(milliwatts, &POWER_STEPS, "W")
 }
 
 /// Format a SET of power figures on one shared unit — the unit the largest of
@@ -185,16 +197,49 @@ pub fn format_power(milliwatts: f64) -> String {
 /// leading zeros down one column of the same quantity. Returns a closure that
 /// formats every member against the shared step.
 pub fn power_column(values: &[f64]) -> impl Fn(f64) -> String {
-    const STEPS: [(usize, f64, &str); 5] = [
-        (16, 1e15, "TW"), (10, 1e9, "MW"), (6, 1e6, "KW"), (3, 1e3, "W"), (0, 1.0, "mW"),
-    ];
+    column(values, &POWER_STEPS, "W")
+}
+
+/// A "from → to" power pair on one shared unit, the unit written once:
+/// `("1.5", "1.54KW")`, so the text reads `1.5 → 1.54KW`.
+pub fn power_pair(before: f64, after: f64) -> (String, String) {
+    pair(before, after, &POWER_STEPS, "W")
+}
+
+/// [`power_pair`] for Alpha (ualpha): `("4.82", "4.72Kα")`.
+pub fn alpha_pair(before: f64, after: f64) -> (String, String) {
+    pair(before, after, &ALPHA_STEPS, "α")
+}
+
+fn pair(before: f64, after: f64, steps: &'static [(usize, f64, &'static str); 5], plain: &'static str) -> (String, String) {
+    let f = column(&[before, after], steps, plain);
+    let a = f(after);
+    let unit = unit_of(&a, steps);
+    let b = f(before);
+    (b.strip_suffix(unit).unwrap_or(&b).to_string(), a)
+}
+
+fn unit_of(txt: &str, steps: &[(usize, f64, &'static str)]) -> &'static str {
+    // Longest label first, so "Kα" is not read as "α".
+    let mut labels: Vec<&'static str> = steps.iter().map(|s| s.2).collect();
+    labels.sort_by_key(|l| std::cmp::Reverse(l.len()));
+    labels.into_iter().find(|l| txt.ends_with(l)).unwrap_or("")
+}
+
+/// A set that is ALL exact zeros (or empty) shares the plain rung, as a lone
+/// zero does in [`ladder`].
+fn column(values: &[f64], steps: &'static [(usize, f64, &'static str); 5], plain: &'static str) -> impl Fn(f64) -> String {
     let max = values.iter().fold(0.0f64, |m, v| m.max(v.abs()));
     let len = format!("{}", max.trunc() as i128).len();
-    let step = STEPS
-        .iter()
-        .find(|(min_digits, _, _)| len >= *min_digits)
-        .copied()
-        .unwrap_or(STEPS[STEPS.len() - 1]);
+    let step = if max == 0.0 {
+        steps.iter().find(|s| s.2 == plain).copied().unwrap_or(steps[steps.len() - 1])
+    } else {
+        steps
+            .iter()
+            .find(|(min_digits, _, _)| len >= *min_digits)
+            .copied()
+            .unwrap_or(steps[steps.len() - 1])
+    };
     move |raw: f64| {
         let v = raw / step.1;
         let mut txt = format!("{:.2}", v);
@@ -250,13 +295,27 @@ mod tests {
         assert_eq!(format_power(100_000.0), "0.1KW");
         assert_eq!(format_power(15_467_472.0), "15.47KW");
         assert_eq!(format_power(15_515_700_000.0), "15.52MW");
-        // 1e15 mW is one terawatt. The inherited 1e18 divisor printed "0TW".
-        assert_eq!(format_power(1e15), "1TW");
-        assert_eq!(format_power(2.5e16), "25TW");
-        // Alpha: 7,546 whole Alpha is 7.55 Kg, not 7.55 mg.
-        assert_eq!(format_alpha(7546.0), "7.55mg");
-        assert_eq!(format_alpha_whole(7546.0), "7.55Kg");
-        assert_eq!(format_alpha(1_000_000.0), "1g");
+        // 10–15 digits stay on MW; the top rung starts at 16 digits and
+        // divides by 1e18 (the game's table: no GW, a "TW" of 1e18 mW).
+        assert_eq!(format_power(999_999_999_999_999.0), "1000000MW");
+        assert_eq!(format_power(1e16), "0.01TW");
+        assert_eq!(format_power(1e18), "1TW");
+        assert_eq!(format_power(2.5e18), "2.5TW");
+        assert_eq!(format_power(-14_697_700_000.0), "-14.7MW");
+        // Alpha carries its own symbol so it never reads as ore (grams).
+        assert_eq!(format_alpha(1.0), "1μα");
+        assert_eq!(format_alpha(99.0), "99μα");
+        assert_eq!(format_alpha(500.0), "0.5mα");
+        assert_eq!(format_alpha(50_000.0), "50mα");
+        assert_eq!(format_alpha(1_000_000.0), "1α");
+        assert_eq!(format_alpha(1_500_000.0), "1.5α");
+        assert_eq!(format_alpha(1_000_000_000.0), "1Kα");
+        assert_eq!(format_alpha(-2_250_000.0), "-2.25α");
+        assert_eq!(format_alpha(17_012_000_000.0), "17.01Kα");
+        assert_eq!(format_alpha(1e18), "1Tα");
+        // 7,546 whole Alpha is 7.55Kα, not 7.55mα.
+        assert_eq!(format_alpha(7546.0), "7.55mα");
+        assert_eq!(format_alpha_whole(7546.0), "7.55Kα");
         // Ore's Tg divisor is 1e12 — the JS copy had 1e18.
         assert_eq!(format_ore(999.0), "999g");
         assert_eq!(format_ore(1000.0), "1Kg");
@@ -277,8 +336,36 @@ mod tests {
         let g = power_column(&[15_515_700_000.0, 0.0]);
         assert_eq!(g(15_515_700_000.0), "15.52MW");
         assert_eq!(g(0.0), "0MW");
-        // An empty set must not panic.
-        assert_eq!(power_column(&[])(0.0), "0mW");
+        // An empty set must not panic; all zeros share the plain rung.
+        assert_eq!(power_column(&[])(0.0), "0W");
+        assert_eq!(power_column(&[0.0, 0.0])(0.0), "0W");
+    }
+
+    /// An exact zero sits on the plain rung, matching the JS copy; anything
+    /// above zero keeps its own rung.
+    #[test]
+    fn an_exact_zero_prints_on_the_plain_rung() {
+        assert_eq!(format_alpha(0.0), "0α");
+        assert_eq!(format_power(0.0), "0W");
+        assert_eq!(format_ore(0.0), "0g");
+        assert_eq!(format_alpha_whole(0.0), "0α");
+        assert_eq!(format_alpha(-0.0), "0α");
+        assert_eq!(format_alpha(1.0), "1μα");
+        assert_eq!(format_power(50.0), "50mW");
+        assert_eq!(power_pair(0.0, 0.0), ("0".to_string(), "0W".to_string()));
+        assert_eq!(alpha_pair(0.0, 0.0), ("0".to_string(), "0α".to_string()));
+    }
+
+    /// A "from → to" pair writes the shared unit once, on the right.
+    #[test]
+    fn pairs_share_one_unit_written_once() {
+        assert_eq!(power_pair(1.5e6, 1.5e6 + 0.9e6 / 24.0), ("1.5".to_string(), "1.54KW".to_string()));
+        assert_eq!(power_pair(16_330_800_000.0, 40_767_000_000.0), ("16.33".to_string(), "40.77MW".to_string()));
+        // A small "from" beside a large "to" stays on the larger rung.
+        assert_eq!(power_pair(0.0, 2.5e9), ("0".to_string(), "2.5MW".to_string()));
+        assert_eq!(alpha_pair(4_820e6, 4_720e6), ("4.82".to_string(), "4.72Kα".to_string()));
+        assert_eq!(alpha_pair(0.0, 100e6), ("0".to_string(), "100α".to_string()));
+        assert_eq!(alpha_pair(40e6, 60e9), ("0.04".to_string(), "60Kα".to_string()));
     }
 
     #[test]

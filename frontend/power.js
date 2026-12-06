@@ -65,6 +65,23 @@
   function kwW(x) { x = num(x) || 0; return Math.abs(x - Math.round(x)) < 0.05 && (Math.abs(x) >= 1 || x === 0) ? String(Math.round(x)) : kw(x); }
   function pct(f) { return Math.round((num(f) || 0) * 100); }
   function V(v, unit, warn) { return { val: v, unit: unit, warn: warn }; }
+  /* Power and Alpha on the game's own ladders (units.js; the owner's spec):
+   * 7.4KW, 41.61MW, 950W; 50mα, 1.5α, 17.01Kα. This module keeps kW and whole α
+   * as its working numbers; these turn them into a rung and a label. A pair
+   * read as "from → to" shares one rung (the larger one's), so the eye compares
+   * numbers, not units. */
+  function UN() { return root.StructsUnits; }
+  function rung(raw, kind, at) { var L = UN().SCALES[kind]; return at || UN().stepFor(raw, L); }
+  function wParts(k, at) { var mw = (num(k) || 0) * 1e6, st = rung(Math.abs(mw), 'power', at); return [UN().trim2(mw / st[1]), st[2]]; }
+  function aParts(a, at) { var u = (num(a) || 0) * 1e6, st = rung(Math.abs(u), 'alpha', at); return [UN().trim2(u / st[1]), st[2]]; }
+  function pw(k) { var p = wParts(k); return p[0] + p[1]; }
+  function al(a) { var p = aParts(a); return p[0] + p[1]; }
+  function PW(k, sign, warn) { var p = wParts(k); return V((sign || '') + p[0], p[1], warn); }
+  function AV(a, sign, warn) { var p = aParts(a); return V((sign || '') + p[0], p[1], warn); }
+  function PW2(a, b, warn) { var at = rung(Math.max(Math.abs(num(a) || 0), Math.abs(num(b) || 0)) * 1e6, 'power'); return V(to(wParts(a, at)[0], wParts(b, at)[0]), at[2], warn); }
+  function AV2(a, b, warn) { var at = rung(Math.max(Math.abs(num(a) || 0), Math.abs(num(b) || 0)) * 1e6, 'alpha'); return V(to(aParts(a, at)[0], aParts(b, at)[0]), at[2], warn); }
+  var SAID = { mW: 'milliwatts', W: 'watts', KW: 'kilowatts', MW: 'megawatts', TW: 'terawatts' };
+  function pwSaid(k) { var p = wParts(k); return p[0] + ' ' + (SAID[p[1]] || p[1]); }
   function to(a, b) { return a + NB + '→' + NB + b; }
   function hhmm(ms) { var d = new Date(ms); return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2); }
   function now() { try { if (root.StructsClock && root.StructsClock.now) return Number(root.StructsClock.now()); } catch (e) { /* wall */ } return Date.now(); }
@@ -177,7 +194,7 @@
       title: 'Infuse', as: m.player ? { name: m.name, id: m.player } : null,
       args: function () { return Object.assign({}, infuseArgs(m, amt.a), p.args, { amount_ualpha: Math.round(amt.a * 1e6), alpha: amt.a }); },
       fields: opts.fields === false ? null : function (box, t) {
-        box.appendChild(stepper({ label: 'Amount', value: function () { return alpha(amt.a) + ' α'; }, note: 'of your ' + alpha(m.wallet) + ' α',
+        box.appendChild(stepper({ label: 'Amount', value: function () { return al(amt.a); }, note: 'of your ' + al(m.wallet),
           down: function () { amt.a = Math.max(0.1, Math.round((amt.a - 0.1) * 10) / 10); t.update(); },
           up: function () { amt.a = Math.round((amt.a + 0.1) * 10) / 10; t.update(); }, min: '0.1 α minimum' }));
       },
@@ -185,17 +202,17 @@
         return previewOr('infuse', args, function () {
           var k = kwOf(amt.a), cap = m.cap_kw + k;
           return { effect: [
-            { label: 'Your capacity', value: [V(to(kw(m.cap_kw), kw(cap)), 'kW')] },
+            { label: 'Your capacity', value: [PW2(m.cap_kw, cap)] },
             { label: 'Your power used', value: [V(to(pct(m.used) + '%', pct(m.draw_kw / cap) + '%'))] },
-            { label: 'You', value: [V(to(alpha(m.wallet), alpha(m.wallet - amt.a)), 'α')] },
+            { label: 'You', value: [AV2(m.wallet, m.wallet - amt.a)] },
           ], signs: [{ msg: 'infuse', count: 1 }] };
         }).then(function (pv) { pv.plan = infuseWords(amt.a, kwOf(amt.a)); return pv; });
       },
-      result: function (res) { var k = kwOf(amt.a); return { words: ['Infused ', V(alpha(amt.a), 'α'), SEP, V('+' + kw(res.kw != null ? res.kw : k), 'kW')] }; },
+      result: function (res) { var k = kwOf(amt.a); return { words: ['Infused ', AV(amt.a), SEP, PW(res.kw != null ? res.kw : k, '+')] }; },
       slot: opts.slot, onResult: opts.onResult,
     };
   }
-  function infuseWords(a, k) { return ['Infuse ', V(alpha(a), 'α'), ' → ', V('+' + kw(k), 'kW')]; }
+  function infuseWords(a, k) { return ['Infuse ', AV(a), ' → ', PW(k, '+')]; }
 
   /* A preview from the app when it has rows for this act; else the local pricing. */
   function previewOr(act, args, local, namer) {
@@ -237,7 +254,7 @@
     var st = { offer: offer || m.offers[0], kw: opts.kw || 1, blocks: opts.blocks || RENT_BLOCKS };
     var words = function () {
       var o = st.offer;
-      return [['Rent ', V(kw(st.kw), 'kW')], [str(o && o.name)], [grp(st.blocks) + ' blocks'], [V(alpha(rentCost(st.kw, st.blocks, o ? o.rate : 0)), 'α')]];
+      return [['Rent ', PW(st.kw)], [str(o && o.name)], [grp(st.blocks) + ' blocks'], [AV(rentCost(st.kw, st.blocks, o ? o.rate : 0))]];
     };
     return {
       act: 'rent', key: 'cmd-enter', title: 'Rent', as: m.player ? { name: m.name, id: m.player } : null,
@@ -262,16 +279,16 @@
             return { parts: [o.name + SEP, { id: o.id }, SEP, V(String(o.rate), 'α/kW·block')], press: function () { st.offer = o; paint(); t.update(); pk.focus(); } };
           }), 'Provider');
         });
-        box.appendChild(stepper({ label: 'Amount', value: function () { return kw(st.kw) + ' kW'; },
-          down: function () { st.kw = Math.max(1, st.kw - 1); t.update(); }, up: function () { st.kw += 1; t.update(); }, min: '1 kW minimum' }));
+        box.appendChild(stepper({ label: 'Amount', value: function () { return pw(st.kw); },
+          down: function () { st.kw = Math.max(1, st.kw - 1); t.update(); }, up: function () { st.kw += 1; t.update(); }, min: '1 kilowatt minimum' }));
         box.appendChild(stepper({ label: 'Blocks', value: function () { return grp(st.blocks) + SEP + '~' + Math.round(st.blocks * SPB / 60) + ' min'; },
           down: function () { st.blocks = Math.max((st.offer && st.offer.min_blocks) || 100, st.blocks - 100); t.update(); },
           up: function () { st.blocks += 100; t.update(); }, min: grp((st.offer && st.offer.min_blocks) || 100) + ' minimum' }));
       },
-      reads: [{ label: 'Cost', value: [kw(st.kw) + ' kW × ' + grp(st.blocks) + ' blocks × ' + (st.offer ? st.offer.rate : 0) + ' α/kW·block = ', V(alpha(rentCost(st.kw, st.blocks, st.offer ? st.offer.rate : 0)), 'α')] }],
+      reads: [{ label: 'Cost', value: [pw(st.kw) + ' × ' + grp(st.blocks) + ' blocks × ' + (st.offer ? st.offer.rate : 0) + ' α/kW·block = ', AV(rentCost(st.kw, st.blocks, st.offer ? st.offer.rate : 0))] }],
       preview: function (args) {
         var self = this;
-        self.reads = [{ label: 'Cost', value: [kw(st.kw) + ' kW × ' + grp(st.blocks) + ' blocks × ' + (st.offer ? st.offer.rate : 0) + ' α/kW·block = ', V(alpha(rentCost(st.kw, st.blocks, st.offer ? st.offer.rate : 0)), 'α')] }];
+        self.reads = [{ label: 'Cost', value: [pw(st.kw) + ' × ' + grp(st.blocks) + ' blocks × ' + (st.offer ? st.offer.rate : 0) + ' α/kW·block = ', AV(rentCost(st.kw, st.blocks, st.offer ? st.offer.rate : 0))] }];
         return previewOr('rent', args, function () {
           return localRent();
         }, namerOf(m)).then(function (pv) {
@@ -283,7 +300,7 @@
           var n = Math.max(1, m.substation.connections || 1);
           var lift = 0.9 * st.kw / n;
           return { effect: [
-            { label: m.substation.name || 'Your substation', value: ['every share +', V(kw(lift), 'kW')] },
+            { label: m.substation.name || 'Your substation', value: ['every share +', PW(lift)] },
             { label: 'Your power used', value: [V(to(pct(m.used) + '%', pct(m.draw_kw / (m.cap_kw + lift)) + '%'))] },
           ], signs: [{ msg: 'rent', count: 1 }, { msg: 'connect', count: 1 }] };
         }
@@ -296,7 +313,7 @@
       },
       result: function (res) {
         var ends = now() + st.blocks * SPB * 1000;
-        return { words: ['Rented ', V(kw(st.kw), 'kW'), SEP + str(st.offer && st.offer.name) + SEP + grp(st.blocks) + ' blocks to ' + hhmm(ends) + SEP, V(alpha(rentCost(st.kw, st.blocks, st.offer ? st.offer.rate : 0)), 'α'),
+        return { words: ['Rented ', PW(st.kw), SEP + str(st.offer && st.offer.name) + SEP + grp(st.blocks) + ' blocks to ' + hhmm(ends) + SEP, AV(rentCost(st.kw, st.blocks, st.offer ? st.offer.rate : 0)),
           m.substation.name ? SEP + 'into ' + m.substation.name : ''] };
       },
       slot: opts.slot, onResult: opts.onResult,
@@ -312,15 +329,15 @@
       access: (m.selling && m.selling.access === 'guild') ? 'guild' : 'open' };
     var first = !m.selling || !m.selling.provider;
     var who = function () { return st.access === 'guild' && m.guild ? m.guild.name + ' only' : 'open market'; };
-    var plan = function () { return [['Sell ', V(kw(st.kw), 'kW')], [who()], [V(String(st.rate), 'α/kW·block')]]; };
+    var plan = function () { return [['Sell ', PW(st.kw)], [who()], [V(String(st.rate), 'α/kW·block')]]; };
     return {
       act: 'sell', key: 'enter', grid: false, title: 'Sell', as: m.player ? { name: m.name, id: m.player } : null,
       args: function () { return { player: m.player, watts: st.kw * 1000, rate: st.rate, duration_blocks: Math.round(st.days * DAY_BLOCKS), access: st.access }; },
       fields: function (box, t) {
         var g = box.appendChild(el('div', 'grid2'));
-        g.appendChild(stepper({ label: 'Amount', value: function () { return kw(st.kw) + ' kW'; }, note: 'of your ' + kw(m.free_kw) + ' kW free',
+        g.appendChild(stepper({ label: 'Amount', value: function () { return pw(st.kw); }, note: 'of your ' + pw(m.free_kw) + ' free',
           down: function () { st.kw = Math.max(SELL_MIN_KW, st.kw - 1); t.update(); }, up: function () { st.kw = Math.min(Math.max(SELL_MIN_KW, Math.floor(m.free_kw)), st.kw + 1); t.update(); },
-          min: '1 kW minimum', focus: true }));
+          min: '1 kilowatt minimum', focus: true }));
         g.appendChild(stepper({ label: 'Rate', value: function () { return st.rate + ' α/kW·block'; },
           note: function () { return '≈ ' + grp(st.rate * DAY_BLOCKS) + ' α/kW·day' + (range ? SEP + 'market ' + range[0] + (range[1] !== range[0] ? '–' + range[1] : '') : ''); },
           down: function () { st.rate = Math.max(1, st.rate - 1); t.update(); }, up: function () { st.rate += 1; t.update(); }, min: '1 minimum' }));
@@ -367,8 +384,8 @@
           if (st.access === 'guild' && m.guild) eff.push({ label: 'Buyers', value: [m.guild.name + ' members'] });
           eff.push({ label: 'Penalties', value: ['none'] });
           eff.push({ label: 'Your power used', value: [V(to(pct(m.used) + '%', pct(used2) + '%'), null, used2 >= 0.9)], warn: used2 >= 0.9 });
-          eff.push({ label: 'Free', value: [V(to(kw(m.free_kw), kw(Math.max(0, m.free_kw - st.kw))), 'kW')] });
-          eff.push({ label: 'Earns', value: [V(grp(st.kw * st.rate * DAY_BLOCKS), 'α'), ' a day while rented'] });
+          eff.push({ label: 'Free', value: [PW2(m.free_kw, Math.max(0, m.free_kw - st.kw))] });
+          eff.push({ label: 'Earns', value: [AV(st.kw * st.rate * DAY_BLOCKS), ' a day while rented'] });
           var signs, n;
           var accessChange = !first && st.access !== ((m.selling && m.selling.access) || 'open');
           if (first) {
@@ -384,11 +401,11 @@
       },
       words: function (w) { return namerOf(m)(w); },
       result: function () {
-        return { words: ['Offering ', V(kw(st.kw), 'kW'), SEP + who() + SEP, V(String(st.rate), 'α/kW·block')],
+        return { words: ['Offering ', PW(st.kw), SEP + who() + SEP, V(String(st.rate), 'α/kW·block')],
           inverse: { label: 'Undo (Withdraw)', act: 'withdraw_offer', args: { player: m.player },
-            result: function () { return { words: ['Withdrew offer', SEP, V(kw(st.kw), 'kW')] }; } } };
+            result: function () { return { words: ['Withdrew offer', SEP, PW(st.kw)] }; } } };
       },
-      refusalSubject: function () { return 'Sell ' + kw(st.kw) + ' kW'; },
+      refusalSubject: function () { return 'Sell ' + pw(st.kw); },
       slot: opts.slot, onResult: opts.onResult,
     };
   }
@@ -403,11 +420,11 @@
         return previewOr('withdraw_offer', args, function () {
           var cap2 = m.cap_kw + k;
           return { effect: [{ label: 'Your power used', value: [V(to(pct(m.used) + '%', pct(m.draw_kw / cap2) + '%'))] },
-            { label: 'Free', value: [V(to(kw(m.free_kw), kw(m.free_kw + k)), 'kW')] }],
+            { label: 'Free', value: [PW2(m.free_kw, m.free_kw + k)] }],
           signs: [{ msg: 'allocation delete', count: 1 }] };
-        }).then(function (pv) { pv.plan = [['Withdraw offer ', V(kw(k), 'kW')]]; return pv; });
+        }).then(function (pv) { pv.plan = [['Withdraw offer ', PW(k)]]; return pv; });
       },
-      result: function () { return { words: ['Withdrew offer', SEP, V(kw(k), 'kW')] }; },
+      result: function () { return { words: ['Withdrew offer', SEP, PW(k)] }; },
       slot: opts.slot, onResult: opts.onResult,
     };
   }
@@ -445,9 +462,9 @@
     var total = darkKw + b.kw;
     var srcName = src ? str(src.kind === 'treasury' ? 'treasury' : src.name) : '';
     var parts, phrases;
-    if (dark && b.alpha) phrases = [['Feed ' + name + ' ', V('+' + kwW(total), 'kW')], [V(kwW(darkKw), 'kW'), ' ' + srcName], [V(alpha(b.alpha), 'α'), ' from' + NB + 'you']];
-    else if (dark) phrases = [['Feed ' + name + ' ', V('+' + kwW(darkKw), 'kW')], ['from ' + srcName]];
-    else if (b.alpha) phrases = [['Feed ' + name + ' ', V('+' + kwW(b.kw), 'kW')], [V(alpha(b.alpha), 'α'), ' from' + NB + 'you']];
+    if (dark && b.alpha) phrases = [['Feed ' + name + ' ', PW(total, '+')], [PW(darkKw), ' ' + srcName], [AV(b.alpha), ' from' + NB + 'you']];
+    else if (dark) phrases = [['Feed ' + name + ' ', PW(darkKw, '+')], ['from ' + srcName]];
+    else if (b.alpha) phrases = [['Feed ' + name + ' ', PW(b.kw, '+')], [AV(b.alpha), ' from' + NB + 'you']];
     else phrases = [['Feed ' + name]];
     parts = phrases;
     var args = { substation: s.id, sources: dark && src ? [{ from: src.id, kw: darkKw }] : [] };
@@ -474,7 +491,7 @@
     var name = str(sub.name || sub.id);
     var conn = num(sub.connections) || num(d.connections) || 0;
     var z = {
-      substation: { id: str(sub.id), name: name, connections: conn, share_kw: (num(sub.share_mw) || 0) / 1e6, cap_kw: (num(sub.cap_mw) || 0) / 1e6 || 2.5 },
+      substation: { id: str(sub.id), name: name, connections: conn, share_kw: (num(sub.share_mw) || 0) / 1e6, cap_kw: num(sub.cap_mw) > 0 ? num(sub.cap_mw) / 1e6 : null },
       dark: { count: num(d.count) || 0, need_kw: (num(d.need_mw) || 0) / 1e6, kw: (num(d.mw_in) || 0) / 1e6, named: [], replicants: 0 },
       births: b ? { waiting: num(b.waiting) || 0, room: num(b.room) || 0, min_share_kw: (num(b.min_share_mw) || 0) / 1e6,
         alpha: (num(b.alpha_ualpha) || 0) / 1e6, kw: (num(b.mw_bought) || 0) / 1e6, need_kw: (num(b.mw_in) || 0) / 1e6, next: b.next || null } : { waiting: 0 },
@@ -510,15 +527,15 @@
     var plan = function () { return feedPlan(z, { dark: st.dark, births: st.births, source: st.source, player: opts.player }); };
     return {
       act: 'feed', key: 'cmd-enter', grid: true,
-      title: ['Feed' + SEP + name + SEP, { id: s.id }],
+      title: name && name !== str(s.id) ? ['Feed' + SEP + name + SEP, { id: s.id }] : ['Feed' + SEP, { id: s.id }],
       as: opts.as || null,
       args: function () { return plan().args; },
       same: function () { return !st.dark && !st.births; },
       fields: function (box, t) {
         var reads = box.appendChild(el('dl', 'eff'));
         reads.setAttribute('aria-label', 'Needed');
-        if (hasDark) eff(reads, 'Dark', [name + SEP + num(z.dark.count) + ' of ' + num(s.connections) + ' dark' + SEP + 'need ', V(kw(z.dark.need_kw), 'kW'), SEP + 'share ', V(kw(s.share_kw), 'kW'), SEP + 'guild']);
-        if (waiting) eff(reads, 'Your births', [waiting + ' waiting' + SEP + 'room' + NB + (num(z.births.room) || 0) + SEP + 'min share ', V(kw(z.births.min_share_kw), 'kW')]);
+        if (hasDark) eff(reads, 'Dark', [name + SEP + num(z.dark.count) + ' of ' + num(s.connections) + ' dark' + SEP + 'need ', PW(z.dark.need_kw), SEP + 'share ', PW(s.share_kw), SEP + 'guild']);
+        if (waiting) eff(reads, 'Your births', [waiting + ' waiting' + SEP + 'room' + NB + (num(z.births.room) || 0) + SEP + 'min share ', PW(z.births.min_share_kw)]);
         var f = box.appendChild(el('div', 'fld'));
         var lid = 'pw-amt-' + (++seq);
         f.appendChild(el('label', null, 'Amount')).id = lid;
@@ -546,11 +563,11 @@
         if (hasDark) line('dark', true, function () {
           var p = feedPlan(z, { dark: true, births: false, source: st.source });
           var src = st.source;
-          return [V(kwW(p.dark_kw), 'kW'), NB + SEP + num(z.dark.count) + ' dark' + NB + SEP + 'from ' + str(src ? (src.kind === 'treasury' ? src.name : src.name) : '—') + NB + SEP, V(alpha(src && src.alpha || 0), 'α')];
+          return [PW(p.dark_kw), NB + SEP + num(z.dark.count) + ' dark' + NB + SEP + 'from ' + str(src ? (src.kind === 'treasury' ? src.name : src.name) : '—') + NB + SEP, AV(src && src.alpha || 0)];
         }, function () { return [(z.dark.named || []).length + (num(z.dark.replicants) || 0) ? num(z.dark.count) + ' back online' : '']; });
         if (waiting) line('births', st.births, function () {
           var b = feedFor(z, waiting);
-          return [V(kw(b.kw), 'kW'), NB + SEP + 'your ' + waiting + ' births waiting' + NB + SEP, V(alpha(b.alpha), 'α'), ' from' + NB + 'you' + NB + SEP, el('span', 'nw', '~' + (Math.round(b.alpha / waiting * 10) / 10) + ' α a birth')];
+          return [PW(b.kw), NB + SEP + 'your ' + waiting + ' births waiting' + NB + SEP, AV(b.alpha), ' from' + NB + 'you' + NB + SEP, el('span', 'nw', '~' + al(b.alpha / waiting) + ' a birth')];
         }, function () { return ['room ' + waiting]; });
         if (hasDark && (z.sources || []).length) {
           var ff = box.appendChild(el('div', 'fld'));
@@ -560,8 +577,8 @@
           pk.setAttribute('aria-haspopup', 'menu');
           var srcWords = function (x) {
             if (!x) return ['—'];
-            if (x.kind === 'treasury') return [x.name + SEP + 'infuse ', V(alpha(x.alpha), 'α'), ' → ', V(kw(x.kw), 'kW')];
-            return [x.name + SEP, { id: x.id }, SEP + 'share ', V(to(kw(x.share_from_kw), kw(x.share_to_kw)), 'kW')];
+            if (x.kind === 'treasury') return [x.name + SEP + 'infuse ', AV(x.alpha), ' → ', PW(x.kw)];
+            return [x.name + SEP, { id: x.id }, SEP + 'share ', PW2(x.share_from_kw, x.share_to_kw)];
           };
           var pp = function () { pk.textContent = ''; root.Appliance.parts(pk, srcWords(st.source).concat([' ', el('span', 'opn', '▾')])); pk.setAttribute('aria-label', 'Dark from, ' + pk.textContent.replace(/[▾\s]+$/, '')); };
           pp();
@@ -575,11 +592,12 @@
       preview: function (args) {
         return previewOr('feed', args, function () {
           var p = plan();
-          var share0 = num(s.share_kw) || 0, cap = num(s.cap_kw) || 2.5;
+          // No maximum (the chain's 0) is no ceiling: the share rises with what goes in.
+          var share0 = num(s.share_kw) || 0, cap = num(s.cap_kw) > 0 ? num(s.cap_kw) : Infinity;
           var add = p.kw * 0.9 / Math.max(1, num(s.connections) || 1);
           var share1 = Math.min(cap, share0 + add);
           var room = Math.max(0, Math.floor(((num(s.usable_kw) || 0) + p.kw * 0.9) / ((z.births && z.births.min_share_kw) || 1.8)) - (num(s.connections) || 0));
-          var effs = [{ label: 'Effect', value: [name + ' share ', V(to(kw(share0), kw(share1)), 'kW'), share1 >= cap ? ' (cap)' : '', SEP + 'room' + NB + room] }];
+          var effs = [{ label: 'Effect', value: [name + ' share ', PW2(share0, share1), share1 >= cap ? ' (cap)' : '', SEP + 'room' + NB + room] }];
           var signs = [];
           if (p.alpha) signs.push({ msg: 'infuse', count: 1 });
           var nAlloc = (p.dark_kw && p.source && p.source.kind !== 'treasury' ? 1 : 0) + (p.alpha ? 1 : 0) + (p.dark_kw && p.source && p.source.kind === 'treasury' ? 1 : 0);
@@ -593,9 +611,9 @@
       },
       result: function (res) {
         var p = plan();
-        var w = ['Fed ' + name + SEP, el('span', 'id', s.id), ' ', V('+' + kwW(p.kw), 'kW')];
-        if (p.dark_kw) w.push(SEP, V(kwW(p.dark_kw), 'kW'), ' from ' + str(p.source ? p.source.name : ''));
-        if (p.alpha) w.push(SEP + 'infused ', V(alpha(p.alpha), 'α'), ' from you');
+        var w = (name && name !== str(s.id) ? ['Fed ' + name + SEP] : ['Fed ']).concat([el('span', 'id', s.id), ' ', PW(p.kw, '+')]);
+        if (p.dark_kw) w.push(SEP, PW(p.dark_kw), ' from ' + str(p.source ? p.source.name : ''));
+        if (p.alpha) w.push(SEP + 'infused ', AV(p.alpha), ' from you');
         return { words: w, about: 'Fed ' + name, more: [
           { parts: ['Share'], press: function () { if (root.Command && root.Command.ping) root.Command.ping({ kind: 'substation', id: s.id }); } },
           { sep: true },
@@ -695,7 +713,7 @@
     var lead = warn;
     var rents = m.offers.slice(0, 2).map(function (o) {
       var c = rentCost(1, RENT_BLOCKS, o.rate);
-      return { parts: ['Rent ', V('1.0', 'kW'), SEP + o.name + SEP + RENT_BLOCKS + ' blocks' + SEP, V(alpha(c), 'α')],
+      return { parts: ['Rent ', PW(1), SEP + o.name + SEP + RENT_BLOCKS + ' blocks' + SEP, AV(c)],
         press: function () { var X = T(); if (X) X.run(rentSpec(m, o, { fields: false, slot: h.slot, onResult: after }), 'click', opts); } };
     });
     var sellAlt = { parts: ['Sell power'], opens: true, press: function () { openTicket(sellSpec(m, { slot: h.slot, onResult: after }), opts); } };
@@ -705,7 +723,7 @@
       plan = { parts: [infuseWords(ip.alpha, ip.kw)], key: 'cmd-enter', name: null,
         press: function (how) { var X = T(); if (X) X.run(infuseSpec(m, ip, { fields: false, slot: h.slot, onResult: after }), how, opts); } };
     } else if (m.selling && m.selling.offered_kw > 0) {
-      plan = { parts: ['Withdraw offer ', V(kw(m.selling.offered_kw), 'kW')], key: 'open', plain: true,
+      plan = { parts: ['Withdraw offer ', PW(m.selling.offered_kw)], key: 'open', plain: true,
         press: function () { openTicket(withdrawSpec(m, { slot: h.slot, onResult: after }), opts); } };
     } else plan = { parts: ['Sell power'], key: 'open', plain: true, press: sellAlt.press };
     var alts = rents.slice();
@@ -727,10 +745,10 @@
     var targetWords = target == null ? null : (target > 0 ? target + (target === 1 ? ' build' : ' builds') : 'none');
     return {
       title: 'Power', key: 'power', me: m.player,
-      big: { value: kw(m.draw_kw), hint: ['of ', V(kw(m.cap_kw), 'kW')], warn: warn },
+      big: { value: pw(m.draw_kw), hint: ['of ', PW(m.cap_kw)], warn: warn },
       meter: { left: 'draw', right: pct(m.used) + '%', fill: Math.min(1, m.used), tick: 1, warn: warn,
-        name: 'Draw ' + kw(m.draw_kw) + ' of ' + kw(m.cap_kw) + ' kilowatts, ' + pct(m.used) + ' percent' },
-      chips: [{ parts: [V(kw(m.free_kw), 'kW'), ' free'], warn: warn }],
+        name: 'Draw ' + pwSaid(m.draw_kw) + ' of ' + pwSaid(m.cap_kw) + ', ' + pct(m.used) + ' percent' },
+      chips: [{ parts: [PW(m.free_kw), ' free'], warn: warn }],
       plan: plan,
       alts: alts,
       more: [{ parts: ['Hold Infuse'], press: function () { holdOrder('infuse').then(after); } }],
@@ -741,7 +759,7 @@
           up: { name: 'Infuse target up', press: function () { setTarget(target + 1); } } }] },
       sections: [{ key: 'sources', label: 'Sources', render: function (box) { sources(box, m); } }],
       lines: m.lines.slice(0, 3),
-      says: 'Power. Draw ' + kw(m.draw_kw) + ' of ' + kw(m.cap_kw) + ' kilowatts, ' + pct(m.used) + ' percent. ' + kw(m.free_kw) + ' kilowatts free.',
+      says: 'Power. Draw ' + pwSaid(m.draw_kw) + ' of ' + pwSaid(m.cap_kw) + ', ' + pct(m.used) + ' percent. ' + pwSaid(m.free_kw) + ' free.',
     };
   }
   function holdOrder(id) {
@@ -764,12 +782,12 @@
     };
     var REACTOR = { src: 'img/reactor-64x92.png', cls: 'sp' }, SUB = { src: 'img/sui/icon/icon-energy.png' };
     // The α staked behind each source (A9): read, or not drawn at all.
-    var staked = function (g) { return g == null ? [] : [SEP, V(alpha(g), 'α')]; };
-    row(REACTOR, 'Own', ['infused' + SEP + 'Reactor ', { id: m.reactor ? m.reactor.id : '—' }].concat(staked(m.reactor && m.reactor.infused_g)), [kw(m.own_kw), el('span', 'u', 'kW')]);
+    var staked = function (g) { return g == null ? [] : [SEP, AV(g)]; };
+    row(REACTOR, 'Own', ['infused' + SEP + 'Reactor ', { id: m.reactor ? m.reactor.id : '—' }].concat(staked(m.reactor && m.reactor.infused_g)), [wParts(m.own_kw)[0], el('span', 'u', wParts(m.own_kw)[1])]);
     // A substation with no name is drawn as its id ONCE, never `4-1 · 4-1`.
-    if (m.shared_kw > 0 || m.substation.id) row(SUB, 'Shared', (m.substation.name ? [str(m.substation.name) + SEP] : []).concat([{ id: m.substation.id }, SEP + 'guild'], staked(m.reactor && m.reactor.fuel_g)), [kw(m.shared_kw), el('span', 'u', 'kW')]);
+    if (m.shared_kw > 0 || m.substation.id) row(SUB, 'Shared', (m.substation.name ? [str(m.substation.name) + SEP] : []).concat([{ id: m.substation.id }, SEP + 'guild'], staked(m.reactor && m.reactor.fuel_g)), [wParts(m.shared_kw)[0], el('span', 'u', wParts(m.shared_kw)[1])]);
     m.rentals.forEach(function (r) {
-      row(SUB, 'Rented', [r.name + SEP, { id: r.provider }, SEP, V(kw(r.kw), 'kW'), r.into ? ' into ' + r.into : '', r.ends_ms ? SEP + 'ends ' + hhmm(r.ends_ms) : ''], [kw(m.rented_kw), el('span', 'u', 'kW')]);
+      row(SUB, 'Rented', [r.name + SEP, { id: r.provider }, SEP, PW(r.kw), r.into ? ' into ' + r.into : '', r.ends_ms ? SEP + 'ends ' + hhmm(r.ends_ms) : ''], [wParts(m.rented_kw)[0], el('span', 'u', wParts(m.rented_kw)[1])]);
     });
   }
 
@@ -789,7 +807,7 @@
     if (more !== false) { var b = hd.appendChild(btn('door more', '⋯')); b.setAttribute('aria-haspopup', 'menu'); b.setAttribute('aria-label', words(title) + ', more'); }
     return p;
   }
-  function words(p) { return (Array.isArray(p) ? p : [p]).map(function (x) { return typeof x === 'string' ? x : (x && x.val != null ? x.val + (x.unit ? ' ' + x.unit : '') : (x && x.textContent) || ''); }).join(''); }
+  function words(p) { return (Array.isArray(p) ? p : [p]).map(function (x) { return typeof x === 'string' ? x : (x && x.val != null ? x.val + (x.unit ? (UN() && UN().isLadderUnit(x.unit) ? '' : ' ') + x.unit : '') : (x && x.textContent) || ''); }).join(''); }
   function render(host, tab, ro) {
     sec.host = host;
     if (ro) sec.ro = ro;   // r24 5I: the room's doors (Workforce ›)
@@ -836,9 +854,9 @@
     var p = card(host, 'Power');
     var b = p.appendChild(el('div', 'pnl-b'));
     var r = b.appendChild(el('div', 'rowx'));
-    r.appendChild(el('span', 'big' + (warn ? ' warn' : ''), kw(m.draw_kw)));
+    r.appendChild(el('span', 'big' + (warn ? ' warn' : ''), pw(m.draw_kw)));
     r.appendChild(doc.createTextNode(' '));
-    root.Appliance.parts(r.appendChild(el('span', 'hint')), ['of ', V(kw(m.cap_kw), 'kW')]);
+    root.Appliance.parts(r.appendChild(el('span', 'hint')), ['of ', PW(m.cap_kw)]);
     var mt = b.appendChild(el('div', 'meter'));
     var lab = mt.appendChild(el('div', 'lab'));
     lab.appendChild(el('span', null, 'draw'));
@@ -846,13 +864,13 @@
     var bar = mt.appendChild(el('div', 'bar'));
     var i = bar.appendChild(el('i', warn ? 'w' : null)); i.style.width = Math.min(100, pct(m.used)) + '%';
     bar.appendChild(el('b')).style.left = '100%';
-    root.Appliance.parts(b.appendChild(el('div', 'rowx')).appendChild(el('span', 'pill' + (warn ? ' warn' : ''))), [V(kw(m.free_kw), 'kW'), ' free']);
+    root.Appliance.parts(b.appendChild(el('div', 'rowx')).appendChild(el('span', 'pill' + (warn ? ' warn' : ''))), [PW(m.free_kw), ' free']);
     var kv = b.appendChild(el('dl', 'kv'));
-    kv.appendChild(el('dt', null, 'Capacity')); kv.appendChild(el('dd', null, kw(m.cap_kw) + ' kW'));
-    if (m.alloc_out_kw != null) { kv.appendChild(el('dt', null, 'Allocated out')); kv.appendChild(el('dd', null, kwW(m.alloc_out_kw) + ' kW')); }
+    kv.appendChild(el('dt', null, 'Capacity')); kv.appendChild(el('dd', null, pw(m.cap_kw)));
+    if (m.alloc_out_kw != null) { kv.appendChild(el('dt', null, 'Allocated out')); kv.appendChild(el('dd', null, pw(m.alloc_out_kw))); }
     if (m.selling && m.selling.offered_kw > 0) {
       kv.appendChild(el('dt', null, 'Offered'));
-      root.Appliance.parts(kv.appendChild(el('dd')), [V(kw(m.selling.offered_kw), 'kW'), SEP + 'your power' + SEP + (m.selling.access === 'guild' && m.guild ? m.guild.name + ' only' : 'open market') + (m.selling.rate ? SEP : ''), m.selling.rate ? V(String(m.selling.rate), 'α/kW·block') : '']);
+      root.Appliance.parts(kv.appendChild(el('dd')), [PW(m.selling.offered_kw), SEP + 'your power' + SEP + (m.selling.access === 'guild' && m.guild ? m.guild.name + ' only' : 'open market') + (m.selling.rate ? SEP : ''), m.selling.rate ? V(String(m.selling.rate), 'α/kW·block') : '']);
     }
   }
   function marketCard(host, m, opts, after) {
@@ -885,7 +903,7 @@
       root.Appliance.parts(who.appendChild(el('span', 't')), [m.name + SEP, { id: m.player }]);
       var s2 = who.appendChild(el('span', 's2 segs'));
       if (m.selling && m.selling.offered_kw > 0) {
-        [['your offer'], [V(kw(m.selling.offered_kw), 'kW')], m.selling.rate ? [V(String(m.selling.rate), 'α/kW·block')] : null,
+        [['your offer'], [PW(m.selling.offered_kw)], m.selling.rate ? [V(String(m.selling.rate), 'α/kW·block')] : null,
           [m.selling.access === 'guild' && m.guild ? m.guild.name + ' only' : 'open market']].forEach(function (x) { if (x) root.Appliance.parts(s2.appendChild(el('span')), x); });
         root.Appliance.parts(mine.appendChild(el('span', 'chips')), [el('span', 'pill fill-you', 'You')]);
       } else {
@@ -909,7 +927,7 @@
       root.Appliance.parts(s2.appendChild(el('span')), [V(String(o.rate), 'α/kW·block')]);
       if (o.guild) s2.appendChild(el('span', null, 'guild'));
       if (mode === 'rent') {
-        root.Appliance.parts(s2.appendChild(el('span')), [V(alpha(rentCost(1, RENT_BLOCKS, o.rate)), 'α')]);
+        root.Appliance.parts(s2.appendChild(el('span')), [AV(rentCost(1, RENT_BLOCKS, o.rate))]);
         var rb = r.appendChild(el('span', 'chips')).appendChild(btn('btn'));
         root.Appliance.parts(rb, ['Rent ', el('span', 'opn', '▸')]);
         rb.setAttribute('aria-label', 'Rent from ' + o.name + ' ' + o.id);
@@ -926,7 +944,7 @@
       var row = b.appendChild(el('div', 'row wrap'));
       var who = row.appendChild(el('span', 'who'));
       root.Appliance.parts(who.appendChild(el('span', 't')), [r.name + SEP, { id: r.provider }]);
-      root.Appliance.parts(who.appendChild(el('span', 's2')), ['renting ', V(kw(r.kw), 'kW'), r.into ? ' into ' + r.into : '', r.rate ? SEP + r.rate + ' α/kW·block' : '', r.ends_ms ? SEP + 'ends ' + hhmm(r.ends_ms) : '']);
+      root.Appliance.parts(who.appendChild(el('span', 's2')), ['renting ', PW(r.kw), r.into ? ' into ' + r.into : '', r.rate ? SEP + r.rate + ' α/kW·block' : '', r.ends_ms ? SEP + 'ends ' + hhmm(r.ends_ms) : '']);
     });
   }
   function substationsCard(host, m, opts, after) {
@@ -956,7 +974,7 @@
       r2.setAttribute('data-substation', m.substation.id);
       var w2 = r2.appendChild(el('span', 'who'));
       root.Appliance.parts(w2.appendChild(el('span', 't')), [str(m.substation.name || m.substation.id) + SEP, { id: m.substation.id }]);
-      root.Appliance.parts(w2.appendChild(el('span', 's2')), [String(m.substation.connections || 0) + ' connections' + SEP + 'share ', V(kw(m.shared_kw), 'kW')]);
+      root.Appliance.parts(w2.appendChild(el('span', 's2')), [String(m.substation.connections || 0) + ' connections' + SEP + 'share ', PW(m.shared_kw)]);
     }
   }
 
@@ -972,6 +990,9 @@
   function g0(v) { return v == null ? null : num(v); }
   function ua(v) { return v == null || num(v) == null ? null : num(v) / 1e6; }
   function signed(n) { return (n > 0 ? '+' : n < 0 ? '−' : '') + grp(Math.abs(n)); }
+  /* An amount and its unit for the Flow: α on its ladder (50mα, 17.01Kα), anything else grouped with its word. */
+  function qty(n, unit) { if (unit === 'α') { var p = aParts(n); return [p[0], cur(p[1])]; } return [grp(n) + ' ', cur(unit)]; }
+  function sqty(n) { var p = aParts(Math.abs(n)); return [(n > 0 ? '+' : n < 0 ? '−' : '') + p[0], cur(p[1])]; }
   function scopeArg() { var S = root.StructsScope; return S && S.get ? S.get() : 'armada'; }
   function scopeWord() { var S = root.StructsScope; return S && S.word ? S.word() : 'Armada'; }
   function winWord(k) { return str(k).replace(/^(\d+)([hd])$/, '$1' + NB + '$2'); }
@@ -1061,7 +1082,7 @@
     var spine = function (verb, tail, x) { c.lab(put(el('span', 'v-sp'), [el('b', null, verb), tail ? ' ' + tail : '', ' ', put(el('span', 'v-dir'), '→')]), x, 0); };
     spine('Mine', '+ raid', 80); spine('Refine', '', 230); spine('Sweep', '', 300);
     var amt = function (kind, n, unit, rate, x, key) {
-      var l = c.lab([crystal(kind), NB, put(el('span', 'v-rv sm'), [grp(n) + ' ', cur(unit)]), rate ? ' ' : '', rate ? el('span', 'hint', rate) : ''], x, 8.5);
+      var l = c.lab([crystal(kind), NB, put(el('span', 'v-rv sm'), qty(n, unit)), rate ? ' ' : '', rate ? el('span', 'hint', rate) : ''], x, 8.5);
       l.setAttribute('data-flow', key);
       return l;
     };
@@ -1071,7 +1092,7 @@
     if (F.kept != null || F.infused != null || F.paid != null) {
       var sp3 = put(el('span', 'v-sp3'), [put(el('span', 'v-sp'), el('b', null, 'Keep')), el('span', 'v-sp', '·'), put(el('span', 'v-sp'), el('b', null, 'Infuse')), el('span', 'v-sp', '·'),
         put(el('span', 'v-sp'), el('b', null, 'Send out')), el('span', 'v-rv sm', F.kept == null ? '—' : grp(F.kept)), el('span', 'v-sp', '·'),
-        el('span', 'v-rv sm', F.infused == null ? '—' : grp(F.infused)), el('span', 'v-sp', '·'), put(el('span', 'v-rv sm'), [F.paid == null ? '—' : grp(F.paid), ' ', cur('α')])]);
+        put(el('span', 'v-rv sm'), F.infused == null ? ['—'] : qty(F.infused, 'α')), el('span', 'v-sp', '·'), put(el('span', 'v-rv sm'), F.paid == null ? ['—'] : qty(F.paid, 'α'))]);
       c.lab(sp3, 400, 0).setAttribute('data-flow', 'sinks');
     }
     if (F.mined != null) c.lab(['Mined · ', el('b', 'v-n', grp(F.mined)), ' ', cur('ore')].concat(F.rate.mined != null ? [el('br'), el('span', 'hint', rateWord(F.rate.mined))] : []), 76, yM + hm / 2, 'rm sm').setAttribute('data-flow', 'mined');
@@ -1082,11 +1103,11 @@
     }
     if (F.productive) c.lab([el('b', 'v-n', signed(F.productive)), ' ', cur('ore'), ' today', el('br'), el('span', 'hint', 'on Productive')], 156, yM + px(F.refined) + 3, 'sm').setAttribute('data-flow', 'productive');
     if (F.raiders) c.lab([el('b', 'v-n', grp(F.raiders)), ' ', cur('ore'), ' to refine', el('br'), el('span', 'hint', 'on raiders · raidable')], 260, yQ + waitP + ht + 8, 'sm').setAttribute('data-flow', 'raiders');
-    if (F.held != null) c.lab(['On replicants · ', el('b', 'v-n', grp(F.held)), ' ', cur('α')], 268, yM + px(F.swept) + 12, 'sm').setAttribute('data-flow', 'held');
+    if (F.held != null) c.lab(['On replicants · ', put(el('b', 'v-n'), qty(F.held, 'α'))], 268, yM + px(F.swept) + 12, 'sm').setAttribute('data-flow', 'held');
     if (F.swept > 0 && post !== scale) c.lab(['×' + Math.round(scale / post) + ' after the post', el('br'), '1 px = ' + post + ' ', cur('α'), ' (was ' + scale + ')'], 389, yM + q(F.swept) + 10, 'r xs hint');
-    if (F.kept != null) c.lab(['Kept · ', el('b', 'v-n', signed(F.kept)), ' ', cur('α')], 469, yM + q(F.kept) / 2, 'm sm').setAttribute('data-flow', 'kept');
-    if (F.infused != null) c.lab(['Infused · ', el('b', 'v-n', grp(F.infused)), ' ', cur('α')], 469, yI + q(F.infused) / 2, 'm sm').setAttribute('data-flow', 'infused');
-    if (F.paid != null) c.lab(['Paid out · ', el('b', 'v-n', grp(F.paid)), ' ', cur('α')], 469, yP + q(F.paid) / 2, 'm sm').setAttribute('data-flow', 'paid');
+    if (F.kept != null) c.lab(['Kept · ', put(el('b', 'v-n'), sqty(F.kept))], 469, yM + q(F.kept) / 2, 'm sm').setAttribute('data-flow', 'kept');
+    if (F.infused != null) c.lab(['Infused · ', put(el('b', 'v-n'), qty(F.infused, 'α'))], 469, yI + q(F.infused) / 2, 'm sm').setAttribute('data-flow', 'infused');
+    if (F.paid != null) c.lab(['Paid out · ', put(el('b', 'v-n'), qty(F.paid, 'α'))], 469, yP + q(F.paid) / 2, 'm sm').setAttribute('data-flow', 'paid');
     c.el.setAttribute('data-scale', String(scale));
     c.el.setAttribute('data-post', String(post));
     return K.brk(doc, c.el);
@@ -1104,7 +1125,7 @@
       var r = list.appendChild(el('div', 'col g4'));
       r.setAttribute('role', 'listitem');
       r.setAttribute('data-stage', key);
-      put(r.appendChild(el('div', 'rowx g8')), [el('b', null, verb), ' ', amount == null ? K.noRecord(doc) : put(el('span', 'v-rv sm'), [grp(amount) + ' ', cur(unit)]), rate ? ' ' : '', rate ? el('span', 'hint', rate) : '']);
+      put(r.appendChild(el('div', 'rowx g8')), [el('b', null, verb), ' ', amount == null ? K.noRecord(doc) : put(el('span', 'v-rv sm'), qty(amount, unit)), rate ? ' ' : '', rate ? el('span', 'hint', rate) : '']);
       var w = segs.reduce(function (t, x) { return t + (x.v > 0 ? Math.max(1, Math.round(x.v / scale)) : 0); }, 0);
       if (w > 0) {
         var c = K.chart(doc, { w: Math.max(w, 1), h: 6 });
@@ -1128,11 +1149,11 @@
     postRow.setAttribute('role', 'separator');
     postRow.textContent = '×' + Math.round(oreScale / aScale) + ' after the post · 1 px = ' + aScale + ' α';
     row('sweep', 'Sweep', F.swept, 'α', rateWord(F.rate.swept), [{ v: F.swept, fill: 'v-fy' }, { v: F.held, fill: ['dither', 'v-fyb', 'v-fy'] }], aScale,
-      [F.held != null ? ['on replicants ', grp(F.held), ' ', cur('α')] : null]);
+      [F.held != null ? ['on replicants '].concat(qty(F.held, 'α')) : null]);
     var sinks = (F.kept || 0) + (F.infused || 0) + (F.paid || 0);
     row('sinks', 'Keep · Infuse · Send out', F.kept == null && F.infused == null && F.paid == null ? null : sinks, 'α', null,
       [{ v: F.kept, fill: 'v-fy' }, { v: F.infused, fill: 'v-fyh' }, { v: F.paid, fill: 'v-fl' }], aScale,
-      [F.kept != null ? ['kept ', grp(F.kept)] : null, F.infused != null ? ['infused ', grp(F.infused)] : null, F.paid != null ? ['paid out ', grp(F.paid), ' ', cur('α')] : null]);
+      [F.kept != null ? ['kept '].concat(sqty(F.kept)) : null, F.infused != null ? ['infused '].concat(qty(F.infused, 'α')) : null, F.paid != null ? ['paid out '].concat(qty(F.paid, 'α')) : null]);
     return list;
   }
   /* Room for the wide flow? At 200% (.z2, or a window under its 1,080 px) it re-lays out. */
@@ -1165,7 +1186,7 @@
     var me = pl.appendChild(el('span', 'v-pr'));
     me.setAttribute('role', 'listitem');
     me.setAttribute('data-power', 'me');
-    put(me, [m.name + ' ', put(el('b', 'v-n'), [kw(m.cap_kw) + ' ', cur('kW')]), SEP, el('span', pct(m.used) >= 90 ? 'warn' : null, pct(m.used) + '% used'), SEP, put(el('b', 'v-n'), [kw(m.free_kw) + ' ', cur('kW')]), ' free']);
+    put(me, [m.name + ' ', put(el('b', 'v-n'), [wParts(m.cap_kw)[0], cur(wParts(m.cap_kw)[1])]), SEP, el('span', pct(m.used) >= 90 ? 'warn' : null, pct(m.used) + '% used'), SEP, put(el('b', 'v-n'), [wParts(m.free_kw)[0], cur(wParts(m.free_kw)[1])]), ' free']);
     var subId = m.substation && m.substation.id;
     Promise.all([
       invoke('viz_flow', { window: sec.win, scope: scopeArg() }).then(function (v) { return v; }, function () { return null; }),
@@ -1181,7 +1202,7 @@
       // Table: the same amounts as rows (the head's Table button swaps them in).
       var tb = hd.querySelector('button.lb[aria-pressed]');
       if (tb) {
-        var cell = function (n, u) { return n == null ? 'no record' : grp(n) + ' ' + u; };
+        var cell = function (n, u) { return n == null ? 'no record' : u === 'α' ? al(n) : grp(n) + ' ' + u; };
         var tbl = chartBox.appendChild(K.table(doc, { caption: 'Flow' + SEP + winWord(F.window), cols: ['Stage', 'Amount'], rows: [
           ['Mined', cell(F.mined, 'ore')], ['Taken in raids', cell(F.taken, 'ore')], ['Lost to raids', cell(F.lost, 'ore')], ['Refined', cell(F.refined, 'α')],
           ['To refine', cell(F.toRefine, 'ore')], ['Swept', cell(F.swept, 'α')], ['On replicants', cell(F.held, 'α')], ['Kept', cell(F.kept, 'α')],
@@ -1205,13 +1226,13 @@
         var dk = pl.appendChild(el('span', 'v-pr'));
         dk.setAttribute('role', 'listitem');
         dk.setAttribute('data-power', 'dark');
-        put(dk, [str(z.substation.name || z.substation.id) + ' ', el('span', 'id', str(z.substation.id)), SEP, el('span', 'warn', num(z.dark.count) + ' dark' + SEP + 'needs +' + kwW(num(z.dark.kw) || 0) + ' kW in')]);
+        put(dk, [str(z.substation.name || z.substation.id) + ' ', el('span', 'id', str(z.substation.id)), SEP, el('span', 'warn', num(z.dark.count) + ' dark' + SEP + 'needs +' + pw(num(z.dark.kw) || 0) + ' in')]);
       }
       // The foot: the two nets, the loss in words only, then the one Feed plan.
       var sum = foot.appendChild(el('span', 'v-sum'));
       var parts = [];
       if (F.oreNet != null) parts.push(['Ore net ', el('b', 'v-n', signed(F.oreNet))]);
-      if (F.alphaNet != null) parts.push([cur('α'), ' net ', el('b', 'v-n', signed(F.alphaNet))]);
+      if (F.alphaNet != null) parts.push(['Alpha net ', put(el('b', 'v-n'), sqty(F.alphaNet))]);
       if (F.lost != null) parts.push([el('span', 'hint', grp(F.lost) + ' ore lost to raids')]);
       put(sum, parts.reduce(function (a, x, i) { return a.concat(i ? [SEP] : [], x); }, []));
       foot.appendChild(el('span', 'grow'));
@@ -1304,21 +1325,21 @@
         if (!narrow(host)) { nm.style.width = (124 * 2) + 'px'; nm.style.flexShrink = '0'; }
         var ref = nm.appendChild(el('a', 'ref lbl'));
         ref.href = 'javascript:void(0)';
-        put(ref, [names[S.id] ? names[S.id] + SEP : '', el('span', 'id', S.id)]);
+        put(ref, [names[S.id] && names[S.id] !== S.id ? names[S.id] + SEP : '', el('span', 'id', S.id)]);
         ref.addEventListener('click', function (e) { e.preventDefault(); if (root.Command && root.Command.openDossier) root.Command.openDossier('substation', S.id); });
         var vit = nm.appendChild(el('div', 'vit'));
         var chip = function (parts, cls) { var x = vit.appendChild(el('span', cls || 'chip')); put(x, parts); return x; };
-        if (inKw != null) chip([el('bdi', 'val', kwW(inKw) + ' kW'), ' in']);
-        if (usable != null) chip([el('bdi', 'val', kwW(usable)), ' usable']);
+        if (inKw != null) chip([el('bdi', 'val', pw(inKw)), ' in']);
+        if (usable != null) chip([el('bdi', 'val', pw(usable)), ' usable']);
         if (conns != null) chip([el('bdi', 'val', grp(conns)), ' connections']);
-        if (share != null) chip(['share ', el('bdi', null, kw(share) + ' kW')], 'pill' + (S.dark > 0 ? ' warn' : ''));
-        if (cap) chip(['cap ', el('bdi', 'val', kwW(cap) + ' kW')]);
-        if (S.dark > 0) chip([el('bdi', null, String(S.dark)), ' dark' + (sz && num(sz.dark.kw) > 0 ? SEP + 'needs +' + kwW(num(sz.dark.kw)) + ' kW in' : '')], 'pill warn');
+        if (share != null) chip(['share ', el('bdi', null, pw(share))], 'pill' + (S.dark > 0 ? ' warn' : ''));
+        if (cap) chip(['cap ', el('bdi', 'val', pw(cap))]);
+        if (S.dark > 0) chip([el('bdi', null, String(S.dark)), ' dark' + (sz && num(sz.dark.kw) > 0 ? SEP + 'needs +' + pw(num(sz.dark.kw)) + ' in' : '')], 'pill warn');
         // At fleet scale a cell holds several connections, so the wall stays 12 × 12 at most.
         var per = Math.max(1, Math.ceil(cells.length / WALL_MAX));
         if (per > 1) chip([el('bdi', 'val', grp(per)), ' per cell']);
         var rowsN = Math.max(1, Math.ceil(cells.length / per / 12));
-        var c = K.chart(doc, { w: 344, h: Math.max(30, rowsN * 7 + 2), label: (names[S.id] || S.id) + ': ' + (inKw != null ? kwW(inKw) + ' kilowatts in, ' : '') + (conns != null ? conns + ' connections, ' : '') + (share != null ? 'share ' + kw(share) + ' each, ' : '') + S.dark + ' dark' + (per > 1 ? ', ' + per + ' connections per cell.' : '.') });
+        var c = K.chart(doc, { w: 344, h: Math.max(30, rowsN * 7 + 2), label: (names[S.id] || S.id) + ': ' + (inKw != null ? pwSaid(inKw) + ' in, ' : '') + (conns != null ? conns + ' connections, ' : '') + (share != null ? 'share ' + pwSaid(share) + ' each, ' : '') + S.dark + ' dark' + (per > 1 ? ', ' + per + ' connections per cell.' : '.') });
         c.el.setAttribute('data-chart', 'power-' + S.id);
         c.svg.el.setAttribute('class', c.svg.el.getAttribute('class') + ' v-dir');
         var v = c.svg;
@@ -1340,8 +1361,8 @@
       if (first) {
         var fc = first.cell;
         rd.set({ values: [put(el('span'), [str(fc.name || fc.id) + SEP, el('span', 'id', fc.id)]), el('span', 'warn', 'dark'),
-          fc.draw_mw != null && fc.capacity_mw != null ? K.kv(doc, 'needs', kw((num(fc.draw_mw) - num(fc.capacity_mw)) / 1e6), 'kW') : null,
-          fc.share_mw != null ? K.kv(doc, 'share', kw(num(fc.share_mw) / 1e6), 'kW') : null,
+          fc.draw_mw != null && fc.capacity_mw != null ? K.kv(doc, 'needs', wParts((num(fc.draw_mw) - num(fc.capacity_mw)) / 1e6)[0], wParts((num(fc.draw_mw) - num(fc.capacity_mw)) / 1e6)[1]) : null,
+          fc.share_mw != null ? K.kv(doc, 'share', wParts(num(fc.share_mw) / 1e6)[0], wParts(num(fc.share_mw) / 1e6)[1]) : null,
           (names[first.sub.id] || first.sub.id) + SEP + 'connection ' + grp(first.i + 1) + ' of ' + grp((W.cells || []).filter(function (c0) { return c0.substation === first.sub.id; }).length)].filter(Boolean) });
       } else rd.set({ values: ['no dark connection in scope'] });
       body.appendChild(K.legendRamp(doc, 'headroom', { label: ' ', aria: 'Headroom', darkWord: 'dark · need above share' }));
@@ -1408,7 +1429,7 @@
     var id = str(subject && (subject.substation || subject.id));
     var row = (Power.last && Power.last.needs || []).filter(function (n) { return n.plan && n.plan.act === 'feed' && str(n.plan.args && n.plan.args.substation_id) === id; })[0];
     var a = (row && row.plan.args) || {};
-    return { substation: { id: id, name: id, connections: 0, share_kw: 0, cap_kw: 2.5 },
+    return { substation: { id: id, name: id, connections: 0, share_kw: 0, cap_kw: null },
       dark: { count: 0, need_kw: (num(a.need_share_mw) || 0) / 1e6, kw: (num(a.add_mw) || 0) / 1e6 }, births: { waiting: 0 }, sources: [] };
   }
 
@@ -1435,7 +1456,7 @@
     flowOf: flowOf,                 // r24 5I: viz_flow → the flow's amounts
     feedButton: feedButton,         // r24 5I: the one Feed plan, as a button
     lastFlow: null,
-    fmt: { kw: kw, kwW: kwW, alpha: alpha, pct: pct },
+    fmt: { kw: kw, kwW: kwW, alpha: alpha, pct: pct, pw: pw, al: al, PW: PW, AV: AV, PW2: PW2, AV2: AV2, wParts: wParts, aParts: aParts, pwSaid: pwSaid },
     last: null,
   };
 

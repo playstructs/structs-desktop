@@ -540,9 +540,39 @@ console.log('\n— r24 5N · N1:1 the Day card, the live count, Power\'s status 
   const host5 = d5.getElementById('cmd-sitrep');
   const day = () => host5.querySelector('.now-day');
   const calls = () => (w5.__HARNESS_CALLS__ || []);
-  check('Now lays out N1:1: Needs you (two thirds), Since you left (a third), then the Day across the room',
-    [...host5.querySelectorAll('.grid3 > section')].map((c) => c.className.replace(/^pnl /, '')).join(' | ') === 'span2 sitrep-needs | sitrep-since | span3 now-day',
-    [...host5.querySelectorAll('.grid3 > section')].map((c) => c.className).join(' | '));
+  // r25 A (canvas N2, "Alerts at the edge"): the head's one sentence, the page on the
+  // left (the window's numbers, your machines), the alerts at the right edge, the Day under.
+  const room = host5.querySelector('.now-a');
+  const shape = room ? [...room.children].map((c) => c.className + (c.classList.contains('now-cols') ? '[' + [...c.children].map((k) => k.className).join(', ') + ']' : '')).join(' | ') : '';
+  check('Now lays out r25 A: the head, then the page beside the alerts, then the Day across the room',
+    shape === 'now-head | now-cols[now-main, now-alerts] | pnl span3 now-day', shape);
+  check('…the alerts are Needs you, then Since you left, at the right edge (an aside named Alerts)',
+    [...room.querySelectorAll('.now-alerts > section')].map((c) => c.className.replace(/^pnl /, '')).join(' | ') === 'span2 sitrep-needs | sitrep-since'
+    && room.querySelector('.now-alerts').getAttribute('aria-label') === 'Alerts');
+  const head5 = () => fold(room.querySelector('.now-head h2').textContent);
+  console.log('   head:', head5(), '/', fold(room.querySelector('.now-head .now-sub').textContent));
+  check('…the head is one sentence: what needs you, then the one machine that cannot run, by name', head5() === '4 things need you. Replicating is blocked by power.', head5());
+  check('…under it the block, the time, how long you were away', /^Block 2,591,340 · \d\d:\d\d · you were away \d+ (hours|minutes)$/.test(fold(room.querySelector('.now-head .now-sub').textContent)),
+    fold(room.querySelector('.now-head .now-sub').textContent));
+  const tiles5 = () => [...room.querySelectorAll('.now-tile')].map((t) => [...t.children].map((c) => fold(c.textContent)).join(' '));
+  check('…the window\'s three numbers on the game\'s ladders: ore and α net from the Day\'s read, the armada\'s power used and free',
+    JSON.stringify(tiles5()) === JSON.stringify(['Ore held +1.95Kg', 'Alpha +140α', 'Power used 90% 2KW free']), JSON.stringify(tiles5()));
+  check('…headed by the Day\'s window (Last 24 hours)', fold(room.querySelector('.now-main .now-lbl').textContent) === 'Last 24 hours');
+  const mach5 = () => [...room.querySelectorAll('.now-m')].map((m) => m.getAttribute('data-tone') + ':' + [...m.children].map((c) => fold(c.textContent)).filter(Boolean).join(' '));
+  check('…your machines: each Order in a player\'s words, one state each, System\'s left to Health',
+    mach5().includes('warn:Replicating blocked by power') && mach5().includes('off:Patrolling held until you resume') && mach5()[0] === 'ok:Mining running'
+    && !mach5().some((m) => /Delegat|Damage/.test(m)), JSON.stringify(mach5()));
+  const NR = w5.NowRoom;
+  check('the head\'s sentence (pure): a raid on you leads, then what needs you, else Quiet; then blocked machines, else replicants working',
+    NR.headline({ onUs: 1, needs: 4 }) === 'A raid on you is live.' && NR.headline({ needs: 1, running: 3 }) === 'One thing needs you. 3 machines running.'
+    && NR.headline({ needs: 0, running: 12, replicants: 3038 }) === 'Quiet. 3,038 replicants working.' && NR.headline({ blocked: 2, running: 5 }) === 'Quiet. 2 machines are stuck.'
+    && NR.headline({}) === 'Quiet.' && NR.headline({ blocked: 1, stuck: { name: 'Raiding', words: 'blocked by raids' } }) === 'Quiet. Raiding is blocked by raids.');
+  check('a machine line (pure): proofs an hour from its budget, waiting in its own words, a switched-off Order absent',
+    NR.machineOf({ id: 'harvest', room: 'industry', on: true, state: 'running', budget: { used: 357, unit: 'proofs/h' } }).words === '357 proofs an hour'
+    && NR.machineOf({ id: 'build', room: 'industry', on: true, state: 'running', budget: { used: 1, unit: 'signed/h' } }).words === '1 build an hour'
+    && NR.machineOf({ id: 'raid', room: 'military', on: true, state: 'running', waits: 'no planet worth the trip' }).words === 'waiting: no planet worth the trip'
+    && NR.machineOf({ id: 'sweep', room: 'industry', on: false, state: 'holding' }) === null
+    && NR.machineOf({ id: 'delegation', room: 'system', on: true, state: 'running' }) === null);
   check('…the Day is read from viz_day for the scope and window (Armada · 24h)', calls().some((c) => c.cmd === 'viz_day' && c.args.scope === 'armada' && c.args.window === '24h'));
   check('…its head: `Day · Armada`, the window it covers, `you left 22:40`, the ladder on 24h, Table',
     fold(day().querySelector('.pnl-h h2').textContent) === 'Day · Armada' && /^\w{3} \d+ 07:13 – \w{3} \d+ 07:13$/.test(fold(day().querySelector('.pnl-h > .hint').textContent))

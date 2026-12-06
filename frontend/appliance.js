@@ -94,7 +94,8 @@
   function val(v) {
     var s = el('span', 'val' + (v.warn ? ' warn' : ''));
     s.appendChild(doc.createTextNode(str(v.val)));
-    if (v.unit) { s.appendChild(doc.createTextNode(' ')); s.appendChild(el('span', 'cur', v.unit)); }
+    // A rung of the game's ladders sits tight on its number, as the HUD prints it ("18.4KW", "1.5α"); any other unit keeps its space ("600 blocks").
+    if (v.unit) { if (!(root.StructsUnits && root.StructsUnits.isLadderUnit(v.unit))) s.appendChild(doc.createTextNode(' ')); s.appendChild(el('span', 'cur', v.unit)); }
     return s;
   }
   function parts(host, p) {

@@ -633,7 +633,7 @@
             denom: den, rate: pay.rate_per_difficulty || 0, per_helper_cap: pay.per_helper_cap || 0,
             epoch_cap: pay.epoch_cap || 0, min_payout: pay.min_payout || 0,
           };
-          var unit = den === 'ualpha' ? 'μg' : denomLabel(den);
+          var unit = den === 'ualpha' ? 'μα' : denomLabel(den);
           function term(label, hint, control) {
             var row = H.el('div', 'tm-term');
             var l = H.el('div', 'tm-term-l');

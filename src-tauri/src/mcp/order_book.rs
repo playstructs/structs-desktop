@@ -833,7 +833,7 @@ pub struct OrderRow {
     /// The loop's own sentence for why it is blocked (for the Dossier).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub blocked_detail: Option<String>,
-    /// r24 I1: on, with nothing to do (`idle · waits: 42 α under reserve`):
+    /// r24 I1: on, with nothing to do (`idle · waits: 42α under reserve`):
     /// counted as running, never as blocked.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub waits: Option<String>,
@@ -892,21 +892,21 @@ pub fn blocked_word(reason: &str) -> String {
 }
 
 /// r24 I1: a loop's "nothing to do" sentence in the band's wait grammar
-/// (`42 α under reserve`, `no replicant holds 5 α`); `None` = a real block.
+/// (`42α under reserve`, `no replicant holds 5α`); `None` = a real block.
 /// Pure.
 pub fn waits_of(id: &str, reason: &str) -> Option<String> {
     let first = |x: &str| x.split_whitespace().next().and_then(|n| n.parse::<f64>().ok());
-    let a = |x: f64| if (x - x.round()).abs() < 0.05 { format!("{}", x.round() as i64) } else { format!("{x:.1}") };
+    let a = crate::mcp::tools::format::format_alpha_whole;
     match id {
         // auto_infuse: `nothing to infuse: balance {b} ualpha ≤ {g} g reserve ({k} ualpha)`
         "infuse" => {
             let r = reason.strip_prefix("nothing to infuse: balance ")?;
             let (b, k) = (first(r)?, first(r.rsplit_once('(')?.1)?);
             let under = (k - b).max(0.0) / 1_000_000.0;
-            Some(if under > 0.0 { format!("{} α under reserve", a(under)) } else { "at reserve".into() })
+            Some(if under > 0.0 { format!("{} under reserve", a(under)) } else { "at reserve".into() })
         }
         // auto_sweep: `no player is holding {min} Alpha or more with {c}+ charge`
-        "sweep" => Some(format!("no replicant holds {} α", a(first(reason.strip_prefix("no player is holding ")?)?))),
+        "sweep" => Some(format!("no replicant holds {}", a(first(reason.strip_prefix("no player is holding ")?)?))),
         // delegation: `every virtual player already grants {primary} full control` is done, not blocked.
         "delegation" => reason.starts_with("every virtual player already grants").then(|| "every replicant grants control".to_string()),
         _ => None,
@@ -1368,7 +1368,7 @@ mod tests {
             .map(|d| {
                 let mut i = RowInputs { on: true, ..Default::default() };
                 if d.id == "replicate" {
-                    i.blocked = Some("energy room is 0 (share 1.5 of 1.8 kW)".into());
+                    i.blocked = Some("energy room is 0 (share 1.5 of 1.8KW)".into());
                 }
                 if d.id == "patrol" {
                     i.on = false;
@@ -1383,9 +1383,9 @@ mod tests {
     /// minimum are idle, not blocked: they wait and count as running.
     #[test]
     fn infuse_under_its_reserve_and_an_empty_sweep_wait_and_count_as_running() {
-        assert_eq!(waits_of("infuse", "nothing to infuse: balance 4820000000 ualpha \u{2264} 4862 g reserve (4862000000 ualpha)").as_deref(), Some("42 \u{3b1} under reserve"));
+        assert_eq!(waits_of("infuse", "nothing to infuse: balance 4820000000 ualpha \u{2264} 4862 g reserve (4862000000 ualpha)").as_deref(), Some("42\u{3b1} under reserve"));
         assert_eq!(waits_of("infuse", "nothing to infuse: balance 5 ualpha \u{2264} 5 g reserve (5 ualpha)").as_deref(), Some("at reserve"));
-        assert_eq!(waits_of("sweep", "no player is holding 5 Alpha or more with 8+ charge").as_deref(), Some("no replicant holds 5 \u{3b1}"));
+        assert_eq!(waits_of("sweep", "no player is holding 5 Alpha or more with 8+ charge").as_deref(), Some("no replicant holds 5\u{3b1}"));
         assert_eq!(waits_of("infuse", "no reactor would raise power"), None, "a real block stays a block");
         assert_eq!(waits_of("replicate", "nothing to infuse: balance 1 ualpha"), None, "only Infuse, Sweep and Delegation wait");
         assert_eq!(waits_of("delegation", "every virtual player already grants 1-194 full control").as_deref(), Some("every replicant grants control"), "done is not blocked");
@@ -1401,10 +1401,10 @@ mod tests {
             *r = row_of(d, &RowInputs { on: true, blocked: Some(reason.into()), ..Default::default() });
         }
         let inf = rows.iter().find(|r| r.id == "infuse").unwrap();
-        assert_eq!((inf.state, inf.blocked_by.as_deref(), inf.waits.as_deref()), ("running", None, Some("42 \u{3b1} under reserve")));
+        assert_eq!((inf.state, inf.blocked_by.as_deref(), inf.waits.as_deref()), ("running", None, Some("42\u{3b1} under reserve")));
         let sw = rows.iter().find(|r| r.id == "sweep").unwrap();
-        assert_eq!((sw.state, sw.waits.as_deref()), ("running", Some("no replicant holds 5 \u{3b1}")));
-        assert_eq!(serde_json::to_value(sw).unwrap()["waits"], json!("no replicant holds 5 \u{3b1}"));
+        assert_eq!((sw.state, sw.waits.as_deref()), ("running", Some("no replicant holds 5\u{3b1}")));
+        assert_eq!(serde_json::to_value(sw).unwrap()["waits"], json!("no replicant holds 5\u{3b1}"));
         assert!(serde_json::to_value(rows.iter().find(|r| r.id == "build").unwrap()).unwrap().get("waits").is_none());
         assert_eq!(strip_words(&rows), "Industry 6 running \u{b7} 1 blocked by power \u{b7} Military 4 running \u{b7} 1 holding");
         // A held Infuse holds; it does not wait.
@@ -1567,7 +1567,7 @@ mod tests {
         let d = def("replicate").unwrap();
         let mut i = RowInputs { on: true, ..Default::default() };
         assert_eq!(row_of(d, &i).state, "running");
-        i.blocked = Some("energy room is 0 (share 1.5 of 1.8 kW)".into());
+        i.blocked = Some("energy room is 0 (share 1.5 of 1.8KW)".into());
         let r = row_of(d, &i);
         assert_eq!((r.state, r.blocked_by.as_deref()), ("blocked", Some("power")));
         i.hold = Some(Hold::default());

@@ -95,6 +95,7 @@ check('columns: Guild · You · Members · Treasury · Spend', [...tbl.querySele
 const cells = (r) => [...r.children].map(words);
 const oh = cells(rows[0]);
 check('Orbital Hydro: owner Corvane · 1-1, Guild', /Orbital Hydro · 0-1/.test(oh[0]) && /owner Corvane · 1-1/.test(oh[0]) && /Guild/.test(oh[0]), oh[0]);
+check('with requests waiting, Your guilds sits beside Requests (two columns)', d.querySelector('.rg-yours').classList.contains('grid2') && !!d.querySelector('[data-card="requests"]'));
 check('Orbital Hydro: member · rank 3 · Treasury · Admit · buy rank off', oh[1] === 'member · rank 3Treasury · Admit · buy rank off', oh[1]);
 check('Orbital Hydro: 40 members · 1 request; 2,400 α', oh[2] === '401 request' && oh[3] === '2,400 α', oh[2] + ' | ' + oh[3]);
 check('Orbital Hydro: Send ▸, and Mint · Corvane only with its Ping', /^Send ▸/.test(oh[4]) && /Mint · Corvane only · Ping/.test(oh[4]) && !rows[0].querySelector('[data-spend="mint"]'), oh[4]);
@@ -134,6 +135,21 @@ check('…asking the app\'s preview with guild 0-18', prev && prev.args.args.gui
 await until(() => /Signs as/.test(words(tk)));
 check('…Signs as Ashfall Ops · 1-5124 · your founder account · Admit', eff(tk).some((x) => x === 'Signs as: Ashfall Ops · 1-5124 · your founder account · Admit'), eff(tk).join(' | '));
 key(tk.querySelector('section') || tk, 'Escape');
+{
+  // Nothing waiting (the live install, 15 guilds and no requests): one column, the table the whole width.
+  await until(() => !w.Ticket || !w.Ticket.current);
+  w.GuildSection.inbox = () => [];
+  await w.RoomGuilds.draw();
+  const y = await until(() => d.querySelector('.rg-yours .rg-tbl') && d.querySelector('.rg-yours'));
+  check('with no requests, Your guilds is one column (no empty half beside it)', y && !y.classList.contains('grid2') && !d.querySelector('[data-card="requests"]'), y && y.className);
+  // A guild with no name of its own reads its id once, not "0-1 · 0-1"; so does its owner.
+  const m0 = w.RoomGuilds.state.models[0];
+  m0.name = m0.id; m0.owner_name = m0.owner;
+  await w.RoomGuilds.draw();
+  await until(() => d.querySelector('.rg-yours .rg-tbl'));
+  const c0 = words(d.querySelector('.rg-tbl tbody tr').children[0]);
+  check('…a guild named by its id reads it once, and so does its owner', /^0-1\s*owner 1-1(?!\d)/.test(c0) && !/0-1 · 0-1|1-1 · 1-1/.test(c0), c0);
+}
 dom.window.close();
 
 // ══════════════════════════════════════════════════════════════════════════
@@ -306,6 +322,12 @@ const fr = await until(() => d.querySelector('iframe.rg-telemetry'));
 check('Telemetry frames the Telemetry card\'s deck', fr && /ws=cmd-system-telemetry/.test(fr.getAttribute('src') || ''));
 const lay = await w.Command.route('terminal_layout_get', { workspace: 'cmd-system-telemetry' });
 check('…whose layout is the Telemetry card', lay && lay.cards.length === 1 && lay.cards[0].type === 'onboarding');
+{
+  // jsdom does no layout, so ask the stylesheets: a frame with no height rule keeps the browser's 150 px and cut the card after its filter row.
+  const grows = (el) => [...d.styleSheets].some((ss) => { try { return [...ss.cssRules].some((r) => r.style && /1 1 auto/.test(r.style.flex || '') && r.selectorText && el.matches(r.selectorText)); } catch (e) { return false; } });
+  const chain = [fr, fr && fr.parentElement, fr && fr.parentElement && fr.parentElement.parentElement];
+  check('…and the frame and its two columns grow to fill the room (not a 150 px frame)', chain.every((el) => el && grows(el)), chain.map((el) => el && el.className).join(' < '));
+}
 dom.window.close();
 // r24 Phase 7: `?rooms=0` is gone; the old Ranks and Treasury deck tabs land on Your guilds.
 dom = await load('?fixture=guilds&rooms=0#/guild/treasury');

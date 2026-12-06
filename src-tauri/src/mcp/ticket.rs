@@ -112,8 +112,10 @@ fn typed(sid: &str) -> String {
     }
 }
 
-fn kw(mw: u64) -> String {
-    format!("{:.1} kW", mw as f64 / 1_000_000.0)
+/// `before → after` power on one shared unit, written once: `1.5 → 2KW`.
+fn kw_arrow(before: u64, after: u64) -> String {
+    let (b, a) = crate::mcp::tools::format::power_pair(before as f64, after as f64);
+    format!("{b} → {a}")
 }
 
 /// `mcp_ticket_preview({act, args})` → `{effect:[{label,value}],
@@ -220,7 +222,7 @@ pub fn preview_struct_act(act: String, args: Option<Value>) -> Result<Value, Str
                                 let before = crate::mcp::perception::with_snapshot(|s| s.grid_attr(&player, "structsLoad")).flatten().unwrap_or(0);
                                 effect.push(json!({
                                     "label": format!("Load · {}", crate::mcp::feed::name_of(&player)),
-                                    "value": format!("{} → {}", kw(before), kw(after)),
+                                    "value": kw_arrow(before, after),
                                 }));
                             }
                             Effect::LastAction { .. } => {}

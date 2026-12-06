@@ -138,7 +138,7 @@ const text = (n) => (n && n.textContent || '').replace(/\s+/g, ' ').trim();
   await until(() => apl() && apl().querySelector('[data-apl="plan"]'), 20000);
   check('Industry › Workforce mounts the Replicate appliance (Replicate.mount): the window\'s own model, `412` `of 500 ceiling`, room 0 · 41 waiting',
     typeof w.Replicate.mount === 'function' && /412\s*of 500 ceiling/.test(text(apl())) && /room 0/.test(text(apl())) && /41 waiting/.test(text(apl())), text(apl()).slice(0, 160));
-  check('…its plan is the one Feed (the Dockside leg nobody you hold can sign is not in it)', /Feed North Ring \+82\.6 kW/.test(text(apl().querySelector('[data-apl="plan"]'))) && !/Dockside/.test(text(apl().querySelector('[data-apl="plan"]'))), text(apl().querySelector('[data-apl="plan"]')));
+  check('…its plan is the one Feed (the Dockside leg nobody you hold can sign is not in it)', /Feed North Ring \+82\.56KW/.test(text(apl().querySelector('[data-apl="plan"]'))) && !/Dockside/.test(text(apl().querySelector('[data-apl="plan"]'))), text(apl().querySelector('[data-apl="plan"]')));
   check('…and the room draws no window doors (it is already Command)', !apl().querySelector('[data-apl="door-command"]'));
   dom.window.close();
 }

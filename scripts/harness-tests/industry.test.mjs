@@ -91,12 +91,12 @@ check('the head: `Flow · Armada · 24 h`, the window ladder 1h · 8h · 24h · 
   words(flow().querySelector('.pnl-h h2')) === 'Flow · Armada · 24 h' && [...flow().querySelectorAll('[role="radio"]')].map(words).join(' ') === '1h 8h 24h 7d 30d'
     && flow().querySelector('[role="radio"][aria-checked="true"]').getAttribute('data-rung') === '24h' && !!flow().querySelector('.pnl-h button.lb[aria-pressed]'), words(flow().querySelector('.pnl-h')));
 check('the bands carry CANON: ore 2,134 in', lab('ore-in') === '2,134 ore', lab('ore-in'));
-check('…α 188 refined (~8/h)', lab('refined') === '188 α ~8/h', lab('refined'));
-check('…160 swept (~7/h)', lab('swept') === '160 α ~7/h', lab('swept'));
-check('…Keep · Infuse · Send out over 112 · 6 · 42 α', lab('sinks') === 'Keep · Infuse · Send out 112 · 6 · 42 α', lab('sinks'));
-check('…6 infused, 42 out, kept +112', lab('infused') === 'Infused · 6 α' && lab('paid') === 'Paid out · 42 α' && lab('kept') === 'Kept · +112 α', [lab('infused'), lab('paid'), lab('kept')].join(' / '));
+check('…α 188 refined (~8/h)', lab('refined') === '188α ~8/h', lab('refined'));
+check('…160 swept (~7/h)', lab('swept') === '160α ~7/h', lab('swept'));
+check('…Keep · Infuse · Send out over 112 · 6 · 42 α', lab('sinks') === 'Keep · Infuse · Send out 112 · 6α · 42α', lab('sinks'));
+check('…6 infused, 42 out, kept +112', lab('infused') === 'Infused · 6α' && lab('paid') === 'Paid out · 42α' && lab('kept') === 'Kept · +112α', [lab('infused'), lab('paid'), lab('kept')].join(' / '));
 check('…mined 214 (~9/h), taken in raids 1,920 in 6 landings; 1,920 to refine on raiders and +26 today on Productive; 28 still on replicants',
-  lab('mined') === 'Mined · 214 ore ~9/h' && lab('taken') === 'Taken in raids 1,920 ore 6 landings' && lab('raiders') === '1,920 ore to refine on raiders · raidable' && lab('productive') === '+26 ore today on Productive' && lab('held') === 'On replicants · 28 α',
+  lab('mined') === 'Mined · 214 ore ~9/h' && lab('taken') === 'Taken in raids 1,920 ore 6 landings' && lab('raiders') === '1,920 ore to refine on raiders · raidable' && lab('productive') === '+26 ore today on Productive' && lab('held') === 'On replicants · 28α',
   [lab('mined'), lab('taken'), lab('raiders'), lab('productive'), lab('held')].join(' / '));
 const svg = flow().querySelector('[data-chart="flow"] svg.v-svg');
 check('the flow is the kit\'s: rects only on one scale (1 px = 20), one post, ×10 after it (1 px = 2 α)',
@@ -108,12 +108,12 @@ check('the readout row under the axis: `24 h to 07:13 · now` · Taken in raids 
   [...flow().querySelectorAll('.v-tip .v-tipv > *')].map(words).join(' | ') === '24 h to 07:13 · now | Taken in raids | 1,920 ore in 6 landings | 1,920 ore to refine on raiders · raidable | Workforce ›',
   [...flow().querySelectorAll('.v-tip .v-tipv > *')].map(words).join(' | '));
 check('Power now, numbers first: `Vesk 18.4 kW · 92% used · 1.5 kW free` and `North Ring 4-7 · 6 dark · needs +8 kW in` (a readout, never a band)',
-  words(flow().querySelector('[data-power="me"]')) === 'Vesk 18.4 kW · 92% used · 1.5 kW free' && words(flow().querySelector('[data-power="dark"]')) === 'North Ring 4-7 · 6 dark · needs +8 kW in',
+  words(flow().querySelector('[data-power="me"]')) === 'Vesk 18.4KW · 92% used · 1.5KW free' && words(flow().querySelector('[data-power="dark"]')) === 'North Ring 4-7 · 6 dark · needs +8KW in',
   words(flow().querySelector('[data-part="power-now"]')));
-check('the foot: `Ore net +1,946 · α net +140 · 0 ore lost to raids`', words(flow().querySelector('.v-sum')) === 'Ore net +1,946 · α net +140 · 0 ore lost to raids', words(flow().querySelector('.v-sum')));
+check('the foot: `Ore net +1,946 · α net +140 · 0 ore lost to raids`', words(flow().querySelector('.v-sum')) === 'Ore net +1,946 · Alpha net +140α · 0 ore lost to raids', words(flow().querySelector('.v-sum')));
 const feedB = () => flow().querySelector('[data-plan="feed"]');
 check('the one Feed plan: `Feed North Ring +82.6 kW · 86 α from you ▸` (the Dockside leg needs Corvane: never in the plan)',
-  feedB() && feedB().classList.contains('pri') && [...feedB().querySelectorAll('.pl')].map(words).join(' · ') === 'Feed North Ring +82.6 kW · 86 α from you ▸' && !/Dockside/.test(words(feedB())),
+  feedB() && feedB().classList.contains('pri') && [...feedB().querySelectorAll('.pl')].map(words).join(' · ') === 'Feed North Ring +82.56KW · 86α from you ▸' && !/Dockside/.test(words(feedB())),
   feedB() && [...feedB().querySelectorAll('.pl')].map(words).join(' · '));
 flow().querySelector('.pnl-h button.lb[aria-pressed]').click();
 check('Table swaps the bands for the same amounts as rows', flow().querySelector('table.v-table') && !flow().querySelector('table.v-table').hidden && flow().querySelector('[data-chart="flow"]').parentNode.hidden
@@ -147,13 +147,13 @@ const wall = () => host().querySelector('[data-card="wall"]');
 await until(() => wall() && wall().querySelector('[data-substation="4-7"] svg'), 8000);
 const nr = () => wall().querySelector('[data-substation="4-7"]');
 check('the wall from viz_wall: North Ring · 4-7 `40 kW in · 36 usable · 24 connections · share 1.5 kW · cap 2.5 kW · 6 dark · needs +8 kW in` + Feed ▸',
-  [...nr().querySelectorAll('.vit > *')].map(words).join(' · ') === '40 kW in · 36 usable · 24 connections · share 1.5 kW · cap 2.5 kW · 6 dark · needs +8 kW in' && nr().querySelector('[data-act="feed"]'),
+  [...nr().querySelectorAll('.vit > *')].map(words).join(' · ') === '40KW in · 36KW usable · 24 connections · share 1.5KW · cap 2.5KW · 6 dark · needs +8KW in' && nr().querySelector('[data-act="feed"]'),
   [...nr().querySelectorAll('.vit > *')].map(words).join(' · '));
 check('…Dockside · 4-9 with no dark and no Feed ▸', /^Dockside · 4-9/.test(words(wall().querySelector('[data-substation="4-9"] .ref'))) && !wall().querySelector('[data-substation="4-9"] [data-act="feed"]'));
 check('one cell per connection in scope (24 + 12), 6 dark cells drawn amber; the readout row names the first dark one',
-  /36 connections in scope/.test(words(wall().querySelector('h2'))) && [...wall().querySelectorAll('.v-tip .v-tipv > *')].map(words).join(' | ') === 'Fenwick · 1-208 | dark | needs 1.8 kW | share 1.5 kW | North Ring · connection 2 of 24',
+  /36 connections in scope/.test(words(wall().querySelector('h2'))) && [...wall().querySelectorAll('.v-tip .v-tipv > *')].map(words).join(' | ') === 'Fenwick · 1-208 | dark | needs 1.8KW | share 1.5KW | North Ring · connection 2 of 24',
   [...wall().querySelectorAll('.v-tip .v-tipv > *')].map(words).join(' | '));
-check('your card leads with capacity (`16.9 of 18.4 kW`, draw 92%), then the substations\' Feed rows', /16\.9 of 18\.4 kW/.test(words(host())) && host().querySelector('[data-substation="4-7"].warn [data-act="feed"]'));
+check('your card leads with capacity (`16.9 of 18.4 kW`, draw 92%), then the substations\' Feed rows', /16\.9KW of 18\.4KW/.test(words(host())) && host().querySelector('[data-substation="4-7"].warn [data-act="feed"]'));
 dom.window.close();
 
 // Fleet scale: 3,039 connections on one substation keep the wall 12 × 12, the bars and the gauge inside the chart.
@@ -170,6 +170,18 @@ await until(() => host() && host().querySelector('[data-card="wall"] [data-subst
   check('…the chart stays under 90 px tall and every mark inside it', vb[3] <= 90 && out.length === 0, vb.join(' ') + ' · outside: ' + out.length);
   check('…the dark connections still read: the readout names connection 1,501 of 3,039', /connection 1,501 of 3,039/.test(words(host().querySelector('[data-card="wall"] .v-tip'))), words(host().querySelector('[data-card="wall"] .v-tip')));
 }
+{
+  const small = host().querySelector('[data-card="wall"] [data-substation="4-9"] svg');
+  const bars = small ? [...small.querySelectorAll('rect')].filter((r) => r.getAttribute('y') === '6' && +r.getAttribute('width') >= 1) : [];
+  check('…a 92 kW substation on the 41.6 MW scale still draws its in bar (one pixel at least)', bars.length >= 1, small ? small.innerHTML.slice(0, 200) : 'no svg');
+}
+{
+  // v0.23: a substation's maximum of 0 is "no cap", never an invented 2.5 kW.
+  const P = w.Power;
+  const z0 = P.sizingOf({ substation: { id: '4-1', name: '4-1', share_mw: 7.38e6, cap_mw: 0, connections: 5078 }, needed: { dark: { count: 1 } } });
+  const z1 = P.sizingOf({ substation: { id: '4-7', name: 'North Ring', share_mw: 1.5e6, cap_mw: 2.5e6, connections: 24 }, needed: { dark: { count: 1 } } });
+  check('…a substation with no maximum reads no cap; a set one reads its own (2.5 kW)', z0 && z0.substation.cap_kw === null && z1 && z1.substation.cap_kw === 2.5, JSON.stringify([z0 && z0.substation, z1 && z1.substation]));
+}
 check('no page errors (fleet scale)', errors.length === 0, errors.join(' | '));
 dom.window.close();
 
@@ -184,7 +196,7 @@ await until(() => host() && host().querySelector('[data-card="wall"] [data-subst
   check('the chart marks mirror in RTL (`.v-dir` → scaleX(-1)): bars grow from the right, the first connection is the right-most cell', /\bv-dir\b/.test(s1.getAttribute('class')) && /scaleX\(-1\)|matrix\(-1/.test(tf), tf);
   check('…numbers and kW keep their own order inside <bdi>', [...host().querySelectorAll('[data-substation="4-7"] .vit bdi')].length >= 5);
   check('…the words are DOM, in the page\'s direction (the readout row is not mirrored)', !/\bv-dir\b/.test(host().querySelector('[data-card="wall"] .v-tip').className) && d.documentElement.getAttribute('dir') === 'rtl');
-  check('…the plan and the counts are frame 4\'s, word for word', /6 dark · needs \+8 kW in/.test(words(host().querySelector('[data-substation="4-7"]'))) && !!host().querySelector('[data-substation="4-7"] [data-act="feed"]'));
+  check('…the plan and the counts are frame 4\'s, word for word', /6 dark · needs \+8KW in/.test(words(host().querySelector('[data-substation="4-7"]'))) && !!host().querySelector('[data-substation="4-7"] [data-act="feed"]'));
 }
 check('no page errors (RTL)', errors.length === 0, errors.join(' | '));
 dom.window.close();
@@ -199,8 +211,8 @@ await until(() => host() && host().querySelector('[data-card="flow"] [data-chart
   const stages = [...list.querySelectorAll(':scope > [role="listitem"]')];
   check('the stages re-lay out vertically, one per row (a list of 4): Mine + raid · Refine · Sweep · Keep · Infuse · Send out',
     host().querySelector('.v-flowbox').getAttribute('data-layout') === 'rows' && list.getAttribute('role') === 'list' && stages.map((s) => s.getAttribute('data-stage')).join(',') === 'mine,refine,sweep,sinks', stages.map((s) => s.getAttribute('data-stage')).join(','));
-  check('…each row its verb and amount: 2,134 ore · 188 α ~8/h · 160 α ~7/h · 160 α', stages.map((s) => words(s.firstChild)).join(' | ') === 'Mine + raid 2,134 ore | Refine 188 α ~8/h | Sweep 160 α ~7/h | Keep · Infuse · Send out 160 α', stages.map((s) => words(s.firstChild)).join(' | '));
-  check('…its words under the bar, and the bars are aria-hidden', /1,920 ore to refine on raiders/.test(words(stages[1])) && /kept 112 · infused 6 · paid out 42 α/.test(words(stages[3])) && stages.every((s) => !s.querySelector('svg') || s.querySelector('.v-ch').getAttribute('aria-hidden') === 'true'), words(stages[3]));
+  check('…each row its verb and amount: 2,134 ore · 188 α ~8/h · 160 α ~7/h · 160 α', stages.map((s) => words(s.firstChild)).join(' | ') === 'Mine + raid 2,134 ore | Refine 188α ~8/h | Sweep 160α ~7/h | Keep · Infuse · Send out 160α', stages.map((s) => words(s.firstChild)).join(' | '));
+  check('…its words under the bar, and the bars are aria-hidden', /1,920 ore to refine on raiders/.test(words(stages[1])) && /kept \+112α · infused 6α · paid out 42α/.test(words(stages[3])) && stages.every((s) => !s.querySelector('svg') || s.querySelector('.v-ch').getAttribute('aria-hidden') === 'true'), words(stages[3]));
   check('…the post between the ore rows and the α rows is a separator named by its words', /×10 after the post/.test(words(list.querySelector('[role="separator"]'))), words(list.querySelector('[role="separator"]')));
   check('…no wide chart at 200% (nothing scrolls sideways)', !host().querySelector('[data-chart="flow"]'));
 }
@@ -290,7 +302,7 @@ const grp = (k) => words(host().querySelector('[data-group="' + k + '"] .rowx'))
 check('Workforce: producers by behaviour from viz_wall: Productive 236 · 4 dark · 26 ore held · Raider 142 · 1,920 ore held · Decoy 34', grp('productive') === 'Productive 236 4 dark 26 ore held' && grp('raider') === 'Raider 142 1,920 ore held' && grp('decoy') === 'Decoy 34', [grp('productive'), grp('raider'), grp('decoy')].join(' / '));
 const rplan = host().querySelector('[data-card="replicate"] [data-apl="plan"]');
 check('Replicate (the appliance, mounted in the room): blocked by power, room 0 · 41 waiting, its plan the one Feed `Feed North Ring +82.6 kW · 86 α from you`',
-  /room 0/.test(words(host().querySelector('[data-card="replicate"]'))) && /41 waiting/.test(words(host().querySelector('[data-card="replicate"]'))) && /^Feed North Ring \+82\.6 kW · ?86 α from you/.test(words(rplan).replace(/86 α/, ' 86 α').replace(/kW ?·? ?86/, 'kW · 86')) && !/Dockside/.test(words(rplan)),
+  /room 0/.test(words(host().querySelector('[data-card="replicate"]'))) && /41 waiting/.test(words(host().querySelector('[data-card="replicate"]'))) && /^Feed North Ring \+82\.56KW ?·? ?86α from you/.test(words(rplan)) && !/Dockside/.test(words(rplan)),
   words(rplan));
 check('the Power tab carries its Needs-you share as a badge when it has one (I1: `Power 1`)', (() => { const by = w.StructsNeeds.bySection().power || 0; const b = d.querySelector('#cmd-tabs [data-tab="power"] .badge'); return by ? b && b.textContent === String(by) : !b; })());
 check('no page errors (Market, Workforce)', errors.length === 0, errors.join(' | '));

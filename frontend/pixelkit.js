@@ -69,7 +69,7 @@
   // ── ramps (V1 frame 1 note 4): one ramp table per metric, printed from one source ──
   var RAMPS = {
     proofs: { label: 'Proofs per 10 minutes', words: ['0', '1–4', '5–9', '10–19', '20+'], edges: [1, 5, 10, 20] },
-    headroom: { label: 'Headroom per connection', words: ['dark', 'under 0.25 kW', '0.25–0.5', '0.5–1.0', '1.0 kW and up'], edges: [0, 0.25, 0.5, 1.0] },
+    headroom: { label: 'Headroom per connection', words: ['dark', 'under 0.25KW', '0.25–0.5KW', '0.5–1KW', '1KW and up'], edges: [0, 0.25, 0.5, 1.0] },
   };
   // A count ramp in one hue: empty slot, dither, solid line-teal, dither, solid teal.
   var LEVEL_FILL = ['v-fs2', ['dither', 'v-fs2', 'v-fyl'], 'v-fyl', ['dither', 'v-fyl', 'v-fy'], 'v-fy'];
@@ -446,7 +446,8 @@
   function drawBars(s, o) {
     var x = o.x;
     o.segs.forEach(function (g) {
-      var w = Math.round(g.v * o.unit);
+      // Anything there gets at least one pixel: a small substation on a big one's scale still shows.
+      var w = g.v > 0 ? Math.max(1, Math.round(g.v * o.unit)) : 0;
       s.rect(x, o.y, w, o.h || 6, BAR_FILL[g.fill] || g.fill);
       x += w;
     });
@@ -692,7 +693,9 @@
   // `label <b class="v-n">value</b>` for a readout value.
   function kv(doc, label, value, tail) {
     var s = el(doc, 'span');
-    put(s, [label ? label + ' ' : '', el(doc, 'b', 'v-n', value), tail ? ' ' + tail : '']);
+    // A ladder unit sits tight on its number ("1.8KW"); any other tail keeps its space.
+    var tight = tail && root.StructsUnits && root.StructsUnits.isLadderUnit(tail);
+    put(s, [label ? label + ' ' : '', el(doc, 'b', 'v-n', value), tail ? (tight ? '' : ' ') + tail : '']);
     return s;
   }
 

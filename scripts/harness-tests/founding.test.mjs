@@ -126,9 +126,9 @@ const type = (w, input, value) => { input.value = value; input.dispatchEvent(new
     /0-1 · #50 → 0-6 · #1/.test(f.textContent) && /4-1 → the new one/.test(f.textContent) && /Connection/.test(f.textContent) && /You draw/.test(f.textContent), f.textContent.slice(0, 600));
   check('…the replicants that stay behind', /42 stay in 0-1/.test(f.textContent));
   check('…the cost: 1 burned, 1 backing the token, the stake, the fee, the vault after',
-    /1g burned/.test(f.textContent) && /1g backs the guild token/.test(f.textContent) && /recoverable/.test(f.textContent) && /Network fee/.test(f.textContent) && /Your vault/.test(f.textContent));
+    /1α burned/.test(f.textContent) && /1α backs the guild token/.test(f.textContent) && /recoverable/.test(f.textContent) && /Network fee/.test(f.textContent) && /Your vault/.test(f.textContent));
   check('…the treasury at founding: 1 token, 1 Alpha behind it, no power yet',
-    /Treasury of 0-6/.test(f.textContent) && /1 guild\.0-6/.test(f.textContent) && /1g behind 1 token/.test(f.textContent) && /Guild power0 W/.test(f.textContent), f.textContent.slice(0, 900));
+    /Treasury of 0-6/.test(f.textContent) && /1 guild\.0-6/.test(f.textContent) && /1α behind 1 token/.test(f.textContent) && /Guild power0 W/.test(f.textContent), f.textContent.slice(0, 900));
   check('…every step, in order', /1 · Stake Alpha for power/.test(f.textContent) && /6 · Name the guild/.test(f.textContent));
   check('…and every warning with the stage that fixes it',
     /no sign-up site/.test(f.textContent) && !!button(f.querySelector('.tm-found-status'), /^Sign-up$/));

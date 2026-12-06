@@ -25,12 +25,16 @@ console.log('\n— printing');
 // ualpha is MICROGRAMS: 1 g of Alpha is 1e6 ualpha, so "Alpha" and "gram" name
 // the same unit. These are the strings the HUD prints.
 for (const [raw, want] of [
-  [9.4e9, '9.4Kg'], [2.5e6, '2.5g'], [1e3, '1mg'], [0, '0μg'], [1e18, '1Tg'],
+  // The owner's spec: alpha's own unit, so it never reads as ore's grams.
+  [9.4e9, '9.4Kα'], [2.5e6, '2.5α'], [1e3, '1mα'], [0, '0α'], [1e18, '1Tα'],
+  [1, '1μα'], [500, '0.5mα'], [5e4, '50mα'], [1e6, '1α'], [1.5e6, '1.5α'], [1e9, '1Kα'], [-2.25e6, '-2.25α'],
 ]) {
   check(`${raw} ualpha reads as ${want}`, U.fmtAlpha(raw) === want, U.fmtAlpha(raw));
 }
 for (const [raw, want] of [
-  [99, '99mW'], [1e5, '0.1KW'], [6877090, '6.88KW'], [1e15, '1TW'], [2.5e16, '25TW'],
+  // The owner's spec examples, then the top rung: ÷1e18 like the database (no GW).
+  [0, '0W'], [50, '50mW'], [999, '1W'], [25000, '25W'], [1e6, '1KW'], [951e6, '951KW'], [2.5e9, '2.5MW'], [-2.5e9, '-2.5MW'],
+  [99, '99mW'], [1e5, '0.1KW'], [6877090, '6.88KW'], [1e18, '1TW'], [2.5e19, '25TW'],
 ]) {
   check(`${raw} mW reads as ${want}`, U.fmtWatts(raw) === want, U.fmtWatts(raw));
 }
@@ -41,11 +45,15 @@ console.log('\n— reading back');
 // screen can be pasted into the Pay window.
 for (const [text, want] of [
   ['2.5', 2.5e6],        // bare number means grams — what "Alpha" names
-  ['9.4Kg', 9.4e9],
+  ['9.4Kg', 9.4e9],      // a gram label copied off an older screen
+  ['9.4Kα', 9.4e9],
+  ['9.4Ka', 9.4e9],      // the same in plain letters
+  ['50mα', 5e4],
   ['500mg', 5e5],
   ['2.5 g', 2.5e6],      // a space is not a syntax error
   ['1,000', 1e9],        // nor is a thousands separator
   ['1Tg', 1e18],
+  ['1Tα', 1e18],
 ]) {
   check(`${JSON.stringify(text)} is ${want} ualpha`, U.parseAlpha(text) === want,
     String(U.parseAlpha(text)));
@@ -53,7 +61,7 @@ for (const [text, want] of [
 
 // Junk must be null, never 0. A form that reads junk as zero looks ready to
 // send when nothing usable was typed.
-for (const bad of ['junk', '', '   ', 'Kg', '1 banana', null, undefined]) {
+for (const bad of ['junk', '', '   ', 'Kg', 'Kα', '1 banana', null, undefined]) {
   check(`${JSON.stringify(bad)} is unreadable, not zero`, U.parseAlpha(bad) === null,
     String(U.parseAlpha(bad)));
 }
@@ -163,7 +171,14 @@ console.log('\n— the same ladder in both languages');
     const after = rs.slice(at + 1);
     const end = after.indexOf('\npub fn ');
     const body = end < 0 ? after : after.slice(0, end);
-    const steps = [...body.matchAll(/\((\d+),\s*([0-9.e+]+),\s*"([^"]+)"\)/g)];
+    let steps = [...body.matchAll(/\((\d+),\s*([0-9.e+]+),\s*"([^"]+)"\)/g)];
+    // The table may live in a named constant the function passes (`&POWER_STEPS`).
+    const named = /&([A-Z_]+_STEPS)\b/.exec(body);
+    if (!steps.length && named) {
+      const c = rs.indexOf('const ' + named[1]);
+      const tbl = c < 0 ? '' : rs.slice(c, rs.indexOf('];', c));
+      steps = [...tbl.matchAll(/\((\d+),\s*([0-9.e+]+),\s*"([^"]+)"\)/g)];
+    }
     return steps.map((m) => [Number(m[1]), Number(m[2]), m[3]]);
   };
   for (const [kind, fn] of [['alpha', 'format_alpha'], ['ore', 'format_ore'], ['power', 'format_power']]) {

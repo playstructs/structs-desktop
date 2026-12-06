@@ -232,7 +232,7 @@ async fn sweep_alpha(app: tauri::AppHandle, request: MassActionRequest) -> Resul
 
     let job_id = format!("sweep-{}", now_millis() as u64);
     let total = accepted.len();
-    feed::report(armada_line(by, format!("started a sweep of ~{:.0} α from {} player(s) to you", total_alpha, total), feed::Ref::player(&to_owner)));
+    feed::report(armada_line(by, format!("started a sweep of ~{} from {} player(s) to you", crate::mcp::tools::format::format_alpha_whole(total_alpha), total), feed::Ref::player(&to_owner)));
 
     let to_owner_done = to_owner.clone();
     let job = job_id.clone();
@@ -309,8 +309,8 @@ async fn sweep_alpha(app: tauri::AppHandle, request: MassActionRequest) -> Resul
         feed::report(armada_line(
             by,
             format!(
-                "swept {:.0} α to you · {} of {} sent{}",
-                swept_total,
+                "swept {} to you · {} of {} sent{}",
+                crate::mcp::tools::format::format_alpha_whole(swept_total),
                 ok.load(Ordering::Relaxed),
                 total,
                 if failed.load(Ordering::Relaxed) > 0 { format!(" · {} failed", failed.load(Ordering::Relaxed)) } else { String::new() }
@@ -398,8 +398,8 @@ async fn launch_players(app: tauri::AppHandle, request: MassActionRequest) -> Re
 
     if !power_ok {
         return Err(format!(
-            "BLOCKED: launching {} would dilute the substation to {:.2} kW/connection, below the ~{:.1} kW minimum draw",
-            count, per_conn_after / 1e6, min_draw / 1e6
+            "BLOCKED: launching {} would dilute the substation to {}/connection, below the ~{} minimum draw",
+            count, crate::mcp::tools::format::format_power(per_conn_after), crate::mcp::tools::format::format_power(min_draw)
         ));
     }
     if JOB_RUNNING.swap(true, Ordering::SeqCst) {

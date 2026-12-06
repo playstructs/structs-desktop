@@ -261,7 +261,8 @@ async fn scan(app: &tauri::AppHandle, cfg: &AutoSweepConfig, run: &LoopRun) {
             "auto_sweep",
             Sev::Notice,
             format!(
-                "dry run: would sweep {taking} of {eligible} eligible player(s), {total:.1} Alpha to {to_owner}'s vault"
+                "dry run: would sweep {taking} of {eligible} eligible player(s), {} to {to_owner}'s vault",
+                crate::mcp::tools::format::format_alpha_whole(total)
             ),
         );
         run.acted();
@@ -375,7 +376,8 @@ async fn scan(app: &tauri::AppHandle, cfg: &AutoSweepConfig, run: &LoopRun) {
         let _ = app;
         let primary = crate::game_state::GAME_STATE.read().ok().and_then(|g| g.player_id.clone()).unwrap_or_default();
         let line = crate::mcp::feed::FeedLine::order("Sweep", format!(
-                "swept {total:.1} α from {n_ok} player(s) to you{}{}",
+                "swept {} from {n_ok} player(s) to you{}{}",
+                crate::mcp::tools::format::format_alpha_whole(total),
                 if n_failed > 0 { format!(" · {n_failed} failed") } else { String::new() },
                 if eligible > taking {
                     format!(" · {} still over threshold", eligible - taking)

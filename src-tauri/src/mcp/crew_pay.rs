@@ -760,7 +760,7 @@ pub async fn absorb_claim(
     Ok(None)
 }
 
-/// Follow-up: a new debt as one ORDER Cluster sign line, `bounty 0.5 α owed to
+/// Follow-up: a new debt as one ORDER Cluster sign line, `bounty 0.5α owed to
 /// Quell` (the feed's `cluster_bounty` row). `None` for a credit at no rate. Pure.
 pub fn bounty_line(credit: &Credit, helper_name: &str) -> Option<crate::mcp::feed::FeedLine> {
     use crate::mcp::feed::{Actor, FeedLine, Ref};
@@ -1171,7 +1171,7 @@ mod tests {
     fn a_new_debt_is_a_cluster_bounty_line() {
         // Follow-up: the routing table's `Cluster bounty owed` row has a source.
         let l = bounty_line(&credit("T|5-1", "1-529", 500_000.0, 0.0), "Quell").expect("owed");
-        assert_eq!(l.words, "bounty 0.5 α owed to Quell");
+        assert_eq!(l.words, "bounty 0.5α owed to Quell");
         assert_eq!(crate::mcp::feed::route_of(&l), Some("cluster_bounty"));
         assert!(bounty_line(&credit("T|5-2", "1-529", 0.0, 0.0), "Quell").is_none(), "no rate, no debt");
     }

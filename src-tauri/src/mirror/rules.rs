@@ -13,7 +13,7 @@
 
 /// The rule set these functions mirror. Bump with every chain upgrade that
 /// touches them, and regenerate the golden vectors.
-pub const RULES: &str = "structsd v0.22.0";
+pub const RULES: &str = "structsd v0.23.0";
 
 /// Blocks between the newest committed height a client has observed and the
 /// first height a transaction it signs now can execute at.

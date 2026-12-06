@@ -271,7 +271,7 @@ pub async fn preview_found_guild(reactor_id: &str, endpoint: &str, entry_substat
     }
     let balance = vault_balance(&client, &pid, "ualpha").await.unwrap_or(0);
     if balance < GUILD_FOUNDING_UALPHA {
-        problems.push(format!("founding costs {GUILD_FOUNDING_UALPHA} ualpha from your vault; it holds {balance}"));
+        problems.push(format!("founding costs {} from your vault; it holds {}", crate::mcp::tools::format::format_alpha(GUILD_FOUNDING_UALPHA as f64), crate::mcp::tools::format::format_alpha(balance as f64)));
     }
     if let Some(why) = crate::mcp::send_guard::signer_lacks(&address, perm::TOKEN_TRANSFER, "token-transfer").await {
         problems.push(why);
