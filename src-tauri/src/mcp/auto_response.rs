@@ -1095,8 +1095,18 @@ async fn handle_alarm(
         for s in shots.iter() {
             doomed.push(crate::mcp::tools::intel::shot_is_suicidal(client, s).await);
         }
-        for &i in fire_order(&doomed).iter().take(granted) {
+        let mut tried = 0usize;
+        for &i in fire_order(&doomed).iter() {
+            if tried >= granted {
+                break;
+            }
             let s = &shots[i];
+            // A hull killed since the composition was cached cannot fire; the
+            // next one in order takes its turn.
+            if !crate::mcp::loop_util::struct_standing(client, &s.struct_id, s.player_id.as_deref()).await {
+                continue;
+            }
+            tried += 1;
             if doomed[i] {
                 crate::mcp::telemetry::tlog(
                     "auto_response",

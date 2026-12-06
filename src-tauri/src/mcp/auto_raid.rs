@@ -3271,6 +3271,11 @@ async fn fire_best_at(
     let mut best = None;
     let mut doomed_fallback = None;
     for s in &shots {
+        // A hull killed since the composition was cached cannot fire (the chain
+        // calls that "no play permission"); skip it and refresh its owner.
+        if !crate::mcp::loop_util::struct_standing(client, &s.struct_id, s.player_id.as_deref()).await {
+            continue;
+        }
         if crate::mcp::tools::intel::shot_is_suicidal(client, s).await {
             if doomed_fallback.is_none() {
                 doomed_fallback = Some(*s);

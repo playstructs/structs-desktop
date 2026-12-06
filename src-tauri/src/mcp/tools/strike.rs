@@ -310,6 +310,10 @@ pub async fn execute(
     );
     let mut fired = 0u32;
     for s in &shots {
+        if !crate::mcp::loop_util::struct_standing(client, &s.struct_id, s.player_id.as_deref()).await {
+            out.push_str(&format!("  ✗ {} · {}: destroyed, not fired\n", s.player, s.struct_id));
+            continue;
+        }
         if s.player == "you" {
             let cost = primary_charge(&s.struct_id, &s.weapon);
             let tx_args = json!({

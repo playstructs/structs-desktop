@@ -156,6 +156,23 @@ check('one cell per connection in scope (24 + 12), 6 dark cells drawn amber; the
 check('your card leads with capacity (`16.9 of 18.4 kW`, draw 92%), then the substations\' Feed rows', /16\.9 of 18\.4 kW/.test(words(host())) && host().querySelector('[data-substation="4-7"].warn [data-act="feed"]'));
 dom.window.close();
 
+// Fleet scale: 3,039 connections on one substation keep the wall 12 × 12, the bars and the gauge inside the chart.
+console.log('— Power at fleet scale');
+dom = await load(W + '&fleetwall=1#/power/power');
+w = dom.window; d = w.document;
+await until(() => host() && host().querySelector('[data-card="wall"] [data-substation="4-7"] svg'), 20000);
+{
+  const row = host().querySelector('[data-card="wall"] [data-substation="4-7"]');
+  const s1 = row.querySelector('svg');
+  const vb = (s1.getAttribute('viewBox') || '').split(/\s+/).map(Number);
+  const out = [...s1.querySelectorAll('rect')].filter((r) => +r.getAttribute('x') + +r.getAttribute('width') > vb[2] + 1 || +r.getAttribute('y') + +r.getAttribute('height') > vb[3] + 1);
+  check('…22 connections per cell, said beside the counts', /3,039 connections · .* · 22 per cell/.test([...row.querySelectorAll('.vit > *')].map(words).join(' · ')), [...row.querySelectorAll('.vit > *')].map(words).join(' · '));
+  check('…the chart stays under 90 px tall and every mark inside it', vb[3] <= 90 && out.length === 0, vb.join(' ') + ' · outside: ' + out.length);
+  check('…the dark connections still read: the readout names connection 1,501 of 3,039', /connection 1,501 of 3,039/.test(words(host().querySelector('[data-card="wall"] .v-tip'))), words(host().querySelector('[data-card="wall"] .v-tip')));
+}
+check('no page errors (fleet scale)', errors.length === 0, errors.join(' | '));
+dom.window.close();
+
 // RTL: the Power tab mirrored (I1:4rtl).
 console.log('— Power, right to left (I1:4rtl)');
 dom = await load(W + '#/power/power', { rtl: true });

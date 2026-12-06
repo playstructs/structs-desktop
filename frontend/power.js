@@ -1247,6 +1247,19 @@
   // cap, the dark members' need as an amber tick) and the wall, one cell per
   // player in scope, five headroom steps. The svg marks flip in RTL (`.v-dir`);
   // the words are DOM and run in the page's own direction.
+  /* The wall's cells, `per` connections to a cell in connection order: a cell is dark
+   * when any connection in it is, its level the weakest headroom in it, and it marks
+   * you when you are in it. */
+  var WALL_MAX = 144;
+  function wallBuckets(cells, per, me) {
+    var out = [];
+    for (var i = 0; i < cells.length; i += per) {
+      var grp0 = cells.slice(i, i + per), lv = null;
+      grp0.forEach(function (c0) { if (c0.level != null && (lv == null || c0.level < lv)) lv = c0.level; });
+      out.push({ level: lv, dark: grp0.some(function (c0) { return !!c0.dark; }), me: grp0.some(function (c0) { return c0.id === me; }) });
+    }
+    return out;
+  }
   function wallCard(host, m, opts, after) {
     var K = PK();
     var p = host.appendChild(el('section', 'pnl'));
@@ -1270,8 +1283,11 @@
       ((z && z.sources) || []).forEach(function (s0) { if (s0.kind === 'substation') names[s0.id] = s0.name; });
       var hd = p.querySelector('.pnl-h h2');
       var total = (W.cells || []).length;
-      if (hd) hd.textContent = 'Power' + SEP + scopeWord() + SEP + total + (total === 1 ? ' connection' : ' connections') + ' in scope';
+      if (hd) hd.textContent = 'Power' + SEP + scopeWord() + SEP + grp(total) + (total === 1 ? ' connection' : ' connections') + ' in scope';
       var first = null;
+      // One kW scale for every substation's bars, fitted to the room left of the gauge.
+      var maxIn = (W.substations || []).reduce(function (a, S0) { var v0 = num(S0.capacity_mw); return v0 == null ? a : Math.max(a, v0 / 1e6); }, 0);
+      var barUnit = maxIn > 0 ? Math.min(4, 164 / maxIn) : 4;
       (W.substations || []).forEach(function (S) {
         var cells = (W.cells || []).filter(function (c0) { return c0.substation === S.id; });
         var inKw = num(S.capacity_mw) == null ? null : num(S.capacity_mw) / 1e6;
@@ -1294,20 +1310,23 @@
         var chip = function (parts, cls) { var x = vit.appendChild(el('span', cls || 'chip')); put(x, parts); return x; };
         if (inKw != null) chip([el('bdi', 'val', kwW(inKw) + ' kW'), ' in']);
         if (usable != null) chip([el('bdi', 'val', kwW(usable)), ' usable']);
-        if (conns != null) chip([el('bdi', 'val', String(conns)), ' connections']);
+        if (conns != null) chip([el('bdi', 'val', grp(conns)), ' connections']);
         if (share != null) chip(['share ', el('bdi', null, kw(share) + ' kW')], 'pill' + (S.dark > 0 ? ' warn' : ''));
         if (cap) chip(['cap ', el('bdi', 'val', kwW(cap) + ' kW')]);
         if (S.dark > 0) chip([el('bdi', null, String(S.dark)), ' dark' + (sz && num(sz.dark.kw) > 0 ? SEP + 'needs +' + kwW(num(sz.dark.kw)) + ' kW in' : '')], 'pill warn');
-        var rowsN = Math.max(1, Math.ceil(cells.length / 12));
-        var c = K.chart(doc, { w: 344, h: Math.max(30, rowsN * 7 + 2), label: (names[S.id] || S.id) + ': ' + (inKw != null ? kwW(inKw) + ' kilowatts in, ' : '') + (conns != null ? conns + ' connections, ' : '') + (share != null ? 'share ' + kw(share) + ' each, ' : '') + S.dark + ' dark.' });
+        // At fleet scale a cell holds several connections, so the wall stays 12 × 12 at most.
+        var per = Math.max(1, Math.ceil(cells.length / WALL_MAX));
+        if (per > 1) chip([el('bdi', 'val', grp(per)), ' per cell']);
+        var rowsN = Math.max(1, Math.ceil(cells.length / per / 12));
+        var c = K.chart(doc, { w: 344, h: Math.max(30, rowsN * 7 + 2), label: (names[S.id] || S.id) + ': ' + (inKw != null ? kwW(inKw) + ' kilowatts in, ' : '') + (conns != null ? conns + ' connections, ' : '') + (share != null ? 'share ' + kw(share) + ' each, ' : '') + S.dark + ' dark' + (per > 1 ? ', ' + per + ' connections per cell.' : '.') });
         c.el.setAttribute('data-chart', 'power-' + S.id);
         c.svg.el.setAttribute('class', c.svg.el.getAttribute('class') + ' v-dir');
         var v = c.svg;
-        if (usable != null) K.drawBars(v, { x: 0, y: 6, h: 6, unit: 4, segs: [{ v: usable, fill: 'usable' }, { v: inKw - usable, fill: 'kept' }] });
-        if (conns != null && share != null && usable != null) K.drawBars(v, { x: 0, y: 14, h: 6, unit: 4, segs: [{ v: Math.min(usable, conns * share), fill: 'share' }, { v: Math.max(0, usable - conns * share), fill: 'unused' }] });
-        if (share != null) K.drawGauge(v, { x: 174, y: 10, unit: 20, max: 3, share: share, cap: cap || share, need: need });
-        var wallCells = cells.map(function (c0) { return { level: c0.level == null ? null : c0.level, dark: !!c0.dark, me: c0.id === m.player }; });
-        if (!first) { var di = cells.findIndex(function (c0) { return c0.dark; }); if (di >= 0) { first = { cell: cells[di], sub: S, i: di }; wallCells[di].cursor = true; } }
+        if (usable != null) K.drawBars(v, { x: 0, y: 6, h: 6, unit: barUnit, segs: [{ v: usable, fill: 'usable' }, { v: inKw - usable, fill: 'kept' }] });
+        if (conns != null && share != null && usable != null) K.drawBars(v, { x: 0, y: 14, h: 6, unit: barUnit, segs: [{ v: Math.min(usable, conns * share), fill: 'share' }, { v: Math.max(0, usable - conns * share), fill: 'unused' }] });
+        if (share != null) { var gMax = Math.max(3, Math.ceil(Math.max(share, cap || 0, need || 0))); K.drawGauge(v, { x: 174, y: 10, unit: 60 / gMax, max: gMax, share: share, cap: cap || share, need: need }); }
+        var wallCells = wallBuckets(cells, per, m.player);
+        if (!first) { var di = cells.findIndex(function (c0) { return c0.dark; }); if (di >= 0) { first = { cell: cells[di], sub: S, i: di }; wallCells[Math.floor(di / per)].cursor = true; } }
         K.drawWall(v, { x: 260, y: 1, cols: 12, cell: 6, gap: 1, cells: wallCells });
         row.appendChild(c.el);
         if (S.dark > 0) {
@@ -1323,7 +1342,7 @@
         rd.set({ values: [put(el('span'), [str(fc.name || fc.id) + SEP, el('span', 'id', fc.id)]), el('span', 'warn', 'dark'),
           fc.draw_mw != null && fc.capacity_mw != null ? K.kv(doc, 'needs', kw((num(fc.draw_mw) - num(fc.capacity_mw)) / 1e6), 'kW') : null,
           fc.share_mw != null ? K.kv(doc, 'share', kw(num(fc.share_mw) / 1e6), 'kW') : null,
-          (names[first.sub.id] || first.sub.id) + SEP + 'connection ' + (first.i + 1) + ' of ' + (W.cells || []).filter(function (c0) { return c0.substation === first.sub.id; }).length].filter(Boolean) });
+          (names[first.sub.id] || first.sub.id) + SEP + 'connection ' + grp(first.i + 1) + ' of ' + grp((W.cells || []).filter(function (c0) { return c0.substation === first.sub.id; }).length)].filter(Boolean) });
       } else rd.set({ values: ['no dark connection in scope'] });
       body.appendChild(K.legendRamp(doc, 'headroom', { label: ' ', aria: 'Headroom', darkWord: 'dark · need above share' }));
     });

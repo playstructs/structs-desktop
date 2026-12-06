@@ -292,6 +292,34 @@ pub fn invalidate_player_structs(pid: &str) {
     }
 }
 
+/// Is this struct still standing? The VERIFY read before an attack signs.
+///
+/// Shooters come from the composition cache above (10 minutes), and a hull
+/// destroyed inside that window is still listed. The chain then refuses the
+/// shot as "calling player (1-x) has no play permission": it checks play
+/// permission against the missing struct's empty owner before it checks the
+/// struct exists. 836 of those landed between 2026-12-01 and 12-05, all
+/// sieges and responses firing dead hulls. Absent or destroyed answers false
+/// and drops the owner's cached composition; a read that fails answers true
+/// (unknown is not dead, and the chain still has the last word).
+pub async fn struct_standing(client: &CosmosClient, sid: &str, owner: Option<&str>) -> bool {
+    let standing = match client.query_entity("struct", sid).await {
+        Ok(e) => standing_of(&e),
+        Err(e) => !crate::mcp::cosmos_client::is_absent_object(&e),
+    };
+    if !standing {
+        if let Some(o) = owner.filter(|o| !o.is_empty()) {
+            invalidate_player_structs(o);
+        }
+    }
+    standing
+}
+
+/// A struct entity read says the struct still stands. Pure.
+pub fn standing_of(e: &Value) -> bool {
+    !parse_bool(e.get("structAttributes").and_then(|a| a.get("isDestroyed")))
+}
+
 /// Drop every player's cached composition.
 pub fn invalidate_all_player_structs() {
     if let Ok(mut c) = STRUCTS_CACHE.lock() {
@@ -803,6 +831,15 @@ pub(crate) fn test_pid(s: &str) -> PlayerId {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_struct_read_stands_until_it_says_destroyed() {
+        use serde_json::json;
+        assert!(super::standing_of(&json!({ "Struct": { "id": "5-1" }, "structAttributes": { "isDestroyed": false } })));
+        assert!(super::standing_of(&json!({ "Struct": { "id": "5-1" } })), "no attribute read is not a kill");
+        assert!(!super::standing_of(&json!({ "Struct": { "id": "5-1" }, "structAttributes": { "isDestroyed": true } })));
+        assert!(!super::standing_of(&json!({ "structAttributes": { "isDestroyed": "true" } })), "the LCD's string bools too");
+    }
+
     #[test]
     fn a_refused_key_waits_longer_each_time_and_alone() {
         let b = Backoff::new(1_000.0, 8_000.0);

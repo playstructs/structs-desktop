@@ -6263,7 +6263,15 @@ cat > "$IFIX" <<'P5I_EOF'
   function cell(id, name, group, sub, o) {
     return Object.assign({ id: id, name: name, group: group, key: sub, substation: sub, share_mw: sub === '4-7' ? 1.5e6 : 2.5e6, capacity_mw: 0.2e6, draw_mw: 1.0e6, headroom_mw: 0.7e6, dark: false, level: 3, stored_ore_g: null }, o || {});
   }
+  // ?fleetwall=1: one substation at fleet scale (3,039 connections, 2 dark, 4.2 MW in).
+  function fleetWall() {
+    var cells = [];
+    for (var i = 0; i < 3039; i++) cells.push(cell(i === 0 ? VESK : '1-' + (20000 + i), 'F-' + i, 'productive', '4-7', i === 1500 || i === 1501 ? { dark: true, level: 0, capacity_mw: 0, draw_mw: 1.8e6, headroom_mw: -0.3e6 } : { level: [3, 2, 4, 1][i % 4] }));
+    return { scope: 'armada', scope_word: 'Armada', group_by: 'substation', height: 2591340, age_ms: 4000, cells: cells, groups: [{ key: '4-7', count: 3039, dark: 2 }],
+      substations: [{ id: '4-7', members_in_scope: 3039, dark: 2, largest_need_mw: 1.8e6, capacity_mw: 4200e6, load_mw: 3900e6, connections: 3039, share_mw: 1.2e6 }] };
+  }
   function wallBySub() {
+    if (/[?&]fleetwall=1\b/.test(qs)) return fleetWall();
     var cells = [cell(VESK, 'Vesk', 'primary', '4-7', { capacity_mw: 16.9e6, draw_mw: 16.9e6, headroom_mw: 1.5e6, level: 4 })];
     NAMES.forEach(function (nm, i) { cells.push(cell(i === 0 ? '1-208' : i === 1 ? '1-311' : '1-' + (4400 + i), nm, i < 2 ? 'other' : 'productive', '4-7', { dark: true, level: 0, capacity_mw: 0, draw_mw: 1.8e6, headroom_mw: -0.3e6 })); });
     for (var i = 0; i < 17; i++) cells.push(cell('1-' + (4500 + i), 'R-' + i, 'productive', '4-7', { level: [3, 2, 4, 1][i % 4] }));
