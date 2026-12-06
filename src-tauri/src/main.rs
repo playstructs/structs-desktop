@@ -490,6 +490,9 @@ fn main() {
             mcp::doctrine_versions::mcp_doctrine_fights,
             mcp::raid_scans::mcp_doctrine_by_us,
             mcp::raid_scans::mcp_doctrine_pick_replay,
+            mcp::replicant_work::mcp_replicant_work,
+            mcp::replicant_work::mcp_replicant_work_open,
+            mcp::replicant_work::mcp_replicant_work_close,
         ])
         .manage(std::sync::Arc::new(hasher::types::TaskRegistry::new()))
         .setup(|app| {

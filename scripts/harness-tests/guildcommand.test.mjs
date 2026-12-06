@@ -264,6 +264,35 @@ console.log('— C1:3 · Cluster priority; Direct ▸');
   w.close();
 }
 
+// ══ r24 G11 · your replicants' work for the guild (C1 item 10) ═══════════
+console.log('— G11 · your replicants\' work');
+{
+  const dom = await load('?fixture=guilds&command=1#/guild');
+  const w = dom.window, d = w.document;
+  await openServed(w, d);
+  const body = await tab(w, d, 'cluster');
+  const rw = await until(() => body.querySelector('.gc-repwork tbody tr') && body.querySelector('.gc-repwork'));
+  check('Your replicants\' work · 23 · 2,990 ore waiting to refine', !!rw && words(rw.querySelector('h2')) === 'Your replicants’ work · 23' && /2,990 ore waiting to refine/.test(words(rw.querySelector('.pnl-h'))), rw && words(rw.querySelector('.pnl-h')));
+  const rows = [...rw.querySelectorAll('tbody tr')].map((tr) => [...tr.children].map(words).join(' | '));
+  check('most ore first: Vant-21 1,920 own work · Kade-17 640 open · Tollan-3 430 not read (never a guessed state)', rows[0] === 'Vant-21 · 1-3410 | 1,920 | own work' && rows[1] === 'Kade-17 · 1-3411 | 640 | open to the guild' && rows[2] === 'Tollan-3 · 1-3412 | 430 | not read', rows.join(' / '));
+  check('…and the 20 shown say how many more hold less', /the 3 holding most · 20 more hold less/.test(words(rw)));
+  const ob = rw.querySelector('[data-act="repwork-open"]');
+  check('Open 1 to the guild ▸ (only the one read shut) and Close 1 ▸', words(ob) === 'Open 1 to the guild ▸' && words(rw.querySelector('[data-act="repwork-close"]')) === 'Close 1 ▸');
+  click(ob);
+  const t = await until(() => d.querySelector('section[data-ticket="replicant_work"] [data-plan]') && d.querySelector('section[data-ticket="replicant_work"]'));
+  const E = eff(t);
+  check('the Ticket: helpers may grind and submit their mine and refine · 1,920 ore; Billed to you; Signs 1 grant · 1 signature', E.some((x) => /^Effect: helpers in .* may grind and submit these replicants’ mine and refine · 1,920 ore waiting$/.test(x)) && E.some((x) => /^Billed: a helper’s proof on them is billed to you/.test(x)) && E.includes('Signs: 1 grant · 1 signature') && E.includes('Signs as: each replicant, for itself'), E.join(' / '));
+  // Close undoes it, so the key is Enter (§5c Keys: an act with an Undo).
+  key(t.querySelector('[data-plan]'), 'Enter');
+  await until(() => w.__HARNESS_GC__.repCalls.length === 1);
+  check('Enter opens Vant-21 (mcp_replicant_work_open)', JSON.stringify(w.__HARNESS_GC__.repCalls[0]) === JSON.stringify({ open: true, players: ['1-3410'] }), JSON.stringify(w.__HARNESS_GC__.repCalls));
+  const after = await until(() => { const r = d.querySelector('.gc-repwork tbody tr[data-rep="1-3410"]'); return r && /open to the guild/.test(words(r)) ? r : null; });
+  check('…the panel re-reads: Vant-21 open to the guild', !!after);
+  const res = await until(() => [...d.querySelectorAll('[role="status"]')].find((x) => /Opened 1 of 1 replicant’s work/.test(words(x))));
+  check('…result: Opened 1 of 1 replicant\'s work, with Undo', !!res);
+  w.close();
+}
+
 // ══ C1:4 War plan · 4a Adopt ══════════════════════════════════════════════
 console.log('— C1:4 · War plan v3; 4a · Adopt 4 settings');
 {

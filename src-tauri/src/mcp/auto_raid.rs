@@ -173,6 +173,10 @@ pub struct AutoRaidConfig {
     pub hunt_bots_only: bool,
     /// Those hunted do not get the `RAID_REST_HOURS` rest.
     pub hunt_skips_rest: bool,
+    /// r24 D7: while Patrol names a guild, Raid sends hunts and no other
+    /// raids (no ore raids on anyone else). With no guild named it does
+    /// nothing, so a held Patrol never stops Raid.
+    pub hunt_only: bool,
 
     // ── Scoring weights (the playstyle dial) ──
     pub w_ore: f64,
@@ -205,6 +209,7 @@ impl Default for AutoRaidConfig {
             hunt_guilds: Vec::new(),
             hunt_bots_only: true,
             hunt_skips_rest: false,
+            hunt_only: false,
             w_ore: 1.0,
             w_opening: 1.0,
             w_weakness: 0.6,
@@ -686,6 +691,10 @@ pub fn gate_with(c: &Candidate, cfg: &AutoRaidConfig, cooldown_remaining_mins: f
     if c.planet_id.is_empty() {
         return Some("no planet".into());
     }
+    // r24 D7: Patrol is hunting and Raid sends nothing else.
+    if cfg.hunt_only && !cfg.hunt_guilds.is_empty() && !c.hunted {
+        return Some("hunting: Patrol sends no other raids".into());
+    }
     // Anyone who raided or was raided in the last day is left alone. Humans
     // are slower than bots; back-to-back raids are no fun to play against.
     // The hunted get no such courtesy when the operator says so.
@@ -740,7 +749,7 @@ pub fn gate_rule(why: &str) -> Option<&'static str> {
         rule::RAID_REST
     } else if w.starts_with("ore ") {
         rule::RAID_OPEN_WINDOW
-    } else if w.starts_with("nothing standing to kill") {
+    } else if w.starts_with("nothing standing to kill") || w.starts_with("hunting:") {
         rule::PATROL_HUNT
     } else if w.starts_with("fleet ") && w.contains("already raiding") || w.starts_with("our own raid is under way") {
         rule::RAID_ONE_PER_PLANET
@@ -3969,6 +3978,26 @@ mod tests {
     fn a_clean_target_passes_every_gate() {
         isolate_lists();
         assert!(gate(&cand(), &AutoRaidConfig::default(), 0.0).is_none());
+    }
+
+    /// r24 D7: hunting with no other raids holds everyone Patrol is not
+    /// hunting, on Patrol's rule; with no guild named it changes nothing.
+    #[test]
+    fn hunt_only_sends_hunts_and_nothing_else() {
+        crate::mcp::combat_lists::set_for_test(Default::default());
+        let mut person: Candidate = serde_json::from_value(serde_json::json!({ "player_id": "1-50", "guild_id": "0-5", "planet_id": "2-50", "stored_ore": 5_000.0, "vulnerable": true })).unwrap();
+        let cfg = AutoRaidConfig { hunt_guilds: vec!["0-8".into()], hunt_only: true, min_ore: 1.0, ..Default::default() };
+        let why = gate(&person, &cfg, 0.0).expect("not hunted: held");
+        assert_eq!(gate_rule(&why), Some(crate::mcp::telemetry::rule::PATROL_HUNT), "{why}");
+        person.hunted = true;
+        person.replicant = true;
+        person.structs_by_ambit = [1, 0, 0, 0];
+        assert_eq!(gate(&person, &cfg, 0.0), None, "a hunt still goes");
+        person.hunted = false;
+        let held_patrol = AutoRaidConfig { hunt_guilds: Vec::new(), ..cfg.clone() };
+        assert_eq!(gate(&person, &held_patrol, 0.0), None, "no guild named: Raid raids as before");
+        let off = AutoRaidConfig { hunt_only: false, ..cfg };
+        assert_eq!(gate(&person, &off, 0.0), None);
     }
 
     #[test]

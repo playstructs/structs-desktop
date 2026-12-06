@@ -542,7 +542,116 @@
       tr.appendChild(el('td', 'num', rankOf[str(p.player)] == null ? '' : rankOf[str(p.player)]));
       tr.appendChild(el('td', 'num', num(p.sent) == null ? '' : commas(p.sent)));
     });
+    replicantWork(host);
     clusterPane(pane);
+  }
+
+  // ── r24 G11 · your replicants' work for the guild (C1 item 10) ─────────
+  // The replicants holding ore, most first, and whether each is open to the
+  // guild's Cluster (one chain grant each, signed by that replicant). Opened,
+  // a helper may grind and submit their mine and refine like your own.
+  function ensureVerb() {
+    var V = window.StructsVerbs;
+    // Signs a grant per replicant; Close undoes it, so the key is Enter (§5c Keys).
+    if (V && V.VERBS && !V.VERBS.replicant_work) V.VERBS.replicant_work = { key: 'replicant_work', label: 'Open', group: 'act', writes: 'sign', inverse: { label: 'Close' } };
+  }
+  function replicantWork(host) {
+    var pnl = host.appendChild(el('section', 'pnl gc-repwork'));
+    var R = S.repWork;
+    sectionHead(pnl, 'Your replicants’ work' + (R && R.rows ? NB + '· ' + commas(R.holding) : ''), R && R.rows ? commas(R.ore) + ' ore waiting to refine' : 'ore waiting to refine');
+    var b = pnl.appendChild(el('div', 'pnl-b'));
+    if (R === undefined || R === null) {
+      b.appendChild(el('p', 'hint', 'Reading your replicants')).setAttribute('role', 'status');
+      if (R === undefined) {
+        S.repWork = null;
+        read0('mcp_replicant_work', { guildId: S.gid }).then(function (r) { S.repWork = r || false; repaintRepWork(); });
+      }
+      return;
+    }
+    if (R === false) { b.appendChild(el('p', 'hint', 'Replicants’ work not read')); return; }
+    var rows = R.rows || [];
+    if (!rows.length) { b.appendChild(el('p', 'hint', 'no replicant holds ore')); return; }
+    var tb = b.appendChild(el('table', 'tbl'));
+    tb.setAttribute('aria-label', 'Your replicants holding ore, most first');
+    var hr = tb.appendChild(el('thead')).appendChild(el('tr'));
+    ['Replicant', 'Ore', 'Cluster'].forEach(function (w) { hr.appendChild(el('th', null, w)).setAttribute('scope', 'col'); });
+    var body = tb.appendChild(el('tbody'));
+    rows.forEach(function (r) {
+      var tr = body.appendChild(el('tr'));
+      tr.setAttribute('data-rep', str(r.player));
+      put(tr.appendChild(el('td')), [str(r.name || r.player), NB + '· ', idSpan(r.player)]);
+      tr.appendChild(el('td', 'num', commas(r.ore)));
+      tr.appendChild(el('td', r.open === true ? 'you' : null, r.open === true ? 'open to the guild' : r.open === false ? 'own work' : 'not read'));
+    });
+    if (num(R.holding) > rows.length) b.appendChild(el('p', 'xs hint', 'the ' + rows.length + ' holding most' + SEP + commas(R.holding - rows.length) + ' more hold less'));
+    var shut = rows.filter(function (r) { return r.open === false; }), opened = rows.filter(function (r) { return r.open === true; });
+    var bs = b.appendChild(el('div', 'btns'));
+    if (shut.length) {
+      var ob = bs.appendChild(btn('btn pri', 'Open ' + shut.length + ' to the guild ▸'));
+      ob.setAttribute('data-act', 'repwork-open');
+      ob.setAttribute('aria-label', 'Open ' + shut.length + ' replicants’ work to the guild. Opens Ticket.');
+      ob.addEventListener('click', function () { repWorkTicket(shut, true); });
+    }
+    if (opened.length) {
+      var cb = bs.appendChild(btn('btn', 'Close ' + opened.length + ' ▸'));
+      cb.setAttribute('data-act', 'repwork-close');
+      cb.setAttribute('aria-label', 'Close ' + opened.length + ' replicants’ work to the guild. Opens Ticket.');
+      cb.addEventListener('click', function () { repWorkTicket(opened, false); });
+    }
+  }
+  /* The panel alone, in place: a whole redraw would take the Ticket's result
+   * line with it. */
+  function repaintRepWork() {
+    var old = S.box && S.box.querySelector('.gc-repwork');
+    if (!old || !old.parentNode) { redraw(); return; }
+    var holder = el('div');
+    replicantWork(holder);
+    old.parentNode.replaceChild(holder.firstChild, old);
+  }
+  function repWorkTicket(list, open, o) {
+    var Tk = T();
+    if (!Tk || !Tk.local) return Promise.resolve(null);
+    ensureVerb();
+    o = o || place();
+    var n = list.length;
+    var ids = list.map(function (r) { return str(r.player); });
+    var names = list.map(function (r) { return str(r.name || r.player); });
+    var ore = list.reduce(function (t, r) { return t + (num(r.ore) || 0); }, 0);
+    var run = function (opening, who) {
+      var call = opening ? invoke('mcp_replicant_work_open', { players: who }) : invoke('mcp_replicant_work_close', { players: who });
+      return call.then(function (res) {
+        var k = num(res && (opening ? res.opened : res.closed)) || 0;
+        S.repWork = undefined;
+        repaintRepWork();
+        return k;
+      });
+    };
+    return Tk.local(o.host, {
+      act: 'replicant_work',
+      title: (open ? 'Open' : 'Close') + ' replicants’ work',
+      slot: o.slot, onOpen: o.onOpen, onClose: o.onClose,
+      fields: function (box, t) { t.root.setAttribute('data-ticket', 'replicant_work'); },
+      preview: function () {
+        return {
+          effect: [
+            { label: 'Effect', value: open ? 'helpers in ' + nameOf(S.gid) + ' may grind and submit these replicants’ mine and refine' + SEP + commas(ore) + ' ore waiting' : 'their work is theirs again' + SEP + 'helpers stop taking it' },
+            { label: 'Replicants', value: names.join(', ') },
+            open ? { label: 'Billed', value: 'a helper’s proof on them is billed to you, on your Cluster terms' } : null,
+            { label: 'Signs as', value: 'each replicant, for itself' },
+          ].filter(Boolean),
+          signs: n + ' grant' + (n === 1 ? '' : 's') + SEP + n + ' signature' + (n === 1 ? '' : 's'),
+          plan: (open ? 'Open ' : 'Close ') + n + ' replicant' + (n === 1 ? '’s' : 's’') + ' work', plain: false,
+        };
+      },
+      apply: function () {
+        return run(open, ids).then(function (k) {
+          return {
+            words: (open ? 'Opened ' : 'Closed ') + k + ' of ' + n + ' replicant' + (n === 1 ? '’s' : 's’') + ' work' + (open ? ' to ' + nameOf(S.gid) : ''),
+            undo: k ? function () { return run(!open, ids).then(function (j) { return { words: (open ? 'Closed ' : 'Opened ') + j + ' again' }; }); } : null,
+          };
+        });
+      },
+    });
   }
   function clusterPane(pane) {
     pane.textContent = '';

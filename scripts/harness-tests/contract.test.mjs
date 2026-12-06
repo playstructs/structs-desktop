@@ -234,6 +234,8 @@ check('…and every argument matches its parameter name',
     'mcp_doctrine_restore', 'mcp_doctrine_undo', 'mcp_doctrine_replay', 'mcp_doctrine_fights',
     // D5 · By us, replayed
     'mcp_doctrine_by_us', 'mcp_doctrine_pick_replay',
+    // G11 · replicant work for the guild
+    'mcp_replicant_work', 'mcp_replicant_work_open', 'mcp_replicant_work_close',
   ];
   // Routed and registered, but no window calls them yet: named, with why.
   const UNCALLED = {
@@ -278,7 +280,7 @@ check('…and every argument matches its parameter name',
       }
     }
   }
-  check('the list is the r24 set (' + R24.length + ' commands; D5 added By us)', R24.length === 46, String(R24.length));
+  check('the list is the r24 set (' + R24.length + ' commands; D5 added By us, G11 replicant work)', R24.length === 49, String(R24.length));
   check('every r24 command exists in Rust', missing.length === 0, missing.join(', '));
   check('…is registered in generate_handler!', unregistered.length === 0, unregistered.join(', '));
   check('…runs off the main thread', onMain.length === 0, onMain.join(', '));

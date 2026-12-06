@@ -7746,7 +7746,7 @@ cat > "$GCFIX" <<'GC_EOF'
   var NOW = at(7, 13), TIP = 2591340, DAY = 86400e3;
   var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   function dayWord(ms) { var d = new Date(ms); return MONTHS[d.getMonth()] + ' ' + d.getDate(); }
-  var H = window.__HARNESS_GC__ = { rallies: [], claims: [], answers: [], priority: [], published: [], adopted: [], declined: [], raids: [], opened: [] };
+  var H = window.__HARNESS_GC__ = { rallies: [], claims: [], answers: [], priority: [], published: [], adopted: [], declined: [], raids: [], opened: [], repOpen: {}, repCalls: [] };
   var HOSTILE = '<img src=x onerror="window.__pwnGC=1">Brine';
   // The 40: 9 named (8 online), 29 more at rank 5 (23 online: 8 in sync, 15 online only; 6 offline), and Ysolde offline.
   var M = [
@@ -7853,6 +7853,16 @@ cat > "$GCFIX" <<'GC_EOF'
       pherals: SYNC.map(function (p) { return { player: p, name: NAME[p], sent: p === '1-874' ? 9 : p === '1-195' ? 7 : 3, spent: 0, last_ms: NOW }; }),
       cluster: { own_mhs: 10.3, cluster_mhs: 2.1 } },
     mcp_guild_command: function () { return model(); },
+    // r24 G11: your replicants' work — two holding ore (one open), one unread.
+    mcp_replicant_work: function () {
+      return { guild: '0-1', holding: 23, ore: 2990, shown: 20, rows: [
+        { player: '1-3410', name: 'Vant-21', index: 21, ore: 1920, open: H.repOpen['1-3410'] === true },
+        { player: '1-3411', name: 'Kade-17', index: 17, ore: 640, open: true },
+        { player: '1-3412', name: 'Tollan-3', index: 3, ore: 430, open: null },
+      ] };
+    },
+    mcp_replicant_work_open: function (a) { (a.players || []).forEach(function (p) { H.repOpen[p] = true; }); H.repCalls.push({ open: true, players: (a.players || []).slice() }); return { guild: '0-1', opened: (a.players || []).length, results: [] }; },
+    mcp_replicant_work_close: function (a) { (a.players || []).forEach(function (p) { H.repOpen[p] = false; }); H.repCalls.push({ open: false, players: (a.players || []).slice() }); return { guild: '0-1', closed: (a.players || []).length, results: [] }; },
     matrix_refs: function (a) {
       var T = { '4-7': 'North Ring', '1-2788': 'Grell', '2-6377': 'Planet 2-6377', '2-5851': 'Planet 2-5851' };
       return { refs: ((a && a.ids) || []).map(function (id) { return { id: id, kind: /^4-/.test(id) ? 'substation' : /^2-/.test(id) ? 'planet' : 'player', title: T[id] || NAME[id] || id, rows: [], actions: [] }; }) };

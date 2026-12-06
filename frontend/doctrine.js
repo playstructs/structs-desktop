@@ -60,7 +60,7 @@
     { n: 7, order: 'raid', rule: 'raid.cooldown', when: 'After any raid on a planet', then: function (c) { return 'Leave it ' + c.target_cooldown_mins + ' min, doubled per failure, up to 16×'; }, knob: 'target_cooldown_mins', noun: ['planet left', 'planets left'] },
     { n: 8, order: 'raid', rule: 'raid.shield_grind', struct: 'Mobile Artillery', when: 'While a raid proves', then: 'Shoot what feeds their shield, biggest first', fixed: 'fixed', noun: ['shield hull shot', 'shield hulls shot'] },
     { n: 9, order: 'raid', rule: 'raid.cmd_move', struct: 'Command Ship', when: 'When nothing of ours reaches their Command Ship' + SEP + 'and ours survives the exchange', then: "Move it into that ambit · the move spends all its owner's charge (it needs 3) · up to 4 moves a raid", fixed: 'fixed', noun: ['move', 'moves'] },
-    { n: 10, order: 'patrol', rule: 'patrol.hunt', struct: 'Mobile Artillery', when: function (c, held) { return 'When Patrol names a guild' + SEP + huntWords(c, held) + SEP + 'their replicants'; }, then: 'Patrol hunts its Command Ship, then what feeds its shield, then every struct, production included', knob: 'hunt', noun: ['hunt', 'hunts'] },
+    { n: 10, order: 'patrol', rule: 'patrol.hunt', struct: 'Mobile Artillery', when: function (c, held) { return 'When Patrol names a guild' + SEP + huntWords(c, held) + SEP + 'their replicants'; }, then: function (c) { return 'Patrol hunts its Command Ship, then what feeds its shield, then every struct, production included' + (c && c.hunt_only ? SEP + 'Raid sends no other raids' : ''); }, knob: 'hunt', noun: ['hunt', 'hunts'] },
     { n: 11, order: 'defend', rule: 'defend.guard', struct: 'Command Ship', when: 'Always', then: 'Keep a blocker and 3 guards on the Command Ship', fixed: '3 guards', noun: ['guard set', 'guards set'] },
     { n: 12, order: 'response', rule: 'response.reactivate', struct: 'Command Ship', when: 'When a raid on us opens' + SEP + 'and our Command Ship is off', then: 'Reactivate it', fixed: 'step 1 · fixed order', noun: ['reactivated', 'reactivated'] },
     { n: 13, order: 'response', rule: 'response.recall', struct: 'Frigate', when: 'When a raid on us opens' + SEP + 'and our fleet is away', then: 'Bring it home', fixed: 'step 2 · fixed order', noun: ['fleet home', 'fleets home'] },
@@ -282,7 +282,8 @@
         var held = !!(D.model && D.model.patrol_held);
         cell.appendChild(el('span', null, held ? 'empty while held' + SEP + 'on Resume: ' + huntWords(c).replace(' first,', ',') : huntWords(c)));
         var sw = cell.appendChild(el('span', 'row dc-sw'));
-        [['hunt_bots_only', 'replicants only'], ['hunt_skips_rest', 'waive 24 h rest']].forEach(function (k) {
+        // r24 D7: no other raids while Patrol names a guild (auto_raid hunt_only).
+        [['hunt_bots_only', 'replicants only'], ['hunt_skips_rest', 'waive 24 h rest'], ['hunt_only', 'no other raids']].forEach(function (k) {
           var lab = sw.appendChild(el('label', 'ck'));
           var cb = lab.appendChild(el('input'));
           cb.type = 'checkbox';

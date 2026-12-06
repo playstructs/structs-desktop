@@ -60,7 +60,7 @@ gate, under `min_score`).
 | `max_concurrent_raids` | default 2 |
 | `target_cooldown_mins` | default 120; a failed attempt doubles that planet's cooldown (capped), a seize resets it |
 | `w_ore`, `w_opening`, `w_weakness`, `w_grudge` | scoring weights, default 1 / 1 / 0.6 / 0.6 (`w_grudge` weights Rivals) |
-| `hunt_guilds`, `hunt_bots_only`, `hunt_skips_rest` | the Patrol Order (below) |
+| `hunt_guilds`, `hunt_bots_only`, `hunt_skips_rest`, `hunt_only` | the Patrol Order (below) |
 | `now` | scan immediately |
 
 Built-in behaviour: a raider with no viable shot into the Command Ship's ambit
@@ -80,6 +80,9 @@ scan. A Patrol is after structs, not ore:
 - It always finishes the raid: the proof starts the moment the clock arms,
   whatever ore the target holds. A bare bot whose raid is open is a target too.
 - Setting `hunt_guilds:[]` calls Patrols in flight home.
+- `hunt_only` (default **off**): while a guild is named, Raid sends no other
+  raids (no ore raids on anyone else); the rest wait as `hunting: Patrol sends
+  no other raids`. With no guild named, or Patrol held, Raid raids as before.
 
 Setting a guild's standing to Rival (`structs_doctrine {command:"lists", list_action:"add", kind:"rival_guild", id}`)
 puts it on Patrol's list first; while Patrol is held the change waits in the

@@ -598,7 +598,7 @@ pub async fn authority_of(
 }
 
 /// `(permissions, rank)` pairs the owner has opened to one guild.
-async fn rank_records_for(
+pub(crate) async fn rank_records_for(
     client: &CosmosClient,
     object_id: &str,
     guild_id: &str,
@@ -1095,7 +1095,7 @@ pub async fn crew_roster(guild_id: String, room_id: String) -> Result<Value, Str
 /// owner can raise it or set anyone to any rank (chain `keys.go`
 /// DefaultEntryRank, `msg_server_player_update_guild_rank.go`), so "my guild"
 /// is stored at the highest rank the chain takes (DESIGN §8d 44).
-const DEFAULT_GUILD_RANK: u64 = u64::MAX;
+pub(crate) const DEFAULT_GUILD_RANK: u64 = u64::MAX;
 
 /// Saying "I want to help" has to actually start the helping. Leaving the loop
 /// switched off behind a button labelled Help is the kind of thing that makes

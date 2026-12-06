@@ -540,6 +540,27 @@ pub(crate) fn rebuild_line(pid: &str, amb: &str, slot: impl std::fmt::Display) -
         .sev(crate::mcp::feed::Severity::Notice)
 }
 
+/// Is this player's fleet away from home (status not `onStation`, or out on
+/// one of our raids)? From the snapshot and the raid loop's own record; an
+/// unread fleet is not called away. Read-only.
+fn fleet_away(pid: &str) -> bool {
+    let Ok(p) = crate::mcp::types::PlayerId::parse(pid) else { return false };
+    let fid = crate::mcp::types::FleetId::from_index(p.index()).to_string();
+    let snap = crate::mcp::perception::with_snapshot(|s| s.fleets.get(&fid).map(fleet_is_away)).flatten();
+    snap.unwrap_or(false)
+        || crate::mcp::auto_raid::active_expeditions().iter().any(|e| e.raider_player == pid && e.returning.is_none())
+}
+
+/// A fleet row (snapshot or chain shape) that is not on station. Pure; a row
+/// that names no status is not called away.
+fn fleet_is_away(f: &Value) -> bool {
+    let row = f.get("Fleet").unwrap_or(f);
+    match row.get("status").and_then(|x| x.as_str()) {
+        Some(st) => st != "onStation",
+        None => false,
+    }
+}
+
 fn ambit_to_enum(a: &str) -> i64 {
     match a {
         "water" => 1,
@@ -1269,6 +1290,12 @@ async fn scan(
                 let mut ripe = ripe_entries(loadout, &present, &have, &occ, |tn| {
                     resolve(tn).is_some() && TYPE_BACKOFF.ready(&format!("{pid}|{tn}"))
                 });
+                // A fleet that is away (out raiding) cannot build: the chain
+                // refuses it ("fleet (9-N) cannot build while away"), and each
+                // try was a signature spent for a refusal. Its planet still can.
+                if fleet_away(pid.as_str()) {
+                    ripe.retain(|e| e.target != "fleet");
+                }
                 let temperament = crate::mcp::variance::for_role(role);
                 while !ripe.is_empty() {
                     let Some(k) = choose_entry(&ripe, &temperament) else { break };
@@ -1701,6 +1728,14 @@ mod tests {
         // Unrelated errors → false.
         assert!(!is_count_cap_reject("account sequence mismatch"));
         assert!(!is_count_cap_reject("insufficient charge"));
+    }
+
+    #[test]
+    fn a_fleet_off_station_is_away_and_an_unread_one_is_not() {
+        assert!(fleet_is_away(&json!({"id": "9-5", "status": "away"})));
+        assert!(fleet_is_away(&json!({"Fleet": {"id": "9-5", "status": "away"}})));
+        assert!(!fleet_is_away(&json!({"id": "9-5", "status": "onStation"})));
+        assert!(!fleet_is_away(&json!({"id": "9-5"})), "no status read is not a reason to stop building");
     }
 
     #[test]

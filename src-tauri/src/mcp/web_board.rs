@@ -338,6 +338,12 @@ async fn board_events() -> Response {
     Sse::new(stream).keep_alive(KeepAlive::default()).into_response()
 }
 
+
+/// A JSON array of strings from a web call's body (empty when absent). Pure.
+fn str_list(v: Option<&Value>) -> Vec<String> {
+    v.and_then(|v| v.as_array()).map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default()
+}
+
 #[cfg(test)]
 mod asset_tests {
     use super::*;
@@ -1588,6 +1594,10 @@ async fn board_invoke(
         "mcp_doctrine_fights" => from_result(crate::mcp::doctrine_versions::mcp_doctrine_fights(s("window")).await),
         // r24 D5: By us · replayed (raid_scans.rs). Reads only.
         "mcp_doctrine_by_us" => from_result(crate::mcp::raid_scans::mcp_doctrine_by_us(s("window")).await),
+        // r24 G11: replicant work for the guild. Open and Close sign (the bearer is the operator).
+        "mcp_replicant_work" => from_result(crate::mcp::replicant_work::mcp_replicant_work(s("guild_id").or_else(|| s("guildId"))).await),
+        "mcp_replicant_work_open" => from_result(crate::mcp::replicant_work::open_impl(st.app.clone(), str_list(body.get("players")), num("rank").map(|r| r as u64)).await),
+        "mcp_replicant_work_close" => from_result(crate::mcp::replicant_work::close_impl(st.app.clone(), str_list(body.get("players"))).await),
         "mcp_doctrine_pick_replay" => match (s("planet"), s("raider"), num("height")) {
             (Some(p), Some(r), Some(h)) => from_result(crate::mcp::raid_scans::mcp_doctrine_pick_replay(p, r, h as u64).await),
             _ => err_json("planet, raider and height required".into()),
@@ -1711,6 +1721,7 @@ mod route_tests {
         "mcp_war_plan_decline", "mcp_guild_ladder_set",
         "mcp_doctrine", "mcp_doctrine_versions", "mcp_doctrine_decisions", "mcp_doctrine_save", "mcp_doctrine_restore", "mcp_doctrine_undo", "mcp_doctrine_replay", "mcp_doctrine_fights",
         "mcp_doctrine_by_us", "mcp_doctrine_pick_replay",
+        "mcp_replicant_work", "mcp_replicant_work_open", "mcp_replicant_work_close",
     ];
 
     /// Called by a board page, registered, and still unrouted. These predate

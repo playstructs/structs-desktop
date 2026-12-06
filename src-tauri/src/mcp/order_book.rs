@@ -907,6 +907,8 @@ pub fn waits_of(id: &str, reason: &str) -> Option<String> {
         }
         // auto_sweep: `no player is holding {min} Alpha or more with {c}+ charge`
         "sweep" => Some(format!("no replicant holds {} α", a(first(reason.strip_prefix("no player is holding ")?)?))),
+        // delegation: `every virtual player already grants {primary} full control` is done, not blocked.
+        "delegation" => reason.starts_with("every virtual player already grants").then(|| "every replicant grants control".to_string()),
         _ => None,
     }
 }
@@ -1385,7 +1387,9 @@ mod tests {
         assert_eq!(waits_of("infuse", "nothing to infuse: balance 5 ualpha \u{2264} 5 g reserve (5 ualpha)").as_deref(), Some("at reserve"));
         assert_eq!(waits_of("sweep", "no player is holding 5 Alpha or more with 8+ charge").as_deref(), Some("no replicant holds 5 \u{3b1}"));
         assert_eq!(waits_of("infuse", "no reactor would raise power"), None, "a real block stays a block");
-        assert_eq!(waits_of("replicate", "nothing to infuse: balance 1 ualpha"), None, "only Infuse and Sweep wait");
+        assert_eq!(waits_of("replicate", "nothing to infuse: balance 1 ualpha"), None, "only Infuse, Sweep and Delegation wait");
+        assert_eq!(waits_of("delegation", "every virtual player already grants 1-194 full control").as_deref(), Some("every replicant grants control"), "done is not blocked");
+        assert_eq!(waits_of("delegation", "no signer for 1-300"), None);
         let mut rows = canon_rows();
         for r in rows.iter_mut() {
             let d = ORDERS.iter().find(|d| d.id == r.id).unwrap();

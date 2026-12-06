@@ -1274,6 +1274,10 @@ pub async fn execute(
                 cfg.hunt_skips_rest = v;
                 changed = true;
             }
+            if let Some(v) = a.get("hunt_only").and_then(|v| v.as_bool()) {
+                cfg.hunt_only = v;
+                changed = true;
+            }
             if changed {
                 arl::set(cfg.clone());
             }
@@ -1301,8 +1305,8 @@ pub async fn execute(
                         " · Patrol {}{}{}",
                         cfg.hunt_guilds.join(", "),
                         if cfg.hunt_bots_only { " (bots only)" } else { "" },
-                        if cfg.hunt_skips_rest { " (no rest)" } else { "" }
-                    )
+                        if cfg.hunt_skips_rest { " (no rest)" } else { "" },
+                    ) + if cfg.hunt_only { " (no other raids)" } else { "" }
                 },
                 if changed { " (updated)" } else { "" }
             );

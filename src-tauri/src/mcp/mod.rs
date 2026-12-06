@@ -116,4 +116,5 @@ pub mod tally; // r24 6C (G5): reaction tallies, the raid room's crowd
 pub mod war_record; // r24 6A: Harm, erasures, service records, rivals, a guild's week
 pub mod guild_command; // r24 6E: rallies, the ladder, Cluster priority, the War plan (C1)
 pub mod doctrine_versions;
-pub mod raid_scans; // r24 6D (D1): doctrine versions, the player's rules, Restore and Undo
+pub mod raid_scans;
+pub mod replicant_work; // r24 6D (D1): doctrine versions, the player's rules, Restore and Undo

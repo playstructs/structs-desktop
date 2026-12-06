@@ -222,7 +222,7 @@ fn overlay(cur: Value, doc: &Value, keep: &[&str]) -> Value {
     v
 }
 
-const HUNT_KEYS: &[&str] = &["hunt_guilds", "hunt_bots_only", "hunt_skips_rest"];
+const HUNT_KEYS: &[&str] = &["hunt_guilds", "hunt_bots_only", "hunt_skips_rest", "hunt_only"];
 
 /// Write a snapshot back, every part through its own module, as one change
 /// the Orders log does not record (its own version says what happened).
@@ -447,10 +447,12 @@ fn push(s: &mut Store, mut v: Version) -> Version {
     v
 }
 
-fn baseline_in(s: &mut Store, snap: Snapshot) {
+/// The first version, once: the doctrine as found, stamped `at_ms` (the
+/// moment of the first change it precedes, so it never reads as later).
+fn baseline_in(s: &mut Store, snap: Snapshot, at_ms: f64) {
     if s.versions.is_empty() {
         push(s, Version {
-            v: 0, at_ms: now_millis(), by: String::new(), words: "as found".into(), lines: Vec::new(), via: None,
+            v: 0, at_ms, by: String::new(), words: "as found".into(), lines: Vec::new(), via: None,
             order_rev: None, restores: None, undoes: None, undone_by: None, protect_flip: false, snapshot: snap,
         });
     }
@@ -461,8 +463,22 @@ pub fn start() {
     let snap = capture();
     let mut s = store();
     if s.versions.is_empty() {
-        baseline_in(&mut s, snap);
+        baseline_in(&mut s, snap, now_millis());
         persist(&s);
+    } else if repair_baseline(&mut s) {
+        persist(&s);
+    }
+}
+
+/// A store from before the baseline took its first change's time can hold
+/// `as found` stamped after v2 (a span lived backwards). Pull it back. Pure.
+fn repair_baseline(s: &mut Store) -> bool {
+    match (s.versions.first().map(|v| v.at_ms), s.versions.get(1).map(|v| v.at_ms)) {
+        (Some(a), Some(b)) if a > b => {
+            s.versions[0].at_ms = b;
+            true
+        }
+        _ => false,
     }
 }
 
@@ -484,9 +500,10 @@ pub fn in_force_at(at_ms: f64) -> Option<Version> {
 
 fn record(words: String, lines: Vec<String>, src: &Source, snap: Snapshot, extra: impl FnOnce(&mut Version)) -> Version {
     let mut s = store();
-    baseline_in(&mut s, snap.clone());
+    let now = now_millis();
+    baseline_in(&mut s, snap.clone(), now);
     let mut v = Version {
-        v: 0, at_ms: now_millis(), by: src.by.as_str().into(), words, lines, via: src.via.clone(),
+        v: 0, at_ms: now, by: src.by.as_str().into(), words, lines, via: src.via.clone(),
         order_rev: None, restores: None, undoes: None, undone_by: None, protect_flip: false, snapshot: snap,
     };
     extra(&mut v);
@@ -506,7 +523,7 @@ pub fn on_revision(r: &order_revisions::Revision) {
     }
     let snap = capture();
     let mut s = store();
-    baseline_in(&mut s, snap.clone());
+    baseline_in(&mut s, snap.clone(), r.at_ms);
     let by = Author::of(&r.actor).as_str();
     if !protect {
         if let Some(last) = s.versions.last_mut() {
@@ -939,6 +956,30 @@ mod tests {
         *store() = Store::default();
         set_player_rules(PlayerRules::default());
         crate::mcp::combat_lists::set_for_test(Default::default());
+    }
+
+    /// The first change on an empty store: `as found` never reads as later
+    /// than the version after it, and a store that already does is repaired.
+    #[test]
+    fn as_found_never_follows_the_first_change() {
+        let _l = crate::mcp::order_book::test_lock();
+        reset();
+        let r: order_revisions::Revision = serde_json::from_value(json!({
+            "rev": 1, "at_ms": 1_000.0, "actor": "YOU", "order_id": crate::mcp::protect::DOC_ID, "order": "Protect",
+            "words": "Protect on · default", "changes": []
+        }))
+        .unwrap();
+        on_revision(&r);
+        let v = versions();
+        assert_eq!(v.len(), 2);
+        assert!(v[0].at_ms <= v[1].at_ms, "as found {} then v2 {}", v[0].at_ms, v[1].at_ms);
+        // A store written before the fix: as found stamped after v2.
+        let mut s = Store::default();
+        s.versions = v.clone();
+        s.versions[0].at_ms = 5_000.0;
+        assert!(repair_baseline(&mut s));
+        assert_eq!(s.versions[0].at_ms, 1_000.0);
+        assert!(!repair_baseline(&mut s), "once");
     }
 
     /// r24 D1: a version round-trips profiles, lists, Response/Defend/Raid

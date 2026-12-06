@@ -648,6 +648,18 @@ fn spent(credits: &[Credit], payments: &[Payment], room_id: &str, helper: Option
 
 // ── Claiming ────────────────────────────────────────────────────────────────
 
+/// Is a proof on an object `owner` holds ours to pay? Ours, or (r24 G11) one
+/// of our replicants': opened to the guild, their work is billed to us. Pure.
+pub fn ours_to_pay(owner: &str, me: &str, team: &dyn Fn(&str) -> bool) -> bool {
+    !owner.is_empty() && (owner == me || team(owner))
+}
+
+/// Is the worker someone we owe? Not us, not one of our own replicants (the
+/// team's work for the team is no debt), and someone. Pure.
+pub fn owed_to(helper: &str, me: &str, team: &dyn Fn(&str) -> bool) -> bool {
+    !helper.is_empty() && helper != me && !team(helper)
+}
+
 /// A crewmate says they finished one of our proofs. Check, then credit.
 ///
 /// Everything about the claim except *where to look* is discarded: the object,
@@ -691,12 +703,13 @@ pub async fn absorb_claim(
     // thing that knows who that is. A claim about somebody else's rig is not
     // our bill however true it is.
     let owner = object_owner(&client, &r.object_id).await?;
-    if owner != me {
+    let team = |p: &str| crate::mcp::virtual_players::is_team_player(p);
+    if !ours_to_pay(&owner, &me, &team) {
         return Ok(None);
     }
     // And the worker must not be us: our own completions are not a debt.
     let helper = player_of_address(&client, &r.caller_address).await?;
-    if helper == me || helper.is_empty() {
+    if !owed_to(&helper, &me, &team) {
         return Ok(None);
     }
     // Whose terms? The claim arrived on the bus, which is nobody's crew; the
@@ -1140,6 +1153,19 @@ pub async fn crew_claim(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_replicants_work_is_ours_to_pay_and_our_own_hands_are_no_debt() {
+        let team = |p: &str| p == "1-900";
+        assert!(ours_to_pay("1-195", "1-195", &team));
+        assert!(ours_to_pay("1-900", "1-195", &team), "r24 G11: a replicant's object is billed to us");
+        assert!(!ours_to_pay("1-640", "1-195", &team), "somebody else's rig is not our bill");
+        assert!(!ours_to_pay("", "1-195", &team));
+        assert!(owed_to("1-640", "1-195", &team));
+        assert!(!owed_to("1-195", "1-195", &team));
+        assert!(!owed_to("1-900", "1-195", &team), "our replicant working for us is not a debt");
+        assert!(!owed_to("", "1-195", &team));
+    }
 
     #[test]
     fn a_new_debt_is_a_cluster_bounty_line() {
