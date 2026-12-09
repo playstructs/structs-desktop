@@ -7,6 +7,7 @@
     { key: 'signing', label: 'Signing diagnostics' },
     { key: 'health', label: 'System health' },
     { key: 'network', label: 'Network' },
+    { key: 'lookup', label: 'Data lookup' },
     { key: 'activity', label: 'Order & agent activity' }
   ];
   function node(tag, text, cls) {
@@ -100,6 +101,57 @@
       return promise;
     }
   };
+  var lookupText = '';
+  var lookupKinds = { 0:'guild', 1:'player', 2:'planet', 4:'substation', 5:'struct', 9:'fleet', 10:'provider' };
+  var lookup = {
+    ready: function () { return Promise.resolve(true); },
+    render: function (host) {
+      host.textContent = '';
+      var gen = generation, request = 0;
+      var section = host.appendChild(node('section', null, 'lab-lookup'));
+      section.appendChild(node('h1', 'Data lookup'));
+      section.appendChild(node('p', 'Read up to eight exact IDs: guilds, players, planets, substations, Structs, fleets or providers.', 'hint'));
+      var form = section.appendChild(node('form', null, 'lab-lookup-form'));
+      var label = form.appendChild(node('label', 'Object IDs'));
+      var input = label.appendChild(node('input')); input.type = 'text'; input.value = lookupText;
+      input.placeholder = '1-195, 2-8812'; input.autocomplete = 'off'; input.spellcheck = false;
+      input.addEventListener('input', function () { lookupText = input.value; });
+      var submit = form.appendChild(node('button', 'Look up', 'btn')); submit.type = 'submit';
+      var status = section.appendChild(node('p')); status.setAttribute('role', 'status');
+      var results = section.appendChild(node('div', null, 'lab-lookup-results'));
+      form.addEventListener('submit', function (event) {
+        event.preventDefault();
+        var ids = Array.from(new Set(input.value.trim().split(/[\s,]+/).filter(Boolean)));
+        if (!ids.length || ids.length > 8 || ids.some(function (id) { return !/^(0|1|2|4|5|9|10)-[0-9]+$/.test(id); })) {
+          status.textContent = 'Enter one to eight supported object IDs, separated by spaces or commas.'; return;
+        }
+        var current = ++request;
+        submit.disabled = true; status.textContent = 'Reading ' + ids.length + ' object' + (ids.length === 1 ? '' : 's') + '…';
+        results.textContent = '';
+        window.__TAURI__.core.invoke('matrix_refs', { ids:ids }).then(function (data) {
+          if (gen !== generation || current !== request) return;
+          var refs = data && Array.isArray(data.refs) ? data.refs : [];
+          status.textContent = 'Read at ' + new Date().toLocaleTimeString() + '. Reference data may be cached for up to two minutes; it is not a full chain record.';
+          ids.forEach(function (id) {
+            var ref = refs.find(function (r) { return r && r.id === id; });
+            var row = results.appendChild(node('section', null, 'lab-lookup-result'));
+            row.appendChild(node('h2', ref && ref.title ? ref.title + ' · ' + id : id));
+            if (!ref) { row.appendChild(node('p', 'No reference returned. The object may be unavailable or unsupported.')); return; }
+            var facts = row.appendChild(node('dl', null, 'lab-network-metrics'));
+            (Array.isArray(ref.rows) ? ref.rows : []).forEach(function (fact) {
+              facts.appendChild(node('dt', fact.label)); facts.appendChild(node('dd', metric(fact.value)));
+            });
+            var open = row.appendChild(node('button', 'Open dossier', 'btn')); open.type = 'button';
+            open.addEventListener('click', function () { window.Command.openDossier(lookupKinds[id.split('-')[0]], id); });
+            var raw = row.appendChild(node('details')); raw.appendChild(node('summary', 'Source fields · matrix_refs'));
+            raw.appendChild(node('pre', JSON.stringify(ref, null, 2)));
+          });
+        }, function () {
+          if (gen === generation && current === request) status.textContent = 'Lookup failed. Your IDs are kept; try Look up again.';
+        }).finally(function () { if (gen === generation && current === request) submit.disabled = false; });
+      });
+    }
+  };
   function unmount(host) {
     generation++;
     if (active && active.host === host) {
@@ -111,7 +163,7 @@
     tab = tabs.some(function (t) { return t.key === tab; }) ? tab : 'growth';
     unmount(host);
     var gen = generation;
-    var renderer = tab === 'network' ? network : tab === 'growth' ? window.CommandRoom && window.CommandRoom.galaxy : (window.CommandNative || {})[tab === 'activity' ? 'orders' : 'system'];
+    var renderer = tab === 'lookup' ? lookup : tab === 'network' ? network : tab === 'growth' ? window.CommandRoom && window.CommandRoom.galaxy : (window.CommandNative || {})[tab === 'activity' ? 'orders' : 'system'];
     var target = tab === 'growth' ? 'telemetry' : tab;
     host.textContent = '';
     host.className = 'cmd-native lab-workspace';

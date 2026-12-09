@@ -76,7 +76,7 @@
     // r24 S1: the section once called Ledger is History; its Send is send.js's.
     { key: 'ledger', label: 'History', tabs: tabs([['send', 'Send']]) },
     { key: 'guild', label: 'Guild', tabs: tabs([['members', 'Members'], ['requests', 'Requests'], ['power', 'Power']]) },
-    { key: 'lab', label: 'Lab', tabs: tabs([['growth', 'Growth · AARRR'], ['signing', 'Signing diagnostics'], ['health', 'System health'], ['network', 'Network'], ['activity', 'Order & agent activity']]) },
+    { key: 'lab', label: 'Lab', tabs: tabs([['growth', 'Growth · AARRR'], ['signing', 'Signing diagnostics'], ['health', 'System health'], ['network', 'Network'], ['lookup', 'Data lookup'], ['activity', 'Order & agent activity']]) },
     { key: 'galaxy', label: 'Galaxy', tabs: tabs([['galaxy', 'Galaxy']]) },
   ];
   // system.js draws Health · Signing · Settings; its older doors (`engine`,

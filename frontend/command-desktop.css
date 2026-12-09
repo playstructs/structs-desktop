@@ -461,3 +461,18 @@ html.s.command-desktop {
 .command-desktop .lab-network-cadence { display:flex; align-items:center; gap:8px; }
 .command-desktop .lab-network-cadence select { font:inherit; color:var(--text); background:var(--surf); padding:8px; border:1px solid var(--line); }
 .command-desktop .lab-network-head .lab-network-stale { color:var(--focus); }
+
+.command-desktop .lab-lookup { max-width:1000px; }
+.command-desktop .lab-lookup h1 { font:400 26px/1.4 'DirectiveZero',sans-serif; margin:0 0 16px; }
+.command-desktop .lab-lookup-form { display:flex; align-items:end; gap:16px; margin-block:24px; }
+.command-desktop .lab-lookup-form label { flex:1; display:flex; flex-direction:column; gap:8px; }
+.command-desktop .lab-lookup-form input { font:inherit; color:var(--text); background:var(--surf); padding:10px; border:1px solid var(--line); min-width:0; }
+.command-desktop .lab-lookup-result { border-top:1px solid var(--line); padding:16px 0 24px; }
+.command-desktop .lab-lookup-result h2 { font:600 18px/1.5 system-ui,sans-serif; overflow-wrap:anywhere; }
+.command-desktop .lab-lookup-result details { margin-top:16px; }
+.command-desktop .lab-lookup-result summary { cursor:pointer; padding:8px 0; }
+.command-desktop .lab-lookup-result pre { white-space:pre-wrap; overflow-wrap:anywhere; background:var(--surf); padding:16px; font:13px/1.6 monospace; }
+.command-desktop .lab-lookup-result dd { overflow-wrap:anywhere; }
+.command-desktop .lab-workspace > .lab-lookup { display:block; width:100%; min-width:0; align-self:start; }
+.command-desktop .lab-lookup-results { display:block; }
+.command-desktop .lab-lookup-result { display:block; }
