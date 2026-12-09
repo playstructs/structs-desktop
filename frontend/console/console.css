@@ -148,3 +148,7 @@ nav a{background:transparent;color:inherit;margin-bottom:6px}nav a[aria-current=
 .simulator-battle section>details{margin:20px 0}.simulator-battle details>p{margin:12px 0}.simulator-battle details>textarea{display:block;width:100%;min-height:80px;resize:vertical;margin:12px 0;padding:12px;background:#133546;color:inherit;border:1px solid #5d7e90;font:inherit}.simulator-battle details .table-scroll{margin-top:12px}
 
 .simulator-share-room{display:flex;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid #394958}.simulator-share-room span{flex:1;overflow-wrap:anywhere}.simulator-share-room small{color:#9eafb3}.simulator-share-room input{min-height:24px}
+
+.simulator-challenge-columns{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px}.simulator-challenge-columns table{min-width:480px}.simulator-challenge-columns article{border-bottom:1px solid #394958;padding:12px 0;overflow-wrap:anywhere}.simulator-challenge-columns article p{white-space:pre-wrap}.simulator-challenge-columns section{min-width:0}@media(max-width:950px){.simulator-challenge-columns{grid-template-columns:1fr}}
+
+.simulator-challenge-columns{max-height:280px;overflow:auto}.simulator-challenge .workspace-header{margin-bottom:12px}.simulator-challenge .actions{margin-bottom:0}
