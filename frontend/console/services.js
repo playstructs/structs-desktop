@@ -74,6 +74,9 @@
       return report;
     },
     capacity: () => read('terminal_replication'),
+    orders: () => read('mcp_orders_status'),
+    orderHistory: order => read('mcp_orders_history',{order,limit:100}),
+    orderActivity: name => read('mcp_feed_lines',{actor:'ORDER '+name,limit:100}),
     activity: id => read('mcp_feed_lines', {subject:{kind:'player',id},limit:100}),
     preview: (ids, behaviour) => read('mcp_behaviour_preview', {ids,behaviour})
   };

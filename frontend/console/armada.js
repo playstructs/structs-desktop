@@ -21,13 +21,8 @@
   document.querySelector('#close-inspector').onclick=()=>dialog.close();
   dialog.addEventListener('close',()=>{++detailGeneration;if(returnFocus && returnFocus.isConnected)returnFocus.focus();});
   function facts(parent,entries) {const dl=node('dl',null,'facts');entries.forEach(([key,value])=>{dl.append(node('dt',key),node('dd',value==null?'Not recorded':String(value)));});parent.append(dl);}
-  function activity(r) {inspect('Activity · '+(r.name || r.player_id),async (body,current)=>{
-    const note=node('p','Reading activity…');body.append(note);
-    try {const result=await services.activity(r.player_id);if(!current())return;if(!result || !Array.isArray(result.lines))throw new Error('Activity was not returned.');
-      note.textContent='Recorded activity for '+r.player_id+'. Up to 100 records; this is not a complete execution trace.';
-      const list=node('ol',null,'activity');result.lines.forEach(line=>{const item=node('li');item.append(node('strong',line.words || line.id),node('small',[line.actor,line.block!=null?'Block '+line.block:null,line.more && line.more.request_id].filter(Boolean).join(' · ')));list.append(item);});body.append(list);if(!result.lines.length)body.append(node('p','No activity returned.'));
-    }catch(e){if(current())note.textContent=String(e.message || e);}
-  });}
+  function activity(r) {window.ConsoleTrace({services,inspect,node,button,facts,player:r});}
+  function orders() {window.ConsoleOrders({services,inspect,node,button,facts});}
   function capacity() {window.ConsoleReplication({services,inspect,node,button,facts,operator:state.identity});}
   function batchReport() {inspect('Last assignment',body=>{const report=state.lastReport;if(!report){body.append(node('p','No assignment report available.'));return;}body.append(node('p','Saved on this device. These are request outcomes; refresh Armada for current assignments.'));const list=node('ol',null,'activity');report.rows.forEach(r=>{const li=node('li');li.append(node('strong',r.name+' · '+r.id+' — '+r.state));if(r.error)li.append(node('p',r.error));if(r.requestId)li.append(node('small','Request '+r.requestId));list.append(li);});body.append(list);});}
   function review() {
@@ -93,6 +88,7 @@
     rail.append(node('h2','Behaviour draft'));const target=select(state.profiles.map(p=>[p.id,name(p.id)]),state.target,v=>{state.target=v;paintRows();});target.setAttribute('aria-label','Assignment Behaviour');rail.append(target,node('p','Select Replicants to review an assignment. Filtering keeps your selection.','muted'));
     if(state.lastReport)rail.append(button('Last assignment results',batchReport));
     rail.append(button('Edit Behaviour',()=>window.ConsoleBehaviourEditor({services,inspect,node,button,facts,profileId:state.target,operator:state.identity})));
+    rail.append(node('h2','Orders'),button('Review Orders and activity',orders));
     rail.append(node('h2','Why is replication waiting?'),button('Limits and blockers',capacity));
     function paintRows() {
       const rows=matches(),ids=new Set(rows.map(r=>r.player_id)),outside=[...state.selected].filter(id=>!ids.has(id)).length;

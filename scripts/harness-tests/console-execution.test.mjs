@@ -1,0 +1,15 @@
+import {JSDOM} from 'jsdom';
+import fs from 'node:fs';
+import assert from 'node:assert/strict';
+const dom=new JSDOM('<main></main>',{runScripts:'outside-only'}),w=dom.window,d=w.document;
+w.eval(fs.readFileSync('frontend/console/execution.js','utf8'));
+const node=(tag,text,cls)=>{const n=d.createElement(tag);if(text!=null)n.textContent=text;if(cls)n.className=cls;return n;};
+const button=(text,fn)=>{const b=node('button',text);b.onclick=fn;return b;};
+const main=d.querySelector('main');
+w.ConsoleExecutionList({node,body:main,lines:[{id:'group',t_ms:2,actor:'ORDER',words:'Group',lines:[{id:'child',t_ms:1,actor:'AGENT',words:'<img src=x>',more:{request_id:'request-123',error:'Denied'}}]},{id:'child',t_ms:1,words:'Duplicate'}]});
+assert.equal(main.querySelectorAll('li').length,2);assert.equal(main.querySelector('img'),null);
+const search=main.querySelector('input');search.value='request-123';search.dispatchEvent(new w.Event('input'));assert.equal(main.querySelectorAll('li').length,1);assert.match(main.textContent,/Denied/);
+main.replaceChildren();const calls=[];let resolveFirst;
+await w.ConsoleOrders({node,button,facts:()=>{},inspect:(_,render)=>{render(main,()=>true);},services:{orders:async()=>({orders:[{id:'raid',name:'Raid',state:'running'},{id:'replicate',name:'Replicate',state:'blocked'}]}),orderHistory:async id=>{calls.push(['history',id]);return {revisions:[]};},orderActivity:async name=>{calls.push(['activity',name]);if(name==='Raid')return new Promise(r=>resolveFirst=r);return {lines:[{id:'rep',words:'Replicate record'}]};}}});
+await new Promise(r=>setTimeout(r,0));[...main.querySelectorAll('button')].find(b=>b.dataset.id==='replicate').click();await new Promise(r=>setTimeout(r,0));resolveFirst({lines:[{id:'raid',words:'Stale raid record'}]});await new Promise(r=>setTimeout(r,0));assert.match(main.textContent,/Replicate record/);assert.doesNotMatch(main.textContent,/Stale raid record/);assert.ok(calls.some(c=>c[0]==='history' && c[1]==='replicate'));assert.ok(calls.some(c=>c[0]==='activity' && c[1]==='Replicate'));
+console.log('Execution readouts: grouped records, deduplication, exact request search, text safety, Order scopes and late-response isolation passed.');dom.window.close();

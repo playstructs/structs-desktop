@@ -9,6 +9,7 @@ const calls=[],tick=()=>new Promise(r=>setTimeout(r,0));
 const rows=Array.from({length:412},(_,i)=>({player_id:'1-'+(3000+i),name:'NR-'+String(i+1).padStart(3,'0'),role:'raider',profile:i<200?'raider':'productive',planet_id:'2-'+i,doing:i%9===0?'Blocked':'Ready'}));
 w.ConsoleServices={armada:async()=>({primary:{player_id:'1-1',name:'Review operator'},rows,profiles:[{id:'raider',label:'Raider'},{id:'productive',label:'Industry'}]}),preview:async(ids,behaviour)=>{calls.push({ids,behaviour});return {effect:[],players:ids.length,to:{id:behaviour},window_h:24,gaps:[]};},assign:async(plan,changed)=>{calls.push({assign:plan});const report={operator:plan.operator,rows:plan.rows.map(r=>({...r,state:'Confirmed'}))};changed(report);return report;},capacity:async()=>({room_now:0,queue:3,config:{ceiling:0},room_reason:'energy'}),activity:async id=>{calls.push({activity:id});return {lines:[]};}};
 w.eval(fs.readFileSync('frontend/console/replication.js','utf8'));
+w.eval(fs.readFileSync('frontend/console/execution.js','utf8'));
 w.eval(fs.readFileSync('frontend/console/armada.js','utf8'));await tick();
 assert.equal(d.querySelectorAll('tbody tr').length,20);
 const controls=()=>[...d.querySelectorAll('button')];

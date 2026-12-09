@@ -1,0 +1,54 @@
+/* Shared execution readout for the new Armada and Orders surfaces. */
+(function(){
+  'use strict';
+  function time(ms){return Number.isFinite(ms)?new Date(ms).toLocaleString():'Time not recorded';}
+  window.ConsoleExecutionList=({node,body,lines})=>{
+    const records=[],seen=new Set();
+    function visit(line){if(!line || typeof line!=='object')return;if(!seen.has(line.id)){records.push(line);seen.add(line.id);}if(Array.isArray(line.lines))line.lines.forEach(visit);}
+    lines.forEach(visit);records.sort((a,b)=>(b.t_ms || 0)-(a.t_ms || 0));
+    const controls=node('div',null,'execution-filters'),search=node('input'),select=node('select');search.type='search';search.placeholder='Request ID, words, player or Order';search.setAttribute('aria-label','Filter recorded activity');
+    [['','All actors'],...Array.from(new Set(records.map(r=>r.actor).filter(Boolean))).map(a=>[a,a])].forEach(([id,label])=>{const o=node('option',label);o.value=id;select.append(o);});select.setAttribute('aria-label','Activity actor');controls.append(search,select);
+    const summary=node('p');summary.setAttribute('role','status');const list=node('ol',null,'execution-list');body.append(controls,summary,list);
+    function draw(){const q=search.value.trim().toLowerCase(),matching=records.filter(r=>(!select.value || r.actor===select.value) && (!q || JSON.stringify([r.id,r.words,r.order,r.subject,r.refs,r.more]).toLowerCase().includes(q)));summary.textContent=matching.length+' of '+records.length+' loaded records';list.replaceChildren();
+      matching.forEach(r=>{const li=node('li'),heading=node('div',null,'execution-heading');heading.append(node('strong',r.words || r.id),node('time',time(r.t_ms)));li.append(heading,node('p',[r.actor,r.order,r.severity,r.block!=null?'Block '+r.block:null].filter(Boolean).join(' · ')));
+        if(r.more?.request_id)li.append(node('p','Request '+r.more.request_id));
+        const refs=[r.subject,...(Array.isArray(r.refs)?r.refs:[])].filter(Boolean);if(refs.length)li.append(node('small',refs.map(v=>[v.kind,v.id].filter(Boolean).join(' ')).join(' · ')));
+        if(r.more){const detail=node('details');detail.append(node('summary','Recorded details'),node('pre',JSON.stringify(r.more,null,2)));li.append(detail);}
+        list.append(li);
+      });if(!matching.length)list.append(node('li',records.length?'No loaded records match.':'No activity returned.'));
+    }
+    search.oninput=draw;select.onchange=draw;draw();
+  };
+  window.ConsoleTrace=ctx=>{
+    const {services,inspect,node,button,player}=ctx;
+    inspect('Activity · '+(player.name || player.player_id),async(body,current)=>{
+      body.append(node('p','Recorded activity for '+player.player_id+'. Up to 100 feed entries, including their grouped records. This is not a complete execution trace.'));
+      const status=node('p'),results=node('section');status.setAttribute('role','status');const refresh=button('Refresh activity',load);body.append(refresh,status,results);let serial=0;
+      async function load(){const request=++serial;refresh.disabled=true;status.textContent='Reading activity…';
+        try{const data=await services.activity(player.player_id);if(!current() || request!==serial)return;if(!Array.isArray(data?.lines) || data.error)throw Error(data?.error || 'Activity was not returned.');results.replaceChildren();window.ConsoleExecutionList({node,body:results,lines:data.lines});status.textContent='';}
+        catch(e){if(current() && request===serial){results.replaceChildren();status.textContent=String(e.message || e);}}
+        finally{if(current() && request===serial)refresh.disabled=false;}
+      }await load();
+    });
+  };
+  window.ConsoleOrders=({services,inspect,node,button,facts})=>inspect('Orders',async(body,current)=>{
+    const note=node('p','Reading Orders…');note.setAttribute('role','status');body.append(note);
+    const layout=node('div',null,'orders-layout'),catalogue=node('section'),detail=node('section');layout.append(catalogue,detail);body.append(layout);let selection=0;
+    try{const data=await services.orders();if(!current())return;if(!Array.isArray(data?.orders))throw Error('Orders were not returned.');
+      note.textContent='Current Order state. Select an Order to inspect its activity and configuration history.';
+      if(!data.orders.length){catalogue.append(node('p','No Orders returned.'));return;}
+      const filter=node('input');filter.type='search';filter.placeholder='Find Order or blocker';filter.setAttribute('aria-label','Find Order');const list=node('div',null,'order-picker');catalogue.append(filter,list);
+      const buttons=[];
+      function draw(){list.replaceChildren();buttons.length=0;const q=filter.value.toLowerCase();data.orders.filter(r=>[r.name,r.state,r.blocked_by,r.scope].join(' ').toLowerCase().includes(q)).forEach(r=>{const b=button('',()=>open(r));b.append(node('strong',r.name),node('small',[r.state,r.blocked_by || r.waits].filter(Boolean).join(' · ')));b.dataset.id=r.id;buttons.push(b);list.append(b);});if(!buttons.length)list.append(node('p','No Orders match.'));}
+      async function open(order){const turn=++selection;buttons.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.id===order.id)));detail.replaceChildren(node('h3',order.name));
+        facts(detail,[['State',order.state],['Scope',order.scope],['Blocker',order.blocked_detail || order.blocked_by || 'None recorded'],['Waiting for',order.waits || 'None recorded'],['Budget',order.budget?order.budget.used+' / '+(order.budget.limit ?? 'Not recorded')+' '+(order.budget.unit || ''):null],['Autonomy',order.autonomy]]);
+        const activity=node('section'),history=node('section');activity.append(node('h3','Activity'),node('p','Up to 100 feed entries for this Order; grouped records are expanded below.'));history.append(node('h3','Configuration history'));detail.append(activity,history);
+        await Promise.allSettled([
+          (async()=>{try{const result=await services.orderActivity(order.name);if(!current() || turn!==selection)return;if(!Array.isArray(result?.lines) || result.error)throw Error(result?.error || 'Activity unavailable.');window.ConsoleExecutionList({node,body:activity,lines:result.lines});}catch(e){if(current() && turn===selection)activity.append(node('p',String(e.message || e)));}})(),
+          (async()=>{try{const result=await services.orderHistory(order.id);if(!current() || turn!==selection)return;if(!Array.isArray(result?.revisions))throw Error('Configuration history unavailable.');const entries=node('ol',null,'execution-list');result.revisions.forEach(r=>{const li=node('li');li.append(node('strong',r.words),node('small','Revision '+r.rev+' · '+time(r.at_ms)+' · '+r.actor));entries.append(li);});history.append(node('p','Up to 100 revisions.'),entries);if(!result.revisions.length)history.append(node('p','No configuration revisions returned.'));}catch(e){if(current() && turn===selection)history.append(node('p',String(e.message || e)));}})()
+        ]);
+      }
+      filter.oninput=draw;draw();await open(data.orders[0]);
+    }catch(e){if(current())note.textContent=String(e.message || e);}
+  });
+})();
