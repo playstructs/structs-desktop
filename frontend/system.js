@@ -1102,7 +1102,7 @@
   // Settings tab
   // ══════════════════════════════════════════════════════════════════════
   function drawSettings(host) {
-    var g = host.appendChild(el('div', 'grid2'));
+    var g = host.appendChild(el('div', 'grid2 sys-settings-layout'));
     var left = g.appendChild(el('div', 'col'));
     S.listHost = left;
     S.tkHost = g.appendChild(el('div', 'col'));
@@ -1121,6 +1121,7 @@
     var host = S.listHost;
     if (!host) return;
     host.textContent = '';
+    if (host.parentNode) host.parentNode.classList.toggle('sys-editing', !!S.open);
     var rows = settingsRows({ cfg: S.cfg, routes: S.routes, prices: S.prices, protect: S.protect, prefs: S.prefs, status: S.reads.status, orders: O() ? O().rows() : [] });
     var p = host.appendChild(card('Settings' + SEP + rows.length, { key: 'settings', hint: 'this machine' }));
     var list = p.appendChild(el('div'));
@@ -1491,10 +1492,12 @@
     var sounds = el('a', 'door');
     sounds.href = 'javascript:void(0)';
     put(sounds, ['Sounds ', el('span', 'opn', '›')]);
-    sounds.addEventListener('click', function (e) { e.preventDefault(); invoke('open_terminal_card_new', { kind: 'sounds', params: {} }).catch(function () { return null; }); });
+    sounds.addEventListener('click', function (e) { e.preventDefault(); invoke('open_terminal_card_new', { kind: 'sounds', params: {} }).catch(function (err) { failLine('Sound editor could not open' + SEP + errWords(err)); }); });
     var p = host.appendChild(card('Notifications', { key: 'notifications', hint: 'yours' + SEP + 'saved', tail: sounds }));
     var dests = d.dests && d.dests.length ? d.dests : ['os', 'alert', 'needs', 'feed', 'hud'];
-    var t = p.appendChild(el('table', 'tbl dense matrix nw'));
+    var scroll = p.appendChild(el('div', 'sys-route-scroll'));
+    scroll.tabIndex = 0; scroll.setAttribute('role', 'region'); scroll.setAttribute('aria-label', 'Notification routing');
+    var t = scroll.appendChild(el('table', 'tbl dense matrix nw'));
     t.setAttribute('role', 'grid');
     t.setAttribute('aria-label', 'Notifications');
     var hr = t.appendChild(el('thead')).appendChild(el('tr'));
