@@ -518,3 +518,5 @@ html.s.command-desktop {
 .command-desktop .arm-report-controls [role=status] { flex-basis:100%; overflow-wrap:anywhere; }
 .command-desktop .arm-report-controls select { max-width:100%; font:inherit; color:var(--text); background:var(--surface); border:1px solid var(--line); padding:8px; }
 .command-desktop .arm-batch-report td:last-child .btn + .btn, .command-desktop .arm-quota-outcome .btn { margin-inline-start:8px; }
+.command-desktop .arm-current-config { min-width:150px; max-width:230px; white-space:normal; overflow-wrap:anywhere; }
+.command-desktop .arm-current-config[data-comparison="Different now"] small { color:var(--focus); }

@@ -2564,9 +2564,15 @@ pub async fn mcp_profiles_get() -> Value {
             *assigned.entry(id.clone()).or_insert(0) += 1;
         }
     }
+    let assignments: Vec<Value> = reg.players.iter().filter_map(|player| {
+        player.player_id.as_ref().map(|id| json!({
+            "player_id": id, "profile": player.profile, "role": player.role.as_str()
+        }))
+    }).collect();
     serde_json::json!({
         "profiles": rows,
         "assigned": assigned,
+        "assignments": assignments,
         "targets": crate::mcp::profile::TARGET_NAMES,
         "ambits": crate::mcp::profile::AMBIT_NAMES,
         // The build picker is generated from this rather than free text: the

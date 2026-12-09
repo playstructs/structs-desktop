@@ -1148,12 +1148,15 @@
     var search = searchLabel.appendChild(el('input'));
     search.type = 'search'; search.placeholder = 'Replicant, Behaviour, or response';
     search.value = report.query || '';
+    var verify = controls.appendChild(btn('btn arm-report-verify', report.checking ? 'Checking…' : 'Check current configuration'));
+    verify.disabled = !!report.checking;
+    verify.addEventListener('click', function () { checkBatchConfiguration(report); });
     var copy = controls.appendChild(btn('btn', 'Copy report JSON'));
     var status = controls.appendChild(el('span', 'hint'));
     status.setAttribute('role', 'status');
     copy.addEventListener('click', function () {
       var snapshot = { format: 'structs-behaviour-batch-v1', exported_at: new Date().toISOString(), captured_at: new Date(report.at).toISOString(),
-        operator: report.operator || null, assignments: report.rows, quota_updates: report.weights || [] };
+        operator: report.operator || null, configuration_checked_at: report.checkedAt || null, configuration_check_error: report.checkError || null, assignments: report.rows, quota_updates: report.weights || [] };
       var text = JSON.stringify(snapshot, null, 2);
       copy.disabled = true; status.textContent = 'Copying…';
       Promise.resolve().then(function () {
@@ -1163,13 +1166,15 @@
         status.textContent = 'Could not copy report: ' + str(error && error.message || error);
       }).then(function () { copy.disabled = false; });
     });
+    if (report.checkError) panel.appendChild(el('p', 'hint arm-check-status', 'Configuration check unavailable: ' + report.checkError + (report.checkedAt ? '. Showing the previous check.' : '')));
+    if (report.checkedAt) panel.appendChild(el('p', 'hint arm-check-status', 'Configuration read ' + new Date(report.checkedAt).toLocaleString() + '. Current values do not establish what happened during the original attempt.'));
     var count = panel.appendChild(el('p', 'hint arm-report-count'));
     count.setAttribute('role', 'status');
     var wrap = panel.appendChild(el('div', 'energy-table-wrap'));
     wrap.tabIndex = 0; wrap.setAttribute('role', 'region'); wrap.setAttribute('aria-label', 'Behaviour batch outcomes');
     var table = wrap.appendChild(el('table', 'workspace-table'));
     var head = table.appendChild(el('thead')).appendChild(el('tr'));
-    ['Replicant', 'Requested Behaviour', 'Outcome', 'Detail', ''].forEach(function (word) { head.appendChild(el('th', '', word)).scope = 'col'; });
+    ['Replicant', 'Requested Behaviour', 'Outcome', 'Detail', 'Current configuration', ''].forEach(function (word) { head.appendChild(el('th', '', word)).scope = 'col'; });
     var filterLabel = el('label', 'arm-outcome-filter');
     var filter = filterLabel.appendChild(el('input')); filter.type = 'checkbox'; filter.checked = report.needsReview == null ? unknown > 0 : report.needsReview;
     filterLabel.appendChild(doc.createTextNode(' Needs review only'));
@@ -1180,6 +1185,12 @@
       row.appendChild(el('td', '', r.name + SEP + r.id));
       row.setAttribute('data-outcome', r.state); row.hidden = filter.checked && r.state === 'Confirmed';
       row.appendChild(el('td', '', r.label)); row.appendChild(el('td', '', r.state)); row.appendChild(el('td', '', r.error || '—'));
+      var observed = row.appendChild(el('td', 'arm-current-config'));
+      observed.appendChild(el('div', '', r.observed ? r.observed.label : 'Not checked'));
+      if (r.observed) {
+        observed.setAttribute('data-comparison', r.observed.comparison);
+        observed.appendChild(el('small', 'hint', r.observed.comparison));
+      }
       var inspect = row.appendChild(el('td')).appendChild(btn('btn', 'Inspect'));
       inspect.addEventListener('click', function () { openReplicant(r.id); });
       if (r.requestId && window.Orders && window.Orders.findActivity) {
@@ -1192,8 +1203,9 @@
       var words = query.split(/\s+/).filter(Boolean), shown = 0;
       Array.prototype.forEach.call(body.children, function (row, index) {
         var result = report.rows[index];
-        var hay = [result.id, result.name, result.target, result.label, result.state, result.error].join(' ').toLowerCase();
-        row.hidden = (filter.checked && result.state === 'Confirmed') || !words.every(function (word) { return hay.indexOf(word) >= 0; });
+        var hay = [result.id, result.name, result.target, result.label, result.state, result.error, result.observed && result.observed.label, result.observed && result.observed.comparison].join(' ').toLowerCase();
+        var needsReview = result.state !== 'Confirmed' || (result.observed && result.observed.comparison !== 'Matches request');
+        row.hidden = (filter.checked && !needsReview) || !words.every(function (word) { return hay.indexOf(word) >= 0; });
         if (!row.hidden) shown++;
       });
       report.query = search.value; report.needsReview = filter.checked;
@@ -1205,7 +1217,7 @@
     if (report.weights) {
       panel.appendChild(el('h3', '', 'Quota updates'));
       report.weights.forEach(function (r) {
-        var quota = panel.appendChild(el('p', 'arm-quota-outcome', behWord(r.id) + SEP + r.value + SEP + r.state + (r.error ? SEP + r.error : '')));
+        var quota = panel.appendChild(el('p', 'arm-quota-outcome', behWord(r.id) + SEP + r.value + SEP + r.state + (r.error ? SEP + r.error : '') + (r.observed ? SEP + 'Now ' + r.observed.label + SEP + r.observed.comparison : '')));
         if (r.requestId && window.Orders && window.Orders.findActivity) {
           var trace = quota.appendChild(btn('btn', 'Activity'));
           trace.addEventListener('click', function () { window.Orders.findActivity(r.requestId); });
@@ -1214,6 +1226,41 @@
     } else panel.appendChild(el('p', 'hint', 'No quota updates were attempted.'));
     if (A.resSlot && A.resSlot.parentNode === A.body) A.resSlot.after(panel); else A.body.appendChild(panel);
   }
+  function checkBatchConfiguration(report) {
+    if (report.checking) return;
+    report.checking = true; report.checkError = null;
+    showBatchReport();
+    function active() { return A.batchHistory.indexOf(report) >= 0 && report.operator === (A.me && A.me.player_id); }
+    return invoke('mcp_profiles_get').then(function (data) {
+      if (!active()) return;
+      if (!data || !Array.isArray(data.assignments) || !Array.isArray(data.profiles)) throw new Error('Current assignment data was not returned.');
+      var assignments = {};
+      data.assignments.forEach(function (item) { if (item && item.player_id) assignments[item.player_id] = item; });
+      report.rows.forEach(function (row) {
+        var item = assignments[row.id];
+        if (!item || !Object.prototype.hasOwnProperty.call(item, 'profile')) {
+          row.observed = {label:'Unavailable', comparison:'No assignment returned'}; return;
+        }
+        var profile = item.profile || null;
+        row.observed = {profile:profile, role:item.role || null, label:profile ? behWord(profile) : 'Role default',
+          comparison:profile === row.target ? 'Matches request' : 'Different now'};
+      });
+      (report.weights || []).forEach(function (row) {
+        var profile = data.profiles.find(function (item) { return item.id === row.id; });
+        var value = profile && profile.replication_weight;
+        row.observed = typeof value === 'number' && isFinite(value)
+          ? {value:value, label:str(value), comparison:Math.abs(value-row.value)<1e-9 ? 'Matches request' : 'Different now'}
+          : {label:'Unavailable',comparison:'No weight returned'};
+      });
+      report.checkedAt = Date.now();
+    }).catch(function (error) {
+      if (active()) report.checkError = str(error && error.message || error);
+    }).then(function () {
+      report.checking = false;
+      if (active()) showBatchReport();
+    });
+  }
+
   function assignAll(ids, target) {
     var report = A.batchReport = { at: Date.now(), operator: A.me && A.me.player_id || null, rows: ids.map(function (id) {
       var to = typeof target === 'object' && target ? target[id] : target;
