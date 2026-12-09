@@ -2575,6 +2575,7 @@ pub async fn mcp_profiles_get() -> Value {
         .map(|p| {
             let pv = pr::preview(p, 8);
             serde_json::json!({
+                "document": p,
                 "id": p.id,
                 "label": p.label,
                 "builtin": pr::BUILTIN.iter().any(|b| b.id == p.id),

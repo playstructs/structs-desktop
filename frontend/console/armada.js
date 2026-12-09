@@ -96,6 +96,7 @@
     const pager=node('div',null,'pagination');main.append(pager);
     rail.append(node('h2','Behaviour draft'));const target=select(state.profiles.map(p=>[p.id,name(p.id)]),state.target,v=>{state.target=v;paintRows();});target.setAttribute('aria-label','Assignment Behaviour');rail.append(target,node('p','Select Replicants to review an assignment. Filtering keeps your selection.','muted'));
     if(state.lastReport)rail.append(button('Last assignment results',batchReport));
+    rail.append(button('Edit Behaviour',()=>window.ConsoleBehaviourEditor({services,inspect,node,button,facts,profileId:state.target,operator:state.identity})));
     rail.append(node('h2','Why is replication waiting?'),button('Limits and blockers',capacity));
     function paintRows() {
       const rows=matches(),ids=new Set(rows.map(r=>r.player_id)),outside=[...state.selected].filter(id=>!ids.has(id)).length;

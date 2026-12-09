@@ -38,6 +38,18 @@
       }
       return report;
     },
+    profiles: () => read('mcp_profiles_get'),
+    async saveProfile(original, proposed, operator) {
+      const current=await this.armada(true);
+      if(!operator || current.primary?.player_id!==operator)throw new Error('Account changed. Reopen the editor.');
+      const latest=current.profiles.find(p=>p.id===original.id);
+      if(!latest?.document || JSON.stringify(latest.document)!==JSON.stringify(original.document))throw new Error('Behaviour changed since this editor opened. Reopen it before saving.');
+      if(proposed.id!==original.id && current.profiles.some(p=>p.id===proposed.id))throw new Error('That Behaviour ID already exists. Choose another ID.');
+      if(latest.builtin && proposed.id===original.id)throw new Error('Built-in Behaviours need a new ID.');
+      const result=await read('mcp_config_set',{domain:'profile',payload:{action:'save',id:proposed.id,profile:proposed,request_id:crypto.randomUUID()}});
+      if(result?.ok!==true)throw new Error('Save acknowledgement unavailable. Refresh Behaviours before trying again.');
+      return result;
+    },
     capacity: () => read('terminal_replication'),
     activity: id => read('mcp_feed_lines', {subject:{kind:'player',id},limit:100}),
     preview: (ids, behaviour) => read('mcp_behaviour_preview', {ids,behaviour})
