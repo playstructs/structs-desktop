@@ -182,7 +182,8 @@
         "Analytics Galaxy workspace has a native Custom chart entrypoint with visible launch failure, readable standings and holdings surfaces, and a larger responsive contest plot with score/block bounds and matching series legend. AARRR remains in Lab.",
         "Custom chart editor uses readable typography and visible Display, Scale and Compare controls next to its range. Save, Share and Create alert have named buttons invoking existing native workflows; series removal names its target accessibly.",
         "Workspace tab navigation is reconciled: Guild owns Your guilds/Diplomacy, Analytics owns Galaxy overview, Spectator owns Raids/History, and Armada owns Readiness/Targets/Force/Rivals/Doctrine. Native and legacy route contracts remain available; sidebar selection resolves default tabs and cross-section aliases. Legacy telemetry links show Lab Growth only.",
-        "Decks and standalone card windows share SUI Console surfaces, readable headings/control typography and focus states. Native artwork, charts, card dimensions, frameless mode and layout/resize contracts remain intact; palette styling is excluded."
+        "Decks and standalone card windows share SUI Console surfaces, readable headings/control typography and focus states. Native artwork, charts, card dimensions, frameless mode and layout/resize contracts remain intact; palette styling is excluded.",
+        "Analytics lists native saved charts with name/Command-K search, explicit refresh and direct editor opening using saved parameters. Read/open errors remain visible and retryable; no charts are automatically sent or modified."
       ],
       "evidence": [
         "Palette harness passes exact routes, semantic workspace searches, native Comms plan, parameterized-card preservation and standalone-palette isolation.",
@@ -194,14 +195,15 @@
         "Guilds harness covers responsive contest sizing, legend series count and native Custom chart command alongside existing contest and guild contracts. Chromium Analytics inspected at 1440x1000 and 720x1000; fixed pixel-kit clipping found and corrected.",
         "Chart harness passes unit panes, range, indexed comparison via the visible control, saved charts, share and alert contracts. Chromium custom chart reviewed at desktop and narrow widths with no page overflow.",
         "Command navigation, Guild, Military and War harnesses pass after updating intentional tab expectations. Legacy redirects and room shortcuts retain coverage. Analytics workspace reviewed visually without the former Guild/Telemetry tabs.",
-        "Decks harness passes shared-layout, resizing-control and native/deck navigation checks. Chromium Decks reviewed at desktop and narrow widths without horizontal page overflow; outer frame and chart readout spacing aligned with the new surfaces."
+        "Decks harness passes shared-layout, resizing-control and native/deck navigation checks. Chromium Decks reviewed at desktop and narrow widths without horizontal page overflow; outer frame and chart readout spacing aligned with the new surfaces.",
+        "Guilds harness verifies saved-chart filtering, text-only names, exact saved series/range/scale handoff and read failure retry. Desktop/narrow Chromium fixture review shows no horizontal overflow."
       ],
       "remaining": [
         "Audit remaining contextual actions and keyboard discovery against the handoff, including sound and tracing tools.",
         "Implement the remaining accounts/devices/recovery, Decks/cards/windows, Cluster, spectator/analytics and notification/tray/companion surfaces.",
         "Cluster still needs full machine-scope, stale-work recovery and unresolved-payment reconciliation against native data contracts.",
         "Finish Spectator crowd/history sharing and full navigation reconciliation; live-raid workspace and viewer chrome have been styled.",
-        "Complete Analytics saved-chart discovery and remaining achievement/record navigation reconciliation."
+        "Complete Analytics achievement/record navigation reconciliation and final native saved-chart acceptance."
       ]
     },
     {

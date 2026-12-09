@@ -304,6 +304,22 @@ check('desktop contest chart scales to its workspace and labels each series', ra
 gal.querySelector('.analytics-tools button').click();
 await tick(20);
 check('Custom chart opens the native chart editor', (w.__HARNESS_CALLS__ || []).some(c => c.cmd === 'open_terminal_card_new' && c.args.kind === 'chart'));
+{
+  const native = w.__TAURI__.core.invoke, opened = [];
+  const params = {series:'[{"source":"market","metric":"best"}]', window:'604800', scale:'log'};
+  w.__TAURI__.core.invoke = (cmd,args) => cmd === 'terminal_charts' ? Promise.resolve([{name:'Market trend',word:'TREND',params},{name:'<img src=x>',params:{}}]) : cmd === 'open_terminal_card_new' ? (opened.push(args),Promise.resolve({})) : native(cmd,args);
+  gal.querySelector('.analytics-saved-head button').click();
+  await until(()=>gal.querySelectorAll('.analytics-saved-row').length === 2);
+  const search = gal.querySelector('.analytics-saved input'); search.value = 'trend'; search.dispatchEvent(new w.Event('input'));
+  check('saved charts filter by name or command word and escape names', gal.querySelectorAll('.analytics-saved-row').length === 1 && !gal.querySelector('.analytics-saved img'));
+  gal.querySelector('.analytics-saved-row button').click(); await tick(20);
+  check('opening a saved chart preserves its series, range and scale', opened[0]?.kind === 'chart' && opened[0]?.params.series === params.series && opened[0]?.params.window === '604800' && opened[0]?.params.scale === 'log');
+  w.__TAURI__.core.invoke = (cmd,args) => cmd === 'terminal_charts' ? Promise.reject(new Error('offline')) : native(cmd,args);
+  gal.querySelector('.analytics-saved-head button').click(); await tick(20);
+  check('saved-chart read failure remains visible and retry is enabled', /offline/.test(gal.querySelector('.analytics-saved [role=status]').textContent) && !gal.querySelector('.analytics-saved-head button').disabled);
+  w.__TAURI__.core.invoke = native;
+}
+
 
 check('the contest race is a contest part, drawn while a contest runs', race && race.getAttribute('data-ctx') === 'contest' && !!race.querySelector('svg'));
 check('its readout: now · Rekt Gang 1,200 · Orbital Hydro 1,000 · Bad Kids 600 · Ashfall 100', / now · Rekt Gang 1,200 · Orbital Hydro 1,000 · Bad Kids 600 · Ashfall 100$/.test(words(race.querySelector('.rg-readout'))), words(race.querySelector('.rg-readout')));

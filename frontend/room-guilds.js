@@ -366,6 +366,46 @@
     if (R.contest !== undefined) return Promise.resolve(R.contest);
     return read0('mcp_contest').then(function (c) { R.contest = c ? (c.running || null) : undefined; return R.contest; });
   }
+  function savedCharts(host) {
+    var box = host.appendChild(el('section', 'analytics-saved'));
+    box.setAttribute('aria-label', 'Saved charts');
+    var head = box.appendChild(el('div', 'analytics-saved-head'));
+    head.appendChild(el('h2', null, 'Saved charts'));
+    var label = head.appendChild(el('label', null, 'Find chart'));
+    var search = label.appendChild(el('input')); search.type = 'search'; search.placeholder = 'Name or Command-K word';
+    var refresh = head.appendChild(el('button', 'btn', 'Refresh')); refresh.type = 'button';
+    var status = box.appendChild(el('p', 'hint')); status.setAttribute('role', 'status');
+    var list = box.appendChild(el('div', 'analytics-saved-list'));
+    var charts = [];
+    function paint() {
+      list.textContent = '';
+      var term = search.value.trim().toLowerCase();
+      var shown = charts.filter(function (c) { return (str(c.name) + ' ' + str(c.word)).toLowerCase().indexOf(term) >= 0; });
+      status.textContent = charts.length ? shown.length + ' of ' + charts.length + ' saved charts' : 'No saved charts yet. Save a custom chart to find it here.';
+      shown.forEach(function (c) {
+        var row = list.appendChild(el('div', 'analytics-saved-row'));
+        var name = row.appendChild(el('span', null, c.name));
+        if (c.word) name.appendChild(el('small', 'hint', 'Command-K · ' + c.word));
+        var open = row.appendChild(el('button', 'btn', 'Open')); open.type = 'button'; open.setAttribute('aria-label', 'Open chart ' + c.name);
+        open.addEventListener('click', function () {
+          open.disabled = true;
+          invoke('open_terminal_card_new', { kind:'chart', params:Object.assign({}, c.params || {}, {name:c.name, word:c.word || undefined}) }).then(function () { open.disabled = false; }, function (e) {
+            open.disabled = false; status.textContent = 'Chart could not open. ' + str(e && e.message || e);
+          });
+        });
+      });
+    }
+    function read() {
+      refresh.disabled = true; status.textContent = 'Reading saved charts…';
+      return invoke('terminal_charts').then(function (value) {
+        if (!Array.isArray(value)) throw new Error('Saved charts were not returned.');
+        charts = value.filter(function (c) { return c && typeof c.name === 'string'; });
+        refresh.disabled = false; paint();
+      }).catch(function (e) { refresh.disabled = false; status.textContent = 'Saved charts could not be read. ' + str(e && e.message || e); });
+    }
+    search.addEventListener('input', paint); refresh.addEventListener('click', read); read();
+  }
+
   function galaxyView(body) {
     var X = window.StructsContest;
     var ms = R.models || [];
@@ -386,6 +426,7 @@
           chart.disabled = false; error.hidden = false; error.textContent = 'Chart could not open. ' + str(e && e.message || e);
         });
       });
+      savedCharts(wrap);
     }
 
     return Promise.all([contestOn(), read0('mcp_game_stats_snapshot'), read0('terminal_guild_banks'), read0('mcp_inventory')]).then(function (r) {
