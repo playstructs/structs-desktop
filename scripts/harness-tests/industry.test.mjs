@@ -196,7 +196,7 @@ await until(() => host() && host().querySelector('[data-card="wall"] [data-subst
   check('the chart marks mirror in RTL (`.v-dir` → scaleX(-1)): bars grow from the right, the first connection is the right-most cell', /\bv-dir\b/.test(s1.getAttribute('class')) && /scaleX\(-1\)|matrix\(-1/.test(tf), tf);
   check('…numbers and kW keep their own order inside <bdi>', [...host().querySelectorAll('[data-substation="4-7"] .vit bdi')].length >= 5);
   check('…the words are DOM, in the page\'s direction (the readout row is not mirrored)', !/\bv-dir\b/.test(host().querySelector('[data-card="wall"] .v-tip').className) && d.documentElement.getAttribute('dir') === 'rtl');
-  check('…the plan and the counts are frame 4\'s, word for word', /6 dark · needs \+8KW in/.test(words(host().querySelector('[data-substation="4-7"]'))) && !!host().querySelector('[data-substation="4-7"] [data-act="feed"]'));
+  check('…the plan and the counts are frame 4\'s, word for word', /6 dark · needs \+8KW in/.test(words(host().querySelector('[data-card="wall"] [data-substation="4-7"]'))) && !!host().querySelector('[data-substation="4-7"] [data-act="feed"]'));
 }
 check('no page errors (RTL)', errors.length === 0, errors.join(' | '));
 dom.window.close();

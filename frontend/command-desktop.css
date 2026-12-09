@@ -155,3 +155,26 @@ html.s.command-desktop {
 .command-desktop .energy-account .energy-values > div { padding:0; }
 .command-desktop .energy-account .energy-values dt { margin:0; }
 .command-desktop .energy-stations > p { margin:6px 0 12px; }
+
+.command-desktop .energy-market, .command-desktop .energy-distribution { gap:28px; }
+.command-desktop .energy-market > .pnl, .command-desktop .energy-distribution > .pnl, .command-desktop .energy-distribution-summary > .pnl { border:0; background:transparent; }
+.command-desktop .energy-market .pnl-h, .command-desktop .energy-distribution .pnl-h { background:transparent; padding:8px 0 12px; border-bottom:1px solid var(--line); }
+.command-desktop .energy-market .pnl-b { padding:16px 0 0; }
+.command-desktop .energy-market [role=radiogroup] { margin-bottom:20px; }
+.command-desktop .energy-market [role=radio] { font:inherit; padding:8px 20px; text-transform:none; }
+.command-desktop .energy-market .workspace-table .who, .command-desktop .energy-market .workspace-table .chips { display:table-cell; }
+.command-desktop .energy-market .workspace-table .ref { font:inherit; }
+.command-desktop .energy-market [data-offer=mine] { padding:16px 0; margin-bottom:16px; }
+.command-desktop .energy-distribution-summary { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:28px; }
+.command-desktop .energy-distribution .big { font:500 24px/1.4 system-ui,sans-serif; }
+@media (max-width:1000px) {
+  .command-desktop .energy-distribution-summary { grid-template-columns:minmax(0,1fr); }
+}
+
+.command-desktop .energy-market .pnl-h > h2.t, .command-desktop .energy-distribution .pnl-h > h2.t { font:500 20px/1.4 system-ui,sans-serif; text-transform:none; background:transparent; padding:0; margin:0; }
+.command-desktop .energy-market-example { margin:0 0 16px; }
+@media (max-width:1270px) {
+  .command-desktop .energy-distribution .v-srow { flex-direction:column; align-items:flex-start; gap:12px; }
+  .command-desktop .energy-distribution .v-srow > .v-ch { max-width:100%; }
+  .command-desktop .energy-distribution .v-srow > .v-ch > svg { max-width:100%; }
+}

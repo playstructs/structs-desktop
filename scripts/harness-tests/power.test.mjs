@@ -380,11 +380,14 @@ const host = () => d.getElementById('cmd-native-power');
 const powerCard = () => host() && [...host().querySelectorAll('section.pnl')].find((x) => x.querySelector('.meter') && x.querySelector('dl.kv'));
 await until(() => host() && host().querySelector('[data-card="market"] [data-offer]'), 20000);
 const tabWords = () => [...d.querySelectorAll('#cmd-tabs [role="tab"]')].map((t) => words(t)).join(' | ');
-check('Industry draws Power\'s tabs: Flow · Harvest · Alpha · Power · Market · Workforce', tabWords() === 'Flow | Harvest | Alpha | Power | Market | Workforce' && !d.getElementById('cmd-deck'), tabWords());
+check('Industry draws Power\'s tabs: Flow · Harvest · Alpha · Power · Market · Workforce', tabWords() === 'Overview | Flow | Harvest | Alpha | Power | Market | Workforce' && !d.getElementById('cmd-deck'), tabWords());
 const mk = () => host().querySelector('[data-card="market"]');
-check('Market `1.0 kW for 600 blocks · ~53 min` in Rent mode: Ridgeline · 10-4 `1 α/kW·block · 600 α` Rent ▸ · Vantage · 10-11 `2 α/kW·block · 1,200 α` Rent ▸',
-  words(mk().querySelector('h2')) === 'Market · 1.0 kW for 600 blocks · ~53 min'
-    && [...mk().querySelectorAll('[data-offer]')].map(readRow).join(' / ') === 'Ridgeline · 10-4 | 1 α/kW·block · 600α | Rent ▸ / Vantage · 10-11 | 2 α/kW·block · 1.2Kα | Rent ▸', [...mk().querySelectorAll('[data-offer]')].map(readRow).join(' / '));
+check('Market offers separate provider, rate and reference cost in readable columns',
+  words(mk().querySelector('h2')) === 'Market' && /1.0 kW for 600 blocks/.test(words(mk().querySelector('.energy-market-example')))
+    && words(mk().querySelector('[data-offer="10-4"] .offer-rate')) === '1'
+    && words(mk().querySelector('[data-offer="10-4"] .offer-cost')) === '600α'
+    && words(mk().querySelector('[data-offer="10-11"] .offer-cost')) === '1.2Kα'
+    && mk().querySelectorAll('thead th[scope="col"]').length === 6);
 check('Rent ▸ named `Rent from Ridgeline 10-4`; Market\'s Rent · Sell is a radio group', mk().querySelector('[data-offer="10-4"] button').getAttribute('aria-label') === 'Rent from Ridgeline 10-4' && mk().querySelector('[role="radiogroup"][aria-label="Market"]'));
 mk().querySelector('[data-offer="10-4"] button').click();
 await until(() => host().querySelector('.pw-tk section[data-ticket="rent"] [data-plan]'), 5000);
@@ -403,9 +406,10 @@ check('Esc closes the Ticket; the section returns', !host().querySelector('.pw-t
 // Market Sell mode (B8:4w row shape)
 mk().querySelector('[role="radio"]:not([aria-checked="true"])').click();
 await tick();
-check('Sell mode: your row first `Vesk · 1-195 · your offer · none` with plain `Sell ▸`, then plain rate rows (no Rent ▸)',
-  readRow(mk().querySelector('[data-offer="mine"]')) === 'Vesk · 1-195 | your offer · none | Sell ▸' && !mk().querySelector('[data-offer="10-4"] button') && readRow(mk().querySelector('[data-offer="10-4"]')) === 'Ridgeline · 10-4 | 1 α/kW·block',
-  readRow(mk().querySelector('[data-offer="mine"]')));
+check('Sell mode preserves your offer controls and comparable provider rates without rental buttons',
+  readRow(mk().querySelector('[data-offer="mine"]')) === 'Vesk · 1-195 | your offer · none | Sell ▸'
+    && !mk().querySelector('[data-offer="10-4"] button')
+    && words(mk().querySelector('[data-offer="10-4"] .offer-rate')) === '1');
 // Substations → Feed ▸ → the Feed Ticket in main (B8:5); the old route lands on Industry › Power.
 w.location.hash = '#/power/substations';
 await until(() => host().querySelector('[data-substation="4-7"] [data-act="feed"]') && powerCard(), 8000);
@@ -516,6 +520,27 @@ await until(() => host() && host().querySelector('[data-card="market"] [data-off
 await w.Power.render(host(), 'market');
 await tick(200);
 check('a provider name with markup is drawn as text, never as an element', !w.__PWN__ && !host().querySelector('[data-card="market"] img') && /<img src=x/.test(words(host().querySelector('[data-card="market"]'))));
+// Incomplete observations must not imply free power or no agreements.
+w.__HARNESS_FIXTURES__.terminal_energy = function () {
+  const e = base(); delete e.offers[0].rate_ualpha_per_mw_block; delete e.rentals; return e;
+};
+await w.Power.render(host(), 'market');
+check('unknown rate is unavailable and cannot open a misleading zero-price rental',
+  words(host().querySelector('[data-offer="10-4"] .offer-rate')) === 'Unavailable'
+    && host().querySelector('[data-offer="10-4"] [data-act="rent"]').disabled);
+check('missing rental observations are distinguished from no active agreements', /Agreement observations unavailable/.test(words(host().querySelector('[data-card="agreements"]'))));
+w.__HARNESS_FIXTURES__.terminal_energy = function () {
+  const e = base(); e.selling = { provider_id: '10-8', offered_mw: 1000000, access: 'open', rate: 1 }; return e;
+};
+await w.Power.render(host(), 'market');
+[...host().querySelectorAll('[role="radio"]')].find(b => b.textContent === 'Sell').click();
+const withdrawal = host().querySelector('[data-act="withdraw_offer"]');
+check('an active offer exposes withdrawal review', !!withdrawal);
+if (withdrawal) {
+  withdrawal.click();
+  await until(() => host().querySelector('[data-ticket="withdraw_offer"]'), 5000);
+  check('withdrawal uses the existing native Ticket', !!host().querySelector('[data-ticket="withdraw_offer"]'));
+}
 dom.window.close();
 
 console.log(failures ? failures + ' failing check(s)' : 'all checks passed');

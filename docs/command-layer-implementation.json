@@ -53,15 +53,20 @@
       "implemented": [
         "Energy overview landing page uses native account observations and scoped station data, exact dossier targets, lifecycle action entrypoints, and native Comms window.",
         "Existing seven Energy Orders remain available in a collapsed disclosure; detailed flow, power, market and workforce controls remain accessible.",
-        "Existing source lifecycle icons and restrained raised primary controls bring Cartridge character into SUI Console."
+        "Existing source lifecycle icons and restrained raised primary controls bring Cartridge character into SUI Console.",
+        "Market providers and rental agreements use semantic comparison tables with local horizontal scrolling, rates, duration bounds, destination and full expiry date/time.",
+        "Active sell offers expose native withdrawal review; unavailable rates do not display a zero-price rental.",
+        "Distribution places account readings and actionable station needs before detailed connection charts."
       ],
       "evidence": [
         "Industry and Command harness suites pass for changed routes and existing controls.",
         "Focused Energy overview checks pass for missing vs zero data, exact targets, native infusion handoff, read retries, Comms failure feedback and stale-response rejection.",
-        "Chromium overview inspected at 1440x1000 and 720x1000; no page overflow. Harness fixtures used, not live network validation."
+        "Chromium overview inspected at 1440x1000 and 720x1000; no page overflow. Harness fixtures used, not live network validation.",
+        "Power harness passes rental/withdrawal Ticket flows, missing observations and hostile provider names; Industry harness passes retained controls and RTL station charts.",
+        "Market and distribution renders inspected at desktop and narrow widths; narrow chart resizing corrected after visual review."
       ],
       "remaining": [
-        "Energy detailed subviews and market agreements still need layout migration.",
+        "Energy flow, harvest and Alpha layouts still need migration; native service contract reconciliation remains required.",
         "Guild and native Comms window migration remains pending."
       ]
     },

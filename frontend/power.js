@@ -802,7 +802,7 @@
     var p = host.appendChild(el('section', 'pnl'));
     var hd = p.appendChild(el('div', 'pnl-h'));
     root.Appliance.parts(hd.appendChild(el('h2', 't')), title);
-    hd.appendChild(el('span', 'xs hint age', age || 'now'));
+    if (age !== false) hd.appendChild(el('span', 'xs hint age', age || 'now'));
     hd.appendChild(el('span', 'grow'));
     if (more !== false) { var b = hd.appendChild(btn('door more', '⋯')); b.setAttribute('aria-haspopup', 'menu'); b.setAttribute('aria-label', words(title) + ', more'); }
     return p;
@@ -842,18 +842,20 @@
     } else if (sec.tab === 'iflow') {
       kitFlowCard(body, m, opts);
     } else if (sec.tab === 'wall') {
-      wallCard(body, m, opts, after);
-      var gw = body.appendChild(el('div', 'grid2'));
+      body.classList.add('energy-distribution');
+      var gw = body.appendChild(el('div', 'energy-distribution-summary'));
       powerCard(gw, m);
       substationsCard(gw, m, opts, after);
+      wallCard(body, m, opts, after);
     } else if (sec.tab === 'market') {
+      body.classList.add('energy-market');
       marketCard(body, m, opts, after);
       agreementsCard(body, m);
     }
   }
   function powerCard(host, m) {
     var warn = pct(m.used) >= 90;
-    var p = card(host, 'Power');
+    var p = card(host, 'Power', false, false);
     var b = p.appendChild(el('div', 'pnl-b'));
     var r = b.appendChild(el('div', 'rowx'));
     r.appendChild(el('span', 'big' + (warn ? ' warn' : ''), pw(m.draw_kw)));
@@ -877,13 +879,13 @@
   }
   function marketCard(host, m, opts, after) {
     var mode = sec.mode || (m.selling && m.selling.offered_kw > 0 ? 'sell' : 'rent');
-    var title = mode === 'rent' ? ['Market' + SEP + '1.0' + NB + 'kW for ' + RENT_BLOCKS + NB + 'blocks' + SEP + '~' + Math.round(RENT_BLOCKS * SPB / 60) + NB + 'min'] : ['Market'];
-    var p = card(host, title);
+    var p = card(host, 'Market', false, false);
     p.setAttribute('data-card', 'market');
     var b = p.appendChild(el('div', 'pnl-b'));
     var seg = b.appendChild(el('div', 'rowx')).appendChild(el('div', 'seg sm'));
     seg.setAttribute('role', 'radiogroup');
     seg.setAttribute('aria-label', 'Market');
+    if (mode === 'rent') b.appendChild(el('p', 'hint energy-market-example', 'Example costs: 1.0 kW for ' + RENT_BLOCKS + ' blocks · ~' + Math.round(RENT_BLOCKS * SPB / 60) + ' min. Review a rental to change the amount and duration.'));
     [['rent', 'Rent'], ['sell', 'Sell']].forEach(function (o) {
       var x = seg.appendChild(btn(null, o[1]));
       x.setAttribute('role', 'radio');
@@ -907,7 +909,9 @@
       if (m.selling && m.selling.offered_kw > 0) {
         [['your offer'], [PW(m.selling.offered_kw)], m.selling.rate ? [V(String(m.selling.rate), 'α/kW·block')] : null,
           [m.selling.access === 'guild' && m.guild ? m.guild.name + ' only' : 'open market']].forEach(function (x) { if (x) root.Appliance.parts(s2.appendChild(el('span')), x); });
-        root.Appliance.parts(mine.appendChild(el('span', 'chips')), [el('span', 'pill fill-you', 'You')]);
+        var withdraw = mine.appendChild(el('span', 'chips')).appendChild(btn('btn', 'Review withdrawal'));
+        withdraw.setAttribute('data-act', 'withdraw_offer');
+        withdraw.addEventListener('click', function () { openTicket(withdrawSpec(m, { slot: opts.slot, onResult: after }), opts); });
       } else {
         s2.appendChild(el('span', null, 'your offer'));
         s2.appendChild(el('span', null, 'none'));
@@ -917,40 +921,78 @@
         sb.addEventListener('click', function () { openTicket(sellSpec(m, { slot: opts.slot, onResult: after }), opts); });
       }
     }
-    m.offers.forEach(function (o, i) {
-      var r = b.appendChild(el('div', 'row wrap'));
+    var wrap = b.appendChild(el('div', 'energy-table-wrap'));
+    wrap.tabIndex = 0; wrap.setAttribute('role', 'region'); wrap.setAttribute('aria-label', 'Provider offers');
+    var table = wrap.appendChild(el('table', 'workspace-table energy-offers'));
+    var headings = table.appendChild(el('thead')).appendChild(el('tr'));
+    ['Provider', 'Rate · α/kW·block', 'Access', 'Duration · blocks', mode === 'rent' ? 'Example cost · α' : '', ''].forEach(function (label) {
+      var th = headings.appendChild(el('th', '', label)); th.scope = 'col';
+    });
+    var rows = table.appendChild(el('tbody'));
+    if (!m.offers.length) {
+      var empty = rows.appendChild(el('tr')).appendChild(el('td', 'hint', Array.isArray(m.raw.offers) ? 'No provider offers available.' : 'Provider offers unavailable.'));
+      empty.colSpan = 6;
+    }
+    m.offers.forEach(function (o) {
+      var r = rows.appendChild(el('tr'));
       r.setAttribute('data-offer', o.id);
-      var who = r.appendChild(el('span', 'who'));
+      var who = r.appendChild(el('td', 'who'));
       var a = who.appendChild(el('a', 't ref'));
-      a.href = 'javascript:void(0)';
+      a.href = '#';
       root.Appliance.parts(a, [o.name + SEP, { id: o.id }]);
       a.addEventListener('click', function (e) { e.preventDefault(); if (root.Command && root.Command.openDossier) root.Command.openDossier('provider', o.id); });
-      var s2 = who.appendChild(el('span', 's2 segs'));
-      root.Appliance.parts(s2.appendChild(el('span')), [V(String(o.rate), 'α/kW·block')]);
-      if (o.guild) s2.appendChild(el('span', null, 'guild'));
+      var source = (m.raw.offers || []).find(function (raw) { return str(raw.id) === o.id; }) || {};
+      var knownRate = source.rate_ualpha_per_mw_block != null && source.rate_ualpha_per_mw_block !== '' && num(source.rate_ualpha_per_mw_block) != null;
+      r.appendChild(el('td', 'offer-rate', knownRate ? String(o.rate) : 'Unavailable'));
+      r.appendChild(el('td', '', o.guild ? 'Guild' : 'Open'));
+      var bounds = [source.duration_min, source.duration_max];
+      r.appendChild(el('td', '', bounds.every(function (v) { return v != null && v !== '' && num(v) != null; }) ? grp(o.min_blocks) + '–' + grp(o.max_blocks) : 'Unavailable'));
+      var cost = r.appendChild(el('td', 'offer-cost'));
+      if (mode === 'rent' && knownRate) root.Appliance.parts(cost, [AV(rentCost(1, RENT_BLOCKS, o.rate))]);
+      else cost.textContent = mode === 'rent' ? 'Unavailable' : '—';
+      var actions = r.appendChild(el('td', 'chips'));
       if (mode === 'rent') {
-        root.Appliance.parts(s2.appendChild(el('span')), [AV(rentCost(1, RENT_BLOCKS, o.rate))]);
-        var rb = r.appendChild(el('span', 'chips')).appendChild(btn('btn'));
-        root.Appliance.parts(rb, ['Rent ', el('span', 'opn', '▸')]);
+        var rb = actions.appendChild(btn('btn', 'Review rental'));
         rb.setAttribute('aria-label', 'Rent from ' + o.name + ' ' + o.id);
         rb.setAttribute('data-act', 'rent');
+        rb.disabled = !knownRate || !o.id;
         rb.addEventListener('click', function () { openTicket(rentSpec(m, o, { slot: opts.slot, onResult: after }), opts); });
       }
     });
   }
   function agreementsCard(host, m) {
-    var p = card(host, 'Your agreements');
-    var b = p.appendChild(el('div'));
-    if (!m.rentals.length) { var r0 = b.appendChild(el('div', 'row wrap')); r0.appendChild(el('span', 'who')).appendChild(el('span', 's2', 'none')); return; }
-    m.rentals.forEach(function (r) {
-      var row = b.appendChild(el('div', 'row wrap'));
-      var who = row.appendChild(el('span', 'who'));
-      root.Appliance.parts(who.appendChild(el('span', 't')), [r.name + SEP, { id: r.provider }]);
-      root.Appliance.parts(who.appendChild(el('span', 's2')), ['renting ', PW(r.kw), r.into ? ' into ' + r.into : '', r.rate ? SEP + r.rate + ' α/kW·block' : '', r.ends_ms ? SEP + 'ends ' + hhmm(r.ends_ms) : '']);
+    var p = card(host, 'Your agreements', false, false);
+    p.setAttribute('data-card', 'agreements');
+    var wrap = p.appendChild(el('div', 'energy-table-wrap'));
+    wrap.tabIndex = 0; wrap.setAttribute('role', 'region'); wrap.setAttribute('aria-label', 'Your energy agreements');
+    var table = wrap.appendChild(el('table', 'workspace-table'));
+    var headings = table.appendChild(el('thead')).appendChild(el('tr'));
+    ['Provider', 'Capacity', 'Destination', 'Rate · α/kW·block', 'Ends', ''].forEach(function (label) {
+      var th = headings.appendChild(el('th', '', label)); th.scope = 'col';
+    });
+    var body = table.appendChild(el('tbody'));
+    if (!m.rentals.length) {
+      var empty = body.appendChild(el('tr')).appendChild(el('td', 'hint', Array.isArray(m.raw.rentals) ? 'No active rental agreements.' : 'Agreement observations unavailable.'));
+      empty.colSpan = 6;
+    }
+    m.rentals.forEach(function (r, index) {
+      var raw = (m.raw.rentals || [])[index] || {};
+      var row = body.appendChild(el('tr'));
+      var who = row.appendChild(el('td'));
+      root.Appliance.parts(who, [r.name + SEP, { id: r.provider }]);
+      row.appendChild(el('td', '', raw.capacity == null || raw.capacity === '' ? 'Unavailable' : pw(r.kw)));
+      row.appendChild(el('td', '', r.into || 'Unavailable'));
+      row.appendChild(el('td', '', raw.rate == null || raw.rate === '' ? 'Unavailable' : String(raw.rate)));
+      row.appendChild(el('td', '', r.ends_ms ? new Date(r.ends_ms).toLocaleString() : 'Unavailable'));
+      var cell = row.appendChild(el('td'));
+      if (r.provider) {
+        var inspect = cell.appendChild(btn('btn', 'Inspect provider'));
+        inspect.addEventListener('click', function () { if (root.Command) root.Command.openDossier('provider', r.provider); });
+      }
     });
   }
   function substationsCard(host, m, opts, after) {
-    var p = card(host, 'Substations');
+    var p = card(host, 'Substations', false, false);
     var b = p.appendChild(el('div'));
     var rows = (m.needs || []).filter(function (n) { return n.plan && n.plan.act === 'feed'; });
     var seen = {};
