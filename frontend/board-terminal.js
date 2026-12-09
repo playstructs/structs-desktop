@@ -1479,7 +1479,7 @@
     barScreen.appendChild(bar);
     pchunk.appendChild(barScreen);
 
-    var cmd = H.textBox('', commandHost() ? 'Workspace, object or command' : 'a card, or an object — 2-29604 · 1-61 WALLET · MKT', function () {});
+    var cmd = H.textBox('', param('view') === 'palette' && !commandHost() ? 'Open workspace · Inspect object · Find player' : commandHost() ? 'Workspace, object or command' : 'a card, or an object — 2-29604 · 1-61 WALLET · MKT', function () {});
     cmd.id = 'tm-cmd';
     cmd.classList.add('sui-text-paragraph');
     cmd.setAttribute('autocomplete', 'off');
@@ -2509,17 +2509,13 @@
   // supported workspace destinations move to the replacement Console.
   function consoleDestination(line) {
     if (param('view') !== 'palette' || commandHost()) return null;
-    var query = String(line || '').trim().toLowerCase();
-    var aliases = {lab:'growth telemetry', market:'energy market', telemetry:'growth telemetry', aarrr:'growth telemetry', lookup:'data lookup', replication:'replication controls', guild:'guild members'};
-    query = aliases[query] || query;
-    return (window.ConsoleDestinations || []).find(function (d) { return d.label.toLowerCase() === query; }) || null;
+    return window.ConsoleCommandSyntax ? window.ConsoleCommandSyntax.parse(line) : null;
   }
   function commandRows(line) {
-    if (param('view') === 'palette' && !commandHost() && window.ConsoleDestinations) {
-      var query = String(line || '').trim().toLowerCase();
-      var direct = consoleDestination(line);
-      var rows = window.ConsoleDestinations.filter(function (d) { return d === direct || !query || (d.label + ' ' + d.description).toLowerCase().indexOf(query) >= 0; }).map(function (d) { return {line:d.label,words:d.label,what:d.description,run:true,group:'Workspaces'}; });
-      return rows.concat(suggestFor(line).filter(function (r) { return !consoleDestination(r.line) && !consoleDestination(r.words); }));
+    if (param('view') === 'palette' && !commandHost() && window.ConsoleCommandSyntax) {
+      var rows = window.ConsoleCommandSyntax.suggestions(line).map(function (d) { return {line:d.label,words:d.label,what:d.description,run:true,group:'Commands'}; });
+      // Older specialized commands remain searchable until their replacements land.
+      return rows.length ? rows : suggestFor(line);
     }
     var destinations = Terminal.workspaceRows(line);
     var other = Terminal.retiredRows(line).concat(Terminal.roomRows(line), suggestFor(line));
@@ -3567,6 +3563,7 @@
     /* One list, in the order §4 reads: on an empty line what is waiting
      * leads; a typed subject is its row; then the words. */
     function compose(line) {
+      if (consoleDestination(line)) return commandRows(line);
       if (!String(line).trim()) return Terminal.emptyRows().concat(commandRows(line));
       // P6-D: a deck code is a subject (B13:4a): its Deck row leads, alone.
       var dk = window.StructsDecks ? window.StructsDecks.paletteRows(line, function () { if (cmd.value === line) refresh(); }) : [];

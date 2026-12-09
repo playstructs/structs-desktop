@@ -50,6 +50,21 @@ pub fn open_console_window(app: tauri::AppHandle, route: Option<String>) -> Resu
 }
 
 fn console_route(route: &str) -> Result<&str, String> {
+    if let Some(id) = route.strip_prefix("lab/lookup/object/") {
+        if let Some((kind, number)) = id.split_once('-') {
+            if id.len() <= 64 && ["0", "1", "2", "4", "5", "9", "10"].contains(&kind)
+                && !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()) {
+                return Ok(route);
+            }
+        }
+    }
+    if let Some(query) = route.strip_prefix("lab/lookup/find/") {
+        // encodeURIComponent output only; decoded solely into the lookup input.
+        if !query.is_empty() && query.len() <= 1440
+            && query.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.!~*'()%".contains(&b)) {
+            return Ok(route);
+        }
+    }
     match route {
         "armada" | "armada/orders" | "armada/replication" | "energy" | "energy/production"
         | "energy/market" | "guild" | "guild/defence" | "comms" | "lab" | "lab/operations"

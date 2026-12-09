@@ -12,5 +12,9 @@
   form.onsubmit=async event=>{event.preventDefault();const query=input.value.trim();if(!query)return;const token=++serial;++detailSerial;results.replaceChildren();detail.replaceChildren();status.textContent='Looking up…';const exact=/^(\d+)-\d+$/.exec(query);if(exact){if(!Object.hasOwn(kinds,exact[1])){status.textContent='This object type is not supported by the summary lookup.';return;}status.textContent='Exact object · '+query;inspect(query);return;}
    try{const data=await services.playerSearch(query);if(!current()||token!==serial)return;if(!Array.isArray(data?.results))throw Error('Search results unavailable.');status.textContent=data.results.length+' players returned';for(const player of data.results){const row=node('div',null,'member-row'),identity=node('div');identity.append(node('strong',player.username||player.player_id),node('small',player.player_id+' · '+(player.guild_id||'Guild unknown')));row.append(identity,button('Inspect',()=>inspect(player.player_id)));results.append(row);}if(!data.results.length)results.append(node('p','No players returned. Name search may be limited by the available guild index.'));}catch(error){if(current()&&token===serial)status.textContent='Lookup failed. '+(error.message||error);}
   };
+  const parts=location.hash.split('/');
+  if(parts[0]==='#lab'&&parts[1]==='lookup'&&['object','find'].includes(parts[2])){
+   try{input.value=decodeURIComponent(parts.slice(3).join('/'));if(input.value)form.requestSubmit();}catch(error){status.textContent='Invalid lookup link.';}
+  }
  };
 })();
