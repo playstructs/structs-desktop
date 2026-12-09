@@ -35,7 +35,7 @@ const text = (n) => (n && n.textContent || '').replace(/\s+/g, ' ').trim();
 {
   const dom = await load('?view=terminal');
   const w = dom.window, d = w.document;
-  await until(() => w.Board && w.Board.Terminal && w.Board.Terminal.add && w.StructsSoundCatalogue);
+  await until(() => w.Board && w.Board.Terminal && w.Board.Terminal.add && w.StructsSoundCatalogue && w.Board.Terminal.types().some(t => t.type === 'sounds'));
   const T = w.Board.Terminal, C = w.StructsSoundCatalogue;
   const calls = () => w.__HARNESS_CALLS__ || [];
   const callsFor = (cmd) => calls().filter((c) => c.cmd === cmd);
@@ -63,6 +63,8 @@ const text = (n) => (n && n.textContent || '').replace(/\s+/g, ' ').trim();
     check('every catalogue group is a tab, plus the Tape', C.GROUPS.every((g) => tabs.some((t) => t.indexOf(g) === 0)) && tabs.some((t) => t.indexOf('Tape') === 0), tabs.join('|'));
     const tiles = [...host.querySelectorAll('.sd-hud .sd-tile')];
     check('the head is four readouts: master, music, sfx and the sound switch', tiles.length === 4 && text(tiles[1]).replace(/\s+/g, '') === '70%Music' && text(tiles[3]).replace(/\s+/g, '') === 'ONSound', tiles.map(text).join('|'));
+    check('volume and mute controls are native keyboard buttons with state', tiles.every(t => t.tagName === 'BUTTON') && tiles[0].getAttribute('aria-expanded') === 'false' && tiles[3].getAttribute('aria-pressed') === 'false');
+    check('cue settings are named keyboard buttons', !!host.querySelector('button.sd-ident[aria-expanded][aria-label]'));
     check('no stepper is open until a tile is pressed', !host.querySelector('.sd-hud-open'));
     tiles[1].click();
     check('pressing the music tile opens its typed field', host.querySelector('.sd-hud-open input[type=text]') && host.querySelector('.sd-tile[data-knob="music_volume"].is-open'));

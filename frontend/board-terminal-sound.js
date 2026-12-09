@@ -172,9 +172,11 @@
     r.setAttribute('data-mount', m.id);
     r.setAttribute('data-kind', m.kind);
     r.setAttribute('data-state', e.files.length ? 'set' : 'silent');
-    r.tabIndex = 0;
 
-    var ident = H.el('div', 'sd-ident');
+    var ident = H.el('button', 'sd-ident');
+    ident.type = 'button';
+    ident.setAttribute('aria-expanded', String(SD.selected === m.id));
+    ident.setAttribute('aria-label', m.label + ' settings');
     ident.appendChild(H.el('span', 'sd-label', m.label));
     ident.appendChild(H.el('span', 'sd-when fstat-l', m.when));
     var mk = marksFor(m, e);
@@ -199,6 +201,8 @@
     ident.addEventListener('click', function () {
       SD.selected = SD.selected === m.id ? null : m.id;
       card.paint();
+      var next = card.host.querySelector('.sd-row[data-mount="' + m.id + '"] .sd-ident');
+      if (next) next.focus();
     });
     return r;
   }
@@ -206,6 +210,11 @@
     var hit = !rec.silent && rec.resolved;
     var r = H.el('div', 'sd-tape-row ' + (hit ? 'sd-hit' : 'sd-silent'));
     var target = rec.resolved || (rec.candidates && rec.candidates[0]) || '?';
+    r.tabIndex = 0;
+    r.setAttribute('aria-label', 'Inspect cue ' + target);
+    r.addEventListener('keydown', function (ev) {
+      if (ev.target === r && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); r.click(); }
+    });
     r.appendChild(H.el('span', 'sd-t fstat-l', fmtTime(rec.ts_ms)));
     r.appendChild(H.el('span', 'sd-w fstat-l', rec.window || ''));
     var cueEl = H.el('span', 'sd-cue', target + (hit ? '' : ' · ' + (rec.reason || 'silent')));
@@ -274,17 +283,21 @@
         var vol = function (k) { return Math.round(Number(cfg[k] == null ? 1 : cfg[k]) * 100); };
         var hud = H.el('div', 'sd-hud');
         KNOBS.forEach(function (k) {
-          var t = H.el('div', 'fstat sd-tile' + (SD.open === k[0] ? ' is-open' : ''));
+          var t = H.el('button', 'fstat sd-tile' + (SD.open === k[0] ? ' is-open' : ''));
           t.setAttribute('data-knob', k[0]);
-          t.tabIndex = 0;
+          t.type = 'button';
+          t.setAttribute('aria-expanded', String(SD.open === k[0]));
+          t.setAttribute('aria-label', k[1] + ' volume, ' + vol(k[0]) + ' percent');
           t.appendChild(H.el('div', 'fstat-v', vol(k[0]) + '%'));
           t.appendChild(H.el('div', 'fstat-l', k[1]));
-          t.addEventListener('click', function () { SD.open = SD.open === k[0] ? null : k[0]; paintHead(); });
+          t.addEventListener('click', function () { SD.open = SD.open === k[0] ? null : k[0]; paintHead(); var next = head.querySelector('[data-knob="' + k[0] + '"]'); if (next) next.focus(); });
           hud.appendChild(t);
         });
-        var snd = H.el('div', 'fstat sd-tile' + (cfg.muted ? ' is-muted' : ''));
+        var snd = H.el('button', 'fstat sd-tile' + (cfg.muted ? ' is-muted' : ''));
         snd.setAttribute('data-knob', 'muted');
-        snd.tabIndex = 0;
+        snd.type = 'button';
+        snd.setAttribute('aria-pressed', String(!!cfg.muted));
+        snd.setAttribute('aria-label', 'Mute sound');
         snd.appendChild(H.el('div', 'fstat-v', cfg.muted ? 'MUTED' : 'ON'));
         snd.appendChild(H.el('div', 'fstat-l', 'Sound'));
         snd.addEventListener('click', function () { writeGlobal({ muted: !cfg.muted }); });
