@@ -10,4 +10,13 @@
  }
  function remember(){const route=workspace(location.hash);if(route)try{localStorage.setItem(key,route);}catch{}}
  window.addEventListener('hashchange',remember);remember();
+ window.ConsoleWindowRecovery=state=>{
+  if(!['adjusted','failed','clear'].includes(state))return;
+  document.querySelector('.window-recovery')?.remove();if(state==='clear')return;
+  const notice=document.createElement('aside'),message=document.createElement('p'),dismiss=document.createElement('button');notice.className='window-recovery';message.setAttribute('role','status');
+  message.textContent=state==='adjusted'?'Console placement was adjusted for the available displays.':'Console placement could not be checked. Use your window controls to move or resize it.';
+  dismiss.type='button';dismiss.textContent='Dismiss';dismiss.onclick=()=>notice.remove();notice.append(message,dismiss);
+  document.querySelector('.shell-header')?.after(notice);
+ };
+
 })();

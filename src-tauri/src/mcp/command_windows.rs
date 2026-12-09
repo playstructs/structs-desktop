@@ -67,6 +67,7 @@ pub fn open_console_window(app: tauri::AppHandle, route: Option<String>) -> Resu
         }
         window.unminimize().map_err(|e| e.to_string())?;
         window.show().map_err(|e| e.to_string())?;
+        recover_console_placement(&window);
         return window.set_focus().map_err(|e| e.to_string());
     }
     let url = route.map(|route| format!("console/index.html#{route}"))
@@ -75,6 +76,9 @@ pub fn open_console_window(app: tauri::AppHandle, route: Option<String>) -> Resu
         .title("Structs — Console")
         .inner_size(1440.0, 1000.0)
         .min_inner_size(720.0, 600.0)
+        .on_page_load(|window,payload| {
+            if payload.event()==tauri::webview::PageLoadEvent::Finished {recover_console_placement(&window);}
+        })
         .build()
         .map_err(|e| e.to_string())?;
     window.on_window_event(|event| {
@@ -87,6 +91,33 @@ pub fn open_console_window(app: tauri::AppHandle, route: Option<String>) -> Resu
     crate::mcp::roster_cache::trigger_sweep(app.clone(), 60_000.0);
     crate::mcp::roster_cache::ensure_background_refresh(app);
     Ok(())
+}
+
+fn recover_console_placement(window: &tauri::WebviewWindow) {
+    use crate::mcp::window_placement::{Rect,recover};
+    let result=(|| -> Result<bool,tauri::Error> {
+        if window.is_fullscreen()? || window.is_maximized()? {return Ok(false);}
+        let position=window.outer_position()?;let size=window.outer_size()?;
+        let mut monitors=window.available_monitors()?;
+        if let Some(primary)=window.primary_monitor()? {
+            if let Some(index)=monitors.iter().position(|m|m.position()==primary.position()){monitors.swap(0,index);}
+        }
+        let areas:Vec<Rect>=monitors.iter().map(|m|{let a=m.work_area();Rect{x:a.position.x,y:a.position.y,width:a.size.width,height:a.size.height}}).collect();
+        let rect=Rect{x:position.x,y:position.y,width:size.width,height:size.height};
+        let title_height=(32.0*window.scale_factor()?).ceil() as u32;
+        let Some(target)=recover(rect,&areas,title_height) else {return Ok(false);};
+        if target.width!=size.width || target.height!=size.height {
+            let inner=window.inner_size()?;
+            window.set_size(tauri::PhysicalSize::new(target.width.saturating_sub(size.width.saturating_sub(inner.width)).max(1),target.height.saturating_sub(size.height.saturating_sub(inner.height)).max(1)))?;
+        }
+        window.set_position(tauri::PhysicalPosition::new(target.x,target.y))?;
+        Ok(true)
+    })();
+    match result {
+        Ok(true)=>{let _=window.eval("window.ConsoleWindowRecovery?.('adjusted')");},
+        Err(error)=>{eprintln!("[Console] Could not recover placement: {error}");let _=window.eval("window.ConsoleWindowRecovery?.('failed')");},
+        _=>{}
+    }
 }
 
 fn console_route(route: &str) -> Result<&str, String> {

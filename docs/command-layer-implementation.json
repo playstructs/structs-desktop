@@ -590,5 +590,26 @@
       "Named multi-window layouts, missing-display recovery and migration feedback remain unimplemented in the new Console.",
       "Existing installed app was not replaced or restarted."
     ]
+  },
+  "console_display_recovery": {
+    "status": "Implemented; physical-display runtime acceptance remains",
+    "changes": [
+      "Native Console placement checks run after page load and when reopening an existing window.",
+      "Keeps usable positions, including negative-coordinate displays; fits oversized windows to a current work area and recovers inaccessible title bars.",
+      "Uses the display with greatest overlap, falling back to the primary display. Fullscreen and maximized windows are not adjusted.",
+      "Shows a dismissible adjustment or failure notice in the new Console shell.",
+      "Builds on the window-state plugin’s existing disconnected-monitor position fallback."
+    ],
+    "verification": [
+      "Six tests executed against the actual dependency-free Rust placement module: reachable partial position, disconnected monitor, oversized window, negative-coordinate monitor, unreachable title bar and no monitor data.",
+      "console-workspace-session.test.mjs passed, including recovery notices and dismissal.",
+      "Chromium notice inspected at 720 pixels; 1440 and 720 pixels show no horizontal overflow. Native calls mocked.",
+      "cargo check --tests passed; actual monitor/window movement was not exercised."
+    ],
+    "remaining": [
+      "Native monitor-disconnect, mixed-DPI and OS window-minimum handling need real desktop acceptance.",
+      "Named multi-window layouts and per-window restore/retry remain outstanding.",
+      "Installed application unchanged."
+    ]
   }
 }
