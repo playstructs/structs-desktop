@@ -1,0 +1,11 @@
+import {JSDOM} from 'jsdom';
+import fs from 'node:fs';
+import assert from 'node:assert/strict';
+const dom=new JSDOM('<main></main>',{runScripts:'outside-only'}),w=dom.window,d=w.document;w.eval(fs.readFileSync('frontend/console/energy-production.js','utf8'));
+const node=(t,text)=>{const n=d.createElement(t);if(text!=null)n.textContent=text;return n;},button=(label,fn)=>{const n=node('button',label);n.onclick=fn;return n;},host=d.querySelector('main'),tick=()=>new Promise(r=>setTimeout(r,0));
+const rows=Array.from({length:412},(_,i)=>({player_id:'1-'+i,name:'Worker '+i,role:i?'productive':'primary',ore:0,alpha_ualpha:2500000,mine_eta_s:i%2?120:null,refine_eta_s:i%3?null:0,err:i===4?'Read timeout':null,fetched_at_ms:1796820000000}));let resolve;
+const services={production:async()=>({rows})};const mount=()=>w.ConsoleProduction({host,services,node,button,inspect:()=>{},current:()=>true,player:'1-0'});
+mount();await tick();assert.equal(d.querySelectorAll('tbody tr').length,25);assert.match(host.textContent,/2.5/);assert.match(host.textContent,/Read failed/);assert.match(host.textContent,/Not observed/);assert.match(host.textContent,/2 min to threshold/);[...d.querySelectorAll('button')].find(b=>b.textContent==='Next').click();assert.match(host.textContent,/Page 2 of 17/);
+const filter=d.querySelector('select');filter.value='error';filter.dispatchEvent(new w.Event('change'));assert.equal(d.querySelectorAll('tbody tr').length,1);assert.match(host.textContent,/Worker 4/);filter.value='ready';filter.dispatchEvent(new w.Event('change'));assert.doesNotMatch(host.textContent,/Read failed/);
+services.production=()=>new Promise(r=>resolve=r);mount();host.textContent='Another view';resolve({rows});await tick();assert.equal(host.textContent,'Another view');
+console.log('Production: 412-account pagination, Alpha units, missing cycles, failure isolation, threshold filter and detached-read isolation passed.');dom.window.close();

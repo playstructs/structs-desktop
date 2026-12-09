@@ -11,6 +11,7 @@
   rail.append(node('h2','Replication'),button('Limits and Behaviour mix',()=>window.ConsoleReplication({services,inspect,node,button,facts,operator:player})));let player=null;
   rail.append(node('h2','Market'),button('Offers and agreements',()=>{generation++;window.ConsoleEnergyMarket({host:main,services,node,button,inspect,facts,current,player});}));
   rail.append(node('h2','Distribution'),button('Direct power',()=>window.ConsoleDistribution({services,node,button,inspect,player})));
+  rail.append(node('h2','Production'),button('Extraction and refining',()=>{generation++;window.ConsoleProduction({host:main,services,node,button,inspect,current,player});}));
   function inspectStation(station){inspect(station.name || station.id,(body,visible)=>{body.append(window.ConsoleObjectSummary({node,button,services,ping:{kind:'status',refs:[{kind:'substation',id:station.id}]},current:visible}));});}
   async function load(){const request=++generation;main.replaceChildren(node('p','Reading energy…'));const [energy,stations]=await Promise.allSettled([services.energy(),services.stations()]);if(!current() || request!==generation)return;main.replaceChildren();
    if(energy.status==='fulfilled' && energy.value && typeof energy.value==='object'){
