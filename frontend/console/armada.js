@@ -73,6 +73,7 @@
     });
   }
   function render() {
+    if(location.hash==='#comms')return;
     host.replaceChildren();
     const header=node('header',null,'workspace-header'), intro=node('div');intro.append(node('h1','Armada · '+state.rows.length.toLocaleString()+' Replicants'),node('p','Owned roster across stations','muted'));header.append(intro,button('Refresh',load));host.append(header);
     const layout=node('div',null,'armada-layout'), main=node('section',null,'roster'), rail=node('aside',null,'control-rail');rail.setAttribute('aria-label','Armada controls');layout.append(main,rail);host.append(layout);
@@ -111,5 +112,12 @@
     const valid=new Set(d.rows.map(r=>r.player_id));state.selected=new Set([...state.selected].filter(id=>valid.has(id)));
     document.querySelector('#identity').textContent=d.primary?(d.primary.name || identity)+' · '+identity:'Account not returned';document.querySelector('#connection').textContent='';render();
   }catch(e){if(generation!==state.generation)return;document.querySelector('#connection').textContent='Armada unavailable';host.replaceChildren(node('h1','Armada'),node('p',String(e.message || e)),button('Retry',load));}}
-  load();
+  function route(){
+    ++state.generation;if(dialog.open)dialog.close();
+    const comms=location.hash==='#comms';
+    document.querySelectorAll('nav a').forEach(a=>{if(a.hash===(comms?'#comms':'#armada'))a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');});
+    document.title='Structs · '+(comms?'Comms':'Armada');document.querySelector('#connection').textContent='';
+    if(comms){const generation=state.generation;window.ConsoleComms({host,services,node,button,current:()=>state.generation===generation && location.hash==='#comms'});}else load();
+  }
+  window.addEventListener('hashchange',route);route();
 })();

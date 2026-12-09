@@ -105,6 +105,9 @@
         return result;
       }finally{orderMutation=false;}
     },
+    commsStatus: () => read('matrix_status'),
+    commsRooms: guildId => read('matrix_rooms',{guildId}),
+    commsTimeline: (guildId,roomId) => read('matrix_timeline',{guildId,roomId,limit:60}),
     orders: () => read('mcp_orders_status'),
     orderHistory: order => read('mcp_orders_history',{order,limit:100}),
     orderActivity: name => read('mcp_feed_lines',{actor:'ORDER '+name,limit:100}),
