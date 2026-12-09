@@ -14,6 +14,7 @@
       const result=await read('crew_work_set',{config:proposed});if(result?.ok!==true || !result.config)throw Error('Save acknowledgement unavailable.');
       if(Object.keys(proposed).some(key=>JSON.stringify(result.config[key])!==JSON.stringify(proposed[key])))throw Error('Saved allocation differs from the reviewed values.');return result;
     },
+    clusterLedger:()=>read('crew_ledger',{}),
     cluster:()=>read('crew_links'),
     clusterConfig:()=>read('crew_work_config'),
     async deckSeat(seat) {
