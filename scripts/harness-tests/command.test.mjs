@@ -123,7 +123,7 @@ console.log('— the shell');
     && ['orders', 'power', 'cluster', 'ledger'].every((k) => C.roomOf(k) === 'industry') && C.roomOf('armada') === 'military');
   check('…three rooms draw themselves, each with its own tabs (I1, M1, G1)',
     ALLR.filter((r) => r.tabs).map((r) => r.label + ': ' + r.tabs.map((t) => t.label).join(' · ')).join(' | ')
-    === 'Industry: Overview · Flow · Harvest · Alpha · Power · Market · Workforce | Military: Readiness · Record · Targets · Raids · Force · Rivals & allies · Doctrine | Guilds & Galaxy: Your guilds · Diplomacy · Galaxy · Telemetry',
+    === 'Industry: Overview · Flow · Harvest · Alpha · Power · Market · Workforce | Military: Readiness · Record · Targets · Raids · Force · Replicants · Behaviours · Structs · Groups · Hangar · Rivals & allies · Doctrine | Guilds & Galaxy: Your guilds · Diplomacy · Galaxy · Telemetry',
     ALLR.filter((r) => r.tabs).map((r) => r.label + ': ' + r.tabs.map((t) => t.label).join(' · ')).join(' | '));
   // r24 Phase 7 prune: only the sections no room draws register a native.
   check('section natives are Orders, Cluster, History (Send) and System only', Object.keys(w.CommandNative).sort().join(',') === 'cluster,lab,ledger,orders,system', Object.keys(w.CommandNative).sort().join(','));
@@ -436,7 +436,7 @@ console.log('\n— the CANON chrome (N1:1): strip, rail, badges, scope');
   const dom = await load('?fixture=system#/lab');
   const w = dom.window, d = w.document;
   await until(() => d.querySelector('#cmd-native-lab iframe.rg-telemetry')?.contentDocument?.querySelector('.ob'));
-  check('Lab has its own tool tabs and active workspace', [...d.querySelectorAll('#cmd-tabs [role=tab]')].map(n => n.dataset.tab).join(',') === 'growth,signing,health,activity' && d.querySelector('[data-workspace=lab]').getAttribute('aria-current') === 'page');
+  check('Lab has its own tool tabs and active workspace', [...d.querySelectorAll('#cmd-tabs [role=tab]')].map(n => n.dataset.tab).join(',') === 'growth,signing,health,network,lookup,activity' && d.querySelector('[data-workspace=lab]').getAttribute('aria-current') === 'page');
   for (const [tab, selector] of [['signing', '[data-card=queue]'], ['health', '[data-sys=parts]'], ['activity', '.ord-act']]) {
     w.location.hash = '#/lab/' + tab;
     const content = await until(() => d.querySelector('#cmd-native-lab ' + selector));

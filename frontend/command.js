@@ -120,7 +120,7 @@
       alias: { substations: 'power', infusions: 'power', reactors: 'power', agreements: 'market', workforce: 'replicate' },
       moved: { 'armada/replicate': 'power/replicate', 'ledger/balances': 'power/alpha', 'ledger/history': 'system/signing' } },
     { key: 'military', label: 'Military', letter: 'M', icon: I + 'icon-enemy-indicator.png', parts: ['war', 'armada'], home: ['war'], lead: true,
-      tabs: [{ key: 'readiness', label: 'Readiness' }, { key: 'record', label: 'Record' }, { key: 'targets', label: 'Targets' }, { key: 'raids', label: 'Raids' }, { key: 'force', label: 'Force' }, { key: 'rivals', label: 'Rivals & allies' }, { key: 'doctrine', label: 'Doctrine' }],
+      tabs: [{ key: 'readiness', label: 'Readiness' }, { key: 'record', label: 'Record' }, { key: 'targets', label: 'Targets' }, { key: 'raids', label: 'Raids' }, { key: 'force', label: 'Force' }, { key: 'replicants', label: 'Replicants' }, { key: 'behaviours', label: 'Behaviours' }, { key: 'structs', label: 'Structs' }, { key: 'groups', label: 'Groups' }, { key: 'hangar', label: 'Hangar' }, { key: 'rivals', label: 'Rivals & allies' }, { key: 'doctrine', label: 'Doctrine' }],
       alias: { lists: 'rivals', posture: 'doctrine', after: 'raids' },
       moved: { armada: 'war/force', 'war/incidents': 'war/record' } },
     { key: 'galaxy', label: 'Guilds & Galaxy', said: 'Guilds and Galaxy', letter: 'G', icon: sprite('orb-shield'), sp: true, parts: ['guild', 'galaxy'], home: ['guild', 'galaxy'], start: { galaxy: 'galaxy' },
@@ -389,7 +389,7 @@
   // existing native renderer contracts, including older room/deep-link aliases.
   var WORKSPACES = [
     { key: 'now', label: 'Overview', section: 'sitrep', icon: I + 'icon-player-indicator.png' },
-    { key: 'armada', label: 'Armada', section: 'war', tab: 'force' },
+    { key: 'armada', label: 'Armada', section: 'war', tab: 'replicants' },
     { key: 'orders', label: 'Orders', section: 'orders' },
     { key: 'energy', label: 'Energy', section: 'power', tab: 'overview', icon: I + 'icon-energy.png' },
     { key: 'guild', label: 'Guild', section: 'guild', tab: 'yours' },
@@ -532,8 +532,13 @@
     if (!state.deck) {
       var workspace = workspaceOf();
       var allowed = workspace === 'guild' ? ['yours', 'diplomacy'] : workspace === 'analytics' ? ['galaxy'] :
-        workspace === 'spectator' ? ['raids', 'record'] : workspace === 'armada' ? ['readiness', 'targets', 'force', 'rivals', 'doctrine'] : null;
+        workspace === 'spectator' ? ['raids', 'record'] : workspace === 'armada' ? ['replicants', 'behaviours', 'structs', 'groups', 'hangar', 'readiness', 'targets', 'rivals', 'doctrine'] : null;
       if (allowed && rd) tabs = allowed.map(function (key) { return tabs.filter(function (t) { return t.key === key; })[0]; }).filter(Boolean);
+      if (workspace === 'armada' && current === 'force') {
+        var military = window.CommandRoom && window.CommandRoom.military;
+        current = state.via && state.via.section === 'armada' && ['replicants','behaviours','structs','groups','hangar'].indexOf(state.via.tab) >= 0
+          ? state.via.tab : military && military.forceView ? military.forceView() : 'replicants';
+      }
       var named = WORKSPACES.filter(function (w) { return w.key === workspace; })[0];
       if (named) list.setAttribute('aria-label', named.label);
       tabs = tabs.map(function (t) { return { key:t.key, label: workspace === 'analytics' && t.key === 'galaxy' ? 'Galaxy overview' : workspace === 'spectator' && t.key === 'record' ? 'History' : t.label }; });

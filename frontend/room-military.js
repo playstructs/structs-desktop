@@ -24,7 +24,7 @@
   var doc = document;
   var NB = ' ';
   var SEP = NB + '· ';
-  var TABS = [['readiness', 'Readiness'], ['record', 'Record'], ['targets', 'Targets'], ['raids', 'Raids'], ['force', 'Force'], ['rivals', 'Rivals & allies'], ['doctrine', 'Doctrine']];
+  var TABS = [['readiness', 'Readiness'], ['record', 'Record'], ['targets', 'Targets'], ['raids', 'Raids'], ['force', 'Force'], ['replicants', 'Replicants'], ['behaviours', 'Behaviours'], ['structs', 'Structs'], ['groups', 'Groups'], ['hangar', 'Hangar'], ['rivals', 'Rivals & allies'], ['doctrine', 'Doctrine']];
   var TAB_KEYS = {};
   TABS.forEach(function (t) { TAB_KEYS[t[0]] = true; });
   // War's old tab keys and the Armada's views find their home here.
@@ -487,6 +487,7 @@
     M.ctx = ctx || {};
     tab = ALIAS[tab] || tab;
     if (!TAB_KEYS[tab]) tab = 'readiness';
+    if (FORCE_VIEWS.some(function (view) { return view[0] === tab; })) { M.forceView = tab; tab = 'force'; }
     // An Armada route landed here (`#/armada/behaviours`): Force on that view.
     var via = M.ctx.via;
     if (via && via.section === 'armada' && FORCE_VIEWS.some(function (v) { return v[0] === via.tab; })) M.forceView = via.tab;
@@ -552,7 +553,7 @@
   // war.js says whether War's reads answer.
   function warNative() { return W(); }
   // Command draws the room through this (command.js ROOMS `military`).
-  (window.CommandRoom = window.CommandRoom || {}).military = { ready: ready, tabs: tabs, render: render, unmount: unmount };
+  (window.CommandRoom = window.CommandRoom || {}).military = { ready: ready, tabs: tabs, render: render, unmount: unmount, forceView: function () { return M.forceView; } };
   window.MilitaryRoom = {
     on: true,
     TABS: TABS,

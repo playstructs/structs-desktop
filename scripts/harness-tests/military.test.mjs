@@ -69,7 +69,7 @@ let dom = await load('?fixture=war&military=1');
 let w = dom.window, d = w.document;
 await until(() => pane(d, 'readiness') && pane(d, 'readiness').querySelector('.v-wallg') && pane(d, 'readiness').querySelector('[data-need]'), 25000);
 check('Military is one room with M1\'s seven tabs (no parts row); Readiness carries Needs you\'s 1',
-  tabWords(d) === 'Readiness 1|Targets|Force|Rivals & allies|Doctrine' && !d.getElementById('cmd-parts'), tabWords(d));
+  tabWords(d) === 'Replicants|Behaviours|Structs|Groups|Hangar|Readiness 1|Targets|Rivals & allies|Doctrine' && !d.getElementById('cmd-parts'), tabWords(d));
 check('…it opens on Readiness; the rail marks Military; the bar reads Command · Military',
   host(d).getAttribute('data-tab') === 'readiness' && d.querySelector('#cmd-rail a.on').getAttribute('data-room') === 'military' && fold(d.getElementById('cmd-title').textContent) === 'Command · Armada');
 const lead = d.getElementById('cmd-lead');
@@ -316,6 +316,24 @@ await until(() => host(d).querySelector('[data-standing]'), 15000);
 await sleep(100);
 check('a hostile Rival guild label is text in the standing line and the Rivals head', /<img/.test(words(host(d).querySelector('[data-standing]'))) && !w.__PWN__ && !host(d).querySelector('img[src=x]'));
 dom.window.close();
+
+console.log('— direct Armada workspace routes');
+{
+  const direct = await load('?fixture=armada', '#/war/replicants');
+  const dw = direct.window, dd = dw.document;
+  await until(()=>dw.Armada && dd.querySelector('#cmd-tabs [data-tab="replicants"]'),20000);
+  for (const view of ['behaviours','structs','groups','hangar','replicants']) {
+    dd.querySelector('#cmd-tabs [data-tab="'+view+'"]').click();
+    await until(()=>dd.querySelector('#cmd-tabs [aria-selected="true"]')?.getAttribute('data-tab')===view &&
+      (view==='hangar' ? !dd.querySelector('.mil-hangar')?.classList.contains('hidden') : dw.Armada.state.tab===view));
+    check('direct '+view+' tab selects its native view and bookmarkable route',
+      dw.location.hash==='#/war/'+view && dd.querySelector('#cmd-tabs [aria-selected="true"]')?.getAttribute('data-tab')===view);
+  }
+  dw.location.hash='#/armada/behaviours';
+  await until(()=>dw.location.hash==='#/war/force' && dw.Armada.state.tab==='behaviours');
+  check('legacy Behaviour link selects the direct Behaviour tab', dd.querySelector('#cmd-tabs [aria-selected="true"]')?.getAttribute('data-tab')==='behaviours');
+  direct.window.close();
+}
 
 check('no page errors', errors.length === 0, errors.slice(0, 4).join(' | '));
 console.log(failures ? `\n${failures} FAILED` : '\nall military checks passed');
