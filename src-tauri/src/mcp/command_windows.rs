@@ -21,6 +21,27 @@
 use serde_json::{json, Value};
 use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 
+pub const CONSOLE_LABEL: &str = "console";
+
+/// The replacement command workspace. Legacy entry points remain available
+/// until all workspace capabilities have passed native acceptance.
+#[tauri::command(async)]
+pub fn open_console_window(app: tauri::AppHandle) -> Result<(), String> {
+    if let Some(window) = app.get_webview_window(CONSOLE_LABEL) {
+        window.unminimize().map_err(|e| e.to_string())?;
+        return window.set_focus().map_err(|e| e.to_string());
+    }
+    WebviewWindowBuilder::new(&app, CONSOLE_LABEL, WebviewUrl::App("console/index.html".into()))
+        .title("Structs — Console")
+        .inner_size(1440.0, 1000.0)
+        .min_inner_size(720.0, 600.0)
+        .build()
+        .map_err(|e| e.to_string())?;
+    crate::mcp::roster_cache::trigger_sweep(app.clone(), 60_000.0);
+    crate::mcp::roster_cache::ensure_background_refresh(app);
+    Ok(())
+}
+
 pub const PALETTE_LABEL: &str = "palette";
 pub const DOSSIER_PREFIX: &str = "dossier-";
 

@@ -75,6 +75,11 @@ fn main() {
         .menu(menu::build)
         .on_menu_event(|app, event| {
             use tauri::Manager;
+            if event.id() == menu::CONSOLE_MENU_ID {
+                if let Err(error) = mcp::command_windows::open_console_window(app.clone()) {
+                    eprintln!("[Structs Menu] Console launch failed: {error}");
+                }
+            }
             if event.id() == menu::TUTORIAL_MENU_ID {
                 // StructsTutorial.replay() (frontend/structs-config.js) opens
                 // the webapp's own replay confirmation, so this menu entry and
@@ -148,6 +153,7 @@ fn main() {
             mcp::tools::board_pages::mcp_work,
             mcp::board_window::open_stream_window,
             mcp::board_window::open_board_window,
+            mcp::command_windows::open_console_window,
             mcp::terminal::open_terminal_window,
             mcp::terminal::open_terminal_card,
             mcp::terminal::open_terminal_card_new,

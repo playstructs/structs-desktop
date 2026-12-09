@@ -14,7 +14,8 @@
     "simulator",
     "palette",
     "dossier-*",
-    "appliance-*"
+    "appliance-*",
+    "console"
   ],
   "permissions": [
     "core:default"

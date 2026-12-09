@@ -1,7 +1,8 @@
 use tauri::menu::{AboutMetadataBuilder, Menu, MenuBuilder, MenuItemBuilder, SubmenuBuilder};
 use tauri::{AppHandle, Runtime};
 
-/// Menu id for the tutorial launcher. Handled in main.rs `on_menu_event`.
+/// Menu actions handled in main.rs `on_menu_event`.
+pub const CONSOLE_MENU_ID: &str = "open_console";
 pub const TUTORIAL_MENU_ID: &str = "launch_tutorial";
 
 const ABOUT_COMMENTS: &str = "In the distant future the species of the galaxy are embroiled in a race for Alpha Matter, the rare and dangerous substance that fuels galactic civilization. Players take command of Structs, a race of sentient machines, and must forge alliances, conquer enemies and expand their influence to control Alpha Matter and the fate of the galaxy.\n\nStructs is a decentralized game in the Cosmos ecosystem, operated and governed by our community of players — ensuring Structs remains online as long as there are players to play it.";
@@ -16,6 +17,8 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         .website_label(Some("playstructs.com"))
         .comments(Some(ABOUT_COMMENTS))
         .build();
+
+    let console_item = MenuItemBuilder::with_id(CONSOLE_MENU_ID, "Command Console").build(app)?;
 
     #[cfg(target_os = "macos")]
     {
@@ -41,7 +44,7 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
             .select_all()
             .build()?;
 
-        let view_menu = SubmenuBuilder::new(app, "View").fullscreen().build()?;
+        let view_menu = SubmenuBuilder::new(app, "View").item(&console_item).separator().fullscreen().build()?;
 
         let window_menu = SubmenuBuilder::new(app, "Window")
             .minimize()
@@ -73,6 +76,7 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
             .separator()
             .about(Some(about))
             .build()?;
-        MenuBuilder::new(app).items(&[&help_menu]).build()
+        let view_menu = SubmenuBuilder::new(app, "View").item(&console_item).build()?;
+        MenuBuilder::new(app).items(&[&view_menu, &help_menu]).build()
     }
 }

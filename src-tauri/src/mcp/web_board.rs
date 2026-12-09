@@ -112,6 +112,7 @@ pub const BOARD_WINDOWS: &[&str] = &["board", "stream", "gamestats"];
 /// (`feed-line`, `needs-you-changed`) and may sign struct acts.
 pub fn is_board_window(label: &str) -> bool {
     BOARD_WINDOWS.contains(&label)
+        || label == crate::mcp::command_windows::CONSOLE_LABEL
         || crate::mcp::terminal::is_terminal_label(label)
         || label == crate::mcp::command_windows::PALETTE_LABEL
         || crate::mcp::command_windows::is_dossier_label(label)
