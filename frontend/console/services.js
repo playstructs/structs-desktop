@@ -8,6 +8,15 @@
   }
   let orderMutation=false;
   window.ConsoleServices = {
+    redemptionSigner:player=>read('mcp_signer_for',{verb:'redeem',object:player}),
+    async redeemTokens(plan,current){
+      try{if(!/^uguild\.0-\d{1,9}$/.test(plan.denom)||![plan.amount,plan.minimum].every(n=>Number.isSafeInteger(n)&&n>0))throw Error('Enter valid token and minimum Alpha amounts.');
+       const account=await this.armada(true);if(account.primary?.player_id!==plan.operator||![account.primary,...account.rows].some(r=>r?.player_id===plan.player))throw Error('Held account changed. Review redemption again.');
+       const [inventory,signer]=await Promise.all([this.transferInventory(plan.player),this.redemptionSigner(plan.player)]);const coin=inventory?.assets?.find(a=>a.denom===plan.denom&&!a.retained);
+       if(!coin||!Number.isFinite(Number(coin.amount))||Number(coin.amount)<plan.amount)throw Error('Token balance is unavailable or too low.');if(signer?.held!==true||signer.id!==plan.signer.id||signer.index!==plan.signer.index)throw Error('Redemption signer changed. Review again.');if(!current())throw Error('Redemption closed.');
+      }catch(error){error.beforeSubmission=true;throw error;}
+      return read('terminal_guild_bank_redeem',{denom:plan.denom,amount:plan.amount,minAmountAlpha:plan.minimum,player:plan.player});
+    },
     guildBanks:()=>read('terminal_guild_banks'),
     guildBankHistory:guild=>read('terminal_guild_bank_history',{guildId:guild}),
     transferStores:()=>read('mcp_alpha_stores'),
