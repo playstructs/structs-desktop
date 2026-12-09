@@ -8,6 +8,9 @@
   }
   let orderMutation=false;
   window.ConsoleServices = {
+    desktopLayouts:()=>read('console_layouts_read'),
+    saveDesktopLayout:(layout,expectedRevision,remove=false)=>read('console_layout_save',{layout,expectedRevision,remove}),
+    restoreDesktopWindow:(name,expectedRevision,label)=>read('console_layout_restore',{name,expectedRevision,label}),
     openWorkspaceWindow:route=>read('open_console_workspace',{route}),
     guildConnections:()=>read('get_guild_configs'),
     discoverGuildConnections:()=>read('refresh_guild_directory'),

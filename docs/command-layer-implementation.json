@@ -633,5 +633,30 @@
       "Named multi-window layouts, restore review and per-window retry remain outstanding.",
       "Installed app unchanged."
     ]
+  },
+  "named_console_layouts": {
+    "status": "Manual save/review/restore implemented; native runtime and remaining layout requirements incomplete",
+    "changes": [
+      "New Window layouts Settings screen and command destination. Saves the shown arrangement of new Console windows with names, routes, physical placement and maximized state.",
+      "Native file persistence serializes concurrent writes and rejects stale revisions. Layout name/window/route limits and exact Console caller gates applied.",
+      "Selected windows restored individually; missing-display geometry recovery applied. Other windows are not closed.",
+      "Persisted per-window results, failed/unknown-row retry retaining original layout revision, and current review window restored last.",
+      "Confirmed replacement and deletion; browser clearly directs native desktop-layout operations to the desktop app."
+    ],
+    "verification": [
+      "console-window-layouts.test.mjs passed: selected-only restore, retry isolation, original revision retention, persisted report, save payload and confirmed delete.",
+      "Console browser dispatch/refusal coverage passed for 163 command names (presence only).",
+      "cargo check --tests passed.",
+      "Chromium Settings layout inspected at 1440x1200 and 720x1200, no horizontal page overflow; placement tables scroll locally. Native responses mocked."
+    ],
+    "remaining": [
+      "Native multi-window save/restore/movement and restart acceptance.",
+      "Named layout launch choice and previewed display-migration choices.",
+      "Migration/coverage for non-Console windows and finer account/device recovery work."
+    ],
+    "previews": [
+      "/tmp/structs-window-layouts-1440.png",
+      "/tmp/structs-window-layouts-720.png"
+    ]
   }
 }

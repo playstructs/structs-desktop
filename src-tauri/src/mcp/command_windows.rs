@@ -76,7 +76,7 @@ pub fn open_console_workspace(app: tauri::AppHandle, route: String) -> Result<()
     open_console_at(app,&format!("console-{root}"),Some(route))
 }
 
-fn open_console_at(app: tauri::AppHandle, label: &str, route: Option<String>) -> Result<(), String> {
+pub(crate) fn open_console_at(app: tauri::AppHandle, label: &str, route: Option<String>) -> Result<(), String> {
     if !is_console_label(label) {return Err("Unknown Console window".into());}
     let route = route.as_deref().map(console_route).transpose()?;
     if let Some(window) = app.get_webview_window(label) {
@@ -144,7 +144,7 @@ fn recover_console_placement(window: &tauri::WebviewWindow) {
     }
 }
 
-fn console_route(route: &str) -> Result<&str, String> {
+pub(crate) fn console_route(route: &str) -> Result<&str, String> {
     for (prefix, kind) in [("spectator/planet/", "2"), ("spectator/fleet/", "9")] {
         if let Some(id) = route.strip_prefix(prefix) {
             if let Some((actual, number)) = id.split_once('-') {
@@ -171,7 +171,7 @@ fn console_route(route: &str) -> Result<&str, String> {
         "armada" | "armada/appearance" | "armada/orders" | "armada/replication" | "energy" | "energy/production"
         | "energy/transfers" | "energy/market" | "energy/market/sell" | "energy/market/providers" | "energy/infusions" | "guild" | "guild/services" | "guild/treasury" | "guild/defence" | "comms" | "lab" | "lab/operations"
         | "lab/charts" | "lab/lookup" | "lab/network" | "lab/sound" | "lab/trace" | "decks" | "cluster"
-        | "spectator" | "settings" | "settings/interface" | "settings/engine" | "settings/prices" | "settings/desktop-alerts" | "settings/automation" | "settings/access" => Ok(route),
+        | "spectator" | "settings" | "settings/interface" | "settings/layouts" | "settings/engine" | "settings/prices" | "settings/desktop-alerts" | "settings/automation" | "settings/access" => Ok(route),
         _ => Err("Unknown Console destination".into()),
     }
 }

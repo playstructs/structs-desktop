@@ -121,3 +121,5 @@ pub mod raid_scans;
 pub mod replicant_work; // r24 6D (D1): doctrine versions, the player's rules, Restore and Undo
 
 pub mod window_placement;
+
+pub mod console_layouts;
