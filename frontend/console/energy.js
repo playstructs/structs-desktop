@@ -9,6 +9,7 @@
   rail.append(node('h2','Coordination'),node('p','Review replication against available power and keep the room informed.'));
   const armada=node('a','Open Armada');armada.href='#armada';const comms=node('a','Open Comms');comms.href='#comms';rail.append(armada,node('br'),comms);
   rail.append(node('h2','Replication'),button('Limits and Behaviour mix',()=>window.ConsoleReplication({services,inspect,node,button,facts,operator:player})));let player=null;
+  rail.append(node('h2','Market'),button('Offers and agreements',()=>{generation++;window.ConsoleEnergyMarket({host:main,services,node,button,inspect,facts,current,player});}));
   function inspectStation(station){inspect(station.name || station.id,(body,visible)=>{body.append(window.ConsoleObjectSummary({node,button,services,ping:{kind:'status',refs:[{kind:'substation',id:station.id}]},current:visible}));});}
   async function load(){const request=++generation;main.replaceChildren(node('p','Reading energy…'));const [energy,stations]=await Promise.allSettled([services.energy(),services.stations()]);if(!current() || request!==generation)return;main.replaceChildren();
    if(energy.status==='fulfilled' && energy.value && typeof energy.value==='object'){

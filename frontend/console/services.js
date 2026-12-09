@@ -158,6 +158,8 @@
     commsStatus: () => read('matrix_status'),
     commsRooms: guildId => read('matrix_rooms',{guildId}),
     commsTimeline: (guildId,roomId) => read('matrix_timeline',{guildId,roomId,limit:60}),
+    energyMarket: () => read('terminal_market'),
+    energyAgreements: player => read('terminal_agreements',{player}),
     energy: () => read('terminal_energy',{fresh:true}),
     stations: () => read('viz_wall',{scope:'armada',group_by:'substation'}),
     orders: () => read('mcp_orders_status'),

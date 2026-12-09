@@ -1,0 +1,15 @@
+import {JSDOM} from 'jsdom';
+import fs from 'node:fs';
+import assert from 'node:assert/strict';
+const dom=new JSDOM('<main></main>',{runScripts:'outside-only'}),w=dom.window,d=w.document;
+for(const file of ['energy','energy-market'])w.eval(fs.readFileSync(`frontend/console/${file}.js`,'utf8'));
+const node=(tag,text)=>{const n=d.createElement(tag);if(text!=null)n.textContent=text;return n;},button=(label,fn)=>{const n=node('button',label);n.onclick=fn;return n;},host=d.querySelector('main'),tick=()=>new Promise(r=>setTimeout(r,0));
+let details,fail=false,resolve;
+const services={energyMarket:async()=>{if(fail)throw Error('Network unavailable');return {providers:[{id:'10-1',title:'North Ring',policy:'guildMarket',owner:{id:'1-4'},provider:{capacity_min:1000,capacity_max:1e6,alpha_per_kw_day:null,rate_amount:2,rate_denom:'ualpha'}}]};},energyAgreements:async player=>({player,height:20,bought:[{id:'11-1',capacity:1000,active:true,end_block:30}],sold:[]})};
+const mount=()=>w.ConsoleEnergyMarket({host,services,node,button,current:()=>true,player:'1-2',inspect:(title,render)=>{details=node('div');render(details);}});
+mount();await tick();assert.match(host.textContent,/1 W – 1 kW/);assert.match(host.textContent,/Guild permission/);assert.match(host.textContent,/Rented supply/);assert.match(host.textContent,/11-1Unavailable1 WActive30/);assert.match(host.textContent,/current provider rates/);
+[...d.querySelectorAll('button')].find(b=>b.textContent==='Terms').click();assert.match(details.textContent,/2 ualpha \/ mW \/ block/);
+const input=d.querySelector('input');input.value='missing';input.dispatchEvent(new w.Event('input'));assert.match(host.textContent,/No offers match/);
+fail=true;[...d.querySelectorAll('button')].find(b=>b.textContent==='Refresh offers').click();await tick();assert.match(host.textContent,/Offers unavailable/);assert.match(host.textContent,/11-1/);
+services.energyMarket=()=>new Promise(r=>resolve=r);mount();host.replaceChildren(node('p','Another view'));resolve({providers:[]});await tick();assert.equal(host.textContent,'Another view');
+console.log('Energy market: native units, unpriced terms, access, filtering, independent failures and detached-view isolation passed.');dom.window.close();
