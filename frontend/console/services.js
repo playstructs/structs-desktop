@@ -8,6 +8,9 @@
   }
   let orderMutation=false;
   window.ConsoleServices = {
+    raids:()=>read('mcp_raids'),
+    raidState:planetId=>read('mcp_raid_state',{planetId}),
+    raidLog:planetId=>read('mcp_raid_log',{planetId,limit:200}),
     clusterSigning:()=>read('crew_submit_config'),
     async saveClusterSigning(operator,original,proposed){
       const account=await this.armada(true);if(account.primary?.player_id!==operator)throw Error('Account changed. Reopen the review.');
