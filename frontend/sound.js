@@ -34,6 +34,7 @@
   // ── Runtime (replaceable by the harness) ─────────────────────────────────
 
   function windowNameOf(loc) {
+    if ((loc.pathname || '').indexOf('/console/') !== -1) return 'console';
     var f = (loc.pathname || '').split('/').pop() || 'index.html';
     if (f.indexOf('board') === 0) return 'board';
     if (f.indexOf('raidview') === 0) return 'raidview';
