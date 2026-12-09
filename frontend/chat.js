@@ -629,16 +629,37 @@
   var DRAFT_FIELDS = ['chat-input', 'chat-people-query', 'chat-browse-query',
     'chat-room-filter-q', 'chat-search-query'];
 
-  // Session-only drafts belong to a specific identity, network and room.
+  // Drafts belong to a specific identity, network and room; storage failure
+  // leaves the in-memory draft available for this session.
   var roomDrafts = Object.create(null), renderedComposerKey = null;
   function composerKey() {
     var me = myIdent();
     return S.roomId ? JSON.stringify([me && me.id || '', S.guildId || '', S.roomId]) : null;
   }
+  var draftPrefix = 'structs.comms.draft.v1:';
+  function storedDraft(key) {
+    if (!key) return null;
+    if (roomDrafts[key]) return roomDrafts[key];
+    try {
+      var saved = JSON.parse(window.localStorage.getItem(draftPrefix + key) || 'null');
+      if (!saved || !saved.field || typeof saved.field.value !== 'string') return null;
+      saved.field.id = 'chat-input'; saved.field.focused = false;
+      return roomDrafts[key] = saved;
+    } catch (e) { return null; }
+  }
   function saveRoomDraft() {
     var value = draftOf('chat-input');
-    if (value && renderedComposerKey) roomDrafts[renderedComposerKey] = { field: value, reply: S.replyTo, editing: S.editing };
+    if (!value || !renderedComposerKey) return;
+    var saved = { field: value, reply: S.replyTo, editing: S.editing };
+    roomDrafts[renderedComposerKey] = saved;
+    try {
+      if (!value.value) window.localStorage.removeItem(draftPrefix + renderedComposerKey);
+      else window.localStorage.setItem(draftPrefix + renderedComposerKey, JSON.stringify(saved));
+    } catch (e) { /* Keep the session draft if disk storage is unavailable. */ }
+
   }
+  document.addEventListener('input', function (e) { if (e.target && e.target.id === 'chat-input') saveRoomDraft(); });
+  window.addEventListener('pagehide', saveRoomDraft);
   function draftOf(id) {
     var node = byId(id);
     if (!node) return null;
@@ -735,6 +756,7 @@
     if (!draft && nextComposerKey && roomDrafts[nextComposerKey]) draft = roomDrafts[nextComposerKey].field;
     restoreDraft(draft);
     renderedComposerKey = nextComposerKey;
+    saveRoomDraft();
     keepPlace(prevTop);
     if (samePage && pageTop) {
       var again = node.querySelector('.chat-scroll');
@@ -904,7 +926,7 @@
   function openRoom(roomId) {
     saveRoomDraft();
     S.roomId = roomId;
-    var saved = roomDrafts[composerKey()];
+    var saved = storedDraft(composerKey());
     S.replyTo = saved ? saved.reply : null;
     S.editing = saved ? saved.editing : null;
     S.pins = []; S.filterWanted = false; S.deleteArmed = null;

@@ -61,13 +61,14 @@
         "Opened guilds retain exact guild context for Energy and Matrix room entry, with visible Comms-open errors and retry.",
         "Guild Command member roster and selected-member pane adopt readable SUI Console styling, retaining portraits, rallies, war plans, ranks and native actions.",
         "Native Comms now uses an unscaled SUI Console desktop shell with a persistent searchable joined-room rail, readable message typography, existing portraits/icons and embedded object actions.",
-        "Comms composer text, caret and reply/edit context are preserved per identity/network/room within the window session; switching conversations no longer carries text into another room.",
+        "Comms composer text, caret and reply/edit context are preserved per identity/network/room within the window session and restored after reload through local storage; switching conversations no longer carries text into another room.",
         "Shared objects append to the destination room draft without sending; existing reply, reaction, moderation, Matrix and Ping handlers remain in use.",
         "Harvest compares logged waves by time, block, landed count, shortfall and detail in a semantic table, retaining its task raster, forecast and native time windows.",
         "Alpha stores use a full-width table of balances, relationships and available Send reviews; Replicant inspection opens Armada. Missing balances explicitly mark the known subtotal, and incomplete outgoing amounts remain unknown.",
         "Energy Flow compares 13 period measurements with separate ore/Alpha scales, explicit units/rates and missing/source-gap states. Labels follow the native viz contract: primary/other-player net changes are not presented as current balances. Current power and Feed review precede the chart; Table shows the same measurements.",
         "Guild Command member filters search the full loaded roster by name/ID, state and rank, including folded ranks. Group counts and keyboard navigation follow visible rows, while aggregate guild totals and exact selected-member context remain intact. Filters reset between guilds.",
-        "Desktop Comms replies have an optional context pane with the current loaded original message, loaded direct/thread replies, and links to canonical timeline actions. Hiding context preserves the reply target; stopping a reply returns focus to the composer. Narrow windows stack the pane above the timeline."
+        "Desktop Comms replies have an optional context pane with the current loaded original message, loaded direct/thread replies, and links to canonical timeline actions. Hiding context preserves the reply target; stopping a reply returns focus to the composer. Narrow windows stack the pane above the timeline.",
+        "Comms persists drafts on input, render and page exit using account/network/room keys. Empty drafts remove disk copies; submission clears persistence through the input path. Malformed/unavailable storage falls back to session drafts."
       ],
       "evidence": [
         "Industry and Command harness suites pass for changed routes and existing controls.",
@@ -83,12 +84,13 @@
         "Harvest and Alpha fixture views inspected in Chromium at 1440x1000 and 720x1000; no page overflow.",
         "Read src-tauri/src/mcp/viz.rs flow calculations to reconcile period-net fields, ore refining consumption and external Alpha receipts. Industry harness passes measurement/units/rates, unknown values, Table toggle, Feed review and responsive Flow checks; Chromium desktop and narrow views have no page overflow.",
         "Guild Command harness passes exact-ID search through folded members, combined filters/zero matches, retained selected-member explanation, and existing Rally/war-plan/authority workflows. Chromium 1440x1000 and 720x1000 reviewed without page overflow.",
-        "Chat-room unit checks verify current-message context, reply/thread association, unrelated-message exclusion, desktop isolation, hide-without-cancel and stop-reply focus. Full Comms harness passes. Chromium reply context reviewed at 1440x1000 and 720x1000 with no outer-page overflow."
+        "Chat-room unit checks verify current-message context, reply/thread association, unrelated-message exclusion, desktop isolation, hide-without-cancel and stop-reply focus. Full Comms harness passes. Chromium reply context reviewed at 1440x1000 and 720x1000 with no outer-page overflow.",
+        "Comms harness passes separate-window draft recovery with reply target, room isolation and clearing the saved copy, alongside existing send, edit, reaction and account-scoping checks."
       ],
       "remaining": [
         "Finish full native lifecycle service-contract acceptance and integration build; Flow, Harvest and Alpha layouts are integrated.",
         "Guild owner detail and remaining Guild Command subviews require further layout review; member filtering is integrated.",
-        "Comms thread/context pane, persistence across window reloads, account-switch continuity, secondary pages and embedded-window sizing require further work."
+        "Comms complete thread-history fetching, account-switch acceptance, secondary-page styling and embedded-window sizing require further work."
       ]
     },
     {

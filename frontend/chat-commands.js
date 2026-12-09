@@ -73,6 +73,7 @@
       var text = raw.trim();
       if (!text) return;
       input.value = '';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
       resetCompletion();
 
       rememberSent(text);

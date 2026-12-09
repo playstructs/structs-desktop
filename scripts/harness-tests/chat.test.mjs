@@ -35,12 +35,18 @@ async function until(fn, ms = 5000) {
 }
 const tick = () => new Promise((r) => setTimeout(r, 30));
 
-async function open(query = '') {
+async function open(query = '', storage = null) {
   const dom = await JSDOM.fromFile(harness, {
     url: pathToFileURL(harness).href + query,
     runScripts: 'dangerously',
     resources: 'usable',
     pretendToBeVisual: true,
+    beforeParse(w) {
+      if (storage) Object.defineProperty(w, 'localStorage', { value: {
+        getItem:k=>storage.get(k) ?? null, setItem:(k,v)=>storage.set(k,String(v)),
+        removeItem:k=>storage.delete(k), clear:()=>storage.clear()
+      } });
+    },
   });
   const w = dom.window;
   const ready = await until(() => w.Chat && w.Chat._state && !w.Chat._state.loading && w.Chat);
@@ -2145,6 +2151,31 @@ async function openCard(w, ref) {
   check('at the channel list it does nothing',
     w.Chat._state.view === 'channels'
       && !w.__HARNESS_CALLS__.some((c) => c.cmd === 'close_chat_window'));
+}
+
+// Disk recovery across separate windows/reloads, without any network send.
+{
+  const storage = new Map();
+  const first = await open('', storage);
+  const room = '!snc:matrix.beta.playstructs.com';
+  await first.w.Chat.openRoom(room); await tick();
+  first.w.Chat._state.replyTo = {event_id:'$recover', sender_name:'Netlag', body:'Station?'};
+  const field = first.d.getElementById('chat-input');
+  field.value = 'Draft for this room';
+  field.dispatchEvent(new first.w.Event('input', {bubbles:true}));
+  check('typing persists a scoped draft', [...storage.keys()].some(k=>k.startsWith('structs.comms.draft.v1:') && k.includes(room)));
+  first.dom.window.close();
+  const restored = await open('', storage);
+  await restored.w.Chat.openRoom(room); await tick();
+  check('reload restores text and reply context', restored.d.getElementById('chat-input').value === 'Draft for this room' && restored.w.Chat._state.replyTo?.event_id === '$recover');
+  const other = restored.w.Chat._state.rooms.find(r=>r.joined && r.room_id !== room).room_id;
+  await restored.w.Chat.openRoom(other); await tick();
+  check('recovered draft does not leak into another room', restored.d.getElementById('chat-input').value === '');
+  await restored.w.Chat.openRoom(room); await tick();
+  restored.d.getElementById('chat-input').value = '';
+  restored.d.getElementById('chat-input').dispatchEvent(new restored.w.Event('input', {bubbles:true}));
+  check('clearing a draft removes its saved copy', ![...storage.keys()].some(k=>k.startsWith('structs.comms.draft.v1:') && k.includes(room)));
+  restored.dom.window.close();
 }
 
 // ── The draft survives ──────────────────────────────────────────────────────
