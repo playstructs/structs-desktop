@@ -67,15 +67,18 @@
       return (h < 10 ? '0' : '') + h + ':' + (m < 10 ? '0' : '') + m;
     }
 
+    var sharingPending = new Map();
     function statusSharingRow() {
-      var row = el('div', 'sui-data-card-row');
+      var row = el('div', 'sui-data-card-row chat-sharing-row');
       row.appendChild(el('span', 'sui-text-hint', 'Activity'));
       var val = el('span', 'chat-status-share');
       val.appendChild(el('span', null, S.sharingStatus
         ? (S.myStatus || 'Shared')
         : 'Not shared'));
-      var a = el('a', 'chat-ref-action');
-      a.href = 'javascript:void(0)';
+      var a = el('button', 'chat-ref-action');
+      a.type = 'button';
+      a.disabled = sharingPending.has(S.guildId);
+      a.setAttribute('aria-pressed', String(!!S.sharingStatus));
       a.appendChild(el('span', null, S.sharingStatus ? 'Stop sharing' : 'Share'));
       a.title = S.sharingStatus
         ? 'Stop telling other players what you are doing'
@@ -84,22 +87,32 @@
       a.addEventListener('click', function () { setStatusSharing(!S.sharingStatus); });
       val.appendChild(a);
       row.appendChild(val);
+      row.appendChild(el('p', 'chat-sharing-note', 'Shares your activity with other players, including when your fleet is away and your planet may be undefended.'));
       return row;
     }
 
     function setStatusSharing(on) {
-      return invoke('matrix_status_sharing', { guildId: S.guildId, enabled: on })
+      var guildId = S.guildId;
+      if (sharingPending.has(guildId)) return sharingPending.get(guildId);
+      var request = invoke('matrix_status_sharing', { guildId: guildId, enabled: on })
         .then(function (res) {
+          if (S.guildId !== guildId) return;
           S.sharingStatus = !!(res && res.enabled);
           S.myStatus = (res && res.status) || null;
-          render();
         })
-        .catch(function (e) { showError(String(e)); });
+        .catch(function (e) { if (S.guildId === guildId) showError(String(e)); })
+        .finally(function () {
+          sharingPending.delete(guildId);
+          if (S.guildId === guildId) render();
+        });
+      sharingPending.set(guildId, request);
+      render();
+      return request;
     }
     Chat.setStatusSharing = setStatusSharing;
 
     function renderConnection() {
-      var page = el('div', 'chat-page');
+      var page = el('div', 'chat-page chat-connection-page');
       page.appendChild(pageHeader('Connection', function () { go('channels'); }, headerResources()));
 
       var scroll = el('div', 'chat-scroll');
@@ -130,8 +143,8 @@
       }
 
       // Identity
-      var idCard = el('div', 'sui-data-card');
-      idCard.appendChild(el('div', 'sui-data-card-header sui-text-header', 'Identity'));
+      var idCard = el('section', 'sui-data-card chat-connection-identity');
+      idCard.appendChild(el('h2', 'sui-data-card-header sui-text-header', 'Identity'));
       var idBody = el('div', 'sui-data-card-body');
       // The network is a guild: the shared chip, not a bare name.
       var netRow = el('div', 'chat-kv');
@@ -175,8 +188,8 @@
 
       // Ladder
       if (S.steps.length) {
-        var stepCard = el('div', 'sui-data-card');
-        stepCard.appendChild(el('div', 'sui-data-card-header sui-text-header', 'Sign-in'));
+        var stepCard = el('section', 'sui-data-card chat-connection-steps');
+        stepCard.appendChild(el('h2', 'sui-data-card-header sui-text-header', 'Sign-in'));
         var stepBody = el('div', 'sui-data-card-body');
         S.steps.forEach(function (st) { stepBody.appendChild(stepRow(st)); });
         stepCard.appendChild(stepBody);

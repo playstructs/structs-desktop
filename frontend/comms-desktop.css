@@ -159,3 +159,24 @@ html.comms-desktop, .comms-desktop .sui-theme-player {
 .comms-desktop button.chat-delete-btn { font:inherit; color:var(--text-hint); background:transparent; border:0; cursor:pointer; padding:4px; }
 .comms-desktop button.chat-delete-btn.chat-mod-armed { display:inline-flex; gap:8px; align-items:center; opacity:1; border:1px solid #f4c16a; color:#f4c16a; }
 .comms-desktop button.chat-delete-btn:disabled { opacity:.5; cursor:wait; }
+
+/* Connection diagnostics use labelled rows, with sharing consequences in view. */
+.comms-desktop .chat-connection-page .chat-scroll { display:block; }
+.comms-desktop .chat-connection-page .sui-data-card { display:block; width:100%; max-width:960px; margin:0 0 28px; padding:0; border:0; background:transparent; }
+.comms-desktop .chat-connection-page .sui-data-card-header { display:block; margin:0; padding:0 0 12px; font:600 18px/1.4 system-ui,sans-serif; color:var(--text-body); text-align:start; text-transform:none; background:transparent; border-bottom:1px solid var(--border); }
+.comms-desktop .chat-connection-page .sui-data-card-body { padding:0; border:0; background:transparent; }
+.comms-desktop .chat-connection-page .chat-kv { display:grid; grid-template-columns:160px minmax(0,1fr); gap:16px; padding:12px 0; border-bottom:1px solid var(--border-subtle); font:400 14px/1.5 system-ui,sans-serif; }
+.comms-desktop .chat-connection-page .chat-kv > :last-child { text-align:start; white-space:normal; overflow-wrap:anywhere; }
+.comms-desktop .chat-sharing-row { display:grid; grid-template-columns:160px minmax(0,1fr); gap:12px 16px; padding:16px 0; }
+.comms-desktop .chat-status-share { flex-wrap:wrap; gap:16px; }
+.comms-desktop .chat-status-share button { font:inherit; color:var(--text-player-primary); text-transform:none; padding:6px 12px; background:transparent; border:1px solid var(--border); cursor:pointer; }
+.comms-desktop .chat-status-share button:disabled { opacity:.6; cursor:wait; }
+.comms-desktop .chat-sharing-note { grid-column:2; margin:0; color:var(--text-hint); font:400 13px/1.5 system-ui,sans-serif; max-width:65ch; }
+.comms-desktop .chat-connection-page .chat-step { padding:14px 0; gap:12px; border-bottom:1px solid var(--border-subtle); }
+.comms-desktop .chat-connection-page .chat-step-label { font:500 14px/1.5 system-ui,sans-serif; }
+.comms-desktop .chat-connection-page .chat-step-detail { font:400 13px/1.5 system-ui,sans-serif; overflow-wrap:anywhere; word-break:normal; }
+.comms-desktop .chat-connection-page .sui-screen-btn { font:inherit; padding:10px 16px; }
+@media(max-width:800px) {
+ .comms-desktop .chat-connection-page .chat-kv, .comms-desktop .chat-sharing-row { grid-template-columns:1fr; gap:6px; }
+ .comms-desktop .chat-sharing-note { grid-column:1; }
+}

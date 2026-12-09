@@ -17,7 +17,7 @@ function boot(state = {}, fixtures = {}) {
   const ctx = {
     el,
     icon: (name, size) => { const n = w.document.createElement('i'); n.className = size ? name + ' ' + size : name; return n; },
-    invoke: (cmd, args) => { calls.push([cmd, args]); return Promise.resolve(fixtures[cmd]); },
+    invoke: (cmd, args) => { calls.push([cmd, args]); return Promise.resolve(typeof fixtures[cmd] === 'function' ? fixtures[cmd](args) : fixtures[cmd]); },
     go: (v) => calls.push(['go', v]),
     pageHeader: (label) => el('div', 'hdr', label),
     headerResources: () => null,
@@ -56,7 +56,7 @@ function boot(state = {}, fixtures = {}) {
   const page = cn.renderConnection();
   assert.ok(/Marklifer/.test(page.textContent) && /Published/.test(page.textContent));
   const btns = [...page.querySelectorAll('button')].map((b) => b.id);
-  assert.equal(JSON.stringify(btns), JSON.stringify(['chat-reconnect']));
+  assert.equal(JSON.stringify(btns), JSON.stringify(['', 'chat-reconnect']));
   assert.ok(!/Sign out/i.test(page.textContent));
 }
 
@@ -73,12 +73,46 @@ function boot(state = {}, fixtures = {}) {
 {
   const { cn, calls, S } = boot({ sharingStatus: false }, { matrix_status_sharing: { enabled: true, status: 'Fleet away' } });
   const row = cn.statusSharingRow();
-  assert.ok(/Not shared/.test(row.textContent) && /Share/.test(row.querySelector('a').textContent));
-  assert.ok(/undefended/.test(row.querySelector('a').title), 'the row says exactly what turning it on reveals');
-  row.querySelector('a').click();
+  assert.ok(/Not shared/.test(row.textContent) && /Share/.test(row.querySelector('button').textContent));
+  assert.ok(/undefended/.test(row.querySelector('button').title), 'the row says exactly what turning it on reveals');
+  row.querySelector('button').click();
   await tick(5);
   assert.equal(JSON.stringify(calls.find((c) => c[0] === 'matrix_status_sharing')[1]), JSON.stringify({ guildId: '0-1', enabled: true }));
   assert.equal(S.sharingStatus, true); assert.equal(S.myStatus, 'Fleet away');
 }
 
 console.log('chat-connection: all checks passed');
+
+// Delayed mutations stay scoped to their original network; duplicates share one request.
+for (const fail of [false, true]) {
+  let resolve, reject;
+  const pending = new Promise((yes, no) => { resolve = yes; reject = no; });
+  const { cn, S, calls } = boot({sharingStatus:false}, {matrix_status_sharing: () => pending});
+  const first = cn.setStatusSharing(true);
+  assert.equal(cn.setStatusSharing(true), first);
+  assert.equal(calls.filter(c => c[0] === 'matrix_status_sharing').length, 1);
+  assert.equal(cn.statusSharingRow().querySelector('button').disabled, true);
+  S.guildId = '0-2';
+  const renders = calls.filter(c => c[0] === 'render').length;
+  if (fail) reject(new Error('old network unavailable')); else resolve({enabled:true,status:'Fleet away'});
+  await first;
+  assert.equal(S.sharingStatus, false);
+  assert.equal(calls.filter(c => c[0] === 'render').length, renders);
+  assert.equal(calls.some(c => c[0] === 'showError'), false);
+  assert.equal(cn.statusSharingRow().querySelector('button').disabled, false);
+}
+console.log('connection network-scoping checks passed');
+
+// A failed change leaves the current preference intact and enables retry.
+{
+  const { cn, calls, S } = boot({sharingStatus:true,myStatus:'Fleet away'}, {
+    matrix_status_sharing: () => Promise.reject(new Error('service unavailable'))
+  });
+  await cn.setStatusSharing(false);
+  assert.equal(S.sharingStatus, true);
+  assert.equal(S.myStatus, 'Fleet away');
+  assert.ok(calls.some(c => c[0] === 'showError' && /service unavailable/.test(c[1])));
+  const control = cn.statusSharingRow().querySelector('button');
+  assert.equal(control.disabled, false);
+  assert.equal(control.getAttribute('aria-pressed'), 'true');
+}
