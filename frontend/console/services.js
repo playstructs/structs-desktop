@@ -405,6 +405,8 @@
     soundCue: (id,patch) => read('sound_mount_set',{id,patch}),
     soundPick: (id,replace) => read('sound_pick_file',{id,replace:replace??null}),
     soundPack: action => {if(!['import','export'].includes(action))throw Error('Unknown sound pack action.');return read('sound_'+action);},
+    chartCatalog:()=>read('terminal_chart_catalog'),
+    chartSeries:(series,windowS)=>read('terminal_chart_series',{series,windowS,points:160}),
     networkHealth: () => read('mcp_health'),
     operations: () => read('mcp_work'),
     transactionSnapshot: () => read('mcp_tx_snapshot'),
