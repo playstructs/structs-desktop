@@ -171,6 +171,7 @@
     playerDetail: player => read('mcp_player_detail',{player}),
     soundConfig: () => read('sound_config_get'),
     soundMix: patch => read('sound_config_set',{patch}),
+    soundCue: (id,patch) => read('sound_mount_set',{id,patch}),
     soundPick: id => read('sound_pick_file',{id}),
     networkHealth: () => read('mcp_health'),
     operations: () => read('mcp_work'),
