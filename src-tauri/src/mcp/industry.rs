@@ -104,13 +104,21 @@ pub async fn mcp_alpha_stores() -> Result<Value, String> {
             .or_else(|| owned.iter().find(|h| h.guild_id == gid).map(|h| h.name.clone()).filter(|n| !n.is_empty()))
             .unwrap_or_else(|| gid.clone());
         let owner_name = if owner.is_empty() { String::new() } else { crate::mcp::feed::name_of(&owner) };
-        let vault = crate::mcp::guild_economy::vault_balance(&client, &gid, "ualpha").await.ok();
+        let token_denom = format!("uguild.{gid}");
+        let (vault, tokens) = tokio::join!(
+            crate::mcp::guild_economy::vault_balance(&client, &gid, "ualpha"),
+            crate::mcp::guild_economy::vault_balance(&client, &gid, &token_denom)
+        );
+        let vault = vault.ok();
         let who = match signer::signer_for_with(&client, "guild_send", &gid).await {
             Ok(r) => r,
             Err(_) => Resolution::NoneHeld { object: gid.clone(), who_can: owner.clone(), right: signer::need_of("guild_send").word },
         };
         let role = if is_owned { "owner" } else { "member" };
-        guilds.push(store_row(&gid, &name, &owner, &owner_name, role, if is_owned { None } else { rank }, vault, &who));
+        let mut row = store_row(&gid, &name, &owner, &owner_name, role, if is_owned { None } else { rank }, vault, &who);
+        row["vault_tokens"] = tokens.ok().map(|n| json!(n.to_string())).unwrap_or(Value::Null);
+        row["token_denom"] = json!(token_denom);
+        guilds.push(row);
     }
     Ok(json!({ "guilds": guilds }))
 }

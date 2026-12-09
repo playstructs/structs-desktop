@@ -190,3 +190,5 @@ nav a{background:transparent;color:inherit;margin-bottom:6px}nav a[aria-current=
 
 .order-settings .order-wide{grid-column:1/-1}.order-settings textarea{font:inherit;color:inherit;background:#133546;border:1px solid #5d7e90;padding:10px;resize:vertical;max-width:100%}
 .transfer-recipient{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) auto;gap:10px;margin:10px 0}.transfer-recipient input{min-width:0}@media(max-width:800px){.transfer-recipient{grid-template-columns:1fr}}
+
+.treasury-readings{display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:12px 20px;margin:0 0 20px}.treasury-readings dt{font-size:12px;color:#a7c0c6}.treasury-readings dd{margin:5px 0 0;font-size:22px;font-variant-numeric:tabular-nums}
