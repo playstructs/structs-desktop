@@ -167,6 +167,7 @@
       if(!offer || offer.policy!=='openMarket' || ['rate_amount','rate_denom','capacity_min','capacity_max','duration_min','duration_max'].some(k=>offer.provider?.[k]!==plan.terms[k]))throw Error('Published terms changed. Refresh offers and review again.');
       return read('mcp_energy_rent',{providerId:plan.provider,capacity:plan.capacity,duration:plan.duration});
     },
+    growthTelemetry: (filters,fresh=false) => read('terminal_onboarding',{filters,fresh}),
     guildCommand: guild => read('mcp_guild_command',{guild}),
     guildPlanPreview: version => read('mcp_war_plan_preview',{version}),
     async guildPlanAdopt(plan){

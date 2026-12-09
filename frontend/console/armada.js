@@ -73,7 +73,7 @@
     });
   }
   function render() {
-    if(['#comms','#energy','#guild'].includes(location.hash))return;
+    if(['#comms','#energy','#guild','#lab'].includes(location.hash))return;
     host.replaceChildren();
     const header=node('header',null,'workspace-header'), intro=node('div');intro.append(node('h1','Armada · '+state.rows.length.toLocaleString()+' Replicants'),node('p','Owned roster across stations','muted'));header.append(intro,button('Refresh',load));host.append(header);
     const layout=node('div',null,'armada-layout'), main=node('section',null,'roster'), rail=node('aside',null,'control-rail');rail.setAttribute('aria-label','Armada controls');layout.append(main,rail);host.append(layout);
@@ -115,10 +115,10 @@
   function route(){
     host.consoleCleanup?.();
     ++state.generation;if(dialog.open)dialog.close();
-    const guild=location.hash==='#guild',comms=location.hash==='#comms',energy=location.hash==='#energy',destination=guild?'#guild':energy?'#energy':comms?'#comms':'#armada';
+    const lab=location.hash==='#lab',guild=location.hash==='#guild',comms=location.hash==='#comms',energy=location.hash==='#energy',destination=lab?'#lab':guild?'#guild':energy?'#energy':comms?'#comms':'#armada';
     document.querySelectorAll('nav a').forEach(a=>{if(a.hash===destination)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');});
-    document.title='Structs · '+(guild?'Guild':energy?'Energy':comms?'Comms':'Armada');document.querySelector('#connection').textContent='';
-    if(guild){const generation=state.generation;window.ConsoleGuild({host,services,node,button,inspect,facts,current:()=>state.generation===generation && location.hash==='#guild'});}else if(energy){const generation=state.generation;window.ConsoleEnergy({host,services,node,button,inspect,facts,current:()=>state.generation===generation && location.hash==='#energy'});}else if(comms){const generation=state.generation;window.ConsoleComms({host,services,node,button,current:()=>state.generation===generation && location.hash==='#comms'});}else load();
+    document.title='Structs · '+(lab?'Lab':guild?'Guild':energy?'Energy':comms?'Comms':'Armada');document.querySelector('#connection').textContent='';
+    if(lab){const generation=state.generation;window.ConsoleLab({host,services,node,button,current:()=>state.generation===generation && location.hash==='#lab'});}else if(guild){const generation=state.generation;window.ConsoleGuild({host,services,node,button,inspect,facts,current:()=>state.generation===generation && location.hash==='#guild'});}else if(energy){const generation=state.generation;window.ConsoleEnergy({host,services,node,button,inspect,facts,current:()=>state.generation===generation && location.hash==='#energy'});}else if(comms){const generation=state.generation;window.ConsoleComms({host,services,node,button,current:()=>state.generation===generation && location.hash==='#comms'});}else load();
   }
   window.addEventListener('hashchange',route);route();
 })();
