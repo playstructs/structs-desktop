@@ -31,8 +31,9 @@
       }await load();
     });
   };
-  window.ConsoleOrders=({services,inspect,node,button,facts})=>inspect('Orders',async(body,current)=>{
+  window.ConsoleOrders=({services,inspect,node,button,facts,operator})=>inspect('Orders',async(body,current)=>{
     const note=node('p','Reading Orders…');note.setAttribute('role','status');body.append(note);
+    const refresh=button('Refresh Orders',()=>window.ConsoleOrders({services,inspect,node,button,facts,operator}));body.append(refresh);
     const layout=node('div',null,'orders-layout'),catalogue=node('section'),detail=node('section');layout.append(catalogue,detail);body.append(layout);let selection=0;
     try{const data=await services.orders();if(!current())return;if(!Array.isArray(data?.orders))throw Error('Orders were not returned.');
       note.textContent='Current Order state. Select an Order to inspect its activity and configuration history.';
@@ -42,6 +43,26 @@
       function draw(){list.replaceChildren();buttons.length=0;const q=filter.value.toLowerCase();data.orders.filter(r=>[r.name,r.state,r.blocked_by,r.scope].join(' ').toLowerCase().includes(q)).forEach(r=>{const b=button('',()=>open(r));b.append(node('strong',r.name),node('small',[r.state,r.blocked_by || r.waits].filter(Boolean).join(' · ')));b.dataset.id=r.id;buttons.push(b);list.append(b);});if(!buttons.length)list.append(node('p','No Orders match.'));}
       async function open(order){const turn=++selection;buttons.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.id===order.id)));detail.replaceChildren(node('h3',order.name));
         facts(detail,[['State',order.state],['Scope',order.scope],['Blocker',order.blocked_detail || order.blocked_by || 'None recorded'],['Waiting for',order.waits || 'None recorded'],['Budget',order.budget?order.budget.used+' / '+(order.budget.limit ?? 'Not recorded')+' '+(order.budget.unit || ''):null],['Autonomy',order.autonomy]]);
+        const controls=node('section',null,'order-controls'),review=node('div');
+        const action=order.state==='holding'?'resume':'hold',verb=action==='hold'?'Hold':'Resume';
+        const change=button(verb+' '+order.name,()=>{
+          change.disabled=true;review.replaceChildren(node('h4',verb+' '+order.name+'?'),node('p',action==='hold'?'Switches this Order off and drops its writes still queued for signing. This hold persists until resumed.':'Restores this Order’s switch to its setting before the hold. Blockers can still prevent work.'));
+          const feedback=node('p');feedback.setAttribute('role','status');
+          let attempted=false;
+          const cancel=button('Cancel',()=>{review.replaceChildren();change.disabled=false;});
+          const apply=button(verb+' Order',async()=>{
+            if(attempted)return;attempted=true;apply.disabled=true;cancel.disabled=true;feedback.textContent='Applying change…';
+            try{const result=await services.changeOrder({operator,order:structuredClone(order),action});
+              if(!current() || turn!==selection)return;
+              const acknowledged=action==='hold'?'Hold acknowledged. '+(result.dropped_writes ?? 'Unknown number of')+' queued writes dropped.':'Resume acknowledged.';
+              feedback.textContent=acknowledged+' Reading current state…';
+              try{const fresh=await services.orders();if(!current() || turn!==selection)return;if(!Array.isArray(fresh?.orders))throw Error('Orders were not returned.');data.orders=fresh.orders;draw();
+                const observed=fresh.orders.find(r=>r.id===order.id);feedback.textContent=acknowledged+' Current state: '+(observed?.state || 'Order unavailable')+'.';
+                if(observed)review.append(button('View updated Order',()=>open(observed)));
+              }catch(e){if(current() && turn===selection)feedback.textContent=acknowledged+' Current state unavailable: '+String(e.message || e);}
+            }catch(e){if(current() && turn===selection)feedback.textContent=String(e.message || e)+' Refresh Orders to check the result before another attempt.';}
+          });apply.className='primary';review.append(cancel,apply,feedback);
+        });change.disabled=!operator || !services.changeOrder;controls.append(change,review);detail.append(controls);
         const activity=node('section'),history=node('section');activity.append(node('h3','Activity'),node('p','Up to 100 feed entries for this Order; grouped records are expanded below.'));history.append(node('h3','Configuration history'));detail.append(activity,history);
         await Promise.allSettled([
           (async()=>{try{const result=await services.orderActivity(order.name);if(!current() || turn!==selection)return;if(!Array.isArray(result?.lines) || result.error)throw Error(result?.error || 'Activity unavailable.');window.ConsoleExecutionList({node,body:activity,lines:result.lines});}catch(e){if(current() && turn===selection)activity.append(node('p',String(e.message || e)));}})(),

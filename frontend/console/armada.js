@@ -22,7 +22,7 @@
   dialog.addEventListener('close',()=>{++detailGeneration;if(returnFocus && returnFocus.isConnected)returnFocus.focus();});
   function facts(parent,entries) {const dl=node('dl',null,'facts');entries.forEach(([key,value])=>{dl.append(node('dt',key),node('dd',value==null?'Not recorded':String(value)));});parent.append(dl);}
   function activity(r) {window.ConsoleTrace({services,inspect,node,button,facts,player:r});}
-  function orders() {window.ConsoleOrders({services,inspect,node,button,facts});}
+  function orders() {window.ConsoleOrders({services,inspect,node,button,facts,operator:state.identity});}
   function capacity() {window.ConsoleReplication({services,inspect,node,button,facts,operator:state.identity});}
   function batchReport() {inspect('Last assignment',body=>{const report=state.lastReport;if(!report){body.append(node('p','No assignment report available.'));return;}body.append(node('p','Saved on this device. These are request outcomes; refresh Armada for current assignments.'));const list=node('ol',null,'activity');report.rows.forEach(r=>{const li=node('li');li.append(node('strong',r.name+' · '+r.id+' — '+r.state));if(r.error)li.append(node('p',r.error));if(r.requestId)li.append(node('small','Request '+r.requestId));list.append(li);});body.append(list);});}
   function review() {

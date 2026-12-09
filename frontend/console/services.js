@@ -6,6 +6,7 @@
     if (!bridge) throw new Error('Desktop connection unavailable.');
     return bridge.invoke(command, args || {});
   }
+  let orderMutation=false;
   window.ConsoleServices = {
     async armada(fresh = false) {
       const [roster, profiles] = await Promise.all([
@@ -74,6 +75,22 @@
       return report;
     },
     capacity: () => read('terminal_replication'),
+    async changeOrder(plan) {
+      if(orderMutation)throw new Error('Another Order change is still pending.');
+      if(!['hold','resume'].includes(plan.action) || !plan.order?.id)throw new Error('Invalid Order action.');
+      orderMutation=true;
+      try{
+        const [roster,status]=await Promise.all([read('mcp_roster',{refreshIfOlderMs:0}),read('mcp_orders_status')]);
+        if(!plan.operator || roster?.rows?.find(r=>r.role==='primary')?.player_id!==plan.operator)throw new Error('Account changed. Reopen Orders.');
+        const latest=status?.orders?.find(r=>r.id===plan.order.id);
+        if(!latest || latest.on!==plan.order.on || JSON.stringify(latest.hold)!==JSON.stringify(plan.order.hold) || (latest.state==='holding')!==(plan.order.state==='holding'))throw new Error('Order changed. Refresh Orders and review again.');
+        if((plan.action==='resume')!==(latest.state==='holding'))throw new Error('Order action no longer applies.');
+        const result=await read(plan.action==='hold'?'mcp_orders_hold':'mcp_orders_resume',plan.action==='hold'?{scope:{ids:[latest.id]}}:{ids:[latest.id]});
+        const ids=result?.[plan.action==='hold'?'held':'resumed'];
+        if(!Array.isArray(ids) || !ids.includes(latest.id))throw new Error('Order acknowledgement unavailable. Refresh Orders before trying again.');
+        return result;
+      }finally{orderMutation=false;}
+    },
     orders: () => read('mcp_orders_status'),
     orderHistory: order => read('mcp_orders_history',{order,limit:100}),
     orderActivity: name => read('mcp_feed_lines',{actor:'ORDER '+name,limit:100}),
