@@ -8,6 +8,16 @@
   }
   let orderMutation=false;
   window.ConsoleServices = {
+    async deckSeat(seat) {
+      const record=await this.importDeck(seat.code);if(record.seat?.kind!=='owner' || record.seat.owner!==seat.owner)throw Error('The shared owner changed. Reopen the code.');
+      const reply=await read('mcp_seat_status',{code:seat.code});if(reply?.ok!==true || reply.status?.owner!==seat.owner)throw Error(reply?.why || 'Owner status could not be verified.');return reply;
+    },
+    async deckSeatAction(seat,scope,ids) {
+      const observed=await this.deckSeat(seat);if(observed.status.can_hold!==true)throw Error('This code no longer grants Order controls.');
+      if(scope==='resume' && (!Array.isArray(ids) || ids.some(id=>!observed.status.held_by_seat?.includes(id))))throw Error('Held Orders changed. Refresh the review.');
+      const reply=await read('mcp_seat_hold',{code:seat.code,owner:seat.owner,scope,...(ids?{ids}:{})});
+      if(reply?.ok!==true || reply.status?.owner!==seat.owner)throw Error(reply?.why || 'Owner acknowledgement unavailable.');return reply;
+    },
     async importDeck(text) {
       const raw=String(text).trim().replace(/^deck\s*/i,'').replace(/[\s-]/g,'').toUpperCase();
       if(!/^[23456789ABCDEFGHJKMNPQRSTVWXYZ]{12}$/.test(raw))throw Error('Enter a valid 12-character Deck code.');

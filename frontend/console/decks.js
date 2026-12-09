@@ -22,7 +22,7 @@
           try {const deck=await services.deck(name);if(!active())return;
             workspace.replaceChildren(node('h2',deck.title || name));
             if(!deck.seat)workspace.append(button('Share deck',()=>window.ConsoleDeckShare({name,services,node,button,inspect,facts})),button('Edit deck',()=>window.ConsoleDeckEditor({name,original:deck,services,node,button,inspect,onSaved:()=>load()})));
-            if(deck.seat)workspace.append(node('p','Shared seat · '+(deck.seat.name || deck.seat.owner || 'Owner unavailable')));
+            if(deck.seat){workspace.append(node('p','Shared seat · '+(deck.seat.name || deck.seat.owner || 'Owner unavailable')));window.ConsoleDeckSeat?.({host:workspace,seat:deck.seat,services,node,button,inspect,facts,current:active});}
             const tabs=node('div',null,'actions'),sections=node('div',null,'deck-sections');body=node('div',null,'deck-content');workspace.append(tabs,sections,body);
             let sectionGeneration=0;
             const labels={energy:'Energy',market:'Market',book:'Agreements',members:'Guild members',guildinbox:'Membership',replication:'Replication',page:'Controls',queue:'Transactions'};
