@@ -67,7 +67,8 @@ html.s.command-desktop {
   outline-offset: 3px;
 }
 .command-desktop .cstrip { min-height: 48px; height: auto; flex-wrap: wrap; padding-block: 8px; }
-.command-desktop .rail { width: 180px; flex-basis: 180px; align-items: stretch; padding: 16px 12px; }
+.command-desktop .rail { width: 180px; flex-basis: 180px; align-items: stretch; padding: 16px 12px; overflow-y: auto; }
+.command-desktop #cmd-navigation-feedback:empty { display: none; }
 .command-desktop .rail a {
   width: auto;
   flex-direction: row;
@@ -89,7 +90,7 @@ html.s.command-desktop {
 }
 @media (max-width: 620px) {
   .command-desktop #cmd-body { flex-wrap: wrap; overflow-y: auto; }
-  .command-desktop .rail { width: 100%; flex-basis: 100%; flex-direction: row; flex-wrap: wrap; gap: 4px; }
+  .command-desktop .rail { width: 100%; flex-basis: auto; max-height: 180px; flex-direction: row; flex-wrap: wrap; gap: 4px; }
   .command-desktop .rail a { min-height: 40px; }
   .command-desktop .rail > .grow { display: none; }
   .command-desktop .cmd-main { width: 100%; flex-basis: 100%; min-width: 0; }

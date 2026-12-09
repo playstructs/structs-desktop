@@ -2,9 +2,10 @@
 // window bar, command strip, rail, section tabs, the deck, the Dossier pane
 // host and the status strip.
 //
-// THE ROOMS. Now · Industry · Military · Guilds & Galaxy, then My decks, then
-// System's gear. A room draws itself (window.CommandRoom) or through the files
-// of its sections (window.CommandNative: orders.js, cluster.js, send.js, …).
+// Direct workspace navigation sits over the existing native renderer routes.
+// Legacy room links and shortcuts remain compatible during screen migration.
+// A room draws itself (window.CommandRoom) or through its sections
+// (window.CommandNative: orders.js, cluster.js, send.js, …).
 //
 // THE DECK. My decks are the player's own Terminal workspaces: board.html runs
 // their cards, framed in `#cmd-deck` as
@@ -382,48 +383,83 @@
   }
 
   // ── Drawing ─────────────────────────────────────────────────────────────
-  /* r24 S1: a room's link opens the part it was last on. */
-  function roomLink(room) {
+  // Workspace labels follow the reviewed command layer. Route keys remain the
+  // existing native renderer contracts, including older room/deep-link aliases.
+  var WORKSPACES = [
+    { key: 'now', label: 'Overview', section: 'sitrep', icon: I + 'icon-player-indicator.png' },
+    { key: 'armada', label: 'Armada', section: 'war', tab: 'force' },
+    { key: 'orders', label: 'Orders', section: 'orders' },
+    { key: 'energy', label: 'Energy', section: 'power', tab: 'flow', icon: I + 'icon-energy.png' },
+    { key: 'guild', label: 'Guild', section: 'guild', tab: 'yours' },
+    { key: 'comms', label: 'Comms', window: 'open_chat_window' },
+    { key: 'lab', label: 'Lab', section: 'galaxy', tab: 'telemetry' },
+    { key: 'cluster', label: 'Cluster', section: 'cluster' },
+    { key: 'spectator', label: 'Spectator', section: 'war', tab: 'raids' },
+    { key: 'analytics', label: 'Analytics', section: 'galaxy', tab: 'galaxy' },
+    { key: 'system', label: 'System', section: 'system' },
+  ];
+  function workspaceOf() {
+    if (state.deck) return null;
+    if (state.section === 'sitrep') return 'now';
+    if (state.section === 'war') return state.tab === 'raids' ? 'spectator' : 'armada';
+    if (state.section === 'armada') return 'armada';
+    if (state.section === 'power') return 'energy';
+    if (state.section === 'galaxy') return state.tab === 'telemetry' ? 'lab' : 'analytics';
+    if (state.section === 'ledger') return 'system';
+    return state.section;
+  }
+  function workspaceLink(workspace) {
     var a = el('a');
-    a.href = '#/' + partOf(room);
-    a.setAttribute('data-room', room.key);
-    var img = el('img', room.sp ? 'sp' : null);
-    img.src = room.icon;
-    img.alt = '';
-    a.appendChild(img);
-    a.appendChild(doc.createTextNode(room.label));
+    a.setAttribute('data-workspace', workspace.key);
+    if (workspace.section) a.setAttribute('data-room', roomOf(workspace.section).key);
+    a.href = workspace.window ? 'chat.html' : '#/' + workspace.section + (workspace.tab ? '/' + workspace.tab : '');
+    if (workspace.icon) {
+      var img = el('img'); img.src = workspace.icon; img.alt = ''; a.appendChild(img);
+    }
+    a.appendChild(doc.createTextNode(workspace.label));
+    if (workspace.window) {
+      a.setAttribute('aria-label', 'Comms, open chat window');
+      a.addEventListener('click', function (event) {
+        event.preventDefault();
+        if (a.getAttribute('aria-busy') === 'true') return;
+        a.setAttribute('aria-busy', 'true');
+        var status = $('cmd-navigation-feedback');
+        if (status) status.textContent = '';
+        invoke(workspace.window).catch(function () {
+          var feedback = $('cmd-navigation-feedback');
+          if (feedback) feedback.textContent = 'Comms could not open. Try again.';
+        }).then(function () { a.removeAttribute('aria-busy'); });
+      });
+    }
     return a;
   }
   function drawRail() {
     var rail = $('cmd-rail');
     rail.innerHTML = '';
-    rail.setAttribute('aria-label', 'Rooms');
-    ROOMS.forEach(function (r) { rail.appendChild(roomLink(r)); });
+    rail.setAttribute('aria-label', 'Workspaces');
+    WORKSPACES.filter(function (w) { return w.key !== 'system'; }).forEach(function (w) { rail.appendChild(workspaceLink(w)); });
     rail.appendChild(el('span', 'sep'));
-    rail.appendChild(el('span', 'rail-h', 'My decks'));
+    rail.appendChild(el('span', 'rail-h', 'Decks'));
     state.myDecks.forEach(function (n) {
-      var a = el('a', 'sm', window.StructsDecks ? window.StructsDecks.title(n) : n);   // P6-D: the deck's title
+      var a = el('a', 'sm', window.StructsDecks ? window.StructsDecks.title(n) : n);
       a.href = '#/deck/' + encodeURIComponent(n);
       a.setAttribute('data-deck', n);
       rail.appendChild(a);
     });
     var add = el('a', 'sm', '+ New deck');
-    add.href = 'javascript:void(0)';
+    add.href = '#/deck/new';
     add.id = 'cmd-new-deck';
     add.addEventListener('click', function (e) { e.preventDefault(); newDeck(); });
     rail.appendChild(add);
-    // System is gear, not a room: it sits at the rail's foot (Y1, N1).
     rail.appendChild(el('span', 'grow'));
     rail.appendChild(el('span', 'sep'));
-    rail.appendChild(roomLink(SYSTEM_ROOM));
+    rail.appendChild(workspaceLink(WORKSPACES[WORKSPACES.length - 1]));
+    var feedback = el('span', 'sm'); feedback.id = 'cmd-navigation-feedback'; feedback.setAttribute('role', 'status'); rail.appendChild(feedback);
     markRail();
     paintNeeds();
   }
-  /* Needs you (DESIGN §3a, one source: StructsNeeds in feedline.js). A violet
-   * rail badge counts the acts waiting in that room (Rust's `room`; their sum
-   * is Needs you: Now 0 · Industry 1 · Military 1 · Guilds & Galaxy 2 ·
-   * System 0 = 4); the ⌘K field carries the whole count, and so does its
-   * name. A room's part carries its own share (I1's `Power 1`). */
+  /* Attention counts come from StructsNeeds; only its exact total is shown
+   * in workspace navigation until the service supplies workspace scopes. */
   function badge(a, n, said) {
     var old = a.querySelector('.badge');
     if (old) a.removeChild(old);
@@ -435,11 +471,10 @@
   function paintNeeds() {
     var N = window.StructsNeeds;
     var count = N ? N.count() : 0;
-    var rooms = N && N.byRoom ? N.byRoom() : {};
-    Array.prototype.forEach.call($('cmd-rail').querySelectorAll('a[data-room]'), function (a) {
-      var r = roomByKey(a.getAttribute('data-room'));
-      badge(a, rooms[r.key] || 0, r.said || r.label);
-    });
+    // The native feed reports old room totals, not workspace totals. Show its
+    // exact aggregate on Overview; never relabel Industry's count as Energy.
+    var overview = $('cmd-rail').querySelector('[data-workspace="now"]');
+    if (overview) badge(overview, count, 'Overview');
     var k = $('cmd-k');
     if (!k) return;
     var b = k.querySelector('.badge');
@@ -453,9 +488,9 @@
     if (window.StructsScope && window.StructsScope.isOpen()) window.StructsScope.repaint();
   }
   function markRail() {
-    var room = state.deck ? null : roomOf(state.section).key;
+    var workspace = workspaceOf();
     Array.prototype.forEach.call($('cmd-rail').querySelectorAll('a'), function (a) {
-      var on = state.deck ? a.getAttribute('data-deck') === state.deck : a.getAttribute('data-room') === room;
+      var on = state.deck ? a.getAttribute('data-deck') === state.deck : a.getAttribute('data-workspace') === workspace;
       a.classList.toggle('on', on);
       if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
     });
@@ -518,7 +553,8 @@
     }
   }
   function title() {
-    var sec = state.deck ? null : roomOf(state.section);
+    var key = workspaceOf();
+    var sec = WORKSPACES.filter(function (w) { return w.key === key; })[0];
     var words = sec ? sec.label : (window.StructsDecks ? window.StructsDecks.title(state.deck) : state.deck);   // P6-D
     $('cmd-title').textContent = 'Command' + NBSP_DOT + words;
     doc.title = 'Command · ' + words;
@@ -1058,6 +1094,8 @@
 
   // ── Public ──────────────────────────────────────────────────────────────
   var Command = window.Command = {
+    WORKSPACES: WORKSPACES,
+    workspaceOf: workspaceOf,
     SECTIONS: SECTIONS,
     SYSTEM: SYSTEM,
     ROOMS: ROOMS,

@@ -21,14 +21,19 @@
       "status": "In progress",
       "implemented": [
         "Command-only opt-in stylesheet with selected palette, body typography, buttons, navigation width, focus and system-color handling.",
-        "Separate file loaded after existing styles; generated kit and game CSS unchanged."
+        "Separate file loaded after existing styles; generated kit and game CSS unchanged.",
+        "Direct workspace navigation over native renderer routes, preserving old room/deep-link aliases and keyboard shortcuts.",
+        "Comms entry opens the native chat window with visible retry feedback on failure.",
+        "Overview shows the exact attention total; old room counts are not attributed to new workspaces."
       ],
       "evidence": [
         "Existing command harness test passes after replacing an exact-class-string assertion with a semantic root-class check.",
-        "Chromium 1440x1000 Industry render inspected; no page overflow."
+        "Chromium 1440x1000 Industry render inspected; no page overflow.",
+        "Command harness route, keyboard, exact target and native-window success/failure checks pass.",
+        "Six direct workspace routes checked in Chromium; exactly one active workspace, no desktop page overflow. At 720x500 the navigation scrolls and has no page overflow."
       ],
       "remaining": [
-        "Migrate navigation and layout from the older four-room model.",
+        "Migrate individual workspace layouts and subnavigation from legacy room renderers.",
         "Adapt screen-specific typography and layout rather than relying on global overrides.",
         "Extend the shared design to other command-layer windows."
       ]

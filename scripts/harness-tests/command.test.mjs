@@ -89,16 +89,29 @@ console.log('— the shell');
   await until(() => w.Command && d.querySelectorAll('#cmd-rail a').length > 5);
   const C = w.Command;
 
-  // r24 S1: rooms replace the ten sections (MODEL option B).
-  const words = [...d.querySelectorAll('#cmd-rail a[data-room]')].map((a) => a.textContent.trim());
-  check('the rail holds the rooms in order: Now · Industry · Military · Guilds & Galaxy, then System\'s gear (r24 S1)',
-    words.join(',') === 'Now,Industry,Military,Guilds & Galaxy,System' && d.getElementById('cmd-rail').getAttribute('aria-label') === 'Rooms', words.join(','));
-  {
-    const kids = [...d.getElementById('cmd-rail').children].map((n) => n.getAttribute('data-room') || (n.classList.contains('rail-h') ? 'MY DECKS' : n.id === 'cmd-new-deck' ? 'NEW' : n.getAttribute('data-deck') ? 'deck' : n.className));
-    check('…My decks sit under the rooms; System is last, at the rail\'s foot', kids.indexOf('MY DECKS') > kids.indexOf('galaxy') && kids.indexOf('NEW') > kids.indexOf('MY DECKS') && kids[kids.length - 1] === 'system' && kids.indexOf('grow') > kids.indexOf('NEW'), kids.join(','));
-  }
-  check('…each with a webapp icon, never a glyph or emoji', [...d.querySelectorAll('#cmd-rail a[data-room] img')].every((i) => existsSync(resolve(repo, 'frontend', i.getAttribute('src')))));
-  check('…no section is a rail link any more (the sections are the rooms\' parts)', !d.querySelector('#cmd-rail a[data-section]'));
+  // Direct workspaces reuse existing renderer routes and retain room aliases.
+  const links = [...d.querySelectorAll('#cmd-rail a[data-workspace]')];
+  check('direct workspaces have the reviewed labels and order', links.map(a => a.getAttribute('data-workspace')).join(',') === 'now,armada,orders,energy,guild,comms,lab,cluster,spectator,analytics,system');
+  check('navigation is named Workspaces', d.getElementById('cmd-rail').getAttribute('aria-label') === 'Workspaces');
+  check('Decks remain between workspaces and System', d.querySelector('.rail-h').textContent === 'Decks' && !!d.getElementById('cmd-new-deck') && links.at(-1).dataset.workspace === 'system');
+  check('navigation images use shipped assets', [...d.querySelectorAll('#cmd-rail img')].every(i => existsSync(resolve(repo, 'frontend', i.getAttribute('src')))));
+  check('Energy and Lab link to distinct existing renderers', d.querySelector('[data-workspace="energy"]').getAttribute('href') === '#/power/flow' && d.querySelector('[data-workspace="lab"]').getAttribute('href') === '#/galaxy/telemetry');
+  check('Comms names its separate native window', d.querySelector('[data-workspace="comms"]').getAttribute('aria-label') === 'Comms, open chat window');
+  const originalInvoke = w.__TAURI__.core.invoke;
+  const windowCalls = [];
+  w.__TAURI__.core.invoke = (cmd, args) => {
+    if (cmd === 'open_chat_window') { windowCalls.push(cmd); return Promise.resolve(); }
+    return originalInvoke(cmd, args);
+  };
+  const beforeChat = w.location.hash;
+  d.querySelector('[data-workspace="comms"]').click();
+  await tick(20);
+  check('Comms opens the native window without changing active workspace', windowCalls.length === 1 && w.location.hash === beforeChat && !d.querySelector('[data-workspace="comms"]').hasAttribute('aria-busy'));
+  w.__TAURI__.core.invoke = (cmd, args) => cmd === 'open_chat_window' ? Promise.reject(new Error('window unavailable')) : originalInvoke(cmd, args);
+  d.querySelector('[data-workspace="comms"]').click();
+  await tick(20);
+  check('Comms failure is visible and permits retry', d.getElementById('cmd-navigation-feedback').textContent.includes('could not open') && !d.querySelector('[data-workspace="comms"]').hasAttribute('aria-busy'));
+  w.__TAURI__.core.invoke = originalInvoke;
   // r24 Phase 5: Industry, Military and Guilds & Galaxy are rooms with their own
   // tabs (command.js ROOMS); Now and System are drawn by their one part.
   const ALLR = C.ROOMS.concat([C.SYSTEM_ROOM]), ALLS = C.SECTIONS.concat([C.SYSTEM]);
@@ -124,13 +137,13 @@ console.log('— the shell');
     ALLS.filter((x) => x.tabs.some((t) => t.cards)).map((x) => x.key).join(','));
   check('…a lead above the tabs for Industry, Military and System (I1, M1, Y1); Now draws no tab row over Now (N1)',
     ALLR.filter((r) => r.lead).map((r) => r.key).join(',') === 'industry,military,system' && JSON.stringify(ALLR.find((r) => r.key === 'now').bare) === '["now"]');
-  check('My decks heads the player\'s own decks, then + New deck', !!d.querySelector('#cmd-rail .rail-h') && d.querySelector('#cmd-rail .rail-h').textContent === 'My decks' && !!d.getElementById('cmd-new-deck'));
+  check('My decks heads the player\'s own decks, then + New deck', !!d.querySelector('#cmd-rail .rail-h') && d.querySelector('#cmd-rail .rail-h').textContent === 'Decks' && !!d.getElementById('cmd-new-deck'));
   await until(() => d.querySelectorAll('#cmd-rail a[data-deck]').length > 0, 4000);
   const decks = [...d.querySelectorAll('#cmd-rail a[data-deck]')].map((a) => a.getAttribute('data-deck'));
   check('My decks lists the player\'s Terminal workspaces (terminal_workspaces), never a section deck', decks.length > 0 && decks.every((n) => !/^cmd-/.test(n)), decks.join(','));
   check('Now is current: on, aria-current', d.querySelector('#cmd-rail a.on') && d.querySelector('#cmd-rail a.on').getAttribute('data-room') === 'now'
     && d.querySelector('#cmd-rail a.on').getAttribute('aria-current') === 'page');
-  check('the window bar reads COMMAND · Now', d.getElementById('cmd-title').textContent === 'Command\u00a0· Now');
+  check('the window bar reads COMMAND · Overview', d.getElementById('cmd-title').textContent === 'Command\u00a0· Overview');
   check('…no room draws a parts row any more (r24 Phase 5)', !d.getElementById('cmd-parts'));
   const tabs = [...d.querySelectorAll('#cmd-tabs [role="tab"]')];
   check('Now\'s tabs are Now · Log, a real tablist (DESIGN §2; r24 S4)', tabs.map((t) => t.textContent).join(',') === 'Now,Log'
@@ -345,7 +358,7 @@ console.log('— the shell');
       ['#/armada', '#/war/force military'], ['#/armada/behaviours', '#/war/force military'], ['#/armada/replicate', '#/power/replicate industry'],
       ['#/war/lists', '#/war/rivals military'], ['#/war/posture', '#/war/doctrine military'], ['#/war/targets', '#/war/targets military'],
       ['#/power/substations', '#/power/power industry'], ['#/power/agreements', '#/power/market industry'], ['#/power', '#/power industry'],
-      ['#/orders', '#/orders industry'], ['#/cluster', '#/cluster industry'], ['#/ledger', '#/ledger industry'], ['#/ledger/signing', '#/system/signing system'],
+      ['#/orders', '#/orders industry'], ['#/cluster', '#/cluster industry'], ['#/ledger', '#/ledger system'], ['#/ledger/signing', '#/system/signing system'],
       ['#/guild/requests', '#/guild/yours galaxy'], ['#/guild/members', '#/guild/yours galaxy'], ['#/galaxy', '#/galaxy galaxy'],
       ['#/system/telemetry', '#/galaxy/telemetry galaxy'],
     ];
@@ -385,8 +398,8 @@ console.log('\n— the CANON chrome (N1:1): strip, rail, badges, scope');
   check('…System\'s two Orders stay off it (counted in Health)', !d.querySelector('#cmd-status [data-room="system"]') && !/Delegation|Damage control|System \d/.test(strip));
   check('…the strip says Work, never Hashing', !/Hashing/.test(d.getElementById('cmd-status').textContent));
   check('…a Degraded machine draws no verdict on the strip (CANON 07:13: relay 2 down, N1 shows none)', !d.querySelector('#cmd-status [data-status="verdict"]'));
-  const badges = Object.fromEntries([...d.querySelectorAll('#cmd-rail a[data-room]')].map((a) => [a.getAttribute('data-room'), a.querySelector('.badge') ? Number(a.querySelector('.badge').textContent) : 0]));
-  check('rail badges Now 0 · Industry 1 · Military 1 · Guilds & Galaxy 2 · System 0', JSON.stringify(badges) === JSON.stringify({ now: 0, industry: 1, military: 1, galaxy: 2, system: 0 }), JSON.stringify(badges));
+  const badges = Object.fromEntries([...d.querySelectorAll('#cmd-rail a[data-workspace]')].map(a => [a.dataset.workspace, a.querySelector('.badge') ? Number(a.querySelector('.badge').textContent) : 0]));
+  check('Overview carries the exact aggregate; workspace counts are not inferred from old room totals', badges.now === 4 && Object.entries(badges).every(([key, value]) => key === 'now' || value === 0));
   const kb = Number(d.querySelector('#cmd-k .badge').textContent);
   check('…they sum to 4 = the ⌘K count, named "4 need you"', Object.values(badges).reduce((a, b) => a + b, 0) === kb && kb === 4 && /4 need you$/.test(d.getElementById('cmd-k').getAttribute('aria-label')));
   check('SCOPE Armada ▾ (the default), the label and the pick', fold(d.getElementById('cmd-scope').textContent) === 'Armada ▾');
@@ -398,7 +411,7 @@ console.log('\n— the CANON chrome (N1:1): strip, rail, badges, scope');
   d.querySelector('.v-scope [data-scope="guild:0-18"]').click();
   await tick(60);
   check('picking Ashfall: the pick reads Ashfall ▾; the ⌘K count and the rail badges stay (scope never removes a row)',
-    fold(d.getElementById('cmd-scope').textContent) === 'Ashfall ▾' && Number(d.querySelector('#cmd-k .badge').textContent) === 4 && d.querySelectorAll('#cmd-rail a[data-room] .badge').length === 3);
+    fold(d.getElementById('cmd-scope').textContent) === 'Ashfall ▾' && Number(d.querySelector('#cmd-k .badge').textContent) === 4 && d.querySelectorAll('#cmd-rail a[data-workspace] .badge').length === 1);
   // A Stopped machine leads the strip (status-changed).
   w.__HARNESS_EMIT__('status-changed', { verdict: 'stopped', word: 'Stopped', words: 'signer link', line: 'System stopped · signer link' });
   const v = await until(() => d.querySelector('#cmd-status [data-status="verdict"]'), 3000);
@@ -423,8 +436,8 @@ console.log('\n— the CANON chrome (N1:1): strip, rail, badges, scope');
   const dom = await load('?rooms=0#/sitrep');
   const w = dom.window, d = w.document;
   w.localStorage.setItem('structs.command.rooms', '0');
-  await until(() => w.Command && d.querySelectorAll('#cmd-rail a[data-room]').length === 5, 15000);
-  check('?rooms=0 is ignored: the rail is the rooms', d.querySelectorAll('#cmd-rail a[data-room]').length === 5 && !d.querySelector('#cmd-rail a[data-section]') && w.Command.roomsOn === undefined);
+  await until(() => w.Command && d.querySelectorAll('#cmd-rail a[data-workspace]').length === 11, 15000);
+  check('?rooms=0 cannot restore the retired room navigation', d.querySelectorAll('#cmd-rail a[data-workspace]').length === 11 && !d.querySelector('#cmd-rail a[data-section]') && w.Command.roomsOn === undefined);
   w.location.hash = '#/armada'; await tick(80);
   check('…#/armada lands on Military › Force', /#\/war\/force$/.test(w.location.hash), w.location.hash);
   dom.window.close();
