@@ -386,6 +386,24 @@ check('…the 06:30 post keeps its own inverse, Undo (Remove for everyone), Room
   && !!lineOf('06:30').querySelector('.ctl button.door.more'));
 check('focus lands on the newest agent act\'s Undo (06:52)', d.activeElement === undo52());
 check('the log is named by its window', act().querySelector('.feed').getAttribute('role') === 'log' && act().querySelector('.feed').getAttribute('aria-label') === 'Agent · 06:13–07:13');
+// The inspector exposes original records, preserving Undo independently.
+O._state.act.revs.find(r => String(r.rev) === '44').changes = [{path:'budget',from:8,to:12}];
+lineOf('06:52').querySelector('.ord-record').click();
+let inspected = act().querySelector('.ord-record-panel');
+check('record inspector keeps exact source data and receives focus', !!inspected.querySelector('pre') && /raised Order Response/.test(inspected.textContent) && d.activeElement === inspected);
+check('exact revision exposes recorded before and after values', /budget/.test(inspected.querySelector('tbody').textContent) && /8/.test(inspected.querySelector('tbody').textContent) && /12/.test(inspected.querySelector('tbody').textContent));
+check('record inspect does not remove the original Undo action', !!undo52());
+inspected.querySelector('button').click();
+check('closing inspector restores record-button focus', !act().querySelector('.ord-record-panel') && d.activeElement === lineOf('06:52').querySelector('.ord-record'));
+const originalLines = O._state.act.lines;
+O._state.act.lines = [{id:'test-no-link',actor:'AGENT',words:'<unsafe-record>',t_ms:O._state.act.to,more:{code:42,words:'<unsafe-refusal>'}}];
+O.setBy('AGENT');
+act().querySelector('[data-line="test-no-link"] .ord-record').click();
+inspected = act().querySelector('.ord-record-panel');
+check('no revision is inferred without an explicit reference', /No exact revision link/.test(inspected.textContent));
+check('refusal details are safe text', inspected.textContent.includes('<unsafe-refusal>') && !inspected.querySelector('unsafe-refusal'));
+inspected.querySelector('button').click();
+O._state.act.lines = originalLines; O.setBy('AGENT');
 // The filter.
 by()[3].click();
 await tick();
@@ -451,8 +469,8 @@ check('…its own inverse, Redo (⇧⌘Z), named by what it does', words(redoBtn
   && redoBtn().getAttribute('aria-label') === 'Redo AGENT 06:52, raised Order Response budget 8 → 12 shots/h');
 check('…the result line takes focus; its status holds words only', d.activeElement === r4b && r4b.getAttribute('tabindex') === '-1' && !r4b.querySelector('[role=status] button'));
 await until(() => /undone/.test(words(lineOf('06:52'))), 3000);
-check('the 06:52 line keeps its words and value and ends: undone 07:13 by YOU, no button', words(lineOf('06:52').querySelector('.fl-w')) === 'AGENT raised Order Response budget 8 → 12 shots/h · local · 0 shots · 0 α · undone 07:13 by YOU'
-  && !lineOf('06:52').querySelector('button'), words(lineOf('06:52')));
+check('the 06:52 line keeps its words and value and ends: undone 07:13 by YOU, no inverse button', words(lineOf('06:52').querySelector('.fl-w')) === 'AGENT raised Order Response budget 8 → 12 shots/h · local · 0 shots · 0 α · undone 07:13 by YOU'
+  && !lineOf('06:52').querySelector('button.lb'), words(lineOf('06:52')));
 check('Response\'s budget is 8 again (the Order changed)', O.find('response').budget.limit === 8);
 const pane4 = d.getElementById('dossier-pane');
 await until(() => pane4.getAttribute('data-dossier') === 'ready' && words(pane4.querySelector('.dos-h h2')) === 'Response', 5000);

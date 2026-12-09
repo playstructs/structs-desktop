@@ -1085,7 +1085,57 @@
         if (drawn.inverse.act === 'orders_redo') inv.setAttribute('aria-keyshortcuts', 'Shift+Meta+Z');
       }
     }
+    if (doc.querySelector('.command-desktop')) {
+      var controls = n.querySelector('.ctl');
+      if (!controls) controls = n.appendChild(el('span', 'ctl'));
+      var inspect = el('button', 'ord-record', 'Record');
+      controls.insertBefore(inspect, controls.firstChild);
+      inspect.type = 'button'; inspect.setAttribute('aria-label', 'Inspect record: ' + str(line.words));
+      inspect.addEventListener('click', function () {
+        S.act.inspected = line; draw();
+        var panel = S.host.querySelector('.ord-record-panel');
+        if (panel) { panel.focus(); panel.scrollIntoView && panel.scrollIntoView({ block:'nearest' }); }
+      });
+    }
     return n;
+  }
+  function recordPanel(line) {
+    var panel = el('section', 'ord-record-panel'); panel.tabIndex = -1;
+    panel.setAttribute('aria-label', 'Activity record');
+    var head = panel.appendChild(el('div', 'ord-record-head'));
+    head.appendChild(el('h3', null, 'Activity record'));
+    var close = head.appendChild(el('button', 'btn', 'Close record')); close.type = 'button';
+    close.addEventListener('click', function () {
+      S.act.inspected = null; draw();
+      var row = S.host.querySelector('[data-line="' + cssEsc(str(line.id)) + '"] .ord-record');
+      if (row) row.focus(); else { var input = S.host.querySelector('.ord-activity-filters input'); if (input) input.focus(); }
+    });
+    panel.appendChild(el('p', null, str(line.words)));
+    var facts = panel.appendChild(el('dl', 'ord-record-facts'));
+    [['Record ID', line.id], ['Actor', line.actor], ['Order', line.order], ['Block', line.block], ['Subject', line.subject && line.subject.id]].forEach(function (entry) {
+      facts.appendChild(el('dt', null, entry[0])); facts.appendChild(el('dd', null, entry[1] == null ? 'Not recorded' : str(entry[1])));
+    });
+    var wanted = line.rev != null ? line.rev : line.more && line.more.rev != null ? line.more.rev : line.inverse && line.inverse.args && line.inverse.args.rev;
+    var revision = wanted == null ? null : S.act.revs.filter(function (r) { return str(r.rev) === str(wanted); })[0];
+    if (revision) {
+      panel.appendChild(el('h4', null, 'Revision ' + str(revision.rev)));
+      var table = panel.appendChild(el('table', 'tbl')); table.setAttribute('aria-label', 'Recorded configuration changes');
+      var headers = table.appendChild(el('thead')).appendChild(el('tr'));
+      ['Field', 'Before', 'After'].forEach(function (name) { var th = headers.appendChild(el('th', null, name)); th.scope = 'col'; });
+      var body = table.appendChild(el('tbody'));
+      (revision.changes || []).forEach(function (change) {
+        var row = body.appendChild(el('tr'));
+        [change.path, change.from == null ? 'Absent' : JSON.stringify(change.from), change.to == null ? 'Absent' : JSON.stringify(change.to)].forEach(function (value) { row.appendChild(el('td', null, value)); });
+      });
+      if (!(revision.changes || []).length) panel.appendChild(el('p', 'hint', 'Field changes were not returned for this revision.'));
+    } else panel.appendChild(el('p', 'hint', wanted == null ? 'No exact revision link was recorded.' : 'Revision ' + str(wanted) + ' is not in the loaded history.'));
+    if (line.more && (line.more.code != null || line.more.words)) {
+      panel.appendChild(el('h4', null, 'Refusal details'));
+      panel.appendChild(el('p', null, (line.more.code != null ? 'Code ' + str(line.more.code) + ': ' : '') + str(line.more.words)));
+    }
+    var raw = panel.appendChild(el('details')); raw.appendChild(el('summary', null, 'Source records'));
+    raw.appendChild(el('pre', null, JSON.stringify({ activity:line, revision:revision || null }, null, 2)));
+    return panel;
   }
   function activityCard() {
     var all = activityLines();
@@ -1190,6 +1240,7 @@
     var slot = el('div', 'ord-res');
     if (S.result && S.result.node) slot.appendChild(S.result.node);
     b.appendChild(slot);
+    if (S.act.inspected) b.appendChild(recordPanel(S.act.inspected));
     var feed = el('div', 'feed');
     feed.setAttribute('role', 'log');
     feed.setAttribute('aria-label', word + SEP + range);

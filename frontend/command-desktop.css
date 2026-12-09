@@ -476,3 +476,14 @@ html.s.command-desktop {
 .command-desktop .lab-workspace > .lab-lookup { display:block; width:100%; min-width:0; align-self:start; }
 .command-desktop .lab-lookup-results { display:block; }
 .command-desktop .lab-lookup-result { display:block; }
+
+.command-desktop .ord-record { color:var(--text); background:var(--surf); border:1px solid var(--line); padding:4px 8px; font:inherit; cursor:pointer; }
+.command-desktop .ord-record-panel { border:1px solid var(--line); padding:20px; margin-block:20px; }
+.command-desktop .ord-record-head { display:flex; align-items:center; gap:16px; justify-content:space-between; }
+.command-desktop .ord-record-panel :is(h3,h4) { font:600 18px/1.5 system-ui,sans-serif; margin:0 0 12px; }
+.command-desktop .ord-record-facts { display:grid; grid-template-columns:140px minmax(0,1fr); gap:8px 16px; }
+.command-desktop .ord-record-facts dd { margin:0; overflow-wrap:anywhere; }
+.command-desktop .ord-record-panel table { width:100%; table-layout:fixed; margin:16px 0; }
+.command-desktop .ord-record-panel :is(td,th) { font:inherit; padding:10px; overflow-wrap:anywhere; }
+.command-desktop .ord-record-panel pre { white-space:pre-wrap; overflow-wrap:anywhere; font:13px/1.6 monospace; }
+.command-desktop .ord-record-panel summary { cursor:pointer; padding:12px 0; }

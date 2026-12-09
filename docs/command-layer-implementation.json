@@ -155,7 +155,8 @@
         "Lab Order & agent activity adds actor-intersected message/object/revision search, source-marked Important filtering, explicit empty results, incomplete/unavailable read notices and retry. Activity spacing is readable; costs/yield table scrolls locally with ordinary unit typography.",
         "Dedicated Lab Network tab and Command-K destination consume native mcp_health request counters, busiest paths, verification source/fallback counts and dropped telemetry. Manual refresh, read timestamp, session/window labels and explicit missing-data states.",
         "Network diagnostics supports Manual/15-second/one-minute refresh, suppresses overlapping reads, skips hidden documents and cancels polling on unmount. Failed refreshes retain the timestamped last successful reading with a stale notice; successful recovery restores focus and clears the notice.",
-        "Lab Data lookup and LOOKUP palette route read up to eight exact supported IDs via matrix_refs; show per-ID unresolved results, summary fields, inspectable JSON, cache limitations and exact dossier handoffs. Input survives retry and navigation within the session."
+        "Lab Data lookup and LOOKUP palette route read up to eight exact supported IDs via matrix_refs; show per-ID unresolved results, summary fields, inspectable JSON, cache limitations and exact dossier handoffs. Input survives retry and navigation within the session.",
+        "Activity Record inspector exposes original feed fields, refusal code/words, source JSON and before/after configuration changes only when an exact revision reference exists. Missing revision evidence is explicit; no new inferred correlation. Original Undo/Redo remains separate."
       ],
       "evidence": [
         "Guild harness checks Lab frame scope, native sound-editor request and retryable failure feedback.",
@@ -166,7 +167,8 @@
         "Orders harness passes including query narrowing, focus retention, empty/clear results and revision-history failure/recovery. Lab activity inspected at 1440x1000 and 720x1000 without page overflow. This does not yet provide full correlated execution tracing.",
         "Native watchdog/status and path-tally contracts inspected. Network harness passes missing-versus-zero, safe paths, empty buckets, read failure/retry; palette suite passes NETWORK exact destination. Populated fixture inspected at 1440x1000 and 720x1000 without page overflow.",
         "Network harness passes retained-data failure/recovery, duplicate-click suppression, focus retention, selected timer cadence, manual cancellation and unmount cancellation. Refreshed controls visually reviewed at narrow desktop width.",
-        "Lookup harness passes bounded/deduplicated exact reads, safe text, missing objects, exact dossier context, failed reads and late-result navigation guard. Palette suite passes 18 destinations. Desktop/narrow fixture rendering inspected; section-layout conflict fixed. Reference lookup does not expose full raw chain records or unsupported object types."
+        "Lookup harness passes bounded/deduplicated exact reads, safe text, missing objects, exact dossier context, failed reads and late-result navigation guard. Palette suite passes 18 destinations. Desktop/narrow fixture rendering inspected; section-layout conflict fixed. Reference lookup does not expose full raw chain records or unsupported object types.",
+        "Orders harness passes exact revision changes, missing-link disclosure, safe refusal text, inspector focus/close restoration and original Undo/Redo checks. Inspector visually reviewed at desktop and narrow widths. Full execution tracing still requires available native correlation records."
       ],
       "remaining": [
         "Complete correlated traces, source lookup workflows, cadence controls and operational chart migration; accept native Network diagnostics at runtime.",
