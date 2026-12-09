@@ -8,6 +8,8 @@
   }
   let orderMutation=false;
   window.ConsoleServices = {
+    workStatus:w=>read('matrix_work_status',{objectId:w.object,task:w.task,blockStart:w.block_start}),
+    acceptWork:(guildId,roomId,offerEvent,w)=>read('matrix_work_accept',{guildId,roomId,offerEvent,objectId:w.object,task:w.task,blockStart:w.block_start,difficulty:w.difficulty,targetId:w.target||null}),
     accountContext:()=>read('desktop_account_context'),
     openAccount:()=>read('desktop_account_open'),
     infusions:()=>read('mcp_infusions'),
