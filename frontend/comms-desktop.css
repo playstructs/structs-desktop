@@ -201,3 +201,5 @@ html.comms-desktop, .comms-desktop .sui-theme-player {
 .comms-desktop .chat-context-entry p { white-space:pre-wrap; margin:8px 0 0; }
 .comms-desktop .chat-context-match { border-inline-start:3px solid var(--accent-primary); background:var(--page-background); }
 .comms-desktop .chat-context-match > strong { display:block; color:var(--text-player-primary); font-size:12px; margin-bottom:8px; }
+.comms-desktop .chat-search-more { align-self:flex-start; margin:12px 0; }
+.comms-desktop .chat-search-more[aria-disabled="true"] { opacity:.6; cursor:wait; }

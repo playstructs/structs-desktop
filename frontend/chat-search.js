@@ -18,6 +18,7 @@
     var S = ctx.S, Chat = ctx.Chat || {};
     var requestId = 0;
     var contexts = new Map();
+    var pagination = null;
 
     // The homeserver does the searching. This window keeps a few hundred
     // messages of one room, and the thing worth finding is almost never in that
@@ -72,12 +73,24 @@
           S.searchRoom
             ? 'Looking in this conversation. Press Enter to search.'
             : 'Looking everywhere you are joined. Press Enter to search.'));
-      } else if (!S.searchHits.length) {
+      } else if (!S.searchHits.length && !(pagination && pagination.cursor)) {
         scroll.appendChild(noticeBlock('Nothing found',
           'No message matching ' + JSON.stringify(S.searchQuery) + '.'));
       } else {
-        scroll.appendChild(el('p', 'chat-search-summary', S.searchHits.length + (S.searchHits.length === 1 ? ' returned match' : ' returned matches') + ' · newest first · up to 50 per search. Narrow your search to find older messages.'));
+        scroll.appendChild(el('p', 'chat-search-summary', S.searchHits.length + (S.searchHits.length === 1 ? ' returned match' : ' returned matches') + ' · newest first'));
         S.searchHits.forEach(function (h) { scroll.appendChild(searchHit(h)); });
+      }
+      if (pagination && pagination.guild === S.guildId && pagination.room === S.searchRoom &&
+          S.searchRan && !S.searchLoading && !S.searchError) {
+        if (pagination.error) scroll.appendChild(noticeBlock('More results unavailable', pagination.error, true));
+        if (pagination.cursor) {
+          var more = scroll.appendChild(el('button', 'chat-search-more', pagination.loading ? 'Loading more…' : (pagination.error ? 'Retry more results' : 'Load more results')));
+          more.type = 'button';
+          more.setAttribute('aria-disabled', String(pagination.loading));
+          more.addEventListener('click', loadMore);
+        } else if (S.searchHits.length && !pagination.error) {
+          scroll.appendChild(el('p', 'chat-search-summary chat-search-end', 'No further results returned by the server.'));
+        }
       }
       page.appendChild(scroll);
       return page;
@@ -212,6 +225,7 @@
     function runSearch(query) {
       var id = ++requestId, guild = S.guildId, room = S.searchRoom;
       contexts.clear();
+      pagination = {guild:guild, room:room, query:query, cursor:null, loading:false, error:null, seen:new Set()};
       S.searchQuery = query;
       var live = document.getElementById('chat-search-query');
       if (live) live.value = query || '';
@@ -230,6 +244,7 @@
         .then(function (res) {
           if (!current()) return;
           S.searchHits = (res && res.hits) || [];
+          pagination.cursor = res && typeof res.next_batch === 'string' && res.next_batch || null;
           S.searchLoading = false;
           render();
         })
@@ -241,12 +256,54 @@
           render();
         });
     }
+    function renderPagination() {
+      var focused = document.activeElement && document.activeElement.classList.contains('chat-search-more');
+      render();
+      if (focused) {
+        var target = document.querySelector('.chat-search-more') || document.querySelector('.chat-search-end') || document.getElementById('chat-search-query');
+        if (target) { if (target.tagName === 'P') target.tabIndex = -1; target.focus(); }
+      }
+    }
+
+    function loadMore() {
+      var page = pagination, id = requestId;
+      if (!page || page.loading || !page.cursor || page.guild !== S.guildId || page.room !== S.searchRoom) return;
+      var cursor = page.cursor;
+      page.loading = true; page.error = null;
+      renderPagination();
+      var args = {guildId:page.guild, query:page.query, nextBatch:cursor};
+      if (page.room) args.roomId = page.room;
+      function current() {
+        return pagination === page && requestId === id && S.guildId === page.guild && S.searchRoom === page.room && S.view === 'search';
+      }
+      return invoke('matrix_search', args).then(function (res) {
+        if (!current()) return;
+        var seen = new Set(S.searchHits.map(function (hit) { return JSON.stringify([hit.room_id, hit.message.event_id]); }));
+        ((res && res.hits) || []).forEach(function (hit) {
+          var key = JSON.stringify([hit.room_id, hit.message.event_id]);
+          if (!seen.has(key)) { seen.add(key); S.searchHits.push(hit); }
+        });
+        page.seen.add(cursor);
+        var next = res && typeof res.next_batch === 'string' && res.next_batch || null;
+        if (next && page.seen.has(next)) {
+          page.error = 'The server repeated a results page. Run the search again to continue.';
+          next = null;
+        }
+        page.cursor = next; page.loading = false;
+        renderPagination();
+      }).catch(function (error) {
+        if (!current()) return;
+        page.loading = false; page.error = String(error);
+        renderPagination();
+      });
+    }
     Chat.runSearch = runSearch;
 
     // Open search, scoped to wherever the player is standing.
     function openSearch(scoped) {
       requestId++;
       contexts.clear();
+      pagination = null;
       S.searchLoading = false;
       S.searchError = null;
       S.searchRoom = scoped && S.roomId ? S.roomId : null;

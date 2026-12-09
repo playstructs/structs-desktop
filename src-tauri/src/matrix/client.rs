@@ -5279,17 +5279,34 @@ pub async fn set_pinned(
 /// Scoped to one room when `room_id` is given, otherwise across everything the
 /// account is joined to. Both are useful and they answer different questions:
 /// "what did we decide in here" versus "where was that mentioned".
-pub async fn search(
+pub async fn search(session: &Session, query: &str, room_id: Option<&str>, limit: u32) -> Result<Vec<SearchHit>, String> {
+    Ok(search_page(session, query, room_id, limit, None).await?.hits)
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct SearchPage {
+    pub hits: Vec<SearchHit>,
+    pub next_batch: Option<String>,
+}
+
+fn search_next_batch(value: &Value) -> Option<String> {
+    value.pointer("/search_categories/room_events/next_batch")
+        .and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_owned)
+}
+
+pub async fn search_page(
     session: &Session,
     query: &str,
     room_id: Option<&str>,
     limit: u32,
-) -> Result<Vec<SearchHit>, String> {
+    next_batch: Option<&str>,
+) -> Result<SearchPage, String> {
     let query = query.trim();
     if query.is_empty() {
-        return Ok(Vec::new());
+        return Ok(SearchPage { hits: Vec::new(), next_batch: None });
     }
     let url = format!("{}/search", base(session));
+    let next_batch = next_batch.map(str::to_owned);
     let mut criteria = json!({
         "search_term": query,
         "keys": ["content.body"],
@@ -5305,7 +5322,8 @@ pub async fn search(
     }
     let payload = json!({ "search_categories": { "room_events": criteria } });
     let v = authed(session, move |c, s| {
-        c.post(&url).bearer_auth(&s.access_token).json(&payload)
+        let request = c.post(&url).bearer_auth(&s.access_token).json(&payload);
+        if let Some(token) = &next_batch { request.query(&[("next_batch", token)]) } else { request }
     })
     .await?;
 
@@ -5337,7 +5355,7 @@ pub async fn search(
         }
         out.push(SearchHit { room_id: hit_room, room_name, message: m });
     }
-    Ok(out)
+    Ok(SearchPage { hits: out, next_batch: search_next_batch(&v) })
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -5763,6 +5781,17 @@ pub async fn profile(session: &Session) -> Result<Value, String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn search_pagination_uses_the_room_event_cursor() {
+        let value = json!({"search_categories":{"room_events":{
+            "next_batch":"opaque+/token=", "count":100,
+            "groups":{"room_id":{"!one:x":{"next_batch":"wrong-group"}}}
+        }}});
+        assert_eq!(search_next_batch(&value).as_deref(), Some("opaque+/token="));
+        assert_eq!(search_next_batch(&json!({"search_categories":{"room_events":{"count":100}}})), None);
+        assert_eq!(search_next_batch(&json!({"search_categories":{"room_events":{"next_batch":""}}})), None);
+    }
+
     #[test]
     fn historical_context_orders_and_validates_exact_target() {
         let event = |id: &str, room: &str| json!({

@@ -184,3 +184,47 @@ for (const fail of [false,true]) {
   assert.equal(calls.filter(c=>c[0]==='render').length,renders);
   assert.equal(sr.searchHit(hit).querySelector('.chat-search-context'),null);
 }
+
+// Paging preserves exact search scope, deduplicates overlaps, and retains results on retry.
+{
+  const hit = (id) => ({room_id:'!r:x',message:{event_id:id,body:id}});
+  let attempt=0, release;
+  const {sr,S,calls} = boot({matrix_search: args => {
+    if(!args.nextBatch) return Promise.resolve({hits:[hit('$one')],next_batch:'opaque+/='});
+    if(++attempt===1) return Promise.reject(new Error('offline'));
+    return new Promise(resolve=>{release=resolve;});
+  }});
+  S.searchRoom='!r:x';
+  await sr.runSearch('power');
+  sr.renderSearch().querySelector('.chat-search-more').click();
+  await tick();
+  assert.equal(S.searchHits.length,1);
+  assert.match(sr.renderSearch().textContent,/offline/);
+  const retry=sr.renderSearch().querySelector('.chat-search-more');
+  retry.click(); retry.click();
+  assert.equal(attempt,2,'duplicate activation cannot request the same page twice');
+  assert.equal(JSON.stringify(calls.filter(c=>c[0]==='matrix_search').at(-1)[1]),
+    JSON.stringify({guildId:'0-1',query:'power',nextBatch:'opaque+/=',roomId:'!r:x'}));
+  release({hits:[hit('$one'),hit('$two')],next_batch:'opaque+/='});
+  await tick();
+  assert.equal(S.searchHits.length,2);
+  assert.match(sr.renderSearch().textContent,/repeated a results page/);
+  assert.equal(sr.renderSearch().querySelector('.chat-search-more'),null);
+}
+
+// An empty filtered page can still continue; a late page cannot enter a new search.
+{
+  let release;
+  const {sr,S} = boot({matrix_search:args => args.nextBatch
+    ? new Promise(resolve=>{release=resolve;})
+    : Promise.resolve({hits:[],next_batch:args.query==='first'?'page2':null})});
+  await sr.runSearch('first');
+  assert.ok(sr.renderSearch().querySelector('.chat-search-more'));
+  assert.doesNotMatch(sr.renderSearch().textContent,/Nothing found/);
+  sr.renderSearch().querySelector('.chat-search-more').click();
+  await sr.runSearch('second');
+  release({hits:[{room_id:'!r:x',message:{event_id:'$old',body:'old'}}],next_batch:null});
+  await tick();
+  assert.equal(S.searchHits.length,0);
+}
+console.log('search pagination checks passed');

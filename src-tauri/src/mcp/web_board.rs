@@ -802,8 +802,12 @@ async fn board_invoke(
             _ => err_json("guildId + roomId required".into()),
         },
         "matrix_search" => match (s("guildId"), s("query")) {
-            (Some(g), Some(q)) => from_result(crate::matrix::matrix_search(g, q, s("roomId")).await),
+            (Some(g), Some(q)) => from_result(crate::matrix::matrix_search(g, q, s("roomId"), s("nextBatch")).await),
             _ => err_json("guildId + query required".into()),
+        },
+        "matrix_message_context" => match (s("guildId"), s("roomId"), s("eventId")) {
+            (Some(g), Some(r), Some(e)) => from_result(crate::matrix::matrix_message_context(g, r, e).await),
+            _ => err_json("guildId + roomId + eventId required".into()),
         },
         "matrix_unread" => from_result(crate::matrix::matrix_unread()),
         "matrix_refs" => from_result(
