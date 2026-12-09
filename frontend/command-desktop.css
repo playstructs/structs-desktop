@@ -511,3 +511,9 @@ html.s.command-desktop {
 }
 .command-desktop .guild-workspace .gc-body .tbl :is(th,td) { padding:12px 8px; font:inherit; line-height:1.6; text-transform:none; }
 .command-desktop .guild-workspace .gc-body .tbl th { font-weight:600; }
+
+.command-desktop .arm-report-controls { display:flex; flex-wrap:wrap; align-items:end; gap:12px; padding:12px 0; }
+.command-desktop .arm-report-controls label { display:flex; flex-direction:column; gap:6px; flex:1; min-width:200px; }
+.command-desktop .arm-report-controls input { width:100%; font:inherit; color:var(--text); background:var(--surface); border:1px solid var(--line); padding:8px; }
+.command-desktop .arm-report-controls [role=status] { flex-basis:100%; overflow-wrap:anywhere; }
+.command-desktop .arm-report-controls select { max-width:100%; font:inherit; color:var(--text); background:var(--surface); border:1px solid var(--line); padding:8px; }

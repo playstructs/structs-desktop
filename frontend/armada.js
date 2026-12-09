@@ -79,6 +79,7 @@
     rows: [], me: null, names: {}, profiles: [], byProfile: {}, override: {}, readAt: 0,
     view: 'all', beh: 'any', filter: '', checked: {}, anchor: null, sel: null, page: 0, pageSize: 12,
     groups: {}, active: null, pendingRecall: null, ticket: null,
+    batchHistory: [], batchReportView: null,
     st: { sort: 'hp_share', desc: false, filter: '', page: 0, pageSize: 15, scope: 'all', ambit: 'any', state: 'any',
       rows: [], total: 0, sel: null, read: false, plans: {}, ticket: false },
   };
@@ -89,7 +90,7 @@
       var rows = (snap && snap.rows) || [];
       var previousIdentity = A.me && A.me.player_id;
       A.me = window.StructsRef.primary(rows);
-      if (previousIdentity !== (A.me && A.me.player_id)) A.batchReport = null;
+      if (previousIdentity !== (A.me && A.me.player_id)) { A.batchReport = null; A.batchHistory = []; A.batchReportView = null; }
       A.names = {};
       rows.forEach(function (r) { if (r && r.player_id) A.names[str(r.player_id)] = window.StructsRef.playerName(r) || str(r.player_id); });
       A.rows = rows.filter(function (r) { return r && r.player_id && r.role !== 'primary'; })
@@ -1118,20 +1119,58 @@
   function showBatchReport() {
     if (!A.body || A.tab !== 'replicants' || !A.batchReport) return;
     var old = A.body.querySelector('.arm-batch-report'); if (old) old.remove();
-    var report = A.batchReport;
+    var report = A.batchReportView || A.batchReport;
     var panel = el('details', 'arm-batch-report');
+    panel.open = !!report.expanded;
+    panel.addEventListener('toggle', function () { report.expanded = panel.open; });
     var confirmed = report.rows.filter(function (r) { return r.state === 'Confirmed'; }).length;
     var unknown = report.rows.filter(function (r) { return r.state === 'Unconfirmed'; }).length;
     var pending = report.rows.length - confirmed - unknown;
-    panel.appendChild(el('summary', '', 'Last Behaviour batch · ' + confirmed + ' confirmed · ' + unknown + ' unconfirmed · ' + pending + ' not attempted'));
-    panel.appendChild(el('p', 'hint', 'Captured ' + new Date(report.at).toLocaleString() + '. Unconfirmed responses do not prove that the change failed. Inspect the current configuration before another attempt.'));
+    panel.appendChild(el('summary', '', (report === A.batchReport ? 'Last Behaviour batch · ' : 'Earlier Behaviour batch · ') + confirmed + ' confirmed · ' + unknown + ' unconfirmed · ' + pending + ' not attempted'));
+    panel.appendChild(el('p', 'hint', 'Captured ' + new Date(report.at).toLocaleString() + '. Unconfirmed responses do not prove that the change failed. Inspect the current configuration before another attempt. The last 10 batches remain in this window; copy a report to keep a record.'));
+    var controls = panel.appendChild(el('div', 'arm-report-controls'));
+    if (A.batchHistory.length > 1) {
+      var historyLabel = controls.appendChild(el('label', '', 'Recent batches · this session'));
+      var history = historyLabel.appendChild(el('select', 'arm-report-history'));
+      A.batchHistory.forEach(function (item, index) {
+        var option = history.appendChild(el('option', '', new Date(item.at).toLocaleString() + ' · ' + item.rows.length + ' Replicants' + (item === A.batchReport ? ' · latest' : '')));
+        option.value = String(index); option.selected = item === report;
+      });
+      history.addEventListener('change', function () {
+        A.batchReportView = A.batchHistory[Number(history.value)];
+        A.batchReportView.expanded = true;
+        showBatchReport();
+        var current = A.body.querySelector('.arm-report-history'); if (current) current.focus();
+      });
+    }
+    var searchLabel = controls.appendChild(el('label', '', 'Find in this batch'));
+    var search = searchLabel.appendChild(el('input'));
+    search.type = 'search'; search.placeholder = 'Replicant, Behaviour, or response';
+    search.value = report.query || '';
+    var copy = controls.appendChild(btn('btn', 'Copy report JSON'));
+    var status = controls.appendChild(el('span', 'hint'));
+    status.setAttribute('role', 'status');
+    copy.addEventListener('click', function () {
+      var snapshot = { format: 'structs-behaviour-batch-v1', exported_at: new Date().toISOString(), captured_at: new Date(report.at).toISOString(),
+        operator: report.operator || null, assignments: report.rows, quota_updates: report.weights || [] };
+      var text = JSON.stringify(snapshot, null, 2);
+      copy.disabled = true; status.textContent = 'Copying…';
+      Promise.resolve().then(function () {
+        if (!navigator.clipboard || !navigator.clipboard.writeText) throw new Error('Clipboard unavailable');
+        return navigator.clipboard.writeText(text);
+      }).then(function () { status.textContent = 'Report copied'; }, function (error) {
+        status.textContent = 'Could not copy report: ' + str(error && error.message || error);
+      }).then(function () { copy.disabled = false; });
+    });
+    var count = panel.appendChild(el('p', 'hint arm-report-count'));
+    count.setAttribute('role', 'status');
     var wrap = panel.appendChild(el('div', 'energy-table-wrap'));
     wrap.tabIndex = 0; wrap.setAttribute('role', 'region'); wrap.setAttribute('aria-label', 'Behaviour batch outcomes');
     var table = wrap.appendChild(el('table', 'workspace-table'));
     var head = table.appendChild(el('thead')).appendChild(el('tr'));
     ['Replicant', 'Requested Behaviour', 'Outcome', 'Detail', ''].forEach(function (word) { head.appendChild(el('th', '', word)).scope = 'col'; });
     var filterLabel = el('label', 'arm-outcome-filter');
-    var filter = filterLabel.appendChild(el('input')); filter.type = 'checkbox'; filter.checked = unknown > 0;
+    var filter = filterLabel.appendChild(el('input')); filter.type = 'checkbox'; filter.checked = report.needsReview == null ? unknown > 0 : report.needsReview;
     filterLabel.appendChild(doc.createTextNode(' Needs review only'));
     panel.insertBefore(filterLabel, wrap);
     var body = table.appendChild(el('tbody'));
@@ -1143,7 +1182,21 @@
       var inspect = row.appendChild(el('td')).appendChild(btn('btn', 'Inspect'));
       inspect.addEventListener('click', function () { openReplicant(r.id); });
     });
-    filter.addEventListener('change', function () { Array.prototype.forEach.call(body.children, function (row) { row.hidden = filter.checked && row.getAttribute('data-outcome') === 'Confirmed'; }); });
+    function applyReportFilter() {
+      var query = search.value.trim().toLowerCase();
+      var words = query.split(/\s+/).filter(Boolean), shown = 0;
+      Array.prototype.forEach.call(body.children, function (row, index) {
+        var result = report.rows[index];
+        var hay = [result.id, result.name, result.target, result.label, result.state, result.error].join(' ').toLowerCase();
+        row.hidden = (filter.checked && result.state === 'Confirmed') || !words.every(function (word) { return hay.indexOf(word) >= 0; });
+        if (!row.hidden) shown++;
+      });
+      report.query = search.value; report.needsReview = filter.checked;
+      count.textContent = shown + ' of ' + report.rows.length + ' Replicants shown';
+    }
+    filter.addEventListener('change', applyReportFilter);
+    search.addEventListener('input', applyReportFilter);
+    applyReportFilter();
     if (report.weights) {
       panel.appendChild(el('h3', '', 'Quota updates'));
       report.weights.forEach(function (r) { panel.appendChild(el('p', '', behWord(r.id) + SEP + r.value + SEP + r.state + (r.error ? SEP + r.error : ''))); });
@@ -1151,10 +1204,13 @@
     if (A.resSlot && A.resSlot.parentNode === A.body) A.resSlot.after(panel); else A.body.appendChild(panel);
   }
   function assignAll(ids, target) {
-    var report = A.batchReport = { at: Date.now(), rows: ids.map(function (id) {
+    var report = A.batchReport = { at: Date.now(), operator: A.me && A.me.player_id || null, rows: ids.map(function (id) {
       var to = typeof target === 'object' && target ? target[id] : target;
       return { id: id, name: A.names[id] || id, target: to || null, label: to ? behWord(to) : 'Role default', state: 'Not attempted' };
     }) };
+    A.batchHistory.unshift(report);
+    A.batchHistory = A.batchHistory.slice(0, 10);
+    A.batchReportView = null;
     var i = 0;
     function next() {
       if (i >= report.rows.length) { showBatchReport(); return Promise.resolve(); }
