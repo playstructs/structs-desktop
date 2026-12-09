@@ -8,6 +8,15 @@
   }
   let orderMutation=false;
   window.ConsoleServices = {
+    async orderLimits(){const rows=(await read('mcp_config_bundle'))?.order_limits;if(!Array.isArray(rows))throw Error('Order transaction limits unavailable.');return rows;},
+    async saveOrderLimit(id,operator,before,limit,current){
+      if(limit!==null&&(!Number.isInteger(limit)||limit<0||limit>4294967295))throw Error('Use a whole-number limit from 0 to 4294967295, or Unlimited.');
+      const account=await this.armada(true);if(!operator||account.primary?.player_id!==operator)throw Error('Account changed. Reopen Orders.');
+      const fresh=(await this.orderLimits()).find(row=>row.id===id);if(!fresh||fresh.limit!==before)throw Error('Transaction limit changed. Refresh Orders.');if(!current())throw Error('Order details closed.');
+      const result=await read('mcp_config_set',{domain:'order_limit',payload:{order:id,expected:before,limit}});
+      if(result?.ok!==true||result.order!==id||result.limit!==limit)throw Error('Limit save not confirmed. Refresh Orders before retrying.');
+      try{const observed=(await this.orderLimits()).find(row=>row.id===id);if(!observed||observed.limit!==limit)throw Error('Limit changed after saving.');return observed;}catch(error){throw Error('Save acknowledged; refresh to verify the limit. '+String(error.message||error));}
+    },
     async raidSettings(){const bundle=await read('mcp_config_bundle');if(!bundle?.loops?.raid||!Array.isArray(bundle.raid_postures))throw Error('Raid settings unavailable.');return {config:bundle.loops.raid,postures:bundle.raid_postures};},
     async saveRaidSettings(id,operator,before,draft,current){
       if(!['raid','patrol'].includes(id))throw Error('Unknown combat Order.');

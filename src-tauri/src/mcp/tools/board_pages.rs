@@ -1918,6 +1918,7 @@ pub async fn mcp_config_bundle() -> Result<Value, String> {
         "policies": policies,
         "loops": loops_json(),
         "raid_postures": crate::mcp::auto_raid::posture_options(),
+        "order_limits": order_limits(),
         "hash": crate::mcp::tools::hasher::hash_config_json(),
         "doctrine": { "posture": posture, "pinned_target": pinned, "autonomy": autonomy },
         // Which events are allowed to raise a desktop notification, plus
@@ -1936,6 +1937,24 @@ pub async fn mcp_config_bundle() -> Result<Value, String> {
             } else { json!(null) },
         },
     }))
+}
+
+/// Counts are the native mandate gate's landed-transaction counters, not activity rollups.
+fn order_limits() -> Value {
+    let mandates = crate::mcp::orders::mandates();
+    let usage = crate::mcp::mandate::usage(crate::hasher::types::now_millis());
+    Value::Array(crate::mcp::order_book::ORDERS.iter().filter_map(|order| {
+        let key = order.mandate_key?;
+        Some(json!({"id": order.id, "limit": mandates.get(key).and_then(|m| m.max_tx_per_hour), "used": usage.get(key).copied().unwrap_or(0)}))
+    }).collect())
+}
+
+fn limit_value(value: Option<&Value>) -> Result<Option<u32>, String> {
+    match value {
+        Some(Value::Null) => Ok(None),
+        Some(v) => v.as_u64().and_then(|n| u32::try_from(n).ok()).map(Some).ok_or_else(|| "limit must be null or a nonnegative 32-bit integer".into()),
+        None => Err("limit required (null means unlimited)".into()),
+    }
 }
 
 /// One multiplexed, board-guarded write path for every dashboard config
@@ -1982,6 +2001,17 @@ async fn config_set_domain(
     payload: Value,
 ) -> Result<Value, String> {
     match domain.as_str() {
+        "order_limit" => {
+            let id = payload.get("order").and_then(Value::as_str).ok_or("Order required")?;
+            let key = crate::mcp::order_book::def(id).and_then(|d| d.mandate_key).ok_or("Order has no transaction limit")?;
+            let expected = limit_value(payload.get("expected"))?;
+            let limit = limit_value(payload.get("limit"))?;
+            let current = crate::mcp::orders::mandates().get(key).and_then(|m| m.max_tx_per_hour);
+            if current != expected { return Err("Transaction limit changed. Refresh Orders.".into()); }
+            crate::mcp::orders::set_mandate(key, Some(crate::mcp::mandate::Mandate { max_tx_per_hour: limit }));
+            feed::report(config_line(format!("set {id} transaction limit · {}", limit.map(|n| n.to_string()).unwrap_or_else(|| "unlimited".into())), "orders"));
+            Ok(json!({"ok": true, "order": id, "limit": limit}))
+        }
         "policy" => {
             let name = payload
                 .get("name")

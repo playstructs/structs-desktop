@@ -64,15 +64,17 @@
             }catch(e){if(current() && turn===selection)feedback.textContent=String(e.message || e)+' Refresh Orders to check the result before another attempt.';}
           });apply.className='primary';review.append(cancel,apply,feedback);
         });change.disabled=!operator || !services.changeOrder;controls.append(change,review);detail.append(controls);
-        const settings=node('section');
-        window.ConsoleOrderSettings?.({host:settings,order,operator,services,node,button,inspect,facts,current:()=>current()&&turn===selection,onSaved:async()=>{
+        const settings=node('section'),limits=node('section');
+        const refreshDetails=async()=>{
           const fresh=await services.orders();if(!current()||turn!==selection)return;if(!Array.isArray(fresh?.orders))throw Error('Orders were not returned.');
           const observed=fresh.orders.find(r=>r.id===order.id);if(!observed)throw Error('Order no longer available.');
           data.orders=fresh.orders;Object.assign(order,observed);if(!Object.hasOwn(observed,'hold'))delete order.hold;draw();paintSummary();action=order.state==='holding'?'resume':'hold';verb=action==='hold'?'Hold':'Resume';change.textContent=verb+' '+order.name;change.disabled=!operator||!services.changeOrder;review.replaceChildren();await loadHistory();
-        }});
+        };
+        window.ConsoleOrderSettings?.({host:settings,order,operator,services,node,button,inspect,facts,current:()=>current()&&turn===selection,onSaved:refreshDetails});
+        window.ConsoleOrderLimits?.({host:limits,order,operator,services,node,button,current:()=>current()&&turn===selection,onSaved:refreshDetails});
         const activity=node('section'),history=node('section');activity.append(node('h3','Activity'),node('p','Up to 100 feed entries for this Order; grouped records are expanded below.'));history.append(node('h3','Configuration history'));
         const tabBar=node('div',null,'actions order-tabs');tabBar.setAttribute('role','tablist');tabBar.setAttribute('aria-label',order.name+' details');
-        const panels=[['Overview',summary],...(window.ConsoleOrderSettings?.supports?.(order.id)?[['Settings',settings]]:[]),['Activity',activity],['History',history]],tabs=[];
+        const panels=[['Overview',summary],...(window.ConsoleOrderSettings?.supports?.(order.id)?[['Settings',settings]]:[]),...(window.ConsoleOrderLimits?[['Limits',limits]]:[]),['Activity',activity],['History',history]],tabs=[];
         function selectTab(index){panels.forEach(([,panel],i)=>{panel.hidden=i!==index;tabs[i].setAttribute('aria-selected',String(i===index));tabs[i].tabIndex=i===index?0:-1;});}
         panels.forEach(([label,panel],index)=>{const tab=button(label,()=>selectTab(index));tab.id='order-tab-'+turn+'-'+index;tab.setAttribute('role','tab');panel.id='order-panel-'+turn+'-'+index;tab.setAttribute('aria-controls',panel.id);panel.setAttribute('role','tabpanel');panel.setAttribute('aria-labelledby',tab.id);tab.onkeydown=event=>{let next;if(event.key==='ArrowRight')next=(index+1)%panels.length;else if(event.key==='ArrowLeft')next=(index+panels.length-1)%panels.length;else if(event.key==='Home')next=0;else if(event.key==='End')next=panels.length-1;else return;event.preventDefault();selectTab(next);tabs[next].focus();};tabs.push(tab);tabBar.append(tab);});
         detail.append(tabBar,...panels.map(([,panel])=>panel));selectTab(window.ConsoleOrderSettings?.supports?.(order.id)?1:0);
