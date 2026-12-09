@@ -169,6 +169,7 @@
     },
     playerSearch: query => read('mcp_player_search',{query}),
     playerDetail: player => read('mcp_player_detail',{player}),
+    networkHealth: () => read('mcp_health'),
     operations: () => read('mcp_work'),
     transactionSnapshot: () => read('mcp_tx_snapshot'),
     growthTelemetry: (filters,fresh=false) => read('terminal_onboarding',{filters,fresh}),
