@@ -526,3 +526,25 @@ html.s.command-desktop {
 .command-desktop #cmd-tabs { min-width:0; max-width:100%; }
 .command-desktop #cmd-tabs > [role=tablist] { flex:1; min-width:0; overflow-x:auto; overscroll-behavior-x:contain; padding:4px; }
 .command-desktop #cmd-tabs > .grow { display:none; }
+
+/* Guild owners: treasury first, compact rights and operational follow-up. */
+.command-desktop .guild-workspace .gld-cards { gap:28px; }
+.command-desktop .guild-workspace .gld-finance { display:grid; grid-template-columns:minmax(0,3fr) minmax(280px,1fr); gap:28px; }
+.command-desktop .guild-workspace .gld-operations { display:flex; flex-direction:column; gap:28px; }
+.command-desktop .guild-workspace .gld-cards .pnl { border:0; background:transparent; min-width:0; }
+.command-desktop .guild-workspace .gld-cards .pnl-h { padding:12px 0; gap:12px; flex-wrap:wrap; border-bottom:1px solid var(--line); }
+.command-desktop .guild-workspace .gld-cards .pnl-h .t { font:600 18px/1.4 system-ui,sans-serif; text-transform:none; background:none; padding:0; }
+.command-desktop .guild-workspace .gld-cards .pnl-b { padding:16px 0; }
+.command-desktop .guild-workspace .gld-cards :is(.xs,.s2,.hint,.pill) { font:400 14px/1.5 system-ui,sans-serif; text-transform:none; }
+.command-desktop .guild-workspace .gld-head > .door { display:none; }
+.command-desktop .guild-workspace .gld-rds { display:flex; flex-wrap:wrap; gap:16px 24px; margin-bottom:24px; }
+.command-desktop .guild-workspace .gld-rd { display:flex; flex-direction:column; }
+.command-desktop .guild-workspace .gld-rd .val { font:600 24px/1.4 system-ui,sans-serif; font-variant-numeric:tabular-nums; }
+.command-desktop .guild-workspace .gld-chart { width:100%; min-width:0; }
+.command-desktop .guild-workspace .gld-chart svg { display:block; width:100%!important; height:140px!important; margin:10px 0; }
+.command-desktop .guild-workspace .gld-chart-bounds { display:flex; justify-content:space-between; gap:12px; font:400 13px/1.5 system-ui,sans-serif; color:var(--hint); }
+.command-desktop .guild-workspace .gld-coverage { margin:12px 0; }
+.command-desktop .guild-workspace .gld-cards .btns { flex-wrap:wrap; gap:12px; margin-top:20px; }
+@media(max-width:1050px) {
+ .command-desktop .guild-workspace :is(.gld-finance,.gld-operations) { grid-template-columns:minmax(0,1fr); }
+}

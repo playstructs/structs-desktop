@@ -191,7 +191,7 @@ const oneH = lad && lad.querySelector('[data-rung="1h"]');
 check('the window ladder: 7d checked, 1h disabled with its reason as its description', lad && lad.querySelector('[data-rung="7d"]').getAttribute('aria-checked') === 'true'
   && oneH.getAttribute('aria-disabled') === 'true' && words(d.getElementById(oneH.getAttribute('aria-describedby'))) === 'sampled hourly, so no 1h');
 const sp = tre.querySelector('.gld-chart svg');
-check('the treasury chart draws the vault series, the days before the ring a no-record gap', !!sp && /Treasury α, 7d, now 40 α/.test(sp.getAttribute('aria-label') || ''), sp && sp.getAttribute('aria-label'));
+check('the treasury chart draws the vault series, the days before the ring a no-record gap', !!sp && /Treasury α, 7d, latest recorded 40 α/.test(sp.getAttribute('aria-label') || ''), sp && sp.getAttribute('aria-label'));
 check('the last-act line: no mint or redeem in 7 d', words(tre.querySelector('.gld-last')) === 'no mint or redeem in 7 d');
 check('Mint ▸ · Send ▸ · Fund ▸', [...tre.querySelectorAll('.btns > .btn')].map(words).join() === 'Mint ▸,Send ▸,Fund ▸');
 const who = pg.querySelector('[data-card="who"]');
@@ -404,6 +404,22 @@ await until(() => d.querySelector('.rg-galaxy [data-card="standings"] tbody tr')
 check('…and in the Galaxy\'s standings', [...d.querySelectorAll('.rg-galaxy [data-card="standings"] a.ref')].some((a) => /<img src=x/.test(a.textContent)) && !d.querySelector('.rg-galaxy img[src="x"]'));
 await tick(200);
 check('no markup ran', !w.__pwnGuilds);
+dom.window.close();
+
+// Failed history is distinct from a confirmed empty history; retry rereads both sources.
+dom = await load('?fixture=guilds#/guild'); w=dom.window; d=w.document;
+await until(()=>d.querySelector('.rg-tbl tr[data-guild="0-18"]'));
+const nativeHistoryInvoke=w.__TAURI__.core.invoke;
+w.__TAURI__.core.invoke=(name,args)=>/^(terminal_guild_banks|terminal_guild_bank_history)$/.test(name)?Promise.reject('offline'):nativeHistoryInvoke(name,args);
+w.RoomGuilds.open('0-18');
+await until(()=>d.querySelector('.gld-retry'));
+check('failed treasury read is unavailable, not empty history', /Treasury history unavailable/.test(words(d.querySelector('.gld-chart'))) && !d.querySelector('.gld-chart svg'));
+check('failed token history does not claim no activity', words(d.querySelector('.gld-last'))==='Token movement history unavailable.');
+w.__TAURI__.core.invoke=nativeHistoryInvoke;
+d.querySelector('.gld-retry').click();
+await until(()=>d.querySelector('.gld-chart svg'));
+check('retry restores history and removes retry', !d.querySelector('.gld-retry') && /hourly samples recorded/.test(words(d.querySelector('.gld-coverage'))));
+check('treasury chart exposes units and time boundaries', /Treasury · α/.test(words(d.querySelector('.gld-chart'))) && /7d ago/.test(words(d.querySelector('.gld-chart'))));
 dom.window.close();
 
 // ── Source guards ──

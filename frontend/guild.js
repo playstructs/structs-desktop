@@ -833,7 +833,11 @@
       var bank = ((banks.banks || []).filter(function (b) { return str(b.guild_id) === gid; })[0]) || null;
       var samples = (banks.history && banks.history[gid]) || [];
       var lastVault = samples.filter(function (s) { return num(s.vault_ualpha) != null; }).slice(-1)[0];
-      drawPage(body, m, { bank: bank, samples: samples, hist: hist, place: place, P: P, in_mw: lastVault && null });
+      drawPage(body, m, { bank: bank, samples: samples, hist: hist, banksAvailable: r[0] != null, historyAvailable: r[1] != null, place: place, P: P, in_mw: lastVault && null });
+      if (r[0] == null || r[1] == null) {
+        var retry = body.appendChild(btn('btn gld-retry', 'Retry history'));
+        retry.addEventListener('click', function () { retry.disabled = true; page(host, gid, o); });
+      }
       if (o.onDrawn) o.onDrawn();
       return m;
     });
@@ -846,10 +850,10 @@
     hd.appendChild(el('span', 'grow'));
     var room = hd.appendChild(btn('door', 'Room'));
     room.addEventListener('click', function () { invoke('matrix_open', { subject: m.id, draft: null }).catch(function () { return null; }); });
-    var g2 = body.appendChild(el('div', 'grid2'));
+    var g2 = body.appendChild(el('div', 'grid2 gld-finance'));
     g2.appendChild(treasuryCard(m, d));
-    g2.appendChild(whoCanCard(m));
-    var g3 = body.appendChild(el('div', 'grid2'));
+    var g3 = g2.appendChild(el('div', 'col gld-operations'));
+    g3.appendChild(whoCanCard(m));
     g3.appendChild(membersCard(m, d));
     var pw = powerCard(m);
     if (pw) g3.appendChild(pw);
@@ -897,11 +901,18 @@
     var chart = b.appendChild(el('div', 'gld-chart'));
     function drawChart() {
       chart.textContent = '';
+      if (d.banksAvailable === false) { chart.appendChild(el('p', 'hint', 'Treasury history unavailable.')); return; }
       if (!K || !K.spark) return;
       var vals = vaultSeries(d.samples, P.win, Date.now());
       var known = vals.filter(function (v) { return v != null; });
-      var label = 'Treasury α, ' + P.win + (known.length ? ', now ' + alphaWords(known[known.length - 1]) : ', no record');
-      chart.appendChild(K.spark(doc, { w: 220, h: 32, values: vals, label: label, min: 0 }));
+      var label = 'Treasury α, ' + P.win + (known.length ? ', latest recorded ' + alphaWords(known[known.length - 1]) : ', no record');
+      var ceiling = Math.max.apply(null, known.concat([1]));
+      var bounds = chart.appendChild(el('div', 'gld-chart-bounds'));
+      bounds.appendChild(el('span', null, 'Treasury · α')); bounds.appendChild(el('span', null, '0–' + fmt(ceiling) + ' α'));
+      chart.appendChild(K.spark(doc, { w: 640, h: 100, values: vals, label: label, min: 0, max: ceiling }));
+      var time = chart.appendChild(el('div', 'gld-chart-bounds'));
+      time.appendChild(el('span', null, P.win + ' ago')); time.appendChild(el('span', null, 'Now'));
+      chart.appendChild(el('p', 'hint gld-coverage', known.length + ' of ' + vals.length + ' hourly samples recorded. Gaps have no observation.'));
       if (!known.length && K.noRecord) chart.appendChild(K.noRecord(doc));
     }
     drawChart();
@@ -911,7 +922,7 @@
     var week = Date.now() - 7 * 864e5;
     var acts = series.filter(function (x) { var t = Date.parse(x.bucket); return (num(x.minted) || num(x.burned)) && (!isFinite(t) || t >= week); });
     var last = acts.slice(-1)[0];
-    b.appendChild(el('p', 'xs hint gld-last', last ? 'last ' + ((num(last.minted) ? 'mint' : 'redeem')) + SEP + str(last.bucket).replace('T', ' ') : 'no mint or redeem in 7 d'));
+    b.appendChild(el('p', 'xs hint gld-last', d.historyAvailable === false ? 'Token movement history unavailable.' : last ? 'last ' + ((num(last.minted) ? 'mint' : 'redeem')) + SEP + str(last.bucket).replace('T', ' ') : 'no mint or redeem in 7 d'));
     var bs = b.appendChild(el('div', 'btns'));
     var empty = m.alpha != null && m.alpha <= 0;
     var why = null;
