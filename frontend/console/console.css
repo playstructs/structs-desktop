@@ -154,3 +154,6 @@ nav a{background:transparent;color:inherit;margin-bottom:6px}nav a[aria-current=
 .simulator-challenge-columns{max-height:280px;overflow:auto}.simulator-challenge .workspace-header{margin-bottom:12px}.simulator-challenge .actions{margin-bottom:0}
 
 .simulator-challenge-composer{display:flex;align-items:start;flex-wrap:wrap;gap:12px;margin-top:16px}.simulator-challenge-composer textarea{flex:1;min-width:240px;background:#133546;color:inherit;border:1px solid #5d7e90;padding:10px;font:inherit}.simulator-challenge-composer p{flex-basis:100%;margin:0}
+
+.simulator-unit-art{display:inline-block;position:relative;width:44px;height:44px;flex:none;vertical-align:middle}.simulator-unit-art img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;image-rendering:pixelated}.simulator-unit-name{white-space:nowrap}.simulator-unit-name .simulator-unit-art{margin-right:10px}.simulator-unit-heading{display:flex;align-items:center;gap:16px}.simulator-unit-heading .simulator-unit-art{width:80px;height:80px}.simulator-unit-detail{border-bottom:1px solid #394958;padding-bottom:12px;margin-bottom:20px}.simulator-unit-detail small{display:block;color:#9eafb3}
+.simulator-unit-art img{inset:auto;left:-50%;top:-50%;width:200%;height:200%;max-width:none;pointer-events:none}.simulator-unit-heading{justify-content:flex-start;border:0;margin:0;padding:0}
