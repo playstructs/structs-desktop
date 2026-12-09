@@ -8,6 +8,18 @@
   }
   let orderMutation=false;
   window.ConsoleServices = {
+    engineSettings:async()=>{const bundle=await read('mcp_config_bundle');if(!bundle?.hash)throw Error('Hashing configuration unavailable.');return bundle.hash;},
+    async saveEngineSettings(before,proposed,current){
+      const keys=['enabled','engine_pref','difficulty_start','max_concurrent','auto_tune'];
+      if(typeof proposed.enabled!=='boolean'||typeof proposed.auto_tune!=='boolean'||!['auto','cpu','gpu'].includes(proposed.engine_pref)||['difficulty_start','max_concurrent'].some(k=>!Number.isInteger(proposed[k])||proposed[k]<1||proposed[k]>64))throw Error('Choose an engine and whole-number limits from 1 to 64.');
+      const changed=keys.filter(k=>before[k]!==proposed[k]);if(!changed.length)throw Error('No engine changes to save.');
+      const fresh=await this.engineSettings();if(!current())throw Error('Engine settings closed.');
+      if(changed.some(k=>fresh[k]!==before[k]))throw Error('Engine settings changed. Reload before saving.');
+      const payload=Object.fromEntries(changed.map(k=>[k==='engine_pref'?'engine':k,proposed[k]]));
+      const result=await read('mcp_config_set',{domain:'hash',payload});
+      if(result?.ok!==true||!result.hash||changed.some(k=>result.hash[k]!==proposed[k]))throw Error('Engine change was not confirmed. Reload settings before retrying.');
+      return result.hash;
+    },
     notificationRoutes:()=>read('mcp_notify_routes'),
     async saveNotificationRoute(before,change,current){
       const fresh=await this.notificationRoutes(),row=fresh?.rows?.find(r=>r.row===before.row);
