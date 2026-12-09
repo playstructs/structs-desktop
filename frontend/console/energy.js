@@ -10,6 +10,7 @@
   const armada=node('a','Open Armada');armada.href='#armada';const comms=node('a','Open Comms');comms.href='#comms';rail.append(armada,node('br'),comms);
   rail.append(node('h2','Replication'),button('Limits and Behaviour mix',()=>window.ConsoleReplication({services,inspect,node,button,facts,operator:player})));
   rail.append(node('h2','Distribution'),button('Direct power',()=>window.ConsoleDistribution({services,node,button,inspect,player})));
+  rail.append(node('h2','Transfers'),button('Send Alpha or tokens',()=>window.ConsoleTransfers({services,node,button,inspect,facts,operator:player})));
   let activeView=null;
   async function show(next){
    const same=next===view;view=next;views.forEach((control,id)=>control.setAttribute('aria-current',id===view?'page':'false'));
@@ -36,6 +37,7 @@
     const scroll=node('div',null,'table-scroll');scroll.tabIndex=0;scroll.setAttribute('role','region');scroll.setAttribute('aria-label','Station distribution');const table=node('table'),head=node('thead'),tr=node('tr');['Station','Supply','Connections','Member share',''].forEach(t=>{const th=node('th',t);th.scope='col';tr.append(th);});head.append(tr);const body=node('tbody');table.append(head,body);stations.value.substations.forEach(s=>{const row=node('tr'),who=node('td');who.append(node('strong',s.name || s.id),node('small',s.id));row.append(who,node('td',power(s.capacity_mw)),node('td',s.connections??'Unavailable'),node('td',power(s.share_mw)));const action=node('td');if(s.id)action.append(button('Inspect',()=>inspectStation(s)));row.append(action);body.append(row);});if(!stations.value.substations.length){const row=node('tr'),cell=node('td','No stations returned for this scope.');cell.colSpan=5;row.append(cell);body.append(row);}scroll.append(table);main.append(scroll);
    }else main.append(node('p','Station observations unavailable. Refresh to retry.'));
   }
+  if(!embedded&&location.hash==='#energy/transfers')services.energy().then(d=>{if(current())window.ConsoleTransfers({services,node,button,inspect,facts,operator:d.player_id});}).catch(error=>main.append(node('p',String(error.message||error))));
   show(!embedded && ['production','infusions','market'].includes(location.hash.split('/')[1])?location.hash.split('/')[1]:'overview');
  };
 })();

@@ -8,6 +8,16 @@
   }
   let orderMutation=false;
   window.ConsoleServices = {
+    transferStores:()=>read('mcp_alpha_stores'),
+    transferInventory:player=>read('mcp_inventory',{player}),
+    previewTransfer:(act,args)=>read('mcp_ticket_preview',{act,args}),
+    async sendTransfer(plan,current){
+      try{if(!['send','guild_send'].includes(plan.act))throw Error('Invalid transfer type.');const account=await this.armada(true);if(account.primary?.player_id!==plan.operator)throw Error('Account changed. Review the transfer again.');
+       const fresh=await this.previewTransfer(plan.act,plan.args);if(fresh.refusal||fresh.none_held)throw Error(fresh.refusal?.words||'No held identity can sign this transfer.');
+       if(['effect','signers','signs_words','balance'].some(k=>JSON.stringify(fresh[k])!==JSON.stringify(plan.preview[k])))throw Error('Transfer preview changed. Review again.');if(!current())throw Error('Transfer closed.');
+      }catch(error){error.beforeSubmission=true;throw error;}
+      return read('mcp_ticket_sign',{act:plan.act,args:{...plan.args,expect_signer:plan.preview.signs_as?.id}});
+    },
     async orderLimits(){const rows=(await read('mcp_config_bundle'))?.order_limits;if(!Array.isArray(rows))throw Error('Order transaction limits unavailable.');return rows;},
     async saveOrderLimit(id,operator,before,limit,current){
       if(limit!==null&&(!Number.isInteger(limit)||limit<0||limit>4294967295))throw Error('Use a whole-number limit from 0 to 4294967295, or Unlimited.');
