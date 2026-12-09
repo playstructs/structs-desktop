@@ -457,3 +457,7 @@ html.s.command-desktop {
 .command-desktop .lab-network-grid :is(td,th):last-child { width:100px; text-align:right; }
 .command-desktop .lab-network-verify { max-width:700px; border-top:1px solid var(--line); margin-top:24px; }
 @media(max-width:1100px) { .command-desktop .lab-network-grid { grid-template-columns:minmax(0,1fr); gap:8px; } }
+
+.command-desktop .lab-network-cadence { display:flex; align-items:center; gap:8px; }
+.command-desktop .lab-network-cadence select { font:inherit; color:var(--text); background:var(--surf); padding:8px; border:1px solid var(--line); }
+.command-desktop .lab-network-head .lab-network-stale { color:var(--focus); }

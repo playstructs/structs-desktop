@@ -13,17 +13,44 @@
     var n = document.createElement(tag); if (text != null) n.textContent = String(text); if (cls) n.className = cls; return n;
   }
   function metric(value) { return value == null ? 'Unavailable' : typeof value === 'number' ? value.toLocaleString() : String(value); }
+  var networkTimer = null, networkPending = null, networkCadence = 0;
+  function scheduleNetwork(host, gen) {
+    clearTimeout(networkTimer);
+    if (!networkCadence || gen !== generation) return;
+    networkTimer = setTimeout(function () {
+      if (gen !== generation || !host.isConnected) return;
+      if (document.hidden) { scheduleNetwork(host, gen); return; }
+      network.render(host);
+    }, networkCadence);
+  }
   var network = {
+    unmount: function () { clearTimeout(networkTimer); networkPending = null; },
     ready: function () { return Promise.resolve(true); },
     render: function (host) {
       var gen = generation;
-      return window.__TAURI__.core.invoke('mcp_health', {}).then(function (data) {
+      if (networkPending && networkPending.gen === gen) return networkPending.promise;
+      clearTimeout(networkTimer);
+      var priorRefresh = host.querySelector('[data-network-control=refresh]');
+      if (priorRefresh) { priorRefresh.disabled = true; priorRefresh.textContent = 'Reading…'; }
+      var promise = window.__TAURI__.core.invoke('mcp_health', {}).then(function (data) {
         if (gen !== generation) return;
+        var focused = host.contains(document.activeElement) && document.activeElement.getAttribute('data-network-control');
         host.textContent = '';
         var head = host.appendChild(node('div', null, 'lab-network-head'));
         head.appendChild(node('h1', 'Network'));
         var refresh = head.appendChild(node('button', 'Refresh', 'btn')); refresh.type = 'button';
-        refresh.addEventListener('click', function () { render(host, 'network'); });
+        refresh.setAttribute('data-network-control', 'refresh');
+        refresh.addEventListener('click', function () { network.render(host); });
+        var label = head.appendChild(node('label', 'Refresh rate', 'lab-network-cadence'));
+        var cadence = label.appendChild(node('select'));
+        cadence.setAttribute('data-network-control', 'cadence');
+        [['Manual', 0], ['Every 15 seconds', 15000], ['Every minute', 60000]].forEach(function (entry) {
+          var option = cadence.appendChild(node('option', entry[0])); option.value = entry[1];
+        });
+        cadence.value = String(networkCadence);
+        cadence.addEventListener('change', function () { networkCadence = Number(cadence.value); scheduleNetwork(host, gen); });
+        if (focused === 'refresh') refresh.focus();
+        if (focused === 'cadence') cadence.focus();
         head.appendChild(node('p', 'Read at ' + new Date().toLocaleTimeString() + ' · Counts are local to this app session.', 'hint'));
         var body = host.appendChild(node('div', null, 'lab-network-grid'));
         [['Guild API', 'guild_api_requests'], ['Chain LCD', 'lcd_requests']].forEach(function (entry) {
@@ -53,7 +80,24 @@
         [['Configured source', verify.source], ['Snapshot hits', verify.snapshot_hits], ['Guild reads', verify.guild_reads], ['LCD reads', verify.lcd_reads], ['Fallbacks to LCD', verify.failovers_to_lcd], ['Dropped telemetry records', data.telemetry_dropped]].forEach(function (pair) {
           list.appendChild(node('dt', pair[0])); list.appendChild(node('dd', metric(pair[1])));
         });
+      }).catch(function (error) {
+        if (gen !== generation) return;
+        if (!host.querySelector('.lab-network-head')) throw error;
+        var notice = host.querySelector('.lab-network-stale');
+        if (!notice) {
+          notice = node('p', null, 'lab-network-stale'); notice.setAttribute('role', 'status');
+          host.querySelector('.lab-network-head').appendChild(notice);
+        }
+        notice.textContent = 'Refresh failed. Showing the last successful reading. Refresh to try again.';
+      }).finally(function () {
+        if (gen !== generation) return;
+        networkPending = null;
+        var button = host.querySelector('[data-network-control=refresh]');
+        if (button) { button.disabled = false; button.textContent = 'Refresh'; }
+        if (host.querySelector('.lab-network-head')) scheduleNetwork(host, gen);
       });
+      networkPending = { gen: gen, promise: promise };
+      return promise;
     }
   };
   function unmount(host) {
