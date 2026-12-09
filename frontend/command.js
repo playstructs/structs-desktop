@@ -402,11 +402,16 @@
   ];
   function workspaceOf() {
     if (state.deck) return null;
+    var activeTab = state.tab || roomTab(roomOf(state.section), state.section, null);
     if (state.section === 'sitrep') return 'now';
-    if (state.section === 'war') return state.tab === 'raids' ? 'spectator' : 'armada';
+    if (state.section === 'war') return activeTab === 'raids' || activeTab === 'record' ? 'spectator' : 'armada';
     if (state.section === 'armada') return 'armada';
     if (state.section === 'power') return 'energy';
-    if (state.section === 'galaxy') return state.tab === 'telemetry' ? 'lab' : 'analytics';
+    if (state.section === 'galaxy' || state.section === 'guild') {
+      if (activeTab === 'telemetry') return 'lab';
+      if (activeTab === 'galaxy') return 'analytics';
+      return 'guild';
+    }
     if (state.section === 'ledger') return 'system';
     return state.section;
   }
@@ -520,9 +525,18 @@
       tabs = own;
       current = own.some(function (t) { return t.key === state.tab; }) ? state.tab : own[0].key;
     }
-    if (state.section === 'galaxy' && state.tab === 'telemetry') {
+    if ((state.section === 'galaxy' || state.section === 'guild') && state.tab === 'telemetry') {
       tabs = [{ key: 'telemetry', label: 'Growth · AARRR' }];
       list.setAttribute('aria-label', 'Lab');
+    }
+    if (!state.deck) {
+      var workspace = workspaceOf();
+      var allowed = workspace === 'guild' ? ['yours', 'diplomacy'] : workspace === 'analytics' ? ['galaxy'] :
+        workspace === 'spectator' ? ['raids', 'record'] : workspace === 'armada' ? ['readiness', 'targets', 'force', 'rivals', 'doctrine'] : null;
+      if (allowed && rd) tabs = allowed.map(function (key) { return tabs.filter(function (t) { return t.key === key; })[0]; }).filter(Boolean);
+      var named = WORKSPACES.filter(function (w) { return w.key === workspace; })[0];
+      if (named) list.setAttribute('aria-label', named.label);
+      tabs = tabs.map(function (t) { return { key:t.key, label: workspace === 'analytics' && t.key === 'galaxy' ? 'Galaxy overview' : workspace === 'spectator' && t.key === 'record' ? 'History' : t.label }; });
     }
     tabs.forEach(function (t) {
       var b = el('button', t.key === current ? 'on' : null, t.label);

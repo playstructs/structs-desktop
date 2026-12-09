@@ -81,7 +81,7 @@ let dom = await load('?fixture=war');
 let w = dom.window, d = w.document;
 await until(() => host(d) && host(d).querySelector('tbody tr'), 25000);
 const W = w.War.state;
-check('War draws in the Military room (r24 5M): M1\'s seven tabs', /^Readiness( \d+)?\|Record\|Targets\|Raids( \d+)?\|Force\|Rivals & allies\|Doctrine$/.test(tabWords(d)), tabWords(d));
+check('War draws in the Military room (r24 5M): M1\'s seven tabs', /^Readiness( \d+)?\|Targets\|Force\|Rivals & allies\|Doctrine$/.test(tabWords(d)), tabWords(d));
 const seg = host(d).querySelector('[role=radiogroup][aria-label=Show]');
 check('Show radiogroup: Raidable 23 · Window open 2 · Rivals 3 (counts from the app)', seg && [...seg.children].map(words).join('|') === 'Raidable 23|Window open 2|Rivals 3', seg && [...seg.children].map(words).join('|'));
 check('…Raidable checked', seg && seg.querySelector('[aria-checked=true]').getAttribute('data-show') === 'all');
@@ -284,7 +284,7 @@ const cs = calls(w, 'mcp_ticket_sign');
 check('press and hold signs raid_call_off {fleet: 9-4219}', cs.length === 1 && cs[0].args.act === 'raid_call_off' && cs[0].args.args.fleet === '9-4219', JSON.stringify(cs.map((c) => c.args)));
 check('result `✓ Left Raid 2-8812 · fleet 9-4219 home · block 2,591,371` (the chain\'s word, never "called off"), nothing to undo', cRes && words(cRes) === '✓ Left Raid 2-8812 · fleet 9-4219 home · block 2,591,371' && !cRes.parentNode.querySelector('button'), words(cRes));
 await until(() => !/Raids \d/.test(tabWords(d)), 10000);
-check('…the raid leaves: Raids (no count)', /\|Raids\|/.test(tabWords(d)), tabWords(d));
+check('…the raid leaves: Raids (no count)', /^Raids\|History$/.test(tabWords(d)), tabWords(d));
 check('Last raid on us: `THEM … raided 2-4410 · attacker left · 0 ore taken` + Record › (Incidents is the Record now)', /raided 2-4410 · attacker left · 0 ore taken/.test(words(host(d))) && /Record ›/.test(words(host(d))));
 
 // The raid Dossier's ⋯ ▲ Call off (trusted: the Command window)

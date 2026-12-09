@@ -69,7 +69,7 @@ let dom = await load('?fixture=war&military=1');
 let w = dom.window, d = w.document;
 await until(() => pane(d, 'readiness') && pane(d, 'readiness').querySelector('.v-wallg') && pane(d, 'readiness').querySelector('[data-need]'), 25000);
 check('Military is one room with M1\'s seven tabs (no parts row); Readiness carries Needs you\'s 1',
-  tabWords(d) === 'Readiness 1|Record|Targets|Raids|Force|Rivals & allies|Doctrine' && !d.getElementById('cmd-parts'), tabWords(d));
+  tabWords(d) === 'Readiness 1|Targets|Force|Rivals & allies|Doctrine' && !d.getElementById('cmd-parts'), tabWords(d));
 check('…it opens on Readiness; the rail marks Military; the bar reads Command · Military',
   host(d).getAttribute('data-tab') === 'readiness' && d.querySelector('#cmd-rail a.on').getAttribute('data-room') === 'military' && fold(d.getElementById('cmd-title').textContent) === 'Command · Armada');
 const lead = d.getElementById('cmd-lead');
@@ -256,7 +256,7 @@ dom = await load('?fixture=war&rooms=0', '#/war/incidents');
 w = dom.window; d = w.document;
 await until(() => /#\/war\/record$/.test(w.location.hash) && w.MilitaryRoom.on === true, 25000);
 check('?rooms=0 is ignored: #/war/incidents lands on Military › Record', /#\/war\/record$/.test(w.location.hash) && w.MilitaryRoom.on === true
-  && tabWords(d) === 'Readiness|Record|Targets|Raids|Force|Rivals & allies|Doctrine', w.location.hash + ' ' + tabWords(d));
+  && tabWords(d) === 'Raids|History', w.location.hash + ' ' + tabWords(d));
 dom.window.close();
 
 // ══════════════════════════════════════════════════════════════════════════

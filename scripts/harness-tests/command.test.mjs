@@ -337,10 +337,10 @@ console.log('— the shell');
   check('G then I opens Industry (the room, on its own tabs)', /#\/power$/.test(w.location.hash) && d.querySelector('#cmd-rail a.on').getAttribute('data-room') === 'industry'
     && d.querySelector('#cmd-tabs [role="tablist"]').getAttribute('aria-label') === 'Energy', w.location.hash);
   await gKey('m');
-  check('…G M reopens Military (the room)', /#\/war$/.test(w.location.hash) && d.querySelector('#cmd-tabs [role="tablist"]').getAttribute('aria-label') === 'Military', w.location.hash);
+  check('…G M reopens Military (the room)', /#\/war$/.test(w.location.hash) && d.querySelector('#cmd-tabs [role="tablist"]').getAttribute('aria-label') === 'Armada', w.location.hash);
   await gKey('g');
   check('G then G opens Guilds & Galaxy (the second G is the room\'s letter)', d.querySelector('#cmd-rail a.on').getAttribute('data-room') === 'galaxy'
-    && d.querySelector('#cmd-tabs [role="tablist"]').getAttribute('aria-label') === 'Guilds and Galaxy', w.location.hash);
+    && d.querySelector('#cmd-tabs [role="tablist"]').getAttribute('aria-label') === 'Analytics', w.location.hash);
   await gKey('n');
   check('G then N opens Now', /#\/sitrep$/.test(w.location.hash), w.location.hash);
   await gKey('p');
