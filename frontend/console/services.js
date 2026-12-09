@@ -344,6 +344,16 @@
     commsHistory:(guildId,roomId)=>read('matrix_backfill',{guildId,roomId,limit:40}),
     commsTimeline: (guildId,roomId) => read('matrix_timeline',{guildId,roomId,limit:60}),
     energyMarket: () => read('terminal_market'),
+    energyProviders:()=>read('terminal_providers'),
+    previewProvider:plan=>read('terminal_provider_preview',{providerId:plan.provider,action:plan.action,args:plan.args}),
+    async changeProvider(plan,current){
+      const account=await this.accountContext();if(!plan.player||account?.player_id!==plan.player)throw Error('Account changed.');
+      const fresh=await this.previewProvider(plan);
+      if(fresh?.ok!==true||fresh.provider_id!==plan.provider||fresh.action!==plan.action||fresh.signed_as?.player_id!==plan.player||['payload','warnings','open_agreements','signed_as'].some(k=>JSON.stringify(fresh[k])!==JSON.stringify(plan.preview[k])))throw Error('Provider preview changed. Review again.');
+      if(!current())throw Error('Provider review closed.');
+      const result=await read('terminal_provider_action',{providerId:plan.provider,action:plan.action,args:plan.args});
+      if(result?.ok!==true)throw Error('Native acknowledgement unavailable.');return result;
+    },
     energyAgreements: player => read('terminal_agreements',{player}),
     async rentEnergy(plan){
       const energy=await this.energy();
