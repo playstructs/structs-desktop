@@ -123,3 +123,22 @@ html.comms-desktop, .comms-desktop .sui-theme-player {
 .comms-desktop #chat-composer-host { grid-row:5; }
 .comms-desktop #comms-room-rail { grid-row:3/6; }
 @media (max-width:620px) { .comms-desktop #chat-ping-host { grid-column:1; } }
+
+.comms-desktop .comms-conversation { display:grid; grid-template-columns:minmax(0,1fr) 320px; flex:1; min-height:0; overflow:hidden; }
+.comms-desktop .comms-conversation > .chat-scroll { min-width:0; min-height:0; }
+.comms-desktop .comms-reply-context { overflow:auto; min-height:0; padding:20px; border-left:1px solid var(--border); background:var(--surface-player-body); }
+.comms-desktop .comms-context-heading { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; }
+.comms-desktop .comms-context-heading h2 { font:600 18px/1.4 system-ui,sans-serif; margin:0; }
+.comms-desktop .comms-reply-context button { font:inherit; color:var(--text-body); background:transparent; border:1px solid var(--border); padding:6px 8px; cursor:pointer; }
+.comms-desktop .comms-context-message { padding:16px 0; border-bottom:1px solid var(--border-subtle); overflow-wrap:anywhere; }
+.comms-desktop .comms-context-message h3, .comms-desktop .comms-context-count { font:600 14px/1.5 system-ui,sans-serif; margin:0; }
+.comms-desktop .comms-context-message p { white-space:pre-wrap; margin:8px 0 12px; }
+.comms-desktop .comms-context-message time, .comms-desktop .comms-context-note { color:var(--text-hint); font:400 12px/1.5 system-ui,sans-serif; }
+.comms-desktop .comms-context-count { margin-top:20px; }
+@media(max-width:1150px) {
+ .comms-desktop .comms-conversation { display:flex; flex-direction:column; }
+ .comms-desktop .comms-reply-context { order:-1; max-height:220px; flex-shrink:0; border-left:0; border-bottom:1px solid var(--border); padding:12px 16px; }
+}
+
+.comms-desktop .comms-context-heading h2, .comms-desktop .comms-context-message h3 { text-transform:none; }
+.comms-desktop .comms-context-toggle { font:inherit; color:var(--text-body); background:transparent; border:1px solid var(--border); padding:4px 8px; flex-shrink:0; cursor:pointer; }

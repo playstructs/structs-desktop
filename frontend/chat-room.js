@@ -32,6 +32,45 @@
       return m ? m[1] : null;
     }
 
+    // Context only: actions stay on the canonical timeline message. Do not
+    // duplicate messageNode(), whose embeds and controls carry event IDs.
+    function replyContext() {
+      if (!S.replyTo || S.replyContextHidden || !document.documentElement.classList.contains('comms-desktop')) return null;
+      var root = S.messages.find(function (m) { return m.event_id === S.replyTo.event_id; }) || S.replyTo;
+      var pane = el('aside', 'comms-reply-context');
+      pane.setAttribute('aria-label', 'Reply context');
+      var heading = pane.appendChild(el('div', 'comms-context-heading'));
+      heading.appendChild(el('h2', null, 'Reply context'));
+      var close = heading.appendChild(el('button', null, 'Stop replying'));
+      close.type = 'button';
+      close.addEventListener('click', function () {
+        S.replyTo = null; render();
+        var input = byId('chat-input'); if (input) input.focus();
+      });
+      function entry(m, original) {
+        var item = pane.appendChild(el('article', 'comms-context-message'));
+        item.appendChild(el('h3', null, m.sender_name || m.sender || 'Message'));
+        if (m.ts) {
+          var time = item.appendChild(el('time', null, new Date(Number(m.ts)).toLocaleString()));
+          if (!isNaN(new Date(Number(m.ts)).getTime())) time.dateTime = new Date(Number(m.ts)).toISOString();
+        }
+        item.appendChild(el('p', null, m.redacted ? 'Message removed' : (m.body || 'Open the message to inspect its content.')));
+        if (ctx.jumpTo && m.event_id) {
+          var jump = item.appendChild(el('button', null, original ? 'Show original message' : 'Show reply'));
+          jump.type = 'button';
+          jump.addEventListener('click', function () { ctx.jumpTo(m.event_id); });
+        }
+      }
+      entry(root, true);
+      var replies = S.messages.filter(function (m) {
+        return !!root.event_id && m.event_id !== root.event_id && (m.reply_to === root.event_id || m.thread_root === root.event_id);
+      });
+      pane.appendChild(el('h3', 'comms-context-count', replies.length + ' loaded replies'));
+      pane.appendChild(el('p', 'comms-context-note', 'Earlier replies may be outside the loaded history.'));
+      replies.forEach(function (m) { entry(m, false); });
+      return pane;
+    }
+
     function renderRoom() {
       var page = el('div', 'chat-page');
       var name = (S.room && (S.room.name || S.room.canonical_alias)) || S.roomId || '';
@@ -199,7 +238,11 @@
           scroll.appendChild(messageNode(m, prev));
         });
       }
-      page.appendChild(scroll);
+      var context = replyContext();
+      if (context) {
+        var workspace = page.appendChild(el('div', 'comms-conversation'));
+        workspace.appendChild(scroll); workspace.appendChild(context);
+      } else page.appendChild(scroll);
 
       // Everything on screen counts as read from here on — locally, and on the
       // homeserver so the player's other Matrix clients agree.
@@ -248,6 +291,15 @@
       chip.appendChild(icon('icon-incoming sui-text-secondary', 'sui-icon-sm'));
       chip.appendChild(el('span', 'chat-reply-who', m.sender_name || m.sender));
       chip.appendChild(el('span', 'chat-reply-text', excerpt(m.body)));
+      if (document.documentElement.classList.contains('comms-desktop')) {
+        var context = chip.appendChild(el('button', 'comms-context-toggle', S.replyContextHidden ? 'Show context' : 'Hide context'));
+        context.type = 'button'; context.setAttribute('aria-expanded', String(!S.replyContextHidden));
+        context.addEventListener('click', function () {
+          S.replyContextHidden = !S.replyContextHidden; render();
+          var toggle = document.querySelector('.comms-context-toggle'); if (toggle) toggle.focus();
+        });
+      }
+
       var x = el('a', 'chat-reply-cancel');
       x.href = 'javascript:void(0)';
       x.title = 'Stop replying';

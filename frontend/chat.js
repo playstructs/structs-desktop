@@ -543,6 +543,7 @@
   // module values already assigned above.
   var roomPage = window.ChatRoom({
     el: el, icon: icon, byId: byId, clear: clear, invoke: invoke, go: go, S: S, Chat: Chat,
+    jumpTo: function (id) { return pinsModule.jumpTo(id); },
     render: function () { render(); }, pageHeader: pageHeader, noticeBlock: noticeBlock, dayKey: dayKey, dayLabel: dayLabel,
     refreshRooms: refreshRooms, openRoom: openRoom, markRead: markRead, typingLine: typingLine,
     setMuted: function (m) { return setMuted(m); }, openSearch: function (x) { return openSearch(x); },
@@ -701,6 +702,8 @@
      * as a fresh page should. */
     var pageScroll = host.querySelector('.chat-scroll');
     var pageTop = pageScroll ? pageScroll.scrollTop : 0;
+    var replyContext = host.querySelector('.comms-reply-context');
+    var contextTop = replyContext ? replyContext.scrollTop : 0;
     var samePage = S.renderedPage === pageKey();
     clear(host);
     var node;
@@ -737,6 +740,8 @@
       var again = node.querySelector('.chat-scroll');
       if (again) again.scrollTop = pageTop;
     }
+    var nextContext = node.querySelector('.comms-reply-context');
+    if (samePage && nextContext) nextContext.scrollTop = contextTop;
     S.renderedPage = pageKey();
     renderNav();
     if (window.CommsWorkspace) window.CommsWorkspace.render(S, Chat);

@@ -160,4 +160,33 @@ function boot(state = {}, fixtures = {}) {
   assert.ok(bad.calls.some((c) => c[0] === 'say' && /not a player/.test(c[1]) && c[2] === true), 'said in the room, as an alert');
 }
 
+// Desktop context uses current loaded messages, never duplicate actionable rows.
+{
+  const original = {event_id:'$root', sender:'Vesk', body:'Old text', ts:1000};
+  const {w, rm, S, calls} = boot({replyTo:original, messages:[
+    {...original, body:'Current text'},
+    {event_id:'$reply', reply_to:'$root', sender:'Ilse', body:'Acknowledged', ts:2000},
+    {event_id:'$thread', thread_root:'$root', sender:'Quell', body:'Moving now', ts:3000},
+    {event_id:'$other', reply_to:'$else', body:'Unrelated'}
+  ]});
+  assert.equal(rm.renderRoom().querySelector('.comms-reply-context'), null, 'standalone room unchanged');
+  w.document.documentElement.classList.add('comms-desktop');
+  const page = rm.renderRoom();
+  const pane = page.querySelector('.comms-reply-context');
+  assert.equal(pane.querySelectorAll('article').length, 3);
+  assert.match(pane.textContent, /Current text/);
+  assert.doesNotMatch(pane.textContent, /Old text|Unrelated/);
+  assert.match(pane.textContent, /2 loaded replies/);
+  assert.equal(page.querySelectorAll('#chat-timeline .msg').length, 4, 'canonical timeline retained');
+  w.document.querySelector('.comms-context-toggle').click();
+  assert.equal(S.replyContextHidden, true);
+  assert.equal(rm.renderRoom().querySelector('.comms-reply-context'), null);
+  assert.ok(S.replyTo, 'hiding context retains reply target');
+  pane.querySelector('button').click();
+  assert.equal(S.replyTo, null);
+  assert.ok(calls.some(c=>c[0]==='render'));
+  assert.equal(w.document.activeElement.id, 'chat-input');
+  w.close();
+}
+
 console.log('chat-room: all checks passed');
