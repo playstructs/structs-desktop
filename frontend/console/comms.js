@@ -27,6 +27,7 @@
                 if(window.ConsoleReactions)row.append(window.ConsoleReactions({node,button,services,message:m,network:net,room:timeline.room || room,current:()=>current() && serial===networkSerial && turn===roomSerial}));
                 if(composer && m.event_id && m.sender)row.append(button('Reply',()=>composer.reply(m)));
                 if(m.event_id)row.append(button('Thread',()=>window.ConsoleThread({node,button,services,host:threadHost,network:net,room:timeline.room || room,message:m,current:()=>current() && serial===networkSerial && turn===roomSerial})));
+                if(window.ConsoleMessageActions)row.append(window.ConsoleMessageActions({node,button,services,message:m,network:net,room:timeline.room || room,current:()=>current() && serial===networkSerial && turn===roomSerial,onRemoved:()=>{row.replaceChildren(node('strong',m.sender_name || m.sender),node('p','Message removed.'));}}));
                 messages.append(row);
               });const split=node('div',null,'conversation-split'),channel=node('div');channel.append(messages,composerHost);split.append(channel,threadHost);conversation.append(split);if(!timeline.messages.length)conversation.append(node('p','No messages returned.'));
             }catch(e){if(current() && serial===networkSerial && turn===roomSerial)progress.textContent=String(e.message || e);}

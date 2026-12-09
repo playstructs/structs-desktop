@@ -117,6 +117,18 @@
       const result=await read('matrix_react',{guildId:plan.guildId,roomId:plan.roomId,eventId:plan.eventId,key:plan.key,on:plan.on});
       if(result?.ok!==true || !Array.isArray(result.reactions))throw new Error('Reaction acknowledgement unavailable.');return result;
     },
+    async commsModerate(plan){
+      if(!['remove','pin','unpin'].includes(plan.action))throw new Error('Unknown message action.');
+      const state=await this.commsStatus(),net=state?.networks?.find(n=>n.guild_id===plan.guildId);
+      if(!net?.logged_in || !plan.userId || net.user_id!==plan.userId)throw new Error('Comms account changed. Refresh before continuing.');
+      const rooms=await this.commsRooms(plan.guildId),room=rooms?.rooms?.find(r=>r.room_id===plan.roomId);
+      if(!room?.joined)throw new Error('This account is no longer in the room.');
+      if(plan.action==='remove' && plan.sender!==net.user_id && room.can_redact_others!==true)throw new Error('Message removal permission is unavailable.');
+      if(plan.action!=='remove' && room.can_pin_messages!==true)throw new Error('Pin permission is unavailable.');
+      const args={guildId:plan.guildId,roomId:plan.roomId,eventId:plan.eventId};
+      const result=await read(plan.action==='remove'?'matrix_redact':'matrix_pin',plan.action==='remove'?args:{...args,pin:plan.action==='pin'});
+      if(result?.ok!==true)throw new Error('Message action acknowledgement unavailable.');return result;
+    },
     commsThread: (guildId,roomId,eventId,from) => read('matrix_thread_page',{guildId,roomId,eventId,from:from || null}),
     commsStatus: () => read('matrix_status'),
     commsRooms: guildId => read('matrix_rooms',{guildId}),
