@@ -306,6 +306,13 @@
       const result=await read('mcp_war_plan_adopt',{version:plan.version,lines:plan.lines});
       if(result?.ok!==true||!Number.isInteger(result.changed))throw Error('Adoption acknowledgement unavailable.');return result;
     },
+    async postRally(plan){
+      try{const command=await this.guildCommand(plan.guildId);if(command?.guild!==plan.guildId||command.me?.player!==plan.operator||command.me?.rights?.rally!==true)throw Error('Account or rally permission changed. Reopen Guild.');
+      const roster=await this.guildMembers(plan.guildId),member=roster?.members?.find(row=>row.player_id===plan.member);
+      if(roster?.guild_id!==plan.guildId||!member?.under_attack||member.planet_id!==plan.planet||JSON.stringify(member.under_attack)!==JSON.stringify(plan.observedRaid))throw Error('Raid observation changed. Review the member again.');
+      }catch(error){const refusal=new Error(String(error.message||error));refusal.beforeSubmission=true;throw refusal;}
+      return read('matrix_rally_post',{guild_id:plan.guildId,planet:plan.planet,member:plan.member,attacker:plan.attacker||null,fleet:plan.fleet||null,home:plan.home||null,asks:plan.asks,direct:plan.direct,words:plan.note});
+    },
     rallyTally: eventId => read('mcp_rally_tally',{eventId}),
     guildOverview: () => read('terminal_guild_admin_overview'),
     guildMembers: guildId => read('terminal_guild_members',{guildId}),

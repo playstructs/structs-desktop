@@ -101,3 +101,4 @@ nav a{background:transparent;color:inherit;margin-bottom:6px}nav a[aria-current=
 .account-control{display:block;width:100%;text-align:left;background:transparent;border:0;padding:0;overflow-wrap:anywhere;line-height:1.5}.account-control strong,.account-control small{display:block;font-size:12px}.account-control small{margin-top:4px}.account-control:hover strong{text-decoration:underline}
 .infusion-exception{color:#f4c16a}
 .energy-navigation button[aria-pressed=true]{border-bottom-color:#43cdb6;color:#43cdb6}
+.rental-form fieldset{border:0;border-block:1px solid #394958;padding:14px 0;display:grid;gap:10px}.rental-form fieldset label,.rental-form .check-label{display:flex;align-items:center;gap:10px}.rental-form input[type=checkbox]{width:16px}.rental-form textarea{font:inherit;color:inherit;background:#133546;border:1px solid #5d7e90;padding:10px;width:100%;resize:vertical}.rental-form textarea:focus-visible{outline:3px solid #f4c16a;outline-offset:3px}
