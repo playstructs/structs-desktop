@@ -62,7 +62,9 @@
         "Guild Command member roster and selected-member pane adopt readable SUI Console styling, retaining portraits, rallies, war plans, ranks and native actions.",
         "Native Comms now uses an unscaled SUI Console desktop shell with a persistent searchable joined-room rail, readable message typography, existing portraits/icons and embedded object actions.",
         "Comms composer text, caret and reply/edit context are preserved per identity/network/room within the window session; switching conversations no longer carries text into another room.",
-        "Shared objects append to the destination room draft without sending; existing reply, reaction, moderation, Matrix and Ping handlers remain in use."
+        "Shared objects append to the destination room draft without sending; existing reply, reaction, moderation, Matrix and Ping handlers remain in use.",
+        "Harvest compares logged waves by time, block, landed count, shortfall and detail in a semantic table, retaining its task raster, forecast and native time windows.",
+        "Alpha stores use a full-width table of balances, relationships and available Send reviews; Replicant inspection opens Armada. Missing balances explicitly mark the known subtotal, and incomplete outgoing amounts remain unknown."
       ],
       "evidence": [
         "Industry and Command harness suites pass for changed routes and existing controls.",
@@ -73,10 +75,12 @@
         "Guilds and Guild Command harness suites pass; new checks cover ID/relationship filters, unchanged request inbox, exact Matrix subject with no draft, and visible room-open failures.",
         "Guild list and 40-member Guild Command fixture inspected in Chromium at 1440x1000 and 720x1000; no page overflow.",
         "Comms chat.test.mjs passes, including new independent-room draft/reply, room-rail filtering and joined-room-only checks.",
-        "Actual font/art assets loaded through a localhost HTTP preview; Comms inspected at 1440x1000 and 720x1000 with no page overflow. Narrow room header overlap fixed; optional identity/Ping regions have explicit layout rows."
+        "Actual font/art assets loaded through a localhost HTTP preview; Comms inspected at 1440x1000 and 720x1000 with no page overflow. Narrow room header overlap fixed; optional identity/Ping regions have explicit layout rows.",
+        "Industry harness passes Harvest/store tables, partial-balance labeling, exact Armada inspection, existing Send/Treasury authority and hostile-text checks.",
+        "Harvest and Alpha fixture views inspected in Chromium at 1440x1000 and 720x1000; no page overflow."
       ],
       "remaining": [
-        "Energy flow, harvest and Alpha layouts still need migration; native service contract reconciliation remains required.",
+        "Flow chart and full native lifecycle service contract reconciliation remain required; Harvest and Alpha table layouts are integrated.",
         "Guild owner detail, member filtering and other Guild Command subviews require further layout review.",
         "Comms thread/context pane, persistence across window reloads, account-switch continuity, secondary pages and embedded-window sizing require further work."
       ]

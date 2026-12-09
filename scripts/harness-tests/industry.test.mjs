@@ -132,6 +132,7 @@ w.location.hash = '#/power/harvest';
 const hb = () => host().querySelector('[data-card="heartbeat"]');
 await until(() => hb() && hb().querySelector('[data-next]'), 8000);
 check('the tab is Harvest (aria-selected) and its panel names itself', d.querySelector('#cmd-tabs [data-tab="harvest"]').getAttribute('aria-selected') === 'true' && host().querySelector('[role="tabpanel"]').getAttribute('aria-label') === 'Harvest');
+check('Harvest compares wave details in a semantic table', !!hb().querySelector('[data-part=waves] table thead') && hb().querySelectorAll('[data-part=waves] tbody tr').length === 4);
 const waves = [...hb().querySelectorAll('[data-wave] .val')].map(words);
 check('the heartbeat\'s waves, from Harvest\'s log (wave_log): 54 · 53 · 54 · 53', waves.join(' · ') === '54 · 53 · 54 · 53', waves.join(' · '));
 check('…each at its clock time: 10:33 · 17:32 · 23:03 · 06:02', [...hb().querySelectorAll('[data-wave] .u')].map(words).join(' · ') === '10:33 · 17:32 · 23:03 · 06:02');
@@ -224,9 +225,10 @@ dom = await load(W + '#/power/alpha');
 w = dom.window; d = w.document;
 const stores = () => host().querySelector('[data-card="stores"]');
 await until(() => stores() && stores().querySelector('[data-store="guild:0-1"]'), 20000);
+check('Alpha stores use a full-width semantic comparison table', stores().querySelectorAll('.energy-stores-table tbody tr').length === 6);
 const storeRows = () => [...stores().querySelectorAll('[data-store]')].map((r) => words(r.querySelector('.t')) + ' | ' + words(r.querySelector('.s2')) + ' | ' + words(r.querySelector('.chip')));
 check('Stores · 6, yours first: Vesk 4,820 · On replicants 28 · Lantern 250 · Ashfall 40 · Tidewright 0, then Orbital Hydro\'s treasury 2,400 (Corvane\'s guild · Treasury · sends)',
-  words(stores().querySelector('h2')) === 'Stores · 6' && storeRows().join(' / ') === 'Vesk · 1-195 | you | 4,820 α / On replicants | 412 | 28 α / Lantern · 0-17 | owner | 250 α / Ashfall · 0-18 | owner | 40 α / Tidewright · 0-16 | owner | 0 α / Orbital Hydro treasury · 0-1 | Corvane’s guild · rank 3 · Treasury · sends | 2,400 α',
+  words(stores().querySelector('h2')) === 'Stores · 6' && storeRows().join(' / ') === 'Vesk · 1-195 | you | 4,820 α / On replicants | 412 Replicants | 28 α / Lantern · 0-17 | owner | 250 α / Ashfall · 0-18 | owner | 40 α / Tidewright · 0-16 | owner | 0 α / Orbital Hydro treasury · 0-1 | Corvane’s guild · rank 3 · Treasury · sends | 2,400 α',
   storeRows().join(' / '));
 check('…the treasury is drawn hollow (it is the guild\'s, never added to yours)', stores().querySelector('[data-store="guild:0-1"]').classList.contains('hollow'));
 check('In and out: In 188 refined · Moved 160 to Vesk · Out 48 (6 infused + 42 paid out) · Net +140',
@@ -331,6 +333,27 @@ w = dom.window; d = w.document;
 await until(() => d.getElementById('ind-band') && /#\/power\/alpha$/.test(w.location.hash), 20000);
 check('?rooms=0 is ignored: the room draws with its band, and #/ledger/balances lands on Alpha', !!d.getElementById('ind-band') && /#\/power\/alpha$/.test(w.location.hash)
   && [...d.querySelectorAll('#cmd-tabs [role="tab"]')].map(words).join(' · ') === 'Overview · Flow · Harvest · Alpha · Power · Market · Workforce', w.location.hash);
+dom.window.close();
+
+// Missing balances must not look like a complete Armada total.
+dom = await load('?fixture=power&industry=1#/power/alpha');
+w = dom.window; d = w.document;
+await until(() => host().querySelector('[data-store=replicants]'));
+{
+  const invoke = w.__TAURI__.core.invoke;
+  w.__TAURI__.core.invoke = async (name, args) => {
+    const value = await invoke(name, args);
+    if (name !== 'mcp_roster') return value;
+    const copy = JSON.parse(JSON.stringify(value));
+    const rep = copy.rows.find(r => r.role !== 'primary');
+    if (rep) rep.alpha_ualpha = null;
+    return copy;
+  };
+  await w.Industry.render(host(), 'alpha');
+  check('partial Replicant balances are labeled as a known subtotal', /1 of 412 balances not read; known subtotal/.test(words(host().querySelector('[data-store=replicants]'))));
+  host().querySelector('[data-store=replicants] a').click();
+  check('Replicant balance inspection opens the exact Armada view', !!await until(() => /#\/war\/force$/.test(w.location.hash) && w.MilitaryRoom.state.forceView === 'replicants'));
+}
 dom.window.close();
 
 console.log(failures ? failures + ' failing check(s)' : 'all checks passed');

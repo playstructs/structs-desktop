@@ -280,3 +280,21 @@ html.s.command-desktop {
 .command-desktop .lab-workspace :is(th,td) { padding:10px; font:inherit; text-transform:none; }
 .command-desktop .lab-workspace .fl { padding-block:10px; }
 .command-desktop .lab-workspace > .col { gap:20px; }
+
+.command-desktop .ind-panel[data-panel=alpha] .energy-stores-layout { display:grid; grid-template-columns:minmax(0,1fr); gap:20px; }
+.command-desktop .energy-stores-layout > .col:empty { display:none; }
+.command-desktop .ind-panel[data-panel=alpha] .pnl,
+.command-desktop .ind-panel[data-panel=harvest] .pnl,
+.command-desktop [data-card=flow] { background:transparent; border:0; }
+.command-desktop .ind-panel:is([data-panel=alpha],[data-panel=harvest]) .pnl-h { padding:12px 0; }
+.command-desktop .energy-stores-table { min-width:760px; }
+.command-desktop .energy-stores-table td.who, .command-desktop .energy-stores-table td.chips { display:table-cell; }
+.command-desktop .energy-stores-table :is(.t,.s2,.chip,.id) { font:inherit; }
+.command-desktop .energy-stores-table .chip { border:0; padding:0; }
+.command-desktop .energy-partial { display:block; margin-top:6px; }
+.command-desktop .ind-panel[data-panel=harvest] [data-part=waves] table { min-width:640px; }
+.command-desktop .ind-panel[data-panel=harvest] [data-part=waves] { max-height:320px; }
+.command-desktop .ind-panel[data-panel=harvest] .pnl-b { gap:20px; padding:0; }
+.command-desktop [data-card=inout] .kv { display:grid; grid-template-columns:120px minmax(0,1fr); gap:12px; }
+.command-desktop [data-card=flow] .pnl-b { padding:16px 0; gap:20px; }
+.command-desktop .ind-panel:is([data-panel=alpha],[data-panel=harvest]) .pnl-h .t { font:600 17px/1.4 system-ui,sans-serif; background:transparent; text-transform:none; padding:0; }

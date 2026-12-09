@@ -134,7 +134,26 @@
       // The waves Harvest logged: when, and how many rigs landed (the chain's count).
       var mine = W.filter(function (w) { return str(w.kind) === 'mine'; });
       if (!mine.length) waves.appendChild(K().noRecord(doc));
+      var waveBody = null;
+      if (doc.querySelector('.command-desktop') && mine.length) {
+        waves.className = 'energy-table-wrap'; waves.setAttribute('role', 'region'); waves.tabIndex = 0;
+        var waveTable = waves.appendChild(el('table', 'workspace-table'));
+        var waveHead = waveTable.appendChild(el('thead')).appendChild(el('tr'));
+        ['Time', 'Block', 'Landed', 'Short', 'Detail'].forEach(function (label) { waveHead.appendChild(el('th', '', label)).scope = 'col'; });
+        waveBody = waveTable.appendChild(el('tbody'));
+      }
       mine.forEach(function (w) {
+        if (waveBody) {
+          var row = waveBody.appendChild(el('tr')); row.setAttribute('data-wave', str(w.block));
+          var time = row.appendChild(el('td', 'u', w.ts_ms ? hhmm(w.ts_ms) : 'Not recorded'));
+          if (w.ts_ms) time.title = new Date(Number(w.ts_ms)).toLocaleString();
+          row.appendChild(el('td', '', w.block == null ? 'Not recorded' : grp(w.block)));
+          row.appendChild(el('td', 'val', w.landed == null ? '—' : String(w.landed)));
+          row.appendChild(el('td', num(w.short) > 0 ? 'warn' : '', w.short == null ? '—' : String(w.short)));
+          row.appendChild(el('td', '', str(w.words) || '—'));
+          return;
+        }
+
         var c = waves.appendChild(el('span', 'chip'));
         c.setAttribute('role', 'listitem');
         c.setAttribute('data-wave', str(w.block));
@@ -182,7 +201,7 @@
 
   // ── Alpha: the stores and the Send from one (I1:3, I1:7; C1) ─────────────
   function drawAlpha(host) {
-    var grid = host.appendChild(el('div', 'grid2'));
+    var grid = host.appendChild(el('div', 'grid2 energy-stores-layout'));
     var p = card(grid, ['Stores'], { key: 'stores' });
     var list = p.appendChild(el('div'));
     list.setAttribute('role', 'list');
@@ -199,13 +218,14 @@
       var rows = (r[0] && r[0].rows) || [];
       var me = root.StructsRef ? root.StructsRef.primary(rows) : null;
       var reps = rows.filter(function (x) { return x && x !== me && str(x.role) !== 'primary'; });
+      var missingBalances = reps.filter(function (x) { return num(x.alpha_ualpha) == null; }).length;
       var repA = reps.reduce(function (t, x) { var v = num(x.alpha_ualpha); return v == null ? t : (t || 0) + v / 1e6; }, null);
       var guilds = (r[1] || []).slice();
       var owned = guilds.filter(function (g) { return g.role === 'owner'; }).sort(function (a, b) { return (num(b.vault_ualpha) || 0) - (num(a.vault_ualpha) || 0); });
       var member = guilds.filter(function (g) { return g.role !== 'owner'; });
       var stores = [];
       if (me) stores.push({ key: 'me', name: (root.StructsRef.playerName(me) || str(me.player_id)), id: str(me.player_id), sub: 'you', alpha: num(me.alpha_ualpha) == null ? null : num(me.alpha_ualpha) / 1e6, from: { player: str(me.player_id), name: root.StructsRef.playerName(me) || str(me.player_id) } });
-      if (reps.length) stores.push({ key: 'replicants', name: 'On replicants', sub: String(reps.length), alpha: repA });
+      if (reps.length) stores.push({ key: 'replicants', name: 'On replicants', sub: String(reps.length) + ' Replicants', alpha: repA, partial: missingBalances });
       owned.concat(member).forEach(function (g) {
         var nm = str(g.name || g.guild_id);
         var mine = g.role === 'owner';
@@ -216,11 +236,19 @@
       });
       var h2 = p.querySelector('.pnl-h h2');
       if (h2) h2.textContent = 'Stores' + SEP + stores.length;
+      var desktop = !!doc.querySelector('.command-desktop'), tbody;
+      if (desktop) {
+        list.removeAttribute('role'); list.className = 'energy-table-wrap'; list.tabIndex = 0; list.setAttribute('role', 'region');
+        var table = list.appendChild(el('table', 'workspace-table energy-stores-table'));
+        var head = table.appendChild(el('thead')).appendChild(el('tr'));
+        ['Store', 'Relationship', 'Alpha balance', 'Action'].forEach(function (label) { head.appendChild(el('th', '', label)).scope = 'col'; });
+        tbody = table.appendChild(el('tbody'));
+      }
       stores.forEach(function (st) {
-        var row = list.appendChild(el('div', 'row dense wrap' + (st.member ? ' hollow' : '')));
-        row.setAttribute('role', 'listitem');
+        var row = (tbody || list).appendChild(el(desktop ? 'tr' : 'div', (desktop ? '' : 'row dense wrap') + (st.member ? ' hollow' : '')));
+        if (!desktop) row.setAttribute('role', 'listitem');
         row.setAttribute('data-store', st.key);
-        var who = row.appendChild(el('span', 'who'));
+        var who = row.appendChild(el(desktop ? 'td' : 'span', 'who'));
         var t = who.appendChild(el('a', 't ref'));
         t.href = 'javascript:void(0)';
         put(t, st.id ? [st.name + SEP, idSpan(st.id)] : [st.name]);
@@ -228,24 +256,27 @@
           e.preventDefault();
           var C = root.Command;
           if (C && C.openDossier && st.id) C.openDossier(st.guild ? 'guild' : 'player', st.id);
+          else if (C && C.go && st.key === 'replicants') C.go('armada', 'replicants');
         });
-        who.appendChild(el('span', 's2', st.sub));
-        var chips = row.appendChild(el('span', 'chips'));
+        (desktop ? row.appendChild(el('td')) : who).appendChild(el('span', 's2', st.sub));
+        var chips = row.appendChild(el(desktop ? 'td' : 'span', 'chips'));
         put(chips.appendChild(el('span', 'chip')), [st.alpha == null ? el('span', 'hint', 'no record') : aval(st.alpha)]);
+        if (st.partial) chips.appendChild(el('span', 'energy-partial hint', st.partial + ' of ' + reps.length + ' balances not read' + (st.alpha == null ? '' : '; known subtotal')));
+        var actions = desktop ? row.appendChild(el('td')) : chips;
         if (!st.from) return;
-        var sb = chips.appendChild(btn('btn'));
+        var sb = actions.appendChild(btn('btn'));
         put(sb, ['Send ', el('span', 'opn', '▸')]);
         sb.setAttribute('data-act', 'send');
         sb.setAttribute('aria-label', 'Send from ' + st.name + (st.id ? ' ' + st.id : '') + (st.dim ? ', ' + st.dim : ', opens Ticket'));
         if (st.dim) {
           sb.classList.add('na');
           sb.setAttribute('aria-disabled', 'true');
-          var why = chips.appendChild(el('span', 'xs hint', st.dim));
+          var why = actions.appendChild(el('span', 'xs hint', st.dim));
           why.setAttribute('data-why', '');
           return;
         }
         sb.addEventListener('click', function () {
-          Array.prototype.forEach.call(list.children, function (x) { x.classList.toggle('sel', x === row); });
+          Array.prototype.forEach.call((tbody || list).children, function (x) { x.classList.toggle('sel', x === row); });
           openSend(tk, res, st.from);
         });
       });
@@ -255,7 +286,7 @@
       var out = (F.infused || 0) + (F.paid || 0);
       var kv = iob.appendChild(el('dl', 'kv'));
       kv.setAttribute('data-part', 'inout');
-      [['In', F.refined, 'refined'], ['Moved', F.swept, 'to ' + (me ? root.StructsRef.playerName(me) || 'you' : 'you')], ['Out', F.infused == null && F.paid == null ? null : out,
+      [['In', F.refined, 'refined'], ['Moved', F.swept, 'to ' + (me ? root.StructsRef.playerName(me) || 'you' : 'you')], ['Out', F.infused == null || F.paid == null ? null : out,
         (F.infused != null ? grp(F.infused) + ' infused' : '') + (F.paid != null ? (F.infused != null ? ' + ' : '') + grp(F.paid) + ' paid out' : '')], ['Net', F.alphaNet, scopeWord()]].forEach(function (x) {
         kv.appendChild(el('dt', null, x[0]));
         var dd = kv.appendChild(el('dd'));
