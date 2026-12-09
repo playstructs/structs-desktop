@@ -8,6 +8,8 @@
   }
   let orderMutation=false;
   window.ConsoleServices = {
+    deckShares:()=>read('mcp_deck_shares'),
+    async revokeDeck(code){const value=await read('mcp_deck_revoke',{code});if(value?.code!==code || value.revoked!==true)throw Error('Revocation acknowledgement unavailable.');return value;},
     deckRooms:()=>read('matrix_ping_rooms'),
     async shareDeck(plan) {
       const account=await this.armada(true);if(account.primary?.player_id!==plan.operator)throw Error('Account changed. Reopen the review.');

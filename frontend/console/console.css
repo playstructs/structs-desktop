@@ -67,3 +67,4 @@ nav a{background:transparent;color:inherit;margin-bottom:6px}nav a[aria-current=
 .deck-tab-settings{border-block:1px solid #394958;padding:16px 0;margin:24px 0}.deck-tab-settings>label{display:grid;gap:8px;margin:16px 0}.deck-tab-removal{flex-basis:100%;padding:16px;border-left:3px solid #f4c16a}.deck-tab-removal button{margin:12px 12px 0 0}.deck-tab-removal label{max-width:350px}
 .deck-editor>.actions{position:sticky;bottom:-24px;background:#1a2029;border-top:1px solid #394958;padding:16px 0;margin-bottom:-24px;z-index:1}
 .deck-editor>label.check-label{display:flex;align-items:center;gap:10px}.deck-editor .check-label input{width:auto}
+.shared-deck-row{border-bottom:1px solid #394958;padding:20px 0}.shared-deck-row button{margin-right:12px}.shared-deck-row p,.shared-deck-row li{overflow-wrap:anywhere}
