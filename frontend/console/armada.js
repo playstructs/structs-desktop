@@ -113,6 +113,7 @@
     document.querySelector('#identity').textContent=d.primary?(d.primary.name || identity)+' · '+identity:'Account not returned';document.querySelector('#connection').textContent='';render();
   }catch(e){if(generation!==state.generation)return;document.querySelector('#connection').textContent='Armada unavailable';host.replaceChildren(node('h1','Armada'),node('p',String(e.message || e)),button('Retry',load));}}
   function route(){
+    host.consoleCleanup?.();
     ++state.generation;if(dialog.open)dialog.close();
     const comms=location.hash==='#comms';
     document.querySelectorAll('nav a').forEach(a=>{if(a.hash===(comms?'#comms':'#armada'))a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');});

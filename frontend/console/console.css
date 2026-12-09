@@ -38,3 +38,4 @@ nav a{background:transparent;color:inherit;margin-bottom:6px}nav a[aria-current=
 
 .shared-object{border-left:3px solid #43cdb6;background:#13354655;padding:16px 20px;margin:16px 0}.shared-object h4{margin:0 0 12px;font-size:16px}.object-entry{border-bottom:1px solid #394958;padding:12px 0;margin-bottom:12px}.object-entry>small{display:block}.object-entry>p{margin:8px 0}.object-facts{display:grid;grid-template-columns:1fr 1fr;gap:8px}.object-facts dd{margin:0;overflow-wrap:anywhere}.shared-object>p[role=status]{font-size:12px;margin:10px 0 0}.shared-object .execution-list{max-height:280px;overflow:auto}
 .search-match{border-left:3px solid #43cdb6;padding-left:16px!important}.comms-messages .comms-messages{border-left:1px solid #5d7e90;margin:16px 0;padding-left:16px}
+.comms-updates{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:12px 16px;border-left:3px solid #f4c16a;background:#133546;margin-bottom:20px}

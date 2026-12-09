@@ -131,6 +131,13 @@
     },
     objectSummaries: ids => read('matrix_refs',{ids}),
     objectActivity: subject => read('mcp_feed_lines',{subject,limit:100}),
+    async watchComms(handler){
+      const event=window.__TAURI__?.event;if(!event?.listen)throw Error('Desktop event connection unavailable.');
+      const names=['matrix::timeline','matrix::edited','matrix::redacted','matrix::rooms','matrix::sync_health'];
+      const subscriptions=await Promise.allSettled(names.map(name=>event.listen(name,e=>handler(name,e.payload))));
+      const stop=()=>subscriptions.forEach(r=>{if(r.status==='fulfilled')r.value();});
+      if(subscriptions.some(r=>r.status==='rejected')){stop();throw Error('Comms update connection unavailable.');}return stop;
+    },
     commsSearch: (guildId,roomId,query,nextBatch) => read('matrix_search',{guildId,roomId,query,nextBatch:nextBatch || null}),
     commsContext: (guildId,roomId,eventId) => read('matrix_message_context',{guildId,roomId,eventId}),
     commsRoles: (guildId,roomId) => read('matrix_room_roles',{guildId,roomId}),
