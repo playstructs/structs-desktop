@@ -10,7 +10,7 @@
   if(destination)return {...destination,label:'Open '+destination.label};
   const find=/^find\s+player\s+(.+)$/i.exec(value);
   if(find){const query=find[1].trim();if(!query||query.length>120||/[\x00-\x1f\x7f]/.test(query))return null;return {label:'Find player '+query,description:'Search players by name or address',hash:'#lab/lookup/find/'+encodeURIComponent(query)};}
-  const match=/^(?:inspect\s+)?(?:(guild|player|replicant|planet|reactor|allocation|agreement|station|substation|struct|fleet|provider)\s+)?((?:0|1|2|3|4|5|6|9|10|11)-\d+)$/i.exec(value);
+  const match=/^(?:inspect\s+)?(?:(guild|player|replicant|planet|reactor|allocation|agreement|station|substation|struct|fleet|provider)\s+)?((?:0|1|2|3|4|5|6|9|10|11)-\d{1,9})$/i.exec(value);
   if(!match||match[2].length>64)return null;
   const prefix=match[2].split('-')[0],kind=match[1]?.toLowerCase();if(kind&&kinds[kind]!==prefix)return null;
   return {label:'Inspect '+(kind==='replicant'?'Replicant':names[prefix])+' '+match[2],description:'Object details and recorded activity',hash:'#lab/lookup/object/'+match[2]};

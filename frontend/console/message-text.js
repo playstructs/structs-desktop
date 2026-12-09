@@ -2,7 +2,8 @@
  'use strict';
  window.ConsoleMessageText=({node,services,text,current})=>{
   const host=node('p',null,'message-body'),body=String(text??'');let at=0;
-  for(const match of body.matchAll(/https?:\/\/[^\s<>"']+/gi)){
+  for(const match of body.matchAll(/https?:\/\/[^\s<>"']+|(?<![\p{L}\p{N}_\/-])(?:0|1|2|3|4|5|6|9|10|11)-\d{1,9}(?![\p{L}\p{N}_\/-])/giu)){
+   if(!/^https?:/i.test(match[0])){const id=match[0],names={0:'guild',1:'player',2:'planet',3:'reactor',4:'station',5:'Struct',6:'allocation',9:'fleet',10:'provider',11:'agreement'},link=node('a',id);link.href='#lab/lookup/object/'+id;link.title='Inspect '+names[id.split('-')[0]]+' '+id;link.setAttribute('aria-label',link.title);link.onclick=event=>{if(!current()||!host.isConnected){event.preventDefault();return;}host.closest('dialog')?.close();};host.append(document.createTextNode(body.slice(at,match.index)),link);at=match.index+id.length;continue;}
    let url=match[0].replace(/[.,!?;:]+$/,'');
    for(const [open,close] of [['(',')'],['[',']'],['{','}']])while(url.endsWith(close)&&url.split(close).length>url.split(open).length)url=url.slice(0,-1);
    try{const parsed=new URL(url);if(!['http:','https:'].includes(parsed.protocol)||!parsed.hostname)continue;}catch{continue;}

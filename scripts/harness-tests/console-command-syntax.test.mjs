@@ -21,4 +21,6 @@ const mount=()=>w.ConsoleLabLookup({host:d.querySelector('main'),services,node,b
 w.location.hash=syntax.parse('Inspect planet 2-4410').hash;mount();await new Promise(r=>setTimeout(r,0));assert.equal(requested[0],'2-4410');assert.match(d.body.textContent,/Recorded activity/);
 w.location.hash=syntax.parse('Find player Vesk & Orrin').hash;mount();await new Promise(r=>setTimeout(r,0));assert.equal(search,'Vesk & Orrin');
 w.location.hash='#lab/lookup/find/%XX';mount();assert.match(d.body.textContent,/Invalid lookup link/);
+assert.equal(syntax.parse('Inspect planet 2-1234567890'),null);
+assert.ok(syntax.parse('Inspect planet 2-123456789'));
 console.log('Command language: canonical verbs, typed IDs, aliases, safe search encoding and lookup handoff passed.');dom.window.close();
