@@ -9,7 +9,8 @@
    try{const parsed=new URL(url);if(!['http:','https:'].includes(parsed.protocol)||!parsed.hostname)continue;}catch{continue;}
    host.append(document.createTextNode(body.slice(at,match.index)));const link=node('a',url),status=node('span');link.href=url;link.title='Open in browser: '+url;link.rel='noopener noreferrer';status.setAttribute('role','status');let opening=false;
    async function open(event){event.preventDefault();event.stopPropagation();if(opening||!current()||!host.isConnected)return;opening=true;status.textContent='';try{await services.commsOpenUrl(url);}catch(error){if(current()&&host.isConnected)status.textContent=' — Could not open link. '+String(error.message||error);}finally{opening=false;}}
-   link.onclick=open;link.onauxclick=event=>{event.preventDefault();if(event.button===1)open(event);};host.append(link,status);at=match.index+url.length;
+   if(window.__BOARD_WEB__){link.target='_blank';const guard=event=>{event.stopPropagation();if(!current()||!host.isConnected)event.preventDefault();};link.onclick=guard;link.onauxclick=guard;}
+   else {link.onclick=open;link.onauxclick=event=>{event.preventDefault();if(event.button===1)open(event);};}host.append(link,status);at=match.index+url.length;
   }
   host.append(document.createTextNode(body.slice(at)));return host;
  };

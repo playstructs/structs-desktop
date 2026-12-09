@@ -1227,6 +1227,10 @@ pub async fn crew_stop(
     crew_id: String,
 ) -> Result<Value, String> {
     crate::mcp::tools::board_pages::require_trusted(&window)?;
+    crew_stop_impl(app, crew_id).await
+}
+
+pub(crate) async fn crew_stop_impl(app: tauri::AppHandle, crew_id: String) -> Result<Value, String> {
     let (mine, _) = me()?;
     let Some(crew) = get(&crew_id) else {
         return Err(format!("{crew_id} is not a crew here"));

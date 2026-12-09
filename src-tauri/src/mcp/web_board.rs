@@ -441,6 +441,7 @@ const WEB_LABEL: &str = "web-board";
 /// rearranged. Answering with a reason (not "unknown command") lets the page
 /// fail cleanly.
 const WEB_REFUSED: &[(&str, &str)] = &[
+    ("matrix_open_url", "Open links in this browser, not on the machine running Structs."),
     ("sound_pick_file", "Choose audio files in the Structs desktop app."),
     ("sound_import", "Import sound packs in the Structs desktop app."),
     ("sound_export", "Export sound packs in the Structs desktop app."),
@@ -786,6 +787,14 @@ async fn board_invoke(
         "matrix_state" => from_result(crate::matrix::matrix_state()),
         "matrix_rooms" => match s("guildId").or_else(|| s("guild_id")) {
             Some(g) => from_result(crate::matrix::matrix_rooms(g).await),
+            None => err_json("guildId required".into()),
+        },
+        "matrix_connect" | "matrix_disconnect" => match s("guildId") {
+            Some(guild) => from_result(if command == "matrix_connect" {
+                crate::matrix::matrix_connect(st.app.clone(), guild).await
+            } else {
+                crate::matrix::matrix_disconnect(st.app.clone(), guild).await
+            }),
             None => err_json("guildId required".into()),
         },
         "matrix_servers" => from_result(crate::matrix::matrix_servers().await),
@@ -1542,6 +1551,15 @@ async fn board_invoke(
         "check_for_update" => from_result(crate::updater::check_for_update().await),
         // Cluster: reads, the work switch (its body past the gate is
         // `crew_work::set`) and the grants, which sign as the web window.
+        "crew_list" => from_result(crate::mcp::crew::crew_list()),
+        "crew_stop" => match s("crewId") {
+            Some(id) => from_result(feed::as_window(WEB_LABEL, crate::mcp::crew::crew_stop_impl(st.app.clone(), id)).await),
+            None => err_json("crewId required".into()),
+        },
+        "crew_settle" => match s("roomId") {
+            Some(room) => from_result(feed::as_window(WEB_LABEL, crate::mcp::crew_pay::settle(&st.app, &room)).await),
+            None => err_json("roomId required".into()),
+        },
         "crew_links" => {
             use tauri::Manager;
             from_result(crate::mcp::crew::crew_links(st.app.state::<Arc<TaskRegistry>>()).await)
@@ -1793,6 +1811,8 @@ mod route_tests {
     /// The Structs Command commands this file routes, plus the older reads
     /// and writes the Command panels lean on.
     const COMMAND_ROUTED: &[&str] = &[
+        "matrix_connect", "matrix_disconnect",
+        "crew_list", "crew_stop", "crew_settle",
         "mcp_raid_view_watch", "mcp_raid_view_unwatch",
         "sound_config_get", "sound_config_set", "sound_mount_set", "sound_trace_set", "sound_trace", "sound_bytes",
         "mcp_feed_lines", "mcp_feed_mark_seen", "mcp_feed_open", "mcp_needs_you",
@@ -1834,9 +1854,9 @@ mod route_tests {
     /// this list when it is routed or refused. Browser spectator subscriptions
     /// now use renewable leases rather than native window ownership.
     const LEGACY_UNROUTED: &[&str] = &[
-        "companion_toggle", "crew_list", "crew_pay_anyone", "crew_save", "crew_settle", "crew_stop",
+        "companion_toggle", "crew_pay_anyone", "crew_save",
         "crew_threshold_set", "log_ui_events", "matrix_agreement_open",
-        "matrix_open_as", "matrix_open_transfer", "matrix_open_url", "matrix_share",
+        "matrix_open_as", "matrix_open_transfer", "matrix_share",
         "matrix_work_offer", "matrix_work_params", "mcp_action", "mcp_players",
         "mirror_card_query", "open_stream_window",
         "stop_hash_task", "terminal_achievements", "terminal_build_slots",
