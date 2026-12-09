@@ -175,3 +175,10 @@ nav a{background:transparent;color:inherit;margin-bottom:6px}nav a[aria-current=
 .browser-connection { display:flex; align-items:center; gap:1rem; padding:.6rem 1rem; border-bottom:1px solid currentColor; color:var(--warning, #e9b75a); }
 .browser-connection[hidden] { display:none; }
 .browser-connection button { margin-left:auto; flex-shrink:0; }
+
+.order-settings { margin:24px 0; padding-top:20px; border-top:1px solid #394958; }
+.order-settings fieldset { border:0; padding:0; margin:0 0 24px; display:grid; gap:16px; }
+.order-settings legend { margin-bottom:16px; }
+.order-settings label:not(.engine-toggle) { display:flex; flex-direction:column; gap:6px; }
+.order-settings input[type=number] { width:180px; max-width:100%; }
+.order-settings form { margin-bottom:20px; }

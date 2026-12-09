@@ -63,6 +63,7 @@
             }catch(e){if(current() && turn===selection)feedback.textContent=String(e.message || e)+' Refresh Orders to check the result before another attempt.';}
           });apply.className='primary';review.append(cancel,apply,feedback);
         });change.disabled=!operator || !services.changeOrder;controls.append(change,review);detail.append(controls);
+        window.ConsoleOrderSettings?.({host:detail,order,operator,services,node,button,current:()=>current()&&turn===selection});
         const activity=node('section'),history=node('section');activity.append(node('h3','Activity'),node('p','Up to 100 feed entries for this Order; grouped records are expanded below.'));history.append(node('h3','Configuration history'));detail.append(activity,history);
         await Promise.allSettled([
           (async()=>{try{const result=await services.orderActivity(order.name);if(!current() || turn!==selection)return;if(!Array.isArray(result?.lines) || result.error)throw Error(result?.error || 'Activity unavailable.');window.ConsoleExecutionList({node,body:activity,lines:result.lines});}catch(e){if(current() && turn===selection)activity.append(node('p',String(e.message || e)));}})(),

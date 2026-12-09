@@ -8,6 +8,16 @@
   }
   let orderMutation=false;
   window.ConsoleServices = {
+    async harvestSettings(){const data=(await read('mcp_config_bundle'))?.loops?.harvest;if(!data||!['enabled','refine','include_primary','auto_explore'].every(k=>typeof data[k]==='boolean')||!['difficulty_threshold','interval_secs'].every(k=>Number.isSafeInteger(data[k])&&data[k]>=0))throw Error('Harvest settings unavailable.');return data;},
+    async saveHarvestSettings(operator,before,draft,current){
+      if(!Number.isSafeInteger(draft.difficulty_threshold)||draft.difficulty_threshold<1||draft.difficulty_threshold>64||!Number.isSafeInteger(draft.interval_secs)||draft.interval_secs<60||!['enabled','refine','include_primary','auto_explore'].every(k=>typeof draft[k]==='boolean'))throw Error('Check Harvest settings: difficulty 1–64, scan interval at least 60 seconds.');
+      const account=await this.armada(true);if(!operator||account.primary?.player_id!==operator)throw Error('Account changed. Reopen Orders.');
+      const fresh=await this.harvestSettings(),keys=['enabled','difficulty_threshold','interval_secs','refine','include_primary','auto_explore'];if(keys.some(k=>fresh[k]!==before[k]))throw Error('Harvest settings changed. Reopen this Order before saving.');if(!current())throw Error('Order settings closed.');
+      if(draft.enabled!==fresh.enabled){const state=await this.orders();const order=state?.orders?.find(o=>o.id==='harvest');if(!order)throw Error('Harvest Order unavailable.');if(order.hold)throw Error('Resume the held Harvest Order before changing its enabled setting.');if(!current())throw Error('Order settings closed.');}
+      const config={...fresh};for(const key of keys)config[key]=draft[key];
+      const result=await read('mcp_config_set',{domain:'loop',payload:{loop:'harvest',config}});if(result?.ok!==true)throw Error('Save was not confirmed. Refresh Orders before trying again.');
+      try{const observed=await this.harvestSettings();if(keys.some(k=>observed[k]!==config[k]))throw Error('Settings changed after saving.');return observed;}catch(error){throw Error('Save acknowledged, but current settings could not be confirmed. Refresh Orders before retrying. '+String(error.message||error));}
+    },
     webAccess:async()=>{const data=await read('mcp_config_bundle');if(typeof data?.web_board?.enabled!=='boolean')throw Error('Web board settings unavailable.');return data.web_board;},
     async saveWebAccess(before,enabled,current){
       if(typeof enabled!=='boolean'||typeof before?.enabled!=='boolean')throw Error('Read web board settings before editing.');
