@@ -76,6 +76,7 @@
     // r24 S1: the section once called Ledger is History; its Send is send.js's.
     { key: 'ledger', label: 'History', tabs: tabs([['send', 'Send']]) },
     { key: 'guild', label: 'Guild', tabs: tabs([['members', 'Members'], ['requests', 'Requests'], ['power', 'Power']]) },
+    { key: 'lab', label: 'Lab', tabs: tabs([['growth', 'Growth · AARRR'], ['signing', 'Signing diagnostics'], ['health', 'System health'], ['activity', 'Order & agent activity']]) },
     { key: 'galaxy', label: 'Galaxy', tabs: tabs([['galaxy', 'Galaxy']]) },
   ];
   // system.js draws Health · Signing · Settings; its older doors (`engine`,
@@ -112,6 +113,7 @@
   // Room files only draw: no room file changes these tables at runtime
   // (command.test.mjs checks the sources).
   var ROOMS = [
+    { key: 'lab', label: 'Lab', letter: null, parts: ['lab'] },
     { key: 'now', label: 'Now', letter: 'N', icon: I + 'icon-player-indicator.png', parts: ['sitrep'], bare: ['now'] },
     { key: 'industry', label: 'Industry', letter: 'I', icon: I + 'icon-energy.png', parts: ['power', 'orders', 'cluster', 'ledger'], home: ['power'], lead: true,
       tabs: [{ key: 'overview', label: 'Overview' }, { key: 'flow', label: 'Flow' }, { key: 'harvest', label: 'Harvest' }, { key: 'alpha', label: 'Alpha' }, { key: 'power', label: 'Power' }, { key: 'market', label: 'Market' }, { key: 'replicate', label: 'Workforce' }],
@@ -135,7 +137,7 @@
   /* The room a section sits in. */
   function roomOf(sectionKey) {
     for (var i = 0; i < ALL_ROOMS.length; i++) if (ALL_ROOMS[i].parts.indexOf(sectionKey) >= 0) return ALL_ROOMS[i];
-    return ROOMS[0];
+    return roomByKey('now');
   }
   function homeOf(room) { return room.home || room.parts; }
   function roomHasTab(room, key) { return !!room.tabs && room.tabs.some(function (t) { return t.key === key; }); }
@@ -392,7 +394,7 @@
     { key: 'energy', label: 'Energy', section: 'power', tab: 'overview', icon: I + 'icon-energy.png' },
     { key: 'guild', label: 'Guild', section: 'guild', tab: 'yours' },
     { key: 'comms', label: 'Comms', window: 'open_chat_window' },
-    { key: 'lab', label: 'Lab', section: 'galaxy', tab: 'telemetry' },
+    { key: 'lab', label: 'Lab', section: 'lab', tab: 'growth' },
     { key: 'cluster', label: 'Cluster', section: 'cluster' },
     { key: 'spectator', label: 'Spectator', section: 'war', tab: 'raids' },
     { key: 'analytics', label: 'Analytics', section: 'galaxy', tab: 'galaxy' },
@@ -517,6 +519,10 @@
     } else if (own) {
       tabs = own;
       current = own.some(function (t) { return t.key === state.tab; }) ? state.tab : own[0].key;
+    }
+    if (state.section === 'galaxy' && state.tab === 'telemetry') {
+      tabs = [{ key: 'telemetry', label: 'Growth · AARRR' }];
+      list.setAttribute('aria-label', 'Lab');
     }
     tabs.forEach(function (t) {
       var b = el('button', t.key === current ? 'on' : null, t.label);
@@ -1085,7 +1091,7 @@
     // G then a letter: a room (G N · G I · G M · G G).
     if (state.gPending && Date.now() - state.gPending < 1500) {
       state.gPending = 0;
-      var room = ROOMS.filter(function (r) { return r.letter.toLowerCase() === low; })[0];
+      var room = ROOMS.filter(function (r) { return r.letter && r.letter.toLowerCase() === low; })[0];
       if (room) Command.goRoom(room.key);
       return;
     }

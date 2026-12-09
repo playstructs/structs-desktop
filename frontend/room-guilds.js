@@ -635,7 +635,7 @@
         sound.disabled = true; error.hidden = true;
         invoke('open_terminal_card_new', { kind: 'sounds', params: {} }).then(function () { sound.disabled = false; }, function (e) { sound.disabled = false; error.hidden = false; error.textContent = 'Sound editor could not open. ' + str(e && e.message || e); });
       });
-      [['Signing diagnostics', 'system', 'signing'], ['System health', 'system', 'health'], ['Order & agent activity', 'orders', 'activity']].forEach(function (x) {
+      (window.Command && window.Command.state.section === 'lab' ? [] : [['Signing diagnostics', 'lab', 'signing'], ['System health', 'lab', 'health'], ['Order & agent activity', 'lab', 'activity']]).forEach(function (x) {
         var b = actions.appendChild(el('button', 'btn', x[0])); b.type = 'button';
         b.addEventListener('click', function () { if (window.Command) window.Command.go(x[1], x[2]); });
       });

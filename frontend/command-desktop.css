@@ -273,3 +273,10 @@ html.s.command-desktop {
 .command-desktop .lab-lookup input { font:inherit; padding:8px; color:var(--text); background:var(--surf); border:1px solid var(--line); max-width:220px; }
 .command-desktop .rg-cards:has(.lab-tools) { gap:16px; }
 .command-desktop .rg-telemetry { min-height:540px; }
+.command-desktop .lab-workspace .pnl { background:transparent; border:0; }
+.command-desktop .lab-workspace .pnl-h { padding:12px 0; border-bottom:1px solid var(--line); gap:12px; }
+.command-desktop .lab-workspace .pnl-h h2 { font:600 17px/1.4 system-ui,sans-serif; background:transparent; text-transform:none; padding:0; }
+.command-desktop .lab-workspace table { width:100%; }
+.command-desktop .lab-workspace :is(th,td) { padding:10px; font:inherit; text-transform:none; }
+.command-desktop .lab-workspace .fl { padding-block:10px; }
+.command-desktop .lab-workspace > .col { gap:20px; }

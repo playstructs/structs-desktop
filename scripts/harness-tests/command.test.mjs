@@ -95,7 +95,7 @@ console.log('— the shell');
   check('navigation is named Workspaces', d.getElementById('cmd-rail').getAttribute('aria-label') === 'Workspaces');
   check('Decks remain between workspaces and System', d.querySelector('.rail-h').textContent === 'Decks' && !!d.getElementById('cmd-new-deck') && links.at(-1).dataset.workspace === 'system');
   check('navigation images use shipped assets', [...d.querySelectorAll('#cmd-rail img')].every(i => existsSync(resolve(repo, 'frontend', i.getAttribute('src')))));
-  check('Energy and Lab link to distinct existing renderers', d.querySelector('[data-workspace="energy"]').getAttribute('href') === '#/power/overview' && d.querySelector('[data-workspace="lab"]').getAttribute('href') === '#/galaxy/telemetry');
+  check('Energy and Lab link to distinct existing renderers', d.querySelector('[data-workspace="energy"]').getAttribute('href') === '#/power/overview' && d.querySelector('[data-workspace="lab"]').getAttribute('href') === '#/lab/growth');
   check('Comms names its separate native window', d.querySelector('[data-workspace="comms"]').getAttribute('aria-label') === 'Comms, open chat window');
   const originalInvoke = w.__TAURI__.core.invoke;
   const windowCalls = [];
@@ -119,14 +119,14 @@ console.log('— the shell');
     ALLS.filter((sec) => ALLR.filter((r) => r.parts.includes(sec.key)).length !== 1).map((s) => s.key).join(','));
   check('the rooms\' sections: Now = Now · Industry = Power, Orders, Cluster, History · Military = War, Armada · Guilds & Galaxy = Guild, Galaxy · System',
     ALLR.map((r) => r.label + '=' + r.parts.map((k) => ALLS.find((x) => x.key === k).label).join('+')).join(' | ')
-    === 'Now=Now | Industry=Power+Orders+Cluster+History | Military=War+Armada | Guilds & Galaxy=Guild+Galaxy | System=System'
+    === 'Lab=Lab | Now=Now | Industry=Power+Orders+Cluster+History | Military=War+Armada | Guilds & Galaxy=Guild+Galaxy | System=System'
     && ['orders', 'power', 'cluster', 'ledger'].every((k) => C.roomOf(k) === 'industry') && C.roomOf('armada') === 'military');
   check('…three rooms draw themselves, each with its own tabs (I1, M1, G1)',
     ALLR.filter((r) => r.tabs).map((r) => r.label + ': ' + r.tabs.map((t) => t.label).join(' · ')).join(' | ')
     === 'Industry: Overview · Flow · Harvest · Alpha · Power · Market · Workforce | Military: Readiness · Record · Targets · Raids · Force · Rivals & allies · Doctrine | Guilds & Galaxy: Your guilds · Diplomacy · Galaxy · Telemetry',
     ALLR.filter((r) => r.tabs).map((r) => r.label + ': ' + r.tabs.map((t) => t.label).join(' · ')).join(' | '));
   // r24 Phase 7 prune: only the sections no room draws register a native.
-  check('section natives are Orders, Cluster, History (Send) and System only', Object.keys(w.CommandNative).sort().join(',') === 'cluster,ledger,orders,system', Object.keys(w.CommandNative).sort().join(','));
+  check('section natives are Orders, Cluster, History (Send) and System only', Object.keys(w.CommandNative).sort().join(',') === 'cluster,lab,ledger,orders,system', Object.keys(w.CommandNative).sort().join(','));
   check('…each one a room native of its own (window.CommandRoom), none a section\'s',
     ['industry', 'military', 'galaxy'].every((k) => w.CommandRoom && w.CommandRoom[k] && typeof w.CommandRoom[k].render === 'function')
     && !Object.values(w.CommandNative).some((n) => Object.values(w.CommandRoom).includes(n)));
@@ -255,14 +255,15 @@ console.log('— the shell');
 
   // ── The bridge answers only its own frames ──
   console.log('\n— the bridge');
-  const b3 = calls.length;
-  w.dispatchEvent(new w.MessageEvent('message', { data: { structs: 'bridge', kind: 'invoke', id: 99, cmd: 'mcp_roster', args: {} }, origin: '', source: w }));
+  const rejectedCalls = () => calls.filter(c => c.args && c.args.__bridgeProbe === 'rejected').length;
+  const b3 = rejectedCalls();
+  w.dispatchEvent(new w.MessageEvent('message', { data: { structs: 'bridge', kind: 'invoke', id: 99, cmd: 'mcp_roster', args: { __bridgeProbe: 'rejected' } }, origin: '', source: w }));
   await tick(50);
-  check('a message from a window that is not one of its frames is not answered', calls.length === b3);
+  check('a message from a window that is not one of its frames is not answered', rejectedCalls() === b3);
   const other = new JSDOM('<body></body>').window;
-  w.dispatchEvent(new w.MessageEvent('message', { data: { structs: 'bridge', kind: 'invoke', id: 98, cmd: 'mcp_roster', args: {} }, origin: 'https://evil.example', source: fw() }));
+  w.dispatchEvent(new w.MessageEvent('message', { data: { structs: 'bridge', kind: 'invoke', id: 98, cmd: 'mcp_roster', args: { __bridgeProbe: 'rejected' } }, origin: 'https://evil.example', source: fw() }));
   await tick(50);
-  check('…nor one from another origin', calls.length === b3);
+  check('…nor one from another origin', rejectedCalls() === b3);
   other.close();
 
   // ── ⌘K: the real palette, framed over the window ──
@@ -360,7 +361,7 @@ console.log('— the shell');
       ['#/power/substations', '#/power/power industry'], ['#/power/agreements', '#/power/market industry'], ['#/power', '#/power industry'],
       ['#/orders', '#/orders industry'], ['#/cluster', '#/cluster industry'], ['#/ledger', '#/ledger system'], ['#/ledger/signing', '#/system/signing system'],
       ['#/guild/requests', '#/guild/yours galaxy'], ['#/guild/members', '#/guild/yours galaxy'], ['#/galaxy', '#/galaxy galaxy'],
-      ['#/system/telemetry', '#/galaxy/telemetry galaxy'],
+      ['#/system/telemetry', '#/galaxy/telemetry lab'],
     ];
     const got = [];
     for (const [from, to] of want) { const at = await lands(from); if (at !== to) got.push(from + ' → ' + at + ' (want ' + to + ')'); }
@@ -429,6 +430,20 @@ console.log('\n— the CANON chrome (N1:1): strip, rail, badges, scope');
   check('…and comes back when one runs again', !d.documentElement.classList.contains('no-contest') && !!d.getElementById('probe-contest'));
   check('the kit is linked in command.html (pixelkit.css, glyphs.js, pixelkit.js, gifonce.js, scope.js)',
     ['pixelkit.css', 'glyphs.js', 'pixelkit.js', 'gifonce.js', 'scope.js'].every((f) => read('frontend/command.html').indexOf('"' + f + '"') > 0) && !!w.PixelKit && !!w.StructsScope && !!w.StructsGlyphs && !!w.GifOnce);
+  dom.window.close();
+}
+{
+  const dom = await load('?fixture=system#/lab');
+  const w = dom.window, d = w.document;
+  await until(() => d.querySelector('#cmd-native-lab iframe.rg-telemetry')?.contentDocument?.querySelector('.ob'));
+  check('Lab has its own tool tabs and active workspace', [...d.querySelectorAll('#cmd-tabs [role=tab]')].map(n => n.dataset.tab).join(',') === 'growth,signing,health,activity' && d.querySelector('[data-workspace=lab]').getAttribute('aria-current') === 'page');
+  for (const [tab, selector] of [['signing', '[data-card=queue]'], ['health', '[data-sys=parts]'], ['activity', '.ord-act']]) {
+    w.location.hash = '#/lab/' + tab;
+    const content = await until(() => d.querySelector('#cmd-native-lab ' + selector));
+    check('Lab ' + tab + ' reuses its native renderer and stays in Lab', !!content && w.location.hash === '#/lab/' + tab && d.querySelector('[data-workspace=lab]').getAttribute('aria-current') === 'page');
+  }
+  w.location.hash = '#/lab/growth';
+  check('returning to Growth restores its telemetry frame', !!await until(() => d.querySelector('#cmd-native-lab iframe.rg-telemetry')));
   dom.window.close();
 }
 {

@@ -125,22 +125,25 @@
         "frontend/ui-telemetry.js",
         "frontend/board-terminal-onboarding.js",
         "frontend/sound.js",
-        "frontend/board-terminal-sound.js"
+        "frontend/board-terminal-sound.js",
+        "frontend/lab.js"
       ],
       "scope": "AARRR, useful operational charts, source data lookups, sound configuration, network health, cadence and correlated traces.",
       "implemented": [
         "Lab leads with named AARRR growth telemetry and direct native sound-editor, signing diagnostics, system-health, Order/agent activity and exact-object inspection entrypoints.",
         "Telemetry includes explicit Revenue alongside Referral as unrecorded measurements; no Alpha-production or transfer proxy is presented as revenue.",
-        "Lab-hosted telemetry opts into readable SUI Console typography and simplified surfaces; standalone Decks and the embedded game keep their own styles. Sound-window errors remain visible and retryable."
+        "Lab-hosted telemetry opts into readable SUI Console typography and simplified surfaces; standalone Decks and the embedded game keep their own styles. Sound-window errors remain visible and retryable.",
+        "Dedicated Lab routes and tabs compose Growth, Signing diagnostics, System health and Order/agent activity through existing native renderers. Lab remains selected across tools, has visible read retries, and defaults to Growth. Legacy telemetry links remain accessible."
       ],
       "evidence": [
         "Guild harness checks Lab frame scope, native sound-editor request and retryable failure feedback.",
         "Telemetry harness covers the unrecorded Revenue stage and retains existing cohort, denominator, split, drilldown and data-source checks.",
-        "Chromium Lab fixture inspected at 1440x1000 and 720x1000; no outer-page overflow, all five stages present in the native telemetry renderer."
+        "Chromium Lab fixture inspected at 1440x1000 and 720x1000; no outer-page overflow, all five stages present in the native telemetry renderer.",
+        "Command harness verifies all four Lab sections, returning to Growth, default Lab entry, existing shortcut and legacy navigation contracts, and rejection of untrusted bridge messages using isolated request probes."
       ],
       "remaining": [
         "Complete dedicated network metrics, correlated traces, source lookup workflows, cadence controls and operational chart migration.",
-        "Consolidate legacy Guild/Galaxy tabs into Lab navigation; extend chosen styling to the native sound editor and diagnostics.",
+        "Extend selected styling to the native sound editor; finish diagnostic layouts and reconcile the remaining legacy telemetry navigation.",
         "Reconcile native telemetry measurement contracts and the complete Lab handoff before acceptance."
       ]
     },
