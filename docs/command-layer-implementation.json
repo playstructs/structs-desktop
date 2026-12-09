@@ -33,9 +33,8 @@
         "Six direct workspace routes checked in Chromium; exactly one active workspace, no desktop page overflow. At 720x500 the navigation scrolls and has no page overflow."
       ],
       "remaining": [
-        "Migrate individual workspace layouts and subnavigation from legacy room renderers.",
-        "Adapt screen-specific typography and layout rather than relying on global overrides.",
-        "Extend the shared design to other command-layer windows."
+        "Finish screen-specific layouts listed in the workstreams below; direct workspace tabs are reconciled.",
+        "Complete shared styling and runtime acceptance for remaining secondary windows and cards."
       ]
     },
     {
@@ -88,7 +87,7 @@
         "Comms harness passes separate-window draft recovery with reply target, room isolation and clearing the saved copy, alongside existing send, edit, reaction and account-scoping checks."
       ],
       "remaining": [
-        "Finish full native lifecycle service-contract acceptance and integration build; Flow, Harvest and Alpha layouts are integrated.",
+        "Finish full native lifecycle service-contract and runtime acceptance; Flow, Harvest and Alpha layouts are integrated and the native build passes.",
         "Guild owner detail and remaining Guild Command subviews require further layout review; member filtering is integrated.",
         "Comms complete thread-history fetching, account-switch acceptance, secondary-page styling and embedded-window sizing require further work."
       ]
@@ -199,11 +198,13 @@
         "Guilds harness verifies saved-chart filtering, text-only names, exact saved series/range/scale handoff and read failure retry. Desktop/narrow Chromium fixture review shows no horizontal overflow."
       ],
       "remaining": [
-        "Audit remaining contextual actions and keyboard discovery against the handoff, including sound and tracing tools.",
-        "Implement the remaining accounts/devices/recovery, Decks/cards/windows, Cluster, spectator/analytics and notification/tray/companion surfaces.",
-        "Cluster still needs full machine-scope, stale-work recovery and unresolved-payment reconciliation against native data contracts.",
-        "Finish Spectator crowd/history sharing and full navigation reconciliation; live-raid workspace and viewer chrome have been styled.",
-        "Complete Analytics achievement/record navigation reconciliation and final native saved-chart acceptance."
+        "Audit remaining contextual actions and keyboard discovery against the handoff, including tracing tools.",
+        "Complete account/device/recovery entrypoint and failure-state acceptance while preserving the embedded webapp account flows.",
+        "Complete Deck/card/window restoration and missing-display acceptance; shared Deck and card surfaces are styled.",
+        "Complete Cluster machine-scope, stale-work recovery and unresolved-payment reconciliation against native data contracts.",
+        "Finish Spectator crowd/history sharing and end-to-end navigation acceptance; live-raid workspace and viewer chrome are styled.",
+        "Complete Analytics achievement/record navigation reconciliation and final native saved-chart acceptance.",
+        "Integrate and verify remaining notification/tray/companion surfaces and background recovery."
       ]
     },
     {
@@ -213,7 +214,9 @@
       "evidence": [
         "2026-12-09: cargo tauri build --debug --no-bundle --ci succeeded at b013115db868ee159dada8995544526337ea6294 in 2m28s. Native binary: src-tauri/target/debug/structs-app. 100 compiler warnings; no build errors. This is not a signed installer or a live-runtime acceptance test.",
         "beforeBuildCommand confirmed the existing game bundle was current, skipped sync, and removed all frontend harness/fixture artifacts before asset embedding.",
-        "All local script/stylesheet references in command.html, chat.html and board.html resolve. New command, Comms, Energy and Lab assets are present. Node syntax checks passed for ten integrated modules."
+        "All local script/stylesheet references in command.html, chat.html and board.html resolve. New command, Comms, Energy and Lab assets are present. Node syntax checks passed for ten integrated modules.",
+        "2026-12-09: cargo tauri build --debug --no-bundle --ci succeeded at 4209f38c215587834c55ead5cdf417f8a74f11b7 in 1m02s, with 100 compiler warnings and no errors. Binary: src-tauri/target/debug/structs-app (191MB). Not launched; no live messages or transactions.",
+        "Current command.html, board.html, chat.html and raidview.html have 196 resolving local script/stylesheet references. Ten integrated JavaScript modules pass syntax checks. Build preparation removed all frontend harness/fixture artifacts before packaging."
       ],
       "remaining": [
         "Finish the outstanding workspace and desktop-window implementation against all 36 original interface requirements.",
