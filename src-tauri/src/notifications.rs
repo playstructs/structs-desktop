@@ -581,6 +581,17 @@ pub fn mcp_notify_route_set(
     notify_route_set_impl(app, row, dest, on, cue, minutes)
 }
 
+// Normalize the IPC sound value before applying the existing route rules.
+fn route_cue_arg(dest: &str, cue: Option<serde_json::Value>) -> Result<Option<Option<String>>, String> {
+    match cue {
+        Some(serde_json::Value::String(id)) => Ok(Some(Some(id))),
+        // Tauri decodes an explicit JSON null into None for Option<Value>.
+        None | Some(serde_json::Value::Null) if dest == "sound" => Ok(Some(None)),
+        None => Ok(None),
+        _ => Err("sound takes a cue ID or null".into()),
+    }
+}
+
 /// `mcp_notify_route_set` past its window gate: the web board's route, where the
 /// bearer token is the operator.
 pub(crate) fn notify_route_set_impl(
@@ -591,7 +602,7 @@ pub(crate) fn notify_route_set_impl(
     cue: Option<serde_json::Value>,
     minutes: Option<f64>,
 ) -> Result<serde_json::Value, String> {
-    let cue = cue.map(|v| v.as_str().map(String::from));
+    let cue = route_cue_arg(&dest, cue)?;
     let now = crate::hasher::types::now_millis();
     let cfg = {
         let mut c = ROUTE_CFG.write().map_err(|_| "notification routes unavailable".to_string())?;
@@ -720,6 +731,10 @@ mod route_tests {
 
     #[test]
     fn sound_binds_a_catalogue_cue_or_none() {
+        assert_eq!(route_cue_arg("sound", None).unwrap(), Some(None));
+        assert_eq!(route_cue_arg("sound", Some(serde_json::Value::Null)).unwrap(), Some(None));
+        assert_eq!(route_cue_arg("feed", None).unwrap(), None);
+        assert!(route_cue_arg("sound", Some(serde_json::Value::Bool(false))).is_err());
         let mut cfg = RouteConfig::default();
         let r = route_row("raid_end_ours").unwrap();
         assert_eq!(cue_of(&cfg, r), None);

@@ -6,7 +6,7 @@ w.HTMLDialogElement.prototype.close=function(){this.open=false;};
 const tick=()=>new Promise(r=>setTimeout(r,10));
 let pending,cleanups=0;
 w.ConsoleServices={energy:async()=>({player_id:'1-1'}),stations:async()=>({substations:[]}),guildOverview:async()=>({ok:true,guild_id:'0-1',me:{player_id:'1-1'}}),guildMembers:async()=>({guild_id:'0-1',members:[]})};
-for(const file of ['energy','guild','lab'])w.eval(fs.readFileSync('frontend/console/'+file+'.js','utf8'));
+for(const file of ['energy','guild','lab','settings'])w.eval(fs.readFileSync('frontend/console/'+file+'.js','utf8'));
 w.ConsoleProduction=({host,current})=>{host.textContent='Production fixture';pending=()=>{if(current())host.textContent='Stale production';};};
 w.ConsoleInfusions=({host})=>{host.textContent='Infusions fixture';};
 w.ConsoleGuildDefence=({host})=>{host.textContent='Defence fixture';};
@@ -20,5 +20,6 @@ w.history.back();await tick();await tick();assert.equal(w.location.hash,'#energy
 w.history.forward();await tick();await tick();assert.equal(w.location.hash,'#energy/infusions');
 w.location.hash='#guild';await tick();await follow('Defence');assert.equal(w.location.hash,'#guild/defence');assert.match(d.body.textContent,/Defence fixture/);await follow('Members');assert.equal(w.location.hash,'#guild');
 w.location.hash='#lab/network';await tick();await follow('Data lookup');assert.equal(w.location.hash,'#lab/lookup');assert.equal(cleanups,1);assert.match(d.body.textContent,/Lookup fixture/);
+w.ConsoleServices.notificationRoutes=async()=>({rows:[],cues:[],permission:true});w.location.hash='#settings';await tick();assert.equal(d.title,'Structs · Settings');assert.equal(d.querySelector('nav [aria-current=page]').hash,'#settings');assert.match(d.querySelector('#workspace').textContent,/0 events/);
 console.log('Workspace navigation: real links, back/forward, selected destination, stale reads and Lab subscription cleanup passed.');
 dom.window.close();
