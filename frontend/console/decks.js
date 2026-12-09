@@ -20,11 +20,11 @@
           const request=++opening;selected=shared?'':name;cleanup();drawList();workspace.replaceChildren(node('p','Reading deck…'));
           const active=()=>current() && serial===generation && request===opening;
           try {const deck=shared?{...shared,seat:shared.seat?.kind==='owner'?{...shared.seat,code:shared.code}:null}:await services.deck(name);if(!active())return;
-            workspace.replaceChildren(node('h2',deck.title || name));
+            const deckHeading=node('header',null,'deck-heading'),deckActions=node('div',null,'actions');deckHeading.append(node('h2',deck.title || name),deckActions);workspace.replaceChildren(deckHeading);
             if(shared)workspace.append(node('p','Opened once · Not saved to your decks','muted'),button('Add to my decks',()=>window.ConsoleDeckImport({services,node,button,inspect,facts,onSaved:name=>{temporary=null;selected=name;load();},initialCode:shared.code})));
-            if(!shared&&!deck.seat)workspace.append(button('Share deck',()=>window.ConsoleDeckShare({name,services,node,button,inspect,facts})),button('Edit deck',()=>window.ConsoleDeckEditor({name,original:deck,services,node,button,inspect,onSaved:()=>load()})));
+            if(!shared&&!deck.seat)deckActions.append(button('Share deck',()=>window.ConsoleDeckShare({name,services,node,button,inspect,facts})),button('Edit deck',()=>window.ConsoleDeckEditor({name,original:deck,services,node,button,inspect,onSaved:()=>load()})));
             if(deck.seat){workspace.append(node('p','Shared seat · '+(deck.seat.name || deck.seat.owner || 'Owner unavailable')));window.ConsoleDeckSeat?.({host:workspace,seat:deck.seat,services,node,button,inspect,facts,current:active});}
-            const tabs=node('div',null,'actions'),sections=node('div',null,'deck-sections');body=node('div',null,'deck-content');workspace.append(tabs,sections,body);
+            const tabs=node('div',null,'deck-tabs'),sections=node('div',null,'deck-sections');body=node('div',null,'deck-content');tabs.hidden=(deck.tabs?.length||0)<2;workspace.append(tabs,sections,body);
             let sectionGeneration=0;
             const labels={energy:'Energy',market:'Market',book:'Agreements',members:'Guild members',guildinbox:'Membership',replication:'Replication',page:'Controls',queue:'Transactions'};
             async function show(card){
@@ -52,7 +52,7 @@
             }
             function tab(key){cleanup();++sectionGeneration;sections.replaceChildren();body.replaceChildren();tabs.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.key===key)));
               const first=deck.tabs?.[0]?.key;const cards=deck.cards.filter(c=>key===null || (c.tab || first)===key);
-              cards.forEach(card=>{const b=button(card.title || labels[card.type] || card.type,()=>show(card));b.dataset.id=card.id;sections.append(b);});
+              sections.hidden=cards.length<2;cards.forEach(card=>{const b=button(card.title || labels[card.type] || card.type,()=>show(card));b.dataset.id=card.id;sections.append(b);});
               if(cards.length)show(cards[0]);else body.append(node('p','No sections in this tab.'));
             }
             for(const t of deck.tabs || []){const b=button(t.label || t.key,()=>tab(t.key));b.dataset.key=t.key;tabs.append(b);}tab(deck.tabs?.[0]?.key ?? null);
