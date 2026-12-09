@@ -1,0 +1,21 @@
+(function(){
+  'use strict';
+  window.ConsoleThread=({node,button,services,host,network,room,message,current})=>{
+    const token={};host.threadToken=token;host.hidden=false;host.replaceChildren();
+    const active=()=>current() && host.threadToken===token && !host.hidden;
+    const root=message.thread_root || message.event_id;
+    const header=node('header'),close=button('Close thread',()=>{host.hidden=true;host.threadToken=null;});header.append(node('h3','Thread'),close);host.append(header);header.tabIndex=-1;header.focus({preventScroll:true});header.scrollIntoView?.({block:'nearest'});
+    host.append(node('p',message.thread_root?'Thread '+root:(message.sender_name || message.sender)+': '+message.body,'thread-root'));
+    const list=node('ol',null,'comms-messages'),status=node('p'),actions=node('div',null,'actions'),composer=node('section');status.setAttribute('role','status');host.append(list,status,actions,composer);
+    let next=null,loaded=false,busy=false;const records=new Map(),cursors=new Set();
+    const more=button('Load thread',load),refresh=button('Refresh thread',()=>{if(busy)return;next=null;loaded=false;cursors.clear();records.clear();list.replaceChildren();load();});actions.append(more,refresh);
+    window.ConsoleComposer({node,button,services,host:composer,network,room,current:active,threadRoot:root});
+    function draw(){list.replaceChildren();[...records.values()].sort((a,b)=>a.ts-b.ts).forEach(m=>{const row=node('li');row.append(node('strong',m.sender_name || m.sender),node('small',Number.isFinite(m.ts)?new Date(m.ts).toLocaleString():'Time not recorded'),node('p',m.body,'message-body'));if(m.edited)row.append(node('small','Edited'));list.append(row);});}
+    async function load(){if(busy || (loaded && !next))return;busy=true;more.disabled=true;refresh.disabled=true;status.textContent='Reading thread…';
+      try{const page=await services.commsThread(network.guild_id,room.room_id,root,next);if(!active())return;if(!Array.isArray(page?.messages))throw Error('Thread messages were not returned.');if(page.next_batch && (page.next_batch===next || cursors.has(page.next_batch)))throw Error('Thread history did not advance. Refresh the thread.');page.messages.forEach(m=>{if(m.event_id)records.set(m.event_id,m);});next=page.next_batch || null;if(next)cursors.add(next);loaded=true;draw();status.textContent=records.size+(records.size===1?' reply loaded':' replies loaded')+(next?' · Older replies available.':'.');more.textContent='Load older replies';}
+      catch(e){if(active())status.textContent=String(e.message || e);}
+      finally{busy=false;if(active()){more.disabled=loaded && !next;refresh.disabled=false;}}
+    }
+    load();
+  };
+})();

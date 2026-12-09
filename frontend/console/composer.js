@@ -1,19 +1,19 @@
 (function(){
   'use strict';
   const inFlight=new Set();
-  window.ConsoleComposer=({node,button,services,host,network,room,current})=>{
+  window.ConsoleComposer=({node,button,services,host,network,room,current,threadRoot=null})=>{
     host.className='comms-composer';
     if(room.encrypted || room.replaced_by || !room.joined || !network.user_id){host.append(node('p','Sending is unavailable in this conversation.'));return null;}
-    const key='structs.console.draft.'+JSON.stringify([network.guild_id,network.user_id,room.room_id]);let draft={body:'',reply:null,state:'draft'},storageError=false;
+    const key='structs.console.draft.'+JSON.stringify([network.guild_id,network.user_id,room.room_id,...(threadRoot?[threadRoot]:[])]);let draft={body:'',reply:null,state:'draft'},storageError=false;
     try{const saved=JSON.parse(localStorage.getItem(key) || 'null');if(saved && typeof saved.body==='string')draft=saved;}catch(e){storageError=true;}
-    const quote=node('div'),label=node('label','Message '+(room.name || room.room_id)),input=node('textarea'),status=node('p'),actions=node('div',null,'actions');input.rows=4;input.value=draft.body;input.setAttribute('aria-label',label.textContent);label.append(input);status.setAttribute('role','status');host.append(quote,label,actions,status);
+    const quote=node('div'),label=node('label',(threadRoot?'Reply in thread · ':'Message ')+(room.name || room.room_id)),input=node('textarea'),status=node('p'),actions=node('div',null,'actions');input.rows=4;if(threadRoot)input.maxLength=2000;input.value=draft.body;input.setAttribute('aria-label',label.textContent);label.append(input);status.setAttribute('role','status');host.append(quote,label,actions,status);
     function persist(){try{localStorage.setItem(key,JSON.stringify(draft));return true;}catch(e){status.textContent='Draft could not be saved on this device. Copy your text before leaving.';return false;}}
     function paint(){quote.replaceChildren();if(draft.reply){quote.append(node('blockquote',(draft.reply.sender_name || draft.reply.sender)+': '+draft.reply.body),button('Cancel reply',()=>{if(draft.state!=='draft')return;draft.reply=null;persist();paint();}));}
       input.disabled=draft.state!=='draft';send.disabled=draft.state!=='draft' || !input.value.trim();recover.hidden=!['pending','unconfirmed'].includes(draft.state);recover.disabled=inFlight.has(key);
     }
     const send=button('Send message',async()=>{
       if(inFlight.has(key) || draft.state!=='draft' || !input.value.trim())return;draft.body=input.value;draft.state='pending';if(!persist()){draft.state='draft';paint();return;}inFlight.add(key);paint();status.textContent='Sending…';
-      try{const result=await services.commsSend({guildId:network.guild_id,userId:network.user_id,roomId:room.room_id,body:draft.body,reply:draft.reply});draft.state='sent';draft.eventId=result.event_id;persist();if(!current())return;status.textContent='Sent. Refresh the conversation to read it from the server.';draft={body:'',reply:null,state:'draft'};input.value='';persist();paint();}
+      try{const result=await services.commsSend({guildId:network.guild_id,userId:network.user_id,roomId:room.room_id,body:draft.body,reply:draft.reply,threadRoot});draft.state='sent';draft.eventId=result.event_id;persist();if(!current())return;status.textContent='Sent. Refresh the conversation to read it from the server.';draft={body:'',reply:null,state:'draft'};input.value='';persist();paint();}
       catch(e){draft.state='unconfirmed';draft.error=String(e.message || e);persist();if(current()){status.textContent='Send not confirmed. '+draft.error+' Check the conversation before another attempt.';paint();}}finally{inFlight.delete(key);if(current())paint();}
     });send.className='primary';
     const recover=button('I checked the conversation — keep editing',()=>{if(inFlight.has(key))return;draft.state='draft';persist();status.textContent='Draft retained. Sending again may duplicate a message that already arrived.';paint();});actions.append(send,recover);
