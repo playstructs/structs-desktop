@@ -129,6 +129,11 @@
       const result=await read(plan.action==='remove'?'matrix_redact':'matrix_pin',plan.action==='remove'?args:{...args,pin:plan.action==='pin'});
       if(result?.ok!==true)throw new Error('Message action acknowledgement unavailable.');return result;
     },
+    commsRoles: (guildId,roomId) => read('matrix_room_roles',{guildId,roomId}),
+    async commsRoleSet(plan){
+      const result=await read('matrix_room_role_set',{guildId:plan.guildId,roomId:plan.roomId,userId:plan.userId,level:plan.level,expectedLevels:plan.snapshot.levels,expectedActor:plan.snapshot.actor});
+      if(result?.ok!==true || result.room_id!==plan.roomId || result.user_id!==plan.userId)throw Error('Role acknowledgement unavailable.');return result;
+    },
     commsMembers: (guildId,roomId,banned=false) => read(banned?'matrix_banned_members':'matrix_members',{guildId,roomId}),
     async commsMembership(plan){
       if(!['kick','ban','unban','invite'].includes(plan.action))throw Error('Unknown membership action.');
