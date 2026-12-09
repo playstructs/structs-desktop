@@ -49,3 +49,5 @@ nav a{background:transparent;color:inherit;margin-bottom:6px}nav a[aria-current=
 .energy-navigation{padding:0;background:transparent;border-right:0;display:flex;gap:24px;border-bottom:1px solid #5d7e90;margin:0 0 24px;flex-wrap:wrap}.energy-navigation button{background:transparent;border:0;border-bottom:3px solid transparent;padding:12px 0}.energy-navigation button[aria-current=page]{border-bottom-color:#43cdb6;color:#43cdb6}
 
 .guild-alert{display:block;color:#f4c16a;margin-top:4px}td>small{display:block;margin-top:4px;color:#a7c0c6}
+
+.guild-rally{padding:20px 0;border-bottom:1px solid #5d7e90}.guild-rally>header{display:flex;justify-content:space-between;align-items:center}.guild-rally h4{font-size:20px;margin:0;color:#f4c16a}.guild-plan{padding:16px 0;border-bottom:1px solid #394958}.guild-plan summary{cursor:pointer}.guild-plan li{padding:6px 0}
