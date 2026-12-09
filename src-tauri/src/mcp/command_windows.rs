@@ -76,7 +76,7 @@ fn console_route(route: &str) -> Result<&str, String> {
         "armada" | "armada/appearance" | "armada/orders" | "armada/replication" | "energy" | "energy/production"
         | "energy/transfers" | "energy/market" | "energy/market/sell" | "energy/market/providers" | "energy/infusions" | "guild" | "guild/treasury" | "guild/defence" | "comms" | "lab" | "lab/operations"
         | "lab/charts" | "lab/lookup" | "lab/network" | "lab/sound" | "lab/trace" | "decks" | "cluster"
-        | "spectator" | "settings" | "settings/engine" | "settings/prices" | "settings/desktop-alerts" | "settings/automation" | "settings/access" => Ok(route),
+        | "spectator" | "settings" | "settings/interface" | "settings/engine" | "settings/prices" | "settings/desktop-alerts" | "settings/automation" | "settings/access" => Ok(route),
         _ => Err("Unknown Console destination".into()),
     }
 }
