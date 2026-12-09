@@ -32,10 +32,36 @@
       return m ? m[1] : null;
     }
 
+    var thread = null;
+    function threadKey() { return [S.guildId, S.profile && S.profile.user_id, S.roomId, S.replyTo && S.replyTo.event_id].join('|'); }
+    function loadThread(page) {
+      if (page.loading || thread !== page || page.key !== threadKey()) return;
+      page.loading = true; page.error = null;
+      render();
+      invoke('matrix_thread_page', { guildId: S.guildId, roomId: S.roomId, eventId: S.replyTo.thread_root || S.replyTo.event_id, from: page.next || null }).then(function (result) {
+        if (thread !== page || page.key !== threadKey()) return;
+        if (!result || !Array.isArray(result.messages)) throw new Error('Thread response unavailable');
+        if (result.next_batch && (result.next_batch === page.next || page.cursors.indexOf(result.next_batch) >= 0)) throw new Error('Thread history did not advance. Try again.');
+        var merged = new Map(page.messages.map(function (m) { return [m.event_id, m]; }));
+        result.messages.forEach(function (m) { if (m && m.event_id) merged.set(m.event_id, m); });
+        page.messages = Array.from(merged.values());
+        page.next = result.next_batch || null;
+        if (page.next) page.cursors.push(page.next);
+        page.loaded = true;
+      }).catch(function (error) {
+        if (thread === page && page.key === threadKey()) page.error = String(error && error.message || error);
+      }).finally(function () {
+        page.loading = false;
+        if (thread === page && page.key === threadKey()) render();
+      });
+    }
+
     // Context only: actions stay on the canonical timeline message. Do not
     // duplicate messageNode(), whose embeds and controls carry event IDs.
     function replyContext() {
       if (!S.replyTo || S.replyContextHidden || !document.documentElement.classList.contains('comms-desktop')) return null;
+      if (!thread || thread.key !== threadKey()) thread = { key: threadKey(), messages: [], cursors: [], next: null, loaded: false, loading: false, error: null };
+      var page = thread;
       var root = S.messages.find(function (m) { return m.event_id === S.replyTo.event_id; }) || S.replyTo;
       var pane = el('aside', 'comms-reply-context');
       pane.setAttribute('aria-label', 'Reply context');
@@ -62,11 +88,20 @@
         }
       }
       entry(root, true);
-      var replies = S.messages.filter(function (m) {
-        return !!root.event_id && m.event_id !== root.event_id && (m.reply_to === root.event_id || m.thread_root === root.event_id);
+      var merged = new Map(page.messages.map(function (m) { return [m.event_id, m]; }));
+      S.messages.forEach(function (m) { if (m.event_id) merged.set(m.event_id, m); });
+      var replies = Array.from(merged.values()).filter(function (m) {
+        return !!root.event_id && m.event_id !== root.event_id && (m.reply_to === root.event_id || m.thread_root === (root.thread_root || root.event_id));
       });
-      pane.appendChild(el('h3', 'comms-context-count', replies.length + ' loaded replies'));
+      replies.sort(function (a, b) { return (a.ts || 0) - (b.ts || 0); });
+      pane.appendChild(el('h3', 'comms-context-count', replies.length + (replies.length === 1 ? ' loaded reply' : ' loaded replies')));
       pane.appendChild(el('p', 'comms-context-note', 'Earlier replies may be outside the loaded history.'));
+      if (page.error) { var error = pane.appendChild(el('p', 'comms-thread-error', page.error)); error.setAttribute('role', 'status'); }
+      if (!page.loaded || page.next || page.error) {
+        var more = pane.appendChild(el('button', 'comms-thread-more', page.loading ? 'Loading thread…' : (page.error ? 'Retry thread history' : (page.loaded ? 'Load older thread replies' : 'Load thread history'))));
+        more.type = 'button'; more.disabled = page.loading;
+        more.addEventListener('click', function () { loadThread(page); });
+      } else pane.appendChild(el('p', 'comms-context-note', 'All available thread replies loaded. Other direct replies may still be outside the room history.'));
       replies.forEach(function (m) { entry(m, false); });
       return pane;
     }

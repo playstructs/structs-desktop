@@ -18,7 +18,7 @@ function boot(state = {}, fixtures = {}) {
   const ctx = {
     el, icon: (n, s) => { const i = el('i', s ? n + ' ' + s : n); return i; }, byId: (id) => w.document.getElementById(id),
     clear: (n) => { while (n.firstChild) n.removeChild(n.firstChild); },
-    invoke: (cmd, args) => { calls.push([cmd, args]); const f = fixtures[cmd]; return f instanceof Error ? Promise.reject(f) : Promise.resolve(f); },
+    invoke: (cmd, args) => { calls.push([cmd, args]); const source = fixtures[cmd]; const f = typeof source === 'function' ? source(args) : source; return f instanceof Error ? Promise.reject(f) : Promise.resolve(f); },
     go: (v) => calls.push(['go', v]), S, Chat: { say: (t, alert) => calls.push(['say', t, alert]) },
     render: () => calls.push(['render']),
     pageHeader: (label, back, right) => { const h = el('div', 'hdr', label); if (right) h.appendChild(right); return h; },
@@ -186,6 +186,44 @@ function boot(state = {}, fixtures = {}) {
   assert.equal(S.replyTo, null);
   assert.ok(calls.some(c=>c[0]==='render'));
   assert.equal(w.document.activeElement.id, 'chat-input');
+  w.close();
+}
+
+// Thread history keeps its own cursor and never replaces the room timeline.
+{
+  const root = {event_id:'$root', body:'Power allocation', sender:'@a:x', ts:1};
+  const fixtures = {};
+  const {w, rm, S, calls} = boot({replyTo:root, messages:[root]}, fixtures);
+  w.document.documentElement.classList.add('comms-desktop');
+  function pane() { return rm.renderRoom().querySelector('.comms-reply-context'); }
+  fixtures.matrix_thread_page = {messages:[{event_id:'$r1',thread_root:'$root',body:'First reply',ts:2}],next_batch:'older'};
+  pane().querySelector('.comms-thread-more').click();
+  assert.equal(pane().querySelector('.comms-thread-more').disabled,true);
+  await tick();
+  assert.match(pane().textContent,/First reply/);
+  assert.equal(S.messages.length,1);
+  fixtures.matrix_thread_page = {messages:[],next_batch:'older'};
+  pane().querySelector('.comms-thread-more').click(); await tick();
+  assert.match(pane().textContent,/did not advance/);
+  fixtures.matrix_thread_page = new Error('Thread offline');
+  pane().querySelector('.comms-thread-more').click(); await tick();
+  assert.match(pane().textContent,/Thread offline/);
+  assert.match(pane().textContent,/First reply/);
+  fixtures.matrix_thread_page = {messages:[{event_id:'$r1',thread_root:'$root',body:'First reply',ts:2},{event_id:'$r2',thread_root:'$root',body:'<img src=x>',ts:3}],next_batch:null};
+  pane().querySelector('.comms-thread-more').click(); await tick();
+  assert.match(pane().textContent,/2 loaded replies/);
+  assert.equal(pane().querySelector('.comms-thread-more'),null);
+  assert.equal(pane().querySelector('img'),null);
+  assert.equal(calls.filter(c=>c[0]==='matrix_thread_page').at(-1)[1].from,'older');
+  S.replyTo = {event_id:'$new',thread_root:'$parent',body:'Another thread'};
+  let resolve;
+  fixtures.matrix_thread_page = () => new Promise(r=>{resolve=r;});
+  pane().querySelector('.comms-thread-more').click();
+  assert.equal(calls.filter(c=>c[0]==='matrix_thread_page').at(-1)[1].eventId,'$parent');
+  S.roomId='!different:x'; S.profile.user_id='@other:x';
+  resolve({messages:[{event_id:'$late',thread_root:'$new',body:'Old account message'}],next_batch:null}); await tick();
+  assert.doesNotMatch(pane().textContent,/Old account message/);
+  assert.equal(pane().querySelector('.comms-thread-more').disabled,false);
   w.close();
 }
 

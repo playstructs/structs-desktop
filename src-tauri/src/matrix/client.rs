@@ -4847,6 +4847,28 @@ pub async fn thread_events(
     Ok((out, frames))
 }
 
+/// One page of thread replies, with the homeserver cursor kept for the UI.
+pub async fn thread_page(guild_id: &str, session: &Session, room_id: &str, root: &str, from: Option<&str>) -> Result<Value, String> {
+    let url = format!("{}/_matrix/client/v1/rooms/{}/relations/{}/m.thread", session.homeserver.trim_end_matches('/'), urlseg(room_id), urlseg(root));
+    let cursor = from.map(str::to_owned);
+    let page = authed(session, move |c, s| {
+        let mut req = c.get(&url).bearer_auth(&s.access_token).query(&[("limit", "100"), ("dir", "b")]);
+        if let Some(token) = cursor.as_deref() { req = req.query(&[("from", token)]); }
+        req
+    }).await?;
+    let chunk = page.get("chunk").and_then(Value::as_array).ok_or("Thread response has no event list")?;
+    directory::resolve_many(&directory::senders_in(&page)).await;
+    let messages = {
+        let map = STATE.read().unwrap();
+        let empty = GuildState::default();
+        let gs = map.get(guild_id).unwrap_or(&empty);
+        let mut messages: Vec<Message> = chunk.iter().filter_map(|ev| render_event(ev, gs, room_id, &session.user_id)).collect();
+        messages.sort_by_key(|m| m.ts);
+        messages
+    };
+    Ok(json!({ "messages": messages, "next_batch": page.get("next_batch").and_then(Value::as_str) }))
+}
+
 /// One event, rendered — a thread's root when it has scrolled out of memory.
 pub async fn fetch_message(
     guild_id: &str,

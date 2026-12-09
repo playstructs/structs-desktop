@@ -1806,6 +1806,13 @@ pub async fn matrix_search(
     Ok(json!({ "hits": page.hits, "next_batch": page.next_batch, "query": query.trim() }))
 }
 
+/// Read one thread page without replacing the room timeline.
+#[tauri::command]
+pub async fn matrix_thread_page(guild_id: String, room_id: String, event_id: String, from: Option<String>) -> Result<Value, String> {
+    let session = session_for(&guild_id)?;
+    client::thread_page(&guild_id, &session, &room_id, &event_id, from.as_deref()).await
+}
+
 /// Read the surrounding conversation for one historical search result.
 #[tauri::command]
 pub async fn matrix_message_context(guild_id: String, room_id: String, event_id: String) -> Result<Value, String> {
