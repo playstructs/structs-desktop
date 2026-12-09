@@ -226,3 +226,7 @@ html.comms-desktop, .comms-desktop .sui-theme-player {
 .comms-desktop .chat-role-assignments { max-height:240px; overflow:auto; padding:10px 0; }
 .comms-desktop .chat-role-assignments .chat-ref-action { text-transform:none; white-space:normal; text-align:left; overflow-wrap:anywhere; max-width:100%; }
 .comms-desktop .chat-room-roles button:disabled { opacity:.5; cursor:wait; }
+
+.comms-desktop .chat-pins-retry { font:inherit; color:var(--text-body); background:transparent; border:1px solid var(--border); padding:6px 10px; margin:0 10px 10px; cursor:pointer; }
+.comms-desktop .chat-pins-note { overflow-wrap:anywhere; }
+.comms-desktop .chat-pin-btn[aria-disabled=true] { opacity:.5; cursor:wait; }

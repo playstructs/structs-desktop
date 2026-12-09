@@ -1,9 +1,8 @@
 // Comms — pinned messages, and the small helpers a message quotes with.
 //
 // The handful of things everyone in the room needs: the current target, the
-// standing rules. Whether this account MAY pin is the homeserver's call —
-// offering the control to everyone and reporting a refusal beats keeping a
-// copy of its power-level rules in here that can only drift.
+// standing rules. Observed capabilities govern controls; the homeserver
+// remains authoritative for every write.
 //
 // Extracted from chat.js (2026-09-06). Collaborators arrive as a context so
 // scripts/harness-tests/chatpins.test.mjs can drive it with a stub `invoke`
@@ -19,6 +18,9 @@
     var el = ctx.el, icon = ctx.icon, invoke = ctx.invoke, render = ctx.render, showError = ctx.showError;
     var messageNode = ctx.messageNode, unreadFor = ctx.unreadFor, say = ctx.say, serverIdOf = ctx.serverIdOf;
     var S = ctx.S, Chat = ctx.Chat || {};
+
+    var readGeneration = 0, readError = null, writes = {};
+    function context() { return JSON.stringify([S.guildId, S.roomId, S.profile && S.profile.user_id]); }
 
     // The handful of things everyone in the room needs: the current target, the
     // standing rules. Collapsed to one line by default — a room with six pins
@@ -48,6 +50,10 @@
         var body = el('div', 'chat-pins-body');
         if (S.pinsLoading) {
           body.appendChild(el('div', 'chat-pins-note', 'Reading them.'));
+        } else if (readError && readError.context === context()) {
+          body.appendChild(el('div', 'chat-pins-note', 'Pinned messages could not be read. ' + readError.message));
+          var retry = body.appendChild(el('button', 'chat-pins-retry', 'Retry pinned messages')); retry.type = 'button';
+          retry.addEventListener('click', loadPins);
         } else if (!S.pins.length) {
           // The state names ids; the events behind them can be gone.
           body.appendChild(el('div', 'chat-pins-note',
@@ -122,46 +128,55 @@
     function pinToggle(m, pinned, serverId) {
       var a = el('a', 'chat-pin-btn');
       a.href = 'javascript:void(0)';
-      a.title = pinned ? 'Unpin this message' : 'Pin this message';
+      var origin = context();
+      a.title = writes[origin] ? 'Updating pinned messages' : pinned ? 'Unpin this message' : 'Pin this message';
+      a.setAttribute('aria-label', a.title);
+      if (writes[origin]) a.setAttribute('aria-disabled', 'true');
       a.appendChild(icon('icon-beacon' + (pinned ? ' sui-text-warning' : ' sui-text-secondary'),
         'sui-icon-sm'));
       a.addEventListener('click', function (e) {
         e.stopPropagation();
-        setPin(serverId || serverIdOf(m), !pinned);
+        if (origin === context() && !writes[origin]) setPin(serverId || serverIdOf(m), !pinned);
       });
       return a;
     }
 
     function setPin(eventId, pin) {
-      if (!eventId || eventId.charAt(0) !== '$') return;   // a local echo has no id yet
-      return invoke('matrix_pin', {
-        guildId: S.guildId, roomId: S.roomId, eventId: eventId, pin: pin,
-      })
-        .then(function (res) {
-          var list = (res && res.pinned) || [];
-          if (S.room) S.room.pinned = list;
-          S.rooms.forEach(function (r) { if (r.room_id === S.roomId) r.pinned = list; });
-          S.pinsOpen[S.roomId] = list.length > 0;
-          render();
-          if (list.length) loadPins();
-          else S.pins = [];
-        })
-        .catch(function (e) { showError(String(e)); });
+      if (!eventId || eventId.charAt(0) !== '$') return;
+      var origin = context(), roomId = S.roomId, guildId = S.guildId;
+      if (writes[origin]) return writes[origin];
+      var pending = Promise.resolve().then(function () {
+        return invoke('matrix_pin', { guildId:guildId, roomId:roomId, eventId:eventId, pin:pin });
+      }).then(function (res) {
+        if (origin !== context()) return;
+        if (!res || !Array.isArray(res.pinned)) throw new Error('The updated pin list was not returned. Refresh the room before trying again.');
+        var list = res.pinned;
+        if (S.room) S.room.pinned = list;
+        S.rooms.forEach(function (r) { if (r.room_id === roomId) r.pinned = list; });
+        S.pinsOpen[roomId] = list.length > 0;
+        if (list.length) loadPins();
+        else { ++readGeneration; S.pins = []; S.pinsLoading = false; readError = null; }
+      }).catch(function (e) { if (origin === context()) showError(String(e)); })
+        .finally(function () { delete writes[origin]; if (origin === context()) render(); });
+      writes[origin] = pending; render();
+      return pending;
     }
     Chat.setPin = setPin;
 
     function loadPins() {
       if (!S.roomId) return Promise.resolve();
-      S.pinsLoading = true;
-      var forRoom = S.roomId;
-      return invoke('matrix_pinned', { guildId: S.guildId, roomId: forRoom })
+      var origin = context(), generation = ++readGeneration;
+      S.pinsLoading = true; S.pins = []; readError = null; render();
+      return invoke('matrix_pinned', { guildId: S.guildId, roomId: S.roomId })
         .then(function (res) {
-          if (S.roomId !== forRoom) return;      // moved on while it was loading
-          S.pins = (res && res.messages) || [];
-          S.pinsLoading = false;
-          render();
+          if (origin !== context() || generation !== readGeneration) return;
+          if (!res || !Array.isArray(res.messages)) throw new Error('The server did not return a message list.');
+          S.pins = res.messages; S.pinsLoading = false; render();
         })
-        .catch(function () { S.pinsLoading = false; S.pins = []; render(); });
+        .catch(function (e) {
+          if (origin !== context() || generation !== readGeneration) return;
+          S.pinsLoading = false; S.pins = []; readError = {context:origin, message:String(e)}; render();
+        });
     }
     Chat.loadPins = loadPins;
 

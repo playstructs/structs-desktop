@@ -91,4 +91,56 @@ function boot(state = {}, fixtures = {}) {
   assert.equal(pn.cssEscape('a"b\\c'), 'a\\"b\\\\c');
 }
 
+// Reads distinguish unavailable data and ignore stale room/account completions.
+{
+  const fixtures = {matrix_pinned:new Error('<offline>')};
+  const {pn,S}=boot({},fixtures); S.room.pinned=['$a'];S.pinsOpen[S.roomId]=true;
+  await pn.loadPins();
+  let strip=pn.pinnedStrip();
+  assert.ok(strip.textContent.includes('could not be read') && !strip.querySelector('offline'));
+  assert.ok(!strip.textContent.includes('no longer available'));
+  fixtures.matrix_pinned={messages:[{body:'Recovered'}]};
+  strip.querySelector('button').click();await tick();
+  assert.ok(pn.pinnedStrip().textContent.includes('Recovered'));
+  fixtures.matrix_pinned={};await pn.loadPins();
+  assert.ok(pn.pinnedStrip().querySelector('button'),'malformed response offers retry');
+}
+{
+  let rejectOld,resolveNew;
+  const fixtures={matrix_pinned:()=>new Promise((_,reject)=>{rejectOld=reject;})};
+  const {pn,S}=boot({profile:{user_id:'@first:x'}},fixtures);
+  const old=pn.loadPins(); S.profile={user_id:'@second:x'};
+  fixtures.matrix_pinned=()=>new Promise(resolve=>{resolveNew=resolve;});
+  const fresh=pn.loadPins();rejectOld(new Error('old account failure'));await old;
+  assert.equal(S.pinsLoading,true,'old failure cannot clear current loading');
+  resolveNew({messages:[{body:'New account'}]});await fresh;
+  assert.equal(S.pins[0].body,'New account');
+}
+{
+  const releases=[];
+  const {pn,S}=boot({}, {matrix_pinned:()=>new Promise(resolve=>releases.push(resolve))});
+  const older=pn.loadPins(),newer=pn.loadPins();
+  releases[1]({messages:[{body:'latest'}]});await newer;
+  releases[0]({messages:[{body:'old'}]});await older;
+  assert.equal(S.pins[0].body,'latest','older read cannot replace latest read');
+}
+// Pin writes capture the destination, suppress duplicate writes and discard late UI updates.
+{
+  let release;
+  const {pn,S,calls}=boot({profile:{user_id:'@first:x'}},{matrix_pin:()=>new Promise(resolve=>{release=resolve;})});
+  const pending=pn.setPin('$a',true);pn.setPin('$a',true);await tick();
+  assert.equal(calls.filter(c=>c[0]==='matrix_pin').length,1);
+  assert.equal(pn.pinToggle({event_id:'$a'},false).getAttribute('aria-disabled'),'true');
+  S.roomId='!other:x';S.room={room_id:S.roomId,pinned:[]};S.rooms=[S.room];
+  release({pinned:['$a']});await pending;
+  assert.equal(S.room.pinned.length,0);assert.equal(S.pinsOpen['!other:x'],undefined);
+  assert.equal(calls.find(c=>c[0]==='matrix_pin')[1].roomId,'!r:x');
+}
+{
+  let reject;
+  const {pn,S,calls}=boot({profile:{user_id:'@first:x'}},{matrix_pin:()=>new Promise((_,r)=>{reject=r;})});
+  const pending=pn.setPin('$a',true);await tick();S.profile={user_id:'@second:x'};
+  reject(new Error('old actor failure'));await pending;
+  assert.ok(!calls.some(c=>c[0]==='showError'));
+}
 console.log('chat-pins: all checks passed');
