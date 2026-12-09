@@ -91,6 +91,20 @@
         return result;
       }finally{orderMutation=false;}
     },
+    async reviseOrder(plan) {
+      if(orderMutation)throw new Error('Another Order change is still pending.');
+      if(!['undo','redo'].includes(plan.action) || !Number.isSafeInteger(plan.revision?.rev))throw new Error('Invalid revision action.');
+      orderMutation=true;
+      try{
+        const [roster,history]=await Promise.all([read('mcp_roster',{refreshIfOlderMs:0}),this.orderHistory(plan.order)]);
+        if(!plan.operator || roster?.rows?.find(r=>r.role==='primary')?.player_id!==plan.operator)throw new Error('Account changed. Reopen Orders.');
+        const latest=history?.revisions?.find(r=>r.rev===plan.revision.rev);
+        if(!latest || latest.order_id!==plan.order || latest[plan.action]?.rev!==plan.revision[plan.action]?.rev || !latest[plan.action] || JSON.stringify(latest.changes)!==JSON.stringify(plan.revision.changes))throw new Error('Revision changed or is no longer available. Refresh Orders.');
+        const result=await read(plan.action==='undo'?'mcp_orders_revert':'mcp_orders_redo',{rev:latest[plan.action].rev});
+        if(!Number.isSafeInteger(result?.rev) || result.order_id!==plan.order || !Array.isArray(result.changes))throw new Error('Revision acknowledgement unavailable. Refresh Orders before trying again.');
+        return result;
+      }finally{orderMutation=false;}
+    },
     orders: () => read('mcp_orders_status'),
     orderHistory: order => read('mcp_orders_history',{order,limit:100}),
     orderActivity: name => read('mcp_feed_lines',{actor:'ORDER '+name,limit:100}),
