@@ -640,11 +640,29 @@
     h.appendChild(h2);
     h.appendChild(el('span', 'xs hint', ageWords()));
     h.appendChild(el('span', 'grow'));
-    h.appendChild(moreButton(ROOM_WORD[room], [{ label: 'New order' }]));
+    if (!doc.querySelector('.command-desktop')) h.appendChild(moreButton(ROOM_WORD[room], [{ label: 'New order' }]));
     c.appendChild(h);
     var g = S.status && S.status.groups && S.status.groups[room];
     if (g && g.s2) c.appendChild(el('div', 'sm s2 ord-bat', g.s2));
-    list.forEach(function (r) { c.appendChild(orderRow(r)); });
+    if (doc.querySelector('.command-desktop')) {
+      var wrap = c.appendChild(el('div', 'energy-table-wrap ord-table-wrap'));
+      wrap.tabIndex = 0; wrap.setAttribute('role', 'region'); wrap.setAttribute('aria-label', ROOM_WORD[room] + ' Orders');
+      var table = wrap.appendChild(el('table', 'workspace-table ord-table'));
+      var head = table.appendChild(el('thead')).appendChild(el('tr'));
+      ['Control', 'Order', 'Scope and latest activity', 'Budget', 'State'].forEach(function (label) { head.appendChild(el('th', '', label)).scope = 'col'; });
+      var body = table.appendChild(el('tbody'));
+      list.forEach(function (r) {
+        var original = orderRow(r), row = body.appendChild(el('tr', original.className.replace(/\brow\b|\bwrap\b/g, '')));
+        Array.prototype.forEach.call(original.attributes, function (a) { if (a.name !== 'class') row.setAttribute(a.name, a.value); });
+        row.setAttribute('data-search', [r.id, r.name, r.scope, r.autonomy, r.last_act && r.last_act.words].map(str).join(' ').toLowerCase());
+        row.appendChild(el('td')).appendChild(original.querySelector('.tog'));
+        row.appendChild(el('td', 'who')).appendChild(original.querySelector('.who > a'));
+        row.appendChild(el('td')).appendChild(original.querySelector('.s2'));
+        var budget = row.appendChild(el('td')), chip = original.querySelector('.chip');
+        if (chip) budget.appendChild(chip); else budget.textContent = '—';
+        row.appendChild(el('td', 'chips')).appendChild(original.querySelector('.pill.st'));
+      });
+    } else list.forEach(function (r) { c.appendChild(orderRow(r)); });
     return c;
   }
   /* A card's ⋯ (B5:1): its menu; an item with no act is drawn dim. */
@@ -822,7 +840,32 @@
     if (live.parentNode !== S.host) S.host.appendChild(live);
   }
 
+  function filterOrderTables() {
+    if (!S.host) return;
+    var query = str(S.orderQuery).trim().toLowerCase(), state = S.orderState || 'all', count = 0;
+    Array.prototype.forEach.call(S.host.querySelectorAll('.ord-table tbody tr'), function (row) {
+      row.hidden = (query && row.getAttribute('data-search').indexOf(query) < 0) || (state !== 'all' && row.getAttribute('data-state') !== state);
+      if (!row.hidden) count++;
+    });
+    Array.prototype.forEach.call(S.host.querySelectorAll('section[data-room]'), function (section) { section.hidden = !section.querySelector('tbody tr:not([hidden])'); });
+    var summary = S.host.querySelector('.ord-filter-count');
+    if (summary) summary.textContent = count + ' matching Orders';
+  }
+  function orderFilters(host) {
+    var bar = host.appendChild(el('div', 'ord-filters'));
+    var label = bar.appendChild(el('label', '', 'Find Orders'));
+    var input = label.appendChild(el('input')); input.type = 'search'; input.value = S.orderQuery || ''; input.placeholder = 'Name, ID, scope or latest activity';
+    input.addEventListener('input', function () { S.orderQuery = input.value; filterOrderTables(); });
+    var stateLabel = bar.appendChild(el('label', '', 'State'));
+    var select = stateLabel.appendChild(el('select'));
+    [['all', 'All states'], ['running', 'Running'], ['holding', 'Holding'], ['blocked', 'Blocked']].forEach(function (x) { var option = select.appendChild(el('option', '', x[1])); option.value = x[0]; });
+    select.value = S.orderState || 'all';
+    select.addEventListener('change', function () { S.orderState = select.value; filterOrderTables(); });
+    var count = bar.appendChild(el('span', 'ord-filter-count')); count.setAttribute('role', 'status');
+  }
   function drawOrders(host) {
+    var desktop = !!doc.querySelector('.command-desktop');
+    if (desktop) orderFilters(host);
     var rs = rows();
     var by = {};
     rs.forEach(function (r) { var k = roomOf(r); if (k) (by[k] = by[k] || []).push(r); });
@@ -842,6 +885,7 @@
       one.appendChild(c);
       host.appendChild(one);
     }
+    if (desktop) filterOrderTables();
   }
 
   // ── A room's Orders band (M1 frame 4, I1; r24 B2) ───────────────────────
@@ -1060,7 +1104,7 @@
     h.appendChild(el('span', 'xs hint', ageOf(S.act.readAt)));
     h.appendChild(el('span', 'grow'));
     h.appendChild(spanPicker());
-    h.appendChild(moreButton('Agent acts', []));
+    if (!doc.querySelector('.command-desktop')) h.appendChild(moreButton('Agent acts', []));
     c.appendChild(h);
 
     var b = el('div', 'pnl-b');
@@ -1363,6 +1407,8 @@
     if (keepRes && keepRes.isConnected && keepRes !== doc.activeElement) { try { keepRes.focus(); } catch (e) { /* fine */ } }
   }
   function focusKey(n) {
+    if (n.matches('.ord-filters input')) return '.ord-filters input';
+    if (n.matches('.ord-filters select')) return '.ord-filters select';
     var o = closest(n, '[data-order]');
     if (o && n.getAttribute('role') === 'switch') return '[data-order="' + cssEsc(o.getAttribute('data-order')) + '"] [role=switch]';
     if (o && n.hasAttribute('data-order-link')) return '[data-order-link="' + cssEsc(n.getAttribute('data-order-link')) + '"]';

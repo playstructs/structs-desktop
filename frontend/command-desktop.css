@@ -239,3 +239,27 @@ html.s.command-desktop {
 .command-desktop .arm-outcome-filter { display:flex; gap:8px; align-items:center; margin:12px 0; }
 .command-desktop .arm-batch-report [data-outcome=Unconfirmed] td:nth-child(3) { color:var(--focus); }
 .command-desktop .arm-batch-report tr[hidden] { display:none; }
+
+/* Orders compare across rooms in the same column structure. */
+.command-desktop .cmd-orders > .grid3 { display:flex; flex-direction:column; gap:24px; }
+.command-desktop .cmd-orders > .grid3 > .col { width:100%; min-width:0; }
+.command-desktop .cmd-orders section[data-room] { border:0; background:transparent; }
+.command-desktop .cmd-orders section[data-room][hidden], .command-desktop .ord-table tr[hidden] { display:none; }
+.command-desktop .ord-table { width:100%; min-width:900px; table-layout:fixed; }
+.command-desktop .ord-table th:nth-child(1) { width:72px; }
+.command-desktop .ord-table th:nth-child(2) { width:180px; }
+.command-desktop .ord-table th:nth-child(4) { width:145px; }
+.command-desktop .ord-table th:nth-child(5) { width:170px; }
+.command-desktop .ord-table td.who, .command-desktop .ord-table td.chips { display:table-cell; }
+.command-desktop .ord-table .s2 { display:block; white-space:normal; overflow-wrap:anywhere; font:inherit; }
+.command-desktop .ord-table .t, .command-desktop .ord-table .chip, .command-desktop .ord-table .pill { font:inherit; }
+.command-desktop .ord-table .chip { border:0; padding:0; white-space:normal; }
+.command-desktop .ord-table .chip .u { margin-left:4px; }
+.command-desktop .ord-filters { display:flex; flex-wrap:wrap; gap:16px; align-items:end; margin-bottom:24px; }
+.command-desktop .ord-filters label { display:flex; flex-direction:column; gap:6px; }
+.command-desktop .ord-filters label:first-child { flex:1; min-width:220px; }
+.command-desktop .ord-filters input, .command-desktop .ord-filters select { padding:8px; font:inherit; color:var(--text); background:var(--surf); border:1px solid var(--line); }
+.command-desktop .ord-filter-count { padding-block:8px; }
+.command-desktop .cmd-orders section[data-room] > .pnl-h { padding:12px 0; }
+.command-desktop .cmd-orders section[data-room] > .pnl-h h2 { font:600 18px/1.4 system-ui,sans-serif; text-transform:none; background:transparent; padding:0; }
+.command-desktop .cmd-orders .ord-bat { padding:8px 0 12px; }

@@ -103,6 +103,17 @@ function countsMatch(tag) {
 check('Command draws Orders itself: no deck frame', !!host() && !host().classList.contains('hidden') && !d.getElementById('cmd-deck'));
 check('tabs: the room filter, All 14 · Industry 7 · Military 5 · System 2 · Activity (r24 B2)',
   tabWords() === 'All 14 | Industry 7 | Military 5 | System 2 | Activity', tabWords());
+check('desktop Orders use aligned semantic tables', host().querySelectorAll('table.ord-table').length === 3 && host().querySelectorAll('table.ord-table tbody tr').length === 14);
+const orderSearch = host().querySelector('.ord-filters input');
+const orderState = host().querySelector('.ord-filters select');
+if (orderSearch && orderState) {
+  orderSearch.value = 'North Ring'; orderSearch.dispatchEvent(new w.Event('input', { bubbles: true }));
+  check('Order search includes scope and reports the matching count', host().querySelectorAll('.ord-table tbody tr:not([hidden])').length === 1 && words(host().querySelector('.ord-filter-count')) === '1 matching Orders');
+  orderSearch.value = ''; orderSearch.dispatchEvent(new w.Event('input', { bubbles: true }));
+  orderState.value = 'blocked'; orderState.dispatchEvent(new w.Event('change', { bubbles: true }));
+  check('state filter isolates the blocked Order without changing native state', host().querySelectorAll('.ord-table tbody tr:not([hidden])').length === 1 && host().querySelector('.ord-table tbody tr:not([hidden])').getAttribute('data-order') === 'replicate');
+  orderState.value = 'all'; orderState.dispatchEvent(new w.Event('change', { bubbles: true }));
+}
 check('three cards, one per room, read in tab order', [...host().querySelectorAll('section.pnl h2')].map(words).join(',') === 'Industry,Military,System');
 check('…each room holds its Orders in band order', ['industry', 'military', 'system'].map((k) => [...host().querySelectorAll('section.pnl[data-room="' + k + '"] [data-order]')].map((r) => r.getAttribute('data-order')).join(',')).join(' / ')
   === 'harvest,build,infuse,sweep,replicate,cluster_work,cluster_sign / defend,response,raid,patrol,rebuild_losses / delegation,damage_control');

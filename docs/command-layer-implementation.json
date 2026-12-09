@@ -98,17 +98,21 @@
         "Matching, selected and selected-outside-filter counts update without dropping hidden selections; existing native Behaviour review remains in use.",
         "Behaviour reviews expose the captured Replicant list; later selection changes cannot alter the reviewed targets.",
         "Batch assignments settle each response in a chunk, stop later chunks on uncertainty, and retain exact per-target outcomes. The report defaults to targets needing review with confirmed responses available.",
-        "Quota responses remain separate from assignment outcomes; repeated application of a partially applied review is blocked. Successful Undo/Redo remains available."
+        "Quota responses remain separate from assignment outcomes; repeated application of a partially applied review is blocked. Successful Undo/Redo remains available.",
+        "Orders uses full-width aligned room tables for control, name, scope/latest activity, budget and state. Name/ID/scope/activity search and state filters preserve native controls and exact dossier links.",
+        "Desktop Orders omits empty or unavailable-only overflow menus; legacy renderer paths remain intact."
       ],
       "evidence": [
         "Armada and Military harness suites pass, including roster keyboard selection, groups, Behaviour preview/application, native struct actions and Hangar access.",
         "New 412-Replicant checks cover exact filtered selection, preserved hidden selections, clearing and visible paging.",
         "Armada roster inspected in Chromium at 1440x1000 and 720x1000; narrow table scrolls locally with no page overflow.",
         "Armada harness passes captured-target inspection, 23 confirmed/1 unconfirmed/6 not-attempted outcomes, stopped later chunks, separate quota uncertainty, exact dossier links, safe error text, and repeat-apply protection.",
-        "Partial-batch report inspected in Chromium at 1440x1000 and 720x1000 using fixture responses; no page overflow."
+        "Partial-batch report inspected in Chromium at 1440x1000 and 720x1000 using fixture responses; no page overflow.",
+        "Orders harness passes semantic table/search/blocked-state checks and existing Hold, Resume, keyboard, Activity, Undo/Redo and missing-service checks.",
+        "Orders tables inspected in Chromium at 1440x1000 and 720x1000 using native-renderer fixtures; table overflow stays local."
       ],
       "remaining": [
-        "Migrate Behaviour/cohort detail, replication limits, Orders and history views.",
+        "Migrate Behaviour/cohort detail, replication limits and history/Activity layouts; reconcile Orders against the complete wireframe handoff.",
         "Complete durable history, correlated failure tracing and native response reconciliation; the current last-batch report is session-only.",
         "Consolidate legacy Military/Force subnavigation within the direct workspace structure."
       ]
