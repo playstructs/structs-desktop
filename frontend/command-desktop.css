@@ -1,0 +1,106 @@
+/* Selected SUI Console foundation. Opt-in to desktop Command only.
+ * Keep this separate from the generated command-kit.css and the game CSS.
+ * Native renderers retain their state classes, action handlers and units.
+ */
+html.s.command-desktop {
+  --page: #1a2029;
+  --void: #1a2029;
+  --surface: #222034;
+  --surf: #133546;
+  --surf2: #222034;
+  --well: #133546;
+  --chrome: #133546;
+  --chrome2: #133546;
+  --text: #c5d7d9;
+  --text-hi: #c5d7d9;
+  --hint: #a7c0c6;
+  --off: #a7c0c6;
+  --line: #5d7e90;
+  --line2: #394958;
+  --you: #43cdb6;
+  --you-body: #133546;
+  --ink: #133546;
+  --focus: #f4c16a;
+  font: 400 14px/1.5 system-ui, sans-serif;
+  image-rendering: auto;
+}
+.command-desktop .win { background: var(--page); }
+.command-desktop .cmd-win { inset: 0; border: 0; }
+.command-desktop img { image-rendering: pixelated; }
+.command-desktop .read { font: inherit; }
+.command-desktop .lbl,
+.command-desktop .lbl-s,
+.command-desktop .sm,
+.command-desktop .tabs a,
+.command-desktop .btn,
+.command-desktop .cmd {
+  font-family: system-ui, sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
+  text-transform: none;
+  letter-spacing: normal;
+}
+.command-desktop h1 {
+  font: 400 27px/1.25 'DirectiveZero', sans-serif;
+}
+.command-desktop h2,
+.command-desktop .h2 {
+  font: 500 20px/1.4 system-ui, sans-serif;
+  text-transform: none;
+}
+.command-desktop table { font-variant-numeric: tabular-nums; }
+.command-desktop .btn {
+  min-height: 36px;
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  box-shadow: none;
+}
+.command-desktop .btn.pri {
+  border: 2px solid var(--you);
+  box-shadow: 2px 2px 0 #080f17;
+}
+.command-desktop .btn.dz { border-color: var(--dz); }
+.command-desktop .btn.na { border-color: var(--line2); }
+.command-desktop .btn:disabled { cursor: not-allowed; }
+.command-desktop :focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 3px;
+}
+.command-desktop .cstrip { min-height: 48px; height: auto; flex-wrap: wrap; padding-block: 8px; }
+.command-desktop .rail { width: 180px; flex-basis: 180px; align-items: stretch; padding: 16px 12px; }
+.command-desktop .rail a {
+  width: auto;
+  flex-direction: row;
+  justify-content: flex-start;
+  gap: 12px;
+  padding: 10px 12px;
+  font: 400 14px/1.4 system-ui, sans-serif;
+  text-transform: none;
+  text-align: start;
+}
+.command-desktop .rail a.on { background: var(--you); color: var(--ink); box-shadow: none; }
+.command-desktop .rail .rail-h { font: 400 12px/1.5 system-ui, sans-serif; text-align: start; padding-inline: 12px; }
+.command-desktop .rail .sep { width: auto; }
+.command-desktop .tabs { flex-wrap: wrap; border-bottom-width: 1px; background: var(--page); }
+.command-desktop .tabs a { padding: 10px 12px; }
+@media (max-width: 1000px) {
+  .command-desktop .rail { width: 140px; flex-basis: 140px; padding-inline: 6px; }
+  .command-desktop .cstrip .cmd { min-width: 150px; }
+}
+@media (max-width: 620px) {
+  .command-desktop #cmd-body { flex-wrap: wrap; overflow-y: auto; }
+  .command-desktop .rail { width: 100%; flex-basis: 100%; flex-direction: row; flex-wrap: wrap; gap: 4px; }
+  .command-desktop .rail a { min-height: 40px; }
+  .command-desktop .rail > .grow { display: none; }
+  .command-desktop .cmd-main { width: 100%; flex-basis: 100%; min-width: 0; }
+}
+@media (forced-colors: active) {
+  html.s.command-desktop {
+    --page: Canvas; --void: Canvas; --surface: Canvas; --surf: Canvas;
+    --surf2: Canvas; --well: Canvas; --chrome: Canvas; --chrome2: Canvas;
+    --text: CanvasText; --text-hi: CanvasText; --hint: CanvasText;
+    --off: GrayText; --line: ButtonText; --line2: GrayText;
+    --you: Highlight; --ink: HighlightText; --focus: Highlight;
+  }
+  .command-desktop .btn.pri { box-shadow: none; }
+}
