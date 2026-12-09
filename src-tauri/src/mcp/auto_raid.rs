@@ -250,6 +250,16 @@ impl AutoRaidConfig {
     }
 }
 
+/// Read-only preset values for configuration previews; the engine owns these defaults.
+pub fn posture_options() -> serde_json::Value {
+    let values: Vec<_> = [RaidPosture::Cautious, RaidPosture::Opportunist, RaidPosture::Aggressive].into_iter().map(|posture| {
+        let mut config = get();
+        config.apply_posture(posture);
+        serde_json::json!({"posture":posture,"min_ore":config.min_ore,"min_score":config.min_score,"give_up_after_mins":config.give_up_after_mins})
+    }).collect();
+    serde_json::json!(values)
+}
+
 static CONFIG: LazyLock<RwLock<AutoRaidConfig>> =
     LazyLock::new(|| RwLock::new(crate::mcp::config_store::load_config::<AutoRaidConfig>(FILENAME)));
 static LAST_SCAN: LazyLock<Mutex<f64>> = LazyLock::new(|| Mutex::new(0.0));

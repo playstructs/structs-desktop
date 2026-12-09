@@ -2,6 +2,7 @@
  'use strict';
  const harvestFields=[['enabled','Harvest enabled','checkbox'],['difficulty_threshold','Mine / refine at difficulty ≤','number'],['interval_secs','Scan interval · seconds','number'],['refine','Refine stored ore','checkbox'],['include_primary','Include my primary player','checkbox'],['auto_explore','Explore when a Replicant’s planet is mined out','checkbox']];
  window.ConsoleOrderSettings=({host,order,operator,services,node,button,current,onSaved,inspect,facts})=>{
+  if(['raid','patrol'].includes(order.id))return window.ConsoleRaidSettings({host,order,operator,services,node,button,current,onSaved});
   const doors={infuse:['Automatic infusion','Configure liquid Alpha reserve, reactor capacity target and scan timing.',()=>window.ConsoleAutoInfusion({player:operator,services,node,button,inspect,facts})],replicate:['Replication controls','Configure capacity, limits and Behaviour weights.',()=>window.ConsoleReplication({operator,services,node,button,inspect,facts})],cluster_work:['Work allocation','Configure contribution slots, machine share and work selection.',()=>window.ConsoleClusterControls({operator,services,node,button,inspect,facts})],cluster_sign:['Signing settings','Configure acceptance of completed work and hourly signing limits.',()=>window.ConsoleClusterSigning({operator,services,node,button,inspect,facts})]};
   if(doors[order.id]){const [title,description,open]=doors[order.id];host.append(node('h3',title),node('p',description));const launch=button('Configure '+title.toLowerCase(),()=>{if(current()&&host.isConnected)open();});launch.disabled=!operator||!inspect;host.append(launch);return;}
   if(!['harvest','build','defend','response','sweep'].includes(order.id))return;
@@ -23,5 +24,5 @@
   function format(value){if(value==='advise')return 'Advise';if(value==='auto')return 'Automatic';return typeof value==='boolean'?(value?'On':'Off'):String(value);}
   async function load(){status.textContent='Reading '+name+' settings…';try{const result=await services.orderSettings(order.id);if(!active())return;before=result;draft={...result};draw();status.textContent='';}catch(error){if(active()){status.textContent=String(error.message||error);body.replaceChildren(button('Retry '+name+' settings',load));}}}load();
  };
- window.ConsoleOrderSettings.supports=id=>['harvest','build','defend','response','sweep','infuse','replicate','cluster_work','cluster_sign'].includes(id);
+ window.ConsoleOrderSettings.supports=id=>['harvest','build','defend','response','sweep','infuse','replicate','cluster_work','cluster_sign','raid','patrol'].includes(id);
 })();

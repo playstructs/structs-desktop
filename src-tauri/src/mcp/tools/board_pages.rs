@@ -1917,6 +1917,7 @@ pub async fn mcp_config_bundle() -> Result<Value, String> {
     Ok(json!({
         "policies": policies,
         "loops": loops_json(),
+        "raid_postures": crate::mcp::auto_raid::posture_options(),
         "hash": crate::mcp::tools::hasher::hash_config_json(),
         "doctrine": { "posture": posture, "pinned_target": pinned, "autonomy": autonomy },
         // Which events are allowed to raise a desktop notification, plus

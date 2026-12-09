@@ -8,6 +8,20 @@
   }
   let orderMutation=false;
   window.ConsoleServices = {
+    async raidSettings(){const bundle=await read('mcp_config_bundle');if(!bundle?.loops?.raid||!Array.isArray(bundle.raid_postures))throw Error('Raid settings unavailable.');return {config:bundle.loops.raid,postures:bundle.raid_postures};},
+    async saveRaidSettings(id,operator,before,draft,current){
+      if(!['raid','patrol'].includes(id))throw Error('Unknown combat Order.');
+      const patrol=['hunt_guilds','hunt_bots_only','hunt_skips_rest'],raid=['enabled','autonomy','interval_secs','posture','min_ore','min_score','give_up_after_mins','max_concurrent_raids','target_cooldown_mins','w_ore','w_opening','w_weakness','w_grudge','rivals_first','hunt_only'],keys=id==='patrol'?patrol:raid;
+      if(id==='patrol'){
+        if(!Array.isArray(draft.hunt_guilds)||draft.hunt_guilds.some(g=>typeof g!=='string'||!/^0-\d{1,9}$/.test(g))||new Set(draft.hunt_guilds).size!==draft.hunt_guilds.length||!patrol.slice(1).every(k=>typeof draft[k]==='boolean'))throw Error('Enter unique guild IDs and valid Patrol options.');
+      }else if(typeof draft.enabled!=='boolean'||typeof draft.rivals_first!=='boolean'||typeof draft.hunt_only!=='boolean'||!['advise','auto'].includes(draft.autonomy)||!['cautious','opportunist','aggressive'].includes(draft.posture)||!['interval_secs','give_up_after_mins','max_concurrent_raids','target_cooldown_mins'].every(k=>Number.isSafeInteger(draft[k])&&draft[k]>=0)||draft.give_up_after_mins>4294967295||draft.target_cooldown_mins>4294967295||!['min_ore','min_score','w_ore','w_opening','w_weakness','w_grudge'].every(k=>Number.isFinite(draft[k])&&draft[k]>=0)||draft.min_score>100)throw Error('Check Raid mode, thresholds and limits.');
+      const account=await this.armada(true);if(!operator||account.primary?.player_id!==operator)throw Error('Account changed. Reopen Orders.');
+      const fresh=(await this.raidSettings()).config;if(keys.some(k=>JSON.stringify(fresh[k])!==JSON.stringify(before[k])))throw Error('Combat settings changed. Reopen this Order.');
+      const state=await this.orders(),order=state?.orders?.find(o=>o.id===id);if(!order)throw Error('Order state unavailable.');if(order.hold&&(id==='patrol'||draft.enabled!==fresh.enabled))throw Error('Resume this held Order before changing these settings.');if(!current())throw Error('Order settings closed.');
+      const config={...fresh};for(const key of keys)config[key]=draft[key];
+      const result=await read('mcp_config_set',{domain:'loop',payload:{loop:'raid',config}});if(result?.ok!==true)throw Error('Save not confirmed. Refresh Orders before retrying.');
+      try{const observed=(await this.raidSettings()).config;if(keys.some(k=>JSON.stringify(observed[k])!==JSON.stringify(config[k])))throw Error('Settings changed after saving.');return observed;}catch(error){throw Error('Save acknowledged; refresh Orders to verify current combat settings. '+String(error.message||error));}
+    },
     harvestSettings(){return this.orderSettings('harvest');},
     saveHarvestSettings(operator,before,draft,current){return this.saveOrderSettings('harvest',operator,before,draft,current);},
     async orderSettings(id){
