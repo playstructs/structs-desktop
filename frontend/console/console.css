@@ -105,3 +105,5 @@ nav a{background:transparent;color:inherit;margin-bottom:6px}nav a[aria-current=
 .rally-object .object-facts{grid-template-columns:130px minmax(0,1fr);max-width:520px;gap:6px 16px;margin-bottom:16px}.rally-object .actions{align-items:center;margin-bottom:0}.rally-object [role=status]:empty{display:none}
 
 .energy-navigation a{display:inline-block;margin:0;text-decoration:none;color:inherit;font:inherit}.energy-navigation a:hover{color:#43cdb6}
+
+.auto-infusion-form{display:grid;gap:20px;max-width:600px}.auto-infusion-form label{display:grid;gap:8px}.auto-infusion-form label:has(input[type=checkbox]){display:flex;align-items:center}.auto-infusion-form input[type=number]{width:100%;max-width:300px}

@@ -11,6 +11,17 @@
     accountContext:()=>read('desktop_account_context'),
     openAccount:()=>read('desktop_account_open'),
     infusions:()=>read('mcp_infusions'),
+    autoInfusion:async()=>{const data=await read('mcp_config_bundle');return data?.loops?.infuse;},
+    async saveAutoInfusion(operator,original,proposed){
+      const keys=['enabled','keep_grams','interval_secs','target_builds','keep_powered_migrated'];
+      if(typeof proposed.enabled!=='boolean'||!Number.isSafeInteger(proposed.keep_grams)||proposed.keep_grams<0||!Number.isSafeInteger(proposed.interval_secs)||proposed.interval_secs<60||!Number.isInteger(proposed.target_builds)||proposed.target_builds<0||proposed.target_builds>4294967295||proposed.keep_powered_migrated!==original.keep_powered_migrated)throw Error('Invalid infusion settings.');
+      const account=await this.accountContext();if(!operator||account?.player_id!==operator)throw Error('Account changed.');
+      const fresh=await this.autoInfusion();if(!fresh||keys.some(k=>fresh[k]!==original[k]))throw Error('Infuse settings changed in another window.');
+      const config={...fresh,enabled:proposed.enabled,keep_grams:proposed.keep_grams,interval_secs:proposed.interval_secs,target_builds:proposed.target_builds};
+      const result=await read('mcp_config_set',{domain:'loop',payload:{loop:'infuse',config}});
+      if(result?.ok!==true||keys.some(k=>result.loops?.infuse?.[k]!==config[k]))throw Error('Saved settings could not be confirmed.');
+      return result;
+    },
     previewInfusion:plan=>read('mcp_infusion_preview',{op:plan.op||'infuse',address:plan.address,destinationId:plan.reactor,targetId:plan.target||null,amountUalpha:plan.amount}),
     async restartReactor(plan){
       try{const account=await this.accountContext();if(account.player_id!==plan.operator)throw Error('Account changed. Reopen Energy.');const data=await this.infusions();if(data.player_id!==plan.operator||!data.reactors?.some(row=>row.id===plan.reactor&&row.validator===plan.validator))throw Error('Reactor details changed. Refresh Energy.');}catch(error){const refusal=new Error(String(error.message||error));refusal.beforeSubmission=true;throw refusal;}
