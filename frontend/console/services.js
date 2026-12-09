@@ -8,6 +8,7 @@
   }
   let orderMutation=false;
   window.ConsoleServices = {
+    setStartupLayout:(name,expectedRevision)=>read('console_layout_startup',{name,expectedRevision}),
     desktopLayouts:()=>read('console_layouts_read'),
     saveDesktopLayout:(layout,expectedRevision,remove=false)=>read('console_layout_save',{layout,expectedRevision,remove}),
     restoreDesktopWindow:(name,expectedRevision,label)=>read('console_layout_restore',{name,expectedRevision,label}),

@@ -441,6 +441,7 @@ const WEB_LABEL: &str = "web-board";
 /// rearranged. Answering with a reason (not "unknown command") lets the page
 /// fail cleanly.
 const WEB_REFUSED: &[(&str, &str)] = &[
+    ("console_layout_startup", "Choose startup layouts in the Structs desktop app."),
     ("console_layouts_read", "Desktop layouts are available in the Structs desktop app."),
     ("console_layout_save", "Save desktop layouts in the Structs desktop app."),
     ("console_layout_restore", "Restore desktop layouts in the Structs desktop app."),

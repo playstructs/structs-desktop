@@ -2,13 +2,14 @@
 use serde::{Deserialize,Serialize};
 use tauri::Manager;
 use super::command_windows::{is_console_label,console_route,open_console_at};
+static STARTUP_REPORT:std::sync::Mutex<Option<serde_json::Value>>=std::sync::Mutex::new(None);
 static LOCK:std::sync::Mutex<()>=std::sync::Mutex::new(());
 #[derive(Clone,Serialize,Deserialize)]
 pub struct Placement {pub label:String,pub route:String,pub x:i32,pub y:i32,pub width:u32,pub height:u32,pub maximized:bool}
 #[derive(Clone,Serialize,Deserialize)]
 pub struct Layout {pub name:String,pub windows:Vec<Placement>}
 #[derive(Default,Serialize,Deserialize)]
-struct Library {revision:u64,layouts:Vec<Layout>}
+struct Library {revision:u64,layouts:Vec<Layout>,#[serde(default)] startup_layout:Option<String>}
 fn path()->Result<std::path::PathBuf,String>{Ok(dirs::config_dir().ok_or("Configuration directory unavailable")?.join("structs-app").join("console_layouts.json"))}
 fn read()->Result<Library,String>{match std::fs::read(path()?){Ok(bytes)=>serde_json::from_slice(&bytes).map_err(|e|e.to_string()),Err(e) if e.kind()==std::io::ErrorKind::NotFound=>Ok(Library::default()),Err(e)=>Err(e.to_string())}}
 fn caller(window:&tauri::WebviewWindow)->Result<(),String>{if is_console_label(window.label()){Ok(())}else{Err("Open layouts in Console".into())}}
@@ -23,18 +24,48 @@ fn validate(layout:&Layout)->Result<(),String>{
 pub fn console_layouts_read(app:tauri::AppHandle,window:tauri::WebviewWindow)->Result<serde_json::Value,String>{
  caller(&window)?;let library={let _guard=LOCK.lock().map_err(|_|"Layouts unavailable")?;read()?};let mut windows=Vec::new();
  for (label,w) in app.webview_windows(){if !is_console_label(&label){continue;}let pos=w.outer_position().map_err(|e|e.to_string())?;let size=w.outer_size().map_err(|e|e.to_string())?;let route=w.url().map_err(|e|e.to_string())?.fragment().unwrap_or("armada").to_string();console_route(&route)?;windows.push(Placement{label,route,x:pos.x,y:pos.y,width:size.width,height:size.height,maximized:w.is_maximized().map_err(|e|e.to_string())?});}
- windows.sort_by(|a,b|a.label.cmp(&b.label));Ok(serde_json::json!({"revision":library.revision,"layouts":library.layouts,"windows":windows,"current_label":window.label()}))
+ windows.sort_by(|a,b|a.label.cmp(&b.label));Ok(serde_json::json!({"revision":library.revision,"layouts":library.layouts,"windows":windows,"current_label":window.label(),"startup_layout":library.startup_layout,"startup_report":STARTUP_REPORT.lock().ok().and_then(|v|v.clone())}))
 }
 #[tauri::command(async)]
 pub fn console_layout_save(window:tauri::WebviewWindow,expected_revision:u64,layout:Layout,remove:Option<bool>)->Result<u64,String>{
  caller(&window)?;validate(&layout)?;let _guard=LOCK.lock().map_err(|_|"Layouts unavailable")?;let mut library=read()?;
  if library.revision!=expected_revision{return Err("Layouts changed in another window. Refresh before saving.".into());}
+ if remove.unwrap_or(false)&&library.startup_layout.as_deref()==Some(&layout.name){library.startup_layout=None;}
  library.layouts.retain(|l|l.name!=layout.name);if !remove.unwrap_or(false){if library.layouts.len()>=50{return Err("Keep at most 50 layouts".into());}library.layouts.push(layout);library.layouts.sort_by(|a,b|a.name.cmp(&b.name));}
- library.revision=library.revision.checked_add(1).ok_or("Layout revision exhausted")?;let file=path()?;std::fs::create_dir_all(file.parent().ok_or("Invalid configuration path")?).map_err(|e|e.to_string())?;let temp=file.with_extension("tmp");std::fs::write(&temp,serde_json::to_vec_pretty(&library).map_err(|e|e.to_string())?).map_err(|e|e.to_string())?;std::fs::rename(temp,file).map_err(|e|e.to_string())?;Ok(library.revision)
+ write(&mut library)
+}
+fn write(library:&mut Library)->Result<u64,String>{
+ library.revision=library.revision.checked_add(1).ok_or("Layout revision exhausted")?;let file=path()?;std::fs::create_dir_all(file.parent().ok_or("Invalid configuration path")?).map_err(|e|e.to_string())?;let temp=file.with_extension("tmp");std::fs::write(&temp,serde_json::to_vec_pretty(library).map_err(|e|e.to_string())?).map_err(|e|e.to_string())?;std::fs::rename(temp,file).map_err(|e|e.to_string())?;Ok(library.revision)
+}
+#[tauri::command(async)]
+pub fn console_layout_startup(window:tauri::WebviewWindow,expected_revision:u64,name:Option<String>)->Result<u64,String>{
+ caller(&window)?;let _guard=LOCK.lock().map_err(|_|"Layouts unavailable")?;let mut library=read()?;
+ if library.revision!=expected_revision{return Err("Layouts changed. Refresh before changing startup.".into());}
+ if let Some(name)=&name{let layout=library.layouts.iter().find(|l|&l.name==name).ok_or("Layout no longer exists")?;validate(layout)?;}
+ library.startup_layout=name;write(&mut library)
+}
+
+/// Return true when a named layout owns Console startup instead of last-session flags.
+pub fn restore_startup(app:&tauri::AppHandle)->bool{
+ let library=match read(){Ok(v)=>v,Err(e)=>{eprintln!("[Console layouts] Startup read failed: {e}");return false;}};
+ let Some(name)=&library.startup_layout else{return false;};
+ let Some(layout)=library.layouts.iter().find(|l|&l.name==name) else{return false;};
+ if let Err(e)=validate(layout){eprintln!("[Console layouts] Invalid startup layout: {e}");return false;}
+ let mut failed=false;let mut rows=Vec::new();
+ for p in &layout.windows{match restore_placement(app,p){
+  Ok(result)=>rows.push(serde_json::json!({"window":p,"state":if result["adjusted"]==true{"Restored · placement adjusted"}else{"Restored"}})),
+  Err(error)=>{failed=true;rows.push(serde_json::json!({"window":p,"state":"Failed","error":error}));}
+ }}
+ if let Ok(mut report)=STARTUP_REPORT.lock(){*report=Some(serde_json::json!({"name":name,"revision":library.revision,"rows":rows,"source":"startup"}));}
+ if failed{if let Err(error)=super::command_windows::open_console_window(app.clone(),Some("settings/layouts".into())){eprintln!("[Console layouts] Could not open startup report: {error}");}}
+ true
 }
 #[tauri::command(async)]
 pub fn console_layout_restore(app:tauri::AppHandle,window:tauri::WebviewWindow,name:String,expected_revision:u64,label:String)->Result<serde_json::Value,String>{
  caller(&window)?;let p={let _guard=LOCK.lock().map_err(|_|"Layouts unavailable")?;let library=read()?;if library.revision!=expected_revision{return Err("Saved layout changed. Refresh and review it again.".into());}let layout=library.layouts.iter().find(|l|l.name==name).ok_or("Layout no longer exists")?;validate(layout)?;layout.windows.iter().find(|p|p.label==label).ok_or("Window not in saved layout")?.clone()};
+ restore_placement(&app,&p)
+}
+fn restore_placement(app:&tauri::AppHandle,p:&Placement)->Result<serde_json::Value,String>{
  let existing=app.get_webview_window(&p.label).is_some();open_console_at(app.clone(),&p.label,if existing{None}else{Some(p.route.clone())})?;let w=app.get_webview_window(&p.label).ok_or("Window did not open")?;
  let areas=w.available_monitors().map_err(|e|e.to_string())?;let rect=super::window_placement::Rect{x:p.x,y:p.y,width:p.width,height:p.height};
  let work:Vec<_>=areas.iter().map(|m|{let a=m.work_area();super::window_placement::Rect{x:a.position.x,y:a.position.y,width:a.size.width,height:a.size.height}}).collect();

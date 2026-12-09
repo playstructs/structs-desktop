@@ -658,5 +658,26 @@
       "/tmp/structs-window-layouts-1440.png",
       "/tmp/structs-window-layouts-720.png"
     ]
+  },
+  "startup_layout_choice": {
+    "status": "Implemented; actual restart acceptance remains",
+    "changes": [
+      "Window layouts now offers Reopen last session or a named layout for the next launch, with explicit save and revision-conflict handling.",
+      "Native launch uses a chosen layout instead of remembered Console open flags. Last-session mode remains the backward-compatible default.",
+      "Deleting the chosen layout clears the startup selection and explains the fallback before confirmation.",
+      "Startup restores collect per-window results; failures open Window layouts and remain available through the original startup report with isolated retry.",
+      "Changing startup does not move current windows or change game/account state."
+    ],
+    "verification": [
+      "console-window-layouts.test.mjs passed with named/last-session choice, stale-save refusal, unchanged current windows and startup-report retry using original revision.",
+      "Browser bridge coverage passed for 164 command names (presence only).",
+      "cargo check --tests passed.",
+      "Chromium startup controls reviewed at desktop size; 1440- and 720-pixel checks show no horizontal page overflow."
+    ],
+    "remaining": [
+      "Installed/native restart and actual multi-monitor movement acceptance.",
+      "Display migration preview/choices and coverage of non-Console windows."
+    ],
+    "preview": "/tmp/structs-startup-layout-1440.png"
   }
 }

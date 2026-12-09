@@ -159,6 +159,7 @@ fn main() {
             mcp::console_layouts::console_layouts_read,
             mcp::console_layouts::console_layout_save,
             mcp::console_layouts::console_layout_restore,
+            mcp::console_layouts::console_layout_startup,
             mcp::terminal::open_terminal_window,
             mcp::terminal::open_terminal_card,
             mcp::terminal::open_terminal_card_new,
@@ -814,7 +815,9 @@ try {{
             // opened the board via MCP, so this never opens for a player who
             // hasn't — it only restores a board they chose to have open.
             mcp::board_window::reopen_if_persisted(app.handle());
-            mcp::command_windows::reopen_console_if_persisted(app.handle());
+            if !mcp::console_layouts::restore_startup(app.handle()) {
+                mcp::command_windows::reopen_console_if_persisted(app.handle());
+            }
             // Likewise the Terminal and any card it had popped out.
             mcp::terminal::reopen_if_persisted(app.handle());
             // ...and the companion, which is the one window a player is most
