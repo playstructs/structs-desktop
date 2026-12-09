@@ -11,7 +11,7 @@
     async watchRaid(planetId,handler){
       const event=window.__TAURI__?.event;if(!event?.listen)throw Error('Desktop event connection unavailable.');
       const label='board:console-'+crypto.randomUUID().replaceAll('-','').slice(0,24),stops=[];
-      try {for(const kind of ['raid-snapshot','raid-delta','raid-detached'])stops.push(await event.listen(kind+'::'+label,e=>handler(kind,e.payload)));
+      try {for(const kind of ['raid-snapshot','raid-delta','raid-detached','raid-log'])stops.push(await event.listen(kind+'::'+label,e=>handler(kind,e.payload)));
         const result=await read('mcp_raid_view_watch',{planetId,label});if(result?.ok!==true)throw Error('Watch acknowledgement unavailable.');
       }catch(error){stops.forEach(stop=>stop());await read('mcp_raid_view_unwatch',{planetId,label}).catch(()=>{});throw error;}
       let stopped=false;return async()=>{if(stopped)return;stopped=true;stops.forEach(stop=>stop());await read('mcp_raid_view_unwatch',{planetId,label});};

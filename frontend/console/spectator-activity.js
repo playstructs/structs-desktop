@@ -1,0 +1,10 @@
+(function(){
+ 'use strict';
+ window.ConsoleSpectatorActivity=({host,node,button,rows=[],players={}})=>{
+  let records=[],pending=[],query='';const root=node('section'),filters=node('div',null,'actions'),search=node('input'),apply=button('Show new activity',()=>{records=merge([...pending,...records]);pending=[];apply.hidden=true;draw();}),list=node('ol',null,'execution-list'),count=node('p');search.type='search';search.placeholder='Player, event or object';search.setAttribute('aria-label','Find planet activity');apply.hidden=true;filters.append(search,apply);root.append(filters,count,list);host.append(root);
+  const key=r=>JSON.stringify([r.date,r.time,r.category,r.detail,r.actor,r.target,r.block]);
+  function merge(items){const seen=new Set();return items.filter(r=>{const id=key(r);if(seen.has(id))return false;seen.add(id);return true;}).sort((a,b)=>[b.date,b.time].join(' ').localeCompare([a.date,a.time].join(' '))).slice(0,200);}
+  function draw(){list.replaceChildren();const q=query.toLowerCase(),matches=records.filter(r=>[r.detail,r.category,r.actor,r.target,players[r.actor]?.name,players[r.target]?.name].join(' ').toLowerCase().includes(q));count.textContent=matches.length+' matching · '+records.length+' recent entries';for(const row of matches){const item=node('li');item.append(node('small',[row.date,row.time,row.category].filter(Boolean).join(' · ')),node('p',row.detail || 'No description'));if(row.actor||row.target)item.append(node('small',[row.actor?(players[row.actor]?.name || row.actor):null,row.target?'→ '+(players[row.target]?.name || row.target):null].filter(Boolean).join(' ')));list.append(item);}if(!matches.length)list.append(node('li','No matching activity.'));}
+  search.oninput=()=>{query=search.value;draw();};records=merge(rows);draw();return {receive(payload){Object.assign(players,payload.players || {});const known=new Set([...records,...pending].map(key));pending=merge([...(payload.rows || []).filter(r=>!known.has(key(r))),...pending]);if(pending.length){apply.hidden=false;apply.textContent='Show '+pending.length+' new entries';}}};
+ };
+})();
