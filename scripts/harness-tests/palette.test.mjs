@@ -136,7 +136,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
   /* Registration is free — the registry is filled at script-eval with no I/O —
    * so the grammar is whole even though the page fetched nothing. */
   const T = w.Board.Terminal;
-  check('game palette shares all replacement workspace destinations', w.ConsoleDestinations.length === 18 && w.ConsoleDestinations.every(item => T.parse(item.label)?.route === item.hash.slice(1)));
+  check('game palette shares all replacement workspace destinations', w.ConsoleDestinations.length === 19 && w.ConsoleDestinations.every(item => T.parse(item.label)?.route === item.hash.slice(1)));
   check('game palette uses canonical Inspect syntax and retains specialized room commands', T.parse('Inspect planet 2-1')?.route === 'lab/lookup/object/2-1' && T.parse('ROOM 2-1')?.kind !== 'console');
   {
     const invoke = w.Board.T.core.invoke, launches = [];

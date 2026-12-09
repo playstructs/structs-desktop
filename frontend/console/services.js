@@ -10,6 +10,15 @@
   window.ConsoleServices = {
     accountContext:()=>read('desktop_account_context'),
     openAccount:()=>read('desktop_account_open'),
+    infusions:()=>read('mcp_infusions'),
+    previewInfusion:plan=>read('mcp_infusion_preview',{op:'infuse',address:plan.address,destinationId:plan.reactor,targetId:null,amountUalpha:plan.amount}),
+    async infuse(plan){
+      try {const account=await this.accountContext();if(!plan.operator||account.player_id!==plan.operator)throw Error('Account changed. Reopen Energy.');
+      const fresh=await this.previewInfusion(plan);if(fresh?.ok!==true)throw Error(fresh?.refusal||'Infusion is unavailable.');
+      if(fresh.player_id!==plan.holder||fresh.amount_ualpha!==plan.amount||fresh.validator!==plan.preview.validator||JSON.stringify(fresh.facts)!==JSON.stringify(plan.preview.facts)||JSON.stringify(fresh.warnings)!==JSON.stringify(plan.preview.warnings))throw Error('Infusion estimate changed. Review the amount and destination again.');
+      }catch(error){const refusal=new Error(String(error.message||error));refusal.beforeSubmission=true;throw refusal;}
+      return read('mcp_infusion_infuse',{address:plan.address,reactorId:plan.reactor,amountUalpha:plan.amount});
+    },
     async watchRaid(planetId,handler,fleetId){
       const target=fleetId?{fleetId}:{planetId};
       const event=window.__TAURI__?.event;if(!event?.listen)throw Error('Desktop event connection unavailable.');

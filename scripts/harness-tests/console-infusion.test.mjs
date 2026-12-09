@@ -1,0 +1,14 @@
+import {JSDOM} from 'jsdom';import fs from 'node:fs';import assert from 'node:assert/strict';
+const dom=new JSDOM('<main></main>',{runScripts:'outside-only'}),w=dom.window,d=w.document;
+for(const name of ['services','energy','infusion-review'])w.eval(fs.readFileSync('frontend/console/'+name+'.js','utf8'));
+const node=(tag,text,cls)=>{const e=d.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e;},button=(text,fn,cls)=>{const e=node('button',text,cls);e.onclick=fn;return e;},tick=()=>new Promise(r=>setTimeout(r,0));
+let previewCalls=0,writes=0,submitted,changed=false;
+const preview={ok:true,op:'infuse',player_id:'1-2',amount_ualpha:1000001,validator:'validator',facts:{net_mw:2000,capacity_after_mw:3000,balance_after_ualpha:9000000,commission:0.04},warnings:['Test warning']};
+w.__TAURI__={core:{invoke:async(cmd,args)=>{if(cmd==='desktop_account_context')return {player_id:'1-1'};if(cmd==='mcp_infusion_preview'){previewCalls++;return changed?{...preview,facts:{...preview.facts,net_mw:1}}:preview;}if(cmd==='mcp_infusion_infuse'){writes++;submitted=args;return {ok:true,tx:'(pending)'};}throw Error(cmd);}}};
+const data={candidates:[{player_id:'1-2',address:'address',name:'Replicant',alpha_ualpha:10000000}],reactors:[{id:'3-1',validator:'validator',moniker:'Reactor'}]};
+const mount=()=>{d.querySelector('main').replaceChildren();w.ConsoleInfusionReview({data,player:'1-1',services:w.ConsoleServices,node,button,inspect:(title,fn)=>fn(d.querySelector('main'),()=>true),facts:(host,rows)=>host.append(node('p',rows.flat().join(' ')))});};
+mount();d.querySelectorAll('select')[1].value='3-1';const amount=d.querySelector('input');amount.value='1.0000001';d.querySelector('form').dispatchEvent(new w.Event('submit',{cancelable:true}));assert.equal(previewCalls,0);
+amount.value='1.000001';d.querySelector('form').dispatchEvent(new w.Event('submit',{cancelable:true}));await tick();assert.match(d.body.textContent,/Test warning/);assert.match(d.body.textContent,/2 W/);
+const submit=d.querySelector('button.primary');submit.click();submit.click();await tick();assert.equal(writes,1);assert.equal(submitted.amountUalpha,1000001);assert.equal(submitted.reactorId,'3-1');assert.match(d.body.textContent,/confirmation pending/);
+changed=true;await assert.rejects(w.ConsoleServices.infuse({operator:'1-1',holder:'1-2',address:'address',reactor:'3-1',amount:1000001,preview}),error=>error.beforeSubmission&&/estimate changed/.test(error.message));assert.equal(writes,1);
+console.log('Infusion: exact decimal conversion, native preview facts/warnings, one submission, pending acknowledgement, and changed-review refusal passed.');dom.window.close();

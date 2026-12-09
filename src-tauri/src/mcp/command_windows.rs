@@ -67,7 +67,7 @@ fn console_route(route: &str) -> Result<&str, String> {
     }
     match route {
         "armada" | "armada/orders" | "armada/replication" | "energy" | "energy/production"
-        | "energy/market" | "guild" | "guild/defence" | "comms" | "lab" | "lab/operations"
+        | "energy/market" | "energy/infusions" | "guild" | "guild/defence" | "comms" | "lab" | "lab/operations"
         | "lab/lookup" | "lab/network" | "lab/sound" | "lab/trace" | "decks" | "cluster"
         | "spectator" => Ok(route),
         _ => Err("Unknown Console destination".into()),
