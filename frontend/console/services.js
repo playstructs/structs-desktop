@@ -169,6 +169,16 @@
     },
     guildOverview: () => read('terminal_guild_admin_overview'),
     guildMembers: guildId => read('terminal_guild_members',{guildId}),
+    guildMembership: guildId => read('terminal_guild_membership',{guildId}),
+    guildPreview: (guildId,action,args) => read('terminal_guild_admin_preview',{guildId,action,args}),
+    async guildApply(plan){
+      const roster=await read('mcp_roster',{refreshIfOlderMs:0});
+      if(!plan.operator||roster?.rows?.find(r=>r.role==='primary')?.player_id!==plan.operator)throw Error('Account changed. Reopen Guild.');
+      const fresh=await this.guildPreview(plan.guildId,plan.action,plan.args);
+      if(fresh?.ok!==true||['guild_id','action','target','signed_as','payload','warnings','impact'].some(k=>JSON.stringify(fresh[k])!==JSON.stringify(plan.preview[k])))throw Error('Action preview changed. Review it again.');
+      const result=await read('terminal_guild_admin',{guildId:plan.guildId,action:plan.action,args:plan.args});
+      if(result?.ok!==true)throw Error('Membership acknowledgement unavailable.');return result;
+    },
     production: () => read('mcp_roster',{refreshIfOlderMs:0}),
     energy: () => read('terminal_energy',{fresh:true}),
     async distributeEnergy(plan){
