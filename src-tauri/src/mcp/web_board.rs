@@ -229,21 +229,26 @@ async fn board_index(State(st): State<WebState>, uri: Uri) -> Response {
         )
             .into_response();
     }
+    if uri.query().unwrap_or("").split('&').any(|p| p == "console=1") {
+        return (StatusCode::FOUND, [(header::LOCATION, board_location(uri.query().unwrap_or("")))]).into_response();
+    }
     serve_asset(&st, "board.html")
 }
 
 /// Where the token swap lands: `/board/` with every query parameter except
-/// the token, in order. Only the token leaves the address bar — a page
-/// switch like `command_layer=1` rides through.
+/// the token, in order. `console=1` selects the new Console asset; other
+/// page switches such as `command_layer=1` ride through.
 fn board_location(query: &str) -> String {
+    let console = query.split('&').any(|p| p == "console=1");
+    let target = if console { "/board/console/index.html" } else { "/board/" };
     let rest: Vec<&str> = query
         .split('&')
-        .filter(|p| !p.is_empty() && p.split('=').next() != Some("token"))
+        .filter(|p| !p.is_empty() && p.split('=').next() != Some("token") && !(console && *p == "console=1"))
         .collect();
     if rest.is_empty() {
-        "/board/".to_string()
+        target.to_string()
     } else {
-        format!("/board/?{}", rest.join("&"))
+        format!("{target}?{}", rest.join("&"))
     }
 }
 
@@ -436,6 +441,10 @@ const WEB_LABEL: &str = "web-board";
 /// rearranged. Answering with a reason (not "unknown command") lets the page
 /// fail cleanly.
 const WEB_REFUSED: &[(&str, &str)] = &[
+    ("desktop_account_open", "Manage the game account in the Structs desktop app."),
+    ("sim_address_open", "Player challenges open in the Structs desktop app."),
+    ("sim_challenge_open", "Challenges open in the Structs desktop app."),
+    ("sim_live_join_open", "Live matches open in the Structs desktop app."),
     ("mcp_dossier_window", "Dossier windows open on the machine running Structs, not in this browser."),
     ("mcp_appliance_window", "Appliance windows open on the machine running Structs, not in this browser."),
     ("open_board_window", "This window opens on the machine running Structs, not in this browser."),
@@ -517,6 +526,7 @@ async fn board_invoke(
     let opt = |k: &str| body.get(k).cloned().filter(|v| !v.is_null());
     let strings = |k: &str| body.get(k).cloned().and_then(|v| serde_json::from_value::<Vec<String>>(v).ok());
     match command.as_str() {
+        "desktop_account_context" => from_result(crate::mcp::command_windows::account_context()),
         "mcp_board_html" => ok_json(board::mcp_board_html()),
         "mcp_board_refresh" => {
             from_result(board::mcp_board_refresh_impl(&st.app, &st.registry).await)
@@ -1765,7 +1775,7 @@ mod route_tests {
         "matrix_open_as", "matrix_open_transfer", "matrix_open_url", "matrix_share",
         "matrix_work_offer", "matrix_work_params", "mcp_action", "mcp_players",
         "mcp_raid_view_unwatch", "mcp_raid_view_watch", "mirror_card_query", "open_stream_window",
-        "sim_address_open", "sound_bytes", "sound_config_get", "sound_config_set", "sound_export",
+        "sound_bytes", "sound_config_get", "sound_config_set", "sound_export",
         "sound_import", "sound_mount_set", "sound_pick_file", "sound_reveal_config", "sound_trace",
         "sound_trace_set", "stop_hash_task", "terminal_achievements", "terminal_build_slots",
         "terminal_card_get", "terminal_card_install", "terminal_card_list", "terminal_card_remove",
@@ -1886,6 +1896,9 @@ mod route_tests {
         assert_eq!(board_location("token=abc&command_layer=1"), "/board/?command_layer=1");
         assert_eq!(board_location("command_layer=1&token=abc&view=fleet"), "/board/?command_layer=1&view=fleet");
         assert_eq!(board_location("token=abc"), "/board/");
+        assert_eq!(board_location("token=abc&console=1"), "/board/console/index.html");
+        assert_eq!(board_location("console=1&token=abc&view=fleet"), "/board/console/index.html?view=fleet");
+        assert_eq!(board_location("console=0&token=abc"), "/board/?console=0");
         assert_eq!(board_location(""), "/board/");
         assert_eq!(board_location("tokens=x&token=abc"), "/board/?tokens=x");
     }

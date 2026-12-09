@@ -9,6 +9,6 @@
    catch(error){if(current()&&actions.isConnected)status.textContent=String(error.message||error);}
    finally{if(current()&&actions.isConnected)open.disabled=false;}
   });
-  open.title='Prepare a battle for '+player;actions.append(open,status);return actions;
+  open.title='Prepare a battle for '+player;if(window.__BOARD_WEB__){open.disabled=true;open.textContent='Challenge · desktop only';}actions.append(open,status);return actions;
  };
 })();

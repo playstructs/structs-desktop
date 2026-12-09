@@ -9,8 +9,13 @@
   'use strict';
   if (window.__TAURI_INTERNALS__ || window.__TAURI__) return;
 
+  // Only the authenticated board mount supplies this transport. Local previews
+  // must remain disconnected rather than manufacture a native bridge.
+  if (!location.pathname.startsWith('/board/')) return;
+  var endpoint = '/board/';
+
   function invoke(cmd, args) {
-    return fetch('invoke/' + encodeURIComponent(cmd), {
+    return fetch(endpoint + 'invoke/' + encodeURIComponent(cmd), {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       credentials: 'same-origin',
@@ -35,7 +40,7 @@
   var backoff = 1000;
 
   function connect() {
-    var es = new EventSource('events'); // session cookie rides along
+    var es = new EventSource(endpoint + 'events'); // session cookie rides along
     es.addEventListener('board', function (e) {
       var msg = null;
       try { msg = JSON.parse(e.data); } catch (err) { return; }

@@ -324,6 +324,11 @@ pub fn mcp_palette_overlay(app: tauri::AppHandle, open: bool) -> Result<Value, S
 #[tauri::command]
 pub fn desktop_account_context(window: tauri::WebviewWindow) -> Result<Value, String> {
     crate::mcp::tools::board_pages::require_trusted(&window)?;
+    account_context()
+}
+
+/// Shared read for the authenticated browser and trusted native window.
+pub(crate) fn account_context() -> Result<Value, String> {
     let state = crate::game_state::GAME_STATE.read().map_err(|_| "Account context unavailable")?;
     Ok(json!({
         "player_id": state.player_id,
