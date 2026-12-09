@@ -137,6 +137,18 @@ check('no live pips on a built-in', q('.prof-pip.is-clickable').length === 0);
 check('no reorder controls on a built-in', q('.prof-builds .prof-actions a').length === 0);
 check('no rename fields on a built-in', q('#sui-offcanvas input[type=text]').length === 0);
 
+check('built-in capabilities and temperament are facts, only replication weight remains adjustable',
+  q('.prof-editor input[type=checkbox]').length === 0 && [...q('.prof-editor input')].every(n => n.getAttribute('aria-label') === 'Replication weight'));
+let rejectCopy;
+Object.defineProperty(w.navigator, 'clipboard', { configurable: true, value: { writeText: () => new Promise((resolve, reject) => { rejectCopy = reject; }), readText: () => Promise.reject(new Error('denied')) } });
+D.querySelector('[id^=prof-exp-]').click();
+check('Export does not announce success while clipboard is pending', !/copied to clipboard/.test(D.getElementById('profiles-card').textContent));
+rejectCopy(new Error('denied'));
+await until(() => /Could not copy Behaviour/.test(D.getElementById('profiles-card').textContent));
+check('Export rejection gives a visible retry message', /Could not copy Behaviour/.test(D.getElementById('profiles-card').textContent));
+D.getElementById('prof-import').click();
+await until(() => /Could not read clipboard/.test(D.getElementById('profiles-card').textContent));
+check('Import rejection gives visible feedback', /Could not read clipboard/.test(D.getElementById('profiles-card').textContent));
 w.close();
 console.log(failures ? failures + ' failure(s)' : 'all checks passed');
 process.exit(failures ? 1 : 0);

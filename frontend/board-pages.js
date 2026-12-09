@@ -5235,13 +5235,13 @@
      ['auto_defends', 'Maintains a defence web'],
      ['explore_when_drained_only', 'Explores only when drained']]
       .forEach(function (c) {
-        var cb = H.checkbox(!!p.capabilities[c[0]], null, function (v) {
+        var cb = p.builtin ? H.el('span', null, p.capabilities[c[0]] ? 'On' : 'Off') : H.checkbox(!!p.capabilities[c[0]], null, function (v) {
           if (p.builtin) return readOnly();
           p.capabilities[c[0]] = v; save();
         });
         body.appendChild(H.row(c[1], cb));
       });
-    body.appendChild(H.row('Temperature', H.stepper(
+    body.appendChild(H.row('Temperature', p.builtin ? String(p.temperament.temperature) : H.stepper(
       p.temperament.temperature,
       { min: 0, max: (p.limits && p.limits.temperature_max) || 5, step: 0.05, width: '4.5em' },
       function (v) { if (p.builtin) return readOnly(); p.temperament.temperature = v; save(); }
@@ -5268,10 +5268,10 @@
       val.appendChild(actionBar(p, d.protect, i, save));
       body.appendChild(H.row((i + 1) + '. ' + name + (i === 0 ? '  (primary)' : ''), val));
     });
-    body.appendChild(H.row('Guards on primary', H.stepper(d.guards_on_primary,
+    body.appendChild(H.row('Guards on primary', p.builtin ? String(d.guards_on_primary) : H.stepper(d.guards_on_primary,
       { min: 0, max: 16, step: 1, width: '4em' },
       function (v) { if (p.builtin) return readOnly(); p.defence.guards_on_primary = v; save(); })));
-    body.appendChild(H.row('Guards on its blocker', H.stepper(d.guards_on_blocker,
+    body.appendChild(H.row('Guards on its blocker', p.builtin ? String(d.guards_on_blocker) : H.stepper(d.guards_on_blocker,
       { min: 0, max: 16, step: 1, width: '4em' },
       function (v) { if (p.builtin) return readOnly(); p.defence.guards_on_blocker = v; save(); })));
 
@@ -5291,8 +5291,10 @@
     actions.appendChild(forkB);
     var expB = massBtn('prof-exp-' + p.id, 'icon-copy', 'Export', 'sui-mod-secondary');
     expB.addEventListener('click', function () {
-      navigator.clipboard && navigator.clipboard.writeText(JSON.stringify(p, null, 2));
-      alertInto('profiles-card', 'profile "' + p.id + '" copied to clipboard');
+      if (!navigator.clipboard) { alertInto('profiles-card', 'Clipboard unavailable.'); return; }
+      navigator.clipboard.writeText(JSON.stringify(p, null, 2)).then(function () {
+        alertInto('profiles-card', 'Behaviour "' + p.id + '" copied to clipboard');
+      }, function () { alertInto('profiles-card', 'Could not copy Behaviour. Try Export again.'); });
     });
     actions.appendChild(expB);
     if (!p.builtin) {
@@ -5309,6 +5311,12 @@
       actions.appendChild(delB);
     }
     body.appendChild(actions);
+    body.querySelectorAll('.sui-data-card-row').forEach(function (row) {
+      var label = row.firstElementChild && row.firstElementChild.textContent;
+      row.querySelectorAll('input, select').forEach(function (input) {
+        if (!input.getAttribute('aria-label')) input.setAttribute('aria-label', label);
+      });
+    });
     return body;
   }
 
@@ -5329,7 +5337,7 @@
       navigator.clipboard.readText().then(function (txt) {
         var doc; try { doc = JSON.parse(txt); } catch (e) { alertInto('profiles-card', 'not valid JSON'); return; }
         profSet({ action: 'save', id: doc.id, profile: doc });
-      });
+      }, function () { alertInto('profiles-card', 'Could not read clipboard. Try Import again.'); });
     });
     imp.appendChild(impB);
     body.appendChild(imp);

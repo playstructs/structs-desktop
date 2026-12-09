@@ -25,3 +25,20 @@ html.decks-console:not([data-view=palette]) { --page-background:#1a2029; --surfa
 .decks-console:not([data-view=palette]) #board-layout .tm-body-screen { border-image:none; box-shadow:none; }
 .decks-console:not([data-view=palette]) #board-tabs .sui-screen-nav-item { font:500 14px/1.5 system-ui,sans-serif; text-transform:none; }
 .decks-console:not([data-view=palette]) #board-layout .gs-readout { margin-top:12px; }
+
+/* Behaviour editor: preserve Struct artwork and slot pips, with readable forms. */
+.decks-console :is(#profiles-card,.prof-editor) { font:400 14px/1.5 system-ui,sans-serif; }
+.decks-console :is(#profiles-card,.prof-editor) :is(.sui-text-label,.sui-text-label-block,.sui-text-hint,.ops-muted,.sui-resource,.prof-sub,.prof-ambit,.sui-data-card-row,input,select) { font:inherit; text-transform:none; letter-spacing:normal; }
+.decks-console .prof-editor h4 { font:600 18px/1.5 system-ui,sans-serif; margin:24px 0 12px; padding-bottom:8px; border-bottom:1px solid var(--border-subtle); }
+.decks-console .prof-editor .sui-data-card-row { min-height:40px; height:auto; padding:8px 0; align-items:center; gap:12px; }
+.decks-console .prof-editor .ops-val { min-width:0; }
+.decks-console .prof-editor .sui-result-row { padding:12px 0; }
+.decks-console .prof-editor :is(input,select) { min-height:32px; }
+.decks-console .prof-editor .cfg-actions { margin-top:24px; gap:12px; }
+.decks-console .prof-editor :is(button,a,input,select,[tabindex]):focus-visible { outline:2px solid #f4c16a; outline-offset:2px; }
+.decks-console #sui-offcanvas:has(.prof-editor) { width:min(620px,100vw) !important; max-width:100vw !important; }
+.decks-console #detail-overlay .detail-panel:has(.prof-editor) { max-width:620px; }
+.decks-console .prof-editor .prof-pri { font:600 16px/1.5 system-ui,sans-serif; }
+
+.decks-console .prof-editor input:not([type=checkbox]) { background:#1a2029; color:#c5d7d9; border:1px solid #536a7a; padding:6px 8px; }
+.decks-console #sui-offcanvas:has(.prof-editor) .sui-offcanvas-header { font:600 16px/1.5 system-ui,sans-serif; text-transform:none; }
