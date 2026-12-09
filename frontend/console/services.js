@@ -8,6 +8,15 @@
   }
   let orderMutation=false;
   window.ConsoleServices = {
+    webAccess:async()=>{const data=await read('mcp_config_bundle');if(typeof data?.web_board?.enabled!=='boolean')throw Error('Web board settings unavailable.');return data.web_board;},
+    async saveWebAccess(before,enabled,current){
+      if(typeof enabled!=='boolean'||typeof before?.enabled!=='boolean')throw Error('Read web board settings before editing.');
+      const fresh=await this.webAccess();if(!current())throw Error('Access settings closed.');
+      if(fresh.enabled!==before.enabled)throw Error('Web board setting changed. Refresh before editing.');
+      const result=await read('mcp_config_set',{domain:'web_board',payload:{enabled}});
+      if(result?.ok!==true||result.web_board?.enabled!==enabled)throw Error('Web board change was not confirmed. Refresh before retrying.');
+      return {...fresh,...result.web_board};
+    },
     automationPolicies:async()=>{const data=await read('mcp_config_bundle');if(!data?.policies||typeof data.policies!=='object'||Array.isArray(data.policies))throw Error('Policies unavailable.');return data.policies;},
     protection:()=>read('mcp_protect'),
     async savePolicy(name,before,enabled,current){
