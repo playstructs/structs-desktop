@@ -100,5 +100,11 @@
     return c;
   }
 
- root.SimulatorSetup={rng,fits,unitId,clone,layout,validate,reside,swapped,swappedConfig,types:TYPES,commandId:COMMAND_ID};
+ function fleetOrder(a,b){return (a.type===COMMAND_ID?-1:0)-(b.type===COMMAND_ID?-1:0)||AMBITS.indexOf(a.ambit)-AMBITS.indexOf(b.ambit)||a.slot-b.slot;}
+ function chainIdMap(config){const ids={},n={player:1000,computer:2000};config.units.slice().sort(fleetOrder).forEach(u=>ids[u.id]='5-'+(++n[u.side]));return ids;}
+ function chainFrom(config,you={id:'1-1',name:'You',fleetId:'9-1'},cpu={id:'1-2',name:'Computer',fleetId:'9-2'}){
+  validate(config.units);const ids=chainIdMap(config);try{Object.defineProperty(config,'chainIds',{value:ids,enumerable:false,configurable:true});}catch{}
+  return new Chain({types:root.SimulatorTypes.types,seed:config.seed+'|'+config.difficulty,height:100000+Math.floor(rng(config.seed+'#h')()*900000),planetId:'2-1',players:[{id:you.id,name:you.name,fleetId:you.fleetId,charge:config.charge.player},{id:cpu.id,name:cpu.name,fleetId:cpu.fleetId,charge:config.charge.computer}],structs:config.units.slice().sort(fleetOrder).map(u=>({id:ids[u.id],typeId:u.type,owner:u.side==='player'?you.id:cpu.id,ambit:u.ambit,slot:u.slot,protects:u.protects?ids[u.protects]:null}))});
+ }
+ root.SimulatorSetup={chainFrom,chainIdMap,fleetOrder,rng,fits,unitId,clone,layout,validate,reside,swapped,swappedConfig,types:TYPES,commandId:COMMAND_ID};
 })(window);

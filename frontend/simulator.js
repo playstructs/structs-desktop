@@ -629,24 +629,7 @@
 
   /* ── Battle ────────────────────────────────────────────────────────────── */
 
-  function chainFromDraft(config) {
-    // Command Ship first, then ambit by ambit, so ids read like a fleet built in order.
-    var ordered = config.units.slice().sort(fleetOrder);
-    var ids = chainIdMap(config);
-    // The debrief's survivors read it back; never part of a shared config.
-    try { Object.defineProperty(config, 'chainIds', { value: ids, enumerable: false, configurable: true }); } catch (e) { /* frozen */ }
-    var height = 100000 + Math.floor(rng(config.seed + '#h')() * 900000);
-    return new Chain({
-      types: window.SimulatorTypes.types, seed: config.seed + '|' + config.difficulty, height: height, planetId: '2-1',
-      players: [
-        { id: YOU.id, name: YOU.name, fleetId: YOU.fleetId, charge: config.charge.player },
-        { id: CPU.id, name: CPU.name, fleetId: CPU.fleetId, charge: config.charge.computer },
-      ],
-      structs: ordered.map(function (u) {
-        return { id: ids[u.id], typeId: u.type, owner: u.side === 'player' ? YOU.id : CPU.id, ambit: u.ambit, slot: u.slot, protects: u.protects ? ids[u.protects] : null };
-      }),
-    });
-  }
+  function chainFromDraft(config){return Setup.chainFrom(config,YOU,CPU);}
 
   function currentConfig() {
     return { units: clone(draft), seed: $('seed').value, difficulty: settings.difficulty, preset: settings.preset, blockMs: settings.blockMs, charge: clone(settings.charge) };

@@ -4,8 +4,8 @@
  const setup=window.SimulatorSetup,codec=window.StructsSimCode,host=document.querySelector('#battle-setup');
  const node=(tag,text,cls)=>{const n=document.createElement(tag);if(text!=null)n.textContent=text;if(cls)n.className=cls;return n;},button=(text,fn)=>{const n=node('button',text);n.type='button';n.onclick=fn;return n;};
  let config={version:3,seed:'training',difficulty:'difficult',blockMs:6000,charge:{player:9,computer:9},units:setup.layout('difficult','training')};
- const heading=node('header',null,'workspace-header');heading.append(node('h1','Battle setup'));host.append(heading);
- const status=node('p');status.setAttribute('role','status');host.append(node('p','Choose fleets and battle settings, then export a battle link.','muted'),status);
+ const heading=node('header',null,'workspace-header');heading.append(node('h1','Battle setup'),button('Prepare battle',()=>{if(!read())return;try{setup.validate(config.units);host.hidden=true;window.ConsoleSimulatorBattle({node,button,config,onExit:()=>{host.hidden=false;heading.querySelector('button').focus();}});}catch(error){host.hidden=false;status.textContent=String(error.message||error);}}));host.append(heading);
+ const status=node('p');status.setAttribute('role','status');host.append(node('p','Prepare your fleets for a practice battle.','muted'),status);
  const controls=node('form',null,'simulator-settings');host.append(controls);const fields={};
  function field(key,label,choices){const wrap=node('label',label),input=node(choices?'select':'input');input.setAttribute('aria-label',label);if(choices)for(const [value,text] of choices){const option=node('option',text);option.value=value;input.append(option);}wrap.append(input);controls.append(wrap);fields[key]=input;return input;}
  field('difficulty','Computer difficulty',[['easy','Easy'],['difficult','Difficult'],['hard','Hard']]);field('blockMs','Block time',[[2000,'2 seconds'],[6000,'6 seconds']]);const seed=field('seed','Seed');seed.maxLength=60;seed.pattern='[!-~]*';
