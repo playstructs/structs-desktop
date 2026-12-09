@@ -39,4 +39,8 @@ d.querySelector('#close-inspector').click();controls().find(b=>b.textContent==='
 assert.match(d.querySelector('#inspector-body').textContent,/Unlimited/);assert.match(d.querySelector('#inspector-body').textContent,/Room now0/);
 assert.ok(!html.includes('board-terminal'));assert.ok(!html.includes('command-desktop'));
 let opened;w.ConsoleOrders=ctx=>{opened=ctx.operator;};w.location.hash='#armada/orders';await tick();await tick();assert.equal(opened,'1-1');
+const rosterFind=d.querySelector('[aria-label="Find Replicants"]');rosterFind.value='';rosterFind.dispatchEvent(new w.Event('input'));
+const displayChoice=label=>[...d.querySelectorAll('label')].find(n=>n.textContent.startsWith(label)).querySelector('select');
+const sort=displayChoice('Sort by');sort.value='state';sort.dispatchEvent(new w.Event('change'));assert.match(d.querySelector('tbody tr').textContent,/Blocked/);
+const size=displayChoice('Rows per page');size.value='100';size.dispatchEvent(new w.Event('change'));assert.equal(d.querySelectorAll('.roster tbody tr').length,100);assert.match(d.querySelector('.selection-summary').textContent,/412 selected/);
 console.log('New Armada: 412-player selection, hidden selection, exact preview/activity and capacity checks passed.');dom.window.close();

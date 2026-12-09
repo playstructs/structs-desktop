@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   const services=window.ConsoleServices, host=document.querySelector('#workspace');
-  const state={rows:[],profiles:[],selected:new Set(),query:'',cohort:'',status:'',onlySelected:false,page:0,size:20,target:'',generation:0};
+  const state={rows:[],profiles:[],selected:new Set(),query:'',cohort:'',status:'',onlySelected:false,page:0,size:20,sort:'id',target:'',generation:0};
   const dialog=document.querySelector('#inspector'), detail=document.querySelector('#inspector-body');
   let detailGeneration=0, returnFocus=null;
   function node(tag, text, cls) { const n=document.createElement(tag);if(text!=null)n.textContent=text;if(cls)n.className=cls;return n; }
@@ -12,7 +12,7 @@
   function behaviour(r) {return r.profile || r.behaviour || r.role || '';}
   function name(id) {const p=state.profiles.find(p=>p.id===id);return p ? p.label || p.id : id || 'Not recorded';}
   function status(r) {if(r.err)return 'Unavailable';if(r.offline===true || r.online===false)return 'Offline';return r.doing || (r.mine_eta_s!=null?'Mining':r.refine_eta_s!=null?'Refining':r.planet_id?'Idle':'Unexplored');}
-  function matches() {const q=state.query.toLowerCase().trim();return state.rows.filter(r=>(!q || [r.name,r.player_id,name(behaviour(r)),r.planet_id].join(' ').toLowerCase().includes(q)) && (!state.cohort || behaviour(r)===state.cohort) && (!state.status || status(r)===state.status) && (!state.onlySelected || state.selected.has(r.player_id)));}
+  function matches() {const q=state.query.toLowerCase().trim();return state.rows.filter(r=>(!q || [r.name,r.player_id,name(behaviour(r)),r.planet_id].join(' ').toLowerCase().includes(q)) && (!state.cohort || behaviour(r)===state.cohort) && (!state.status || status(r)===state.status) && (!state.onlySelected || state.selected.has(r.player_id))).sort((a,b)=>{const value=r=>state.sort==='name'?(r.name||r.player_id):state.sort==='behaviour'?name(behaviour(r)):state.sort==='state'?status(r):r.player_id;return String(value(a)).localeCompare(String(value(b)),undefined,{numeric:true})||String(a.player_id).localeCompare(String(b.player_id),undefined,{numeric:true});});}
   function inspect(title, render) {
     returnFocus=document.activeElement;const generation=++detailGeneration;
     detail.consoleCleanup?.();detail.consoleCleanup=null;document.querySelector('#inspector-title').textContent=title;detail.replaceChildren();dialog.showModal();
@@ -79,8 +79,9 @@
     const layout=node('div',null,'armada-layout'), main=node('section',null,'roster'), rail=node('aside',null,'control-rail');rail.setAttribute('aria-label','Armada controls');layout.append(main,rail);host.append(layout);
     const filters=node('div',null,'filters'), find=node('input');find.type='search';find.placeholder='Name, ID or Behaviour';find.value=state.query;find.setAttribute('aria-label','Find Replicants');
     find.oninput=()=>{state.query=find.value;state.page=0;paintRows();};filters.append(label('Find',find));
-    filters.append(label('Cohort',select([['','All'],...state.profiles.map(p=>[p.id,name(p.id)])],state.cohort,v=>{state.cohort=v;state.page=0;paintRows();})));
-    filters.append(label('State',select([['','All'],...[...new Set(state.rows.map(status))].sort().map(s=>[s,s])],state.status,v=>{state.status=v;state.page=0;paintRows();})));main.append(filters);
+    filters.append(label('Cohort',select([['','All'],...state.profiles.map(p=>[p.id,name(p.id)]),...(state.cohort&&!state.profiles.some(p=>p.id===state.cohort)?[[state.cohort,state.cohort+' (unavailable)']]:[])],state.cohort,v=>{state.cohort=v;state.page=0;paintRows();})));
+    filters.append(label('State',select([['','All'],...[...new Set([...state.rows.map(status),...(state.status?[state.status]:[])])].sort().map(s=>[s,s])],state.status,v=>{state.status=v;state.page=0;paintRows();})));main.append(filters);
+    const display=node('div',null,'actions roster-display');display.append(label('Sort by',select([['id','Player ID'],['name','Name'],['behaviour','Behaviour'],['state','State']],state.sort,v=>{state.sort=v;state.page=0;paintRows();})),label('Rows per page',select([['20','20'],['50','50'],['100','100']],String(state.size),v=>{state.size=Number(v);state.page=0;paintRows();})));main.append(display);window.ConsoleArmadaViews?.({host:main,node,button,operator:state.identity,snapshot:()=>state,onApply:view=>{Object.assign(state,view,{page:0,onlySelected:false});render();}});
     const only=node('input');only.type='checkbox';only.checked=state.onlySelected;only.onchange=()=>{state.onlySelected=only.checked;state.page=0;paintRows();};const onlyLabel=label('',only);onlyLabel.append(document.createTextNode(' Show selected identities only'));main.append(onlyLabel);
     const summary=node('p',null,'selection-summary');summary.setAttribute('role','status');main.append(summary);
     const actions=node('div',null,'actions');const all=button('Select all matching',()=>{matches().forEach(r=>state.selected.add(r.player_id));paintRows();});const clear=button('Clear selection',()=>{state.selected.clear();paintRows();});const reviewButton=button('Review selected',review,'primary');actions.append(all,clear,reviewButton);main.append(actions);
@@ -107,7 +108,7 @@
   }
   async function load() {const generation=++state.generation;document.querySelector('#connection').textContent='Reading Armada…';try{
     const d=await services.armada(['#armada/orders','#armada/replication'].includes(location.hash));if(generation!==state.generation)return;const identity=d.primary && d.primary.player_id;
-    if(state.identity!==identity){if(dialog.open)dialog.close();state.selected.clear();state.query='';state.page=0;state.cohort='';state.status='';state.onlySelected=false;}state.identity=identity;
+    if(state.identity!==identity){if(dialog.open)dialog.close();state.selected.clear();state.query='';state.page=0;state.cohort='';state.status='';state.onlySelected=false;state.sort='id';state.size=20;}state.identity=identity;
     if(!state.assigning){try{const saved=JSON.parse(localStorage.getItem('structs.console.assignment.'+identity) || 'null');state.lastReport=saved && saved.operator===identity && Array.isArray(saved.rows)?saved:null;}catch(e){state.lastReport=null;}}
     state.rows=d.rows;state.profiles=d.profiles;if(!d.profiles.some(p=>p.id===state.target))state.target=d.profiles[0]?.id || '';
     const valid=new Set(d.rows.map(r=>r.player_id));state.selected=new Set([...state.selected].filter(id=>valid.has(id)));
