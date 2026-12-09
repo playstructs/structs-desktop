@@ -182,3 +182,7 @@ nav a{background:transparent;color:inherit;margin-bottom:6px}nav a[aria-current=
 .order-settings label:not(.engine-toggle) { display:flex; flex-direction:column; gap:6px; }
 .order-settings input[type=number] { width:180px; max-width:100%; }
 .order-settings form { margin-bottom:20px; }
+
+.order-tabs { border-bottom:1px solid #394958; padding-bottom:12px; }
+.order-tabs [aria-selected=true] { border-color:#43cdb6; color:#43cdb6; }
+[role=tabpanel] > .order-settings { margin-top:0; padding-top:0; border-top:0; }
