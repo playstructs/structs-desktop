@@ -70,7 +70,8 @@
         "Comms persists drafts on input, render and page exit using account/network/room keys. Empty drafts remove disk copies; submission clears persistence through the input path. Malformed/unavailable storage falls back to session drafts.",
         "Guild owner/management subviews (Cluster, War plan, Ranks and Log) use shared readable headings, lists, tables and responsive detail panes. Rank-permission matrix has a named keyboard-scrollable region instead of compressed columns.",
         "Comms People adds room/guild-scoped name, player-ID, tag and Matrix-ID search with matching counts. Failed member reads show retry instead of empty-room claims; stale room/guild responses cannot clear current members. Discovery/People rows use console typography and responsive actions.",
-        "Own-message removal uses a named keyboard-operable button with explicit Remove for everyone confirmation, Escape cancellation, captured-room guard and in-flight deduplication. Unconfirmed failures preserve content; confirmed redaction marks reply context removed."
+        "Own-message removal uses a named keyboard-operable button with explicit Remove for everyone confirmation, Escape cancellation, captured-room guard and in-flight deduplication. Unconfirmed failures preserve content; confirmed redaction marks reply context removed.",
+        "Native room state supplies an observed redaction capability based on Matrix power levels and the room redaction threshold. Comms offers removal of other messages only when permitted; editing remains own-only. Power-level state replaces removed overrides so demotion updates the UI."
       ],
       "evidence": [
         "Industry and Command harness suites pass for changed routes and existing controls.",
@@ -90,12 +91,14 @@
         "Comms harness passes separate-window draft recovery with reply target, room isolation and clearing the saved copy, alongside existing send, edit, reaction and account-scoping checks.",
         "Guild Command harness passes unchanged native rights, publish/adopt, cluster and log flows. Four management views rendered at 1440x1000 and 720x1000 without page overflow; rank, war-plan, cluster and log screenshots inspected. No messages or policy changes sent to native services.",
         "Chat People focused suite passes existing flows plus member filtering, room-switch filter reset, read-failure notice/retry and late-failure isolation. People and Browse Channels visually reviewed at 1440 and 720 pixels without page overflow. Moderation review remains pending.",
-        "Chat reactions suite passes existing reaction/removal behavior plus exact room/identity target, duplicate-request prevention, pending control state, failure preservation and Escape cancellation. Confirmation visually checked with a fixture-only self message at desktop and narrow widths. Full moderator permissions/actions remain unimplemented; no room-specific moderation capability contract was found in this review."
+        "Chat reactions suite passes existing reaction/removal behavior plus exact room/identity target, duplicate-request prevention, pending control state, failure preservation and Escape cancellation. Confirmation visually checked with a fixture-only self message at desktop and narrow widths. Full moderator permissions/actions remain unimplemented; no room-specific moderation capability contract was found in this review.",
+        "Chat message harness passes permission-aware removal with editing restricted to own messages. Two focused native redaction tests pass, including demotion, removed overrides and room-change notification. The transition test caught and fixed omission of permissions from room equality. No live Matrix action performed."
       ],
       "remaining": [
         "Finish full native lifecycle service-contract and runtime acceptance; Flow, Harvest and Alpha layouts are integrated and the native build passes.",
         "Guild owner detail and remaining Guild Command subviews require further layout review; member filtering is integrated.",
-        "Comms complete thread-history fetching, account-switch acceptance, secondary-page styling and embedded-window sizing require further work."
+        "Comms complete thread-history fetching, account-switch acceptance, secondary-page styling and embedded-window sizing require further work.",
+        "Complete remaining moderator actions and room-version creator authority handling; current redaction affordance uses observed numeric power levels and the server remains authoritative."
       ]
     },
     {

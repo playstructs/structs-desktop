@@ -65,10 +65,11 @@
           if (power == null || power >= 50) {
             meta.appendChild(pinToggle(msg, isPinned(serverId), serverId));
           }
-          // Your own only. A moderator could redact anyone's, but offering that
-          // to everybody is an invitation to click and be refused.
+          // Editing remains own-only; removing others requires an observed room capability.
           if (msg.self && msg.kind !== 'notice') {
             meta.appendChild(editButton(msg, serverId));
+          }
+          if (msg.kind !== 'notice' && (msg.self || (S.room && S.room.can_redact_others === true))) {
             meta.appendChild(deleteButton(msg, serverId));
           }
         },
