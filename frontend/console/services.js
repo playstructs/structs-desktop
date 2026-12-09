@@ -344,6 +344,16 @@
     commsHistory:(guildId,roomId)=>read('matrix_backfill',{guildId,roomId,limit:40}),
     commsTimeline: (guildId,roomId) => read('matrix_timeline',{guildId,roomId,limit:60}),
     energyMarket: () => read('terminal_market'),
+    async sellEnergy(plan,current){
+      try{
+        if(!Number.isSafeInteger(plan.powerMw)||plan.powerMw<1e6||!Number.isSafeInteger(plan.rate)||plan.rate<1||!Number.isSafeInteger(plan.maxDays)||plan.maxDays<1)throw Error('Invalid selling terms.');
+        const fresh=await this.energy();if(!plan.player||fresh?.player_id!==plan.player)throw Error('Account changed.');
+        if((fresh.selling?.provider_id||null)!==plan.provider||(fresh.selling?.substation_id||null)!==plan.substation||(fresh.selling?.offered_mw??null)!==plan.offered)throw Error('Selling setup changed. Review again.');
+        if(!current())throw Error('Selling review closed.');
+      }catch(error){error.beforeSubmission=true;throw error;}
+      const result=await read('mcp_energy_sell',{powerMw:plan.powerMw,rate:plan.rate,maxDays:plan.maxDays});
+      if(result?.ok!==true)throw Error('Native selling acknowledgement unavailable.');return result;
+    },
     energyProviders:()=>read('terminal_providers'),
     previewProvider:plan=>read('terminal_provider_preview',{providerId:plan.provider,action:plan.action,args:plan.args}),
     async changeProvider(plan,current){
