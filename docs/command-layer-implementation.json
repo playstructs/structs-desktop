@@ -179,8 +179,17 @@
     },
     {
       "id": "acceptance",
-      "status": "Pending",
-      "scope": "Focused native-contract/harness tests per changed workflow, rendered desktop/narrow/keyboard review, integration build and final feature-by-feature reconciliation. No live messages or transactions without explicit authorization."
+      "status": "In progress",
+      "scope": "Focused native-contract/harness tests per changed workflow, rendered desktop/narrow/keyboard review, integration build and final feature-by-feature reconciliation. No live messages or transactions without explicit authorization.",
+      "evidence": [
+        "2026-12-09: cargo tauri build --debug --no-bundle --ci succeeded at b013115db868ee159dada8995544526337ea6294 in 2m28s. Native binary: src-tauri/target/debug/structs-app. 100 compiler warnings; no build errors. This is not a signed installer or a live-runtime acceptance test.",
+        "beforeBuildCommand confirmed the existing game bundle was current, skipped sync, and removed all frontend harness/fixture artifacts before asset embedding.",
+        "All local script/stylesheet references in command.html, chat.html and board.html resolve. New command, Comms, Energy and Lab assets are present. Node syntax checks passed for ten integrated modules."
+      ],
+      "remaining": [
+        "Finish the outstanding workspace and desktop-window implementation against all 36 original interface requirements.",
+        "Complete native runtime, keyboard/accessibility and final requirement-by-requirement acceptance after remaining implementation. No live messages or transactions have been performed."
+      ]
     }
   ],
   "completion": "Not complete. The initial stylesheet is a foundation, not implementation of the full wireframe system."
