@@ -2483,6 +2483,7 @@
     { word: 'LAB', label: 'Lab · Growth AARRR', section: 'lab', tab: 'growth', aliases: ['TELEMETRY', 'AARRR'], search: 'acquisition activation retention referral revenue' },
     { word: 'SIGNING', label: 'Lab · Signing diagnostics', section: 'lab', tab: 'signing', search: 'queue transactions results failures' },
     { word: 'ACTIVITY', label: 'Lab · Order & agent activity', section: 'lab', tab: 'activity', aliases: ['AGENT'], search: 'history audit undo trace' },
+    { word: 'NETWORK', label: 'Lab · Network', section: 'lab', tab: 'network', search: 'requests guild api lcd verification fallbacks' },
     { word: 'HEALTH', label: 'Lab · System health', section: 'lab', tab: 'health', search: 'network diagnostics faults' },
     { word: 'CLUSTER', label: 'Cluster', section: 'cluster', search: 'workers hashing' },
     { word: 'SPECTATOR', label: 'Spectator · Raids', section: 'war', tab: 'raids' },

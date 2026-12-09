@@ -443,3 +443,17 @@ html.s.command-desktop {
 .command-desktop .ord-yield-scroll table { min-width:940px; }
 .command-desktop .ord-yield-scroll :is(td,th) { padding:12px; }
 .command-desktop .ord-yield-scroll :is(.cur,.val,.s2) { font:inherit; }
+
+.command-desktop .lab-network-head { display:flex; flex-wrap:wrap; gap:16px; align-items:center; border-bottom:1px solid var(--line); padding-bottom:16px; }
+.command-desktop .lab-network-head h1 { font:400 26px/1.4 'DirectiveZero',sans-serif; margin:0 auto 0 0; }
+.command-desktop .lab-network-head p { flex-basis:100%; margin:0; }
+.command-desktop .lab-network-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:32px; }
+.command-desktop .lab-network-grid h2,.command-desktop .lab-network-verify h2 { font:600 20px/1.5 system-ui,sans-serif; margin:24px 0 16px; }
+.command-desktop .lab-network-grid h3 { font:600 16px/1.5 system-ui,sans-serif; margin-top:24px; }
+.command-desktop .lab-network-metrics { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:12px 24px; }
+.command-desktop .lab-network-metrics dd { margin:0; font-variant-numeric:tabular-nums; }
+.command-desktop .lab-network-grid table { width:100%; table-layout:fixed; }
+.command-desktop .lab-network-grid :is(td,th) { overflow-wrap:anywhere; padding:12px 8px; font:inherit; text-transform:none; }
+.command-desktop .lab-network-grid :is(td,th):last-child { width:100px; text-align:right; }
+.command-desktop .lab-network-verify { max-width:700px; border-top:1px solid var(--line); margin-top:24px; }
+@media(max-width:1100px) { .command-desktop .lab-network-grid { grid-template-columns:minmax(0,1fr); gap:8px; } }
