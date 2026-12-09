@@ -20,6 +20,7 @@
       let command,args,key;
       if(plan.kind==='guild'){if(fresh.guild_id!==plan.target)throw Error('Guild changed. Reopen the review.');command='crew_help_guild';args={guildId:plan.target,openMyWork:false};key='guild_id';}
       else if(plan.kind==='player'){command='crew_help_player';args={playerId:plan.target,openMyWork:false};key='player_id';}
+      else if(['guild_open','guild_close'].includes(plan.kind)){command=plan.kind==='guild_open'?'crew_open_guild':'crew_close_guild';const link=fresh.links?.find(l=>l.kind==='guild'&&l.subject===plan.target);args={guildId:plan.target,...(link?{roomId:link.crew_id}:{}),...(plan.kind==='guild_open'?{rank:plan.rank}: {})};key='guild_id';}
       else if(['grant','revoke'].includes(plan.kind)){command='crew_'+plan.kind;args={helperPlayerId:plan.target};key=plan.kind==='grant'?'granted':'revoked';}
       else throw Error('Unknown contribution action.');
       const result=await read(command,args);if(result?.ok!==true || result[key]!==plan.target)throw Error('Action acknowledgement unavailable.');return result;
