@@ -1861,6 +1861,8 @@
    * a bare subject is its Dossier and a retired word is the place it became.
    * Everywhere else the grammar is exactly what it always was. */
   function parseLine(line, host) {
+    var destination = consoleDestination(line);
+    if (destination) return { kind: 'console', route: destination.hash.slice(1) };
     var parts = String(line || '').trim().split(/\s+/).filter(Boolean);
     if (!parts.length) return null;
     if (host) {
@@ -2046,6 +2048,7 @@
   };
   function executePlan(plan) {
     if (!plan) return false;
+    if (plan.kind === 'console') return invoke('open_console_window', { route: plan.route });
     // Command's palette: a subject is its Dossier, a retired word its place.
     if (plan.kind === 'dossier') return openSubject({ kind: plan.subject, id: plan.id });
     if (plan.kind === 'place') return goPlace(plan);
@@ -2502,7 +2505,22 @@
       return !query || [w.word, w.label, w.search || ''].concat(w.aliases || []).join(' ').toLowerCase().indexOf(query) >= 0;
     }).map(function (w) { return { line: w.word, words: w.word, what: w.label, run: true, group: 'Workspaces' }; });
   };
+  // The game's palette keeps its SUI shell and subject grammar. Only
+  // supported workspace destinations move to the replacement Console.
+  function consoleDestination(line) {
+    if (param('view') !== 'palette' || commandHost()) return null;
+    var query = String(line || '').trim().toLowerCase();
+    var aliases = {lab:'growth telemetry', market:'energy market', telemetry:'growth telemetry', aarrr:'growth telemetry', lookup:'data lookup', replication:'replication controls', guild:'guild members'};
+    query = aliases[query] || query;
+    return (window.ConsoleDestinations || []).find(function (d) { return d.label.toLowerCase() === query; }) || null;
+  }
   function commandRows(line) {
+    if (param('view') === 'palette' && !commandHost() && window.ConsoleDestinations) {
+      var query = String(line || '').trim().toLowerCase();
+      var direct = consoleDestination(line);
+      var rows = window.ConsoleDestinations.filter(function (d) { return d === direct || !query || (d.label + ' ' + d.description).toLowerCase().indexOf(query) >= 0; }).map(function (d) { return {line:d.label,words:d.label,what:d.description,run:true,group:'Workspaces'}; });
+      return rows.concat(suggestFor(line).filter(function (r) { return !consoleDestination(r.line) && !consoleDestination(r.words); }));
+    }
     var destinations = Terminal.workspaceRows(line);
     var other = Terminal.retiredRows(line).concat(Terminal.roomRows(line), suggestFor(line));
     if (commandHost()) other = other.filter(function (r) { return !workspaceWordOf(r.line) && !workspaceWordOf(r.words); });
@@ -3598,16 +3616,29 @@
     function close() { items = []; cursor = -1; show(false); }
     function run(line) {
       var ok = Terminal.execute(line);
-      if (ok) {
+      function completed() {
         cmd.value = '';
         if (cmdHistory[0] !== line) cmdHistory.unshift(line);
         if (cmdHistory.length > HISTORY_MAX) cmdHistory.length = HISTORY_MAX;
         histAt = -1;
         close();
         Terminal.closePalette();
-      } else {
-        cmd.classList.add('is-err');
       }
+      if (consoleDestination(line) && ok && typeof ok.then === 'function') {
+        cmd.disabled = true;
+        var error = cmd.parentNode.querySelector('.tm-navigation-error');
+        if (error) error.remove();
+        ok.then(completed).catch(function (reason) {
+          error = document.createElement('p');
+          error.className = 'tm-navigation-error';
+          error.setAttribute('role', 'alert');
+          error.textContent = 'Could not open workspace. ' + String(reason && reason.message || reason);
+          cmd.parentNode.appendChild(error);
+        }).finally(function () { cmd.disabled = false; if (error && error.isConnected) cmd.focus(); });
+        return true;
+      }
+      if (ok) completed();
+      else cmd.classList.add('is-err');
       return ok;
     }
     function accept(i) {

@@ -34,4 +34,5 @@ controls().find(b=>b.textContent==='Trace').click();await tick();assert.equal(ca
 d.querySelector('#close-inspector').click();controls().find(b=>b.textContent==='Limits and blockers').click();await tick();
 assert.match(d.querySelector('#inspector-body').textContent,/Unlimited/);assert.match(d.querySelector('#inspector-body').textContent,/Room now0/);
 assert.ok(!html.includes('board-terminal'));assert.ok(!html.includes('command-desktop'));
+let opened;w.ConsoleOrders=ctx=>{opened=ctx.operator;};w.location.hash='#armada/orders';await tick();await tick();assert.equal(opened,'1-1');
 console.log('New Armada: 412-player selection, hidden selection, exact preview/activity and capacity checks passed.');dom.window.close();

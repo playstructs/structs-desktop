@@ -76,7 +76,7 @@ fn main() {
         .on_menu_event(|app, event| {
             use tauri::Manager;
             if event.id() == menu::CONSOLE_MENU_ID {
-                if let Err(error) = mcp::command_windows::open_console_window(app.clone()) {
+                if let Err(error) = mcp::command_windows::open_console_window(app.clone(), None) {
                     eprintln!("[Structs Menu] Console launch failed: {error}");
                 }
             }

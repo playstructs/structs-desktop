@@ -26,12 +26,19 @@ pub const CONSOLE_LABEL: &str = "console";
 /// The replacement command workspace. Legacy entry points remain available
 /// until all workspace capabilities have passed native acceptance.
 #[tauri::command(async)]
-pub fn open_console_window(app: tauri::AppHandle) -> Result<(), String> {
+pub fn open_console_window(app: tauri::AppHandle, route: Option<String>) -> Result<(), String> {
+    let route = route.as_deref().map(console_route).transpose()?;
     if let Some(window) = app.get_webview_window(CONSOLE_LABEL) {
+        if let Some(route) = route {
+            let hash = serde_json::to_string(&format!("#{route}")).map_err(|e| e.to_string())?;
+            window.eval(&format!("if(location.hash === {hash}) window.dispatchEvent(new HashChangeEvent('hashchange')); else location.hash = {hash};")).map_err(|e| e.to_string())?;
+        }
         window.unminimize().map_err(|e| e.to_string())?;
+        window.show().map_err(|e| e.to_string())?;
         return window.set_focus().map_err(|e| e.to_string());
     }
-    WebviewWindowBuilder::new(&app, CONSOLE_LABEL, WebviewUrl::App("console/index.html".into()))
+    let url = format!("console/index.html#{}", route.unwrap_or("armada"));
+    WebviewWindowBuilder::new(&app, CONSOLE_LABEL, WebviewUrl::App(url.into()))
         .title("Structs — Console")
         .inner_size(1440.0, 1000.0)
         .min_inner_size(720.0, 600.0)
@@ -40,6 +47,16 @@ pub fn open_console_window(app: tauri::AppHandle) -> Result<(), String> {
     crate::mcp::roster_cache::trigger_sweep(app.clone(), 60_000.0);
     crate::mcp::roster_cache::ensure_background_refresh(app);
     Ok(())
+}
+
+fn console_route(route: &str) -> Result<&str, String> {
+    match route {
+        "armada" | "armada/orders" | "armada/replication" | "energy" | "energy/production"
+        | "energy/market" | "guild" | "guild/defence" | "comms" | "lab" | "lab/operations"
+        | "lab/lookup" | "lab/network" | "lab/sound" | "lab/trace" | "decks" | "cluster"
+        | "spectator" => Ok(route),
+        _ => Err("Unknown Console destination".into()),
+    }
 }
 
 pub const PALETTE_LABEL: &str = "palette";

@@ -136,6 +136,23 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
   /* Registration is free — the registry is filled at script-eval with no I/O —
    * so the grammar is whole even though the page fetched nothing. */
   const T = w.Board.Terminal;
+  check('game palette shares all replacement workspace destinations', w.ConsoleDestinations.length === 18 && w.ConsoleDestinations.every(item => T.parse(item.label)?.route === item.hash.slice(1)));
+  check('game palette preserves targeted object and message grammar', T.parse('PLANET 2-1')?.kind !== 'console' && T.parse('ROOM 2-1')?.kind !== 'console');
+  {
+    const invoke = w.Board.T.core.invoke, launches = [];
+    w.Board.T.core.invoke = async (cmd,args) => { launches.push({cmd,args}); };
+    await T.execute('MARKET');
+    check('game palette opens replacement market through native route', launches.length === 1 && launches[0].cmd === 'open_console_window' && launches[0].args.route === 'energy/market');
+    w.Board.T.core.invoke = async (cmd,args) => { if(cmd==='open_console_window')throw Error('Window unavailable');return invoke(cmd,args); };
+    const commandInput=d.getElementById('tm-cmd');commandInput.value='Energy';commandInput.dispatchEvent(new w.Event('input',{bubbles:true}));
+    commandInput.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Enter',bubbles:true}));await tick(20);
+    check('failed workspace launch stays visible and explains the error', !pal.hidden && d.querySelector('.tm-navigation-error')?.textContent.includes('Window unavailable') && !commandInput.disabled);
+    d.querySelector('.tm-navigation-error')?.remove();commandInput.value='';commandInput.dispatchEvent(new w.Event('input',{bubbles:true}));
+    w.Board.T.core.invoke = invoke;
+    const native = read('src-tauri/src/mcp/command_windows.rs');
+    const routes = native.slice(native.indexOf('fn console_route('),native.indexOf('pub const PALETTE_LABEL'));
+    check('every shared destination has a native allowlisted route', w.ConsoleDestinations.every(item=>routes.includes('"'+item.hash.slice(1)+'"')));
+  }
   check('the grammar is whole: every card, its groups and its completions',
     T.types().length > 20 && T.groups().length >= 6
     && T.suggestFor('').filter((o) => o.group !== 'Comms' && o.group !== 'Charts' && o.group !== 'Training').length === T.types().length
@@ -324,7 +341,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
    * palette's own code calls (search, prose search, SAY, the rows' acts, the
    * server names); it must match the allowlist exactly, so a command added to
    * one side without the other fails here rather than in the window. */
-  const PALETTE_CALLS = ['open_terminal_card_new', 'log_ui_events', 'mcp_player_search', 'matrix_open', 'terminal_charts',
+  const PALETTE_CALLS = ['open_console_window', 'open_terminal_card_new', 'log_ui_events', 'mcp_player_search', 'matrix_open', 'terminal_charts',
     // `MAP <id>` is the Raid View window; bare `MAP` reads the roster for your own planet.
     'mcp_raid_view_open', 'mcp_roster', 'simulator_open',
     // An ordinal subject (`Starfighter 3 on 2-8812`) reads the structs at that place.
