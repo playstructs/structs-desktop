@@ -2,18 +2,20 @@ import {JSDOM} from 'jsdom';import fs from 'node:fs';import assert from 'node:as
 const dom=new JSDOM('<body></body>',{runScripts:'outside-only'}),w=dom.window,d=w.document,tick=()=>new Promise(r=>setTimeout(r,0));
 w.eval(fs.readFileSync('frontend/console/build-priorities.js','utf8'));
 w.eval(fs.readFileSync('frontend/console/temperament.js','utf8'));
+w.eval(fs.readFileSync('frontend/console/defence.js','utf8'));
 w.eval(fs.readFileSync('frontend/console/behaviour-editor.js','utf8'));
-const source={id:'night',label:'Night',capabilities:{raids:true,refines:false},replication_weight:7,avatar:{body:3},loadout:[{target:'fleet',ambit:'space',type_name:'Starfighter',want:2}],temperament:{temperature:0,mistake_rate:0.05,hesitate_min_ms:0,hesitate_max_ms:100},limits:{temperature_max:4,mistake_rate_max:0.2},defence:{protected:[]}};
+const source={id:'night',label:'Night',capabilities:{raids:true,refines:false},replication_weight:7,avatar:{body:3},loadout:[{target:'fleet',ambit:'space',type_name:'Starfighter',want:2}],temperament:{temperature:0,mistake_rate:0.05,hesitate_min_ms:0,hesitate_max_ms:100},limits:{temperature_max:4,mistake_rate_max:0.2},defence:{protect:['Command Ship'],guards_on_primary:2,guards_on_blocker:1}};
 let builtin=false,submitted=[];
 const ctx={profileId:'night',operator:'1-1',node:(tag,text,cls)=>{const n=d.createElement(tag);if(text!=null)n.textContent=text;if(cls)n.className=cls;return n;},inspect:(title,render)=>{d.body.replaceChildren();render(d.body,()=>true);},facts:()=>{},services:{profiles:async()=>({profiles:[{id:'night',label:'Night',builtin,document:source}],assigned:{night:12}}),saveProfile:async(original,proposed,actor)=>{submitted.push({original,proposed,actor});}}};
 ctx.button=(text,click,cls)=>{const n=ctx.node('button',text,cls);n.type='button';n.onclick=click;return n;};
 w.ConsoleBehaviourEditor(ctx);await tick();
 const check=d.querySelector('fieldset input');check.checked=false;check.dispatchEvent(new w.Event('change'));
 const mistake=d.querySelector('[data-field=mistake_rate]');mistake.value='10';mistake.dispatchEvent(new w.Event('input'));
+const guard=d.querySelector('[data-field=guards_on_primary]');guard.value='3';guard.dispatchEvent(new w.Event('input'));
 const quantity=d.querySelector('.build-list input');quantity.value='3';quantity.dispatchEvent(new w.Event('input'));
 d.querySelector('form').dispatchEvent(new w.Event('submit',{cancelable:true}));
 assert.match(d.body.textContent,/Raid other playersOnOff/);const save=[...d.querySelectorAll('button')].find(n=>n.textContent==='Save Behaviour');save.click();save.click();await tick();
-assert.equal(submitted.length,1);assert.equal(submitted[0].proposed.temperament.mistake_rate,0.1);assert.equal(source.temperament.mistake_rate,0.05);assert.match(d.body.textContent,/Mistake chance \(\%\)510/);assert.equal(submitted[0].proposed.capabilities.raids,false);assert.deepEqual(JSON.parse(JSON.stringify(submitted[0].proposed.avatar)),source.avatar);assert.equal(submitted[0].proposed.loadout[0].want,3);assert.equal(source.loadout[0].want,2);assert.match(d.body.textContent,/Build priority order/);assert.equal(source.capabilities.raids,true);
+assert.equal(submitted.length,1);assert.equal(submitted[0].proposed.defence.guards_on_primary,3);assert.equal(source.defence.guards_on_primary,2);assert.equal(submitted[0].proposed.temperament.mistake_rate,0.1);assert.equal(source.temperament.mistake_rate,0.05);assert.match(d.body.textContent,/Mistake chance \(\%\)510/);assert.equal(submitted[0].proposed.capabilities.raids,false);assert.deepEqual(JSON.parse(JSON.stringify(submitted[0].proposed.avatar)),source.avatar);assert.equal(submitted[0].proposed.loadout[0].want,3);assert.equal(source.loadout[0].want,2);assert.match(d.body.textContent,/Build priority order/);assert.equal(source.capabilities.raids,true);
 builtin=true;w.ConsoleBehaviourEditor(ctx);await tick();const inputs=d.querySelectorAll('.behaviour-form>label input');assert.equal(inputs[1].value,'');assert.equal(inputs[1].disabled,false);assert.match(d.body.textContent,/editable copy/);
 console.log('New Behaviour editor: captured changes, duplicate save, hidden-field preservation and built-in copy checks passed.');dom.window.close();
 // The save adapter checks the freshly read document and sends the whole preserved profile.

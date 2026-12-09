@@ -25,9 +25,10 @@ window.ConsoleBehaviourEditor = function (ctx) {
       rules.forEach(([key,title])=>{const label=node('label'),check=node('input');check.type='checkbox';check.checked=draft.capabilities?.[key]===true;check.onchange=()=>{draft.capabilities={...draft.capabilities,[key]:check.checked};};label.append(check,document.createTextNode(title));group.append(label);});form.append(group);
       const temperament=window.ConsoleTemperament({node,draft});form.append(temperament);
       const builds=window.ConsoleBuildPriorities({node,button,draft,catalog,slots});form.append(builds);
-      form.append(node('p','Defence stance and appearance are preserved.','muted'));
+      const defence=window.ConsoleDefence({node,button,draft,catalog,slots});form.append(defence);
+      form.append(node('p','Appearance is preserved.','muted'));
       const review=button('Review changes',()=>{},'primary');review.type='submit';form.append(review);
-      form.onsubmit=e=>{e.preventDefault();if(form.reportValidity() && builds.dataset.invalid!=='true' && temperament.dataset.invalid!=='true')reviewChanges();};
+      form.onsubmit=e=>{e.preventDefault();if(form.reportValidity() && builds.dataset.invalid!=='true' && temperament.dataset.invalid!=='true' && defence.dataset.invalid!=='true')reviewChanges();};
     }
     function reviewChanges() {
       body.replaceChildren(node('h3',original.builtin?'Create Behaviour':'Review Behaviour changes'));
@@ -40,6 +41,13 @@ window.ConsoleBehaviourEditor = function (ctx) {
       if(JSON.stringify(draft.loadout)!==JSON.stringify(original.document.loadout)) {
         const describe=rows=>(rows || []).map((r,i)=>(i+1)+'. '+r.want+' '+r.type_name+' · '+r.target+' / '+r.ambit).join('\n');
         changes.push(['Build priority order',describe(original.document.loadout),describe(draft.loadout)]);
+      }
+      [['guards_on_primary','Guards on primary target'],['guards_on_blocker','Guards on its blocker']].forEach(([key,label])=>{
+        const before=original.document.defence?.[key],after=draft.defence?.[key];if(before!==after)changes.push([label,before??'Not recorded',after??'Not recorded']);
+      });
+      if(JSON.stringify(draft.defence?.protect)!==JSON.stringify(original.document.defence?.protect)) {
+        const describe=rows=>(rows || []).map((r,i)=>{const e=typeof r==='string'?{type_name:r,weight:1,by:[]}:r;return (i+1)+'. '+e.type_name+' · weight '+(e.weight??1)+' · '+(e.by?.length?e.by.join(', '):'any eligible defender');}).join('\n');
+        changes.push(['Defence priority order',describe(original.document.defence?.protect),describe(draft.defence?.protect)]);
       }
       if(!changes.length){body.append(node('p','No changes to save.'),button('Back to editing',edit));return;}
       const wrap=node('div',null,'table-scroll'),table=node('table'),head=node('thead'),tr=node('tr');['Setting','Before','After'].forEach(text=>{const th=node('th',text);th.scope='col';tr.append(th);});head.append(tr);table.append(head);const rows=node('tbody');changes.forEach(change=>{const row=node('tr');change.forEach(value=>row.append(node('td',value,'change-value')));rows.append(row);});table.append(rows);wrap.append(table);body.append(wrap);
