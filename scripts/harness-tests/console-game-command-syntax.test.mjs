@@ -7,7 +7,7 @@ const dom=await JSDOM.fromFile(file,{url:pathToFileURL(file).href+'?view=palette
 try {
  await new Promise(resolve=>dom.window.addEventListener('load',resolve,{once:true}));
  const w=dom.window,T=w.Board.Terminal;
- for(const [text,route] of [['Open Armada','armada'],['Inspect planet 2-4410','lab/lookup/object/2-4410'],['Inspect Replicant 1-9','lab/lookup/object/1-9'],['Find player Vesk','lab/lookup/find/Vesk']]) {
+ for(const [text,route] of [['Open chart Ore trend','lab/charts/saved/Ore%20trend'],['Open Armada','armada'],['Inspect planet 2-4410','lab/lookup/object/2-4410'],['Inspect Replicant 1-9','lab/lookup/object/1-9'],['Find player Vesk','lab/lookup/find/Vesk']]) {
   assert.equal(T.parse(text)?.route,route,text);
  }
  for(const text of ['Inspect','Inspect planet','Inspect planet 1-9','Find player','Open missing'])assert.equal(T.parse(text),null,text);

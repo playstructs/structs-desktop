@@ -1,5 +1,9 @@
 (function(){
  'use strict';
+ window.ConsoleSavedChart=({host,services,node,button,current})=>{
+  host.replaceChildren();const heading=node('header',null,'workspace-header');heading.append(node('h1','Lab'),node('p','Saved chart'));const back=node('a','Open chart library');back.href='#lab/charts';host.append(heading,back);const result=node('section');host.append(result);
+  async function load(){result.replaceChildren(node('p','Reading saved chart…'));try{const name=decodeURIComponent(location.hash.slice('#lab/charts/saved/'.length));if(!name||name.length>40||! /^[\p{L}\p{N} _-]+$/u.test(name))throw Error('Invalid saved chart name.');const records=await services.savedCharts();if(!current())return;if(!Array.isArray(records))throw Error('Saved charts unavailable.');const record=records.find(r=>r.name===name);if(!record)throw Error('Saved chart “'+name+'” was not found.');window.ConsoleDeckChart({host:result,services,node,button,current,card:{title:record.name,params:record.params}});}catch(error){if(current())result.replaceChildren(node('p',String(error.message||error)),button('Retry saved chart',load));}}load();
+ };
  window.ConsoleChartLibrary=({host,services,node,button,current,snapshot,onLoad})=>{
   const root=node('details'),controls=node('div',null,'actions'),status=node('p'),choice=node('select'),name=node('input'),review=node('div');root.append(node('summary','Saved charts'),controls,status,review);host.append(root);choice.setAttribute('aria-label','Saved chart');name.setAttribute('aria-label','Chart name');name.placeholder='Chart name';name.maxLength=40;status.setAttribute('role','status');let records=[],busy=false,readSerial=0;
   const selected=()=>records.find(r=>r.name===choice.value);

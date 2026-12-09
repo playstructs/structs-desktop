@@ -6,6 +6,7 @@
  const aliases={access:'access settings','web board':'access settings',policies:'automation settings',protection:'automation settings',prices:'price book',valuations:'price book',engine:'hashing engine',hashing:'hashing engine',notifications:'settings','sell power':'power offer',providers:'provider controls',appearance:'replicant appearance',portraits:'replicant appearance',lab:'growth telemetry',market:'energy market',telemetry:'growth telemetry',aarrr:'growth telemetry',lookup:'data lookup',replication:'replication controls',guild:'guild members'};
  function parse(text){
   const value=String(text||'').trim(),key=value.replace(/^open\s+/i,'').replace(/\s+/g,' ').toLowerCase();
+  const chart=/^open\s+chart\s+(.+)$/i.exec(value);if(chart){const name=chart[1].trim();if(name.length>40||! /^[\p{L}\p{N} _-]+$/u.test(name))return null;return {label:'Open chart '+name,description:'Saved chart',hash:'#lab/charts/saved/'+encodeURIComponent(name)};}
   const destination=(window.ConsoleDestinations||[]).find(d=>d.label.toLowerCase()===(aliases[key]||key));
   if(destination)return {...destination,label:'Open '+destination.label};
   const find=/^find\s+player\s+(.+)$/i.exec(value);
@@ -20,6 +21,7 @@
   const value=String(text||'').trim();
   if(/^inspect(?:\s|$)/i.test(value))return 'Inspect planet 2-4410 · Inspect Replicant 1-9';
   if(/^find(?:\s|$)/i.test(value))return 'Find player followed by a name or address';
+  if(/^open\s+chart(?:\s|$)/i.test(value))return 'Open chart followed by its saved name';
   if(/^open(?:\s|$)/i.test(value))return 'Open followed by a workspace name';
   return '';
  }

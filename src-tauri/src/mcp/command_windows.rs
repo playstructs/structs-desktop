@@ -65,7 +65,7 @@ fn console_route(route: &str) -> Result<&str, String> {
             }
         }
     }
-    if let Some(query) = route.strip_prefix("lab/lookup/find/") {
+    if let Some(query) = route.strip_prefix("lab/lookup/find/").or_else(|| route.strip_prefix("lab/charts/saved/")) {
         // encodeURIComponent output only; decoded solely into the lookup input.
         if !query.is_empty() && query.len() <= 1440
             && query.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.!~*'()%".contains(&b)) {
