@@ -170,6 +170,11 @@
     playerSearch: query => read('mcp_player_search',{query}),
     playerDetail: player => read('mcp_player_detail',{player}),
     soundConfig: () => read('sound_config_get'),
+    soundTraceSet: enabled => read('sound_trace_set',{enabled}),
+    async watchSoundTrace(handler){
+      if(!window.__TAURI__?.event?.listen)throw Error('Desktop event connection unavailable.');
+      return window.__TAURI__.event.listen('sound-trace',event=>handler(event.payload));
+    },
     soundMix: patch => read('sound_config_set',{patch}),
     soundCue: (id,patch) => read('sound_mount_set',{id,patch}),
     soundPick: id => read('sound_pick_file',{id}),
