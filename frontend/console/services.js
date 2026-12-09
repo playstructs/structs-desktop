@@ -111,6 +111,12 @@
       const result=plan.threadRoot?await read('matrix_sim_reply',{guildId:plan.guildId,roomId:plan.roomId,eventId:plan.threadRoot,body:plan.body}):await read('matrix_send',{guildId:plan.guildId,roomId:plan.roomId,body:plan.body,msgtype:'m.text',replyTo:plan.reply?{eventId:plan.reply.event_id,sender:plan.reply.sender,body:plan.reply.body}:null});
       if(!result?.event_id)throw new Error('Message acknowledgement unavailable.');return result;
     },
+    async commsReact(plan){
+      const state=await this.commsStatus(),net=state?.networks?.find(n=>n.guild_id===plan.guildId);
+      if(!net?.logged_in || !plan.userId || net.user_id!==plan.userId)throw new Error('Comms account changed. Refresh before reacting.');
+      const result=await read('matrix_react',{guildId:plan.guildId,roomId:plan.roomId,eventId:plan.eventId,key:plan.key,on:plan.on});
+      if(result?.ok!==true || !Array.isArray(result.reactions))throw new Error('Reaction acknowledgement unavailable.');return result;
+    },
     commsThread: (guildId,roomId,eventId,from) => read('matrix_thread_page',{guildId,roomId,eventId,from:from || null}),
     commsStatus: () => read('matrix_status'),
     commsRooms: guildId => read('matrix_rooms',{guildId}),
