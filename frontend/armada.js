@@ -640,13 +640,26 @@
       clearTimeout(A.ft);
       A.ft = setTimeout(function () { drawTable(); }, 60);
     });
-    // r24 5M: the wall beside the table (M1:5), one cell per player.
-    var split = wrap.appendChild(el('div', 'grid2 arm-split'));
-    var wp = split.appendChild(el('div', 'pnl arm-wall'));
+    var scope = wrap.appendChild(el('div', 'arm-scope-controls'));
+    var summary = scope.appendChild(el('p', 'hint arm-selection-summary'));
+    summary.setAttribute('role', 'status');
+    var selectAll = scope.appendChild(btn('btn', 'Select all matching'));
+    selectAll.setAttribute('data-act', 'select-matching');
+    selectAll.addEventListener('click', function () {
+      filtered().forEach(function (row) { A.checked[str(row.player_id)] = true; });
+      A.active = null; drawReplicants();
+    });
+    var clear = scope.appendChild(btn('btn', 'Clear selection'));
+    clear.setAttribute('data-act', 'clear-selection');
+    clear.addEventListener('click', function () { A.checked = {}; A.active = null; drawReplicants(); });
+    // Keep the hull overview available without dividing the roster's width.
+    var details = wrap.appendChild(el('details', 'arm-hull-disclosure'));
+    details.appendChild(el('summary', '', 'Hull readiness'));
+    var wp = details.appendChild(el('div', 'pnl arm-wall'));
     wp.setAttribute('data-wall', 'hulls');
     drawHullWall(wp);
     readHullWall().then(function () { if (wp.isConnected) drawHullWall(wp); });
-    A.tablePnl = split.appendChild(el('div', 'pnl grow'));
+    A.tablePnl = wrap.appendChild(el('div', 'pnl grow arm-roster-table'));
     drawTable();
     // A result line or the selection bar arriving takes rows from the card: re-measure.
     if (A.ro) A.ro.disconnect();
@@ -666,6 +679,14 @@
     var hadFocus = pnl.contains(doc.activeElement);
     pnl.textContent = '';
     var list = filtered();
+    var matched = {}; list.forEach(function (r) { matched[str(r.player_id)] = true; });
+    var selected = checkedIds(), outside = selected.filter(function (id) { return !matched[id]; }).length;
+    var summary = A.rosterWrap && A.rosterWrap.querySelector('.arm-selection-summary');
+    if (summary) summary.textContent = fmt(list.length) + ' matching · ' + fmt(selected.length) + ' selected · ' + fmt(outside) + ' selected outside these filters';
+    var selectAll = A.rosterWrap && A.rosterWrap.querySelector('[data-act="select-matching"]');
+    if (selectAll) { selectAll.textContent = 'Select all ' + fmt(list.length) + ' matching'; selectAll.disabled = !list.length; }
+    var clear = A.rosterWrap && A.rosterWrap.querySelector('[data-act="clear-selection"]');
+    if (clear) clear.disabled = !selected.length;
     var size = A.pageSize;
     var pages = Math.max(1, Math.ceil(list.length / size));
     var selIx = -1;
@@ -675,7 +696,9 @@
     A.page = Math.max(0, Math.min(pages - 1, A.page));
     var from = A.page * size, page = list.slice(from, from + size);
 
-    var t = pnl.appendChild(el('table', 'tbl dense fit'));
+    var tableWrap = pnl.appendChild(el('div', 'energy-table-wrap'));
+    tableWrap.tabIndex = 0; tableWrap.setAttribute('role', 'region'); tableWrap.setAttribute('aria-label', 'Replicant roster');
+    var t = tableWrap.appendChild(el('table', 'tbl dense fit'));
     t.setAttribute('role', 'grid');
     t.setAttribute('aria-label', 'Replicants');
     t.setAttribute('aria-rowcount', String(list.length + 1));
@@ -728,6 +751,19 @@
     ib.setAttribute('data-act', 'idle');
     put(ib, ['Idle ' + fmt(idle) + ' ', kbd('.')]);
     ib.addEventListener('click', function () { nextIdle(true); });
+    var previous = strip.appendChild(btn('btn', 'Previous'));
+    previous.disabled = A.page === 0;
+    previous.setAttribute('data-page', 'previous');
+    var next = strip.appendChild(btn('btn', 'Next'));
+    next.disabled = A.page >= pages - 1;
+    next.setAttribute('data-page', 'next');
+    function pageTo(index) { A.page = index; A.sel = list[index * A.pageSize] ? str(list[index * A.pageSize].player_id) : null; drawTable(); }
+    previous.addEventListener('click', function () { pageTo(A.page - 1); });
+    next.addEventListener('click', function () { pageTo(A.page + 1); });
+    var label = strip.appendChild(el('label', 'arm-page-size', 'Rows '));
+    var sizeSelect = label.appendChild(el('select'));
+    [12, 24, 48].forEach(function (n) { var option = sizeSelect.appendChild(el('option', '', n)); option.value = n; option.selected = n === A.pageSize; });
+    sizeSelect.addEventListener('change', function () { A.pageSize = Number(sizeSelect.value); pageTo(0); });
     t.addEventListener('keydown', onGridKey);
     if (hadFocus) { var f = t.querySelector('tr[tabindex="0"]'); if (f) f.focus(); }
     measurePage(t);
@@ -735,7 +771,7 @@
   // A page is what the card holds (B4:1: 12 rows of 412); measured once where there is layout.
   // Re-measured on every draw: a selection bar or a result line takes rows from the card.
   function measurePage(t) {
-    if (A.measuring) return;
+    if (A.measuring || doc.documentElement.classList.contains('command-desktop')) return;
     var tr = t.querySelector('tbody tr');
     var h = tr && tr.offsetHeight;
     var room = A.tablePnl && A.tablePnl.clientHeight;

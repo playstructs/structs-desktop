@@ -136,6 +136,20 @@ const before = A.state.checked;
 key(w, rows()[0], 'a', { metaKey: true });
 check('⌘A checks every row in view (412)', Object.keys(A.state.checked).length === 412 && fold(host.querySelector('.arm-selbar .pill').textContent) === '412 selected');
 A.state.checked = {}; A.state.active = null;
+const scopeInput = host.querySelector('[data-filter="replicants"]');
+scopeInput.value = 'wren'; scopeInput.dispatchEvent(new w.Event('input', { bubbles: true })); await tick(120);
+host.querySelector('[data-act="select-matching"]').click();
+check('visible select-matching captures only current results', Object.keys(A.state.checked).length === 1 && A.state.checked['1-4302']);
+const nextFilter = host.querySelector('[data-filter="replicants"]');
+nextFilter.value = '1-4390'; nextFilter.dispatchEvent(new w.Event('input', { bubbles: true })); await tick(120);
+check('selection survives filtering with an explicit outside-filter count', /1 matching · 1 selected · 1 selected outside/.test(host.querySelector('.arm-selection-summary').textContent));
+host.querySelector('[data-act="clear-selection"]').click();
+check('visible clear-selection removes hidden selections too', Object.keys(A.state.checked).length === 0);
+A.state.filter = ''; await A.render(host, 'replicants');
+host.querySelector('[data-page="next"]').click();
+check('visible Next advances through the roster', /13–24 of 412/.test(host.querySelector('.arm-range').textContent));
+host.querySelector('[data-page="previous"]').click();
+A.state.checked = {}; A.state.active = null;
 const filt = host.querySelector('[data-filter="replicants"]');
 filt.value = 'wren'; filt.dispatchEvent(new w.Event('input', { bubbles: true }));
 await tick(120);
@@ -485,18 +499,19 @@ console.log('— Military › Force (r24 5M)');
 {
   const domF = await load('?fixture=armada#/armada');
   const wf = domF.window, df = wf.document;
-  // r24 6C (S2:1): Force opens on the hangar; the Armada's views are one press away.
-  const fh0 = await until(() => { const h = df.getElementById('cmd-native-war'); return h && h.querySelector('.mil-hangar .hg-pnl') ? h : null; }, 20000);
+  // Armada opens on the roster; Hangar remains an explicit view.
+  const fh0 = await until(() => { const h = df.getElementById('cmd-native-war'); return h && h.querySelector('.mil-armada table[role=grid]') ? h : null; }, 20000);
   check('#/armada lands on Military › Force (the room replaces the parts row)', !!fh0 && /#\/war\/force$/.test(wf.location.hash) && !df.getElementById('cmd-parts') && fh0.getAttribute('data-tab') === 'force', wf.location.hash);
-  check('…the rail marks Military; the window bar reads Command · Military', df.querySelector('#cmd-rail a.on') && df.querySelector('#cmd-rail a.on').getAttribute('data-room') === 'military' && fold(df.getElementById('cmd-title').textContent) === 'Command · Military');
+  check('…the rail marks Military; the window bar reads Command · Armada', df.querySelector('#cmd-rail a.on') && df.querySelector('#cmd-rail a.on').getAttribute('data-room') === 'military' && fold(df.getElementById('cmd-title').textContent) === 'Command · Armada');
   const views = fh0 ? [...fh0.querySelectorAll('.mil-views [role=radio]')].map((b) => fold(b.textContent) + (b.getAttribute('aria-checked') === 'true' ? '*' : '')) : [];
-  check('Force\'s views: Hangar* · Replicants · Behaviours · Structs · Groups (S2:1, then the Armada\'s own)', views.join('|') === 'Hangar*|Replicants|Behaviours|Structs|Groups', views.join('|'));
+  check('Force\'s views: Hangar · Replicants* · Behaviours · Structs · Groups (S2:1, then the Armada\'s own)', views.join('|') === 'Hangar|Replicants*|Behaviours|Structs|Groups', views.join('|'));
   fh0.querySelector('.mil-views [data-view=replicants]').click();
   const fh = await until(() => { const h = df.getElementById('cmd-native-war'); return h && h.querySelector('.mil-armada table[role="grid"] tbody tr') && h.querySelector('[data-wall=hulls] .v-wallg') ? h : null; }, 20000);
   check('…Replicants draws the Armada and hides the hangar', !!fh && fh.querySelector('.mil-hangar').classList.contains('hidden') && !fh.querySelector('.mil-armada').classList.contains('hidden'));
   const wall = fh && fh.querySelector('[data-wall=hulls]');
   const split = wall && wall.parentNode;
-  check('the wall sits beside the table (one row, wall first)', split && split.classList.contains('grid2') && split.children[0] === wall && split.children[1].querySelector('table[role="grid"]'));
+  check('hull readiness is available in a disclosure above the full-width roster', split && split.matches('details.arm-hull-disclosure') && !split.open && fh.querySelector('.arm-roster-table table[role="grid"]'));
+  split.open = true;
   const groupsF = wall ? [...wall.querySelectorAll('.v-wallg')] : [];
   check('…a wall per group: Vesk, then Productive · Raiders · Decoys, each 33 cells wide', groupsF.length >= 4 && groupsF.every((g) => g.getAttribute('data-cols') === '33')
     && groupsF.every((g) => { const sv = g.querySelector('svg'); return sv && Number(sv.getAttribute('width')) === 2 * (33 * 5 + 1); }), groupsF.map((g) => g.getAttribute('aria-label')).join(' / '));

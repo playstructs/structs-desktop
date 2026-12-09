@@ -209,3 +209,24 @@ html.s.command-desktop {
 .command-desktop .guild-workspace .gc-members .pnl-b { padding:16px 0; }
 .command-desktop .guild-workspace .gc-tbl { min-width:680px; }
 .command-desktop .guild-workspace .gc-pane { border:0; border-inline-start:1px solid var(--line); background:transparent; }
+
+/* Armada: full-width roster, explicit filtered scope, optional hull overview. */
+.command-desktop .armada-workspace { gap:20px; }
+.command-desktop .armada-workspace .mil-views { flex-wrap:wrap; }
+.command-desktop .armada-workspace .mil-views button { font:inherit; text-transform:none; padding:10px 14px; }
+.command-desktop .arm-roster { min-height:0; gap:16px; }
+.command-desktop .arm-roster > .rowx { flex-wrap:wrap; gap:12px; }
+.command-desktop .arm-roster input { min-width:180px; font:inherit; padding:8px; }
+.command-desktop .arm-roster .pick { font:inherit; text-transform:none; padding:8px; }
+.command-desktop .arm-scope-controls { display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
+.command-desktop .arm-selection-summary { flex-basis:100%; margin:0; }
+.command-desktop .arm-hull-disclosure > summary { cursor:pointer; padding:8px 0; width:fit-content; }
+.command-desktop .arm-roster > .arm-roster-table { overflow:visible; border:0; background:transparent; flex:none; }
+.command-desktop .arm-roster-table table { min-width:780px; width:100%; }
+.command-desktop .arm-roster-table th { font:500 13px/1.5 system-ui,sans-serif; text-transform:none; padding:12px; background:var(--surf); }
+.command-desktop .arm-roster-table td { font:400 14px/1.5 system-ui,sans-serif; padding:12px; border-bottom:1px solid var(--line2); }
+.command-desktop .arm-roster-table .ref, .command-desktop .arm-roster-table .id { font:inherit; }
+.command-desktop .arm-roster-table .strip { flex-wrap:wrap; gap:12px; padding:12px 0; }
+.command-desktop .arm-page-size { display:flex; align-items:center; gap:8px; }
+.command-desktop .arm-page-size select { font:inherit; background:var(--surf); color:var(--text); border:1px solid var(--line); padding:8px; }
+.command-desktop .arm-selbar { padding:12px; gap:12px; flex-wrap:wrap; }

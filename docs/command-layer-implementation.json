@@ -83,14 +83,30 @@
     },
     {
       "id": "armada_orders_history",
-      "status": "Pending",
+      "status": "In progress",
       "modules": [
         "frontend/armada.js",
         "frontend/orders.js",
         "frontend/history.js",
         "frontend/dossier.js"
       ],
-      "scope": "Hundreds of Replicants, cohort Behaviours, filters and exact batch scope, replication limits, Orders, history comparison and failure tracing."
+      "scope": "Hundreds of Replicants, cohort Behaviours, filters and exact batch scope, replication limits, Orders, history comparison and failure tracing.",
+      "implemented": [
+        "Armada opens on Replicants; Hangar remains available as an explicit view.",
+        "Full-width roster with optional hull-readiness disclosure and compact Combat Orders disclosure.",
+        "Visible select-all-matching, clear-selection, previous/next and row-count controls supplement retained keyboard/group controls.",
+        "Matching, selected and selected-outside-filter counts update without dropping hidden selections; existing native Behaviour review remains in use."
+      ],
+      "evidence": [
+        "Armada and Military harness suites pass, including roster keyboard selection, groups, Behaviour preview/application, native struct actions and Hangar access.",
+        "New 412-Replicant checks cover exact filtered selection, preserved hidden selections, clearing and visible paging.",
+        "Armada roster inspected in Chromium at 1440x1000 and 720x1000; narrow table scrolls locally with no page overflow."
+      ],
+      "remaining": [
+        "Migrate Behaviour/cohort detail, replication limits, Orders and history views.",
+        "Complete failure tracing and per-target batch result review against wireframe requirements.",
+        "Consolidate legacy Military/Force subnavigation within the direct workspace structure."
+      ]
     },
     {
       "id": "lab",

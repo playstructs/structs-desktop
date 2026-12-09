@@ -36,7 +36,7 @@
   var M = {
     host: null, tab: 'readiness', ctx: null, band: null, body: null, panes: {}, slot: null, live: null,
     wall: null, roster: null, raids: null, bundle: null, top: null, lines: [], readAt: 0, reading: null,
-    forceView: 'hangar', sel: null,
+    forceView: 'replicants', sel: null,
   };
 
   // ── Small parts ──────────────────────────────────────────────────────────
@@ -416,6 +416,8 @@
   function drawForce(pane, ctx) {
     var X = A();
     if (!pane.firstChild) {
+      pane.classList.add('armada-workspace');
+      pane.appendChild(el('h1', 'workspace-title', 'Armada'));
       var seg = pane.appendChild(el('div', 'seg sm mil-views'));
       seg.setAttribute('role', 'radiogroup');
       seg.setAttribute('aria-label', 'Force');
@@ -498,8 +500,10 @@
     }
     // The room's five Orders, one line each, above the tabs (M1:4): the lead.
     var lead = M.ctx.lead || null;
-    if (lead && (!M.band || M.band.parentNode !== lead)) {
-      M.band = lead.appendChild(el('section', 'pnl mil-band'));
+    if (lead && (!M.band || !lead.contains(M.band))) {
+      var disclosure = lead.appendChild(el('details', 'energy-orders armada-orders'));
+      disclosure.appendChild(el('summary', '', 'Combat Orders'));
+      M.band = disclosure.appendChild(el('section', 'pnl mil-band'));
       if (window.Orders && window.Orders.band) window.Orders.band(M.band, 'military');
     }
     var was = M.tab;
@@ -531,7 +535,7 @@
     if (Wr && Wr.unmount && M.panes.war) Wr.unmount(M.panes.war);
     if (X && X.unmount && M.panes.force) X.unmount(M.panes.force.querySelector('.mil-armada'));
     if (window.Doctrine && window.Doctrine.unmount && M.panes.doctrine) window.Doctrine.unmount(M.panes.doctrine);
-    if (M.band && M.band.parentNode) M.band.parentNode.removeChild(M.band);
+    if (M.band && M.band.parentNode) M.band.parentNode.remove();
     M.host = null; M.body = null; M.band = null; M.panes = {}; M.slot = null;
   }
   /* The room is live when War's reads, the wall or the Armada answer (each tab says its own gaps). */

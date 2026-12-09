@@ -71,7 +71,7 @@ await until(() => pane(d, 'readiness') && pane(d, 'readiness').querySelector('.v
 check('Military is one room with M1\'s seven tabs (no parts row); Readiness carries Needs you\'s 1',
   tabWords(d) === 'Readiness 1|Record|Targets|Raids|Force|Rivals & allies|Doctrine' && !d.getElementById('cmd-parts'), tabWords(d));
 check('…it opens on Readiness; the rail marks Military; the bar reads Command · Military',
-  host(d).getAttribute('data-tab') === 'readiness' && d.querySelector('#cmd-rail a.on').getAttribute('data-room') === 'military' && fold(d.getElementById('cmd-title').textContent) === 'Command · Military');
+  host(d).getAttribute('data-tab') === 'readiness' && d.querySelector('#cmd-rail a.on').getAttribute('data-room') === 'military' && fold(d.getElementById('cmd-title').textContent) === 'Command · Armada');
 const lead = d.getElementById('cmd-lead');
 check('M1: the band sits ABOVE the tabs, in the room\'s lead (command.js ROOMS `lead`)', !!lead && lead.nextElementSibling === d.getElementById('cmd-tabs') && !!lead.querySelector('.mil-band') && !host(d).querySelector('.mil-band'));
 const band = lead && lead.querySelector('.mil-band');
@@ -266,8 +266,10 @@ console.log('— the hangar (S2:1)');
 {
   const hd = await load('?fixture=war&military=1', '#/war/force');
   const hw = hd.window, dd = hw.document;
+  await until(() => dd.querySelector('.mil-views [data-view=hangar]'));
+  dd.querySelector('.mil-views [data-view=hangar]').click();
   const hg = await until(() => { const h = dd.querySelector('.mil-hangar .hg-pnl'); return h && h.querySelector('.hg-raiders') && h; }, 25000);
-  check('Force opens on the hangar: Hangar · 413 captains', !!hg && fold(hg.querySelector('.pnl-h .t').textContent) === 'Hangar · 413 captains', hg && hg.querySelector('.pnl-h .t').textContent);
+  check('Hangar remains reachable: Hangar · 413 captains', !!hg && fold(hg.querySelector('.pnl-h .t').textContent) === 'Hangar · 413 captains', hg && hg.querySelector('.pnl-h .t').textContent);
   const views = [...dd.querySelectorAll('.mil-views [role=radio]')].map((b) => fold(b.textContent) + (b.getAttribute('aria-checked') === 'true' ? '*' : '')).join('|');
   check('…the Armada\'s views one press away', views === 'Hangar*|Replicants|Behaviours|Structs|Groups', views);
   const rh = fold(hg.querySelector('.hg-raiders .hg-gh').textContent);
@@ -291,6 +293,8 @@ console.log('— the hangar (S2:1)');
   check('a view of the Armada hides the hangar', dd.querySelector('.mil-hangar').classList.contains('hidden') && !dd.querySelector('.mil-armada').classList.contains('hidden'));
   hd.window.close();
   const hh = await load('?fixture=war&military=1&hostile=1', '#/war/force');
+  await until(() => hh.window.document.querySelector('.mil-views [data-view=hangar]'));
+  hh.window.document.querySelector('.mil-views [data-view=hangar]').click();
   const hx = await until(() => hh.window.document.querySelector('.mil-hangar .hg-key [data-named="1-4302"]'), 25000);
   check('a hostile raider name in the hangar\'s key is text', !!hx && /^<img src=x onerror/.test(hx.querySelector('.who a').textContent) && !hh.window.__PWN__ && !hh.window.document.querySelector('.mil-hangar img[src=x]'));
   hh.window.close();
