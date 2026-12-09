@@ -28,7 +28,7 @@
   function review() {
     if(state.assigning)return;
     const ids=[...state.selected],target=state.target;if(!ids.length || !target)return;
-    const plan={operator:state.identity,target,rows:ids.map(id=>{const r=state.rows.find(r=>r.player_id===id);return {id,name:r?.name || id,before:behaviour(r || {})};})};
+    const plan={operator:state.identity,target,rows:ids.map(id=>{const r=state.rows.find(r=>r.player_id===id);return {id,name:r?.name || id,pfp_attrs:r?.pfp_attrs,before:behaviour(r || {})};})};
     inspect('Assign '+name(target),async(body,current)=>{
       facts(body,[['Selected Replicants',ids.length],['Acting account',plan.operator],['Replication weights','Unchanged']]);
       const layout=node('div',null,'assignment-layout'),changes=node('section'),effects=node('section');layout.append(changes,effects);body.append(layout);
@@ -89,6 +89,7 @@
     rail.append(node('h2','Behaviour draft'));const target=select(state.profiles.map(p=>[p.id,name(p.id)]),state.target,v=>{state.target=v;paintRows();});target.setAttribute('aria-label','Assignment Behaviour');rail.append(target,node('p','Select Replicants to review an assignment. Filtering keeps your selection.','muted'));
     if(state.lastReport)rail.append(button('Last assignment results',batchReport));
     rail.append(button('Edit Behaviour',()=>window.ConsoleBehaviourEditor({services,inspect,node,button,facts,profileId:state.target,operator:state.identity})));
+    rail.append(button('Replicant appearance',()=>window.ConsoleAppearance({services,inspect,node,button,facts,operator:state.identity})));
     rail.append(node('h2','Orders'),button('Review Orders and activity',orders));
     rail.append(node('h2','Why is replication waiting?'),button('Limits and blockers',capacity));
     function paintRows() {
@@ -97,7 +98,7 @@
       all.textContent='Select all '+rows.length+' matching';all.disabled=!rows.length;clear.disabled=!state.selected.size;reviewButton.textContent='Review '+state.selected.size+' selected';reviewButton.disabled=!!state.assigning || !state.selected.size || !state.target;
       const pages=Math.max(1,Math.ceil(rows.length/state.size));state.page=Math.min(state.page,pages-1);tbody.replaceChildren();
       rows.slice(state.page*state.size,(state.page+1)*state.size).forEach(r=>{const tr=node('tr'),cell=node('td'),check=node('input');check.type='checkbox';check.checked=state.selected.has(r.player_id);check.setAttribute('aria-label','Select '+(r.name || r.player_id));check.onchange=()=>{check.checked?state.selected.add(r.player_id):state.selected.delete(r.player_id);paintRows();const next=[...tbody.querySelectorAll('input')].find(n=>n.dataset.id===r.player_id);if(next)next.focus();};check.dataset.id=r.player_id;cell.append(check);tr.append(cell);
-        tr.classList.toggle('is-selected',check.checked);const who=node('td',null,'replicant-identity');who.append(node('span',r.name || r.player_id),node('small',r.player_id));const observed=status(r),stateCell=node('td',observed);if(['blocked','offline','unavailable'].includes(observed.toLowerCase()))stateCell.className='roster-exception';tr.append(who,node('td',name(behaviour(r))),stateCell);const trace=node('td');trace.append(button('Trace',()=>activity(r),'text-button'));tr.append(trace);tbody.append(tr);
+        tr.classList.toggle('is-selected',check.checked);const who=node('td',null,'replicant-identity');if(window.ConsolePortrait)who.append(window.ConsolePortrait(node,r.pfp_attrs));who.append(node('span',r.name || r.player_id),node('small',r.player_id));const observed=status(r),stateCell=node('td',observed);if(['blocked','offline','unavailable'].includes(observed.toLowerCase()))stateCell.className='roster-exception';tr.append(who,node('td',name(behaviour(r))),stateCell);const trace=node('td');trace.append(button('Trace',()=>activity(r),'text-button'));tr.append(trace);tbody.append(tr);
       });
       if(!rows.length){const row=node('tr'),cell=node('td','No Replicants match these filters.');cell.colSpan=5;row.append(cell);tbody.append(row);}
       pager.replaceChildren();const prev=button('Previous',()=>{state.page--;scroll.scrollTop=0;paintRows();}),next=button('Next',()=>{state.page++;scroll.scrollTop=0;paintRows();});prev.disabled=state.page===0;next.disabled=state.page===pages-1;const page=node('input');page.type='number';page.min=1;page.max=pages;page.value=state.page+1;page.setAttribute('aria-label','Roster page');page.onchange=()=>{const value=Number(page.value);if(!Number.isInteger(value)||value<1||value>pages){page.value=state.page+1;return;}state.page=value-1;scroll.scrollTop=0;paintRows();pager.querySelector('input').focus();};const pageLabel=label('Page ',page);pageLabel.append(document.createTextNode(' of '+pages));pager.append(prev,pageLabel,next);

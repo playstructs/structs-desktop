@@ -8,6 +8,18 @@
   }
   let orderMutation=false;
   window.ConsoleServices = {
+    appearance:()=>read('mcp_role_pfp_get'),
+    async saveAppearance(plan,current){
+      const parts=['background','arms','body','neck','head'];
+      if(!['productive','bait','raider'].includes(plan.role)||!plan.config||parts.some(p=>plan.config[p]!==null&&(!Number.isInteger(plan.config[p])||plan.config[p]<1||plan.config[p]>window.StructsPfp.PFP_PART_COUNTS[p])))throw Error('Invalid appearance.');
+      const account=await this.accountContext();if(!plan.operator||account?.player_id!==plan.operator)throw Error('Account changed.');
+      const fresh=await this.appearance();if(parts.some(p=>fresh?.config?.[plan.role]?.[p]!==plan.before[p]))throw Error('Appearance changed in another window. Reopen this editor.');
+      if(!current())throw Error('Appearance review closed.');
+      const config=Object.fromEntries(parts.map(p=>[p,plan.config[p]]));
+      const result=await read('mcp_role_pfp_set',{role:plan.role,config});
+      if(result?.ok!==true||!Number.isInteger(result.restyling)||result.restyling<0||parts.some(p=>result.config?.[p]!==config[p]))throw Error('Native appearance response was not confirmed. Check activity before retrying.');
+      return result;
+    },
     simulation:(guildId,roomId,eventId)=>read('matrix_sim_thread',{guildId,roomId,eventId}),
     async openSimulation(review,role,current){
       const fresh=await this.simulation(review.guild_id,review.room_id,review.event_id);
