@@ -19,6 +19,7 @@
    try{const account=await services.energy();if(!current()||request!==generation)return;player=account?.player_id;if(!player)throw Error('Account unavailable.');intro.querySelector('p').textContent='Account '+player;
     const component=view==='production'?window.ConsoleProduction:view==='infusions'?window.ConsoleInfusions:window.ConsoleEnergyMarket;
     activeView=component({host:main,services,node,button,inspect,facts,current:()=>current()&&request===generation,player});
+    if(!embedded&&view==='market'){const action=location.hash.split('/')[2];if(action==='sell')window.ConsoleEnergySell({services,node,button,inspect,facts,player});else if(action==='providers')window.ConsoleEnergyProviders({services,node,button,inspect,facts,player});}
    }catch(error){if(current()&&request===generation){activeView=null;main.replaceChildren(node('p','Could not open this view. '+(error.message||error)),button('Retry',()=>show(view)));}}
   }
   function inspectStation(station){inspect(station.name || station.id,(body,visible)=>{body.append(window.ConsoleObjectSummary({node,button,services,ping:{kind:'status',refs:[{kind:'substation',id:station.id}]},current:visible}));});}
