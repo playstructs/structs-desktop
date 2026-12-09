@@ -627,3 +627,20 @@ html.s.command-desktop {
 
 .command-desktop .spectator-history .pnl-h .t { margin:0; }
 .command-desktop .spectator-history .v-ro { width:100%; box-sizing:border-box; padding:12px; }
+
+/* Cluster ledger: compact overview, expandable references in Bounty. */
+.command-desktop .clu-cards .pnl-h > .t { margin:0; background:transparent; padding:0; }
+.command-desktop .clu-cards .pnl-b > h3 { margin:28px 0 8px; font:600 18px/1.4 system-ui,sans-serif; }
+.command-desktop :is(.clu-credit-list,.clu-payments-pending) details { padding:14px 0; border-bottom:1px solid var(--line); }
+.command-desktop :is(.clu-credit-list,.clu-payments-pending) summary { cursor:pointer; line-height:1.6; overflow-wrap:anywhere; }
+.command-desktop .clu-credit-list summary span + span { float:right; margin-left:20px; }
+.command-desktop :is(.clu-credit-list,.clu-payments-pending) .kv { margin-top:16px; }
+.command-desktop :is(.clu-credit-list,.clu-payments-pending) dd { overflow-wrap:anywhere; min-width:0; }
+.command-desktop .clu-credit-list details[open] summary { color:var(--text); }
+.command-desktop .clu-payments-pending { margin-top:24px; border-left:3px solid var(--warn,#e5b45a); padding-left:16px; }
+.command-desktop .clu-payments-pending h3 { font:600 18px/1.4 system-ui,sans-serif; margin:0 0 8px; }
+@media(max-width:800px) { .command-desktop .clu-credit-list summary span + span { display:block; float:none; margin-left:18px; } }
+.command-desktop .clu-cards button:disabled { opacity:.5; cursor:not-allowed; box-shadow:none; }
+.command-desktop :is(.clu-credit-list,.clu-payments-pending) .kv { display:grid; grid-template-columns:150px minmax(0,1fr); gap:8px 16px; max-width:900px; }
+.command-desktop :is(.clu-credit-list,.clu-payments-pending) .kv dd { text-align:left; }
+@media(max-width:800px) { .command-desktop :is(.clu-credit-list,.clu-payments-pending) .kv { grid-template-columns:110px minmax(0,1fr); } }

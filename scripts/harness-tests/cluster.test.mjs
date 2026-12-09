@@ -286,7 +286,37 @@ ledgerMode = 'empty';
 await w.Cluster.read();
 await w.Cluster.render(sec(), 'bounty');
 check('successful empty ledger can report zero owed', /owed 0 α/.test(words(sec())) && !/unknown/.test(words(sec())));
+w.__TAURI__.core.invoke = async (cmd, args) => {
+  const result = await originalInvoke(cmd, args);
+  if (cmd !== 'crew_ledger') return result;
+  result.credits[0].paid_base = 6e6;
+  result.credits[1].settled_at = Date.now();
+  result.credits[1].settle_tx = 'paid-tx';
+  result.unconfirmed = [{ id: 'pending-payment', helper_player: '1-529', room_id: '!helpers:example.org', amount_base: 18e6, denom: 'ualpha', state: 'open', ts_ms: Date.now(), tx: 'unresolved-tx', note: '<img src=x>' }];
+  return result;
+};
+await w.Cluster.read();
+await w.Cluster.render(sec(), 'bounty');
+check('unconfirmed payment warns and disables duplicate bounty Send', /may already have been sent/.test(words(sec())) && sec().querySelector('[data-clu="send-bounty"]').disabled);
+check('public Send entrypoint also refuses while payments are unconfirmed', await w.Cluster.sendBounty(d.createElement('div')) === null);
+check('credits distinguish partial outstanding from settled payment', /18 α outstanding/.test(words(sec().querySelector('.clu-credit-list'))) && /Paid/.test(words(sec().querySelector('.clu-credit-list'))));
+check('payment details preserve exact references as text', /unresolved-tx/.test(words(sec())) && /<img src=x>/.test(words(sec())) && !sec().querySelector('.clu-payments-pending img'));
+const creditSearch = sec().querySelector('input[type="search"]');
+creditSearch.value = 'paid-tx'; creditSearch.dispatchEvent(new w.Event('input'));
+check('credit lookup searches payment transaction', sec().querySelectorAll('.clu-credit-list details').length === 1 && /1-874/.test(words(sec().querySelector('.clu-credit-list'))));
+creditSearch.value = ''; creditSearch.dispatchEvent(new w.Event('input'));
+const creditState = sec().querySelector('select'); creditState.value = 'owed'; creditState.dispatchEvent(new w.Event('change'));
+check('outstanding filter omits settled credits', sec().querySelectorAll('.clu-credit-list details').length === 2 && !/1-874/.test(words(sec().querySelector('.clu-credit-list'))));
 w.__TAURI__.core.invoke = originalInvoke;
+[...sec().querySelectorAll('button')].find(b => words(b) === 'Refresh ledger').click();
+await until(() => !sec().querySelector('.clu-payments-pending'));
+check('refresh removes resolved payment warning and restores Send', !sec().querySelector('[data-clu="send-bounty"]').disabled);
+w.__TAURI__.core.invoke = async (cmd, args) => cmd === 'crew_ledger' ? { credits: [{ helper_player: '1-529', amount_base: 1, paid_base: 0, denom: 'ualpha', ts_ms: Date.now() }], unconfirmed: [] } : originalInvoke(cmd, args);
+await w.Cluster.read(); await w.Cluster.render(sec(), 'bounty');
+check('one base unit stays visible instead of rounding to zero', words(sec().querySelector('.big')) === '0.000001 α');
+w.__TAURI__.core.invoke = originalInvoke;
+
+
 
 dom.window.close();
 

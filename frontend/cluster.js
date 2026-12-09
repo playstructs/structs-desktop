@@ -80,7 +80,7 @@
   function str(v) { return v == null ? '' : String(v); }
   function num(v) { var n = Number(v); return isFinite(n) ? n : null; }
   function mh(v) { var x = num(v); return x == null ? '—' : (Math.round(x * 10) / 10).toString(); }
-  function fmtA(n) { var x = num(n); return x == null ? str(n) : x.toLocaleString('en-US', { maximumFractionDigits: 2 }); }
+  function fmtA(n) { var x = num(n); return x == null ? str(n) : x.toLocaleString('en-US', { maximumFractionDigits: 6 }); }
   function cur(u) { return el('span', 'cur', u); }
   function idSpan(id) { return el('span', 'id', str(id)); }
   /* A player as `name · id`, or the id alone when there is no name (never `1-271 · 1-271`). */
@@ -134,6 +134,8 @@
       rejoin: d.rejoin || null,
       bounty: d.bounty || null,
       ledger_available: d.ledger_available !== false,
+      credits: d.credits || [],
+      unconfirmed: d.unconfirmed || [],
       proofs: Array.isArray(d.proofs) ? d.proofs : [],
       pherals_for_you: Array.isArray(d.pherals_for_you) ? d.pherals_for_you : [],
       proxies: Array.isArray(d.proxies) ? d.proxies : [],
@@ -196,8 +198,10 @@
         work: X.work, sign: X.sign,
         rights: { hash_right: g && g.open_to_guild ? { guild: gid, name: gname, rank: g.open_to_guild } : null, proxy: proxy ? { player: proxy.subject, name: nameOf(proxy.subject, proxy.name) } : null },
         rejoin: X.rejoin,
+        credits: Array.isArray(led.credits) ? led.credits : [],
+        unconfirmed: Array.isArray(led.unconfirmed) ? led.unconfirmed : [],
         ledger_available: !!r[1] && Array.isArray(r[1].credits),
-        bounty: sum > 0 ? { owed: Math.round(sum * 100) / 100, since_ms: to.reduce(function (t, x) { return Math.min(t, x.since_ms || t); }, Infinity), to: to } : null,
+        bounty: sum > 0 ? { owed: sum, since_ms: to.reduce(function (t, x) { return Math.min(t, x.since_ms || t); }, Infinity), to: to } : null,
         proofs: X.proofs, pherals_for_you: X.pherals_for_you,
         proxies: links.filter(function (l) { return l.kind === 'player' && (l.they_can_help_me === 'granted' || l.i_can_help_them === 'granted'); }).map(function (l) {
           return { player: l.subject, name: nameOf(l.subject, l.name), dir: l.they_can_help_me === 'granted' ? 'mine' : 'theirs' };
@@ -402,7 +406,7 @@
   function sendBounty(host, opts) {
     opts = opts || {};
     var m = C.model;
-    if (!window.Send || !m || m.ledger_available === false || !m.bounty) return Promise.resolve(null);
+    if (!window.Send || !m || m.ledger_available === false || m.unconfirmed.length || !m.bounty) return Promise.resolve(null);
     return window.Send.open(host, Object.assign({ to: m.bounty.to, multi: true }, opts));
   }
 
@@ -526,11 +530,14 @@
     img.alt = '';
     var who = r.appendChild(el('span', 'who'));
     put(who.appendChild(el('span', 't')), ['owed ', aval(b.owed), SEP + 'since ' + hhmm(b.since_ms)]);
+    if (m.unconfirmed.length) who.appendChild(el('span', 's2', m.unconfirmed.length + ' unconfirmed payments · review Bounty'));
     who.appendChild(el('span', 's2', m.stance === 'me' ? 'bounty · stays owed' : 'bounty'));
     var chips = r.appendChild(el('span', 'chips'));
     var s = chips.appendChild(btn('btn'));
     put(s, bountyPlan(b).concat([' ', el('span', 'opn', '▸')]));
     s.setAttribute('data-clu', 'send-bounty');
+    s.disabled = m.unconfirmed.length > 0;
+    if (s.disabled) s.title = 'Resolve unconfirmed payments before sending another bounty';
     s.addEventListener('click', function () { onSend(s); });
     return r;
   }
@@ -805,11 +812,65 @@
       });
     });
   }
+  function paymentRecords(box, m) {
+    if (m.unconfirmed.length) {
+      var pending = box.appendChild(el('div', 'clu-payments-pending'));
+      pending.appendChild(el('h3', null, 'Unconfirmed payments'));
+      pending.appendChild(el('p', null, 'These payments may already have been sent. Outstanding credits include amounts not yet confirmed paid. Refresh the ledger before taking further action.'));
+      m.unconfirmed.forEach(function (x) {
+        var item = pending.appendChild(el('details'));
+        item.appendChild(el('summary', null, str(x.helper_player) + SEP + paymentAmount(x.amount_base, x.denom)));
+        paymentDetails(item, x, true);
+      });
+      var actions = pending.appendChild(el('div', 'btns'));
+      var refresh = actions.appendChild(btn('btn', 'Refresh ledger'));
+      refresh.addEventListener('click', function () { refresh.disabled = true; reload().finally(function () { refresh.disabled = false; }); });
+    }
+    if (C.tab !== 'bounty' || !m.credits.length) return;
+    box.appendChild(el('h3', null, 'Work credits'));
+    box.appendChild(el('p', 'hint', 'Recorded work and confirmed payments. Expand a credit for its room, object and transaction references.'));
+    var filters = box.appendChild(el('div', 'clu-filters'));
+    var label = filters.appendChild(el('label', null, 'Find credits'));
+    var search = label.appendChild(el('input')); search.type = 'search'; search.placeholder = 'Player, object, room or transaction';
+    label = filters.appendChild(el('label', null, 'Payment state'));
+    var state = label.appendChild(el('select'));
+    [['', 'All credits'], ['owed', 'Outstanding'], ['paid', 'Paid']].forEach(function (v) { var opt = state.appendChild(el('option', null, v[1])); opt.value = v[0]; });
+    var count = box.appendChild(el('p', 'hint')); count.setAttribute('role', 'status');
+    var list = box.appendChild(el('div', 'clu-credit-list'));
+    function drawCredits() {
+      list.textContent = '';
+      var q = search.value.trim().toLowerCase();
+      var rows = m.credits.filter(function (x) {
+        var outstanding = x.settled_at == null && Number(x.amount_base) > (Number(x.paid_base) || 0);
+        return (!state.value || (state.value === 'owed') === outstanding) && (!q || [x.helper_player, x.object_id, x.room_id, x.tx_hash, x.settle_tx, x.id].join(' ').toLowerCase().includes(q));
+      }).sort(function (a, b) { return b.ts_ms - a.ts_ms; });
+      count.textContent = rows.length + ' of ' + m.credits.length + ' credits';
+      rows.forEach(function (x) {
+        var item = list.appendChild(el('details'));
+        var summary = item.appendChild(el('summary'));
+        summary.appendChild(el('span', null, str(x.helper_player) + SEP + str(x.category) + ' ' + str(x.object_id)));
+        var remaining = x.settled_at != null ? 0 : Math.max(0, Number(x.amount_base) - (Number(x.paid_base) || 0));
+        summary.appendChild(el('span', null, remaining > 0 ? paymentAmount(remaining, x.denom) + ' outstanding' : 'Paid'));
+        paymentDetails(item, x, false);
+      });
+    }
+    search.addEventListener('input', drawCredits); state.addEventListener('change', drawCredits); drawCredits();
+  }
+  function paymentAmount(base, denom) {
+    return denom === 'ualpha' ? (Number(base) / 1e6).toLocaleString('en-US', { maximumFractionDigits: 6 }) + ' α' : str(base) + ' ' + str(denom);
+  }
+  function paymentDetails(item, x, pending) {
+    var dl = item.appendChild(el('dl', 'kv'));
+    var rows = [['Recorded', x.ts_ms ? new Date(x.ts_ms).toLocaleString() : 'Unknown'], ['Room', x.room_id], ['Amount', paymentAmount(x.amount_base, x.denom)], ['Record', x.id]];
+    if (pending) rows.push(['Destination', x.to], ['Transaction', x.tx || 'Not recorded'], ['Note', x.note || 'No result recorded']);
+    else rows.push(['Confirmed paid', paymentAmount(x.settled_at != null ? x.amount_base : (x.paid_base || 0), x.denom)], ['Work transaction', x.tx_hash], ['Payment transaction', x.settle_tx || 'Not recorded']);
+    rows.forEach(function (r) { dl.appendChild(el('dt', null, r[0])); dl.appendChild(el('dd', null, str(r[1] || '—'))); });
+  }
   function bountyCard(m) {
     var p = card('Bounty', { key: 'bounty' });
     var b = p.appendChild(el('div', 'pnl-b'));
     if (m.ledger_available === false) { ledgerUnavailable(b, reload); return p; }
-    if (!m.bounty || !m.bounty.owed) { b.appendChild(el('p', 'xs hint', 'owed 0 α')); return p; }
+    if (!m.bounty || !m.bounty.owed) { b.appendChild(el('p', 'xs hint', 'owed 0 α')); paymentRecords(b, m); return p; }
     var rx = b.appendChild(el('div', 'rowx'));
     put(rx.appendChild(el('span', 'big')), [fmtA(m.bounty.owed) + ' ', el('span', 'cur u-a', 'α')]);
     rx.appendChild(el('span', 'xs hint', 'owed' + SEP + 'since ' + hhmm(m.bounty.since_ms)));
@@ -822,7 +883,10 @@
     var s = bs.appendChild(btn('btn'));
     put(s, bountyPlan(m.bounty).concat([' ', el('span', 'opn', '▸')]));
     s.setAttribute('data-clu', 'send-bounty');
+    s.disabled = m.unconfirmed.length > 0;
+    if (s.disabled) s.title = 'Resolve unconfirmed payments before sending another bounty';
     s.addEventListener('click', function () { openSection(sendBounty); });
+    paymentRecords(b, m);
     return p;
   }
   /* A Ticket in the section opens at the head of main; its result lands there. */
