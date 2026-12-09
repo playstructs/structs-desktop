@@ -22,18 +22,22 @@ use serde_json::{json, Value};
 use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 
 pub const CONSOLE_LABEL: &str = "console";
+pub const CONSOLE_WORKSPACES: &[&str] = &["armada","energy","guild","comms","lab","decks","cluster","spectator","settings"];
+pub fn is_console_label(label: &str) -> bool {
+    label==CONSOLE_LABEL || label.strip_prefix("console-").is_some_and(|part|CONSOLE_WORKSPACES.contains(&part))
+}
 static CONSOLE_QUITTING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 pub fn note_console_quitting() {
     CONSOLE_QUITTING.store(true, std::sync::atomic::Ordering::SeqCst);
 }
 
-fn console_session_path() -> Option<std::path::PathBuf> {
-    dirs::config_dir().map(|p| p.join("structs-app").join("console_window.json"))
+fn console_session_path(label: &str) -> Option<std::path::PathBuf> {
+    dirs::config_dir().map(|p| p.join("structs-app").join(format!("{label}_window.json")))
 }
 
-fn remember_console_open(open: bool) {
-    if let Some(path) = console_session_path() {
+fn remember_console_open(label: &str, open: bool) {
+    if let Some(path) = console_session_path(label) {
         let result = (|| -> Result<(), Box<dyn std::error::Error>> {
             if let Some(parent) = path.parent() { std::fs::create_dir_all(parent)?; }
             std::fs::write(path, serde_json::to_vec(&json!({"open":open}))?)?;
@@ -44,12 +48,14 @@ fn remember_console_open(open: bool) {
 }
 
 pub fn reopen_console_if_persisted(app: &tauri::AppHandle) {
-    let open = console_session_path().and_then(|p| std::fs::read(p).ok())
-        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
-        .and_then(|v| v["open"].as_bool()).unwrap_or(false);
-    if open && app.get_webview_window(CONSOLE_LABEL).is_none() {
-        if let Err(error) = open_console_window(app.clone(), None) {
-            eprintln!("[Console] Could not restore window: {error}");
+    for label in std::iter::once(CONSOLE_LABEL.to_string()).chain(CONSOLE_WORKSPACES.iter().map(|w|format!("console-{w}"))) {
+        let open = console_session_path(&label).and_then(|p| std::fs::read(p).ok())
+            .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+            .and_then(|v| v["open"].as_bool()).unwrap_or(false);
+        if open && app.get_webview_window(&label).is_none() {
+            if let Err(error) = open_console_at(app.clone(), &label, None) {
+                eprintln!("[Console] Could not restore {label}: {error}");
+            }
         }
     }
 }
@@ -59,20 +65,37 @@ pub fn reopen_console_if_persisted(app: &tauri::AppHandle) {
 /// until all workspace capabilities have passed native acceptance.
 #[tauri::command(async)]
 pub fn open_console_window(app: tauri::AppHandle, route: Option<String>) -> Result<(), String> {
+    open_console_at(app,CONSOLE_LABEL,route)
+}
+
+#[tauri::command(async)]
+pub fn open_console_workspace(app: tauri::AppHandle, route: String) -> Result<(), String> {
+    console_route(&route)?;
+    let root=route.split('/').next().ok_or("Workspace required")?;
+    if !CONSOLE_WORKSPACES.contains(&root) {return Err("Unknown workspace".into());}
+    open_console_at(app,&format!("console-{root}"),Some(route))
+}
+
+fn open_console_at(app: tauri::AppHandle, label: &str, route: Option<String>) -> Result<(), String> {
+    if !is_console_label(label) {return Err("Unknown Console window".into());}
     let route = route.as_deref().map(console_route).transpose()?;
-    if let Some(window) = app.get_webview_window(CONSOLE_LABEL) {
+    if let Some(window) = app.get_webview_window(label) {
         if let Some(route) = route {
             let hash = serde_json::to_string(&format!("#{route}")).map_err(|e| e.to_string())?;
-            window.eval(&format!("if(location.hash === {hash}) window.dispatchEvent(new HashChangeEvent('hashchange')); else location.hash = {hash};")).map_err(|e| e.to_string())?;
+            let script=if label==CONSOLE_LABEL {
+                format!("if(location.hash === {hash}) window.dispatchEvent(new HashChangeEvent('hashchange')); else location.hash = {hash};")
+            } else {format!("if(location.hash !== {hash}) location.hash = {hash};")};
+            window.eval(&script).map_err(|e| e.to_string())?;
         }
         window.unminimize().map_err(|e| e.to_string())?;
         window.show().map_err(|e| e.to_string())?;
         recover_console_placement(&window);
         return window.set_focus().map_err(|e| e.to_string());
     }
-    let url = route.map(|route| format!("console/index.html#{route}"))
-        .unwrap_or_else(|| "console/index.html".into());
-    let window = WebviewWindowBuilder::new(&app, CONSOLE_LABEL, WebviewUrl::App(url.into()))
+    let base=label.strip_prefix("console-").map(|workspace|format!("console/index.html?workspace={workspace}"))
+        .unwrap_or_else(||"console/index.html".into());
+    let url=route.map(|route|format!("{base}#{route}")).unwrap_or(base);
+    let window = WebviewWindowBuilder::new(&app, label, WebviewUrl::App(url.into()))
         .title("Structs — Console")
         .inner_size(1440.0, 1000.0)
         .min_inner_size(720.0, 600.0)
@@ -81,13 +104,14 @@ pub fn open_console_window(app: tauri::AppHandle, route: Option<String>) -> Resu
         })
         .build()
         .map_err(|e| e.to_string())?;
-    window.on_window_event(|event| {
+    let saved_label=label.to_string();
+    window.on_window_event(move |event| {
         if matches!(event, tauri::WindowEvent::CloseRequested { .. })
             && !CONSOLE_QUITTING.load(std::sync::atomic::Ordering::SeqCst) {
-            remember_console_open(false);
+            remember_console_open(&saved_label,false);
         }
     });
-    remember_console_open(true);
+    remember_console_open(label,true);
     crate::mcp::roster_cache::trigger_sweep(app.clone(), 60_000.0);
     crate::mcp::roster_cache::ensure_background_refresh(app);
     Ok(())

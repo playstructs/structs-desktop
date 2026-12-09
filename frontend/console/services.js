@@ -8,6 +8,7 @@
   }
   let orderMutation=false;
   window.ConsoleServices = {
+    openWorkspaceWindow:route=>read('open_console_workspace',{route}),
     guildConnections:()=>read('get_guild_configs'),
     discoverGuildConnections:()=>read('refresh_guild_directory'),
     checkGuildEndpoint:(guild,endpoint)=>read('terminal_found_check_endpoint',{guildId:guild,endpoint}),

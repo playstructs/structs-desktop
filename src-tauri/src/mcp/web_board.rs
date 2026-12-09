@@ -112,7 +112,7 @@ pub const BOARD_WINDOWS: &[&str] = &["board", "stream", "gamestats"];
 /// (`feed-line`, `needs-you-changed`) and may sign struct acts.
 pub fn is_board_window(label: &str) -> bool {
     BOARD_WINDOWS.contains(&label)
-        || label == crate::mcp::command_windows::CONSOLE_LABEL
+        || crate::mcp::command_windows::is_console_label(label)
         || crate::mcp::terminal::is_terminal_label(label)
         || label == crate::mcp::command_windows::PALETTE_LABEL
         || crate::mcp::command_windows::is_dossier_label(label)
@@ -441,6 +441,7 @@ const WEB_LABEL: &str = "web-board";
 /// rearranged. Answering with a reason (not "unknown command") lets the page
 /// fail cleanly.
 const WEB_REFUSED: &[(&str, &str)] = &[
+    ("open_console_workspace", "Open a separate browser window using the Console window control."),
     ("apply_guild_switch", "Switch the game connection in the Structs desktop app."),
     ("matrix_open_url", "Open links in this browser, not on the machine running Structs."),
     ("sound_pick_file", "Choose audio files in the Structs desktop app."),

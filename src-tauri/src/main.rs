@@ -155,6 +155,7 @@ fn main() {
             mcp::board_window::open_stream_window,
             mcp::board_window::open_board_window,
             mcp::command_windows::open_console_window,
+            mcp::command_windows::open_console_workspace,
             mcp::terminal::open_terminal_window,
             mcp::terminal::open_terminal_card,
             mcp::terminal::open_terminal_card_new,

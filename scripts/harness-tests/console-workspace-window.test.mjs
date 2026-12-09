@@ -1,0 +1,10 @@
+import {JSDOM} from 'jsdom';import fs from 'node:fs';import assert from 'node:assert/strict';
+const dom=new JSDOM('<header class="shell-header"></header>',{url:'https://console.test/console/index.html#energy/market',runScripts:'outside-only'}),w=dom.window;let calls=[],release;
+w.ConsoleServices={openWorkspaceWindow:route=>{calls.push(route);return new Promise(r=>release=r);}};
+for(const file of ['destinations','workspace-window'])w.eval(fs.readFileSync('frontend/console/'+file+'.js','utf8'));
+const button=w.document.querySelector('button'),tick=()=>new Promise(r=>setTimeout(r,0));button.click();button.click();assert.deepEqual(calls,['energy/market']);assert.equal(button.disabled,true);release();await tick();assert.equal(button.disabled,false);
+w.ConsoleServices.openWorkspaceWindow=async()=>{throw Error('Window unavailable');};button.click();await tick();assert.match(w.document.querySelector('[role=status]').textContent,/Window unavailable/);
+w.__BOARD_WEB__=true;let opened;w.open=(url,name)=>{opened={url,name};return {focus(){}};};button.click();await tick();assert.equal(new URL(opened.url).hash,'#energy/market');assert.equal(new URL(opened.url).searchParams.get('workspace'),'energy');assert.equal(opened.name,'structs-console-energy');assert.equal(calls.length,1);
+w.open=()=>null;button.click();await tick();assert.match(w.document.querySelector('[role=status]').textContent,/Allow pop-ups/);dom.window.close();
+const session=new JSDOM('',{url:'https://console.test/console/index.html?workspace=comms',runScripts:'outside-only'}),s=session.window;s.localStorage.setItem('structs.console.last-workspace','#guild/treasury');for(const file of ['destinations','workspace-session'])s.eval(fs.readFileSync('frontend/console/'+file+'.js','utf8'));assert.equal(s.location.hash,'#comms');assert.equal(s.localStorage.getItem('structs.console.last-workspace'),'#guild/treasury');assert.equal(s.localStorage.getItem('structs.console.last-workspace.comms'),'#comms');session.window.close();
+console.log('Separate workspaces: exact route, duplicate-open guard, native errors, browser window and popup refusal, isolated navigation memory passed.');

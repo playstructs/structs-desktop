@@ -16,7 +16,16 @@
     "palette",
     "dossier-*",
     "appliance-*",
-    "console"
+    "console",
+    "console-armada",
+    "console-energy",
+    "console-guild",
+    "console-comms",
+    "console-lab",
+    "console-decks",
+    "console-cluster",
+    "console-spectator",
+    "console-settings"
   ],
   "permissions": [
     "core:default"

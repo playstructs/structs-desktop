@@ -611,5 +611,27 @@
       "Named multi-window layouts and per-window restore/retry remain outstanding.",
       "Installed application unchanged."
     ]
+  },
+  "separate_workspace_windows": {
+    "status": "Implemented in source; native multi-window acceptance outstanding",
+    "changes": [
+      "Separate window control opens current workspace in a dedicated new Console window, one stable label per workspace; same-destination refocus does not redraw its current view.",
+      "Nine explicit workspace window labels are registered for capabilities and board events. All load the new Console interface.",
+      "Each native window keeps its own reopen flag and window-state geometry, uses placement recovery, and remembers navigation separately from the main Console.",
+      "Browser uses named same-origin windows and reports blocked popups; remote bridge refuses native-window creation."
+    ],
+    "verification": [
+      "console-workspace-window.test.mjs passed for captured route, duplicate prevention, native failure, browser behaviour and separate memory.",
+      "console-workspace-session.test.mjs passed.",
+      "Browser bridge coverage checks 160 command names for dispatch or explicit refusal (presence only).",
+      "Actual is_console_label code extracted and compiled with assertions for valid and invalid labels.",
+      "Chromium native-call fixture verifies armada/orders is passed once; desktop and 720-pixel shell show no horizontal overflow.",
+      "cargo check --tests passed after native window integration."
+    ],
+    "remaining": [
+      "Native simultaneous workspace windows, per-window geometry/reopen and event delivery require runtime acceptance.",
+      "Named multi-window layouts, restore review and per-window retry remain outstanding.",
+      "Installed app unchanged."
+    ]
   }
 }
