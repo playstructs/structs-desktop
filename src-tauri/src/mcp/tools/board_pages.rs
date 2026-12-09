@@ -1770,6 +1770,17 @@ pub(crate) fn config_line(words: String, part: &str) -> feed::FeedLine {
     feed::FeedLine::acting(words).about(feed::Ref::system(part, &label)).sev(feed::Severity::Notice)
 }
 
+/// Correlation metadata from a desktop Behaviour request, never a chain revision.
+fn profile_request_line(payload: &Value, words: String) -> feed::FeedLine {
+    let mut line = config_line(words, "behaviours").naming_ids();
+    if let Some(id) = payload.get("request_id").and_then(Value::as_str)
+        .filter(|id| !id.is_empty() && id.len() <= 128 && !id.chars().any(char::is_control)) {
+        line.more = Some(json!({ "request_id": id, "action": payload.get("action"),
+            "player": payload.get("player"), "profile": payload.get("id"), "weight": payload.get("weight") }));
+    }
+    line
+}
+
 /// A Send or a collect as its one line: whoever is acting, about the
 /// recipient (a player, a guild), a notice.
 pub(crate) fn transfer_line(words: String, to: &str) -> feed::FeedLine {
@@ -1906,7 +1917,12 @@ pub async fn mcp_config_set_impl(
     domain: String,
     payload: Value,
 ) -> Result<Value, String> {
+    let tracked_profile = domain == "profile" && payload.get("request_id").is_some();
+    let request = if tracked_profile { Some(payload.clone()) } else { None };
     let out = config_set_domain(app, domain, payload).await;
+    if let (Some(request), Err(error)) = (request, &out) {
+        let _ = feed::report(profile_request_line(&request, format!("Behaviour change not confirmed: {error}")));
+    }
     // Whatever this changed in an Order is a revision by whoever is acting
     // (a window or the web board: YOU), with its own Undo.
     let by = crate::mcp::feed::acting_actor();
@@ -2011,8 +2027,8 @@ async fn config_set_domain(
                 }
                 other => return Err(format!("profile: unknown action '{other}'")),
             };
-            feed::report(config_line(summary.clone(), "behaviours").naming_ids());
-            return Ok(serde_json::json!({ "ok": true, "summary": summary }));
+            let activity = feed::report(profile_request_line(&payload, summary.clone()));
+            return Ok(serde_json::json!({ "ok": true, "summary": summary, "activity": activity }));
         }
         "loop" => {
             let which = payload
@@ -2757,6 +2773,20 @@ pub async fn mcp_tx_mutate_impl(
 #[cfg(test)]
 mod inventory_tests {
     use super::*;
+
+    #[test]
+    fn profile_audit_links_exact_request_without_copying_arbitrary_payload() {
+        let line = profile_request_line(&json!({"request_id":"armada-test-1", "action":"assign",
+            "player":"1-42", "id":"raider", "private":"omit"}), "assigned".into());
+        let more = line.more.unwrap();
+        assert_eq!(more["request_id"], "armada-test-1");
+        assert_eq!(more["player"], "1-42");
+        assert_eq!(more["profile"], "raider");
+        assert!(more.get("private").is_none());
+        assert!(profile_request_line(&json!({}), "assigned".into()).more.is_none());
+        assert!(profile_request_line(&json!({"request_id":"bad\nvalue"}), "assigned".into()).more.is_none());
+    }
+
 
     /// The whole point of the allow-list. A failed ore send is exactly the
     /// mistake an Inventory page could invite, so this is asserted rather than

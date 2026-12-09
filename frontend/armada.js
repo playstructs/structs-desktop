@@ -72,6 +72,7 @@
   function command() { return (A.opts && A.opts.command) || window.Command || null; }
   var uid = 0;
   function newId(p) { uid += 1; return 'arm-' + p + '-' + uid; }
+  function requestId() { return 'armada-' + (window.crypto && window.crypto.randomUUID ? window.crypto.randomUUID() : Date.now().toString(36) + '-' + newId('request') + '-' + Math.random().toString(36).slice(2)); }
 
   // ── State ───────────────────────────────────────────────────────────────
   var A = {
@@ -1181,6 +1182,10 @@
       row.appendChild(el('td', '', r.label)); row.appendChild(el('td', '', r.state)); row.appendChild(el('td', '', r.error || '—'));
       var inspect = row.appendChild(el('td')).appendChild(btn('btn', 'Inspect'));
       inspect.addEventListener('click', function () { openReplicant(r.id); });
+      if (r.requestId && window.Orders && window.Orders.findActivity) {
+        var trace = row.lastChild.appendChild(btn('btn', 'Activity'));
+        trace.addEventListener('click', function () { window.Orders.findActivity(r.requestId); });
+      }
     });
     function applyReportFilter() {
       var query = search.value.trim().toLowerCase();
@@ -1199,7 +1204,13 @@
     applyReportFilter();
     if (report.weights) {
       panel.appendChild(el('h3', '', 'Quota updates'));
-      report.weights.forEach(function (r) { panel.appendChild(el('p', '', behWord(r.id) + SEP + r.value + SEP + r.state + (r.error ? SEP + r.error : ''))); });
+      report.weights.forEach(function (r) {
+        var quota = panel.appendChild(el('p', 'arm-quota-outcome', behWord(r.id) + SEP + r.value + SEP + r.state + (r.error ? SEP + r.error : '')));
+        if (r.requestId && window.Orders && window.Orders.findActivity) {
+          var trace = quota.appendChild(btn('btn', 'Activity'));
+          trace.addEventListener('click', function () { window.Orders.findActivity(r.requestId); });
+        }
+      });
     } else panel.appendChild(el('p', 'hint', 'No quota updates were attempted.'));
     if (A.resSlot && A.resSlot.parentNode === A.body) A.resSlot.after(panel); else A.body.appendChild(panel);
   }
@@ -1216,9 +1227,12 @@
       if (i >= report.rows.length) { showBatchReport(); return Promise.resolve(); }
       var chunk = report.rows.slice(i, i + 24); i += 24;
       return Promise.all(chunk.map(function (r) {
-        return invoke('mcp_config_set', { domain: 'profile', payload: { action: 'assign', id: str(r.target || ''), player: r.id } }).then(function () {
+        r.requestId = requestId();
+        r.requestedAt = Date.now();
+        return invoke('mcp_config_set', { domain: 'profile', payload: { action: 'assign', id: str(r.target || ''), player: r.id, request_id: r.requestId } }).then(function (response) {
+          r.activity = response && response.activity || null; r.respondedAt = Date.now();
           A.override[r.id] = r.target; r.state = 'Confirmed';
-        }, function (error) { r.state = 'Unconfirmed'; r.error = str(error && error.message || error); });
+        }, function (error) { r.respondedAt = Date.now(); r.state = 'Unconfirmed'; r.error = str(error && error.message || error); });
       })).then(function () {
         showBatchReport();
         if (chunk.some(function (r) { return r.state === 'Unconfirmed'; })) throw new Error('Some assignment responses are unconfirmed. Remaining targets were not attempted; quotas were not changed. Inspect Last Behaviour batch.');
@@ -1231,7 +1245,8 @@
     var updates = Object.keys(w).filter(function (id) { var p = A.byProfile[id]; return p && Math.abs(weightOf(p) - w[id]) >= 1e-9; }).map(function (id) { return { id: id, value: Math.round(w[id] * 1000) / 1000, state: 'Unconfirmed' }; });
     if (report) report.weights = updates;
     return Promise.all(updates.map(function (r) {
-      return invoke('mcp_config_set', { domain: 'profile', payload: { action: 'weight', id: r.id, weight: r.value } }).then(function () { A.byProfile[r.id].replication_weight = r.value; r.state = 'Confirmed'; }, function (error) { r.error = str(error && error.message || error); });
+      r.requestId = requestId(); r.requestedAt = Date.now();
+      return invoke('mcp_config_set', { domain: 'profile', payload: { action: 'weight', id: r.id, weight: r.value, request_id: r.requestId } }).then(function (response) { r.activity = response && response.activity || null; r.respondedAt = Date.now(); A.byProfile[r.id].replication_weight = r.value; r.state = 'Confirmed'; }, function (error) { r.respondedAt = Date.now(); r.error = str(error && error.message || error); });
     })).then(function () {
       if (report) showBatchReport();
       if (updates.some(function (r) { return r.state !== 'Confirmed'; })) throw new Error('Quota update responses are unconfirmed. Inspect the current Behaviour weights before another attempt.');

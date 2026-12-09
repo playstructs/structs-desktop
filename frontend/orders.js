@@ -1146,7 +1146,7 @@
     if (S.by === 'ORDER' && picks.length) shown = shown.filter(function (l) { return picks.indexOf(str(l.order)) >= 0; });
     var query = str(S.act.query).trim().toLowerCase();
     if (query) shown = shown.filter(function (l) {
-      return [l.words, l.order, l.actor, l.id, l.rev, l.subject && l.subject.id, l.subject && l.subject.label].map(str).join(' ').toLowerCase().indexOf(query) >= 0;
+      return [l.words, l.order, l.actor, l.id, l.rev, l.more && l.more.request_id, l.subject && l.subject.id, l.subject && l.subject.label].map(str).join(' ').toLowerCase().indexOf(query) >= 0;
     });
     if (S.act.important) shown = shown.filter(function (l) { return l.severity === 'important'; });
     var range = hhmm(S.act.from) + '–' + hhmm(S.act.to);
@@ -1722,6 +1722,12 @@
     by: function () { return S.by; },
     setBy: setBy,
     readActivity: readActivity,
+    findActivity: function (query) {
+      S.act.query = str(query); S.act.important = false; S.act.inspected = null; S.by = 'ALL';
+      var C = command();
+      if (C && C.go) C.go('lab', 'activity');
+      if (S.host && S.tab === 'activity') draw();
+    },
     _state: S,
   };
   // Command hosts the section (command.js · native sections).
