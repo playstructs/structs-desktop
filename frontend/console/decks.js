@@ -32,8 +32,10 @@
               const scoped=()=>active() && view===sectionGeneration;
               const p=card.params || {},keys=Object.keys(p),plain=!keys.length;
               const common={host:body,services,node,button,inspect,facts,current:scoped};
-              if(!deck.seat&&card.type==='chart')return window.ConsoleDeckChart({...common,card});
-              if(!deck.seat && ((card.type==='inspector'&&keys.every(k=>k==='id'))||(card.type==='watchlist'&&keys.every(k=>k==='ids'))))return window.ConsoleDeckObjects({...common,card});
+              if(card.type==='chart'&&(!deck.seat||window.ConsoleChartDefinition?.isExplicit(p)))return window.ConsoleDeckChart({...common,card,shared:!!deck.seat});
+              const objectTargets=String(card.type==='inspector'?p.id||'':p.ids||'').trim().split(/[\s,]+/).filter(Boolean);
+              const namedObjects=objectTargets.length>0&&objectTargets.every(id=>/^(?:0|1|2|3|4|5|6|9|10|11)-\d{1,9}$/.test(id));
+              if((!deck.seat||namedObjects) && ((card.type==='inspector'&&keys.every(k=>k==='id'))||(card.type==='watchlist'&&keys.every(k=>k==='ids'))))return window.ConsoleDeckObjects({...common,card});
               if(!deck.seat && plain && card.type==='energy')return window.ConsoleEnergy({...common,embedded:true});
               if(!deck.seat && plain && card.type==='queue')return window.ConsoleLabOperations(common);
               if(!deck.seat && plain && ['members','guildinbox'].includes(card.type))return window.ConsoleGuild(common);

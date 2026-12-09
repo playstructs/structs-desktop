@@ -34,6 +34,11 @@
  };
  window.ConsoleChartDefinition={
   displayOptions,
+  isExplicit(params){try{const {list,template}=parse(params);return !template&&list.length>0&&list.every(s=>{
+   if(['market','chain','traffic'].includes(s.source))return s.subject==null||s.subject==='';
+   if(s.source==='galaxy')return ['planet','player','struct','fleet','reactor','substation','guild','infusion','allocation','provider','agreement'].includes(s.subject);
+   const prefixes={stat:'(?:0|1|2|3|4|5|6|7|9|10|11)',bank:'0',provider:'10',activity:'1',vault:'0'},prefix=prefixes[s.source];return !!prefix&&new RegExp('^'+prefix+'-\\d{1,9}$').test(s.subject||'');
+  });}catch{return false;}},
   windowLabel(seconds){for(const [size,unit] of [[86400,'day'],[3600,'hour'],[60,'minute']])if(seconds%size===0){const n=seconds/size;return 'Last '+n+' '+unit+(n===1?'':'s');}return 'Last '+seconds.toLocaleString()+' seconds';},
   describe(params){const {template,seconds}=parse(params);return {seconds,...displayOptions({...params,mode:params.mode||template?.mode||'line'})};},
   async resolve(params,services){
