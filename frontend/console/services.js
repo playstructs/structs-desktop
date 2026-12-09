@@ -160,6 +160,13 @@
     commsTimeline: (guildId,roomId) => read('matrix_timeline',{guildId,roomId,limit:60}),
     energyMarket: () => read('terminal_market'),
     energyAgreements: player => read('terminal_agreements',{player}),
+    async rentEnergy(plan){
+      const energy=await this.energy();
+      if(energy?.player_id!==plan.player || energy.substation?.id!==plan.substation)throw Error('Account or destination changed. Reopen the rental review.');
+      const market=await this.energyMarket(),offer=market?.providers?.find(p=>p.id===plan.provider);
+      if(!offer || offer.policy!=='openMarket' || ['rate_amount','rate_denom','capacity_min','capacity_max','duration_min','duration_max'].some(k=>offer.provider?.[k]!==plan.terms[k]))throw Error('Published terms changed. Refresh offers and review again.');
+      return read('mcp_energy_rent',{providerId:plan.provider,capacity:plan.capacity,duration:plan.duration});
+    },
     energy: () => read('terminal_energy',{fresh:true}),
     stations: () => read('viz_wall',{scope:'armada',group_by:'substation'}),
     orders: () => read('mcp_orders_status'),
