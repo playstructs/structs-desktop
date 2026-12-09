@@ -224,7 +224,7 @@ console.log('Member moderation checks passed');
   [...w.document.querySelectorAll('button')].find(b=>b.textContent==='Review action').click(); mount();
   assert.match(w.document.querySelector('[role=alert]').textContent,/exact Matrix/);
   target=w.document.getElementById('chat-member-target'); target.value='@new:x'; target.dispatchEvent(new w.Event('input'));
-  let action=w.document.querySelector('select'); action.value='invite'; action.dispatchEvent(new w.Event('change'));
+  let action=w.document.querySelector('.chat-member-manage select'); action.value='invite'; action.dispatchEvent(new w.Event('change'));
   const reason=w.document.querySelectorAll('.chat-member-manage input')[1]; reason.value='Defence crew'; reason.dispatchEvent(new w.Event('input'));
   [...w.document.querySelectorAll('button')].find(b=>b.textContent==='Review action').click(); mount();
   w.document.getElementById('chat-member-confirm').click(); await tick(); mount();
@@ -234,3 +234,31 @@ console.log('Member moderation checks passed');
   w.close();
 }
 console.log('Member invitation and refresh checks passed');
+
+// Banned members are read separately, with exact-target review and stale-read guards.
+{
+  let resolveJoined;
+  const fixtures = {matrix_members:()=>new Promise(r=>{resolveJoined=r;}), matrix_banned_members:{members:[{user_id:'@blocked:x',name:'Blocked member',membership:'ban',reason:'<img src=x>',banned_by:'@mod:x'}]}};
+  const {w,pp,S,calls}=boot(fixtures);
+  const mount=()=>w.document.body.replaceChildren(pp.renderMembers());
+  const joined=pp.loadMembers(); mount();
+  const scope=w.document.querySelector('.chat-member-scope'); scope.value='ban'; scope.dispatchEvent(new w.Event('change')); await tick(); mount();
+  assert.match(w.document.body.textContent,/Blocked member/);
+  assert.match(w.document.body.textContent,/@mod:x/);
+  assert.equal(w.document.querySelector('img'),null);
+  resolveJoined({members:[{name:'Late joined member'}]}); await joined;
+  assert.equal(S.members[0].user_id,'@blocked:x');
+  [...w.document.querySelectorAll('button')].find(b=>b.textContent==='Unban').click(); mount();
+  assert.equal(w.document.querySelector('#chat-member-target').value,'@blocked:x');
+  assert.equal(w.document.querySelector('.chat-member-manage select').value,'unban');
+  assert.equal(calls.filter(c=>c[0]==='matrix_membership').length,0);
+  fixtures.matrix_banned_members=new Error('Forbidden'); await pp.loadMembers(); mount();
+  assert.match(w.document.body.textContent,/People unavailable/);
+  assert.ok(w.document.querySelector('.chat-member-scope'),'membership switch stays available after refusal');
+  fixtures.matrix_banned_members={members:[]}; await pp.loadMembers(); mount();
+  assert.match(w.document.body.textContent,/No banned members/);
+  fixtures.matrix_banned_members={}; await pp.loadMembers(); mount();
+  assert.match(w.document.body.textContent,/People unavailable/,'malformed response is not an empty ban list');
+  w.close();
+}
+console.log('Banned member browsing checks passed');

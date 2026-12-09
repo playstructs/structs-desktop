@@ -5776,6 +5776,30 @@ pub async fn members(session: &Session, room_id: &str) -> Result<Vec<Value>, Str
     Ok(out)
 }
 
+/// Current bans, read from membership state rather than joined members.
+pub async fn banned_members(session: &Session, room_id: &str) -> Result<Vec<Value>, String> {
+    let url = format!("{}/rooms/{}/members", base(session), urlseg(room_id));
+    let response = authed(session, move |c, s| c.get(&url).bearer_auth(&s.access_token).query(&[("membership", "ban")])).await?;
+    let events = response.get("chunk").and_then(Value::as_array).ok_or("Banned member response has no member list")?;
+    let ids: Vec<String> = events.iter().filter_map(|e| e.get("state_key").and_then(Value::as_str).and_then(directory::player_id_of)).collect();
+    directory::resolve_many(&ids).await;
+    let mut rows: Vec<Value> = events.iter().filter_map(|event| {
+        let content = event.get("content")?;
+        if content.get("membership").and_then(Value::as_str) != Some("ban") { return None; }
+        let user_id = event.get("state_key")?.as_str()?;
+        let pid = directory::player_id_of(user_id);
+        let ident = pid.as_deref().and_then(directory::get);
+        let name = ident.as_ref().map(|i| i.username.clone()).filter(|n| !n.is_empty())
+            .or_else(|| content.get("displayname").and_then(Value::as_str).map(str::to_owned)).unwrap_or_else(|| user_id.to_owned());
+        Some(json!({ "user_id": user_id, "name": name, "player_id": pid, "membership": "ban",
+            "tag": ident.as_ref().map(|i| i.tag.clone()).unwrap_or_default(),
+            "pfp_attrs": ident.as_ref().and_then(|i| i.pfp_attrs.clone()), "is_self": user_id == session.user_id,
+            "reason": content.get("reason").and_then(Value::as_str), "banned_by": event.get("sender").and_then(Value::as_str) }))
+    }).collect();
+    rows.sort_by_key(|r| r.get("name").and_then(Value::as_str).unwrap_or("").to_lowercase());
+    Ok(rows)
+}
+
 /// The player's Matrix profile, for the composer portrait.
 pub async fn profile(session: &Session) -> Result<Value, String> {
     let url = format!("{}/profile/{}", base(session), urlseg(&session.user_id));

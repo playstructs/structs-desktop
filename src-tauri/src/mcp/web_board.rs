@@ -775,6 +775,10 @@ async fn board_invoke(
             Some(g) => from_result(crate::matrix::matrix_people(g, s("query")).await),
             None => err_json("guildId required".into()),
         },
+        "matrix_banned_members" => match (s("guildId"), s("roomId")) {
+            (Some(g), Some(r)) => from_result(crate::matrix::matrix_banned_members(g, r).await),
+            _ => err_json("guildId + roomId required".into()),
+        },
         "matrix_members" => match (s("guildId"), s("roomId")) {
             (Some(g), Some(r)) => from_result(crate::matrix::matrix_members(g, r).await),
             _ => err_json("guildId + roomId required".into()),

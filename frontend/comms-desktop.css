@@ -152,7 +152,7 @@ html.comms-desktop, .comms-desktop .sui-theme-player {
 .comms-desktop .chat-page .sui-result-row-right-section { gap:12px; flex-wrap:wrap; }
 .comms-desktop .chat-people-filter { display:flex; flex-wrap:wrap; align-items:end; gap:16px; padding:16px 24px; border-bottom:1px solid var(--border-subtle); }
 .comms-desktop .chat-people-filter label { display:flex; flex:1; flex-direction:column; gap:8px; }
-.comms-desktop .chat-people-filter input { width:100%; min-width:0; font:inherit; color:var(--text-body); background:var(--surface-player-body); border:1px solid var(--border); padding:10px; }
+.comms-desktop .chat-people-filter :is(input,select) { width:100%; min-width:0; font:inherit; color:var(--text-body); background:var(--surface-player-body); border:1px solid var(--border); padding:10px; }
 .comms-desktop .chat-members-page .sui-result-row[hidden],.comms-desktop .chat-people-filter[hidden] { display:none; }
 @media(max-width:900px) { .comms-desktop .chat-page .sui-result-row { flex-wrap:wrap; } .comms-desktop .chat-page .sui-result-row-right-section { margin-left:auto; } }
 
@@ -214,3 +214,11 @@ html.comms-desktop, .comms-desktop .sui-theme-player {
 .comms-desktop .chat-members-page .chat-ref-action { font:500 14px/1.4 system-ui,sans-serif; padding:7px 10px; min-height:34px; }
 .comms-desktop .chat-members-page .sui-result-row-right-section { flex-wrap:wrap; gap:6px; }
 .comms-desktop .chat-members-page .chat-people-filter label { min-width:180px; }
+
+.comms-desktop .chat-people-filter label:has(.chat-member-scope) { flex:0 0 180px; }
+
+.comms-desktop .chat-people-filter select { height:auto; line-height:1.5; }
+.comms-desktop .chat-banned-member .sui-text-hint { display:block; -webkit-line-clamp:unset; overflow:visible; white-space:normal; overflow-wrap:anywhere; }
+@media(max-width:900px) { .comms-desktop .chat-banned-member .sui-result-row-left-section { flex-basis:100%; } }
+
+.comms-desktop .sui-result-row.chat-banned-member { cursor:default; }

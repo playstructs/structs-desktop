@@ -2306,6 +2306,13 @@ pub async fn matrix_members(guild_id: String, room_id: String) -> Result<Value, 
     Ok(json!({ "members": crew_members(&guild_id, &room_id).await? }))
 }
 
+/// Banned members remain discoverable for moderation review.
+#[tauri::command]
+pub async fn matrix_banned_members(guild_id: String, room_id: String) -> Result<Value, String> {
+    let session = session_for(&guild_id)?;
+    Ok(json!({ "members": client::banned_members(&session, &room_id).await? }))
+}
+
 /// Explicit member action from Comms; the homeserver owns authorization.
 #[tauri::command]
 pub async fn matrix_membership(

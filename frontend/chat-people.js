@@ -24,13 +24,19 @@
     var refreshRooms = ctx.refreshRooms, openRoom = ctx.openRoom, sendMessage = ctx.sendMessage, say = ctx.say;
     var S = ctx.S, Chat = ctx.Chat || {};
 
-    var moderation = null;
+    var moderation = null, memberRead = 0;
+    function memberContext() { return [S.guildId, S.roomId, S.profile && S.profile.user_id].join(':'); }
+    function memberScope() {
+      var key = memberContext();
+      if (S.memberFilterKey !== key) { S.memberFilterKey = key; S.memberFilter = ''; S.memberMode = 'join'; }
+      return key;
+    }
     var memberActions = { kick: 'Remove from room', ban: 'Ban member', unban: 'Unban member', invite: 'Invite member' };
-    function sameRoom(m) { return S.guildId === m.guild && S.roomId === m.room; }
-    function beginModeration(user) {
+    function sameRoom(m) { return S.guildId === m.guild && S.roomId === m.room && (S.profile && S.profile.user_id) === m.actor; }
+    function beginModeration(user, action) {
       if (moderation && sameRoom(moderation) && moderation.pending) return;
-      moderation = { guild:S.guildId, room:S.roomId, roomName:(S.room && S.room.name) || S.roomId,
-        user:user || '', action:'kick', reason:'', review:false, pending:false, error:'', result:'' };
+      moderation = { guild:S.guildId, room:S.roomId, actor:S.profile && S.profile.user_id, roomName:(S.room && S.room.name) || S.roomId,
+        user:user || '', action:action || 'kick', reason:'', review:false, pending:false, error:'', result:'' };
       render();
       var field = document.getElementById('chat-member-target'); if (field) field.focus();
     }
@@ -99,9 +105,13 @@
         if (S.roomId) { S.view = 'room'; render(); } else { go('channels'); }
       }, null));
 
-      var filterKey = String(S.guildId) + ':' + String(S.roomId);
-      if (S.memberFilterKey !== filterKey) { S.memberFilterKey = filterKey; S.memberFilter = ''; }
+      var filterKey = memberScope();
       var toolbar = page.appendChild(el('div', 'chat-people-filter'));
+      var scopeLabel = toolbar.appendChild(el('label', null, 'Membership'));
+      var scope = scopeLabel.appendChild(el('select')); scope.className = 'chat-member-scope';
+      [['join','Joined'],['ban','Banned']].forEach(function (entry) { var option = scope.appendChild(el('option', null, entry[1])); option.value = entry[0]; });
+      scope.value = S.memberMode;
+      scope.addEventListener('change', function () { S.memberMode = scope.value; loadMembers(); render(); });
       var label = toolbar.appendChild(el('label', null, 'Find a member'));
       var input = label.appendChild(el('input')); input.type = 'search'; input.value = S.memberFilter || '';
       input.placeholder = 'Name, player ID, guild tag or Matrix ID';
@@ -123,9 +133,9 @@
         var retry = scroll.appendChild(el('button', 'chat-ref-action', 'Try again')); retry.type = 'button';
         retry.addEventListener('click', function () { loadMembers(); render(); });
       } else if (S.membersLoading) {
-        scroll.appendChild(noticeBlock('Loading', 'Asking who is in this room.'));
+        scroll.appendChild(noticeBlock('Loading', S.memberMode === 'ban' ? 'Reading banned members.' : 'Asking who is in this room.'));
       } else if (!S.members.length) {
-        scroll.appendChild(noticeBlock('Empty', 'Nobody else is here.'));
+        scroll.appendChild(noticeBlock('Empty', S.memberMode === 'ban' ? 'No banned members returned for this room.' : 'Nobody else is here.'));
       } else {
         var table = el('div', 'sui-result-table');
         var list = el('div', 'sui-result-rows');
@@ -138,12 +148,13 @@
       }
       page.appendChild(scroll);
       filter();
-      toolbar.hidden = !!S.membersLoading || !!(S.membersError && S.membersErrorKey === filterKey);
+      input.disabled = !!S.membersLoading;
+      manage.disabled = !!S.membersLoading;
       return page;
     }
 
     function memberRow(p) {
-      var row = el('div', 'sui-result-row' + (p.player_id ? ' chat-room-row' : ''));
+      var row = el('div', 'sui-result-row' + (p.membership === 'ban' ? ' chat-banned-member' : '') + (p.player_id ? ' chat-room-row' : ''));
 
       var left = el('div', 'sui-result-row-left-section');
       var portrait = el('div', 'sui-result-row-portrait');
@@ -162,7 +173,7 @@
       var block = el('div', 'sui-text-label-block');
       // "Who is here" is the question this whole list exists to answer, so the
       // dot goes first, before the name it belongs to.
-      var here = presenceDot(p.player_id);
+      var here = p.membership === 'ban' ? null : presenceDot(p.player_id);
       if (here) block.appendChild(here);
       if (p.tag) block.appendChild(el('span', 'chat-msg-tag', '[' + p.tag + '] '));
       block.appendChild(el('span', null, p.name + (p.is_self ? ' (you)' : '')));
@@ -173,12 +184,16 @@
       var said = p.presence && p.presence.status_msg;
       block.appendChild(el('span', 'sui-text-hint',
         said || (p.player_id ? 'PID #' + p.player_id : p.user_id)));
+      if (p.membership === 'ban') {
+        block.appendChild(el('span', 'sui-text-hint', 'Banned' + (p.banned_by ? ' by ' + p.banned_by : '')));
+        block.appendChild(el('span', 'sui-text-hint', p.reason || 'No reason recorded'));
+      }
       info.appendChild(block);
       left.appendChild(info);
       row.appendChild(left);
 
       // A player can be challenged and messaged; a bot cannot.
-      if (p.player_id && !p.is_self) {
+      if (p.player_id && !p.is_self && p.membership !== 'ban') {
         var right = el('div', 'sui-result-row-right-section');
         var fight = el('button', 'chat-ref-action');
         fight.title = 'Challenge to a battle';
@@ -201,9 +216,9 @@
         row.addEventListener('click', function () { startDm(p.player_id); });
       }
       if (p.user_id && !p.is_self) {
-        var manage=el('button','chat-ref-action','Manage'); manage.type='button';
+        var manage=el('button','chat-ref-action',p.membership === 'ban' ? 'Unban' : 'Manage'); manage.type='button';
         manage.setAttribute('aria-label','Manage membership for ' + (p.name || p.user_id));
-        manage.addEventListener('click',function (event) { event.stopPropagation(); beginModeration(p.user_id); });
+        manage.addEventListener('click',function (event) { event.stopPropagation(); beginModeration(p.user_id, p.membership === 'ban' ? 'unban' : 'kick'); });
         var actions=row.querySelector('.sui-result-row-right-section');
         if(!actions) actions=row.appendChild(el('div','sui-result-row-right-section'));
         actions.appendChild(manage);
@@ -213,19 +228,21 @@
 
     function loadMembers() {
       if (!S.roomId) return Promise.resolve();
-      var room = S.roomId, guild = S.guildId;
+      var room = S.roomId, guild = S.guildId, key = memberScope(), mode = S.memberMode, request = ++memberRead;
+      function current() { return request === memberRead && memberContext() === key && S.memberMode === mode; }
       S.membersLoading = true; S.membersError = false;
-      return invoke('matrix_members', { guildId: S.guildId, roomId: room })
+      return invoke(mode === 'ban' ? 'matrix_banned_members' : 'matrix_members', { guildId: S.guildId, roomId: room })
         .then(function (res) {
-          if (S.roomId !== room || S.guildId !== guild) return;
-          S.members = (res && res.members) || [];
+          if (!current()) return;
+          if (!res || !Array.isArray(res.members)) throw new Error('Member list unavailable');
+          S.members = res.members;
           S.membersLoading = false;
           if (S.view === 'members') render();
         })
         .catch(function (e) {
-          if (S.roomId !== room || S.guildId !== guild) return;
+          if (!current()) return;
           S.membersLoading = false;
-          S.membersError = true; S.membersErrorKey = String(guild) + ':' + String(room);
+          S.membersError = true; S.membersErrorKey = key;
           S.members = [];
           if (S.view === 'members') render();
         });
