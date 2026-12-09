@@ -152,3 +152,5 @@ nav a{background:transparent;color:inherit;margin-bottom:6px}nav a[aria-current=
 .simulator-challenge-columns{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px}.simulator-challenge-columns table{min-width:480px}.simulator-challenge-columns article{border-bottom:1px solid #394958;padding:12px 0;overflow-wrap:anywhere}.simulator-challenge-columns article p{white-space:pre-wrap}.simulator-challenge-columns section{min-width:0}@media(max-width:950px){.simulator-challenge-columns{grid-template-columns:1fr}}
 
 .simulator-challenge-columns{max-height:280px;overflow:auto}.simulator-challenge .workspace-header{margin-bottom:12px}.simulator-challenge .actions{margin-bottom:0}
+
+.simulator-challenge-composer{display:flex;align-items:start;flex-wrap:wrap;gap:12px;margin-top:16px}.simulator-challenge-composer textarea{flex:1;min-width:240px;background:#133546;color:inherit;border:1px solid #5d7e90;padding:10px;font:inherit}.simulator-challenge-composer p{flex-basis:100%;margin:0}
