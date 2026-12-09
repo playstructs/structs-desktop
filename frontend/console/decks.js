@@ -8,18 +8,20 @@
       const serial=++generation;cleanup();host.replaceChildren(node('h1','Decks'),node('p','Reading saved workspaces…'));
       try {
         const index=await services.decks();if(!current() || serial!==generation)return;
-        const header=node('header',null,'workspace-header');header.append(node('h1','Decks'),button('Refresh',load));host.replaceChildren(header);
+        const header=node('header',null,'workspace-header');header.append(node('h1','Decks'),button('New deck',()=>window.ConsoleDeckEditor({services,node,button,inspect,onSaved:name=>{selected=name;load();}})),button('Refresh',load));host.replaceChildren(header);
         const layout=node('div',null,'deck-workspace'),outline=node('aside'),workspace=node('section');layout.append(outline,workspace);host.append(layout);
         const find=node('input');find.type='search';find.placeholder='Find a deck';find.setAttribute('aria-label','Find a deck');find.value=query;outline.append(find);
-        const list=node('div',null,'deck-list');outline.append(list);
-        function drawList(){list.replaceChildren();index.names.filter(name=>name.toLowerCase().includes(query.toLowerCase())).forEach(name=>{const b=button(name,()=>open(name));b.setAttribute('aria-pressed',String(name===selected));list.append(b);});if(!list.children.length)list.append(node('p','No matching decks.'));}
+        const list=node('div',null,'deck-list'),titles=new Map();outline.append(list);
+        function drawList(){list.replaceChildren();index.names.filter(name=>(titles.get(name) || name).toLowerCase().includes(query.toLowerCase())).forEach(name=>{const b=button(titles.get(name) || name,()=>open(name));b.setAttribute('aria-pressed',String(name===selected));list.append(b);});if(!list.children.length)list.append(node('p','No matching decks.'));}
         find.oninput=()=>{query=find.value;drawList();};drawList();
+        for(const name of index.names)services.deck(name).then(deck=>{if(!current() || serial!==generation)return;titles.set(name,deck.title || name);drawList();}).catch(()=>{});
         let opening=0;
         async function open(name){
           const request=++opening;selected=name;cleanup();drawList();workspace.replaceChildren(node('p','Reading deck…'));
           const active=()=>current() && serial===generation && request===opening;
           try {const deck=await services.deck(name);if(!active())return;
             workspace.replaceChildren(node('h2',deck.title || name));
+            if(!deck.seat)workspace.append(button('Edit deck',()=>window.ConsoleDeckEditor({name,original:deck,services,node,button,inspect,onSaved:()=>load()})));
             if(deck.seat)workspace.append(node('p','Shared seat · '+(deck.seat.name || deck.seat.owner || 'Owner unavailable')));
             const tabs=node('div',null,'actions'),sections=node('div',null,'deck-sections');body=node('div',null,'deck-content');workspace.append(tabs,sections,body);
             let sectionGeneration=0;

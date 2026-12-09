@@ -8,6 +8,15 @@
   }
   let orderMutation=false;
   window.ConsoleServices = {
+    async saveDeck(name,original,draft) {
+      if(original?.seat || draft.seat)throw Error('Shared-seat layouts cannot be edited.');
+      if(original){const index=await this.decks();if(!index.names.includes(name))throw Error('This deck was removed.');const fresh=await this.deck(name);if(JSON.stringify(fresh)!==JSON.stringify(original))throw Error('The deck changed in another window.');}
+      else {name='deck-'+crypto.randomUUID().replaceAll('-','');}
+      const layout={...draft,version:(original?.version || 0)+1};
+      const saved=await read('terminal_layout_set',{workspace:name,layout});
+      if(!saved || saved.version!==layout.version || !Array.isArray(saved.cards))throw Error('Save acknowledgement unavailable.');
+      return {name,layout:saved};
+    },
     async decks() {const value=await read('terminal_workspaces');if(!value || !Array.isArray(value.names) || value.names.some(n=>typeof n!=='string'))throw Error('Saved decks were not returned.');return value;},
     async deck(name) {const value=await read('terminal_layout_get',{workspace:name});if(!value || !Array.isArray(value.cards))throw Error('Saved deck content was not returned.');return value;},
     async armada(fresh = false) {

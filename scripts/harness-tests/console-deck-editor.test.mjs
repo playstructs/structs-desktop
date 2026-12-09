@@ -1,0 +1,11 @@
+import {JSDOM} from 'jsdom';import fs from 'node:fs';import assert from 'node:assert/strict';
+const dom=new JSDOM('<dialog><main></main></dialog>',{url:'https://local.test',runScripts:'outside-only'}),w=dom.window,d=w.document;
+for(const file of ['services','deck-editor'])w.eval(fs.readFileSync('frontend/console/'+file+'.js','utf8'));
+const node=(t,text)=>{const n=d.createElement(t);if(text!=null)n.textContent=text;return n;},button=(text,fn)=>{const n=node('button',text);n.type='button';n.onclick=fn;return n;},tick=()=>new Promise(r=>setTimeout(r,0));d.querySelector('dialog').close=()=>{};
+const original={version:4,title:'Night shift',tabs:[{key:'a',label:'Power'}],cards:[{id:'old',type:'custom',params:{player:'1-9'},w:3,cadence:17,tab:'a'}]};let stored=structuredClone(original),writes=0,savedName;
+w.__TAURI__={core:{invoke:async(cmd,args)=>{if(cmd==='terminal_workspaces')return {names:['night']};if(cmd==='terminal_layout_get')return structuredClone(stored);if(cmd==='terminal_layout_set'){writes++;assert.ok(args.workspace.length<=40);assert.ok(args.layout.cards.every(c=>c.id.length<=40));stored=structuredClone(args.layout);return stored;}throw Error(cmd);}}};
+const open=()=>w.ConsoleDeckEditor({name:'night',original,services:w.ConsoleServices,node,button,inspect:(_,render)=>{d.querySelector('main').replaceChildren();render(d.querySelector('main'),()=>true);},onSaved:n=>savedName=n});const click=t=>[...d.querySelectorAll('button')].find(b=>b.textContent===t).click();
+open();click('Add section');assert.equal(writes,0);click('Save deck');click('Save deck');await tick();assert.equal(writes,1);assert.equal(savedName,'night');assert.equal(stored.version,5);assert.deepEqual(stored.cards[0],original.cards[0]);assert.equal(stored.cards.length,2);assert.equal(original.cards.length,1);
+await assert.rejects(()=>w.ConsoleServices.saveDeck('night',original,original),/changed in another window/);assert.equal(writes,1);
+await w.ConsoleServices.saveDeck(null,null,{version:0,title:'New',cards:[]});assert.equal(writes,2);
+console.log('Deck editing: draft isolation, unknown parameter preservation, valid native IDs, single save and stale-layout rejection passed.');dom.window.close();
