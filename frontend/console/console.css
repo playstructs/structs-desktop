@@ -74,3 +74,27 @@ nav a{background:transparent;color:inherit;margin-bottom:6px}nav a[aria-current=
 #inspector:has(.spectator-roster){width:min(1200px,calc(100vw - 32px))}.spectator-roster{margin:28px 0}.spectator-roster meter{display:block;width:100px;max-width:100%;height:12px;margin-top:6px;accent-color:#43cdb6}.spectator-roster td{vertical-align:top}.spectator-roster pre{white-space:pre-wrap;overflow-wrap:anywhere;max-width:45ch}
 .spectator-snapshot>.facts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px 20px}.spectator-snapshot>.facts dd{margin:0}@media(max-width:850px){.spectator-snapshot>.facts{grid-template-columns:minmax(100px,1fr) minmax(0,1fr)}}
 .tactical-band{border-top:1px solid #394958;margin-top:20px;padding-top:12px}.tactical-band h4{text-transform:capitalize;margin:0 0 12px}.tactical-sides{display:grid;grid-template-columns:1fr 1fr;gap:24px}.tactical-sides h5{font-size:14px;margin:0 0 10px;color:#a7c0c6}.tactical-units{display:flex;flex-wrap:wrap;gap:10px}.tactical-unit{display:grid;grid-template-columns:40px minmax(0,1fr);gap:5px 10px;text-align:left;flex:1 1 190px;max-width:280px;min-width:0}.tactical-unit img{grid-row:span 4;object-fit:contain;image-rendering:pixelated}.tactical-unit:not(:has(img)){grid-template-columns:1fr}.tactical-unit small{font-size:12px}.tactical-unit[aria-pressed=true]{border-color:#f4c16a}.tactical-unit.destroyed{opacity:.65}.tactical-selection:not(:empty){margin-top:20px;padding-top:16px;border-top:1px solid #5d7e90}@media(max-width:750px){.tactical-sides{grid-template-columns:1fr}}
+
+/* Dense operational views retain visible controls at desktop sizes. */
+.roster .replicant-identity{white-space:nowrap}
+.roster .replicant-identity small{display:inline;margin:0 0 0 10px}
+.roster td{height:46px;padding:11px 12px}
+.roster .roster-exception{color:#ffb3a9}
+.roster tr.is-selected{background:#203c46}
+.roster tr.is-selected td:first-child{box-shadow:inset 3px 0 #43cdb6}
+.roster tbody tr:hover{background:#233540}
+.roster .pagination{margin-top:16px;flex-wrap:wrap}
+.roster .pagination label{display:flex;align-items:center;gap:8px}
+.roster .pagination input{width:70px;font-variant-numeric:tabular-nums}
+@media(min-width:901px){.roster-scroll{max-height:max(230px,calc(100dvh - 520px));overflow:auto;scroll-padding-top:48px}.roster-scroll th{position:sticky;top:0;z-index:1}.shell>nav{align-self:start;position:sticky;top:0;max-height:100dvh;overflow:auto}}
+.energy-balance{margin:24px 0 28px}
+.energy-balance>header{display:flex;align-items:baseline;justify-content:space-between;gap:16px;margin-bottom:14px}
+.energy-balance h2{margin:0}.power-shortfall{color:#f4c16a}.power-headroom{color:#43cdb6}
+.balance-row{display:grid;grid-template-columns:65px minmax(0,1fr) 100px;align-items:center;gap:16px;margin:10px 0}
+.balance-row>strong{text-align:right;font-variant-numeric:tabular-nums}
+.balance-track{height:14px;background:#293744}.balance-fill{display:block;height:100%;background:#43cdb6}.balance-fill.demand{background:#a7c0c6}
+.balance-sources{display:flex;gap:12px 24px;flex-wrap:wrap;color:#a7c0c6;margin:14px 0 0;font-size:13px}
+.energy-stages{margin:16px 0}.energy-stages li{padding:12px}.energy-stages strong{margin:4px 0;font-size:16px}
+@media(max-width:650px){.balance-row{grid-template-columns:60px minmax(0,1fr) 80px;gap:8px}.energy-balance>header{flex-wrap:wrap}}
+@media(min-width:901px){.shell>nav{min-height:calc(100dvh - 66px)}.guild-roster-scroll{max-height:max(230px,calc(100dvh - 560px));overflow:auto;scroll-padding-top:48px}.guild-roster-scroll th{position:sticky;top:0;z-index:1}}
+.guild-roster-scroll td{padding:8px 12px}.guild-member-identity{white-space:nowrap}.guild-member-identity small{display:inline;margin:0 0 0 8px}.guild-roster-scroll button{min-height:32px;padding:5px 10px}.guild-roster-scroll+.pagination{margin:16px 0;flex-wrap:wrap}

@@ -13,6 +13,11 @@ w.eval(fs.readFileSync('frontend/console/revision-history.js','utf8'));
 w.eval(fs.readFileSync('frontend/console/execution.js','utf8'));
 w.eval(fs.readFileSync('frontend/console/armada.js','utf8'));await tick();
 assert.equal(d.querySelectorAll('tbody tr').length,20);
+const jump=value=>{const page=d.querySelector('[aria-label="Roster page"]');page.value=value;page.dispatchEvent(new w.Event('change'));};
+jump(21);assert.equal(d.querySelectorAll('tbody tr').length,12);assert.match(d.querySelector('tbody').textContent,/NR-401/);
+jump(22);assert.equal(d.querySelector('[aria-label="Roster page"]').value,'21');
+jump(1);assert.equal(d.querySelectorAll('tbody tr').length,20);
+
 const controls=()=>[...d.querySelectorAll('button')];
 controls().find(b=>b.textContent==='Select all 412 matching').click();
 assert.match(d.querySelector('.selection-summary').textContent,/412 selected/);
