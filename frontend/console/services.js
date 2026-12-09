@@ -12,6 +12,19 @@
     openAccount:()=>read('desktop_account_open'),
     infusions:()=>read('mcp_infusions'),
     previewInfusion:plan=>read('mcp_infusion_preview',{op:plan.op||'infuse',address:plan.address,destinationId:plan.reactor,targetId:plan.target||null,amountUalpha:plan.amount}),
+    async restartReactor(plan){
+      try{const account=await this.accountContext();if(account.player_id!==plan.operator)throw Error('Account changed. Reopen Energy.');const data=await this.infusions();if(data.player_id!==plan.operator||!data.reactors?.some(row=>row.id===plan.reactor&&row.validator===plan.validator))throw Error('Reactor details changed. Refresh Energy.');}catch(error){const refusal=new Error(String(error.message||error));refusal.beforeSubmission=true;throw refusal;}
+      return read('mcp_infusion_restart',{reactorId:plan.reactor});
+    },
+    async cancelDefusion(plan){
+      try{const account=await this.accountContext();if(account.player_id!==plan.operator)throw Error('Account changed. Reopen Energy.');
+      if(!Number.isSafeInteger(plan.amount)||plan.amount<=0||!/^[1-9]\d*$/.test(plan.row.creation_height))throw Error('Invalid defusion amount or entry.');
+      const data=await this.infusions();if(data?.player_id!==plan.operator||!Array.isArray(data.pending))throw Error('Pending defusions unavailable.');
+      const fresh=data.pending.find(row=>row.address===plan.row.address&&row.validator===plan.row.validator&&row.creation_height===plan.row.creation_height);
+      if(!fresh||fresh.player_id!==plan.row.player_id||fresh.amount_ualpha!==plan.row.amount_ualpha||plan.amount>fresh.amount_ualpha)throw Error('Defusion changed or is no longer pending. Refresh Energy.');
+      }catch(error){const refusal=new Error(String(error.message||error));refusal.beforeSubmission=true;throw refusal;}
+      return read('mcp_infusion_cancel_defusion',{address:plan.row.address,validator:plan.row.validator,creationHeight:plan.row.creation_height,amountUalpha:plan.amount});
+    },
     infuse(plan){return this.changeInfusion({...plan,op:'infuse'});},
     async changeInfusion(plan){
       try {if(!['infuse','defuse','migrate'].includes(plan.op))throw Error('Unknown infusion action.');const account=await this.accountContext();if(!plan.operator||account.player_id!==plan.operator)throw Error('Account changed. Reopen Energy.');

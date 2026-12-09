@@ -100,3 +100,4 @@ nav a{background:transparent;color:inherit;margin-bottom:6px}nav a[aria-current=
 .guild-roster-scroll td{padding:8px 12px}.guild-member-identity{white-space:nowrap}.guild-member-identity small{display:inline;margin:0 0 0 8px}.guild-roster-scroll button{min-height:32px;padding:5px 10px}.guild-roster-scroll+.pagination{margin:16px 0;flex-wrap:wrap}
 .account-control{display:block;width:100%;text-align:left;background:transparent;border:0;padding:0;overflow-wrap:anywhere;line-height:1.5}.account-control strong,.account-control small{display:block;font-size:12px}.account-control small{margin-top:4px}.account-control:hover strong{text-decoration:underline}
 .infusion-exception{color:#f4c16a}
+.energy-navigation button[aria-pressed=true]{border-bottom-color:#43cdb6;color:#43cdb6}

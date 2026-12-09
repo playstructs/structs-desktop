@@ -1,0 +1,17 @@
+import {JSDOM} from 'jsdom';import fs from 'node:fs';import assert from 'node:assert/strict';
+const dom=new JSDOM('<main></main><section id="detail"></section>',{runScripts:'outside-only'}),w=dom.window,d=w.document;
+for(const file of ['services','infusion-pending'])w.eval(fs.readFileSync('frontend/console/'+file+'.js','utf8'));
+const node=(tag,text,cls)=>{const e=d.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e;},button=(text,fn,cls)=>{const e=node('button',text,cls);e.onclick=fn;return e;},tick=()=>new Promise(r=>setTimeout(r,0));
+const row={player_id:'1-2',player_name:'Vesk',address:'vault',validator:'validator',reactor_id:'3-1',amount_ualpha:2000001,creation_height:'9007199254740993',completion_time:'2027-01-01T00:00:00Z',eta_secs:100};
+let pending=[row],writes=[];
+w.__TAURI__={core:{invoke:async(cmd,args)=>{if(cmd==='desktop_account_context')return {player_id:'1-1'};if(cmd==='mcp_infusions')return {player_id:'1-1',pending};if(cmd==='mcp_infusion_cancel_defusion'){writes.push(args);return {ok:true,tx:'(pending)'};}throw Error(cmd);}}};
+const mount=(rows,type='pending')=>{d.querySelector('main').replaceChildren();d.querySelector('#detail').replaceChildren();w.ConsoleInfusionPending({host:d.querySelector('main'),rows,type,query:'',player:'1-1',services:w.ConsoleServices,node,button,inspect:(title,fn)=>fn(d.querySelector('#detail'),()=>true),facts:(host,rows)=>host.append(node('p',rows.flat().join(' ')))});};
+mount([row]);d.querySelector('main button').click();d.querySelector('input').value='1.000001';d.querySelector('form').dispatchEvent(new w.Event('submit',{cancelable:true}));assert.match(d.querySelector('#detail').textContent,/will not return/);d.querySelector('.primary').click();d.querySelector('.primary').click();await tick();assert.equal(writes.length,1);assert.equal(writes[0].creationHeight,'9007199254740993');assert.equal(writes[0].amountUalpha,1000001);assert.equal(writes[0].address,'vault');assert.match(d.body.textContent,/confirmation pending/);
+pending=[];await assert.rejects(w.ConsoleServices.cancelDefusion({operator:'1-1',row,amount:1000000}),error=>error.beforeSubmission&&/no longer pending/.test(error.message));assert.equal(writes.length,1);
+mount([{...row,eta_secs:0}]);d.querySelector('main button').click();assert.equal(d.querySelector('form'),null);assert.match(d.body.textContent,/refresh to verify/);
+mount([{...row,creation_height:'0'}]);d.querySelector('main button').click();assert.match(d.body.textContent,/details are incomplete/);
+mount([{...row,src_reactor_id:'3-1',dst_reactor_id:'3-2'}],'migrations');d.querySelector('main button').click();assert.equal(d.querySelector('form'),null);assert.match(d.body.textContent,/migration cooldown/);
+w.__TAURI__.core.invoke=async(cmd,args)=>{if(cmd==='desktop_account_context')return {player_id:'1-1'};if(cmd==='mcp_infusions')return {player_id:'1-1',reactors:[{id:'3-1',validator:'validator'}]};if(cmd==='mcp_infusion_restart'){writes.push(args);return {ok:true};}throw Error(cmd);};
+await assert.rejects(w.ConsoleServices.restartReactor({operator:'1-1',reactor:'3-1',validator:'old-validator'}),error=>error.beforeSubmission);assert.equal(writes.length,1);
+await w.ConsoleServices.restartReactor({operator:'1-1',reactor:'3-1',validator:'validator'});assert.equal(writes[1].reactorId,'3-1');
+console.log('Pending infusions: exact entry height, partial cancellation, single submission, stale-entry refusal, due/unknown states and migration read-only view passed.');dom.window.close();
