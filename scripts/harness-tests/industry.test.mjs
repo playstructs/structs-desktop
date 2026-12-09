@@ -66,7 +66,7 @@ let dom = await load(W + '#/power/flow');
 let w = dom.window, d = w.document;
 const host = () => d.getElementById('cmd-native-power');
 const band = () => d.getElementById('ind-band');
-await until(() => host() && host().querySelector('[data-card="flow"] [data-flow="ore-in"]') && band() && band().querySelector('[data-order="cluster_sign"]'), 20000);
+await until(() => host() && host().querySelector('[data-card="flow"] [data-flow="mined"]') && band() && band().querySelector('[data-order="cluster_sign"]'), 20000);
 const tabWords = () => [...d.querySelectorAll('#cmd-tabs [role="tab"]')].map((t) => t.firstChild.textContent).join(' · ');
 check('Industry is one room: tabs Overview · Flow · Harvest · Alpha · Power · Market · Workforce, no parts row', tabWords() === 'Overview · Flow · Harvest · Alpha · Power · Market · Workforce' && !d.getElementById('cmd-parts'), tabWords());
 check('…the window reads `Command · Energy`; the rail has Energy on; the tablist is named Energy',
@@ -90,23 +90,13 @@ const lab = (k) => said(flow().querySelector('[data-flow="' + k + '"]'));
 check('the head: `Flow · Armada · 24 h`, the window ladder 1h · 8h · 24h · 7d · 30d (24h on), Table',
   words(flow().querySelector('.pnl-h h2')) === 'Flow · Armada · 24 h' && [...flow().querySelectorAll('[role="radio"]')].map(words).join(' ') === '1h 8h 24h 7d 30d'
     && flow().querySelector('[role="radio"][aria-checked="true"]').getAttribute('data-rung') === '24h' && !!flow().querySelector('.pnl-h button.lb[aria-pressed]'), words(flow().querySelector('.pnl-h')));
-check('the bands carry CANON: ore 2,134 in', lab('ore-in') === '2,134 ore', lab('ore-in'));
-check('…α 188 refined (~8/h)', lab('refined') === '188α ~8/h', lab('refined'));
-check('…160 swept (~7/h)', lab('swept') === '160α ~7/h', lab('swept'));
-check('…Keep · Infuse · Send out over 112 · 6 · 42 α', lab('sinks') === 'Keep · Infuse · Send out 112 · 6α · 42α', lab('sinks'));
-check('…6 infused, 42 out, kept +112', lab('infused') === 'Infused · 6α' && lab('paid') === 'Paid out · 42α' && lab('kept') === 'Kept · +112α', [lab('infused'), lab('paid'), lab('kept')].join(' / '));
-check('…mined 214 (~9/h), taken in raids 1,920 in 6 landings; 1,920 to refine on raiders and +26 today on Productive; 28 still on replicants',
-  lab('mined') === 'Mined · 214 ore ~9/h' && lab('taken') === 'Taken in raids 1,920 ore 6 landings' && lab('raiders') === '1,920 ore to refine on raiders · raidable' && lab('productive') === '+26 ore today on Productive' && lab('held') === 'On replicants · 28α',
-  [lab('mined'), lab('taken'), lab('raiders'), lab('productive'), lab('held')].join(' / '));
-const svg = flow().querySelector('[data-chart="flow"] svg.v-svg');
-check('the flow is the kit\'s: rects only on one scale (1 px = 20), one post, ×10 after it (1 px = 2 α)',
-  svg && [...svg.querySelectorAll('*')].every((n) => /^(rect|defs|pattern)$/.test(n.tagName)) && flow().querySelector('[data-chart="flow"]').getAttribute('data-scale') === '20'
-    && flow().querySelector('[data-chart="flow"]').getAttribute('data-post') === '2' && /×10 after the post/.test(words(flow())));
-check('nothing red when nothing was lost (0 ore lost: no leak band; its words in the foot)', !svg.querySelector('rect.v-ft') && /0 ore lost to raids/.test(words(flow().querySelector('[data-part="flow-foot"]'))));
-check('the svg is named in words (every amount, in reading order)', /ore in 2,134/.test(svg.getAttribute('aria-label')) && /Alpha net \+140/.test(svg.getAttribute('aria-label')), svg.getAttribute('aria-label'));
-check('the readout row under the axis: `24 h to 07:13 · now` · Taken in raids · 1,920 ore in 6 landings · 1,920 ore to refine on raiders · raidable · Workforce ›',
-  [...flow().querySelectorAll('.v-tip .v-tipv > *')].map(words).join(' | ') === '24 h to 07:13 · now | Taken in raids | 1,920 ore in 6 landings | 1,920 ore to refine on raiders · raidable | Workforce ›',
-  [...flow().querySelectorAll('.v-tip .v-tipv > *')].map(words).join(' | '));
+check('Flow separates ore and Alpha into comparable measurement tables', flow().querySelectorAll('.energy-flow-groups table').length === 2 && flow().querySelectorAll('.energy-flow-groups tbody tr').length === 13);
+check('period changes are named accurately rather than current balances', /Other players’ net change28 α/.test(lab('held')) && /Primary net change112 α/.test(lab('kept')) && /Net ore change1,946 ore/.test(lab('ore-net')));
+check('measured production, transfer and consumption values remain exact', /Produced by refining188 α~8 α\/h/.test(lab('refined')) && /Swept to primary160 α~7 α\/h/.test(lab('swept')) && /Infused6 α/.test(lab('infused')) && /Sent outside scope42 α/.test(lab('paid')));
+check('received Alpha and refining consumption come from separate native measurements', /Received from outside scope0 α/.test(lab('received')) && /Consumed by refining188 ore/.test(lab('refined-ore')));
+check('absent native measurements remain unknown', w.Power.flowOf({stages:{}}).received === null && w.Power.flowOf({stages:{}}).refinedOre === null);
+check('comparison bars are decorative and separate from readable numbers', [...flow().querySelectorAll('.energy-flow-track')].every(n => n.getAttribute('aria-hidden') === 'true') && /Transfers can appear in more than one row/.test(words(flow())));
+check('Flow retains its Workforce drilldown', [...flow().querySelectorAll('.v-tip a')].some(n => /Workforce/.test(words(n))));
 check('Power now, numbers first: `Vesk 18.4 kW · 92% used · 1.5 kW free` and `North Ring 4-7 · 6 dark · needs +8 kW in` (a readout, never a band)',
   words(flow().querySelector('[data-power="me"]')) === 'Vesk 18.4KW · 92% used · 1.5KW free' && words(flow().querySelector('[data-power="dark"]')) === 'North Ring 4-7 · 6 dark · needs +8KW in',
   words(flow().querySelector('[data-part="power-now"]')));
@@ -116,8 +106,8 @@ check('the one Feed plan: `Feed North Ring +82.6 kW · 86 α from you ▸` (the 
   feedB() && feedB().classList.contains('pri') && [...feedB().querySelectorAll('.pl')].map(words).join(' · ') === 'Feed North Ring +82.56KW · 86α from you ▸' && !/Dockside/.test(words(feedB())),
   feedB() && [...feedB().querySelectorAll('.pl')].map(words).join(' · '));
 flow().querySelector('.pnl-h button.lb[aria-pressed]').click();
-check('Table swaps the bands for the same amounts as rows', flow().querySelector('table.v-table') && !flow().querySelector('table.v-table').hidden && flow().querySelector('[data-chart="flow"]').parentNode.hidden
-  && /Refined188 α/.test(words(flow().querySelector('table.v-table')).replace(/ /g, '').replace('188α', '188 α')), words(flow().querySelector('table.v-table')).slice(0, 120));
+check('Table swaps the bands for the same amounts as rows', flow().querySelector('table.v-table') && !flow().querySelector('table.v-table').hidden && flow().querySelector('[data-chart="flow-console"]').hidden
+  && /Producedbyrefining188 α/.test(words(flow().querySelector('table.v-table')).replace(/ /g, '').replace('188α', '188 α')), words(flow().querySelector('table.v-table')).slice(0, 120));
 flow().querySelector('.pnl-h button.lb[aria-pressed]').click();
 feedB().click();
 await until(() => host().querySelector('.pw-tk section[data-ticket="feed"] [data-plan]'), 5000);
@@ -206,17 +196,8 @@ dom.window.close();
 console.log('— Flow at 200% (I1:1z)');
 dom = await load(W + '#/power/flow', { z2: true });
 w = dom.window; d = w.document;
-await until(() => host() && host().querySelector('[data-card="flow"] [data-chart="flow-rows"]'), 20000);
-{
-  const list = host().querySelector('[data-chart="flow-rows"]');
-  const stages = [...list.querySelectorAll(':scope > [role="listitem"]')];
-  check('the stages re-lay out vertically, one per row (a list of 4): Mine + raid · Refine · Sweep · Keep · Infuse · Send out',
-    host().querySelector('.v-flowbox').getAttribute('data-layout') === 'rows' && list.getAttribute('role') === 'list' && stages.map((s) => s.getAttribute('data-stage')).join(',') === 'mine,refine,sweep,sinks', stages.map((s) => s.getAttribute('data-stage')).join(','));
-  check('…each row its verb and amount: 2,134 ore · 188 α ~8/h · 160 α ~7/h · 160 α', stages.map((s) => words(s.firstChild)).join(' | ') === 'Mine + raid 2,134 ore | Refine 188α ~8/h | Sweep 160α ~7/h | Keep · Infuse · Send out 160α', stages.map((s) => words(s.firstChild)).join(' | '));
-  check('…its words under the bar, and the bars are aria-hidden', /1,920 ore to refine on raiders/.test(words(stages[1])) && /kept \+112α · infused 6α · paid out 42α/.test(words(stages[3])) && stages.every((s) => !s.querySelector('svg') || s.querySelector('.v-ch').getAttribute('aria-hidden') === 'true'), words(stages[3]));
-  check('…the post between the ore rows and the α rows is a separator named by its words', /×10 after the post/.test(words(list.querySelector('[role="separator"]'))), words(list.querySelector('[role="separator"]')));
-  check('…no wide chart at 200% (nothing scrolls sideways)', !host().querySelector('[data-chart="flow"]'));
-}
+await until(() => host() && host().querySelector('[data-chart="flow-console"]'), 20000);
+check('Flow at 200% retains all measurements without a fixed-width SVG', host().querySelectorAll('.energy-flow-groups tbody tr').length === 13 && !host().querySelector('[data-chart="flow"]') && host().querySelector('.v-flowbox').getAttribute('data-layout') === 'console');
 dom.window.close();
 
 // ── Alpha and the Send from a guild treasury (I1:3, I1:7; C1) ──

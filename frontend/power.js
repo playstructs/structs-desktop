@@ -1048,7 +1048,7 @@
     return {
       window: str(v && v.window) || sec.win, now: num(v && v.now_ms),
       mined: g0(st.mined_g), taken: g0(st.taken_g), landings: g0(st.landings), lost: g0(st.lost_g), oreIn: g0(st.ore_in_g),
-      refined: ua(st.refined_ualpha), toRefine: g0(st.to_refine_g), raiders: g0(by.raider), productive: g0(by.productive),
+      refinedOre: g0(st.refined_ore_g), received: ua(st.received_in_ualpha), refined: ua(st.refined_ualpha), toRefine: g0(st.to_refine_g), raiders: g0(by.raider), productive: g0(by.productive),
       swept: ua(st.swept_ualpha), held: ua(st.on_holders_ualpha), kept: ua(st.kept_ualpha), infused: ua(st.infused_ualpha),
       paid: ua(st.paid_out_ualpha), oreNet: g0(st.ore_net_g), alphaNet: ua(st.alpha_net_ualpha),
       rate: { mined: g0(rates.mined_g), refined: ua(rates.refined_ualpha), swept: ua(rates.swept_ualpha) },
@@ -1200,6 +1200,41 @@
       [F.kept != null ? ['kept '].concat(sqty(F.kept)) : null, F.infused != null ? ['infused '].concat(qty(F.infused, 'α')) : null, F.paid != null ? ['paid out '].concat(qty(F.paid, 'α')) : null]);
     return list;
   }
+  // These are period measurements, not current wallet or ore balances.
+  function flowMeasurements(F) {
+    return [
+      ['Ore', 'ore', [['mined', 'Mined', F.mined, F.rate.mined], ['taken', 'Taken in raids', F.taken], ['refined-ore', 'Consumed by refining', F.refinedOre], ['lost', 'Lost to raids', F.lost], ['ore-net', 'Net ore change', F.oreNet]]],
+      ['Alpha', 'α', [['refined', 'Produced by refining', F.refined, F.rate.refined], ['received', 'Received from outside scope', F.received], ['swept', 'Swept to primary', F.swept, F.rate.swept], ['infused', 'Infused', F.infused], ['paid', 'Sent outside scope', F.paid], ['kept', 'Primary net change', F.kept], ['held', 'Other players’ net change', F.held], ['alpha-net', 'Scope net change', F.alphaNet]]]
+    ];
+  }
+  function flowConsole(F) {
+    var root = el('div', 'energy-flow-console'); root.setAttribute('data-chart', 'flow-console');
+    root.appendChild(el('p', 'hint', 'Changes during the selected period. Transfers can appear in more than one row; current balances are in Alpha.'));
+    var groups = flowMeasurements(F);
+    var grid = root.appendChild(el('div', 'energy-flow-groups'));
+    groups.forEach(function (g) {
+      var section = grid.appendChild(el('section')); section.appendChild(el('h2', '', g[0]));
+      var max = Math.max.apply(null, g[2].map(function (r) { return Math.abs(r[2] || 0); }).concat([1]));
+      var table = section.appendChild(el('table', 'workspace-table'));
+      var head = table.appendChild(el('thead')).appendChild(el('tr'));
+      ['Measurement', 'Amount', 'Per hour'].forEach(function (label) { head.appendChild(el('th', '', label)).scope = 'col'; });
+      var body = table.appendChild(el('tbody'));
+      g[2].forEach(function (r) {
+        var row = body.appendChild(el('tr')); row.setAttribute('data-flow', r[0]);
+        var label = row.appendChild(el('th', '', r[1])); label.scope = 'row';
+        var amount = row.appendChild(el('td', 'energy-flow-amount'));
+        amount.appendChild(el('span', '', r[2] == null ? 'Not recorded' : (r[2] < 0 ? '−' : '') + grp(Math.abs(r[2])) + ' ' + g[1]));
+        if (r[2] != null) {
+          var track = amount.appendChild(el('span', 'energy-flow-track')); track.setAttribute('aria-hidden', 'true');
+          var bar = track.appendChild(el('i', r[2] < 0 || r[0] === 'lost' ? 'loss' : '')); bar.style.width = (Math.abs(r[2]) / max * 100) + '%';
+        }
+        row.appendChild(el('td', 'hint', r[3] == null ? '—' : '~' + grp(r[3]) + ' ' + g[1] + '/h'));
+      });
+    });
+    root.appendChild(el('p', 'hint', 'Bars compare magnitude within each unit. Negative amounts indicate a net decrease.'));
+    if (F.gaps && F.gaps.length) root.appendChild(el('p', 'warn', F.gaps.length + ' source gaps in this period; these readings may be incomplete.'));
+    return root;
+  }
   /* Room for the wide flow? At 200% (.z2, or a window under its 1,080 px) it re-lays out. */
   function narrow(host) {
     if (host.closest && host.closest('.z2')) return true;
@@ -1223,6 +1258,7 @@
     pwr.setAttribute('data-part', 'power-now');
     var foot = body.appendChild(el('div', 'rowx fw g12'));
     foot.setAttribute('data-part', 'flow-foot');
+    if (doc.querySelector('.command-desktop')) { body.insertBefore(pwr, chartBox); body.insertBefore(foot, chartBox); }
     // Power now, numbers first (CANON: never a band joined to α).
     var pl = pwr.appendChild(el('span', 'rowx fw g12'));
     pl.setAttribute('role', 'list');
@@ -1241,25 +1277,26 @@
       if (!v) { chartBox.appendChild(K.noRecord(doc)); return; }
       var F = flowOf(v);
       Power.lastFlow = F;
-      var shown = chartBox.appendChild(narrow(host) ? flowStacked(F) : flowWide(F));
-      chartBox.setAttribute('data-layout', narrow(host) ? 'rows' : 'wide');
+      var desktop = !!doc.querySelector('.command-desktop');
+      var shown = chartBox.appendChild(desktop ? flowConsole(F) : narrow(host) ? flowStacked(F) : flowWide(F));
+      chartBox.setAttribute('data-layout', desktop ? 'console' : narrow(host) ? 'rows' : 'wide');
       // Table: the same amounts as rows (the head's Table button swaps them in).
       var tb = hd.querySelector('button.lb[aria-pressed]');
       if (tb) {
         var cell = function (n, u) { return n == null ? 'no record' : u === 'α' ? al(n) : grp(n) + ' ' + u; };
-        var tbl = chartBox.appendChild(K.table(doc, { caption: 'Flow' + SEP + winWord(F.window), cols: ['Stage', 'Amount'], rows: [
+        var tbl = chartBox.appendChild(K.table(doc, { caption: 'Flow' + SEP + winWord(F.window), cols: desktop ? ['Measurement', 'Amount', 'Per hour'] : ['Stage', 'Amount'], rows: desktop ? flowMeasurements(F).reduce(function (all, group) { return all.concat(group[2].map(function (r) { return [r[1], cell(r[2], group[1]), r[3] == null ? '—' : '~' + grp(r[3]) + ' ' + group[1] + '/h']; })); }, []) : [
           ['Mined', cell(F.mined, 'ore')], ['Taken in raids', cell(F.taken, 'ore')], ['Lost to raids', cell(F.lost, 'ore')], ['Refined', cell(F.refined, 'α')],
-          ['To refine', cell(F.toRefine, 'ore')], ['Swept', cell(F.swept, 'α')], ['On replicants', cell(F.held, 'α')], ['Kept', cell(F.kept, 'α')],
+          [desktop ? 'Net ore change' : 'To refine', cell(F.toRefine, 'ore')], ['Swept', cell(F.swept, 'α')], [desktop ? 'Other players’ net change' : 'On replicants', cell(F.held, 'α')], [desktop ? 'Primary net change' : 'Kept', cell(F.kept, 'α')],
           ['Infused', cell(F.infused, 'α')], ['Paid out', cell(F.paid, 'α')]] }));
         K.tableToggle(tb, shown, tbl);
       }
       // 200%: re-lay out when the room the flow has crosses the line.
       if (root.addEventListener && !sec.reflow) {
-        sec.reflow = function () { var box = sec.host && sec.host.querySelector('[data-card="flow"] .v-flowbox'); if (box && Power.lastFlow && (box.getAttribute('data-layout') === 'rows') !== narrow(box)) draw(sec.host, Power.last); };
+        sec.reflow = function () { var box = sec.host && sec.host.querySelector('[data-card="flow"] .v-flowbox'); if (box && box.getAttribute('data-layout') !== 'console' && Power.lastFlow && (box.getAttribute('data-layout') === 'rows') !== narrow(box)) draw(sec.host, Power.last); };
         root.addEventListener('resize', sec.reflow);
       }
       var vals = [winWord(F.window || sec.win) + (F.now ? ' to ' + hhmm(F.now) : '') + SEP + 'now'];
-      if (F.taken) {
+      if (F.taken && !desktop) {
         vals.push('Taken in raids', put(el('span'), [el('b', 'v-n', grp(F.taken)), ' ', cur('ore'), F.landings ? ' in ' + F.landings + (F.landings === 1 ? ' landing' : ' landings') : '']));
         if (F.raiders) vals.push(put(el('span'), [el('b', 'v-n', grp(F.raiders)), ' ', cur('ore'), ' to refine on raiders' + SEP + 'raidable']));
       }

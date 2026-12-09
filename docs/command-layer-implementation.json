@@ -64,7 +64,8 @@
         "Comms composer text, caret and reply/edit context are preserved per identity/network/room within the window session; switching conversations no longer carries text into another room.",
         "Shared objects append to the destination room draft without sending; existing reply, reaction, moderation, Matrix and Ping handlers remain in use.",
         "Harvest compares logged waves by time, block, landed count, shortfall and detail in a semantic table, retaining its task raster, forecast and native time windows.",
-        "Alpha stores use a full-width table of balances, relationships and available Send reviews; Replicant inspection opens Armada. Missing balances explicitly mark the known subtotal, and incomplete outgoing amounts remain unknown."
+        "Alpha stores use a full-width table of balances, relationships and available Send reviews; Replicant inspection opens Armada. Missing balances explicitly mark the known subtotal, and incomplete outgoing amounts remain unknown.",
+        "Energy Flow compares 13 period measurements with separate ore/Alpha scales, explicit units/rates and missing/source-gap states. Labels follow the native viz contract: primary/other-player net changes are not presented as current balances. Current power and Feed review precede the chart; Table shows the same measurements."
       ],
       "evidence": [
         "Industry and Command harness suites pass for changed routes and existing controls.",
@@ -77,10 +78,11 @@
         "Comms chat.test.mjs passes, including new independent-room draft/reply, room-rail filtering and joined-room-only checks.",
         "Actual font/art assets loaded through a localhost HTTP preview; Comms inspected at 1440x1000 and 720x1000 with no page overflow. Narrow room header overlap fixed; optional identity/Ping regions have explicit layout rows.",
         "Industry harness passes Harvest/store tables, partial-balance labeling, exact Armada inspection, existing Send/Treasury authority and hostile-text checks.",
-        "Harvest and Alpha fixture views inspected in Chromium at 1440x1000 and 720x1000; no page overflow."
+        "Harvest and Alpha fixture views inspected in Chromium at 1440x1000 and 720x1000; no page overflow.",
+        "Read src-tauri/src/mcp/viz.rs flow calculations to reconcile period-net fields, ore refining consumption and external Alpha receipts. Industry harness passes measurement/units/rates, unknown values, Table toggle, Feed review and responsive Flow checks; Chromium desktop and narrow views have no page overflow."
       ],
       "remaining": [
-        "Flow chart and full native lifecycle service contract reconciliation remain required; Harvest and Alpha table layouts are integrated.",
+        "Finish full native lifecycle service-contract acceptance and integration build; Flow, Harvest and Alpha layouts are integrated.",
         "Guild owner detail, member filtering and other Guild Command subviews require further layout review.",
         "Comms thread/context pane, persistence across window reloads, account-switch continuity, secondary pages and embedded-window sizing require further work."
       ]

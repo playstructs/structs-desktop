@@ -298,3 +298,14 @@ html.s.command-desktop {
 .command-desktop [data-card=inout] .kv { display:grid; grid-template-columns:120px minmax(0,1fr); gap:12px; }
 .command-desktop [data-card=flow] .pnl-b { padding:16px 0; gap:20px; }
 .command-desktop .ind-panel:is([data-panel=alpha],[data-panel=harvest]) .pnl-h .t { font:600 17px/1.4 system-ui,sans-serif; background:transparent; text-transform:none; padding:0; }
+.command-desktop .energy-flow-groups { display:grid; grid-template-columns:1fr 1fr; gap:32px; }
+.command-desktop .energy-flow-groups section { min-width:0; }
+.command-desktop .energy-flow-groups h2 { font:600 20px/1.4 system-ui,sans-serif; margin:8px 0 16px; }
+.command-desktop .energy-flow-groups table { width:100%; table-layout:fixed; }
+.command-desktop .energy-flow-groups th { white-space:normal; }
+.command-desktop .energy-flow-groups tbody th { font:400 14px/1.5 system-ui,sans-serif; text-transform:none; padding:12px; background:transparent; border-bottom:1px solid var(--line2); }
+.command-desktop .energy-flow-groups td { white-space:normal; }
+.command-desktop .energy-flow-track { display:block; height:5px; margin-top:8px; background:var(--surf); }
+.command-desktop .energy-flow-track i { display:block; height:100%; background:var(--you); }
+.command-desktop .energy-flow-track i.loss { background:var(--focus); }
+@media(max-width:1100px) { .command-desktop .energy-flow-groups { grid-template-columns:1fr; } }
