@@ -5,6 +5,14 @@ const dom=new JSDOM('<main></main>',{runScripts:'outside-only',url:'https://cons
 for(const file of ['destinations','command-syntax','lab-lookup'])w.eval(fs.readFileSync('frontend/console/'+file+'.js','utf8'));
 const syntax=w.ConsoleCommandSyntax;
 assert.equal(syntax.parse('Open Energy market').hash,'#energy/market');
+assert.equal(syntax.parse('Open   Energy   market').hash,'#energy/market');
+for(const query of ['Inspect','Inspect planet','Inspect planet 1-9','Find player','Open missing']) {
+ assert.equal(syntax.claims(query),true);
+ assert.equal(syntax.suggestions(query).length,0);
+ assert.ok(syntax.hint(query));
+}
+assert.equal(syntax.claims('ROOM 2-1'),false);
+assert.equal(syntax.claims('opening'),false);
 assert.equal(syntax.parse('Inspect planet 2-4410').hash,'#lab/lookup/object/2-4410');
 assert.equal(syntax.parse('Inspect Replicant 1-9').label,'Inspect Replicant 1-9');
 assert.equal(syntax.parse('substation 4-7').label,'Inspect station 4-7');

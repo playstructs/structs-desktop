@@ -1863,6 +1863,7 @@
   function parseLine(line, host) {
     var destination = consoleDestination(line);
     if (destination) return { kind: 'console', route: destination.hash.slice(1) };
+    if (consoleCommand(line)) return null;
     var parts = String(line || '').trim().split(/\s+/).filter(Boolean);
     if (!parts.length) return null;
     if (host) {
@@ -2505,8 +2506,10 @@
       return !query || [w.word, w.label, w.search || ''].concat(w.aliases || []).join(' ').toLowerCase().indexOf(query) >= 0;
     }).map(function (w) { return { line: w.word, words: w.word, what: w.label, run: true, group: 'Workspaces' }; });
   };
-  // The game's palette keeps its SUI shell and subject grammar. Only
-  // supported workspace destinations move to the replacement Console.
+  // The game keeps its SUI shell; object commands share the Console language.
+  function consoleCommand(line) {
+    return param('view') === 'palette' && !commandHost() && window.ConsoleCommandSyntax && window.ConsoleCommandSyntax.claims(line);
+  }
   function consoleDestination(line) {
     if (param('view') !== 'palette' || commandHost()) return null;
     return window.ConsoleCommandSyntax ? window.ConsoleCommandSyntax.parse(line) : null;
@@ -2515,7 +2518,7 @@
     if (param('view') === 'palette' && !commandHost() && window.ConsoleCommandSyntax) {
       var rows = window.ConsoleCommandSyntax.suggestions(line).map(function (d) { return {line:d.label,words:d.label,what:d.description,run:true,group:'Commands'}; });
       // Older specialized commands remain searchable until their replacements land.
-      return rows.length ? rows : suggestFor(line);
+      return rows.length || consoleCommand(line) ? rows : suggestFor(line);
     }
     var destinations = Terminal.workspaceRows(line);
     var other = Terminal.retiredRows(line).concat(Terminal.roomRows(line), suggestFor(line));
@@ -3563,7 +3566,7 @@
     /* One list, in the order §4 reads: on an empty line what is waiting
      * leads; a typed subject is its row; then the words. */
     function compose(line) {
-      if (consoleDestination(line)) return commandRows(line);
+      if (consoleDestination(line) || consoleCommand(line)) return commandRows(line);
       if (!String(line).trim()) return Terminal.emptyRows().concat(commandRows(line));
       // P6-D: a deck code is a subject (B13:4a): its Deck row leads, alone.
       var dk = window.StructsDecks ? window.StructsDecks.paletteRows(line, function () { if (cmd.value === line) refresh(); }) : [];
@@ -3589,6 +3592,7 @@
     }
 
     function askSearch(line) {
+      if (consoleCommand(line)) return;
       var q = Terminal.searchSubject(line);
       if (q == null || searchCache[q]) return;
       if (searchTimer) clearTimeout(searchTimer);

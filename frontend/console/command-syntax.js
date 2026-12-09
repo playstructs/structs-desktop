@@ -5,7 +5,7 @@
  const names={0:'guild',1:'player',2:'planet',3:'reactor',6:'allocation',11:'agreement',4:'station',5:'Struct',9:'fleet',10:'provider'};
  const aliases={'sell power':'power offer',providers:'provider controls',appearance:'replicant appearance',portraits:'replicant appearance',lab:'growth telemetry',market:'energy market',telemetry:'growth telemetry',aarrr:'growth telemetry',lookup:'data lookup',replication:'replication controls',guild:'guild members'};
  function parse(text){
-  const value=String(text||'').trim(),key=value.replace(/^open\s+/i,'').toLowerCase();
+  const value=String(text||'').trim(),key=value.replace(/^open\s+/i,'').replace(/\s+/g,' ').toLowerCase();
   const destination=(window.ConsoleDestinations||[]).find(d=>d.label.toLowerCase()===(aliases[key]||key));
   if(destination)return {...destination,label:'Open '+destination.label};
   const find=/^find\s+player\s+(.+)$/i.exec(value);
@@ -15,10 +15,19 @@
   const prefix=match[2].split('-')[0],kind=match[1]?.toLowerCase();if(kind&&kinds[kind]!==prefix)return null;
   return {label:'Inspect '+(kind==='replicant'?'Replicant':names[prefix])+' '+match[2],description:'Object details and recorded activity',hash:'#lab/lookup/object/'+match[2]};
  }
+ function claims(text){return /^(?:open|inspect|find\s+player)(?:\s|$)/i.test(String(text||'').trim());}
+ function hint(text){
+  const value=String(text||'').trim();
+  if(/^inspect(?:\s|$)/i.test(value))return 'Inspect planet 2-4410 · Inspect Replicant 1-9';
+  if(/^find(?:\s|$)/i.test(value))return 'Find player followed by a name or address';
+  if(/^open(?:\s|$)/i.test(value))return 'Open followed by a workspace name';
+  return '';
+ }
  function suggestions(text){
   const query=String(text||'').trim(),direct=parse(query);if(direct)return [direct];
-  const search=query.replace(/^open\s*/i,'').toLowerCase();
+  if(/^(?:inspect|find\s+player)(?:\s|$)/i.test(query))return [];
+  const search=query.replace(/^open(?:\s+|$)/i,'').toLowerCase();
   return (window.ConsoleDestinations||[]).filter(d=>!search||(d.label+' '+d.description).toLowerCase().includes(search)).map(d=>({...d,label:'Open '+d.label}));
  }
- window.ConsoleCommandSyntax={parse,suggestions};
+ window.ConsoleCommandSyntax={parse,suggestions,claims,hint};
 })();
