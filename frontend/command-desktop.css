@@ -523,3 +523,6 @@ html.s.command-desktop {
 
 /* Armada's operational views live directly in the workspace tab row. */
 .command-desktop .mil-views { display:none; }
+.command-desktop #cmd-tabs { min-width:0; max-width:100%; }
+.command-desktop #cmd-tabs > [role=tablist] { flex:1; min-width:0; overflow-x:auto; overscroll-behavior-x:contain; padding:4px; }
+.command-desktop #cmd-tabs > .grow { display:none; }

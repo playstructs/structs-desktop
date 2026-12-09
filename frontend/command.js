@@ -504,6 +504,8 @@
   }
   function drawTabs() {
     var bar = $('cmd-tabs');
+    var focusedTab = document.activeElement && bar.contains(document.activeElement) && document.activeElement.getAttribute('role') === 'tab'
+      ? document.activeElement.getAttribute('data-tab') : null;
     bar.innerHTML = '';
     var list = el('div');
     list.setAttribute('role', 'tablist');
@@ -543,6 +545,7 @@
       if (named) list.setAttribute('aria-label', named.label);
       tabs = tabs.map(function (t) { return { key:t.key, label: workspace === 'analytics' && t.key === 'galaxy' ? 'Galaxy overview' : workspace === 'spectator' && t.key === 'record' ? 'History' : t.label }; });
     }
+    if (!tabs.some(function (tab) { return tab.key === focusedTab; })) focusedTab = null;
     tabs.forEach(function (t) {
       var b = el('button', t.key === current ? 'on' : null, t.label);
       b.type = 'button';
@@ -550,11 +553,34 @@
       b.setAttribute('aria-selected', t.key === current ? 'true' : 'false');
       b.setAttribute('aria-controls', 'cmd-deckhost');
       b.setAttribute('data-tab', t.key);
+      b.tabIndex = t.key === (focusedTab || current) ? 0 : -1;
+      b.addEventListener('focus', function () {
+        Array.prototype.forEach.call(list.querySelectorAll('[role=tab]'), function (tab) { tab.tabIndex = tab === b ? 0 : -1; });
+        var bounds = b.getBoundingClientRect(), viewport = list.getBoundingClientRect();
+        if (bounds.left < viewport.left) list.scrollLeft += bounds.left - viewport.left - 4;
+        else if (bounds.right > viewport.right) list.scrollLeft += bounds.right - viewport.right + 4;
+      });
+      b.addEventListener('keydown', function (event) {
+        if (event.altKey || event.ctrlKey || event.metaKey) return;
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault(); event.stopPropagation();
+          if (!event.repeat) b.click();
+          return;
+        }
+        if (['ArrowLeft','ArrowRight','Home','End'].indexOf(event.key) < 0) return;
+        var buttons = Array.prototype.slice.call(list.querySelectorAll('[role=tab]'));
+        var index = buttons.indexOf(b), rtl = getComputedStyle(list).direction === 'rtl';
+        var step = (event.key === 'ArrowRight' ? 1 : -1) * (rtl ? -1 : 1);
+        var next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length-1 : (index+step+buttons.length)%buttons.length;
+        event.preventDefault(); event.stopPropagation();
+        buttons[next].focus({preventScroll:true});
+      });
       if (sec) b.addEventListener('click', function () { location.hash = '#/' + sec.key + '/' + t.key; });
       else if (DK) b.addEventListener('click', function () { DK.selectTab(state.deck, t.key); });   // P6-D
       list.appendChild(b);
     });
     bar.appendChild(list);
+    if (focusedTab) { var restore = list.querySelector('[tabindex="0"]'); if (restore) restore.focus({preventScroll:true}); }
     // r24 Phase 5: a room that draws no tab row over this tab (N1: Now).
     var r = sec ? roomOf(sec.key) : null;
     bar.classList.toggle('hidden', !!(r && r.bare && homeOf(r).indexOf(sec.key) >= 0 && r.bare.indexOf(current) >= 0));

@@ -24,13 +24,15 @@
         "Separate file loaded after existing styles; generated kit and game CSS unchanged.",
         "Direct workspace navigation over native renderer routes, preserving old room/deep-link aliases and keyboard shortcuts.",
         "Comms entry opens the native chat window with visible retry feedback on failure.",
-        "Overview shows the exact attention total; old room counts are not attributed to new workspaces."
+        "Overview shows the exact attention total; old room counts are not attributed to new workspaces.",
+        "Workspace tabs use one keyboard entry point, manual Enter/Space activation, arrow/Home/End navigation with RTL support, preserved focus and local overflow scrolling. Armada operational views remain directly accessible."
       ],
       "evidence": [
         "Existing command harness test passes after replacing an exact-class-string assertion with a semantic root-class check.",
         "Chromium 1440x1000 Industry render inspected; no page overflow.",
         "Command harness route, keyboard, exact target and native-window success/failure checks pass.",
-        "Six direct workspace routes checked in Chromium; exactly one active workspace, no desktop page overflow. At 720x500 the navigation scrolls and has no page overflow."
+        "Six direct workspace routes checked in Chromium; exactly one active workspace, no desktop page overflow. At 720x500 the navigation scrolls and has no page overflow.",
+        "Focused workspace-tabs harness passes roving focus, wrapping, Home/End, RTL, manual activation and route checks. Chromium real keyboard input at 720x1000 verifies overflow visibility and activation without shifting the window; screenshot visually reviewed. Native runtime keyboard acceptance remains outstanding."
       ],
       "remaining": [
         "Finish screen-specific layouts listed in the workstreams below; direct workspace tabs are reconciled.",
