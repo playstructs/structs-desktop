@@ -12,7 +12,18 @@
   // Only the authenticated board mount supplies this transport. Local previews
   // must remain disconnected rather than manufacture a native bridge.
   if (!location.pathname.startsWith('/board/')) return;
-  var endpoint = '/board/';
+  var endpoint = '/board/', stream = null, retry = null, expired = false;
+  function state(value) {
+    window.__BOARD_CONNECTION__ = value;
+    window.dispatchEvent(new CustomEvent('structs:browser-connection', { detail: value }));
+  }
+  function expire() {
+    expired = true;
+    if (stream) stream.close();
+    if (retry !== null) clearTimeout(retry);
+    retry = null;
+    state('expired');
+  }
 
   function invoke(cmd, args) {
     return fetch(endpoint + 'invoke/' + encodeURIComponent(cmd), {
@@ -21,6 +32,7 @@
       credentials: 'same-origin',
       body: JSON.stringify(args || {}),
     }).then(function (res) {
+      if (res.status === 401) expire();
       if (res.ok && cmd === 'sound_bytes') return res.arrayBuffer();
       return res.text().then(function (txt) {
         var data = null;
@@ -41,7 +53,9 @@
   var backoff = 1000;
 
   function connect() {
+    if (expired) return;
     var es = new EventSource(endpoint + 'events'); // session cookie rides along
+    stream = es;
     es.addEventListener('board', function (e) {
       var msg = null;
       try { msg = JSON.parse(e.data); } catch (err) { return; }
@@ -50,13 +64,16 @@
         try { cb({ event: msg.event, payload: msg.payload }); } catch (err) {}
       });
     });
-    es.onopen = function () { backoff = 1000; };
+    es.onopen = function () { if (expired) return; backoff = 1000; state('connected'); };
     es.onerror = function () {
       es.close();
-      setTimeout(connect, backoff);
+      if (expired) return;
+      state('reconnecting');
+      retry = setTimeout(connect, backoff);
       backoff = Math.min(backoff * 2, 15000);
     };
   }
+  state('connecting');
   connect();
 
   function listen(name, cb) {
