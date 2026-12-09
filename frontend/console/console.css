@@ -118,3 +118,5 @@ nav a{background:transparent;color:inherit;margin-bottom:6px}nav a[aria-current=
 
 .discovery-search{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;margin:20px 0}.discovery-room{border-top:1px solid #394958;padding:20px 0}.discovery-room h3{margin:0 0 4px}.discovery-room small{display:block;overflow-wrap:anywhere;margin-bottom:12px}.discovery-room p{overflow-wrap:anywhere}.comms-layout>aside>button{margin-bottom:16px}
 .discovery-room p{margin:8px 0}.discovery-room small{margin-bottom:6px}.discovery-room .actions{margin-top:12px}.discovery-room{margin-top:0;padding:16px 0}
+
+.direct-message-account{display:grid;gap:8px;margin:20px 0}.direct-message-account select{width:100%}
