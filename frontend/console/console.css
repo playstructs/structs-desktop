@@ -186,3 +186,4 @@ nav a{background:transparent;color:inherit;margin-bottom:6px}nav a[aria-current=
 .order-tabs { border-bottom:1px solid #394958; padding-bottom:12px; }
 .order-tabs [aria-selected=true] { border-color:#43cdb6; color:#43cdb6; }
 [role=tabpanel] > .order-settings { margin-top:0; padding-top:0; border-top:0; }
+@media(min-width:1100px){.order-settings fieldset{grid-template-columns:repeat(2,minmax(0,1fr));column-gap:24px}.order-settings .engine-toggle{grid-column:1/-1}}
