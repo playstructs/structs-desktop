@@ -15,11 +15,11 @@
   function matches() {const q=state.query.toLowerCase().trim();return state.rows.filter(r=>(!q || [r.name,r.player_id,name(behaviour(r)),r.planet_id].join(' ').toLowerCase().includes(q)) && (!state.cohort || behaviour(r)===state.cohort) && (!state.status || status(r)===state.status) && (!state.onlySelected || state.selected.has(r.player_id)));}
   function inspect(title, render) {
     returnFocus=document.activeElement;const generation=++detailGeneration;
-    document.querySelector('#inspector-title').textContent=title;detail.replaceChildren();dialog.showModal();
+    detail.consoleCleanup?.();detail.consoleCleanup=null;document.querySelector('#inspector-title').textContent=title;detail.replaceChildren();dialog.showModal();
     render(detail,()=>generation===detailGeneration && dialog.open);
   }
   document.querySelector('#close-inspector').onclick=()=>dialog.close();
-  dialog.addEventListener('close',()=>{++detailGeneration;if(returnFocus && returnFocus.isConnected)returnFocus.focus();});
+  dialog.addEventListener('close',()=>{detail.consoleCleanup?.();detail.consoleCleanup=null;++detailGeneration;if(returnFocus && returnFocus.isConnected)returnFocus.focus();});
   function facts(parent,entries) {const dl=node('dl',null,'facts');entries.forEach(([key,value])=>{dl.append(node('dt',key),node('dd',value==null?'Not recorded':String(value)));});parent.append(dl);}
   function activity(r) {window.ConsoleTrace({services,inspect,node,button,facts,player:r});}
   function orders() {window.ConsoleOrders({services,inspect,node,button,facts,operator:state.identity});}
