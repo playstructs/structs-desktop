@@ -58,11 +58,8 @@
           if (S.view !== 'room' || msg.pending || !serverId) return;
           meta.appendChild(reactButton(msg, serverId));
           meta.appendChild(replyButton(msg));
-          // Pinning needs power 50 on a server following the chat standard.
-          // A control the server will always refuse is not offered; a room
-          // payload that says nothing about power (an older build) offers it.
-          var power = S.room ? S.room.my_power : null;
-          if (power == null || power >= 50) {
+          // Use the observed state-event capability, including room-specific thresholds.
+          if (S.room && S.room.can_pin_messages === true) {
             meta.appendChild(pinToggle(msg, isPinned(serverId), serverId));
           }
           // Editing remains own-only; removing others requires an observed room capability.

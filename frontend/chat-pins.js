@@ -117,9 +117,8 @@
       return pinsOf(S.roomId).indexOf(eventId) !== -1;
     }
 
-    // Whether this account MAY pin is the homeserver's call. Offering the
-    // control to everyone and reporting a refusal beats keeping a copy of its
-    // power-level rules in here that can only drift.
+    // Message controls use the observed room capability. The homeserver
+    // still authorizes the write and any refusal is shown here.
     function pinToggle(m, pinned, serverId) {
       var a = el('a', 'chat-pin-btn');
       a.href = 'javascript:void(0)';

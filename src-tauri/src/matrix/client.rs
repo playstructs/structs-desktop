@@ -188,14 +188,16 @@ pub struct Room {
     /// the directory names is the room; this one is kept out of the list.
     #[serde(default)]
     pub superseded: bool,
-    /// This account's power level here. Pin, redact-others, topic and kick
-    /// need 50 on a server following the chat standard; a control the server
-    /// will always refuse is not offered.
+    /// This account's numeric power level here. Capability fields below
+    /// account for event-specific thresholds and room creator authority.
     #[serde(default)]
     pub my_power: i64,
     /// Observed power-level permission; absent until room state is known.
     #[serde(default)]
     pub can_redact_others: Option<bool>,
+    /// Observed permission to change the room pinned-events state.
+    #[serde(default)]
+    pub can_pin_messages: Option<bool>,
     /// One of the three Structs-wide channels, pinned for everyone by
     /// default — as opposed to a room this player pinned. Says which rows
     /// wear SN Corp's mark; the RANK no longer can, since pins reorder.
@@ -256,7 +258,7 @@ fn power_allows_redaction(content: &Value, user: &str) -> bool {
     own >= send && own >= content.get("redact").and_then(Value::as_i64).unwrap_or(50)
 }
 
-fn room_redaction_permission(create: Option<&Value>, levels: Option<&Value>, user: &str) -> Option<bool> {
+fn room_permission(create: Option<&Value>, levels: Option<&Value>, user: &str, allows: fn(&Value, &str) -> bool) -> Option<bool> {
     let creator = create.map(|event| {
         let content = event.get("content").unwrap_or(&Value::Null);
         let version = content.get("room_version").and_then(Value::as_str).unwrap_or("1");
@@ -268,9 +270,23 @@ fn room_redaction_permission(create: Option<&Value>, levels: Option<&Value>, use
         (modern, primary == Some(user) || additional)
     });
     if creator == Some((true, true)) { return Some(true); }
-    if let Some(content) = levels { return Some(power_allows_redaction(content, user)); }
+    if let Some(content) = levels { return Some(allows(content, user)); }
     // Before power levels are set, only the creator has moderation authority.
     creator.map(|(_, is_creator)| is_creator)
+}
+
+fn room_redaction_permission(create: Option<&Value>, levels: Option<&Value>, user: &str) -> Option<bool> {
+    room_permission(create, levels, user, power_allows_redaction)
+}
+
+fn room_pin_permission(create: Option<&Value>, levels: Option<&Value>, user: &str) -> Option<bool> {
+    room_permission(create, levels, user, |content, user| {
+        let own = content.get("users").and_then(|users| users.get(user)).and_then(Value::as_i64)
+            .or_else(|| content.get("users_default").and_then(Value::as_i64)).unwrap_or(0);
+        let required = content.get("events").and_then(|events| events.get("m.room.pinned_events")).and_then(Value::as_i64)
+            .or_else(|| content.get("state_default").and_then(Value::as_i64)).unwrap_or(50);
+        own >= required
+    })
 }
 
 // ── Per-guild live state ────────────────────────────────────────────────────
@@ -285,6 +301,7 @@ struct GuildState {
     /// user_id → power level, per room.
     power: HashMap<String, HashMap<String, i64>>,
     redaction_permission: HashMap<String, bool>,
+    pin_permission: HashMap<String, bool>,
     room_create: HashMap<String, Value>,
     room_power_levels: HashMap<String, Value>,
     /// Directory rooms we are not in, refreshed far less often than sync.
@@ -2181,6 +2198,9 @@ fn apply_sync(guild_id: &str, session: &Session, v: &Value) -> SyncDelta {
         if let Some(allowed) = room_redaction_permission(gs.room_create.get(&room_id), gs.room_power_levels.get(&room_id), &session.user_id) {
             gs.redaction_permission.insert(room_id.clone(), allowed);
         }
+        if let Some(allowed) = room_pin_permission(gs.room_create.get(&room_id), gs.room_power_levels.get(&room_id), &session.user_id) {
+            gs.pin_permission.insert(room_id.clone(), allowed);
+        }
 
         let members = room
             .get("summary")
@@ -2318,6 +2338,7 @@ fn apply_sync(guild_id: &str, session: &Session, v: &Value) -> SyncDelta {
             default_pin: is_default_pin(session, final_alias.as_deref()),
             superseded: existing.as_ref().is_some_and(|r| r.superseded),
             can_redact_others: gs.redaction_permission.get(&room_id).copied(),
+            can_pin_messages: gs.pin_permission.get(&room_id).copied(),
             my_power: gs
                 .power
                 .get(&room_id)
@@ -2585,6 +2606,7 @@ fn apply_sync(guild_id: &str, session: &Session, v: &Value) -> SyncDelta {
                 superseded: false,
                 my_power: 0,
                 can_redact_others: None,
+                can_pin_messages: None,
                 encrypted: false,
                 replaced_by: None,
                 pinned: Vec::new(),
@@ -2901,6 +2923,7 @@ impl PartialEq for Room {
             && self.joined == other.joined
             && self.my_power == other.my_power
             && self.can_redact_others == other.can_redact_others
+            && self.can_pin_messages == other.can_pin_messages
             && self.section == other.section
             && self.player_id == other.player_id
             && self.pfp_attrs == other.pfp_attrs
@@ -3655,6 +3678,7 @@ pub async fn refresh_directory(guild_id: &str, session: &Session) -> Result<(), 
                 superseded: false,
                 my_power: 0,
                 can_redact_others: None,
+                can_pin_messages: None,
                 encrypted: false,
                 replaced_by: None,
                 invited: false,
@@ -3782,6 +3806,7 @@ pub async fn browse(
             superseded: false,
             my_power: 0,
             can_redact_others: None,
+                can_pin_messages: None,
             encrypted: false,
             replaced_by: None,
             invited: false,
@@ -3822,6 +3847,7 @@ pub async fn browse(
                 superseded: false,
                 my_power: 0,
                 can_redact_others: None,
+                can_pin_messages: None,
                 encrypted: false,
                 replaced_by: None,
                 invited: false,
@@ -5884,6 +5910,18 @@ mod tests {
     }
 
     #[test]
+    fn pin_permission_uses_state_thresholds_and_creator_authority() {
+        let allowed = |value: Value| super::room_pin_permission(None, Some(&value), "@me:x");
+        assert_eq!(allowed(json!({"users":{"@me:x":50},"events":{"m.room.pinned_events":75}})), Some(false));
+        assert_eq!(allowed(json!({"users_default":10,"events":{"m.room.pinned_events":10}})), Some(true));
+        assert_eq!(allowed(json!({"users":{"@me:x":50},"state_default":75})), Some(false));
+        assert_eq!(allowed(json!({"users":{"@me:x":50}})), Some(true));
+        assert_eq!(super::room_pin_permission(None, None, "@me:x"), None);
+        let create = json!({"sender":"@owner:x","content":{"room_version":"12","additional_creators":["@me:x"]}});
+        assert_eq!(super::room_pin_permission(Some(&create), Some(&json!({"state_default":100})), "@me:x"), Some(true));
+    }
+
+    #[test]
     fn redaction_permission_recognizes_room_creators() {
         let create = |version: &str| json!({"sender":"@owner:x", "content":{"room_version":version,"additional_creators":["@helper:x"]}});
         let demoted = json!({"users":{"@owner:x":0,"@helper:x":0},"redact":100});
@@ -5905,8 +5943,10 @@ mod tests {
         // The event order does not change creator authority.
         apply_sync("test-creator-power", &s, &sync(vec![power.clone(),create]));
         assert_eq!(rooms_of("test-creator-power")[0].can_redact_others, Some(true));
+        assert_eq!(rooms_of("test-creator-power")[0].can_pin_messages, Some(true));
         apply_sync("test-creator-power", &s, &sync(vec![power]));
         assert_eq!(rooms_of("test-creator-power")[0].can_redact_others, Some(true));
+        assert_eq!(rooms_of("test-creator-power")[0].can_pin_messages, Some(true));
     }
 
     #[test]
@@ -5927,6 +5967,7 @@ mod tests {
             superseded: false,
             my_power: 0,
             can_redact_others: None,
+                can_pin_messages: None,
             room_id: id.into(), name: String::new(), canonical_alias: None, topic: None, members: 1,
             joined, invited: false, invited_by: None, replaced_by: None, encrypted: false, muted: false,
             pinned: Vec::new(), unread: 0, mention: false, section: "direct", home_rank: None,
@@ -7337,6 +7378,7 @@ mod tests {
             superseded: false,
             my_power: 0,
             can_redact_others: None,
+                can_pin_messages: None,
             encrypted: false,
             replaced_by: None,
             invited: false,
@@ -7385,6 +7427,7 @@ mod tests {
         })));
         let rooms = rooms_of("test-redaction-power");
         assert_eq!(rooms[0].can_redact_others, Some(true));
+        assert_eq!(rooms[0].can_pin_messages, Some(true));
         assert_eq!(rooms[0].my_power, 100);
 
         let changed = apply_sync("test-redaction-power", &s, &sync(json!({
@@ -7393,6 +7436,7 @@ mod tests {
         assert!(changed.rooms_changed);
         let rooms = rooms_of("test-redaction-power");
         assert_eq!(rooms[0].can_redact_others, Some(false));
+        assert_eq!(rooms[0].can_pin_messages, Some(false));
         assert_eq!(rooms[0].my_power, 10);
     }
 

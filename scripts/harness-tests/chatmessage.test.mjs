@@ -71,7 +71,7 @@ function boot(state = {}, fixtures = {}) {
 
 // 3. A message: controls only for a settled message, your own gets edit and delete.
 {
-  const { msg } = boot();
+  const { msg } = boot({room:{can_pin_messages:true}});
   const mine = msg.messageNode({ event_id: '$1', self: true, body: 'hi', sender: '@me' });
   assert.equal(JSON.stringify([...mine.querySelectorAll('.ctl')].map((c) => c.className)), JSON.stringify(['ctl react', 'ctl reply', 'ctl pin', 'ctl edit', 'ctl del']));
   const theirs = msg.messageNode({ event_id: '$2', body: 'yo', sender: '@them' });
@@ -125,11 +125,11 @@ function boot(state = {}, fixtures = {}) {
     const { msg } = boot(state);
     return !!msg.messageNode(m, null).querySelector('.ctl.pin');
   };
-  assert.equal(has({ room: { my_power: 0 } }), false, 'power 0 is always refused, so it is not offered');
-  assert.equal(has({ room: { my_power: 50 } }), true, 'a moderator pins');
-  assert.equal(has({ room: { my_power: 100 } }), true);
-  assert.equal(has({ room: {} }), true, 'a payload that says nothing about power still offers it');
-  assert.equal(has({}), true);
+  assert.equal(has({ room: { my_power: 0, can_pin_messages:true } }), true, 'creator or custom room permission');
+  assert.equal(has({ room: { my_power: 100, can_pin_messages:false } }), false, 'custom threshold can deny a high numeric level');
+  assert.equal(has({ room: { my_power: 50 } }), false, 'numeric level alone does not establish permission');
+  assert.equal(has({ room: {} }), false, 'unknown capability is not offered');
+  assert.equal(has({}), false);
 }
 
 // R. What unfurls: every new object up to three, nothing already named just
