@@ -78,7 +78,7 @@ console.log('— C1:1 · Members');
   check('the wall is one image with one count for eye and ear', !!wall && wall.getAttribute('role') === 'img'
     && wall.getAttribute('aria-label') === '40 members: 31 online, of whom 14 in sync; 2 dark; 7 offline; 1 under attack, Mirelle', wall && wall.getAttribute('aria-label'));
   check('…one cell per member, in the kit\'s marks (rects only)', !!wall && wall.querySelectorAll('rect').length >= 40 && !wall.querySelector('circle, path'));
-  const groups = [...mem.querySelectorAll('tr.gc-grp th')].map(words);
+  const groups = [...mem.querySelectorAll('tbody:not([hidden]) tr.gc-grp th')].map(words);
   check('table groups: Needs the guild · 3, Officers · 5', groups.join(' | ') === 'Needs the guild · 3 | Officers · 5', groups.join(' | '));
   const heads = [...mem.querySelectorAll('thead th')].map(words).join(' · ');
   check('…heads Member · Rank · Now · Armada · Cluster, fixed layout', heads === 'Member · Rank · Now · Armada · Cluster' && mem.querySelector('table.gc-tbl') && /table-layout:fixed/.test(src('frontend/guild-command.css')), heads);
@@ -92,6 +92,17 @@ console.log('— C1:1 · Members');
   const pane = d.querySelector('[data-guild-command="0-1"] .gc-pane');
   check('the Dossier opens on the member who needs the guild: Mirelle, Under attack', /^Dossier: Mirelle 1-3371$/.test(pane.getAttribute('aria-label') || '') && /Under attack/.test(words(pane)), pane.getAttribute('aria-label'));
   check('…Grell · 1-2788 raiding 2-6377; his home 2-5851', /Grell · 1-2788 raiding 2-6377/.test(words(pane.querySelector('.gc-raid'))) && /home 2-5851/.test(words(pane)), words(pane));
+  const search = mem.querySelector('.gc-filters input'), selects = mem.querySelectorAll('.gc-filters select');
+  const hiddenMember = mem.querySelector('tbody[data-group=Members] tr[data-player]');
+  search.value = hiddenMember.dataset.player; search.dispatchEvent(new w.Event('input', { bubbles:true }));
+  check('member search finds exact IDs inside the folded roster', mem.querySelectorAll('tr[data-player]:not([hidden])').length === 1 && !hiddenMember.hidden && mem.querySelector('.gc-fold').hidden);
+  check('filtering retains the exact open member with a visibility explanation', pane.getAttribute('aria-label') === 'Dossier: Mirelle 1-3371' && /outside these filters/.test(words(mem.querySelector('.gc-filter-count'))));
+  search.value = ''; search.dispatchEvent(new w.Event('input', { bubbles:true }));
+  selects[0].value = 'dark'; selects[0].dispatchEvent(new w.Event('change', { bubbles:true }));
+  check('state filter finds both dark members without changing guild totals', mem.querySelectorAll('tr[data-player]:not([hidden])').length === 2 && /40 members/.test(wall.getAttribute('aria-label')));
+  selects[1].value = '101'; selects[1].dispatchEvent(new w.Event('change', { bubbles:true }));
+  check('combined member filters expose zero matches honestly', /0 matching/.test(words(mem.querySelector('.gc-filter-count'))));
+  selects[0].value = ''; selects[1].value = ''; selects[0].dispatchEvent(new w.Event('change', { bubbles:true }));
   const rb = pane.querySelector('[data-act="rally"]');
   check('…Rally ▸ (Vesk is rank 3; a rally needs rank 5 and better)', !!rb && words(rb) === 'Rally ▸' && rb.classList.contains('pri'));
 

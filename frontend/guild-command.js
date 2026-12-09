@@ -139,6 +139,7 @@
   // ── The page: a guild you serve (owner question 13: it opens on Guild command) ──
   function page(box, gid, o) {
     o = o || {};
+    if (S.gid !== gid) { S.memberQuery = ''; S.memberState = ''; S.memberRank = ''; S.sel = null; }
     S.gid = gid;
     S.box = box;
     S.o = o;
@@ -228,6 +229,21 @@
     row.appendChild(wall(list, states, label));
     row.appendChild(el('span', 'gc-totals', online + ' online' + SEP + synced + ' in sync'));
     b.appendChild(rankScale(list));
+    var desktop = !!doc.querySelector('.command-desktop');
+    var filters, query, state, rank, count;
+    if (desktop) {
+      filters = b.appendChild(el('div', 'gc-filters'));
+      var qLabel = filters.appendChild(el('label', '', 'Find members'));
+      query = qLabel.appendChild(el('input')); query.type = 'search'; query.placeholder = 'Name or player ID'; query.value = S.memberQuery || '';
+      function choice(label, options, value) {
+        var l = filters.appendChild(el('label', '', label)), select = l.appendChild(el('select'));
+        options.forEach(function (x) { var o = select.appendChild(el('option', '', x[1])); o.value = x[0]; }); select.value = value || ''; return select;
+      }
+      state = choice('State', [['', 'All states']].concat(STATES), S.memberState);
+      var ranks = Array.from(new Set(list.map(function (m) { return m.rank == null ? 'unknown' : str(m.rank); }))).sort(function (a,b) { return Number(a)-Number(b); });
+      rank = choice('Rank', [['', 'All ranks']].concat(ranks.map(function (r) { return [r, r === 'unknown' ? 'Unranked' : 'Rank ' + r]; })), S.memberRank);
+      count = filters.appendChild(el('p', 'gc-filter-count')); count.setAttribute('role', 'status');
+    }
     // The table: Needs the guild · Officers · the rest folded by rank.
     var tableWrap = b.appendChild(el('div', 'energy-table-wrap'));
     tableWrap.tabIndex = 0; tableWrap.setAttribute('role', 'region'); tableWrap.setAttribute('aria-label', 'Guild members');
@@ -251,7 +267,8 @@
       var gh = gr.appendChild(el('th', null, title + NB + '· ' + ms.length));
       gh.setAttribute('colspan', '5');
       gh.setAttribute('scope', 'rowgroup');
-      ms.forEach(function (m) { rows.push(memberRow(tb, m, sync)); });
+      tb.setAttribute('data-group', title);
+      ms.forEach(function (m) { var row = memberRow(tb, m, sync); row.setAttribute('data-search', [m.name, m.player_id].map(str).join(' ').toLowerCase()); row.setAttribute('data-rank', m.rank == null ? 'unknown' : str(m.rank)); rows.push(row); });
     }
     // Under attack leads its group (C1:1: Mirelle, then the dark).
     needs.sort(function (a, x) { return (a.under_attack ? 0 : 1) - (x.under_attack ? 0 : 1); });
@@ -270,23 +287,43 @@
       var fold = b.appendChild(btn('lb gc-fold', words + (S.fold ? ' ‹' : ' ›')));
       fold.setAttribute('aria-expanded', S.fold ? 'true' : 'false');
       fold.addEventListener('click', function () { S.fold = !S.fold; redraw(); });
-      if (S.fold) group('Members', rest);
+      if (S.fold || desktop) group('Members', rest);
     }
     rows.forEach(function (tr, i) {
       tr.tabIndex = i === 0 ? 0 : -1;
       tr.addEventListener('keydown', function (e) {
-        var j = e.key === 'ArrowDown' ? i + 1 : e.key === 'ArrowUp' ? i - 1 : -1;
+        var visible = rows.filter(function (r) { return !r.hidden; }), at = visible.indexOf(tr);
+        var j = e.key === 'ArrowDown' ? at + 1 : e.key === 'ArrowUp' ? at - 1 : -1;
         if (e.key === 'Enter') { e.preventDefault(); tr.click(); return; }
-        if (j < 0 || j >= rows.length) return;
+        if (j < 0 || j >= visible.length) return;
         e.preventDefault();
         rows.forEach(function (x) { x.tabIndex = -1; });
-        rows[j].tabIndex = 0;
-        rows[j].focus();
+        visible[j].tabIndex = 0;
+        visible[j].focus();
       });
     });
     var sel = S.sel && list.filter(function (m) { return str(m.player_id) === S.sel; })[0];
     if (!sel) sel = attacked[0] || null;
     memberPane(pane, sel, sel ? stateOf(sel, sync) : null);
+    if (desktop) {
+      function applyFilters() {
+        S.memberQuery = query.value; S.memberState = state.value; S.memberRank = rank.value;
+        var q = query.value.trim().toLowerCase(), filtering = !!(q || state.value || rank.value), matched = 0, first = null, selectedHidden = false;
+        rows.forEach(function (r) {
+          var match = (!q || r.getAttribute('data-search').indexOf(q) >= 0) && (!state.value || r.getAttribute('data-state') === state.value) && (!rank.value || r.getAttribute('data-rank') === rank.value);
+          if (match) matched++;
+          r.hidden = !match || (!filtering && !S.fold && r.parentNode.getAttribute('data-group') === 'Members');
+          r.tabIndex = -1;
+          if (!r.hidden && !first) first = r;
+          if (sel && r.getAttribute('data-player') === str(sel.player_id) && !match) selectedHidden = true;
+        });
+        if (first) first.tabIndex = 0;
+        Array.prototype.forEach.call(tbl.tBodies, function (body) { var visible = body.querySelectorAll('tr[data-player]:not([hidden])').length; body.hidden = !visible; body.querySelector('.gc-grp th').textContent = body.getAttribute('data-group') + NB + '· ' + visible; });
+        var fold = b.querySelector('.gc-fold'); if (fold) fold.hidden = filtering;
+        count.textContent = matched + ' matching of ' + list.length + ' loaded members' + (selectedHidden ? ' · Selected member is outside these filters' : '');
+      }
+      query.addEventListener('input', applyFilters); state.addEventListener('change', applyFilters); rank.addEventListener('change', applyFilters); applyFilters();
+    }
     tbl.querySelectorAll('tr[data-player]').forEach(function (tr) { if (sel && tr.getAttribute('data-player') === str(sel.player_id)) tr.classList.add('sel'); });
   }
   function swatch(state) {
@@ -1140,6 +1177,6 @@
     open: open,
     stateOf: stateOf,
     state: S,
-    reset: function () { S.tab = 'members'; S.sel = null; S.fold = false; S.adopt = null; S.box = null; },
+    reset: function () { S.tab = 'members'; S.sel = null; S.fold = false; S.memberQuery = ''; S.memberState = ''; S.memberRank = ''; S.adopt = null; S.box = null; },
   };
 })();
