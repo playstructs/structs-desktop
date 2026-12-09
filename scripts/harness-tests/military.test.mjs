@@ -174,6 +174,7 @@ const vr = calls(w, 'viz_record');
 check('read from viz_record({window: 24h, scope: armada})', vr.some((c) => c.args.window === '24h' && c.args.scope === 'armada'), JSON.stringify(vr.map((c) => c.args)));
 const lanes = recPane.querySelector('.war-lanes');
 check('the lanes: By us · On us · Hulls · You, V1\'s glyphs, 20 px marks', lanes && /By us/.test(words(lanes)) && /On us/.test(words(lanes)) && /Hulls/.test(words(lanes)) && /You/.test(words(lanes)));
+check('timeline initially describes its latest mark', /.+/.test(words(lanes.querySelector('#war-rec-ro'))));
 const mk = lanes ? [...lanes.querySelectorAll('.v-lg [role=listitem]')].map(words).join('|') : '';
 check('…the markers legend: landed 6 · defeated 2 · voided 1 · left 1 · repelled 3 · attacker left 1 · lost 4 · rebuild started 1 · held 1',
   mk === 'landed · 6|defeated · 2|voided · 1|left · 1|repelled · 3|attacker left · 1|lost · 4|rebuild started · 1|held · 1', mk);
@@ -185,6 +186,22 @@ check('By outcome: By us · On us · Ore in · Ore out · Hulls, in the game\'s 
 const after = recPane.querySelector('.war-after');
 check('After action: the fights only, newest first, five shown and the rest folded (`4 more since …`)',
   after && after.querySelectorAll('.fl, [data-line]').length >= 5 && !/Harvest/.test(words(after)) && /4 more since/.test(words(after)), words(after).slice(0, 200));
+// History charts and activity must follow the same selected scope.
+check('After action reads the same scope as the chart', calls(w,'mcp_feed_lines').some(c=>c.args.scope==='armada' && c.args.limit===500));
+const oldFeedArgs=w.StructsScope.feedArgs, oldInvoke=w.__TAURI__.core.invoke;
+w.StructsScope.feedArgs=()=>({scope:'guild:0-18'});
+w.__TAURI__.core.invoke=(cmd,args)=>cmd==='mcp_feed_lines' && args.limit===500?Promise.reject('offline'):oldInvoke(cmd,args);
+await w.War.render(recPane,'record');
+await until(()=>recPane.querySelector('.war-after [role=status]'));
+check('scope change invalidates cached record', w.War.state.rec.scope==='guild:0-18' && calls(w,'viz_record').some(c=>c.args.scope==='guild:0-18'));
+check('failed After action feed is unavailable rather than no fights', /activity unavailable/.test(words(recPane.querySelector('.war-after'))) && !/No fights/.test(words(recPane.querySelector('.war-after'))));
+w.__TAURI__.core.invoke=oldInvoke;
+recPane.querySelector('.war-after button').click();
+await until(()=>recPane.querySelector('.war-after .fl'));
+check('activity retry restores the selected-scope feed', !recPane.querySelector('.war-after [role=status]') && calls(w,'mcp_feed_lines').some(c=>c.args.scope==='guild:0-18' && c.args.limit===500));
+w.StructsScope.feedArgs=oldFeedArgs;
+await w.War.render(recPane,'record');
+await until(()=>w.War.state.rec && w.War.state.rec.scope==='armada' && recPane.querySelector('.war-record [data-record=day]'));
 // 7d: no ore figure for the window → no Net, and nothing invented.
 const r7 = recPane.querySelector('[role=radiogroup][aria-label=Window] [data-rung="7d"]');
 r7.click();

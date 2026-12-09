@@ -608,3 +608,22 @@ html.s.command-desktop {
 }
 
 .command-desktop .hist-player-record .door { font:500 14px/1.5 system-ui,sans-serif; text-transform:none; padding:6px 0; }
+
+.command-desktop .spectator-history { gap:28px; }
+.command-desktop .spectator-history .pnl { min-width:0; border:0; background:transparent; }
+.command-desktop .spectator-history .pnl-h { padding:12px 0; gap:12px; flex-wrap:wrap; border-bottom:1px solid var(--line); }
+.command-desktop .spectator-history .pnl-h .t { font:600 18px/1.5 system-ui,sans-serif; text-transform:none; background:transparent; padding:0; }
+.command-desktop .spectator-history .pnl-b { padding:16px 0; gap:20px; }
+.command-desktop .spectator-history :is(.xs,.sm,.hint,.kv,.v-ro,.v-legend) { font:400 14px/1.6 system-ui,sans-serif; text-transform:none; }
+.command-desktop .spectator-history .war-day { font-size:18px; font-weight:600; margin:0; }
+.command-desktop .spectator-history .war-lanes { max-width:100%; overflow-x:auto; }
+.command-desktop .spectator-history .v-table :is(th,td) { padding:12px; font:inherit; text-transform:none; }
+.command-desktop .spectator-history .kv { display:grid; grid-template-columns:minmax(80px,1fr) minmax(0,3fr); gap:14px; }
+.command-desktop .spectator-history .kv dd { margin:0; overflow-wrap:anywhere; }
+.command-desktop .spectator-history .kv dd svg { display:block; max-width:100%; height:auto; }
+.command-desktop .spectator-history .war-after .fl { padding:14px 0; border-bottom:1px solid var(--line2); line-height:1.6; }
+.command-desktop .spectator-history :is(.door,.lb) { font:500 14px/1.5 system-ui,sans-serif; text-transform:none; }
+@media(max-width:1050px) { .command-desktop .spectator-history > .grid2 { grid-template-columns:minmax(0,1fr); } }
+
+.command-desktop .spectator-history .pnl-h .t { margin:0; }
+.command-desktop .spectator-history .v-ro { width:100%; box-sizing:border-box; padding:12px; }

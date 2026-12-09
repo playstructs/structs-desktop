@@ -525,6 +525,7 @@
     if (!W.body) return;
     W.body.innerHTML = '';
     W.body.classList.remove('hidden');
+    W.body.classList.toggle('spectator-history', W.tab === 'record');
     if (W.tab === 'targets') drawTargets(W.body);
     else if (W.tab === 'raids') drawRaids(W.body);
     else if (W.tab === 'lists') drawLists(W.body);
@@ -1725,13 +1726,16 @@
     if (l.actor === 'YOU') return /^(held|resumed|stand down)/i.test(str(l.words));
     return false;
   }
+  var recordReadSerial = 0;
   function readRecord(win) {
+    var scope = scopeArg(), serial = ++recordReadSerial;
     var now = clockNow();
     var span = (window.PixelKit && window.PixelKit.rung(win) || { ms: 86400000 }).ms;
-    return Promise.all([read0('viz_record', { window: win, scope: scopeArg() }), readPrices(),
-      read0('mcp_feed_lines', { since_ms: now - span, until_ms: now, limit: 500 })]).then(function (r) {
+    return Promise.all([read0('viz_record', { window: win, scope: scope }), readPrices(),
+      read0('mcp_feed_lines', { since_ms: now - span, until_ms: now, limit: 500, scope: scope })]).then(function (r) {
       var lines = Array.isArray(r[2]) ? r[2] : ((r[2] && r[2].lines) || []);
-      W.rec = { d: r[0], win: win, at: Date.now(), lines: lines.filter(fought), from: now - span };
+      if (serial !== recordReadSerial || scopeArg() !== scope) return null;
+      W.rec = { d: r[0], win: win, scope: scope, at: Date.now(), lines: lines.filter(fought), feedAvailable: r[2] != null, from: now - span };
       return W.rec;
     });
   }
@@ -1768,8 +1772,9 @@
     waitFor(function () { return doc.getElementById('war-harm'); }, 3000).then(function (h) { if (h) { try { h.focus(); } catch (e) { /* jsdom */ } } });
   }
   function drawRecord(body) {
+    body.classList.add('spectator-history');
     var R = W.rec;
-    if (!R || R.win !== W.recWin || Date.now() - R.at > 60000) {
+    if (!R || R.win !== W.recWin || R.scope !== scopeArg() || Date.now() - R.at > 60000) {
       var wait = body.appendChild(el('p', 'hint p8', 'Reading the record'));
       wait.setAttribute('role', 'status');
       readRecord(W.recWin).then(function () { if (W.host && W.tab === 'record') draw(); });
@@ -1848,7 +1853,8 @@
       var m = x.p.m;
       ro.set({ values: [PK.hhmm(x.p.t) + SEP + x.lane + SEP + (KIND_WORD[m.kind] || m.kind) + (num(m.count) > 1 ? ' · ' + m.count : '') + (m.words ? SEP + str(m.words) : '')] });
     }
-    PK.keys(ch.el, { n: Math.max(1, all.length), lanes: 1, readout: ro, onMove: function (i) { sayAt(i); } });
+    if(all.length) sayAt(all.length - 1); else ro.set({values:['No event markers in this time range']});
+    PK.keys(ch.el, { n: Math.max(1, all.length), i: Math.max(0, all.length - 1), lanes: 1, readout: ro, onMove: function (i) { sayAt(i); } });
     ch.el.setAttribute('aria-label', 'Record by lane, ' + all.length + ' marks');
     box.appendChild(ro);
     // The legend: one swatch per outcome drawn, with its count.
@@ -1927,7 +1933,7 @@
     var words = [];
     if (ours) words.push('erased by our fire in ' + str(d.window || W.recWin) + ': ' + ours);
     if (theirs) words.push('by theirs ' + theirs);
-    b.appendChild(words.length ? el('p', 'xs', words.join(SEP)) : el('p', 'xs hint', 'no hours erased in ' + str(d.window || W.recWin)));
+    b.appendChild(words.length ? el('p', 'xs', words.join(SEP)) : el('p', 'xs hint', 'Mining-time loss not observed in ' + str(d.window || W.recWin)));
     return p;
   }
   function afterAction(R) {
@@ -1936,8 +1942,13 @@
     h.appendChild(el('h2', 't', 'After action'));
     h.appendChild(el('span', 'xs hint', age(R.at)));
     var b = p.appendChild(el('div', 'pnl-b'));
+    b.appendChild(el('p', 'hint war-record-coverage', 'Recorded activity · up to 500 events in the selected scope and time range.'));
     var FL = window.FeedLine, shown = R.lines.slice(0, 5);
-    if (!shown.length) b.appendChild(el('p', 'hint', 'No fights'));
+    if (!R.feedAvailable) {
+      var unavailable = b.appendChild(el('p', 'hint', 'After-action activity unavailable.')); unavailable.setAttribute('role','status');
+      var retry = b.appendChild(btn('btn', 'Retry activity'));
+      retry.addEventListener('click', function () { retry.disabled=true; W.rec=null; draw(); });
+    } else if (!shown.length) b.appendChild(el('p', 'hint', 'No fights recorded in this scope and time range'));
     else if (FL && FL.list) b.appendChild(FL.list(shown, { nav: nav, label: 'After action' }));
     else shown.forEach(function (l) { b.appendChild(el('p', 'xs', str(l.words))); });
     var more = R.lines.length - shown.length;
