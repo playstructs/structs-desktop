@@ -1,4 +1,4 @@
-/* Replacement setup surface. No signer, native bridge, or execution engine changes. */
+/* Replacement setup surface over shared setup and Simulator services. */
 (function(){
  'use strict';
  const setup=window.SimulatorSetup,codec=window.StructsSimCode,host=document.querySelector('#battle-setup');
@@ -12,7 +12,7 @@
  for(const side of ['player','computer']){const charge=field(side,side==='player'?'Your opening charge':'Computer opening charge');charge.type='number';charge.min=0;charge.max=30;charge.required=true;charge.step=1;}
  const presets=node('div',null,'actions'),preset=node('select');preset.setAttribute('aria-label','Encounter preset');for(const [value,label] of [['easy','Easy'],['difficult','Difficult'],['hard','Hard'],['random','Random']]){const o=node('option',label);o.value=value;preset.append(o);}preset.value='difficult';presets.append(preset,button('Replace fleets with preset',()=>{if(!read())return;config.units=setup.layout(preset.value,config.seed);draw();}),button('Mirror your fleet',()=>{if(!read())return;const player=config.units.filter(u=>u.side==='player');config.units=player.concat(player.map(u=>setup.reside(u,'computer')));draw();}),button('Swap fleets',()=>{if(!read())return;config=setup.swappedConfig(config);sync();draw();}));host.append(presets);
  const fleets=node('div',null,'simulator-fleets');host.append(fleets);
- const share=node('details'),input=node('textarea'),output=node('textarea');input.setAttribute('aria-label','Battle code or link');output.setAttribute('aria-label','Exported battle link');output.readOnly=true;share.append(node('summary','Import or export battle'),input,button('Import battle',()=>openLink(input.value)),button('Export battle link',()=>{if(!read())return;try{setup.validate(config.units);output.value=codec.link(config);status.textContent='Battle link ready to copy.';output.focus();output.select();}catch(e){status.textContent=String(e.message||e);}}),output);host.append(share);
+ const share=node('details'),input=node('textarea'),output=node('textarea');input.setAttribute('aria-label','Battle code or link');output.setAttribute('aria-label','Exported battle link');output.readOnly=true;share.append(node('summary','Import or export battle'),input,button('Import battle',()=>openLink(input.value)),button('Export battle link',()=>{if(!read())return;try{setup.validate(config.units);output.value=codec.link(config);status.textContent='Battle link ready to copy.';output.focus();output.select();}catch(e){status.textContent=String(e.message||e);}}),output);host.append(share);share.append(button('Share in Comms',()=>{if(read())window.ConsoleSimulatorShare({node,button,config});}));
  // Incoming links are reviewed separately from the editable draft and running host.
  let pending=null;
  const incoming=node('section',null,'battle-setup'),incomingStatus=node('p');
