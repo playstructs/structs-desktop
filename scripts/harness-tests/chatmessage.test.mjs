@@ -193,8 +193,8 @@ function boot(state = {}, fixtures = {}) {
 console.log('chat-message: all checks passed');
 
 // Moderator removal is advertised only by a known native room capability.
-for (const capability of [undefined, false, true]) {
-  const {msg}=boot({room:{my_power:100,can_redact_others:capability}});
+for (const power of [0, 100]) for (const capability of [undefined, false, true]) {
+  const {msg}=boot({room:{my_power:power,can_redact_others:capability}});
   const row=msg.messageNode({event_id:'$moderated',kind:'text',body:'another message',self:false},null);
   assert.equal(!!row.querySelector('.del'),capability===true);
   assert.equal(!!row.querySelector('.edit'),false,'moderators cannot edit another message');

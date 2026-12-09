@@ -251,7 +251,26 @@ pub struct Room {
 fn power_allows_redaction(content: &Value, user: &str) -> bool {
     let own = content.get("users").and_then(|users| users.get(user)).and_then(Value::as_i64)
         .or_else(|| content.get("users_default").and_then(Value::as_i64)).unwrap_or(0);
-    own >= content.get("redact").and_then(Value::as_i64).unwrap_or(50)
+    let send = content.get("events").and_then(|events| events.get("m.room.redaction")).and_then(Value::as_i64)
+        .or_else(|| content.get("events_default").and_then(Value::as_i64)).unwrap_or(0);
+    own >= send && own >= content.get("redact").and_then(Value::as_i64).unwrap_or(50)
+}
+
+fn room_redaction_permission(create: Option<&Value>, levels: Option<&Value>, user: &str) -> Option<bool> {
+    let creator = create.map(|event| {
+        let content = event.get("content").unwrap_or(&Value::Null);
+        let version = content.get("room_version").and_then(Value::as_str).unwrap_or("1");
+        let modern = version.parse::<u64>().is_ok_and(|v| v >= 12);
+        let sender = event.get("sender").and_then(Value::as_str);
+        let primary = if modern { sender } else { content.get("creator").and_then(Value::as_str).or(sender) };
+        let additional = modern && content.get("additional_creators").and_then(Value::as_array)
+            .is_some_and(|ids| ids.iter().any(|id| id.as_str() == Some(user)));
+        (modern, primary == Some(user) || additional)
+    });
+    if creator == Some((true, true)) { return Some(true); }
+    if let Some(content) = levels { return Some(power_allows_redaction(content, user)); }
+    // Before power levels are set, only the creator has moderation authority.
+    creator.map(|(_, is_creator)| is_creator)
 }
 
 // ── Per-guild live state ────────────────────────────────────────────────────
@@ -266,6 +285,8 @@ struct GuildState {
     /// user_id → power level, per room.
     power: HashMap<String, HashMap<String, i64>>,
     redaction_permission: HashMap<String, bool>,
+    room_create: HashMap<String, Value>,
+    room_power_levels: HashMap<String, Value>,
     /// Directory rooms we are not in, refreshed far less often than sync.
     directory_at: u64,
     /// room_id → the other party's user id, for rooms that are direct
@@ -2119,6 +2140,7 @@ fn apply_sync(guild_id: &str, session: &Session, v: &Value) -> SyncDelta {
                 // What KIND of room: a live battle's match room says so at
                 // creation, and only its creator could have said it.
                 "m.room.create" => {
+                    gs.room_create.insert(room_id.clone(), ev.clone());
                     sim_match = content.and_then(|c| c.get("type")).and_then(|t| t.as_str()) == Some(super::sim::MATCH_ROOM_TYPE);
                     created_ts = ev.get("origin_server_ts").and_then(|t| t.as_u64());
                 }
@@ -2149,11 +2171,15 @@ fn apply_sync(guild_id: &str, session: &Session, v: &Value) -> SyncDelta {
                         users.insert(session.user_id.clone(), own);
                         // State replaces the old map: removed overrides must not retain authority.
                         gs.power.insert(room_id.clone(), users);
-                        gs.redaction_permission.insert(room_id.clone(), power_allows_redaction(content, &session.user_id));
+                        gs.room_power_levels.insert(room_id.clone(), content.clone());
                     }
                 }
                 _ => {}
             }
+        }
+
+        if let Some(allowed) = room_redaction_permission(gs.room_create.get(&room_id), gs.room_power_levels.get(&room_id), &session.user_id) {
+            gs.redaction_permission.insert(room_id.clone(), allowed);
         }
 
         let members = room
@@ -5858,12 +5884,41 @@ mod tests {
     }
 
     #[test]
+    fn redaction_permission_recognizes_room_creators() {
+        let create = |version: &str| json!({"sender":"@owner:x", "content":{"room_version":version,"additional_creators":["@helper:x"]}});
+        let demoted = json!({"users":{"@owner:x":0,"@helper:x":0},"redact":100});
+        assert_eq!(super::room_redaction_permission(Some(&create("12")), Some(&demoted), "@owner:x"), Some(true));
+        assert_eq!(super::room_redaction_permission(Some(&create("12")), Some(&demoted), "@helper:x"), Some(true));
+        assert_eq!(super::room_redaction_permission(Some(&create("12")), Some(&demoted), "@other:x"), Some(false));
+        assert_eq!(super::room_redaction_permission(Some(&create("11")), Some(&demoted), "@owner:x"), Some(false));
+        assert_eq!(super::room_redaction_permission(Some(&create("11")), None, "@owner:x"), Some(true));
+        assert_eq!(super::room_redaction_permission(Some(&create("11")), None, "@helper:x"), Some(false));
+        assert_eq!(super::room_redaction_permission(None, None, "@owner:x"), None);
+    }
+
+    #[test]
+    fn redaction_permission_retains_creator_across_incremental_sync() {
+        let s = session();
+        let sync = |events: Vec<Value>| json!({"rooms":{"join":{"!creator:example.com":{"state":{"events":events},"timeline":{"events":[]}}}}});
+        let create = json!({"type":"m.room.create","sender":s.user_id,"content":{"room_version":"12"}});
+        let power = json!({"type":"m.room.power_levels","content":{"users":{},"redact":100}});
+        // The event order does not change creator authority.
+        apply_sync("test-creator-power", &s, &sync(vec![power.clone(),create]));
+        assert_eq!(rooms_of("test-creator-power")[0].can_redact_others, Some(true));
+        apply_sync("test-creator-power", &s, &sync(vec![power]));
+        assert_eq!(rooms_of("test-creator-power")[0].can_redact_others, Some(true));
+    }
+
+    #[test]
     fn redaction_permission_uses_room_threshold_and_user_default() {
         assert!(!super::power_allows_redaction(&serde_json::json!({}), "@me:x"));
         assert!(super::power_allows_redaction(&serde_json::json!({"users":{"@me:x":50}}), "@me:x"));
         assert!(!super::power_allows_redaction(&serde_json::json!({"users":{"@me:x":50},"redact":75}), "@me:x"));
         assert!(super::power_allows_redaction(&serde_json::json!({"users_default":60,"redact":60}), "@me:x"));
         assert!(!super::power_allows_redaction(&serde_json::json!({"users":{"@me:x":0},"users_default":60}), "@me:x"));
+        assert!(!super::power_allows_redaction(&json!({"users":{"@me:x":50},"events":{"m.room.redaction":75}}), "@me:x"));
+        assert!(!super::power_allows_redaction(&json!({"users":{"@me:x":50},"events_default":75}), "@me:x"));
+
     }
     #[test]
     fn a_left_dm_is_never_reused() {
