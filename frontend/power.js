@@ -792,7 +792,7 @@
   }
 
   // ── The views Industry draws (§1.9 Power; B8:2, B8:4, B8:4w, B8:5, B8:5r) ──
-  var VIEWS = ['iflow', 'wall', 'market'];
+  var VIEWS = ['overview', 'iflow', 'wall', 'market'];
   var sec = { live: null, host: null, tab: 'iflow', mode: null, feed: null, win: '24h' };
   function ready() {
     if (sec.live != null) return Promise.resolve(sec.live);
@@ -837,7 +837,9 @@
     var after = function () { render(host, sec.tab); };
     var opts = { host: tk, slot: res, onOpen: function () { body.classList.add('hidden'); }, onClose: function () { body.classList.remove('hidden'); }, door: sec.ro && sec.ro.door };
     sec.opts = opts; sec.after = after;
-    if (sec.tab === 'iflow') {
+    if (sec.tab === 'overview') {
+      root.EnergyWorkspace.render(body, m, opts, after);
+    } else if (sec.tab === 'iflow') {
       kitFlowCard(body, m, opts);
     } else if (sec.tab === 'wall') {
       wallCard(body, m, opts, after);

@@ -95,7 +95,7 @@ console.log('— the shell');
   check('navigation is named Workspaces', d.getElementById('cmd-rail').getAttribute('aria-label') === 'Workspaces');
   check('Decks remain between workspaces and System', d.querySelector('.rail-h').textContent === 'Decks' && !!d.getElementById('cmd-new-deck') && links.at(-1).dataset.workspace === 'system');
   check('navigation images use shipped assets', [...d.querySelectorAll('#cmd-rail img')].every(i => existsSync(resolve(repo, 'frontend', i.getAttribute('src')))));
-  check('Energy and Lab link to distinct existing renderers', d.querySelector('[data-workspace="energy"]').getAttribute('href') === '#/power/flow' && d.querySelector('[data-workspace="lab"]').getAttribute('href') === '#/galaxy/telemetry');
+  check('Energy and Lab link to distinct existing renderers', d.querySelector('[data-workspace="energy"]').getAttribute('href') === '#/power/overview' && d.querySelector('[data-workspace="lab"]').getAttribute('href') === '#/galaxy/telemetry');
   check('Comms names its separate native window', d.querySelector('[data-workspace="comms"]').getAttribute('aria-label') === 'Comms, open chat window');
   const originalInvoke = w.__TAURI__.core.invoke;
   const windowCalls = [];
@@ -123,7 +123,7 @@ console.log('— the shell');
     && ['orders', 'power', 'cluster', 'ledger'].every((k) => C.roomOf(k) === 'industry') && C.roomOf('armada') === 'military');
   check('…three rooms draw themselves, each with its own tabs (I1, M1, G1)',
     ALLR.filter((r) => r.tabs).map((r) => r.label + ': ' + r.tabs.map((t) => t.label).join(' · ')).join(' | ')
-    === 'Industry: Flow · Harvest · Alpha · Power · Market · Workforce | Military: Readiness · Record · Targets · Raids · Force · Rivals & allies · Doctrine | Guilds & Galaxy: Your guilds · Diplomacy · Galaxy · Telemetry',
+    === 'Industry: Overview · Flow · Harvest · Alpha · Power · Market · Workforce | Military: Readiness · Record · Targets · Raids · Force · Rivals & allies · Doctrine | Guilds & Galaxy: Your guilds · Diplomacy · Galaxy · Telemetry',
     ALLR.filter((r) => r.tabs).map((r) => r.label + ': ' + r.tabs.map((t) => t.label).join(' · ')).join(' | '));
   // r24 Phase 7 prune: only the sections no room draws register a native.
   check('section natives are Orders, Cluster, History (Send) and System only', Object.keys(w.CommandNative).sort().join(',') === 'cluster,ledger,orders,system', Object.keys(w.CommandNative).sort().join(','));
@@ -334,7 +334,7 @@ console.log('— the shell');
   check('…the Armada lands on Military › Force (r24 5M)', /#\/war\/force$/.test(w.location.hash) && d.querySelector('#cmd-rail a.on').getAttribute('data-room') === 'military', w.location.hash);
   await gKey('i');
   check('G then I opens Industry (the room, on its own tabs)', /#\/power$/.test(w.location.hash) && d.querySelector('#cmd-rail a.on').getAttribute('data-room') === 'industry'
-    && d.querySelector('#cmd-tabs [role="tablist"]').getAttribute('aria-label') === 'Industry', w.location.hash);
+    && d.querySelector('#cmd-tabs [role="tablist"]').getAttribute('aria-label') === 'Energy', w.location.hash);
   await gKey('m');
   check('…G M reopens Military (the room)', /#\/war$/.test(w.location.hash) && d.querySelector('#cmd-tabs [role="tablist"]').getAttribute('aria-label') === 'Military', w.location.hash);
   await gKey('g');

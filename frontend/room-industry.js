@@ -25,6 +25,7 @@
   var SEP = ' · ';
   var NB = ' ';
   var TABS = [
+    { key: 'overview', label: 'Overview' },
     { key: 'flow', label: 'Flow' },
     { key: 'harvest', label: 'Harvest' },
     { key: 'alpha', label: 'Alpha' },
@@ -82,16 +83,19 @@
   function mountBand() {
     var lead = R.lead;
     if (!lead || !root.Orders || !root.Orders.band) return null;
-    if (!R.band || R.band.parentNode !== lead) {
+    if (!R.band || !lead.contains(R.band)) {
       R.band = el('section', 'pnl ind-band');
       R.band.id = 'ind-band';
-      lead.appendChild(R.band);
+      var disclosure = el('details', 'energy-orders');
+      disclosure.appendChild(el('summary', '', 'Energy Orders'));
+      disclosure.appendChild(R.band);
+      lead.appendChild(disclosure);
       root.Orders.band(R.band, 'industry');
       if (!root.Orders.rows().length && root.Orders.refresh) root.Orders.refresh().catch(function () { return null; });
     }
     return R.band;
   }
-  function unmountBand() { if (R.band && R.band.parentNode) R.band.parentNode.removeChild(R.band); R.band = null; }
+  function unmountBand() { if (R.band && R.band.parentNode) R.band.parentNode.remove(); R.band = null; }
   /* A tab carries its share of Needs you (I1: `Power 1`). */
   function paintTabBadges() {
     var N = root.StructsNeeds, by = N && N.bySection ? N.bySection() : {};
@@ -305,7 +309,7 @@
   // ── The room ─────────────────────────────────────────────────────────────
   function tabOf(tab) {
     var t = ALIAS[tab] || tab;
-    return TABS.some(function (x) { return x.key === t; }) ? t : 'flow';
+    return TABS.some(function (x) { return x.key === t; }) ? t : 'overview';
   }
   function render(host, tab, ctx) {
     R.host = host;
@@ -317,17 +321,17 @@
     paintTabBadges();
     if (R.send && R.send.close && R.tab !== 'alpha') { R.send.close('replaced'); R.send = null; }
     host.textContent = '';
-    host.appendChild(el('h1', 'sr', 'Industry'));
+    if (R.tab !== 'overview') host.appendChild(el('h1', 'workspace-title', 'Energy'));
     var label = TABS.filter(function (t) { return t.key === R.tab; })[0].label;
     var panel = host.appendChild(el('div', 'col g12 ind-panel'));
     panel.setAttribute('role', 'tabpanel');
     panel.setAttribute('aria-label', label);
     panel.setAttribute('data-panel', R.tab);
     var P = root.Power;
-    if (R.tab === 'flow' || R.tab === 'power' || R.tab === 'market') {
+    if (R.tab === 'overview' || R.tab === 'flow' || R.tab === 'power' || R.tab === 'market') {
       R.sub = panel.appendChild(el('div', 'ind-power'));
       if (!P) return Promise.resolve(null);
-      return P.render(R.sub, R.tab === 'flow' ? 'iflow' : R.tab === 'power' ? 'wall' : 'market', { door: function (t) { go(t); } });
+      return P.render(R.sub, R.tab === 'overview' ? 'overview' : R.tab === 'flow' ? 'iflow' : R.tab === 'power' ? 'wall' : 'market', { door: function (t) { go(t); } });
     }
     if (!K()) { panel.appendChild(el('p', 'sm hint', 'no record yet')); return Promise.resolve(null); }
     if (R.tab === 'harvest') return drawHarvest(panel);

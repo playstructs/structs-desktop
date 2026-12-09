@@ -114,7 +114,7 @@
   var ROOMS = [
     { key: 'now', label: 'Now', letter: 'N', icon: I + 'icon-player-indicator.png', parts: ['sitrep'], bare: ['now'] },
     { key: 'industry', label: 'Industry', letter: 'I', icon: I + 'icon-energy.png', parts: ['power', 'orders', 'cluster', 'ledger'], home: ['power'], lead: true,
-      tabs: [{ key: 'flow', label: 'Flow' }, { key: 'harvest', label: 'Harvest' }, { key: 'alpha', label: 'Alpha' }, { key: 'power', label: 'Power' }, { key: 'market', label: 'Market' }, { key: 'replicate', label: 'Workforce' }],
+      tabs: [{ key: 'overview', label: 'Overview' }, { key: 'flow', label: 'Flow' }, { key: 'harvest', label: 'Harvest' }, { key: 'alpha', label: 'Alpha' }, { key: 'power', label: 'Power' }, { key: 'market', label: 'Market' }, { key: 'replicate', label: 'Workforce' }],
       alias: { substations: 'power', infusions: 'power', reactors: 'power', agreements: 'market', workforce: 'replicate' },
       moved: { 'armada/replicate': 'power/replicate', 'ledger/balances': 'power/alpha', 'ledger/history': 'system/signing' } },
     { key: 'military', label: 'Military', letter: 'M', icon: I + 'icon-enemy-indicator.png', parts: ['war', 'armada'], home: ['war'], lead: true,
@@ -389,7 +389,7 @@
     { key: 'now', label: 'Overview', section: 'sitrep', icon: I + 'icon-player-indicator.png' },
     { key: 'armada', label: 'Armada', section: 'war', tab: 'force' },
     { key: 'orders', label: 'Orders', section: 'orders' },
-    { key: 'energy', label: 'Energy', section: 'power', tab: 'flow', icon: I + 'icon-energy.png' },
+    { key: 'energy', label: 'Energy', section: 'power', tab: 'overview', icon: I + 'icon-energy.png' },
     { key: 'guild', label: 'Guild', section: 'guild', tab: 'yours' },
     { key: 'comms', label: 'Comms', window: 'open_chat_window' },
     { key: 'lab', label: 'Lab', section: 'galaxy', tab: 'telemetry' },
@@ -502,7 +502,7 @@
     list.setAttribute('role', 'tablist');
     var sec = state.deck ? null : sectionOf(state.section);
     var rd = roomDraw();
-    list.setAttribute('aria-label', rd ? (rd.room.said || rd.room.label) : sec ? sec.label : state.deck);
+    list.setAttribute('aria-label', state.section === 'power' ? 'Energy' : rd ? (rd.room.said || rd.room.label) : sec ? sec.label : state.deck);
     var tabs = sec ? sec.tabs : [{ key: state.deck, label: state.deck }];
     var current = sec ? tabOf(sec, state.tab).key : state.deck;
     // P6-D: a deck's own tabs (decks.js); + Tab and a section's ⋯ follow them.

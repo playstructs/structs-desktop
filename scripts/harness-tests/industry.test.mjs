@@ -62,16 +62,16 @@ const W = '?fixture=power&industry=1';
 // The room: its band over its tabs (I1, every frame)
 // ══════════════════════════════════════════════════════════════════════════
 console.log('— the room (I1:1)');
-let dom = await load(W + '#/power');
+let dom = await load(W + '#/power/flow');
 let w = dom.window, d = w.document;
 const host = () => d.getElementById('cmd-native-power');
 const band = () => d.getElementById('ind-band');
 await until(() => host() && host().querySelector('[data-card="flow"] [data-flow="ore-in"]') && band() && band().querySelector('[data-order="cluster_sign"]'), 20000);
 const tabWords = () => [...d.querySelectorAll('#cmd-tabs [role="tab"]')].map((t) => t.firstChild.textContent).join(' · ');
-check('Industry is one room: tabs Flow · Harvest · Alpha · Power · Market · Workforce, no parts row', tabWords() === 'Flow · Harvest · Alpha · Power · Market · Workforce' && !d.getElementById('cmd-parts'), tabWords());
-check('…the window reads `Command · Industry`; the rail has Industry on; the tablist is named Industry',
-  d.title === 'Command · Industry' && d.querySelector('#cmd-rail a.on').getAttribute('data-room') === 'industry' && d.querySelector('#cmd-tabs [role="tablist"]').getAttribute('aria-label') === 'Industry', d.title);
-check('the Orders band sits over the tabs, in the room\'s lead (Orders.band, room industry)', band().parentNode === d.getElementById('cmd-lead') && d.getElementById('cmd-lead').nextElementSibling === d.getElementById('cmd-tabs') && band().getAttribute('data-room') === 'industry');
+check('Industry is one room: tabs Overview · Flow · Harvest · Alpha · Power · Market · Workforce, no parts row', tabWords() === 'Overview · Flow · Harvest · Alpha · Power · Market · Workforce' && !d.getElementById('cmd-parts'), tabWords());
+check('…the window reads `Command · Energy`; the rail has Energy on; the tablist is named Energy',
+  d.title === 'Command · Energy' && d.querySelector('#cmd-rail a.on').getAttribute('data-room') === 'industry' && d.querySelector('#cmd-tabs [role="tablist"]').getAttribute('aria-label') === 'Energy', d.title);
+check('the Orders band sits over the tabs, in the room\'s lead (Orders.band, room industry)', band().parentNode.matches('details.energy-orders') && !band().parentNode.open && band().parentNode.parentNode === d.getElementById('cmd-lead') && d.getElementById('cmd-lead').nextElementSibling === d.getElementById('cmd-tabs') && band().getAttribute('data-room') === 'industry');
 const bandRows = () => [...band().querySelectorAll('[data-order]')];
 check('…the room\'s seven Orders in band order', bandRows().map((r) => r.getAttribute('data-order')).join(',') === 'harvest,build,infuse,sweep,replicate,cluster_work,cluster_sign', bandRows().map((r) => r.getAttribute('data-order')).join(','));
 const row = (id) => band().querySelector('[data-order="' + id + '"]');
@@ -330,7 +330,7 @@ dom = await load('?fixture=power&industry=1&rooms=0#/ledger/balances');
 w = dom.window; d = w.document;
 await until(() => d.getElementById('ind-band') && /#\/power\/alpha$/.test(w.location.hash), 20000);
 check('?rooms=0 is ignored: the room draws with its band, and #/ledger/balances lands on Alpha', !!d.getElementById('ind-band') && /#\/power\/alpha$/.test(w.location.hash)
-  && [...d.querySelectorAll('#cmd-tabs [role="tab"]')].map(words).join(' · ') === 'Flow · Harvest · Alpha · Power · Market · Workforce', w.location.hash);
+  && [...d.querySelectorAll('#cmd-tabs [role="tab"]')].map(words).join(' · ') === 'Overview · Flow · Harvest · Alpha · Power · Market · Workforce', w.location.hash);
 dom.window.close();
 
 console.log(failures ? failures + ' failing check(s)' : 'all checks passed');
