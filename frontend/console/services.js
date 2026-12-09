@@ -8,6 +8,7 @@
   }
   let orderMutation=false;
   window.ConsoleServices = {
+    openSimulator:()=>read('simulator_console_open'),
     appearance:()=>read('mcp_role_pfp_get'),
     async saveAppearance(plan,current){
       const parts=['background','arms','body','neck','head'];

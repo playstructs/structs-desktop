@@ -441,6 +441,7 @@ const WEB_REFUSED: &[(&str, &str)] = &[
     ("open_board_window", "This window opens on the machine running Structs, not in this browser."),
     ("open_deck_window", "Deck windows open on the machine running Structs, not in this browser."),
     ("open_terminal_card_new", "Card windows open on the machine running Structs, not in this browser."),
+    ("simulator_console_open", "The Simulator opens on the machine running Structs, not in this browser."),
     ("simulator_open", "The Battle Simulator window opens on the machine running Structs, not in this browser."),
     ("export_log_bundle", "The log bundle is written to the disk of the machine running Structs. Export it there."),
 ];

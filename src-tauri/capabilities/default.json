@@ -12,6 +12,7 @@
     "chat-*",
     "raid-*",
     "simulator",
+    "simulator-console",
     "palette",
     "dossier-*",
     "appliance-*",

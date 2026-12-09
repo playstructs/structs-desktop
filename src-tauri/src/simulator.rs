@@ -6,6 +6,13 @@
 /// it loads layout codes other people paste, so nothing that signs or writes
 /// configuration answers it.
 pub const LABEL: &str = "simulator";
+/// Replacement Console interface, isolated from any existing legacy battle.
+pub const CONSOLE_LABEL: &str = "simulator-console";
+
+#[tauri::command(async)]
+pub fn simulator_console_open(app: tauri::AppHandle) -> Result<(), String> {
+    open_window(&app, CONSOLE_LABEL, "console/simulator.html".to_string())
+}
 
 #[tauri::command(async)]
 pub fn simulator_open(app: tauri::AppHandle) -> Result<(), String> {
@@ -43,7 +50,9 @@ fn set_pending(v: serde_json::Value) {
 }
 
 #[tauri::command(async)]
-pub fn sim_take_context() -> Option<serde_json::Value> {
+pub fn sim_take_context(window: tauri::WebviewWindow) -> Option<serde_json::Value> {
+    // Existing deep links still target LABEL until replacement acceptance.
+    if window.label() == CONSOLE_LABEL { return None; }
     PENDING.lock().unwrap().take()
 }
 
@@ -147,14 +156,18 @@ fn take_in(app: &tauri::AppHandle, code: Option<&str>) -> Result<(), String> {
 }
 
 fn open(app: &tauri::AppHandle, code: Option<&str>) -> Result<(), String> {
+    let url = match code { Some(c) => format!("simulator.html?sim={c}"), None => "simulator.html".to_string() };
+    open_window(app, LABEL, url)
+}
+
+fn open_window(app: &tauri::AppHandle, label: &str, url: String) -> Result<(), String> {
     use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
-    if let Some(window) = app.get_webview_window(LABEL) {
+    if let Some(window) = app.get_webview_window(label) {
         window.unminimize().map_err(|e| e.to_string())?;
         window.set_focus().map_err(|e| e.to_string())?;
         return Ok(());
     }
-    let url = match code { Some(c) => format!("simulator.html?sim={c}"), None => "simulator.html".to_string() };
-    WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App(url.into()))
+    WebviewWindowBuilder::new(app, label, WebviewUrl::App(url.into()))
         .title("Structs · Simulator")
         .inner_size(1440.0, 1000.0)
         .min_inner_size(720.0, 600.0)

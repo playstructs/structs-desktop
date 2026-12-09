@@ -397,6 +397,7 @@ fn main() {
             mcp::raid_view::mcp_raids,
             mcp::raid_view::mcp_raid_view_open,
             simulator::simulator_open,
+            simulator::simulator_console_open,
             simulator::sim_take_context,
             simulator::sim_challenge_open,
             simulator::sim_address_open,

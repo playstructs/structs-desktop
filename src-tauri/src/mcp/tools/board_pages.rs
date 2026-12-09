@@ -97,6 +97,7 @@ pub(crate) fn is_untrusted_label(label: &str) -> bool {
         || label.starts_with("chat-")
         || label.starts_with(crate::mcp::raid_view::LABEL_PREFIX)
         || label == crate::simulator::LABEL
+        || label == crate::simulator::CONSOLE_LABEL
 }
 
 #[cfg(test)]
@@ -134,7 +135,7 @@ mod gate_tests {
 
     #[test]
     fn windows_showing_other_players_are_not() {
-        for l in ["main", "chat", "chat-1-248", "raid-2-15361", "simulator"] {
+        for l in ["main", "chat", "chat-1-248", "raid-2-15361", "simulator", "simulator-console"] {
             assert!(is_untrusted_label(l), "{l} must be refused");
         }
     }
