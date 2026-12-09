@@ -1,0 +1,27 @@
+/* Shared desktop surfaces. Palette and game documents keep their own styling. */
+html.decks-console:not([data-view=palette]) { --page-background:#1a2029; --surface-default:#1a2029; --text-body:#c5d7d9; --text-hint:#a7c0c6; --accent-primary:#43cdb6; --accent-primary-active:#77e2ce; --border-subtle:#394958; }
+.decks-console:not([data-view=palette]) #board-layout { font:400 14px/1.5 system-ui,sans-serif; }
+.decks-console:not([data-view=palette]) #board-layout .tm-card { border:1px solid var(--border-subtle); background:#1a2029; }
+.decks-console:not([data-view=palette]) #board-layout .tm-card > :is(.sui-panel-edge-left,.sui-panel-edge-right,.sui-panel-top-fill-background,.sui-panel-bottom-fill-background) { display:none; }
+.decks-console:not([data-view=palette]) #board-layout .tm-card > .tm-chunk { border:0; border-image:none; padding:0; background:#1a2029; }
+.decks-console:not([data-view=palette]) #board-layout .tm-head-screen { border:0; background:#133546; }
+.decks-console:not([data-view=palette]) #board-layout .tm-head { border:0; padding:10px 12px; gap:12px; background:transparent; }
+.decks-console:not([data-view=palette]) #board-layout .tm-title { font:600 15px/1.5 system-ui,sans-serif; text-transform:none; letter-spacing:normal; padding:0; }
+.decks-console:not([data-view=palette]) #board-layout .tm-age { font:400 12px/1.5 system-ui,sans-serif; text-transform:none; }
+.decks-console:not([data-view=palette]) #board-layout .tm-body-screen { border:0; background:transparent; }
+.decks-console:not([data-view=palette]) #board-layout .tm-body { padding:16px; background:transparent; }
+.decks-console:not([data-view=palette]) #board-layout .tm-body :is(.fstat-l,.ops-muted,.sui-text-tiny,.sui-text-label,.sui-text-hint,.sui-screen-nav-item,.cfg-field,input,select,.pc-name,.pc-tag,.pc-id) { font:400 14px/1.5 system-ui,sans-serif; text-transform:none; letter-spacing:normal; }
+.decks-console:not([data-view=palette]) #board-layout .tm-config { padding:16px; background:#133546; border:0; border-block:1px solid var(--border-subtle); }
+.decks-console:not([data-view=palette]) #board-layout .tm-config :is(.cfg-field,input,select,.sui-text-label) { font:400 14px/1.5 system-ui,sans-serif; text-transform:none; }
+.decks-console:not([data-view=palette]) #board-layout .tm-body .fstat-v { font:600 22px/1.4 system-ui,sans-serif; }
+.decks-console:not([data-view=palette]) #board-layout .tm-body .sui-screen-btn { font:400 14px/1.5 system-ui,sans-serif; text-transform:none; }
+.decks-console:not([data-view=palette]) #board-layout :is(a,button,input,select,[tabindex]):focus-visible { outline:2px solid #f4c16a; outline-offset:2px; }
+/* Frameless cards remain frameless; layout and resize machinery own dimensions. */
+.decks-console:not([data-view=palette]) #board-layout .tm-card.tm-frameless { border:0; }
+.decks-console:not([data-view=palette]) #board-layout > .sui-panel > :is(.sui-panel-top-fill-background,.sui-panel-bottom-fill-background,.sui-panel-edge-left,.sui-panel-edge-right) { display:none; }
+.decks-console:not([data-view=palette]) #board-layout > .sui-panel > .sui-panel-chunk { background:#1a2029; border:0; border-image:none; padding:0; }
+.decks-console:not([data-view=palette]) #board-layout > .sui-panel > .sui-panel-chunk > .sui-screen { border:0; background:#1a2029; }
+.decks-console:not([data-view=palette]) #board-layout .ops-scroll { background:#1a2029; border:0; }
+.decks-console:not([data-view=palette]) #board-layout .tm-body-screen { border-image:none; box-shadow:none; }
+.decks-console:not([data-view=palette]) #board-tabs .sui-screen-nav-item { font:500 14px/1.5 system-ui,sans-serif; text-transform:none; }
+.decks-console:not([data-view=palette]) #board-layout .gs-readout { margin-top:12px; }
