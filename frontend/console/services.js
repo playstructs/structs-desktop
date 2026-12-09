@@ -15,6 +15,15 @@
       if(Object.keys(proposed).some(key=>JSON.stringify(result.config[key])!==JSON.stringify(proposed[key])))throw Error('Saved allocation differs from the reviewed values.');return result;
     },
     clusterLedger:room=>read('crew_ledger',room?{roomId:room}:{}),
+    async clusterContribute(plan){
+      const fresh=await this.cluster();if(fresh.player_id!==plan.operator)throw Error('Account changed. Reopen the review.');
+      let command,args,key;
+      if(plan.kind==='guild'){if(fresh.guild_id!==plan.target)throw Error('Guild changed. Reopen the review.');command='crew_help_guild';args={guildId:plan.target,openMyWork:false};key='guild_id';}
+      else if(plan.kind==='player'){command='crew_help_player';args={playerId:plan.target,openMyWork:false};key='player_id';}
+      else if(['grant','revoke'].includes(plan.kind)){command='crew_'+plan.kind;args={helperPlayerId:plan.target};key=plan.kind==='grant'?'granted':'revoked';}
+      else throw Error('Unknown contribution action.');
+      const result=await read(command,args);if(result?.ok!==true || result[key]!==plan.target)throw Error('Action acknowledgement unavailable.');return result;
+    },
     async settleCluster(operator,room,plan){
       const account=await this.armada(true);if(account.primary?.player_id!==operator)throw Error('Account changed. Reopen the review.');
       const fresh=await this.clusterLedger(room);if(JSON.stringify(fresh.plan)!==JSON.stringify(plan))throw Error('Payment plan changed. Reopen the review.');
