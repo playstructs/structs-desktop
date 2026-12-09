@@ -319,6 +319,19 @@
     transactionSnapshot: () => read('mcp_tx_snapshot'),
     growthTelemetry: (filters,fresh=false) => read('terminal_onboarding',{filters,fresh}),
     guildCommand: guild => read('mcp_guild_command',{guild}),
+    async guildPlanPublish(plan){
+      try{
+        const account=await this.accountContext();if(account?.player_id!==plan.operator||account?.guild_id!==plan.guildId)throw Error('Account or guild changed.');
+        const fresh=await this.guildCommand(plan.guildId);
+        if(fresh?.guild!==plan.guildId||fresh.me?.player!==plan.operator||!fresh.me?.rights?.publish)throw Error('Publishing permission is unavailable.');
+        const versions=data=>(data.plans||[]).map(p=>[p.version,p.event_id]);
+        if(JSON.stringify(versions(fresh))!==JSON.stringify(versions(plan.original)))throw Error('Another plan was published. Review the latest version first.');
+        if(!Array.isArray(plan.lines)||!plan.lines.length||plan.lines.length>16||new Set(plan.lines.map(l=>JSON.stringify(l))).size!==plan.lines.length)throw Error('Choose 1–16 distinct settings.');
+        if(plan.lines.some(line=>!fresh.draft?.some(item=>JSON.stringify(item.line)===JSON.stringify(line))))throw Error('Your strategy changed. Rebuild the publication review.');
+      }catch(error){const refusal=new Error(String(error.message||error));refusal.beforeSubmission=true;throw refusal;}
+      const result=await read('mcp_war_plan_publish',{lines:plan.lines});
+      if(result?.ok!==true||!Number.isInteger(result.version)||!result.event_id)throw Error('Publication acknowledgement unavailable.');return result;
+    },
     guildPlanPreview: version => read('mcp_war_plan_preview',{version}),
     async guildPlanAdopt(plan){
       const command=await this.guildCommand(plan.guildId);
