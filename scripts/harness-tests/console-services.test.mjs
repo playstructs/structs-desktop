@@ -1,0 +1,27 @@
+import {JSDOM} from 'jsdom';
+import fs from 'node:fs';
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+const dom=new JSDOM('',{url:'https://console.test',runScripts:'outside-only'}),w=dom.window;
+Object.defineProperty(w.crypto,'randomUUID',{value:randomUUID});
+let actor='1-1',writes=[];
+const rows=Array.from({length:30},(_,i)=>({player_id:'1-'+(i+100),role:'raider',profile:'raider'}));
+w.__TAURI__={core:{invoke:async(cmd,args)=>{
+ if(cmd==='mcp_roster')return {rows:[{player_id:actor,role:'primary'},...rows]};
+ if(cmd==='mcp_profiles_get')return {profiles:[{id:'industry'}]};
+ if(cmd==='mcp_config_set'){
+  const saved=JSON.parse(w.localStorage.getItem('structs.console.assignment.1-1'));
+  assert.equal(saved.rows.find(r=>r.id===args.payload.player).state,'Unconfirmed');
+  writes.push(args);if(args.payload.player==='1-103')throw Error('No acknowledgement');return {ok:true};
+ }
+ throw Error(cmd);
+}}};
+w.eval(fs.readFileSync('frontend/console/services.js','utf8'));
+const plan={operator:'1-1',target:'industry',rows:rows.map(r=>({id:r.player_id,before:'raider',name:r.player_id}))};
+actor='1-2';await assert.rejects(()=>w.ConsoleServices.assign(plan,()=>{}),/Account changed/);assert.equal(writes.length,0);
+actor='1-1';rows[0].profile='changed';await assert.rejects(()=>w.ConsoleServices.assign(plan,()=>{}),/assignments changed/);assert.equal(writes.length,0);rows[0].profile='raider';
+const report=await w.ConsoleServices.assign(plan,()=>{});
+assert.equal(writes.length,24);assert.equal(new Set(writes.map(r=>r.payload.request_id)).size,24);
+assert.equal(report.rows[3].state,'Unconfirmed');assert.equal(report.rows[24].state,'Not attempted');assert.equal(report.rows[0].state,'Confirmed');
+assert.equal(JSON.parse(w.localStorage.getItem('structs.console.assignment.1-1')).rows[24].state,'Not attempted');
+console.log('Assignment adapter: account/changed-plan checks, write-ahead records and stop on unknown response passed.');dom.window.close();
