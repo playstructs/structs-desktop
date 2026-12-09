@@ -9,6 +9,10 @@
   let orderMutation=false;
   window.ConsoleServices = {
     openSimulator:()=>read('simulator_console_open'),
+    challengePlayer(player){
+      if(!/^1-\d{1,9}$/.test(player))throw Error('A valid player ID is required.');
+      return read('sim_address_open',{playerId:player});
+    },
     appearance:()=>read('mcp_role_pfp_get'),
     async saveAppearance(plan,current){
       const parts=['background','arms','body','neck','head'];

@@ -44,16 +44,28 @@ pub fn open_battle(app: &tauri::AppHandle, code: &str) -> Result<(), String> {
 /// belongs to, or who the battle is for. The window takes it once
 /// (`sim_take_context`) — on boot, or when it is already open and told to.
 static PENDING: std::sync::Mutex<Option<serde_json::Value>> = std::sync::Mutex::new(None);
+static CONSOLE_PENDING: std::sync::Mutex<Option<serde_json::Value>> = std::sync::Mutex::new(None);
 
-fn set_pending(v: serde_json::Value) {
-    *PENDING.lock().unwrap() = Some(v);
+fn uses_console(label: &str) -> bool {
+    label == "console" || label == CONSOLE_LABEL
+}
+
+fn pending_for(label: &str) -> Option<&'static std::sync::Mutex<Option<serde_json::Value>>> {
+    match label {
+        LABEL => Some(&PENDING),
+        CONSOLE_LABEL => Some(&CONSOLE_PENDING),
+        _ => None,
+    }
+}
+
+fn set_pending(v: serde_json::Value, console: bool) {
+    let queue = if console { &CONSOLE_PENDING } else { &PENDING };
+    *queue.lock().unwrap() = Some(v);
 }
 
 #[tauri::command(async)]
 pub fn sim_take_context(window: tauri::WebviewWindow) -> Option<serde_json::Value> {
-    // Existing deep links still target LABEL until replacement acceptance.
-    if window.label() == CONSOLE_LABEL { return None; }
-    PENDING.lock().unwrap().take()
+    pending_for(window.label())?.lock().unwrap().take()
 }
 
 fn code_ok(code: &str) -> bool {
@@ -65,6 +77,7 @@ fn code_ok(code: &str) -> bool {
 #[tauri::command(async)]
 pub fn sim_challenge_open(
     app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
     guild_id: String,
     room_id: String,
     event_id: String,
@@ -76,17 +89,18 @@ pub fn sim_challenge_open(
     if !room_id.starts_with('!') || !event_id.starts_with('$') {
         return Err("that challenge has no room".into());
     }
+    let console = uses_console(window.label());
     set_pending(serde_json::json!({
         "kind": "challenge", "guild_id": guild_id, "room_id": room_id, "event_id": event_id, "battle": battle,
-    }));
-    take_in(&app, Some(&battle))
+    }), console);
+    take_in(&app, Some(&battle), console)
 }
 
 /// Open the simulator addressed to a player: "Challenge to a battle" from
 /// their row in Comms. Their name and face come from the directory, never
 /// from the window that asked.
 #[tauri::command]
-pub async fn sim_address_open(app: tauri::AppHandle, player_id: String) -> Result<(), String> {
+pub async fn sim_address_open(app: tauri::AppHandle, window: tauri::WebviewWindow, player_id: String) -> Result<(), String> {
     let pid = player_id.trim().to_string();
     let ok = pid.split_once('-').is_some_and(|(k, n)| k == "1" && !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()));
     if !ok {
@@ -94,13 +108,14 @@ pub async fn sim_address_open(app: tauri::AppHandle, player_id: String) -> Resul
     }
     crate::matrix::directory::resolve_many(&[pid.clone()]).await;
     let ident = crate::matrix::directory::get(&pid);
+    let console = uses_console(window.label());
     set_pending(serde_json::json!({
         "kind": "addressed", "player_id": pid,
         "name": ident.as_ref().map(|i| i.username.clone()).filter(|n| !n.trim().is_empty()).unwrap_or_else(|| pid.clone()),
         "tag": ident.as_ref().map(|i| i.tag.clone()),
         "pfp_attrs": ident.as_ref().and_then(|i| i.pfp_attrs.clone()),
-    }));
-    take_in(&app, None)
+    }), console);
+    take_in(&app, None, console)
 }
 
 /// Take a live battle from its invite in Comms: join its match room — to
@@ -110,6 +125,7 @@ pub async fn sim_address_open(app: tauri::AppHandle, player_id: String) -> Resul
 #[allow(clippy::too_many_arguments)]
 pub async fn sim_live_join_open(
     app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
     guild_id: String,
     room_id: String,
     event_id: String,
@@ -134,25 +150,30 @@ pub async fn sim_live_join_open(
     crate::matrix::live_join(&guild_id, &room_id, &match_room, &host).await?;
     let (host_name, host_pfp, host_player_id) = crate::matrix::person_of(&host);
     let me = crate::matrix::store::get(&guild_id).map(|s| s.user_id).unwrap_or_default();
+    let console = uses_console(window.label());
     set_pending(serde_json::json!({
         "kind": "live", "role": role, "guild_id": guild_id, "room_id": room_id, "invite_event": event_id,
         "match_room": match_room, "battle": battle, "block_ms": block_ms,
         "host": host, "host_name": host_name, "host_pfp": host_pfp, "host_player_id": host_player_id, "me": me,
-    }));
-    take_in(&app, Some(&battle))
+    }), console);
+    take_in(&app, Some(&battle), console)
 }
 
 /// Hand the pending context to an open window, or open one that asks for it
 /// as it boots.
-fn take_in(app: &tauri::AppHandle, code: Option<&str>) -> Result<(), String> {
+fn take_in(app: &tauri::AppHandle, code: Option<&str>, console: bool) -> Result<(), String> {
     use tauri::Manager;
-    if let Some(window) = app.get_webview_window(LABEL) {
+    if let Some(window) = app.get_webview_window(if console { CONSOLE_LABEL } else { LABEL }) {
         window.eval("window.Simulator && window.Simulator.takeContext();").map_err(|e| e.to_string())?;
         let _ = window.unminimize();
         let _ = window.set_focus();
         return Ok(());
     }
-    open(app, code)
+    if console {
+        open_window(app, CONSOLE_LABEL, "console/simulator.html".to_string())
+    } else {
+        open(app, code)
+    }
 }
 
 fn open(app: &tauri::AppHandle, code: Option<&str>) -> Result<(), String> {
@@ -174,4 +195,25 @@ fn open_window(app: &tauri::AppHandle, label: &str, url: String) -> Result<(), S
         .build()
         .map_err(|e| e.to_string())?;
     Ok(())
+}
+
+#[cfg(test)]
+mod routing_tests {
+    use super::*;
+
+    #[test]
+    fn console_contexts_are_isolated_from_legacy_and_unrelated_windows() {
+        assert!(uses_console("console"));
+        assert!(uses_console(CONSOLE_LABEL));
+        assert!(!uses_console("chat"));
+        assert!(!uses_console(LABEL));
+        assert!(pending_for("console").is_none());
+        assert!(pending_for("raidview").is_none());
+        set_pending("legacy challenge".into(), false);
+        set_pending("console invitation".into(), true);
+        assert_eq!(pending_for(CONSOLE_LABEL).unwrap().lock().unwrap().take(), Some("console invitation".into()));
+        assert!(pending_for(CONSOLE_LABEL).unwrap().lock().unwrap().take().is_none());
+        assert_eq!(pending_for(LABEL).unwrap().lock().unwrap().take(), Some("legacy challenge".into()));
+        assert!(pending_for(LABEL).unwrap().lock().unwrap().take().is_none());
+    }
 }
