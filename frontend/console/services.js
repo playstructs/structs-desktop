@@ -292,6 +292,15 @@
     commsThread: (guildId,roomId,eventId,from) => read('matrix_thread_page',{guildId,roomId,eventId,from:from || null}),
     commsStatus: () => read('matrix_status'),
     commsRooms: guildId => read('matrix_rooms',{guildId}),
+    async commsConnectionChange({network,operator,action}){
+      if(!['connect','disconnect'].includes(action))throw Error('Unknown connection action.');
+      const account=await this.accountContext();if(!operator||account?.player_id!==operator)throw Error('Game account changed.');
+      const state=await this.commsStatus(),fresh=state?.networks?.find(n=>n.guild_id===network.guild_id);
+      if(!fresh||fresh.homeserver!==network.homeserver||fresh.user_id!==network.user_id)throw Error('Comms identity or server changed.');
+      if(action==='disconnect'&&!fresh.logged_in)throw Error('This Comms account is already disconnected.');
+      if(action==='connect'&&fresh.logged_in)return {ok:true};if(action==='connect'&&fresh.state==='connecting')throw Error('Sign-in is already in progress.');
+      const result=await read(action==='connect'?'matrix_connect':'matrix_disconnect',{guildId:network.guild_id});if(result?.ok!==true)throw Error('Connection change could not be confirmed.');return result;
+    },
     async commsDirect({network,player}){
       if(!/^1-\d+$/.test(player))throw Error('Invalid player ID.');
       const state=await this.commsStatus(),fresh=state?.networks?.find(n=>n.guild_id===network.guild_id);

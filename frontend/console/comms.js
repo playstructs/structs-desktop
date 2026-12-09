@@ -16,8 +16,8 @@
       if(!current() || !payload)return;
       if(name==='matrix::state'){
         const identity=payload.identities?.[activeGuild];
-        if(identity && (identity.capabilities?.read===false || (identity.user_id && identity.user_id!==activeUser))){++roomSerial;receiveTimeline=null;reloadRoom=null;activeRoom=null;conversation.replaceChildren(node('p','Comms connection unavailable. Refresh after reconnecting.'));return;}
-        if(identity?.capabilities?.send===false){conversation.querySelectorAll('button,input,textarea,select').forEach(control=>control.disabled=true);updateText.textContent='Sending is unavailable for this Comms session. Refresh after reconnecting.';updateButton.hidden=true;updates.hidden=false;}
+        if(identity && (identity.capabilities?.read===false || (identity.user_id && identity.user_id!==activeUser))){++roomSerial;receiveTimeline=null;reloadRoom=null;activeRoom=null;conversation.replaceChildren(node('p','Comms connection unavailable. Open Connection to review recovery.'));return;}
+        if(identity?.capabilities?.send===false){conversation.querySelectorAll('button,input,textarea,select').forEach(control=>control.disabled=true);updateText.textContent='Sending is unavailable for this Comms session. Open Connection to review recovery.';updateButton.hidden=true;updates.hidden=false;}
         return;
       }
       if(payload.guild_id!==activeGuild)return;
@@ -34,10 +34,10 @@
     status.textContent='Reading Comms…';
     try{const requested=requestedRoom();const state=await services.commsStatus();if(!current() || !host.contains(layout))return;if(!Array.isArray(state?.networks))throw Error('Comms accounts were not returned.');
       if(!state.networks.length){status.textContent=state.error || 'No Comms network is available for this account.';return;}
-      if(requested.guild&&!state.networks.some(n=>n.guild_id===requested.guild)){status.textContent='The Comms account in this link is unavailable.';return;}const network=node('select');network.setAttribute('aria-label','Comms network');state.networks.forEach(n=>{const option=node('option',n.guild_name || n.guild_id);option.value=n.guild_id;network.append(option);});network.value=requested.guild||(state.networks.some(n=>n.guild_id===state.selected)?state.selected:state.networks[0].guild_id);rooms.append(network);rooms.append(button('Find conversations',()=>{const net=state.networks.find(n=>n.guild_id===network.value);window.ConsoleCommsDiscovery({network:net,services,node,button,inspect,current});}));
+      if(requested.guild&&!state.networks.some(n=>n.guild_id===requested.guild)){status.textContent='The Comms account in this link is unavailable.';return;}const network=node('select');network.setAttribute('aria-label','Comms network');state.networks.forEach(n=>{const option=node('option',n.guild_name || n.guild_id);option.value=n.guild_id;network.append(option);});network.value=requested.guild||(state.networks.some(n=>n.guild_id===state.selected)?state.selected:state.networks[0].guild_id);rooms.append(network);rooms.append(button('Connection',()=>window.ConsoleCommsConnection({key:network.value,services,node,button,inspect,onChanged:()=>{document.querySelector('#inspector')?.close();reload.click();}})));rooms.append(button('Find conversations',()=>{const net=state.networks.find(n=>n.guild_id===network.value);window.ConsoleCommsDiscovery({network:net,services,node,button,inspect,current});}));
       const find=node('input');find.type='search';find.placeholder='Find channel';find.setAttribute('aria-label','Find channel');const list=node('div',null,'channel-list');rooms.append(find,list);
       async function loadRooms(){const serial=++networkSerial;++roomSerial;list.replaceChildren();conversation.replaceChildren();find.value='';const net=state.networks.find(n=>n.guild_id===network.value);activeGuild=net.guild_id;activeUser=net.user_id;activeRoom=null;reloadRoom=null;receiveTimeline=null;receiveRooms=null;updates.hidden=true;
-        if(!net.logged_in){status.textContent=(net.reason || 'Comms is not connected.')+' Refresh after connecting.';return;}
+        if(!net.logged_in){status.textContent=(net.reason || 'Comms is not connected.')+' Open Connection to sign in or review recovery.';return;}
         status.textContent='Reading channels…';
         try{const result=await services.commsRooms(net.guild_id);if(!current() || serial!==networkSerial)return;if(!Array.isArray(result?.rooms))throw Error('Channels were not returned.');let joined=result.rooms.filter(r=>r.joined && !r.superseded);status.textContent='';
           let selected=null;
