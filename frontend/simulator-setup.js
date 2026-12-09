@@ -100,11 +100,30 @@
     return c;
   }
 
+ function weapons(t){return ['primaryWeapon','secondaryWeapon'].filter(function(ws){var w=Chain.weaponField(t,ws,'');return w&&w!=='noActiveWeaponry';});}
+  function readiness(units, charge) {
+    var out = [];
+    try { validate(units); } catch (e) { out.push({ blocking: true, text: e.message }); }
+    var you = units.filter(function (u) { return u.side === 'player'; });
+    var cmd = you.filter(function (u) { return u.type === COMMAND_ID; })[0];
+    var reach = {};you.forEach(function(u){weapons(TYPES[u.type]).forEach(function(ws){AMBITS.forEach(function(a){if(Chain.canTargetAmbit(TYPES[u.type],ws,u.ambit,a))reach[a]=true;});});});
+    var held = {};
+    units.forEach(function (u) { if (u.side === 'computer') held[u.ambit] = true; });
+    var blind = AMBITS.filter(function (a) { return held[a] && !reach[a]; });
+    if (blind.length) out.push({ text: 'None of your weapons reach the enemy in ' + blind.join(', ') });
+    if (cmd && !you.some(function (u) { return u.protects === cmd.id; })) out.push({ text: 'Your command ship has no defender' });
+    var costs = [];
+    you.forEach(function (u) { weapons(TYPES[u.type]).forEach(function (ws) { costs.push(Chain.weaponField(TYPES[u.type], ws, 'Charge') || 0); }); });
+    var cheapest = costs.length ? Math.min.apply(null, costs) : 0;
+    if (costs.length && charge < cheapest) out.push({ text: 'Opening charge ' + charge + ' is below your cheapest weapon (' + cheapest + ')' });
+    return out;
+  }
+
  function fleetOrder(a,b){return (a.type===COMMAND_ID?-1:0)-(b.type===COMMAND_ID?-1:0)||AMBITS.indexOf(a.ambit)-AMBITS.indexOf(b.ambit)||a.slot-b.slot;}
  function chainIdMap(config){const ids={},n={player:1000,computer:2000};config.units.slice().sort(fleetOrder).forEach(u=>ids[u.id]='5-'+(++n[u.side]));return ids;}
  function chainFrom(config,you={id:'1-1',name:'You',fleetId:'9-1'},cpu={id:'1-2',name:'Computer',fleetId:'9-2'}){
   validate(config.units);const ids=chainIdMap(config);try{Object.defineProperty(config,'chainIds',{value:ids,enumerable:false,configurable:true});}catch{}
   return new Chain({types:root.SimulatorTypes.types,seed:config.seed+'|'+config.difficulty,height:100000+Math.floor(rng(config.seed+'#h')()*900000),planetId:'2-1',players:[{id:you.id,name:you.name,fleetId:you.fleetId,charge:config.charge.player},{id:cpu.id,name:cpu.name,fleetId:cpu.fleetId,charge:config.charge.computer}],structs:config.units.slice().sort(fleetOrder).map(u=>({id:ids[u.id],typeId:u.type,owner:u.side==='player'?you.id:cpu.id,ambit:u.ambit,slot:u.slot,protects:u.protects?ids[u.protects]:null}))});
  }
- root.SimulatorSetup={chainFrom,chainIdMap,fleetOrder,rng,fits,unitId,clone,layout,validate,reside,swapped,swappedConfig,types:TYPES,commandId:COMMAND_ID};
+ root.SimulatorSetup={readiness,chainFrom,chainIdMap,fleetOrder,rng,fits,unitId,clone,layout,validate,reside,swapped,swappedConfig,types:TYPES,commandId:COMMAND_ID};
 })(window);

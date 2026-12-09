@@ -72,23 +72,7 @@
   function weaponInfo(t, ws) { return { charge: Chain.weaponField(t, ws, 'Charge') || 0 }; }
 
   /** Readiness: what stops a start, and what is only worth knowing. */
-  function readiness(units) {
-    var out = [];
-    try { validate(units); } catch (e) { out.push({ blocking: true, text: e.message }); }
-    var you = units.filter(function (u) { return u.side === 'player'; });
-    var cmd = you.filter(function (u) { return u.type === COMMAND_ID; })[0];
-    var reach = reachOf('player', units);
-    var held = {};
-    units.forEach(function (u) { if (u.side === 'computer') held[u.ambit] = true; });
-    var blind = AMBITS.filter(function (a) { return held[a] && !reach[a]; });
-    if (blind.length) out.push({ text: 'None of your weapons reach the enemy in ' + blind.join(', ') });
-    if (cmd && !you.some(function (u) { return u.protects === cmd.id; })) out.push({ text: 'Your command ship has no defender' });
-    var costs = [];
-    you.forEach(function (u) { weapons(TYPES[u.type]).forEach(function (ws) { costs.push(weaponInfo(TYPES[u.type], ws).charge); }); });
-    var cheapest = costs.length ? Math.min.apply(null, costs) : 0;
-    if (costs.length && settings.charge.player < cheapest) out.push({ text: 'Opening charge ' + settings.charge.player + ' is below your cheapest weapon (' + cheapest + ')' });
-    return out;
-  }
+  function readiness(units) { return Setup.readiness(units,settings.charge.player); }
 
   /* ── Art ───────────────────────────────────────────────────────────────── */
 
