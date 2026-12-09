@@ -85,13 +85,46 @@
       rows: [], total: 0, sel: null, read: false, plans: {}, ticket: false },
   };
 
+  function batchKey(player) { return 'structs.armada.batches.' + player; }
+  function storedBatches(player) {
+    var storage = store();
+    if (!storage) throw new Error('Local storage unavailable');
+    var raw = storage.getItem(batchKey(player));
+    if (!raw) return [];
+    var saved = JSON.parse(raw);
+    if (!saved || saved.version !== 1 || !Array.isArray(saved.reports)) throw new Error('Saved batch reports could not be read');
+    return saved.reports.filter(function (r) { return r && r.operator === player && r.id && Array.isArray(r.rows) && r.rows.every(function (row) { return row && row.id; }); }).slice(0, 10);
+  }
+  function loadBatchReports() {
+    A.batchHistory = []; A.batchReport = null; A.batchReportView = null; A.batchStorageError = null;
+    var player = A.me && A.me.player_id;
+    if (!player) return;
+    try {
+      A.batchHistory = storedBatches(player);
+      A.batchHistory.forEach(function (r) { r.checking = false; });
+      A.batchReport = A.batchHistory[0] || null;
+    } catch (e) { A.batchStorageError = str(e.message || e); }
+  }
+  function saveBatchReport(report) {
+    if (!report || !report.operator) return;
+    try {
+      var records = storedBatches(report.operator).filter(function (r) { return r.id !== report.id; });
+      var snapshot = JSON.parse(JSON.stringify(report)); snapshot.checking = false;
+      records.push(snapshot); records.sort(function (a, b) { return b.at - a.at; });
+      store().setItem(batchKey(report.operator), JSON.stringify({ version: 1, reports: records.slice(0, 10) }));
+      if (report.operator === (A.me && A.me.player_id)) A.batchStorageError = null;
+    } catch (e) {
+      if (report.operator === (A.me && A.me.player_id)) A.batchStorageError = str(e.message || e);
+    }
+  }
+
   // ── Reads ───────────────────────────────────────────────────────────────
   function readRoster() {
     return invoke('mcp_roster', { refreshIfOlderMs: 120000 }).then(function (snap) {
       var rows = (snap && snap.rows) || [];
       var previousIdentity = A.me && A.me.player_id;
       A.me = window.StructsRef.primary(rows);
-      if (previousIdentity !== (A.me && A.me.player_id)) { A.batchReport = null; A.batchHistory = []; A.batchReportView = null; }
+      if (previousIdentity !== (A.me && A.me.player_id)) loadBatchReports();
       A.names = {};
       rows.forEach(function (r) { if (r && r.player_id) A.names[str(r.player_id)] = window.StructsRef.playerName(r) || str(r.player_id); });
       A.rows = rows.filter(function (r) { return r && r.player_id && r.role !== 'primary'; })
@@ -1118,8 +1151,17 @@
   function rowOf(id) { id = str(id); return A.rows.filter(function (r) { return str(r.player_id) === id; })[0] || null; }
   // Each replicant points at its behaviour (local: `profile assign`, signs nothing).
   function showBatchReport() {
-    if (!A.body || A.tab !== 'replicants' || !A.batchReport) return;
+    if (!A.body || A.tab !== 'replicants') return;
     var old = A.body.querySelector('.arm-batch-report'); if (old) old.remove();
+    if (!A.batchReport) {
+      if (A.batchStorageError) {
+        var notice = A.body.appendChild(el('div', 'arm-batch-report'));
+        notice.appendChild(el('p', 'hint arm-report-storage-error', 'Saved batch reports unavailable: ' + A.batchStorageError));
+        var retry = notice.appendChild(btn('btn', 'Retry saved reports'));
+        retry.addEventListener('click', function () { loadBatchReports(); showBatchReport(); });
+      }
+      return;
+    }
     var report = A.batchReportView || A.batchReport;
     var panel = el('details', 'arm-batch-report');
     panel.open = !!report.expanded;
@@ -1128,10 +1170,11 @@
     var unknown = report.rows.filter(function (r) { return r.state === 'Unconfirmed'; }).length;
     var pending = report.rows.length - confirmed - unknown;
     panel.appendChild(el('summary', '', (report === A.batchReport ? 'Last Behaviour batch · ' : 'Earlier Behaviour batch · ') + confirmed + ' confirmed · ' + unknown + ' unconfirmed · ' + pending + ' not attempted'));
-    panel.appendChild(el('p', 'hint', 'Captured ' + new Date(report.at).toLocaleString() + '. Unconfirmed responses do not prove that the change failed. Inspect the current configuration before another attempt. The last 10 batches remain in this window; copy a report to keep a record.'));
+    panel.appendChild(el('p', 'hint', 'Captured ' + new Date(report.at).toLocaleString() + '. Unconfirmed responses do not prove that the change failed. Inspect the current configuration before another attempt. The last 10 batches are saved on this device for this player. Saved reports never rerun requests.'));
+    if (A.batchStorageError) panel.appendChild(el('p', 'hint arm-report-storage-error', 'Report storage unavailable: ' + A.batchStorageError + '. Keep this window open or copy the report JSON.'));
     var controls = panel.appendChild(el('div', 'arm-report-controls'));
     if (A.batchHistory.length > 1) {
-      var historyLabel = controls.appendChild(el('label', '', 'Recent batches · this session'));
+      var historyLabel = controls.appendChild(el('label', '', 'Recent batches · this player'));
       var history = historyLabel.appendChild(el('select', 'arm-report-history'));
       A.batchHistory.forEach(function (item, index) {
         var option = history.appendChild(el('option', '', new Date(item.at).toLocaleString() + ' · ' + item.rows.length + ' Replicants' + (item === A.batchReport ? ' · latest' : '')));
@@ -1257,30 +1300,33 @@
       if (active()) report.checkError = str(error && error.message || error);
     }).then(function () {
       report.checking = false;
+      saveBatchReport(report);
       if (active()) showBatchReport();
     });
   }
 
   function assignAll(ids, target) {
-    var report = A.batchReport = { at: Date.now(), operator: A.me && A.me.player_id || null, rows: ids.map(function (id) {
+    var report = A.batchReport = { id: requestId(), at: Date.now(), operator: A.me && A.me.player_id || null, rows: ids.map(function (id) {
       var to = typeof target === 'object' && target ? target[id] : target;
       return { id: id, name: A.names[id] || id, target: to || null, label: to ? behWord(to) : 'Role default', state: 'Not attempted' };
     }) };
     A.batchHistory.unshift(report);
     A.batchHistory = A.batchHistory.slice(0, 10);
     A.batchReportView = null;
+    saveBatchReport(report);
     var i = 0;
     function next() {
       if (i >= report.rows.length) { showBatchReport(); return Promise.resolve(); }
       var chunk = report.rows.slice(i, i + 24); i += 24;
+      chunk.forEach(function (r) { r.requestId = requestId(); r.requestedAt = Date.now(); r.state = 'Unconfirmed'; });
+      saveBatchReport(report);
       return Promise.all(chunk.map(function (r) {
-        r.requestId = requestId();
-        r.requestedAt = Date.now();
         return invoke('mcp_config_set', { domain: 'profile', payload: { action: 'assign', id: str(r.target || ''), player: r.id, request_id: r.requestId } }).then(function (response) {
           r.activity = response && response.activity || null; r.respondedAt = Date.now();
           A.override[r.id] = r.target; r.state = 'Confirmed';
         }, function (error) { r.respondedAt = Date.now(); r.state = 'Unconfirmed'; r.error = str(error && error.message || error); });
       })).then(function () {
+        saveBatchReport(report);
         showBatchReport();
         if (chunk.some(function (r) { return r.state === 'Unconfirmed'; })) throw new Error('Some assignment responses are unconfirmed. Remaining targets were not attempted; quotas were not changed. Inspect Last Behaviour batch.');
         return next();
@@ -1291,10 +1337,12 @@
   function setWeights(w, report) {
     var updates = Object.keys(w).filter(function (id) { var p = A.byProfile[id]; return p && Math.abs(weightOf(p) - w[id]) >= 1e-9; }).map(function (id) { return { id: id, value: Math.round(w[id] * 1000) / 1000, state: 'Unconfirmed' }; });
     if (report) report.weights = updates;
+    updates.forEach(function (r) { r.requestId = requestId(); r.requestedAt = Date.now(); });
+    saveBatchReport(report);
     return Promise.all(updates.map(function (r) {
-      r.requestId = requestId(); r.requestedAt = Date.now();
       return invoke('mcp_config_set', { domain: 'profile', payload: { action: 'weight', id: r.id, weight: r.value, request_id: r.requestId } }).then(function (response) { r.activity = response && response.activity || null; r.respondedAt = Date.now(); A.byProfile[r.id].replication_weight = r.value; r.state = 'Confirmed'; }, function (error) { r.respondedAt = Date.now(); r.error = str(error && error.message || error); });
     })).then(function () {
+      saveBatchReport(report);
       if (report) showBatchReport();
       if (updates.some(function (r) { return r.state !== 'Confirmed'; })) throw new Error('Quota update responses are unconfirmed. Inspect the current Behaviour weights before another attempt.');
     });

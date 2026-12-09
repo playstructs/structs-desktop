@@ -558,6 +558,9 @@ console.log('— partial Behaviour batch outcomes');
   const invoke = pw.__TAURI__.core.invoke, attempted = [], weights = [];
   pw.__TAURI__.core.invoke = (cmd, args) => {
     if (cmd === 'mcp_config_set' && args.payload.action === 'assign') {
+      const persisted = JSON.parse(pw.localStorage.getItem('structs.armada.batches.' + pa.state.me.player_id));
+      const storedRow = persisted.reports[0].rows.find(r => r.id === args.payload.player);
+      check('request identity and uncertainty saved before dispatch', storedRow.requestId === args.payload.request_id && storedRow.state === 'Unconfirmed');
       attempted.push(args.payload.player);
       if (args.payload.player === ids[1]) return Promise.reject('<img src=x> response lost');
     }
@@ -641,7 +644,27 @@ console.log('— partial Behaviour batch outcomes');
   check('new batches retain earlier reports in this session', history && history.options.length===2);
   history.value='1'; history.dispatchEvent(new pw.Event('change'));
   check('history inspection retains original uncertainty without replaying actions', ph.querySelectorAll('[data-batch-player]').length===30 && /response lost/.test(ph.querySelector('.arm-batch-report').textContent) && attempted.length===24);
+  const player = pa.state.me.player_id;
+  const batchStorageKey = 'structs.armada.batches.' + player;
+  const saved = pw.localStorage.getItem(batchStorageKey);
+  const savedReports = JSON.parse(saved).reports;
+  check('durable reports preserve assignment and quota outcomes', savedReports.length === 2 && savedReports[0].weights.some(r => r.error) && savedReports[1].rows.some(r => r.state === 'Not attempted'));
   partial.window.close();
+  const restored = await load('?fixture=armada#/armada/replicants', { [batchStorageKey]: saved });
+  await until(() => armHost(restored.window.document));
+  check('reopened window restores reports without replaying writes', restored.window.Armada.state.batchHistory.length === 2 && calls(restored.window, 'mcp_config_set').length === 0);
+  restored.window.close();
+  const foreign = await load('?fixture=armada#/armada/replicants', { [batchStorageKey]: JSON.stringify({version:1,reports:[Object.assign({},savedReports[0],{operator:'another-player'})]}) });
+  await until(() => armHost(foreign.window.document));
+  check('saved reports cannot cross player identity', foreign.window.Armada.state.batchHistory.length === 0);
+  foreign.window.close();
+  const corrupt = await load('?fixture=armada#/armada/replicants', { [batchStorageKey]: '{broken' });
+  await until(() => armHost(corrupt.window.document));
+  check('unreadable storage has explicit recovery notice', !!corrupt.window.document.querySelector('.arm-report-storage-error') && corrupt.window.localStorage.getItem(batchStorageKey) === '{broken');
+  corrupt.window.localStorage.setItem(batchStorageKey, saved);
+  [...corrupt.window.document.querySelectorAll('button')].find(b => b.textContent === 'Retry saved reports').click();
+  check('saved reports retry restores history', corrupt.window.Armada.state.batchHistory.length === 2);
+  corrupt.window.close();
 }
 
 console.log('— hygiene');
