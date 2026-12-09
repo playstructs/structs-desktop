@@ -312,19 +312,27 @@
     }
     Chat.serverIdOf = serverIdOf;
 
+    var removals = {};
     function deleteButton(m, serverId) {
+      var guild = S.guildId, room = S.roomId;
+      var key = JSON.stringify([guild, room, serverId]);
       var armed = S.deleteArmed === serverId;
-      var a = el('a', 'chat-delete-btn' + (armed ? ' chat-mod-armed' : ''));
-      a.href = 'javascript:void(0)';
+      var a = el('button', 'chat-delete-btn' + (armed ? ' chat-mod-armed' : ''));
+      a.type = 'button';
+      a.disabled = !!removals[key];
+      a.setAttribute('aria-label', armed ? 'Confirm removal for everyone: ' + excerpt(m.body || '') : 'Remove message: ' + excerpt(m.body || ''));
       a.title = armed ? 'Click again to remove this message' : 'Remove this message';
       a.appendChild(icon('icon-close' + (armed ? ' sui-text-enemy-primary' : ' sui-text-secondary'),
         'sui-icon-sm'));
+      if (armed) a.appendChild(el('span', null, 'Remove for everyone?'));
+      a.addEventListener('keydown', function (e) { if (e.key === 'Escape') { e.stopPropagation(); S.deleteArmed = null; render(); } });
       a.addEventListener('mouseleave', function () {
         if (S.deleteArmed === serverId) { S.deleteArmed = null; render(); }
       });
       a.addEventListener('click', function (e) {
         e.stopPropagation();
-        if (!armed) { S.deleteArmed = serverId; render(); return; }
+        if (S.guildId !== guild || S.roomId !== room || removals[key]) return;
+        if (!armed) { S.deleteArmed = serverId; render(); var confirmation = a.ownerDocument.querySelector('.chat-delete-btn.chat-mod-armed'); if (confirmation) confirmation.focus(); return; }
         S.deleteArmed = null;
         redactMessage(m, serverId);
       });
@@ -332,20 +340,29 @@
     }
 
     function redactMessage(m, serverId) {
-      return invoke('matrix_redact', {
-        guildId: S.guildId, roomId: S.roomId, eventId: serverId || serverIdOf(m),
+      var guild = S.guildId, room = S.roomId, event = serverId || serverIdOf(m);
+      if (!event) return Promise.resolve();
+      var key = JSON.stringify([guild, room, event]);
+      if (removals[key]) return removals[key];
+      var request = invoke('matrix_redact', {
+        guildId: guild, roomId: room, eventId: event,
       })
         .then(function () {
           // Sync delivers the redaction and rewrites it properly; this is so the
           // click has an effect now rather than in a second's time.
           m.kind = 'notice';
+          m.redacted = true;
           m.body = 'message removed';
           m.mxc = null;
           m.reactions = [];
           m.reply_to = null;
-          render();
+          if (S.guildId === guild && S.roomId === room) render();
         })
-        .catch(function (e) { showError(String(e)); });
+        .catch(function (e) { if (S.guildId === guild && S.roomId === room) showError('Could not confirm message removal. Check the message before retrying. ' + String(e)); })
+        .finally(function () { delete removals[key]; if (S.guildId === guild && S.roomId === room) render(); });
+      removals[key] = request;
+      render();
+      return request;
     }
     Chat.redactMessage = redactMessage;
 
@@ -358,6 +375,7 @@
       S.messages.forEach(function (m) {
         if (m.event_id !== payload.event_id) return;
         m.kind = 'notice';
+        m.redacted = true;
         m.body = 'message removed';
         m.mxc = null;
         m.reactions = [];

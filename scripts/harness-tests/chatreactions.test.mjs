@@ -148,3 +148,32 @@ function boot(fixtures) {
 }
 
 console.log('chatreactions: ok');
+
+// Removal keeps its target, avoids repeated submissions, and remains truthful on failure.
+{
+  let resolve;
+  const pending=new Promise(done=>resolve=done);
+  const {r,S,w,calls}=boot({matrix_redact:pending});
+  const m={event_id:'$pending',body:'original'};
+  const stale=r.deleteButton(m,'$pending');S.roomId='!other:x';
+  stale.dispatchEvent(new w.Event('click'));assert.equal(calls.length,0,'old room control cannot act in new room');
+  S.roomId='!r:x';
+  r.deleteButton(m,'$pending').click();
+  const confirmation=r.deleteButton(m,'$pending');
+  assert.equal(confirmation.tagName,'BUTTON');assert.match(confirmation.textContent,/Remove for everyone/);
+  confirmation.click();const again=r.redactMessage(m,'$pending');
+  assert.equal(calls.length,1,'in-flight removal deduplicated');
+  assert.equal(r.deleteButton(m,'$pending').disabled,true);
+  resolve({});await again;assert.equal(m.redacted,true);
+  assert.equal(JSON.stringify(calls[0][1]),JSON.stringify({guildId:'0-1',roomId:'!r:x',eventId:'$pending'}));
+}
+{
+  const {r,S,w,calls,errors}=boot({matrix_redact:new Error('offline')});
+  const m={event_id:'$fail',body:'keep this'};
+  await r.redactMessage(m,'$fail');assert.equal(m.body,'keep this');assert.match(errors[0],/Could not confirm/);
+  r.deleteButton(m,'$fail').click();
+  r.deleteButton(m,'$fail').dispatchEvent(new w.KeyboardEvent('keydown',{key:'Escape'}));
+  assert.equal(S.deleteArmed,null,'Escape cancels confirmation');
+  assert.equal(calls.length,1,'cancelling never removes');
+}
+console.log('removal target, pending and failure checks passed');

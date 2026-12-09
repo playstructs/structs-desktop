@@ -155,3 +155,7 @@ html.comms-desktop, .comms-desktop .sui-theme-player {
 .comms-desktop .chat-people-filter input { width:100%; min-width:0; font:inherit; color:var(--text-body); background:var(--surface-player-body); border:1px solid var(--border); padding:10px; }
 .comms-desktop .chat-members-page .sui-result-row[hidden],.comms-desktop .chat-people-filter[hidden] { display:none; }
 @media(max-width:900px) { .comms-desktop .chat-page .sui-result-row { flex-wrap:wrap; } .comms-desktop .chat-page .sui-result-row-right-section { margin-left:auto; } }
+
+.comms-desktop button.chat-delete-btn { font:inherit; color:var(--text-hint); background:transparent; border:0; cursor:pointer; padding:4px; }
+.comms-desktop button.chat-delete-btn.chat-mod-armed { display:inline-flex; gap:8px; align-items:center; opacity:1; border:1px solid #f4c16a; color:#f4c16a; }
+.comms-desktop button.chat-delete-btn:disabled { opacity:.5; cursor:wait; }
