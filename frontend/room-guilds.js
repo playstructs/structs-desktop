@@ -622,12 +622,36 @@
     } else if (m.structs === 'command' && m.act === 'dossier') nav(m.kind || null, m.id);
   }
   function telemetryView(body) {
+    if (doc.querySelector('.command-desktop')) {
+      var tools = body.appendChild(el('section', 'lab-tools'));
+      tools.setAttribute('aria-label', 'Lab tools');
+      var heading = tools.appendChild(el('div', 'lab-heading'));
+      heading.appendChild(el('h1', '', 'Lab'));
+      heading.appendChild(el('p', '', 'Growth telemetry · Acquisition, Activation, Retention, Referral, Revenue'));
+      var actions = tools.appendChild(el('div', 'lab-actions'));
+      var error = tools.appendChild(el('p', 'warn')); error.setAttribute('role', 'alert'); error.hidden = true;
+      var sound = actions.appendChild(el('button', 'btn', 'Sound editor')); sound.type = 'button';
+      sound.addEventListener('click', function () {
+        sound.disabled = true; error.hidden = true;
+        invoke('open_terminal_card_new', { kind: 'sounds', params: {} }).then(function () { sound.disabled = false; }, function (e) { sound.disabled = false; error.hidden = false; error.textContent = 'Sound editor could not open. ' + str(e && e.message || e); });
+      });
+      [['Signing diagnostics', 'system', 'signing'], ['System health', 'system', 'health'], ['Order & agent activity', 'orders', 'activity']].forEach(function (x) {
+        var b = actions.appendChild(el('button', 'btn', x[0])); b.type = 'button';
+        b.addEventListener('click', function () { if (window.Command) window.Command.go(x[1], x[2]); });
+      });
+      var lookup = actions.appendChild(el('form', 'lab-lookup'));
+      var label = lookup.appendChild(el('label', '', 'Object ID'));
+      var input = label.appendChild(el('input')); input.placeholder = 'Player, Struct, guild…'; input.required = true;
+      var submit = lookup.appendChild(el('button', 'btn', 'Inspect')); submit.type = 'submit';
+      lookup.addEventListener('submit', function (e) { e.preventDefault(); var id = input.value.trim(); if (id) nav(null, id); });
+    }
+
     if (!R.frame) {
       R.frame = el('iframe', 'cmd-deck rg-telemetry');
       R.frame.setAttribute('allowtransparency', 'true');
-      R.frame.title = 'Telemetry';
+      R.frame.title = 'Growth telemetry — AARRR';
       var page = doc.documentElement.getAttribute('data-deck-page') || 'board.html';
-      R.frame.src = page + '?view=terminal&host=command&ws=' + encodeURIComponent(TELEMETRY_WS);
+      R.frame.src = page + '?view=terminal&host=command&ws=' + encodeURIComponent(TELEMETRY_WS) + (doc.querySelector('.command-desktop') ? '&skin=console' : '');
       window.addEventListener('message', answer);
     }
     body.appendChild(R.frame);

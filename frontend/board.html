@@ -43,6 +43,7 @@
       window.StructsCommandLayer = { KEY: KEY, target: target };
       if (/[?&]host=command\b/.test(location.search || '')) {
         document.documentElement.setAttribute('data-host', 'command');
+        if (/[?&]skin=console(?:&|$)/.test(location.search)) document.documentElement.setAttribute('data-skin', 'console');
         /* Framed in Command, the keys that belong to the window (⌘K, Esc,
            G then a room's letter, ⇧⌘H Hold all) go to it: a palette inside
            the deck would cover only the deck. Capture phase, before the
@@ -82,6 +83,7 @@
   <link rel="stylesheet" href="contest.css" />
   <!-- r24's pixel chart kit: Game Stats and the Terminal's chart cards draw with it -->
   <link rel="stylesheet" href="pixelkit.css" />
+  <link rel="stylesheet" href="lab-desktop.css" />
   <style>
     *, *::before, *::after { box-sizing: border-box; }
     /* ...except the handful of SUI components sized to a FIXED content width.

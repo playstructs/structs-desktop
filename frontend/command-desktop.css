@@ -263,3 +263,13 @@ html.s.command-desktop {
 .command-desktop .cmd-orders section[data-room] > .pnl-h { padding:12px 0; }
 .command-desktop .cmd-orders section[data-room] > .pnl-h h2 { font:600 18px/1.4 system-ui,sans-serif; text-transform:none; background:transparent; padding:0; }
 .command-desktop .cmd-orders .ord-bat { padding:8px 0 12px; }
+
+.command-desktop .lab-tools { display:flex; flex-direction:column; gap:16px; padding-bottom:16px; border-bottom:1px solid var(--line); }
+.command-desktop .lab-heading h1 { margin:0 0 8px; }
+.command-desktop .lab-heading p { margin:0; color:var(--hint); }
+.command-desktop .lab-actions { display:flex; flex-wrap:wrap; align-items:end; gap:12px; }
+.command-desktop .lab-lookup { display:flex; align-items:end; gap:8px; margin-left:auto; }
+.command-desktop .lab-lookup label { display:flex; flex-direction:column; gap:6px; }
+.command-desktop .lab-lookup input { font:inherit; padding:8px; color:var(--text); background:var(--surf); border:1px solid var(--line); max-width:220px; }
+.command-desktop .rg-cards:has(.lab-tools) { gap:16px; }
+.command-desktop .rg-telemetry { min-height:540px; }

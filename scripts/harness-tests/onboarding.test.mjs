@@ -75,9 +75,10 @@ check('an unknown page or view falls back to the first', O.pageOf({ page: 'nope'
 //   the row above — except retention, which counts every joiner (owner's rule).
 const seg0 = { pirate_server: { all: { started: 40, signed_up: 15 } }, pirate_cohorts: { windows: [{ days: 30, from: '2026-10-22', joined: 49, acted: 23, mined: 7, refined: 6, raided: 9, refined_or_raided: 13, activated: 2, playing: 4 }, { days: 'all', from: '2026-09-24', joined: 150, acted: 101, refined: 19, raided: 30, refined_or_raided: 41, activated: 8, playing: 4 }] } };
 const pr = O.pirateRows(seg0, '30'), prk = Object.fromEntries(pr.map((r) => [r.key, r]));
-check('PIRATE rows: sessions, then the joiners, in the owner\'s order', pr.map((r) => r.key).join() === 'visited,started,signed,joined,acted,refined_or_raided,activated,playing,referred', pr.map((r) => r.key).join());
+check('Revenue is explicit and unrecorded, never an invented zero', prk.paying.stage === 'Revenue' && prk.paying.value === null && prk.paying.unrecorded);
+check('PIRATE rows: sessions, then the joiners, in the owner\'s order', pr.map((r) => r.key).join() === 'visited,started,signed,joined,acted,refined_or_raided,activated,playing,referred,paying', pr.map((r) => r.key).join());
 check('…rule 4: every row is a subset of the row it names, in its own group (every joiner\'s rows name the joiners)', pr.every((r) => !r.of || (prk[r.of] && (prk[r.of].group === r.group || (r.group === 'every' && r.of === 'joined')) && (r.value == null || prk[r.of].value == null || r.value <= prk[r.of].value))), JSON.stringify(pr.map((r) => [r.key, r.value, r.of])));
-check('…the row it names is the row above, but retention and referral count every joiner', pr.every((r, i) => !r.of || r.of === pr[i - 1].key || (r.of === 'joined' && ['Retention', 'Referral'].includes(r.stage))));
+check('…the row it names is the row above, but retention, referral and revenue count every joiner', pr.every((r, i) => !r.of || r.of === pr[i - 1].key || (r.of === 'joined' && ['Retention', 'Referral', 'Revenue'].includes(r.stage))));
 check('…two roads side by side: refined and raided are parts of one row, never a step', JSON.stringify(prk.refined_or_raided.parts) === '[["Refined",6],["Raided",9]]' && !pr.some((r) => r.of === 'refined' || r.of === 'raided'));
 check('…sessions never feed the players: the first joined row converts from nothing', prk.joined.of === null && prk.started.of === null && prk.signed.of === 'started');
 check('…rule 6: what nobody records says so, and a window the servers do not cover is missing, not zero', prk.referred.unrecorded && prk.referred.missing && prk.started.missing && prk.signed.missing);
@@ -113,7 +114,7 @@ if (host) {
   };
   const kpiText = (k) => { const t = host.querySelector('.ob-tile[data-kpi="' + k + '"]'); return t && [...t.querySelectorAll('.ob-tile-stage, .ob-tile-scope, .ob-tile-label, .fstat-v, .ob-tile-sub, .ob-delta')].map(text).join(' ').toUpperCase(); };
   const sections = [...host.querySelectorAll('.ob-sections .sui-screen-nav-item')].map(text);
-  check('six sections in journey order: Pirate, Join, Learn, Stay, Leaving, then Data', sections.join('|') === 'Pirate|Join|Learn|Stay|Leaving|Data', sections.join('|'));
+  check('six sections in journey order: Pirate, Join, Learn, Stay, Leaving, then Data', sections.join('|') === 'AARRR|Join|Learn|Stay|Leaving|Data', sections.join('|'));
   check('one read, asked with the fixed 7-day windows and no filter, humans only', calls().length >= 1 && calls()[0].args.idleHours === 168 && calls()[0].args.activeDays === 7 && !calls()[0].args.filters.compare && calls()[0].args.filters.replicants === false, JSON.stringify(calls()[0] || null));
   check('the scope bar: guild, app, version, split — no population or activity control', [...host.querySelectorAll('.ob-scope [data-control]')].map((n) => n.dataset.control).join(',') === 'guild,iface,version,compare', [...host.querySelectorAll('.ob-scope [data-control]')].map((n) => n.dataset.control).join(','));
 
@@ -126,7 +127,7 @@ if (host) {
   check('…both ends from one series, and only when that series reproduces the figure; otherwise it says the sources differ', O.deltaFor(288, [1, 1, 1, 1], 2, 'daily').mismatch && O.deltaFor(2, [1, 1, 1, 1], 2, 'daily').change === 0 && O.deltaOf([1, null, 1, 1], 2, 'daily') === null && O.shareOf(1, 5, 'signup opens') === '1 of 5 signup opens');
   const tsv = O.tsvOf(host.querySelector('.ob-kpi'));
   check('…and the strip copies as a report a sheet can use: value, previous, change, %, period and its dates', /^Figure\tValue\tPrevious\tChange\tChange %\tDetail\tPeriod\tDates\n/.test(tsv) && /\nJoined\t225\t163\t62\t38\.0%\t\t30 days\t\w{3} \d+–\w{3} \d+/.test(tsv), tsv.slice(0, 300));
-  check('THE FUNNEL: sessions, then the joiners, every stage in the owner\'s words', [...host.querySelectorAll('.ob-fg-row')].map((r) => r.dataset.funnel).join() === 'visited,started,signed,joined,acted,refined_or_raided,activated,playing,referred' && fgText('joined') === 'Acquisition Joined 60' && fgText('activated') === 'Activation Activated 6' && fgText('playing') === 'Retention Played this week 9' && fg('visited').classList.contains('is-missing'), [...host.querySelectorAll('.ob-fg-row')].map((r) => fgText(r.dataset.funnel)).join(' | '));
+  check('THE FUNNEL: sessions, then the joiners, every stage in the owner\'s words', [...host.querySelectorAll('.ob-fg-row')].map((r) => r.dataset.funnel).join() === 'visited,started,signed,joined,acted,refined_or_raided,activated,playing,referred,paying' && fgText('joined') === 'Acquisition Joined 60' && fgText('activated') === 'Activation Activated 6' && fgText('playing') === 'Retention Played this week 9' && fg('visited').classList.contains('is-missing'), [...host.querySelectorAll('.ob-fg-row')].map((r) => fgText(r.dataset.funnel)).join(' | '));
   check('…each group says who and when: sessions, then who joined in the window and how many', /^Signup sessions · (last 30 days|since \w{3} \d+, (when telemetry began|the oldest reading))$/.test(text(host.querySelector('.ob-fg-group[data-group="sessions"]'))) && /^Joined \w{3} \d+ – today · 60 players$/.test(text(host.querySelector('.ob-fg-group[data-group="players"]'))) && text(host.querySelector('.ob-fg-group[data-group="every"]')) === 'Of everyone who joined · 60', [...host.querySelectorAll('.ob-fg-group')].map(text).join(' | '));
   check('…each share says what it is of: a percentage at twenty or more, "6 of 18" below', /67% of joined/.test(text(fg('acted'))) && /6 of 18 refined or raided/.test(text(fg('activated'))) && !/%/.test(text(fg('activated'))) && /15% of joined/.test(text(fg('playing'))), [fgText('acted'), text(fg('activated')), text(fg('playing'))].join(' | '));
   check('…refined and raided as two bars side by side, with their counts', fg('refined_or_raided').querySelectorAll('.ob-fg-parts .ob-fg-bar').length === 2 && /refined 10 · raided 14/.test(text(fg('refined_or_raided'))));
@@ -345,7 +346,7 @@ if (host) {
 
   // ── Split ──
   const split = async (v) => { sel('compare').value = v; sel('compare').dispatchEvent(new w.Event('change')); await until(() => calls().find((c) => c.args.filters.compare === (v || null)) && (!v || host.querySelector('.ob-seglabel'))); };
-  await go('Pirate');
+  await go('AARRR');
   await split('guild');
   check('a split is a param, re-reads, and marks the scope bar', calls().at(-1).args.filters.compare === 'guild' && sel('compare').classList.contains('is-set') && !!host.querySelector('.ob-reset'));
   await until(() => host.querySelector('.ob-kpi-table'));
@@ -368,7 +369,7 @@ if (host) {
   await split('tutorial');
   await go('Join');
   check('split by tutorial outcome, signup names why it has nothing', /The tutorial comes after signup/.test(text(host.querySelector('.ob-view'))));
-  await go('Pirate');
+  await go('AARRR');
   check('…and the funnel says each group has no signup record', host.querySelectorAll('.ob-fg-col').length === 4 && [...host.querySelectorAll('.ob-fg-row[data-funnel="started"]')].every((r) => r.classList.contains('is-missing')));
   host.querySelector('.ob-reset').click();
   await until(() => !calls().at(-1).args.filters.compare && !host.querySelector('.ob-reset'));

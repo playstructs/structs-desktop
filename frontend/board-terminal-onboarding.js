@@ -32,7 +32,7 @@
   var invoke = function (cmd, args) { return Board.T.core.invoke(cmd, args || {}); };
 
   /* Sections in the order a player meets them; views are a section's second strip. */
-  var SECTIONS = [['overview', 'Pirate'], ['acquisition', 'Join'], ['onboarding', 'Learn'], ['engagement', 'Stay'],
+  var SECTIONS = [['overview', 'AARRR'], ['acquisition', 'Join'], ['onboarding', 'Learn'], ['engagement', 'Stay'],
     ['leaving', 'Leaving'], ['data', 'Data']];
   var VIEWS = {
     onboarding: [['steps', 'Steps'], ['first', 'First moves'], ['after', 'After the tutorial'], ['runs', 'Runs']],
@@ -124,6 +124,7 @@
     'Pulse': 'Calendar counts over the window. Never part of the funnel, never divided into it.',
     'Furthest reached': 'Everyone not active in the last 7 days, each counted once by the furthest stage they reached.',
     'Brought a player': 'Referral: not recorded by any guild yet.',
+    'Paying players': 'Revenue: payment attribution is not recorded. Alpha production and energy transfers are not revenue measurements.',
     'Active users': 'Activated players (refined and raided, ever) who did anything within the window.',
     'Anyone active': 'Every player who did anything on chain within the window, activated or not.',
     'Finished signups': 'Signup sessions that reached the end of signup (the employee record).',
@@ -1099,6 +1100,7 @@
       { group: 'players', key: 'activated', stage: 'Activation', label: 'Activated', value: v('activated'), of: 'refined_or_raided', what: 'refined and raided' },
       { group: 'every', key: 'playing', stage: 'Retention', label: 'Played this week', value: v('playing'), of: 'joined' },
       { group: 'every', key: 'referred', stage: 'Referral', label: 'Brought a player', value: null, of: 'joined', unrecorded: true },
+      { group: 'every', key: 'paying', stage: 'Revenue', label: 'Paying players', value: null, of: 'joined', unrecorded: true },
     ];
     var by = {};
     rows.forEach(function (r) { by[r.key] = r; r.missing = r.value == null; r.ofValue = r.of && by[r.of] ? by[r.of].value : null; r.ofLabel = r.of && by[r.of] ? by[r.of].label : null;

@@ -339,6 +339,16 @@ check('Diplomacy draws the guilds around you (diplomacy.js)', !!dip && host(d).g
 w.location.hash = '#/guild/telemetry';
 const fr = await until(() => d.querySelector('iframe.rg-telemetry'));
 check('Telemetry frames the Telemetry card\'s deck', fr && /ws=cmd-system-telemetry/.test(fr.getAttribute('src') || ''));
+check('Lab names all five AARRR stages and scopes its frame skin', /Acquisition, Activation, Retention, Referral, Revenue/.test(d.querySelector('.lab-tools').textContent) && /skin=console/.test(fr.src));
+check('Lab provides direct tools and a labelled object lookup', d.querySelectorAll('.lab-actions > button').length === 4 && !!d.querySelector('.lab-lookup label input'));
+{
+  const invoke = w.__TAURI__.core.invoke, calls = [];
+  w.__TAURI__.core.invoke = (name, args) => { if (name === 'open_terminal_card_new') { calls.push(args); return Promise.reject('window unavailable'); } return invoke(name, args); };
+  const sound = [...d.querySelectorAll('.lab-actions > button')].find(b => b.textContent === 'Sound editor');
+  sound.click(); await tick();
+  check('Lab opens the native sound editor with retryable failure feedback', calls.length === 1 && calls[0].kind === 'sounds' && !sound.disabled && /could not open/.test(words(d.querySelector('.lab-tools [role=alert]'))));
+  w.__TAURI__.core.invoke = invoke;
+}
 const lay = await w.Command.route('terminal_layout_get', { workspace: 'cmd-system-telemetry' });
 check('…whose layout is the Telemetry card', lay && lay.cards.length === 1 && lay.cards[0].type === 'onboarding');
 {

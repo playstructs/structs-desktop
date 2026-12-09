@@ -119,7 +119,7 @@
     },
     {
       "id": "lab",
-      "status": "Pending",
+      "status": "In progress",
       "modules": [
         "frontend/system.js",
         "frontend/ui-telemetry.js",
@@ -127,7 +127,22 @@
         "frontend/sound.js",
         "frontend/board-terminal-sound.js"
       ],
-      "scope": "AARRR, useful operational charts, source data lookups, sound configuration, network health, cadence and correlated traces."
+      "scope": "AARRR, useful operational charts, source data lookups, sound configuration, network health, cadence and correlated traces.",
+      "implemented": [
+        "Lab leads with named AARRR growth telemetry and direct native sound-editor, signing diagnostics, system-health, Order/agent activity and exact-object inspection entrypoints.",
+        "Telemetry includes explicit Revenue alongside Referral as unrecorded measurements; no Alpha-production or transfer proxy is presented as revenue.",
+        "Lab-hosted telemetry opts into readable SUI Console typography and simplified surfaces; standalone Decks and the embedded game keep their own styles. Sound-window errors remain visible and retryable."
+      ],
+      "evidence": [
+        "Guild harness checks Lab frame scope, native sound-editor request and retryable failure feedback.",
+        "Telemetry harness covers the unrecorded Revenue stage and retains existing cohort, denominator, split, drilldown and data-source checks.",
+        "Chromium Lab fixture inspected at 1440x1000 and 720x1000; no outer-page overflow, all five stages present in the native telemetry renderer."
+      ],
+      "remaining": [
+        "Complete dedicated network metrics, correlated traces, source lookup workflows, cadence controls and operational chart migration.",
+        "Consolidate legacy Guild/Galaxy tabs into Lab navigation; extend chosen styling to the native sound editor and diagnostics.",
+        "Reconcile native telemetry measurement contracts and the complete Lab handoff before acceptance."
+      ]
     },
     {
       "id": "remaining_desktop",
