@@ -114,3 +114,5 @@
  * card asks for a single column instead of scrolling four off the edge, so
  * this only has to keep the table from forcing the page wider than the frame. */
 .ac-mx-wrap { min-width: 0; overflow-x: auto; text-align: left; }
+
+.ac-mx-scroll { max-width:100%; overflow-x:auto; }

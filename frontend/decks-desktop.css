@@ -55,3 +55,23 @@ html.decks-console:not([data-view=palette]) { --page-background:#1a2029; --surfa
 .decks-console .rp-feedback { margin-top:16px; color:#f4c16a; line-height:1.6; }
 .decks-console #board-layout .rp-limits > button { background:#133546; color:#c5d7d9; border:1px solid #536a7a; padding:8px 12px; margin-top:12px; font:500 14px/1.5 system-ui,sans-serif; cursor:pointer; height:auto; }
 .decks-console #board-layout .rp-limits > button:disabled { opacity:.6; cursor:wait; }
+
+/* Player records retain game artwork while labels and evidence stay readable. */
+.decks-console #board-layout .ac-rack { grid-template-columns:repeat(auto-fill,minmax(132px,1fr)); gap:10px; }
+.decks-console #board-layout .ac-rib { padding:12px 8px; gap:8px; }
+.decks-console #board-layout .ac-rib:is(.is-locked,.is-unknown) { opacity:1; }
+.decks-console #board-layout .ac-rib.is-unknown { border-style:dashed; }
+.decks-console #board-layout .ac-rib-v { font:600 20px/1.4 system-ui,sans-serif; }
+.decks-console #board-layout .ac-stat-v { font:600 20px/1.4 system-ui,sans-serif; }
+.decks-console #board-layout .ac-rib .ac-rib-n { font:400 14px/1.5 system-ui,sans-serif; text-transform:none; }
+.decks-console #board-layout .ac-sec-h { margin-top:20px; padding:10px 0; }
+.decks-console #board-layout .ac-sheet .sui-cheatsheet { border:1px solid var(--border-subtle); border-image:none; background:var(--surface-default); padding:12px; }
+.decks-console #board-layout .ac-sheet .sui-cheatsheet-top-frame { display:none; }
+.decks-console #board-layout .ac-sheet :is(.sui-cheatsheet-title-text,.sui-cheatsheet-cost,.sui-cheatsheet-property-info) { font:400 14px/1.5 system-ui,sans-serif; text-transform:none; }
+.decks-console #board-layout .ac-mx-scroll { max-width:100%; overflow-x:auto; }
+.decks-console #board-layout .ac-mx :is(th,td) { font:400 14px/1.5 system-ui,sans-serif; padding:10px; }
+.decks-console #board-layout .ac-mx th { font-weight:600; }
+.decks-console #board-layout .ac-mx-id { min-width:180px; }
+
+.decks-console #board-layout .ac-sheet .sui-cheatsheet-property-section { display:flex; flex-direction:row; flex-wrap:wrap; gap:16px 32px; }
+.decks-console #board-layout .ac-sheet .sui-cheatsheet-property { min-width:120px; width:auto; }

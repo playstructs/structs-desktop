@@ -170,6 +170,11 @@ const NO_COMBAT = {
   const other = rack.querySelector('[data-key="kills"]');
   click(cmd); click(other);
   check('only one sheet is open at a time', rack.querySelectorAll('.ac-sheet').length === 1);
+  check('expanded state follows the active tile', cmd.getAttribute('aria-expanded') === 'false' && other.getAttribute('aria-expanded') === 'true');
+  other.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+  check('Escape closes evidence without removing the tile', !rack.querySelector('.ac-sheet') && other.getAttribute('aria-expanded') === 'false');
+  other.dispatchEvent(new w.KeyboardEvent('keydown',{key:' ',bubbles:true}));
+  check('Space opens evidence with a named button role', other.getAttribute('role') === 'button' && other.getAttribute('aria-label').includes('837') && other.getAttribute('aria-expanded') === 'true');
 }
 
 {

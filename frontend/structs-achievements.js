@@ -271,6 +271,9 @@
     var t = el('div', 'ac-rib' + (state ? ' is-' + state : ''));
     t.setAttribute('data-key', row.key);
     t.tabIndex = 0;
+    t.setAttribute('role', 'button');
+    t.setAttribute('aria-expanded', 'false');
+    t.setAttribute('aria-label', row.name + ': ' + (reading.unknown ? 'Not recorded' : fmtValue(value, row)));
     // The hover title carries the FULL name; the tile shows the short one.
     t.title = row.name + (reading.unknown ? ' — not recorded yet' : '');
     t.appendChild(emblem(row, reading.unknown || reading.tier === 0 ? 'locked' : (reading.next == null ? 'done' : '')));
@@ -284,16 +287,18 @@
       var already = rack.querySelector('.ac-sheet');
       var mine = already && already.previousSibling === t;
       if (already) already.parentNode.removeChild(already);
-      if (mine) { t.classList.remove('is-open'); return; }
+      if (mine) { t.classList.remove('is-open'); t.setAttribute('aria-expanded', 'false'); return; }
       var prev = rack.querySelector('.ac-rib.is-open');
-      if (prev) prev.classList.remove('is-open');
+      if (prev) { prev.classList.remove('is-open'); prev.setAttribute('aria-expanded', 'false'); }
       var host = el('div', 'ac-sheet');
       host.appendChild(sheet(row, value, reading, source));
       rack.insertBefore(host, t.nextSibling);
       t.classList.add('is-open');
+      t.setAttribute('aria-expanded', 'true');
     }
     t.addEventListener('click', open);
     t.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && t.classList.contains('is-open')) { e.preventDefault(); open(); }
       if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); }
     });
     return t;
@@ -420,9 +425,11 @@
     }
 
     var tbl = el('table', 'ac-mx');
+    tbl.setAttribute('aria-label', 'Hull tally');
     var thead = el('thead'), hr = el('tr');
     hr.appendChild(el('th', 'sui-text-label', 'Hull'));
     cols.forEach(function (c) { hr.appendChild(el('th', 'ac-num sui-text-label', c.label)); });
+    Array.prototype.forEach.call(hr.children, function (th) { th.scope = 'col'; });
     thead.appendChild(hr);
     tbl.appendChild(thead);
 
@@ -447,7 +454,9 @@
       tb.appendChild(tr);
     });
     tbl.appendChild(tb);
-    wrap.appendChild(tbl);
+    var scroll = el('div', 'ac-mx-scroll'); scroll.tabIndex = 0;
+    scroll.setAttribute('role', 'region'); scroll.setAttribute('aria-label', 'Hull tally, scroll for additional columns');
+    scroll.appendChild(tbl); wrap.appendChild(scroll);
 
     // The ambit strip: where the killing happened. Given how much of the
     // roster cannot shoot into water at all, this is a real reading and not
