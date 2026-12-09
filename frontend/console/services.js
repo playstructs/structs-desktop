@@ -131,6 +131,8 @@
     },
     objectSummaries: ids => read('matrix_refs',{ids}),
     objectActivity: subject => read('mcp_feed_lines',{subject,limit:100}),
+    commsSearch: (guildId,roomId,query,nextBatch) => read('matrix_search',{guildId,roomId,query,nextBatch:nextBatch || null}),
+    commsContext: (guildId,roomId,eventId) => read('matrix_message_context',{guildId,roomId,eventId}),
     commsRoles: (guildId,roomId) => read('matrix_room_roles',{guildId,roomId}),
     async commsRoleSet(plan){
       const result=await read('matrix_room_role_set',{guildId:plan.guildId,roomId:plan.roomId,userId:plan.userId,level:plan.level,expectedLevels:plan.snapshot.levels,expectedActor:plan.snapshot.actor});
