@@ -1,0 +1,11 @@
+import {JSDOM} from 'jsdom';import fs from 'node:fs';import assert from 'node:assert/strict';
+const dom=new JSDOM('',{runScripts:'outside-only'}),w=dom.window,calls=[],listeners=new Map(),timers=new Map();let next=0,fail=false,hold=false,release;
+w.__BOARD_WEB__=true;w.setInterval=fn=>{timers.set(++next,fn);return next;};w.clearInterval=id=>timers.delete(id);
+w.__TAURI__={event:{listen:async(name,fn)=>{listeners.set(name,fn);return()=>listeners.delete(name);}},core:{invoke:async(cmd,args)=>{calls.push({cmd,args});if(cmd==='mcp_raid_view_watch'){if(hold)await new Promise(r=>release=r);if(fail)throw Error('offline');}return {ok:true};}}};w.eval(fs.readFileSync('frontend/console/services.js','utf8'));const events=[];
+let stop=await w.ConsoleServices.watchRaid('2-1',(kind,value)=>events.push({kind,value}));assert.match(calls[0].args.label,/^board:web-/);assert.equal(timers.size,1);assert.equal(listeners.size,5);
+await [...timers.values()][0]();assert.equal(calls.filter(c=>c.cmd==='mcp_raid_view_watch').length,2);
+assert.equal(calls[0].args.label,calls[1].args.label);
+hold=true;const pending=[...timers.values()][0]();await stop();assert.equal(listeners.size,0);assert.equal(timers.size,0);release();await pending;hold=false;assert.equal(calls.filter(c=>c.cmd==='mcp_raid_view_unwatch').length,2);
+stop=await w.ConsoleServices.watchFleet('9-1',(kind,value)=>events.push({kind,value}));assert.equal(calls.at(-1).args.fleetId,'9-1');assert.equal(calls.at(-1).args.planetId,undefined);fail=true;await [...timers.values()][0]();assert.equal(events.at(-1).kind,'raid-detached');assert.match(events.at(-1).value.reason,/offline/);assert.equal(timers.size,0);assert.equal(listeners.size,0);await stop();
+fail=false;w.__BOARD_WEB__=false;stop=await w.ConsoleServices.watchRaid('2-1',()=>{});assert.match(calls.at(-1).args.label,/^board:console-/);assert.equal(timers.size,0);await stop();dom.window.close();
+console.log('Browser Spectator: renewable leases, fleet targeting, renewal failure cleanup, late renewal after stop and unchanged native subscription lifecycle passed.');

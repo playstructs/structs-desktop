@@ -155,11 +155,23 @@
     async watchRaid(planetId,handler,fleetId){
       const target=fleetId?{fleetId}:{planetId};
       const event=window.__TAURI__?.event;if(!event?.listen)throw Error('Desktop event connection unavailable.');
-      const label='board:console-'+crypto.randomUUID().replaceAll('-','').slice(0,24),stops=[];
-      try {for(const kind of ['raid-snapshot','raid-delta','raid-detached','raid-log','raid-target-moved'])stops.push(await event.listen(kind+'::'+label,e=>handler(kind,e.payload)));
+      const web=window.__BOARD_WEB__===true,label=(web?'board:web-':'board:console-')+crypto.randomUUID().replaceAll('-','').slice(0,24),stops=[];
+      let stopped=false,timer=null,renewing=false;
+      const unlisten=()=>{stops.splice(0).forEach(stop=>stop());if(timer!==null)clearInterval(timer);timer=null;};
+      const stop=async()=>{if(stopped)return;stopped=true;unlisten();await read('mcp_raid_view_unwatch',{...target,label});};
+      async function renew(){
+        if(stopped||renewing)return;renewing=true;
+        try{const result=await read('mcp_raid_view_watch',{...target,label});if(result?.ok!==true)throw Error('Watch acknowledgement unavailable.');
+          // A stopped view may have an in-flight renewal: release its late lease too.
+          if(stopped)await read('mcp_raid_view_unwatch',{...target,label});
+        }catch(error){if(!stopped){stopped=true;unlisten();handler('raid-detached',{reason:String(error.message||error)});await read('mcp_raid_view_unwatch',{...target,label}).catch(()=>{});}}
+        finally{renewing=false;}
+      }
+      try {for(const kind of ['raid-snapshot','raid-delta','raid-detached','raid-log','raid-target-moved'])stops.push(await event.listen(kind+'::'+label,e=>{if(!stopped)handler(kind,e.payload);}));
         const result=await read('mcp_raid_view_watch',{...target,label});if(result?.ok!==true)throw Error('Watch acknowledgement unavailable.');
-      }catch(error){stops.forEach(stop=>stop());await read('mcp_raid_view_unwatch',{...target,label}).catch(()=>{});throw error;}
-      let stopped=false;return async()=>{if(stopped)return;stopped=true;stops.forEach(stop=>stop());await read('mcp_raid_view_unwatch',{...target,label});};
+        if(web)timer=setInterval(renew,20000);
+      }catch(error){stopped=true;unlisten();await read('mcp_raid_view_unwatch',{...target,label}).catch(()=>{});throw error;}
+      return stop;
     },
     watchFleet(fleetId,handler){return this.watchRaid(null,handler,fleetId);},
     fleetState:fleetId=>read('mcp_raid_state',{fleetId}),

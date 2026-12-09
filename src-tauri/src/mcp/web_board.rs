@@ -530,6 +530,10 @@ async fn board_invoke(
     let opt = |k: &str| body.get(k).cloned().filter(|v| !v.is_null());
     let strings = |k: &str| body.get(k).cloned().and_then(|v| serde_json::from_value::<Vec<String>>(v).ok());
     match command.as_str() {
+        "mcp_raid_view_watch" | "mcp_raid_view_unwatch" => match s("label") {
+            Some(label) => from_result(crate::mcp::web_spectator::watch(&st.app, s("planetId"), s("fleetId"), label, command == "mcp_raid_view_watch")),
+            None => err_json("label required".into()),
+        },
         "desktop_account_context" => from_result(crate::mcp::command_windows::account_context()),
         "mcp_board_html" => ok_json(board::mcp_board_html()),
         "mcp_board_refresh" => {
@@ -1789,6 +1793,7 @@ mod route_tests {
     /// The Structs Command commands this file routes, plus the older reads
     /// and writes the Command panels lean on.
     const COMMAND_ROUTED: &[&str] = &[
+        "mcp_raid_view_watch", "mcp_raid_view_unwatch",
         "sound_config_get", "sound_config_set", "sound_mount_set", "sound_trace_set", "sound_trace", "sound_bytes",
         "mcp_feed_lines", "mcp_feed_mark_seen", "mcp_feed_open", "mcp_needs_you",
         "mcp_orders_status", "mcp_orders_hold", "mcp_orders_resume", "mcp_signer_pause",
@@ -1826,14 +1831,14 @@ mod route_tests {
 
     /// Called by a board page, registered, and still unrouted. These predate
     /// the Command layer; none is called by a Command panel. A name leaves
-    /// this list when it is routed or refused. The two Raid View watch calls
-    /// answer "unknown command" by design (no Tauri window over the web).
+    /// this list when it is routed or refused. Browser spectator subscriptions
+    /// now use renewable leases rather than native window ownership.
     const LEGACY_UNROUTED: &[&str] = &[
         "companion_toggle", "crew_list", "crew_pay_anyone", "crew_save", "crew_settle", "crew_stop",
         "crew_threshold_set", "log_ui_events", "matrix_agreement_open",
         "matrix_open_as", "matrix_open_transfer", "matrix_open_url", "matrix_share",
         "matrix_work_offer", "matrix_work_params", "mcp_action", "mcp_players",
-        "mcp_raid_view_unwatch", "mcp_raid_view_watch", "mirror_card_query", "open_stream_window",
+        "mirror_card_query", "open_stream_window",
         "stop_hash_task", "terminal_achievements", "terminal_build_slots",
         "terminal_card_get", "terminal_card_install", "terminal_card_list", "terminal_card_remove",
         "terminal_deploy_slots", "terminal_fleet_move", "terminal_fleet_where",
