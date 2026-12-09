@@ -151,14 +151,16 @@
         "Telemetry includes explicit Revenue alongside Referral as unrecorded measurements; no Alpha-production or transfer proxy is presented as revenue.",
         "Lab-hosted telemetry opts into readable SUI Console typography and simplified surfaces; standalone Decks and the embedded game keep their own styles. Sound-window errors remain visible and retryable.",
         "Dedicated Lab routes and tabs compose Growth, Signing diagnostics, System health and Order/agent activity through existing native renderers. Lab remains selected across tools, has visible read retries, and defaults to Growth. Legacy telemetry links remain accessible.",
-        "Native sound card uses readable SUI Console typography, spaced volume/cue controls and settings. Volume, mute and cue-settings controls are native buttons with accessible state and focus restoration; trace rows support keyboard inspection. Existing native file and routing commands remain in use."
+        "Native sound card uses readable SUI Console typography, spaced volume/cue controls and settings. Volume, mute and cue-settings controls are native buttons with accessible state and focus restoration; trace rows support keyboard inspection. Existing native file and routing commands remain in use.",
+        "Lab Order & agent activity adds actor-intersected message/object/revision search, source-marked Important filtering, explicit empty results, incomplete/unavailable read notices and retry. Activity spacing is readable; costs/yield table scrolls locally with ordinary unit typography."
       ],
       "evidence": [
         "Guild harness checks Lab frame scope, native sound-editor request and retryable failure feedback.",
         "Telemetry harness covers the unrecorded Revenue stage and retains existing cohort, denominator, split, drilldown and data-source checks.",
         "Chromium Lab fixture inspected at 1440x1000 and 720x1000; no outer-page overflow, all five stages present in the native telemetry renderer.",
         "Command harness verifies all four Lab sections, returning to Growth, default Lab entry, existing shortcut and legacy navigation contracts, and rejection of untrusted bridge messages using isolated request probes.",
-        "Sounds-card harness passes volume, debounced cue settings, import/export, file picking, event-driven repaint and trace behaviour, with assertions for named native buttons and accessible state. Test startup now waits for sound card registration. Sound card inspected in Chromium at desktop and narrow widths."
+        "Sounds-card harness passes volume, debounced cue settings, import/export, file picking, event-driven repaint and trace behaviour, with assertions for named native buttons and accessible state. Test startup now waits for sound card registration. Sound card inspected in Chromium at desktop and narrow widths.",
+        "Orders harness passes including query narrowing, focus retention, empty/clear results and revision-history failure/recovery. Lab activity inspected at 1440x1000 and 720x1000 without page overflow. This does not yet provide full correlated execution tracing."
       ],
       "remaining": [
         "Complete dedicated network metrics, correlated traces, source lookup workflows, cadence controls and operational chart migration.",

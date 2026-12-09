@@ -405,6 +405,25 @@ check('All: 176 lines', lines().length === 176 && words(act().querySelector('h2'
 check('…the filter is remembered', w.localStorage.getItem('structs.orders.by') === '"ALL"');
 by()[2].click();
 await tick();
+// Activity query intersects the actor selection and retains focus.
+let activitySearch = act().querySelector('input[type=search]');
+activitySearch.focus(); activitySearch.value = 'raised Order Response';
+activitySearch.dispatchEvent(new w.Event('input', { bubbles:true }));
+check('activity search narrows the selected actor by message', lines().length === 1 && /raised Order Response/.test(words(lines()[0])));
+check('search keeps keyboard focus during redraw', d.activeElement === act().querySelector('input[type=search]'));
+activitySearch = act().querySelector('input[type=search]');
+activitySearch.value = '<no matching activity>'; activitySearch.dispatchEvent(new w.Event('input',{bubbles:true}));
+check('unmatched activity has an explicit empty state', lines().length === 0 && /No activity matches/.test(act().textContent));
+activitySearch = act().querySelector('input[type=search]');
+activitySearch.value = ''; activitySearch.dispatchEvent(new w.Event('input',{bubbles:true}));
+check('clearing activity search restores actor results', lines().length === 5);
+const readInvoke = w.__TAURI__.core.invoke;
+w.__TAURI__.core.invoke = (cmd,args) => cmd === 'mcp_orders_history' ? Promise.reject(new Error('offline')) : readInvoke(cmd,args);
+await O.readActivity();
+check('missing revision history is visibly distinguished from no revisions', /Revision history unavailable/.test(act().textContent) && !!act().querySelector('.ord-activity-note button'));
+w.__TAURI__.core.invoke = readInvoke;
+await O.readActivity();
+check('successful reread removes the unavailable notice', !/Revision history unavailable/.test(act().textContent));
 // The yield table.
 const yt = d.querySelector('.ord-yield table');
 const yrows = () => [...d.querySelectorAll('.ord-yield tbody tr')];

@@ -1005,12 +1005,14 @@
     if (S.act.loading) return S.act.loading;
     var t = now(), w = spanOf();
     var a = invoke('mcp_feed_lines', { since_ms: t - w[2], until_ms: t, limit: 5000 }).then(function (d) { return (d && d.lines) || []; }, function () { return null; });
-    var b = invoke('mcp_orders_history', { limit: 200 }).then(function (d) { return (d && d.revisions) || []; }, function () { return []; });
+    var b = invoke('mcp_orders_history', { limit: 200 }).then(function (d) { return (d && d.revisions) || []; }, function () { return null; });
     S.act.loading = Promise.all([a, b]).then(function (r) {
       S.act.loading = false;
       S.act.lines = r[0] || [];
       S.act.feedless = r[0] == null;
       S.act.revs = r[1] || [];
+      S.act.historyless = r[1] == null;
+      S.act.capped = (r[0] && r[0].length >= 5000) || (r[1] && r[1].length >= 200);
       S.act.from = t - w[2];
       S.act.to = t;
       S.act.readAt = now();
@@ -1092,6 +1094,11 @@
     var shown = S.by === 'ALL' ? all : all.filter(function (l) { return l.actor === S.by; });
     var picks = Object.keys(S.pick).filter(function (k) { return S.pick[k]; });
     if (S.by === 'ORDER' && picks.length) shown = shown.filter(function (l) { return picks.indexOf(str(l.order)) >= 0; });
+    var query = str(S.act.query).trim().toLowerCase();
+    if (query) shown = shown.filter(function (l) {
+      return [l.words, l.order, l.actor, l.id, l.rev, l.subject && l.subject.id, l.subject && l.subject.label].map(str).join(' ').toLowerCase().indexOf(query) >= 0;
+    });
+    if (S.act.important) shown = shown.filter(function (l) { return l.severity === 'important'; });
     var range = hhmm(S.act.from) + '–' + hhmm(S.act.to);
     var word = S.by === 'ALL' ? 'All' : window.FeedLine.ACTOR_WORD[S.by];
 
@@ -1132,6 +1139,28 @@
     });
     row.appendChild(seg);
     b.appendChild(row);
+    var filters = b.appendChild(el('div', 'ord-activity-filters'));
+    var searchLabel = filters.appendChild(el('label', null, 'Find activity'));
+    var search = searchLabel.appendChild(el('input'));
+    search.type = 'search'; search.value = S.act.query || '';
+    search.placeholder = 'Order, player, revision or message';
+    search.addEventListener('input', function () {
+      var pos = search.selectionStart; S.act.query = search.value; draw();
+      var next = S.host.querySelector('.ord-activity-filters input[type=search]');
+      next.focus(); if (pos != null) next.setSelectionRange(pos, pos);
+    });
+    var importantLabel = filters.appendChild(el('label', 'ord-important'));
+    var important = importantLabel.appendChild(el('input'));
+    important.type = 'checkbox'; important.checked = !!S.act.important;
+    importantLabel.appendChild(tx('Important only'));
+    important.addEventListener('change', function () { S.act.important = important.checked; draw(); });
+    if (S.act.feedless || S.act.historyless || S.act.capped) {
+      var note = b.appendChild(el('div', 'ord-activity-note'));
+      note.setAttribute('role', 'status');
+      note.appendChild(tx([S.act.feedless ? 'Activity feed unavailable.' : '', S.act.historyless ? 'Revision history unavailable.' : '', S.act.capped ? 'Read limit reached; this window may be incomplete. Choose a shorter period.' : ''].filter(Boolean).join(' ')));
+      var retry = note.appendChild(el('button', 'btn', 'Read again'));
+      retry.type = 'button'; retry.addEventListener('click', function () { readActivity(); });
+    }
     // With Order checked, a second row splits it into its Orders (K0 part 21 note 3).
     if (S.by === 'ORDER') {
       var per = {};
@@ -1165,6 +1194,7 @@
     feed.setAttribute('role', 'log');
     feed.setAttribute('aria-label', word + SEP + range);
     if (S.act.feedless && !shown.length) feed.appendChild(el('p', 'xs hint', 'Feed not read'));
+    if (!shown.length && !S.act.loading && !S.act.feedless) feed.appendChild(el('p', 'hint', 'No activity matches these filters.'));
     shown.forEach(function (l) { feed.appendChild(actLine(l)); });
     b.appendChild(feed);
     c.appendChild(b);
@@ -1271,7 +1301,13 @@
       tf.appendChild(yieldCell({ per_tx: T.per_tx }));
       tf.appendChild(el('td'));
     }
-    c.appendChild(t);
+    var tableHost = c;
+    if (doc.querySelector('.command-desktop')) {
+      tableHost = c.appendChild(el('div', 'ord-yield-scroll'));
+      tableHost.tabIndex = 0; tableHost.setAttribute('role', 'region');
+      tableHost.setAttribute('aria-label', 'Order costs and yield');
+    }
+    tableHost.appendChild(t);
     return c;
   }
   function alpha(n) { var v = el('span', 'val'); v.appendChild(tx(commas(n) + ' ')); v.appendChild(el('span', 'cur', 'α')); return v; }
@@ -1407,6 +1443,8 @@
     if (keepRes && keepRes.isConnected && keepRes !== doc.activeElement) { try { keepRes.focus(); } catch (e) { /* fine */ } }
   }
   function focusKey(n) {
+    if (n.matches('.ord-activity-filters input[type=search]')) return '.ord-activity-filters input[type=search]';
+    if (n.matches('.ord-activity-filters input[type=checkbox]')) return '.ord-activity-filters input[type=checkbox]';
     if (n.matches('.ord-filters input')) return '.ord-filters input';
     if (n.matches('.ord-filters select')) return '.ord-filters select';
     var o = closest(n, '[data-order]');
