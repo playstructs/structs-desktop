@@ -110,6 +110,13 @@
       const fresh=await this.clusterLedger(room);if(JSON.stringify(fresh.plan)!==JSON.stringify(plan))throw Error('Payment plan changed. Reopen the review.');
       const result=await read('crew_settle',{roomId:room});if(!Array.isArray(result?.paid))throw Error('Settlement response unavailable.');return result;
     },
+    clusterCrews:()=>read('crew_list'),
+    async stopClusterContribution(operator,before,current){
+      const fresh=await this.clusterCrews();if(!operator||fresh?.player_id!==operator)throw Error('Account changed. Reopen the review.');
+      const crew=fresh.crews?.find(c=>c.room_id===before.room_id);if(!crew||JSON.stringify(crew)!==JSON.stringify(before))throw Error('Contribution settings or permissions changed. Reopen the review.');
+      if(!current())throw Error('Contribution review closed.');
+      const result=await read('crew_stop',{crewId:before.room_id});if(result?.ok!==true)throw Error('Native stop acknowledgement unavailable.');return result;
+    },
     cluster:()=>read('crew_links'),
     clusterConfig:()=>read('crew_work_config'),
     async deckSeat(seat) {
