@@ -3,7 +3,7 @@
  'use strict';
  const kinds={guild:'0',player:'1',replicant:'1',planet:'2',reactor:'3',allocation:'6',agreement:'11',station:'4',substation:'4',struct:'5',fleet:'9',provider:'10'};
  const names={0:'guild',1:'player',2:'planet',3:'reactor',6:'allocation',11:'agreement',4:'station',5:'Struct',9:'fleet',10:'provider'};
- const aliases={prices:'price book',valuations:'price book',engine:'hashing engine',hashing:'hashing engine',notifications:'settings','sell power':'power offer',providers:'provider controls',appearance:'replicant appearance',portraits:'replicant appearance',lab:'growth telemetry',market:'energy market',telemetry:'growth telemetry',aarrr:'growth telemetry',lookup:'data lookup',replication:'replication controls',guild:'guild members'};
+ const aliases={policies:'automation settings',protection:'automation settings',prices:'price book',valuations:'price book',engine:'hashing engine',hashing:'hashing engine',notifications:'settings','sell power':'power offer',providers:'provider controls',appearance:'replicant appearance',portraits:'replicant appearance',lab:'growth telemetry',market:'energy market',telemetry:'growth telemetry',aarrr:'growth telemetry',lookup:'data lookup',replication:'replication controls',guild:'guild members'};
  function parse(text){
   const value=String(text||'').trim(),key=value.replace(/^open\s+/i,'').replace(/\s+/g,' ').toLowerCase();
   const destination=(window.ConsoleDestinations||[]).find(d=>d.label.toLowerCase()===(aliases[key]||key));

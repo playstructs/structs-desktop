@@ -8,6 +8,21 @@
   }
   let orderMutation=false;
   window.ConsoleServices = {
+    automationPolicies:async()=>{const data=await read('mcp_config_bundle');if(!data?.policies||typeof data.policies!=='object'||Array.isArray(data.policies))throw Error('Policies unavailable.');return data.policies;},
+    protection:()=>read('mcp_protect'),
+    async savePolicy(name,before,enabled,current){
+      if(typeof enabled!=='boolean')throw Error('Policy state must be on or off.');
+      const fresh=await this.automationPolicies();if(!current())throw Error('Automation settings closed.');
+      if(!Object.hasOwn(fresh,name)||fresh[name].enabled!==before.enabled||JSON.stringify(fresh[name].config)!==JSON.stringify(before.config))throw Error('Policy changed. Refresh before editing.');
+      const result=await read('mcp_config_set',{domain:'policy',payload:{name,enabled}});if(result?.ok!==true)throw Error('Policy change was not confirmed. Refresh before retrying.');
+      let saved;try{saved=await this.automationPolicies();}catch(error){throw Error('Policy change was acknowledged, but current settings could not be read. Refresh before retrying.');}if(saved[name]?.enabled!==enabled)throw Error('Policy state was not confirmed. Refresh before retrying.');return saved;
+    },
+    async saveProtection(before,enabled,current){
+      if(typeof enabled!=='boolean'||typeof before?.protect_own!=='boolean')throw Error('Read protection before editing.');
+      const fresh=await this.protection();if(!current())throw Error('Automation settings closed.');
+      if(fresh?.protect_own!==before.protect_own)throw Error('Protection changed. Refresh before editing.');
+      const saved=await read('mcp_protect_set',{protect_own:enabled});if(saved?.protect_own!==enabled)throw Error('Protection change was not confirmed. Refresh before retrying.');return saved;
+    },
     desktopAlerts:async()=>{const data=await read('mcp_config_bundle');if(!data?.notifications)throw Error('Desktop alert settings unavailable.');return data.notifications;},
     async saveDesktopAlerts(before,change,current){
       const master=Object.hasOwn(change,'enabled');
