@@ -51,3 +51,5 @@ nav a{background:transparent;color:inherit;margin-bottom:6px}nav a[aria-current=
 .guild-alert{display:block;color:#f4c16a;margin-top:4px}td>small{display:block;margin-top:4px;color:#a7c0c6}
 
 .guild-rally{padding:20px 0;border-bottom:1px solid #5d7e90}.guild-rally>header{display:flex;justify-content:space-between;align-items:center}.guild-rally h4{font-size:20px;margin:0;color:#f4c16a}.guild-plan{padding:16px 0;border-bottom:1px solid #394958}.guild-plan summary{cursor:pointer}.guild-plan li{padding:6px 0}
+
+.plan-choice{display:flex;gap:14px;align-items:flex-start;padding:16px 0;border-bottom:1px solid #394958}.plan-choice input{width:18px;min-width:18px;margin-top:4px}.plan-choice small{display:block;margin-top:6px;color:#a7c0c6}.plan-choice:has(input:disabled){opacity:.65}

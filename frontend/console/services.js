@@ -168,6 +168,16 @@
       return read('mcp_energy_rent',{providerId:plan.provider,capacity:plan.capacity,duration:plan.duration});
     },
     guildCommand: guild => read('mcp_guild_command',{guild}),
+    guildPlanPreview: version => read('mcp_war_plan_preview',{version}),
+    async guildPlanAdopt(plan){
+      const command=await this.guildCommand(plan.guildId);
+      if(command?.guild!==plan.guildId||command.me?.player!==plan.operator)throw Error('Guild or account changed. Reopen the plan.');
+      const fresh=await this.guildPlanPreview(plan.version);
+      if(JSON.stringify(fresh.plan)!==JSON.stringify(plan.preview.plan)||JSON.stringify(fresh.adopt)!==JSON.stringify(plan.preview.adopt))throw Error('Plan or current settings changed. Review again.');
+      if(!plan.lines?.length||plan.lines.some(i=>!fresh.adopt.lines.some(l=>l.index===i&&l.applies?.state==='change')))throw Error('No valid changes selected.');
+      const result=await read('mcp_war_plan_adopt',{version:plan.version,lines:plan.lines});
+      if(result?.ok!==true||!Number.isInteger(result.changed))throw Error('Adoption acknowledgement unavailable.');return result;
+    },
     rallyTally: eventId => read('mcp_rally_tally',{eventId}),
     guildOverview: () => read('terminal_guild_admin_overview'),
     guildMembers: guildId => read('terminal_guild_members',{guildId}),
