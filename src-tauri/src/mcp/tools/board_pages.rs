@@ -19,7 +19,7 @@ use crate::mcp::{auto_build, auto_defend, auto_harvest, auto_infuse, feed, roste
 fn lookup_record_path(id: &str) -> Result<String, String> {
     let (prefix, number) = id.split_once('-').ok_or("Use an exact object ID")?;
     if number.is_empty() || !number.bytes().all(|c| c.is_ascii_digit()) { return Err("Use an exact object ID".into()); }
-    let kind = match prefix { "0"=>"guild", "1"=>"player", "2"=>"planet", "4"=>"substation", "5"=>"struct", "9"=>"fleet", "10"=>"provider", _=>return Err("Unsupported object type".into()) };
+    let kind = match prefix { "0"=>"guild", "1"=>"player", "2"=>"planet", "3"=>"reactor", "6"=>"allocation", "11"=>"agreement", "4"=>"substation", "5"=>"struct", "9"=>"fleet", "10"=>"provider", _=>return Err("Unsupported object type".into()) };
     Ok(format!("/structs/{kind}/{id}"))
 }
 
@@ -51,7 +51,10 @@ mod lookup_record_tests {
     fn exact_record_paths_reject_unbounded_routes() {
         assert_eq!(super::lookup_record_path("5-123").unwrap(), "/structs/struct/5-123");
         assert_eq!(super::lookup_record_path("10-2").unwrap(), "/structs/provider/10-2");
-        for id in ["", "1-", "1-1/../../bank", "1-1?pagination.limit=1000", "3-1", "1--1", "1-１２"] {
+        for (id, kind) in [("3-1", "reactor"), ("6-9", "allocation"), ("11-7", "agreement")] {
+            assert_eq!(super::lookup_record_path(id).unwrap(), format!("/structs/{kind}/{id}"));
+        }
+        for id in ["", "1-", "1-1/../../bank", "1-1?pagination.limit=1000", "12-1", "1--1", "1-１２"] {
             assert!(super::lookup_record_path(id).is_err(), "{id}");
         }
     }

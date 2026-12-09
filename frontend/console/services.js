@@ -276,6 +276,7 @@
       const result=await read(plan.action==='remove'?'matrix_redact':'matrix_pin',plan.action==='remove'?args:{...args,pin:plan.action==='pin'});
       if(result?.ok!==true)throw new Error('Message action acknowledgement unavailable.');return result;
     },
+    objectRecords:ids=>read('mcp_object_records',{ids}),
     objectSummaries: ids => read('matrix_refs',{ids}),
     objectActivity: subject => read('mcp_feed_lines',{subject,limit:100}),
     async watchComms(handler){

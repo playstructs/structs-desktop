@@ -1,0 +1,14 @@
+/* Exact chain readings for Energy objects absent from chat summaries. */
+(function(){
+ 'use strict';
+ const names={id:'ID',owner:'Owner',providerId:'Provider',allocationId:'Allocation',substationId:'Substation',sourceObjectId:'Source',destinationId:'Destination',controller:'Controller',capacity:'Capacity (mW)',power:'Power (mW)',startBlock:'Start block',endBlock:'End block'};
+ window.ConsoleEnergyRecord=({host,services,node,button,id,kind,current})=>{
+  let serial=0;async function load(){const token=++serial;host.replaceChildren(node('h2',kind[0].toUpperCase()+kind.slice(1)+' '+id),node('p','Reading chain record…'));
+   try{const data=await services.objectRecords([id]);if(!current()||token!==serial)return;const entry=data?.records?.find(r=>r.id===id);if(!entry||entry.error)throw Error(entry?.error||'No record returned.');const entity=entry.record?.[kind[0].toUpperCase()+kind.slice(1)]||entry.record?.[kind];if(!entity||typeof entity!=='object'||Array.isArray(entity)||entity.id!==id)throw Error('Chain record does not match the requested object.');
+    host.replaceChildren(node('h2',kind[0].toUpperCase()+kind.slice(1)+' '+id),node('p',entry.height?'Read at block '+entry.height:'Block height unavailable','muted'));const facts=node('dl',null,'object-facts');Object.entries(entity).filter(([,v])=>v===null||typeof v!=='object').forEach(([key,value])=>{const label=names[key]||key.replace(/([a-z])([A-Z])/g,'$1 $2').replace(/^./,s=>s.toUpperCase()),dd=node('dd');if(typeof value==='string'&&/^(?:0|1|2|3|4|5|6|9|10|11)-\d+$/.test(value)&&value!==id){const link=node('a',value);link.href='#lab/lookup/object/'+encodeURIComponent(value);dd.append(link);}else dd.textContent=value==null?'Not recorded':String(value);facts.append(node('dt',label),dd);});host.append(facts);
+    const actions=node('div',null,'actions'),activity=node('section');actions.append(button('Refresh object',load),button('Recorded activity',async()=>{activity.replaceChildren(node('p','Reading activity…'));try{const result=await services.objectActivity({kind,id});if(!current()||token!==serial)return;if(result?.error||!Array.isArray(result?.lines))throw Error(result?.error||'No activity response.');activity.replaceChildren(node('h3','Recorded activity'));window.ConsoleExecutionList({node,body:activity,lines:result.lines});}catch(e){if(current()&&token===serial)activity.replaceChildren(node('p','Activity unavailable. '+String(e.message||e)));}}));const back=node('a','Open Energy market');back.href='#energy/market';actions.append(back);host.append(actions);
+    const raw=node('details');raw.append(node('summary','Chain response'),node('pre',JSON.stringify(entry.record,null,2)));host.append(raw,activity);
+   }catch(e){if(current()&&token===serial)host.replaceChildren(node('h2',id),node('p','Object unavailable. '+String(e.message||e)),button('Retry object',load));}
+  }load();
+ };
+})();

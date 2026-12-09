@@ -52,7 +52,7 @@ pub fn open_console_window(app: tauri::AppHandle, route: Option<String>) -> Resu
 fn console_route(route: &str) -> Result<&str, String> {
     if let Some(id) = route.strip_prefix("lab/lookup/object/") {
         if let Some((kind, number)) = id.split_once('-') {
-            if id.len() <= 64 && ["0", "1", "2", "4", "5", "9", "10"].contains(&kind)
+            if id.len() <= 64 && ["0", "1", "2", "3", "4", "5", "6", "9", "10", "11"].contains(&kind)
                 && !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()) {
                 return Ok(route);
             }
