@@ -23,15 +23,20 @@ window.ConsoleBehaviourEditor = function (ctx) {
       field('Behaviour name','label');field('Behaviour ID','id');
       const group=node('fieldset');group.append(node('legend','Activity rules'));
       rules.forEach(([key,title])=>{const label=node('label'),check=node('input');check.type='checkbox';check.checked=draft.capabilities?.[key]===true;check.onchange=()=>{draft.capabilities={...draft.capabilities,[key]:check.checked};};label.append(check,document.createTextNode(title));group.append(label);});form.append(group);
+      const temperament=window.ConsoleTemperament({node,draft});form.append(temperament);
       const builds=window.ConsoleBuildPriorities({node,button,draft,catalog,slots});form.append(builds);
-      form.append(node('p','Defence stance, temperament and appearance are preserved.','muted'));
+      form.append(node('p','Defence stance and appearance are preserved.','muted'));
       const review=button('Review changes',()=>{},'primary');review.type='submit';form.append(review);
-      form.onsubmit=e=>{e.preventDefault();if(form.reportValidity() && builds.dataset.invalid!=='true')reviewChanges();};
+      form.onsubmit=e=>{e.preventDefault();if(form.reportValidity() && builds.dataset.invalid!=='true' && temperament.dataset.invalid!=='true')reviewChanges();};
     }
     function reviewChanges() {
       body.replaceChildren(node('h3',original.builtin?'Create Behaviour':'Review Behaviour changes'));
       const changes=[];for(const key of ['id','label'])if(draft[key]!==original.document[key])changes.push([key==='id'?'Behaviour ID':'Name',original.document[key],draft[key]]);
       rules.forEach(([key,label])=>{if(draft.capabilities?.[key]!==original.document.capabilities?.[key])changes.push([label,original.document.capabilities?.[key]?'On':'Off',draft.capabilities?.[key]?'On':'Off']);});
+      [['temperament','temperature','Choice variation',1],['temperament','mistake_rate','Mistake chance (%)',100],['temperament','hesitate_min_ms','Minimum delay (ms)',1],['temperament','hesitate_max_ms','Maximum delay (ms)',1],['limits','temperature_max','Maximum choice variation',1],['limits','mistake_rate_max','Maximum mistake chance (%)',100]].forEach(([section,key,label,scale])=>{
+        const before=original.document[section]?.[key],after=draft[section]?.[key];
+        if(before!==after)changes.push([label,before==null?'Not recorded':String(before*scale),after==null?'Not recorded':String(after*scale)]);
+      });
       if(JSON.stringify(draft.loadout)!==JSON.stringify(original.document.loadout)) {
         const describe=rows=>(rows || []).map((r,i)=>(i+1)+'. '+r.want+' '+r.type_name+' · '+r.target+' / '+r.ambit).join('\n');
         changes.push(['Build priority order',describe(original.document.loadout),describe(draft.loadout)]);
