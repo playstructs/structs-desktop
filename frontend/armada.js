@@ -87,7 +87,9 @@
   function readRoster() {
     return invoke('mcp_roster', { refreshIfOlderMs: 120000 }).then(function (snap) {
       var rows = (snap && snap.rows) || [];
+      var previousIdentity = A.me && A.me.player_id;
       A.me = window.StructsRef.primary(rows);
+      if (previousIdentity !== (A.me && A.me.player_id)) A.batchReport = null;
       A.names = {};
       rows.forEach(function (r) { if (r && r.player_id) A.names[str(r.player_id)] = window.StructsRef.playerName(r) || str(r.player_id); });
       A.rows = rows.filter(function (r) { return r && r.player_id && r.role !== 'primary'; })
@@ -621,6 +623,7 @@
     if (ids.length) host.appendChild(selectionBar(ids));
     // The Ticket (B4:2) and the result line (B4:4) take main; Esc returns the roster.
     slots(host);
+    showBatchReport();
 
     var wrap = host.appendChild(el('div', 'arm-roster col' + (A.ticket ? ' hidden' : '')));
     A.rosterWrap = wrap;
@@ -975,8 +978,17 @@
       var v1 = el('span', null, subject + SEP + fmt(ids.length) + (groupN ? ' of ' + fmt(members(groupN).length) : ''));
       v1.id = newId('repv');
       put(pk, [v1, ' ▾']);
-      pk.setAttribute('aria-haspopup', 'menu');
+      pk.setAttribute('aria-expanded', 'false');
       pk.setAttribute('aria-labelledby', l1.id + ' ' + v1.id);
+      var targets = f1.appendChild(el('div', 'energy-table-wrap arm-captured-targets'));
+      targets.hidden = true;
+      targets.tabIndex = 0; targets.setAttribute('role', 'region'); targets.setAttribute('aria-label', 'Captured Replicants');
+      var table = targets.appendChild(el('table', 'workspace-table'));
+      var head = table.appendChild(el('thead')).appendChild(el('tr'));
+      ['Replicant', 'Current Behaviour'].forEach(function (label) { head.appendChild(el('th', '', label)).scope = 'col'; });
+      var tbody = table.appendChild(el('tbody'));
+      ids.forEach(function (id) { var row = tbody.appendChild(el('tr')); row.appendChild(el('td', '', (A.names[id] || id) + SEP + id)); row.appendChild(el('td', '', behWord(from[id]))); });
+      pk.addEventListener('click', function () { targets.hidden = !targets.hidden; pk.setAttribute('aria-expanded', String(!targets.hidden)); });
       // To: one radio per behaviour, each with its count (B4:2 note 3).
       var f2 = box.appendChild(el('div', 'fld'));
       var l2 = f2.appendChild(el('label', null, 'To'));
@@ -1049,7 +1061,10 @@
       };
       return invoke('mcp_behaviour_preview', { ids: ids, behaviour: F.to }).then(base, function () { return base(null); });
     }
+    var attempted = false;
     function apply() {
+      if (attempted) return Promise.reject(new Error('This review was already attempted. Close it and inspect the batch outcomes before starting a new review.'));
+      attempted = true;
       var moving = ids.filter(function (id) { return from[id] !== F.to; });
       var prevWeights = Object.assign({}, Q.w);
       var nextWeights = F.follow ? moved() : null;
@@ -1057,11 +1072,13 @@
       moving.forEach(function (id) { prevOf[id] = Object.prototype.hasOwnProperty.call(A.override, id) ? A.override[id] : (rowOf(id) && rowOf(id).profile) || null; });
       var follow = F.follow, to = F.to, n = moving.length;
       var words = 'Set ' + fmt(n) + ' to ' + behWord(to) + (follow ? SEP + 'quotas follow' : '');
+      var inverseBlocked = false;
       function doSet(target, weights) {
-        return assignAll(moving, target).then(function () { return weights ? setWeights(weights) : null; });
+        if (inverseBlocked) return Promise.reject(new Error('An earlier attempt has unconfirmed outcomes. Inspect the batch report before a new review.'));
+        return assignAll(moving, target).then(function () { return weights ? setWeights(weights, A.batchReport) : null; }).catch(function (error) { inverseBlocked = true; throw error; });
       }
       function undo() {
-        return assignAll(moving, prevOf).then(function () { return nextWeights ? setWeights(prevWeights) : null; }).then(function () {
+        return doSet(prevOf, nextWeights ? prevWeights : null).then(function () {
           redraw();
           return { words: [words + SEP + 'undone'], redo: redo };
         });
@@ -1098,28 +1115,71 @@
   }
   function rowOf(id) { id = str(id); return A.rows.filter(function (r) { return str(r.player_id) === id; })[0] || null; }
   // Each replicant points at its behaviour (local: `profile assign`, signs nothing).
+  function showBatchReport() {
+    if (!A.body || A.tab !== 'replicants' || !A.batchReport) return;
+    var old = A.body.querySelector('.arm-batch-report'); if (old) old.remove();
+    var report = A.batchReport;
+    var panel = el('details', 'arm-batch-report');
+    var confirmed = report.rows.filter(function (r) { return r.state === 'Confirmed'; }).length;
+    var unknown = report.rows.filter(function (r) { return r.state === 'Unconfirmed'; }).length;
+    var pending = report.rows.length - confirmed - unknown;
+    panel.appendChild(el('summary', '', 'Last Behaviour batch · ' + confirmed + ' confirmed · ' + unknown + ' unconfirmed · ' + pending + ' not attempted'));
+    panel.appendChild(el('p', 'hint', 'Captured ' + new Date(report.at).toLocaleString() + '. Unconfirmed responses do not prove that the change failed. Inspect the current configuration before another attempt.'));
+    var wrap = panel.appendChild(el('div', 'energy-table-wrap'));
+    wrap.tabIndex = 0; wrap.setAttribute('role', 'region'); wrap.setAttribute('aria-label', 'Behaviour batch outcomes');
+    var table = wrap.appendChild(el('table', 'workspace-table'));
+    var head = table.appendChild(el('thead')).appendChild(el('tr'));
+    ['Replicant', 'Requested Behaviour', 'Outcome', 'Detail', ''].forEach(function (word) { head.appendChild(el('th', '', word)).scope = 'col'; });
+    var filterLabel = el('label', 'arm-outcome-filter');
+    var filter = filterLabel.appendChild(el('input')); filter.type = 'checkbox'; filter.checked = unknown > 0;
+    filterLabel.appendChild(doc.createTextNode(' Needs review only'));
+    panel.insertBefore(filterLabel, wrap);
+    var body = table.appendChild(el('tbody'));
+    report.rows.forEach(function (r) {
+      var row = body.appendChild(el('tr')); row.setAttribute('data-batch-player', r.id);
+      row.appendChild(el('td', '', r.name + SEP + r.id));
+      row.setAttribute('data-outcome', r.state); row.hidden = filter.checked && r.state === 'Confirmed';
+      row.appendChild(el('td', '', r.label)); row.appendChild(el('td', '', r.state)); row.appendChild(el('td', '', r.error || '—'));
+      var inspect = row.appendChild(el('td')).appendChild(btn('btn', 'Inspect'));
+      inspect.addEventListener('click', function () { openReplicant(r.id); });
+    });
+    filter.addEventListener('change', function () { Array.prototype.forEach.call(body.children, function (row) { row.hidden = filter.checked && row.getAttribute('data-outcome') === 'Confirmed'; }); });
+    if (report.weights) {
+      panel.appendChild(el('h3', '', 'Quota updates'));
+      report.weights.forEach(function (r) { panel.appendChild(el('p', '', behWord(r.id) + SEP + r.value + SEP + r.state + (r.error ? SEP + r.error : ''))); });
+    } else panel.appendChild(el('p', 'hint', 'No quota updates were attempted.'));
+    if (A.resSlot && A.resSlot.parentNode === A.body) A.resSlot.after(panel); else A.body.appendChild(panel);
+  }
   function assignAll(ids, target) {
+    var report = A.batchReport = { at: Date.now(), rows: ids.map(function (id) {
+      var to = typeof target === 'object' && target ? target[id] : target;
+      return { id: id, name: A.names[id] || id, target: to || null, label: to ? behWord(to) : 'Role default', state: 'Not attempted' };
+    }) };
     var i = 0;
     function next() {
-      if (i >= ids.length) return Promise.resolve();
-      var chunk = ids.slice(i, i + 24);
-      i += 24;
-      return Promise.all(chunk.map(function (id) {
-        var to = typeof target === 'object' && target ? target[id] : target;
-        return invoke('mcp_config_set', { domain: 'profile', payload: { action: 'assign', id: str(to || ''), player: id } }).then(function () {
-          A.override[id] = to || null;
-        });
-      })).then(next);
+      if (i >= report.rows.length) { showBatchReport(); return Promise.resolve(); }
+      var chunk = report.rows.slice(i, i + 24); i += 24;
+      return Promise.all(chunk.map(function (r) {
+        return invoke('mcp_config_set', { domain: 'profile', payload: { action: 'assign', id: str(r.target || ''), player: r.id } }).then(function () {
+          A.override[r.id] = r.target; r.state = 'Confirmed';
+        }, function (error) { r.state = 'Unconfirmed'; r.error = str(error && error.message || error); });
+      })).then(function () {
+        showBatchReport();
+        if (chunk.some(function (r) { return r.state === 'Unconfirmed'; })) throw new Error('Some assignment responses are unconfirmed. Remaining targets were not attempted; quotas were not changed. Inspect Last Behaviour batch.');
+        return next();
+      });
     }
     return next();
   }
-  function setWeights(w) {
-    return Promise.all(Object.keys(w).map(function (id) {
-      var p = A.byProfile[id];
-      if (!p || Math.abs(weightOf(p) - w[id]) < 1e-9) return null;
-      var v = Math.round(w[id] * 1000) / 1000;
-      return invoke('mcp_config_set', { domain: 'profile', payload: { action: 'weight', id: id, weight: v } }).then(function () { p.replication_weight = v; });
-    }));
+  function setWeights(w, report) {
+    var updates = Object.keys(w).filter(function (id) { var p = A.byProfile[id]; return p && Math.abs(weightOf(p) - w[id]) >= 1e-9; }).map(function (id) { return { id: id, value: Math.round(w[id] * 1000) / 1000, state: 'Unconfirmed' }; });
+    if (report) report.weights = updates;
+    return Promise.all(updates.map(function (r) {
+      return invoke('mcp_config_set', { domain: 'profile', payload: { action: 'weight', id: r.id, weight: r.value } }).then(function () { A.byProfile[r.id].replication_weight = r.value; r.state = 'Confirmed'; }, function (error) { r.error = str(error && error.message || error); });
+    })).then(function () {
+      if (report) showBatchReport();
+      if (updates.some(function (r) { return r.state !== 'Confirmed'; })) throw new Error('Quota update responses are unconfirmed. Inspect the current Behaviour weights before another attempt.');
+    });
   }
 
   // ══ Structs (B4:5, 5h, 5g, 5a) ══════════════════════════════════════════

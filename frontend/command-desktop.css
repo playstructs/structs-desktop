@@ -230,3 +230,12 @@ html.s.command-desktop {
 .command-desktop .arm-page-size { display:flex; align-items:center; gap:8px; }
 .command-desktop .arm-page-size select { font:inherit; background:var(--surf); color:var(--text); border:1px solid var(--line); padding:8px; }
 .command-desktop .arm-selbar { padding:12px; gap:12px; flex-wrap:wrap; }
+
+.command-desktop .arm-batch-report { border-block:1px solid var(--line); padding:12px 0; }
+.command-desktop .arm-batch-report > summary { cursor:pointer; padding:6px 0; }
+.command-desktop .arm-captured-targets, .command-desktop .arm-batch-report .energy-table-wrap { max-height:360px; overflow:auto; }
+.command-desktop .arm-batch-report td:nth-child(4) { white-space:normal; min-width:180px; overflow-wrap:anywhere; }
+
+.command-desktop .arm-outcome-filter { display:flex; gap:8px; align-items:center; margin:12px 0; }
+.command-desktop .arm-batch-report [data-outcome=Unconfirmed] td:nth-child(3) { color:var(--focus); }
+.command-desktop .arm-batch-report tr[hidden] { display:none; }

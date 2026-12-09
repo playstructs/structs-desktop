@@ -235,8 +235,11 @@ check('…the selection bar stays: `142 selected ⌘1 Raiders`, Set behaviour �
 check('H2 `Set behaviour · ⌘1 Raiders`, header `as Vesk · 1-195`', fold(tk.querySelector('h2').textContent) === 'Set behaviour · ⌘1 Raiders' && /^as Vesk · 1-195/.test(fold(tk.querySelector('.pnl-h .hint').textContent)), fold(tk.querySelector('.pnl-h').textContent));
 check('…labelled by its H2; fields left, Effect right (.grid2)', tk.getAttribute('aria-labelledby') === tk.querySelector('h2').id && tk.querySelector('.grid2 > .col') && tk.querySelector('.grid2 > dl.eff'));
 const pick = tk.querySelector('.fld .pick');
-check('Replicants: `⌘1 Raiders · 142 of 142 ▾`, a menu button labelled by its label and value', fold(pick.textContent) === '⌘1 Raiders · 142 of 142 ▾'
-  && pick.getAttribute('aria-haspopup') === 'menu' && pick.getAttribute('aria-labelledby').split(' ').length === 2);
+check('Replicants: `⌘1 Raiders · 142 of 142 ▾`, a captured-target disclosure labelled by its label and value', fold(pick.textContent) === '⌘1 Raiders · 142 of 142 ▾'
+  && pick.getAttribute('aria-expanded') === 'false' && pick.getAttribute('aria-labelledby').split(' ').length === 2);
+pick.click();
+check('the review discloses all 142 captured identities', tk.querySelectorAll('.arm-captured-targets tbody tr').length === 142 && pick.getAttribute('aria-expanded') === 'true');
+pick.click();
 const radios = () => [...tk.querySelectorAll('[role="radiogroup"] [role="radio"]')];
 check('To: a radiogroup, every option with its count; Night Raider checked `0 → 142`',
   radios().map((r) => fold(r.textContent) + (r.getAttribute('aria-checked') === 'true' ? '*' : '')).join(',') === 'Productive · 236,Raider · 142,Decoy · 34,Night Raider · 0 → 142*',
@@ -536,6 +539,54 @@ console.log('— Military › Force (r24 5M)');
   await until(() => /#\/war\/force$/.test(wf.location.hash) && wf.Armada.state.active === '1', 10000);
   check('⌘1 elsewhere in the room → Force, Raiders recalled', /#\/war\/force$/.test(wf.location.hash) && wf.Armada.state.active === '1' && Object.keys(wf.Armada.state.checked).length === 142, wf.location.hash + ' ' + wf.Armada.state.active);
   domF.window.close();
+}
+
+console.log('— partial Behaviour batch outcomes');
+{
+  const partial = await load('?fixture=armada#/armada/replicants');
+  const pw = partial.window, pd = pw.document;
+  await until(() => armHost(pd));
+  const ph = armHost(pd), pa = pw.Armada;
+  const ids = pa.state.rows.filter(r => r.role === 'raider').slice(0, 30).map(r => r.player_id);
+  const invoke = pw.__TAURI__.core.invoke, attempted = [], weights = [];
+  pw.__TAURI__.core.invoke = (cmd, args) => {
+    if (cmd === 'mcp_config_set' && args.payload.action === 'assign') {
+      attempted.push(args.payload.player);
+      if (args.payload.player === ids[1]) return Promise.reject('<img src=x> response lost');
+    }
+    if (cmd === 'mcp_config_set' && args.payload.action === 'weight') weights.push(args);
+    return invoke(cmd, args);
+  };
+  await pa.setBehaviour(ids);
+  const ticket = ph.querySelector('[data-ticket="set_behaviour"]');
+  pa.state.checked = { '1-4127': true }; // Live selection changes cannot expand the captured request.
+  ticket.querySelector('[data-plan]').click();
+  await until(() => ph.querySelector('.arm-batch-report') && /unconfirmed/.test(ticket.textContent));
+  const report = pa.state.batchReport;
+  check('a failing response retains every outcome in the in-flight chunk', report.rows.filter(r => r.state === 'Confirmed').length === 23 && report.rows.filter(r => r.state === 'Unconfirmed').length === 1);
+  check('later chunks are not attempted and quotas stay unchanged', report.rows.filter(r => r.state === 'Not attempted').length === 6 && attempted.length === 24 && weights.length === 0);
+  check('partial batches initially surface only targets needing review', [...ph.querySelectorAll('[data-batch-player]')].filter(r => !r.hidden).length === 7);
+  const outcomeFilter = ph.querySelector('.arm-outcome-filter input'); outcomeFilter.checked = false; outcomeFilter.dispatchEvent(new pw.Event('change'));
+  check('all confirmed outcomes remain available for inspection', [...ph.querySelectorAll('[data-batch-player]')].filter(r => !r.hidden).length === 30);
+  check('live selection never changes the captured batch targets', attempted.every(id => ids.includes(id)) && !attempted.includes('1-4127'));
+  check('untrusted failure text is displayed as text', /<img src=x> response lost/.test(ph.querySelector('.arm-batch-report').textContent) && !ph.querySelector('.arm-batch-report img'));
+  ticket.querySelector('[data-plan]').click(); await tick(50);
+  check('a second click cannot replay the partially applied batch', attempted.length === 24);
+  key(pw, ticket, 'Escape'); await tick(50);
+  check('closing the review retains the per-target report', !!ph.querySelector('.arm-batch-report [data-batch-player]'));
+  const first = ph.querySelector('.arm-batch-report [data-batch-player]');
+  first.querySelector('button').click();
+  check('batch inspection opens the exact Replicant', pw.Command.dossier && pw.Command.dossier.id === ids[0]);
+  pw.__TAURI__.core.invoke = (cmd, args) => {
+    if (cmd === 'mcp_config_set' && args.payload.action === 'weight' && args.payload.id === 'raider') return Promise.reject('quota response lost');
+    return invoke(cmd, args);
+  };
+  await pa.setBehaviour(ids.slice(24));
+  const quotaTicket = ph.querySelector('[data-ticket="set_behaviour"]');
+  quotaTicket.querySelector('[data-plan]').click();
+  await until(() => pa.state.batchReport.weights && pa.state.batchReport.weights.some(r => r.error));
+  check('quota failure retains confirmed assignments and separate quota outcomes', pa.state.batchReport.rows.every(r => r.state === 'Confirmed') && pa.state.batchReport.weights.some(r => r.id === 'raider' && r.state === 'Unconfirmed') && pa.state.batchReport.weights.some(r => r.state === 'Confirmed'));
+  partial.window.close();
 }
 
 console.log('— hygiene');

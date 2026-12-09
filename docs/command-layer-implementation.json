@@ -95,16 +95,21 @@
         "Armada opens on Replicants; Hangar remains available as an explicit view.",
         "Full-width roster with optional hull-readiness disclosure and compact Combat Orders disclosure.",
         "Visible select-all-matching, clear-selection, previous/next and row-count controls supplement retained keyboard/group controls.",
-        "Matching, selected and selected-outside-filter counts update without dropping hidden selections; existing native Behaviour review remains in use."
+        "Matching, selected and selected-outside-filter counts update without dropping hidden selections; existing native Behaviour review remains in use.",
+        "Behaviour reviews expose the captured Replicant list; later selection changes cannot alter the reviewed targets.",
+        "Batch assignments settle each response in a chunk, stop later chunks on uncertainty, and retain exact per-target outcomes. The report defaults to targets needing review with confirmed responses available.",
+        "Quota responses remain separate from assignment outcomes; repeated application of a partially applied review is blocked. Successful Undo/Redo remains available."
       ],
       "evidence": [
         "Armada and Military harness suites pass, including roster keyboard selection, groups, Behaviour preview/application, native struct actions and Hangar access.",
         "New 412-Replicant checks cover exact filtered selection, preserved hidden selections, clearing and visible paging.",
-        "Armada roster inspected in Chromium at 1440x1000 and 720x1000; narrow table scrolls locally with no page overflow."
+        "Armada roster inspected in Chromium at 1440x1000 and 720x1000; narrow table scrolls locally with no page overflow.",
+        "Armada harness passes captured-target inspection, 23 confirmed/1 unconfirmed/6 not-attempted outcomes, stopped later chunks, separate quota uncertainty, exact dossier links, safe error text, and repeat-apply protection.",
+        "Partial-batch report inspected in Chromium at 1440x1000 and 720x1000 using fixture responses; no page overflow."
       ],
       "remaining": [
         "Migrate Behaviour/cohort detail, replication limits, Orders and history views.",
-        "Complete failure tracing and per-target batch result review against wireframe requirements.",
+        "Complete durable history, correlated failure tracing and native response reconciliation; the current last-batch report is session-only.",
         "Consolidate legacy Military/Force subnavigation within the direct workspace structure."
       ]
     },
