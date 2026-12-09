@@ -16,6 +16,7 @@
       catch(e){if(current()){uncertain=true;status.textContent='Reaction not confirmed. Refresh this conversation before another attempt. '+String(e.message || e);}}
       finally{busy=false;pending.delete(id);if(current())draw();}
     }
+    host.applyReactions=value=>{if(!Array.isArray(value))return;reactions=value;message.reactions=value;draw();};
     form.onsubmit=e=>{e.preventDefault();if(form.reportValidity())react(input.value,true);};draw();return host;
   };
 })();

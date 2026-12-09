@@ -133,7 +133,7 @@
     objectActivity: subject => read('mcp_feed_lines',{subject,limit:100}),
     async watchComms(handler){
       const event=window.__TAURI__?.event;if(!event?.listen)throw Error('Desktop event connection unavailable.');
-      const names=['matrix::timeline','matrix::edited','matrix::redacted','matrix::rooms','matrix::sync_health'];
+      const names=['matrix::timeline','matrix::edited','matrix::redacted','matrix::rooms','matrix::sync_health','matrix::reactions'];
       const subscriptions=await Promise.allSettled(names.map(name=>event.listen(name,e=>handler(name,e.payload))));
       const stop=()=>subscriptions.forEach(r=>{if(r.status==='fulfilled')r.value();});
       if(subscriptions.some(r=>r.status==='rejected')){stop();throw Error('Comms update connection unavailable.');}return stop;
