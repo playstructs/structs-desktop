@@ -31,3 +31,5 @@ nav a{background:transparent;color:inherit;margin-bottom:6px}nav a[aria-current=
 
 .message-actions{display:inline-block;margin:8px 0 0 8px;vertical-align:top}.message-actions summary{font-size:12px;cursor:pointer;padding:4px 0}.message-actions[open]{display:block;margin:12px 0}.message-actions .actions{margin:12px 0}.message-actions blockquote{white-space:pre-wrap;overflow-wrap:anywhere}.message-actions section>button{margin:0 10px 12px 0}.message-actions p[role=status]:empty{display:none}
 .conversation>.actions button[aria-pressed=true]{border-color:#43cdb6;box-shadow:inset 0 -3px #43cdb6}
+
+.member-row{display:flex;justify-content:space-between;align-items:center;gap:20px;border-bottom:1px solid #394958;padding:14px 0}.member-row small{display:block;overflow-wrap:anywhere}.member-review{border-top:1px solid #5d7e90;margin-top:24px}.member-review:empty{display:none}.member-review form{display:grid;gap:16px;max-width:480px}.member-review label{display:grid;gap:6px}.member-review>button{margin-right:10px}

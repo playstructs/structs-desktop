@@ -129,6 +129,14 @@
       const result=await read(plan.action==='remove'?'matrix_redact':'matrix_pin',plan.action==='remove'?args:{...args,pin:plan.action==='pin'});
       if(result?.ok!==true)throw new Error('Message action acknowledgement unavailable.');return result;
     },
+    commsMembers: (guildId,roomId,banned=false) => read(banned?'matrix_banned_members':'matrix_members',{guildId,roomId}),
+    async commsMembership(plan){
+      if(!['kick','ban','unban','invite'].includes(plan.action))throw Error('Unknown membership action.');
+      const state=await this.commsStatus(),net=state?.networks?.find(n=>n.guild_id===plan.guildId);
+      if(!net?.logged_in || net.user_id!==plan.actor)throw Error('Comms account changed. Refresh members.');
+      const result=await read('matrix_membership',{guildId:plan.guildId,roomId:plan.roomId,userId:plan.userId,action:plan.action,reason:plan.reason || null});
+      if(result?.ok!==true || result.room_id!==plan.roomId || result.user_id!==plan.userId || result.action!==plan.action)throw Error('Membership acknowledgement unavailable.');return result;
+    },
     commsPinned: (guildId,roomId) => read('matrix_pinned',{guildId,roomId}),
     commsThread: (guildId,roomId,eventId,from) => read('matrix_thread_page',{guildId,roomId,eventId,from:from || null}),
     commsStatus: () => read('matrix_status'),
