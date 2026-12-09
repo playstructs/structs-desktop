@@ -1,0 +1,14 @@
+import {JSDOM} from 'jsdom';
+import fs from 'node:fs';
+import assert from 'node:assert/strict';
+const dom=new JSDOM('<main></main>',{runScripts:'outside-only',url:'http://console.test'}),w=dom.window,d=w.document;
+for(const f of ['energy','energy-distribution','services'])w.eval(fs.readFileSync(`frontend/console/${f}.js`,'utf8'));
+const node=(tag,text)=>{const n=d.createElement(tag);if(text!=null)n.textContent=text;return n;},button=(label,fn)=>{const n=node('button',label);n.onclick=fn;return n;},host=d.querySelector('main'),tick=()=>new Promise(r=>setTimeout(r,0)),click=label=>[...d.querySelectorAll('button')].find(b=>b.textContent===label&&!b.closest('form[hidden]')).click();
+let plan,writes=0,failure=false;
+const snapshot={player_id:'1-1',own_mw:1000000,load_mw:200000,headroom_mw:400000,destinations:[{id:'4-7',key:'guild',connections:10,sharing:{allocation_id:'7-3',power_mw:200000}}]};
+const services={energy:async()=>snapshot,distributeEnergy:async p=>{writes++;plan=p;if(failure)throw Error('Connection lost');return {ok:true,power_mw:300000};}};
+function mount(){w.ConsoleDistribution({services,node,button,player:'1-1',inspect:(title,render)=>{host.replaceChildren();render(host,()=>true);}});}
+mount();await tick();d.querySelector('input').value=100000;click('Review addition');assert.match(host.textContent,/300 W/);assert.match(host.textContent,/10 W additional power per connection/);click('Add power');click('Add power');await tick();assert.equal(writes,1);assert.equal(plan.additional,100000);assert.equal(plan.destination,'4-7');assert.equal(w.localStorage.length,0);
+mount();await tick();click('Stop contribution');assert.match(host.textContent,/Remove allocation 7-3/);failure=true;click('Stop contribution');await tick();assert.equal(plan.additional,0);mount();await tick();assert.match(host.textContent,/previous distribution change needs checking/);
+let changed=false,calls=[];w.__TAURI__={core:{invoke:async(cmd,args)=>{calls.push([cmd,args]);return cmd==='terminal_energy'?{...snapshot,player_id:changed?'1-2':'1-1'}:{ok:true};}}};const nativePlan={player:'1-1',destination:'4-7',additional:100000,sharing:snapshot.destinations[0].sharing};changed=true;await assert.rejects(w.ConsoleServices.distributeEnergy(nativePlan),/Account changed/);changed=false;await assert.rejects(w.ConsoleServices.distributeEnergy({...nativePlan,sharing:{allocation_id:'7-3',power_mw:1}}),/contribution changed/);await w.ConsoleServices.distributeEnergy(nativePlan);assert.equal(calls.at(-1)[0],'mcp_energy_share');assert.equal(calls.at(-1)[1].powerMw,100000);
+console.log('Distribution: additive review, per-connection estimate, stop allocation, single submission, uncertain-outcome recovery and fresh identity/contribution checks passed.');dom.window.close();

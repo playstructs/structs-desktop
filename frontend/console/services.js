@@ -168,6 +168,14 @@
       return read('mcp_energy_rent',{providerId:plan.provider,capacity:plan.capacity,duration:plan.duration});
     },
     energy: () => read('terminal_energy',{fresh:true}),
+    async distributeEnergy(plan){
+      const energy=await this.energy();
+      if(energy?.player_id!==plan.player)throw Error('Account changed. Reopen distribution.');
+      const destination=energy.destinations?.find(d=>d.id===plan.destination);
+      if(!destination || (destination.sharing?.allocation_id||null)!==(plan.sharing?.allocation_id||null) || (destination.sharing?.power_mw??null)!==(plan.sharing?.power_mw??null))throw Error('Destination contribution changed or is unavailable. Read it again.');
+      if(!Number.isSafeInteger(plan.additional)||plan.additional<0)throw Error('Invalid power amount.');
+      return read('mcp_energy_share',{powerMw:plan.additional,destinationId:plan.destination});
+    },
     stations: () => read('viz_wall',{scope:'armada',group_by:'substation'}),
     orders: () => read('mcp_orders_status'),
     orderHistory: order => read('mcp_orders_history',{order,limit:100}),

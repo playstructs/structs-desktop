@@ -1,0 +1,32 @@
+(function(){
+ 'use strict';
+ window.ConsoleDistribution=({services,node,button,inspect,player})=>inspect('Distribute power',(body,current)=>{
+  const status=node('p','Reading destinations…');status.setAttribute('role','status');body.append(status);
+  const power=window.ConsolePower,key='structs.console.distribution.'+player;
+  async function load(){try{
+   const energy=await services.energy();if(!current())return;if(!player||energy.player_id!==player)throw Error('Account changed. Reopen Energy.');
+   const pending=localStorage.getItem(key);if(pending){status.textContent='A previous distribution change needs checking. Inspect the destination allocation before submitting another change.';body.append(button('I checked the allocation — continue',()=>{localStorage.removeItem(key);window.ConsoleDistribution({services,node,button,inspect,player});}));return;}
+   status.textContent='';body.append(node('p','Add your own generated power to a station, or stop your existing contribution. Shared power is divided among its connections.'));
+   const source=node('dl',null,'object-facts');[['Source account',player],['Own generation',power(energy.own_mw)],['Already allocated out',power(energy.load_mw)],['Current headroom',power(energy.headroom_mw)]].forEach(([label,value])=>source.append(node('dt',label),node('dd',value)));body.append(source);
+   if(!Array.isArray(energy.destinations)||!energy.destinations.length){status.textContent='No distribution destinations were returned. Refresh Energy to retry.';return;}
+   const form=node('form',null,'rental-form'),destLabel=node('label','Destination'),select=node('select'),amountLabel=node('label','Additional power (mW)'),amount=node('input'),summary=node('p'),actions=node('div',null,'actions');amount.type='number';amount.min='1';amount.step='1';amount.required=true;
+   energy.destinations.forEach(dest=>{const option=node('option',({guild:'Guild station',mine:'Your connected station',crew:'Armada station'})[dest.key]||'Station');option.value=dest.id;option.textContent+=' · '+dest.id;select.append(option);});destLabel.append(select);amountLabel.append(amount);const review=button('Review addition',()=>{});review.type='submit';const stop=button('Stop contribution',()=>reviewChange(true));stop.type='button';actions.append(review,stop);form.append(destLabel,summary,amountLabel,actions);body.append(form);
+   const selected=()=>energy.destinations.find(d=>d.id===select.value);
+   function describe(){const dest=selected();summary.textContent='Connections: '+(dest.connections??'Unavailable')+' · Recorded contribution: '+(dest.sharing?power(dest.sharing.power_mw):'Not returned')+'.';stop.hidden=!dest.sharing?.allocation_id;}
+   select.onchange=describe;describe();form.onsubmit=e=>{e.preventDefault();reviewChange(false);};
+   function reviewChange(stopping){const dest=selected(),additional=Number(amount.value);if(!stopping&&(!Number.isSafeInteger(additional)||additional<=0)){status.textContent='Enter a positive whole number of milliwatts to add.';return;}
+    const plan={player,destination:dest.id,additional:stopping?0:additional,sharing:dest.sharing||null};form.hidden=true;status.textContent='';
+    const reviewBody=node('section'),facts=node('dl',null,'object-facts');[['Action',stopping?'Stop contribution':'Add to contribution'],['Destination',dest.id],['Change',stopping?'Remove allocation '+dest.sharing.allocation_id:'Add '+power(additional)],['Recorded contribution',dest.sharing?power(dest.sharing.power_mw):'Not returned'],['Contribution after change',stopping?'0 mW':dest.sharing?power(Number(dest.sharing.power_mw)+additional):'Confirmed after submission']].forEach(([label,value])=>facts.append(node('dt',label),node('dd',value)));reviewBody.append(node('h3',stopping?'Stop sharing with this station?':'Review distribution'),facts);
+    if(!stopping&&Number(dest.connections)>0)reviewBody.append(node('p','Approximately '+power(additional/Number(dest.connections))+' additional power per connection, if connection count and station load stay unchanged.'));
+    if(!stopping&&Number.isFinite(energy.headroom_mw)&&energy.headroom_mw<0)reviewBody.append(node('p','Source account already has a '+power(-energy.headroom_mw)+' shortfall. Adding a contribution increases its outgoing load.','energy-warning'));
+    reviewBody.append(node('p',stopping?'Removing this allocation reduces the station’s supply.':'This adds power to the existing allocation; it does not set a replacement total.'));
+    const controls=node('div',null,'actions'),back=button('Edit',()=>{reviewBody.remove();form.hidden=false;}),apply=button(stopping?'Stop contribution':'Add power',async()=>{
+     if(apply.disabled)return;apply.disabled=true;back.disabled=true;status.textContent='Submitting distribution change…';
+     try{if(localStorage.getItem(key))throw Error('Another change needs checking first.');localStorage.setItem(key,JSON.stringify(plan));const result=await services.distributeEnergy(plan);if(result?.ok!==true)throw Error('Acknowledgement unavailable.');localStorage.removeItem(key);if(!current())return;status.textContent=stopping?'Contribution stopped. Refresh Energy for updated station supply.':'Contribution updated'+(result.power_mw!=null?' to '+power(result.power_mw):'')+'. Refresh Energy for updated station supply.';}
+     catch(error){if(current())status.textContent='Outcome needs checking. '+(error.message||error)+' Inspect the allocation before trying again.';}
+    });controls.append(back,apply);reviewBody.append(controls);body.append(reviewBody);
+   }
+  }catch(error){if(current())status.textContent=error.message||String(error);}}
+  load();
+ });
+})();
