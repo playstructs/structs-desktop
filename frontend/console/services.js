@@ -319,6 +319,17 @@
     transactionSnapshot: () => read('mcp_tx_snapshot'),
     growthTelemetry: (filters,fresh=false) => read('terminal_onboarding',{filters,fresh}),
     guildCommand: guild => read('mcp_guild_command',{guild}),
+    async guildPermissionsUpdate(plan){
+      const keys=['rally','direct','publish'];
+      try{
+        if(keys.some(k=>!Number.isInteger(plan.next?.[k])||plan.next[k]<1||plan.next[k]>101))throw Error('Each threshold must be a rank from 1 to 101.');
+        const account=await this.accountContext();if(account?.player_id!==plan.operator||account?.guild_id!==plan.guildId)throw Error('Account or guild changed.');
+        const fresh=await this.guildCommand(plan.guildId);if(fresh?.guild!==plan.guildId||fresh.me?.player!==plan.operator||fresh.owner!==plan.operator||!fresh.me?.rights?.set_ladder)throw Error('Only the current guild owner can change coordination permissions.');
+        if(JSON.stringify(fresh.ladder)!==JSON.stringify(plan.before))throw Error('Coordination permissions changed. Review the current thresholds.');
+      }catch(error){const refusal=new Error(String(error.message||error));refusal.beforeSubmission=true;throw refusal;}
+      const result=await read('mcp_guild_ladder_set',Object.fromEntries(keys.map(k=>[k,plan.next[k]])));
+      if(result?.ok!==true||!result.event_id||keys.some(k=>result.ladder?.[k]!==plan.next[k]))throw Error('Permission publication could not be confirmed.');return result;
+    },
     async guildPriorityUpdate(plan){
       let args;
       try{
