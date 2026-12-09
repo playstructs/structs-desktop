@@ -11,3 +11,5 @@
 dialog{scroll-padding-top:110px}dialog :is(input,select,button,section,h3){scroll-margin-top:110px}
 
 .defence-editor h3{font-size:18px}.defence-list{padding:0;list-style:none}.defence-list>li{border-bottom:1px solid #394958;padding:16px 0}.defence-line{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px}.defence-line>strong{flex:1;min-width:150px}.defence-line label{display:flex;gap:8px;align-items:center}.defence-line input{width:75px}.defender-choices{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;padding:16px 0}.defender-choices label{display:flex;align-items:center;gap:8px}
+
+.replication-mix{border-top:1px solid #5d7e90;margin-top:28px;padding-top:16px}.replication-mix input{width:90px}.replication-mix table{min-width:550px}.replication-mix form>p{margin-top:16px}.replication-mix section{margin-top:24px}.replication-mix section>button{margin-right:12px}.replication-mix li{overflow-wrap:anywhere}

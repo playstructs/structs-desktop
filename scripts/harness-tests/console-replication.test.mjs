@@ -1,0 +1,30 @@
+import {JSDOM} from 'jsdom';
+import fs from 'node:fs';
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+const dom=new JSDOM('<main></main>',{url:'https://console.test',runScripts:'outside-only'}),w=dom.window,d=w.document;
+Object.defineProperty(w.crypto,'randomUUID',{value:randomUUID});
+let actor='1-1',writes=[],profiles=[{id:'a',replication_weight:1},{id:'b',replication_weight:3},{id:'c',replication_weight:0}];
+w.__TAURI__={core:{invoke:async(cmd,args)=>{
+ if(cmd==='mcp_roster')return {rows:[{player_id:actor,role:'primary'}]};
+ if(cmd==='mcp_profiles_get')return {profiles};
+ if(cmd==='mcp_config_set'){assert.equal(JSON.parse(w.localStorage.getItem('structs.console.replication.1-1')).rows.find(r=>r.id===args.payload.id).state,'Unconfirmed');writes.push(args.payload);if(args.payload.id==='b')throw Error('Disconnected');profiles.find(p=>p.id===args.payload.id).replication_weight=args.payload.weight;return {ok:true};}
+ throw Error(cmd);
+}}};
+w.eval(fs.readFileSync('frontend/console/services.js','utf8'));
+const plan={operator:actor,before:profiles.map(p=>({id:p.id,weight:p.replication_weight})),rows:[{id:'a',weight:2},{id:'b',weight:2},{id:'c',weight:1}]};
+actor='1-2';await assert.rejects(()=>w.ConsoleServices.saveReplicationMix(plan,()=>{}),/Account changed/);actor='1-1';
+profiles[0].replication_weight=4;await assert.rejects(()=>w.ConsoleServices.saveReplicationMix(plan,()=>{}),/mix changed/);profiles[0].replication_weight=1;
+assert.equal(writes.length,0);
+const report=await w.ConsoleServices.saveReplicationMix(plan,()=>{});
+assert.deepEqual(Array.from(report.rows,r=>r.state),['Confirmed','Unconfirmed','Not attempted']);assert.equal(writes.length,2);
+const node=(tag,text,cls)=>{const n=d.createElement(tag);if(text)n.textContent=text;if(cls)n.className=cls;return n;};
+const button=(text,fn,cls)=>{const n=node('button',text,cls);n.type='button';n.onclick=fn;return n;};
+let saved;
+w.eval(fs.readFileSync('frontend/console/replication.js','utf8'));
+await w.ConsoleReplication({node,button,operator:'1-1',facts:()=>{},inspect:(_,fn)=>fn(d.querySelector('main'),()=>true),services:{capacity:async()=>({room_now:0}),profiles:async()=>({profiles:[{id:'a',replication_weight:1},{id:'b',replication_weight:3}]}),saveReplicationMix:async p=>{saved=p;return {rows:p.rows.map(r=>({...r,state:'Confirmed'}))};}}});
+const inputs=[...d.querySelectorAll('input')];assert.match(d.body.textContent,/25.0%/);inputs[0].value='3';inputs[0].dispatchEvent(new w.Event('input'));assert.match(d.body.textContent,/50.0%/);
+inputs[0].value='101';inputs[0].dispatchEvent(new w.Event('input'));assert.equal(d.querySelector('form button').disabled,true);
+inputs[0].value='3';inputs[0].dispatchEvent(new w.Event('input'));d.querySelector('form').dispatchEvent(new w.Event('submit',{cancelable:true}));
+const save=[...d.querySelectorAll('button')].find(b=>b.textContent==='Save mix');save.click();save.click();await new Promise(r=>setTimeout(r,0));assert.equal(saved.rows.length,1);assert.equal(saved.rows[0].weight,3);assert.equal(saved.before[0].weight,1);assert.match(d.body.textContent,/Weights acknowledged/);
+console.log('Replication: proportions, invalid inputs, captured review, actor/stale checks, journal and partial failure passed.');dom.window.close();

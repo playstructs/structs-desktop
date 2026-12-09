@@ -28,11 +28,7 @@
       const list=node('ol',null,'activity');result.lines.forEach(line=>{const item=node('li');item.append(node('strong',line.words || line.id),node('small',[line.actor,line.block!=null?'Block '+line.block:null,line.more && line.more.request_id].filter(Boolean).join(' · ')));list.append(item);});body.append(list);if(!result.lines.length)body.append(node('p','No activity returned.'));
     }catch(e){if(current())note.textContent=String(e.message || e);}
   });}
-  function capacity() {inspect('Replication limits',async(body,current)=>{
-    const note=node('p','Reading replication capacity…');body.append(note);
-    try {const d=await services.capacity();if(!current())return;if(!d || typeof d!=='object')throw new Error('Capacity was not returned.');note.textContent='Current observed capacity';facts(body,[['Room now',d.room_now],['Queued',d.queue],['Ceiling',d.config && d.config.ceiling===0?'Unlimited':d.config && d.config.ceiling],['Limiting factor',d.room_reason===null?'No additional limit':d.room_reason]]);
-    }catch(e){if(current())note.textContent=String(e.message || e);}
-  });}
+  function capacity() {window.ConsoleReplication({services,inspect,node,button,facts,operator:state.identity});}
   function batchReport() {inspect('Last assignment',body=>{const report=state.lastReport;if(!report){body.append(node('p','No assignment report available.'));return;}body.append(node('p','Saved on this device. These are request outcomes; refresh Armada for current assignments.'));const list=node('ol',null,'activity');report.rows.forEach(r=>{const li=node('li');li.append(node('strong',r.name+' · '+r.id+' — '+r.state));if(r.error)li.append(node('p',r.error));if(r.requestId)li.append(node('small','Request '+r.requestId));list.append(li);});body.append(list);});}
   function review() {
     if(state.assigning)return;

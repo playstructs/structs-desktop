@@ -50,6 +50,29 @@
       if(result?.ok!==true)throw new Error('Save acknowledgement unavailable. Refresh Behaviours before trying again.');
       return result;
     },
+    async saveReplicationMix(plan, changed) {
+      const current=await this.armada(true);
+      if(!plan.operator || current.primary?.player_id!==plan.operator)throw new Error('Account changed. Reopen replication controls.');
+      const weights=current.profiles.map(p=>[p.id,p.replication_weight]).sort();
+      if(JSON.stringify(weights)!==JSON.stringify(plan.before.map(p=>[p.id,p.weight]).sort()))throw new Error('Replication mix changed. Reopen the review.');
+      if(plan.rows.some(r=>!Number.isFinite(r.weight) || r.weight<0 || r.weight>100 || !current.profiles.some(p=>p.id===r.id)))throw new Error('Invalid replication weight.');
+      const report={operator:plan.operator,at:Date.now(),rows:plan.rows.map(r=>({...r,state:'Not attempted'}))};
+      const save=()=>{localStorage.setItem('structs.console.replication.'+plan.operator,JSON.stringify(report));changed(report);};
+      save();
+      for(const row of report.rows){
+        const observed=await this.armada(true);
+        if(observed.primary?.player_id!==plan.operator)throw new Error('Account changed; remaining weights were not attempted.');
+        const expected=new Map(plan.before.map(p=>[p.id,p.weight]));
+        report.rows.filter(r=>r.state==='Confirmed').forEach(r=>expected.set(r.id,r.weight));
+        if(observed.profiles.length!==expected.size || observed.profiles.some(p=>expected.get(p.id)!==p.replication_weight))throw new Error('Replication mix changed; remaining weights were not attempted.');
+        row.state='Unconfirmed';row.requestId=crypto.randomUUID();save();
+        try{const result=await read('mcp_config_set',{domain:'profile',payload:{action:'weight',id:row.id,weight:row.weight,request_id:row.requestId}});
+          if(result?.ok!==true)throw new Error('Save acknowledgement unavailable.');row.state='Confirmed';
+        }catch(e){row.error=String(e.message || e);}
+        save();if(row.state==='Unconfirmed')break;
+      }
+      return report;
+    },
     capacity: () => read('terminal_replication'),
     activity: id => read('mcp_feed_lines', {subject:{kind:'player',id},limit:100}),
     preview: (ids, behaviour) => read('mcp_behaviour_preview', {ids,behaviour})
