@@ -1238,8 +1238,13 @@
     var PO = window.Payoff, after = PO && PO.pending ? PO.pending() : null;
     if (after) PO.after(body.appendChild(el('div', 'war-after-host')), after);
     var live = liveRaids();
+    var desktop = !!doc.querySelector('.command-desktop');
+    var layout = desktop ? body.appendChild(el('div', 'spectator-workspace')) : body;
     // Open gates first (2b′ note 2).
-    var pnl = body.appendChild(el('div', 'pnl'));
+    var pnl = layout.appendChild(el('div', 'pnl spectator-queue'));
+    var detail = desktop ? layout.appendChild(el('section', 'spectator-detail')) : null;
+    if (detail) { detail.setAttribute('aria-label', 'Selected raid'); detail.hidden = !live.length; }
+    if (desktop && !live.length) layout.classList.add('spectator-empty');
     var h = pnl.appendChild(el('div', 'pnl-h'));
     h.appendChild(el('h2', 't', 'Live' + SEP + live.length));
     h.appendChild(el('span', 'xs hint', age(W.readAt)));
@@ -1268,7 +1273,11 @@
         who.appendChild(ref(['Raid' + SEP, idSpan(lr.planet), lr.lead ? SEP + nameOf(lr.lead) : ''], 'raid', lr.planet, 't'));
         put(who.appendChild(el('span', 's2')), compact(lr, lr.snap, lr.sim));
         var chips = row.appendChild(el('span', 'chips'));
-        chips.appendChild(door('Map', function () { invoke('mcp_raid_view_open', { planetId: lr.planet }).catch(function () { return null; }); }, 'Map, Planet ' + lr.planet));
+        chips.appendChild(door('Map', function () { invoke('mcp_raid_view_open', { planetId: lr.planet }).catch(function (err) {
+          var error = row.querySelector('.spectator-open-error');
+          if (!error) { error = row.appendChild(el('p', 'spectator-open-error')); error.setAttribute('role', 'alert'); }
+          error.textContent = 'Map could not open. ' + str(err && err.message || err);
+        }); }, 'Map, Planet ' + lr.planet));
         var more = chips.appendChild(btn('door more', '⋯'));
         more.setAttribute('aria-label', 'Raid ' + lr.planet + ', more');
         rowMore(more, lr);
@@ -1280,16 +1289,22 @@
             var rs = Array.prototype.slice.call(list.querySelectorAll('[data-raid]'));
             var i = rs.indexOf(row), j = Math.max(0, Math.min(rs.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)));
             W.raidSel = rs[j].getAttribute('data-raid');
+            W.raidFocus = W.raidSel;
             draw();
             var f = W.body && W.body.querySelector('[data-raid="' + W.raidSel + '"]');
             if (f) try { f.focus(); } catch (x) { /* jsdom */ }
           }
         });
         if (sel) {
-          var rb = list.appendChild(el('div', 'pnl-b'));
+          if (detail) detail.appendChild(el('h2', null, 'Raid ' + lr.planet));
+          var rb = (detail || list).appendChild(el('div', 'pnl-b'));
           rb.appendChild(readout(lr, lr.snap, lr.sim));
         }
       });
+      if (W.raidFocus && W.host && W.host.contains(list)) {
+        var focused = Array.prototype.find.call(list.querySelectorAll('[data-raid]'), function (r) { return r.getAttribute('data-raid') === W.raidFocus; });
+        W.raidFocus = null; if (focused) focused.focus();
+      }
       if (feedP) feedLines(feedP, W.raidSel);
     });
     feedP = body.appendChild(el('div', 'pnl war-feed'));

@@ -354,3 +354,24 @@ html.s.command-desktop {
 @media(max-width:1150px) { .command-desktop .sys-settings-layout.sys-editing { grid-template-columns:minmax(0,1fr); } }
 .command-desktop .sys-route-scroll .tbl.dense.matrix :is(td,tbody th.rh) { padding:8px 10px; line-height:1.5; }
 .command-desktop .sys-route-scroll .tbl.dense.matrix tr.grp th { padding:12px 10px 6px; line-height:1.5; }
+
+.command-desktop .spectator-workspace { display:grid; grid-template-columns:minmax(300px,380px) minmax(0,1fr); gap:28px; }
+.command-desktop .spectator-workspace > * { min-width:0; }
+.command-desktop .spectator-workspace .pnl { border:0; background:transparent; }
+.command-desktop .spectator-workspace .pnl-h { padding:12px 0; gap:12px; border-bottom:1px solid var(--line); }
+.command-desktop .spectator-workspace :is(.pnl-h .t,h2) { font:600 18px/1.5 system-ui,sans-serif; text-transform:none; background:transparent; padding:0; margin:12px 0; }
+.command-desktop .spectator-workspace .war-live .row { padding:16px 8px; flex-wrap:wrap; gap:12px; }
+.command-desktop .spectator-workspace .war-live .who { flex-basis:240px; }
+.command-desktop .spectator-workspace .war-live .chips { margin-left:auto; }
+.command-desktop .spectator-workspace :is(.t,.s2,.hint,.pill,.chip,.race) { font:inherit; text-transform:none; }
+.command-desktop .spectator-workspace .s2 { display:block; margin-top:8px; line-height:1.6; }
+.command-desktop .spectator-workspace .pnl-b { padding:12px 0; }
+.command-desktop .spectator-open-error { flex-basis:100%; color:var(--focus); margin:0; }
+@media(max-width:1100px) { .command-desktop .spectator-workspace { grid-template-columns:minmax(0,1fr); } }
+
+.command-desktop .spectator-workspace.spectator-empty { grid-template-columns:minmax(0,1fr); }
+.command-desktop .war[data-tab=raids] .war-body { display:flex; flex-direction:column; gap:24px; }
+.command-desktop .war[data-tab=raids] .war-body > .pnl { background:transparent; border:0; }
+.command-desktop .war[data-tab=raids] .war-body > .pnl > .pnl-h { padding:12px 0; border-bottom:1px solid var(--line); }
+.command-desktop .war[data-tab=raids] .war-body > .pnl > .pnl-h h2 { font:600 17px/1.5 system-ui,sans-serif; text-transform:none; background:transparent; padding:0; }
+.command-desktop .spectator-detail .race .odds { font:600 24px/1.4 system-ui,sans-serif; margin-block:12px; }

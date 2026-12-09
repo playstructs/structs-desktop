@@ -250,6 +250,7 @@ dom.window.close();
 dom = await load('?fixture=war&live=1', '#/war/raids');
 w = dom.window; d = w.document;
 const lr = await until(() => host(d) && host(d).querySelector('.war-live [data-raid="2-8812"] .s2') && host(d).querySelector('.race .odds') && host(d).querySelector('.war-live [data-raid="2-8812"]'), 25000);
+check('desktop selected readout is beside the queue, not between raid rows', !!host(d).querySelector('.spectator-detail .race') && !host(d).querySelector('.war-live .race'));
 check('Raids 1 · Live · 1', /Raids 1/.test(tabWords(d)) && words(host(d).querySelector('.pnl-h h2')) === 'Live · 1', tabWords(d));
 check('the row: `Raid · 2-8812 · Tollan-3` + Map › + ⋯', lr && /^Raid · 2-8812 · Tollan-3/.test(words(lr.querySelector('.who .t'))) && /Map ›/.test(words(lr.querySelector('.chips'))) && lr.querySelector('.door.more'));
 const s2 = words(lr.querySelector('.s2'));
