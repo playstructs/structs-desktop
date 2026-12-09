@@ -8,6 +8,12 @@
   }
   let orderMutation=false;
   window.ConsoleServices = {
+    deckRooms:()=>read('matrix_ping_rooms'),
+    async shareDeck(plan) {
+      const account=await this.armada(true);if(account.primary?.player_id!==plan.operator)throw Error('Account changed. Reopen the review.');
+      const value=await read('mcp_deck_share',{deck:plan.name,to:plan.to,seat:plan.seat,can_hold:plan.can_hold,expected_layout:plan.layout});
+      if(!value?.code || !value.room_id)throw Error('Publication acknowledgement unavailable.');return value;
+    },
     async saveDeck(name,original,draft) {
       if(original?.seat || draft.seat)throw Error('Shared-seat layouts cannot be edited.');
       if(original){const index=await this.decks();if(!index.names.includes(name))throw Error('This deck was removed.');const fresh=await this.deck(name);if(JSON.stringify(fresh)!==JSON.stringify(original))throw Error('The deck changed in another window.');}
