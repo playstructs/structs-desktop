@@ -4868,6 +4868,37 @@ pub async fn fetch_message(
     Ok(render_event(&ev, gs, room_id, &session.user_id))
 }
 
+/// A bounded historical excerpt; it never replaces the live room timeline.
+pub async fn message_context(session: &Session, room_id: &str, event_id: &str) -> Result<Vec<Message>, String> {
+    let url = format!("{}/rooms/{}/context/{}?limit=20", base(session), urlseg(room_id), urlseg(event_id));
+    let value = authed(session, move |c, s| c.get(&url).bearer_auth(&s.access_token)).await?;
+    directory::resolve_many(&directory::senders_in(&value)).await;
+    let map = STATE.read().unwrap();
+    let empty = GuildState::default();
+    let gs = map.get(&session.guild_id).unwrap_or(&empty);
+    render_context(&value, gs, room_id, event_id, &session.user_id)
+}
+
+fn render_context(value: &Value, gs: &GuildState, room_id: &str, event_id: &str, user_id: &str) -> Result<Vec<Message>, String> {
+    let target = value.get("event").filter(|e| e.get("event_id").and_then(Value::as_str) == Some(event_id))
+        .ok_or("The requested message was not returned")?;
+    let mut events: Vec<&Value> = value.get("events_before").and_then(Value::as_array)
+        .map(|events| events.iter().take(20).rev().collect()).unwrap_or_default();
+    events.push(target);
+    if let Some(after) = value.get("events_after").and_then(Value::as_array) {
+        events.extend(after.iter().take(20));
+    }
+    let mut seen = std::collections::HashSet::new();
+    let messages: Vec<Message> = events.into_iter()
+        .filter(|ev| ev.get("room_id").and_then(Value::as_str).is_none_or(|id| id == room_id))
+        .filter_map(|ev| render_event(ev, gs, room_id, user_id))
+        .filter(|message| seen.insert(message.event_id.clone())).collect();
+    if !messages.iter().any(|message| message.event_id == event_id) {
+        return Err("The requested message could not be displayed".into());
+    }
+    Ok(messages)
+}
+
 /// What the room already holds in memory — the ladder also counts results
 /// pasted into the room rather than posted into the thread.
 pub fn cached_messages(guild_id: &str, room_id: &str) -> Vec<Message> {
@@ -5732,6 +5763,25 @@ pub async fn profile(session: &Session) -> Result<Value, String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn historical_context_orders_and_validates_exact_target() {
+        let event = |id: &str, room: &str| json!({
+            "event_id":id,"room_id":room,"sender":"@one:example.com",
+            "type":"m.room.message","origin_server_ts":1,
+            "content":{"msgtype":"m.text","body":id}
+        });
+        let room = "!room:example.com";
+        let gs = GuildState::default();
+        let value = json!({"event":event("$target",room),
+            "events_before":[event("$near",room),event("$old",room)],
+            "events_after":[event("$next",room),event("$next",room),event("$wrong","!other:x")]});
+        let messages = render_context(&value,&gs,room,"$target","@me:x").unwrap();
+        assert_eq!(messages.iter().map(|m|m.event_id.as_str()).collect::<Vec<_>>(),
+            vec!["$old","$near","$target","$next"]);
+        assert!(render_context(&value,&gs,room,"$missing","@me:x").is_err());
+        assert!(render_context(&value,&gs,"!wrong:x","$target","@me:x").is_err());
+    }
+
     #[test]
     fn redaction_permission_uses_room_threshold_and_user_default() {
         assert!(!super::power_allows_redaction(&serde_json::json!({}), "@me:x"));

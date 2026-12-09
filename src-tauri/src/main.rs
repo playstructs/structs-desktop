@@ -260,6 +260,7 @@ fn main() {
             matrix::matrix_object_chatter,
             matrix::matrix_status_sharing,
             matrix::matrix_search,
+            matrix::matrix_message_context,
             matrix::matrix_react,
             matrix::matrix_id_suggestions,
             matrix::matrix_redact,

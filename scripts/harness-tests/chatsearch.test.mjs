@@ -131,3 +131,56 @@ for (const change of ['room', 'network', 'view', 'clear']) {
   assert.match(sr.renderSearch().textContent, /Nothing found/);
 }
 console.log('search stale-response and failure checks passed');
+
+// Historical context uses exact room/event identity and treats missing targets as failure.
+for (const invalid of [false, true]) {
+  const hit = {room_id:'!old:x',message:{event_id:'$old',body:'power'}};
+  const { sr, calls } = boot({matrix_message_context:{room_id:'!old:x',event_id:'$old',messages:[
+    {event_id:invalid ? '$wrong' : '$old',sender_name:'<img src=x>',body:'<script>unsafe</script>',ts:1}
+  ]}});
+  sr.searchHit(hit).querySelector('.chat-search-context-toggle').click();
+  await tick();
+  const view = sr.searchHit(hit);
+  assert.equal(JSON.stringify(calls.find(c => c[0] === 'matrix_message_context')[1]),
+    JSON.stringify({guildId:'0-1',roomId:'!old:x',eventId:'$old'}));
+  if (invalid) assert.match(view.textContent,/requested message was not returned/);
+  else {
+    assert.match(view.textContent,/Matching message/);
+    assert.match(view.textContent,/<script>unsafe/);
+    assert.equal(view.querySelector('script,img'),null);
+  }
+}
+
+// Closing a pending excerpt keeps it closed; a new search discards its old context.
+{
+  let release;
+  const pending = new Promise(resolve => { release = resolve; });
+  const hit = {room_id:'!old:x',message:{event_id:'$old',body:'power'}};
+  const { sr, S, calls } = boot({matrix_message_context:pending,matrix_search:{hits:[]}});
+  sr.searchHit(hit).querySelector('button').click();
+  sr.searchHit(hit).querySelector('button').click();
+  release({room_id:'!old:x',event_id:'$old',messages:[{event_id:'$old',body:'context'}]});
+  await tick();
+  assert.equal(sr.searchHit(hit).querySelector('.chat-search-context'),null);
+  await sr.runSearch('new');
+  assert.equal(sr.searchHit(hit).querySelector('.chat-search-context'),null);
+  assert.equal(calls.filter(c => c[0] === 'matrix_message_context').length,1);
+}
+console.log('historical context checks passed');
+
+// An old context response cannot repopulate a newer search or changed network.
+for (const fail of [false,true]) {
+  let resolve, reject;
+  const pending = new Promise((yes,no) => {resolve=yes; reject=no;});
+  const {sr,S,calls} = boot({matrix_message_context:pending,matrix_search:{hits:[]}});
+  const hit = {room_id:'!old:x',message:{event_id:'$old',body:'power'}};
+  sr.searchHit(hit).querySelector('button').click();
+  await sr.runSearch('different');
+  S.guildId = '0-2';
+  const renders = calls.filter(c=>c[0]==='render').length;
+  if(fail) reject(new Error('late failure'));
+  else resolve({room_id:'!old:x',event_id:'$old',messages:[{event_id:'$old',body:'stale'}]});
+  await tick();
+  assert.equal(calls.filter(c=>c[0]==='render').length,renders);
+  assert.equal(sr.searchHit(hit).querySelector('.chat-search-context'),null);
+}

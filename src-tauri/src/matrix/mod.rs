@@ -1805,6 +1805,14 @@ pub async fn matrix_search(
     Ok(json!({ "hits": hits, "query": query.trim() }))
 }
 
+/// Read the surrounding conversation for one historical search result.
+#[tauri::command]
+pub async fn matrix_message_context(guild_id: String, room_id: String, event_id: String) -> Result<Value, String> {
+    let session = session_for(&guild_id)?;
+    let messages = client::message_context(&session, &room_id, &event_id).await?;
+    Ok(json!({ "room_id": room_id, "event_id": event_id, "messages": messages }))
+}
+
 /// What has been said about one game object, anywhere the player can read.
 ///
 /// The spectator's version of chat. A raid window is where you are already

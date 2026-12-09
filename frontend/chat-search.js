@@ -17,6 +17,7 @@
     var messageNode = ctx.messageNode, openRoom = ctx.openRoom, render = ctx.render;
     var S = ctx.S, Chat = ctx.Chat || {};
     var requestId = 0;
+    var contexts = new Map();
 
     // The homeserver does the searching. This window keeps a few hundred
     // messages of one room, and the thing worth finding is almost never in that
@@ -128,11 +129,89 @@
         time.dateTime = date.toISOString();
       }
       wrap.appendChild(messageNode(h.message));
+      if (h.message && h.message.event_id) contextControl(wrap, h);
       return wrap;
+    }
+
+    function contextControl(wrap, hit) {
+      var key = JSON.stringify([S.guildId, hit.room_id, hit.message.event_id]);
+      var state = contexts.get(key);
+      var button = wrap.appendChild(el('button', 'chat-search-context-toggle', state && state.open ? 'Hide context' : 'Show context'));
+      button.type = 'button';
+      button.dataset.contextKey = key;
+      button.setAttribute('aria-expanded', String(!!(state && state.open)));
+      button.addEventListener('click', function () {
+        if (state && state.open) { state.open = false; renderContextFocus(key); return; }
+        if (state && state.messages) { state.open = true; renderContextFocus(key); return; }
+        loadContext(hit, key);
+      });
+      if (!state || !state.open) return;
+      var pane = wrap.appendChild(el('section', 'chat-search-context'));
+      pane.tabIndex = 0;
+      pane.setAttribute('aria-label', 'Surrounding conversation');
+      pane.setAttribute('aria-live', 'polite');
+      if (state.loading) { pane.appendChild(el('p', null, 'Loading surrounding messages…')); return; }
+      if (state.error) {
+        pane.appendChild(el('p', null, 'Could not load context: ' + state.error));
+        var retry = pane.appendChild(el('button', null, 'Retry context'));
+        retry.type = 'button';
+        retry.addEventListener('click', function () { loadContext(hit, key); });
+        return;
+      }
+      pane.appendChild(el('p', 'chat-search-summary', 'Historical excerpt · up to 20 surrounding events. This is not the full room history.'));
+      state.messages.forEach(function (message) {
+        var match = message.event_id === hit.message.event_id;
+        var row = pane.appendChild(el('article', 'chat-context-entry' + (match ? ' chat-context-match' : '')));
+        if (match) row.appendChild(el('strong', null, 'Matching message'));
+        row.appendChild(el('h3', null, message.sender_name || message.sender || 'Message'));
+        if (message.ts && !isNaN(new Date(Number(message.ts)).getTime())) {
+          var date = new Date(Number(message.ts));
+          var time = row.appendChild(el('time', null, date.toLocaleString()));
+          time.dateTime = date.toISOString();
+        }
+        row.appendChild(el('p', null, message.body || 'No text content'));
+      });
+    }
+
+    function renderContextFocus(key) {
+      render();
+      var buttons = document.querySelectorAll('.chat-search-context-toggle');
+      Array.prototype.forEach.call(buttons, function (button) {
+        if (button.dataset.contextKey === key) button.focus();
+      });
+    }
+
+    function loadContext(hit, key) {
+      var previous = contexts.get(key);
+      if (previous && previous.loading) { previous.open = true; render(); return; }
+      var state = {open:true, loading:true}, id = requestId, guild = S.guildId;
+      var scope = S.searchRoom;
+      contexts.set(key, state);
+      renderContextFocus(key);
+      function current() {
+        return requestId === id && S.guildId === guild && S.searchRoom === scope && S.view === 'search';
+      }
+      return invoke('matrix_message_context', {guildId:guild, roomId:hit.room_id, eventId:hit.message.event_id})
+        .then(function (res) {
+          if (!current()) return;
+          if (!res || res.room_id !== hit.room_id || res.event_id !== hit.message.event_id ||
+              !Array.isArray(res.messages) || !res.messages.some(function (m) { return m.event_id === hit.message.event_id; })) {
+            throw new Error('The requested message was not returned.');
+          }
+          state.messages = res.messages;
+          state.loading = false;
+          if (document.activeElement && document.activeElement.dataset.contextKey === key) renderContextFocus(key); else render();
+        }).catch(function (error) {
+          if (!current()) return;
+          state.loading = false;
+          state.error = String(error);
+          if (document.activeElement && document.activeElement.dataset.contextKey === key) renderContextFocus(key); else render();
+        });
     }
 
     function runSearch(query) {
       var id = ++requestId, guild = S.guildId, room = S.searchRoom;
+      contexts.clear();
       S.searchQuery = query;
       var live = document.getElementById('chat-search-query');
       if (live) live.value = query || '';
@@ -167,6 +246,7 @@
     // Open search, scoped to wherever the player is standing.
     function openSearch(scoped) {
       requestId++;
+      contexts.clear();
       S.searchLoading = false;
       S.searchError = null;
       S.searchRoom = scoped && S.roomId ? S.roomId : null;
