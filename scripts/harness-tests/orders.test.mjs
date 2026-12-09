@@ -408,6 +408,19 @@ inspected.querySelector('.ord-record-lookup').click();
 check('activity lookup carries only the exact recorded subject and event context',JSON.stringify(lookupTarget)===JSON.stringify({id:'5-123',origin:{id:'test-no-link',block:12345}}));
 w.LabLookup=originalLookup;
 
+O._state.act.lines.push(
+  {id:'request-start',actor:'YOU',words:'<request started>',t_ms:O._state.act.to-1000,more:{request_id:'armada-test-correlation'}},
+  {id:'near-match',actor:'AGENT',words:'Unrelated',t_ms:O._state.act.to-500,more:{request_id:'armada-test-correlation-extra'}}
+);
+O.setBy('AGENT');
+inspected=act().querySelector('.ord-record-panel');
+let related=[...inspected.querySelectorAll('.ord-request-trace button')];
+check('request trace matches exact IDs across actor filters in time order',related.length===2 && related[0].textContent==='<request started>' && related[1].getAttribute('aria-current')==='true');
+check('request trace discloses loaded-history limit and safely renders record text',inspected.textContent.includes('do not prove completion') && !inspected.querySelector('request'));
+related[0].click();
+inspected=act().querySelector('.ord-record-panel');
+check('related record opens original source and receives keyboard focus',inspected.querySelector('pre').textContent.includes('request-start') && d.activeElement===inspected);
+O._state.act.lines=O._state.act.lines.slice(0,1);
 inspected.querySelector('button').click();
 const savedGo = w.Command.go; let activityRoute;
 w.Command.go = (...args) => { activityRoute = args; };

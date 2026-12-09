@@ -664,3 +664,9 @@ html.s.command-desktop {
 .command-desktop .lab-workspace > .lab-lookup { margin-left:0; }
 .command-desktop .lab-lookup-form input { width:100%; max-width:none; box-sizing:border-box; }
 .command-desktop .lab-lookup-result pre { max-height:420px; overflow:auto; }
+
+.command-desktop .ord-request-trace { padding-left:24px; max-height:320px; overflow:auto; }
+.command-desktop .ord-request-trace li { padding:8px 0; border-bottom:1px solid var(--line); }
+.command-desktop .ord-request-trace li > span { display:block; overflow-wrap:anywhere; }
+.command-desktop .ord-request-trace .btn { white-space:normal; text-align:left; overflow-wrap:anywhere; max-width:100%; margin-top:4px; }
+.command-desktop .ord-request-trace [aria-current=true] { border-color:var(--text); }

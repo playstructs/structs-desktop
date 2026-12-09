@@ -1120,6 +1120,27 @@
       var lookup = panel.appendChild(el('button','btn ord-record-lookup','Look up subject ' + subjectId)); lookup.type='button';
       lookup.addEventListener('click',function(){window.LabLookup.open(subjectId,{id:line.id,block:line.block});});
     }
+    var requestId = line.more && line.more.request_id;
+    if (typeof requestId === 'string' && requestId.length) {
+      facts.appendChild(el('dt', null, 'Request ID')); facts.appendChild(el('dd', null, requestId));
+      var related = S.act.lines.filter(function (record) {
+        return record.more && record.more.request_id === requestId;
+      }).sort(function (a, b) { return Number(a.t_ms) - Number(b.t_ms); });
+      panel.appendChild(el('h4', null, 'Same request'));
+      panel.appendChild(el('p', 'hint', 'Exact request ID matches in loaded history, oldest first. Actor and search filters do not limit this list. Older or unrecorded events may be missing; matching records do not prove completion.'));
+      var trace = panel.appendChild(el('ol', 'ord-request-trace'));
+      related.forEach(function (record) {
+        var item = trace.appendChild(el('li'));
+        item.appendChild(el('span', 'hint', hhmm(record.t_ms) + ' · ' + str(record.actor) + ' · ' + str(record.id)));
+        var open = item.appendChild(el('button', 'btn', str(record.words) || str(record.id))); open.type = 'button';
+        if (record.id === line.id) open.setAttribute('aria-current', 'true');
+        open.addEventListener('click', function () {
+          S.act.inspected = record; draw();
+          var next = S.host.querySelector('.ord-record-panel'); if (next) next.focus();
+        });
+      });
+      if (!related.length) panel.appendChild(el('p', 'hint', 'This request is no longer in the loaded history.'));
+    }
     var wanted = line.rev != null ? line.rev : line.more && line.more.rev != null ? line.more.rev : line.inverse && line.inverse.args && line.inverse.args.rev;
     var revision = wanted == null ? null : S.act.revs.filter(function (r) { return str(r.rev) === str(wanted); })[0];
     if (revision) {
