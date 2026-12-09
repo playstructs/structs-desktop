@@ -629,9 +629,31 @@
     hd.appendChild(el('span', 'grow'));
     return p;
   }
+  function desktop() { return !!doc.querySelector('.command-desktop'); }
   function proofsCard(m) {
     var p = card('Proofs', { key: 'proofs' });
-    var t = p.appendChild(el('table', 'tbl'));
+    var filters, search, state, count;
+    if (desktop()) {
+      filters = p.appendChild(el('div', 'clu-filters'));
+      var label = filters.appendChild(el('label', null, 'Find proofs'));
+      search = label.appendChild(el('input'));
+      search.type = 'search'; search.placeholder = 'Planet, player or task';
+      label = filters.appendChild(el('label', null, 'State'));
+      state = label.appendChild(el('select'));
+      [['', 'All states'], ['running', 'Running'], ['waits_sign', 'Waiting for signing']].forEach(function (v) {
+        var o = state.appendChild(el('option', null, v[1])); o.value = v[0];
+      });
+      m.proofs.forEach(function (x) {
+        if (x.state && !Array.from(state.options).some(function (o) { return o.value === x.state; })) {
+          var o = state.appendChild(el('option', null, x.state)); o.value = x.state;
+        }
+      });
+      count = filters.appendChild(el('span', 'hint')); count.setAttribute('role', 'status');
+    }
+    var scroll = desktop() ? p.appendChild(el('div', 'clu-proof-scroll')) : p;
+    if (desktop()) { scroll.tabIndex = 0; scroll.setAttribute('role', 'region'); scroll.setAttribute('aria-label', 'Proof queue'); }
+    var t = scroll.appendChild(el('table', 'tbl'));
+    t.setAttribute('aria-label', 'Observed proofs');
     var hr = t.appendChild(el('thead')).appendChild(el('tr'));
     ['Proof', 'For', 'Started', 'On it', 'State'].forEach(function (h) { hr.appendChild(el('th', null, h)); });
     var tb = t.appendChild(el('tbody'));
@@ -648,6 +670,22 @@
       else on.textContent = 'your machine ' + mh(x.mhs);
       tr.appendChild(el('td', null, x.state === 'waits_sign' ? 'waits for Cluster sign' : str(x.state || 'running')));
     });
+    if (desktop()) {
+      var empty = p.appendChild(el('p', 'hint clu-empty'));
+      function filter() {
+        var query = search.value.trim().toLowerCase(), shown = 0;
+        Array.from(tb.rows).forEach(function (row, i) {
+          var x = m.proofs[i];
+          var haystack = [x.planet, x.kind, x.for && x.for.player, x.for && x.for.name, row.textContent].join(' ').toLowerCase();
+          row.hidden = !!((query && haystack.indexOf(query) < 0) || (state.value && x.state !== state.value));
+          if (!row.hidden) shown++;
+        });
+        count.textContent = shown + ' of ' + m.proofs.length + ' observed proofs';
+        empty.hidden = shown > 0;
+        empty.textContent = m.proofs.length ? 'No proofs match these filters.' : 'No proofs were returned in this read.';
+      }
+      search.addEventListener('input', filter); state.addEventListener('change', filter); filter();
+    }
     return p;
   }
   function signCard(m) {
@@ -789,6 +827,15 @@
     var tab = C.tab;
     var b = C.body;
     if (tab === 'overview') {
+      if (desktop()) {
+        b.appendChild(signCard(m));
+        b.appendChild(proofsCard(m));
+        var support = b.appendChild(el('div', 'clu-support'));
+        support.appendChild(pheralsCard(m));
+        support.appendChild(proxiesCard(m));
+        support.appendChild(bountyCard(m));
+        return;
+      }
       var g2 = b.appendChild(el('div', 'grid2'));
       g2.appendChild(proofsCard(m));
       g2.appendChild(signCard(m));

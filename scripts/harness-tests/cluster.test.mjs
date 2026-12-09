@@ -219,10 +219,18 @@ await until(() => sec() && sec().querySelector('[data-card="proofs"] tbody tr'),
 await until(() => d.querySelector('#cmd-status [data-status="cluster"]'), 3000);
 check('the status strip says `Cluster in sync` (DESIGN §3)', words(d.querySelector('#cmd-status [data-status="cluster"]')) === 'Cluster in sync');
 check('tabs Overview · Proofs · Signing · Pherals · Proxies · Bounty', [...d.querySelectorAll('#cmd-tabs [role="tab"]')].map(words).join(',') === 'Overview,Proofs,Signing,Pherals,Proxies,Bounty');
-check('cards: Proofs · Cluster sign · 2 waiting (grid2), Pherals for you · Proxies · Bounty (grid3)', [...sec().querySelectorAll('section.pnl h2')].map(words).join(',') === 'Proofs,Cluster sign · 2 waiting,Pherals for you,Proxies,Bounty');
+check('signing first, full-width proofs, then contributor and payment detail', [...sec().querySelectorAll('section.pnl h2')].map(words).join(',') === 'Cluster sign · 2 waiting,Proofs,Pherals for you,Proxies,Bounty');
 const prow = [...sec().querySelectorAll('[data-card="proofs"] tbody tr')].map((r) => [...r.children].map(words).join(' | '));
 check('Proofs keyed planet · kind · for · started; the running one is yours (teal)', prow.join(' // ') === '2-6120 · mine | Ilse | 06:52 | you 2.1 MH/s | running // 2-6120 · mine | Ilse | 06:14 | finished 06:28 | waits for Cluster sign // 2-4410 · refine | Quell | 06:40 | finished 07:02 | waits for Cluster sign // 2-4410 · mine | own work | — | your machine 10.3 | running'
   && !!sec().querySelector('[data-card="proofs"] td.you'), prow.join(' // '));
+const proofSearch = sec().querySelector('.clu-filters input');
+const proofState = sec().querySelector('.clu-filters select');
+type(proofSearch, 'Quell');
+check('proof search includes beneficiary names', sec().querySelectorAll('[data-proof]:not([hidden])').length === 1);
+proofState.value = 'running'; proofState.dispatchEvent(new w.Event('change'));
+check('proof state intersects search with visible empty state', sec().querySelectorAll('[data-proof]:not([hidden])').length === 0 && !sec().querySelector('.clu-empty').hidden);
+type(proofSearch, ''); proofState.value = ''; proofState.dispatchEvent(new w.Event('change'));
+check('clearing filters restores all observed proofs without issuing work commands', sec().querySelectorAll('[data-proof]:not([hidden])').length === 4 && calls(w).length === 0);
 const signRow = () => sec().querySelector('[data-order="cluster_sign"]');
 check('Cluster sign: holding · set by AGENT; its filled `Resume Cluster sign · 2 waiting Enter`', /holding · set by AGENT/.test(words(signRow())) && words(sec().querySelector('[data-clu="resume-sign"]')) === 'Resume Cluster sign · 2 waiting Enter'
   && sec().querySelector('[data-clu="resume-sign"]').classList.contains('pri') && sec().querySelectorAll('.btn.pri').length === 1);

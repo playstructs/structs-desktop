@@ -168,15 +168,18 @@
       "scope": "Accounts/devices/recovery, Decks/cards/windows, Cluster, spectator/history, analytics, notification/tray/companion surfaces and Command-K.",
       "implemented": [
         "Command-K groups 16 explicit workspace/tool destinations ahead of the card catalog, matches task vocabulary and AARRR stage names, and executes exact section/tab routes. Comms retains its native open-chat command.",
-        "Bare Telemetry/AARRR and Agent navigate to Lab Growth and Activity; commands with arguments and the standalone card palette retain existing behavior. Duplicate workspace/card entries are suppressed."
+        "Bare Telemetry/AARRR and Agent navigate to Lab Growth and Activity; commands with arguments and the standalone card palette retain existing behavior. Duplicate workspace/card entries are suppressed.",
+        "Cluster overview prioritizes signing and a full-width proof queue, with combined planet/player/task search and state filtering. Contributor, proxy and bounty detail retain native actions in separate support sections."
       ],
       "evidence": [
         "Palette harness passes exact routes, semantic workspace searches, native Comms plan, parameterized-card preservation and standalone-palette isolation.",
-        "Chromium Command-hosted palette inspected at 1440x1000 and 720x1000; retention search returns Lab Growth without changing palette style."
+        "Chromium Command-hosted palette inspected at 1440x1000 and 720x1000; retention search returns Lab Growth without changing palette style.",
+        "Cluster focused harness passes native contribution, signing, proxy, bounty and new combined proof-filter checks. Chromium fixtures reviewed at 1440x1000 and 720x1000 without outer-page overflow; narrow proof queue scrolls locally."
       ],
       "remaining": [
         "Audit remaining contextual actions and keyboard discovery against the handoff, including sound and tracing tools.",
-        "Implement the remaining accounts/devices/recovery, Decks/cards/windows, Cluster, spectator/analytics and notification/tray/companion surfaces."
+        "Implement the remaining accounts/devices/recovery, Decks/cards/windows, Cluster, spectator/analytics and notification/tray/companion surfaces.",
+        "Cluster still needs full machine-scope, stale-work recovery and unresolved-payment reconciliation against native data contracts."
       ]
     },
     {
