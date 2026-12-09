@@ -8,6 +8,15 @@
   }
   let orderMutation=false;
   window.ConsoleServices = {
+    guildConnections:()=>read('get_guild_configs'),
+    discoverGuildConnections:()=>read('refresh_guild_directory'),
+    checkGuildEndpoint:(guild,endpoint)=>read('terminal_found_check_endpoint',{guildId:guild,endpoint}),
+    async saveGuildConnection(before,draft,current){
+      const keys=['guild_api','reactor_api','client_ws','grass_nats_ws','matrix_url'];for(const key of keys){const value=draft[key];if(key==='matrix_url'&&!value)continue;let url;try{url=new URL(value);}catch{throw Error('Enter a valid URL for '+key); }if(url.username||url.password||!(['client_ws','grass_nats_ws'].includes(key)?['ws:','wss:']:['http:','https:']).includes(url.protocol))throw Error('Unsupported URL for '+key);}
+      const all=await this.guildConnections(),fresh=all.find(c=>c.guild_id===before.guild_id);if(!fresh||JSON.stringify(fresh)!==JSON.stringify(before))throw Error('Connection changed. Reload before saving.');if(!current())throw Error('Connection editor closed.');const config={...fresh};for(const key of keys)config[key]=draft[key]||null;config.guild_api=config.guild_api.replace(/\/+$/,'');await read('set_guild_config',{config});
+      try{const observed=(await this.guildConnections()).find(c=>c.guild_id===before.guild_id);if(!observed||keys.some(k=>(observed[k]||null)!==(config[k]||null)))throw Error('Saved endpoints differ.');return observed;}catch(error){throw Error('Save acknowledged; reload to verify connections. '+String(error.message||error));}
+    },
+    useGuildConnection:guild=>read('apply_guild_switch',{guildId:guild}),
     redemptionSigner:player=>read('mcp_signer_for',{verb:'redeem',object:player}),
     async redeemTokens(plan,current){
       try{if(!/^uguild\.0-\d{1,9}$/.test(plan.denom)||![plan.amount,plan.minimum].every(n=>Number.isSafeInteger(n)&&n>0))throw Error('Enter valid token and minimum Alpha amounts.');
@@ -476,7 +485,7 @@
       const state=await this.commsStatus(),net=state?.networks?.find(n=>n.guild_id===plan.guildId);
       if(!net?.logged_in || net.user_id!==plan.actor)throw Error('Comms account changed. Refresh members.');
       const result=await read('matrix_membership',{guildId:plan.guildId,roomId:plan.roomId,userId:plan.userId,action:plan.action,reason:plan.reason || null});
-      if(result?.ok!==true || result.room_id!==plan.roomId || result.user_id!==plan.userId || result.action!==plan.action)throw Error('Membership acknowledgement unavailable.');return result;
+      if(result?.ok!==true || result.room_id!==plan.roomId || result.user_id!==plan.userId || result.action!==plan.action)throw Error('Guild action acknowledgement unavailable.');return result;
     },
     commsPinned: (guildId,roomId) => read('matrix_pinned',{guildId,roomId}),
     commsThread: (guildId,roomId,eventId,from) => read('matrix_thread_page',{guildId,roomId,eventId,from:from || null}),
@@ -517,7 +526,7 @@
       const state=await this.commsStatus(),session=state?.networks?.find(n=>n.guild_id===network.guild_id);
       if(!network.user_id||!session?.logged_in||session.user_id!==network.user_id)throw Error('Comms account changed.');
       if(action==='decline'){const fresh=await this.commsRooms(network.guild_id),invitation=fresh.rooms?.find(r=>r.room_id===room.room_id);if(!invitation?.invited||invitation.joined)throw Error('This is no longer a pending invitation.');}
-      const result=await read(action==='join'?'matrix_join':'matrix_leave',{guildId:network.guild_id,roomId:room.room_id});if(result?.ok!==true)throw Error('Membership acknowledgement unavailable.');return result;
+      const result=await read(action==='join'?'matrix_join':'matrix_leave',{guildId:network.guild_id,roomId:room.room_id});if(result?.ok!==true)throw Error('Guild action acknowledgement unavailable.');return result;
     },
     async commsRoomPin({network,roomId,action,pinned}){
       if(!['pin','up','down'].includes(action)||action==='pin'&&typeof pinned!=='boolean')throw Error('Invalid room pin action.');
@@ -669,7 +678,7 @@
     guildMembers: guildId => read('terminal_guild_members',{guildId}),
     guildMembership: guildId => read('terminal_guild_membership',{guildId}),
     guildPreview: (guildId,action,args) => read('terminal_guild_admin_preview',{guildId,action,args}),
-    async guildApply(plan){
+    async guildApply(plan,current=()=>true){
       const roster=await read('mcp_roster',{refreshIfOlderMs:0});
       if(!plan.operator||roster?.rows?.find(r=>r.role==='primary')?.player_id!==plan.operator)throw Error('Account changed. Reopen Guild.');
       if(plan.action==='set_rank'){
@@ -678,8 +687,9 @@
       }
       const fresh=await this.guildPreview(plan.guildId,plan.action,plan.args);
       if(fresh?.ok!==true||['guild_id','action','target','signed_as','payload','warnings','impact'].some(k=>JSON.stringify(fresh[k])!==JSON.stringify(plan.preview[k])))throw Error('Action preview changed. Review it again.');
+      if(!current())throw Error('Guild action closed.');
       const result=await read('terminal_guild_admin',{guildId:plan.guildId,action:plan.action,args:plan.args});
-      if(result?.ok!==true)throw Error('Membership acknowledgement unavailable.');return result;
+      if(result?.ok!==true)throw Error('Guild action acknowledgement unavailable.');return result;
     },
     production: () => read('mcp_roster',{refreshIfOlderMs:0}),
     energy: () => read('terminal_energy',{fresh:true}),

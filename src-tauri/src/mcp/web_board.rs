@@ -441,6 +441,7 @@ const WEB_LABEL: &str = "web-board";
 /// rearranged. Answering with a reason (not "unknown command") lets the page
 /// fail cleanly.
 const WEB_REFUSED: &[(&str, &str)] = &[
+    ("apply_guild_switch", "Switch the game connection in the Structs desktop app."),
     ("matrix_open_url", "Open links in this browser, not on the machine running Structs."),
     ("sound_pick_file", "Choose audio files in the Structs desktop app."),
     ("sound_import", "Import sound packs in the Structs desktop app."),
@@ -531,6 +532,12 @@ async fn board_invoke(
     let opt = |k: &str| body.get(k).cloned().filter(|v| !v.is_null());
     let strings = |k: &str| body.get(k).cloned().and_then(|v| serde_json::from_value::<Vec<String>>(v).ok());
     match command.as_str() {
+        "get_guild_configs" => ok_json(json!(crate::guild_config::get_guild_configs())),
+        "set_guild_config" => match serde_json::from_value::<crate::guild_config::GuildConfig>(body.get("config").cloned().unwrap_or(Value::Null)) {
+            Ok(config) => from_result(crate::guild_config::set_guild_config(config)),
+            Err(e) => err_json(e.to_string()),
+        },
+        "refresh_guild_directory" => from_result(crate::guild_directory::refresh_guild_directory().await),
         "mcp_raid_view_watch" | "mcp_raid_view_unwatch" => match s("label") {
             Some(label) => from_result(crate::mcp::web_spectator::watch(&st.app, s("planetId"), s("fleetId"), label, command == "mcp_raid_view_watch")),
             None => err_json("label required".into()),

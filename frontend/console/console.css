@@ -193,4 +193,4 @@ nav a{background:transparent;color:inherit;margin-bottom:6px}nav a[aria-current=
 
 .treasury-readings{display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:12px 20px;margin:0 0 20px}.treasury-readings dt{font-size:12px;color:#a7c0c6}.treasury-readings dd{margin:5px 0 0;font-size:22px;font-variant-numeric:tabular-nums}
 
-.redemption-form label{display:grid;grid-template-columns:170px minmax(0,1fr);align-items:center;gap:12px}.redemption-form input,.redemption-form select{min-width:0;width:100%}@media(max-width:800px){.redemption-form label{grid-template-columns:1fr;gap:4px}}
+.rental-form.redemption-form label{display:grid;grid-template-columns:170px minmax(0,1fr);align-items:center;gap:12px}.redemption-form input,.redemption-form select{min-width:0;width:100%}@media(max-width:800px){.rental-form.redemption-form label{grid-template-columns:1fr;gap:4px}}
