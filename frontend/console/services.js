@@ -8,6 +8,18 @@
   }
   let orderMutation=false;
   window.ConsoleServices = {
+    desktopAlerts:async()=>{const data=await read('mcp_config_bundle');if(!data?.notifications)throw Error('Desktop alert settings unavailable.');return data.notifications;},
+    async saveDesktopAlerts(before,change,current){
+      const master=Object.hasOwn(change,'enabled');
+      if(master?(typeof change.enabled!=='boolean'||Object.keys(change).length!==1):(typeof change.on!=='boolean'||Object.keys(change).length!==2||!!change.group===!!change.channel))throw Error('Choose one desktop alert setting.');
+      const fresh=await this.desktopAlerts();if(!current())throw Error('Desktop alert settings closed.');
+      const affected=d=>(d.channels||[]).filter(c=>change.group?c.group===change.group:c.key===change.channel);
+      if(master){if(before.enabled!==fresh.enabled)throw Error('Desktop alert switch changed.');}
+      else{const was=affected(before),now=affected(fresh);if(!now.length||was.length!==now.length||now.some(c=>was.find(r=>r.key===c.key)?.enabled!==c.enabled))throw Error('Desktop alert channels changed.');}
+      const result=await read('mcp_config_set',{domain:'notify',payload:change}),saved=result?.notifications;
+      if(result?.ok!==true||!saved||!Array.isArray(saved.channels)||(master?saved.enabled!==change.enabled:affected(saved).length!==affected(fresh).length||affected(saved).some(c=>c.enabled!==change.on)))throw Error('Desktop alert change was not confirmed.');
+      return saved;
+    },
     priceBook:()=>read('mcp_board_prices'),
     async savePrice(before,alpha,current){
       if(!/^struct:\d+$/.test(before.item)||alpha!==null&&(!Number.isFinite(alpha)||alpha<0))throw Error('Choose a Struct valuation of zero Alpha or more.');
