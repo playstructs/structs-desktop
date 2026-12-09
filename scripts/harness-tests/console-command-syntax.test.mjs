@@ -11,6 +11,12 @@ for(const query of ['Inspect','Inspect planet','Inspect planet 1-9','Find player
  assert.equal(syntax.suggestions(query).length,0);
  assert.ok(syntax.hint(query));
 }
+const charts=[{name:'Ore trend',word:'ORE'},{name:'Power demand',word:'DEMAND'}];
+assert.equal(syntax.parse('Open chart ore',charts).hash,'#lab/charts/saved/Ore%20trend');
+assert.ok(syntax.suggestions('demand',charts).some(d=>d.label==='Open chart Power demand'));
+assert.equal(syntax.suggestions('Open chart Or',charts)[0].label,'Open chart Ore trend');
+assert.equal(syntax.suggestions('Open chart',charts).length,2);
+assert.equal(syntax.suggestions('Inspect',charts).length,0);
 assert.equal(syntax.claims('ROOM 2-1'),false);
 assert.equal(syntax.claims('opening'),false);
 assert.equal(syntax.parse('Inspect planet 2-4410').hash,'#lab/lookup/object/2-4410');

@@ -4,9 +4,9 @@
  const kinds={guild:'0',player:'1',replicant:'1',planet:'2',reactor:'3',allocation:'6',agreement:'11',station:'4',substation:'4',struct:'5',fleet:'9',provider:'10'};
  const names={0:'guild',1:'player',2:'planet',3:'reactor',6:'allocation',11:'agreement',4:'station',5:'Struct',9:'fleet',10:'provider'};
  const aliases={access:'access settings','web board':'access settings',policies:'automation settings',protection:'automation settings',prices:'price book',valuations:'price book',engine:'hashing engine',hashing:'hashing engine',notifications:'settings','sell power':'power offer',providers:'provider controls',appearance:'replicant appearance',portraits:'replicant appearance',lab:'growth telemetry',market:'energy market',telemetry:'growth telemetry',aarrr:'growth telemetry',lookup:'data lookup',replication:'replication controls',guild:'guild members'};
- function parse(text){
+ function parse(text,charts=[]){
   const value=String(text||'').trim(),key=value.replace(/^open\s+/i,'').replace(/\s+/g,' ').toLowerCase();
-  const chart=/^open\s+chart\s+(.+)$/i.exec(value);if(chart){const name=chart[1].trim();if(name.length>40||! /^[\p{L}\p{N} _-]+$/u.test(name))return null;return {label:'Open chart '+name,description:'Saved chart',hash:'#lab/charts/saved/'+encodeURIComponent(name)};}
+  const chart=/^open\s+chart\s+(.+)$/i.exec(value);if(chart){const query=chart[1].trim(),saved=charts.find(c=>String(c.name||'').toLowerCase()===query.toLowerCase())||charts.find(c=>c.word&&String(c.word).toLowerCase()===query.toLowerCase()),name=saved?String(saved.name):query;if(name.length>40||! /^[\p{L}\p{N} _-]+$/u.test(name))return null;return {label:'Open chart '+name,description:'Saved chart',hash:'#lab/charts/saved/'+encodeURIComponent(name)};}
   const destination=(window.ConsoleDestinations||[]).find(d=>d.label.toLowerCase()===(aliases[key]||key));
   if(destination)return {...destination,label:'Open '+destination.label};
   const find=/^find\s+player\s+(.+)$/i.exec(value);
@@ -25,11 +25,15 @@
   if(/^open(?:\s|$)/i.test(value))return 'Open followed by a workspace name';
   return '';
  }
- function suggestions(text){
-  const query=String(text||'').trim(),direct=parse(query);if(direct)return [direct];
+ function suggestions(text,charts=[]){
+  const query=String(text||'').trim(),direct=parse(query,charts);
+  const chartSearch=query.replace(/^open\s+chart(?:\s+|$)/i,'').toLowerCase();
+  const saved=charts.filter(c=>!chartSearch||(String(c.name)+' '+String(c.word||'')).toLowerCase().includes(chartSearch)).map(c=>{const d=parse('Open chart '+c.name);return d?{...d,description:'Saved chart'+(c.word?' · '+c.word:'')}:null;}).filter(Boolean);
+  if(direct){const exact=saved.find(d=>d.hash===direct.hash);return exact?[exact,...saved.filter(d=>d.hash!==direct.hash)]:[...saved,direct];}
+  if(/^open\s+chart(?:\s|$)/i.test(query))return saved;
   if(/^(?:inspect|find\s+player)(?:\s|$)/i.test(query))return [];
   const search=query.replace(/^open(?:\s+|$)/i,'').toLowerCase();
-  return (window.ConsoleDestinations||[]).filter(d=>!search||(d.label+' '+d.description).toLowerCase().includes(search)).map(d=>({...d,label:'Open '+d.label}));
+  return (window.ConsoleDestinations||[]).filter(d=>!search||(d.label+' '+d.description).toLowerCase().includes(search)).map(d=>({...d,label:'Open '+d.label})).concat(saved);
  }
  window.ConsoleCommandSyntax={parse,suggestions,claims,hint};
 })();

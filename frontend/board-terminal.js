@@ -2512,11 +2512,11 @@
   }
   function consoleDestination(line) {
     if (param('view') !== 'palette' || commandHost()) return null;
-    return window.ConsoleCommandSyntax ? window.ConsoleCommandSyntax.parse(line) : null;
+    return window.ConsoleCommandSyntax ? window.ConsoleCommandSyntax.parse(line, Terminal.charts || []) : null;
   }
   function commandRows(line) {
     if (param('view') === 'palette' && !commandHost() && window.ConsoleCommandSyntax) {
-      var rows = window.ConsoleCommandSyntax.suggestions(line).map(function (d) { return {line:d.label,words:d.label,what:d.description,run:true,group:'Commands'}; });
+      var rows = window.ConsoleCommandSyntax.suggestions(line, Terminal.charts || []).map(function (d) { return {line:d.label,words:d.label,what:d.description,run:true,group:'Commands'}; });
       // Older specialized commands remain searchable until their replacements land.
       return rows.length || consoleCommand(line) ? rows : suggestFor(line);
     }
@@ -3550,7 +3550,7 @@
        * the palette over the game boots asking the app for nothing. */
       if (Terminal.charts === null && String(line).trim()) {
         Terminal.charts = [];
-        Terminal.loadCharts().then(function (list) { if (list.length && cmd.value === line) refresh(); });
+        Terminal.loadCharts().then(function () { if (cmd.isConnected) refresh(); });
       }
       /* On an EMPTY line what is waiting leads, because that is the question
        * an empty ⌘K is asking. With something typed the words lead, because

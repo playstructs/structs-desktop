@@ -12,6 +12,11 @@ try {
  }
  for(const text of ['Inspect','Inspect planet','Inspect planet 1-9','Find player','Open missing'])assert.equal(T.parse(text),null,text);
  assert.notEqual(T.parse('ROOM 2-1')?.kind,'console');
+ T.charts=[{name:'Ore trend',word:'ORE'}];
+ assert.equal(T.parse('Open chart ore')?.route,'lab/charts/saved/Ore%20trend');
+ T.paletteOnly();T.openPalette('Open chart Or');
+ assert.match(w.document.querySelector('.tm-suggest').textContent,/Open chart Ore trend/);
+ assert.ok(w.document.querySelector('#tm-palette .sui-panel'));
  const calls=[];w.Board.T.core.invoke=async(cmd,args)=>{calls.push({cmd,args});};
  await T.execute('Inspect planet 2-4410');
  assert.deepEqual(calls.map(c=>[c.cmd,c.args.route]),[['open_console_window','lab/lookup/object/2-4410']]);
