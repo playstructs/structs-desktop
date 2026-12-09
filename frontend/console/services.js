@@ -8,14 +8,17 @@
   }
   let orderMutation=false;
   window.ConsoleServices = {
-    async watchRaid(planetId,handler){
+    async watchRaid(planetId,handler,fleetId){
+      const target=fleetId?{fleetId}:{planetId};
       const event=window.__TAURI__?.event;if(!event?.listen)throw Error('Desktop event connection unavailable.');
       const label='board:console-'+crypto.randomUUID().replaceAll('-','').slice(0,24),stops=[];
-      try {for(const kind of ['raid-snapshot','raid-delta','raid-detached','raid-log'])stops.push(await event.listen(kind+'::'+label,e=>handler(kind,e.payload)));
-        const result=await read('mcp_raid_view_watch',{planetId,label});if(result?.ok!==true)throw Error('Watch acknowledgement unavailable.');
-      }catch(error){stops.forEach(stop=>stop());await read('mcp_raid_view_unwatch',{planetId,label}).catch(()=>{});throw error;}
-      let stopped=false;return async()=>{if(stopped)return;stopped=true;stops.forEach(stop=>stop());await read('mcp_raid_view_unwatch',{planetId,label});};
+      try {for(const kind of ['raid-snapshot','raid-delta','raid-detached','raid-log','raid-target-moved'])stops.push(await event.listen(kind+'::'+label,e=>handler(kind,e.payload)));
+        const result=await read('mcp_raid_view_watch',{...target,label});if(result?.ok!==true)throw Error('Watch acknowledgement unavailable.');
+      }catch(error){stops.forEach(stop=>stop());await read('mcp_raid_view_unwatch',{...target,label}).catch(()=>{});throw error;}
+      let stopped=false;return async()=>{if(stopped)return;stopped=true;stops.forEach(stop=>stop());await read('mcp_raid_view_unwatch',{...target,label});};
     },
+    watchFleet(fleetId,handler){return this.watchRaid(null,handler,fleetId);},
+    fleetState:fleetId=>read('mcp_raid_state',{fleetId}),
     raids:()=>read('mcp_raids'),
     raidState:planetId=>read('mcp_raid_state',{planetId}),
     raidLog:planetId=>read('mcp_raid_log',{planetId,limit:200}),
