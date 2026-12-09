@@ -85,6 +85,20 @@ pub fn store_row(guild: &str, name: &str, owner: &str, owner_name: &str, role: &
     v
 }
 
+// Preserve the bank's exact amount strings and the guild's published display units.
+fn treasury_assets(coins: &[Value], registry: &std::collections::BTreeMap<String, crate::guild_config::DenomInfo>) -> Vec<Value> {
+    coins.iter().filter_map(|coin| {
+        let denom = coin.get("denom")?.as_str()?;
+        if !crate::mcp::tools::board_pages::is_sendable(denom) { return None; }
+        let amount = coin.get("amount")?.as_str()?;
+        if amount.parse::<u128>().is_err() { return None; }
+        let info = registry.get(denom);
+        Some(json!({"denom":denom,"amount":amount,"sendable":true,
+            "display_name":info.map(|i| &i.display_name),
+            "exponent":info.map(|i| i.exponent).unwrap_or(0)}))
+    }).collect()
+}
+
 #[tauri::command]
 pub async fn mcp_alpha_stores() -> Result<Value, String> {
     let client = CosmosClient::new();
@@ -105,19 +119,29 @@ pub async fn mcp_alpha_stores() -> Result<Value, String> {
             .unwrap_or_else(|| gid.clone());
         let owner_name = if owner.is_empty() { String::new() } else { crate::mcp::feed::name_of(&owner) };
         let token_denom = format!("uguild.{gid}");
-        let (vault, tokens) = tokio::join!(
-            crate::mcp::guild_economy::vault_balance(&client, &gid, "ualpha"),
-            crate::mcp::guild_economy::vault_balance(&client, &gid, &token_denom)
-        );
-        let vault = vault.ok();
+        let balances = async {
+            let (address, _) = client.vault(&gid).await?;
+            client.bank_balances(&address).await
+        }.await;
+        let balance = |denom: &str| balances.as_ref().ok().and_then(|coins| {
+            match coins.iter().find(|c| c["denom"].as_str() == Some(denom)) {
+                Some(coin) => coin["amount"].as_str()?.parse::<u128>().ok(),
+                None => Some(0),
+            }
+        });
+        let vault = balance("ualpha");
+        let tokens = balance(&token_denom);
         let who = match signer::signer_for_with(&client, "guild_send", &gid).await {
             Ok(r) => r,
             Err(_) => Resolution::NoneHeld { object: gid.clone(), who_can: owner.clone(), right: signer::need_of("guild_send").word },
         };
         let role = if is_owned { "owner" } else { "member" };
         let mut row = store_row(&gid, &name, &owner, &owner_name, role, if is_owned { None } else { rank }, vault, &who);
-        row["vault_tokens"] = tokens.ok().map(|n| json!(n.to_string())).unwrap_or(Value::Null);
+        row["vault_tokens"] = tokens.map(|n| json!(n.to_string())).unwrap_or(Value::Null);
         row["token_denom"] = json!(token_denom);
+        row["assets"] = balances.as_ref().ok()
+            .map(|coins| json!(treasury_assets(coins, &crate::guild_config::denom_registry())))
+            .unwrap_or(Value::Null);
         guilds.push(row);
     }
     Ok(json!({ "guilds": guilds }))
@@ -139,6 +163,24 @@ mod tests {
         assert_eq!(ws[0]["ts_ms"], 2.0, "oldest first");
         assert_eq!(window_ms(Some("7d")), 7.0 * 24.0 * 3_600_000.0);
         assert_eq!(window_ms(None), 24.0 * 3_600_000.0);
+    }
+
+    #[test]
+    fn treasury_assets_keep_exact_amounts_and_published_units() {
+        let info = crate::guild_config::DenomInfo { chain:"uguild.0-1".into(),base_name:"tick".into(),display_name:"Marks".into(),exponent:3,guild_id:"0-1".into(),guild_name:"Guild".into(),guild_tag:"G".into() };
+        let registry = std::collections::BTreeMap::from([("uguild.0-1".to_string(),info)]);
+        let assets = treasury_assets(&[
+            json!({"denom":"uguild.0-1","amount":"9007199254740993123"}),
+            json!({"denom":"uguild.0-2","amount":"23"}),
+            json!({"denom":"ore","amount":"2"}),
+            json!({"denom":"ualpha","amount":"broken"})
+        ], &registry);
+        assert_eq!(assets.len(),2);
+        assert_eq!(assets[0]["amount"],"9007199254740993123");
+        assert_eq!(assets[0]["exponent"],3);
+        assert_eq!(assets[0]["display_name"],"Marks");
+        assert_eq!(assets[1]["exponent"],0);
+        assert!(assets[1]["display_name"].is_null());
     }
 
     #[test]

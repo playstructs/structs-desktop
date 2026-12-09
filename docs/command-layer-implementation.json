@@ -525,5 +525,25 @@
     "remaining": [
       "Game-palette recent command parity and native runtime acceptance"
     ]
+  },
+  "treasury_transfer_update": {
+    "status": "Implemented in the new Console interface; installed-app acceptance outstanding",
+    "changes": [
+      "Guild sources offer all supported assets returned by the vault, including other guild tokens; registry display units and exact balance strings are preserved.",
+      "Unknown token labels explicitly use base units. Source, denomination and balance remain visible.",
+      "Guild multi-recipient review correctly explains separate transactions and possible partial signing.",
+      "Stopped transfer results persist with the original request and reopen as readable per-recipient acknowledgements; signed is not presented as confirmed.",
+      "Transfer fields align at desktop sizes and stack at narrow widths."
+    ],
+    "verification": [
+      "console-transfers.test.mjs passed, including token precision, multi-recipient guild signing, partial result persistence and reopened receipts.",
+      "console-guild-treasury.test.mjs passed.",
+      "cargo check --tests passed (native unit tests compiled, not executed).",
+      "Chromium mocked-native fixture inspected at 1440 and 720 pixels with no horizontal overflow. No live transfer submitted."
+    ],
+    "preview": [
+      "/tmp/structs-treasury-transfers-1440.png",
+      "/tmp/structs-treasury-transfer-receipt-1440.png"
+    ]
   }
 }
