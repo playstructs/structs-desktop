@@ -306,6 +306,15 @@
       const result=await read('mcp_war_plan_adopt',{version:plan.version,lines:plan.lines});
       if(result?.ok!==true||!Number.isInteger(result.changed))throw Error('Adoption acknowledgement unavailable.');return result;
     },
+    async updateRally(plan){
+      try{const data=await this.guildCommand(plan.guildId);if(data?.guild!==plan.guildId||data.me?.player!==plan.operator)throw Error('Account or guild changed. Reopen the rally.');const rally=data.rallies?.find(row=>row.event_id===plan.eventId);
+      if(!rally||rally.closed||JSON.stringify(rally.rally)!==JSON.stringify(plan.frame))throw Error('Rally changed or closed. Refresh coordination.');
+      if(plan.action==='answer'){if(![':contributing:',':cant:'].includes(plan.answer)||typeof plan.on!=='boolean')throw Error('Unsupported response.');if((rally.mine||null)!==(plan.mine||null))throw Error('Your response changed. Reopen the rally.');}
+      else if(plan.action==='claim'){if(plan.release){if(rally.claim?.player!==plan.operator)throw Error('This claim is no longer yours.');}else if(!rally.rally?.asks?.includes('raid')||!rally.rally.home||(rally.claim&&rally.claim.player!==plan.operator))throw Error('Target is unavailable or claimed by another member.');}
+      else throw Error('Unsupported rally action.');
+      }catch(error){const refusal=new Error(String(error.message||error));refusal.beforeSubmission=true;throw refusal;}
+      return plan.action==='answer'?read('mcp_rally_answer',{eventId:plan.eventId,answer:plan.answer,on:plan.on}):read('mcp_rally_claim',{eventId:plan.eventId,release:!!plan.release});
+    },
     async postRally(plan){
       try{const command=await this.guildCommand(plan.guildId);if(command?.guild!==plan.guildId||command.me?.player!==plan.operator||command.me?.rights?.rally!==true)throw Error('Account or rally permission changed. Reopen Guild.');
       const roster=await this.guildMembers(plan.guildId),member=roster?.members?.find(row=>row.player_id===plan.member);
