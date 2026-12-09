@@ -133,6 +133,7 @@
       rights: d.rights || {},
       rejoin: d.rejoin || null,
       bounty: d.bounty || null,
+      ledger_available: d.ledger_available !== false,
       proofs: Array.isArray(d.proofs) ? d.proofs : [],
       pherals_for_you: Array.isArray(d.pherals_for_you) ? d.pherals_for_you : [],
       proxies: Array.isArray(d.proxies) ? d.proxies : [],
@@ -195,6 +196,7 @@
         work: X.work, sign: X.sign,
         rights: { hash_right: g && g.open_to_guild ? { guild: gid, name: gname, rank: g.open_to_guild } : null, proxy: proxy ? { player: proxy.subject, name: nameOf(proxy.subject, proxy.name) } : null },
         rejoin: X.rejoin,
+        ledger_available: !!r[1] && Array.isArray(r[1].credits),
         bounty: sum > 0 ? { owed: Math.round(sum * 100) / 100, since_ms: to.reduce(function (t, x) { return Math.min(t, x.since_ms || t); }, Infinity), to: to } : null,
         proofs: X.proofs, pherals_for_you: X.pherals_for_you,
         proxies: links.filter(function (l) { return l.kind === 'player' && (l.they_can_help_me === 'granted' || l.i_can_help_them === 'granted'); }).map(function (l) {
@@ -400,7 +402,7 @@
   function sendBounty(host, opts) {
     opts = opts || {};
     var m = C.model;
-    if (!window.Send || !m || !m.bounty) return Promise.resolve(null);
+    if (!window.Send || !m || m.ledger_available === false || !m.bounty) return Promise.resolve(null);
     return window.Send.open(host, Object.assign({ to: m.bounty.to, multi: true }, opts));
   }
 
@@ -540,7 +542,7 @@
     var redraw = function () {
       var a = doc.activeElement;
       var p = ctx.refresh ? ctx.refresh() : (h.update ? h.update(spec(m, ctx)) : null);
-      Promise.resolve(p).then(function () { if (a && a !== doc.activeElement && a.isConnected && a.focus) a.focus(); });
+      return Promise.resolve(p).then(function () { if (a && a !== doc.activeElement && a.isConnected && a.focus) a.focus(); });
     };
     var inSync = m.stance !== 'me';
     var pill = el('span', 'pill', inSync ? 'In sync' : 'me');
@@ -598,7 +600,9 @@
         knobs: m.cap_pct != null ? [{ kind: 'pick', parts: [capWords(m)], name: 'Cluster work cap, ' + m.cap_pct + ' percent', press: function (b) { capMenu(b, m, slot(), redraw); } }] : [],
       };
     }
-    if (m.bounty && m.bounty.owed > 0) {
+    if (m.ledger_available === false) {
+      s.sections = [{ key: 'bounty', label: 'Bounty', render: function (box) { ledgerUnavailable(box, function () { return read().then(function (fresh) { m = fresh; return redraw(); }); }); } }];
+    } else if (m.bounty && m.bounty.owed > 0) {
       s.sections = [{ key: 'bounty', label: 'Bounty', render: function (box) { box.appendChild(bountyRow(m, function () { openTk(sendBounty); })); } }];
     }
     return s;
@@ -786,9 +790,25 @@
     });
     return p;
   }
+  function ledgerUnavailable(box, retry) {
+    var note = box.appendChild(el('p', 'hint', 'Bounty ledger unavailable. Amount owed is unknown.'));
+    note.setAttribute('role', 'status');
+    var actions = box.appendChild(el('div', 'btns'));
+    var button = actions.appendChild(btn('btn', 'Retry ledger'));
+    button.setAttribute('data-clu', 'retry-ledger');
+    button.addEventListener('click', function () {
+      button.disabled = true;
+      button.textContent = 'Reading ledger…';
+      Promise.resolve().then(retry).finally(function () {
+        button.disabled = false;
+        button.textContent = 'Retry ledger';
+      });
+    });
+  }
   function bountyCard(m) {
     var p = card('Bounty', { key: 'bounty' });
     var b = p.appendChild(el('div', 'pnl-b'));
+    if (m.ledger_available === false) { ledgerUnavailable(b, reload); return p; }
     if (!m.bounty || !m.bounty.owed) { b.appendChild(el('p', 'xs hint', 'owed 0 α')); return p; }
     var rx = b.appendChild(el('div', 'rowx'));
     put(rx.appendChild(el('span', 'big')), [fmtA(m.bounty.owed) + ' ', el('span', 'cur u-a', 'α')]);

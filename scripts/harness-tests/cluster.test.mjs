@@ -262,6 +262,32 @@ d.querySelector('#cmd-tabs [data-tab="proxies"]').click();
 await until(() => sec().getAttribute('data-tab') === 'proxies');
 check('a tab draws its one card (Proxies)', [...sec().querySelectorAll('section.pnl h2')].map(words).join(',') === 'Proxies');
 check('the section registers through CommandNative.cluster; Appliance kind cluster registered', !!w.CommandNative.cluster && !!w.Appliance.kinds.cluster);
+const originalInvoke = w.__TAURI__.core.invoke;
+let ledgerMode = 'failed';
+w.__TAURI__.core.invoke = (cmd, args) => cmd === 'crew_ledger' && ledgerMode !== 'normal'
+  ? (ledgerMode === 'failed' ? Promise.reject(new Error('offline')) : Promise.resolve(ledgerMode === 'empty' ? { credits: [] } : {}))
+  : originalInvoke(cmd, args);
+await w.Cluster.read();
+await w.Cluster.render(sec(), 'bounty');
+check('unavailable ledger never claims zero owed or offers Send', /Amount owed is unknown/.test(words(sec())) && !/owed 0/.test(words(sec())) && !sec().querySelector('[data-clu="send-bounty"]'));
+const compact = d.createElement('div');
+w.Cluster.spec(w.Cluster.state.model).sections[0].render(compact);
+check('compact Cluster also exposes unavailable ledger and retry', /Amount owed is unknown/.test(words(compact)) && !!compact.querySelector('[data-clu="retry-ledger"]'));
+ledgerMode = 'malformed';
+sec().querySelector('[data-clu="retry-ledger"]').click();
+await tick(80);
+check('malformed ledger remains unknown with retry available', /Amount owed is unknown/.test(words(sec())) && !sec().querySelector('[data-clu="retry-ledger"]').disabled);
+ledgerMode = 'normal';
+sec().querySelector('[data-clu="retry-ledger"]').click();
+check('retry disables immediately while reading', sec().querySelector('[data-clu="retry-ledger"]').disabled);
+await until(() => sec().querySelector('[data-clu="send-bounty"]'));
+check('retry restores observed outstanding balance', words(sec().querySelector('.big')) === '42 α' && !sec().querySelector('[data-clu="retry-ledger"]'));
+ledgerMode = 'empty';
+await w.Cluster.read();
+await w.Cluster.render(sec(), 'bounty');
+check('successful empty ledger can report zero owed', /owed 0 α/.test(words(sec())) && !/unknown/.test(words(sec())));
+w.__TAURI__.core.invoke = originalInvoke;
+
 dom.window.close();
 
 // Escaping: a friend's name is another player's words.
