@@ -134,3 +134,5 @@ nav a{background:transparent;color:inherit;margin-bottom:6px}nav a[aria-current=
 .metric-plot{margin:24px 0;border-top:1px solid #394958;padding-top:12px}.metric-plot svg{display:block;width:100%;max-height:240px}.metric-plot details{max-height:320px;overflow:auto}
 
 .metric-cursor{display:flex;align-items:center;gap:16px;max-width:800px}.metric-cursor input{flex:1;min-width:0}
+
+.chart-display{display:flex;flex-wrap:wrap;gap:12px;flex-basis:100%;margin:8px 0}.chart-display label{display:grid;gap:6px}.chart-display select{min-width:140px}

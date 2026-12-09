@@ -24,9 +24,18 @@
   if(!Number.isSafeInteger(seconds)||seconds<60||seconds>2592000)throw Error('Chart time window must be between one minute and 30 days.');
   return {list,template,seconds};
  }
+ function displayOptions(params={}){const mode=params.mode||'line',scale=params.scale||'linear',index=String(params.index||'0');if(!['line','area','bars'].includes(mode)||!['linear','log'].includes(scale)||!['0','1'].includes(index))throw Error('Unsupported chart display settings.');return {mode,scale,index};}
+ window.ConsoleChartControls=({host,node,value={},onChange})=>{
+  const fields={},row=node('div',null,'chart-display');host.append(row);
+  for(const [key,label,choices] of [['mode','Chart style',[['line','Stepped line'],['area','Filled area'],['bars','Bars']]],['scale','Axis scale',[['linear','Linear'],['log','Logarithmic']]],['index','Values',[['0','Original units'],['1','Index to 100']]]]){const wrap=node('label',label+' '),select=node('select');select.setAttribute('aria-label',label);for(const [id,text] of choices){const option=node('option',text);option.value=id;select.append(option);}wrap.append(select);row.append(wrap);fields[key]=select;select.onchange=()=>onChange(get());}
+  function get(){return Object.fromEntries(Object.entries(fields).map(([k,v])=>[k,v.value]));}
+  function set(next){const valid=displayOptions(next);for(const key of Object.keys(fields))fields[key].value=valid[key];}
+  set(value);return {get,set};
+ };
  window.ConsoleChartDefinition={
+  displayOptions,
   windowLabel(seconds){for(const [size,unit] of [[86400,'day'],[3600,'hour'],[60,'minute']])if(seconds%size===0){const n=seconds/size;return 'Last '+n+' '+unit+(n===1?'':'s');}return 'Last '+seconds.toLocaleString()+' seconds';},
-  describe(params){const {template,seconds}=parse(params);return {seconds,mode:params.mode||template?.mode||'line'};},
+  describe(params){const {template,seconds}=parse(params);return {seconds,...displayOptions({...params,mode:params.mode||template?.mode||'line'})};},
   async resolve(params,services){
    const {list,template,seconds}=parse(params);let resolved=list,notes=[];
    if(template?.providers){const catalog=await services.chartCatalog(),known=catalog?.sources?.find(s=>s.source==='provider')?.known;if(!Array.isArray(known))throw Error('Provider catalogue unavailable.');const ids=[...new Set(known.filter(id=>typeof id==='string'&&/^10-\d{1,9}$/.test(id)))].sort((a,b)=>Number(a.slice(3))-Number(b.slice(3)));resolved=ids.slice(0,8).map(subject=>({source:'provider',metric:'rate',subject}));if(ids.length>8)notes.push('Showing the first 8 of '+ids.length+' known providers, ordered by ID.');}
