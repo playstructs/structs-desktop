@@ -575,3 +575,8 @@ html.s.command-desktop {
 .command-desktop .sys-game-account { padding:20px 0; border-top:1px solid var(--line); }
 .command-desktop .sys-game-account h3 { margin:0 0 8px; font:600 18px/1.5 system-ui,sans-serif; }
 .command-desktop .sys-game-account p { margin:8px 0 16px; font:400 14px/1.5 system-ui,sans-serif; }
+.command-desktop .dk-share-error { padding:20px; border-left:3px solid var(--focus); background:var(--surf); }
+.command-desktop .dk-share-error h2 { font:600 20px/1.4 system-ui,sans-serif; margin:0 0 12px; }
+.command-desktop .dk-share-error p { margin:12px 0; }
+.command-desktop .dk-share-error button { margin-right:12px; }
+.command-desktop .dk-copy-status { display:block; margin-top:8px; font:400 14px/1.5 system-ui,sans-serif; }

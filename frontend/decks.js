@@ -677,14 +677,18 @@
   }
 
   // ── Share (B13:4 → 4′): code, seat, Can hold, Post in, the plan ─────────
+  var shareRead = 0;
   function share(name) {
+    var request = ++shareRead, shareHost = $('dk-tk');
     var who = me();
+    function current() { return request === shareRead && $('dk-tk') === shareHost && st().deck === name; }
     var F = { seat: 'opener', hold: false, post: 'direct', to: '', code: mintCode(), rooms: [] };
     var layout = null;
     return Promise.all([
-      invoke('terminal_layout_get', { workspace: name }).then(function (l) { layout = l || { cards: [] }; }, function () { layout = { cards: [] }; }),
+      invoke('terminal_layout_get', { workspace: name }).then(function (l) { if (!l || !Array.isArray(l.cards)) throw new Error('Layout unavailable'); layout = l; }),
       invoke('matrix_ping_rooms', {}).then(function (r) { F.rooms = ((r && r.rooms) || []).filter(function (x) { return x.kind === 'guild'; }); }, function () { F.rooms = []; }),
     ]).then(function () {
+      if (!current()) return null;
       var cards = layout.cards || [];
       var named = uniq(cards.map(namedOf).filter(Boolean));
       var about = uniq(cards.filter(function (c) { return !namedOf(c); }).map(cardName));
@@ -705,9 +709,16 @@
           code.setAttribute('aria-labelledby', cx.l.id);
           var cp = row.appendChild(btn('lb', 'Copy code'));
           cp.setAttribute('data-act', 'copy-code');
+          var copyStatus = cx.f.appendChild(el('span', 'hint dk-copy-status')); copyStatus.setAttribute('role', 'status');
           cp.addEventListener('click', function () {
-            try { root.navigator.clipboard.writeText('DECK ' + F.code); } catch (e) { /* the field is selected */ }
-            try { code.select(); } catch (e) { /* fine */ }
+            if (cp.disabled) return;
+            cp.disabled = true; copyStatus.textContent = 'Copying…';
+            Promise.resolve().then(function () { return root.navigator.clipboard.writeText('DECK ' + F.code); }).then(function () {
+              copyStatus.textContent = 'Code copied. Copying does not publish the deck.';
+            }, function () {
+              copyStatus.textContent = 'Could not copy. Select and copy the code manually.';
+              try { code.focus(); code.select(); } catch (e) { /* keep the field available */ }
+            }).finally(function () { cp.disabled = false; });
           });
           readRow(box, 'Tabs', tabs.length ? tabs.join(SEP) : title(name));
           readRow(box, 'Cards', cards.length + ', with their settings');
@@ -782,6 +793,19 @@
         as: who,
       };
       return ticket(spec);
+    }).catch(function () {
+      if (!current() || !shareHost) return null;
+      shareHost.textContent = '';
+      var notice = shareHost.appendChild(el('section', 'dk-share-error'));
+      notice.setAttribute('role', 'status');
+      notice.appendChild(el('h2', null, 'Share ' + title(name)));
+      notice.appendChild(el('p', null, 'Could not read this deck. Nothing has been shared.'));
+      var retry = notice.appendChild(btn('btn', 'Try again'));
+      retry.addEventListener('click', function () { retry.disabled = true; share(name); });
+      var close = notice.appendChild(btn('btn', 'Cancel'));
+      close.addEventListener('click', function () { ++shareRead; shareHost.textContent = ''; var trigger = doc.querySelector('[data-act=deck-share]'); if(trigger) trigger.focus(); });
+      retry.focus();
+      return null;
     });
   }
   /* 4′: the posted line's ⋯ — Share · ── · ▲ Revoke code (no Undo returns a grant). */
