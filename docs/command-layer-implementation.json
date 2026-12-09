@@ -308,5 +308,22 @@
       ]
     }
   ],
-  "completion": "Not complete. The initial stylesheet is a foundation, not implementation of the full wireframe system."
+  "completion": "Not complete. The initial stylesheet is a foundation, not implementation of the full wireframe system.",
+  "implementation_correction": {
+    "date": "2026-12-09",
+    "reason": "User explicitly rejected adapting legacy screens/cards. Prior work is backend/integration groundwork and partial interface work, not proof of approved-design implementation.",
+    "architecture": "Independent frontend/console entry point with dedicated screen DOM, CSS and service adapters. No legacy card/screen renderers loaded. Complete connected workflows must be reviewed before cutover.",
+    "current": "New Armada roster screen, independent shell, exact selection/filtering/pagination, inline capacity and player activity inspectors, read-only Behaviour preview. Not yet production replacement.",
+    "remaining": [
+      "Implement Behaviour editing and submission/reconciliation using native services within the new interface.",
+      "Implement Orders and Comms coordination context without old-card handoffs.",
+      "Implement remaining approved workspaces and unified Deck components.",
+      "Compare each complete rendered workflow to approved wireframes before cutover."
+    ],
+    "verification": [
+      "console-armada.test.mjs passes 412-player selection, hidden-selection preservation, exact captured preview/player activity and capacity known-zero/unlimited cases.",
+      "Rendered at 1440x1000 and 720x1000 with isolated scenario fixture; desktop composition visually compared with approved sui-console.png. Narrow roster uses local horizontal scroll.",
+      "No live writes, messages or native app startup. Read adapters target existing native contracts; native runtime not yet exercised."
+    ]
+  }
 }
