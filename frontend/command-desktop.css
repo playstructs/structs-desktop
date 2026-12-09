@@ -656,3 +656,11 @@ html.s.command-desktop {
 
 .command-desktop [data-tab=behaviours] .pnl-h > .t { margin:0; padding:0; background:transparent; }
 @media(max-width:1000px) { .command-desktop .arm-behaviour-tools > div { flex-basis:100%; } }
+
+.command-desktop .lab-lookup-form select { font:inherit; color:var(--text); background:var(--surf); padding:10px; height:auto; line-height:1.5; border:1px solid var(--line); }
+.command-desktop .lab-lookup-form label:has(select) { flex:0 0 220px; }
+@media(max-width:1000px) { .command-desktop .lab-lookup-form { flex-wrap:wrap; } .command-desktop .lab-lookup-form label { min-width:180px; } }
+
+.command-desktop .lab-workspace > .lab-lookup { margin-left:0; }
+.command-desktop .lab-lookup-form input { width:100%; max-width:none; box-sizing:border-box; }
+.command-desktop .lab-lookup-result pre { max-height:420px; overflow:auto; }

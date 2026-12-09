@@ -16,6 +16,47 @@ use crate::hasher::types::TaskRegistry;
 use crate::mcp::telemetry;
 use crate::mcp::{auto_build, auto_defend, auto_harvest, auto_infuse, feed, roster_cache};
 
+fn lookup_record_path(id: &str) -> Result<String, String> {
+    let (prefix, number) = id.split_once('-').ok_or("Use an exact object ID")?;
+    if number.is_empty() || !number.bytes().all(|c| c.is_ascii_digit()) { return Err("Use an exact object ID".into()); }
+    let kind = match prefix { "0"=>"guild", "1"=>"player", "2"=>"planet", "4"=>"substation", "5"=>"struct", "9"=>"fleet", "10"=>"provider", _=>return Err("Unsupported object type".into()) };
+    Ok(format!("/structs/{kind}/{id}"))
+}
+
+/// Bounded, read-only raw records for Lab. No summary cache or inferred fields.
+#[tauri::command]
+pub async fn mcp_object_records(ids: Vec<String>) -> Result<Value, String> {
+    if ids.is_empty() || ids.len() > 8 { return Err("Read one to eight exact object IDs".into()); }
+    let mut requests = Vec::new();
+    for id in ids {
+        let path = lookup_record_path(&id)?;
+        if !requests.iter().any(|(seen, _)| seen == &id) { requests.push((id, path)); }
+    }
+    let client = crate::mcp::cosmos_client::CosmosClient::new();
+    let records = futures_util::future::join_all(requests.into_iter().map(|(id, path)| {
+        let client = &client;
+        async move {
+            match client.lcd_get_bulk(&path).await {
+                Ok((value, height, server_time)) => json!({"id":id,"path":path,"record":value,"height":if height>0 {Some(height)} else {None},"server_time":if server_time>0.0 {Some(server_time)} else {None}}),
+                Err(error) => json!({"id":id,"path":path,"error":error}),
+            }
+        }
+    })).await;
+    Ok(json!({"source":"Configured chain LCD","records":records}))
+}
+
+#[cfg(test)]
+mod lookup_record_tests {
+    #[test]
+    fn exact_record_paths_reject_unbounded_routes() {
+        assert_eq!(super::lookup_record_path("5-123").unwrap(), "/structs/struct/5-123");
+        assert_eq!(super::lookup_record_path("10-2").unwrap(), "/structs/provider/10-2");
+        for id in ["", "1-", "1-1/../../bank", "1-1?pagination.limit=1000", "3-1", "1--1", "1-１２"] {
+            assert!(super::lookup_record_path(id).is_err(), "{id}");
+        }
+    }
+}
+
 /// Guard for every command that signs, spends or rewrites config.
 ///
 /// Tauri commands are callable from EVERY webview, so the app decides which

@@ -552,6 +552,10 @@ async fn board_invoke(
         "mcp_player_profile" => from_result(
             board_pages::mcp_player_profile(s("player").unwrap_or_default()).await,
         ),
+        "mcp_object_records" => match body.get("ids").cloned().and_then(|ids| serde_json::from_value::<Vec<String>>(ids).ok()) {
+            Some(ids) => from_result(board_pages::mcp_object_records(ids).await),
+            None => err_json("Exact object IDs required".into()),
+        },
         "mcp_player_search" => from_result(
             board_pages::mcp_player_search(s("query").unwrap_or_default()).await,
         ),

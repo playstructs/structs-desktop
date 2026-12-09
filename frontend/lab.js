@@ -101,7 +101,7 @@
       return promise;
     }
   };
-  var lookupText = '';
+  var lookupText = '', lookupSource = 'reference';
   var lookupKinds = { 0:'guild', 1:'player', 2:'planet', 4:'substation', 5:'struct', 9:'fleet', 10:'provider' };
   var lookup = {
     ready: function () { return Promise.resolve(true); },
@@ -116,11 +116,16 @@
       var input = label.appendChild(node('input')); input.type = 'text'; input.value = lookupText;
       input.placeholder = '1-195, 2-8812'; input.autocomplete = 'off'; input.spellcheck = false;
       input.addEventListener('input', function () { lookupText = input.value; });
+      var sourceLabel = form.appendChild(node('label', 'Source'));
+      var source = sourceLabel.appendChild(node('select')); source.className = 'lab-lookup-source';
+      [['reference','Reference summary'],['chain','Raw chain record']].forEach(function(v){var option=source.appendChild(node('option',v[1]));option.value=v[0];});
+      source.value=lookupSource; source.addEventListener('change',function(){lookupSource=source.value;});
       var submit = form.appendChild(node('button', 'Look up', 'btn')); submit.type = 'submit';
       var status = section.appendChild(node('p')); status.setAttribute('role', 'status');
       var results = section.appendChild(node('div', null, 'lab-lookup-results'));
       form.addEventListener('submit', function (event) {
         event.preventDefault();
+        if(submit.disabled) return;
         var ids = Array.from(new Set(input.value.trim().split(/[\s,]+/).filter(Boolean)));
         if (!ids.length || ids.length > 8 || ids.some(function (id) { return !/^(0|1|2|4|5|9|10)-[0-9]+$/.test(id); })) {
           status.textContent = 'Enter one to eight supported object IDs, separated by spaces or commas.'; return;
@@ -128,9 +133,37 @@
         var current = ++request;
         submit.disabled = true; status.textContent = 'Reading ' + ids.length + ' object' + (ids.length === 1 ? '' : 's') + '…';
         results.textContent = '';
-        window.__TAURI__.core.invoke('matrix_refs', { ids:ids }).then(function (data) {
+        var readingSource=source.value;
+        window.__TAURI__.core.invoke(readingSource==='chain'?'mcp_object_records':'matrix_refs', { ids:ids }).then(function (data) {
           if (gen !== generation || current !== request) return;
-          var refs = data && Array.isArray(data.refs) ? data.refs : [];
+          if(readingSource==='chain') {
+            if(!data || !Array.isArray(data.records)) throw new Error('Raw records unavailable');
+            status.textContent='Raw chain records · read at ' + new Date().toLocaleTimeString() + '. Each record may be served at a different block; this is not a synchronized snapshot.';
+            ids.forEach(function(id){
+              var record=data.records.find(function(r){return r && r.id===id;});
+              var row=results.appendChild(node('section',null,'lab-lookup-result'));
+              row.appendChild(node('h2',id));
+              if(!record){row.appendChild(node('p','No chain response returned for this ID.'));return;}
+              row.appendChild(node('p','Configured chain LCD · ' + record.path,'hint'));
+              if(record.error){row.appendChild(node('p','Read failed: ' + record.error));return;}
+              if(!Object.prototype.hasOwnProperty.call(record,'record')){row.appendChild(node('p','No chain record returned.'));return;}
+              row.appendChild(node('p','Block: ' + (record.height == null?'Not reported':record.height)));
+              var raw=row.appendChild(node('details'));raw.open=true;raw.appendChild(node('summary','Raw chain JSON'));
+              var json=JSON.stringify(record.record,null,2);var pre=raw.appendChild(node('pre',json));pre.tabIndex=0;pre.setAttribute('aria-label','Raw chain record for ' + id);
+              var copy=row.appendChild(node('button','Copy JSON','btn'));copy.type='button';
+              var feedback=row.appendChild(node('p'));feedback.setAttribute('role','status');
+              row.insertBefore(copy,raw);row.insertBefore(feedback,raw);
+              copy.addEventListener('click',function(){
+                if(copy.disabled)return;copy.disabled=true;feedback.textContent='Copying…';
+                Promise.resolve().then(function(){if(!navigator.clipboard || !navigator.clipboard.writeText)throw new Error('Clipboard unavailable');return navigator.clipboard.writeText(json);})
+                  .then(function(){feedback.textContent='JSON copied';},function(){feedback.textContent='Could not copy. Select the JSON above to copy it manually.';})
+                  .finally(function(){copy.disabled=false;});
+              });
+            });
+            return;
+          }
+          if(!data || !Array.isArray(data.refs)) throw new Error('Reference data unavailable');
+          var refs = data.refs;
           status.textContent = 'Read at ' + new Date().toLocaleTimeString() + '. Reference data may be cached for up to two minutes; it is not a full chain record.';
           ids.forEach(function (id) {
             var ref = refs.find(function (r) { return r && r.id === id; });
@@ -146,7 +179,7 @@
             var raw = row.appendChild(node('details')); raw.appendChild(node('summary', 'Source fields · matrix_refs'));
             raw.appendChild(node('pre', JSON.stringify(ref, null, 2)));
           });
-        }, function () {
+        }).catch(function () {
           if (gen === generation && current === request) status.textContent = 'Lookup failed. Your IDs are kept; try Look up again.';
         }).finally(function () { if (gen === generation && current === request) submit.disabled = false; });
       });
