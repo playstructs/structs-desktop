@@ -313,6 +313,18 @@ pub fn mcp_palette_overlay(app: tauri::AppHandle, open: bool) -> Result<Value, S
     Ok(json!({ "open": true }))
 }
 
+/// The identity most recently synchronized by the game; no roster sweep or network read.
+#[tauri::command]
+pub fn desktop_account_context(window: tauri::WebviewWindow) -> Result<Value, String> {
+    crate::mcp::tools::board_pages::require_trusted(&window)?;
+    let state = crate::game_state::GAME_STATE.read().map_err(|_| "Account context unavailable")?;
+    Ok(json!({
+        "player_id": state.player_id,
+        "name": state.player_name,
+        "guild_id": state.guild_id,
+    }))
+}
+
 /// Bring the existing game account flow forward without copying its identity controls.
 #[tauri::command]
 pub fn desktop_account_open(app: tauri::AppHandle, window: tauri::WebviewWindow) -> Result<Value, String> {

@@ -1,0 +1,15 @@
+import {JSDOM} from 'jsdom';import fs from 'node:fs';import assert from 'node:assert/strict';
+const dom=new JSDOM('<aside></aside><main></main>',{runScripts:'outside-only'}),w=dom.window,d=w.document;
+w.eval(fs.readFileSync('frontend/console/account-context.js','utf8'));
+const node=(tag,text,cls)=>{const el=d.createElement(tag);if(text!=null)el.textContent=text;if(cls)el.className=cls;return el;},button=(text,fn,cls)=>{const el=node('button',text,cls);el.onclick=fn;return el;},tick=()=>new Promise(r=>setTimeout(r,0));
+let next={player_id:'1-1',name:'Vesk',guild_id:'0-1'},changes=0,opened=0,resolve;
+const services={accountContext:async()=>next,openAccount:async()=>{opened++;return {requested:true};}};
+const account=w.ConsoleAccountContext({host:d.querySelector('aside'),services,node,button,inspect:(title,fn)=>fn(d.querySelector('main'),()=>true),facts:(host,rows)=>host.append(node('p',rows.flat().join(' '))),onChange:()=>changes++});
+await tick();assert.match(d.querySelector('aside').textContent,/Vesk1-1/);assert.equal(changes,0);
+next={...next,guild_id:'0-2'};await account.refresh();assert.equal(changes,1);
+next={player_id:'1-2',name:'<script>',guild_id:'0-2'};await account.refresh();assert.equal(changes,2);assert.equal(d.querySelectorAll('script').length,0);
+d.querySelector('aside button').click();await tick();d.querySelector('main button').click();await tick();assert.equal(opened,1);assert.match(d.querySelector('main').textContent,/opened in the game window/);
+services.accountContext=()=>new Promise(r=>resolve=r);const stale=account.refresh();services.accountContext=async()=>({player_id:null});await account.refresh();assert.equal(changes,3);resolve({player_id:'1-old'});await stale;assert.match(d.querySelector('aside').textContent,/No active player/);
+services.accountContext=async()=>{throw Error('Unavailable');};await account.refresh();assert.match(d.querySelector('aside').textContent,/Account unavailable/);
+services.accountContext=()=>new Promise(r=>resolve=r);const late=account.refresh();account.dispose();resolve({player_id:'1-late'});await late;assert.doesNotMatch(d.querySelector('aside').textContent,/late/);
+console.log('Account context: initial direct-route identity, guild/player changes, logout, stale reads, settings handoff, safe text and cleanup passed.');dom.window.close();

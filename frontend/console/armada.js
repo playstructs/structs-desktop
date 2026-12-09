@@ -110,7 +110,7 @@
     if(!state.assigning){try{const saved=JSON.parse(localStorage.getItem('structs.console.assignment.'+identity) || 'null');state.lastReport=saved && saved.operator===identity && Array.isArray(saved.rows)?saved:null;}catch(e){state.lastReport=null;}}
     state.rows=d.rows;state.profiles=d.profiles;if(!d.profiles.some(p=>p.id===state.target))state.target=d.profiles[0]?.id || '';
     const valid=new Set(d.rows.map(r=>r.player_id));state.selected=new Set([...state.selected].filter(id=>valid.has(id)));
-    document.querySelector('#identity').textContent=d.primary?(d.primary.name || identity)+' · '+identity:'Account not returned';document.querySelector('#connection').textContent='';render();if(location.hash==='#armada/orders'&&identity)orders();else if(location.hash==='#armada/replication'&&identity)capacity();
+    if(!window.ConsoleAccountContext)document.querySelector('#identity').textContent=d.primary?(d.primary.name || identity)+' · '+identity:'Account not returned';document.querySelector('#connection').textContent='';render();if(location.hash==='#armada/orders'&&identity)orders();else if(location.hash==='#armada/replication'&&identity)capacity();
   }catch(e){if(generation!==state.generation)return;document.querySelector('#connection').textContent='Armada unavailable';host.replaceChildren(node('h1','Armada'),node('p',String(e.message || e)),button('Retry',load));}}
   function route(){
     host.consoleCleanup?.();
@@ -122,5 +122,6 @@
   }
   const commands=(window.ConsoleDestinations||[]).map(item=>({...item,run:()=>{if(location.hash===item.hash)route();else location.hash=item.hash;}}));
   if(window.ConsoleCommandMenu){const menu=window.ConsoleCommandMenu({node,button,commands,resolve:text=>window.ConsoleCommandSyntax.suggestions(text).map(item=>({...item,run:()=>{if(location.hash===item.hash)route();else location.hash=item.hash;}}))});document.querySelector('.shell-header').append(button('Commands · ⌘K',menu.open));}
+  if(window.ConsoleAccountContext&&services.accountContext){const account=window.ConsoleAccountContext({host:document.querySelector('#identity'),services,node,button,inspect,facts,onChange:()=>{state.selected.clear();state.lastReport=null;route();}});window.addEventListener('beforeunload',account.dispose,{once:true});}
   window.addEventListener('hashchange',route);route();
 })();

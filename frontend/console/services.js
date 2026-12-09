@@ -8,6 +8,8 @@
   }
   let orderMutation=false;
   window.ConsoleServices = {
+    accountContext:()=>read('desktop_account_context'),
+    openAccount:()=>read('desktop_account_open'),
     async watchRaid(planetId,handler,fleetId){
       const target=fleetId?{fleetId}:{planetId};
       const event=window.__TAURI__?.event;if(!event?.listen)throw Error('Desktop event connection unavailable.');
