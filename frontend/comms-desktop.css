@@ -222,3 +222,7 @@ html.comms-desktop, .comms-desktop .sui-theme-player {
 @media(max-width:900px) { .comms-desktop .chat-banned-member .sui-result-row-left-section { flex-basis:100%; } }
 
 .comms-desktop .sui-result-row.chat-banned-member { cursor:default; }
+.comms-desktop .chat-member-manage select { height:auto; line-height:1.5; }
+.comms-desktop .chat-role-assignments { max-height:240px; overflow:auto; padding:10px 0; }
+.comms-desktop .chat-role-assignments .chat-ref-action { text-transform:none; white-space:normal; text-align:left; overflow-wrap:anywhere; max-width:100%; }
+.comms-desktop .chat-room-roles button:disabled { opacity:.5; cursor:wait; }

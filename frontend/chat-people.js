@@ -94,6 +94,85 @@
       return panel;
     }
 
+    var roles = null;
+    function openRoles() {
+      if (roles && sameRoom(roles) && roles.pending) return;
+      roles = {guild:S.guildId,room:S.roomId,actor:S.profile && S.profile.user_id,user:'',value:'0',useDefault:false,loading:false,pending:false,review:false};
+      readRoles(roles);
+    }
+    function readRoles(r) {
+      if (r.loading || r.pending || !sameRoom(r)) return;
+      r.loading=true; r.error=''; r.review=false; r.snapshot=null; r.result=''; render();
+      invoke('matrix_room_roles',{guildId:r.guild,roomId:r.room}).then(function (snapshot) {
+        if (!snapshot || !snapshot.create || !snapshot.actor || !Object.prototype.hasOwnProperty.call(snapshot,'levels')) throw new Error('Room roles unavailable');
+        if (roles!==r || !sameRoom(r)) return;
+        r.snapshot=snapshot;
+      }).catch(function (e) { if(roles===r && sameRoom(r)) r.error=String(e && e.message || e); })
+        .finally(function () { r.loading=false; if(roles===r && sameRoom(r)) render(); });
+    }
+    function roleValue(r) {
+      var snapshot=r.snapshot, create=snapshot.create, content=create.content || {}, levels=snapshot.levels;
+      var modern=Number(content.room_version || '1')>=12;
+      var creator=(modern ? create.sender : (content.creator || create.sender))===r.user;
+      if(modern && (creator || (content.additional_creators || []).indexOf(r.user)>=0)) return 'Creator · immutable';
+      if(!levels) return creator ? '100 · creator default' : '0 · room default';
+      if(levels.users && Object.prototype.hasOwnProperty.call(levels.users,r.user)) return String(levels.users[r.user]);
+      return String(levels.users_default == null ? 0 : levels.users_default) + ' · room default';
+    }
+    function rolesPanel() {
+      var r=roles;
+      if(!r || !sameRoom(r)) return null;
+      var panel=el('section','chat-member-manage chat-room-roles'); panel.setAttribute('aria-label','Room roles');
+      panel.appendChild(el('h3',null,'Room roles'));
+      panel.appendChild(el('p',null,'Room ' + r.room + '. Power levels control room permissions; guild ranks are separate.'));
+      function action(label,fn,disabled) { var b=panel.appendChild(el('button','chat-ref-action',label)); b.type='button'; b.disabled=!!disabled; b.addEventListener('click',fn); return b; }
+      if(r.loading) panel.appendChild(el('p',null,'Reading current room roles…'));
+      else if(r.result) { var result=panel.appendChild(el('p',null,r.result)); result.setAttribute('role','status'); }
+      else if(r.snapshot && !r.review) {
+        var assignments=panel.appendChild(el('details','chat-role-assignments'));
+        assignments.appendChild(el('summary',null,'Current role assignments'));
+        var create=r.snapshot.create, content=create.content || {}, modern=Number(content.room_version || '1')>=12;
+        if(modern) assignments.appendChild(el('p',null,'Creators (immutable): ' + [create.sender].concat(content.additional_creators || []).filter(Boolean).join(', ')));
+        var users=(r.snapshot.levels && r.snapshot.levels.users) || {};
+        if(!Object.keys(users).length) assignments.appendChild(el('p',null,'No explicit member levels recorded.'));
+        Object.keys(users).sort().forEach(function(user){
+          var choose=assignments.appendChild(el('button','chat-ref-action',user + ' · ' + users[user])); choose.type='button';
+          choose.addEventListener('click',function(){r.user=user;r.value=String(users[user]);r.useDefault=false;render();});
+        });
+        function field(title,node) { var label=panel.appendChild(el('label',null,title)); label.appendChild(node); return node; }
+        var target=field('Matrix member ID',el('input')); target.value=r.user; target.placeholder='@user:server'; target.className='chat-role-target';
+        target.addEventListener('input',function(){r.user=target.value;});
+        var mode=field('Assignment',el('select')); [['custom','Set power level'],['default','Use room default']].forEach(function(v){var o=mode.appendChild(el('option',null,v[1]));o.value=v[0];});mode.value=r.useDefault?'default':'custom';
+        var level=field('Power level',el('input')); level.type='number';level.step='1';level.value=r.value;level.disabled=r.useDefault;level.className='chat-role-level';
+        level.addEventListener('input',function(){r.value=level.value;});
+        mode.addEventListener('change',function(){r.useDefault=mode.value==='default';level.disabled=r.useDefault;});
+        panel.appendChild(el('p',null,'Room default: ' + (r.snapshot.levels && r.snapshot.levels.users_default != null ? r.snapshot.levels.users_default : 0) + '. Custom room rules may use any integer level.'));
+        action('Review role change',function(){
+          r.user=r.user.trim();
+          if(!/^@[^\s:]+:[^\s]+$/.test(r.user)) r.error='Enter the exact Matrix member ID.';
+          else if(!r.useDefault && (!r.value.trim() || !Number.isSafeInteger(Number(r.value)))) r.error='Enter a whole-number power level.';
+          else if(roleValue(r)==='Creator · immutable') r.error='Creator authority cannot be changed in this room version.';
+          else {r.error='';r.review=true;} render();
+        });
+      } else if(r.snapshot && r.review) {
+        panel.appendChild(el('p',null,r.user + ': ' + roleValue(r) + ' → ' + (r.useDefault?'Room default':r.value)));
+        panel.appendChild(el('p',null,'Submitting as ' + r.snapshot.actor + '. The homeserver checks whether this change is allowed.'));
+        action(r.pending?'Applying…':'Apply role change',function(){
+          if(r.pending || roles!==r || !sameRoom(r)) return;
+          r.pending=true;r.error='';render();
+          invoke('matrix_room_role_set',{guildId:r.guild,roomId:r.room,userId:r.user,level:r.useDefault?null:Number(r.value),expectedLevels:r.snapshot.levels,expectedActor:r.snapshot.actor})
+            .then(function(result){if(!result || result.ok!==true) throw new Error('No confirmation returned');r.result='Role change accepted for ' + r.user + '. Event ' + result.event_id;})
+            .catch(function(e){r.error='Change not confirmed: ' + String(e && e.message || e) + '. Read current roles before another attempt.';r.review=false;r.snapshot=null;})
+            .finally(function(){r.pending=false;if(roles===r && sameRoom(r))render();});
+        },r.pending);
+        action('Back',function(){r.review=false;render();},r.pending);
+      }
+      if(r.error){var error=panel.appendChild(el('p','chat-member-error',r.error));error.setAttribute('role','alert');}
+      action('Read current roles',function(){readRoles(r);},r.pending || r.loading);
+      action('Close roles',function(){roles=null;render();},r.pending);
+      return panel;
+    }
+
     // The most basic question a room raises, and the window could not answer it
     // at all. Doubles as the address book: a name seen here is a name the
     // composer can complete and a person you can message.
@@ -126,8 +205,10 @@
       input.addEventListener('input', filter);
       var manage=toolbar.appendChild(el('button','chat-ref-action','Manage membership')); manage.type='button'; manage.id='chat-manage-members';
       manage.addEventListener('click',function () { beginModeration(''); });
+      var roleButton=toolbar.appendChild(el('button','chat-ref-action','Room roles')); roleButton.type='button'; roleButton.addEventListener('click',openRoles);
       var scroll = el('div', 'chat-scroll');
       var panel=moderationPanel(); if(panel) scroll.appendChild(panel);
+      var rolePanel=rolesPanel(); if(rolePanel) scroll.appendChild(rolePanel);
       if (S.membersError && S.membersErrorKey === filterKey) {
         scroll.appendChild(noticeBlock('People unavailable', 'Could not read this room’s members.'));
         var retry = scroll.appendChild(el('button', 'chat-ref-action', 'Try again')); retry.type = 'button';

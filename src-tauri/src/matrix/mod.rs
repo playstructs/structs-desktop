@@ -2313,6 +2313,54 @@ pub async fn matrix_banned_members(guild_id: String, room_id: String) -> Result<
     Ok(json!({ "members": client::banned_members(&session, &room_id).await? }))
 }
 
+async fn room_roles_snapshot(session: &store::Session, room_id: &str) -> Result<Value, String> {
+    let state = client::room_state_all(session, room_id).await?;
+    let events = state.as_array().ok_or("Room authority response is unavailable")?;
+    let find = |kind: &str| events.iter().find(|e| e.get("type").and_then(Value::as_str) == Some(kind) && e.get("state_key").and_then(Value::as_str) == Some(""));
+    let create = find("m.room.create").ok_or("Room creation state is unavailable")?;
+    let levels = match find("m.room.power_levels") {
+        Some(event) => event.get("content").filter(|c| c.is_object()).cloned().ok_or("Room power levels are malformed")?,
+        None => Value::Null,
+    };
+    Ok(json!({ "levels": levels, "create": create, "actor": session.user_id, "room_id": room_id }))
+}
+
+fn changed_room_role(levels: &Value, create: &Value, user: &str, level: Option<i64>) -> Result<Value, String> {
+    if !user.starts_with('@') || !user.contains(':') || user.chars().any(char::is_whitespace) { return Err("Use an exact Matrix member ID (@user:server)".into()); }
+    if level.is_some_and(|n| !(-9007199254740991..=9007199254740991).contains(&n)) { return Err("Power level must be a safe integer".into()); }
+    let content = create.get("content").ok_or("Room creation state is unavailable")?;
+    let modern = content.get("room_version").and_then(Value::as_str).unwrap_or("1").parse::<u64>().is_ok_and(|v| v >= 12);
+    let creator = if modern { create.get("sender") } else { content.get("creator").or_else(|| create.get("sender")) }.and_then(Value::as_str);
+    if modern && (creator == Some(user) || content.get("additional_creators").and_then(Value::as_array).is_some_and(|ids| ids.iter().any(|id| id.as_str() == Some(user)))) {
+        return Err("Creator authority cannot be changed in this room version".into());
+    }
+    let mut next = if levels.is_null() { json!({}) } else { levels.clone() };
+    let object = next.as_object_mut().ok_or("Room power levels are malformed")?;
+    let users = object.entry("users").or_insert_with(|| json!({})).as_object_mut().ok_or("Room user levels are malformed")?;
+    if levels.is_null() && !modern {
+        let owner = creator.ok_or("Room creator is unavailable")?;
+        users.insert(owner.to_owned(), json!(100));
+    }
+    if let Some(value) = level { users.insert(user.to_owned(), json!(value)); } else { users.remove(user); }
+    Ok(next)
+}
+
+#[tauri::command]
+pub async fn matrix_room_roles(guild_id: String, room_id: String) -> Result<Value, String> {
+    room_roles_snapshot(&session_for(&guild_id)?, &room_id).await
+}
+
+#[tauri::command]
+pub async fn matrix_room_role_set(guild_id: String, room_id: String, user_id: String, level: Option<i64>, expected_levels: Value, expected_actor: String) -> Result<Value, String> {
+    let session = session_for(&guild_id)?;
+    if session.user_id != expected_actor { return Err("Account changed. Read room roles again before applying.".into()); }
+    let snapshot = room_roles_snapshot(&session, &room_id).await?;
+    if snapshot["levels"] != expected_levels { return Err("Room roles changed. Refresh and review your change again.".into()); }
+    let content = changed_room_role(&snapshot["levels"], &snapshot["create"], &user_id, level)?;
+    let event_id = client::send_state(&session, &room_id, "m.room.power_levels", "", content).await?;
+    Ok(json!({ "ok": true, "event_id": event_id, "user_id": user_id, "room_id": room_id }))
+}
+
 /// Explicit member action from Comms; the homeserver owns authorization.
 #[tauri::command]
 pub async fn matrix_membership(
@@ -2953,6 +3001,25 @@ pub fn boot(app: tauri::AppHandle) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn room_role_change_preserves_rules_and_creator_authority() {
+        let legacy = serde_json::json!({"sender":"@owner:x","content":{"room_version":"10"}});
+        let levels = serde_json::json!({"users":{"@owner:x":100,"@member:x":20},"events":{"custom.event":75},"users_default":5,"ban":80});
+        let changed = super::changed_room_role(&levels, &legacy, "@member:x", Some(50)).unwrap();
+        assert_eq!(changed["users"]["@member:x"], 50);
+        assert_eq!(changed["events"], levels["events"]);
+        assert_eq!(changed["ban"], 80);
+        let defaulted = super::changed_room_role(&levels, &legacy, "@member:x", None).unwrap();
+        assert!(defaulted["users"].get("@member:x").is_none());
+        assert_eq!(defaulted["users_default"], 5);
+        let first = super::changed_room_role(&serde_json::Value::Null, &legacy, "@member:x", Some(50)).unwrap();
+        assert_eq!(first["users"]["@owner:x"], 100);
+        let modern = serde_json::json!({"sender":"@owner:x","content":{"room_version":"12","additional_creators":["@helper:x"]}});
+        assert!(super::changed_room_role(&levels, &modern, "@owner:x", Some(0)).is_err());
+        assert!(super::changed_room_role(&levels, &modern, "@helper:x", None).is_err());
+        assert!(super::changed_room_role(&levels, &legacy, "bad id", Some(50)).is_err());
+    }
+
     use super::directory::{self, Ident};
 
     /// `@name` has to mean the same thing wherever it is typed.

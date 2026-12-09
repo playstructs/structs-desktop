@@ -262,3 +262,35 @@ console.log('Member invitation and refresh checks passed');
   w.close();
 }
 console.log('Banned member browsing checks passed');
+
+// Room roles review exact member and observed state; failures require a fresh read.
+{
+  const snapshot={actor:'@owner:x',room_id:'!r:x',create:{sender:'@owner:x',content:{room_version:'12'}},levels:{users:{'@member:x':20},users_default:5,events:{'custom.event':75}}};
+  let rejectWrite;
+  const fixtures={matrix_room_roles:snapshot,matrix_room_role_set:()=>new Promise((resolve,reject)=>{rejectWrite=reject;})};
+  const {w,pp,S,calls}=boot(fixtures);
+  const mount=()=>w.document.body.replaceChildren(pp.renderMembers());
+  const click=text=>[...w.document.querySelectorAll('button')].find(b=>b.textContent===text).click();
+  mount();click('Room roles');await tick();mount();
+  click('@member:x · 20');mount();
+  const level=w.document.querySelector('.chat-role-level');level.value='50';level.dispatchEvent(new w.Event('input'));
+  click('Review role change');mount();assert.match(w.document.querySelector('.chat-room-roles').textContent,/@member:x: 20 → 50/);
+  click('Apply role change');click('Apply role change');
+  const sent=calls.filter(c=>c[0]==='matrix_room_role_set');assert.equal(sent.length,1);
+  assert.deepEqual(JSON.parse(JSON.stringify(sent[0][1])),{guildId:'0-1',roomId:'!r:x',userId:'@member:x',level:50,expectedLevels:snapshot.levels,expectedActor:'@owner:x'});
+  rejectWrite(new Error('Room roles changed'));await tick();mount();
+  assert.match(w.document.body.textContent,/Room roles changed/);assert.equal(w.document.querySelector('.chat-role-target'),null);
+  click('Read current roles');await tick();mount();assert.equal(w.document.querySelector('.chat-role-target').value,'@member:x');assert.equal(w.document.querySelector('.chat-role-level').value,'50');
+  const target=w.document.querySelector('.chat-role-target');target.value='@owner:x';target.dispatchEvent(new w.Event('input'));click('Review role change');mount();
+  assert.match(w.document.querySelector('.chat-room-roles [role=alert]').textContent,/Creator authority cannot be changed/);
+  assert.equal(calls.filter(c=>c[0]==='matrix_room_role_set').length,1);
+  const member=w.document.querySelector('.chat-role-target');member.value='@member:x';member.dispatchEvent(new w.Event('input'));
+  const mode=w.document.querySelector('.chat-room-roles select');mode.value='default';mode.dispatchEvent(new w.Event('change'));
+  fixtures.matrix_room_role_set={ok:true,event_id:'$roles-updated'};
+  click('Review role change');mount();click('Apply role change');await tick();mount();
+  assert.equal(calls.filter(c=>c[0]==='matrix_room_role_set').at(-1)[1].level,null);
+  assert.match(w.document.querySelector('.chat-room-roles').textContent,/Role change accepted.*roles-updated/);
+  S.profile={user_id:'@different:x'};mount();assert.equal(w.document.querySelector('.chat-room-roles'),null);
+  w.close();
+}
+console.log('Room role review and recovery checks passed');
