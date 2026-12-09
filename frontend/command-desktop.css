@@ -580,3 +580,10 @@ html.s.command-desktop {
 .command-desktop .dk-share-error p { margin:12px 0; }
 .command-desktop .dk-share-error button { margin-right:12px; }
 .command-desktop .dk-copy-status { display:block; margin-top:8px; font:400 14px/1.5 system-ui,sans-serif; }
+.command-desktop #dk-tk [data-ticket^="deck_"] > .pnl-h { padding:14px 16px; gap:12px; flex-wrap:wrap; }
+.command-desktop #dk-tk [data-ticket^="deck_"] > .pnl-h .t { font:600 20px/1.4 system-ui,sans-serif; text-transform:none; background:transparent; padding:0; }
+.command-desktop #dk-tk [data-ticket^="deck_"] > .pnl-b { padding:16px; }
+.command-desktop #dk-tk [data-ticket^="deck_"] .fld { margin-bottom:10px; }
+.command-desktop #dk-tk [data-ticket^="deck_"] :is(.fld > label,.lb,[role="radio"]) { font:400 14px/1.5 system-ui,sans-serif; text-transform:none; }
+.command-desktop #dk-tk [data-ticket^="deck_"] :is(.lb,[role="radio"]) { padding:7px 10px; }
+.command-desktop #dk-tk [data-ticket^="deck_"] .rowx { flex-wrap:wrap; gap:10px; }

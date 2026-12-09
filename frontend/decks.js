@@ -678,14 +678,15 @@
 
   // ── Share (B13:4 → 4′): code, seat, Can hold, Post in, the plan ─────────
   var shareRead = 0;
-  function share(name) {
+  function share(name, draft, fromTicket) {
+    if (!fromTicket && root.Ticket && root.Ticket.current && root.Ticket.current.busy) return Promise.resolve(null);
     var request = ++shareRead, shareHost = $('dk-tk');
     var who = me();
-    function current() { return request === shareRead && $('dk-tk') === shareHost && st().deck === name; }
-    var F = { seat: 'opener', hold: false, post: 'direct', to: '', code: mintCode(), rooms: [] };
+    function current() { return request === shareRead && $('dk-tk') === shareHost && st().deck === name && !(fromTicket && fromTicket.closed); }
+    var F = Object.assign({ seat: 'opener', hold: false, post: 'direct', to: '', code: mintCode() }, draft || {}, { rooms: [] });
     var layout = null;
     return Promise.all([
-      invoke('terminal_layout_get', { workspace: name }).then(function (l) { if (!l || !Array.isArray(l.cards)) throw new Error('Layout unavailable'); layout = l; }),
+      invoke('terminal_layout_get', { workspace: name }).then(function (l) { if (!l || !Array.isArray(l.cards)) throw new Error('Layout unavailable'); layout = JSON.parse(JSON.stringify(l)); }),
       invoke('matrix_ping_rooms', {}).then(function (r) { F.rooms = ((r && r.rooms) || []).filter(function (x) { return x.kind === 'guild'; }); }, function () { F.rooms = []; }),
     ]).then(function () {
       if (!current()) return null;
@@ -693,7 +694,7 @@
       var named = uniq(cards.map(namedOf).filter(Boolean));
       var about = uniq(cards.filter(function (c) { return !namedOf(c); }).map(cardName));
       var tabs = (layout.tabs || []).map(function (t) { return t.label; });
-      if (!F.rooms.length) F.post = 'direct';
+      if (!F.rooms.length && !draft) F.post = 'direct';
       var holdBox = null;
       var spec = {
         act: 'deck_share',
@@ -722,7 +723,12 @@
           });
           readRow(box, 'Tabs', tabs.length ? tabs.join(SEP) : title(name));
           readRow(box, 'Cards', cards.length + ', with their settings');
+          var refreshRow = box.appendChild(el('div', 'btns'));
+          var refresh = refreshRow.appendChild(btn('btn', 'Refresh layout review'));
+          refresh.setAttribute('data-act', 'refresh-share-layout');
+          refresh.addEventListener('click', function () { if (t.busy || refresh.disabled) return; refresh.disabled = true; t.busy = true; share(name, F, t).finally(function () { t.busy = false; }); });
           if (named.length) readRow(box, 'Named subjects', named.join(SEP));
+          if (F.post !== 'direct' && !F.rooms.some(function (room) { return room.room === F.post; })) readRow(box, 'Destination unavailable', F.post + '. Refresh the review or choose another destination.');
           var seatOpts = [{ value: 'opener', label: 'Opener’s seat' }, { value: 'owner', label: poss(who.name) + ' seat',
             describe: plural(about.length, 'card') + ' keep reading ' + who.name + ', read only' }];
           radios(box, 'Seat', seatOpts, F.seat, function (v) {
@@ -731,8 +737,8 @@
             holdBox.ck.setAttribute('aria-disabled', v === 'owner' ? 'false' : 'true');
             t.update();
           });
-          holdBox = checkbox(box, 'Can hold ' + poss(who.name) + ' Orders', false, function (v) { F.hold = v; if (v) F.post = 'direct'; paintPost(); t.update(); });
-          holdBox.ck.setAttribute('aria-disabled', 'true');
+          holdBox = checkbox(box, 'Can hold ' + poss(who.name) + ' Orders', F.hold, function (v) { F.hold = v; if (v) F.post = 'direct'; paintPost(); t.update(); });
+          holdBox.ck.setAttribute('aria-disabled', F.seat === 'owner' ? 'false' : 'true');
           holdBox.ck.setAttribute('data-act', 'can-hold');
           var px = field(box, 'Post in');
           var pr = px.f.appendChild(el('span', 'rowx'));
@@ -773,12 +779,12 @@
           if (F.hold) plan.push(SEP + 'can stand down ' + poss(who.name) + ' Orders');
           else if (F.seat === 'owner') plan.push(SEP + poss(who.name) + ' seat');
           plan.push(SEP + 'to ' + toWords);
-          return { plan: plan, na: direct && !/^1-\d+$/.test(F.to) };
+          return { plan: plan, na: !cards.length || (direct ? !/^1-\d+$/.test(F.to) : !F.rooms.some(function (room) { return room.room === F.post; })) };
         },
         focus: '#dk-share-code',
         apply: function () {
           var to = F.post === 'direct' ? F.to : F.post;
-          return invoke('mcp_deck_share', { deck: name, to: to, seat: F.seat, can_hold: F.hold, code: F.code }).then(function (r) {
+          return invoke('mcp_deck_share', { deck: name, to: to, seat: F.seat, can_hold: F.hold, code: F.code, expected_layout: layout }).then(function (r) {
             r = r || {};
             var code = str(r.code || F.code);
             var words = ['Posted DECK ' + code + ' to ' + (r.grantee_name || r.room_label || to)];
@@ -801,7 +807,7 @@
       notice.appendChild(el('h2', null, 'Share ' + title(name)));
       notice.appendChild(el('p', null, 'Could not read this deck. Nothing has been shared.'));
       var retry = notice.appendChild(btn('btn', 'Try again'));
-      retry.addEventListener('click', function () { retry.disabled = true; share(name); });
+      retry.addEventListener('click', function () { retry.disabled = true; share(name, F); });
       var close = notice.appendChild(btn('btn', 'Cancel'));
       close.addEventListener('click', function () { ++shareRead; shareHost.textContent = ''; var trigger = doc.querySelector('[data-act=deck-share]'); if(trigger) trigger.focus(); });
       retry.focus();

@@ -230,10 +230,26 @@ check('the plan names the grant and signs with ⌘↵: Post DECK … · can stan
 key(w, tk(), 'Enter');
 await tick(60);
 check('Enter does not post a grant', !calls(w, 'mcp_deck_share').length);
+const reviewedVersion=H.store['Night-shift'].version;
+H.store['Night-shift'].version=(reviewedVersion || 0)+1;
+let refusedSnapshot;
+const snapshotInvoke=w.__TAURI__.core.invoke;
+w.__TAURI__.core.invoke=(cmd,args)=>{
+  if(cmd==='mcp_deck_share') { refusedSnapshot=args.expected_layout; return Promise.reject('Deck changed since review. Refresh the layout review before sharing.'); }
+  return snapshotInvoke(cmd,args);
+};
+key(w, tk(), 'Enter', {metaKey:true});
+await until(()=>tk().querySelector('[role=alert]'));
+check('changed layout refusal preserves reviewed snapshot and recipient', refusedSnapshot.version===reviewedVersion && tk().querySelector('#dk-share-to').value==='1-311' && /changed since review/.test(words(tk().querySelector('[role=alert]'))));
+w.__TAURI__.core.invoke=snapshotInvoke;
+tk().querySelector('[data-act=refresh-share-layout]').click();
+await until(()=>tk() && !tk().querySelector('[role=alert]') && tk().querySelector('#dk-share-to'));
+check('refresh review preserves recipient, seat, hold choice and code', tk().querySelector('#dk-share-to').value==='1-311' && seatR().querySelector('[data-value=owner]').getAttribute('aria-checked')==='true' && holdCk().getAttribute('aria-checked')==='true' && tk().querySelector('#dk-share-code').value==='DECK '+codeText);
 key(w, tk(), 'Enter', { metaKey: true });
 await until(() => calls(w, 'mcp_deck_share').length && d.querySelector('#dk-res .res'));
 const sh = calls(w, 'mcp_deck_share')[0].args;
 check('⌘↵ shares: {deck, to, seat owner, can_hold, the code shown}', sh.deck === 'Night-shift' && sh.to === '1-311' && sh.seat === 'owner' && sh.can_hold === true && sh.code === codeText, JSON.stringify(sh));
+check('share sends the newly reviewed layout snapshot', sh.expected_layout.version===H.store['Night-shift'].version && JSON.stringify(sh.expected_layout.cards)===JSON.stringify(H.store['Night-shift'].cards));
 check('4′: ✓ Posted DECK … to Orrin · Direct · Vesk\'s seat · can hold', said(res()).startsWith('✓ Posted DECK ' + codeText + ' to Orrin · Direct · Vesk’s seat · can hold'), words(res()));
 const pm = res().querySelector('[data-act="posted-more"]');
 check('…with ⋯ and no Undo (only ▲ Revoke code returns a grant)', pm && pm.getAttribute('aria-label') === 'Posted DECK ' + codeText + ', more' && !res().querySelector('[data-inverse]'));

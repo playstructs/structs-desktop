@@ -337,20 +337,29 @@ pub async fn mcp_deck_share(
     seat: Option<String>,
     can_hold: Option<bool>,
     code: Option<String>,
+    expected_layout: Option<Value>,
 ) -> Result<Value, String> {
     crate::mcp::tools::board_pages::require_trusted(&window)?;
-    share_impl(&app, &deck, &to, seat.as_deref().unwrap_or("opener"), can_hold.unwrap_or(false), code.as_deref()).await
+    share_impl(&app, &deck, &to, seat.as_deref().unwrap_or("opener"), can_hold.unwrap_or(false), code.as_deref(), expected_layout.as_ref()).await
+}
+
+fn require_reviewed_layout(current: &Value, expected: Option<&Value>) -> Result<(), String> {
+    if expected.is_some_and(|reviewed| reviewed != current) {
+        return Err("Deck changed since review. Refresh the layout review before sharing.".into());
+    }
+    Ok(())
 }
 
 /// `code`: the one the Share Ticket showed (and may have copied) before it
 /// posted; a fresh one when absent. A code this player already posted is
 /// never reused.
-pub(crate) async fn share_impl(app: &tauri::AppHandle, deck: &str, to: &str, seat_kind: &str, can_hold: bool, code: Option<&str>) -> Result<Value, String> {
+pub(crate) async fn share_impl(app: &tauri::AppHandle, deck: &str, to: &str, seat_kind: &str, can_hold: bool, code: Option<&str>, expected_layout: Option<&Value>) -> Result<Value, String> {
     let (key, session) = primary()?;
     let me = me_of(&session)?;
     let my_name = name_of(&me);
     let deck = crate::mcp::terminal::sane_card_id(deck).ok_or("that is not a deck")?;
     let layout = serde_json::to_value(crate::mcp::terminal::terminal_layout_get(Some(deck.clone()))).map_err(|e| e.to_string())?;
+    require_reviewed_layout(&layout, expected_layout)?;
     if layout["cards"].as_array().map(|a| a.is_empty()).unwrap_or(true) {
         return Err("an empty deck has nothing to share".into());
     }
@@ -499,7 +508,7 @@ async fn scan_rooms(key: &str, session: &super::store::Session, code: &str) -> O
 #[tauri::command(rename_all = "snake_case")]
 pub async fn mcp_seat_grant(app: tauri::AppHandle, window: tauri::WebviewWindow, player: String, deck: String) -> Result<Value, String> {
     crate::mcp::tools::board_pages::require_trusted(&window)?;
-    share_impl(&app, &deck, &player, "owner", true, None).await
+    share_impl(&app, &deck, &player, "owner", true, None, None).await
 }
 
 /// `mcp_seat_revoke({code})`: drop a seat's right (▲ Revoke code).
@@ -577,6 +586,21 @@ async fn ask(o: &seat::Opened, nonce: &str, frame: Value, secs: u64) -> Result<V
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sharing_requires_the_reviewed_layout() {
+        let reviewed = json!({"version": 3, "title":"Watch", "cards":[{"id":"energy", "params":{"id":"1-1"}}]});
+        assert!(require_reviewed_layout(&reviewed, Some(&reviewed)).is_ok());
+        assert!(require_reviewed_layout(&reviewed, None).is_ok()); // Legacy callers retain their contract.
+        for replacement in [json!({"id":"energy","params":{"id":"1-2"}}), json!({"id":"energy","params":{"id":"1-1"},"tab":"other"})] {
+            let mut changed=reviewed.clone(); changed["cards"][0]=replacement;
+            assert!(require_reviewed_layout(&changed, Some(&reviewed)).is_err());
+        }
+        let mut changed=reviewed.clone(); changed["title"]=json!("New name");
+        assert!(require_reviewed_layout(&changed, Some(&reviewed)).is_err());
+        changed=reviewed.clone(); changed["version"]=json!(4);
+        assert!(require_reviewed_layout(&changed, Some(&reviewed)).is_err());
+    }
 
     #[test]
     fn codes_are_short_and_read_back_however_typed() {

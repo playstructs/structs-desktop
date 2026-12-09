@@ -1397,6 +1397,7 @@ async fn board_invoke(
                     s("seat").as_deref().unwrap_or("opener"),
                     flag("can_hold").unwrap_or(false),
                     s("code").as_deref(),
+                    body.get("expected_layout"),
                 )
                 .await,
             ),
