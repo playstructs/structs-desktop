@@ -260,6 +260,18 @@ pub fn mcp_palette_overlay(app: tauri::AppHandle, open: bool) -> Result<Value, S
     Ok(json!({ "open": true }))
 }
 
+/// Bring the existing game account flow forward without copying its identity controls.
+#[tauri::command]
+pub fn desktop_account_open(app: tauri::AppHandle, window: tauri::WebviewWindow) -> Result<Value, String> {
+    crate::mcp::tools::board_pages::require_trusted(&window)?;
+    let main = app.get_webview_window("main").ok_or("Game window is unavailable")?;
+    main.unminimize().map_err(|e| e.to_string())?;
+    main.show().map_err(|e| e.to_string())?;
+    main.set_focus().map_err(|e| e.to_string())?;
+    main.eval(r#"try { window.StructsAccountNavigation.open(); } catch (_) { window.alert('Account controls are not ready. Wait for the game to load, then open Settings.'); }"#).map_err(|e| e.to_string())?;
+    Ok(json!({ "requested": true }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

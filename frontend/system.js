@@ -1159,6 +1159,19 @@
         if (!r.na) onPress(t, function () { flip(r.key, !r.on); });
       }
     });
+    var account = host.appendChild(el('section', 'sys-game-account'));
+    account.appendChild(el('h3', null, 'Game account'));
+    account.appendChild(el('p', 'hint', 'Profile, transfers, devices and sign-in recovery are managed in the game window.'));
+    var open = account.appendChild(btn('btn', 'Open game account'));
+    open.setAttribute('data-open-game-account', '');
+    var accountStatus=account.appendChild(el('p','hint')); accountStatus.setAttribute('role','status');
+    open.addEventListener('click', function () {
+      if(open.disabled) return;
+      open.disabled=true; accountStatus.textContent='';
+      invoke('desktop_account_open').then(function () { accountStatus.textContent='Continue in the game window.'; }, function () {
+        accountStatus.textContent='Could not open the game account. Try again.';
+      }).finally(function () { open.disabled=false; });
+    });
     // One result slot for the list's life: a redraw moves it, never empties it.
     if (!S.setSlot) S.setSlot = el('div', 'sys-res');
     S.slot = p.appendChild(S.setSlot);

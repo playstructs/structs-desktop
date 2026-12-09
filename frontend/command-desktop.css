@@ -572,3 +572,6 @@ html.s.command-desktop {
 
 .command-desktop .hist-chron > .pnl-h .lb { font:500 14px/1.4 system-ui,sans-serif; text-transform:none; padding:8px 12px; }
 .command-desktop .hist-daily th:first-child { position:sticky; left:0; z-index:1; background:var(--deep); }
+.command-desktop .sys-game-account { padding:20px 0; border-top:1px solid var(--line); }
+.command-desktop .sys-game-account h3 { margin:0 0 8px; font:600 18px/1.5 system-ui,sans-serif; }
+.command-desktop .sys-game-account p { margin:8px 0 16px; font:400 14px/1.5 system-ui,sans-serif; }

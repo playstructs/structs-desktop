@@ -145,6 +145,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
     const routes = [];
     w.Command = { openDossier() {}, go(section, tab) { routes.push([section, tab]); } };
     check('Command workspace search finds growth by AARRR stage and signing by failure', T.workspaceRows('retention').some(r => r.line === 'LAB') && T.workspaceRows('failure').some(r => r.line === 'SIGNING'));
+    check('account recovery and device searches lead to System settings', ['devices','recovery','profile'].every(q=>T.workspaceRows(q).some(r=>r.line==='SYSTEM')));
     check('all workspace results are runnable exact destinations', T.workspaceRows('').length === 18 && T.workspaceRows('').every(r => r.run && ['place', 'comms'].includes(T.parse(r.line).kind)));
     check('AGENT opens actual Activity and telemetry opens Lab Growth', T.parse('AGENT').section === 'lab' && T.parse('AGENT').tab === 'activity' && T.parse('TELEMETRY').tab === 'growth');
     check('LOOKUP opens Lab data lookup', T.parse('LOOKUP').section === 'lab' && T.parse('LOOKUP').tab === 'lookup');

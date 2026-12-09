@@ -232,7 +232,8 @@
         "Custom chart editor uses readable typography and visible Display, Scale and Compare controls next to its range. Save, Share and Create alert have named buttons invoking existing native workflows; series removal names its target accessibly.",
         "Workspace tab navigation is reconciled: Guild owns Your guilds/Diplomacy, Analytics owns Galaxy overview, Spectator owns Raids/History, and Armada owns Readiness/Targets/Force/Rivals/Doctrine. Native and legacy route contracts remain available; sidebar selection resolves default tabs and cross-section aliases. Legacy telemetry links show Lab Growth only.",
         "Decks and standalone card windows share SUI Console surfaces, readable headings/control typography and focus states. Native artwork, charts, card dimensions, frameless mode and layout/resize contracts remain intact; palette styling is excluded.",
-        "Analytics lists native saved charts with name/Command-K search, explicit refresh and direct editor opening using saved parameters. Read/open errors remain visible and retryable; no charts are automatically sent or modified."
+        "Analytics lists native saved charts with name/Command-K search, explicit refresh and direct editor opening using saved parameters. Read/open errors remain visible and retryable; no charts are automatically sent or modified.",
+        "System settings includes Game account with a native main-window handoff to the embedded game Account index. Signed-out/Auth and nonpersistent training sessions keep their existing flow. The entry has pending, retryable failure and continuation feedback. Command-K searches for devices, recovery and profile find System settings. No account mutation, key export, device approval or logout occurs on this route."
       ],
       "evidence": [
         "Palette harness passes exact routes, semantic workspace searches, native Comms plan, parameterized-card preservation and standalone-palette isolation.",
@@ -245,11 +246,12 @@
         "Chart harness passes unit panes, range, indexed comparison via the visible control, saved charts, share and alert contracts. Chromium custom chart reviewed at desktop and narrow widths with no page overflow.",
         "Command navigation, Guild, Military and War harnesses pass after updating intentional tab expectations. Legacy redirects and room shortcuts retain coverage. Analytics workspace reviewed visually without the former Guild/Telemetry tabs.",
         "Decks harness passes shared-layout, resizing-control and native/deck navigation checks. Chromium Decks reviewed at desktop and narrow widths without horizontal page overflow; outer frame and chart readout spacing aligned with the new surfaces.",
-        "Guilds harness verifies saved-chart filtering, text-only names, exact saved series/range/scale handoff and read failure retry. Desktop/narrow Chromium fixture review shows no horizontal overflow."
+        "Guilds harness verifies saved-chart filtering, text-only names, exact saved series/range/scale handoff and read failure retry. Desktop/narrow Chromium fixture review shows no horizontal overflow.",
+        "Account-navigation harness passes signed-in route, signed-out/Auth/training preservation and missing-menu failure. System harness passes duplicate launch suppression, failure/retry and continuation feedback; palette harness passes device/recovery/profile discovery. Native cargo check succeeds in 23.45s with 100 existing warnings. Settings entry visually reviewed at 1440x1000 and 720x1000 without page overflow. Native eval acknowledges dispatch, not completed account-page rendering; actual main-window and recovery flow acceptance remains outstanding."
       ],
       "remaining": [
         "Audit remaining contextual actions and keyboard discovery against the handoff, including tracing tools.",
-        "Complete account/device/recovery entrypoint and failure-state acceptance while preserving the embedded webapp account flows.",
+        "Complete native account-window handoff and account/device/recovery failure-state acceptance; System now provides the entrypoint while preserving embedded webapp flows.",
         "Complete Deck/card/window restoration and missing-display acceptance; shared Deck and card surfaces are styled.",
         "Complete Cluster machine-scope, stale-work recovery and unresolved-payment reconciliation against native data contracts.",
         "Finish Spectator crowd/history sharing and end-to-end navigation acceptance; live-raid workspace and viewer chrome are styled.",

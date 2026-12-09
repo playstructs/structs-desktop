@@ -2489,7 +2489,7 @@
     { word: 'CLUSTER', label: 'Cluster', section: 'cluster', search: 'workers hashing' },
     { word: 'SPECTATOR', label: 'Spectator · Raids', section: 'war', tab: 'raids' },
     { word: 'ANALYTICS', label: 'Analytics · Galaxy', section: 'galaxy', tab: 'galaxy', search: 'statistics contest' },
-    { word: 'SYSTEM', label: 'System · Settings', section: 'system', tab: 'settings', search: 'preferences notifications accounts' }
+    { word: 'SYSTEM', label: 'System · Settings', section: 'system', tab: 'settings', search: 'preferences notifications accounts devices recovery profile' }
   ];
   function workspaceWordOf(line) {
     var word = String(line || '').trim().toUpperCase();

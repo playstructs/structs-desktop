@@ -257,6 +257,18 @@ console.log('— Settings (Y1 3)');
 w.location.hash = '#/system/settings';
 await until(() => host() && host().getAttribute('data-tab') === 'settings' && host().querySelector('[data-set="protect"] [role="switch"]:not([aria-disabled])') && /GPU/.test(words(host().querySelector('[data-set="engine"]'))));
 const set = () => host().querySelector('[data-sys="settings"]');
+{
+  const original=w.__TAURI__.core.invoke; let rejectOpen, attempts=0;
+  w.__TAURI__.core.invoke=(name,args)=>name==='desktop_account_open'?(attempts++,new Promise((_,reject)=>{rejectOpen=reject;})):original(name,args);
+  const open=host().querySelector('[data-open-game-account]');open.click();open.click();
+  check('game account launch suppresses repeat requests', attempts===1 && open.disabled);
+  rejectOpen('unavailable');await tick();
+  check('game account launch failure is retryable', /Could not open/.test(words(host().querySelector('.sys-game-account [role=status]'))) && !open.disabled);
+  w.__TAURI__.core.invoke=(name,args)=>name==='desktop_account_open'?Promise.resolve({requested:true}):original(name,args);
+  open.click();await tick();
+  check('game account launch directs the player to the game window', /Continue in the game window/.test(words(host().querySelector('.sys-game-account [role=status]'))));
+  w.__TAURI__.core.invoke=original;
+}
 check('H2 Settings · 9, this machine', spaced(host().querySelector('[data-card="settings"] .pnl-h')) === 'Settings · 9 this machine');
 check('list "Settings, 9" of 9 rows', set().getAttribute('aria-label') === 'Settings, 9' && set().querySelectorAll('[role="listitem"]').length === 9);
 const titles = [...set().querySelectorAll('[data-set] .who .t')].map(words);
