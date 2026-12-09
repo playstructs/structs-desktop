@@ -129,6 +129,8 @@
       const result=await read(plan.action==='remove'?'matrix_redact':'matrix_pin',plan.action==='remove'?args:{...args,pin:plan.action==='pin'});
       if(result?.ok!==true)throw new Error('Message action acknowledgement unavailable.');return result;
     },
+    objectSummaries: ids => read('matrix_refs',{ids}),
+    objectActivity: subject => read('mcp_feed_lines',{subject,limit:100}),
     commsRoles: (guildId,roomId) => read('matrix_room_roles',{guildId,roomId}),
     async commsRoleSet(plan){
       const result=await read('matrix_room_role_set',{guildId:plan.guildId,roomId:plan.roomId,userId:plan.userId,level:plan.level,expectedLevels:plan.snapshot.levels,expectedActor:plan.snapshot.actor});
