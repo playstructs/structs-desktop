@@ -272,7 +272,9 @@
         "beforeBuildCommand confirmed the existing game bundle was current, skipped sync, and removed all frontend harness/fixture artifacts before asset embedding.",
         "All local script/stylesheet references in command.html, chat.html and board.html resolve. New command, Comms, Energy and Lab assets are present. Node syntax checks passed for ten integrated modules.",
         "2026-12-09: cargo tauri build --debug --no-bundle --ci succeeded at 4209f38c215587834c55ead5cdf417f8a74f11b7 in 1m02s, with 100 compiler warnings and no errors. Binary: src-tauri/target/debug/structs-app (191MB). Not launched; no live messages or transactions.",
-        "Current command.html, board.html, chat.html and raidview.html have 196 resolving local script/stylesheet references. Ten integrated JavaScript modules pass syntax checks. Build preparation removed all frontend harness/fixture artifacts before packaging."
+        "Current command.html, board.html, chat.html and raidview.html have 196 resolving local script/stylesheet references. Ten integrated JavaScript modules pass syntax checks. Build preparation removed all frontend harness/fixture artifacts before packaging.",
+        "2026-12-09: cargo tauri build --debug --no-bundle --ci succeeded at a4634be80bc2d75da48bd0a366629ea84484a943 in 1m53s with 100 compiler warnings and no errors. Binary: src-tauri/target/debug/structs-app. Includes recent Comms moderation, Guild owner/Chronicle, account entrypoint and reviewed-layout Deck sharing integration. Binary not launched; not a signed installer or live-runtime acceptance.",
+        "Integrated-build preparation removed all frontend harness/fixture artifacts. All 223 local references across index.html, command.html, chat.html, board.html and raidview.html resolve; account-navigation.js is present in the packaged frontend directory. Eight recent integrated JavaScript modules pass node syntax checks. Working tree was clean at the build revision."
       ],
       "remaining": [
         "Finish the outstanding workspace and desktop-window implementation against all 36 original interface requirements.",
