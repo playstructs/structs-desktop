@@ -9,7 +9,7 @@
       if(!d || typeof d!=='object')throw new Error('Capacity was not returned.');
       capacity.append(node('h3','Capacity now'));
       facts(capacity,[['Room now',d.room_now],['Queued',d.queue],['Ceiling',d.config?.ceiling===0?'Unlimited':d.config?.ceiling],['Limiting factor',d.room_reason===null?'No additional limit':d.room_reason]]);
-      if(d.energy){capacity.append(node('h3','Energy per connection'));facts(capacity,[['Current share (MW)',d.energy.connection_capacity_mw],['After queued births (MW)',d.energy.after_queue_mw],['Minimum share (MW)',d.energy.min_share_mw]]);}
+      if(d.energy){const power=window.ConsolePower || (v=>v==null?'Unavailable':v+' mW');capacity.append(node('h3','Energy per connection'));facts(capacity,[['Current share',power(d.energy.connection_capacity_mw)],['After queued births',power(d.energy.after_queue_mw)],['Minimum share',power(d.energy.min_share_mw)]]);}
       note.textContent='Observed capacity. Refresh by reopening these controls.';
     }catch(e){if(current())note.textContent=String(e.message || e);}
     if(!current())return;

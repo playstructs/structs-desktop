@@ -1,0 +1,27 @@
+/* Dedicated Energy workspace, using native observations in their source units. */
+(function(){
+ 'use strict';
+ function power(raw){if(raw==null || raw==='' || !Number.isFinite(Number(raw)))return 'Unavailable';const n=Number(raw),abs=Math.abs(n),unit=abs>=1e9?['MW',1e9]:abs>=1e6?['kW',1e6]:abs>=1000?['W',1000]:['mW',1];return (n/unit[1]).toLocaleString(undefined,{maximumFractionDigits:3})+' '+unit[0];}
+ window.ConsolePower=power;
+ window.ConsoleEnergy=({host,services,node,button,inspect,facts,current})=>{
+  host.replaceChildren();const header=node('header',null,'workspace-header'),intro=node('div');intro.append(node('h1','Energy'),node('p','Supply, demand and distribution','muted'));header.append(intro,button('Refresh',load));host.append(header);
+  const layout=node('div',null,'armada-layout'),main=node('section'),rail=node('aside',null,'control-rail');layout.append(main,rail);host.append(layout);let generation=0;
+  rail.append(node('h2','Coordination'),node('p','Review replication against available power and keep the room informed.'));
+  const armada=node('a','Open Armada');armada.href='#armada';const comms=node('a','Open Comms');comms.href='#comms';rail.append(armada,node('br'),comms);
+  rail.append(node('h2','Replication'),button('Limits and Behaviour mix',()=>window.ConsoleReplication({services,inspect,node,button,facts,operator:player})));let player=null;
+  function inspectStation(station){inspect(station.name || station.id,(body,visible)=>{body.append(window.ConsoleObjectSummary({node,button,services,ping:{kind:'status',refs:[{kind:'substation',id:station.id}]},current:visible}));});}
+  async function load(){const request=++generation;main.replaceChildren(node('p','Reading energy…'));const [energy,stations]=await Promise.allSettled([services.energy(),services.stations()]);if(!current() || request!==generation)return;main.replaceChildren();
+   if(energy.status==='fulfilled' && energy.value && typeof energy.value==='object'){
+    const d=energy.value;player=d.player_id;intro.querySelector('p').textContent='Account '+(d.player_id || 'unavailable')+' · Read '+new Date().toLocaleTimeString();
+    if(Number.isFinite(d.headroom_mw) && d.headroom_mw<0){const alert=node('section',null,'energy-warning');alert.append(node('h2','Demand exceeds supply'),node('p','Current shortfall: '+power(-d.headroom_mw)+'. Review distribution before adding Replicants.'));main.append(alert);}
+    main.append(node('h2','Energy lifecycle'));const stages=node('ol',null,'energy-stages');[['Extract','Ore'],['Refine','Alpha'],['Infuse','Generation'],['Distribute','Member supply']].forEach(([step,output],i)=>{const li=node('li');li.append(node('small',step),node('strong',output));if(i===1)li.append(node('span',d.wallet_g==null || !Number.isFinite(Number(d.wallet_g))?'Balance unavailable':'Wallet · '+Number(d.wallet_g).toLocaleString()+' g Alpha'));if(i===2)li.append(node('span',power(d.own_mw)));if(i===3)li.append(node('span',power(d.shared_mw)));stages.append(li);});main.append(stages);
+    const observations=node('dl',null,'energy-readings');[['Own generation',d.own_mw],['Received share',d.shared_mw],['Rented',d.rented_mw],['Total supply',d.supply_mw],['Total draw',d.draw_mw],['Headroom',d.headroom_mw]].forEach(([title,value])=>{const group=node('div');group.append(node('dt',title),node('dd',power(value)));observations.append(group);});main.append(observations,node('p','Allocated out: '+power(d.load_mw)+' · Included in total draw.','muted'));
+   }else{player=null;main.append(node('p','Account energy unavailable. '+(energy.reason?.message || energy.reason || 'No observation returned.')));}
+   main.append(node('h2','Station distribution'),node('p','Connections observed across your Armada.','muted'));
+   if(stations.status==='fulfilled' && Array.isArray(stations.value?.substations)){
+    const scroll=node('div',null,'table-scroll');scroll.tabIndex=0;scroll.setAttribute('role','region');scroll.setAttribute('aria-label','Station distribution');const table=node('table'),head=node('thead'),tr=node('tr');['Station','Supply','Connections','Member share',''].forEach(t=>{const th=node('th',t);th.scope='col';tr.append(th);});head.append(tr);const body=node('tbody');table.append(head,body);stations.value.substations.forEach(s=>{const row=node('tr'),who=node('td');who.append(node('strong',s.name || s.id),node('small',s.id));row.append(who,node('td',power(s.capacity_mw)),node('td',s.connections??'Unavailable'),node('td',power(s.share_mw)));const action=node('td');if(s.id)action.append(button('Inspect',()=>inspectStation(s)));row.append(action);body.append(row);});if(!stations.value.substations.length){const row=node('tr'),cell=node('td','No stations returned for this scope.');cell.colSpan=5;row.append(cell);body.append(row);}scroll.append(table);main.append(scroll);
+   }else main.append(node('p','Station observations unavailable. Refresh to retry.'));
+  }
+  load();
+ };
+})();
