@@ -330,6 +330,14 @@
       if(action==='decline'){const fresh=await this.commsRooms(network.guild_id),invitation=fresh.rooms?.find(r=>r.room_id===room.room_id);if(!invitation?.invited||invitation.joined)throw Error('This is no longer a pending invitation.');}
       const result=await read(action==='join'?'matrix_join':'matrix_leave',{guildId:network.guild_id,roomId:room.room_id});if(result?.ok!==true)throw Error('Membership acknowledgement unavailable.');return result;
     },
+    async commsRoomPin({network,roomId,action,pinned}){
+      if(!['pin','up','down'].includes(action)||action==='pin'&&typeof pinned!=='boolean')throw Error('Invalid room pin action.');
+      const state=await this.commsStatus(),net=state?.networks?.find(n=>n.guild_id===network.guild_id);if(!network.user_id||!net?.logged_in||net.user_id!==network.user_id)throw Error('Comms account changed.');
+      const before=await this.commsRooms(network.guild_id),room=before?.rooms?.find(r=>r.room_id===roomId);if(!room?.joined||action!=='pin'&&!Number.isInteger(room.home_rank))throw Error('Room membership or pin changed. Refresh the conversation.');
+      const result=await read(action==='pin'?'matrix_room_pin':'matrix_room_pin_move',{guildId:network.guild_id,roomId,...(action==='pin'?{pinned}:{up:action==='up'})});
+      if(result?.ok!==true||result.room_id!==roomId||action==='pin'&&result.pinned!==pinned)throw Error('Room pin change was not confirmed.');
+      const updated=await this.commsRooms(network.guild_id);if(!Array.isArray(updated?.rooms))throw Error('Pin request acknowledged; refresh Comms to read the new order.');return {...result,rooms:updated.rooms};
+    },
     async commsMute({network,roomId,before,muted}){
       if(typeof before!=='boolean'||typeof muted!=='boolean')throw Error('Refresh the conversation to read notification settings.');
       const state=await this.commsStatus(),net=state?.networks?.find(n=>n.guild_id===network.guild_id);if(!network.user_id||!net?.logged_in||net.user_id!==network.user_id)throw Error('Comms account changed.');
