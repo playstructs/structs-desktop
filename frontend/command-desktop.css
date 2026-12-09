@@ -587,3 +587,24 @@ html.s.command-desktop {
 .command-desktop #dk-tk [data-ticket^="deck_"] :is(.fld > label,.lb,[role="radio"]) { font:400 14px/1.5 system-ui,sans-serif; text-transform:none; }
 .command-desktop #dk-tk [data-ticket^="deck_"] :is(.lb,[role="radio"]) { padding:7px 10px; }
 .command-desktop #dk-tk [data-ticket^="deck_"] .rowx { flex-wrap:wrap; gap:10px; }
+
+.command-desktop .hist-player-record { min-width:0; padding:16px; }
+.command-desktop .hist-player-record > .pnl-h { padding:0 0 12px; gap:12px; flex-wrap:wrap; }
+.command-desktop .hist-player-record > .pnl-h .t { font:600 22px/1.4 system-ui,sans-serif; text-transform:none; background:none; padding:0; }
+.command-desktop .hist-player-record > .pnl-b { padding:16px 0; gap:16px; }
+.command-desktop .hist-player-record :is(.xs,.hint,.kv,.s2) { font:400 14px/1.6 system-ui,sans-serif; text-transform:none; }
+.command-desktop .hist-player-record .lbl { font:600 17px/1.4 system-ui,sans-serif; text-transform:none; background:none; padding:0; }
+.command-desktop .hist-player-record .kv { display:grid; grid-template-columns:minmax(90px,1fr) minmax(0,2fr); gap:10px 16px; }
+.command-desktop .hist-player-record .kv dd { margin:0; overflow-wrap:anywhere; }
+.command-desktop .hist-player-record .kv dt { color:var(--hint); }
+.command-desktop .hist-player-record .hist-vitals { display:flex; flex-wrap:wrap; gap:10px 18px; padding:14px 0; border-block:1px solid var(--line); }
+.command-desktop .hist-player-record .hist-record-coverage { margin:12px 0; }
+.command-desktop .hist-player-record .rowx { flex-wrap:wrap; gap:12px; }
+.command-desktop .hist-split { display:grid; grid-template-columns:minmax(0,1.5fr) minmax(300px,1fr); gap:24px; }
+.command-desktop .hist-split > * { min-width:0; }
+@media(max-width:1100px) {
+ .command-desktop .hist-split { grid-template-columns:minmax(0,1fr); }
+ .command-desktop .hist-split > .hist-aside { order:-1; }
+}
+
+.command-desktop .hist-player-record .door { font:500 14px/1.5 system-ui,sans-serif; text-transform:none; padding:6px 0; }

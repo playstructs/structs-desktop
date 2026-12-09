@@ -299,7 +299,7 @@
     if (L.name && L.nameKind !== 'guild') {
       var aside = main.appendChild(el('aside', 'pnl hist-aside'));
       aside.setAttribute('aria-label', 'Record: ' + (who || L.name));
-      if (isOurs(L.name)) service(aside, L.name, { lines: L.lines }); else rival(aside, L.name, { lines: L.lines });
+      if (isOurs(L.name)) service(aside, L.name); else rival(aside, L.name);
     }
     applyContest(L.card);
   }
@@ -321,6 +321,7 @@
   function readOurs() {
     if (OURS) return Promise.resolve(OURS);
     return read0('mcp_roster').then(function (r) {
+      if(!r || !Array.isArray(r.rows)) return null;
       OURS = {};
       ((r && r.rows) || []).forEach(function (x) { if (x && x.player_id) OURS[str(x.player_id)] = x; });
       return OURS;
@@ -437,18 +438,32 @@
     rows.forEach(function (r) { if (!r || r[1] == null || r[1] === '') return; dl.appendChild(el('dt', null, r[0])); put(dl.appendChild(el('dd')), r[1]); });
     return dl;
   }
+  var recordReads = new WeakMap();
+  function beginRecord(host) {
+    var token={}; recordReads.set(host,token); host.classList.add('hist-player-record'); return token;
+  }
+  function recordNotice(host, missing, retry) {
+    host.appendChild(el('p','hint hist-record-coverage','Recorded activity · last 14 days · up to 1,000 events per read.'));
+    if(!missing.length) return;
+    var notice=host.appendChild(el('div','hist-read-error')); notice.setAttribute('role','status');
+    notice.appendChild(el('p',null,missing.join(', ') + ' unavailable.'));
+    var button=notice.appendChild(btn('btn','Retry record'));
+    button.addEventListener('click',function() { button.disabled=true; retry(); });
+  }
   function rival(host, id, o) {
     o = o || {};
+    var recordRead=beginRecord(host); host.setAttribute('data-record-player', id);
     host.textContent = '';
     host.appendChild(el('p', 'xs hint', 'Reading the record'));
     return Promise.all([
       read0('mcp_rival', { player: id }),
-      o.lines ? Promise.resolve(o.lines) : read0('mcp_feed_lines', { since_ms: clockNow() - 14 * DAY, subject: { id: id }, limit: 1000 }).then(function (r) { return (r && r.lines) || []; }),
+      o.lines ? Promise.resolve(o.lines) : read0('mcp_feed_lines', { since_ms: clockNow() - 14 * DAY, subject: { id: id }, limit: 1000 }).then(function (r) { return r && Array.isArray(r.lines) ? r.lines : null; }),
       read0('mcp_erasures', { player: id, window: '14d' }),
       read0('mcp_war_bundle'),
       readOurs(),
       read0('mcp_feed_lines', { since_ms: clockNow() - 14 * DAY, limit: 1000 }),
     ]).then(function (r) {
+      if(recordReads.get(host)!==recordRead) return null;
       var R = r[0] || {}, lines = r[1] || [], er = (r[2] && r[2].rows) || [], bms = r[2] && r[2].block_ms;
       L.rival = R;
       var primary = Object.keys(OURS || {}).map(function (k) { return OURS[k]; }).filter(function (x) { return x.role === 'primary'; })[0] || null;
@@ -463,19 +478,20 @@
       if (R.grudge) h.appendChild(el('span', 'pill them', 'Rival'));
       var sub = host.appendChild(el('p', 'xs hint'));
       put(sub, [el('span', 'id', id), R.guild ? SEP + str(R.guild.name || R.guild.guild_id) + ' ' : '', R.guild ? el('span', 'id', str(R.guild.guild_id)) : '', R.now && R.now.fleet_id ? SEP + 'fleet ' + R.now.fleet_id : '']);
+      recordNotice(host, [r[0]==null?'Rival details':null,r[1]==null?'Player activity':null,r[2]==null?'Mining losses':null,r[5]==null?'Guild activity':null].filter(Boolean),function(){rival(host,id,o);});
       var vit = host.appendChild(el('div', 'rowx g8 xs hist-vitals v-list'));
       vit.setAttribute('aria-label', 'Vitals');
       if (m.stored != null) li(vit, null, commas(m.stored) + ' ore');
-      li(vit, 'hist-vsyou', 'vs you' + SEP + m.vs_you + ' raid' + (m.vs_you === 1 ? '' : 's') + (primary && primary.planet_id ? ' on ' + primary.planet_id : '') + (m.vs_you_last ? SEP + hhmm(m.vs_you_last) : ''));
-      li(vit, 'hist-vsarmada', 'vs the armada' + SEP + m.vs_armada + ' raid' + (m.vs_armada === 1 ? '' : 's') + SEP + '14 d');
+      if(r[1]!=null) li(vit, 'hist-vsyou', 'vs you' + SEP + m.vs_you + ' raid' + (m.vs_you === 1 ? '' : 's') + (primary && primary.planet_id ? ' on ' + primary.planet_id : '') + (m.vs_you_last ? SEP + hhmm(m.vs_you_last) : ''));
+      if(r[1]!=null) li(vit, 'hist-vsarmada', 'vs the armada' + SEP + m.vs_armada + ' raid' + (m.vs_armada === 1 ? '' : 's') + SEP + '14 d');
       var b = host.appendChild(el('div', 'pnl-b col'));
       b.appendChild(el('h3', 'lbl', 'Between us' + SEP + 'armada' + SEP + '14 d'));
       var outs = Object.keys(m.outcomes).map(function (k) { return k + ' ' + m.outcomes[k]; }).join(SEP);
       b.appendChild(kvList([
-        ['Raids', m.on_us + ' on us' + SEP + m.by_us + ' by us' + (outs ? ' (' + outs + ')' : '')],
+        ['Raids', r[1]==null ? 'Unavailable' : m.on_us + ' on us' + SEP + m.by_us + ' by us' + (outs ? ' (' + outs + ')' : '')],
         ['From us', [m.ore != null ? commas(m.ore) + ' ore' : null, blocks ? hours(blocks, bms) + ' of mining' : null].filter(Boolean).join(SEP) || null],
-        ['Hulls', 'his ' + m.his_destroyed + ' destroyed' + SEP + 'ours ' + m.ours_hit + ' hit'],
-        ['Standing', R.grudge ? 'Rival' + SEP + (str(R.grudge.source) === 'auto' ? 'auto since ' : 'since ') + dayWord(num(R.grudge.first_seen_ms) || clockNow()) : 'none'],
+        ['Hulls', r[1]==null ? 'Unavailable' : 'his ' + m.his_destroyed + ' destroyed' + SEP + 'ours ' + m.ours_hit + ' hit'],
+        ['Standing', r[0]==null ? 'Unavailable' : R.grudge ? 'Rival' + SEP + (str(R.grudge.source) === 'auto' ? 'auto since ' : 'since ') + dayWord(num(R.grudge.first_seen_ms) || clockNow()) : 'none'],
       ]));
       if (R.guild && R.guild.guild_id) {
         var gr = guildRaids(r[5] && r[5].lines ? r[5].lines : lines, R.guild.members, id);
@@ -484,8 +500,8 @@
         var onW = Object.keys(gr.on).sort(function (a, c) { return gr.on[c] - gr.on[a]; }).map(function (k) { return k + ' ' + gr.on[k]; });
         var byW = Object.keys(gr.by).filter(Boolean);
         b.appendChild(kvList([
-          ['On us', sumOf(gr.on) + (onW.length ? SEP + onW.join(SEP) : '')],
-          ['By us', sumOf(gr.by) + (byW.length ? SEP + byW.join(', ') : '')],
+          ['On us', r[5]==null ? 'Unavailable' : sumOf(gr.on) + (onW.length ? SEP + onW.join(SEP) : '')],
+          ['By us', r[5]==null ? 'Unavailable' : sumOf(gr.by) + (byW.length ? SEP + byW.join(', ') : '')],
         ]));
       }
       var bar = host.appendChild(el('div', 'col hist-target'));
@@ -518,13 +534,15 @@
   var ORDER_OUT = ['landed', 'defeated', 'voided', 'left'];
   function service(host, id, o) {
     o = o || {};
+    var recordRead=beginRecord(host); host.setAttribute('data-record-player', id);
     host.textContent = '';
     host.appendChild(el('p', 'xs hint', 'Reading the record'));
     return Promise.all([
       read0('mcp_service_record', { player: id }),
-      o.lines ? Promise.resolve(o.lines) : read0('mcp_feed_lines', { since_ms: clockNow() - 14 * DAY, subject: { id: id }, limit: 1000 }).then(function (r) { return (r && r.lines) || []; }),
+      o.lines ? Promise.resolve(o.lines) : read0('mcp_feed_lines', { since_ms: clockNow() - 14 * DAY, subject: { id: id }, limit: 1000 }).then(function (r) { return r && Array.isArray(r.lines) ? r.lines : null; }),
       readOurs(),
     ]).then(function (r) {
+      if(recordReads.get(host)!==recordRead) return null;
       var S = r[0] || {}, reg = S.registry || {}, now = S.now || {}, ros = (OURS || {})[id] || {};
       var m = serviceModel({ id: id, lines: r[1] || [] });
       host.textContent = '';
@@ -540,6 +558,7 @@
       var hulls = (now.structs || []).filter(function (s) { return s && !s.is_destroyed && /fleet/i.test(str(s.location_type)); });
       var typeWord = function (t) { var x = R && R.type ? R.type(t) : null; return (x && (x.word || x.name)) || str(t); };
       var lost = S.lost || [];
+      recordNotice(host, [r[0]==null?'Service details':null,r[1]==null?'Player activity':null].filter(Boolean),function(){service(host,id,o);});
       var vit = host.appendChild(el('div', 'rowx g8 xs hist-vitals v-list'));
       vit.setAttribute('aria-label', 'Vitals');
       if (now.fleet_id || ros.fleet_id) li(vit, null, (now.fleet_id || ros.fleet_id) + ' fleet');
@@ -551,7 +570,7 @@
       var outs = ORDER_OUT.filter(function (k) { return m.outcomes[k]; }).map(function (k) { return m.outcomes[k] + ' ' + k; }).join(', ');
       var born = num(reg.created_at_ms);
       b.appendChild(kvList([
-        ['Raids', m.raids + (outs ? SEP + outs : '')],
+        ['Raids', r[1]==null ? 'Unavailable' : m.raids + (outs ? SEP + outs : '')],
         ['Ore taken', m.raids ? commas(m.ore) + SEP + 'to its refining queue' : null],
         [(ros.planet_id || now.planet_id || 'Its planet'), m.raided ? 'raided ' + m.raided + (m.raided === 1 ? ' time' : ' times') : null],
         ['Callsign', reg.name ? name + (born ? ' since ' + dayWord(born) : '') + (reg.never_renamed ? SEP + 'never renamed' : '') : null],
@@ -566,10 +585,10 @@
         dl.appendChild(el('dt', 'hint', 'lost'));
         dl.appendChild(el('dd', 'hint', lost.map(function (x) { return typeWord(x.type); }).join(', ')));
       }
-      if (!hulls.length && !lost.length) b.appendChild(el('p', 'xs hint', 'no hulls read'));
+      if (!hulls.length && !lost.length) b.appendChild(el('p', 'xs hint', r[0]==null ? 'Hull data unavailable' : 'no hulls read'));
       var row = host.appendChild(el('div', 'rowx g8'));
-      row.appendChild(door('Map', function () { var C = cmd(); if (C && C.openDossier) C.openDossier('planet', str(now.planet_id || ros.planet_id)); }, 'Map, ' + name));
-      row.appendChild(door('Force', function () { var C = cmd(); if (C && C.go) C.go('war', 'force'); }, 'Force, Military'));
+      if (/^2-\d+$/.test(str(now.planet_id || ros.planet_id))) row.appendChild(door('Map', function () { var C = cmd(); if (C && C.openDossier) C.openDossier('planet', str(now.planet_id || ros.planet_id)); }, 'Map, ' + name));
+      row.appendChild(door('Armada', function () { var C = cmd(); if (C && C.go) C.go('war', 'structs'); }, 'Armada, Structs'));
       return m;
     });
   }
