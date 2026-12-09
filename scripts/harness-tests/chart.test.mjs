@@ -56,6 +56,7 @@ const S = (list) => JSON.stringify(list);
   check('…and each pane is drawn in that series\' class, on the kit\'s rects', [...node.querySelectorAll('.ch-pane')].map((p) => [...new Set([...p.querySelectorAll('.gs-area svg > rect[class]')].map((r) => r.getAttribute('class')).filter((c) => c !== 'v-fl2'))].join()).join('|') === 'v-fy|v-fsc|v-fw',
     [...node.querySelectorAll('.ch-pane')].map((p) => [...new Set([...p.querySelectorAll('.gs-area svg > rect[class]')].map((r) => r.getAttribute('class')))].join()).join('|'));
   check('…with the readout row under each pane\'s axis', [...node.querySelectorAll('.ch-pane')].every((p) => p.querySelector('.gs-chart > .gs-readout.v-tip')));
+  check('named save, share and alert controls are visible', [...node.querySelectorAll('.ch-options button')].map(n=>n.textContent).join('|') === 'Save|Share|Create alert');
   check('the editor offers source, metric, subject and Add', node.querySelector('.ch-editor select') !== null && [...node.querySelectorAll('.ch-editor a')].some((a) => a.textContent === 'Add'));
 
   check('the window is a strip across the top of the card, the current one marked', node.querySelectorAll('.ch-windows .sui-screen-nav-item').length === 5 && node.querySelector('.ch-windows .sui-mod-active').textContent === '24h');
@@ -75,8 +76,9 @@ const S = (list) => JSON.stringify(list);
   const two = await until(() => { const n = d.querySelector('#tm-' + card.id); return n && n.querySelectorAll('.ch-legend-item').length === 2 ? n : null; });
   check('removing a series from the legend leaves the other two, colours kept', !!two && JSON.parse(T.state.layout.cards.find((c) => c.id === card.id).params.series).length === 2);
 
-  // Index mode: everything on one pane, in percent.
-  T.setParams(card.id, Object.assign({}, T.state.layout.cards.find((c) => c.id === card.id).params, { index: '1' }));
+  // Index mode through the visible toolbar preserves the selected series and range.
+  const compare = node.querySelectorAll('.ch-options select')[2];
+  compare.value = '1'; compare.dispatchEvent(new w.Event('change', { bubbles:true }));
   const one = await until(() => { const n = d.querySelector('#tm-' + card.id); return n && n.querySelectorAll('.ch-pane').length === 1 && /indexed/.test(n.querySelector('.ch-pane .gs-cap').textContent) ? n : null; });
   check('indexed to 100: one pane for everything, captioned as indexed', !!one);
   check('the indexing helper starts every series at 100 and keeps its nulls', S(T._chartIndexed([null, 50, 75, null, 100])) === S([null, 100, 150, null, 200]) && S(T._chartIndexed([0, 0])) === S([null, null]));

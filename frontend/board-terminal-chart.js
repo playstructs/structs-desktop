@@ -274,6 +274,7 @@
       var index = String(p.index || '0') === '1';
       var mode = p.mode || 'line', scale = p.scale || 'linear';
       host.innerHTML = '';
+      host.classList.add('chart-console');
       var tpl = p.template && !list.length ? T.chartTemplate(p.template) : null;
       if (tpl) {
         return resolveTemplate(tpl).then(function (series) {
@@ -335,7 +336,18 @@
       T.setParams(ctx.id, Object.assign({}, p, { window: k }));
     });
     strip.classList.add('ch-windows');
-    return strip;
+    var tools = H.el('div', 'ch-tools');
+    tools.appendChild(strip);
+    var options = tools.appendChild(H.el('div', 'ch-options'));
+    function change(key, value) { var next = Object.assign({}, p); next[key] = value; T.setParams(ctx.id, next); }
+    options.appendChild(H.field('Display', H.selectBox(p.mode || 'line', MODES, function (v) { change('mode', v); })));
+    options.appendChild(H.field('Scale', H.selectBox(p.scale || 'linear', SCALES, function (v) { change('scale', v); })));
+    options.appendChild(H.field('Compare', H.selectBox(String(p.index || '0'), [{value:'0',label:'Original units'}, {value:'1',label:'Indexed to 100'}], function (v) { change('index', v); })));
+    [['Save', function () { T.chartSaveStrip(ctx.id); }], ['Share', function () { T.chartShareStrip(ctx.id); }], ['Create alert', function () { T.chartAlertStrip(ctx.id); }]].forEach(function (a) {
+      var button = options.appendChild(H.el('button', 'sui-screen-btn sui-mod-secondary', a[0]));
+      button.type = 'button'; button.addEventListener('click', a[1]);
+    });
+    return tools;
   }
 
   /* The window that fits the data, or null when the chosen one does: when no
@@ -383,7 +395,7 @@
         item.appendChild(dl);
       }
       if (s.error) item.title = String(s.error);
-      var x = H.el('a', 'ch-x', '×'); x.href = 'javascript:void(0)'; x.title = 'Remove this series';
+      var x = H.el('a', 'ch-x', '×'); x.href = 'javascript:void(0)'; x.title = 'Remove this series'; x.setAttribute('aria-label', 'Remove ' + (s.label || s.metric) + ' series');
       x.addEventListener('click', function (ev) {
         ev.preventDefault();
         var list = seriesOf(p); list.splice(s.i, 1);

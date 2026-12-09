@@ -177,7 +177,8 @@
         "System settings use a readable list/editor layout, with full-width resting state and a keyboard-accessible, locally scrolling notification-routing matrix. Sound-editor launch failures are visible instead of silently discarded. Existing settings, identity and recovery services remain authoritative.",
         "Spectator live raids use separate queue and selected-readout regions, stacking at narrow widths. Existing map, payoff and feed actions are retained. Map launch failures are visible, and keyboard raid selection restores focus after async snapshot rendering.",
         "Spectator window chrome uses readable desktop text and spacing for battle log, Comms, crowd and pause controls. Native map/HUD geometry stays intact. At narrow widths, open Comms stacks below the scene instead of compressing it.",
-        "Analytics Galaxy workspace has a native Custom chart entrypoint with visible launch failure, readable standings and holdings surfaces, and a larger responsive contest plot with score/block bounds and matching series legend. AARRR remains in Lab."
+        "Analytics Galaxy workspace has a native Custom chart entrypoint with visible launch failure, readable standings and holdings surfaces, and a larger responsive contest plot with score/block bounds and matching series legend. AARRR remains in Lab.",
+        "Custom chart editor uses readable typography and visible Display, Scale and Compare controls next to its range. Save, Share and Create alert have named buttons invoking existing native workflows; series removal names its target accessibly."
       ],
       "evidence": [
         "Palette harness passes exact routes, semantic workspace searches, native Comms plan, parameterized-card preservation and standalone-palette isolation.",
@@ -186,14 +187,15 @@
         "System harness passes settings, notification routing, signing, health and existing native contract checks. Settings and routing rendered at 1440x1000 and 720x1000 without outer-page overflow; compact-table specificity corrected after visual review.",
         "War harness verifies selected readout separation alongside existing raid action and simulation contracts. Chromium live-raid fixture inspected at desktop and narrow widths with no outer-page overflow.",
         "Raid-view harness passes. Chromium viewer inspected at 1440x1000 and 720x1000 with Comms open and closed; narrow stacked layout verified visually without horizontal page overflow.",
-        "Guilds harness covers responsive contest sizing, legend series count and native Custom chart command alongside existing contest and guild contracts. Chromium Analytics inspected at 1440x1000 and 720x1000; fixed pixel-kit clipping found and corrected."
+        "Guilds harness covers responsive contest sizing, legend series count and native Custom chart command alongside existing contest and guild contracts. Chromium Analytics inspected at 1440x1000 and 720x1000; fixed pixel-kit clipping found and corrected.",
+        "Chart harness passes unit panes, range, indexed comparison via the visible control, saved charts, share and alert contracts. Chromium custom chart reviewed at desktop and narrow widths with no page overflow."
       ],
       "remaining": [
         "Audit remaining contextual actions and keyboard discovery against the handoff, including sound and tracing tools.",
         "Implement the remaining accounts/devices/recovery, Decks/cards/windows, Cluster, spectator/analytics and notification/tray/companion surfaces.",
         "Cluster still needs full machine-scope, stale-work recovery and unresolved-payment reconciliation against native data contracts.",
         "Finish Spectator crowd/history sharing and full navigation reconciliation; live-raid workspace and viewer chrome have been styled.",
-        "Complete Analytics custom-chart editor styling, saved-chart discovery and remaining achievement/record navigation reconciliation."
+        "Complete Analytics saved-chart discovery and remaining achievement/record navigation reconciliation."
       ]
     },
     {
