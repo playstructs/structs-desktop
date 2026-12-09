@@ -8,6 +8,16 @@
   }
   let orderMutation=false;
   window.ConsoleServices = {
+    simulation:(guildId,roomId,eventId)=>read('matrix_sim_thread',{guildId,roomId,eventId}),
+    async openSimulation(review,role,current){
+      const fresh=await this.simulation(review.guild_id,review.room_id,review.event_id);
+      if(!current())throw Error('Simulation review closed.');
+      if(fresh?.guild_id!==review.guild_id||fresh.room_id!==review.room_id||fresh.event_id!==review.event_id||fresh.me!==review.me||fresh.frame?.battle!==review.frame?.battle||fresh.author?.sender!==review.author?.sender||fresh.frame?.match!==review.frame?.match||fresh.frame?.block_ms!==review.frame?.block_ms)throw Error('Simulation context changed.');
+      if(!window.ConsoleSimulationRoles(fresh).includes(role))throw Error('This simulation action is no longer available.');
+      const args={guildId:fresh.guild_id,roomId:fresh.room_id,eventId:fresh.event_id,battle:fresh.frame.battle};
+      if(role==='practice')return read('sim_challenge_open',args);
+      return read('sim_live_join_open',{...args,matchRoom:fresh.frame.match,blockMs:fresh.frame.block_ms,host:fresh.author.sender,role});
+    },
     workStatus:w=>read('matrix_work_status',{objectId:w.object,task:w.task,blockStart:w.block_start}),
     acceptWork:(guildId,roomId,offerEvent,w)=>read('matrix_work_accept',{guildId,roomId,offerEvent,objectId:w.object,task:w.task,blockStart:w.block_start,difficulty:w.difficulty,targetId:w.target||null}),
     accountContext:()=>read('desktop_account_context'),

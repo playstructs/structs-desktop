@@ -15,7 +15,7 @@
    })));
    raw(section,w);host.append(section);
   }
-  if(message.sim){const s=message.sim,section=node('section',null,'shared-result');section.append(node('h4',s.kind==='result'?'Simulation result':s.kind==='invite'?'Simulation invitation':'Simulation challenge'));if(s.name)section.append(node('strong',s.name));const facts=node('dl');if(s.outcome){for(const [label,key] of [['Outcome','verdict'],['Duration','time'],['Units lost','lost']])fact(facts,label,s.outcome[key]);}else section.append(node('p','Shared battle setup.'));section.append(facts,node('p','Simulation only; this does not describe a live fleet battle.','muted'));raw(section,s);host.append(section);}
+  if(message.sim){const s=message.sim,section=node('section',null,'shared-result');section.append(node('h4',s.kind==='result'?'Simulation result':s.kind==='invite'?'Simulation invitation':'Simulation challenge'));if(s.name)section.append(node('strong',s.name));const facts=node('dl');if(s.outcome){for(const [label,key] of [['Outcome','verdict'],['Duration','time'],['Units lost','lost']])fact(facts,label,s.outcome[key]);}else section.append(node('p','Shared battle setup.'));section.append(facts,node('p','Simulation only; this does not describe a live fleet battle.','muted'));if(window.ConsoleSimulation&&inspect&&!message.pending&&message.event_id&&network?.guild_id&&room?.room_id&&typeof s.battle==='string')section.append(button('Open simulation',()=>window.ConsoleSimulation({node,button,services,inspect,message,network,room,current})));raw(section,s);host.append(section);}
   return host;
  };
 })();
