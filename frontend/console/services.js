@@ -14,7 +14,12 @@
       const result=await read('crew_work_set',{config:proposed});if(result?.ok!==true || !result.config)throw Error('Save acknowledgement unavailable.');
       if(Object.keys(proposed).some(key=>JSON.stringify(result.config[key])!==JSON.stringify(proposed[key])))throw Error('Saved allocation differs from the reviewed values.');return result;
     },
-    clusterLedger:()=>read('crew_ledger',{}),
+    clusterLedger:room=>read('crew_ledger',room?{roomId:room}:{}),
+    async settleCluster(operator,room,plan){
+      const account=await this.armada(true);if(account.primary?.player_id!==operator)throw Error('Account changed. Reopen the review.');
+      const fresh=await this.clusterLedger(room);if(JSON.stringify(fresh.plan)!==JSON.stringify(plan))throw Error('Payment plan changed. Reopen the review.');
+      const result=await read('crew_settle',{roomId:room});if(!Array.isArray(result?.paid))throw Error('Settlement response unavailable.');return result;
+    },
     cluster:()=>read('crew_links'),
     clusterConfig:()=>read('crew_work_config'),
     async deckSeat(seat) {
