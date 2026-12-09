@@ -628,6 +628,16 @@
   var DRAFT_FIELDS = ['chat-input', 'chat-people-query', 'chat-browse-query',
     'chat-room-filter-q', 'chat-search-query'];
 
+  // Session-only drafts belong to a specific identity, network and room.
+  var roomDrafts = Object.create(null), renderedComposerKey = null;
+  function composerKey() {
+    var me = myIdent();
+    return S.roomId ? JSON.stringify([me && me.id || '', S.guildId || '', S.roomId]) : null;
+  }
+  function saveRoomDraft() {
+    var value = draftOf('chat-input');
+    if (value && renderedComposerKey) roomDrafts[renderedComposerKey] = { field: value, reply: S.replyTo, editing: S.editing };
+  }
   function draftOf(id) {
     var node = byId(id);
     if (!node) return null;
@@ -717,7 +727,11 @@
       var bar = byId('chat-composer-host');
       if (bar) clear(bar);
     }
+    var nextComposerKey = S.view === 'room' ? composerKey() : null;
+    if (draft && draft.id === 'chat-input' && renderedComposerKey !== nextComposerKey) draft = null;
+    if (!draft && nextComposerKey && roomDrafts[nextComposerKey]) draft = roomDrafts[nextComposerKey].field;
     restoreDraft(draft);
+    renderedComposerKey = nextComposerKey;
     keepPlace(prevTop);
     if (samePage && pageTop) {
       var again = node.querySelector('.chat-scroll');
@@ -725,6 +739,7 @@
     }
     S.renderedPage = pageKey();
     renderNav();
+    if (window.CommsWorkspace) window.CommsWorkspace.render(S, Chat);
   }
   Chat.render = render;
 
@@ -747,6 +762,7 @@
   }
 
   function go(view) {
+    saveRoomDraft();
     if (view !== 'channels') S.filterWanted = false;
     S.view = view;
     if (view === 'channels') {
@@ -881,7 +897,12 @@
   Chat.refreshRooms = refreshRooms;
 
   function openRoom(roomId) {
+    saveRoomDraft();
     S.roomId = roomId;
+    var saved = roomDrafts[composerKey()];
+    S.replyTo = saved ? saved.reply : null;
+    S.editing = saved ? saved.editing : null;
+    S.pins = []; S.filterWanted = false; S.deleteArmed = null;
     S.room = null;
     S.messages = [];
     S.view = 'room';
@@ -914,12 +935,6 @@
         // Something was shared while no room was open; this is the room it
         // was waiting for.
         if (S.draft) putDraft(S.draft);
-        S.pins = [];
-        S.replyTo = null;
-        S.filterWanted = false;
-        S.deleteArmed = null;
-        S.editing = null;
-        S.seen = null;
         if (S.pinsOpen[roomId] && pinCount()) loadPins();
       })
       .catch(function (e) { showError(String(e)); });
@@ -928,6 +943,8 @@
 
   function selectNetwork(guildId) {
     if (guildId === S.guildId) return;
+    saveRoomDraft();
+    S.replyTo = null; S.editing = null;
     S.guildId = guildId;
     S.rooms = [];
     S.roomId = null;

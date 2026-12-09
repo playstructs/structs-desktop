@@ -1,23 +1,15 @@
 <!doctype html>
-<html>
+<html class="comms-desktop">
 <head>
   <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Structs — Comms</title>
   <link rel="stylesheet" href="css/normalize.css" />
   <link rel="stylesheet" href="css/structicons.css" />
   <link rel="stylesheet" href="css/sui/sui.css" />
-  <!-- The GAME's own stylesheet. Loaded on purpose, and the ids below are the
-       game's own menu-page ids on purpose: main.css frames #menu-page-layout
-       and drives its integer pixel-art scaling (scale(2) at >=1152px,
-       scale(4) at >=2304px, with the matching 50vw/25vw box). Reusing the ids
-       is how this window gets the SAME chrome and the SAME scaling as the
-       in-game menu without re-deriving either.
-
-       Unlike raidview.html there is no map here, so nothing competes with
-       that scaler. This document loads no game bundle — it shares an origin
-       with the game (tauri://localhost), so booting index.html here would
-       share the localStorage holding the mnemonic. Nothing below can sign,
-       mine, or broadcast; every write goes through a Rust command. -->
+  <!-- Shared SUI assets and components. comms-desktop.css below replaces the
+       game menu's integer scaling with an unscaled desktop workspace.
+       No game bundle boots here; Matrix writes use the existing Rust bridge. -->
   <link rel="stylesheet" href="css/main.css" />
   <!-- The chat message row, shared with the other window that draws one. -->
   <link rel="stylesheet" href="chat-rows.css" />
@@ -738,6 +730,7 @@
     .chat-palette-unread { margin-left: auto; }
     .chat-palette-empty { padding: var(--spacing-xs) var(--spacing-md); }
   </style>
+  <link rel="stylesheet" href="comms-desktop.css" />
 </head>
 <body>
 
@@ -773,6 +766,7 @@
         </div>
       </div>
 
+      <aside id="comms-room-rail" aria-label="Comms navigation"></aside>
       <div class="height-100 sui-screen sui-screen-full-width sui-screen-shrink">
         <div id="menu-page-screen-body" class="height-100 sui-page-body-screen">
           <div id="menu-page-body-content"></div>
@@ -829,6 +823,7 @@
 <script src="chat-room.js"></script>
 <script src="chat-tabs.js"></script>
 <script src="chat-rent.js"></script>
+<script src="comms-workspace.js"></script>
 <script src="chat.js"></script>
 </body>
 </html>

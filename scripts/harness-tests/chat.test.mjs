@@ -2174,6 +2174,23 @@ async function openCard(w, ref) {
   check('the draft survived it', live.value === 'half a thought', JSON.stringify(live.value));
   check('the caret stayed put', live.selectionStart === 4, String(live.selectionStart));
   check('and focus stayed in the composer', d.activeElement === live);
+  const firstRoom = w.Chat._state.roomId;
+  const otherRoom = w.Chat._state.rooms.find(r => r.joined && r.room_id !== firstRoom).room_id;
+  w.Chat._state.replyTo = { event_id: '$question', sender_name: 'Netlag', body: 'Which station?' };
+  w.Chat.render();
+  await w.Chat.openRoom(otherRoom); await tick();
+  check('switching rooms does not carry text or a reply into another conversation', d.getElementById('chat-input').value === '' && !w.Chat._state.replyTo);
+  d.getElementById('chat-input').value = 'separate conversation';
+  await w.Chat.openRoom(firstRoom); await tick();
+  check('returning restores the room draft and reply target', d.getElementById('chat-input').value === 'half a thought' && w.Chat._state.replyTo.event_id === '$question');
+  await w.Chat.openRoom(otherRoom); await tick();
+  check('the other room keeps its independent draft', d.getElementById('chat-input').value === 'separate conversation');
+  const railSearch = d.querySelector('#comms-room-rail input');
+  railSearch.value = 'SN.Corporation'; railSearch.dispatchEvent(new w.Event('input'));
+  w.Chat.render();
+  check('room rail filter survives incoming render and does not alter the active room', railSearch.value === 'SN.Corporation' && w.Chat._state.roomId === otherRoom);
+  check('room rail links only joined rooms', [...d.querySelectorAll('#comms-room-rail [data-room]')].every(b => w.Chat._state.rooms.some(r => r.joined && r.room_id === b.dataset.room)));
+
 }
 
 // ── A send that fails stays visible ─────────────────────────────────────────
@@ -2602,8 +2619,8 @@ async function openCard(w, ref) {
     text(d.querySelector('.chat-scroll')).slice(0, 80));
   await w.Chat.openRoom('!snc:matrix.beta.playstructs.com');
   await tick();
-  check('…and is waiting in the box once a room is picked',
-    d.getElementById('chat-input').value.trim() === '2-15361',
+  check('…and appends to that room’s preserved draft once selected',
+    d.getElementById('chat-input').value.trim() === 'look at 1-61 2-15361',
     JSON.stringify(d.getElementById('chat-input').value));
   check('…and is not offered a second time', !w.Chat._state.draft,
     String(w.Chat._state.draft));
