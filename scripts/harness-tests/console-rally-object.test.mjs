@@ -1,0 +1,13 @@
+import {JSDOM} from 'jsdom';import fs from 'node:fs';import assert from 'node:assert/strict';
+const dom=new JSDOM('<main></main>',{runScripts:'outside-only'}),w=dom.window,d=w.document;
+w.eval(fs.readFileSync('frontend/console/rally-object.js','utf8'));
+const node=(tag,text,cls)=>{const e=d.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e;},button=(text,fn,cls)=>{const e=node('button',text,cls);e.onclick=fn;return e;},tick=()=>new Promise(r=>setTimeout(r,0));
+let opened=0,exists=true,resolve;w.ConsoleRallyResponse=ctx=>{assert.equal(ctx.rally.event_id,'$rally');opened++;};
+const services={guildOverview:async()=>({guild_id:'0-1',me:{player_id:'1-1'}}),guildCommand:async()=>({guild:'0-1',me:{player:'1-1'},rallies:exists?[{event_id:'$rally'}]:[]})};
+const mount=(guild='0-1',planet='2-1')=>{const root=w.ConsoleRallyObject({node,button,services,inspect:()=>{},facts:()=>{},current:()=>true,message:{event_id:'$rally',ping:{kind:'rally',raid:{planet,member:'1-2'},asks:['watch'],note:'<script>'}},network:{guild_id:guild}});d.querySelector('main').replaceChildren(root);return root;};
+let root=mount();assert.match(root.textContent,/Watch the raid/);assert.equal(root.querySelector('a').hash,'#lab/lookup/object/2-1');root.querySelector('button').click();await tick();assert.equal(opened,1);
+exists=false;root=mount();root.querySelector('button').click();await tick();assert.equal(opened,1);assert.match(root.textContent,/not an active guild-room rally/);
+root=mount('0-other');root.querySelector('button').click();await tick();assert.equal(opened,1);assert.match(root.textContent,/current guild account/);
+root=mount('0-1','2-1/../../');assert.equal(root.querySelector('button'),null);
+services.guildOverview=()=>new Promise(r=>resolve=r);root=mount();root.querySelector('button').click();root.remove();resolve({guild_id:'0-1',me:{player_id:'1-1'}});await tick();assert.equal(opened,1);
+console.log('Comms rallies: typed links, verified event/account handoff, forwarded/missing records and detached message isolation passed.');dom.window.close();

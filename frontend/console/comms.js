@@ -1,10 +1,10 @@
 /* New Comms workspace. Native Matrix services; no legacy chat renderer. */
 (function(){
   'use strict';
-  window.ConsoleComms=async({host,services,node,button,current})=>{
+  window.ConsoleComms=async({host,services,node,button,inspect,facts,current})=>{
     host.consoleCleanup?.();let disposed=false,stopUpdates=null,activeGuild=null,activeUser=null,activeRoom=null,reloadRoom=null,receiveTimeline=null,receiveRooms=null;host.consoleCleanup=()=>{disposed=true;stopUpdates?.();};
     const isCurrent=current;current=()=>!disposed && isCurrent();
-    host.replaceChildren();const header=node('header',null,'workspace-header'),intro=node('div');intro.append(node('h1','Comms'),node('p','Guild channels and direct conversations','muted'));const reload=button('Refresh',()=>{++networkSerial;++roomSerial;window.ConsoleComms({host,services,node,button,current:isCurrent});});header.append(intro,reload);host.append(header);
+    host.replaceChildren();const header=node('header',null,'workspace-header'),intro=node('div');intro.append(node('h1','Comms'),node('p','Guild channels and direct conversations','muted'));const reload=button('Refresh',()=>{++networkSerial;++roomSerial;window.ConsoleComms({host,services,node,button,inspect,facts,current:isCurrent});});header.append(intro,reload);host.append(header);
     const status=node('p');status.setAttribute('role','status');host.append(status);
     const layout=node('div',null,'comms-layout'),rooms=node('aside'),conversation=node('section',null,'conversation');rooms.setAttribute('aria-label','Channels');layout.append(rooms,conversation);host.append(layout);
     const updates=node('div',null,'comms-updates'),updateText=node('span'),updateButton=button('Read updates',()=>{updates.hidden=true;reloadRoom?.();});updates.hidden=true;updates.setAttribute('role','status');updates.append(updateText,updateButton);host.insertBefore(updates,layout);
@@ -45,7 +45,7 @@
             try{const timeline=await services.commsTimeline(net.guild_id,room.room_id);if(!current() || serial!==networkSerial || turn!==roomSerial)return;if(!Array.isArray(timeline?.messages))throw Error('Messages were not returned.');progress.textContent='Recent conversation · Refresh to check for new messages.';
               const composerHost=node('section'),composer=window.ConsoleComposer?.({node,button,services,host:composerHost,network:net,room:timeline.room || room,current:()=>current() && serial===networkSerial && turn===roomSerial});
               const messages=node('ol',null,'comms-messages'),views=node('div',null,'actions');let viewSerial=0;
-              const context={node,button,services,network:net,room:timeline.room || room,current:()=>current() && serial===networkSerial && turn===roomSerial,composer,threadHost};
+              const context={node,button,services,inspect,facts,network:net,room:timeline.room || room,current:()=>current() && serial===networkSerial && turn===roomSerial,composer,threadHost};
               function paint(items){messages.replaceChildren();items.slice().sort((a,b)=>a.ts-b.ts).forEach(m=>messages.append(window.ConsoleMessage({...context,message:m})));if(!items.length)messages.append(node('li','No messages returned.'));}
               const recent=button('Conversation',()=>{++viewSerial;searchView.setAttribute('aria-pressed','false');members.setAttribute('aria-pressed','false');composerHost.hidden=false;recent.setAttribute('aria-pressed','true');pins.setAttribute('aria-pressed','false');progress.textContent='Recent conversation · Refresh to check for new messages.';paint(timeline.messages);});
               const pins=button('Pinned messages',async()=>{const request=++viewSerial;searchView.setAttribute('aria-pressed','false');members.setAttribute('aria-pressed','false');composerHost.hidden=false;recent.setAttribute('aria-pressed','false');pins.setAttribute('aria-pressed','true');progress.textContent='Reading pinned messages…';messages.replaceChildren();
