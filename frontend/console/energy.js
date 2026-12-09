@@ -4,14 +4,23 @@
  function power(raw){if(raw==null || raw==='' || !Number.isFinite(Number(raw)))return 'Unavailable';const n=Number(raw),abs=Math.abs(n),unit=abs>=1e9?['MW',1e9]:abs>=1e6?['kW',1e6]:abs>=1000?['W',1000]:['mW',1];return (n/unit[1]).toLocaleString(undefined,{maximumFractionDigits:3})+' '+unit[0];}
  window.ConsolePower=power;
  window.ConsoleEnergy=({host,services,node,button,inspect,facts,current})=>{
-  host.replaceChildren();const header=node('header',null,'workspace-header'),intro=node('div');intro.append(node('h1','Energy'),node('p','Supply, demand and distribution','muted'));header.append(intro,button('Refresh',load));host.append(header);
+  host.replaceChildren();const header=node('header',null,'workspace-header'),intro=node('div');intro.append(node('h1','Energy'),node('p','Supply, demand and distribution','muted'));header.append(intro,button('Refresh',()=>show(view)));host.append(header);let view='overview',player=null;const navigation=node('nav',null,'energy-navigation');navigation.setAttribute('aria-label','Energy views');host.append(navigation);const views=new Map();[['overview','Overview'],['production','Production'],['market','Market & agreements']].forEach(([id,label])=>{const control=button(label,()=>show(id));views.set(id,control);navigation.append(control);});
   const layout=node('div',null,'armada-layout'),main=node('section'),rail=node('aside',null,'control-rail');layout.append(main,rail);host.append(layout);let generation=0;
   rail.append(node('h2','Coordination'),node('p','Review replication against available power and keep the room informed.'));
   const armada=node('a','Open Armada');armada.href='#armada';const comms=node('a','Open Comms');comms.href='#comms';rail.append(armada,node('br'),comms);
-  rail.append(node('h2','Replication'),button('Limits and Behaviour mix',()=>window.ConsoleReplication({services,inspect,node,button,facts,operator:player})));let player=null;
-  rail.append(node('h2','Market'),button('Offers and agreements',()=>{generation++;window.ConsoleEnergyMarket({host:main,services,node,button,inspect,facts,current,player});}));
+  rail.append(node('h2','Replication'),button('Limits and Behaviour mix',()=>window.ConsoleReplication({services,inspect,node,button,facts,operator:player})));
   rail.append(node('h2','Distribution'),button('Direct power',()=>window.ConsoleDistribution({services,node,button,inspect,player})));
-  rail.append(node('h2','Production'),button('Extraction and refining',()=>{generation++;window.ConsoleProduction({host:main,services,node,button,inspect,current,player});}));
+  let activeView=null;
+  async function show(next){
+   const same=next===view;view=next;views.forEach((control,id)=>control.setAttribute('aria-current',id===view?'page':'false'));
+   if(view==='overview'){activeView=null;return load();}
+   if(same&&activeView){activeView.refresh();return;}
+   activeView=null;const request=++generation;main.replaceChildren(node('p','Reading account…'));
+   try{const account=await services.energy();if(!current()||request!==generation)return;player=account?.player_id;if(!player)throw Error('Account unavailable.');intro.querySelector('p').textContent='Account '+player;
+    const component=view==='production'?window.ConsoleProduction:window.ConsoleEnergyMarket;
+    activeView=component({host:main,services,node,button,inspect,facts,current:()=>current()&&request===generation,player});
+   }catch(error){if(current()&&request===generation){activeView=null;main.replaceChildren(node('p','Could not open this view. '+(error.message||error)),button('Retry',()=>show(view)));}}
+  }
   function inspectStation(station){inspect(station.name || station.id,(body,visible)=>{body.append(window.ConsoleObjectSummary({node,button,services,ping:{kind:'status',refs:[{kind:'substation',id:station.id}]},current:visible}));});}
   async function load(){const request=++generation;main.replaceChildren(node('p','Reading energy…'));const [energy,stations]=await Promise.allSettled([services.energy(),services.stations()]);if(!current() || request!==generation)return;main.replaceChildren();
    if(energy.status==='fulfilled' && energy.value && typeof energy.value==='object'){
@@ -25,6 +34,6 @@
     const scroll=node('div',null,'table-scroll');scroll.tabIndex=0;scroll.setAttribute('role','region');scroll.setAttribute('aria-label','Station distribution');const table=node('table'),head=node('thead'),tr=node('tr');['Station','Supply','Connections','Member share',''].forEach(t=>{const th=node('th',t);th.scope='col';tr.append(th);});head.append(tr);const body=node('tbody');table.append(head,body);stations.value.substations.forEach(s=>{const row=node('tr'),who=node('td');who.append(node('strong',s.name || s.id),node('small',s.id));row.append(who,node('td',power(s.capacity_mw)),node('td',s.connections??'Unavailable'),node('td',power(s.share_mw)));const action=node('td');if(s.id)action.append(button('Inspect',()=>inspectStation(s)));row.append(action);body.append(row);});if(!stations.value.substations.length){const row=node('tr'),cell=node('td','No stations returned for this scope.');cell.colSpan=5;row.append(cell);body.append(row);}scroll.append(table);main.append(scroll);
    }else main.append(node('p','Station observations unavailable. Refresh to retry.'));
   }
-  load();
+  show('overview');
  };
 })();

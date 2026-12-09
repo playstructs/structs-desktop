@@ -45,3 +45,5 @@ nav a{background:transparent;color:inherit;margin-bottom:6px}nav a[aria-current=
 .rental-form{display:grid;gap:16px;max-width:520px}.rental-form label{display:grid;gap:8px}.rental-form input{width:100%}.energy-market>section{margin-top:32px}.energy-market h4{margin-top:28px}.energy-market td small{display:block}
 
 .energy-production td small{display:block;margin-top:4px;color:#a7c0c6}.energy-production td:nth-child(6){white-space:nowrap}
+
+.energy-navigation{padding:0;background:transparent;border-right:0;display:flex;gap:24px;border-bottom:1px solid #5d7e90;margin:0 0 24px;flex-wrap:wrap}.energy-navigation button{background:transparent;border:0;border-bottom:3px solid transparent;padding:12px 0}.energy-navigation button[aria-current=page]{border-bottom-color:#43cdb6;color:#43cdb6}

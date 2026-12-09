@@ -1,0 +1,9 @@
+import {JSDOM} from 'jsdom';
+import fs from 'node:fs';
+import assert from 'node:assert/strict';
+const dom=new JSDOM('<main></main>',{runScripts:'outside-only'}),w=dom.window,d=w.document;
+for(const name of ['energy','energy-production','energy-market'])w.eval(fs.readFileSync(`frontend/console/${name}.js`,'utf8'));
+const node=(t,text,c)=>{const n=d.createElement(t);if(text!=null)n.textContent=text;if(c)n.className=c;return n;},button=(label,fn)=>{const n=node('button',label);n.onclick=fn;return n;},tick=()=>new Promise(r=>setTimeout(r,0)),click=label=>[...d.querySelectorAll('button')].find(b=>b.textContent===label).click();let reads=0;
+const services={energy:async()=>({player_id:'1-1'}),stations:async()=>({substations:[]}),production:async()=>{reads++;return {rows:[{player_id:'1-1',role:'primary',name:'Alpha'},{player_id:'1-2',name:'Beta'}]};},energyMarket:async()=>({providers:[]}),energyAgreements:async player=>({player,bought:[],sold:[]})};
+w.ConsoleEnergy({host:d.querySelector('main'),node,button,services,inspect:()=>{},facts:()=>{},current:()=>true});await tick();click('Production');await tick();assert.equal(d.querySelector('[aria-current=page]').textContent,'Production');const search=d.querySelector('input');search.value='Beta';search.dispatchEvent(new w.Event('input'));click('Refresh');await tick();assert.equal(reads,2);assert.equal(d.querySelector('input').value,'Beta');assert.equal(d.querySelectorAll('tbody tr').length,1);click('Market & agreements');await tick();assert.match(d.body.textContent,/Published offers/);click('Refresh');await tick();assert.match(d.body.textContent,/Published offers/);click('Overview');await tick();assert.match(d.body.textContent,/Energy lifecycle/);assert.equal(d.querySelector('[aria-current=page]').textContent,'Overview');
+console.log('Energy navigation: explicit views, refresh stays in view, production search survives reread and overview return passed.');dom.window.close();
