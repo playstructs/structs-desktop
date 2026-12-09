@@ -56,18 +56,24 @@
         "Existing source lifecycle icons and restrained raised primary controls bring Cartridge character into SUI Console.",
         "Market providers and rental agreements use semantic comparison tables with local horizontal scrolling, rates, duration bounds, destination and full expiry date/time.",
         "Active sell offers expose native withdrawal review; unavailable rates do not display a zero-price rental.",
-        "Distribution places account readings and actionable station needs before detailed connection charts."
+        "Distribution places account readings and actionable station needs before detailed connection charts.",
+        "Guild landing uses a full-width roster with name/ID and ownership filters; the all-guild membership inbox remains independent of filters.",
+        "Opened guilds retain exact guild context for Energy and Matrix room entry, with visible Comms-open errors and retry.",
+        "Guild Command member roster and selected-member pane adopt readable SUI Console styling, retaining portraits, rallies, war plans, ranks and native actions."
       ],
       "evidence": [
         "Industry and Command harness suites pass for changed routes and existing controls.",
         "Focused Energy overview checks pass for missing vs zero data, exact targets, native infusion handoff, read retries, Comms failure feedback and stale-response rejection.",
         "Chromium overview inspected at 1440x1000 and 720x1000; no page overflow. Harness fixtures used, not live network validation.",
         "Power harness passes rental/withdrawal Ticket flows, missing observations and hostile provider names; Industry harness passes retained controls and RTL station charts.",
-        "Market and distribution renders inspected at desktop and narrow widths; narrow chart resizing corrected after visual review."
+        "Market and distribution renders inspected at desktop and narrow widths; narrow chart resizing corrected after visual review.",
+        "Guilds and Guild Command harness suites pass; new checks cover ID/relationship filters, unchanged request inbox, exact Matrix subject with no draft, and visible room-open failures.",
+        "Guild list and 40-member Guild Command fixture inspected in Chromium at 1440x1000 and 720x1000; no page overflow."
       ],
       "remaining": [
         "Energy flow, harvest and Alpha layouts still need migration; native service contract reconciliation remains required.",
-        "Guild and native Comms window migration remains pending."
+        "Guild owner detail, member filtering and other Guild Command subviews require further layout review.",
+        "Native Comms window migration remains pending."
       ]
     },
     {

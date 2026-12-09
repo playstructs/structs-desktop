@@ -229,7 +229,9 @@
     row.appendChild(el('span', 'gc-totals', online + ' online' + SEP + synced + ' in sync'));
     b.appendChild(rankScale(list));
     // The table: Needs the guild · Officers · the rest folded by rank.
-    var tbl = b.appendChild(el('table', 'tbl gc-tbl'));
+    var tableWrap = b.appendChild(el('div', 'energy-table-wrap'));
+    tableWrap.tabIndex = 0; tableWrap.setAttribute('role', 'region'); tableWrap.setAttribute('aria-label', 'Guild members');
+    var tbl = tableWrap.appendChild(el('table', 'tbl gc-tbl'));
     var cg = tbl.appendChild(el('colgroup'));
     ['gc-c-m', 'gc-c-r', 'gc-c-n', 'gc-c-a', 'gc-c-c'].forEach(function (c) { cg.appendChild(el('col', c)); });
     var th = tbl.appendChild(el('thead')).appendChild(el('tr'));

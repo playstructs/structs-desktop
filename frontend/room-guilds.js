@@ -203,15 +203,33 @@
     var G = GS();
     var ms = R.models || [];
     var place = function () { return { host: R.tk, slot: R.res, onOpen: hideBody, onClose: showBody }; };
-    var g = body.appendChild(el('div', 'grid2 rg-yours'));
-    var p = g.appendChild(card('Your guilds' + SEP + ms.length, { key: 'yours', hint: 'now' }));
+    body.appendChild(el('h1', 'workspace-title', 'Guild'));
+    var g = body.appendChild(el('div', 'col rg-yours guild-workspace'));
+    var p = g.appendChild(card('Your guilds' + SEP + ms.length, { key: 'yours' }));
     var hd = p.querySelector('.pnl-h');
     var found = hd.appendChild(btn('btn sm'));
     put(found, ['Found ', el('span', 'opn', '▸')]);
     found.setAttribute('data-rg', 'found');
     found.setAttribute('aria-label', 'Found a guild. Opens Ticket.');
-    found.addEventListener('click', function () { invoke('open_terminal_card_new', { kind: 'found', params: {} }).catch(function () { return null; }); });
-    var tb = p.appendChild(el('table', 'tbl rg-tbl'));
+    var feedback = p.appendChild(el('p', 'hint guild-feedback'));
+    feedback.setAttribute('role', 'status');
+    found.addEventListener('click', function () {
+      feedback.textContent = ''; found.disabled = true;
+      invoke('open_terminal_card_new', { kind: 'found', params: {} }).catch(function () { feedback.textContent = 'Could not open guild creation. Try again.'; }).finally(function () { found.disabled = false; });
+    });
+    var filters = p.appendChild(el('div', 'guild-filters'));
+    var searchLabel = filters.appendChild(el('label', '', 'Find guild'));
+    var search = searchLabel.appendChild(el('input'));
+    search.type = 'search'; search.placeholder = 'Name or ID';
+    var roleLabel = filters.appendChild(el('label', '', 'Relationship'));
+    var relation = roleLabel.appendChild(el('select'));
+    [['all', 'All'], ['owner', 'Owned'], ['member', 'Member']].forEach(function (pair) {
+      var option = relation.appendChild(el('option', '', pair[1])); option.value = pair[0];
+    });
+    var count = filters.appendChild(el('span', 'hint')); count.setAttribute('role', 'status');
+    var wrap = p.appendChild(el('div', 'energy-table-wrap'));
+    wrap.tabIndex = 0; wrap.setAttribute('role', 'region'); wrap.setAttribute('aria-label', 'Your guilds');
+    var tb = wrap.appendChild(el('table', 'tbl rg-tbl workspace-table'));
     tb.setAttribute('aria-labelledby', 'rg-yours-h');
     var tr0 = tb.appendChild(el('thead')).appendChild(el('tr'));
     ['Guild', 'You', 'Members', 'Treasury', 'Spend'].forEach(function (h) { tr0.appendChild(el('th', null, h)).setAttribute('scope', 'col'); });
@@ -229,10 +247,11 @@
       var pl = pill(m);
       if (pl) c1.appendChild(pl);
       tr.appendChild(youCell(m));
-      var c3 = tr.appendChild(el('td', 'num', m.members != null ? fmt(m.members) : ''));
+      var c3 = tr.appendChild(el('td', 'num', m.members != null ? fmt(m.members) : 'Unavailable'));
       if (m.requests.length) c3.appendChild(el('div', 's2', m.requests.length === 1 ? '1 request' : m.requests.length + ' requests'));
       var c4 = tr.appendChild(el('td', 'num'));
       if (m.alpha != null) put(c4, [fmt(m.alpha) + ' ', el('span', 'cur', 'α')]);
+      else c4.appendChild(doc.createTextNode('Unavailable'));
       if (m.tokens != null) c4.appendChild(el('div', 's2', fmt(m.tokens) + (m.tokens === 1 ? ' token' : ' tokens')));
       tr.appendChild(spendCell(m, place));
       tr.setAttribute('aria-label', rowSaid(m));
@@ -243,12 +262,27 @@
         if (e.key === 'Enter') { e.preventDefault(); open(m.id); return; }
         if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
           e.preventDefault();
-          var rows = [].slice.call(tbody.querySelectorAll('tr'));
+          var rows = [].slice.call(tbody.querySelectorAll('tr')).filter(function (row) { return !row.hidden && row.hasAttribute('data-guild'); });
           var j = rows.indexOf(tr) + (e.key === 'ArrowDown' ? 1 : -1);
           if (rows[j]) { rows.forEach(function (x) { x.tabIndex = -1; }); rows[j].tabIndex = 0; rows[j].focus(); }
         }
       });
     });
+    var empty = wrap.appendChild(el('p', 'hint', ms.length ? 'No guilds match these filters.' : 'No guilds available for this account.'));
+    function filterGuilds() {
+      var term = search.value.trim().toLocaleLowerCase(), visible = 0;
+      Array.prototype.forEach.call(tbody.querySelectorAll('[data-guild]'), function (row) {
+        var m = ms.find(function (item) { return item.id === row.getAttribute('data-guild'); });
+        row.hidden = !(m && (relation.value === 'all' || m.role === relation.value) && (m.name + ' ' + m.id).toLocaleLowerCase().indexOf(term) >= 0);
+        row.tabIndex = !row.hidden && visible === 0 ? 0 : -1;
+        if (!row.hidden) visible++;
+      });
+      empty.hidden = visible > 0;
+      count.textContent = visible + ' of ' + ms.length + ' guilds';
+    }
+    search.addEventListener('input', filterGuilds);
+    relation.addEventListener('change', filterGuilds);
+    filterGuilds();
     // Money split by whose it is: what your guilds hold; a guild you serve,
     // by the right that reaches its treasury, never added to it.
     var owned = ms.filter(function (m) { return m.role === 'owner' && m.alpha != null; });
@@ -261,9 +295,9 @@
     // One inbox across every guild (Needs you's rows; Wren once).
     var asks = G ? G.inbox(ms) : [];
     // Nothing waiting: the table takes the whole width instead of half beside an empty column.
-    if (!asks.length) g.className = 'col rg-yours';
+    if (!asks.length) g.classList.add('guild-no-requests');
     if (asks.length) {
-      var q = g.appendChild(card('Requests' + SEP + asks.length, { key: 'requests', hint: 'all your guilds' + SEP + 'now' }));
+      var q = g.appendChild(card('Requests' + SEP + asks.length, { key: 'requests', hint: 'All your guilds' }));
       var list = q.appendChild(el('div'));
       list.setAttribute('role', 'list');
       list.setAttribute('aria-label', 'Requests');
@@ -284,6 +318,21 @@
   function guildView(body, gid) {
     var G = GS();
     var m = byId(gid);
+    body.classList.add('guild-workspace');
+    var controls = body.appendChild(el('div', 'guild-context-actions'));
+    var all = controls.appendChild(btn('btn', 'All guilds'));
+    all.addEventListener('click', back);
+    var energy = controls.appendChild(btn('btn', 'Guild energy'));
+    energy.addEventListener('click', function () {
+      var scope = Sc(); if (scope) scope.set('guild:' + gid);
+      if (window.Command) window.Command.go('power', 'overview');
+    });
+    var comms = controls.appendChild(btn('btn', 'Open guild Comms'));
+    var status = controls.appendChild(el('span', 'hint')); status.setAttribute('role', 'status');
+    comms.addEventListener('click', function () {
+      comms.disabled = true; status.textContent = '';
+      invoke('matrix_open', { subject: gid, draft: null }).catch(function () { status.textContent = 'Guild Comms could not open. Try again.'; }).finally(function () { comms.disabled = false; });
+    });
     var box = body.appendChild(el('div', 'col rg-guild'));
     box.setAttribute('data-open', gid);
     box.addEventListener('keydown', function (e) {

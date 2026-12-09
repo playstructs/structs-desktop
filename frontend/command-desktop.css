@@ -178,3 +178,34 @@ html.s.command-desktop {
   .command-desktop .energy-distribution .v-srow > .v-ch { max-width:100%; }
   .command-desktop .energy-distribution .v-srow > .v-ch > svg { max-width:100%; }
 }
+
+/* Guild uses one wide roster and a separate decision inbox. */
+.command-desktop .guild-workspace { gap:24px; }
+.command-desktop .guild-workspace > .pnl { background:transparent; border:0; }
+.command-desktop .guild-workspace .pnl-h { background:transparent; border-bottom:1px solid var(--line); padding:8px 0 14px; flex-wrap:wrap; }
+.command-desktop .guild-workspace .pnl-h > h2.t { font:500 20px/1.4 system-ui,sans-serif; background:transparent; text-transform:none; margin:0; padding:0; }
+.command-desktop .guild-filters, .command-desktop .guild-context-actions { display:flex; align-items:center; gap:16px; flex-wrap:wrap; margin:16px 0; }
+.command-desktop .guild-filters label { display:flex; gap:8px; align-items:center; }
+.command-desktop .guild-filters input, .command-desktop .guild-filters select { font:inherit; padding:8px; background:var(--surf); color:var(--text); border:1px solid var(--line); min-width:0; }
+.command-desktop .guild-feedback:empty { display:none; }
+.command-desktop .guild-workspace .rg-tbl { min-width:760px; table-layout:auto; }
+.command-desktop .guild-workspace .rg-tbl td { white-space:normal; }
+.command-desktop .guild-workspace .rg-tbl .ref, .command-desktop .guild-workspace .rg-tbl .t { font:inherit; text-transform:none; }
+.command-desktop .guild-workspace .rg-tbl .s2 { margin-top:6px; font:400 13px/1.5 system-ui,sans-serif; }
+.command-desktop .guild-workspace .gc-head { gap:20px; }
+.command-desktop .guild-workspace .gc-name { font:400 25px/1.4 'DirectiveZero',sans-serif; text-transform:none; }
+.command-desktop .guild-workspace .gc-tabs { width:100%; flex-wrap:wrap; }
+.command-desktop .guild-workspace .gc-tabs button { font:inherit; padding:10px 12px; text-transform:none; }
+.command-desktop .guild-workspace .gc-tbl { font:400 14px/1.5 system-ui,sans-serif; }
+.command-desktop .guild-workspace .gc-tbl th { font:500 13px/1.5 system-ui,sans-serif; text-transform:none; padding:10px 8px; }
+.command-desktop .guild-workspace .gc-tbl td { padding:12px 8px; }
+
+.command-desktop .workspace-title { text-transform:none; }
+.command-desktop .guild-workspace .workspace-table th { font:500 13px/1.5 system-ui,sans-serif; text-transform:none; }
+.command-desktop .guild-workspace .rg-tbl [data-rel] { margin-inline-start:8px; }
+
+.command-desktop .guild-workspace .gc-grid:has(> .gc-pane.hidden) { grid-template-columns:minmax(0,1fr); }
+.command-desktop .guild-workspace .gc-members { border:0; background:transparent; }
+.command-desktop .guild-workspace .gc-members .pnl-b { padding:16px 0; }
+.command-desktop .guild-workspace .gc-tbl { min-width:680px; }
+.command-desktop .guild-workspace .gc-pane { border:0; border-inline-start:1px solid var(--line); background:transparent; }

@@ -95,7 +95,7 @@ check('columns: Guild · You · Members · Treasury · Spend', [...tbl.querySele
 const cells = (r) => [...r.children].map(words);
 const oh = cells(rows[0]);
 check('Orbital Hydro: owner Corvane · 1-1, Guild', /Orbital Hydro · 0-1/.test(oh[0]) && /owner Corvane · 1-1/.test(oh[0]) && /Guild/.test(oh[0]), oh[0]);
-check('with requests waiting, Your guilds sits beside Requests (two columns)', d.querySelector('.rg-yours').classList.contains('grid2') && !!d.querySelector('[data-card="requests"]'));
+check('guild roster keeps full width above a separate requests inbox', !d.querySelector('.rg-yours').classList.contains('grid2') && !!d.querySelector('[data-card="requests"]'));
 check('Orbital Hydro: member · rank 3 · Treasury · Admit · buy rank off', oh[1] === 'member · rank 3Treasury · Admit · buy rank off', oh[1]);
 check('Orbital Hydro: 40 members · 1 request; 2,400 α', oh[2] === '401 request' && oh[3] === '2,400 α', oh[2] + ' | ' + oh[3]);
 check('Orbital Hydro: Send ▸, and Mint · Corvane only with its Ping', /^Send ▸/.test(oh[4]) && /Mint · Corvane only · Ping/.test(oh[4]) && !rows[0].querySelector('[data-spend="mint"]'), oh[4]);
@@ -117,9 +117,19 @@ check('rows are a roving list: the first takes Tab', rows[0].tabIndex === 0 && r
 key(rows[0], 'ArrowDown');
 check('↓ moves to the next guild', d.activeElement === rows[1] && rows[1].tabIndex === 0);
 
+// Filtering does not change the all-guild decision inbox or the active scope.
+const guildSearch = d.querySelector('.guild-filters input');
+guildSearch.value = '0-18'; guildSearch.dispatchEvent(new w.Event('input'));
+check('guild ID filtering keeps only its exact matching row visible', rows.filter(r => !r.hidden).map(r => r.dataset.guild).join() === '0-18');
+check('filtering preserves the two pending membership requests', words(d.querySelector('[data-card="requests"] h2')) === 'Requests · 2');
+guildSearch.value = ''; guildSearch.dispatchEvent(new w.Event('input'));
+const relationship = d.querySelector('.guild-filters select');
+relationship.value = 'member'; relationship.dispatchEvent(new w.Event('change'));
+check('relationship filtering preserves only served guilds', rows.filter(r => !r.hidden).map(r => r.dataset.guild).join() === '0-1');
+relationship.value = 'all'; relationship.dispatchEvent(new w.Event('change'));
 // ── One inbox across every guild ──
 const inbox = d.querySelector('[data-card="requests"]');
-check('Requests · 2 · all your guilds', inbox && /Requests · 2/.test(words(inbox.querySelector('h2'))) && /all your guilds/.test(words(inbox.querySelector('.pnl-h'))));
+check('Requests · 2 · all your guilds', inbox && /Requests · 2/.test(words(inbox.querySelector('h2'))) && /All your guilds/.test(words(inbox.querySelector('.pnl-h'))));
 const asks = [...inbox.querySelectorAll('[data-ask]')];
 check('Wren appears once, in one inbox across guilds', asks.filter((a) => a.getAttribute('data-ask') === '1-6011').length === 1 && asks.length === 2);
 check('newest first: Saltglass 06:58, then Wren 06:51', asks.map((a) => a.getAttribute('data-ask')).join() === '1-3402,1-6011');
@@ -162,6 +172,15 @@ await until(() => d.querySelector('.rg-tbl tr[data-guild="0-18"]'));
 key(d.querySelector('.rg-tbl tr[data-guild="0-18"]'), 'Enter');
 let pg = await until(() => d.querySelector('[data-guild-page="0-18"] [data-card="treasury"]') && d.querySelector('[data-guild-page="0-18"]'));
 check('Enter on Ashfall opens it here and sets Scope Ashfall', !!pg && w.StructsScope.get() === 'guild:0-18' && w.localStorage.getItem(SCOPE) === 'guild:0-18');
+{
+  const invoke = w.__TAURI__.core.invoke, sent = [];
+  w.__TAURI__.core.invoke = (name, args) => { if (name === 'matrix_open') { sent.push(args); return Promise.reject('offline'); } return invoke(name, args); };
+  const comms = [...d.querySelectorAll('.guild-context-actions button')].find(b => b.textContent === 'Open guild Comms');
+  comms.click(); await tick();
+  check('guild Comms preserves exact guild and never inserts a draft', sent.length === 1 && sent[0].subject === '0-18' && sent[0].draft === null);
+  check('failed guild Comms open shows feedback and permits retry', /could not open/.test(words(d.querySelector('.guild-context-actions [role="status"]'))) && !comms.disabled);
+  w.__TAURI__.core.invoke = invoke;
+}
 check('the tab stays Your guilds', d.querySelector('#cmd-tabs [data-tab="yours"]').getAttribute('aria-selected') === 'true');
 check('the header: Ashfall · 0-18 · owner · 9 members · all online · 1 request', words(pg.querySelector('.gld-head h2')) === 'Ashfall · 0-18' && words(pg.querySelector('.gld-head .hint')) === 'owner · 9 members · all online · 1 request', words(pg.querySelector('.gld-head')));
 const tre = pg.querySelector('[data-card="treasury"]');
