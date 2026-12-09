@@ -8,6 +8,16 @@
   }
   let orderMutation=false;
   window.ConsoleServices = {
+    priceBook:()=>read('mcp_board_prices'),
+    async savePrice(before,alpha,current){
+      if(!/^struct:\d+$/.test(before.item)||alpha!==null&&(!Number.isFinite(alpha)||alpha<0))throw Error('Choose a Struct valuation of zero Alpha or more.');
+      const data=await this.priceBook(),row=data?.rows?.find(r=>r.item===before.item);
+      if(!current())throw Error('Price book closed.');
+      if(!row||row.alpha!==before.alpha||row.at_ms!==before.at_ms)throw Error('Valuation changed. Refresh the price book.');
+      const result=await read('mcp_board_prices_set',{item:before.item,alpha}),saved=result?.rows?.find(r=>r.item===before.item);
+      if(!saved||saved.alpha!==alpha)throw Error('Valuation was not confirmed. Refresh before retrying.');
+      return result;
+    },
     engineSettings:async()=>{const bundle=await read('mcp_config_bundle');if(!bundle?.hash)throw Error('Hashing configuration unavailable.');return bundle.hash;},
     async saveEngineSettings(before,proposed,current){
       const keys=['enabled','engine_pref','difficulty_start','max_concurrent','auto_tune'];
