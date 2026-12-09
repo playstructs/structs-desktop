@@ -321,6 +321,27 @@ check('Custom chart opens the native chart editor', (w.__HARNESS_CALLS__ || []).
 }
 
 
+{
+  const native=w.__TAURI__.core.invoke,opened=[];let finish;
+  w.__TAURI__.core.invoke=(cmd,args)=>cmd==='open_terminal_card_new'?(opened.push(args),new Promise(resolve=>{finish=resolve;})):native(cmd,args);
+  const box=gal.querySelector('.analytics-records'),form=box.querySelector('form'),input=form.querySelector('input'),family=form.querySelector('select');
+  input.value='2-123';form.dispatchEvent(new w.Event('submit',{cancelable:true}));
+  check('player records reject non-player subjects without native handoff',opened.length===0 && /Enter a player ID/.test(box.textContent));
+  input.value='1-195';input.dispatchEvent(new w.Event('input'));family.value='econ';family.dispatchEvent(new w.Event('change'));
+  form.dispatchEvent(new w.Event('submit',{cancelable:true}));form.dispatchEvent(new w.Event('submit',{cancelable:true}));
+  input.value='1-999';
+  check('achievement handoff captures exact player and family once',opened.length===1 && opened[0].kind==='record' && opened[0].params.id==='1-195' && opened[0].params.family==='econ');
+  finish({});await tick();
+  check('handoff feedback retains submitted player after editing',/Opened achievements for 1-195/.test(box.textContent));
+  form.querySelector('[type=button]').click();
+  check('hull tally uses exact player without an achievement-family filter',opened[1]?.kind==='tally' && opened[1]?.params.id==='1-999' && !opened[1]?.params.family);
+  finish({});await tick();
+  w.__TAURI__.core.invoke=(cmd,args)=>cmd==='open_terminal_card_new'?Promise.reject(new Error('window unavailable')):native(cmd,args);
+  form.dispatchEvent(new w.Event('submit',{cancelable:true}));await tick();
+  check('record handoff failure preserves controls and selection for retry',/window unavailable/.test(box.textContent) && input.value==='1-999' && family.value==='econ' && !form.querySelector('[type=submit]').disabled);
+  w.__TAURI__.core.invoke=native;
+}
+
 check('the contest race is a contest part, drawn while a contest runs', race && race.getAttribute('data-ctx') === 'contest' && !!race.querySelector('svg'));
 check('its readout: now · Rekt Gang 1,200 · Orbital Hydro 1,000 · Bad Kids 600 · Ashfall 100', / now · Rekt Gang 1,200 · Orbital Hydro 1,000 · Bad Kids 600 · Ashfall 100$/.test(words(race.querySelector('.rg-readout'))), words(race.querySelector('.rg-readout')));
 check('…in contest time (day 8 of the contest)', /^day 8 of the contest/.test(words(race.querySelector('.rg-readout'))), words(race.querySelector('.rg-readout')));

@@ -406,6 +406,44 @@
     search.addEventListener('input', paint); refresh.addEventListener('click', read); read();
   }
 
+  var recordDraft = {player:'', family:''};
+  function playerRecords(host) {
+    var box = host.appendChild(el('section', 'analytics-records'));
+    box.setAttribute('aria-label','Player records');
+    box.appendChild(el('h2',null,'Player records'));
+    box.appendChild(el('p','hint','Achievements and hull history by player.'));
+    var form = box.appendChild(el('form','analytics-record-form'));
+    var playerLabel = form.appendChild(el('label',null,'Player ID'));
+    var player = playerLabel.appendChild(el('input')); player.placeholder='1-194'; player.value=recordDraft.player;
+    player.required=true; player.pattern='1-[0-9]+'; player.autocomplete='off';
+    var familyLabel = form.appendChild(el('label',null,'Achievement family'));
+    var family = familyLabel.appendChild(el('select'));
+    [['','All families'],['raid','Raiding'],['war','Destruction'],['gun','Gunnery'],['def','Defence'],['econ','Industry'],['build','Construction']].forEach(function (item) {
+      var option=family.appendChild(el('option',null,item[1]));option.value=item[0];
+    });
+    family.value=recordDraft.family;
+    player.addEventListener('input',function(){recordDraft.player=player.value;});
+    family.addEventListener('change',function(){recordDraft.family=family.value;});
+    var record=form.appendChild(el('button','btn','Open achievements'));record.type='submit';
+    var tally=form.appendChild(el('button','btn','Open hull tally'));tally.type='button';
+    var status=box.appendChild(el('p','hint'));status.setAttribute('role','status');
+    var pending=false;
+    function open(kind) {
+      if(pending) return;
+      var id=player.value.trim();
+      if(!/^1-[0-9]+$/.test(id)){status.textContent='Enter a player ID such as 1-194.';player.focus();return;}
+      var params={id:id};if(kind==='record' && family.value) params.family=family.value;
+      pending=true;record.disabled=true;tally.disabled=true;
+      status.textContent='Opening '+(kind==='record'?'achievements':'hull tally')+' for '+id+'…';
+      invoke('open_terminal_card_new',{kind:kind,params:params}).then(function(){
+        status.textContent='Opened '+(kind==='record'?'achievements':'hull tally')+' for '+id+'.';
+      },function(e){status.textContent='Could not open the record for '+id+'. '+str(e && e.message || e);})
+        .finally(function(){pending=false;record.disabled=false;tally.disabled=false;});
+    }
+    form.addEventListener('submit',function(e){e.preventDefault();open('record');});
+    tally.addEventListener('click',function(){open('tally');});
+  }
+
   function galaxyView(body) {
     var X = window.StructsContest;
     var ms = R.models || [];
@@ -426,6 +464,7 @@
           chart.disabled = false; error.hidden = false; error.textContent = 'Chart could not open. ' + str(e && e.message || e);
         });
       });
+      playerRecords(wrap);
       savedCharts(wrap);
     }
 

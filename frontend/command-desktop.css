@@ -670,3 +670,10 @@ html.s.command-desktop {
 .command-desktop .ord-request-trace li > span { display:block; overflow-wrap:anywhere; }
 .command-desktop .ord-request-trace .btn { white-space:normal; text-align:left; overflow-wrap:anywhere; max-width:100%; margin-top:4px; }
 .command-desktop .ord-request-trace [aria-current=true] { border-color:var(--text); }
+
+.command-desktop .analytics-records { padding-bottom:16px; border-bottom:1px solid var(--line); }
+.command-desktop .analytics-records h2 { font:600 18px/1.5 system-ui,sans-serif; margin:0; }
+.command-desktop .analytics-record-form { display:flex; align-items:end; flex-wrap:wrap; gap:12px; }
+.command-desktop .analytics-record-form label { display:flex; flex-direction:column; gap:6px; }
+.command-desktop .analytics-record-form :is(input,select) { font:inherit; color:var(--text); background:var(--surf); border:1px solid var(--line); padding:8px; min-height:38px; max-width:100%; }
+.command-desktop .analytics-record-form input { width:180px; }
