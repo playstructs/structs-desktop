@@ -8,6 +8,8 @@
   }
   let orderMutation=false;
   window.ConsoleServices = {
+    async decks() {const value=await read('terminal_workspaces');if(!value || !Array.isArray(value.names) || value.names.some(n=>typeof n!=='string'))throw Error('Saved decks were not returned.');return value;},
+    async deck(name) {const value=await read('terminal_layout_get',{workspace:name});if(!value || !Array.isArray(value.cards))throw Error('Saved deck content was not returned.');return value;},
     async armada(fresh = false) {
       const [roster, profiles] = await Promise.all([
         read('mcp_roster', {refreshIfOlderMs:fresh ? 0 : 120000}), read('mcp_profiles_get')
