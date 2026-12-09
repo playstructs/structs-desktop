@@ -624,54 +624,42 @@
     return ['by us ' + commas(T.by), commas(T.landed) + ' landed', 'on us ' + commas(T.on), commas(T.ore_lost) + ' ore lost', (T.members >= 0 ? '+' : '') + T.members + ' members'].join(SEP);
   }
   /* The four lanes over the week's days (V1's parts, one 2-px grid). */
-  function chronicleChart(mdl, contestWords) {
-    var P = window.PixelKit;
-    if (!P) return null;
-    var days = mdl.days, col = 36, W = days.length * col, laneH = 14;
-    var c = P.chart(doc, { w: W + 70, h: laneH * 4 + 14, label: 'Chronicle by day: ' + days.map(function (d) { return dayWord(d.t) + ', members ' + (d.members == null ? 'not read' : d.members) + ', raids by us ' + d.by + ', ' + d.landed + ' landed, on us ' + d.on; }).join('; ') });
-    var s = c.svg, x0 = 70;
-    var lanes = ['Members', 'Raids by us', 'Raids on us', 'Sector Blitz'];
-    lanes.forEach(function (w, i) { var lab = c.lab(w, 0, i * laneH + 3, 'xs hint'); if (i === 3) lab.setAttribute('data-ctx', 'contest'); });
-    var mx = Math.max.apply(null, days.map(function (d) { return d.members || 0; }).concat([1]));
-    var mn = Math.min.apply(null, days.map(function (d) { return d.members == null ? mx : d.members; }));
-    var by = Math.max.apply(null, days.map(function (d) { return d.by; }).concat([1]));
-    var pts = Math.max.apply(null, days.map(function (d) { return d.points || 0; }).concat([1]));
-    days.forEach(function (d, i) {
-      var x = x0 + i * col;
-      c.lab(dayWord(d.t), x, laneH * 4 + 2, 'xs hint');
-      if (!d.heard && d.members == null) { s.rect(x, 0, col - 2, laneH * 3, ['dither', 'v-fsf', 'v-fl2']); return; }
-      if (d.members != null) { var y = 2 + Math.round((mx - d.members) / Math.max(1, mx - mn) * (laneH - 6)); s.rect(x, y, col - 2, 1, 'v-fy'); }
-      if (d.heard) {
-        var hh = Math.max(d.by ? 1 : 0, Math.round(d.by / by * (laneH - 3)));
-        var hl = Math.round(d.landed / by * (laneH - 3));
-        if (hh) s.rect(x + 8, laneH * 2 - 1 - hh, 12, hh, ['dither', 'v-fy', 'v-fs2']);
-        if (hl) s.rect(x + 8, laneH * 2 - 1 - hl, 12, hl, 'v-fy');
-        var gx = x + 2;
-        ['repelled', 'left', 'landed', 'voided'].forEach(function (k) {
-          for (var n = 0; n < (d.onOut[k] || 0) && gx < x + col - 6; n++) { P.drawGlyph(s, k === 'left' ? 'attacker_left' : k === 'landed' ? 'landed_on_us' : k, gx, laneH * 2 + 2, 1); gx += 6; }
-        });
-      }
-    });
-    if (days.some(function (d) { return d.points != null; })) {
-      var g = doc.createElementNS('http://www.w3.org/2000/svg', 'g');
-      g.setAttribute('data-ctx', 'contest');
-      s.el.appendChild(g);
-      days.forEach(function (d, i) {
-        if (d.points == null) return;
-        var y = laneH * 3 + 2 + Math.round((pts - d.points) / pts * (laneH - 4));
-        var r = doc.createElementNS('http://www.w3.org/2000/svg', 'rect');
-        r.setAttribute('x', String(x0 + i * col)); r.setAttribute('y', String(y)); r.setAttribute('width', String(col - 2)); r.setAttribute('height', '1');
-        r.setAttribute('class', 'v-fw');
-        g.appendChild(r);
+  function chronicleChart(mdl) {
+    var wrap=el('div','hist-daily-scroll');
+    wrap.tabIndex=0; wrap.setAttribute('role','region'); wrap.setAttribute('aria-label','Daily Chronicle comparison');
+    var table=wrap.appendChild(el('table','hist-daily'));
+    table.appendChild(el('caption',null,'Daily comparison · 7 days'));
+    var head=table.appendChild(el('thead')).appendChild(el('tr'));
+    var first=head.appendChild(el('th',null,'Metric')); first.scope='col';
+    mdl.days.forEach(function(d) { var th=head.appendChild(el('th',null,dayWord(d.t))); th.scope='col'; });
+    var body=table.appendChild(el('tbody'));
+    [
+      {label:'Estimated members',key:'members'},
+      {label:'Raids by us',key:'by',observed:true},
+      {label:'Raids landed',key:'landed',observed:true},
+      {label:'Raids on us',key:'on',observed:true},
+      {label:'Sector Blitz points',key:'points',contest:true}
+    ].forEach(function(metric) {
+      var row=body.appendChild(el('tr'));
+      if(metric.contest) row.setAttribute('data-ctx','contest');
+      var title=row.appendChild(el('th',null,metric.label)); title.scope='row';
+      var values=mdl.days.map(function(d) { return metric.observed && !d.heard ? null : d[metric.key]; });
+      var max=Math.max.apply(null,values.filter(function(v) { return v!=null; }).concat([1]));
+      values.forEach(function(value) {
+        var cell=row.appendChild(el('td'));
+        if(value==null) { cell.appendChild(el('span','hint','Not observed')); return; }
+        cell.appendChild(el('span','hist-daily-value',commas(value)));
+        var track=cell.appendChild(el('span','hist-daily-track')); track.setAttribute('aria-hidden','true');
+        var fill=track.appendChild(el('span')); fill.style.width=Math.max(0,value/max*100)+'%';
       });
-    }
-    void contestWords;
-    return c.el;
+    });
+    wrap.appendChild(el('p','hint hist-daily-note','Bars compare days within each row. First and last days are partial. Member estimates use the current count and recorded joins; points use current standings and recorded gains.'));
+    return wrap;
   }
   function chronicleTable(mdl) {
     var P = window.PixelKit;
-    var rows = mdl.days.map(function (d) { return [dayWord(d.t), d.members == null ? '' : String(d.members), d.heard ? String(d.by) : '', d.heard ? String(d.landed) : '', d.heard ? String(d.on) : '', d.points == null ? '' : commas(d.points)]; });
-    return P && P.table ? P.table(doc, { caption: 'Chronicle by day', cols: ['Day', 'Members', 'By us', 'Landed', 'On us', 'Points'], rows: rows }) : null;
+    var rows = mdl.days.map(function (d) { return [dayWord(d.t), d.members == null ? 'Not observed' : String(d.members), d.heard ? String(d.by) : 'Not observed', d.heard ? String(d.landed) : 'Not observed', d.heard ? String(d.on) : 'Not observed', d.points == null ? 'Not observed' : commas(d.points)]; });
+    return P && P.table ? P.table(doc, { caption: 'Chronicle by day', cols: ['Day', 'Estimated members', 'By us', 'Landed', 'On us', 'Points'], rows: rows }) : null;
   }
   var CHRON_KEEP = function (l) {
     var a = str(l.actor), w = str(l.words);
@@ -711,10 +699,20 @@
         });
         var overall = {};
         ((x[1] && x[1].data) || []).forEach(function (row) { overall[str(row.guild_id)] = num(row.overall_points); });
-        var pNow = overall[gid] != null ? overall[gid] : null;
+        var pNow = x[0] != null && overall[gid] != null ? overall[gid] : null;
         var rank = pNow == null ? null : 1 + Object.keys(overall).filter(function (k) { return overall[k] > pNow; }).length;
-        var mdl = chronicleModel({ slots: ch.slots, written: ch.written, members_now: ch.members_now, lines: lines, gains: gains, points_now: pNow, now: now, from: from });
+        var mdl = chronicleModel({ slots: ch.slots, written: ch.written, members_now: r[1] != null ? ch.members_now : null, lines: lines, gains: gains, points_now: pNow, now: now, from: from });
         b.textContent = '';
+        var missing=[];
+        if(r[0]==null) missing.push('Daily metrics');
+        if(r[1]==null) missing.push('Event history');
+        if(r[2]==null || (running && (x[0]==null || x[1]==null))) missing.push('Contest history');
+        if(missing.length) {
+          var notice=b.appendChild(el('div','hist-read-error')); notice.setAttribute('role','status');
+          notice.appendChild(el('p',null,missing.join(', ') + ' unavailable. The view may be incomplete.'));
+          var retry=notice.appendChild(btn('btn','Retry history'));
+          retry.addEventListener('click',function() { retry.disabled=true; chronicle(host,gid,o); });
+        }
         var tw = tallyWords(mdl.tally);
         tally.textContent = '';
         if (tw) put(tally, tw); else tally.appendChild(window.PixelKit ? window.PixelKit.noRecord(doc) : el('span', 'hint', 'no record yet'));
@@ -736,7 +734,7 @@
           var lst = FL() ? FL().list(part, { arranged: true, label: i ? 'The week, older' : 'The week, newest', stk: true, nav: o.nav }) : null;
           if (lst) { markContest(lst, part); colEl.appendChild(lst); }
         });
-        if (!kept.length) b.appendChild(el('p', 'xs hint', 'No turning points in 7 d'));
+        if (!kept.length && r[1]!=null) b.appendChild(el('p', 'xs hint', 'No turning points in 7 d'));
         var P = window.PixelKit;
         if (P && P.contest) P.contest(card, !!running);
         return mdl;

@@ -132,10 +132,23 @@ const tally = words(host.querySelector('.hist-chron-tally'));
 check('the tally: `by us 56 · 32 landed · on us 10 · 0 ore lost · +4 members` and, while a contest runs, `Sector Blitz 0 → 1,000, second`',
   /^by us 56 · 32 landed · on us 10 · 0 ore lost · \+4 members · Sector Blitz 0 → 1,000, second$/.test(tally), tally);
 check('…eight day columns in the chart (Nov 24 partial … Dec 1 partial), one Table with 8 rows', host.querySelectorAll('.v-table tbody tr').length === 8);
-check('…the contest lane and words carry data-ctx contest', !!host.querySelector('.hist-chron-tally [data-ctx="contest"]') && !!host.querySelector('svg [data-ctx="contest"]'));
+check('…the contest lane and words carry data-ctx contest', !!host.querySelector('.hist-chron-tally [data-ctx="contest"]') && !!host.querySelector('.hist-daily [data-ctx="contest"]'));
 const chronLines = [...host.querySelectorAll('.hist-chron-lines .fl')].map((n) => fold(n.querySelector('.fl-w').textContent));
 check('the week\'s turning points under it: joins, raids both ways, the hunt\'s erased hours, the War plan (no Harvest)',
   chronLines.some((t) => /Ysolde 1-3398 joined/.test(t)) && chronLines.some((t) => /~10 h 46 m of mining erased/.test(t)) && chronLines.some((t) => /published War plan v2/.test(t)) && !chronLines.some((t) => /mine proofs/.test(t)), chronLines.join(' | '));
+check('daily comparison exposes numbers and explains estimates', host.querySelectorAll('.hist-daily tbody tr').length===5 && /Member estimates/.test(words(host.querySelector('.hist-daily-note'))));
+const tableButton=host.querySelector('.pnl-h button'); tableButton.click();
+check('Table switches to the accessible numerical view', tableButton.getAttribute('aria-pressed')==='true' && host.querySelector('.hist-daily-scroll').hidden);
+tableButton.click();
+const historyInvoke=w.__TAURI__.core.invoke;
+w.__TAURI__.core.invoke=(name,args)=>['mcp_chronicle','mcp_feed_lines','terminal_influence_tape'].includes(name)?Promise.reject('offline'):historyInvoke(name,args);
+await w.StructsHistory.chronicle(host,'0-1');
+check('failed reads identify missing sources without claiming no events', /Daily metrics, Event history, Contest history unavailable/.test(words(host.querySelector('.hist-read-error'))) && !/No turning points/.test(words(host)));
+check('missing gains do not reconstruct a constant points history', [...host.querySelectorAll('.hist-daily [data-ctx="contest"] td')].every(td=>words(td)==='Not observed'));
+w.__TAURI__.core.invoke=historyInvoke;
+host.querySelector('.hist-read-error button').click();
+await until(()=>!host.querySelector('.hist-read-error') && host.querySelector('.hist-daily'));
+check('retry restores the daily comparison', !host.querySelector('.hist-read-error') && host.querySelectorAll('.hist-daily tbody tr').length===5);
 const gp = d.body.appendChild(d.createElement('div'));
 let drew = false;
 w.StructsHistory.guildPage(gp, '0-1', (h) => { drew = true; h.appendChild(d.createElement('p')).textContent = 'overview'; });
@@ -154,7 +167,7 @@ check('no contest: the 02:50 Sector Blitz line is absent and nothing is left in 
 check('hostile names render as text: no injected element runs', w.__PWN__ === undefined && !card().querySelector('img[src="x"]') && !card().querySelector('b[onclick]') && /<img src=x onerror=/.test(card().textContent));
 const host2 = d.body.appendChild(d.createElement('div'));
 await w.StructsHistory.chronicle(host2, '0-1');
-check('…and the chronicle drops its contest words and lane with no contest', !/Sector Blitz/.test(words(host2.querySelector('.hist-chron-tally'))) && !host2.querySelector('svg [data-ctx="contest"]'));
+check('…and the chronicle drops its contest words and lane with no contest', !/Sector Blitz/.test(words(host2.querySelector('.hist-chron-tally'))) && !host2.querySelector('.hist-daily [data-ctx="contest"]'));
 
 console.log('\n— pure parts');
 const FL = w.FeedLine;

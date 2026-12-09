@@ -548,3 +548,27 @@ html.s.command-desktop {
 @media(max-width:1050px) {
  .command-desktop .guild-workspace :is(.gld-finance,.gld-operations) { grid-template-columns:minmax(0,1fr); }
 }
+
+.command-desktop .hist-chron { border:0; background:transparent; min-width:0; }
+.command-desktop .hist-chron > .pnl-h { padding:16px 0; gap:16px; flex-wrap:wrap; }
+.command-desktop .hist-chron > .pnl-h .t { font:600 20px/1.4 system-ui,sans-serif; background:transparent; text-transform:none; }
+.command-desktop .hist-chron > .pnl-b { padding:20px 0; gap:24px; }
+.command-desktop .hist-chron :is(.xs,.hint,.hist-chron-tally) { font:400 14px/1.5 system-ui,sans-serif; text-transform:none; }
+.command-desktop .hist-daily-scroll { min-width:0; max-width:100%; overflow-x:auto; }
+.command-desktop .hist-daily { border-collapse:collapse; width:100%; min-width:850px; table-layout:fixed; font:400 14px/1.5 system-ui,sans-serif; }
+.command-desktop .hist-daily caption { text-align:left; font-weight:600; padding:0 0 12px; }
+.command-desktop .hist-daily :is(th,td) { padding:14px 10px; border-bottom:1px solid var(--line); text-align:right; vertical-align:top; }
+.command-desktop .hist-daily th { font-weight:500; }
+.command-desktop .hist-daily th:first-child { text-align:left; width:155px; }
+.command-desktop .hist-daily-value { font-variant-numeric:tabular-nums; }
+.command-desktop .hist-daily-track { display:block; background:var(--line2); height:5px; margin-top:8px; }
+.command-desktop .hist-daily-track > span { display:block; height:100%; background:var(--you); }
+.command-desktop .hist-daily-note { margin:16px 0 0; }
+.command-desktop .hist-chron .v-table { width:100%; overflow:auto; }
+.command-desktop .hist-chron .v-table :is(th,td) { font:inherit; padding:12px; text-transform:none; }
+.command-desktop .hist-chron-lines { grid-template-columns:minmax(0,1fr); gap:0; }
+.command-desktop .hist-chron-lines .fl { padding:14px 0; line-height:1.6; border-bottom:1px solid var(--line2); }
+.command-desktop .hist-read-error { border-left:3px solid var(--focus); padding:0 16px; }
+
+.command-desktop .hist-chron > .pnl-h .lb { font:500 14px/1.4 system-ui,sans-serif; text-transform:none; padding:8px 12px; }
+.command-desktop .hist-daily th:first-child { position:sticky; left:0; z-index:1; background:var(--deep); }
