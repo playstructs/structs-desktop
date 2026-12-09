@@ -1115,6 +1115,11 @@
     [['Record ID', line.id], ['Actor', line.actor], ['Order', line.order], ['Block', line.block], ['Subject', line.subject && line.subject.id]].forEach(function (entry) {
       facts.appendChild(el('dt', null, entry[0])); facts.appendChild(el('dd', null, entry[1] == null ? 'Not recorded' : str(entry[1])));
     });
+    var subjectId = line.subject && line.subject.id;
+    if(window.LabLookup && /^(0|1|2|4|5|9|10)-[0-9]+$/.test(str(subjectId))) {
+      var lookup = panel.appendChild(el('button','btn ord-record-lookup','Look up subject ' + subjectId)); lookup.type='button';
+      lookup.addEventListener('click',function(){window.LabLookup.open(subjectId,{id:line.id,block:line.block});});
+    }
     var wanted = line.rev != null ? line.rev : line.more && line.more.rev != null ? line.more.rev : line.inverse && line.inverse.args && line.inverse.args.rev;
     var revision = wanted == null ? null : S.act.revs.filter(function (r) { return str(r.rev) === str(wanted); })[0];
     if (revision) {

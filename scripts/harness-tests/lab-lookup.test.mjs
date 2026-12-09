@@ -39,4 +39,16 @@ mode='fail';submit('1-195');await wait(()=>host.textContent.includes('Lookup fai
 check('failure preserves IDs for retry',input.value==='1-195'&&!form.querySelector('button').disabled);
 mode='wait';submit('1-195');w.CommandNative.lab.unmount(host);host.textContent='another view';pending({refs:[]});await new Promise(r=>setTimeout(r,20));
 check('late read cannot overwrite a departed view',host.textContent==='another view');
+let route;w.Command.go=(...args)=>{route=args;};
+check('context lookup rejects unsupported IDs',w.LabLookup.open('bad-path')===false);
+w.__TAURI__.core.invoke=(cmd,args)=>{calls.push({cmd,args});return Promise.resolve({records:[{id:'5-123',path:'/structs/struct/5-123',height:12350,record:{Struct:{id:'5-123'}}}]});};
+w.LabLookup.open('5-123',{id:'<event>',block:12345});
+check('record opens the exact Lab destination',JSON.stringify(route)==='["lab","lookup"]');
+await w.CommandNative.lab.render(host,'lookup');await wait(()=>host.textContent.includes('Raw chain JSON'));
+check('record handoff automatically reads exact subject',calls.at(-1).cmd==='mcp_object_records'&&JSON.stringify(calls.at(-1).args.ids)==='["5-123"]');
+check('record context distinguishes event block from current state',host.textContent.includes('<event>')&&host.textContent.includes('recorded block 12345')&&host.textContent.includes('not state at the event')&&!host.querySelector('event'));
+[...host.querySelectorAll('button')].find(b=>b.textContent==='Back to activity').click();
+check('context provides return to Activity',JSON.stringify(route)==='["lab","activity"]');
+host.querySelector('input').dispatchEvent(new w.Event('input'));
+check('editing IDs removes original record association',!host.querySelector('.lab-lookup-origin'));
 w.close();

@@ -101,7 +101,7 @@
       return promise;
     }
   };
-  var lookupText = '', lookupSource = 'reference';
+  var lookupText = '', lookupSource = 'reference', lookupOrigin = null, lookupRunOnce = false;
   var lookupKinds = { 0:'guild', 1:'player', 2:'planet', 4:'substation', 5:'struct', 9:'fleet', 10:'provider' };
   var lookup = {
     ready: function () { return Promise.resolve(true); },
@@ -111,11 +111,16 @@
       var section = host.appendChild(node('section', null, 'lab-lookup'));
       section.appendChild(node('h1', 'Data lookup'));
       section.appendChild(node('p', 'Read up to eight exact IDs: guilds, players, planets, substations, Structs, fleets or providers.', 'hint'));
+      if(lookupOrigin) {
+        var context=section.appendChild(node('div',null,'lab-lookup-origin'));
+        context.appendChild(node('p','From activity record ' + lookupOrigin.id + (lookupOrigin.block == null?'':' · recorded block ' + lookupOrigin.block) + '. Lookup reads current state, not state at the event.'));
+        var back=context.appendChild(node('button','Back to activity','btn'));back.type='button';back.addEventListener('click',function(){window.Command.go('lab','activity');});
+      }
       var form = section.appendChild(node('form', null, 'lab-lookup-form'));
       var label = form.appendChild(node('label', 'Object IDs'));
       var input = label.appendChild(node('input')); input.type = 'text'; input.value = lookupText;
       input.placeholder = '1-195, 2-8812'; input.autocomplete = 'off'; input.spellcheck = false;
-      input.addEventListener('input', function () { lookupText = input.value; });
+      input.addEventListener('input', function () { lookupText = input.value; lookupOrigin=null; var origin=section.querySelector('.lab-lookup-origin');if(origin)origin.remove(); });
       var sourceLabel = form.appendChild(node('label', 'Source'));
       var source = sourceLabel.appendChild(node('select')); source.className = 'lab-lookup-source';
       [['reference','Reference summary'],['chain','Raw chain record']].forEach(function(v){var option=source.appendChild(node('option',v[1]));option.value=v[0];});
@@ -183,6 +188,15 @@
           if (gen === generation && current === request) status.textContent = 'Lookup failed. Your IDs are kept; try Look up again.';
         }).finally(function () { if (gen === generation && current === request) submit.disabled = false; });
       });
+      if(lookupRunOnce){lookupRunOnce=false;form.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));}
+    }
+  };
+  window.LabLookup = {
+    open: function(id, origin) {
+      if(!/^(0|1|2|4|5|9|10)-[0-9]+$/.test(String(id))) return false;
+      lookupText=String(id);lookupSource='chain';lookupOrigin=origin ? {id:String(origin.id),block:origin.block} : null;lookupRunOnce=true;
+      window.Command.go('lab','lookup');
+      return true;
     }
   };
   function unmount(host) {
