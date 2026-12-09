@@ -5,9 +5,10 @@ window.ConsoleBehaviourEditor = function (ctx) {
   const rules=[['raids','Raid other players'],['refines','Run refineries'],['explore_when_drained_only','Explore only after the planet and stored ore are drained'],['sweeps_alpha','Sweep Alpha to the primary player'],['auto_defends','Maintain automated defence']];
   inspect('Edit Behaviour',async(body,current)=>{
     const status=node('p','Reading Behaviour…');status.setAttribute('role','status');body.append(status);
-    let original,draft,assigned=0,attempted=false;
+    let original,draft,assigned=0,attempted=false,catalog=[],slots;
     try {
       const data=await services.profiles();if(!current())return;
+      catalog=Array.isArray(data.catalog)?data.catalog:[];slots=data.slots_per_ambit;
       original=data?.profiles?.find(p=>p.id===profileId);
       if(!original?.document)throw new Error('The complete Behaviour document is unavailable.');
       draft=JSON.parse(JSON.stringify(original.document));assigned=data.assigned?.[profileId] || 0;
@@ -22,18 +23,21 @@ window.ConsoleBehaviourEditor = function (ctx) {
       field('Behaviour name','label');field('Behaviour ID','id');
       const group=node('fieldset');group.append(node('legend','Activity rules'));
       rules.forEach(([key,title])=>{const label=node('label'),check=node('input');check.type='checkbox';check.checked=draft.capabilities?.[key]===true;check.onchange=()=>{draft.capabilities={...draft.capabilities,[key]:check.checked};};label.append(check,document.createTextNode(title));group.append(label);});form.append(group);
-      const builds=node('details');builds.append(node('summary','Build priorities · '+(draft.loadout || []).length+' entries'));
-      const list=node('ol',null,'activity');(draft.loadout || []).forEach(row=>list.append(node('li',row.want+' '+row.type_name+' · '+row.target+' / '+row.ambit)));builds.append(list);form.append(builds);
-      form.append(node('p','Build priorities, defence stance, temperament and appearance are preserved.','muted'));
+      const builds=window.ConsoleBuildPriorities({node,button,draft,catalog,slots});form.append(builds);
+      form.append(node('p','Defence stance, temperament and appearance are preserved.','muted'));
       const review=button('Review changes',()=>{},'primary');review.type='submit';form.append(review);
-      form.onsubmit=e=>{e.preventDefault();if(form.reportValidity())reviewChanges();};
+      form.onsubmit=e=>{e.preventDefault();if(form.reportValidity() && builds.dataset.invalid!=='true')reviewChanges();};
     }
     function reviewChanges() {
-      body.replaceChildren(node('h3',original.builtin?'Create Behaviour':'Review activity rules'));
+      body.replaceChildren(node('h3',original.builtin?'Create Behaviour':'Review Behaviour changes'));
       const changes=[];for(const key of ['id','label'])if(draft[key]!==original.document[key])changes.push([key==='id'?'Behaviour ID':'Name',original.document[key],draft[key]]);
       rules.forEach(([key,label])=>{if(draft.capabilities?.[key]!==original.document.capabilities?.[key])changes.push([label,original.document.capabilities?.[key]?'On':'Off',draft.capabilities?.[key]?'On':'Off']);});
+      if(JSON.stringify(draft.loadout)!==JSON.stringify(original.document.loadout)) {
+        const describe=rows=>(rows || []).map((r,i)=>(i+1)+'. '+r.want+' '+r.type_name+' · '+r.target+' / '+r.ambit).join('\n');
+        changes.push(['Build priority order',describe(original.document.loadout),describe(draft.loadout)]);
+      }
       if(!changes.length){body.append(node('p','No changes to save.'),button('Back to editing',edit));return;}
-      const wrap=node('div',null,'table-scroll'),table=node('table'),head=node('thead'),tr=node('tr');['Setting','Before','After'].forEach(text=>{const th=node('th',text);th.scope='col';tr.append(th);});head.append(tr);table.append(head);const rows=node('tbody');changes.forEach(change=>{const row=node('tr');change.forEach(value=>row.append(node('td',value)));rows.append(row);});table.append(rows);wrap.append(table);body.append(wrap);
+      const wrap=node('div',null,'table-scroll'),table=node('table'),head=node('thead'),tr=node('tr');['Setting','Before','After'].forEach(text=>{const th=node('th',text);th.scope='col';tr.append(th);});head.append(tr);table.append(head);const rows=node('tbody');changes.forEach(change=>{const row=node('tr');change.forEach(value=>row.append(node('td',value,'change-value')));rows.append(row);});table.append(rows);wrap.append(table);body.append(wrap);
       facts(body,[['Acting account',operator],['Existing assignments',original.builtin?'Unchanged':assigned],['Replication weight',draft.replication_weight]]);
       const message=node('p');message.setAttribute('role','status');body.append(message);
       const actions=node('div',null,'actions'),back=button('Back to editing',edit),save=button(original.builtin?'Create Behaviour':'Save Behaviour',async()=>{

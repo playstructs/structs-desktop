@@ -1,5 +1,6 @@
 import {JSDOM} from 'jsdom';import fs from 'node:fs';import assert from 'node:assert/strict';
 const dom=new JSDOM('<body></body>',{runScripts:'outside-only'}),w=dom.window,d=w.document,tick=()=>new Promise(r=>setTimeout(r,0));
+w.eval(fs.readFileSync('frontend/console/build-priorities.js','utf8'));
 w.eval(fs.readFileSync('frontend/console/behaviour-editor.js','utf8'));
 const source={id:'night',label:'Night',capabilities:{raids:true,refines:false},replication_weight:7,avatar:{body:3},loadout:[{target:'fleet',ambit:'space',type_name:'Starfighter',want:2}],limits:{temperature_max:4},defence:{protected:[]}};
 let builtin=false,submitted=[];
@@ -7,9 +8,10 @@ const ctx={profileId:'night',operator:'1-1',node:(tag,text,cls)=>{const n=d.crea
 ctx.button=(text,click,cls)=>{const n=ctx.node('button',text,cls);n.type='button';n.onclick=click;return n;};
 w.ConsoleBehaviourEditor(ctx);await tick();
 const check=d.querySelector('fieldset input');check.checked=false;check.dispatchEvent(new w.Event('change'));
+const quantity=d.querySelector('.build-list input');quantity.value='3';quantity.dispatchEvent(new w.Event('input'));
 d.querySelector('form').dispatchEvent(new w.Event('submit',{cancelable:true}));
 assert.match(d.body.textContent,/Raid other playersOnOff/);const save=[...d.querySelectorAll('button')].find(n=>n.textContent==='Save Behaviour');save.click();save.click();await tick();
-assert.equal(submitted.length,1);assert.equal(submitted[0].proposed.capabilities.raids,false);assert.deepEqual(JSON.parse(JSON.stringify(submitted[0].proposed.avatar)),source.avatar);assert.deepEqual(JSON.parse(JSON.stringify(submitted[0].proposed.loadout)),source.loadout);assert.equal(source.capabilities.raids,true);
+assert.equal(submitted.length,1);assert.equal(submitted[0].proposed.capabilities.raids,false);assert.deepEqual(JSON.parse(JSON.stringify(submitted[0].proposed.avatar)),source.avatar);assert.equal(submitted[0].proposed.loadout[0].want,3);assert.equal(source.loadout[0].want,2);assert.match(d.body.textContent,/Build priority order/);assert.equal(source.capabilities.raids,true);
 builtin=true;w.ConsoleBehaviourEditor(ctx);await tick();const inputs=d.querySelectorAll('.behaviour-form>label input');assert.equal(inputs[1].value,'');assert.equal(inputs[1].disabled,false);assert.match(d.body.textContent,/editable copy/);
 console.log('New Behaviour editor: captured changes, duplicate save, hidden-field preservation and built-in copy checks passed.');dom.window.close();
 // The save adapter checks the freshly read document and sends the whole preserved profile.
