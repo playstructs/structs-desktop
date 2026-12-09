@@ -50,6 +50,13 @@ pub fn open_console_window(app: tauri::AppHandle, route: Option<String>) -> Resu
 }
 
 fn console_route(route: &str) -> Result<&str, String> {
+    for (prefix, kind) in [("spectator/planet/", "2"), ("spectator/fleet/", "9")] {
+        if let Some(id) = route.strip_prefix(prefix) {
+            if let Some((actual, number)) = id.split_once('-') {
+                if actual == kind && !number.is_empty() && number.len() <= 9 && number.bytes().all(|b| b.is_ascii_digit()) { return Ok(route); }
+            }
+        }
+    }
     if let Some(id) = route.strip_prefix("lab/lookup/object/") {
         if let Some((kind, number)) = id.split_once('-') {
             if id.len() <= 64 && ["0", "1", "2", "3", "4", "5", "6", "9", "10", "11"].contains(&kind)
