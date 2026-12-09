@@ -1,7 +1,7 @@
 (function(){
  'use strict';
  window.ConsoleGuild=({host,services,node,button,inspect,facts,current})=>{
-  host.replaceChildren();let generation=0,query='',filter='all',page=0,view='members',selectedGuild=null,defence=null;
+  host.replaceChildren();let generation=0,query='',filter='all',page=0,view=location.hash.split('/')[1]==='defence'?'defence':'members',selectedGuild=null,defence=null;
   const header=node('header',null,'workspace-header'),title=node('div');title.append(node('h1','Guild'),node('p','Membership, power and defence','muted'));header.append(title,button('Refresh',()=>view==='defence'&&defence?defence.refresh():load()));const layout=node('div',null,'armada-layout'),main=node('section'),rail=node('aside',null,'control-rail');layout.append(main,rail);const navigation=node('nav',null,'energy-navigation');navigation.setAttribute('aria-label','Guild views');const tabs={};for(const [id,label] of [['members','Members'],['defence','Defence']]){tabs[id]=button(label,()=>{view=id;if(view==='members')load();else if(selectedGuild)showDefence();else load();});navigation.append(tabs[id]);}host.append(header,navigation,layout);
   function selected(){Object.entries(tabs).forEach(([id,b])=>b.setAttribute('aria-current',id===view?'page':'false'));}
   function showDefence(){selected();const token=++generation;defence=window.ConsoleGuildDefence({host:main,guild:selectedGuild,services,node,button,inspect,facts,current:()=>current()&&token===generation});}

@@ -34,6 +34,6 @@
     const scroll=node('div',null,'table-scroll');scroll.tabIndex=0;scroll.setAttribute('role','region');scroll.setAttribute('aria-label','Station distribution');const table=node('table'),head=node('thead'),tr=node('tr');['Station','Supply','Connections','Member share',''].forEach(t=>{const th=node('th',t);th.scope='col';tr.append(th);});head.append(tr);const body=node('tbody');table.append(head,body);stations.value.substations.forEach(s=>{const row=node('tr'),who=node('td');who.append(node('strong',s.name || s.id),node('small',s.id));row.append(who,node('td',power(s.capacity_mw)),node('td',s.connections??'Unavailable'),node('td',power(s.share_mw)));const action=node('td');if(s.id)action.append(button('Inspect',()=>inspectStation(s)));row.append(action);body.append(row);});if(!stations.value.substations.length){const row=node('tr'),cell=node('td','No stations returned for this scope.');cell.colSpan=5;row.append(cell);body.append(row);}scroll.append(table);main.append(scroll);
    }else main.append(node('p','Station observations unavailable. Refresh to retry.'));
   }
-  show('overview');
+  show(['production','market'].includes(location.hash.split('/')[1])?location.hash.split('/')[1]:'overview');
  };
 })();

@@ -73,7 +73,7 @@
     });
   }
   function render() {
-    if(['#comms','#energy','#guild','#lab'].includes(location.hash))return;
+    if(['#comms','#energy','#guild','#lab'].includes(location.hash.split('/')[0]))return;
     host.replaceChildren();
     const header=node('header',null,'workspace-header'), intro=node('div');intro.append(node('h1','Armada · '+state.rows.length.toLocaleString()+' Replicants'),node('p','Owned roster across stations','muted'));header.append(intro,button('Refresh',load));host.append(header);
     const layout=node('div',null,'armada-layout'), main=node('section',null,'roster'), rail=node('aside',null,'control-rail');rail.setAttribute('aria-label','Armada controls');layout.append(main,rail);host.append(layout);
@@ -115,10 +115,15 @@
   function route(){
     host.consoleCleanup?.();
     ++state.generation;if(dialog.open)dialog.close();
-    const lab=location.hash==='#lab',guild=location.hash==='#guild',comms=location.hash==='#comms',energy=location.hash==='#energy',destination=lab?'#lab':guild?'#guild':energy?'#energy':comms?'#comms':'#armada';
+    const lab=location.hash.split('/')[0]==='#lab',guild=location.hash.split('/')[0]==='#guild',comms=location.hash.split('/')[0]==='#comms',energy=location.hash.split('/')[0]==='#energy',destination=lab?'#lab':guild?'#guild':energy?'#energy':comms?'#comms':'#armada';
     document.querySelectorAll('nav a').forEach(a=>{if(a.hash===destination)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');});
     document.title='Structs · '+(lab?'Lab':guild?'Guild':energy?'Energy':comms?'Comms':'Armada');document.querySelector('#connection').textContent='';
-    if(lab){const generation=state.generation;window.ConsoleLab({host,services,node,button,inspect,facts,current:()=>state.generation===generation && location.hash==='#lab'});}else if(guild){const generation=state.generation;window.ConsoleGuild({host,services,node,button,inspect,facts,current:()=>state.generation===generation && location.hash==='#guild'});}else if(energy){const generation=state.generation;window.ConsoleEnergy({host,services,node,button,inspect,facts,current:()=>state.generation===generation && location.hash==='#energy'});}else if(comms){const generation=state.generation;window.ConsoleComms({host,services,node,button,current:()=>state.generation===generation && location.hash==='#comms'});}else load();
+    if(lab){const generation=state.generation;window.ConsoleLab({host,services,node,button,inspect,facts,current:()=>state.generation===generation && location.hash.split('/')[0]==='#lab'});}else if(guild){const generation=state.generation;window.ConsoleGuild({host,services,node,button,inspect,facts,current:()=>state.generation===generation && location.hash.split('/')[0]==='#guild'});}else if(energy){const generation=state.generation;window.ConsoleEnergy({host,services,node,button,inspect,facts,current:()=>state.generation===generation && location.hash.split('/')[0]==='#energy'});}else if(comms){const generation=state.generation;window.ConsoleComms({host,services,node,button,current:()=>state.generation===generation && location.hash.split('/')[0]==='#comms'});}else load();
   }
+  const commands=[
+    ['Armada','Manage Replicants and cohort Behaviours','#armada'],['Energy','Review supply, demand and distribution','#energy'],['Energy production','Extraction and refining across accounts','#energy/production'],['Energy market','Offers and existing agreements','#energy/market'],['Guild members','Membership and leadership controls','#guild'],['Guild defence','Rallies and published plans','#guild/defence'],['Comms','Rooms, replies and shared objects','#comms'],['Growth telemetry','AARRR stages and retention cohorts','#lab'],['Operations','Order health and transaction attempts','#lab/operations'],['Data lookup','Find players and inspect objects','#lab/lookup'],['Network','Connectivity and request diagnostics','#lab/network'],['Sound','Mixer, cues and audio files','#lab/sound'],['Sound trace','Captured cues and silent reasons','#lab/trace']
+  ].map(([label,description,hash])=>({label,description,run:()=>{location.hash=hash;}}));
+  for(const [label,description,component] of [['Orders','Inspect Orders, activity and revisions','ConsoleOrders'],['Replication controls','Capacity, limits and Behaviour weights','ConsoleReplication']])commands.push({label,description,run:async active=>{const data=await services.armada(true);if(!active())return;if(!data.primary?.player_id)throw Error('Account unavailable.');window[component]({services,inspect,node,button,facts,operator:data.primary.player_id});}});
+  if(window.ConsoleCommandMenu){const menu=window.ConsoleCommandMenu({node,button,commands});document.querySelector('.shell-header').append(button('Commands · ⌘K',menu.open));}
   window.addEventListener('hashchange',route);route();
 })();
