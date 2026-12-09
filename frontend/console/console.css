@@ -115,3 +115,6 @@ nav a{background:transparent;color:inherit;margin-bottom:6px}nav a[aria-current=
 .conversation-history{display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin:16px 0}.conversation-history span{color:#a7c0c6;font-size:12px}
 
 .message-media{margin:12px 0;display:flex;align-items:start;flex-direction:column;gap:12px}.message-media:empty{display:none}.message-media p:empty{display:none}.message-media img{display:block;max-width:min(320px,100%);max-height:320px;object-fit:contain}#inspector-body>img{display:block;max-width:100%;max-height:60vh;object-fit:contain;margin:16px 0}
+
+.discovery-search{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;margin:20px 0}.discovery-room{border-top:1px solid #394958;padding:20px 0}.discovery-room h3{margin:0 0 4px}.discovery-room small{display:block;overflow-wrap:anywhere;margin-bottom:12px}.discovery-room p{overflow-wrap:anywhere}.comms-layout>aside>button{margin-bottom:16px}
+.discovery-room p{margin:8px 0}.discovery-room small{margin-bottom:6px}.discovery-room .actions{margin-top:12px}.discovery-room{margin-top:0;padding:16px 0}

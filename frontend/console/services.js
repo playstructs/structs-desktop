@@ -292,6 +292,15 @@
     commsThread: (guildId,roomId,eventId,from) => read('matrix_thread_page',{guildId,roomId,eventId,from:from || null}),
     commsStatus: () => read('matrix_status'),
     commsRooms: guildId => read('matrix_rooms',{guildId}),
+    commsServers:()=>read('matrix_servers'),
+    commsBrowse:(guildId,query,server)=>read('matrix_browse',{guildId,query:query||null,server:server||null}),
+    async commsMembership({network,room,action}){
+      if(!['join','decline'].includes(action)||!/^![^\s:]+:.+$/.test(room?.room_id))throw Error('Invalid conversation action.');
+      const state=await this.commsStatus(),session=state?.networks?.find(n=>n.guild_id===network.guild_id);
+      if(!network.user_id||!session?.logged_in||session.user_id!==network.user_id)throw Error('Comms account changed.');
+      if(action==='decline'){const fresh=await this.commsRooms(network.guild_id),invitation=fresh.rooms?.find(r=>r.room_id===room.room_id);if(!invitation?.invited||invitation.joined)throw Error('This is no longer a pending invitation.');}
+      const result=await read(action==='join'?'matrix_join':'matrix_leave',{guildId:network.guild_id,roomId:room.room_id});if(result?.ok!==true)throw Error('Membership acknowledgement unavailable.');return result;
+    },
     commsMedia:(guildId,mxc,size=320)=>read('matrix_media',{guildId,mxc,size:size===800?800:320}),
     commsHistory:(guildId,roomId)=>read('matrix_backfill',{guildId,roomId,limit:40}),
     commsTimeline: (guildId,roomId) => read('matrix_timeline',{guildId,roomId,limit:60}),
