@@ -42,3 +42,16 @@ html.decks-console:not([data-view=palette]) { --page-background:#1a2029; --surfa
 
 .decks-console .prof-editor input:not([type=checkbox]) { background:#1a2029; color:#c5d7d9; border:1px solid #536a7a; padding:6px 8px; }
 .decks-console #sui-offcanvas:has(.prof-editor) .sui-offcanvas-header { font:600 16px/1.5 system-ui,sans-serif; text-transform:none; }
+
+.decks-console #board-layout .rp-hero { align-items:stretch; padding:0 0 16px; gap:16px; }
+.decks-console #board-layout .rp-hero a.sui-screen-btn.rp-replicate { font:600 16px/1.5 system-ui,sans-serif; padding:12px; }
+.decks-console #board-layout .rp-hero .sui-checkbox-container label { font:400 14px/1.5 system-ui,sans-serif; text-transform:none; }
+.decks-console #board-layout .rp-counts { justify-content:space-around; gap:24px; padding:16px 0; }
+.decks-console #board-layout .rp-counts .sui-text-display { font:600 28px/1.4 system-ui,sans-serif; }
+.decks-console #board-layout .rp-stats { grid-template-columns:repeat(2,minmax(0,1fr)); gap:20px; padding:20px 0; }
+.decks-console .rp-limits { border-top:1px solid var(--border-subtle); padding-top:16px; }
+.decks-console .rp-limits summary { cursor:pointer; font-weight:600; padding-bottom:12px; }
+.decks-console .rp-limits .sui-data-card-row { font:400 14px/1.5 system-ui,sans-serif; padding:8px 0; height:auto; gap:12px; }
+.decks-console .rp-feedback { margin-top:16px; color:#f4c16a; line-height:1.6; }
+.decks-console #board-layout .rp-limits > button { background:#133546; color:#c5d7d9; border:1px solid #536a7a; padding:8px 12px; margin-top:12px; font:500 14px/1.5 system-ui,sans-serif; cursor:pointer; height:auto; }
+.decks-console #board-layout .rp-limits > button:disabled { opacity:.6; cursor:wait; }

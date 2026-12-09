@@ -3027,8 +3027,18 @@
     label: 'Replication', describe: function () { return 'Replication'; }, cadenceMs: 5000, defaultWidth: 1,
     render: function (host, p, ctx) {
       return invoke('terminal_replication').then(function (d) {
+        var previousLimits = host.querySelector('.rp-limits');
+        var limitsOpen = previousLimits && previousLimits.open;
+        var previousFeedback = host.querySelector('.rp-feedback');
+        var lastMessage = previousFeedback && !previousFeedback.hidden ? previousFeedback.textContent : '';
         host.innerHTML = '';
         var wrap = H.el('div', 'rp');
+        var feedback = H.el('div', 'rp-feedback');
+        feedback.setAttribute('role', 'status');
+        feedback.hidden = true;
+        function report(message) { feedback.hidden = false; feedback.textContent = message; }
+        if (lastMessage) report(lastMessage);
+
 
         // The button, and the switch under it.
         var hero = H.el('div', 'rp-hero');
@@ -3037,13 +3047,17 @@
         btn.appendChild(H.el('span', 'sui-text-display', 'Replicate'));
         hero.appendChild(btn);
         var cfg = d.config || { enabled: !!d.enabled };
-        hero.appendChild(H.checkbox(!!d.enabled, 'Autonomous Replication', function (on) {
+        var auto = H.checkbox(!!d.enabled, 'Autonomous Replication', function (on) {
           var next = JSON.parse(JSON.stringify(cfg));
           next.enabled = on;
+          var toggle = auto.querySelector('input');
+          toggle.disabled = true;
           invoke('mcp_config_set', { domain: 'loop', payload: { loop: 'replicate', config: next } })
-            .then(function () { cfg = next; })
-            .catch(function (e) { Board.stamp && Board.stamp('replication: ' + e); });
-        }));
+            .then(function () { cfg = next; toggle.disabled = false; report('Autonomous replication ' + (on ? 'enabled.' : 'disabled.')); })
+            .catch(function () { toggle.disabled = false; toggle.checked = !!cfg.enabled; report('Could not confirm the replication setting. Refresh before trying again.'); });
+        });
+        auto.querySelector('input').setAttribute('aria-label', 'Autonomous Replication');
+        hero.appendChild(auto);
         wrap.appendChild(hero);
 
         // The two counts. The queue's second line is the one word of state
@@ -3082,7 +3096,13 @@
           local += 1;
           qV.textContent = String(local);
           invoke('mcp_replicate', { n: 1 })
-            .catch(function (e) { local = Math.max(0, local - 1); qV.textContent = String(local); Board.stamp && Board.stamp('replicate: ' + e); });
+            .catch(function () {
+              report('Replication request unconfirmed. Checking the queue before you retry.');
+              invoke('terminal_replication').then(function (latest) {
+                paint(latest);
+                report('Queue refreshed. Review it before retrying the unconfirmed request.');
+              }, function () { qV.textContent = '—'; report('Queue unavailable. Refresh before retrying the unconfirmed request.'); });
+            });
         });
         RP.cards[ctx.id] = { host: host, paint: paint };
         rpListen();
@@ -3105,6 +3125,30 @@
         ]);
         strip.classList.add('rp-stats');
         wrap.appendChild(strip);
+        var limits = H.el('details', 'rp-limits');
+        limits.open = !!limitsOpen;
+        limits.appendChild(H.el('summary', null, 'Replication limits'));
+        [
+          ['Replicant ceiling', cfg.ceiling == null ? '—' : (cfg.ceiling === 0 ? 'Unlimited' : H.fmtInt(cfg.ceiling))],
+          ['Maximum per round', cfg.max_per_round == null ? '—' : H.fmtInt(cfg.max_per_round)],
+          ['Round interval', cfg.interval_secs == null ? '—' : cfg.interval_secs + ' s'],
+          ['Minimum power per connection', cfg.min_share_mw == null ? '—' : H.fmtWatts(cfg.min_share_mw)],
+          ['CPU load ceiling', cfg.cpu_ceiling == null ? '—' : Math.round(cfg.cpu_ceiling * 100) + '%'],
+          ['Busy backlog per worker', cfg.pending_per_worker == null ? '—' : String(cfg.pending_per_worker)],
+          ['Random round size', cfg.random_rounds == null ? '—' : (cfg.random_rounds ? 'On' : 'Off')],
+          ['Dry run', cfg.dry_run == null ? '—' : (cfg.dry_run ? 'On — no signups' : 'Off')]
+        ].forEach(function (entry) { limits.appendChild(H.row(entry[0], entry[1])); });
+        var edit = H.el('button', 'sui-screen-btn', 'Edit replication policy');
+        edit.type = 'button';
+        edit.addEventListener('click', function () {
+          edit.disabled = true;
+          invoke('open_terminal_card_new', { kind: 'page', params: { page: 'config:loops' } }).then(function () {
+            edit.disabled = false;
+          }, function () { edit.disabled = false; report('Could not open replication policy. Try again.'); });
+        });
+        limits.appendChild(edit);
+        wrap.appendChild(limits);
+        wrap.appendChild(feedback);
         host.appendChild(wrap);
       }).catch(function (e) { fail(host, 'replication', e); });
     },

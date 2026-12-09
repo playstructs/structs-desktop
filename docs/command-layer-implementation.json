@@ -113,7 +113,8 @@
         "Orders uses full-width aligned room tables for control, name, scope/latest activity, budget and state. Name/ID/scope/activity search and state filters preserve native controls and exact dossier links.",
         "Desktop Orders omits empty or unavailable-only overflow menus; legacy renderer paths remain intact.",
         "Behaviour workspace now compares cohort quotas in a responsive grid with a readable, keyboard-scrollable table. Direct Edit Behaviours and Replication limits actions reuse the native profile editor and replication card, with visible open failures.",
-        "Native Behaviour editor uses readable form typography, wider responsive drawer, named fields, preserved Struct art/slot pips. Built-in capabilities and fixed settings render as facts; replication weight stays adjustable. Clipboard success awaits completion and import/export failures are visible."
+        "Native Behaviour editor uses readable form typography, wider responsive drawer, named fields, preserved Struct art/slot pips. Built-in capabilities and fixed settings render as facts; replication weight stays adjustable. Clipboard success awaits completion and import/export failures are visible.",
+        "Replication card exposes eight native policy limits with a settings-editor link, readable count/capacity layout, retained expanded state, visible setting failures, and authoritative queue reread after unconfirmed requests."
       ],
       "evidence": [
         "Armada and Military harness suites pass, including roster keyboard selection, groups, Behaviour preview/application, native struct actions and Hangar access.",
@@ -124,7 +125,8 @@
         "Orders harness passes semantic table/search/blocked-state checks and existing Hold, Resume, keyboard, Activity, Undo/Redo and missing-service checks.",
         "Orders tables inspected in Chromium at 1440x1000 and 720x1000 using native-renderer fixtures; table overflow stays local.",
         "Armada harness passes including native editor/control destinations; Chromium fixture inspected at 1440x1000 and 720x1000 with no page overflow. Table scrolls locally at narrow width.",
-        "Profile harness passes build-order/picker/write tests plus read-only controls and clipboard pending/rejection checks. Editor and build-order drawer visually inspected at 1440 and 720 pixels."
+        "Profile harness passes build-order/picker/write tests plus read-only controls and clipboard pending/rejection checks. Editor and build-order drawer visually inspected at 1440 and 720 pixels.",
+        "Replication harness passes existing native count/event/config checks and new policy navigation, failed-request queue reread, and refresh persistence checks. Card and expanded limits inspected at desktop and narrow widths."
       ],
       "remaining": [
         "Migrate Behaviour/cohort detail, replication limits and history/Activity layouts; reconcile Orders against the complete wireframe handoff.",

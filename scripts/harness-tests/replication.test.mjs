@@ -118,6 +118,26 @@ const text = (n) => (n && n.textContent || '').replace(/\s+/g, ' ').trim();
       JSON.stringify(cfgCall && cfgCall.args));
   }
 
+  {
+    const limits = host.querySelector('.rp-limits');
+    check('limits show unlimited ceiling, round cap and power floor', /Replicant ceilingUnlimited/.test(text(limits)) && /Maximum per round5/.test(text(limits)) && /Minimum power per connection4KW/.test(text(limits)), text(limits));
+    limits.open = true;
+    limits.querySelector('button').click();
+    await until(() => w.__HARNESS_CALLS__.some(c => c.cmd === 'open_terminal_card_new' && c.args.params.page === 'config:loops'));
+    check('policy editing opens the existing native settings', w.__HARNESS_CALLS__.some(c => c.cmd === 'open_terminal_card_new' && c.args.params.page === 'config:loops'));
+    const original = w.Board.T.core.invoke;
+    let rejectRequest;
+    w.Board.T.core.invoke = (cmd, args) => cmd === 'mcp_replicate' ? new Promise((resolve,reject) => { rejectRequest = reject; }) : cmd === 'terminal_replication' ? Promise.resolve({queue:2,replicants:191}) : original(cmd,args);
+    host.querySelector('.rp-replicate').click();
+    (w.__HARNESS_LISTENERS__.replication || []).forEach(cb => cb({payload:{queue:3,replicants:190}}));
+    rejectRequest(new Error('response lost'));
+    await until(() => /Queue refreshed/.test(text(host.querySelector('.rp-feedback'))));
+    check('failed request rereads authoritative queue instead of subtracting from a later event', text(host.querySelector('.rp-queue .fstat-v')) === '2' && /unconfirmed request/.test(text(host.querySelector('.rp-feedback'))));
+    w.Board.T.core.invoke = original;
+    await T.refresh(id, true);
+    check('limits stay expanded across periodic refresh', host.querySelector('.rp-limits').open);
+  }
+
   // ── The rules the card is drawn with ──
   {
     const css = read('frontend/board.html');
