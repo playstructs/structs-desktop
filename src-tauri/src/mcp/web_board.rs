@@ -441,6 +441,10 @@ const WEB_LABEL: &str = "web-board";
 /// rearranged. Answering with a reason (not "unknown command") lets the page
 /// fail cleanly.
 const WEB_REFUSED: &[(&str, &str)] = &[
+    ("sound_pick_file", "Choose audio files in the Structs desktop app."),
+    ("sound_import", "Import sound packs in the Structs desktop app."),
+    ("sound_export", "Export sound packs in the Structs desktop app."),
+    ("sound_reveal_config", "Reveal the sound configuration in the Structs desktop app."),
     ("desktop_account_open", "Manage the game account in the Structs desktop app."),
     ("sim_address_open", "Player challenges open in the Structs desktop app."),
     ("sim_challenge_open", "Challenges open in the Structs desktop app."),
@@ -1495,6 +1499,30 @@ async fn board_invoke(
             _ => err_json("from and player_id required".into()),
         },
         // System: the notification routes table and the release check.
+        "sound_config_get" => ok_json(crate::mcp::sound::sound_config_get()),
+        "sound_config_set" => match opt("patch") {
+            Some(patch) => from_result(crate::mcp::sound::sound_config_set_impl(st.app.clone(), patch)),
+            None => err_json("patch required".into()),
+        },
+        "sound_mount_set" => match (s("id"), opt("patch")) {
+            (Some(id), Some(patch)) => from_result(crate::mcp::sound::sound_mount_set_impl(st.app.clone(), id, patch)),
+            _ => err_json("id and patch required".into()),
+        },
+        "sound_trace_set" => match flag("enabled") {
+            Some(enabled) => from_result(crate::mcp::sound::sound_trace_set_impl(st.app.clone(), enabled)),
+            None => err_json("enabled required".into()),
+        },
+        "sound_trace" => match opt("cues").map(serde_json::from_value::<Vec<Value>>) {
+            Some(Ok(cues)) => { crate::mcp::sound::sound_trace_impl(WEB_LABEL, st.app.clone(), cues); ok_json(Value::Null) },
+            _ => err_json("cues array required".into()),
+        },
+        "sound_bytes" => match (s("id"), count("index")) {
+            (Some(id), Some(index)) => match crate::mcp::sound::sound_bytes_impl(id, index).await {
+                Ok(bytes) => ([(header::CONTENT_TYPE, "application/octet-stream"), (header::CACHE_CONTROL, "no-store")], bytes).into_response(),
+                Err(error) => err_json(error),
+            },
+            _ => err_json("id and index required".into()),
+        },
         "mcp_notify_routes" => ok_json(crate::notifications::mcp_notify_routes()),
         "mcp_notify_route_set" => match (s("row"), s("dest")) {
             (Some(row), Some(dest)) => from_result(crate::notifications::notify_route_set_impl(
@@ -1761,6 +1789,7 @@ mod route_tests {
     /// The Structs Command commands this file routes, plus the older reads
     /// and writes the Command panels lean on.
     const COMMAND_ROUTED: &[&str] = &[
+        "sound_config_get", "sound_config_set", "sound_mount_set", "sound_trace_set", "sound_trace", "sound_bytes",
         "mcp_feed_lines", "mcp_feed_mark_seen", "mcp_feed_open", "mcp_needs_you",
         "mcp_orders_status", "mcp_orders_hold", "mcp_orders_resume", "mcp_signer_pause",
         "mcp_orders_history", "mcp_orders_revert", "mcp_orders_redo",
@@ -1805,9 +1834,7 @@ mod route_tests {
         "matrix_open_as", "matrix_open_transfer", "matrix_open_url", "matrix_share",
         "matrix_work_offer", "matrix_work_params", "mcp_action", "mcp_players",
         "mcp_raid_view_unwatch", "mcp_raid_view_watch", "mirror_card_query", "open_stream_window",
-        "sound_bytes", "sound_config_get", "sound_config_set", "sound_export",
-        "sound_import", "sound_mount_set", "sound_pick_file", "sound_reveal_config", "sound_trace",
-        "sound_trace_set", "stop_hash_task", "terminal_achievements", "terminal_build_slots",
+        "stop_hash_task", "terminal_achievements", "terminal_build_slots",
         "terminal_card_get", "terminal_card_install", "terminal_card_list", "terminal_card_remove",
         "terminal_deploy_slots", "terminal_fleet_move", "terminal_fleet_where",
         "terminal_player_explore", "terminal_struct_types",

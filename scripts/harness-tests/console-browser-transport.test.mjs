@@ -12,8 +12,11 @@ for(const path of ['/board/','/board/console/index.html']){
  assert.equal(calls[0].url,'/board/invoke/desktop_account_context');assert.equal(calls[0].args.credentials,'same-origin');
  let payload;const unlisten=await w.__TAURI__.event.listen('state',e=>payload=e.payload);
  streams[0].board({data:JSON.stringify({event:'state',payload:42})});assert.equal(payload,42);unlisten();streams[0].board({data:'{"event":"state","payload":43}'});assert.equal(payload,42);
+ response={ok:true,arrayBuffer:async()=>new Uint8Array([82,73,70,70]).buffer};
+ assert.deepEqual([...new Uint8Array(await w.__TAURI__.core.invoke('sound_bytes',{id:'cue',index:0}))],[82,73,70,70]);
  response={ok:false,status:403,text:async()=>'{"error":"Session expired"}'};
  await assert.rejects(w.__TAURI__.core.invoke('read'),e=>e==='Session expired');
+ await assert.rejects(w.__TAURI__.core.invoke('sound_bytes'),e=>e==='Session expired');
  const native=w.__TAURI__;w.eval(shim);assert.equal(w.__TAURI__,native);assert.equal(streams.length,1);
  dom.window.close();
 }

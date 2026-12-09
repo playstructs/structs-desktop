@@ -21,6 +21,7 @@
       credentials: 'same-origin',
       body: JSON.stringify(args || {}),
     }).then(function (res) {
+      if (res.ok && cmd === 'sound_bytes') return res.arrayBuffer();
       return res.text().then(function (txt) {
         var data = null;
         try { data = txt ? JSON.parse(txt) : null; } catch (e) {}

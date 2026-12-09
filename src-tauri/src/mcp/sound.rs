@@ -384,6 +384,10 @@ pub fn sound_config_get() -> Value {
 #[tauri::command(async)]
 pub fn sound_config_set(window: tauri::WebviewWindow, app: tauri::AppHandle, patch: Value) -> Result<Value, String> {
     crate::mcp::tools::board_pages::require_trusted(&window)?;
+    sound_config_set_impl(app, patch)
+}
+
+pub(crate) fn sound_config_set_impl(app: tauri::AppHandle, patch: Value) -> Result<Value, String> {
     {
         let mut c = write();
         config_set_impl(&mut c, &patch)?;
@@ -397,6 +401,10 @@ pub fn sound_config_set(window: tauri::WebviewWindow, app: tauri::AppHandle, pat
 #[tauri::command(async)]
 pub fn sound_mount_set(window: tauri::WebviewWindow, app: tauri::AppHandle, id: String, patch: Value) -> Result<Value, String> {
     crate::mcp::tools::board_pages::require_trusted(&window)?;
+    sound_mount_set_impl(app, id, patch)
+}
+
+pub(crate) fn sound_mount_set_impl(app: tauri::AppHandle, id: String, patch: Value) -> Result<Value, String> {
     {
         let mut c = write();
         mount_set_impl(&mut c, &id, &patch)?;
@@ -463,16 +471,24 @@ pub async fn sound_pick_file(
 /// file may have changed since it was picked). Any window may ask.
 #[tauri::command]
 pub async fn sound_bytes(id: String, index: usize) -> Result<tauri::ipc::Response, String> {
+    Ok(tauri::ipc::Response::new(sound_bytes_impl(id, index).await?))
+}
+
+pub(crate) async fn sound_bytes_impl(id: String, index: usize) -> Result<Vec<u8>, String> {
     let path = bytes_path_impl(&read(), &id, index)?;
     vet_file(&path, MAX_BYTES)?;
     let bytes = tokio::fs::read(&path).await.map_err(|e| format!("read failed: {e}"))?;
-    Ok(tauri::ipc::Response::new(bytes))
+    Ok(bytes)
 }
 
 /// Cues fired in `window`, relayed to every window while the designer is
 /// tracing. A no-op otherwise, so the game pays nothing when nobody is looking.
 #[tauri::command(async)]
 pub fn sound_trace(window: tauri::WebviewWindow, app: tauri::AppHandle, cues: Vec<Value>) {
+    sound_trace_impl(window.label(), app, cues);
+}
+
+pub(crate) fn sound_trace_impl(label: &str, app: tauri::AppHandle, cues: Vec<Value>) {
     if !TRACE.load(Ordering::Relaxed) || cues.is_empty() {
         return;
     }
@@ -481,7 +497,7 @@ pub fn sound_trace(window: tauri::WebviewWindow, app: tauri::AppHandle, cues: Ve
         &app,
         crate::mcp::events::AppEvent::Sound {
             name: "sound-trace",
-            payload: json!({ "window": window.label(), "cues": cues }),
+            payload: json!({ "window": label, "cues": cues }),
         },
     );
 }
@@ -491,6 +507,10 @@ pub fn sound_trace(window: tauri::WebviewWindow, app: tauri::AppHandle, cues: Ve
 #[tauri::command(async)]
 pub fn sound_trace_set(window: tauri::WebviewWindow, app: tauri::AppHandle, enabled: bool) -> Result<Value, String> {
     crate::mcp::tools::board_pages::require_trusted(&window)?;
+    sound_trace_set_impl(app, enabled)
+}
+
+pub(crate) fn sound_trace_set_impl(app: tauri::AppHandle, enabled: bool) -> Result<Value, String> {
     TRACE.store(enabled, Ordering::Relaxed);
     announce(&app);
     Ok(sound_config_get())
