@@ -141,6 +141,19 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
     && T.suggestFor('').filter((o) => o.group !== 'Comms' && o.group !== 'Charts' && o.group !== 'Training').length === T.types().length
     && T.suggestFor('').filter((o) => o.group === 'Comms').length === 7,
     T.types().length + ' types, ' + T.suggestFor('').length + ' rows');
+  {
+    const routes = [];
+    w.Command = { openDossier() {}, go(section, tab) { routes.push([section, tab]); } };
+    check('Command workspace search finds growth by AARRR stage and signing by failure', T.workspaceRows('retention').some(r => r.line === 'LAB') && T.workspaceRows('failure').some(r => r.line === 'SIGNING'));
+    check('all workspace results are runnable exact destinations', T.workspaceRows('').length === 16 && T.workspaceRows('').every(r => r.run && ['place', 'comms'].includes(T.parse(r.line).kind)));
+    check('AGENT opens actual Activity and telemetry opens Lab Growth', T.parse('AGENT').section === 'lab' && T.parse('AGENT').tab === 'activity' && T.parse('TELEMETRY').tab === 'growth');
+    check('Armada explicitly targets Replicants', T.parse('ARMADA').section === 'armada' && T.parse('ARMADA').tab === 'replicants');
+    T.execute('MARKET');
+    check('workspace execution forwards the exact tab without a write', JSON.stringify(routes) === '[["power","market"]]');
+    check('parameterized telemetry and object commands keep their card grammar', T.parse('TELEMETRY retention 7d').kind === 'card' && T.parse('GUILD 0-18').kind === 'card');
+    delete w.Command;
+    check('standalone palette does not offer Command destinations', T.workspaceRows('').length === 0);
+  }
   // r24 S1: over the game there is no Command, so a room's name is not a word
   // here, and LEDGER / SITREP (Command places only) are not offered.
   check('over the game the rooms\' names are no command (NOW, INDUSTRY, MILITARY, GUILDS & GALAXY, SYSTEM)',

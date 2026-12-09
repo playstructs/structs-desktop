@@ -1479,7 +1479,7 @@
     barScreen.appendChild(bar);
     pchunk.appendChild(barScreen);
 
-    var cmd = H.textBox('', 'a card, or an object — 2-29604 · 1-61 WALLET · MKT', function () {});
+    var cmd = H.textBox('', commandHost() ? 'Workspace, object or command' : 'a card, or an object — 2-29604 · 1-61 WALLET · MKT', function () {});
     cmd.id = 'tm-cmd';
     cmd.classList.add('sui-text-paragraph');
     cmd.setAttribute('autocomplete', 'off');
@@ -1868,6 +1868,9 @@
         var sk = subjectKindOf(parts[0]);
         if (sk) return { kind: 'dossier', subject: sk, id: parts[0] };
       }
+      var workspace = workspaceWordOf(line);
+      if (workspace && workspace.command) return parseLine(workspace.command, null);
+      if (workspace) return { kind: 'place', section: workspace.section, tab: workspace.tab, to: workspace.label };
       var ret = retiredOf(line);
       if (ret && ret.r.section) return { kind: 'place', section: ret.r.section, line: ret.r.line, to: ret.r.to };
       var rw = roomWordOf(line);
@@ -2467,6 +2470,43 @@
   /* Retired words answer with their new name (§4). `section` is where the
    * word lands in Command; `line` is what it ran before Command, and still
    * runs everywhere else. A word with no `line` is a Command place only. */
+  // Command destinations describe navigation, never execute a game action.
+  var WORKSPACE_WORDS = [
+    { word: 'OVERVIEW', label: 'Overview', section: 'sitrep', aliases: ['NOW', 'SITREP'] },
+    { word: 'ARMADA', label: 'Armada · Replicants', section: 'armada', tab: 'replicants', search: 'replicants cohorts fleets' },
+    { word: 'ORDERS', label: 'Orders', section: 'orders', tab: 'all', search: 'automation behaviours' },
+    { word: 'ENERGY', label: 'Energy · Overview', section: 'power', tab: 'overview', search: 'power lifecycle' },
+    { word: 'MARKET', label: 'Energy · Market', section: 'power', tab: 'market', search: 'agreements rentals providers' },
+    { word: 'DISTRIBUTION', label: 'Energy · Distribution', section: 'power', tab: 'power', search: 'substations guild power' },
+    { word: 'GUILD', label: 'Guild · Your guilds', section: 'guild', tab: 'yours', search: 'members leadership' },
+    { word: 'COMMS', label: 'Comms · Open chat', command: 'COMMS', search: 'matrix messages rooms replies' },
+    { word: 'LAB', label: 'Lab · Growth AARRR', section: 'lab', tab: 'growth', aliases: ['TELEMETRY', 'AARRR'], search: 'acquisition activation retention referral revenue' },
+    { word: 'SIGNING', label: 'Lab · Signing diagnostics', section: 'lab', tab: 'signing', search: 'queue transactions results failures' },
+    { word: 'ACTIVITY', label: 'Lab · Order & agent activity', section: 'lab', tab: 'activity', aliases: ['AGENT'], search: 'history audit undo trace' },
+    { word: 'HEALTH', label: 'Lab · System health', section: 'lab', tab: 'health', search: 'network diagnostics faults' },
+    { word: 'CLUSTER', label: 'Cluster', section: 'cluster', search: 'workers hashing' },
+    { word: 'SPECTATOR', label: 'Spectator · Raids', section: 'war', tab: 'raids' },
+    { word: 'ANALYTICS', label: 'Analytics · Galaxy', section: 'galaxy', tab: 'galaxy', search: 'statistics contest' },
+    { word: 'SYSTEM', label: 'System · Settings', section: 'system', tab: 'settings', search: 'preferences notifications accounts' }
+  ];
+  function workspaceWordOf(line) {
+    var word = String(line || '').trim().toUpperCase();
+    return WORKSPACE_WORDS.filter(function (w) { return w.word === word || (w.aliases || []).indexOf(word) >= 0; })[0] || null;
+  }
+  Terminal.workspaceRows = function (line) {
+    if (!commandHost()) return [];
+    var query = String(line || '').trim().toLowerCase();
+    return WORKSPACE_WORDS.filter(function (w) {
+      return !query || [w.word, w.label, w.search || ''].concat(w.aliases || []).join(' ').toLowerCase().indexOf(query) >= 0;
+    }).map(function (w) { return { line: w.word, words: w.word, what: w.label, run: true, group: 'Workspaces' }; });
+  };
+  function commandRows(line) {
+    var destinations = Terminal.workspaceRows(line);
+    var other = Terminal.retiredRows(line).concat(Terminal.roomRows(line), suggestFor(line));
+    if (commandHost()) other = other.filter(function (r) { return !workspaceWordOf(r.line) && !workspaceWordOf(r.words); });
+    return destinations.concat(other);
+  }
+
   var RETIRED = {
     ENERGY: { to: 'Power', section: 'power', line: 'ENERGY' },
     FLEET: { to: 'Armada / Structs', section: 'armada', line: 'ARMADA' },
@@ -2771,7 +2811,7 @@
       return rows;
     }
     if (/\s/.test(q)) return [];
-    if (WORDS[q.toUpperCase()] || COMMS_WORDS[q.toUpperCase()] || retiredOf(q) || (commandHost() && roomWordOf(q))) return [];
+    if ((commandHost() && workspaceWordOf(q)) || WORDS[q.toUpperCase()] || COMMS_WORDS[q.toUpperCase()] || retiredOf(q) || (commandHost() && roomWordOf(q))) return [];
     if (ID_RE.test(q) || /^bh-[\w-]+$/i.test(q)) push({ kind: subjectKindOf(q), id: q });
     (data.hits || []).forEach(function (h) {
       var name = h && (h.username || h.name);
@@ -3097,7 +3137,7 @@
     if (host && (place.section || place.room)) {
       try {
         if (place.room && typeof host.C.goRoom === 'function') host.C.goRoom(place.room);
-        else host.C.go(place.section);
+        else host.C.go(place.section, place.tab);
       } catch (e) { return false; }
       tellHost('ran');
       return true;
@@ -3507,14 +3547,14 @@
     /* One list, in the order §4 reads: on an empty line what is waiting
      * leads; a typed subject is its row; then the words. */
     function compose(line) {
-      if (!String(line).trim()) return Terminal.emptyRows().concat(suggestFor(line));
+      if (!String(line).trim()) return Terminal.emptyRows().concat(commandRows(line));
       // P6-D: a deck code is a subject (B13:4a): its Deck row leads, alone.
       var dk = window.StructsDecks ? window.StructsDecks.paletteRows(line, function () { if (cmd.value === line) refresh(); }) : [];
       if (dk.length) return dk;
       var q = Terminal.searchSubject(line);
       var hits = q == null ? null : searchCache[q];
       var subs = Terminal.subjectRows(line, { hits: hits || [], places: places });
-      var words = Terminal.retiredRows(line).concat(Terminal.roomRows(line), suggestFor(line));
+      var words = commandRows(line);
       if (subs.length) {
         // The subject leads; the card words after it are the Terminal's.
         words.forEach(function (r) { if (!r.group) r.group = 'Cards'; });

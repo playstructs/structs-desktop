@@ -149,7 +149,7 @@
     },
     {
       "id": "remaining_desktop",
-      "status": "Pending",
+      "status": "In progress",
       "modules": [
         "frontend/decks.js",
         "frontend/scope.js",
@@ -157,7 +157,19 @@
         "frontend/raidview.html",
         "frontend/command.js"
       ],
-      "scope": "Accounts/devices/recovery, Decks/cards/windows, Cluster, spectator/history, analytics, notification/tray/companion surfaces and Command-K."
+      "scope": "Accounts/devices/recovery, Decks/cards/windows, Cluster, spectator/history, analytics, notification/tray/companion surfaces and Command-K.",
+      "implemented": [
+        "Command-K groups 16 explicit workspace/tool destinations ahead of the card catalog, matches task vocabulary and AARRR stage names, and executes exact section/tab routes. Comms retains its native open-chat command.",
+        "Bare Telemetry/AARRR and Agent navigate to Lab Growth and Activity; commands with arguments and the standalone card palette retain existing behavior. Duplicate workspace/card entries are suppressed."
+      ],
+      "evidence": [
+        "Palette harness passes exact routes, semantic workspace searches, native Comms plan, parameterized-card preservation and standalone-palette isolation.",
+        "Chromium Command-hosted palette inspected at 1440x1000 and 720x1000; retention search returns Lab Growth without changing palette style."
+      ],
+      "remaining": [
+        "Audit remaining contextual actions and keyboard discovery against the handoff, including sound and tracing tools.",
+        "Implement the remaining accounts/devices/recovery, Decks/cards/windows, Cluster, spectator/analytics and notification/tray/companion surfaces."
+      ]
     },
     {
       "id": "acceptance",
