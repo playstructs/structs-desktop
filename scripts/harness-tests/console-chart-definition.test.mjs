@@ -1,0 +1,20 @@
+import {JSDOM} from 'jsdom';
+import fs from 'node:fs';
+import assert from 'node:assert/strict';
+const dom=new JSDOM('',{runScripts:'outside-only'}),w=dom.window;
+w.eval(fs.readFileSync('frontend/console/chart-definition.js','utf8'));
+const api=w.ConsoleChartDefinition;let reads=0,me={player_id:'1-7',planet_id:'2-8',fleet_id:null,guild_id:'0-3'};
+const services={chartContext:async()=>{reads++;return me;},chartCatalog:async()=>({sources:[{source:'provider',known:['10-20','10-1','invalid',...Array.from({length:9},(_,i)=>'10-'+(i+2))]}]})};
+for(const word of ['RATES','GALAXY','DEPOSITS','PULSE','COMBAT','TRAFFIC']){const d=await api.resolve({template:word},services);assert.ok(d.series.length>=3);assert.ok(d.series.every(s=>!String(s.subject).includes('{')));}assert.equal(reads,0);
+let result=await api.resolve({template:'RESERVES'},services);assert.equal(result.series.length,2);assert.equal(result.series[0].subject,'1-7');assert.match(result.notes.join(' '),/No fleet available/);assert.equal(result.seconds,604800);
+result=await api.resolve({template:'LOAD'},services);assert.ok(result.series.every(s=>s.subject==='1-7'));
+result=await api.resolve({template:'TOKEN'},services);assert.ok(result.series.every(s=>s.subject==='0-3'));
+assert.equal(api.describe({template:'ACTIVITY'}).mode,'bars');result=await api.resolve({template:'ACTIVITY'},services);assert.equal(result.series.length,4);
+result=await api.resolve({template:'OFFERS'},services);assert.equal(result.series.length,8);assert.equal(result.series[0].subject,'10-1');assert.equal(result.series[7].subject,'10-8');assert.match(result.notes.join(' '),/8 of 11/);
+me=null;await assert.rejects(api.resolve({template:'LOAD'},services),/Primary player unavailable/);
+const params={template:'LOAD',series:JSON.stringify([{source:'stat',metric:'ore',subject:'2-44'}]),window:'3600'},saved=JSON.stringify(params);result=await api.resolve(params,services);assert.equal(result.series[0].subject,'2-44');assert.equal(result.seconds,3600);assert.equal(JSON.stringify(params),saved);
+await assert.rejects(api.resolve({series:'[null]'},services),/valid series/);await assert.rejects(api.resolve({template:'RATES',window:'1'},services),/time window/);await assert.rejects(api.resolve({template:'UNKNOWN'},services),/Unknown/);
+// Native context must never fall back to the first Replicant.
+w.eval(fs.readFileSync('frontend/console/services.js','utf8'));let args;
+w.__TAURI__={core:{invoke:async(command,input)=>{assert.equal(command,'mcp_roster');args=input;return {rows:[{role:'productive',player_id:'1-88'}]};}}};assert.equal(await w.ConsoleServices.chartContext(),null);assert.equal(args.refreshIfOlderMs,0);
+console.log('Chart templates: eleven definitions, account subjects, absent subjects, provider limit/order, explicit-series precedence, preserved definitions and no Replicant fallback passed.');w.close();
