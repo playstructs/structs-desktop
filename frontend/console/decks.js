@@ -32,6 +32,7 @@
               const scoped=()=>active() && view===sectionGeneration;
               const p=card.params || {},keys=Object.keys(p),plain=!keys.length;
               const common={host:body,services,node,button,inspect,facts,current:scoped};
+              if(!deck.seat && ((card.type==='inspector'&&keys.every(k=>k==='id'))||(card.type==='watchlist'&&keys.every(k=>k==='ids'))))return window.ConsoleDeckObjects({...common,card});
               if(!deck.seat && plain && card.type==='energy')return window.ConsoleEnergy({...common,embedded:true});
               if(!deck.seat && plain && card.type==='queue')return window.ConsoleLabOperations(common);
               if(!deck.seat && plain && ['members','guildinbox'].includes(card.type))return window.ConsoleGuild(common);
