@@ -375,6 +375,7 @@
       const state=await this.commsStatus(),net=state?.networks?.find(n=>n.guild_id===network.guild_id);if(!network.user_id||!net?.logged_in||net.user_id!==network.user_id)throw Error('Comms account changed.');
       const result=await read('matrix_mark_read',{guildId:network.guild_id,roomId,eventId});if(result?.ok!==true)throw Error('Read marker request was not accepted.');return result;
     },
+    commsOpenUrl:url=>read('matrix_open_url',{url}),
     commsMedia:(guildId,mxc,size=320)=>read('matrix_media',{guildId,mxc,size:size===800?800:320}),
     commsHistory:(guildId,roomId)=>read('matrix_backfill',{guildId,roomId,limit:40}),
     commsTimeline: (guildId,roomId) => read('matrix_timeline',{guildId,roomId,limit:60}),
