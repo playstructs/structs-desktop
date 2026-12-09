@@ -810,6 +810,7 @@ try {{
             // opened the board via MCP, so this never opens for a player who
             // hasn't — it only restores a board they chose to have open.
             mcp::board_window::reopen_if_persisted(app.handle());
+            mcp::command_windows::reopen_console_if_persisted(app.handle());
             // Likewise the Terminal and any card it had popped out.
             mcp::terminal::reopen_if_persisted(app.handle());
             // ...and the companion, which is the one window a player is most
@@ -1013,6 +1014,7 @@ try {{
             // set" (it was open at quit) rather than a user dismiss.
             if let tauri::RunEvent::ExitRequested { .. } = event {
                 mcp::board_window::mark_app_quitting();
+                mcp::command_windows::note_console_quitting();
             }
         });
 }

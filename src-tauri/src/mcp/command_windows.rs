@@ -22,6 +22,38 @@ use serde_json::{json, Value};
 use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 
 pub const CONSOLE_LABEL: &str = "console";
+static CONSOLE_QUITTING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn note_console_quitting() {
+    CONSOLE_QUITTING.store(true, std::sync::atomic::Ordering::SeqCst);
+}
+
+fn console_session_path() -> Option<std::path::PathBuf> {
+    dirs::config_dir().map(|p| p.join("structs-app").join("console_window.json"))
+}
+
+fn remember_console_open(open: bool) {
+    if let Some(path) = console_session_path() {
+        let result = (|| -> Result<(), Box<dyn std::error::Error>> {
+            if let Some(parent) = path.parent() { std::fs::create_dir_all(parent)?; }
+            std::fs::write(path, serde_json::to_vec(&json!({"open":open}))?)?;
+            Ok(())
+        })();
+        if let Err(error) = result { eprintln!("[Console] Could not remember window state: {error}"); }
+    }
+}
+
+pub fn reopen_console_if_persisted(app: &tauri::AppHandle) {
+    let open = console_session_path().and_then(|p| std::fs::read(p).ok())
+        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+        .and_then(|v| v["open"].as_bool()).unwrap_or(false);
+    if open && app.get_webview_window(CONSOLE_LABEL).is_none() {
+        if let Err(error) = open_console_window(app.clone(), None) {
+            eprintln!("[Console] Could not restore window: {error}");
+        }
+    }
+}
+
 
 /// The replacement command workspace. Legacy entry points remain available
 /// until all workspace capabilities have passed native acceptance.
@@ -37,13 +69,21 @@ pub fn open_console_window(app: tauri::AppHandle, route: Option<String>) -> Resu
         window.show().map_err(|e| e.to_string())?;
         return window.set_focus().map_err(|e| e.to_string());
     }
-    let url = format!("console/index.html#{}", route.unwrap_or("armada"));
-    WebviewWindowBuilder::new(&app, CONSOLE_LABEL, WebviewUrl::App(url.into()))
+    let url = route.map(|route| format!("console/index.html#{route}"))
+        .unwrap_or_else(|| "console/index.html".into());
+    let window = WebviewWindowBuilder::new(&app, CONSOLE_LABEL, WebviewUrl::App(url.into()))
         .title("Structs — Console")
         .inner_size(1440.0, 1000.0)
         .min_inner_size(720.0, 600.0)
         .build()
         .map_err(|e| e.to_string())?;
+    window.on_window_event(|event| {
+        if matches!(event, tauri::WindowEvent::CloseRequested { .. })
+            && !CONSOLE_QUITTING.load(std::sync::atomic::Ordering::SeqCst) {
+            remember_console_open(false);
+        }
+    });
+    remember_console_open(true);
     crate::mcp::roster_cache::trigger_sweep(app.clone(), 60_000.0);
     crate::mcp::roster_cache::ensure_background_refresh(app);
     Ok(())

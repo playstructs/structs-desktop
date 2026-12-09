@@ -570,5 +570,25 @@
       "/tmp/structs-rebuild_losses-settings-1440.png",
       "/tmp/structs-damage_control-settings-720.png"
     ]
+  },
+  "console_session_update": {
+    "status": "Startup and workspace restoration implemented; native lifecycle acceptance remains",
+    "changes": [
+      "Console open state now persists separately from legacy windows; startup reopens it only when its saved state says it was open.",
+      "Explicit window close clears restoration; app-exit teardown preserves restoration using the existing ExitRequested lifecycle pattern.",
+      "Default Console launch restores a known workspace from local storage. An explicit route always wins.",
+      "Object and search destinations restore their parent workspace, not a transient query or old object inspector. Invalid saved destinations fall back to Armada.",
+      "Existing window-state plugin continues to own geometry and maximized state."
+    ],
+    "verification": [
+      "console-workspace-session.test.mjs passed",
+      "Chromium actual Console entry with no hash restored #armada/orders and opened the Orders inspector using mocked native reads. Prior browser preference restored afterward.",
+      "cargo check --tests passed; native lifecycle not exercised."
+    ],
+    "remaining": [
+      "Native quit/reopen/explicit-close behaviour and OS event ordering require runtime acceptance.",
+      "Named multi-window layouts, missing-display recovery and migration feedback remain unimplemented in the new Console.",
+      "Existing installed app was not replaced or restarted."
+    ]
   }
 }

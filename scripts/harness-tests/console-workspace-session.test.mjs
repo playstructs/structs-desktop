@@ -1,0 +1,7 @@
+import {JSDOM} from 'jsdom';import fs from 'node:fs';import assert from 'node:assert/strict';
+function open(hash='',saved){const dom=new JSDOM('',{url:'https://console.test/console/index.html?console=1'+hash,runScripts:'outside-only'}),w=dom.window;if(saved)w.localStorage.setItem('structs.console.last-workspace',saved);for(const file of ['destinations','workspace-session'])w.eval(fs.readFileSync('frontend/console/'+file+'.js','utf8'));return dom;}
+let dom=open('','#guild/treasury');assert.equal(dom.window.location.hash,'#guild/treasury');assert.equal(dom.window.location.search,'?console=1');dom.window.close();
+dom=open('#armada/orders','#guild/treasury');assert.equal(dom.window.location.hash,'#armada/orders');assert.equal(dom.window.localStorage.getItem('structs.console.last-workspace'),'#armada/orders');dom.window.close();
+dom=open('','javascript:alert(1)');assert.equal(dom.window.location.hash,'#armada');dom.window.close();
+dom=open('#lab/lookup/find/Vesk');assert.equal(dom.window.location.hash,'#lab/lookup/find/Vesk');assert.equal(dom.window.localStorage.getItem('structs.console.last-workspace'),'#lab');dom.window.location.hash='#energy/production';dom.window.dispatchEvent(new dom.window.Event('hashchange'));assert.equal(dom.window.localStorage.getItem('structs.console.last-workspace'),'#energy/production');dom.window.close();
+console.log('Workspace restoration: last workspace, explicit-link priority, invalid-state fallback and transient object/search exclusion passed.');
