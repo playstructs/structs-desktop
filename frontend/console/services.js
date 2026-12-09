@@ -8,6 +8,8 @@
   }
   let orderMutation=false;
   window.ConsoleServices = {
+    cluster:()=>read('crew_links'),
+    clusterConfig:()=>read('crew_work_config'),
     async deckSeat(seat) {
       const record=await this.importDeck(seat.code);if(record.seat?.kind!=='owner' || record.seat.owner!==seat.owner)throw Error('The shared owner changed. Reopen the code.');
       const reply=await read('mcp_seat_status',{code:seat.code});if(reply?.ok!==true || reply.status?.owner!==seat.owner)throw Error(reply?.why || 'Owner status could not be verified.');return reply;
