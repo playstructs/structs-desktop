@@ -61,7 +61,8 @@
    * a partial portrait, it is a broken one, and the game shows the
    * placeholder instead so lists keep their shape.
    */
-  function fillPortrait(frame, attrsJson, makeImg) {
+  function fillPortrait(frame, attrsJson, makeImg, assetBase) {
+    var base = assetBase || '';
     var img = makeImg || function () { return document.createElement('img'); };
     var pfp = null;
     if (attrsJson) { try { pfp = JSON.parse(attrsJson); } catch (e) { pfp = null; } }
@@ -76,14 +77,14 @@
          * than on a blue square — would otherwise have to reach for
          * `img:first-child` and silently break the day this order changes. */
         im.className = 'pfp-viewer-layer pfp-layer-' + part;
-        im.src = layerSrc(part, pfp[part]);
+        im.src = base + layerSrc(part, pfp[part]);
         im.alt = '';
         frame.appendChild(im);
       });
     } else {
       var ph = img();
       ph.className = 'pfp-viewer-layer';
-      ph.src = 'img/portrait-placeholder.png';
+      ph.src = base + 'img/portrait-placeholder.png';
       ph.alt = '';
       frame.appendChild(ph);
     }

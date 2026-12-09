@@ -124,3 +124,5 @@ nav a{background:transparent;color:inherit;margin-bottom:6px}nav a[aria-current=
 .room-controls{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:12px 0 20px}.room-controls:empty{display:none}.room-controls span{font-size:12px;color:#a7c0c6}.room-controls button{padding:6px 10px;min-height:34px}.channel-list small{font-size:11px}
 
 .room-options{margin:0}.room-options>summary{cursor:pointer;border:1px solid #5d7e90;background:#133546;padding:10px 12px;min-height:40px}.room-options[open]{flex-basis:100%}.room-options .room-controls{margin:12px 0}
+
+.console-portrait{position:relative;display:inline-block;width:32px;height:32px;flex:0 0 32px;overflow:hidden;vertical-align:middle;background:#133546;outline:1px solid #394958}.console-portrait .pfp-viewer-layer{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}.replicant-identity>.console-portrait,.guild-member-identity>.console-portrait{margin-right:10px}.message-identity{align-items:center;gap:12px}.portrait-unavailable:after{content:'?';display:block;text-align:center;line-height:32px;color:#a7c0c6}

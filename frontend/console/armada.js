@@ -36,7 +36,7 @@
       const find=node('input');find.type='search';find.placeholder='Find selected player';find.setAttribute('aria-label','Find selected player');changes.append(find);
       const scroller=node('div',null,'assignment-targets'),table=node('table'),head=node('thead'),row=node('tr');
       ['Replicant','Current','Proposed'].forEach(text=>{const th=node('th',text);th.scope='col';row.append(th);});head.append(row);const tbody=node('tbody');table.append(head,tbody);scroller.append(table);changes.append(scroller);
-      const drawTargets=()=>{tbody.replaceChildren();const q=find.value.toLowerCase();plan.rows.filter(r=>(r.name+' '+r.id).toLowerCase().includes(q)).forEach(r=>{const tr=node('tr'),who=node('td');who.append(node('span',r.name),node('small',r.id));tr.append(who,node('td',name(r.before)),node('td',name(target)));tbody.append(tr);});};find.oninput=drawTargets;drawTargets();
+      const drawTargets=()=>{tbody.replaceChildren();const q=find.value.toLowerCase();plan.rows.filter(r=>(r.name+' '+r.id).toLowerCase().includes(q)).forEach(r=>{const tr=node('tr'),who=node('td');if(window.ConsolePortrait)who.append(window.ConsolePortrait(node,r.pfp_attrs));who.append(node('span',r.name),node('small',r.id));tr.append(who,node('td',name(r.before)),node('td',name(target)));tbody.append(tr);});};find.oninput=drawTargets;drawTargets();
       effects.append(node('h3','Estimated effects'));const note=node('p','Reading assignment effects…');note.setAttribute('role','status');effects.append(note);
       const estimates=node('div');effects.append(estimates);
       const actions=node('div',null,'actions'),apply=button('Assign '+ids.length+' Replicants',submit,'primary'),retry=button('Refresh preview',preview);
