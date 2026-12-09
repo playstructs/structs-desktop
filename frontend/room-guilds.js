@@ -372,6 +372,22 @@
     var mine = {};
     ms.forEach(function (m) { mine[m.id] = m.role; });
     var wrap = body.appendChild(el('div', 'col rg-galaxy'));
+    if (doc.querySelector('.command-desktop')) {
+      var tools = wrap.appendChild(el('div', 'analytics-tools'));
+      var title = tools.appendChild(el('div'));
+      title.appendChild(el('h1', null, 'Analytics'));
+      title.appendChild(el('p', 'hint', 'Galaxy standings, sector scores and guild holdings'));
+      var chart = tools.appendChild(el('button', 'btn', 'Custom chart'));
+      chart.type = 'button';
+      var error = tools.appendChild(el('p', 'analytics-error')); error.hidden = true; error.setAttribute('role', 'alert');
+      chart.addEventListener('click', function () {
+        chart.disabled = true; error.hidden = true;
+        invoke('open_terminal_card_new', { kind: 'chart', params: {} }).then(function () { chart.disabled = false; }, function (e) {
+          chart.disabled = false; error.hidden = false; error.textContent = 'Chart could not open. ' + str(e && e.message || e);
+        });
+      });
+    }
+
     return Promise.all([contestOn(), read0('mcp_game_stats_snapshot'), read0('terminal_guild_banks'), read0('mcp_inventory')]).then(function (r) {
       var running = r[0] || null;
       var gs = r[1] || {}, banks = r[2] || {}, inv = r[3] || {};
@@ -432,7 +448,8 @@
     var b = p.appendChild(el('div', 'pnl-b'));
     var hi = ends.length ? ends[0].v : 1;
     if (K && K.chart && K.axis && K.drawStep) {
-      var w = 320, h = 64;
+      var desktop = !!doc.querySelector('.command-desktop');
+      var w = desktop ? 760 : 320, h = desktop ? 180 : 64;
       var ch = K.chart(doc, { w: w, h: h, label: 'Contest race: ' + ends.map(function (e) { return (names[e.id] || e.id) + ' ' + fmt(e.v); }).join(', ') });
       var ax = K.axis({ start: 0, bin: 1, n: n, x0: 0, col: w / n });
       ax.x = function (i) { return Math.round(i * w / n); };
@@ -443,7 +460,25 @@
         var role = relOf(e.id, mine);
         K.drawStep(ch.svg, ax, { top: 2, bottom: h - 2, min: 0, max: hi, values: vals, cls: role ? 'v-fy' : (i === 0 ? 'v-ft' : 'v-ftx'), dashed: role === 'member' });
       });
+      if (desktop) {
+        ch.el.style.width = '100%'; ch.el.style.height = '220px';
+        ch.svg.el.style.width = '100%'; ch.svg.el.style.height = '100%';
+        ch.svg.el.setAttribute('preserveAspectRatio', 'none');
+        var axis = b.appendChild(el('div', 'analytics-axis'));
+        axis.appendChild(el('span', null, 'Score · 0–' + fmt(hi)));
+        axis.appendChild(el('span', null, 'Blocks ' + cd.start + '–' + cd.end));
+      }
       b.appendChild(ch.el);
+      if (desktop) {
+        var legend = b.appendChild(el('ul', 'analytics-legend'));
+        legend.setAttribute('aria-label', 'Contest series');
+        ends.forEach(function (e, i) {
+          var item = legend.appendChild(el('li'));
+          var role = relOf(e.id, mine), cls = role ? 'v-fy' : (i === 0 ? 'v-ft' : 'v-ftx');
+          if (K.swatch) { var mark = K.swatch(doc, function (s) { s.rect(0, 3, 8, 2, cls); }); mark.setAttribute('aria-hidden', 'true'); item.appendChild(mark); }
+          item.appendChild(el('span', null, (names[e.id] || e.id) + ' · ' + fmt(e.v) + (role === 'member' ? ' · dashed' : '')));
+        });
+      }
     }
     var said = el('p', 'xs rg-readout');
     said.setAttribute('role', 'status');

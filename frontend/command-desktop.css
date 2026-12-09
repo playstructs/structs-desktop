@@ -375,3 +375,22 @@ html.s.command-desktop {
 .command-desktop .war[data-tab=raids] .war-body > .pnl > .pnl-h { padding:12px 0; border-bottom:1px solid var(--line); }
 .command-desktop .war[data-tab=raids] .war-body > .pnl > .pnl-h h2 { font:600 17px/1.5 system-ui,sans-serif; text-transform:none; background:transparent; padding:0; }
 .command-desktop .spectator-detail .race .odds { font:600 24px/1.4 system-ui,sans-serif; margin-block:12px; }
+
+.command-desktop .analytics-tools { display:flex; align-items:center; gap:16px; flex-wrap:wrap; border-bottom:1px solid var(--line); padding-bottom:16px; }
+.command-desktop .analytics-tools > div { flex:1; }
+.command-desktop .analytics-tools h1 { font:400 26px/1.4 'DirectiveZero',sans-serif; margin:0 0 8px; }
+.command-desktop .analytics-tools p { margin:0; }
+.command-desktop .analytics-error { flex-basis:100%; color:var(--focus); }
+.command-desktop .rg-galaxy { gap:24px; }
+.command-desktop .rg-galaxy .pnl { border:0; background:transparent; min-width:0; }
+.command-desktop .rg-galaxy .pnl-h { padding:12px 0; gap:12px; border-bottom:1px solid var(--line); }
+.command-desktop .rg-galaxy .pnl-h h2 { font:600 18px/1.5 system-ui,sans-serif; text-transform:none; background:transparent; padding:0; }
+.command-desktop .rg-galaxy .pnl-b { padding:16px 0; }
+.command-desktop .rg-galaxy :is(th,td) { padding:12px; font:inherit; text-transform:none; }
+.command-desktop .rg-gal-row { grid-template-columns:minmax(0,1.5fr) minmax(0,1fr); gap:28px; }
+.command-desktop .analytics-axis { display:flex; justify-content:space-between; gap:16px; color:var(--hint); font-size:13px; }
+.command-desktop .analytics-legend { display:flex; flex-wrap:wrap; gap:12px 24px; padding:0; list-style:none; margin:16px 0 0; }
+.command-desktop .analytics-legend li { display:flex; align-items:center; gap:8px; }
+.command-desktop .analytics-legend svg { width:16px; height:16px; }
+.command-desktop .rg-galaxy [data-card=race] .rg-readout { font:inherit; line-height:1.5; }
+@media(max-width:1100px) { .command-desktop .rg-gal-row { grid-template-columns:minmax(0,1fr); } }

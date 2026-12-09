@@ -300,6 +300,11 @@ w = dom.window; d = w.document;
 let gal = await until(() => d.querySelector('.rg-galaxy [data-card="standings"] tbody tr') && d.querySelector('.rg-galaxy'));
 check('Galaxy is a tab of the room', !!gal && d.querySelector('#cmd-tabs [data-tab="galaxy"]').getAttribute('aria-selected') === 'true');
 const race = gal.querySelector('[data-card="race"]');
+check('desktop contest chart scales to its workspace and labels each series', race.querySelector('.v-ch').style.width === '100%' && race.querySelector('.analytics-legend').children.length === 4);
+gal.querySelector('.analytics-tools button').click();
+await tick(20);
+check('Custom chart opens the native chart editor', (w.__HARNESS_CALLS__ || []).some(c => c.cmd === 'open_terminal_card_new' && c.args.kind === 'chart'));
+
 check('the contest race is a contest part, drawn while a contest runs', race && race.getAttribute('data-ctx') === 'contest' && !!race.querySelector('svg'));
 check('its readout: now · Rekt Gang 1,200 · Orbital Hydro 1,000 · Bad Kids 600 · Ashfall 100', / now · Rekt Gang 1,200 · Orbital Hydro 1,000 · Bad Kids 600 · Ashfall 100$/.test(words(race.querySelector('.rg-readout'))), words(race.querySelector('.rg-readout')));
 check('…in contest time (day 8 of the contest)', /^day 8 of the contest/.test(words(race.querySelector('.rg-readout'))), words(race.querySelector('.rg-readout')));
