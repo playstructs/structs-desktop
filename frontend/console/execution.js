@@ -4,20 +4,20 @@
   function time(ms){return Number.isFinite(ms)?new Date(ms).toLocaleString():'Time not recorded';}
   window.ConsoleExecutionList=({node,body,lines})=>{
     const records=[],seen=new Set();
-    function visit(line){if(!line || typeof line!=='object')return;if(!seen.has(line.id)){records.push(line);seen.add(line.id);}if(Array.isArray(line.lines))line.lines.forEach(visit);}
+    function visit(line){if(!line || typeof line!=='object')return;const keyed=typeof line.id==='string'&&line.id.length>0;if(!keyed||!seen.has(line.id)){records.push(line);if(keyed)seen.add(line.id);}if(Array.isArray(line.lines))line.lines.forEach(visit);}
     lines.forEach(visit);records.sort((a,b)=>(b.t_ms || 0)-(a.t_ms || 0));
-    const controls=node('div',null,'execution-filters'),search=node('input'),select=node('select');search.type='search';search.placeholder='Request ID, words, player or Order';search.setAttribute('aria-label','Filter recorded activity');
-    [['','All actors'],...Array.from(new Set(records.map(r=>r.actor).filter(Boolean))).map(a=>[a,a])].forEach(([id,label])=>{const o=node('option',label);o.value=id;select.append(o);});select.setAttribute('aria-label','Activity actor');controls.append(search,select);
+    const controls=node('div',null,'execution-filters'),search=node('input'),select=node('select'),severity=node('select');search.type='search';search.placeholder='Request ID, words, player or Order';search.setAttribute('aria-label','Filter recorded activity');
+    [['','All actors'],...Array.from(new Set(records.map(r=>r.actor).filter(Boolean))).map(a=>[a,a])].forEach(([id,label])=>{const o=node('option',label);o.value=id;select.append(o);});select.setAttribute('aria-label','Activity actor');[['','All severities'],...Array.from(new Set(records.map(r=>r.severity).filter(Boolean))).sort().map(s=>[s,s])].forEach(([value,label])=>{const option=node('option',label);option.value=value;severity.append(option);});severity.setAttribute('aria-label','Activity severity');controls.append(search,select,severity);
     const summary=node('p');summary.setAttribute('role','status');const list=node('ol',null,'execution-list');body.append(controls,summary,list);
-    function draw(){const q=search.value.trim().toLowerCase(),matching=records.filter(r=>(!select.value || r.actor===select.value) && (!q || JSON.stringify([r.id,r.words,r.order,r.subject,r.refs,r.more]).toLowerCase().includes(q)));summary.textContent=matching.length+' of '+records.length+' loaded records';list.replaceChildren();
-      matching.forEach(r=>{const li=node('li'),heading=node('div',null,'execution-heading');heading.append(node('strong',r.words || r.id),node('time',time(r.t_ms)));li.append(heading,node('p',[r.actor,r.order,r.severity,r.block!=null?'Block '+r.block:null].filter(Boolean).join(' · ')));
+    function draw(){const q=search.value.trim().toLowerCase(),matching=records.filter(r=>(!select.value || r.actor===select.value) && (!severity.value||r.severity===severity.value) && (!q || JSON.stringify([r.id,r.words,r.order,r.subject,r.refs,r.more]).toLowerCase().includes(q)));summary.textContent=matching.length+' of '+records.length+' loaded records';list.replaceChildren();
+      matching.forEach(r=>{const li=node('li'),heading=node('div',null,'execution-heading');heading.append(node('strong',r.words || r.id || 'Recorded activity'),node('time',time(r.t_ms)));li.append(heading,node('p',[r.actor,r.order,r.severity,r.block!=null?'Block '+r.block:null].filter(Boolean).join(' · ')));
         if(r.more?.request_id)li.append(node('p','Request '+r.more.request_id));
-        const refs=[r.subject,...(Array.isArray(r.refs)?r.refs:[])].filter(Boolean);if(refs.length)li.append(node('small',refs.map(v=>[v.kind,v.id].filter(Boolean).join(' ')).join(' · ')));
+        const refs=[r.subject,...(Array.isArray(r.refs)?r.refs:[])].filter(Boolean);if(refs.length){const links=node('div',null,'actions execution-references'),codes={guild:'0',player:'1',replicant:'1',planet:'2',raid:'2',reactor:'3',substation:'4',station:'4',struct:'5',allocation:'6',fleet:'9',provider:'10',agreement:'11'},unique=new Set();for(const ref of refs){const text=[ref.kind,ref.id].filter(Boolean).join(' ');if(unique.has(text))continue;unique.add(text);if(codes[ref.kind]&&new RegExp('^'+codes[ref.kind]+'-\\d{1,9}$').test(ref.id)){const link=node('a','Inspect '+text);link.href='#lab/lookup/object/'+encodeURIComponent(ref.id);links.append(link);}else links.append(node('small',text));}li.append(links);}
         if(r.more){const detail=node('details');detail.append(node('summary','Recorded details'),node('pre',JSON.stringify(r.more,null,2)));li.append(detail);}
         list.append(li);
       });if(!matching.length)list.append(node('li',records.length?'No loaded records match.':'No activity returned.'));
     }
-    search.oninput=draw;select.onchange=draw;draw();
+    search.oninput=draw;select.onchange=severity.onchange=draw;draw();
   };
   window.ConsoleTrace=ctx=>{
     const {services,inspect,node,button,player}=ctx;
