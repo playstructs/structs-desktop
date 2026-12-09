@@ -111,6 +111,13 @@
       const result=await read('crew_settle',{roomId:room});if(!Array.isArray(result?.paid))throw Error('Settlement response unavailable.');return result;
     },
     clusterCrews:()=>read('crew_list'),
+    async clusterPreview(operator,roomId){
+      const before=await this.clusterCrews(),crew=before?.crews?.find(c=>c.room_id===roomId);
+      if(!operator||before?.player_id!==operator||!crew)throw Error('Account or contribution changed. Reopen Cluster.');
+      const preview=await read('crew_work_preview',{roomId});
+      const after=await this.clusterCrews();if(after?.player_id!==operator||JSON.stringify(after.crews?.find(c=>c.room_id===roomId))!==JSON.stringify(crew))throw Error('Account or contribution changed while reading. Refresh Cluster.');
+      if(!Array.isArray(preview?.mine)||!Array.isArray(preview.members)||!Number.isSafeInteger(preview.block)||preview.block<=0)throw Error('Work preview was not returned.');return preview;
+    },
     async stopClusterContribution(operator,before,current){
       const fresh=await this.clusterCrews();if(!operator||fresh?.player_id!==operator)throw Error('Account changed. Reopen the review.');
       const crew=fresh.crews?.find(c=>c.room_id===before.room_id);if(!crew||JSON.stringify(crew)!==JSON.stringify(before))throw Error('Contribution settings or permissions changed. Reopen the review.');
