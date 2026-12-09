@@ -821,6 +821,11 @@ pub fn crew_submit_set(
     config: CrewSubmitConfig,
 ) -> Result<Value, String> {
     crate::mcp::tools::board_pages::require_trusted(&window)?;
+    submit_set_impl(config)
+}
+
+/// Shared by trusted native windows and the authenticated browser transport.
+pub(crate) fn submit_set_impl(config: CrewSubmitConfig) -> Result<Value, String> {
     set(config);
     Ok(json!({ "ok": true, "config": get() }))
 }

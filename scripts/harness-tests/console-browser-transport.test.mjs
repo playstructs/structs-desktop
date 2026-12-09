@@ -34,3 +34,20 @@ const challenge=host.querySelector('button');assert.equal(challenge.disabled,tru
 w.ConsoleAccessSettings({host,services,node,button,current:()=>true});await new Promise(r=>setTimeout(r,0));
 const account=[...host.querySelectorAll('button')].find(b=>b.textContent==='Account settings · desktop only');assert.ok(account);assert.equal(account.disabled,true);account.click();assert.equal(launched,0);dom.window.close();
 console.log('Browser controls: player challenge and account launch visibly desktop-only, no native launch attempted.');
+
+// Exercise the real services through the browser bridge, keeping writes in a fixture.
+const client=new JSDOM('',{url:'http://localhost/board/console/index.html',runScripts:'outside-only'}),cw=client.window,requests=[];
+cw.EventSource=class{addEventListener(){}close(){}};
+cw.fetch=async(url,options)=>{requests.push({url,args:JSON.parse(options.body)});return {ok:true,text:async()=>'{"ok":true}'};};
+cw.eval(shim);cw.eval(fs.readFileSync('frontend/console/services.js','utf8'));
+await cw.ConsoleServices.simulation('0-1','!room:fixture','$root');
+await cw.ConsoleServices.workStatus({object:'5-7',task:'MINE',block_start:42});
+await cw.ConsoleServices.acceptWork('0-1','!room:fixture','$offer',{object:'5-7',task:'RAID',block_start:42,difficulty:8,target:'2-9'});
+await cw.ConsoleServices.clusterSigning();
+assert.deepEqual(requests,[
+ {url:'/board/invoke/matrix_sim_thread',args:{guildId:'0-1',roomId:'!room:fixture',eventId:'$root'}},
+ {url:'/board/invoke/matrix_work_status',args:{objectId:'5-7',task:'MINE',blockStart:42}},
+ {url:'/board/invoke/matrix_work_accept',args:{guildId:'0-1',roomId:'!room:fixture',offerEvent:'$offer',objectId:'5-7',task:'RAID',blockStart:42,difficulty:8,targetId:'2-9'}},
+ {url:'/board/invoke/crew_submit_config',args:{}}
+]);client.window.close();
+console.log('Browser services: challenge thread, work status/acceptance and signing reads preserve native argument contracts.');

@@ -859,6 +859,24 @@ async fn board_invoke(
         /* `reply_to` is a STRUCT and `mentions` is what makes being named
          * exact — both are deserialised from the body rather than guessed at,
          * which is the mistake that broke every reply in the cards. */
+        "matrix_sim_thread" => match (s("guildId"), s("roomId"), s("eventId")) {
+            (Some(guild), Some(room), Some(event)) => from_result(crate::matrix::matrix_sim_thread(guild, room, event).await),
+            _ => err_json("guildId, roomId and eventId required".into()),
+        },
+        "matrix_sim_reply" => match (s("guildId"), s("roomId"), s("eventId"), s("body")) {
+            (Some(guild), Some(room), Some(event), Some(text)) => from_result(crate::matrix::matrix_sim_reply(guild, room, event, text).await),
+            _ => err_json("guildId, roomId, eventId and body required".into()),
+        },
+        "matrix_work_status" => match (s("objectId"), s("task"), body.get("blockStart").and_then(Value::as_u64)) {
+            (Some(object), Some(task), Some(block)) => from_result(crate::matrix::matrix_work_status(object, task, block).await),
+            _ => err_json("objectId, task and blockStart required".into()),
+        },
+        "matrix_work_accept" => match (s("guildId"), s("roomId"), s("offerEvent"), s("objectId"), s("task"), body.get("blockStart").and_then(Value::as_u64), body.get("difficulty").and_then(Value::as_u64)) {
+            (Some(guild), Some(room), Some(event), Some(object), Some(task), Some(block), Some(difficulty)) => from_result(
+                feed::as_window(WEB_LABEL, crate::matrix::matrix_work_accept(st.app.clone(), guild, room, event, object, task, block, difficulty, s("targetId"))).await,
+            ),
+            _ => err_json("guildId, roomId, offerEvent, objectId, task, blockStart and difficulty required".into()),
+        },
         "matrix_send" => match (s("guildId"), s("roomId"), s("body")) {
             (Some(g), Some(r), Some(b)) => from_result(
                 crate::matrix::matrix_send(
@@ -1497,6 +1515,16 @@ async fn board_invoke(
             from_result(crate::mcp::crew::crew_links(st.app.state::<Arc<TaskRegistry>>()).await)
         }
         "crew_ledger" => from_result(crate::mcp::crew_pay::crew_ledger(s("roomId").or_else(|| s("room_id")))),
+        "crew_submit_config" => from_result(crate::mcp::crew_submit::crew_submit_config()),
+        "crew_submit_set" => match opt("config").map(serde_json::from_value::<crate::mcp::crew_submit::CrewSubmitConfig>) {
+            Some(Ok(config)) => from_result(crate::mcp::crew_submit::submit_set_impl(config)),
+            Some(Err(e)) => err_json(format!("bad config: {e}")),
+            None => err_json("config required".into()),
+        },
+        "crew_work_preview" => match s("roomId") {
+            Some(room) => from_result(crate::mcp::crew_work::crew_work_preview(room).await),
+            None => err_json("roomId required".into()),
+        },
         "crew_work_config" => from_result(crate::mcp::crew_work::crew_work_config()),
         "crew_work_set" => match opt("config").map(serde_json::from_value::<crate::mcp::crew_work::CrewWorkConfig>) {
             Some(Ok(cfg)) => {
@@ -1744,6 +1772,8 @@ mod route_tests {
         "matrix_ping_rooms", "matrix_ping_post", "matrix_ping_redact", "matrix_acting_as",
         "mcp_notify_routes", "check_for_update", "events_listening", "terminal_deck_migrate",
         "crew_links", "crew_ledger", "crew_work_config", "crew_work_set",
+        "crew_submit_config", "crew_submit_set", "crew_work_preview",
+        "matrix_sim_thread", "matrix_sim_reply", "matrix_work_status", "matrix_work_accept",
         "terminal_guild_members", "terminal_scout",
         "mcp_board_prices_set", "mcp_notify_route_set", "mcp_seat_hold",
         "crew_grant", "crew_revoke", "crew_open_guild", "crew_close_guild",
