@@ -317,6 +317,17 @@
       if(action==='decline'){const fresh=await this.commsRooms(network.guild_id),invitation=fresh.rooms?.find(r=>r.room_id===room.room_id);if(!invitation?.invited||invitation.joined)throw Error('This is no longer a pending invitation.');}
       const result=await read(action==='join'?'matrix_join':'matrix_leave',{guildId:network.guild_id,roomId:room.room_id});if(result?.ok!==true)throw Error('Membership acknowledgement unavailable.');return result;
     },
+    async commsMute({network,roomId,before,muted}){
+      if(typeof before!=='boolean'||typeof muted!=='boolean')throw Error('Refresh the conversation to read notification settings.');
+      const state=await this.commsStatus(),net=state?.networks?.find(n=>n.guild_id===network.guild_id);if(!network.user_id||!net?.logged_in||net.user_id!==network.user_id)throw Error('Comms account changed.');
+      const rooms=await this.commsRooms(network.guild_id),room=rooms.rooms?.find(r=>r.room_id===roomId);if(!room?.joined||room.muted!==before)throw Error('Room membership or notification settings changed. Refresh the conversation.');
+      const result=await read('matrix_mute',{guildId:network.guild_id,roomId,muted});if(result?.ok!==true||result.muted!==muted)throw Error('Notification change could not be confirmed.');return result;
+    },
+    async commsMarkRead({network,roomId,eventId}){
+      if(typeof eventId!=='string'||!eventId.startsWith('$'))throw Error('No server message is available to mark read.');
+      const state=await this.commsStatus(),net=state?.networks?.find(n=>n.guild_id===network.guild_id);if(!network.user_id||!net?.logged_in||net.user_id!==network.user_id)throw Error('Comms account changed.');
+      const result=await read('matrix_mark_read',{guildId:network.guild_id,roomId,eventId});if(result?.ok!==true)throw Error('Read marker request was not accepted.');return result;
+    },
     commsMedia:(guildId,mxc,size=320)=>read('matrix_media',{guildId,mxc,size:size===800?800:320}),
     commsHistory:(guildId,roomId)=>read('matrix_backfill',{guildId,roomId,limit:40}),
     commsTimeline: (guildId,roomId) => read('matrix_timeline',{guildId,roomId,limit:60}),

@@ -120,3 +120,7 @@ nav a{background:transparent;color:inherit;margin-bottom:6px}nav a[aria-current=
 .discovery-room p{margin:8px 0}.discovery-room small{margin-bottom:6px}.discovery-room .actions{margin-top:12px}.discovery-room{margin-top:0;padding:16px 0}
 
 .direct-message-account{display:grid;gap:8px;margin:20px 0}.direct-message-account select{width:100%}
+
+.room-controls{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:12px 0 20px}.room-controls:empty{display:none}.room-controls span{font-size:12px;color:#a7c0c6}.room-controls button{padding:6px 10px;min-height:34px}.channel-list small{font-size:11px}
+
+.room-options{margin:0}.room-options>summary{cursor:pointer;border:1px solid #5d7e90;background:#133546;padding:10px 12px;min-height:40px}.room-options[open]{flex-basis:100%}.room-options .room-controls{margin:12px 0}
