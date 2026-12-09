@@ -11,16 +11,18 @@
     harvestSettings(){return this.orderSettings('harvest');},
     saveHarvestSettings(operator,before,draft,current){return this.saveOrderSettings('harvest',operator,before,draft,current);},
     async orderSettings(id){
-      const spec={harvest:{bool:['enabled','refine','include_primary','auto_explore'],numbers:['difficulty_threshold','interval_secs']},build:{bool:['enabled','include_primary'],numbers:['complete_difficulty','interval_secs']}}[id];
+      const spec={harvest:{bool:['enabled','refine','include_primary','auto_explore'],numbers:['difficulty_threshold','interval_secs']},build:{bool:['enabled','include_primary'],numbers:['complete_difficulty','interval_secs']},defend:{bool:['enabled','include_bait','include_raiders'],numbers:['interval_secs']},response:{bool:['enabled','include_primary_shooters'],numbers:['interval_secs','max_shots_per_hour']}}[id];
       if(!spec)throw Error('Unsupported Order settings.');
-      const data=(await read('mcp_config_bundle'))?.loops?.[id];if(!data||!spec.bool.every(k=>typeof data[k]==='boolean')||!spec.numbers.every(k=>Number.isSafeInteger(data[k])&&data[k]>=0))throw Error('Order settings unavailable.');return data;
+      const data=(await read('mcp_config_bundle'))?.loops?.[id];if(!data||!spec.bool.every(k=>typeof data[k]==='boolean')||!spec.numbers.every(k=>Number.isSafeInteger(data[k])&&data[k]>=0))throw Error('Order settings unavailable.');if(id==='response'&&!['advise','auto'].includes(data.autonomy))throw Error('Response mode unavailable.');return data;
     },
     async saveOrderSettings(id,operator,before,draft,current){
-      if(!['harvest','build'].includes(id))throw Error('Unsupported Order settings.');
-      const difficulty=id==='harvest'?'difficulty_threshold':'complete_difficulty',bool=id==='harvest'?['enabled','refine','include_primary','auto_explore']:['enabled','include_primary'];
-      if(!Number.isSafeInteger(draft[difficulty])||draft[difficulty]<1||draft[difficulty]>64||!Number.isSafeInteger(draft.interval_secs)||draft.interval_secs<60||!bool.every(k=>typeof draft[k]==='boolean'))throw Error('Check Order settings: difficulty 1–64, scan interval at least 60 seconds.');
+      const spec={harvest:{difficulty:'difficulty_threshold',bool:['enabled','refine','include_primary','auto_explore'],min:60},build:{difficulty:'complete_difficulty',bool:['enabled','include_primary'],min:60},defend:{bool:['enabled','include_bait','include_raiders'],min:60},response:{bool:['enabled','include_primary_shooters'],min:5}}[id];
+      if(!spec)throw Error('Unsupported Order settings.');
+      const {difficulty,bool}=spec;
+      if((difficulty&&(!Number.isSafeInteger(draft[difficulty])||draft[difficulty]<1||draft[difficulty]>64))||!Number.isSafeInteger(draft.interval_secs)||draft.interval_secs<spec.min||!bool.every(k=>typeof draft[k]==='boolean'))throw Error('Check Order settings: '+(difficulty?'difficulty 1–64, ':'')+'scan interval at least '+spec.min+' seconds.');
+      if(id==='response'&&(!['advise','auto'].includes(draft.autonomy)||!Number.isSafeInteger(draft.max_shots_per_hour)||draft.max_shots_per_hour<0))throw Error('Choose a Response mode and a nonnegative hourly shot limit.');
       const account=await this.armada(true);if(!operator||account.primary?.player_id!==operator)throw Error('Account changed. Reopen Orders.');
-      const fresh=await this.orderSettings(id),keys=[...bool,difficulty,'interval_secs'];if(keys.some(k=>fresh[k]!==before[k]))throw Error('Order settings changed. Reopen this Order before saving.');if(!current())throw Error('Order settings closed.');
+      const fresh=await this.orderSettings(id),keys=[...bool,...(difficulty?[difficulty]:[]),'interval_secs',...(id==='response'?['autonomy','max_shots_per_hour']:[])];if(keys.some(k=>fresh[k]!==before[k]))throw Error('Order settings changed. Reopen this Order before saving.');if(!current())throw Error('Order settings closed.');
       if(draft.enabled!==fresh.enabled){const state=await this.orders();const order=state?.orders?.find(o=>o.id===id);if(!order)throw Error('Order unavailable.');if(order.hold)throw Error('Resume the held Order before changing its enabled setting.');if(!current())throw Error('Order settings closed.');}
       const config={...fresh};for(const key of keys)config[key]=draft[key];
       const result=await read('mcp_config_set',{domain:'loop',payload:{loop:id,config}});if(result?.ok!==true)throw Error('Save was not confirmed. Refresh Orders before trying again.');
