@@ -1,0 +1,91 @@
+{
+  "objective": "Implement the reviewed command-layer design in structs.app using its existing native services and real data.",
+  "design_basis": "Refined SUI Console is the working direction. The ten alternatives remain reviewable; visual tokens are isolated so a later selection does not require changing service integrations.",
+  "branch": "codex/command-layer-implementation",
+  "references": {
+    "wireframes": "/Users/abstract/.codex/visualizations/2026/12/06/01a24cee-a6e1-7970-9514-44c68c93dda3/wireframes/index.html",
+    "handoff": "/Users/abstract/.codex/visualizations/2026/12/06/01a24cee-a6e1-7970-9514-44c68c93dda3/design-process/final-review/implementation-handoff.json",
+    "original_requirements": "/Users/abstract/.codex/visualizations/2026/12/06/01a24cee-a6e1-7970-9514-44c68c93dda3/design-process/final-review/requirement-reconciliation.json"
+  },
+  "invariants": [
+    "Do not redesign the embedded structs-webapp game.",
+    "Do not import fictional North Ring/Ashfall data or response-example controls into production.",
+    "Reuse native authority, signing, request and result contracts; do not simulate the chain.",
+    "Preserve exact account/object/room context, drafts, unknown outcomes and per-target batch results.",
+    "Keep AARRR growth telemetry primary within growth views and separate from operational diagnostics.",
+    "Retain existing deep links, Decks, cards, Comms capabilities and Command-K actions during navigation migration."
+  ],
+  "workstreams": [
+    {
+      "id": "foundation",
+      "status": "In progress",
+      "implemented": [
+        "Command-only opt-in stylesheet with selected palette, body typography, buttons, navigation width, focus and system-color handling.",
+        "Separate file loaded after existing styles; generated kit and game CSS unchanged."
+      ],
+      "evidence": [
+        "Existing command harness test passes after replacing an exact-class-string assertion with a semantic root-class check.",
+        "Chromium 1440x1000 Industry render inspected; no page overflow."
+      ],
+      "remaining": [
+        "Migrate navigation and layout from the older four-room model.",
+        "Adapt screen-specific typography and layout rather than relying on global overrides.",
+        "Extend the shared design to other command-layer windows."
+      ]
+    },
+    {
+      "id": "guild_energy_comms",
+      "status": "Pending",
+      "modules": [
+        "frontend/guild.js",
+        "frontend/guild-command.js",
+        "frontend/power.js",
+        "frontend/chat.html",
+        "frontend/chat-room.js",
+        "frontend/chat-refs.js"
+      ],
+      "scope": "Guild/station diagnosis, full energy lifecycle and markets, membership, actionable Comms objects, threads, reactions, moderation and draft continuity."
+    },
+    {
+      "id": "armada_orders_history",
+      "status": "Pending",
+      "modules": [
+        "frontend/armada.js",
+        "frontend/orders.js",
+        "frontend/history.js",
+        "frontend/dossier.js"
+      ],
+      "scope": "Hundreds of Replicants, cohort Behaviours, filters and exact batch scope, replication limits, Orders, history comparison and failure tracing."
+    },
+    {
+      "id": "lab",
+      "status": "Pending",
+      "modules": [
+        "frontend/system.js",
+        "frontend/ui-telemetry.js",
+        "frontend/board-terminal-onboarding.js",
+        "frontend/sound.js",
+        "frontend/board-terminal-sound.js"
+      ],
+      "scope": "AARRR, useful operational charts, source data lookups, sound configuration, network health, cadence and correlated traces."
+    },
+    {
+      "id": "remaining_desktop",
+      "status": "Pending",
+      "modules": [
+        "frontend/decks.js",
+        "frontend/scope.js",
+        "frontend/cluster.js",
+        "frontend/raidview.html",
+        "frontend/command.js"
+      ],
+      "scope": "Accounts/devices/recovery, Decks/cards/windows, Cluster, spectator/history, analytics, notification/tray/companion surfaces and Command-K."
+    },
+    {
+      "id": "acceptance",
+      "status": "Pending",
+      "scope": "Focused native-contract/harness tests per changed workflow, rendered desktop/narrow/keyboard review, integration build and final feature-by-feature reconciliation. No live messages or transactions without explicit authorization."
+    }
+  ],
+  "completion": "Not complete. The initial stylesheet is a foundation, not implementation of the full wireframe system."
+}
