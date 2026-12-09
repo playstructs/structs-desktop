@@ -405,6 +405,14 @@
     soundCue: (id,patch) => read('sound_mount_set',{id,patch}),
     soundPick: (id,replace) => read('sound_pick_file',{id,replace:replace??null}),
     soundPack: action => {if(!['import','export'].includes(action))throw Error('Unknown sound pack action.');return read('sound_'+action);},
+    savedCharts:()=>read('terminal_charts'),
+    async changeSavedChart({action,name,before,params},current){
+      if(!['save','delete'].includes(action))throw Error('Unknown chart action.');
+      const records=await this.savedCharts();if(!Array.isArray(records))throw Error('Saved charts unavailable.');const fresh=records.find(r=>r.name===name)||null;
+      if(JSON.stringify(fresh)!==JSON.stringify(before))throw Error('Saved chart changed. Refresh the list.');if(action==='delete'&&!fresh)throw Error('Chart no longer exists.');if(!current())throw Error('Chart view closed.');
+      const result=await read(action==='save'?'terminal_chart_save':'terminal_chart_delete',action==='save'?{name,params,word:before?.word||null}:{name});
+      if(result?.ok!==true||!Array.isArray(result.charts)||action==='save'&&result.name!==name)throw Error('Chart acknowledgement unavailable.');return result;
+    },
     chartCatalog:()=>read('terminal_chart_catalog'),
     chartSeries:(series,windowS)=>read('terminal_chart_series',{series,windowS,points:160}),
     networkHealth: () => read('mcp_health'),
