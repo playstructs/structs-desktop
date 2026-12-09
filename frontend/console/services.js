@@ -8,13 +8,16 @@
   }
   let orderMutation=false;
   window.ConsoleServices = {
+    guildBanks:()=>read('terminal_guild_banks'),
+    guildBankHistory:guild=>read('terminal_guild_bank_history',{guildId:guild}),
     transferStores:()=>read('mcp_alpha_stores'),
     transferInventory:player=>read('mcp_inventory',{player}),
     previewTransfer:(act,args)=>read('mcp_ticket_preview',{act,args}),
-    async sendTransfer(plan,current){
-      try{if(!['send','guild_send'].includes(plan.act))throw Error('Invalid transfer type.');const account=await this.armada(true);if(account.primary?.player_id!==plan.operator)throw Error('Account changed. Review the transfer again.');
-       const fresh=await this.previewTransfer(plan.act,plan.args);if(fresh.refusal||fresh.none_held)throw Error(fresh.refusal?.words||'No held identity can sign this transfer.');
-       if(['effect','signers','signs_words','balance'].some(k=>JSON.stringify(fresh[k])!==JSON.stringify(plan.preview[k])))throw Error('Transfer preview changed. Review again.');if(!current())throw Error('Transfer closed.');
+    sendTransfer(plan,current){if(!['send','guild_send'].includes(plan.act))throw Error('Invalid transfer type.');return this.signEconomyReview(plan,current);},
+    async signEconomyReview(plan,current){
+      try{if(!['send','guild_send','mint','fund'].includes(plan.act))throw Error('Invalid economy action.');const account=await this.armada(true);if(account.primary?.player_id!==plan.operator)throw Error('Account changed. Review the transfer again.');
+       const fresh=await this.previewTransfer(plan.act,plan.args);if(fresh.refusal||fresh.none_held)throw Error(fresh.refusal?.words||'No held identity can sign this action.');
+       if(['effect','signers','signs_words','balance'].some(k=>JSON.stringify(fresh[k])!==JSON.stringify(plan.preview[k])))throw Error('Action preview changed. Review again.');if(!current())throw Error('Transfer closed.');
       }catch(error){error.beforeSubmission=true;throw error;}
       return read('mcp_ticket_sign',{act:plan.act,args:{...plan.args,expect_signer:plan.preview.signs_as?.id}});
     },
