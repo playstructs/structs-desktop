@@ -159,6 +159,7 @@ fn main() {
             mcp::console_layouts::console_layouts_read,
             mcp::console_layouts::console_layout_save,
             mcp::console_layouts::console_layout_restore,
+            mcp::console_layouts::console_layout_preview,
             mcp::console_layouts::console_layout_startup,
             mcp::terminal::open_terminal_window,
             mcp::terminal::open_terminal_card,

@@ -4,8 +4,29 @@ use tauri::Manager;
 use super::command_windows::{is_console_label,console_route,open_console_at};
 static STARTUP_REPORT:std::sync::Mutex<Option<serde_json::Value>>=std::sync::Mutex::new(None);
 static LOCK:std::sync::Mutex<()>=std::sync::Mutex::new(());
-#[derive(Clone,Serialize,Deserialize)]
+#[derive(Clone,Serialize,Deserialize,PartialEq)]
 pub struct Placement {pub label:String,pub route:String,pub x:i32,pub y:i32,pub width:u32,pub height:u32,pub maximized:bool}
+#[derive(Clone,Serialize,Deserialize,PartialEq)]
+pub struct RestorePreview {pub display:String,pub geometry:Placement,pub displays:String}
+#[derive(Serialize)]
+struct Display {key:String,name:String,x:i32,y:i32,width:u32,height:u32,scale:f64}
+fn displays(window:&tauri::WebviewWindow)->Result<Vec<Display>,String>{
+ let mut monitors=window.available_monitors().map_err(|e|e.to_string())?;
+ if let Some(primary)=window.primary_monitor().map_err(|e|e.to_string())?{if let Some(i)=monitors.iter().position(|m|m.position()==primary.position()){monitors.swap(0,i);}}
+ Ok(monitors.iter().enumerate().map(|(i,m)|{let a=m.work_area();Display{key:format!("{}:{}:{}:{}:{}",a.position.x,a.position.y,a.size.width,a.size.height,m.scale_factor()),name:m.name().cloned().unwrap_or_else(||format!("Display {}",i+1)),x:a.position.x,y:a.position.y,width:a.size.width,height:a.size.height,scale:m.scale_factor()}}).collect())
+}
+fn plan(window:&tauri::WebviewWindow,p:&Placement,display:&str)->Result<RestorePreview,String>{
+ use super::window_placement::{Rect,recover};let monitors=displays(window)?;if monitors.is_empty(){return Err("Display information unavailable. Refresh the layout review.".into());}
+ let rect=Rect{x:p.x,y:p.y,width:p.width,height:p.height};
+ let target=if display=="saved"{let areas:Vec<_>=monitors.iter().map(|m|Rect{x:m.x,y:m.y,width:m.width,height:m.height}).collect();let scale=monitors.iter().map(|m|m.scale).fold(1.0_f64,f64::max);recover(rect,&areas,(32.0*scale).ceil() as u32).unwrap_or(rect)}else{
+  let m=monitors.iter().find(|m|m.key==display).ok_or("Selected display is no longer connected. Review again.")?;let width=p.width.min(m.width);let height=p.height.min(m.height);Rect{x:m.x.saturating_add(((m.width-width)/2) as i32),y:m.y.saturating_add(((m.height-height)/2) as i32),width,height}
+ };
+ let geometry=Placement{x:target.x,y:target.y,width:target.width,height:target.height,..p.clone()};Ok(RestorePreview{display:display.into(),geometry,displays:serde_json::to_string(&monitors).map_err(|e|e.to_string())?})
+}
+#[tauri::command(async)]
+pub fn console_layout_preview(window:tauri::WebviewWindow,name:String,expected_revision:u64,label:String,display:String)->Result<RestorePreview,String>{
+ caller(&window)?;let library={let _guard=LOCK.lock().map_err(|_|"Layouts unavailable")?;read()?};if library.revision!=expected_revision{return Err("Saved layout changed. Refresh and review again.".into());}let layout=library.layouts.iter().find(|l|l.name==name).ok_or("Layout no longer exists")?;validate(layout)?;let p=layout.windows.iter().find(|p|p.label==label).ok_or("Window not in layout")?;plan(&window,p,&display)
+}
 #[derive(Clone,Serialize,Deserialize)]
 pub struct Layout {pub name:String,pub windows:Vec<Placement>}
 #[derive(Default,Serialize,Deserialize)]
@@ -24,7 +45,7 @@ fn validate(layout:&Layout)->Result<(),String>{
 pub fn console_layouts_read(app:tauri::AppHandle,window:tauri::WebviewWindow)->Result<serde_json::Value,String>{
  caller(&window)?;let library={let _guard=LOCK.lock().map_err(|_|"Layouts unavailable")?;read()?};let mut windows=Vec::new();
  for (label,w) in app.webview_windows(){if !is_console_label(&label){continue;}let pos=w.outer_position().map_err(|e|e.to_string())?;let size=w.outer_size().map_err(|e|e.to_string())?;let route=w.url().map_err(|e|e.to_string())?.fragment().unwrap_or("armada").to_string();console_route(&route)?;windows.push(Placement{label,route,x:pos.x,y:pos.y,width:size.width,height:size.height,maximized:w.is_maximized().map_err(|e|e.to_string())?});}
- windows.sort_by(|a,b|a.label.cmp(&b.label));Ok(serde_json::json!({"revision":library.revision,"layouts":library.layouts,"windows":windows,"current_label":window.label(),"startup_layout":library.startup_layout,"startup_report":STARTUP_REPORT.lock().ok().and_then(|v|v.clone())}))
+ windows.sort_by(|a,b|a.label.cmp(&b.label));Ok(serde_json::json!({"revision":library.revision,"layouts":library.layouts,"windows":windows,"current_label":window.label(),"displays":displays(&window)?,"startup_layout":library.startup_layout,"startup_report":STARTUP_REPORT.lock().ok().and_then(|v|v.clone())}))
 }
 #[tauri::command(async)]
 pub fn console_layout_save(window:tauri::WebviewWindow,expected_revision:u64,layout:Layout,remove:Option<bool>)->Result<u64,String>{
@@ -52,7 +73,7 @@ pub fn restore_startup(app:&tauri::AppHandle)->bool{
  let Some(layout)=library.layouts.iter().find(|l|&l.name==name) else{return false;};
  if let Err(e)=validate(layout){eprintln!("[Console layouts] Invalid startup layout: {e}");return false;}
  let mut failed=false;let mut rows=Vec::new();
- for p in &layout.windows{match restore_placement(app,p){
+ for p in &layout.windows{match restore_placement(app,p,None){
   Ok(result)=>rows.push(serde_json::json!({"window":p,"state":if result["adjusted"]==true{"Restored · placement adjusted"}else{"Restored"}})),
   Err(error)=>{failed=true;rows.push(serde_json::json!({"window":p,"state":"Failed","error":error}));}
  }}
@@ -61,18 +82,19 @@ pub fn restore_startup(app:&tauri::AppHandle)->bool{
  true
 }
 #[tauri::command(async)]
-pub fn console_layout_restore(app:tauri::AppHandle,window:tauri::WebviewWindow,name:String,expected_revision:u64,label:String)->Result<serde_json::Value,String>{
+pub fn console_layout_restore(app:tauri::AppHandle,window:tauri::WebviewWindow,name:String,expected_revision:u64,label:String,preview:RestorePreview)->Result<serde_json::Value,String>{
  caller(&window)?;let p={let _guard=LOCK.lock().map_err(|_|"Layouts unavailable")?;let library=read()?;if library.revision!=expected_revision{return Err("Saved layout changed. Refresh and review it again.".into());}let layout=library.layouts.iter().find(|l|l.name==name).ok_or("Layout no longer exists")?;validate(layout)?;layout.windows.iter().find(|p|p.label==label).ok_or("Window not in saved layout")?.clone()};
- restore_placement(&app,&p)
+ let fresh=plan(&window,&p,&preview.display)?;if fresh!=preview{return Err("Display configuration or placement changed. Review the layout again before restoring.".into());}
+ restore_placement(&app,&p,Some(&preview.geometry))
 }
-fn restore_placement(app:&tauri::AppHandle,p:&Placement)->Result<serde_json::Value,String>{
+fn restore_placement(app:&tauri::AppHandle,p:&Placement,reviewed:Option<&Placement>)->Result<serde_json::Value,String>{
  let existing=app.get_webview_window(&p.label).is_some();open_console_at(app.clone(),&p.label,if existing{None}else{Some(p.route.clone())})?;let w=app.get_webview_window(&p.label).ok_or("Window did not open")?;
- let areas=w.available_monitors().map_err(|e|e.to_string())?;let rect=super::window_placement::Rect{x:p.x,y:p.y,width:p.width,height:p.height};
- let work:Vec<_>=areas.iter().map(|m|{let a=m.work_area();super::window_placement::Rect{x:a.position.x,y:a.position.y,width:a.size.width,height:a.size.height}}).collect();
- let adjusted=super::window_placement::recover(rect,&work,(32.0*w.scale_factor().map_err(|e|e.to_string())?).ceil() as u32);let target=adjusted.unwrap_or(rect);
+ let rect=super::window_placement::Rect{x:p.x,y:p.y,width:p.width,height:p.height};
+ let geometry=match reviewed{Some(g)=>g.clone(),None=>plan(&w,p,"saved")?.geometry};
+ let target=super::window_placement::Rect{x:geometry.x,y:geometry.y,width:geometry.width,height:geometry.height};
  w.unmaximize().map_err(|e|e.to_string())?;let outer=w.outer_size().map_err(|e|e.to_string())?;let inner=w.inner_size().map_err(|e|e.to_string())?;
  w.set_size(tauri::PhysicalSize::new(target.width.saturating_sub(outer.width.saturating_sub(inner.width)).max(1),target.height.saturating_sub(outer.height.saturating_sub(inner.height)).max(1))).map_err(|e|e.to_string())?;w.set_position(tauri::PhysicalPosition::new(target.x,target.y)).map_err(|e|e.to_string())?;
  if p.maximized{w.maximize().map_err(|e|e.to_string())?;}
  let hash=serde_json::to_string(&format!("#{}",p.route)).map_err(|e|e.to_string())?;if existing{w.eval(&format!("if(location.hash!=={hash})location.hash={hash}")).map_err(|e|e.to_string())?;}
- Ok(serde_json::json!({"label":p.label,"adjusted":adjusted.is_some(),"status":"restored"}))
+ Ok(serde_json::json!({"label":p.label,"adjusted":target!=rect,"status":"restored"}))
 }

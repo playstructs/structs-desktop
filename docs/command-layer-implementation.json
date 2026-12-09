@@ -679,5 +679,27 @@
       "Display migration preview/choices and coverage of non-Console windows."
     ],
     "preview": "/tmp/structs-startup-layout-1440.png"
+  },
+  "layout_display_review": {
+    "status": "Display-aware review implemented; native physical-display acceptance remains",
+    "changes": [
+      "Restore review shows native-proposed geometry per window, including adjustments, and offers saved position or a connected display.",
+      "Restoring requires the exact reviewed placement and display snapshot; native command rejects changed displays, saved-layout revisions or altered placements.",
+      "Unselected windows are recorded as Parked and are not retried or opened.",
+      "Failed windows retain reviewed placement for isolated retries. Startup/older reports without a preview require placement review before retry.",
+      "Late responses for a previous display choice are ignored; layout selection scrolls/focuses its review.",
+      "Startup automatic placement and manual previews use the same planning function."
+    ],
+    "verification": [
+      "console-window-layouts.test.mjs passed including explicit display choice, captured preview, parked window exclusion, isolated retry and stale preview response handling.",
+      "Browser dispatch/refusal presence coverage passed for 165 command names.",
+      "cargo check --tests passed.",
+      "Chromium adjusted/unchanged placement review inspected at 1440 pixels; desktop and 720-pixel page widths show no horizontal overflow (tables scroll locally)."
+    ],
+    "remaining": [
+      "Native window movement, display disconnection during review, mixed DPI, maximized/fullscreen states and startup acceptance.",
+      "Non-Console window migration and remaining account/device and feature coverage."
+    ],
+    "preview": "/tmp/structs-layout-display-preview-1440.png"
   }
 }
