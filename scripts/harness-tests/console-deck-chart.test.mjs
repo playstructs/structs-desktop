@@ -1,0 +1,18 @@
+import {JSDOM} from 'jsdom';
+import fs from 'node:fs';
+import assert from 'node:assert/strict';
+const dom=new JSDOM('<main></main>',{runScripts:'outside-only'}),w=dom.window,d=w.document;
+for(const file of ['lab-charts','deck-chart'])w.eval(fs.readFileSync('frontend/console/'+file+'.js','utf8'));
+const host=d.querySelector('main'),node=(tag,text,cls)=>{const n=d.createElement(tag);if(text!=null)n.textContent=text;if(cls)n.className=cls;return n;},button=(text,fn)=>{const n=node('button',text);n.onclick=fn;return n;},tick=()=>new Promise(r=>setTimeout(r,0));
+const series=[{source:'market',metric:'best',subject:null}],params={series:JSON.stringify(series),window:'3600',mode:'line',index:'0',scale:'linear'};
+let reads=0,active=true,pending;
+const response=()=>({start_ms:1000,step_ms:1000,series:[{...series[0],unit:'rate',values:[0,0.004],samples:2}]}),services={chartSeries:async(s,seconds)=>{reads++;assert.deepEqual(JSON.parse(JSON.stringify(s)),series);assert.equal(seconds,3600);return pending?await pending:response();}};
+const mount=p=>w.ConsoleDeckChart({host,services,node,button,current:()=>active,card:{title:'Power price',params:p}});
+mount(params);await tick();assert.equal(reads,1);assert.equal(host.querySelectorAll('svg').length,1);assert.match(host.textContent,/0.004 Alpha \/ kW \/ day/);
+for(const [raw,display] of Object.entries({power:'mW',mw:'mW',alpha:'ualpha',ore:'g ore',rate:'Alpha / kW / day',ratio:'Alpha / token'}))assert.equal(w.ConsoleChartUnit(raw),display);
+const indexed={...params,index:'1',scale:'log',mode:'bars'},before=JSON.stringify(indexed);mount(indexed);await tick();assert.equal(reads,1);assert.match(host.textContent,/indexed values, a logarithmic scale, bars/);host.querySelector('button').click();await tick();assert.equal(reads,2);assert.equal(JSON.stringify(indexed),before);
+mount({...params,template:'RATES'});await tick();assert.equal(reads,2);assert.match(host.textContent,/dynamic template/);
+mount({...params,series:'broken'});await tick();assert.equal(reads,2);
+pending=Promise.resolve({...response(),series:[{...response().series[0],metric:'wrong'}]});mount(params);await tick();assert.match(host.textContent,/does not match/);assert.equal(host.querySelector('svg'),null);
+let resolve;pending=new Promise(r=>resolve=r);mount(params);active=false;resolve(response());await tick();assert.equal(host.querySelector('svg'),null);
+console.log('Deck charts: measured values and units, explicit conversion, unchanged saved settings, unsupported templates, malformed definitions, mismatched replies and stale-view isolation passed.');w.close();
