@@ -180,3 +180,15 @@ html.comms-desktop, .comms-desktop .sui-theme-player {
  .comms-desktop .chat-connection-page .chat-kv, .comms-desktop .chat-sharing-row { grid-template-columns:1fr; gap:6px; }
  .comms-desktop .chat-sharing-note { grid-column:1; }
 }
+
+.comms-desktop #chat-search-box { display:flex; gap:12px; align-items:end; padding:20px 24px; border-bottom:1px solid var(--border-subtle); }
+.comms-desktop #chat-search-box .sui-input-text { display:flex; flex-direction:column; gap:8px; flex:1; min-width:0; padding:0; border:0; background:transparent; }
+.comms-desktop #chat-search-query { width:100%; min-width:0; font:inherit; color:var(--text-body); padding:10px; background:var(--surface-player-body); border:1px solid var(--border); }
+.comms-desktop .chat-search-page button { font:inherit; padding:10px 12px; color:var(--text-body); border:1px solid var(--border); background:transparent; cursor:pointer; text-transform:none; }
+.comms-desktop .chat-search-page .chat-search-submit { background:var(--accent-primary); color:var(--text-player-inverted); border-color:var(--accent-primary); }
+.comms-desktop .chat-search-page .chat-search-hit { padding:0 0 20px; }
+.comms-desktop .chat-search-page .chat-search-hit-room { font:600 14px/1.5 system-ui,sans-serif; text-transform:none; margin-bottom:12px; }
+.comms-desktop .chat-search-summary { font:400 13px/1.5 system-ui,sans-serif; color:var(--text-hint); margin:0 0 16px; }
+@media(max-width:700px) { .comms-desktop #chat-search-box { flex-wrap:wrap; padding:16px; } }
+.comms-desktop .chat-search-label, .comms-desktop .chat-notice .sui-text-paragraph { font:400 14px/1.5 system-ui,sans-serif; color:var(--text-body); text-transform:none; }
+.comms-desktop .chat-search-date { display:block; margin:0 0 12px; color:var(--text-hint); font:400 12px/1.5 system-ui,sans-serif; }

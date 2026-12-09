@@ -95,3 +95,39 @@ function boot(fixtures = {}) {
 }
 
 console.log('chat-search: all checks passed');
+
+// Equal query text does not authorize stale room/network results or errors.
+for (const change of ['room', 'network', 'view', 'clear']) {
+  for (const fails of [false, true]) {
+    let resolve, reject;
+    const pending = new Promise((yes, no) => { resolve = yes; reject = no; });
+    const { sr, S } = boot({matrix_search: () => pending});
+    const request = sr.runSearch('ore');
+    if (change === 'room') S.searchRoom = '!other:x';
+    if (change === 'network') S.guildId = '0-2';
+    if (change === 'view') S.view = 'room';
+    if (change === 'clear') sr.runSearch('');
+    if (fails) reject(new Error('stale failure'));
+    else resolve({hits:[{message:{body:'stale result'}}]});
+    await request;
+    assert.equal(S.searchHits.length, 0);
+    assert.equal(S.searchError, null);
+    if (change === 'clear') assert.equal(S.searchLoading, false);
+  }
+}
+
+// Failed searches are distinct from no matches, with a usable retry.
+{
+  let attempt = 0;
+  const { sr, S } = boot({matrix_search: () => ++attempt === 1
+    ? Promise.reject(new Error('server unreachable')) : Promise.resolve({hits:[]})});
+  await sr.runSearch('ore');
+  const failed = sr.renderSearch();
+  assert.match(failed.textContent, /Search unavailable/);
+  assert.doesNotMatch(failed.textContent, /Nothing found/);
+  failed.querySelector('.chat-search-retry').click();
+  await tick();
+  assert.equal(S.searchError, null);
+  assert.match(sr.renderSearch().textContent, /Nothing found/);
+}
+console.log('search stale-response and failure checks passed');

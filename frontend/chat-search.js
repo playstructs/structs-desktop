@@ -15,13 +15,14 @@
     var el = ctx.el, icon = ctx.icon, invoke = ctx.invoke, go = ctx.go;
     var pageHeader = ctx.pageHeader, noticeBlock = ctx.noticeBlock, unreadFor = ctx.unreadFor;
     var messageNode = ctx.messageNode, openRoom = ctx.openRoom, render = ctx.render;
-    var showError = ctx.showError, S = ctx.S, Chat = ctx.Chat || {};
+    var S = ctx.S, Chat = ctx.Chat || {};
+    var requestId = 0;
 
     // The homeserver does the searching. This window keeps a few hundred
     // messages of one room, and the thing worth finding is almost never in that
     // window — see `client::search`.
     function renderSearch() {
-      var page = el('div', 'chat-page');
+      var page = el('div', 'chat-page chat-search-page');
       var scope = S.searchRoom ? roomNameOf(S.searchRoom) : 'Everywhere';
       page.appendChild(pageHeader('Search · ' + scope, function () {
         if (S.roomId) { S.view = 'room'; render(); } else { go('channels'); }
@@ -48,12 +49,22 @@
           if (S.roomId) { S.view = 'room'; render(); } else { go('channels'); }
         }
       });
+      label.appendChild(el('span', 'chat-search-label', 'Message text'));
       label.appendChild(input);
       box.appendChild(label);
+      var submit = box.appendChild(el('button', 'chat-search-submit', 'Search'));
+      submit.type = 'button';
+      submit.addEventListener('click', function () { runSearch(input.value); });
       page.appendChild(box);
 
       var scroll = el('div', 'chat-scroll');
-      if (S.searchLoading) {
+      scroll.setAttribute('aria-live', 'polite');
+      if (S.searchError) {
+        scroll.appendChild(noticeBlock('Search unavailable', S.searchError, true));
+        var retry = scroll.appendChild(el('button', 'chat-search-retry', 'Retry search'));
+        retry.type = 'button';
+        retry.addEventListener('click', function () { runSearch(S.searchQuery); });
+      } else if (S.searchLoading) {
         scroll.appendChild(noticeBlock('Searching', 'Asking the homeserver.'));
       } else if (!S.searchRan) {
         scroll.appendChild(noticeBlock('Search',
@@ -64,6 +75,7 @@
         scroll.appendChild(noticeBlock('Nothing found',
           'No message matching ' + JSON.stringify(S.searchQuery) + '.'));
       } else {
+        scroll.appendChild(el('p', 'chat-search-summary', S.searchHits.length + (S.searchHits.length === 1 ? ' returned match' : ' returned matches') + ' · newest first · up to 50 per search. Narrow your search to find older messages.'));
         S.searchHits.forEach(function (h) { scroll.appendChild(searchHit(h)); });
       }
       page.appendChild(scroll);
@@ -75,18 +87,17 @@
     function searchScopeToggle() {
       if (!S.roomId) return null;
       var wrap = el('div', 'chat-header-actions');
-      var a = el('a', 'sui-nav-btn');
-      a.href = 'javascript:void(0)';
+      var a = el('button', 'sui-nav-btn chat-search-scope');
+      a.type = 'button';
       a.title = S.searchRoom ? 'Search everywhere instead' : 'Search only this conversation';
-      a.appendChild(icon((S.searchRoom ? 'icon-guild-directory' : 'icon-guild') +
-        ' sui-text-secondary'));
+      a.textContent = S.searchRoom ? 'Search all joined rooms' : 'Search this room';
       a.addEventListener('click', function () {
         S.searchRoom = S.searchRoom ? null : S.roomId;
         // What the field says now, which a repaint keeps — not the last query
         // sent, which may be a few keystrokes behind it.
         var live = document.getElementById('chat-search-query');
         var query = live ? live.value : S.searchQuery;
-        if (query) runSearch(query); else render();
+        runSearch(query || '');
       });
       wrap.appendChild(a);
       return wrap;
@@ -104,44 +115,60 @@
       var wrap = el('div', 'chat-search-hit');
       var head = el('a', 'chat-search-hit-room');
       head.href = 'javascript:void(0)';
+      head.setAttribute('aria-label', 'Open conversation: ' + (h.room_name || h.room_id));
       // No icon. The room name is already the whole of what this line says, and
       // the guild glyph at this size is a mark the eye has to decode for nothing.
       head.appendChild(el('span', null, h.room_name || h.room_id));
       head.addEventListener('click', function () { openRoom(h.room_id); });
       wrap.appendChild(head);
+      var timestamp = h.message && h.message.ts;
+      if (timestamp && !isNaN(new Date(Number(timestamp)).getTime())) {
+        var date = new Date(Number(timestamp));
+        var time = wrap.appendChild(el('time', 'chat-search-date', date.toLocaleString()));
+        time.dateTime = date.toISOString();
+      }
       wrap.appendChild(messageNode(h.message));
       return wrap;
     }
 
     function runSearch(query) {
+      var id = ++requestId, guild = S.guildId, room = S.searchRoom;
       S.searchQuery = query;
+      var live = document.getElementById('chat-search-query');
+      if (live) live.value = query || '';
+      S.searchError = null;
+      S.searchLoading = false;
       if (!String(query || '').trim()) { S.searchRan = false; S.searchHits = []; render(); return; }
       S.searchLoading = true;
       S.searchRan = true;
       render();
-      var args = { guildId: S.guildId, query: query };
-      if (S.searchRoom) args.roomId = S.searchRoom;
+      var args = { guildId: guild, query: query };
+      if (room) args.roomId = room;
+      function current() {
+        return id === requestId && S.guildId === guild && S.searchRoom === room && S.view === 'search';
+      }
       return invoke('matrix_search', args)
         .then(function (res) {
-          // A slow answer to an old question must not paint over a newer one.
-          // Compared against the CURRENT query, not against the one this call
-          // asked — that always matches, which is no guard at all.
-          if (String(query).trim() !== String(S.searchQuery).trim()) return;
+          if (!current()) return;
           S.searchHits = (res && res.hits) || [];
           S.searchLoading = false;
           render();
         })
         .catch(function (e) {
+          if (!current()) return;
           S.searchLoading = false;
           S.searchHits = [];
+          S.searchError = String(e);
           render();
-          showError(String(e));
         });
     }
     Chat.runSearch = runSearch;
 
     // Open search, scoped to wherever the player is standing.
     function openSearch(scoped) {
+      requestId++;
+      S.searchLoading = false;
+      S.searchError = null;
       S.searchRoom = scoped && S.roomId ? S.roomId : null;
       S.searchRan = false;
       S.searchHits = [];
