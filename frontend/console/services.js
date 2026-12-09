@@ -8,6 +8,12 @@
   }
   let orderMutation=false;
   window.ConsoleServices = {
+    clusterSigning:()=>read('crew_submit_config'),
+    async saveClusterSigning(operator,original,proposed){
+      const account=await this.armada(true);if(account.primary?.player_id!==operator)throw Error('Account changed. Reopen the review.');
+      const fresh=await this.clusterSigning();if(JSON.stringify(fresh.config)!==JSON.stringify(original))throw Error('Signing settings changed in another window.');
+      const result=await read('crew_submit_set',{config:proposed});if(result?.ok!==true || result.config?.enabled!==proposed.enabled || result.config?.max_per_hour!==proposed.max_per_hour)throw Error('Signing acknowledgement unavailable.');return result;
+    },
     async saveClusterConfig(operator,original,proposed){
       const account=await this.armada(true);if(account.primary?.player_id!==operator)throw Error('Account changed. Reopen the review.');
       const fresh=await this.clusterConfig();if(JSON.stringify(fresh.config)!==JSON.stringify(original))throw Error('Allocation settings changed in another window.');
