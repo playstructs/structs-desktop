@@ -1699,6 +1699,41 @@
   }
 
   // ══ Behaviours (B4:3) ════════════════════════════════════════════════════
+  function replicationSummary(host) {
+    var region = host.appendChild(el('section', 'arm-replication-summary'));
+    region.setAttribute('aria-label', 'Replication capacity');
+    var heading = region.appendChild(el('div', 'arm-replication-heading'));
+    heading.appendChild(el('h3', null, 'Replication capacity'));
+    var refresh = heading.appendChild(btn('btn', 'Refresh capacity'));
+    var status = region.appendChild(el('p', 'hint')); status.setAttribute('role', 'status');
+    var values = region.appendChild(el('dl', 'arm-replication-values'));
+    var serial = 0;
+    function load() {
+      var request = ++serial;
+      refresh.disabled = true; status.textContent = 'Reading replication capacity…';
+      function current() { return request === serial && region.isConnected && A.body === host && A.tab === 'behaviours'; }
+      return invoke('terminal_replication', {}).then(function (data) {
+        if (!current()) return;
+        if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('No replication data returned');
+        values.textContent = '';
+        function amount(v) { return v == null || num(v) == null ? 'Unknown' : fmt(v); }
+        var reasons = { bridge: 'Game bridge unavailable', chain: 'Power data unavailable', energy: 'Energy', hashing: 'Hashing capacity', ceiling: 'Replicant ceiling', disabled: 'Replication disabled', quota: 'Behaviour quota', round: 'Per-round limit' };
+        var limit = data.room_reason ? (reasons[data.room_reason] || str(data.room_reason)) : (data.room_reason === null ? 'No additional limit' : 'Not reported');
+        [['Room now', amount(data.room_now)], ['Queued', amount(data.queue)], ['Ceiling', data.config && data.config.ceiling === 0 ? 'Unlimited' : amount(data.config && data.config.ceiling)], ['Limiting factor', limit]].forEach(function (pair) {
+          var group = values.appendChild(el('div'));
+          group.appendChild(el('dt', null, pair[0])); group.appendChild(el('dd', null, pair[1]));
+        });
+        status.textContent = 'Observed ' + new Date().toLocaleTimeString() + '. Refresh after changing replication settings.';
+      }).catch(function (error) {
+        if (!current()) return;
+        values.textContent = '';
+        status.textContent = 'Replication capacity unavailable. ' + str(error && error.message || error);
+      }).finally(function () { if (current()) refresh.disabled = false; });
+    }
+    refresh.addEventListener('click', load);
+    load();
+  }
+
   function drawBehaviours() {
     var host = A.body;
     if (!host) return;
@@ -1732,6 +1767,7 @@
         });
       });
       tools.appendChild(feedback);
+      replicationSummary(host);
     }
     var C = counts();
     var Q = quotas();

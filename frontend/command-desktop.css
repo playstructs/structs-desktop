@@ -409,7 +409,7 @@ html.s.command-desktop {
 .command-desktop .mil-armada[data-tab=behaviours] .arm-body { gap:24px; }
 .command-desktop .arm-behaviour-tools { display:flex; flex-wrap:wrap; align-items:center; gap:12px; }
 .command-desktop .arm-behaviour-tools > div { flex:1; min-width:240px; }
-.command-desktop .arm-behaviour-tools h2 { font:400 24px/1.4 'DirectiveZero',sans-serif; margin:0 0 8px; }
+.command-desktop .arm-behaviour-tools h2 { font:600 20px/1.4 system-ui,sans-serif; margin:0 0 8px; }
 .command-desktop .arm-behaviour-tools p { margin:0; }
 .command-desktop .arm-behaviour-error { flex-basis:100%; color:var(--focus); }
 .command-desktop [data-tab=behaviours] .arm-body > .pnl { border:0; background:transparent; }
@@ -644,3 +644,15 @@ html.s.command-desktop {
 .command-desktop :is(.clu-credit-list,.clu-payments-pending) .kv { display:grid; grid-template-columns:150px minmax(0,1fr); gap:8px 16px; max-width:900px; }
 .command-desktop :is(.clu-credit-list,.clu-payments-pending) .kv dd { text-align:left; }
 @media(max-width:800px) { .command-desktop :is(.clu-credit-list,.clu-payments-pending) .kv { grid-template-columns:110px minmax(0,1fr); } }
+
+.command-desktop .arm-replication-summary { border-block:1px solid var(--line); padding:16px 0 20px; }
+.command-desktop .arm-replication-heading { display:flex; align-items:center; justify-content:space-between; gap:16px; }
+.command-desktop .arm-replication-heading h3 { margin:0; font:600 18px/1.4 system-ui,sans-serif; }
+.command-desktop .arm-replication-values { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:24px; margin:20px 0 0; }
+.command-desktop .arm-replication-values dt { color:var(--dim); margin-bottom:8px; }
+.command-desktop .arm-replication-values dd { font:600 22px/1.4 system-ui,sans-serif; margin:0; overflow-wrap:anywhere; }
+.command-desktop .arm-replication-values > div:last-child dd { font-size:18px; }
+@media(max-width:1000px) { .command-desktop .arm-replication-values { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+
+.command-desktop [data-tab=behaviours] .pnl-h > .t { margin:0; padding:0; background:transparent; }
+@media(max-width:1000px) { .command-desktop .arm-behaviour-tools > div { flex-basis:100%; } }

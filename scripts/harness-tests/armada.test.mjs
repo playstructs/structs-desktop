@@ -337,6 +337,24 @@ check('Behaviour editing opens the native profile editor', calls(w, 'open_termin
 behaviourTools.find(b => b.textContent === 'Replication limits').click();
 await until(() => calls(w, 'open_terminal_card_new').some(c => c.args.kind === 'replication'));
 check('Replication limits opens the existing replication controls', calls(w, 'open_terminal_card_new').some(c => c.args.kind === 'replication'));
+const capacityInvoke = w.__TAURI__.core.invoke;
+let capacityMode = 'known';
+w.__TAURI__.core.invoke = (cmd, args) => cmd === 'terminal_replication'
+  ? (capacityMode === 'failed' ? Promise.reject(new Error('capacity offline')) : Promise.resolve(capacityMode === 'known' ? {room_now:2,queue:7,config:{ceiling:500},room_reason:'energy'} : {queue:0, config:{ceiling:0}, room_reason:null}))
+  : capacityInvoke(cmd, args);
+const capacity = () => host.querySelector('.arm-replication-summary');
+await until(() => !capacity().querySelector('button').disabled);
+capacity().querySelector('button').click();
+await until(() => /500/.test(capacity().textContent));
+check('Behaviour capacity shows native room, queue, ceiling and limit', [...capacity().querySelectorAll('dd')].map(x=>x.textContent).join('|') === '2|7|500|Energy');
+capacityMode = 'failed'; capacity().querySelector('button').click();
+await until(() => /capacity offline/.test(capacity().textContent));
+check('failed capacity refresh clears old values and allows retry', capacity().querySelectorAll('dd').length === 0 && !capacity().querySelector('button').disabled);
+capacityMode = 'missing'; capacity().querySelector('button').click();
+await until(() => capacity().querySelectorAll('dd').length);
+check('missing room stays unknown while zero ceiling means unlimited and null reason means no extra limit', [...capacity().querySelectorAll('dd')].map(x=>x.textContent).join('|') === 'Unknown|0|Unlimited|No additional limit');
+w.__TAURI__.core.invoke = capacityInvoke;
+
 const brows = [...host.querySelectorAll('table[aria-label="Behaviours"] tbody tr')].map((r) => [...r.children].map((c) => fold(c.textContent)).join(' | '));
 check('the Behaviours table: Behaviour · Kind · Now · Quota · Build order · Runs', brows.join(' // ') === [
   'Productive | built-in | 236 | 55% | Extractor, Refinery | Harvest · Build · Defend',
