@@ -1538,11 +1538,40 @@
     if (!host) return;
     host.textContent = '';
     setTabLabel();
+    var desktop = doc.documentElement.classList.contains('command-desktop');
+    if (desktop) {
+      var tools = host.appendChild(el('div', 'arm-behaviour-tools'));
+      var intro = tools.appendChild(el('div'));
+      intro.appendChild(el('h2', null, 'Cohort Behaviours'));
+      intro.appendChild(el('p', 'hint', 'Compare assigned Replicants with the mix used for new replication.'));
+      var feedback = el('p', 'arm-behaviour-error');
+      feedback.setAttribute('role', 'status');
+      feedback.hidden = true;
+      [
+        ['Edit Behaviours', 'page', { page: 'config:profiles' }],
+        ['Replication limits', 'replication', {}]
+      ].forEach(function (action) {
+        var button = tools.appendChild(el('button', 'btn', action[0]));
+        button.type = 'button';
+        button.addEventListener('click', function () {
+          button.disabled = true;
+          feedback.hidden = true;
+          invoke('open_terminal_card_new', { kind: action[1], params: action[2] }).then(function () {
+            button.disabled = false;
+          }, function () {
+            button.disabled = false;
+            feedback.hidden = false;
+            feedback.textContent = 'Could not open ' + action[0].toLowerCase() + '. Try again.';
+          });
+        });
+      });
+      tools.appendChild(feedback);
+    }
     var C = counts();
     var Q = quotas();
     var total = A.rows.length;
     var nxt = nextPick(C, Q);
-    var q = host.appendChild(el('section', 'pnl'));
+    var q = host.appendChild(el('section', 'pnl arm-quota-comparison'));
     var qh = q.appendChild(el('div', 'pnl-h'));
     qh.appendChild(el('h2', 't', 'Quota' + SEP + 'now vs target'));
     var qb = q.appendChild(el('div', 'pnl-b'));
@@ -1572,7 +1601,14 @@
     var pn = host.appendChild(el('section', 'pnl grow'));
     var ph = pn.appendChild(el('div', 'pnl-h'));
     ph.appendChild(el('h2', 't', 'Behaviours'));
-    var t = pn.appendChild(el('table', 'tbl'));
+    var tableHost = pn;
+    if (desktop) {
+      tableHost = pn.appendChild(el('div', 'arm-behaviour-scroll'));
+      tableHost.tabIndex = 0;
+      tableHost.setAttribute('role', 'region');
+      tableHost.setAttribute('aria-label', 'Cohort Behaviours table');
+    }
+    var t = tableHost.appendChild(el('table', 'tbl'));
     t.setAttribute('aria-label', 'Behaviours');
     var hr = t.appendChild(el('thead')).appendChild(el('tr'));
     [['Behaviour'], ['Kind'], ['Now', 'r'], ['Quota', 'r'], ['Build order'], ['Runs']].forEach(function (h) { hr.appendChild(el('th', h[1] || null, h[0])); });

@@ -330,6 +330,13 @@ const meters = () => [...host.querySelectorAll('.meter[data-behaviour]')].map((m
 check('quota meters: Productive 236 · 57% quota 55% · Raider 142 · 34% quota 25% · Decoy 34 · 8% … 7 under · next after Night Raider',
   meters().slice(0, 3).join(' | ') === 'Productive 236 · 57%quota 55% | Raider 142 · 34%quota 25% | Decoy 34 · 8%quota 10% · 7 under · next after Night Raider', meters().join(' | '));
 check('…Night Raider is the next +1, in the teal-edged row: `quota 10% · 41 under · next +1`', meters()[3] === 'Night Raider 0 · 0%quota 10% · 41 under · next +1' && host.querySelector('.row.mine .meter[data-behaviour="night-raider"]'));
+const behaviourTools = [...host.querySelectorAll('.arm-behaviour-tools button')];
+behaviourTools.find(b => b.textContent === 'Edit Behaviours').click();
+await until(() => calls(w, 'open_terminal_card_new').some(c => c.args.kind === 'page' && c.args.params.page === 'config:profiles'));
+check('Behaviour editing opens the native profile editor', calls(w, 'open_terminal_card_new').some(c => c.args.kind === 'page' && c.args.params.page === 'config:profiles'));
+behaviourTools.find(b => b.textContent === 'Replication limits').click();
+await until(() => calls(w, 'open_terminal_card_new').some(c => c.args.kind === 'replication'));
+check('Replication limits opens the existing replication controls', calls(w, 'open_terminal_card_new').some(c => c.args.kind === 'replication'));
 const brows = [...host.querySelectorAll('table[aria-label="Behaviours"] tbody tr')].map((r) => [...r.children].map((c) => fold(c.textContent)).join(' | '));
 check('the Behaviours table: Behaviour · Kind · Now · Quota · Build order · Runs', brows.join(' // ') === [
   'Productive | built-in | 236 | 55% | Extractor, Refinery | Harvest · Build · Defend',

@@ -111,7 +111,8 @@
         "Batch assignments settle each response in a chunk, stop later chunks on uncertainty, and retain exact per-target outcomes. The report defaults to targets needing review with confirmed responses available.",
         "Quota responses remain separate from assignment outcomes; repeated application of a partially applied review is blocked. Successful Undo/Redo remains available.",
         "Orders uses full-width aligned room tables for control, name, scope/latest activity, budget and state. Name/ID/scope/activity search and state filters preserve native controls and exact dossier links.",
-        "Desktop Orders omits empty or unavailable-only overflow menus; legacy renderer paths remain intact."
+        "Desktop Orders omits empty or unavailable-only overflow menus; legacy renderer paths remain intact.",
+        "Behaviour workspace now compares cohort quotas in a responsive grid with a readable, keyboard-scrollable table. Direct Edit Behaviours and Replication limits actions reuse the native profile editor and replication card, with visible open failures."
       ],
       "evidence": [
         "Armada and Military harness suites pass, including roster keyboard selection, groups, Behaviour preview/application, native struct actions and Hangar access.",
@@ -120,7 +121,8 @@
         "Armada harness passes captured-target inspection, 23 confirmed/1 unconfirmed/6 not-attempted outcomes, stopped later chunks, separate quota uncertainty, exact dossier links, safe error text, and repeat-apply protection.",
         "Partial-batch report inspected in Chromium at 1440x1000 and 720x1000 using fixture responses; no page overflow.",
         "Orders harness passes semantic table/search/blocked-state checks and existing Hold, Resume, keyboard, Activity, Undo/Redo and missing-service checks.",
-        "Orders tables inspected in Chromium at 1440x1000 and 720x1000 using native-renderer fixtures; table overflow stays local."
+        "Orders tables inspected in Chromium at 1440x1000 and 720x1000 using native-renderer fixtures; table overflow stays local.",
+        "Armada harness passes including native editor/control destinations; Chromium fixture inspected at 1440x1000 and 720x1000 with no page overflow. Table scrolls locally at narrow width."
       ],
       "remaining": [
         "Migrate Behaviour/cohort detail, replication limits and history/Activity layouts; reconcile Orders against the complete wireframe handoff.",

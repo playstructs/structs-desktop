@@ -404,3 +404,23 @@ html.s.command-desktop {
 .command-desktop .analytics-saved-row { display:flex; align-items:center; gap:16px; padding:12px 0; border-top:1px solid var(--line2); }
 .command-desktop .analytics-saved-row > span { flex:1; min-width:0; overflow-wrap:anywhere; }
 .command-desktop .analytics-saved-row small { display:block; font:inherit; margin-top:4px; }
+
+.command-desktop .armada[data-tab=behaviours] .arm-body,
+.command-desktop .mil-armada[data-tab=behaviours] .arm-body { gap:24px; }
+.command-desktop .arm-behaviour-tools { display:flex; flex-wrap:wrap; align-items:center; gap:12px; }
+.command-desktop .arm-behaviour-tools > div { flex:1; min-width:240px; }
+.command-desktop .arm-behaviour-tools h2 { font:400 24px/1.4 'DirectiveZero',sans-serif; margin:0 0 8px; }
+.command-desktop .arm-behaviour-tools p { margin:0; }
+.command-desktop .arm-behaviour-error { flex-basis:100%; color:var(--focus); }
+.command-desktop [data-tab=behaviours] .arm-body > .pnl { border:0; background:transparent; }
+.command-desktop [data-tab=behaviours] .pnl-h { padding:12px 0; border-bottom:1px solid var(--line); }
+.command-desktop [data-tab=behaviours] .pnl-h h2 { font:600 18px/1.5 system-ui,sans-serif; background:transparent; text-transform:none; padding:0; }
+.command-desktop .arm-quota-comparison .pnl-b { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:20px 32px; padding:20px 0; }
+.command-desktop .arm-quota-comparison .meter { width:100%; min-width:0; margin:0; }
+.command-desktop .arm-quota-comparison .lab { display:flex; flex-wrap:wrap; gap:8px; font:inherit; line-height:1.5; }
+.command-desktop .arm-quota-comparison .row.mine { margin:0; padding:0 0 0 12px; }
+.command-desktop .arm-behaviour-scroll { overflow:auto; }
+.command-desktop .arm-behaviour-scroll table { width:100%; min-width:800px; }
+.command-desktop .arm-behaviour-scroll :is(th,td) { padding:14px 12px; font:inherit; text-transform:none; line-height:1.6; }
+.command-desktop .arm-behaviour-scroll th { font-weight:600; }
+@media(max-width:1100px) { .command-desktop .arm-quota-comparison .pnl-b { grid-template-columns:minmax(0,1fr); } }
