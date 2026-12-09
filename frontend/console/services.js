@@ -93,12 +93,22 @@
       if(result?.ok!==true||result.web_board?.enabled!==enabled)throw Error('Web board change was not confirmed. Refresh before retrying.');
       return {...fresh,...result.web_board};
     },
+    async saveRecoveryOrder(id,operator,before,enabled,current){
+      const key={rebuild_losses:'auto_rebuild_losses',damage_control:'watchdog_remediate'}[id];
+      if(!key||typeof enabled!=='boolean')throw Error('Invalid recovery Order.');
+      const account=await this.armada(true);if(!operator||account.primary?.player_id!==operator)throw Error('Account changed. Reopen Orders.');
+      const order=(await this.orders())?.orders?.find(o=>o.id===id);
+      if(!order)throw Error('Order unavailable.');if(order.hold)throw Error('Resume this held Order before changing its switch.');
+      if(!current())throw Error('Order settings closed.');
+      const policies=await this.savePolicy(key,before,enabled,current);return policies[key];
+    },
     automationPolicies:async()=>{const data=await read('mcp_config_bundle');if(!data?.policies||typeof data.policies!=='object'||Array.isArray(data.policies))throw Error('Policies unavailable.');return data.policies;},
     protection:()=>read('mcp_protect'),
     async savePolicy(name,before,enabled,current){
       if(typeof enabled!=='boolean')throw Error('Policy state must be on or off.');
       const fresh=await this.automationPolicies();if(!current())throw Error('Automation settings closed.');
       if(!Object.hasOwn(fresh,name)||fresh[name].enabled!==before.enabled||JSON.stringify(fresh[name].config)!==JSON.stringify(before.config))throw Error('Policy changed. Refresh before editing.');
+      const orderId={auto_rebuild_losses:'rebuild_losses',watchdog_remediate:'damage_control'}[name];if(orderId){const order=(await this.orders())?.orders?.find(o=>o.id===orderId);if(!order)throw Error('Order unavailable.');if(order.hold)throw Error('Resume this held Order before changing its switch.');if(!current())throw Error('Automation settings closed.');}
       const result=await read('mcp_config_set',{domain:'policy',payload:{name,enabled}});if(result?.ok!==true)throw Error('Policy change was not confirmed. Refresh before retrying.');
       let saved;try{saved=await this.automationPolicies();}catch(error){throw Error('Policy change was acknowledged, but current settings could not be read. Refresh before retrying.');}if(saved[name]?.enabled!==enabled)throw Error('Policy state was not confirmed. Refresh before retrying.');return saved;
     },

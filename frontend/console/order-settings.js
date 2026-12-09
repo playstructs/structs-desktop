@@ -1,7 +1,27 @@
 (function(){
  'use strict';
  const harvestFields=[['enabled','Harvest enabled','checkbox'],['difficulty_threshold','Mine / refine at difficulty ≤','number'],['interval_secs','Scan interval · seconds','number'],['refine','Refine stored ore','checkbox'],['include_primary','Include my primary player','checkbox'],['auto_explore','Explore when a Replicant’s planet is mined out','checkbox']];
+ const recovery={
+  rebuild_losses:{key:'auto_rebuild_losses',name:'Rebuild losses',label:'Rebuild lost Command Ships',description:'Starts replacement Command Ship builds when loss recovery detects a missing ship. Build completes the replacement and fills other empty slots according to the player’s Behaviour or role loadout.',note:'Other destroyed Structs can generate rebuilding advice. This switch does not restore an entire previous fleet.'},
+  damage_control:{key:'watchdog_remediate',name:'Damage control',label:'Repair stalled app processes',description:'Resets stuck automation guards, cancels stalled hashing tasks and nudges stalled synchronization. Findings and attempted fixes appear in Activity.',note:'Turning this off stops automatic fixes; fault detection continues. It does not repair Structs or change held Orders.'}
+ };
+ function recoverySettings({host,order,operator,services,node,button,current,onSaved}){
+  const spec=recovery[order.id],root=node('section',null,'order-settings'),status=node('p'),body=node('div');status.setAttribute('role','status');root.append(node('h3',spec.name+' settings'),status,body);host.append(root);
+  let before,draft,busy=false,previous;const active=()=>current()&&root.isConnected;
+  function draw(){
+   body.replaceChildren(node('p',spec.description),node('p',spec.note));
+   const form=node('form'),fields=node('fieldset'),label=node('label',null,'engine-toggle'),input=node('input'),review=node('section'),save=button('Save '+spec.name+' settings',()=>{});
+   fields.disabled=busy||!!order.hold||!operator;input.type='checkbox';input.checked=draft;input.setAttribute('aria-label',spec.label);label.append(input,node('span',spec.label));fields.append(label);save.type='submit';
+   function preview(){review.replaceChildren();save.disabled=busy||!!order.hold||!operator||draft===before.enabled;if(draft!==before.enabled)review.append(node('p',spec.label+': '+(before.enabled?'On':'Off')+' → '+(draft?'On':'Off')));review.append(save);}
+   input.onchange=()=>{draft=input.checked;preview();};form.append(fields,review);body.append(form);if(order.hold)body.append(node('p','Resume the held Order before changing its switch.'));
+   if(order.id==='rebuild_losses'){const link=node('a','Open primary protection settings');link.href='#settings/automation';link.onclick=()=>root.closest('dialog')?.close();body.append(link);}
+   form.onsubmit=async event=>{event.preventDefault();if(save.disabled||busy||!active())return;busy=true;draw();status.textContent='Saving '+spec.name+' settings…';try{const saved=await services.saveRecoveryOrder(order.id,operator,before,draft,active);if(!active())return;previous=before.enabled;before=saved;draft=saved.enabled;status.textContent=spec.name+' settings saved.';try{await onSaved?.();}catch(error){if(active())status.textContent+=' Order state could not refresh. '+String(error.message||error);}}catch(error){if(active())status.textContent=String(error.message||error);}finally{busy=false;if(active())draw();}};
+   if(previous!==undefined){const restore=button('Review previous setting',()=>{draft=previous;draw();});restore.disabled=busy||!!order.hold;body.append(restore);}preview();
+  }
+  async function load(){status.textContent='Reading '+spec.name+' settings…';try{const policies=await services.automationPolicies();if(!active())return;before=policies[spec.key];if(typeof before?.enabled!=='boolean')throw Error('Order policy unavailable.');draft=before.enabled;draw();status.textContent='';}catch(error){if(active()){status.textContent=String(error.message||error);body.replaceChildren(button('Retry settings',load));}}}load();
+ }
  window.ConsoleOrderSettings=({host,order,operator,services,node,button,current,onSaved,inspect,facts})=>{
+  if(recovery[order.id])return recoverySettings({host,order,operator,services,node,button,current,onSaved});
   if(['raid','patrol'].includes(order.id))return window.ConsoleRaidSettings({host,order,operator,services,node,button,current,onSaved});
   const doors={infuse:['Automatic infusion','Configure liquid Alpha reserve, reactor capacity target and scan timing.',()=>window.ConsoleAutoInfusion({player:operator,services,node,button,inspect,facts})],replicate:['Replication controls','Configure capacity, limits and Behaviour weights.',()=>window.ConsoleReplication({operator,services,node,button,inspect,facts})],cluster_work:['Work allocation','Configure contribution slots, machine share and work selection.',()=>window.ConsoleClusterControls({operator,services,node,button,inspect,facts})],cluster_sign:['Signing settings','Configure acceptance of completed work and hourly signing limits.',()=>window.ConsoleClusterSigning({operator,services,node,button,inspect,facts})]};
   if(doors[order.id]){const [title,description,open]=doors[order.id];host.append(node('h3',title),node('p',description));const launch=button('Configure '+title.toLowerCase(),()=>{if(current()&&host.isConnected)open();});launch.disabled=!operator||!inspect;host.append(launch);return;}
@@ -25,5 +45,5 @@
   function format(value){if(value==='advise')return 'Advise';if(value==='auto')return 'Automatic';return typeof value==='boolean'?(value?'On':'Off'):String(value);}
   async function load(){status.textContent='Reading '+name+' settings…';try{const result=await services.orderSettings(order.id);if(!active())return;before=result;draft={...result};draw();status.textContent='';}catch(error){if(active()){status.textContent=String(error.message||error);body.replaceChildren(button('Retry '+name+' settings',load));}}}load();
  };
- window.ConsoleOrderSettings.supports=id=>['harvest','build','defend','response','sweep','infuse','replicate','cluster_work','cluster_sign','raid','patrol','delegation'].includes(id);
+ window.ConsoleOrderSettings.supports=id=>Object.hasOwn(recovery,id)||['harvest','build','defend','response','sweep','infuse','replicate','cluster_work','cluster_sign','raid','patrol','delegation'].includes(id);
 })();

@@ -545,5 +545,30 @@
       "/tmp/structs-treasury-transfers-1440.png",
       "/tmp/structs-treasury-transfer-receipt-1440.png"
     ]
+  },
+  "recovery_order_update": {
+    "status": "Implemented in source; native runtime acceptance outstanding",
+    "changes": [
+      "Rebuild losses and Damage control now have Settings tabs inside the new Orders interface.",
+      "Existing policy switches are edited through native mcp_config_set; no replacement automation engine or invented timing controls.",
+      "Readable scope, preview before save, previous-setting draft, refreshed status/history, account and stale-policy checks.",
+      "Held recovery Orders cannot be switched through either Order settings or the shared Automation settings service.",
+      "Removed misleading Response mode: ask annotation for Rebuild losses; actual Command Ship rebuilding and advisory loss recommendations are distinguished."
+    ],
+    "verification": [
+      "console-recovery-settings.test.mjs passed",
+      "console-automation-settings.test.mjs passed",
+      "console-delegation-settings.test.mjs passed",
+      "Chromium fixture: both new Settings tabs reviewed at 1440 and 720 pixels; no horizontal overflow",
+      "git diff --check passed"
+    ],
+    "limitations": [
+      "No live Order or policy preferences changed.",
+      "Native automation behaviour reused and not changed."
+    ],
+    "previews": [
+      "/tmp/structs-rebuild_losses-settings-1440.png",
+      "/tmp/structs-damage_control-settings-720.png"
+    ]
   }
 }

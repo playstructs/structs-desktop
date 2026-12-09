@@ -1,0 +1,18 @@
+import {JSDOM} from 'jsdom';import fs from 'node:fs';import assert from 'node:assert/strict';
+const dom=new JSDOM('<main></main>',{runScripts:'outside-only'}),w=dom.window,d=w.document;
+let policies={auto_rebuild_losses:{enabled:false,config:{mode:'ask',custom:7}},watchdog_remediate:{enabled:true,config:{}}},writes=[],held=false,primary='1-1',refreshes=0;
+w.__TAURI__={core:{invoke:async(cmd,args)=>{if(cmd==='mcp_config_bundle')return {policies:structuredClone(policies)};if(cmd==='mcp_roster')return {rows:[{role:'primary',player_id:primary}]};if(cmd==='mcp_profiles_get')return {profiles:[]};if(cmd==='mcp_orders_status')return {orders:['rebuild_losses','damage_control'].map(id=>({id,hold:held?{}:null}))};if(cmd==='mcp_config_set'){writes.push(args);policies[args.payload.name].enabled=args.payload.enabled;return {ok:true};}throw Error(cmd);}}};
+for(const f of ['services','order-settings'])w.eval(fs.readFileSync('frontend/console/'+f+'.js','utf8'));
+const node=(tag,text)=>{const e=d.createElement(tag);if(text!=null)e.textContent=text;return e;},button=(text,fn)=>{const e=node('button',text);e.type='button';e.onclick=fn;return e;},tick=()=>new Promise(r=>setTimeout(r,0)),host=d.querySelector('main');
+const mount=async(id,hold=null)=>{host.replaceChildren();w.ConsoleOrderSettings({host,order:{id,hold},operator:'1-1',services:w.ConsoleServices,node,button,current:()=>true,onSaved:()=>refreshes++});await tick();};
+await mount('rebuild_losses');assert.equal(w.ConsoleOrderSettings.supports('rebuild_losses'),true);assert.match(host.textContent,/does not restore an entire previous fleet/);assert.equal(host.querySelector('input').checked,false);
+host.querySelector('input').click();host.querySelector('[type=submit]').click();await tick();assert.equal(writes.length,1);assert.equal(writes[0].payload.name,'auto_rebuild_losses');assert.equal(writes[0].payload.enabled,true);assert.equal(policies.auto_rebuild_losses.config.custom,7);assert.equal(refreshes,1);
+[...host.querySelectorAll('button')].find(b=>b.textContent==='Review previous setting').click();assert.equal(host.querySelector('input').checked,false);assert.equal(writes.length,1);
+await mount('damage_control');assert.equal(w.ConsoleOrderSettings.supports('damage_control'),true);assert.match(host.textContent,/fault detection continues/);host.querySelector('input').click();host.querySelector('[type=submit]').click();await tick();assert.equal(writes.at(-1).payload.name,'watchdog_remediate');assert.equal(policies.watchdog_remediate.enabled,false);
+held=true;await mount('damage_control',{});assert.equal(host.querySelector('fieldset').disabled,true);assert.equal(host.querySelector('[type=submit]').disabled,true);
+await assert.rejects(w.ConsoleServices.saveRecoveryOrder('damage_control','1-1',policies.watchdog_remediate,true,()=>true),/held/);
+await assert.rejects(w.ConsoleServices.savePolicy('watchdog_remediate',policies.watchdog_remediate,true,()=>true),/held/);
+held=false;primary='1-2';await assert.rejects(w.ConsoleServices.saveRecoveryOrder('damage_control','1-1',policies.watchdog_remediate,true,()=>true),/Account changed/);
+primary='1-1';const stale=structuredClone(policies.watchdog_remediate);policies.watchdog_remediate.config.changed=true;await assert.rejects(w.ConsoleServices.saveRecoveryOrder('damage_control','1-1',stale,true,()=>true),/Policy changed/);
+await assert.rejects(w.ConsoleServices.saveRecoveryOrder('damage_control','1-1',policies.watchdog_remediate,true,()=>false),/closed/);assert.equal(writes.length,2);
+dom.window.close();console.log('Recovery Orders: switch review, preserved policy parameters, restore draft, held/account/config guards and refreshed Order state passed.');
