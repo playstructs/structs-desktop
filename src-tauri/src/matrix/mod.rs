@@ -2299,6 +2299,23 @@ pub async fn matrix_members(guild_id: String, room_id: String) -> Result<Value, 
     Ok(json!({ "members": crew_members(&guild_id, &room_id).await? }))
 }
 
+/// Explicit member action from Comms; the homeserver owns authorization.
+#[tauri::command]
+pub async fn matrix_membership(
+    guild_id: String,
+    room_id: String,
+    user_id: String,
+    action: String,
+    reason: Option<String>,
+) -> Result<Value, String> {
+    if !user_id.starts_with('@') || !user_id.contains(':') || user_id.chars().any(char::is_whitespace) {
+        return Err("Use an exact Matrix member ID (@user:server)".into());
+    }
+    let session = session_for(&guild_id)?;
+    client::membership(&session, &room_id, &action, &user_id, reason.as_deref()).await?;
+    Ok(json!({ "ok": true, "room_id": room_id, "user_id": user_id, "action": action }))
+}
+
 /// Somewhere a proof result can be posted so that whoever CAN submit it will
 /// see it.
 ///

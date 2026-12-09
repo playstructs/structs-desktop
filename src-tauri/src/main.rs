@@ -247,6 +247,7 @@ fn main() {
             mcp::tools::board_pages::mcp_player_search,
             mcp::recipient::mcp_send_lookup,   // Send's To lookup
             matrix::matrix_members,
+            matrix::matrix_membership,
             matrix::matrix_mark_read,
             matrix::matrix_send,
             matrix::matrix_join,

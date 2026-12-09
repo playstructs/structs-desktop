@@ -24,6 +24,70 @@
     var refreshRooms = ctx.refreshRooms, openRoom = ctx.openRoom, sendMessage = ctx.sendMessage, say = ctx.say;
     var S = ctx.S, Chat = ctx.Chat || {};
 
+    var moderation = null;
+    var memberActions = { kick: 'Remove from room', ban: 'Ban member', unban: 'Unban member', invite: 'Invite member' };
+    function sameRoom(m) { return S.guildId === m.guild && S.roomId === m.room; }
+    function beginModeration(user) {
+      if (moderation && sameRoom(moderation) && moderation.pending) return;
+      moderation = { guild:S.guildId, room:S.roomId, roomName:(S.room && S.room.name) || S.roomId,
+        user:user || '', action:'kick', reason:'', review:false, pending:false, error:'', result:'' };
+      render();
+      var field = document.getElementById('chat-member-target'); if (field) field.focus();
+    }
+    function moderationPanel() {
+      var m = moderation;
+      if (!m || !sameRoom(m)) return null;
+      var panel = el('section', 'chat-member-manage');
+      panel.setAttribute('aria-label', 'Manage room membership');
+      panel.appendChild(el('h3', null, 'Manage membership'));
+      if (m.result) {
+        var result = panel.appendChild(el('p', null, m.result)); result.setAttribute('role','status');
+      } else if (!m.review) {
+        function field(title, node) { var label = panel.appendChild(el('label',null,title)); label.appendChild(node); return node; }
+        var target = field('Matrix member ID', el('input')); target.id = 'chat-member-target'; target.value = m.user;
+        target.placeholder = '@user:server'; target.autocomplete = 'off';
+        target.addEventListener('input', function () { m.user = target.value; });
+        var action = field('Action', el('select'));
+        Object.keys(memberActions).forEach(function (key) { var opt = action.appendChild(el('option',null,memberActions[key])); opt.value=key; });
+        action.value = m.action; action.addEventListener('change', function () { m.action=action.value; });
+        var reason = field('Reason (optional)', el('input')); reason.value=m.reason;
+        reason.addEventListener('input', function () { m.reason=reason.value; });
+        var review = panel.appendChild(el('button','chat-ref-action','Review action')); review.type='button';
+        review.addEventListener('click',function () {
+          m.user=m.user.trim();
+          if (!/^@[^\s:]+:[^\s]+$/.test(m.user)) { m.error='Enter the exact Matrix member ID (@user:server).'; render(); return; }
+          m.error=''; m.review=true; render();
+          var confirm=document.getElementById('chat-member-confirm'); if(confirm) confirm.focus();
+        });
+      } else {
+        panel.appendChild(el('p',null, memberActions[m.action] + ': ' + m.user));
+        panel.appendChild(el('p',null, 'Room: ' + m.roomName + ' · ' + m.room));
+        if (m.reason.trim()) panel.appendChild(el('p',null,'Reason: ' + m.reason.trim()));
+        panel.appendChild(el('p','chat-member-help', m.action==='kick' ? 'They may rejoin if the room allows it.' : m.action==='ban' ? 'They cannot rejoin until the ban is lifted.' : m.action==='unban' ? 'Lifting the ban does not join them to the room.' : 'They will receive an invitation to this room.'));
+        var confirm=panel.appendChild(el('button','chat-ref-action',m.pending ? 'Sending…' : memberActions[m.action]));
+        confirm.id='chat-member-confirm'; confirm.type='button'; confirm.disabled=m.pending;
+        confirm.addEventListener('click',function () {
+          if(m.pending || !sameRoom(m)) return;
+          m.pending=true; m.error=''; render();
+          invoke('matrix_membership',{guildId:m.guild,roomId:m.room,userId:m.user,action:m.action,reason:m.reason.trim() || null})
+            .then(function (result) {
+              if (!result || result.ok!==true) throw new Error('No confirmation returned. Refresh the member list before retrying.');
+              m.pending=false; m.result=memberActions[m.action] + ' confirmed for ' + m.user + '.';
+              if(sameRoom(m) && moderation===m && S.view==='members') { render(); loadMembers(); }
+            }).catch(function (error) {
+              m.pending=false; m.error='Action not confirmed: ' + String(error && error.message || error);
+              if(sameRoom(m) && moderation===m && S.view==='members') render();
+            });
+        });
+        var edit=panel.appendChild(el('button','chat-ref-action','Back')); edit.type='button'; edit.disabled=m.pending;
+        edit.addEventListener('click',function () { m.review=false; m.error=''; render(); });
+      }
+      if(m.error) { var error=panel.appendChild(el('p','chat-member-error',m.error)); error.setAttribute('role','alert'); }
+      var close=panel.appendChild(el('button','chat-ref-action',m.result ? 'Done' : 'Cancel')); close.type='button'; close.disabled=m.pending;
+      close.addEventListener('click',function () { moderation=null; render(); var button=document.getElementById('chat-manage-members'); if(button) button.focus(); });
+      return panel;
+    }
+
     // The most basic question a room raises, and the window could not answer it
     // at all. Doubles as the address book: a name seen here is a name the
     // composer can complete and a person you can message.
@@ -50,7 +114,10 @@
         count.textContent = matches + ' of ' + entries.length + ' members';
       }
       input.addEventListener('input', filter);
+      var manage=toolbar.appendChild(el('button','chat-ref-action','Manage membership')); manage.type='button'; manage.id='chat-manage-members';
+      manage.addEventListener('click',function () { beginModeration(''); });
       var scroll = el('div', 'chat-scroll');
+      var panel=moderationPanel(); if(panel) scroll.appendChild(panel);
       if (S.membersError && S.membersErrorKey === filterKey) {
         scroll.appendChild(noticeBlock('People unavailable', 'Could not read this room’s members.'));
         var retry = scroll.appendChild(el('button', 'chat-ref-action', 'Try again')); retry.type = 'button';
@@ -132,6 +199,14 @@
         right.appendChild(btn);
         row.appendChild(right);
         row.addEventListener('click', function () { startDm(p.player_id); });
+      }
+      if (p.user_id && !p.is_self) {
+        var manage=el('button','chat-ref-action','Manage'); manage.type='button';
+        manage.setAttribute('aria-label','Manage membership for ' + (p.name || p.user_id));
+        manage.addEventListener('click',function (event) { event.stopPropagation(); beginModeration(p.user_id); });
+        var actions=row.querySelector('.sui-result-row-right-section');
+        if(!actions) actions=row.appendChild(el('div','sui-result-row-right-section'));
+        actions.appendChild(manage);
       }
       return row;
     }

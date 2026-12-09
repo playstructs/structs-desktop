@@ -42,7 +42,7 @@ function boot(fixtures = {}) {
   const me = pp.memberRow({ player_id: '1-194', name: 'Marklifer', is_self: true, tag: 'SNC' });
   assert.ok(/Marklifer \(you\)/.test(me.textContent) && !me.querySelector('button'), 'you cannot message yourself');
   const bot = pp.memberRow({ user_id: '@bot:x', name: 'Herald' });
-  assert.ok(bot.querySelector('.icon-computer') && !bot.querySelector('.pfp') && !bot.querySelector('button'), 'a bot gets its own glyph and no Message button');
+  assert.ok(bot.querySelector('.icon-computer') && !bot.querySelector('.pfp') && !bot.querySelector('.icon-phone'), 'a bot gets its own glyph and no Message button');
   const them = pp.memberRow({ player_id: '1-248', name: 'Phoniffer', presence: { status_msg: 'raiding' } });
   assert.ok(them.querySelector('.dot') && /raiding/.test(them.textContent), 'presence first, then what they say they are doing');
   [...them.querySelectorAll('button')].find((b) => /Message/.test(b.textContent)).click();
@@ -187,3 +187,50 @@ console.log('chat-people: all checks passed');
   assert.equal(S.members[0].name,'New room member');
 }
 console.log('member filtering, read failure and room-switch checks passed');
+
+// Member moderation captures its room and target, requires review, and preserves refusals.
+{
+  let rejectAction;
+  const {w,pp,S,calls}=boot({matrix_membership:()=>new Promise((_,reject)=>{rejectAction=reject;})});
+  const mount=()=>w.document.body.replaceChildren(pp.renderMembers());
+  S.members=[{user_id:'@pilot:x',name:'Pilot',player_id:'1-9'}]; mount();
+  w.document.querySelector('[aria-label="Manage membership for Pilot"]').click(); mount();
+  assert.equal(w.document.querySelector('#chat-member-target').value,'@pilot:x');
+  const select=w.document.querySelector('.chat-member-manage select'); select.value='ban'; select.dispatchEvent(new w.Event('change'));
+  [...w.document.querySelectorAll('button')].find(b=>b.textContent==='Review action').click(); mount();
+  assert.match(w.document.querySelector('.chat-member-manage').textContent,/Galaxy Net.*!r:x/);
+  assert.equal(calls.filter(c=>c[0]==='matrix_membership').length,0);
+  w.document.querySelector('#chat-member-confirm').click(); mount();
+  assert.equal(w.document.querySelector('#chat-member-confirm').disabled,true);
+  assert.deepEqual(JSON.parse(JSON.stringify(calls.find(c=>c[0]==='matrix_membership')[1])),{guildId:'0-1',roomId:'!r:x',userId:'@pilot:x',action:'ban',reason:null});
+  rejectAction(new Error('Forbidden')); await tick(); mount();
+  assert.match(w.document.querySelector('[role=alert]').textContent,/not confirmed.*Forbidden/);
+  assert.ok(w.document.querySelector('#chat-member-confirm'));
+  w.document.querySelector('#chat-member-confirm').click();
+  const count=calls.filter(c=>c[0]==='render').length;
+  S.roomId='!other:x'; rejectAction(new Error('late failure')); await tick();
+  assert.equal(calls.filter(c=>c[0]==='render').length,count,'old action cannot repaint another room');
+  mount(); assert.equal(w.document.querySelector('.chat-member-manage'),null);
+  w.close();
+}
+console.log('Member moderation checks passed');
+
+// Successful invitations refresh the authoritative list, including targets outside it.
+{
+  const {w,pp,S,calls}=boot({matrix_membership:{ok:true},matrix_members:{members:[]}});
+  const mount=()=>w.document.body.replaceChildren(pp.renderMembers()); mount();
+  w.document.getElementById('chat-manage-members').click(); mount();
+  let target=w.document.getElementById('chat-member-target'); target.value='not-an-id'; target.dispatchEvent(new w.Event('input'));
+  [...w.document.querySelectorAll('button')].find(b=>b.textContent==='Review action').click(); mount();
+  assert.match(w.document.querySelector('[role=alert]').textContent,/exact Matrix/);
+  target=w.document.getElementById('chat-member-target'); target.value='@new:x'; target.dispatchEvent(new w.Event('input'));
+  let action=w.document.querySelector('select'); action.value='invite'; action.dispatchEvent(new w.Event('change'));
+  const reason=w.document.querySelectorAll('.chat-member-manage input')[1]; reason.value='Defence crew'; reason.dispatchEvent(new w.Event('input'));
+  [...w.document.querySelectorAll('button')].find(b=>b.textContent==='Review action').click(); mount();
+  w.document.getElementById('chat-member-confirm').click(); await tick(); mount();
+  assert.match(w.document.querySelector('.chat-member-manage [role=status]').textContent,/Invite member confirmed for @new:x/);
+  assert.equal(calls.find(c=>c[0]==='matrix_membership')[1].reason,'Defence crew');
+  assert.equal(calls.filter(c=>c[0]==='matrix_members').length,1);
+  w.close();
+}
+console.log('Member invitation and refresh checks passed');
