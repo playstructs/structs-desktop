@@ -28,26 +28,50 @@
     // at all. Doubles as the address book: a name seen here is a name the
     // composer can complete and a person you can message.
     function renderMembers() {
-      var page = el('div', 'chat-page');
+      var page = el('div', 'chat-page chat-members-page');
       var name = (S.room && (S.room.name || S.room.canonical_alias)) || S.roomId || '';
       page.appendChild(pageHeader(name + ' · People', function () {
         // Back to the conversation, not to the channel list.
         if (S.roomId) { S.view = 'room'; render(); } else { go('channels'); }
       }, null));
 
+      var filterKey = String(S.guildId) + ':' + String(S.roomId);
+      if (S.memberFilterKey !== filterKey) { S.memberFilterKey = filterKey; S.memberFilter = ''; }
+      var toolbar = page.appendChild(el('div', 'chat-people-filter'));
+      var label = toolbar.appendChild(el('label', null, 'Find a member'));
+      var input = label.appendChild(el('input')); input.type = 'search'; input.value = S.memberFilter || '';
+      input.placeholder = 'Name, player ID, guild tag or Matrix ID';
+      var count = toolbar.appendChild(el('span')); count.setAttribute('role', 'status');
+      var entries = [];
+      function filter() {
+        var query = input.value.trim().toLowerCase(); S.memberFilter = input.value;
+        var matches = 0;
+        entries.forEach(function (entry) { var match = entry.text.indexOf(query) >= 0; entry.row.hidden = !match; if (match) matches++; });
+        count.textContent = matches + ' of ' + entries.length + ' members';
+      }
+      input.addEventListener('input', filter);
       var scroll = el('div', 'chat-scroll');
-      if (S.membersLoading) {
+      if (S.membersError && S.membersErrorKey === filterKey) {
+        scroll.appendChild(noticeBlock('People unavailable', 'Could not read this room’s members.'));
+        var retry = scroll.appendChild(el('button', 'chat-ref-action', 'Try again')); retry.type = 'button';
+        retry.addEventListener('click', function () { loadMembers(); render(); });
+      } else if (S.membersLoading) {
         scroll.appendChild(noticeBlock('Loading', 'Asking who is in this room.'));
       } else if (!S.members.length) {
         scroll.appendChild(noticeBlock('Empty', 'Nobody else is here.'));
       } else {
         var table = el('div', 'sui-result-table');
         var list = el('div', 'sui-result-rows');
-        S.members.forEach(function (p) { list.appendChild(memberRow(p)); });
+        S.members.forEach(function (p) {
+          var row = list.appendChild(memberRow(p));
+          entries.push({row:row, text:[p.name,p.player_id,p.tag,p.user_id].filter(Boolean).join(' ').toLowerCase()});
+        });
         table.appendChild(list);
         scroll.appendChild(table);
       }
       page.appendChild(scroll);
+      filter();
+      toolbar.hidden = !!S.membersLoading || !!(S.membersError && S.membersErrorKey === filterKey);
       return page;
     }
 
@@ -114,19 +138,21 @@
 
     function loadMembers() {
       if (!S.roomId) return Promise.resolve();
-      var room = S.roomId;
-      S.membersLoading = true;
+      var room = S.roomId, guild = S.guildId;
+      S.membersLoading = true; S.membersError = false;
       return invoke('matrix_members', { guildId: S.guildId, roomId: room })
         .then(function (res) {
-          if (S.roomId !== room) return;
+          if (S.roomId !== room || S.guildId !== guild) return;
           S.members = (res && res.members) || [];
           S.membersLoading = false;
           if (S.view === 'members') render();
         })
         .catch(function (e) {
+          if (S.roomId !== room || S.guildId !== guild) return;
           S.membersLoading = false;
+          S.membersError = true; S.membersErrorKey = String(guild) + ':' + String(room);
           S.members = [];
-          if (S.view === 'members') showError(String(e));
+          if (S.view === 'members') render();
         });
     }
 

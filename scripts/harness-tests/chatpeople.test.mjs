@@ -160,3 +160,30 @@ function boot(fixtures = {}) {
 }
 
 console.log('chat-people: all checks passed');
+
+// Member lookup is local, identity scoped, and distinguishes failed reads.
+{
+  const {w,pp,S}=boot();
+  S.members=[{name:'Vesk',player_id:'1-195',tag:'OH',user_id:'@vesk:x'},{name:'Helper',user_id:'@helper:x'}];
+  let page=pp.renderMembers();w.document.body.appendChild(page);
+  const input=page.querySelector('input[type=search]');input.value='1-195';input.dispatchEvent(new w.Event('input'));
+  assert.equal(page.querySelectorAll('.sui-result-row:not([hidden])').length,1);
+  assert.match(page.textContent,/1 of 2 members/);
+  input.value='not present';input.dispatchEvent(new w.Event('input'));
+  assert.equal(page.querySelectorAll('.sui-result-row:not([hidden])').length,0);
+  S.roomId='!other:x';page=pp.renderMembers();assert.equal(page.querySelector('input').value,'');
+}
+{
+  const {pp,S}=boot({matrix_members:new Error('offline')});
+  await pp.loadMembers();const page=pp.renderMembers();
+  assert.match(page.textContent,/People unavailable/);
+  assert.ok([...page.querySelectorAll('button')].some(b=>b.textContent==='Try again'));
+  assert.doesNotMatch(page.textContent,/Nobody else is here/);
+}
+{
+  let reject;
+  const {pp,S}=boot({matrix_members:()=>new Promise((resolve,no)=>reject=no)});
+  const request=pp.loadMembers();S.roomId='!new:x';S.members=[{name:'New room member'}];reject(new Error('late failure'));await request;
+  assert.equal(S.members[0].name,'New room member');
+}
+console.log('member filtering, read failure and room-switch checks passed');

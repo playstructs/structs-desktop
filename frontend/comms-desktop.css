@@ -142,3 +142,16 @@ html.comms-desktop, .comms-desktop .sui-theme-player {
 
 .comms-desktop .comms-context-heading h2, .comms-desktop .comms-context-message h3 { text-transform:none; }
 .comms-desktop .comms-context-toggle { font:inherit; color:var(--text-body); background:transparent; border:1px solid var(--border); padding:4px 8px; flex-shrink:0; cursor:pointer; }
+
+/* Room discovery and People retain the same readable row layout as Comms. */
+.comms-desktop .chat-page .sui-result-row { padding:16px; gap:16px; border-bottom:1px solid var(--border-subtle); }
+.comms-desktop .chat-page .sui-result-row :is(.sui-text-label-block,.sui-text-hint,.sui-badge,.sui-screen-btn) { font:400 14px/1.5 system-ui,sans-serif; text-transform:none; letter-spacing:normal; }
+.comms-desktop .chat-page .sui-result-row-left-section { min-width:0; flex:1; }
+.comms-desktop .chat-page .sui-result-row-player-info { min-width:0; }
+.comms-desktop .chat-page .sui-text-label-block { overflow-wrap:anywhere; }
+.comms-desktop .chat-page .sui-result-row-right-section { gap:12px; flex-wrap:wrap; }
+.comms-desktop .chat-people-filter { display:flex; flex-wrap:wrap; align-items:end; gap:16px; padding:16px 24px; border-bottom:1px solid var(--border-subtle); }
+.comms-desktop .chat-people-filter label { display:flex; flex:1; flex-direction:column; gap:8px; }
+.comms-desktop .chat-people-filter input { width:100%; min-width:0; font:inherit; color:var(--text-body); background:var(--surface-player-body); border:1px solid var(--border); padding:10px; }
+.comms-desktop .chat-members-page .sui-result-row[hidden],.comms-desktop .chat-people-filter[hidden] { display:none; }
+@media(max-width:900px) { .comms-desktop .chat-page .sui-result-row { flex-wrap:wrap; } .comms-desktop .chat-page .sui-result-row-right-section { margin-left:auto; } }
