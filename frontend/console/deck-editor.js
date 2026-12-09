@@ -9,7 +9,7 @@
   draft.tabs=draft.tabs || [];
   const tabSettings=node('details',null,'deck-tab-settings'),tabSummary=node('summary','Organize tabs'),tabList=node('ol',null,'deck-edit-sections');tabSettings.append(tabSummary,tabList);
   const newLabel=node('label','New tab name'),newName=node('input');newName.maxLength=60;newLabel.append(newName);
-  const addTab=button('Add tab',()=>{const label=newName.value.trim();if(!label){newName.focus();return;}const key='tab-'+crypto.randomUUID().replaceAll('-','');draft.tabs.push({key,label});if(draft.tabs.length===1)draft.cards.forEach(c=>{if(!c.tab)c.tab=key;});newName.value='';drawTabs();draw();});tabSettings.append(newLabel,addTab);form.append(tabSettings);
+  const addTab=button('Add tab',()=>{const label=newName.value.trim();if(!label){newName.focus();return;}const key='tab-'+crypto.randomUUID().replaceAll('-','').slice(0,28);draft.tabs.push({key,label});if(draft.tabs.length===1)draft.cards.forEach(c=>{if(!c.tab)c.tab=key;});newName.value='';drawTabs();draw();});tabSettings.append(newLabel,addTab);form.append(tabSettings);
   function pinImplicitTabs(){const key=draft.tabs[0]?.key;if(key)draft.cards.forEach(c=>{if(!c.tab)c.tab=key;});}
   function moveTab(index,delta){pinImplicitTabs();const [tab]=draft.tabs.splice(index,1);draft.tabs.splice(index+delta,0,tab);drawTabs();draw();tabList.children[index+delta]?.querySelector('input')?.focus();}
   function drawTabs(){tabList.replaceChildren();draft.tabs.forEach((tab,index)=>{const li=node('li'),label=node('label','Tab name'),input=node('input');input.value=tab.label || tab.key;input.required=true;input.maxLength=60;label.append(input);input.oninput=()=>{tab.label=input.value;draw();};li.append(label);

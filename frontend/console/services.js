@@ -8,6 +8,20 @@
   }
   let orderMutation=false;
   window.ConsoleServices = {
+    async importDeck(text) {
+      const raw=String(text).trim().replace(/^deck\s*/i,'').replace(/[\s-]/g,'').toUpperCase();
+      if(!/^[23456789ABCDEFGHJKMNPQRSTVWXYZ]{12}$/.test(raw))throw Error('Enter a valid 12-character Deck code.');
+      const code=raw.slice(0,4)+'-'+raw.slice(4,8)+'-'+raw.slice(8);
+      const record=await read('mcp_deck_import',{code});
+      if(record?.code!==code || !Array.isArray(record.cards))throw Error('The shared deck could not be verified.');return record;
+    },
+    async acceptDeck(record) {
+      const fresh=await this.importDeck(record.code);if(JSON.stringify(fresh)!==JSON.stringify(record))throw Error('Shared deck changed. Preview it again.');
+      const name='deck-'+crypto.randomUUID().replaceAll('-','');
+      const layout={version:1,title:record.title,tabs:record.tabs || [],cards:record.cards,from:{code:record.code,player:record.from?.player}};
+      if(record.seat?.kind==='owner')layout.seat={code:record.code,owner:record.seat.owner,name:record.seat.name,can_hold:!!record.seat.can_hold};
+      const saved=await read('terminal_layout_set',{workspace:name,layout});if(saved?.version!==1 || !Array.isArray(saved.cards))throw Error('Save acknowledgement unavailable.');return {name,layout:saved};
+    },
     deckShares:()=>read('mcp_deck_shares'),
     async revokeDeck(code){const value=await read('mcp_deck_revoke',{code});if(value?.code!==code || value.revoked!==true)throw Error('Revocation acknowledgement unavailable.');return value;},
     deckRooms:()=>read('matrix_ping_rooms'),

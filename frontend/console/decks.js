@@ -8,7 +8,7 @@
       const serial=++generation;cleanup();host.replaceChildren(node('h1','Decks'),node('p','Reading saved workspaces…'));
       try {
         const index=await services.decks();if(!current() || serial!==generation)return;
-        const header=node('header',null,'workspace-header');header.append(node('h1','Decks'),button('Shared codes',()=>window.ConsoleDeckShares({services,node,button,inspect,facts})),button('New deck',()=>window.ConsoleDeckEditor({services,node,button,inspect,onSaved:name=>{selected=name;load();}})),button('Refresh',load));host.replaceChildren(header);
+        const header=node('header',null,'workspace-header deck-header'),actions=node('div',null,'actions');header.append(node('h1','Decks'),actions);actions.append(button('Open code',()=>window.ConsoleDeckImport({services,node,button,inspect,facts,onSaved:name=>{selected=name;load();}})),button('Shared codes',()=>window.ConsoleDeckShares({services,node,button,inspect,facts})),button('New deck',()=>window.ConsoleDeckEditor({services,node,button,inspect,onSaved:name=>{selected=name;load();}})),button('Refresh',load));host.replaceChildren(header);
         const layout=node('div',null,'deck-workspace'),outline=node('aside'),workspace=node('section');layout.append(outline,workspace);host.append(layout);
         const find=node('input');find.type='search';find.placeholder='Find a deck';find.setAttribute('aria-label','Find a deck');find.value=query;outline.append(find);
         const list=node('div',null,'deck-list'),titles=new Map();outline.append(list);

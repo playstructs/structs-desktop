@@ -68,3 +68,4 @@ nav a{background:transparent;color:inherit;margin-bottom:6px}nav a[aria-current=
 .deck-editor>.actions{position:sticky;bottom:-24px;background:#1a2029;border-top:1px solid #394958;padding:16px 0;margin-bottom:-24px;z-index:1}
 .deck-editor>label.check-label{display:flex;align-items:center;gap:10px}.deck-editor .check-label input{width:auto}
 .shared-deck-row{border-bottom:1px solid #394958;padding:20px 0}.shared-deck-row button{margin-right:12px}.shared-deck-row p,.shared-deck-row li{overflow-wrap:anywhere}
+.deck-header{flex-wrap:wrap}.deck-header .actions{margin:0;justify-content:flex-end}
