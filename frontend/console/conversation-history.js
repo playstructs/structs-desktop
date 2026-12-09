@@ -1,0 +1,20 @@
+/* Incremental history keeps existing message rows and the composer mounted. */
+(function(){
+ 'use strict';
+ window.ConsoleConversationHistory=({host,messages,timeline,services,network,room,node,button,render,current,isRecent})=>{
+  let busy=false,more=true;const status=node('span');status.setAttribute('role','status');const load=button('Load older messages',async()=>{
+   if(busy||!more)return;busy=true;load.disabled=true;status.textContent='Reading older messages…';
+   try{const result=await services.commsHistory(network.guild_id,room.room_id);if(!current())return;if(!Array.isArray(result?.messages)||typeof result.more!=='boolean')throw Error('History page was not returned.');
+    const known=new Set(timeline.messages.map(m=>m.event_id).filter(Boolean)),added=[];for(const m of result.messages){if(!m?.event_id||known.has(m.event_id))continue;known.add(m.event_id);timeline.messages.push(m);added.push(m);}more=result.more;
+    if(isRecent()){
+     const anchor=[...messages.children].find(row=>row.getBoundingClientRect().bottom>0),top=anchor?.getBoundingClientRect().top;
+     if(added.length)messages.querySelectorAll(':scope>li:not([data-event-id])').forEach(n=>n.remove());
+     added.sort((a,b)=>(a.ts||0)-(b.ts||0)).forEach(m=>{const row=render(m),after=[...messages.children].find(n=>(n.messageState?.ts||0)>(m.ts||0));messages.insertBefore(row,after||null);});
+     if(anchor?.isConnected&&Number.isFinite(top)){const shift=anchor.getBoundingClientRect().top-top;if(shift)window.scrollBy(0,shift);}
+    }
+    status.textContent=added.length+' older messages loaded.'+(more?'':' Beginning of available history.');load.textContent=more?'Load older messages':'Beginning of history';
+   }catch(error){if(current()){status.textContent='Could not read older messages. '+String(error.message||error);load.textContent='Retry older messages';}}
+   finally{busy=false;if(current())load.disabled=!more;}
+  });host.append(load,status);
+ };
+})();

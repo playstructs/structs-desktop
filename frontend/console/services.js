@@ -292,6 +292,7 @@
     commsThread: (guildId,roomId,eventId,from) => read('matrix_thread_page',{guildId,roomId,eventId,from:from || null}),
     commsStatus: () => read('matrix_status'),
     commsRooms: guildId => read('matrix_rooms',{guildId}),
+    commsHistory:(guildId,roomId)=>read('matrix_backfill',{guildId,roomId,limit:40}),
     commsTimeline: (guildId,roomId) => read('matrix_timeline',{guildId,roomId,limit:60}),
     energyMarket: () => read('terminal_market'),
     energyAgreements: player => read('terminal_agreements',{player}),
