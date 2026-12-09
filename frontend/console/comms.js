@@ -2,19 +2,26 @@
 (function(){
   'use strict';
   window.ConsoleComms=async({host,services,node,button,current})=>{
-    host.consoleCleanup?.();let disposed=false,stopUpdates=null,activeGuild=null,activeRoom=null,reloadRoom=null,receiveTimeline=null,receiveRooms=null;host.consoleCleanup=()=>{disposed=true;stopUpdates?.();};
+    host.consoleCleanup?.();let disposed=false,stopUpdates=null,activeGuild=null,activeUser=null,activeRoom=null,reloadRoom=null,receiveTimeline=null,receiveRooms=null;host.consoleCleanup=()=>{disposed=true;stopUpdates?.();};
     const isCurrent=current;current=()=>!disposed && isCurrent();
     host.replaceChildren();const header=node('header',null,'workspace-header'),intro=node('div');intro.append(node('h1','Comms'),node('p','Guild channels and direct conversations','muted'));const reload=button('Refresh',()=>{++networkSerial;++roomSerial;window.ConsoleComms({host,services,node,button,current:isCurrent});});header.append(intro,reload);host.append(header);
     const status=node('p');status.setAttribute('role','status');host.append(status);
     const layout=node('div',null,'comms-layout'),rooms=node('aside'),conversation=node('section',null,'conversation');rooms.setAttribute('aria-label','Channels');layout.append(rooms,conversation);host.append(layout);
     const updates=node('div',null,'comms-updates'),updateText=node('span'),updateButton=button('Read updates',()=>{updates.hidden=true;reloadRoom?.();});updates.hidden=true;updates.setAttribute('role','status');updates.append(updateText,updateButton);host.insertBefore(updates,layout);
     if(services.watchComms)services.watchComms((name,payload)=>{
-      if(!current() || !payload || payload.guild_id!==activeGuild)return;
+      if(!current() || !payload)return;
+      if(name==='matrix::state'){
+        const identity=payload.identities?.[activeGuild];
+        if(identity && (identity.capabilities?.read===false || (identity.user_id && identity.user_id!==activeUser))){++roomSerial;receiveTimeline=null;reloadRoom=null;activeRoom=null;conversation.replaceChildren(node('p','Comms connection unavailable. Refresh after reconnecting.'));return;}
+        if(identity?.capabilities?.send===false){conversation.querySelectorAll('button,input,textarea,select').forEach(control=>control.disabled=true);updateText.textContent='Sending is unavailable for this Comms session. Refresh after reconnecting.';updateButton.hidden=true;updates.hidden=false;}
+        return;
+      }
+      if(payload.guild_id!==activeGuild)return;
       if(name==='matrix::rooms' && receiveRooms && Array.isArray(payload.rooms)){receiveRooms(payload.rooms);return;}
       if(name==='matrix::rooms'){updateText.textContent='Channel information changed. Refresh Comms to read it.';updateButton.hidden=true;updates.hidden=false;return;}
       if(name==='matrix::sync_health'){if(payload.error){updateText.textContent='Comms updates interrupted. '+String(payload.error);updateButton.hidden=true;updates.hidden=false;}return;}
       if(payload.room_id!==activeRoom)return;
-      if(name==='matrix::timeline' && Array.isArray(payload.messages) && receiveTimeline?.(payload.messages))return;
+      if(name==='matrix::timeline' && Array.isArray(payload.messages)){conversation.querySelectorAll('.thread-pane').forEach(pane=>pane.receiveMessages?.(payload.messages));if(receiveTimeline?.(payload.messages))return;}
       if(name==='matrix::reactions' && Array.isArray(payload.reactions)){host.querySelectorAll('[data-event-id]').forEach(row=>{if(row.dataset.eventId===payload.event_id)row.querySelector('.message-reactions')?.applyReactions?.(payload.reactions);});return;}
       if(name==='matrix::redacted' || name==='matrix::edited')host.querySelectorAll('[data-event-id]').forEach(row=>{if(row.dataset.eventId===payload.event_id){if(row.messageState){row.messageState.body=name==='matrix::redacted'?'Message removed.':payload.body;row.messageState.redacted=name==='matrix::redacted';row.messageState.edited=name==='matrix::edited';}row.replaceChildren(node('p',name==='matrix::redacted'?'Message removed.':'Message edited. Read updates to see its current content.'));}});
       updateText.textContent='This conversation has updates.';updateButton.hidden=false;updates.hidden=false;
@@ -25,7 +32,7 @@
       if(!state.networks.length){status.textContent=state.error || 'No Comms network is available for this account.';return;}
       const network=node('select');network.setAttribute('aria-label','Comms network');state.networks.forEach(n=>{const option=node('option',n.guild_name || n.guild_id);option.value=n.guild_id;network.append(option);});network.value=state.networks.some(n=>n.guild_id===state.selected)?state.selected:state.networks[0].guild_id;rooms.append(network);
       const find=node('input');find.type='search';find.placeholder='Find channel';find.setAttribute('aria-label','Find channel');const list=node('div',null,'channel-list');rooms.append(find,list);
-      async function loadRooms(){const serial=++networkSerial;++roomSerial;list.replaceChildren();conversation.replaceChildren();find.value='';const net=state.networks.find(n=>n.guild_id===network.value);activeGuild=net.guild_id;activeRoom=null;reloadRoom=null;receiveTimeline=null;receiveRooms=null;updates.hidden=true;
+      async function loadRooms(){const serial=++networkSerial;++roomSerial;list.replaceChildren();conversation.replaceChildren();find.value='';const net=state.networks.find(n=>n.guild_id===network.value);activeGuild=net.guild_id;activeUser=net.user_id;activeRoom=null;reloadRoom=null;receiveTimeline=null;receiveRooms=null;updates.hidden=true;
         if(!net.logged_in){status.textContent=(net.reason || 'Comms is not connected.')+' Refresh after connecting.';return;}
         status.textContent='Reading channels…';
         try{const result=await services.commsRooms(net.guild_id);if(!current() || serial!==networkSerial)return;if(!Array.isArray(result?.rooms))throw Error('Channels were not returned.');let joined=result.rooms.filter(r=>r.joined && !r.superseded);status.textContent='';
