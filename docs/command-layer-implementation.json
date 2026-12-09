@@ -67,7 +67,8 @@
         "Energy Flow compares 13 period measurements with separate ore/Alpha scales, explicit units/rates and missing/source-gap states. Labels follow the native viz contract: primary/other-player net changes are not presented as current balances. Current power and Feed review precede the chart; Table shows the same measurements.",
         "Guild Command member filters search the full loaded roster by name/ID, state and rank, including folded ranks. Group counts and keyboard navigation follow visible rows, while aggregate guild totals and exact selected-member context remain intact. Filters reset between guilds.",
         "Desktop Comms replies have an optional context pane with the current loaded original message, loaded direct/thread replies, and links to canonical timeline actions. Hiding context preserves the reply target; stopping a reply returns focus to the composer. Narrow windows stack the pane above the timeline.",
-        "Comms persists drafts on input, render and page exit using account/network/room keys. Empty drafts remove disk copies; submission clears persistence through the input path. Malformed/unavailable storage falls back to session drafts."
+        "Comms persists drafts on input, render and page exit using account/network/room keys. Empty drafts remove disk copies; submission clears persistence through the input path. Malformed/unavailable storage falls back to session drafts.",
+        "Guild owner/management subviews (Cluster, War plan, Ranks and Log) use shared readable headings, lists, tables and responsive detail panes. Rank-permission matrix has a named keyboard-scrollable region instead of compressed columns."
       ],
       "evidence": [
         "Industry and Command harness suites pass for changed routes and existing controls.",
@@ -84,7 +85,8 @@
         "Read src-tauri/src/mcp/viz.rs flow calculations to reconcile period-net fields, ore refining consumption and external Alpha receipts. Industry harness passes measurement/units/rates, unknown values, Table toggle, Feed review and responsive Flow checks; Chromium desktop and narrow views have no page overflow.",
         "Guild Command harness passes exact-ID search through folded members, combined filters/zero matches, retained selected-member explanation, and existing Rally/war-plan/authority workflows. Chromium 1440x1000 and 720x1000 reviewed without page overflow.",
         "Chat-room unit checks verify current-message context, reply/thread association, unrelated-message exclusion, desktop isolation, hide-without-cancel and stop-reply focus. Full Comms harness passes. Chromium reply context reviewed at 1440x1000 and 720x1000 with no outer-page overflow.",
-        "Comms harness passes separate-window draft recovery with reply target, room isolation and clearing the saved copy, alongside existing send, edit, reaction and account-scoping checks."
+        "Comms harness passes separate-window draft recovery with reply target, room isolation and clearing the saved copy, alongside existing send, edit, reaction and account-scoping checks.",
+        "Guild Command harness passes unchanged native rights, publish/adopt, cluster and log flows. Four management views rendered at 1440x1000 and 720x1000 without page overflow; rank, war-plan, cluster and log screenshots inspected. No messages or policy changes sent to native services."
       ],
       "remaining": [
         "Finish full native lifecycle service-contract and runtime acceptance; Flow, Harvest and Alpha layouts are integrated and the native build passes.",

@@ -487,3 +487,27 @@ html.s.command-desktop {
 .command-desktop .ord-record-panel :is(td,th) { font:inherit; padding:10px; overflow-wrap:anywhere; }
 .command-desktop .ord-record-panel pre { white-space:pre-wrap; overflow-wrap:anywhere; font:13px/1.6 monospace; }
 .command-desktop .ord-record-panel summary { cursor:pointer; padding:12px 0; }
+
+/* Guild management shares the same reading rhythm as the member roster. */
+.command-desktop .guild-workspace .gc-grid { gap:28px; grid-template-columns:minmax(0,1fr) minmax(260px,320px); }
+.command-desktop .guild-workspace :is(.gc-main,.gc-view,.gc-pane) { min-width:0; }
+.command-desktop .guild-workspace .gc-view > .pnl { border:0; background:transparent; }
+.command-desktop .guild-workspace .gc-body .pnl-h { padding:12px 0; gap:12px; flex-wrap:wrap; border-bottom:1px solid var(--line); }
+.command-desktop .guild-workspace .gc-body .pnl-h :is(.t,.lbl) { font:600 18px/1.5 system-ui,sans-serif; background:transparent; text-transform:none; padding:0; }
+.command-desktop .guild-workspace .gc-body .pnl-b { padding:16px 0; }
+.command-desktop .guild-workspace .gc-pane { padding-left:20px; }
+.command-desktop .guild-workspace .gc-body :is(.xs,.hint,.lbl,.gc-words,.gc-loop,.kv,.gc-st) { font:inherit; text-transform:none; line-height:1.6; }
+.command-desktop .guild-workspace :is(.gc-prio,.gc-lines,.gc-adopt,.gc-loglist,.gc-answers) { gap:0; }
+.command-desktop .guild-workspace :is(.gc-prio,.gc-lines,.gc-adopt,.gc-loglist,.gc-answers) > li { padding:14px 0; border-bottom:1px solid var(--line2); gap:12px; line-height:1.6; }
+.command-desktop .guild-workspace .gc-loglist { max-height:60vh; }
+.command-desktop .guild-workspace .gc-rights-scroll { overflow:auto; }
+.command-desktop .guild-workspace .gc-rtbl { min-width:760px; width:100%; }
+.command-desktop .guild-workspace .gc-rtbl :is(th,td) { padding:12px; font:inherit; line-height:1.6; text-transform:none; }
+.command-desktop .guild-workspace .gc-rtbl th:first-child { min-width:190px; text-align:left; }
+.command-desktop .guild-workspace .gc-rtbl .gc-grp th { font-weight:600; background:var(--surf); }
+@media(max-width:1100px) {
+  .command-desktop .guild-workspace .gc-grid { grid-template-columns:minmax(0,1fr); }
+  .command-desktop .guild-workspace .gc-pane { padding:16px 0 0; border-inline-start:0; border-top:1px solid var(--line); }
+}
+.command-desktop .guild-workspace .gc-body .tbl :is(th,td) { padding:12px 8px; font:inherit; line-height:1.6; text-transform:none; }
+.command-desktop .guild-workspace .gc-body .tbl th { font-weight:600; }

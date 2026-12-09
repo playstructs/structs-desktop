@@ -945,7 +945,13 @@
     var sale = A.rank_sale && (A.rank_sale.join_enabled === true || Number(A.rank_sale.base_price) > 0) ? 'buy rank on' : 'buy rank off';
     sectionHead(pnl, 'Ranks and what they can do', 'rank 1 leads' + SEP + '101 is new' + SEP + sale);
     var b = pnl.appendChild(el('div', 'pnl-b'));
-    var tbl = b.appendChild(el('table', 'tbl gc-rtbl'));
+    var tableHost = b;
+    if (doc.querySelector('.command-desktop')) {
+      tableHost = b.appendChild(el('div', 'gc-rights-scroll'));
+      tableHost.tabIndex = 0; tableHost.setAttribute('role', 'region');
+      tableHost.setAttribute('aria-label', 'Guild rank permissions');
+    }
+    var tbl = tableHost.appendChild(el('table', 'tbl gc-rtbl'));
     var hr = tbl.appendChild(el('thead')).appendChild(el('tr'));
     hr.appendChild(el('th', null, 'Right')).setAttribute('scope', 'col');
     var me = myRank();
