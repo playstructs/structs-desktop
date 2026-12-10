@@ -45,8 +45,29 @@
       if(name==='matrix::sync_health'){if(payload.error){updateText.textContent='Comms updates interrupted. '+String(payload.error);updateButton.hidden=true;updates.hidden=false;}return;}
       if(payload.room_id!==activeRoom)return;
       if(name==='matrix::timeline' && Array.isArray(payload.messages)){conversation.querySelectorAll('.thread-pane').forEach(pane=>pane.receiveMessages?.(payload.messages));if(receiveTimeline?.(payload.messages))return;}
-      if(name==='matrix::reactions' && Array.isArray(payload.reactions)){host.querySelectorAll('[data-event-id]').forEach(row=>{if(row.dataset.eventId===payload.event_id)row.querySelector('.message-reactions')?.applyReactions?.(payload.reactions);});return;}
-      if(name==='matrix::redacted' || name==='matrix::edited')host.querySelectorAll('[data-event-id]').forEach(row=>{if(row.dataset.eventId===payload.event_id){if(row.messageState){row.messageState.body=name==='matrix::redacted'?'Message removed.':payload.body;row.messageState.redacted=name==='matrix::redacted';row.messageState.edited=name==='matrix::edited';}row.replaceChildren(node('p',name==='matrix::redacted'?'Message removed.':'Message edited. Read updates to see its current content.'));}});
+      if(name==='matrix::reactions' && Array.isArray(payload.reactions)){host.querySelectorAll('.thread-pane').forEach(pane=>pane.receiveChange?.(name,payload));host.querySelectorAll('[data-event-id]').forEach(row=>{if(row.dataset.eventId===payload.event_id)row.querySelector('.message-reactions')?.applyReactions?.(payload.reactions);});return;}
+      if(name==='matrix::redacted' || name==='matrix::edited'){
+        const removed=name==='matrix::redacted';
+        if(!removed&&typeof payload.body!=='string')return;
+        host.querySelectorAll('.thread-pane').forEach(pane=>pane.receiveChange?.(name,payload));
+        host.querySelectorAll('[data-event-id]').forEach(row=>{
+          if(row.dataset.eventId!==payload.event_id)return;
+          const message=row.messageState;
+          if(removed){
+            if(message)Object.assign(message,{redacted:true,body:'Message removed.',reactions:[]});
+            row.replaceChildren(node('p','Message removed.'));
+          }else if(message&&!message.redacted){
+            Object.assign(message,{body:payload.body,edited:true});
+            const old=row.querySelector(':scope > .message-body');
+            if(old){
+              const text=window.ConsoleMessageText?window.ConsoleMessageText({node,services,text:payload.body,current}):node('p',payload.body,'message-body');
+              old.replaceWith(text);
+              if(!row.querySelector('.message-edited'))text.after(node('small','Edited','message-edited'));
+            }
+          }
+          if(row.parentElement?.classList.contains('comms-messages'))window.ConsoleGroupConversation?.(row.parentElement);
+        });
+      }
       updateText.textContent='This conversation has updates.';updateButton.hidden=false;updates.hidden=false;
     }).then(stop=>{if(disposed)stop();else stopUpdates=stop;}).catch(e=>{if(current()){updateText.textContent=String(e.message || e)+' Refresh to check messages.';updateButton.hidden=true;updates.hidden=false;}});
     let networkSerial=0,roomSerial=0;
