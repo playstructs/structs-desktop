@@ -61,40 +61,51 @@
    }else{player=null;main.append(node('p','Account energy unavailable. '+(energy.reason?.message || energy.reason || 'No observation returned.')));}
    main.append(node('h2','Station distribution'));
    if(stations.status==='fulfilled' && Array.isArray(stations.value?.substations)){
-    const affected=new Map(), incomplete=new Map();
+    const affected=new Map(), incomplete=new Map(), confirmed=new Map();
+    const hasReading=member=>Number.isFinite(member.share_mw)&&Number.isFinite(member.headroom_mw);
     for(const member of stations.value.cells||[]){
       if(!member.substation)continue;
-      if(!Number.isFinite(member.headroom_mw)||!Number.isFinite(member.share_mw))
-        incomplete.set(member.substation,(incomplete.get(member.substation)||0)+1);
-      if(!member.dark)continue;
+      if(!hasReading(member)){
+        if(!incomplete.has(member.substation))incomplete.set(member.substation,[]);
+        incomplete.get(member.substation).push(member);
+      }
+      if(member.dark!==true)continue;
+      if(hasReading(member)&&member.headroom_mw<0)
+        confirmed.set(member.substation,(confirmed.get(member.substation)||0)+1);
       if(!affected.has(member.substation))affected.set(member.substation,[]);
       affected.get(member.substation).push(member);
     }
     const destinations=new Set((energy.value?.destinations||[]).map(dest=>dest.id));
     function stationImpact(cell,station){
       const members=affected.get(station.id)||[];
-      if(!members.length){cell.textContent=Number.isInteger(station.dark)?String(station.dark):'Unavailable';
-        if(incomplete.has(station.id))cell.append(node('small',incomplete.get(station.id)+' incomplete'));
-        return;}
-      const detail=node('details'),list=node('ul');
-      detail.append(node('summary',members.length+' flagged'));
-      members.sort((a,b)=>a.headroom_mw-b.headroom_mw);
-      for(const member of members){
+      const missing=incomplete.get(station.id)||[];
+      const unread=missing.filter(member=>member.dark!==true);
+      function memberItem(member,reading){
         const item=node('li'),link=node('a',member.name||member.id);
         if(/^1-\d{1,9}$/.test(member.id))link.href='#lab/lookup/object/'+member.id;
-        item.append(link);
-        if(Number.isFinite(member.share_mw)&&Number.isFinite(member.headroom_mw)&&member.headroom_mw<0)
-          item.append(node('span',' · '+power(-member.headroom_mw)+' short'));
-        else item.append(node('span',' · Reading incomplete'));
-        list.append(item);
+        item.append(link,node('span',' · '+reading));return item;
       }
-      detail.append(list);
-      if(/^4-\d{1,9}$/.test(station.id)){
-        const roster=node('a','View affected Replicants in Armada');
-        roster.href='#armada/station/'+station.id+'/affected';detail.append(roster);
+      if(members.length){
+        const detail=node('details'),list=node('ul');
+        detail.append(node('summary',members.length+' flagged'));
+        const deficit=m=>hasReading(m)?Math.max(0,-m.headroom_mw):0;
+        members.sort((a,b)=>deficit(b)-deficit(a));
+        for(const member of members)list.append(memberItem(member,deficit(member)?power(deficit(member))+' short':'Reading incomplete'));
+        detail.append(list);
+        if(/^4-\d{1,9}$/.test(station.id)){
+          const roster=node('a','View affected Replicants in Armada');
+          roster.href='#armada/station/'+station.id+'/affected';detail.append(roster);
+        }
+        cell.append(detail);
+      }else if(!missing.length||station.dark>0){
+        cell.textContent=Number.isInteger(station.dark)?String(station.dark):'Unavailable';
       }
-      cell.append(detail);
-      if(incomplete.has(station.id))cell.append(node('small',incomplete.get(station.id)+' incomplete'));
+      if(unread.length){
+        const details=node('details'),list=node('ul');
+        details.append(node('summary',unread.length+' incomplete'));
+        for(const member of unread)list.append(memberItem(member,'Reading incomplete'));
+        details.append(list);cell.append(details);
+      }
     }
     const controls=node('div',null,'actions'),search=node('input'),filter=node('input'),label=node('label');
     search.type='search';search.placeholder='Station name or ID';search.setAttribute('aria-label','Find station by name or ID');search.value=stationQuery;
@@ -103,7 +114,7 @@
     const stationCount=s=>Math.max(Number.isInteger(s.dark)?s.dark:0,affected.get(s.id)?.length||0);
     const ordered=stations.value.substations.slice().sort((a,b)=>stationCount(b)-stationCount(a));
     stationAlerts.replaceChildren();
-    const flagged=ordered.filter(s=>stationCount(s)>0 && /^4-\d{1,9}$/.test(s.id));
+    const flagged=ordered.filter(s=>confirmed.has(s.id) && /^4-\d{1,9}$/.test(s.id)).sort((a,b)=>confirmed.get(b.id)-confirmed.get(a.id));
     if(flagged.length){
       stationAlerts.hidden=false;
       stationAlerts.append(node('h2','Stations needing power'));
@@ -111,16 +122,16 @@
       for(const station of flagged.slice(0,3)){
         const item=node('li'),link=node('a',station.name||station.id);
         link.href='#armada/station/'+station.id+'/affected';
-        item.append(link,node('span',stationCount(station)+' affected'));list.append(item);
+        item.append(link,node('span',confirmed.get(station.id)+' short on power'));list.append(item);
       }
       stationAlerts.append(list);
-      if(flagged.length>3)stationAlerts.append(button('Show all '+flagged.length+' affected stations',()=>{
+      if(flagged.length>3)stationAlerts.append(button('Show all affected stations',()=>{
         search.value='';filter.checked=true;filterRows();search.focus();
       }));
     }
     const stationRows=[];
     const scroll=node('div',null,'table-scroll');scroll.tabIndex=0;scroll.setAttribute('role','region');scroll.setAttribute('aria-label','Station distribution');const table=node('table'),head=node('thead'),tr=node('tr');['Station','Supply','Connections','Member share','Affected in Armada',''].forEach(t=>{const th=node('th',t);th.scope='col';tr.append(th);});head.append(tr);const body=node('tbody');table.append(head,body);ordered.forEach(s=>{const row=node('tr'),who=node('td');who.append(node('strong',s.name || s.id));if(s.name && s.name!==s.id)who.append(node('small',s.id));row.append(who,node('td',power(s.capacity_mw)),node('td',s.connections??'Unavailable'),node('td',power(s.share_mw)));const impact=node('td');stationImpact(impact,s);row.append(impact);const action=node('td',null,'station-row-actions');
-    if(stationCount(s)>0&&window.ConsoleShareReference)action.append(button('Request power in Comms',()=>window.ConsoleShareReference({id:s.id,name:s.name,kind:'need_power',services,node,button,inspect})));
+    if(confirmed.has(s.id)&&window.ConsoleShareReference)action.append(button('Request power in Comms',()=>window.ConsoleShareReference({id:s.id,name:s.name,kind:'need_power',services,node,button,inspect})));
     if(player&&destinations.has(s.id))action.append(button('Direct power',()=>window.ConsoleDistribution({services,node,button,inspect,player,destination:s.id})));
     if(s.id)action.append(button('Inspect',()=>inspectStation(s)));row.append(action);body.append(row);stationRows.push({row,station:s});});
     const empty=node('tr'),message=node('td');message.colSpan=6;empty.append(message);body.append(empty);
