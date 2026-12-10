@@ -1,4 +1,4 @@
-/* Read-only player dossier; no roster fallback or implicit primary account. */
+/* Exact-player dossier with explicit management entry points for owned players. */
 (function(){
  'use strict';
  window.ConsolePlayerOverview=({host,player,services,node,button,current,inspect,facts})=>{
@@ -25,6 +25,10 @@
     if(inspect&&window.ConsoleShareReference)links.append(button('Share in Comms',()=>{if(current()&&turn===serial)window.ConsoleShareReference({id:player,name:p.name,services,node,button,inspect});}));
     if(inspect&&window.ConsoleDirectMessage)links.append(button('Message player',()=>{if(current()&&turn===serial)window.ConsoleDirectMessage({player,name:p.name,services,node,button,inspect});}));
     host.append(links);
+    if(inspect&&facts&&window.ConsoleFleetMove&&services.ownedPlayer&&/^9-\d{1,9}$/.test(p.fleetId||'')){
+     const ownership=node('small','Checking fleet controls…');links.append(ownership);
+     services.ownedPlayer(player).then(owned=>{if(!current()||turn!==serial)return;ownership.remove();if(owned===true)links.append(button('Manage fleet',()=>{if(current()&&turn===serial)window.ConsoleFleetMove({player,services,node,button,inspect,facts});}));}).catch(()=>{if(current()&&turn===serial)ownership.textContent='Fleet controls unavailable: owned roster could not be read.';});
+    }
     if(window.ConsolePlayerStanding){const relationships=node('section');host.append(relationships);window.ConsolePlayerStanding({host:relationships,player,guild:p.guildId,services,node,button,current:()=>current()&&turn===serial});}
     const columns=node('div',null,'player-overview-columns');
     const section=(title,rows)=>{const area=node('section'),list=node('dl',null,'object-facts');area.append(node('h4',title),list);for(const [label,value] of rows)list.append(node('dt',label),node('dd',value));columns.append(area);};

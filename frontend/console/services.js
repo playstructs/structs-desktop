@@ -287,6 +287,12 @@
       return stop;
     },
     watchFleet(fleetId,handler){return this.watchRaid(null,handler,fleetId);},
+    async ownedPlayer(player){
+      if(!/^1-\d{1,9}$/.test(player))throw Error('An exact player ID is required.');
+      const roster=await read('mcp_roster',{refreshIfOlderMs:120000});
+      if(!Array.isArray(roster?.rows))throw Error('Owned roster unavailable.');
+      return roster.rows.some(row=>row.player_id===player);
+    },
     fleetPosition:player=>{if(!/^1-\d{1,9}$/.test(player))return Promise.reject(Error('An exact player ID is required.'));return read('terminal_fleet_where',{player});},
     async moveFleet({player,before,destination},current){
       if(!/^2-\d{1,9}$/.test(destination))throw Error('An exact destination planet is required.');
