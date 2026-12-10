@@ -331,7 +331,12 @@
      const option=node('option',n?'Week '+n+' · days '+((n-1)*7)+'–'+(n*7-1):'All eight weeks');
      option.value=String(n);period.append(option);
    }
-   const comparison=node('div');
+   const comparison=node('div'),players=node('section',null,'retention-players');
+   players.hidden=true;let activeCell;
+   function closePlayers(){
+     if(activeCell)activeCell.setAttribute('aria-expanded','false');
+     activeCell=null;players.hidden=true;players.replaceChildren();
+   }
    periodFilter.append(period);section.append(periodFilter,comparison);
    period.value=growthView.returnWeek;
    function applyReturnWeek(){
@@ -341,7 +346,7 @@
        cell.hidden=selected!==0 && Number(cell.dataset.returnWeek)!==selected;
    }
    period.onchange=()=>{
-     growthView.returnWeek=period.value;
+     closePlayers();growthView.returnWeek=period.value;
      updateStage(Number(period.value)||2);
      applyReturnWeek();
    };
@@ -367,7 +372,19 @@
        else if(week.joined===0)cell.textContent='No joiners';
        else{
          const rate=Math.round(value/week.joined*100);
-         cell.append(node('strong',rate+'%'),node('small',value.toLocaleString()+' / '+week.joined.toLocaleString()));
+         const percentage=node('strong',rate+'%'),number=node('small',value.toLocaleString()+' / '+week.joined.toLocaleString());
+         if(Array.isArray(week.players)&&window.ConsoleRetentionPlayers){
+           const open=node('button',null,'text-button');
+           open.type='button';open.setAttribute('aria-expanded','false');
+           open.setAttribute('aria-label','Inspect week '+n+' return for '+week.week+' · '+value+' of '+week.joined);
+           open.onclick=()=>{
+             const wasOpen=activeCell===open;closePlayers();if(wasOpen)return;
+             activeCell=open;open.setAttribute('aria-expanded','true');
+             window.ConsoleRetentionPlayers({host:players,node,week,period:n,segment:segment.label||segment.key||'Players',
+               trigger:open,close:closePlayers,playedSince:cohorts.played_since});
+           };
+           open.append(percentage,number);cell.append(open);
+         }else cell.append(percentage,number);
          cell.style.setProperty('--retention-fill',rate+'%');
          cell.className='retention-reading';
        }
@@ -380,7 +397,7 @@
    }
    table.append(head,body);
    applyReturnWeek();
-   scroll.append(table);section.append(scroll);
+   scroll.append(table);section.append(scroll,players);
    if(cohorts.played_since)section.append(node('p','Before '+cohorts.played_since+', play counts only mining, refining and raids.','muted'));
  }
  function compareCohorts({host,node,button,segments,windowDays,selected,show,ordering,setOrdering}){

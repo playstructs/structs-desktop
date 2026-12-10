@@ -792,3 +792,13 @@ input[aria-label="Search transaction attempts"]{width:min(32ch,100%)}
 .assignment-scope { display:flex; flex-wrap:wrap; gap:8px 32px; margin:12px 0; }
 .assignment-scope dt { font-size:12px; color:#a7c0c6; }
 .assignment-scope dd { margin:0; font-weight:600; font-variant-numeric:tabular-nums; }
+
+.retention-reading button { text-align:left; width:100%; }
+.retention-reading button[aria-expanded=true] { color:#50d8be; }
+.retention-players { border-left:3px solid #50cdb4; padding:4px 16px; margin:18px 0; }
+.retention-players h4 { display:inline-block; margin:8px 16px 8px 0; }
+.retention-players td small { display:block; margin:0; }
+.retention-players .pagination { margin:12px 0; }
+.retention-players .table-scroll { max-height:55vh; overflow:auto; }
+.retention-players thead th { position:sticky; top:0; }
+.retention-players td { padding-block:8px; height:auto; }

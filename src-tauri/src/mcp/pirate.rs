@@ -415,7 +415,9 @@ struct Journey<'a> {
     days_to_activate: Option<f64>,
     /// Days from joining to the first mine, refine and raid.
     days_to: [Option<f64>; 3],
-    retained: [bool; RETAINED_WEEKS.len()],
+    first_play: [Option<i32>; RETAINED_WEEKS.len()],
+    ledger_partial: bool,
+    raid_history_unread: bool,
     playing: bool,
 }
 
@@ -454,7 +456,12 @@ fn journey<'a>(m: &Member<'a>, player_id: &'a str, joined: i64, tracked: bool, t
             m.stats.and_then(|s| s.first_raid_ms).filter(|_| m.raided()),
         ]
         .map(|t| t.map(|t| (t - joined).max(0) as f64 / DAY_MS as f64)),
-        retained: RETAINED_WEEKS.map(|n| any_in(&played, jd + 7 * (n - 1), jd + 7 * n - 1)),
+        first_play: RETAINED_WEEKS.map(|n| {
+            let start = jd + 7 * (n - 1);
+            played.get(played.partition_point(|d| *d < start)).copied().filter(|d| *d < start + 7)
+        }),
+        ledger_partial: m.facts.ledger_truncated,
+        raid_history_unread: m.stats.is_none(),
         playing: any_in(&played, today - PLAYING_DAYS + 1, today),
     }
 }
@@ -497,7 +504,7 @@ fn tally(js: &[&Journey], ready: &dyn Fn(i32) -> bool) -> serde_json::Map<String
     o.insert("timed".into(), Value::Object(timed));
     o.insert("playing".into(), json!(n(&|j| j.playing)));
     for (i, w) in RETAINED_WEEKS.iter().enumerate() {
-        o.insert(format!("retained_w{w}"), if ready(*w) { json!(n(&|j| j.retained[i])) } else { Value::Null });
+        o.insert(format!("retained_w{w}"), if ready(*w) { json!(n(&|j| j.first_play[i].is_some())) } else { Value::Null });
     }
     o
 }
@@ -516,7 +523,7 @@ fn tally(js: &[&Journey], ready: &dyn Fn(i32) -> bool) -> serde_json::Map<String
 /// - `tracked[i]`: member i's own signup session was recorded.
 /// - `played_since`: the earliest day the activity feed covers for anyone;
 ///   before it, played counts only mines, refines and raids.
-pub fn cohorts(members: &[Member], ids: &[&str], tracked: &[bool], now: i64) -> Value {
+pub fn cohorts(members: &[Member], ids: &[&str], tracked: &[bool], now: i64, include_players: bool) -> Value {
     debug_assert_eq!(members.len(), tracked.len());
     let today = epoch_day(now);
     debug_assert_eq!(members.len(), ids.len());
@@ -529,7 +536,20 @@ pub fn cohorts(members: &[Member], ids: &[&str], tracked: &[bool], now: i64) -> 
             let wk = first + 7 * i;
             let mine: Vec<&Journey> = js.iter().filter(|j| monday(epoch_day(j.joined)) == wk).collect();
             // The week's last joiner joined on its Sunday.
-            let mut o = tally(&mine, &|n| today >= wk + 6 + 7 * n);
+            let ready = |n| today >= wk + 6 + 7 * n;
+            let mut o = tally(&mine, &ready);
+            if include_players && ready(1) && !mine.is_empty() {
+                let players: Vec<Value> = mine.iter().map(|j| {
+                    let mut first_play = serde_json::Map::new();
+                    for (i, week) in RETAINED_WEEKS.iter().enumerate().filter(|(_, w)| ready(**w)) {
+                        if let Some(day) = j.first_play[i] { first_play.insert(week.to_string(), json!(day_label(day))); }
+                    }
+                    json!({ "player_id": j.player_id, "name": j.name, "joined": day_label(epoch_day(j.joined)),
+                        "first_play": first_play, "ledger_unread": j.ledger_unread, "ledger_partial": j.ledger_partial,
+                        "activity_unread": j.activity_unread, "raid_history_unread": j.raid_history_unread })
+                }).collect();
+                o.insert("players".into(), json!(players));
+            }
             o.insert("week".into(), json!(day_label(wk)));
             o.insert("exact".into(), json!(wk as i64 * DAY_MS >= JOIN_DATES_EXACT_FROM_MS));
             Value::Object(o)
@@ -918,7 +938,7 @@ mod tests {
         let ra = raids(24 * 10);
         let young = joiner(2, Some(1), None, &[1]);
         let ms = [Member { facts: &a, stats: Some(&ra) }, Member { facts: &b, stats: None }, Member { facts: &c, stats: None }, Member { facts: &young, stats: None }];
-        let co = cohorts(&ms, &["1-1", "1-2", "1-3", "1-4"], &[true, false, false, true], NOW);
+        let co = cohorts(&ms, &["1-1", "1-2", "1-3", "1-4"], &[true, false, false, true], NOW, true);
         let weeks = co["weeks"].as_array().unwrap();
         assert_eq!(weeks.len(), COHORT_WEEKS as usize);
         let old = weeks.iter().find(|w| w["joined"] == 3).expect("the three share a week");
@@ -930,6 +950,17 @@ mod tests {
         assert_eq!(old["retained_w3"], 1, "every week is kept: a's raid on day 20 is week 3");
         assert_eq!((old["retained_w1"].as_u64(), old["retained_w2"].as_u64()), (Some(1), Some(1)), "a's attack on day 8 counts as play, b's lastAction does not");
         assert!(old["retained_w8"].is_null(), "week 8 has not happened for anyone in it");
+        let players = old["players"].as_array().unwrap();
+        assert_eq!(players.len(), 3);
+        for period in RETAINED_WEEKS {
+            let shown = players.iter().filter(|p| p["first_play"].get(period.to_string()).is_some()).count();
+            if let Some(total) = old[format!("retained_w{period}")].as_u64() {
+                assert_eq!(shown, total as usize);
+            } else { assert_eq!(shown, 0); }
+        }
+        let returning = players.iter().find(|p| p["player_id"] == "1-1").unwrap();
+        assert_eq!(returning["first_play"]["2"], day_label(epoch_day(NOW - 22 * DAY_MS)));
+        assert!(co["windows"].as_array().unwrap().iter().all(|group| group.get("players").is_none()));
         assert_eq!(old["playing"], 1);
         let new = weeks.last().unwrap();
         if new["joined"] == 1 {
@@ -961,7 +992,7 @@ mod tests {
             Member { facts: &refined, stats: Some(&raid) },
         ]);
         let ids = ["1-6", "1-5", "1-4", "1-3", "1-2", "1-1", "1-7", "1-8", "1-9", "1-10", "1-11"];
-        let co = cohorts(&rows, &ids, &[false; 11], NOW);
+        let co = cohorts(&rows, &ids, &[false; 11], NOW, false);
         let w = co["windows"].as_array().unwrap().iter().find(|w| w["days"] == 7).unwrap();
         let gaps = &w["activation_gaps"];
         assert_eq!(w["activated"], 1);
@@ -980,7 +1011,7 @@ mod tests {
         a.mined_g = None;
         a.refined_g = None;
         a.activity_ms = 0;
-        let co = cohorts(&[Member { facts: &a, stats: None }], &["1-1"], &[false], NOW);
+        let co = cohorts(&[Member { facts: &a, stats: None }], &["1-1"], &[false], NOW, false);
         let all = co["windows"].as_array().unwrap().last().unwrap();
         assert_eq!((all["ledger_unread"].as_u64(), all["activity_unread"].as_u64()), (Some(1), Some(1)));
         assert!(co["played_since"].is_null());
@@ -1132,7 +1163,7 @@ mod live {
         let srv = last.as_ref().map(|(g, v)| server_windows(&h, Some(g), v, None, now)).unwrap_or(Value::Null);
         println!("SRV {srv}");
         let tr: Vec<bool> = u.players.iter().filter(|(id, _)| human(id)).map(|(id, _)| sessions.get(id).map_or(false, |s| s.reached(crate::mcp::onboarding::PLAYER_STEP).is_some())).collect();
-        let co = cohorts(&ms, &ids, &tr, now);
+        let co = cohorts(&ms, &ids, &tr, now, false);
         for w in co["weeks"].as_array().unwrap() {
             println!("C {w}");
         }

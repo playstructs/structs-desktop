@@ -2,10 +2,15 @@ import {JSDOM} from 'jsdom';
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
 const dom=new JSDOM('<main></main>',{runScripts:'outside-only'}),w=dom.window,d=w.document;
+w.eval(fs.readFileSync('frontend/console/retention-players.js','utf8'));
 w.eval(fs.readFileSync('frontend/console/lab.js','utf8'));
 const node=(tag,text,cls)=>Object.assign(d.createElement(tag),{textContent:text??'',className:cls||''});
 const button=(label,fn)=>Object.assign(node('button',label),{onclick:fn});
 const week={week:'2026-11-02',joined:4,activated:2,retained_w1:0,retained_w2:3,retained_w3:2,retained_w4:null,retained_w8:8,exact:false,ledger_unread:0,activity_unread:1};
+week.players=Array.from({length:4},(_,i)=>({
+  player_id:'1-'+(41+i),name:'Pilot '+i,joined:'2026-11-03',
+  first_play:i<3?{'2':'2026-11-10'}:{},activity_unread:i===3
+}));
 const weeks=[week];
 w.ConsoleGrowth({host:d.querySelector('main'),node,button,current:()=>true,services:{growthTelemetry:async()=>({segments:[{label:'Guild',left:{days:7,left:4,players:12,furthest:{activated:1,refined_no_raid:3},who:{refined_no_raid:[{player_id:'1-29',name:'Ember'}]}},active_users:{within:{1:0,7:5,30:12},total:12,players:[
   {player_id:'1-21',name:'Scout',played_30:5,last_ms:Date.UTC(2026,11,8,20,3)},
@@ -23,6 +28,18 @@ assert.equal(cells[6].textContent,'Not yet');
 assert.equal(cells[10].textContent,'Unavailable');
 assert.match(cells[11].textContent,/Activity 1/);
 assert.match(d.body.textContent,/Before 2026-10-01/);
+const cell=cells[4].querySelector('button'),players=d.querySelector('.retention-players');
+cell.click();assert.equal(players.hidden,false);assert.equal(d.activeElement,players.querySelector('h4'));
+assert.match(players.textContent,/3 of 4 with recorded play/);assert.match(players.textContent,/approximate/);
+assert.equal(players.querySelector('tbody a').hash,'#lab/lookup/object/1-44');assert.match(players.querySelector('tbody').textContent,/Activity unread/);
+assert.match(players.querySelector('tbody').textContent,/2026-11-10 – 2026-11-16/);
+const choice=players.querySelector('select');choice.value='returned';choice.dispatchEvent(new w.Event('change'));
+assert.equal(players.querySelectorAll('tbody tr').length,3);assert.match(players.textContent,/2026-11-10/);
+const findReturn=players.querySelector('input');findReturn.value='1-42';findReturn.dispatchEvent(new w.Event('input'));
+assert.equal(players.querySelectorAll('tbody tr').length,1);assert.equal(players.querySelector('tbody a').hash,'#lab/lookup/object/1-42');
+players.querySelector('button').click();assert.equal(players.hidden,true);assert.equal(d.activeElement,cell);
+assert.equal(cells[6].querySelector('button'),null);
+cells[5].querySelector('button').click();assert.match(players.textContent,/do not match this cohort reading/);assert.equal(players.querySelector('tbody'),null);
 const milestone=[...d.querySelectorAll('label')].find(l=>l.textContent.startsWith('Last recorded milestone')).control;
 assert.match(d.body.textContent,/4 of 12 players across all join dates/);
 assert.equal(milestone.value,'refined_no_raid');

@@ -942,6 +942,11 @@
     ],
     "preview": "/tmp/structs-infuse-held-1440.png"
   },
+  "lab_retention_players": {
+    "implemented": "Measured retention cells open the players from the same segment and weekly reading. The two outcomes show the first recorded play date or the individual UTC observation window. Player lookup, search, pagination, approximate join dates and known record gaps are available in context.",
+    "verified": "All 18 native pirate-metric tests and three focused Lab harnesses passed. At desktop and compact sizes WebKit opened a completed 83-player cohort, paged its 64 players without recorded play, resolved a player lookup link, and inspected the first-play date for the 19 recorded returns.",
+    "remaining": "Verify a dated retention cell and its player lookup against a signed candidate with native telemetry."
+  },
   "guild_station_power_requests": {
     "implemented": "Guild power requests carry the guild and substation in the message. In both Comms windows, the recipient can open the current guild roster at that station and check insufficient power, attack, unknown power, or all members. Cmd-K and separate windows accept the exact guild/station link.",
     "verified": "Seven interface harnesses and the native route test passed. Fixture-backed WebKit at 1440×900 and 490×660 followed a request shared on another guild’s connection to the named guild and station, with five of eight station members short on power and the matching contribution route.",
