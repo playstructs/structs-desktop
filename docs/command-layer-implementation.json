@@ -1978,7 +1978,7 @@
     ]
   },
   "interactive_planet_fleet_maps": {
-    "status": "Outstanding; normal backlog priority per user instruction",
+    "status": "Native map viewing is available; the end-to-end secondary-player action review is still open.",
     "required": [
       "Load any supported planet or fleet into a full map using the Structs game map language and existing assets.",
       "Watch raids live, including fleet movement, Struct state and combat updates.",
@@ -1987,7 +1987,8 @@
     ],
     "current_evidence": [
       "New Console Spectator has observation tables, live subscriptions and a schematic tactical grouping. These do not complete interactive game-map parity.",
-      "Legacy frontend/raidview.js implements game-board choreography and owned-player action controls; frontend/raidview-map.js provides commander/defender/spectator layers."
+      "The signed v0.2.21 review opened fleet 9-271 in its native game map and verified the fleet-to-planet handoff.",
+      "In the post-v0.2.25 candidate, a Guild or Comms rally opens the defended planet directly. Rally details open the raiding fleet or the attacker’s home in the native viewer. Browser Console uses the matching Spectator route. Focused tests verify the destinations; signed acceptance of these rally controls is pending."
     ],
     "acceptance": [
       "Demonstrate live planet and fleet maps in the new interface.",

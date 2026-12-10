@@ -1,5 +1,6 @@
 import {JSDOM} from 'jsdom';import fs from 'node:fs';import assert from 'node:assert/strict';
 const dom=new JSDOM('<main></main>',{runScripts:'outside-only'}),w=dom.window,d=w.document;w.eval(fs.readFileSync('frontend/console/comms.js','utf8'));
+w.eval(fs.readFileSync('frontend/console/map-action.js','utf8'));
 w.eval(fs.readFileSync('frontend/console/rally-object.js','utf8'));
 const node=(tag,text,cls)=>{const e=d.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e;},button=(text,fn,cls)=>{const e=node('button',text,cls);e.onclick=fn;return e;},tick=()=>new Promise(r=>setTimeout(r,0));
 let opened=0,exists=true,resolve;w.ConsoleRallyResponse=ctx=>{assert.equal(ctx.rally.event_id,'$rally');opened++;};
@@ -15,6 +16,11 @@ assert.equal(canonical.textContent.split(ping.note).length,2);
 assert.doesNotMatch(canonical.textContent,/Rally · 2-7/);
 assert.equal(canonical.querySelector('details').open,false);
 assert.equal(canonical.querySelector('details a').hash,'#lab/lookup/object/2-7');
+const openedMaps=[];
+services.openMap=async id=>openedMaps.push(id);
+canonical.querySelector('details button').click();
+[...canonical.querySelectorAll('button')].find(b=>b.textContent==='Watch defended planet').click();
+assert.deepEqual(openedMaps,['2-31','2-7']);
 const custom=render('Second shift arrives in five blocks.');
 assert.match(custom.textContent,/Second shift arrives/);assert.match(custom.textContent,/Hold the east approach/);
 assert.equal(render('From Vesk: '+ping.note).textContent.split(ping.note).length,2);

@@ -52,23 +52,26 @@
   panel.refreshIfOpen=load;
   return panel;
  }
- window.ConsoleRallyDetails=(node,frame)=>{
+ window.ConsoleRallyDetails=(node,frame,{button,services})=>{
   const raid=frame.raid||{},details=node('dl',null,'object-facts');
   const references=[
    ['Defend planet',raid.planet,/^2-\d{1,9}$/,'#lab/lookup/object/'],
    ['Member',raid.member,/^1-\d{1,9}$/,'#lab/lookup/object/'],
    ['Attacker',raid.attacker,/^1-\d{1,9}$/,'#lab/lookup/object/'],
-   ['Fleet',raid.fleet,/^9-\d{1,9}$/,'#spectator/fleet/'],
-   ['Attacker’s home',frame.home,/^2-\d{1,9}$/,'#spectator/planet/']
+   ['Raiding fleet',raid.fleet,/^9-\d{1,9}$/],
+   ['Attacker’s home',frame.home,/^2-\d{1,9}$/]
   ];
   for(const [label,id,pattern,route] of references){
    if(!id)continue;
    const value=node('dd');
-   if(pattern.test(id)){
+   if(!pattern.test(id))value.textContent=id;
+   else if(!route){
+    window.ConsoleMapAction({host:value,id,label:(id.startsWith('9-')?'Follow fleet ':'View planet ')+id,node,button,services});
+   }else{
     const link=node('a',id);link.href=route+id;
     link.setAttribute('aria-label',label+' '+id);
     value.append(link);
-   }else value.textContent=id;
+   }
    details.append(node('dt',label),value);
   }
   return details;
@@ -88,7 +91,7 @@
   if(typeof frame.note==='string'&&frame.note&&(window.ConsoleHasRallyFallback(message)||!message.body?.includes(frame.note))){
    host.append(window.ConsoleMessageText?window.ConsoleMessageText({node,services,text:frame.note,current}):node('p',frame.note));
   }
-  const details=node('details');details.append(node('summary','Rally details'),window.ConsoleRallyDetails(node,frame));host.append(details);
+  const details=node('details');details.append(node('summary','Rally details'),window.ConsoleRallyDetails(node,frame,{button,services}));host.append(details);
   const actions=node('div',null,'actions');const key=network?.guild_id||'';
   const guildId=/^(0-\d{1,9})(?:#1-\d{1,9})?$/.exec(key)?.[1];
   const hasGuild=/^0-\d{1,9}$/.test(guildId||'');
@@ -102,7 +105,7 @@
   const coordination=node('a',exact?'Open rally in Guild defence':'Guild defence');
   coordination.href=hasGuild?'#guild/'+guildId+'/defence':'#guild/defence';
   if(exact)coordination.href+='/rally/'+encodeURIComponent(guildEvent);
-  actions.append(coordination);window.ConsoleMapAction?.({host:actions,id:raid.planet,node,button,services});host.append(actions);
+  actions.append(coordination);window.ConsoleMapAction?.({host:actions,id:raid.planet,label:'Watch defended planet',node,button,services});host.append(actions);
   const status=node('p');status.setAttribute('role','status');host.append(status);
   if(directCopy||!inspect||!facts||!message.event_id||(hasGuild&&key!==guildId))return host;
   const open=button('Respond or manage claim',async()=>{if(open.disabled)return;open.disabled=true;status.textContent='Checking rally…';try{

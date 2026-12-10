@@ -45,11 +45,11 @@
       if(asks.length)section.append(node('strong',asks.join(' · ')));
       if(frame.note)section.append(node('p',frame.note));
       const context=node('details');context.append(node('summary','Rally details'));
-      context.append(window.ConsoleRallyDetails(node,frame));
+      context.append(window.ConsoleRallyDetails(node,frame,{button,services}));
       if(rally.poster_name||rally.poster)context.append(node('p','Posted by '+(rally.poster_name||rally.poster)));
       section.append(node('p',rally.claim?'Target claimed by '+(rally.claim.name||rally.claim.player):'No claim recorded','muted'),context);
     const counts=node('div',null,'actions');for(const count of rally.tally?.keys||[]){const detail=node('details');detail.append(node('summary',(({':defending:':'Defending',':raiding:':'Raiding',':contributing:':'Contributing',':cant:':'Can’t help'})[count.key]||count.key)+' · '+count.count));if(count.names?.length)detail.append(node('p',count.names.join(', ')));counts.append(detail);}section.append(counts);
-    const actions=node('div',null,'actions');window.ConsoleMapAction?.({host:actions,id:raid.planet,node,button,services});
+    const actions=node('div',null,'actions');window.ConsoleMapAction?.({host:actions,id:raid.planet,label:'Watch defended planet',node,button,services});
     if(!rally.closed&&/^2-\d{1,9}$/.test(raid.planet)&&window.ConsoleShareReference){
       actions.append(button('Share raid warning',()=>window.ConsoleShareReference({
         id:raid.planet,name:'Planet',kind:'raid_warning',
