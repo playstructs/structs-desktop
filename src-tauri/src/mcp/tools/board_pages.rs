@@ -194,7 +194,10 @@ pub async fn mcp_player_detail(player: String) -> Result<Value, String> {
     } else {
         name
     };
-    let struct_ids = crate::mcp::loop_util::player_struct_ids(&client, &pid).await;
+    let (struct_ids, structs_error) = match crate::mcp::loop_util::try_player_struct_ids(&client, &pid).await {
+        Ok(ids) => (ids, None),
+        Err(error) => (Vec::new(), Some(error)),
+    };
     Ok(json!({
         "player_id": pid,
         "index": index,
@@ -202,7 +205,9 @@ pub async fn mcp_player_detail(player: String) -> Result<Value, String> {
         "role": role,
         "entity": entity,
         "struct_ids": struct_ids,
-        "struct_count": struct_ids.len(),
+        "struct_count": structs_error.is_none().then_some(struct_ids.len()),
+        "structs_available": structs_error.is_none(),
+        "structs_error": structs_error,
     }))
 }
 

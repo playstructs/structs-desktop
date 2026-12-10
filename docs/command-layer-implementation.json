@@ -1209,9 +1209,25 @@
       "Focused player history, overview, Deck routing/editor and Lab lookup tests passed."
     ],
     "remaining": [
-      "Struct count/inventory and Comms presence are not yet shown in the new overview.",
+      "Comms presence is not yet shown in the new overview.",
       "Guild Tearsheet sections not migrated by this player-only change.",
       "Installed app acceptance not performed."
+    ]
+  },
+  "player_struct_inventory": {
+    "status": "Implemented; focused UI tests and cargo check passed",
+    "implemented": [
+      "Lazy player Struct inventory with exact-ID filtering, 50-item pages and inspector links.",
+      "Native player-detail read now reports inventory coverage and errors instead of equating failed reads with zero Structs.",
+      "New view requires confirmed coverage, including when connected to an older native build.",
+      "Inventory failures and stale responses cannot replace another player or become empty-state claims."
+    ],
+    "validation": [
+      "Focused inventory and player overview tests passed.",
+      "cargo check passed for explicit inventory coverage/error contract."
+    ],
+    "remaining": [
+      "Installed native coverage contract not exercised."
     ]
   }
 }

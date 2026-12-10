@@ -90,10 +90,10 @@ pub async fn player_struct_ids(client: &CosmosClient, pid: &str) -> Vec<String> 
     try_player_struct_ids(client, pid).await.unwrap_or_default()
 }
 
-async fn try_player_struct_ids(client: &CosmosClient, pid: &str) -> Result<Vec<String>, String> {
+pub(crate) async fn try_player_struct_ids(client: &CosmosClient, pid: &str) -> Result<Vec<String>, String> {
     let mut ids = Vec::new();
     let player = client.query_entity("player", pid).await?;
-    let p = player.get("Player");
+    let p = Some(player.get("Player").filter(|p| p.is_object()).ok_or("Player entity missing from inventory response")?);
     let planet_id = p
         .and_then(|x| x.get("planetId"))
         .and_then(|x| x.as_str())
@@ -111,7 +111,7 @@ async fn try_player_struct_ids(client: &CosmosClient, pid: &str) -> Result<Vec<S
         }
         {
             let e = client.query_entity(kind, loc).await?;
-            let obj = e.get(wrapper);
+            let obj = Some(e.get(wrapper).filter(|o| o.is_object()).ok_or_else(|| format!("{wrapper} entity missing from inventory response"))?);
             for ambit in ["land", "water", "air", "space"] {
                 if let Some(arr) = obj.and_then(|o| o.get(ambit)).and_then(|a| a.as_array()) {
                     for v in arr {
