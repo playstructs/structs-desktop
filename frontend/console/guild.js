@@ -18,6 +18,15 @@
   function object(kind,id){inspect(id,(body,visible)=>body.append(window.ConsoleObjectSummary({node,button,services,ping:{kind:'status',refs:[{kind,id}]},current:visible})));}
   async function load(){const expanded=new Set([...rail.querySelectorAll('.guild-control-group[open]')].map(group=>group.querySelector('summary').textContent));selected();defence=null;const request=++generation;main.replaceChildren(node('p','Reading guild…'));rail.replaceChildren();try{
    const guild=await services.guildOverview(guildId);if(!current()||request!==generation)return;if(!guild?.guild_id||guild.ok!==true||(guildId&&guild.guild_id!==guildId))throw Error('Guild details were not returned.');selectedGuild=guild;heading.textContent=guild.name||'Guild';title.querySelector('p').textContent=guild.guild_id+' · Account '+(guild.me?.player_id||'unavailable');main.replaceChildren();
+   if(services.guildMark){
+     title.querySelector('.guild-workspace-mark')?.remove();
+     services.guildMark(guild.guild_id).then(mark=>{
+       if(!current()||selectedGuild!==guild||mark?.guild_id!==guild.guild_id||!mark.image?.startsWith('data:image/'))return;
+       const image=node('img',null,'guild-workspace-mark');image.alt='';
+       image.onload=()=>{if(current()&&selectedGuild===guild&&host.contains(title))title.prepend(image);};
+       image.src=mark.image;
+     }).catch(()=>{}); // The guild name and exact ID remain available.
+   }
    rail.append(node('h2','Coordination'));
    const jumps=node('div',null,'guild-workspace-links');
    for(const [label,href] of [[guildId?'Your energy':'Review energy','#energy'],[guildId?'Your Armada':'Open Armada','#armada'],[guildId?'Your Comms':'Open Comms','#comms']]){
@@ -155,7 +164,11 @@
       action.append(button('Inspect',()=>inspect(m.name||m.player_id,(detail,visible)=>{facts(detail,[['Member',m.player_id],['Planet',m.planet_id],['Substation',m.substation_id],['Last action block',m.last_action_block],['Blocks since action',m.quiet_blocks]]);if(window.ConsoleDirectMessage)detail.append(button('Message player',()=>window.ConsoleDirectMessage({player:m.player_id,name:m.name,services,node,button,inspect})));if(window.ConsolePlayerChallenge)detail.append(window.ConsolePlayerChallenge({player:m.player_id,services,node,button,current:visible}));detail.append(button('Manage member',()=>window.ConsoleGuildMemberControls({guild,member:m,services,node,button,inspect,facts})));detail.append(window.ConsoleObjectSummary({node,button,services,ping:{kind:m.under_attack?'raid_warning':'status',refs:[{kind:'player',id:m.player_id},...(m.planet_id?[{kind:'planet',id:m.planet_id}]:[])]},current:visible}));})));row.append(action);body.append(row);});if(!rows.length){const tr=node('tr'),td=node('td','No members match.');td.colSpan=5;tr.append(td);body.append(tr);}
     const nav=node('div',null,'pagination'),previous=button('Previous',()=>{page--;draw();}),next=button('Next',()=>{page++;draw();});previous.disabled=page===0;next.disabled=(page+1)*25>=rows.length;nav.append(previous,node('span',rows.length+' matching · Page '+(page+1)+' of '+Math.max(1,Math.ceil(rows.length/25))),next);results.append(nav);
    }search.oninput=()=>{query=search.value;page=0;draw();};draw();main.append(node('p','Power and defence use the available network snapshot. “Powered” describes energy supply, not whether a player is connected to the app.','muted'));
-  }catch(error){if(current()&&request===generation)main.replaceChildren(node('p','Guild unavailable. '+(error.message||error)),button('Retry',load));}}
+  }catch(error){if(current()&&request===generation){
+    selectedGuild=null;title.querySelector('.guild-workspace-mark')?.remove();heading.textContent='Guild';
+    title.querySelector('p').textContent=guildId||'';
+    main.replaceChildren(node('p','Guild unavailable. '+(error.message||error)),button('Retry',load));
+  }}}
   load();
  };
 })();

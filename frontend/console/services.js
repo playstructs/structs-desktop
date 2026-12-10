@@ -80,6 +80,7 @@
     restoreDesktopWindow:(name,expectedRevision,label,preview)=>read('console_layout_restore',{name,expectedRevision,label,preview}),
     openWorkspaceWindow:route=>read('open_console_workspace',{route}),
     activeGuildMark:()=>read('desktop_guild_mark'),
+    guildMark:guildId=>read('desktop_guild_mark',{guildId}),
     guildConnections:()=>read('get_guild_configs'),
     async changeGuildConnection(before,after,current){
       if(!current())throw Error('Connection editor closed.');

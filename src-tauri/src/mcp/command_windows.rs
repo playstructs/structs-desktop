@@ -517,21 +517,30 @@ pub fn desktop_account_context(window: tauri::WebviewWindow) -> Result<Value, St
     account_context()
 }
 
-/// Resolve the published mark for the active player's guild through the game's image cache.
+/// Resolve a guild's published mark through the game's image cache.
 #[tauri::command]
-pub async fn desktop_guild_mark(window: tauri::WebviewWindow) -> Result<Value, String> {
+pub async fn desktop_guild_mark(window: tauri::WebviewWindow, guild_id: Option<String>) -> Result<Value, String> {
     crate::mcp::tools::board_pages::require_trusted(&window)?;
-    active_guild_mark().await
+    guild_mark(guild_id).await
 }
 
-pub(crate) async fn active_guild_mark() -> Result<Value, String> {
-    let account = account_context()?;
-    let Some(id) = account["guild_id"].as_str().filter(|_| account["player_id"].is_string()) else {
-        return Ok(Value::Null);
+pub(crate) async fn guild_mark(guild_id: Option<String>) -> Result<Value, String> {
+    let id = match guild_id {
+        Some(id) => id,
+        None => {
+            let account = account_context()?;
+            let Some(id) = account["guild_id"].as_str().filter(|_| account["player_id"].is_string()) else {
+                return Ok(Value::Null);
+            };
+            id.to_owned()
+        }
     };
+    if !id.strip_prefix("0-").is_some_and(|n| !n.is_empty() && n.len() <= 9 && n.bytes().all(|b| b.is_ascii_digit())) {
+        return Err("Invalid guild ID".into());
+    }
     let client = crate::mcp::cosmos_client::CosmosClient::new();
     crate::mcp::game_stats::ensure_guilds(&client).await;
-    let Some(guild) = crate::mcp::game_stats::guild_summary(id) else { return Ok(Value::Null); };
+    let Some(guild) = crate::mcp::game_stats::guild_summary(&id) else { return Ok(Value::Null); };
     let Some(url) = guild["logo"].as_str() else { return Ok(Value::Null); };
     let image = crate::remote_image::remote_image(url.to_owned()).await?;
     Ok(json!({"guild_id": id, "name": guild["name"], "image": image["data_url"]}))
