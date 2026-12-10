@@ -4494,6 +4494,8 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
      * everything that interrupts the player. Named by the game's own token, as
      * its intro crawl names the loading screen's. */
     var STRIP_Z = 'calc(var(--menu-page-z-index) - 1)';
+    var observedCorners = new Set();
+    var cornerObserver = window.ResizeObserver ? new ResizeObserver(place) : null;
     function place() {
       if (!host) return;
       var k = hudScale();
@@ -4506,7 +4508,13 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
       if (powerIcon) powerIcon.style.display = '';
       var left = 0, right = window.innerWidth, bottom = 0;
       var rect = host.getBoundingClientRect();
-      document.querySelectorAll('.status-bar-panel-top-left, .status-bar-panel-top-right').forEach(function (corner) {
+      var corners = new Set(document.querySelectorAll('.status-bar-panel-top-left, .status-bar-panel-top-right'));
+      if (cornerObserver) {
+        observedCorners.forEach(function (corner) { if (!corners.has(corner)) cornerObserver.unobserve(corner); });
+        corners.forEach(function (corner) { if (!observedCorners.has(corner)) cornerObserver.observe(corner); });
+        observedCorners = corners;
+      }
+      corners.forEach(function (corner) {
         var r = corner.getBoundingClientRect();
         if (!r.width || !r.height) return;
         bottom = Math.max(bottom, r.bottom);
