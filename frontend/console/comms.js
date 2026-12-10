@@ -187,13 +187,22 @@
                 latest.hidden=following||recent.getAttribute('aria-pressed')!=='true';
                 latest.textContent=newMessages?newMessages+(newMessages===1?' new message':' new messages')+' · Jump to latest':'Jump to latest';
               }
-              scroll.onscroll=()=>updateLatest(atLatest());
+              scroll.onscroll=()=>{if(recent.getAttribute('aria-pressed')==='true')updateLatest(atLatest());};
               function showLatest(){scroll.scrollTop=scroll.scrollHeight;updateLatest(true);}
               const context={node,button,services,inspect,facts,messageChanges,network:net,room:timeline.room || room,current:()=>current() && serial===networkSerial && turn===roomSerial,composer,threadHost};
               function renderMessage(message){
                 return window.ConsoleMessage({...context,message});
               }
               function paint(items,group=false){messages.replaceChildren();items.slice().sort((a,b)=>a.ts-b.ts).forEach(m=>messages.append(renderMessage(m)));if(group)window.ConsoleGroupConversation?.(messages);if(!items.length)messages.append(node('li','No messages returned.'));}
+              let readingPosition=null;
+              function leaveConversation(){
+                if(recent.getAttribute('aria-pressed')!=='true')return;
+                readingPosition=null;
+                if(atLatest())return;
+                const edge=scroll.getBoundingClientRect().top;
+                const first=[...messages.children].find(row=>row.dataset.eventId&&row.getBoundingClientRect().bottom>edge);
+                readingPosition={scrollTop:scroll.scrollTop,event:first?.dataset.eventId,offset:first?first.getBoundingClientRect().top-edge:0};
+              }
               function showConversation(){
                 threadHost.hidden=true;
                 if(eventId){eventId=null;history.replaceState(null,'',roomHash(net.guild_id,room.room_id));}
@@ -204,17 +213,24 @@
                 recent.setAttribute('aria-pressed','true');
                 progress.textContent='';
                 paint(timeline.messages,true);
+                const position=readingPosition;
+                readingPosition=null;
+                if(!position){showLatest();return;}
+                scroll.scrollTop=position.scrollTop;
+                const first=position.event&&[...messages.children].find(row=>row.dataset.eventId===position.event);
+                if(first)scroll.scrollTop+=first.getBoundingClientRect().top-scroll.getBoundingClientRect().top-position.offset;
+                updateLatest(atLatest());
               }
-              const recent=button('Conversation',()=>{showConversation();showLatest();});
-              const pins=button('Pinned messages',async()=>{threadHost.hidden=true;historyHost.hidden=true;latest.hidden=true;const request=++viewSerial;searchView.setAttribute('aria-pressed','false');members.setAttribute('aria-pressed','false');composerHost.hidden=false;recent.setAttribute('aria-pressed','false');pins.setAttribute('aria-pressed','true');progress.textContent='Reading pinned messages…';messages.replaceChildren();
+              const recent=button('Conversation',showConversation);
+              const pins=button('Pinned messages',async()=>{leaveConversation();threadHost.hidden=true;historyHost.hidden=true;latest.hidden=true;const request=++viewSerial;searchView.setAttribute('aria-pressed','false');members.setAttribute('aria-pressed','false');composerHost.hidden=false;recent.setAttribute('aria-pressed','false');pins.setAttribute('aria-pressed','true');progress.textContent='Reading pinned messages…';messages.replaceChildren();
                 try{const result=await services.commsPinned(net.guild_id,room.room_id);if(!context.current() || request!==viewSerial)return;if(!Array.isArray(result?.messages) || result.room_id!==room.room_id)throw Error('Pinned messages were not returned for this room.');paint(result.messages);progress.textContent=result.messages.length+(result.messages.length===1?' pinned message returned.':' pinned messages returned.');}
                 catch(e){if(context.current() && request===viewSerial)progress.textContent=String(e.message || e)+' Select Pinned messages to retry.';}
-              });recent.setAttribute('aria-pressed','true');pins.setAttribute('aria-pressed','false');const members=button('Members',()=>{historyHost.hidden=true;latest.hidden=true;const request=++viewSerial;searchView.setAttribute('aria-pressed','false');recent.setAttribute('aria-pressed','false');pins.setAttribute('aria-pressed','false');members.setAttribute('aria-pressed','true');threadHost.hidden=true;composerHost.hidden=true;progress.textContent='';messages.replaceChildren();const holder=node('li');messages.append(holder);window.ConsoleMembers({node,button,services,host:holder,network:net,room,current:()=>context.current() && request===viewSerial});});const searchView=button('Search messages',()=>{historyHost.hidden=true;latest.hidden=true;const request=++viewSerial;[recent,pins,members].forEach(b=>b.setAttribute('aria-pressed','false'));searchView.setAttribute('aria-pressed','true');composerHost.hidden=false;threadHost.hidden=true;progress.textContent='';messages.replaceChildren();const holder=node('li');messages.append(holder);window.ConsoleConversationSearch({...context,host:holder,reopenEvent:id=>open(room,id),current:()=>context.current() && request===viewSerial});});let lastMention=null;
+              });recent.setAttribute('aria-pressed','true');pins.setAttribute('aria-pressed','false');const members=button('Members',()=>{leaveConversation();historyHost.hidden=true;latest.hidden=true;const request=++viewSerial;searchView.setAttribute('aria-pressed','false');recent.setAttribute('aria-pressed','false');pins.setAttribute('aria-pressed','false');members.setAttribute('aria-pressed','true');threadHost.hidden=true;composerHost.hidden=true;progress.textContent='';messages.replaceChildren();const holder=node('li');messages.append(holder);window.ConsoleMembers({node,button,services,host:holder,network:net,room,current:()=>context.current() && request===viewSerial});});const searchView=button('Search messages',()=>{leaveConversation();historyHost.hidden=true;latest.hidden=true;const request=++viewSerial;[recent,pins,members].forEach(b=>b.setAttribute('aria-pressed','false'));searchView.setAttribute('aria-pressed','true');composerHost.hidden=false;threadHost.hidden=true;progress.textContent='';messages.replaceChildren();const holder=node('li');messages.append(holder);window.ConsoleConversationSearch({...context,host:holder,reopenEvent:id=>open(room,id),current:()=>context.current() && request===viewSerial});});let lastMention=null;
               const mentions=button('Jump to mention',()=>{
                 const switching=recent.getAttribute('aria-pressed')!=='true';
                 if(switching)showConversation();
                 const rows=[...messages.children].filter(row=>row.messageState?.mentions_me&&!row.messageState.redacted);
-                if(!rows.length){if(switching)showLatest();progress.textContent='No mentions in the loaded messages. Load older messages to look further back.';return;}
+                if(!rows.length){progress.textContent='No mentions in the loaded messages. Load older messages to look further back.';return;}
                 threadHost.hidden=true;
                 const previous=rows.findIndex(row=>row.dataset.eventId===lastMention);
                 const index=previous<=0?rows.length-1:previous-1;
@@ -227,7 +243,7 @@
               receiveTimeline=incoming=>{
                 if(!context.current())return false;const known=new Map(timeline.messages.filter(m=>m.event_id).map(m=>[m.event_id,m])),added=[];
                 incoming.forEach(m=>{if(!m?.event_id)return;if(known.has(m.event_id))return;known.set(m.event_id,m);timeline.messages.push(m);added.push(m);});
-                if(recent.getAttribute('aria-pressed')!=='true')return false;
+                if(recent.getAttribute('aria-pressed')!=='true'){if(readingPosition)newMessages+=added.length;return false;}
                 if(added.length){const following=atLatest();messages.querySelectorAll(':scope>li:not([data-event-id])').forEach(n=>n.remove());added.sort((a,b)=>a.ts-b.ts).forEach(m=>{const row=renderMessage(m),after=[...messages.children].find(n=>(n.messageState?.ts || 0)>(m.ts || 0));messages.insertBefore(row,after || null);});window.ConsoleGroupConversation?.(messages);progress.textContent=added.length+(added.length===1?' new message received.':' new messages received.');if(following)showLatest();else{newMessages+=added.length;updateLatest(false);}}
                 return true;
               };
