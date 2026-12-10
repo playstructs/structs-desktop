@@ -46,6 +46,16 @@ expiry.click();assert.equal(d.querySelector('a[aria-label="Inspect agreement 11-
 assert.ok(d.querySelector('a[aria-label="Inspect agreement 11-3"]'));
 assert.ok(d.querySelector('a[aria-label="Inspect agreement 11-5"]'));
 expiry.click();assert.ok(d.querySelector('a[aria-label="Inspect agreement 11-1"]'));
+const state=()=>d.querySelector('[aria-label="Agreement state"]'),search=()=>d.querySelector('[aria-label="Find agreements by ID"]');
+state().value='Ended';state().dispatchEvent(new w.Event('change'));
+assert.ok(d.querySelector('a[aria-label="Inspect agreement 11-4"]'));
+assert.equal(d.querySelector('a[aria-label="Inspect agreement 11-5"]'),null);
+search().value='11-3';search().dispatchEvent(new w.Event('input'));
+assert.equal(d.querySelector('a[aria-label^="Inspect agreement"]'),null);
+state().value='Active';state().dispatchEvent(new w.Event('change'));
+[...d.querySelectorAll('button')].find(b=>b.textContent==='Refresh agreements').click();await tick();
+assert.equal(search().value,'11-3');assert.equal(state().value,'Active');
+assert.ok(d.querySelector('a[aria-label="Inspect agreement 11-3"]'));
 [...d.querySelectorAll('button')].find(b=>b.textContent==='Compare replacement supply').click();
 const [requested,term]=d.querySelectorAll('details form input');assert.equal(requested.value,'3000');
 assert.equal(term.value,'');assert.equal(d.activeElement,term);
