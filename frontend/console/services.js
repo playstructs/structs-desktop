@@ -8,7 +8,7 @@
   }
   let orderMutation=false;
   const localAssignments=new Set();
-  async function assignBatch(services,plan,changed){
+  async function assignBatch(services,plan,changed,windowLocked=false){
     const current=await services.armada(true);
     if (!plan.operator || current.primary?.player_id!==plan.operator) throw new Error('Account changed. Reopen the review.');
     if (!current.profiles.some(p=>p.id===plan.target)) throw new Error('Behaviour is no longer available. Reopen the review.');
@@ -39,6 +39,7 @@
     }
     report.id=crypto.randomUUID();
     report.finished=false;
+    report.windowLocked=windowLocked;
     const pending=report.rows.filter(r=>r.state==='Not attempted');
     const save=()=>{
       const value=JSON.stringify(report);
@@ -477,13 +478,29 @@
       if(navigator.locks?.request){
         return navigator.locks.request('structs.console.assignment.'+plan.operator,{ifAvailable:true},lock=>{
           if(!lock)throw busy();
-          return assignBatch(this,plan,changed);
+          return assignBatch(this,plan,changed,true);
         });
       }
       if(localAssignments.has(plan.operator))throw busy();
       localAssignments.add(plan.operator);
       try{return await assignBatch(this,plan,changed);}
       finally{localAssignments.delete(plan.operator);}
+    },
+    async recoverAssignment(operator,id){
+      if(!navigator.locks?.request)throw Error('This window cannot verify whether the batch is still running.');
+      const key='structs.console.assignment.'+operator;
+      return navigator.locks.request(key,{ifAvailable:true},lock=>{
+        if(!lock)throw Error('The assignment batch is still running in another window.');
+        const saved=JSON.parse(localStorage.getItem(key)||'null');
+        if(!id||saved?.id!==id||saved.operator!==operator||!Array.isArray(saved.rows))
+          throw Error('The latest assignment report changed. Refresh Armada.');
+        if(!saved.finished){
+          if(!saved.windowLocked)throw Error('This report has no cross-window batch record.');
+          saved.finished=true;
+          localStorage.setItem(key,JSON.stringify(saved));
+        }
+        return saved;
+      });
     },
     assignmentHistory(operator){
       try{

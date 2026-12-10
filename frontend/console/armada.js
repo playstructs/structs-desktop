@@ -71,12 +71,26 @@
   function capacity() {window.ConsoleReplication({services,inspect,node,button,facts,operator:state.identity});}
   function batchReport(){
     inspect('Assignment history',(body,current)=>{
-      const latest=state.lastReport;
+      let latest=state.lastReport;
       if(!latest){body.append(node('p','No assignment report available.'));return;}
       const reports=[latest,...(services.assignmentHistory?.(state.identity)||[]).filter(r=>r.id!==latest.id)];
       const panel=node('section');
       function show(report){
         panel.replaceChildren();
+        if(report===latest&&!report.finished&&report.windowLocked&&navigator.locks?.request){
+          const status=node('p','This batch has no completion record.');status.setAttribute('role','status');
+          const check=button('Check batch status',async()=>{
+            if(check.disabled)return;
+            check.disabled=true;
+            try{
+              const saved=await services.recoverAssignment(state.identity,report.id);
+              if(!current()||!panel.contains(check))return;
+              reports[0]=latest=state.lastReport=saved;show(saved);
+            }catch(error){if(current())status.textContent=String(error.message||error);}
+            finally{check.disabled=false;}
+          });
+          panel.append(status,check);
+        }
         window.ConsoleAssignmentReport({host:panel,node,button,services,current,reviewRemaining:report===latest?reviewRemaining:null})(report);
       }
       if(reports.length>1){
