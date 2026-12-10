@@ -52,7 +52,16 @@ assert.equal(pinned.open,false);assert.equal(pinned.querySelector('summary').tex
 pinned.open=true;
 assert.match(pinned.textContent,/Watch the raid/);assert.match(pinned.textContent,/Hold east/);
 assert.equal(pinned.querySelector('a').hash,'#lab/lookup/object/2-7');
-const threadInput=host.querySelector('textarea');threadInput.value='On my way';
+const threadInput=host.querySelector('textarea'),send=host.querySelector('.comms-entry-bar button');
+const longReply='🪐'.repeat(2000);
+threadInput.value=longReply+'x';threadInput.dispatchEvent(new w.Event('input'));
+assert.equal(send.disabled,true);
+assert.equal(threadInput.value,longReply+'x');
+assert.match(host.textContent,/Shorten this reply by 1 character/);
+threadInput.value=' '+longReply+' ';threadInput.dispatchEvent(new w.Event('input'));
+assert.equal(send.disabled,false);
+assert.doesNotMatch(host.textContent,/Shorten this reply/);
+threadInput.value='On my way';
 host.receiveChange('matrix::redacted',{event_id:'root'});
 assert.equal(host.querySelector('.thread-root').textContent,'Message removed.');
 assert.equal(threadInput.value,'On my way');

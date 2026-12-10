@@ -77,7 +77,12 @@
     try{const saved=JSON.parse(localStorage.getItem(key) || 'null');if(saved && typeof saved.body==='string')draft=saved;}catch(e){storageError=true;}
     const quote=node('div',null,'comms-reply-preview'),bar=node('div',null,'comms-entry-bar'),input=node('textarea'),status=node('p');
     const target=(threadRoot?'Reply in thread · ':'Message ')+(room.name || room.room_id);
-    input.rows=2;if(threadRoot)input.maxLength=2000;
+    input.rows=2;
+    const lengthHint=threadRoot ? node('p') : null;
+    if(lengthHint){
+      lengthHint.setAttribute('role','status');
+      lengthHint.hidden=true;
+    }
     input.value=draft.body;input.placeholder=target;input.setAttribute('aria-label',target);input.title='Enter to send · Shift+Enter for a new line · ↑/↓ to recall sent messages · Tab to complete a name or object ID · Esc to finish cycling';
     status.setAttribute('role','status');
     const profile=network.profile?.user_id===network.user_id ? network.profile : null;
@@ -86,14 +91,17 @@
     const caption=node('div','Speaking as '+(name && name!==playerId ? name+' · ' : '')+playerId,'comms-entry-identity');
     caption.id='comms-entry-identity-'+(++speakerSerial);
     caption.title=network.user_id;
-    input.setAttribute('aria-describedby',caption.id);
+    if(lengthHint)lengthHint.id=caption.id+'-limit';
+    input.setAttribute('aria-describedby',lengthHint ? caption.id+' '+lengthHint.id : caption.id);
     if(window.ConsolePortrait){
       const speaker=node('span',null,'comms-entry-speaker');
       speaker.setAttribute('aria-hidden','true');
       speaker.append(window.ConsolePortrait(node,profile?.pfp_attrs));
       bar.append(speaker);
     }
-    bar.append(input);host.append(quote,caption,bar,status);
+    bar.append(input);host.append(quote,caption,bar);
+    if(lengthHint)host.append(lengthHint);
+    host.append(status);
     const measureDraft=window.CSS&&!CSS.supports('field-sizing','content');
     function fitDraft(){
       if(!measureDraft||!input.clientWidth)return;
@@ -147,13 +155,27 @@
       }
       paintControls();
     }
+    function threadExcess(){
+      if(!threadRoot || input.value.length<=2000)return 0;
+      // matrix_sim_reply trims Unicode whitespace and counts Unicode scalar values.
+      const body=input.value.replace(/^\p{White_Space}+|\p{White_Space}+$/gu,'');
+      return Math.max(0,Array.from(body).length-2000);
+    }
     function paintControls(){
       fitDraft();
       quote.querySelector('button')?.toggleAttribute('disabled',draft.state!=='draft');
-      input.disabled=draft.state!=='draft';send.disabled=draft.state!=='draft' || !input.value.trim();recover.hidden=!['pending','unconfirmed'].includes(draft.state);recover.disabled=inFlight.has(key);
+      const excess=threadExcess();
+      if(lengthHint){
+        const hint=excess?'Shorten this reply by '+excess.toLocaleString()+(excess===1?' character.':' characters.'):'';
+        if(lengthHint.textContent!==hint)lengthHint.textContent=hint;
+        lengthHint.hidden=!excess;
+        if(excess)input.setAttribute('aria-invalid','true');
+        else input.removeAttribute('aria-invalid');
+      }
+      input.disabled=draft.state!=='draft';send.disabled=draft.state!=='draft' || !input.value.trim() || excess>0;recover.hidden=!['pending','unconfirmed'].includes(draft.state);recover.disabled=inFlight.has(key);
     }
     const send=button('Send message',async()=>{
-      if(inFlight.has(key) || draft.state!=='draft' || !input.value.trim())return;draft.body=input.value;draft.state='pending';const request={settle:showOutcome};inFlight.set(key,request);if(!persist()){inFlight.delete(key);draft.state='draft';paint();return;}paint();status.textContent='Sending…';
+      if(inFlight.has(key) || draft.state!=='draft' || !input.value.trim() || threadExcess())return;draft.body=input.value;draft.state='pending';const request={settle:showOutcome};inFlight.set(key,request);if(!persist()){inFlight.delete(key);draft.state='draft';paint();return;}paint();status.textContent='Sending…';
       try{
         const result=await services.commsSend({guildId:network.guild_id,userId:network.user_id,roomId:room.room_id,body:draft.body,mentions:addressedPlayers(draft.body,completionMessages()),reply:draft.reply,threadRoot});
         draft.state='sent';draft.eventId=result.event_id;
