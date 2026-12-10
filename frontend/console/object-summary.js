@@ -14,6 +14,21 @@
     const actions=node('div',null,'actions'),lookup=node('a','Inspect');lookup.href='#lab/lookup/object/'+encodeURIComponent(ref.id);actions.append(lookup);if(/^(?:2|9)-/.test(ref.id)){const watch=node('a',ref.id.startsWith('2-')?'Watch planet':'Follow fleet');watch.href='#spectator/'+(ref.id.startsWith('2-')?'planet/':'fleet/')+encodeURIComponent(ref.id);actions.append(watch);if(!window.__BOARD_WEB__)window.ConsoleMapAction?.({host:actions,id:ref.id,node,button,services});}if(ref.kind==='guild'){
       const guild=node('a','Open guild');guild.href='#guild/'+ref.id;actions.append(guild);
     }
+    if(inspect&&ping.kind==='need_power'&&ref.kind==='substation'&&ref.id===ping.subject?.id&&window.ConsoleDistribution){
+      const status=node('span');status.setAttribute('role','status');
+      const direct=button('Review power contribution',async()=>{
+        if(direct.disabled||!current())return;
+        direct.disabled=true;
+        try{
+          const account=await services.accountContext();
+          if(!current()||!entries.contains(entry))return;
+          if(!/^1-\d{1,9}$/.test(account?.player_id||''))throw Error('Active player unavailable.');
+          window.ConsoleDistribution({services,node,button,inspect,player:account.player_id,destination:ref.id});
+        }catch(error){if(current()&&entries.contains(entry))status.textContent=String(error.message||error);}
+        finally{direct.disabled=false;}
+      });
+      actions.append(direct,status);
+    }
     if(inspect && facts && ['substation','provider'].includes(ref.kind)){
       const provider=ref.kind==='provider';
       const component=provider ? window.ConsoleEnergyProviders : window.ConsoleSubstations;

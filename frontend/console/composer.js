@@ -29,7 +29,7 @@
       function references(){
         pending.replaceChildren();
         try{
-          for(const id of window.ConsoleReferenceDraft.read(network,room)){
+          for(const {id,kind} of window.ConsoleReferenceDraft.entries(network,room)){
             const row=node('div',null,'actions');
             row.append(node('span',id));
             function clear(){
@@ -37,8 +37,8 @@
               if(current())references();
             }
             if(inspect && window.ConsoleObjectMessage){
-              row.append(button('Prepare object message',()=>{
-                if(current())window.ConsoleObjectMessage({node,button,services,inspect,network,room,current,initialId:id,onPosted:clear});
+              row.append(button(kind==='need_power'?'Review power request':'Prepare object message',()=>{
+                if(current())window.ConsoleObjectMessage({node,button,services,inspect,network,room,current,initialId:id,initialKind:kind,onPosted:clear});
               }));
             }
             row.append(button('Add reference to draft',()=>{

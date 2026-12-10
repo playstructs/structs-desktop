@@ -3,13 +3,23 @@
  'use strict';
  const valid=id=>/^(?:0|1|2|3|4|5|6|9|10|11)-\d{1,9}$/.test(id);
  const key=(network,room)=>'structs.console.references.'+JSON.stringify([network.guild_id,network.user_id,room.room_id]);
- function read(network,room){const value=JSON.parse(sessionStorage.getItem(key(network,room))||'[]');if(!Array.isArray(value)||value.some(id=>typeof id!=='string'||!valid(id)))throw Error('Staged references could not be read.');return value;}
- window.ConsoleReferenceDraft={read,remove(network,room,id){sessionStorage.setItem(key(network,room),JSON.stringify(read(network,room).filter(v=>v!==id)));}};
- window.ConsoleShareReference=({id,name,services,node,button,inspect})=>inspect('Share in Comms',async(body,current)=>{
+ function entries(network,room){
+   const stored=JSON.parse(sessionStorage.getItem(key(network,room))||'[]');
+   if(!Array.isArray(stored))throw Error('Staged references could not be read.');
+   const rows=stored.map(value=>typeof value==='string'?{id:value}:value);
+   if(rows.some(row=>!row||!valid(row.id)))throw Error('Staged references could not be read.');
+   return rows;
+ }
+ window.ConsoleReferenceDraft={
+   entries,
+   read:(network,room)=>entries(network,room).map(row=>row.id),
+   remove(network,room,id){sessionStorage.setItem(key(network,room),JSON.stringify(entries(network,room).filter(row=>row.id!==id)));}
+ };
+ window.ConsoleShareReference=({id,name,kind='status',services,node,button,inspect})=>inspect(kind==='need_power'?'Request power in Comms':'Share in Comms',async(body,current)=>{
   let serial=0,networks=[],rooms=[],choosing=false,limit=50;const status=node('p'),networkLabel=node('label','Comms account'),networkSelect=node('select'),searchLabel=node('label','Find a conversation'),search=node('input'),list=node('div');search.type='search';networkLabel.append(networkSelect);searchLabel.append(search);status.setAttribute('role','status');const controls=node('div',null,'record-filters');controls.append(networkLabel,searchLabel);body.append(node('p',(name?name+' · ':'')+id),node('p','Choose the conversation where you want to share this object.'),controls,status,list);
   async function choose(room){if(choosing||!current())return;choosing=true;const token=serial,network=networks.find(n=>n.guild_id===networkSelect.value);if(!network){choosing=false;return;}list.querySelectorAll('button').forEach(b=>b.disabled=true);status.textContent='Checking Comms account…';try{
     const fresh=await services.commsStatus();if(!current()||token!==serial)return;const active=fresh?.networks?.find(n=>n.guild_id===network.guild_id);if(!active?.logged_in||active.user_id!==network.user_id)throw Error('Comms account changed. Reopen sharing.');
-    const ids=read(network,room);if(!ids.includes(id))ids.push(id);sessionStorage.setItem(key(network,room),JSON.stringify(ids));body.closest('dialog')?.close();location.hash='#comms/'+encodeURIComponent(network.guild_id)+'/'+encodeURIComponent(room.room_id);
+    const rows=entries(network,room).filter(row=>row.id!==id);rows.push({id,kind});sessionStorage.setItem(key(network,room),JSON.stringify(rows));body.closest('dialog')?.close();location.hash='#comms/'+encodeURIComponent(network.guild_id)+'/'+encodeURIComponent(room.room_id);
    }catch(error){if(current()&&token===serial){status.textContent=String(error.message||error);draw();}}finally{choosing=false;}
   }
   function draw(){
