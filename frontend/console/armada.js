@@ -11,7 +11,15 @@
   function select(options,value,change) {const n=node('select');options.forEach(([id,name])=>{const o=node('option',name);o.value=id;n.append(o);});n.value=value;n.onchange=()=>change(n.value);return n;}
   function behaviour(r) {return r.profile || r.behaviour || r.role || '';}
   function name(id) {const p=state.profiles.find(p=>p.id===id);return p ? (p.builtin ? String(p.label || p.id).split(' — ')[0] : p.label || p.id) : id || 'Not recorded';}
-  function status(r) {if(r.err)return 'Unavailable';if(r.offline===true || r.online===false)return 'Offline';return r.doing || (r.mine_eta_s!=null?'Mining':r.refine_eta_s!=null?'Refining':r.planet_id?'Idle':'Unexplored');}
+  function status(row) {
+    if (row.err) return 'Unavailable';
+    if (row.offline === true || row.online === false) return 'Offline';
+    if (row.doing) return row.doing;
+    if (row.mine_eta_s != null && row.refine_eta_s != null) return 'Mining and refining';
+    if (row.mine_eta_s != null) return 'Mining';
+    if (row.refine_eta_s != null) return 'Refining';
+    return row.planet_id ? 'Idle' : 'Unexplored';
+  }
   const attentionFilter = ':attention';
   function needsAttention(observed) {
     return ['blocked', 'offline', 'unavailable'].includes(observed.toLowerCase());
@@ -19,6 +27,7 @@
   function matchesStatus(row) {
     if (!state.status) return true;
     const observed = status(row);
+    if (observed === 'Mining and refining' && ['Mining', 'Refining'].includes(state.status)) return true;
     return state.status === attentionFilter ? needsAttention(observed) : observed === state.status;
   }
   function shortfall(id){
@@ -199,6 +208,10 @@
     for(const row of state.rows){const id=behaviour(row);cohortSizes.set(id,(cohortSizes.get(id)||0)+1);}
     filters.append(label('Cohort',select([['','All'],...state.profiles.map(p=>[p.id,name(p.id)+' · '+(cohortSizes.get(p.id)||0)]),...(state.cohort&&!state.profiles.some(p=>p.id===state.cohort)?[[state.cohort,state.cohort+' (unavailable)']]:[])],state.cohort,v=>{state.cohort=v;state.page=0;paintRows();})));
     const observedStates = new Set(state.rows.map(status));
+    if (observedStates.has('Mining and refining')) {
+      observedStates.add('Mining');
+      observedStates.add('Refining');
+    }
     if (state.status && state.status !== attentionFilter) observedStates.add(state.status);
     const stateOptions = [['', 'All'], [attentionFilter, 'Needs attention'], ...[...observedStates].sort().map(s => [s, s])];
     filters.append(label('State', select(stateOptions, state.status, value => {
@@ -295,7 +308,16 @@
           window.ConsolePlayerOverview({host:body,player:r.player_id,services,node,button,current,inspect,facts});
         }),'text-button');
         profile.setAttribute('aria-label','Inspect '+(r.name?r.name+' · ':'')+r.player_id);
-        who.append(profile,node('small',r.player_id));const observed=status(r),stateCell=node('td',observed);if(needsAttention(observed))stateCell.className='roster-exception';const cohort=node('td');if(behaviour(r))cohort.append(button(name(behaviour(r)),()=>inspectBehaviour(behaviour(r)),'text-button'));else cohort.textContent='Not recorded';tr.append(who,cohort,stateCell);
+        who.append(profile,node('small',r.player_id));const observed=status(r),stateCell=node('td',observed);if(needsAttention(observed))stateCell.className='roster-exception';if (r.err) {
+          stateCell.replaceChildren(button(observed, () => inspect('Roster read failure', body => {
+            const stamp = Number(r.fetched_at_ms);
+            facts(body, [['Replicant', r.name || r.player_id], ['Player ID', r.player_id],
+              ['Roster timestamp', stamp > 0 ? new Date(stamp).toLocaleString() : 'Not recorded'],
+              ['Read failure', String(r.err)]]);
+            body.append(button('Trace activity', () => activity(r)));
+          }), 'text-button'));
+        }
+        const cohort=node('td');if(behaviour(r))cohort.append(button(name(behaviour(r)),()=>inspectBehaviour(behaviour(r)),'text-button'));else cohort.textContent='Not recorded';tr.append(who,cohort,stateCell);
         if(state.station){
           const amount=shortfall(r.player_id);
           tr.append(node('td',amount===null?'Reading incomplete':window.ConsolePower(amount),'roster-power'));

@@ -7,6 +7,8 @@ w.HTMLDialogElement.prototype.showModal=function(){this.open=true;};
 w.HTMLDialogElement.prototype.close=function(){this.open=false;this.dispatchEvent(new w.Event('close'));};
 const calls=[],tick=()=>new Promise(r=>setTimeout(r,0));
 const rows=Array.from({length:412},(_,i)=>({player_id:'1-'+(3000+i),pfp_attrs:JSON.stringify({head:12,neck:2,body:5,arms:3,background:2}),name:'NR-'+String(i+1).padStart(3,'0'),role:'raider',profile:i<200?'raider':'productive',planet_id:'2-'+i,doing:i%9===0?'Blocked':'Ready'}));
+delete rows[3].doing;
+Object.assign(rows[3],{mine_eta_s:0,refine_eta_s:120});
 rows[1].online=false;
 rows[2].err='Reading unavailable';
 w.ConsoleServices={armada:async()=>({primary:{player_id:'1-1',name:'Review operator'},rows:[...rows,{player_id:'1-9999',name:'Guild founder',role:'founder'}],profiles:[{id:'raider',label:'Raider'},{id:'productive',label:'Industry'}]}),preview:async(ids,behaviour)=>{calls.push({ids,behaviour});return {effect:[],players:ids.length,to:{id:behaviour},window_h:24,gaps:[]};},assign:async(plan,changed)=>{calls.push({assign:plan});const report={operator:plan.operator,target:plan.target,id:'batch',finished:true,rows:plan.rows.map((r,i)=>({...r,state:i<410?'Confirmed':i===410?'Unconfirmed':'Not attempted'}))};changed(report);return report;},capacity:async()=>({room_now:0,queue:3,config:{ceiling:0},room_reason:'energy'}),activity:async id=>{calls.push({activity:id});return {lines:[]};}};
@@ -28,6 +30,15 @@ assert.match(d.querySelector('.selection-summary').textContent,/48 matching · 0
 assert.equal(d.querySelectorAll('tbody .roster-exception').length,20);
 assert.match(d.querySelector('tbody').textContent,/Offline/);
 assert.match(d.querySelector('tbody').textContent,/Unavailable/);
+const failure=[...d.querySelectorAll('tbody button')].find(b=>b.textContent==='Unavailable');
+failure.click();assert.match(d.querySelector('#inspector-body').textContent,/1-3002/);
+assert.match(d.querySelector('#inspector-body').textContent,/Reading unavailable/);
+d.querySelector('#close-inspector').click();
+for(const filter of ['Mining','Refining','Mining and refining']){
+  applyState(filter);
+  assert.equal(d.querySelectorAll('tbody tr').length,1);
+  assert.match(d.querySelector('tbody').textContent,/Mining and refining/);
+}
 applyState('Offline');
 assert.match(d.querySelector('.selection-summary').textContent,/1 matching · 0 selected/);
 applyState('');
