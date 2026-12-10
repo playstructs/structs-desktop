@@ -143,12 +143,12 @@
           ? (cycle.at - 1 + cycle.matches.length) % cycle.matches.length
           : (cycle.at + 1) % cycle.matches.length;
         applyCompletion(input, cycle);
-        return;
+        return cycle.matches.length;
       }
 
       var head = value.slice(0, caret);
       var tail = value.slice(caret);
-      var start = head.lastIndexOf(' ') + 1;
+      var start = head.search(/\S*$/);
       var word = head.slice(start);
       var isCommand = start === 0 && word.charAt(0) === '/';
       // `@ne<Tab>` and `ne<Tab>` complete the same person.
@@ -165,6 +165,7 @@
         head: value.slice(0, start), tail: tail, start: start, isCommand: isCommand,
       };
       applyCompletion(input, cycle);
+      return matches.length;
     }
     Chat.complete = complete;
 

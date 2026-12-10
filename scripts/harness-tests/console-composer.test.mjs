@@ -68,5 +68,12 @@ const arrow=key=>field.dispatchEvent(new w.KeyboardEvent('keydown',{key,cancelab
 field.setSelectionRange(0,0);arrow('ArrowUp');assert.equal(field.value,'Second order');
 arrow('ArrowUp');assert.equal(field.value,'First order');arrow('ArrowDown');arrow('ArrowDown');assert.equal(field.value,'Unfinished draft');
 context.room={...context.room,room_id:'different'};mount();d.querySelector('textarea').dispatchEvent(new w.KeyboardEvent('keydown',{key:'ArrowUp'}));assert.equal(d.querySelector('textarea').value,'');
+context.completionMessages=()=>[{sender_name:'Vesk',body:'Hold 2-14'},{sender_name:'Vera',body:'Hold 2-18'},{redacted:true,body:'2-19'}];
+mount();const entry=type('Orders\n@Ve');
+const tab=back=>entry.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Tab',shiftKey:back,cancelable:true}));
+assert.equal(tab(false),false);assert.equal(entry.value,'Orders\n@Vera ');
+tab(false);assert.equal(entry.value,'Orders\n@Vesk ');tab(true);assert.equal(entry.value,'Orders\n@Vera ');
+type('Planet 2-1');tab(false);assert.equal(entry.value,'Planet 2-18 ');tab(false);assert.equal(entry.value,'Planet 2-14 ');
+type('No match');assert.equal(tab(false),true);assert.equal(entry.value,'No match');
 context.room.superseded=true;mount();assert.equal(d.querySelector('textarea'),null);
 console.log('Composer: exact reply, duplicate submit guard, persisted ambiguous outcome, draft recovery, room isolation and changed-account refusal passed.');dom.window.close();

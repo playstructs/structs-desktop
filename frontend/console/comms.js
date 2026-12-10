@@ -166,7 +166,7 @@
             const threadHost=node('aside',null,'thread-pane');threadHost.hidden=true;
             const progress=node('p','Reading messages…');progress.setAttribute('role','status');conversation.append(progress);
             try{const timeline=await services.commsTimeline(net.guild_id,room.room_id);if(!current() || serial!==networkSerial || turn!==roomSerial)return;if(!Array.isArray(timeline?.messages))throw Error('Messages were not returned.');progress.textContent='';
-              const composerHost=node('section'),composer=window.ConsoleComposer?.({node,button,services,inspect,host:composerHost,network:net,room:timeline.room || room,current:()=>current() && serial===networkSerial && turn===roomSerial});
+              const composerHost=node('section'),composer=window.ConsoleComposer?.({node,button,services,inspect,host:composerHost,completionMessages:()=>timeline.messages.map(m=>({...m,...messageChanges.get(m.event_id)})),network:net,room:timeline.room || room,current:()=>current() && serial===networkSerial && turn===roomSerial});
               activeComposer=composer;
               for(const message of timeline.messages){
                 if(message.redacted||message.edited){

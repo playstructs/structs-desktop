@@ -42,17 +42,21 @@
       }catch{return '';}
     }
   };
-  window.ConsoleComposer=({node,button,services,host,network,room,current,inspect,threadRoot=null})=>{
+  window.ConsoleComposer=({node,button,services,host,network,room,current,inspect,threadRoot=null,completionMessages=()=>[]})=>{
     host.className='comms-composer';
     if(room.encrypted || room.replaced_by || room.superseded || !room.joined || !network.user_id){host.append(node('p','Sending is unavailable in this conversation.'));return null;}
     const key=draftKey(network,room,threadRoot);let draft={body:'',reply:null,state:'draft'},storageError=false;
     const recallState={sent:sentByConversation.get(key)||[],sentAt:-1};
-    const keyboard=window.ChatComplete?.({S:recallState});
+    const keyboard=window.ChatComplete?.({
+      S:recallState, commands:()=>[], byId:()=>null,
+      refIdsIn:text=>String(text||'').match(/\b\d{1,2}-\d{1,9}\b/g)||[]
+    });
+    recallState.people=[];
     try{const saved=JSON.parse(localStorage.getItem(key) || 'null');if(saved && typeof saved.body==='string')draft=saved;}catch(e){storageError=true;}
     const quote=node('div',null,'comms-reply-preview'),bar=node('div',null,'comms-entry-bar'),input=node('textarea'),status=node('p');
     const target=(threadRoot?'Reply in thread · ':'Message ')+(room.name || room.room_id);
     input.rows=2;if(threadRoot)input.maxLength=2000;
-    input.value=draft.body;input.placeholder=target;input.setAttribute('aria-label',target);input.title='Enter to send · Shift+Enter for a new line · ↑/↓ to recall sent messages';
+    input.value=draft.body;input.placeholder=target;input.setAttribute('aria-label',target);input.title='Enter to send · Shift+Enter for a new line · ↑/↓ to recall sent messages · Tab to complete a name or object ID · Esc to finish cycling';
     status.setAttribute('role','status');
     if(window.ConsolePortrait){
       const profile=network.profile?.user_id===network.user_id ? network.profile : null;
@@ -118,8 +122,23 @@
     send.replaceChildren(arrow);sendWell.append(send);bar.append(sendWell);
     const recover=button('I checked the conversation — keep editing',()=>{if(inFlight.has(key))return;draft.state='draft';persist();status.textContent='Draft retained. Sending again may duplicate a message that already arrived.';paint();});
     host.append(recover);
-    input.oninput=()=>{recallState.sentAt=-1;draft.body=input.value;persist();paint();};input.onkeydown=e=>{
+    let cycling=false;
+    function stopCompletion(){cycling=false;keyboard?.resetCompletion();}
+    input.onblur=stopCompletion;
+    input.oninput=()=>{stopCompletion();recallState.sentAt=-1;draft.body=input.value;persist();paint();};input.onkeydown=e=>{
       if(e.isComposing || e.keyCode===229)return;
+      if(e.key==='Tab' && keyboard && !e.ctrlKey && !e.metaKey && !e.altKey && input.selectionStart===input.selectionEnd){
+        recallState.messages=completionMessages().filter(m=>m&&!m.redacted).sort((a,b)=>(a.ts||0)-(b.ts||0));
+        const matches=keyboard.complete(input,e.shiftKey);
+        if(matches){
+          e.preventDefault();
+          cycling=matches>1;
+          if(!cycling)keyboard.resetCompletion();
+          recallState.sentAt=-1;draft.body=input.value;persist();paint();
+        }
+        return;
+      }
+      if(e.key==='Escape' && cycling){e.preventDefault();e.stopPropagation();stopCompletion();return;}
       if(recallState.sentAt===-1)recallState.sent=sentByConversation.get(key)||recallState.sent;
       if(keyboard && draft.state==='draft' && recallState.sent.length && input.selectionStart===input.selectionEnd &&
          !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey){
