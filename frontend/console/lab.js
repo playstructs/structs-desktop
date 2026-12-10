@@ -33,7 +33,7 @@
          if(heading){heading.tabIndex=-1;heading.focus();heading.scrollIntoView?.({block:'nearest'});}
        };
        item.append(jump);
-     }else item.append(node('strong',name));
+     }else{item.className='untracked-stage';item.append(node('strong',name));}
      if(value!==null)item.append(node('b',value));
      item.append(node('p',caption));stages.append(item);
    }
