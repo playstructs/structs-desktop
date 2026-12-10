@@ -183,6 +183,9 @@ pub(crate) fn console_route(route: &str) -> Result<&str, String> {
             }
         }
     }
+    if let Some(key) = route.strip_prefix("decks/saved/") {
+        if crate::mcp::terminal::sane_card_id(key).is_some() { return Ok(route); }
+    }
     if let Some(query) = route.strip_prefix("lab/lookup/find/").or_else(|| route.strip_prefix("lab/charts/saved/")) {
         // encodeURIComponent output only; decoded solely into the lookup input.
         if !query.is_empty() && query.len() <= 1440

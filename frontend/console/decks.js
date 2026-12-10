@@ -2,7 +2,8 @@
 (function () {
   'use strict';
   window.ConsoleDecks=function({host,services,node,button,inspect,facts,current}) {
-    let generation=0,selected='',query='',body,temporary=null;
+    const exactRoute=()=>location.hash.startsWith('#decks/saved/');
+    let generation=0,selected=exactRoute()?location.hash.slice('#decks/saved/'.length):'',query='',body,temporary=null;
     const positions=new Map();
     const cleanup=()=>{body?.consoleCleanup?.();};host.consoleCleanup=cleanup;
     async function load(){
@@ -27,9 +28,9 @@
           empty.hidden=visible>0;
         }
         for(const name of index.names){
-          const b=button(name,()=>{temporary=null;open(name);});entries.set(name,b);list.append(b);
+          const b=button(Object.hasOwn(index.titles||{},name)&&index.titles[name]||name,()=>{temporary=null;open(name,null,true);});entries.set(name,b);list.append(b);
         }
-        const pendingTitles=index.names.values();
+        const pendingTitles=(index.titles?[]:index.names).values();
         async function readTitles(){
           for(const name of pendingTitles){
             if(!current()||serial!==generation)return;
@@ -41,8 +42,9 @@
         }
         find.oninput=()=>{query=find.value;drawList();};drawList();
         let opening=0;
-        async function open(name,shared){
-          const request=++opening;selected=shared?'':name;cleanup();drawList();workspace.replaceChildren(node('p','Reading deck…'));
+        async function open(name,shared,chosen=false){
+          const request=++opening;selected=shared?'':name;
+          if(exactRoute()||(chosen&&location.hash==='#decks'))history.replaceState(null,'',shared?'#decks':'#decks/saved/'+name);cleanup();drawList();workspace.replaceChildren(node('p','Reading deck…'));
           const active=()=>current() && serial===generation && request===opening;
           try {const deck=shared?{...shared,seat:shared.seat?.kind==='owner'?{...shared.seat,code:shared.code}:null}:await readDeck(name);if(!active())return;
             const deckHeading=node('header',null,'deck-heading'),deckActions=node('div',null,'actions');deckHeading.append(node('h2',deck.title || name),deckActions);workspace.replaceChildren(deckHeading);
@@ -149,7 +151,7 @@
           }catch(e){if(active())workspace.replaceChildren(node('p','Deck unavailable. '+String(e.message || e)));}
         }
         for(let i=0;i<Math.min(4,index.names.length);i++)readTitles();
-        if(temporary){const shared=await services.importDeck(temporary.code);if(!current()||serial!==generation)return;temporary=shared;open(null,shared);}else if(index.names.length)open(index.names.includes(selected)?selected:index.names.includes(index.active)?index.active:index.names[0]);else workspace.append(node('p','No saved decks.'));
+        if(temporary){const shared=await services.importDeck(temporary.code);if(!current()||serial!==generation)return;temporary=shared;open(null,shared);}else if(exactRoute()&&!index.names.includes(selected)){workspace.append(node('p','Saved deck unavailable. Choose another deck from the library.'));}else if(index.names.length)open(index.names.includes(selected)?selected:index.names.includes(index.active)?index.active:index.names[0]);else workspace.append(node('p','No saved decks.'));
       }catch(e){if(current() && serial===generation)host.replaceChildren(node('h1','Decks'),node('p',String(e.message || e)),button('Retry',load),button('Show saved decks',()=>{temporary=null;load();}));}
     }
     load();

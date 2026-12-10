@@ -1,0 +1,22 @@
+import fs from 'node:fs';
+import assert from 'node:assert/strict';
+import {JSDOM} from 'jsdom';
+const root='frontend/console/';
+const dom=new JSDOM(fs.readFileSync(root+'index.html','utf8'),{url:'https://local.test/#decks',runScripts:'outside-only'}),w=dom.window,d=w.document;
+w.HTMLDialogElement.prototype.showModal=function(){this.open=true;};
+w.HTMLDialogElement.prototype.close=function(){this.open=false;this.dispatchEvent(new w.Event('close'));};
+const tick=()=>new Promise(resolve=>setTimeout(resolve,0)),reads=[];
+const names=['raid-a','raid-b'],titles={'raid-a':'Night watch','raid-b':'Night watch'};
+w.ConsoleServices={savedCharts:async()=>[],accountContext:async()=>({player_id:'1-9'}),decks:async()=>({names,titles}),deck:async id=>{
+ reads.push(id);return {title:titles[id],cards:[{type:'map',id:'m',params:{id:id==='raid-b'?'2-9':'2-8'}}]};
+}};
+for(const file of ['decks','destinations','command-syntax','command-menu','armada'])w.eval(fs.readFileSync(root+file+'.js','utf8'));
+await tick();assert.deepEqual(reads,['raid-a']);
+const open=()=>[...d.querySelectorAll('button')].find(b=>b.textContent==='Commands · ⌘K').click();
+open();await tick();const input=d.querySelector('[aria-label="Search commands"]');input.value='night watch';input.dispatchEvent(new w.Event('input'));
+const options=d.querySelectorAll('[role=option]');assert.equal(options.length,2);assert.match(options[1].textContent,/raid-b/);options[1].click();await tick();await tick();
+assert.equal(w.location.hash,'#decks/saved/raid-b');assert.match(d.querySelector('.deck-content').textContent,/2-9/);
+open();await tick();assert.match(d.querySelector('[role=option]').textContent,/Recent.*raid-b/);d.querySelector('.command-menu').close();
+names.pop();reads.length=0;[...d.querySelectorAll('.deck-header button')].find(b=>b.textContent==='Refresh').click();await tick();
+assert.match(d.querySelector('#workspace').textContent,/Saved deck unavailable/);assert.deepEqual(reads,[]);
+dom.window.close();console.log('Deck commands: duplicate titles, exact navigation, recent identity, missing deck and single layout read passed.');

@@ -258,7 +258,10 @@ fn announce(app: &tauri::AppHandle, list: Value) -> Result<Value, String> {
 pub fn terminal_workspaces() -> Value {
     let st = lock(&STORE);
     let names = ordered_names(&st);
-    json!({ "active": st.active, "names": names })
+    let titles: std::collections::BTreeMap<_, _> = st.workspaces.iter()
+        .filter_map(|(key, layout)| layout.title.as_ref().map(|title| (key, title)))
+        .collect();
+    json!({ "active": st.active, "names": names, "titles": titles })
 }
 
 /// The workspaces in the player's order, then any the order does not name.
