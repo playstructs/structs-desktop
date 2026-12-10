@@ -211,3 +211,5 @@ nav a{background:transparent;color:inherit;margin-bottom:6px}nav a[aria-current=
 .service-record-table tbody th{background:transparent;text-transform:none;font:inherit;letter-spacing:normal;border-bottom:1px solid #394958;white-space:normal;min-width:200px}.service-record-table tbody th small{display:block;font-size:12px;color:#a7bec8;margin-top:4px}.service-record-table td{font-variant-numeric:tabular-nums}.service-record-table thead button{font:inherit;text-transform:none;letter-spacing:normal;padding:0;background:none;border:0;box-shadow:none;text-align:left}
 
 .record-hull-art{width:40px;height:40px;object-fit:contain;image-rendering:pixelated;vertical-align:middle;margin-right:12px}
+
+.player-relationships .object-facts{grid-template-columns:minmax(100px,150px) minmax(0,1fr);max-width:900px}.player-relationships dd{overflow-wrap:anywhere}

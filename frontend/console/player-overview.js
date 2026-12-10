@@ -23,6 +23,7 @@
      finally{if(current()&&turn===serial)send.disabled=false;}
     });links.append(send);host.append(status);}
     host.append(links);
+    if(window.ConsolePlayerStanding){const relationships=node('section');host.append(relationships);window.ConsolePlayerStanding({host:relationships,player,guild:p.guildId,services,node,button,current:()=>current()&&turn===serial});}
     const columns=node('div',null,'player-overview-columns');
     const section=(title,rows)=>{const area=node('section'),list=node('dl',null,'object-facts');area.append(node('h4',title),list);for(const [label,value] of rows)list.append(node('dt',label),node('dd',value));columns.append(area);};
     const grid=entity.gridAttributes||{};

@@ -1163,5 +1163,21 @@
     "remaining": [
       "Installed app Deck-to-transfer interaction not exercised."
     ]
+  },
+  "player_relationship_context": {
+    "status": "Implemented in Lab player overview; installed runtime acceptance pending",
+    "implemented": [
+      "Protected players, allied/partner guilds, guild priority and rivalry history displayed together from existing combat lists.",
+      "Expired and muted rivalries explicitly distinguished; missing counters and failed reads never imply zero or neutral standing.",
+      "Independent refresh preserves profile readability; stale relationship responses cannot overwrite another player."
+    ],
+    "validation": [
+      "Focused relationship and overview tests passed.",
+      "Desktop fixture visually inspected; 1440px and 720px previews have no horizontal page overflow."
+    ],
+    "remaining": [
+      "Installed app relationship reads not exercised.",
+      "No combat list edits or targeting changes in this implementation."
+    ]
   }
 }

@@ -618,6 +618,7 @@
       return read('mcp_energy_rent',{providerId:plan.provider,capacity:plan.capacity,duration:plan.duration});
     },
     playerSearch: query => read('mcp_player_search',{query}),
+    combatRelationships: () => read('mcp_war_bundle'),
     playerAchievements: player => read('terminal_achievements',{player}),
     playerProfile: player => read('mcp_player_profile',{player}),
     playerDetail: player => read('mcp_player_detail',{player}),
