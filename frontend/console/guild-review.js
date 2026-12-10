@@ -65,7 +65,19 @@
     };
    }
    for(const text of [...(preview.problems||[]),...(preview.warnings||[])])body.append(node('p',text,'energy-warning'));
-   const controls=node('div',null,'actions'),cancel=button('Back',back),apply=button('Confirm '+labels[action],async()=>{if(apply.disabled||!current())return;apply.disabled=true;cancel.disabled=true;status.textContent='Submitting guild change…';try{const result=await services.guildApply({guildId:guild.guild_id,operator:guild.me?.player_id,action,args:captured,preview,before},current);if(current())status.textContent='Submitted. '+(result.tx&&result.tx!=='(pending)'?'Transaction '+result.tx:'Transaction confirmation pending.')+' Refresh Guild to read the outcome.';}catch(error){if(current())status.textContent='Outcome needs checking. '+(error.message||error)+' Refresh Guild before another submission.';}});apply.disabled=preview.ok!==true;controls.append(cancel,apply);body.append(controls);
+   const controls=node('div',null,'actions'),cancel=button('Back',back),apply=button('Confirm '+labels[action],async()=>{if(apply.disabled||!current())return;apply.disabled=true;cancel.disabled=true;status.textContent='Submitting guild change…';try{const result=await services.guildApply({guildId:guild.guild_id,operator:guild.me?.player_id,action,args:captured,preview,before},current);if(current())status.textContent='Submitted. '+(result.tx&&result.tx!=='(pending)'?'Transaction '+result.tx:'Transaction confirmation pending.')+' Refresh Guild to read the outcome.';}catch(error){
+     if(!current())return;
+     if(error.beforeSubmission){
+      status.textContent='Not submitted. '+(error.message||error);
+      cancel.disabled=false;controls.replaceChildren(cancel);
+      if(error.previewChanged){
+       const refresh=button('Read updated preview',()=>{
+        if(current())window.ConsoleGuildReview({body,current,guild,services,node,button,facts,action,args:captured,back,before});
+       });
+       controls.append(refresh);refresh.focus();
+      }
+     }else status.textContent='Outcome needs checking. '+(error.message||error)+' Refresh Guild before another submission.';
+    }});apply.disabled=preview.ok!==true;controls.append(cancel,apply);body.append(controls);
   }catch(error){if(current()){status.textContent=error.message||String(error);body.append(button('Back',back));}}
  };
 })();

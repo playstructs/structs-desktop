@@ -946,15 +946,19 @@
     guildMembership: guildId => read('terminal_guild_membership',{guildId}),
     guildPreview: (guildId,action,args) => read('terminal_guild_admin_preview',{guildId,action,args}),
     async guildApply(plan,current=()=>true){
-      const roster=await read('mcp_roster',{refreshIfOlderMs:0});
-      if(!plan.operator||roster?.rows?.find(r=>r.role==='primary')?.player_id!==plan.operator)throw Error('Account changed. Reopen Guild.');
-      if(plan.action==='set_rank'){
-        const members=await this.guildMembers(plan.guildId),member=members?.members?.find(m=>m.player_id===plan.args.player);
-        if(members?.guild_id!==plan.guildId||!member||(member.rank??null)!==(plan.before?.rank??null))throw Error('Member rank changed or is unavailable. Refresh Guild.');
+      try{
+        const roster=await read('mcp_roster',{refreshIfOlderMs:0});
+        if(!plan.operator||roster?.rows?.find(r=>r.role==='primary')?.player_id!==plan.operator)throw Error('Account changed. Reopen Guild.');
+        if(plan.action==='set_rank'){
+          const members=await this.guildMembers(plan.guildId),member=members?.members?.find(m=>m.player_id===plan.args.player);
+          if(members?.guild_id!==plan.guildId||!member||(member.rank??null)!==(plan.before?.rank??null))throw Error('Member rank changed or is unavailable. Refresh Guild.');
+        }
+        const fresh=await this.guildPreview(plan.guildId,plan.action,plan.args);
+        if(fresh?.ok!==true||['guild_id','action','target','signed_as','payload','warnings','impact'].some(k=>JSON.stringify(fresh[k])!==JSON.stringify(plan.preview[k])))throw Object.assign(Error('Action preview changed. Review it again.'),{previewChanged:true});
+        if(!current())throw Error('Guild action closed.');
+      }catch(cause){
+        throw Object.assign(new Error(String(cause?.message||cause)),{beforeSubmission:true,previewChanged:cause?.previewChanged===true});
       }
-      const fresh=await this.guildPreview(plan.guildId,plan.action,plan.args);
-      if(fresh?.ok!==true||['guild_id','action','target','signed_as','payload','warnings','impact'].some(k=>JSON.stringify(fresh[k])!==JSON.stringify(plan.preview[k])))throw Error('Action preview changed. Review it again.');
-      if(!current())throw Error('Guild action closed.');
       const result=await read('terminal_guild_admin',{guildId:plan.guildId,action:plan.action,args:plan.args});
       if(result?.ok!==true)throw Error('Guild action acknowledgement unavailable.');return result;
     },

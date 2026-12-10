@@ -8,4 +8,15 @@ assert.match(station.textContent,/North Ring.*Capacity: 20 W/);assert.equal(stat
 click('Confirm admission');click('Confirm admission');await tick();assert.equal(writes,1);assert.match(d.body.textContent,/Transaction abc/);
 let calls=[];w.__TAURI__={core:{invoke:async(cmd,args)=>{calls.push(cmd);if(cmd==='mcp_roster')return {rows:[{role:'primary',player_id:operator}]};if(cmd==='terminal_guild_admin_preview')return preview;return {ok:true};}}};const plan={guildId:'0-1',operator:'1-1',action:'approve',args:{player:'1-9'},preview:JSON.parse(JSON.stringify(preview))};operator='1-2';await assert.rejects(w.ConsoleServices.guildApply(plan),/Account changed/);operator='1-1';preview.impact.share_after_mw=1500;await assert.rejects(w.ConsoleServices.guildApply(plan),/preview changed/);assert.ok(!calls.includes('terminal_guild_admin'));preview.impact.share_after_mw=1800;await w.ConsoleServices.guildApply(plan);assert.equal(calls.at(-1),'terminal_guild_admin');
 const submitted=calls.filter(c=>c==='terminal_guild_admin').length;await assert.rejects(w.ConsoleServices.guildApply(plan,()=>false),/action closed/);assert.equal(calls.filter(c=>c==='terminal_guild_admin').length,submitted);
+const panel=d.querySelector('main');const beforeRecovery=calls.filter(c=>c==='terminal_guild_admin').length;
+const openReview=()=>w.ConsoleGuildReview({body:panel,current:()=>true,guild:{guild_id:'0-1',me:{player_id:'1-1'}},services:w.ConsoleServices,node,button,facts,action:'approve',args:{player:'1-9'},back:()=>{}});
+await openReview();
+preview={...preview,impact:{...preview.impact,share_after_mw:1100}};
+click('Confirm admission');await tick();assert.match(panel.textContent,/Not submitted/);
+click('Read updated preview');await tick();assert.match(panel.textContent,/Member share after admission: 1.1 W/);
+assert.equal(calls.filter(c=>c==='terminal_guild_admin').length,beforeRecovery);
+const invoke=w.__TAURI__.core.invoke;
+w.__TAURI__.core.invoke=async(cmd,args)=>{if(cmd==='terminal_guild_admin')throw Error('Disconnected');return invoke(cmd,args);};
+click('Confirm admission');await tick();
+assert.match(panel.textContent,/Outcome needs checking/);assert.doesNotMatch(panel.textContent,/Read updated preview/);
 console.log('Guild membership: exact applicant review, power impact, single submission, changed-account and changed-impact refusal passed.');dom.window.close();
