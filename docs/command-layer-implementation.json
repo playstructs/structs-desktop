@@ -1734,16 +1734,18 @@
       "Movement requires a destination and separate review; the service rechecks fleet identity and location before invoking native movement.",
       "Existing native signing and primary home guard remain authoritative. No chain simulation added.",
       "Replicant snapshot planet is not presented as a known home; return-home shortcut is limited to primary records where native home is known.",
-      "Review explains active Orders or agents can move the fleet again."
+      "Review explains active Orders or agents can move the fleet again.",
+      "Saved local fleet sections open the new controls; blank/primary targets resolve current account on click. Editor offers Fleet movement. Shared-owner sections do not fall back locally."
     ],
     "validation": [
       "Focused fleet test passed for review before write, exact native arguments, changed-position refusal, closed-review guard and no assumed Replicant home.",
-      "Existing 412-player Armada test passed. No live movement submitted."
+      "Existing 412-player Armada test passed. No live movement submitted.",
+      "Captured 3024-player roster rendered at 1440px and 720px without page overflow; desktop action spacing visually corrected and rechecked. Saved fleet and editor tests passed."
     ],
     "remaining": [
-      "Visual acceptance of Armada action density and movement dialog.",
+      "Visual acceptance of movement dialog.",
       "Live non-primary native move acceptance.",
-      "Saved legacy fleet sections and player overview entry points.",
+      "Player overview entry point.",
       "Native position check and submission are separate reads; intervening network or automation changes remain possible."
     ]
   }
