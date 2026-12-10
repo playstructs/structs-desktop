@@ -2049,6 +2049,8 @@
     "native_fleet_window": "The signed app opened fleet 9-271 at planet 2-105578. Its Comms composer identified Marklifer (1-194) as the sender. A separate map request scoped to secondary player 1-271 rendered planet 2-105578.",
     "fleet_to_planet": "In the browser Console served by the running v0.2.21 app, Watch current planet opened 2-105578 from fleet 9-271. The planet inspector rendered its tactical roster after fetching the planet snapshot and raid log. The review used the installed frontend and restored browser access to its prior disabled state.",
     "lab_growth": "The installed app's browser Console rendered all five AARRR stages. Changing the join window to 1, 7, 30 days and all recorded joiners yielded 1, 10, 92 and 204 joiners respectively. Retention identified its own dated week (3 of 23 returned); Referral and Revenue reported missing attribution. The all-time view disclosed unread play records. Opening Acquisition details moved focus to signup sessions.",
+    "armada_batch_preview": "The signed browser Console loaded 3,024 Replicants. Selecting 1-271 and 1-272 and then narrowing the roster to 1-271 kept both in the assignment review. The outside-filter control isolated 1-272. The native effect preview completed for both targets; no assignment was submitted.",
+    "lab_operations": "The Raid worker opened its retained activity with a link to #armada/orders/raid. Expanding transaction history from 50 to 200 kept the exact 1-271 and success filters and returned zero matching attempts in both windows.",
     "open": "An eligible secondary-player action in the native map window and its outcome still need verification."
   },
   "energy_market_pagination_review": {
