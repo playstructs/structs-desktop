@@ -870,7 +870,9 @@
     networkHealth: () => read('mcp_health'),
     operations: () => read('mcp_work'),
     transactionSnapshot: () => read('mcp_tx_snapshot'),
-    transactionHistory: (limit,playerId) => read('mcp_tx_snapshot',{historyOnly:true,limit,...(playerId?{playerId}:{})}),
+    transactionHistory: (limit,playerId,orderId,issuesOnly=false) => read('mcp_tx_snapshot',{
+      historyOnly:true,limit,...(playerId?{playerId}:{}),...(orderId?{orderId,issuesOnly}:{})
+    }),
     growthTelemetry: (filters,fresh=false) => read('terminal_onboarding',{filters,fresh}),
     guildCommand: guild => read('mcp_guild_command',{guild}),
     async guildPermissionsUpdate(plan){

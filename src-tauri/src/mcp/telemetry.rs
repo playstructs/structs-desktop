@@ -1292,36 +1292,56 @@ pub fn loop_health(window_ms: f64) -> Result<Vec<Value>, String> {
 /// Recent tx attempts, newest first — per-row detail (unlike `tx_summary`'s
 /// aggregates). Feeds the board TX page's RECENT RESULTS section; covers the
 /// vplayer fire-and-forget txs that never enter the primary's signing queue.
-pub fn tx_attempts_recent(limit: usize, player: Option<&str>) -> Result<Vec<Value>, String> {
+pub fn tx_attempts_recent(limit: usize, player: Option<&str>, order: Option<&str>, issues_only: bool) -> Result<Vec<Value>, String> {
     let conn = open_read()?;
-    let filter = if player.is_some() { "WHERE player_id = ?2" } else { "WHERE ?2 IS NULL" };
-    let sql = format!(
-        "SELECT ts_ms, context, action, player_id, attempt, outcome,
-                tx_hash, code, raw_error, translated, duration_ms
-         FROM tx_attempts {filter} ORDER BY id DESC LIMIT ?1"
-    );
-    let mut stmt = conn.prepare(&sql)
-        .map_err(|e| e.to_string())?;
-    let rows = stmt
-        .query_map(rusqlite::params![limit.min(200) as i64, player], |r| {
-            Ok(serde_json::json!({
-                "ts_ms": r.get::<_, f64>(0)?,
-                "context": r.get::<_, String>(1)?,
-                "action": r.get::<_, String>(2)?,
-                "player_id": r.get::<_, Option<String>>(3)?,
-                "attempt": r.get::<_, i64>(4)?,
-                "outcome": r.get::<_, String>(5)?,
-                "tx_hash": r.get::<_, Option<String>>(6)?,
-                "code": r.get::<_, Option<i64>>(7)?,
-                "raw_error": r.get::<_, Option<String>>(8)?,
-                "translated": r.get::<_, Option<String>>(9)?,
-                "duration_ms": r.get::<_, Option<f64>>(10)?,
-            }))
-        })
-        .map_err(|e| e.to_string())?
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|e| e.to_string())?;
-    Ok(rows)
+    tx_attempts_on(&conn, limit, player, order, issues_only, now_millis())
+}
+
+fn tx_attempts_on(conn: &Connection, limit: usize, player: Option<&str>, order: Option<&str>, issues_only: bool, now: f64) -> Result<Vec<Value>, String> {
+    let mut sql = String::from("SELECT ts_ms, context, action, player_id, attempt, outcome, tx_hash, code, raw_error, translated, duration_ms FROM tx_attempts");
+    let mut conditions = Vec::new();
+    let mut args: Vec<rusqlite::types::Value> = Vec::new();
+    if let Some(player) = player {
+        conditions.push("player_id = ?");
+        args.push(player.to_owned().into());
+    }
+    let definition = order.map(|id| crate::mcp::order_book::def(id).ok_or("Unknown Order")).transpose()?;
+    if definition.is_some() {
+        conditions.push("ts_ms BETWEEN ? AND ?");
+        args.push((now - 3_600_000.0).into());
+        args.push(now.into());
+    }
+    if issues_only {
+        conditions.push("outcome != 'success'");
+    }
+    if !conditions.is_empty() {
+        sql.push_str(" WHERE ");
+        sql.push_str(&conditions.join(" AND "));
+    }
+    let limit = limit.min(200);
+    if definition.is_some() {
+        // Walk the indexed hour newest first. Apply the feed's attribution BEFORE
+        // counting a result, including the proof kind in pow_complete contexts.
+        sql.push_str(" ORDER BY ts_ms DESC, id DESC");
+    } else {
+        sql.push_str(" ORDER BY id DESC LIMIT ?");
+        args.push((limit as i64).into());
+    }
+    let mut stmt = conn.prepare(&sql).map_err(|e| e.to_string())?;
+    let rows = stmt.query_map(rusqlite::params_from_iter(args), |r| {
+        let context: String = r.get(1)?;
+        if definition.is_some_and(|def| crate::mcp::feed::order_of(&context).as_deref() != Some(def.name)) {
+            return Ok(None);
+        }
+        Ok(Some(json!({
+            "ts_ms": r.get::<_, f64>(0)?, "context": context, "action": r.get::<_, String>(2)?,
+            "player_id": r.get::<_, Option<String>>(3)?, "attempt": r.get::<_, i64>(4)?,
+            "outcome": r.get::<_, String>(5)?, "tx_hash": r.get::<_, Option<String>>(6)?,
+            "code": r.get::<_, Option<i64>>(7)?, "raw_error": r.get::<_, Option<String>>(8)?,
+            "translated": r.get::<_, Option<String>>(9)?, "duration_ms": r.get::<_, Option<f64>>(10)?
+        })))
+    }).map_err(|e| e.to_string())?;
+    rows.filter_map(Result::transpose).take(limit).collect::<rusqlite::Result<Vec<_>>>().map_err(|e| e.to_string())
 }
 
 pub fn tx_summary(window_ms: f64) -> Result<Value, String> {
@@ -1813,6 +1833,39 @@ mod context_rollup_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn order_attempts_select_the_attributed_hour_before_limiting_results() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(SCHEMA).unwrap();
+        let now = 9_000_000.0;
+        let add = |context: &str, ts: f64, outcome: &str| {
+            conn.execute("INSERT INTO tx_attempts(ts_ms,context,action,outcome) VALUES(?,?,'sign',?)",
+                rusqlite::params![ts, context, outcome]).unwrap();
+        };
+        add("auto_raid:1-1", now - 3_600_001.0, "timeout");
+        add("auto_raid:1-2", now - 1000.0, "skipped");
+        add("pow_complete:5-17:raid", now - 999.0, "chain_error");
+        for i in 0..220 {
+            add("auto_raid_hunt:1-3", now - 500.0 + f64::from(i), "timeout");
+        }
+        add("pow_complete:5-17:build", now, "chain_error");
+        add("auto_raid:1-9", now, "success");
+        let rows = tx_attempts_on(&conn, 2, None, Some("raid"), true, now).unwrap();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0]["context"], "pow_complete:5-17:raid");
+        assert_eq!(rows[1]["context"], "auto_raid:1-2");
+        assert_eq!(tx_attempts_on(&conn, 200, None, Some("raid"), false, now).unwrap().len(), 3);
+        assert!(tx_attempts_on(&conn, 200, None, Some("unknown"), false, now).is_err());
+
+        // The existing team and player views still span the retained history.
+        conn.execute("UPDATE tx_attempts SET player_id = '1-1' WHERE context = 'auto_raid:1-1'", []).unwrap();
+        let player = tx_attempts_on(&conn, 200, Some("1-1"), None, false, now).unwrap();
+        assert_eq!(player.len(), 1);
+        assert_eq!(player[0]["context"], "auto_raid:1-1");
+        assert_eq!(tx_attempts_on(&conn, 1, None, None, false, now).unwrap()[0]["context"], "auto_raid:1-9");
+    }
+
 
     /// Sev ordering drives the severity_min filter — keep it total and stable.
     #[test]

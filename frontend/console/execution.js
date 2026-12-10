@@ -105,8 +105,13 @@
       const buttons=[];
       function draw(){list.replaceChildren();buttons.length=0;const q=filter.value.toLowerCase();data.orders.filter(r=>[r.id,r.name,r.state,r.blocked_by,r.scope].join(' ').toLowerCase().includes(q)).forEach(r=>{const b=button('',()=>open(r));b.append(node('strong',r.name),node('small',[r.state,r.blocked_by || r.waits].filter(Boolean).join(' · ')));b.dataset.id=r.id;b.setAttribute('aria-pressed',String(r.id===selectedOrderId));buttons.push(b);list.append(b);});if(!buttons.length)list.append(node('p','No Orders match.'));}
       async function open(order){selectedOrderId=order.id;const turn=++selection;buttons.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.id===order.id)));detail.replaceChildren(node('h3',order.name));
-        const summary=node('section'),quick=node('p');detail.append(quick);
-        function paintSummary(){quick.textContent=[order.state,order.scope].filter(Boolean).join(' · ');summary.replaceChildren();facts(summary,[['State',order.state],['Scope',order.scope],['Blocker',order.blocked_detail || order.blocked_by || 'None recorded'],['Waiting for',order.waits || 'None recorded'],['Budget',order.budget?order.budget.used+' / '+(order.budget.limit ?? 'Not recorded')+' '+(order.budget.unit || ''):null],['Autonomy',order.autonomy]]);}paintSummary();
+        const summary=node('section'),quick=node('p'),attempts=node('a');
+        detail.append(quick,attempts);
+        function paintSummary(){
+          const blocked=order.state==='blocked'||!!order.blocked_by;
+          attempts.textContent=blocked?'Trace failed or skipped attempts':'View transaction attempts';
+          attempts.href='#lab/operations/order/'+encodeURIComponent(order.id)+(blocked?'/issues':'');
+          quick.textContent=[order.state,order.scope].filter(Boolean).join(' · ');summary.replaceChildren();facts(summary,[['State',order.state],['Scope',order.scope],['Blocker',order.blocked_detail || order.blocked_by || 'None recorded'],['Waiting for',order.waits || 'None recorded'],['Budget',order.budget?order.budget.used+' / '+(order.budget.limit ?? 'Not recorded')+' '+(order.budget.unit || ''):null],['Autonomy',order.autonomy]]);}paintSummary();
         const controls=node('section',null,'order-controls'),review=node('div');
         let action=order.state==='holding'?'resume':'hold',verb=action==='hold'?'Hold':'Resume';
         const change=button(verb+' '+order.name,()=>{

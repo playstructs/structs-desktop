@@ -75,7 +75,16 @@
   }
   const behaviour=/^inspect\s+behaviour\s+([A-Za-z0-9_-]{1,64})$/i.exec(value);
   if(behaviour)return {label:'Inspect Behaviour '+behaviour[1],description:'Builds, activity rules and defence',hash:'#armada/behaviour/'+behaviour[1]};
-  const order=/^inspect\s+order\s+(.+)$/i.exec(value);if(order){const key=order[1].trim().replace(/\s+/g,' ').toLowerCase(),entry=Object.entries(orders).find(([id,name])=>key===id||key===name.toLowerCase());return entry?{label:'Inspect Order '+entry[1],description:'Settings, limits and activity',hash:'#armada/orders/'+entry[0]}:null;}
+  const order=/^(inspect|trace)\s+order\s+(.+)$/i.exec(value);
+  if(order){
+    const query=order[2].trim().replace(/\s+/g,' ').toLowerCase();
+    const entry=Object.entries(orders).find(([id,name])=>query===id||query===name.toLowerCase());
+    if(!entry)return null;
+    const [id,name]=entry;
+    return order[1].toLowerCase()==='trace'
+      ?{label:'Trace Order '+name,description:'Lab · Transaction attempts in the last hour',hash:'#lab/operations/order/'+id}
+      :{label:'Inspect Order '+name,description:'Settings, limits and activity',hash:'#armada/orders/'+id};
+  }
   const chart=/^open\s+chart\s+(.+)$/i.exec(value);if(chart){const query=chart[1].trim(),saved=charts.find(c=>String(c.name||'').toLowerCase()===query.toLowerCase())||charts.find(c=>c.word&&String(c.word).toLowerCase()===query.toLowerCase()),name=saved?String(saved.name):query;if(name.length>40||! /^[\p{L}\p{N} _-]+$/u.test(name))return null;return {label:'Open chart '+name,description:'Saved chart',hash:'#lab/charts/saved/'+encodeURIComponent(name)};}
   const destination=(window.ConsoleDestinations||[]).find(d=>d.label.toLowerCase()===(aliases[key]||key));
   if(destination)return destinationCommand(destination);
@@ -86,7 +95,7 @@
   const prefix=match[2].split('-')[0],kind=match[1]?.toLowerCase();if(kind&&kinds[kind]!==prefix)return null;
   return {label:'Inspect '+(kind==='replicant'?'Replicant':names[prefix])+' '+match[2],description:'Object details and recorded activity',hash:'#lab/lookup/object/'+match[2]};
  }
- function claims(text){return /^(?:open|inspect|discuss|message\s+(?:player|replicant)|watch\s+planet|follow\s+fleet|trace\s+(?:player|replicant|request)|find\s+player|review\s+power\s+contribution)(?:\s|$)/i.test(String(text||'').trim());}
+ function claims(text){return /^(?:open|inspect|discuss|message\s+(?:player|replicant)|watch\s+planet|follow\s+fleet|trace\s+(?:player|replicant|request|order)|find\s+player|review\s+power\s+contribution)(?:\s|$)/i.test(String(text||'').trim());}
  function hint(text){
   const value=String(text||'').trim();
   if(/^inspect\s+behaviour(?:\s|$)/i.test(value))return 'Inspect Behaviour followed by its profile ID';
@@ -96,6 +105,7 @@
   if(/^watch(?:\s|$)/i.test(value))return 'Watch planet followed by a planet ID, such as 2-4410';
   if(/^discuss(?:\s|$)/i.test(value))return 'Discuss planet 2-4410 · Discuss fleet 9-2';
   if(/^follow(?:\s|$)/i.test(value))return 'Follow fleet followed by a fleet ID, such as 9-2';
+  if(/^trace\s+order(?:\s|$)/i.test(value))return 'Trace Order Raid · Trace Order Cluster work';
   if(/^trace\s+request(?:\s|$)/i.test(value))return 'Trace request <request ID> for player <player ID>';
   if(/^trace(?:\s|$)/i.test(value))return 'Trace player followed by a player ID';
   if(/^find(?:\s|$)/i.test(value))return 'Find player followed by a name or address';
@@ -130,7 +140,11 @@
   }
   if(direct){const exact=saved.find(d=>d.hash===direct.hash);return exact?[exact,...saved.filter(d=>d.hash!==direct.hash)]:[...saved,direct];}
   if(/^open\s+chart(?:\s|$)/i.test(query))return saved;
-  if(/^inspect\s+order(?:\s|$)/i.test(query)){const search=query.replace(/^inspect\s+order\s*/i,'').toLowerCase();return Object.entries(orders).filter(([id,name])=>(id+' '+name).toLowerCase().includes(search)).map(([id])=>parse('Inspect Order '+id));}
+  const order=/^(inspect|trace)\s+order(?:\s+(.*)|$)/i.exec(query);
+  if(order){
+    const search=(order[2]||'').toLowerCase();
+    return Object.entries(orders).filter(([id,name])=>(id+' '+name).toLowerCase().includes(search)).map(([id])=>parse(order[1]+' Order '+id));
+  }
   if(/^(?:inspect|find\s+player)(?:\s|$)/i.test(query))return [];
   const search=query.replace(/^open(?:\s+|$)/i,'').toLowerCase();
   const words=search.split(/\s+/);

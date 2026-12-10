@@ -202,6 +202,7 @@ pub(crate) fn console_route(route: &str) -> Result<&str, String> {
         .or_else(|| route.strip_prefix("energy/distribution/4-"))
         .or_else(|| route.strip_prefix("energy/substations/4-"))
         .or_else(|| route.strip_prefix("energy/providers/4-"))
+        .or_else(|| route.strip_prefix("lab/operations/player/1-"))
         .or_else(|| route.strip_prefix("armada/trace/1-"));
     if let Some(number) = object_number {
         if !number.is_empty() && number.len() <= 9 && number.bytes().all(|b| b.is_ascii_digit()) {
@@ -214,6 +215,10 @@ pub(crate) fn console_route(route: &str) -> Result<&str, String> {
         }
     }
     if let Some(id) = route.strip_prefix("armada/orders/") {
+        if super::order_book::def(id).is_some() { return Ok(route); }
+    }
+    if let Some(path) = route.strip_prefix("lab/operations/order/") {
+        let id = path.strip_suffix("/issues").unwrap_or(path);
         if super::order_book::def(id).is_some() { return Ok(route); }
     }
     if let Some(rest) = route.strip_prefix("armada/raid/") {
@@ -691,6 +696,10 @@ mod tests {
         for order in super::super::order_book::ORDERS {
             let route = format!("armada/orders/{}", order.id);
             assert_eq!(console_route(&route).unwrap(), route);
+            for suffix in ["", "/issues"] {
+                let trace = format!("lab/operations/order/{}{suffix}", order.id);
+                assert_eq!(console_route(&trace).unwrap(), trace);
+            }
             assert_eq!(console_dossier_route("order", order.id).unwrap(), Some(route));
         }
         for (alias, id) in [("auto_raid", "raid"), ("crew_work", "cluster_work"), ("crew_submit", "cluster_sign"), ("keep_powered", "infuse")] {
@@ -699,6 +708,10 @@ mod tests {
         assert!(console_dossier_route("order", "missing").is_err());
         assert!(console_route("armada/orders/raid/extra").is_err());
         assert!(console_route("armada/orders/missing").is_err());
+        assert!(console_route("lab/operations/order/missing").is_err());
+        assert!(console_route("lab/operations/order/raid/issues/extra").is_err());
+        assert!(console_route("lab/operations/player/1-23").is_ok());
+        assert!(console_route("lab/operations/player/1-23/extra").is_err());
     }
 
     #[test]

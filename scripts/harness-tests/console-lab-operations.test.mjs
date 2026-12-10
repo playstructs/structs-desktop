@@ -54,4 +54,28 @@ receipt={hash,height:'123',gas_used:'456',fees:[{denom:'ualpha',amount:'90071992
 assert.ok(fields.some(([name,value])=>name==='Signed fee'&&value==='9007199254740993 ualpha'));
 assert.ok(fields.some(([name,value])=>name==='Gas used'&&value==='456'));
 await w.ConsoleServices.transactionReceipt(hash);assert.equal(request.cmd,'terminal_tx_receipt');assert.equal(request.args.tx_hash,hash);
+let args;
+services.transactionHistory=async(...scope)=>{
+  args=scope;
+  return {history:[{context:'pow_complete:5-1:raid',player_id:'5-1',action:'Complete proof',outcome:'skipped'}],order_scope:{id:'raid',name:'Raid',issues_only:true}};
+};
+services.operations=async()=>({loop_health:[raidWorker,{loop:'cache',runs:2}]});
+const orderContext={host:d.querySelector('main'),services,node,button,current:()=>true,routeHash:'#lab/operations/order/raid/issues',inspect:(_,show)=>{inspector.replaceChildren();show(inspector,()=>true);},facts:()=>{}};
+w.ConsoleLabOperations(orderContext);await tick();
+assert.deepEqual(args,[200,undefined,'raid',true]);
+assert.match(d.querySelector('main').textContent,/Raid · Last hour · Failed or skipped/);
+assert.equal(d.querySelector('a[href="#lab/operations/order/raid"]').textContent,'Include successful attempts');
+assert.doesNotMatch(d.querySelector('main').textContent,/cache/);
+d.querySelector('tbody button').click();
+assert.doesNotMatch(inspector.textContent,/Recorded player activity/);
+services.transactionHistory=async()=>({history:[],order_scope:{id:'raid',name:'Raid',issues_only:true}});
+d.querySelector('header button').click();await tick();
+[...d.querySelectorAll('button')].find(b=>b.textContent==='Read Order activity').click();await tick();
+assert.equal(requested,'Raid');assert.ok(inspector.querySelector('a[href="#armada/orders/raid"]'));
+services.transactionHistory=async()=>({history:[{action:'Unrelated action'}]});
+d.querySelector('header button').click();await tick();
+assert.match(d.querySelector('main').textContent,/did not return the requested Order scope/);
+assert.doesNotMatch(d.querySelector('main').textContent,/Unrelated action/);
+await w.ConsoleServices.transactionHistory(200,undefined,'raid',true);
+assert.deepEqual({...request.args},{historyOnly:true,limit:200,orderId:'raid',issuesOnly:true});
 console.log('Lab operations: independent health failure, outcome filtering, safe error text and unavailable history passed.');dom.window.close();

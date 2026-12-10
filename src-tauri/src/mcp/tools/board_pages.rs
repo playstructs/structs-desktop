@@ -2824,7 +2824,7 @@ pub async fn mcp_role_pfp_set_impl(
 /// unguarded, like the other board reads. Each half degrades independently:
 /// a signed-out webview still leaves history working, and vice versa.
 #[tauri::command]
-pub async fn mcp_tx_snapshot(app: tauri::AppHandle, history_only: Option<bool>, limit: Option<usize>, player_id: Option<String>) -> Value {
+pub async fn mcp_tx_snapshot(app: tauri::AppHandle, history_only: Option<bool>, limit: Option<usize>, player_id: Option<String>, order_id: Option<String>, issues_only: Option<bool>) -> Value {
     let (queue, queue_error) = if history_only == Some(true) {
         (Value::Null, Value::Null)
     } else {
@@ -2833,8 +2833,10 @@ pub async fn mcp_tx_snapshot(app: tauri::AppHandle, history_only: Option<bool>, 
             Err(e) => (Value::Null, json!(e)),
         }
     };
+    let order_scope = order_id.as_deref().and_then(crate::mcp::order_book::def);
+    let issues = issues_only.unwrap_or(false);
     let (history, history_error) = match tokio::task::spawn_blocking(move || {
-        crate::mcp::telemetry::tx_attempts_recent(limit.unwrap_or(50).clamp(1, 200), player_id.as_deref())
+        crate::mcp::telemetry::tx_attempts_recent(limit.unwrap_or(50).clamp(1, 200), player_id.as_deref(), order_id.as_deref(), issues)
     })
     .await
     {
@@ -2847,6 +2849,7 @@ pub async fn mcp_tx_snapshot(app: tauri::AppHandle, history_only: Option<bool>, 
         "queue_error": queue_error,
         "history": history,
         "history_error": history_error,
+        "order_scope": order_scope.map(|o| json!({"id": o.id, "name": o.name, "issues_only": issues})),
     })
 }
 

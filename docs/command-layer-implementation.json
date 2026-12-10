@@ -942,6 +942,15 @@
     ],
     "preview": "/tmp/structs-infuse-held-1440.png"
   },
+  "order_attempt_handoff": {
+    "date": "2026-12-10",
+    "changes": [
+      "Armada Orders open their own transaction attempts in Lab. A blocked Order opens failures and skips, with a link to include successful attempts. Both command menus support Trace Order followed by an Order name.",
+      "Lab uses the game's feed attribution for retained transaction contexts in the last hour, including shared workers and proof completions. It selects the Order and outcome before taking the latest 200 attempts. Worker counts remain labelled per worker."
+    ],
+    "verification": "An in-memory native telemetry test covered two Raid exceptions behind 220 unrelated Patrol attempts, proof-kind attribution, a successful action and an expired failure. The Lab, Orders and both command-menu harnesses passed. An isolated macOS WebKit walkthrough at 490×660 and 1440×900 followed a blocked Raid into Lab and inspected the recorded subject and raw refusal using fixture services.",
+    "remaining": "Exercise the new scoped history query from the signed candidate against populated native telemetry."
+  },
   "station_power_response": {
     "date": "2026-12-10",
     "changes": [
