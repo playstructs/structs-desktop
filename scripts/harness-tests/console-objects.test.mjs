@@ -11,6 +11,8 @@ const canonical={ping,body:'Need power · 4-7, 1-27 · Cover the station.'};
 assert.ok(w.ConsoleHasPowerRequestFallback(canonical));
 assert.equal(w.ConsoleHasPowerRequestFallback({...canonical,body:'I can cover it.'}),false);
 assert.equal(w.ConsoleHasPowerRequestFallback({...canonical,ping:{...ping,refs:[{kind:'player',id:'2-27'}]}}),false);
+const shared=w.ConsoleObjectSummary({node,button,services:{},ping:{...ping,refs:[{kind:'guild',id:'0-15'},{kind:'guild',id:'4-8'}]},current:()=>true});
+assert.deepEqual(Array.from(shared.querySelectorAll('.actions a[href*="/members/station/"]'),a=>a.hash),['#guild/0-15/members/station/4-7']);
 const compact=w.ConsoleObjectSummary({node,button,services:{},ping,current:()=>true});
 assert.equal(compact.querySelector('h4 a').hash,'#energy/station/4-7');
 assert.equal(compact.querySelector('.request-references a').hash,'#lab/lookup/object/1-27');

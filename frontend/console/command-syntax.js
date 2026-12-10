@@ -39,6 +39,8 @@
     const view=growthRoute(growth[1]);
     return view?{key:'Open growth view '+growth[1],label:'Open growth view · '+view.segment,description:'Lab · '+(view.period==='all'?'All recorded joiners':view.period+'-day join window'),hash:growth[1]}:null;
   }
+  const stationMembers=/^open guild members (0-\d{1,9}) at (4-\d{1,9})$/.exec(value.replace(/\s+/g,' ').toLowerCase());
+  if(stationMembers)return {label:'Open Guild members '+stationMembers[1]+' at '+stationMembers[2],description:'Guild · Members short on power at this station',hash:'#guild/'+stationMembers[1]+'/members/station/'+stationMembers[2]};
   const guild=/^open guild(?: ([a-z ]+))? (0-\d{1,9})$/i.exec(value.replace(/\s+/g,' '));
   if(guild){
     const label='Open Guild '+(guild[1]||'members')+' '+guild[2];
@@ -114,6 +116,7 @@
   if(/^trace(?:\s|$)/i.test(value))return 'Trace player followed by a player ID';
   if(/^find(?:\s|$)/i.test(value))return 'Find player followed by a name or address';
   if(/^open\s+(planet|fleet)\s+map(?:\s|$)/i.test(value))return /^open\s+planet/i.test(value)?'Open planet map 2-4410':'Open fleet map 9-2';
+  if(/^open\s+guild members\b/i.test(value))return 'Open Guild members 0-1 at 4-7';
   if(/^open\s+station power(?:\s|$)/i.test(value))return 'Open station power for 4-7';
   if(/^open\s+substation controls for(?:\s|$)/i.test(value))return 'Open substation controls for 4-7';
   if(/^open\s+provider agreements(?:\s|$)/i.test(value))return 'Open provider agreements at 4-7';

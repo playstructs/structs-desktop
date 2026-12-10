@@ -266,6 +266,10 @@ function pingMsg(id, over) {
   check('the request opens a contribution review for its subject', openedRoute === 'energy/distribution/4-4');
   card.querySelectorAll('.chat-ping-actions button')[2].click(); await tick();
   check('station power opens the station from the original request', openedRoute === 'energy/station/4-4');
+  const shared=w.StructsPing.card(pingMsg('$guild-power',{ping:{kind:'need_power',subject:{kind:'substation',id:'4-4'},refs:[{kind:'guild',id:'0-17'},{kind:'player',id:'1-61'}]}}),{});
+  const guildAction=[...shared.querySelectorAll('button')].find(b=>words(b).includes('Guild members at this station'));
+  guildAction.click();await tick();
+  check('a forwarded power request opens the named guild and station',openedRoute==='guild/0-17/members/station/4-4');
   bridge.invoke = originalInvoke;
   const note = card && card.querySelector('.chat-ping-note');
   check('…the Note rides on the card, as text (no markup parsed)', !!note && note.textContent === 'use Dockside <img src=x onerror="alert(1)">' && !card.querySelector('img[src="x"]'));

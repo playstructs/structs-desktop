@@ -660,8 +660,12 @@
   }
   function refsOfPing(p) {
     if (!p) return [];
-    if (p.subject && p.subject.id) return [{ kind: p.subject.kind, id: str(p.subject.id) }];
-    return (p.refs || []).filter(function (r) { return r && r.id; }).map(function (r) { return { kind: r.kind, id: str(r.id) }; });
+    var candidates = (p.subject ? [p.subject] : []).concat(Array.isArray(p.refs) ? p.refs : []);
+    var seen = new Set();
+    return candidates.filter(function (r) {
+      if (!r || !r.id || seen.has(r.id)) return false;
+      seen.add(r.id); return true;
+    }).map(function (r) { return { kind: r.kind, id: str(r.id) }; });
   }
   function tick() {
     var ids = [];
@@ -872,6 +876,9 @@
         });
         actions.appendChild(control);
       }
+      refs.filter(function (ref) { return ref.kind === 'guild' && /^0-\d{1,9}$/.test(ref.id); }).forEach(function (guild) {
+        destination('Guild members at this station · ' + guild.id, 'guild/' + guild.id + '/members/station/' + p.subject.id, 'Guild');
+      });
       destination('View affected Replicants', 'armada/station/' + p.subject.id + '/affected', 'Armada');
       destination('Review power contribution', 'energy/distribution/' + p.subject.id, 'Energy');
       destination('Station power', 'energy/station/' + p.subject.id, 'Energy');

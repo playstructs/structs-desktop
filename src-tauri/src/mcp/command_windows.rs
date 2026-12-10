@@ -247,6 +247,9 @@ pub(crate) fn console_route(route: &str) -> Result<&str, String> {
         let (number, view) = rest.split_once('/').unwrap_or((rest, "members"));
         if !number.is_empty() && number.len() <= 9 && number.bytes().all(|b| b.is_ascii_digit()) {
             if ["members", "defence", "treasury", "services", "administrators", "permissions", "settings", "diplomacy", "targets", "conversations"].contains(&view) { return Ok(route); }
+            if let Some(station) = view.strip_prefix("members/station/4-") {
+                if !station.is_empty() && station.len() <= 9 && station.bytes().all(|b| b.is_ascii_digit()) { return Ok(route); }
+            }
             if let Some(id) = view.strip_prefix("defence/rally/%24") {
                 if encoded_matrix_segment(id, 254) { return Ok(route); }
             }
@@ -714,6 +717,10 @@ mod tests {
         assert!(console_dossier_route("guild", "0-12/defence").is_err());
         assert_eq!(console_dossier_route("planet", "2-12").unwrap(), None);
         assert!(console_route("guild/0-12/defence/rally/%24raid%2Fa%3Ab%2B9").is_ok());
+        assert!(console_route("guild/0-12/members/station/4-37").is_ok());
+        for route in ["guild/0-12/members/station/1-37", "guild/0-12/members/station/4-", "guild/0-12/members/station/4-37/extra"] {
+            assert!(console_route(route).is_err());
+        }
         for route in ["guild/0-12/defence/rally/%24", "guild/0-12/defence/rally/%24bad%00", "guild/0-12/defence/rally/%24raid/extra"] {
             assert!(console_route(route).is_err());
         }

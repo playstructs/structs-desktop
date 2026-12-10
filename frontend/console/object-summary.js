@@ -52,6 +52,10 @@
       },'primary');
       actions.append(direct,feedback);
     }
+    for(const guild of related.filter(ref=>ref.kind==='guild')){
+      const members=node('a','Guild members at this station · '+guild.id);
+      members.href='#guild/'+guild.id+'/members/station/'+ping.subject.id;actions.append(members);
+    }
     const roster=node('a','Affected Replicants in your Armada');
     roster.href='#armada/station/'+ping.subject.id+'/affected';actions.append(roster);host.append(actions);
     details=node('details');details.append(node('summary','Object details and activity'));host.append(details);

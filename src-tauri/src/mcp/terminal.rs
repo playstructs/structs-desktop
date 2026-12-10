@@ -2472,9 +2472,8 @@ pub async fn terminal_guild_members(guild_id: String) -> Result<Value, String> {
     let roster = client.guild.guild_roster(&guild_id).await?;
     let rows = roster
         .as_array()
-        .cloned()
-        .or_else(|| roster.get("players").and_then(|v| v.as_array()).cloned())
-        .unwrap_or_default();
+        .or_else(|| roster.get("players").and_then(Value::as_array))
+        .ok_or("Guild roster did not contain a member list")?;
     let height = crate::mcp::perception::with_snapshot(|s| s.height).unwrap_or(0);
     let members: Vec<Value> = rows
         .iter()
