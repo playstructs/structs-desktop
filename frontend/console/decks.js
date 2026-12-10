@@ -117,6 +117,13 @@
                 try {const account=await services.energy();if(!scoped())return;if(!account?.player_id)throw Error('Account unavailable.');return window.ConsoleEnergyMarket({...common,player:account.player_id});}
                 catch(e){if(scoped())body.replaceChildren(node('p',String(e.message || e)));}return;
               }
+              if(!deck.seat && card.type==='page' && keys.length===1){
+                if(p.page==='config:profiles')return window.ConsoleDeckBehaviours(common);
+                if(p.page==='config:appearance'){
+                  const open=node('a','Open Replicant appearance');open.href='#armada/appearance';
+                  body.append(node('h3',card.title||'Replicant appearance'),open);return;
+                }
+              }
               const control=!deck.seat && plain && card.type==='providers'?'ConsoleEnergyProviders':!deck.seat && plain && card.type==='replication'?'ConsoleReplication':!deck.seat && card.type==='page' && keys.length===1 && p.page==='config:loops'?'ConsoleOrders':null;
               if(control){body.append(node('h3',control==='ConsoleOrders'?'Orders':control==='ConsoleEnergyProviders'?'Energy providers':'Replication'),node('p','Review current controls and recorded activity.'));
                 const status=node('p'),open=button('Open controls',async()=>{open.disabled=true;try {const data=await services.armada(true);if(!scoped())return;if(!data.primary?.player_id)throw Error('Account unavailable.');window[control]({...common,operator:data.primary.player_id,player:data.primary.player_id});}catch(e){if(scoped())status.textContent=String(e.message || e);}finally{if(scoped())open.disabled=false;}});body.append(open,status);return;
@@ -127,7 +134,7 @@
             }
             function tab(key){position.tab=key;cleanup();++sectionGeneration;sections.replaceChildren();body.replaceChildren();tabs.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.key===key)));
               const first=deck.tabs?.[0]?.key;const cards=deck.cards.filter(c=>key===null || (c.tab || first)===key);
-              sections.hidden=cards.length<2;cards.forEach(card=>{const b=button(card.title || labels[card.type] || card.type,()=>show(card));b.dataset.id=card.id;sections.append(b);});
+              sections.hidden=cards.length<2;cards.forEach(card=>{const pageNames={'config:profiles':'Behaviours','config:appearance':'Replicant appearance','config:loops':'Orders'};const b=button(card.title || (card.type==='page'&&pageNames[card.params?.page]) || labels[card.type] || card.type,()=>show(card));b.dataset.id=card.id;sections.append(b);});
               if(cards.length)show(cards.find(c=>c.id===position.cards.get(key))||cards[0]);else body.append(node('p','No sections in this tab.'));
             }
             for(const t of deck.tabs || []){const b=button(t.label || t.key,()=>tab(t.key));b.dataset.key=t.key;tabs.append(b);}tab(deck.tabs?.some(t=>t.key===position.tab)?position.tab:deck.tabs?.[0]?.key ?? null);
