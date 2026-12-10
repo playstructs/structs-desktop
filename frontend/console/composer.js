@@ -1,18 +1,44 @@
 (function(){
   'use strict';
   const inFlight=new Map();
+  const draftKey=(network,room,threadRoot)=>'structs.console.draft.'+JSON.stringify([network.guild_id,network.user_id,room.room_id,...(threadRoot?[threadRoot]:[])]);
+  function directoryLabel(draft){
+    if(!draft || draft.state==='sent')return '';
+    if(draft.state==='unconfirmed')return 'Check send';
+    if(draft.state==='pending')return 'Sending…';
+    return draft.reply || draft.body?.trim()?'Draft':'';
+  }
+  window.ConsoleRoomDraft={
+    key:draftKey,
+    label(network,room){
+      const key=draftKey(network,room);
+      try{
+        const draft=JSON.parse(localStorage.getItem(key));
+        if(draft?.state==='pending' && !inFlight.has(key))return 'Check send';
+        return directoryLabel(draft);
+      }catch{return '';}
+    }
+  };
   window.ConsoleComposer=({node,button,services,host,network,room,current,inspect,threadRoot=null})=>{
     host.className='comms-composer';
     if(room.encrypted || room.replaced_by || !room.joined || !network.user_id){host.append(node('p','Sending is unavailable in this conversation.'));return null;}
-    const key='structs.console.draft.'+JSON.stringify([network.guild_id,network.user_id,room.room_id,...(threadRoot?[threadRoot]:[])]);let draft={body:'',reply:null,state:'draft'},storageError=false;
+    const key=draftKey(network,room,threadRoot);let draft={body:'',reply:null,state:'draft'},storageError=false;
     try{const saved=JSON.parse(localStorage.getItem(key) || 'null');if(saved && typeof saved.body==='string')draft=saved;}catch(e){storageError=true;}
     const quote=node('div'),label=node('label',(threadRoot?'Reply in thread · ':'Message ')+(room.name || room.room_id)),input=node('textarea'),status=node('p'),actions=node('div',null,'actions');input.rows=4;if(threadRoot)input.maxLength=2000;input.value=draft.body;input.setAttribute('aria-label',label.textContent);label.append(input);status.setAttribute('role','status');host.append(quote,label,actions,status);
-    function persist(){try{localStorage.setItem(key,JSON.stringify(draft));return true;}catch(e){status.textContent='Draft could not be saved on this device. Copy your text before leaving.';return false;}}
+    let lastLabel=directoryLabel(draft);
+    function persist(){try{
+      localStorage.setItem(key,JSON.stringify(draft));
+      const label=directoryLabel(draft);
+      if(!threadRoot && label!==lastLabel){
+        lastLabel=label;
+        window.dispatchEvent(new CustomEvent('console-room-draft',{detail:key}));
+      }
+      return true;}catch(e){status.textContent='Draft could not be saved on this device. Copy your text before leaving.';return false;}}
     function paint(){quote.replaceChildren();if(draft.reply){quote.append(node('blockquote',(draft.reply.sender_name || draft.reply.sender)+': '+draft.reply.body),button('Cancel reply',()=>{if(draft.state!=='draft')return;draft.reply=null;persist();paint();}));}
       input.disabled=draft.state!=='draft';send.disabled=draft.state!=='draft' || !input.value.trim();recover.hidden=!['pending','unconfirmed'].includes(draft.state);recover.disabled=inFlight.has(key);
     }
     const send=button('Send message',async()=>{
-      if(inFlight.has(key) || draft.state!=='draft' || !input.value.trim())return;draft.body=input.value;draft.state='pending';if(!persist()){draft.state='draft';paint();return;}const request={settle:showOutcome};inFlight.set(key,request);paint();status.textContent='Sending…';
+      if(inFlight.has(key) || draft.state!=='draft' || !input.value.trim())return;draft.body=input.value;draft.state='pending';const request={settle:showOutcome};inFlight.set(key,request);if(!persist()){inFlight.delete(key);draft.state='draft';paint();return;}paint();status.textContent='Sending…';
       try{
         const result=await services.commsSend({guildId:network.guild_id,userId:network.user_id,roomId:room.room_id,body:draft.body,reply:draft.reply,threadRoot});
         draft.state='sent';draft.eventId=result.event_id;
