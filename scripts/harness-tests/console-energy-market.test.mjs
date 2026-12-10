@@ -34,5 +34,22 @@ assert.match(offers[3].textContent,/Quote unavailable/);
 let draft;w.ConsoleEnergyRental=plan=>{draft=plan.draft;};
 [...d.querySelectorAll('button')].find(b=>b.textContent==='Review rental').click();
 assert.equal(draft.capacity,'2 W');assert.equal(draft.duration,10);
+services.energyAgreements=async player=>({player,height:100,bought:[
+  {id:'11-1',active:true,capacity:4000,end_block:121},{id:'11-2',active:true,capacity:2000,end_block:104},
+  {id:'11-3',active:true,capacity:1000,end_block:104},{id:'11-4',active:false,capacity:9500,end_block:99}
+],sold:[{id:'11-5',active:true,capacity:1500,end_block:100}]});
+mount();await tick();
+assert.match(host.textContent,/Next expiry · in 4 blocks · 3 W across 2 agreements at block 104/);
+assert.match(host.textContent,/Next expiry · at the observed block/);
+const expiry=[...d.querySelectorAll('button')].find(b=>b.textContent==='Show next expiry only');
+expiry.click();assert.equal(d.querySelector('a[aria-label="Inspect agreement 11-1"]'),null);
+assert.ok(d.querySelector('a[aria-label="Inspect agreement 11-3"]'));
+assert.ok(d.querySelector('a[aria-label="Inspect agreement 11-5"]'));
+expiry.click();assert.ok(d.querySelector('a[aria-label="Inspect agreement 11-1"]'));
+[...d.querySelectorAll('button')].find(b=>b.textContent==='Compare replacement supply').click();
+const [requested,term]=d.querySelectorAll('details form input');assert.equal(requested.value,'3000');
+assert.equal(term.value,'');assert.equal(d.activeElement,term);
+term.value='6';term.form.dispatchEvent(new w.Event('submit',{cancelable:true}));
+assert.match(d.querySelector('table').textContent,/18,000 ualpha/);
 services.energyMarket=()=>new Promise(r=>resolve=r);mount();host.replaceChildren(node('p','Another view'));resolve({providers:[]});await tick();assert.equal(host.textContent,'Another view');
 console.log('Energy market: native units, unpriced terms, access, filtering, independent failures and detached-view isolation passed.');dom.window.close();
