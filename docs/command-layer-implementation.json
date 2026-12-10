@@ -942,6 +942,13 @@
     ],
     "preview": "/tmp/structs-infuse-held-1440.png"
   },
+  "hud_and_comms_layout_review_0_2_25": {
+    "date": "2026-12-10",
+    "method": "Compared the Apple Silicon v0.2.25 release frontend with candidate code in isolated macOS WKWebViews using the signed archive's styles, fonts and game art. Native service responses and game corner contents were fixtures.",
+    "hud": "With four stopped subsystems and replication blocked, the released strip pushed the command key offscreen in four of five sizes. The candidate fits at 490×660, 1071×780, 1071×1100, 1440×900 and 2304×1296 across healthy, degraded and stopped states. Causes fit inline where possible and remain available in tooltips and accessible names. The focused HUD harness also verifies keyboard focus and cause restoration after widening.",
+    "comms": "At 490×660 the released room composer clipped a long reply by 120 pixels and Send was offscreen. The branch passed room and thread checks at 490×660, 720×600, 560×820 and 1440×850. The editor fit, Send remained visible, and growing the draft preserved the reader's position.",
+    "remaining": "Verify both paths in a signed candidate with real window and service events."
+  },
   "game_hud_console_navigation": {
     "date": "2026-12-09",
     "changes": [

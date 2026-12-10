@@ -4453,14 +4453,14 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
       var st = m.status;
       if (st && st.verdict === 'stopped') {
         var why = String(st.words || '');
-        out.push({ key: 'system', k: 'System', v: 'stopped' + (why ? ' · ' + why : ''), cls: 'warn',
+        out.push({ key: 'system', k: 'System', v: 'stopped' + (why ? ' · ' + why : ''), compact: 'stopped', cls: 'warn',
           label: 'System stopped' + (why ? ', ' + why : '') + ', open Network diagnostics' });
       }
       var rep = m.replicants == null ? '—' : String(m.replicants);
       // P6-S: a chip's state shows only while its routing row (B14:3) has HUD on.
       var hudOn = function (row) { var r = m.routes && m.routes[row]; return !r || !r.hud || r.hud.on !== false; };
       var blocked = hudOn('order_blocked') && m.replicate && m.replicate.state === 'blocked' ? 'blocked by ' + String(m.replicate.blocked_by || 'power') : null;
-      out.push({ key: 'replicate', k: 'Replicants', v: blocked ? rep + ' · ' + blocked : rep, cls: blocked ? 'warn' : '',
+      out.push({ key: 'replicate', k: 'Replicants', v: blocked ? rep + ' · ' + blocked : rep, compact: rep, cls: blocked ? 'warn' : '',
         label: blocked ? 'Replicants ' + rep + ', Replicate ' + blocked : null });
       var used = m.used == null ? null : Math.round(Number(m.used));
       out.push({ key: 'power', k: 'Power used', v: used == null ? '—' : used + '%', cls: used != null && used >= 90 && hudOn('power_used') ? 'warn' : '', label: null });
@@ -4506,6 +4506,13 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
           'transform-origin:50% 0', 'z-index:' + STRIP_Z, 'pointer-events:initial', 'white-space:nowrap'].join(';'));
       };
       style(2 * k);
+      var details = host.querySelectorAll('[data-hud-detail]');
+      function showDetail(detail, show) {
+        detail.hidden = !show;
+        var chip = detail.closest('[data-chip]');
+        chip.setAttribute('data-sui-tooltip', show ? detail.dataset.hudDetail : chip.getAttribute('aria-label'));
+      }
+      details.forEach(function (detail) { showDetail(detail, true); });
       var powerIcon = host.querySelector('[data-chip="power"] i');
       if (powerIcon) powerIcon.style.display = '';
       var left = 0, right = window.innerWidth, bottom = 0;
@@ -4524,7 +4531,7 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
         if (corner.classList.contains('status-bar-panel-top-left')) left = Math.max(left, r.right);
         else right = Math.min(right, r.left);
       });
-      if (!bottom || (rect.left >= left && rect.right <= right)) return;
+      if (rect.left >= left && rect.right <= right) return;
       // The resource panels can have different widths. Use the actual free span.
       function fits() {
         var r = host.getBoundingClientRect();
@@ -4544,6 +4551,21 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
       // The game panels use negative margins to sit flush with the screen edge.
       // On a separate row that margin would pull our border over the row above.
       host.style.margin = '0';
+      // Keep each cause inline while it fits on this row. The stopped indicator,
+      // Replicant count and command key stay available at every game HUD scale.
+      var width = window.innerWidth - 4 * k;
+      for (var detail of details) {
+        if (host.getBoundingClientRect().width <= width) return;
+        showDetail(detail, false);
+      }
+      if (host.getBoundingClientRect().width <= width) return;
+      host.style.gap = 'var(--spacing-sm)';
+      if (host.getBoundingClientRect().width <= width) return;
+      if (powerIcon) powerIcon.style.display = 'none';
+      host.style.maxWidth = Math.max(0, width / k) + 'px';
+      host.style.boxSizing = 'border-box';
+      host.style.flexWrap = 'wrap';
+      host.style.whiteSpace = 'normal';
     }
     function ensure() {
       if (host && host.isConnected) return nav;
@@ -4592,6 +4614,13 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
       }
       var v = document.createElement('span');
       v.textContent = c.v;
+      if (c.compact && c.compact !== c.v) {
+        v.textContent = c.compact;
+        var detail = document.createElement('span');
+        detail.dataset.hudDetail = c.k;
+        detail.textContent = c.v.slice(c.compact.length);
+        v.appendChild(detail);
+      }
       if (c.cls === 'warn') v.className = 'sui-text-warning';
       a.appendChild(i);
       a.appendChild(v);

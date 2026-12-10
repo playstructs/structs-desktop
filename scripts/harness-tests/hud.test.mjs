@@ -224,6 +224,28 @@ console.log('— the verdict on the HUD: Stopped only');
   check('…named `System stopped, signer link, open Network diagnostics`', sys.getAttribute('aria-label') === 'System stopped, signer link, open Network diagnostics', sys.getAttribute('aria-label'));
   v.w.dispatchEvent(new v.w.KeyboardEvent('keydown', { key: 'F6', bubbles: true, cancelable: true }));
   check('…and is F6\'s first stop', v.d.activeElement === sys);
+  {
+    const bar = strip(v.d);
+    const cause = sys.querySelector('[data-hud-detail]');
+    const originalRect = bar.getBoundingClientRect;
+    const originalWidth = v.w.innerWidth;
+    bar.getBoundingClientRect = () => {
+      const width = cause.hidden ? 390 : 1050;
+      const left = (v.w.innerWidth - width) / 2;
+      return { width, left, right: left + width, top: 2, bottom: 38 };
+    };
+    v.w.innerWidth = 490;
+    v.w.dispatchEvent(new v.w.Event('resize'));
+    check('an overflowing warning keeps its cause in the tooltip and its control focused',
+      cause.hidden && sys.getAttribute('data-sui-tooltip') === sys.getAttribute('aria-label') && v.d.activeElement === sys);
+    v.w.innerWidth = 1440;
+    v.w.dispatchEvent(new v.w.Event('resize'));
+    check('a wider window restores the inline cause without moving focus',
+      !cause.hidden && sys.getAttribute('data-sui-tooltip') === 'System' && v.d.activeElement === sys);
+    bar.getBoundingClientRect = originalRect;
+    v.w.innerWidth = originalWidth;
+    v.w.dispatchEvent(new v.w.Event('resize'));
+  }
   sys.click();
   await tick();
   check('…opening Network diagnostics', v.calls.some((c2) => c2.cmd === 'open_console_window' && c2.args.route === 'lab/network'));
