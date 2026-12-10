@@ -34,6 +34,12 @@
      return ascending?left-right:right-left;
     });
     page=Math.min(page,Math.max(0,Math.ceil(rows.length/25)-1));results.replaceChildren(node('p',rows.length+' matching accounts'));
+    const replicants=[...new Set(rows.filter(r=>r.role!=='primary'&&r.role!=='founder'&&/^1-\d{1,9}$/.test(r.player_id)).map(r=>r.player_id))];
+    if(replicants.length&&/^1-\d{1,9}$/.test(player)){
+     const roster=node('a','View '+replicants.length+(replicants.length===1?' Replicant':' Replicants')+' in Armada');
+     roster.href='#armada/production/'+player+'/'+replicants.join(',');
+     results.firstChild.append(' · ',roster);
+    }
     const scroll=node('div',null,'table-scroll');scroll.tabIndex=0;scroll.setAttribute('role','region');scroll.setAttribute('aria-label','Production accounts');const table=node('table'),head=node('thead'),tr=node('tr'),body=node('tbody');['Account / planet','Ore held','Alpha (g)','Extraction','Refining','Last read',''].forEach(label=>{const th=node('th',label);th.scope='col';
      const key=label==='Extraction'?'mine_eta_s':label==='Refining'?'refine_eta_s':null;
      if(key){
