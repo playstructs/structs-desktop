@@ -2,11 +2,15 @@ import {JSDOM} from 'jsdom';import fs from 'node:fs';import assert from 'node:as
 const dom=new JSDOM('<main></main>',{runScripts:'outside-only'}),w=dom.window,d=w.document;for(const f of ['energy','guild-record'])w.eval(fs.readFileSync('frontend/console/'+f+'.js','utf8'));
 const node=(t,text)=>{const n=d.createElement(t);if(text!=null)n.textContent=text;return n;},button=(t,fn)=>{const n=node('button',t);n.onclick=fn;return n;},facts=(h,rows)=>rows.forEach(([k,v])=>h.append(node('p',k+': '+v))),tick=()=>new Promise(r=>setTimeout(r,0));
 let data={kind:'guild',id:'0-5',height:123,members_in_snapshot:0,board:{guild_id:'0-5',members:15},planets:{count:'9007199254740993'},power:{guild_id:'0-5',total_load:999,total_load_p:'12000',total_capacity_p:'24000',avg_connection_capacity_p:'1000'}},active=true;
-const mount=()=>{d.querySelector('main').replaceChildren();w.ConsoleGuildRecord({guild:{guild_id:'0-5'},services:{guildRecord:async id=>{assert.equal(id,'0-5');return data;}},node,button,facts,inspect:(_,render)=>render(d.querySelector('main'),()=>active)});};
+const mount=()=>{d.querySelector('main').replaceChildren();w.ConsoleGuildRecord({guild:{guild_id:'0-5'},services:{energySubstations:async()=>({owner:"1-8",substations:[{id:"4-1",owner:"0-5",name:"Relay",capacity_mw:12000,connection_count:0},{id:"4-2",owner:"0-6",name:"Foreign"}]}),guildRecord:async id=>{assert.equal(id,'0-5');return data;}},node,button,facts,inspect:(_,render)=>render(d.querySelector('main'),()=>active)});};
 let shared;w.ConsoleShareReference=reference=>{shared=reference;};
 mount();await tick();
 [...d.querySelectorAll('button')].find(b=>b.textContent==='Share in Comms').click();
 assert.equal(shared.id,'0-5');
+await [...d.querySelectorAll('button')].find(b=>b.textContent==='Read station power').onclick();
+assert.equal(d.querySelector('a[href="#lab/lookup/object/4-1"]').textContent,'Relay · 4-1');
+assert.match(d.body.textContent,/Stations visible to 1-8/);assert.doesNotMatch(d.body.textContent,/Foreign/);
+assert.match(d.body.textContent,/Connections: 0/);assert.match(d.body.textContent,/Players short on power: Unavailable/);
 const copy=[...d.querySelectorAll('button')].find(b=>b.textContent==='Copy guild link');
 await copy.onclick();assert.equal(d.querySelector('[role=status]').textContent,'structs://guild/0-5');
 let copied;Object.defineProperty(w.navigator,'clipboard',{value:{writeText:async value=>{copied=value;}}});
