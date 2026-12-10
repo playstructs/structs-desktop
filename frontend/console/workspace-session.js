@@ -2,7 +2,11 @@
 (function(){
  'use strict';
  const destinations=new Set((window.ConsoleDestinations||[]).map(d=>d.hash)),requested=new URLSearchParams(location.search).get('workspace'),slot=requested&&destinations.has('#'+requested)?requested:null,key='structs.console.last-workspace'+(slot?'.'+slot:'');
- function workspace(hash){if(/^#guild\/0-\d{1,9}(?:\/(?:members|defence|treasury|services))?$/.test(hash))return hash;if(hash.startsWith('#guild/0-'))return null;if(destinations.has(hash))return hash;const root=hash.split('/')[0];return destinations.has(root)?root:null;}
+ function workspace(hash){
+  // Return to the guild workspace on restart. A shared event may have expired.
+  const rally=/^(#guild\/0-\d{1,9}\/defence)\/rally\/%24[A-Za-z0-9_.!~*'()%-]{1,762}$/.exec(hash);
+  if(rally)return rally[1];
+  if(/^#guild\/0-\d{1,9}(?:\/(?:members|defence|treasury|services))?$/.test(hash))return hash;if(hash.startsWith('#guild/0-'))return null;if(destinations.has(hash))return hash;const root=hash.split('/')[0];return destinations.has(root)?root:null;}
  if(!location.hash){
   let saved;try{saved=localStorage.getItem(key);}catch{}
   const route=workspace(saved||'')||(slot?'#'+slot:'#armada');

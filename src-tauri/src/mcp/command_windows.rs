@@ -170,8 +170,28 @@ pub(crate) fn console_route(route: &str) -> Result<&str, String> {
 
     if let Some(rest) = route.strip_prefix("guild/0-") {
         let (number, view) = rest.split_once('/').unwrap_or((rest, "members"));
-        if !number.is_empty() && number.len() <= 9 && number.bytes().all(|b| b.is_ascii_digit())
-            && ["members", "defence", "treasury", "services", "administrators", "permissions", "settings", "diplomacy", "targets", "conversations"].contains(&view) { return Ok(route); }
+        if !number.is_empty() && number.len() <= 9 && number.bytes().all(|b| b.is_ascii_digit()) {
+            if ["members", "defence", "treasury", "services", "administrators", "permissions", "settings", "diplomacy", "targets", "conversations"].contains(&view) { return Ok(route); }
+            if let Some(id) = view.strip_prefix("defence/rally/%24") {
+                // A single encodeURIComponent path segment, with a printable Matrix event ID.
+                let literal = |b: u8| b.is_ascii_alphanumeric() || b"-_.!~*'()".contains(&b);
+                let mut bytes = id.as_bytes();
+                let mut len = 0;
+                while let Some((&first, rest)) = bytes.split_first() {
+                    if first == b'%' && rest.len() >= 2 {
+                        let mut value = [0u8];
+                        if rest[..2].iter().any(u8::is_ascii_lowercase) || hex::decode_to_slice(&rest[..2], &mut value).is_err()
+                            || !value[0].is_ascii_graphic() || literal(value[0]) { break; }
+                        bytes = &rest[2..];
+                    } else if literal(first) {
+                        bytes = rest;
+                    } else { break; }
+                    len += 1;
+                    if len > 254 { break; }
+                }
+                if bytes.is_empty() && (1..=254).contains(&len) { return Ok(route); }
+            }
+        }
     }
     for (prefix, kind) in [("spectator/planet/", "2"), ("spectator/fleet/", "9")] {
         if let Some(id) = route.strip_prefix(prefix) {
@@ -557,6 +577,10 @@ mod tests {
         assert!(console_dossier_route("guild", "settings").is_err());
         assert!(console_dossier_route("guild", "0-12/defence").is_err());
         assert_eq!(console_dossier_route("planet", "2-12").unwrap(), None);
+        assert!(console_route("guild/0-12/defence/rally/%24raid%2Fa%3Ab%2B9").is_ok());
+        for route in ["guild/0-12/defence/rally/%24", "guild/0-12/defence/rally/%24bad%00", "guild/0-12/defence/rally/%24raid/extra"] {
+            assert!(console_route(route).is_err());
+        }
         for view in ["diplomacy", "targets", "conversations"] { assert!(console_route(&format!("guild/0-12/{view}")).is_ok()); assert!(console_route(&format!("guild/{view}")).is_ok()); }
     }
 

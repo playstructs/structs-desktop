@@ -10,4 +10,26 @@ exists=false;root=mount();root.querySelector('button').click();await tick();asse
 root=mount('0-other');root.querySelector('button').click();await tick();assert.equal(opened,1);assert.match(root.textContent,/current guild account/);
 root=mount('0-1','2-1/../../');assert.equal(root.querySelector('button'),null);
 services.guildOverview=()=>new Promise(r=>resolve=r);root=mount();root.querySelector('button').click();root.remove();resolve({guild_id:'0-1',me:{player_id:'1-1'}});await tick();assert.equal(opened,1);
+// Follow the actual Comms link into Guild, including an archived rally on the same planet.
+for (const file of ['guild.js','guild-defence.js']) w.eval(fs.readFileSync('frontend/console/'+file,'utf8'));
+const guildId='0-17',eventId='$raid/a:b+9',roomId='!defence:guild';
+services.guildOverview=async id=>{assert.equal(id,guildId);return {ok:true,guild_id:id,me:{player_id:'1-1'}};};
+let rallies=[
+  {event_id:eventId,room_id:roomId,closed:true,rally:{raid:{planet:'2-1'},note:'Archived response'}},
+  {event_id:'$another',rally:{raid:{planet:'2-1'},note:'New response'}}
+];
+services.guildCommand=async id=>({guild:id,me:{player:'1-1'},rallies,plans:[]});
+const shared=w.ConsoleRallyObject({node,button,services,current:()=>true,network:{guild_id:guildId},
+  message:{event_id:eventId,ping:{raid:{planet:'2-1'}}}});
+const link=[...shared.querySelectorAll('a')].find(a=>a.textContent==='Open rally in Guild defence');
+assert.equal(link.hash,'#guild/0-17/defence/rally/%24raid%2Fa%3Ab%2B9');
+const visit=async routeHash=>{w.ConsoleGuild({host:d.querySelector('main'),services,node,button,inspect:()=>{},facts:()=>{},current:()=>true,routeHash});await tick();};
+await visit(link.hash);
+assert.match(d.body.textContent,/Archived response/);assert.match(d.body.textContent,/Closed/);
+assert.doesNotMatch(d.body.textContent,/New response|Respond or manage claim/);
+assert.equal([...d.querySelectorAll('a')].find(a=>a.textContent==='Open rally conversation').hash,'#comms/0-17/'+encodeURIComponent(roomId));
+rallies=rallies.slice(1);await visit(link.hash);
+assert.match(d.body.textContent,/This rally is unavailable/);assert.doesNotMatch(d.body.textContent,/New response/);
+assert.equal([...d.querySelectorAll('a')].find(a=>a.textContent==='Browse guild rallies').hash,'#guild/0-17/defence');
+await visit('#guild/0-17/defence/rally/%24bad%00');assert.match(d.body.textContent,/Invalid guild workspace link/);
 console.log('Comms rallies: typed links, verified event/account handoff, forwarded/missing records and detached message isolation passed.');dom.window.close();
