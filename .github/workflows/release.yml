@@ -27,16 +27,37 @@ jobs:
         with:
           script: |
             const tag = process.env.GITHUB_REF_NAME;
-            const { data } = await github.rest.repos.createRelease({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              tag_name: tag,
-              name: `Structs Desktop ${tag}`,
-              body: 'See the changelog for details.',
-              draft: true,
-              prerelease: false,
-            });
-            return data.id;
+            const repos = github.rest.repos;
+            async function findDraft() {
+              for await (const page of github.paginate.iterator(repos.listReleases, {
+                ...context.repo, per_page: 100,
+              })) {
+                const release = page.data.find(item => item.tag_name === tag);
+                if (release) {
+                  if (!release.draft) throw new Error(tag + ' is already published');
+                  return release.id;
+                }
+              }
+            }
+            const existing = await findDraft();
+            if (existing) return existing;
+            try {
+              const { data } = await repos.createRelease({
+                ...context.repo,
+                tag_name: tag,
+                name: `Structs Desktop ${tag}`,
+                body: 'See the changelog for details.',
+                draft: true,
+                prerelease: false,
+              });
+              if (!data?.id) throw new Error('GitHub returned no release ID');
+              return data.id;
+            } catch (error) {
+              // The POST may have succeeded even if its response could not be read.
+              const draft = await findDraft();
+              if (draft) return draft;
+              throw error;
+            }
 
   build:
     needs: create-release
