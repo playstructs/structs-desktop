@@ -2042,5 +2042,10 @@
       }
     ],
     "boundary": "North Ring and Ashfall are scenario labels. Use observed testnet objects and a secondary test account. Record unavailable conditions separately from successful actions."
+  },
+  "energy_market_pagination_review": {
+    "implementation": "4f9fd55",
+    "public_testnet_read": "The public HTTPS LCD returned eight providers in eight one-record pages. Following each next_key through the final empty cursor produced the same ordered, unique IDs as one request with the desktop page size of 200.",
+    "agreement_coverage": "The agreement endpoint returned an empty Agreement array with a terminal cursor at both page sizes. A live agreement spanning multiple pages and the signed desktop rendering remain unverified."
   }
 }
