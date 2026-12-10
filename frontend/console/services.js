@@ -310,6 +310,7 @@
     },
     fleetState:fleetId=>read('mcp_raid_state',{fleetId}),
     raids:()=>read('mcp_raids'),
+    openMap:id=>read('mcp_raid_view_open',id.startsWith('2-')?{planetId:id}:{fleetId:id}),
     raidState:planetId=>read('mcp_raid_state',{planetId}),
     raidLog:planetId=>read('mcp_raid_log',{planetId,limit:200}),
     clusterSigning:()=>read('crew_submit_config'),

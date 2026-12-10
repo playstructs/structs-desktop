@@ -6,7 +6,7 @@
   if(!/^2-\d+$/.test(raid.planet||'')){host.append(node('p','Rally details unavailable.'));return host;}
   const details=node('dl',null,'object-facts');for(const [label,value] of [['Defend planet',raid.planet],['Member',raid.member],['Attacker',raid.attacker],['Attacker’s home',frame.home]])if(value)details.append(node('dt',label),node('dd',value));host.append(details);
   const asks={raid:'Raid the attacker’s home',contribute:'Contribute work',watch:'Watch the raid'};host.append(node('p',(Array.isArray(frame.asks)?frame.asks:[]).map(key=>asks[key]||'Unknown request').join(' · ')||'No requested help recorded.'));
-  const inspectPlanet=node('a','Inspect planet');inspectPlanet.href='#lab/lookup/object/'+raid.planet;const actions=node('div',null,'actions');const coordination=node('a','Guild defence');coordination.href='#guild/defence';actions.append(inspectPlanet,coordination);host.append(actions);
+  const inspectPlanet=node('a','Inspect planet');inspectPlanet.href='#lab/lookup/object/'+raid.planet;const actions=node('div',null,'actions');const coordination=node('a','Guild defence');coordination.href='#guild/defence';actions.append(inspectPlanet,coordination);window.ConsoleMapAction?.({host:actions,id:raid.planet,node,button,services});host.append(actions);
   const status=node('p');status.setAttribute('role','status');host.append(status);
   if(!inspect||!facts||!message.event_id)return host;
   const open=button('Respond or manage claim',async()=>{if(open.disabled)return;open.disabled=true;status.textContent='Checking rally…';try{
