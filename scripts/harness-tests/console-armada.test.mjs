@@ -68,14 +68,18 @@ assert.match(d.querySelector('.selection-summary').textContent,/2 matching · 1 
 controls().find(b=>b.textContent==='Review 1 selected').click();await tick();
 assert.deepEqual(Array.from(calls.filter(c=>c.ids).at(-1).ids),['1-3000']);
 assert.equal(calls.filter(c=>c.assign).length,assignmentsBefore);
-w.ConsoleServices.stations=async()=>({cells:[
+w.eval(fs.readFileSync('frontend/console/energy.js','utf8'));
+w.ConsoleServices.stations=async()=>({substations:[{id:'4-7',name:'North Ring'}],cells:[
+  {id:'1-3012',substation:'4-7',dark:true,headroom_mw:-3000,share_mw:1000},
   {id:'1-3001',substation:'4-7',dark:true},{id:'1-3002',substation:'4-7',dark:false},
   {id:'1-3000',substation:'4-8',dark:true},{id:'1-9999',substation:'4-7',dark:true}
 ]});
 w.location.hash='#armada/station/4-7/affected';await tick();await tick();
-assert.match(d.querySelector('h1').textContent,/1 Replicants?/);
-assert.match(d.querySelector('tbody').textContent,/1-3001/);
-assert.match(d.querySelector('.selection-summary').textContent,/1 matching · 0 selected/);
+assert.match(d.querySelector('h1').textContent,/2 Replicants/);
+assert.match(d.querySelector('tbody tr').textContent,/1-3012.*3 W/);
+assert.match(d.querySelector('tbody').textContent,/1-3001.*Reading incomplete/);
+assert.match(d.querySelector('.armada-header').textContent,/North Ring/);
+assert.match(d.querySelector('.selection-summary').textContent,/2 matching · 0 selected/);
 w.location.hash='#armada';await tick();await tick();
 assert.match(d.querySelector('h1').textContent,/412 Replicants/);
 console.log('New Armada: 412-player selection, hidden selection, exact preview/activity and capacity checks passed.');dom.window.close();

@@ -12,6 +12,11 @@
   function behaviour(r) {return r.profile || r.behaviour || r.role || '';}
   function name(id) {const p=state.profiles.find(p=>p.id===id);return p ? (p.builtin ? String(p.label || p.id).split(' — ')[0] : p.label || p.id) : id || 'Not recorded';}
   function status(r) {if(r.err)return 'Unavailable';if(r.offline===true || r.online===false)return 'Offline';return r.doing || (r.mine_eta_s!=null?'Mining':r.refine_eta_s!=null?'Refining':r.planet_id?'Idle':'Unexplored');}
+  function shortfall(id){
+    const reading=state.stationMembers?.get(id);
+    if(!Number.isFinite(reading?.share_mw) || !Number.isFinite(reading.headroom_mw))return null;
+    return Math.max(0,-reading.headroom_mw);
+  }
   function matches() {
     const q=state.query.toLowerCase().trim();
     const tokens=q.split(/[\s,]+/).filter(Boolean);
@@ -28,7 +33,12 @@
       }
       return [row.name,row.player_id,name(behaviour(row)),row.planet_id,row.fleet_id].join(' ').toLowerCase().includes(q);
     }
-    const rows=state.rows.filter(r=>search(r) && (!state.cohort || behaviour(r)===state.cohort) && (!state.status || status(r)===state.status) && (!state.onlySelected || state.selected.has(r.player_id))).sort((a,b)=>{const value=r=>state.sort==='name'?(r.name||r.player_id):state.sort==='behaviour'?name(behaviour(r)):state.sort==='state'?status(r):r.player_id;return String(value(a)).localeCompare(String(value(b)),undefined,{numeric:true})||String(a.player_id).localeCompare(String(b.player_id),undefined,{numeric:true});});
+    const rows=state.rows.filter(r=>search(r) && (!state.cohort || behaviour(r)===state.cohort) && (!state.status || status(r)===state.status) && (!state.onlySelected || state.selected.has(r.player_id))).sort((a,b)=>{
+      if(state.sort==='shortfall'){
+        const difference=(shortfall(b.player_id)??-1)-(shortfall(a.player_id)??-1);
+        if(difference)return difference;
+      }
+      const value=r=>state.sort==='name'?(r.name||r.player_id):state.sort==='behaviour'?name(behaviour(r)):state.sort==='state'?status(r):r.player_id;return String(value(a)).localeCompare(String(value(b)),undefined,{numeric:true})||String(a.player_id).localeCompare(String(b.player_id),undefined,{numeric:true});});
     return {rows,missing};
   }
   function inspect(title, render) {
@@ -112,7 +122,7 @@
   function render() {
     if(['#comms','#energy','#guild','#lab','#decks','#cluster','#spectator','#settings'].includes(location.hash.split('/')[0]))return;
     host.replaceChildren();
-    const header=node('header',null,'workspace-header armada-header'), intro=node('div'),sourceControls=node('div',null,'armada-sources');intro.append(node('h1','Armada · '+state.rows.length.toLocaleString()+(state.rows.length===1?' Replicant':' Replicants')),node('p',state.station?'Affected at '+state.station:'Owned roster across stations','muted'));sourceControls.append(button('Refresh',load));header.append(intro,sourceControls);host.append(header);if(state.station){const all=node('a','Show full Armada');all.href='#armada';intro.append(all);}if(state.founders?.length){const founders=button('Founder accounts · '+state.founders.length,()=>inspect('Guild founder accounts',body=>{body.append(node('p','Founder accounts hold guilds and are excluded from Replicant Behaviour assignments.'));const list=node('ul',null,'activity');for(const row of state.founders){const item=node('li'),link=node('a',(row.name||row.player_id)+' · '+row.player_id);link.href='#lab/lookup/object/'+encodeURIComponent(row.player_id);item.append(link);list.append(item);}body.append(list);}));intro.append(founders);}window.ConsoleRosterFreshness?.({host:sourceControls,info:state.freshness,rows:state.rows,node,button,inspect,facts});
+    const header=node('header',null,'workspace-header armada-header'), intro=node('div'),sourceControls=node('div',null,'armada-sources');intro.append(node('h1','Armada · '+state.rows.length.toLocaleString()+(state.rows.length===1?' Replicant':' Replicants')),node('p',state.station?'Affected at '+(state.stationName?state.stationName+' · ':'')+state.station:'Owned roster across stations','muted'));sourceControls.append(button('Refresh',load));header.append(intro,sourceControls);host.append(header);if(state.station){const all=node('a','Show full Armada');all.href='#armada';intro.append(all);}if(state.founders?.length){const founders=button('Founder accounts · '+state.founders.length,()=>inspect('Guild founder accounts',body=>{body.append(node('p','Founder accounts hold guilds and are excluded from Replicant Behaviour assignments.'));const list=node('ul',null,'activity');for(const row of state.founders){const item=node('li'),link=node('a',(row.name||row.player_id)+' · '+row.player_id);link.href='#lab/lookup/object/'+encodeURIComponent(row.player_id);item.append(link);list.append(item);}body.append(list);}));intro.append(founders);}window.ConsoleRosterFreshness?.({host:sourceControls,info:state.freshness,rows:state.rows,node,button,inspect,facts});
     const layout=node('div',null,'armada-layout'), main=node('section',null,'roster'), rail=node('aside',null,'control-rail');rail.setAttribute('aria-label','Armada controls');layout.append(main,rail);host.append(layout);
     const filters=node('div',null,'filters'), find=node('input');find.type='search';find.placeholder='Name, Behaviour or IDs';find.title='Paste player, planet or fleet IDs separated by spaces, commas or lines.';find.value=state.query;find.setAttribute('aria-label','Find Replicants');
     find.onpaste=event=>{
@@ -127,7 +137,7 @@
     filters.append(label('Cohort',select([['','All'],...state.profiles.map(p=>[p.id,name(p.id)+' · '+(cohortSizes.get(p.id)||0)]),...(state.cohort&&!state.profiles.some(p=>p.id===state.cohort)?[[state.cohort,state.cohort+' (unavailable)']]:[])],state.cohort,v=>{state.cohort=v;state.page=0;paintRows();})));
     filters.append(label('State',select([['','All'],...[...new Set([...state.rows.map(status),...(state.status?[state.status]:[])])].sort().map(s=>[s,s])],state.status,v=>{state.status=v;state.page=0;paintRows();})));main.append(filters);
     const options=node('details',null,'roster-options');options.append(node('summary','Display options'));main.append(options);
-    const display=node('div',null,'actions roster-display');display.append(label('Sort by',select([['id','Player ID'],['name','Name'],['behaviour','Behaviour'],['state','State']],state.sort,v=>{state.sort=v;state.page=0;paintRows();})),label('Rows per page',select([['20','20'],['50','50'],['100','100']],String(state.size),v=>{state.size=Number(v);state.page=0;paintRows();})));options.append(display);window.ConsoleArmadaViews?.({host:main,node,button,operator:state.identity,snapshot:()=>state,onApply:view=>{Object.assign(state,view,{page:0,onlySelected:false});render();}});
+    const display=node('div',null,'actions roster-display');display.append(label('Sort by',select([...(state.station?[['shortfall','Largest power shortfall']]:[]),['id','Player ID'],['name','Name'],['behaviour','Behaviour'],['state','State']],state.sort,v=>{state.sort=v;state.page=0;paintRows();})),label('Rows per page',select([['20','20'],['50','50'],['100','100']],String(state.size),v=>{state.size=Number(v);state.page=0;paintRows();})));options.append(display);window.ConsoleArmadaViews?.({host:main,node,button,operator:state.identity,station:state.station,snapshot:()=>state,onApply:view=>{Object.assign(state,view,{page:0,onlySelected:false});render();}});
     const only=node('input');only.type='checkbox';only.checked=state.onlySelected;only.onchange=()=>{state.onlySelected=only.checked;state.page=0;paintRows();};const onlyLabel=label('',only);onlyLabel.append(document.createTextNode(' Show selected identities only'));main.append(onlyLabel);
     const summary=node('p',null,'selection-summary');summary.setAttribute('role','status');main.append(summary);
     const missingDetails=node('details'),missingTitle=node('summary'),missingList=node('p');
@@ -149,7 +159,7 @@
     const reviewButton=button('Review selected',review,'primary');
     const jumpToDraft=button('Behaviour assignment',()=>target.focus(),'armada-draft-jump');
     actions.append(all,trim,clear,jumpToDraft);main.append(actions);
-    const scroll=node('div',null,'table-scroll roster-scroll');scroll.tabIndex=0;scroll.setAttribute('role','region');scroll.setAttribute('aria-label','Replicant roster');const table=node('table'),head=node('thead'),hr=node('tr');['Select','Replicant','Cohort / Behaviour','State','Actions'].forEach(t=>{const th=node('th',t);th.scope='col';hr.append(th);});head.append(hr);const tbody=node('tbody');table.append(head,tbody);scroll.append(table);main.append(scroll);
+    const scroll=node('div',null,'table-scroll roster-scroll');scroll.tabIndex=0;scroll.setAttribute('role','region');scroll.setAttribute('aria-label','Replicant roster');const table=node('table'),head=node('thead'),hr=node('tr');['Select','Replicant','Cohort / Behaviour','State',...(state.station?['Power shortfall']:[]),'Actions'].forEach(t=>{const th=node('th',t);th.scope='col';hr.append(th);});head.append(hr);const tbody=node('tbody');table.append(head,tbody);scroll.append(table);main.append(scroll);
     const pager=node('div',null,'pagination');main.append(pager);
     const draft=node('section',null,'armada-draft'),draftActions=node('div',null,'armada-tools');
     const target=select(state.profiles.map(p=>[p.id,name(p.id)]),state.target,v=>{state.target=v;paintRows();});
@@ -176,9 +186,14 @@
       all.textContent='Select all '+rows.length+' matching';all.disabled=!rows.length;clear.disabled=!state.selected.size;reviewButton.textContent='Review '+state.selected.size+' selected';reviewButton.disabled=!!state.assigning || !state.selected.size || !state.target;
       const pages=Math.max(1,Math.ceil(rows.length/state.size));state.page=Math.min(state.page,pages-1);tbody.replaceChildren();
       rows.slice(state.page*state.size,(state.page+1)*state.size).forEach(r=>{const tr=node('tr'),cell=node('td'),check=node('input');check.type='checkbox';check.checked=state.selected.has(r.player_id);check.setAttribute('aria-label','Select '+(r.name || r.player_id));check.onchange=()=>{check.checked?state.selected.add(r.player_id):state.selected.delete(r.player_id);paintRows(check.checked?new Set([r.player_id]):new Set());const next=[...tbody.querySelectorAll('input')].find(n=>n.dataset.id===r.player_id);if(next)next.focus();};check.dataset.id=r.player_id;cell.append(check);tr.append(cell);
-        tr.classList.toggle('is-selected',check.checked);const who=node('td',null,'replicant-identity');if(window.ConsolePortrait)who.append(window.ConsolePortrait(node,r.pfp_attrs));who.append(node('span',r.name || r.player_id),node('small',r.player_id));const observed=status(r),stateCell=node('td',observed);if(['blocked','offline','unavailable'].includes(observed.toLowerCase()))stateCell.className='roster-exception';const cohort=node('td');if(behaviour(r))cohort.append(button(name(behaviour(r)),()=>inspectBehaviour(behaviour(r)),'text-button'));else cohort.textContent='Not recorded';tr.append(who,cohort,stateCell);const trace=node('td',null,'roster-row-actions');trace.append(button('Trace',()=>activity(r),'text-button'),button('Fleet',()=>window.ConsoleFleetMove({player:r.player_id,services,node,button,inspect,facts}),'text-button'));tr.append(trace);tbody.append(tr);if(added.has(r.player_id))window.ConsoleMotion?.selection(tr);
+        tr.classList.toggle('is-selected',check.checked);const who=node('td',null,'replicant-identity');if(window.ConsolePortrait)who.append(window.ConsolePortrait(node,r.pfp_attrs));who.append(node('span',r.name || r.player_id),node('small',r.player_id));const observed=status(r),stateCell=node('td',observed);if(['blocked','offline','unavailable'].includes(observed.toLowerCase()))stateCell.className='roster-exception';const cohort=node('td');if(behaviour(r))cohort.append(button(name(behaviour(r)),()=>inspectBehaviour(behaviour(r)),'text-button'));else cohort.textContent='Not recorded';tr.append(who,cohort,stateCell);
+        if(state.station){
+          const amount=shortfall(r.player_id);
+          tr.append(node('td',amount===null?'Reading incomplete':window.ConsolePower(amount),'roster-power'));
+        }
+        const trace=node('td',null,'roster-row-actions');trace.append(button('Trace',()=>activity(r),'text-button'),button('Fleet',()=>window.ConsoleFleetMove({player:r.player_id,services,node,button,inspect,facts}),'text-button'));tr.append(trace);tbody.append(tr);if(added.has(r.player_id))window.ConsoleMotion?.selection(tr);
       });
-      if(!rows.length){const row=node('tr'),cell=node('td','No Replicants match these filters.');cell.colSpan=5;row.append(cell);tbody.append(row);}
+      if(!rows.length){const row=node('tr'),cell=node('td','No Replicants match these filters.');cell.colSpan=hr.children.length;row.append(cell);tbody.append(row);}
       pager.replaceChildren();const prev=button('Previous',()=>{state.page--;scroll.scrollTop=0;paintRows();}),next=button('Next',()=>{state.page++;scroll.scrollTop=0;paintRows();});prev.disabled=state.page===0;next.disabled=state.page===pages-1;const page=node('input');page.type='number';page.min=1;page.max=pages;page.value=state.page+1;page.setAttribute('aria-label','Roster page');page.onchange=()=>{const value=Number(page.value);if(!Number.isInteger(value)||value<1||value>pages){page.value=state.page+1;return;}state.page=value-1;scroll.scrollTop=0;paintRows();pager.querySelector('input').focus();};const pageLabel=label('Page ',page);pageLabel.append(document.createTextNode(' of '+pages));pager.append(prev,pageLabel,next);
     }
     paintRows();
@@ -195,12 +210,14 @@
     let stationMembers=null;
     if(station){
       if(!Array.isArray(distribution?.cells))throw Error('Station member observations are unavailable.');
-      stationMembers=new Set(distribution.cells.filter(cell=>cell.substation===station && cell.dark===true).map(cell=>cell.id));
+      stationMembers=new Map(distribution.cells.filter(cell=>cell.substation===station && cell.dark===true).map(cell=>[cell.id,cell]));
     }
+    state.stationMembers=stationMembers;state.stationName=distribution?.substations?.find(s=>s.id===station)?.name;
     if((state.station||null)!==station){
+      state.sort=station?'shortfall':'id';
       state.selected.clear();Object.assign(state,{station,query:'',cohort:'',status:'',onlySelected:false,page:0});
     }
-    if(state.identity!==identity){if(dialog.open)dialog.close();state.selected.clear();state.query='';state.page=0;state.cohort='';state.status='';state.onlySelected=false;state.sort='id';state.size=20;}state.identity=identity;
+    if(state.identity!==identity){if(dialog.open)dialog.close();state.selected.clear();state.query='';state.page=0;state.cohort='';state.status='';state.onlySelected=false;state.sort=station?'shortfall':'id';state.size=20;}state.identity=identity;
     if(cohort){
       if(!identity || identity!==cohort.operator){
         document.querySelector('#connection').textContent='';
