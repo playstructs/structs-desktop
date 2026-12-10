@@ -238,3 +238,5 @@ nav a{background:transparent;color:inherit;margin-bottom:6px}nav a[aria-current=
 .planet-activity>.actions input{width:min(100%,420px);flex:1;min-width:180px}.planet-activity .execution-list li{padding:12px 0}.planet-activity .execution-list p{margin:4px 0}
 
 .guild-diplomacy-links{display:flex;flex-wrap:wrap;gap:12px 24px;padding:8px 0 16px}
+
+.guild-history-plot svg{display:block;width:100%;height:auto;margin-top:16px}.history-label{fill:var(--text,#c9dadc);font:12px sans-serif}.history-axis{stroke:#66818d;stroke-width:1}.history-gap{stroke:#a9b9be;stroke-width:2;stroke-dasharray:2 2}.history-ours{fill:#55c4b3}.history-theirs{fill:#e7b76c}.history-cursor{fill:none;stroke:#d6e5e9;stroke-width:1;pointer-events:none}.guild-history-controls{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.guild-history-controls input{flex:1;min-width:100px}

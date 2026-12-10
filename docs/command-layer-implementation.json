@@ -1881,16 +1881,18 @@
       "Guild rail opens a new diplomacy inspector with 7/14/30-day native pair totals and explicit missing-record states.",
       "Local combat standing review/save/undo uses existing native combat-list updates, fresh standing checks, own-guild refusal and duplicate suppression.",
       "Links to Energy market, Patrol controls and Comms.",
-      "Guild conversations uses exact published guild directory with explicit Comms-account choice, fresh identity check, existing public-channel join review and exact-room navigation."
+      "Guild conversations uses exact published guild directory with explicit Comms-account choice, fresh identity check, existing public-channel join review and exact-room navigation.",
+      "Two-panel history charts for raids, ore, Struct losses and erased mining blocks use a shared scale, explicit record gaps, keyboard interval selection and exact-value table."
     ],
     "validation": [
       "console-guild-diplomacy.test.mjs passed: unknown vs zero, review, exact guild, undo, duplicate click, concurrent change, own guild and closed view.",
       "Existing console-guild.test.mjs passed.",
       "Chromium fixture visually inspected at 1440 and 720 pixels; no horizontal overflow.",
-      "console-guild-comms.test.mjs: exact directory/account/room, explicit join review, changed identity and missing directory refusal; existing Comms discovery test passed."
+      "console-guild-comms.test.mjs: exact directory/account/room, explicit join review, changed identity and missing directory refusal; existing Comms discovery test passed.",
+      "console-guild-history.test.mjs passed: missing versus zero, common scale, metric changes, exact readings, interval selection and malformed data; chart visually inspected at 1440/720 pixels without overflow."
     ],
     "remaining": [
-      "Guild-specific target selection, historical series and guild comparison.",
+      "Guild-specific target selection and guild comparison.",
       "Signed-runtime acceptance; no live combat preferences changed."
     ]
   }
