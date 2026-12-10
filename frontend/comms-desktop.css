@@ -216,3 +216,18 @@ html.comms-desktop, .comms-desktop .sui-theme-player {
 .comms-desktop .chat-pins-retry { font:inherit; color:var(--text-body); background:transparent; border:1px solid var(--border); padding:6px 10px; margin:0 10px 10px; cursor:pointer; }
 .comms-desktop .chat-pins-note { overflow-wrap:anywhere; }
 .comms-desktop .chat-pin-btn[aria-disabled=true] { opacity:.5; cursor:wait; }
+
+.comms-desktop .chat-room-options:not([hidden]) {
+  display:flex; flex-wrap:wrap; gap:4px 12px; padding:6px 12px;
+  border-bottom:1px solid var(--border-subtle); background:var(--surface-player-body);
+}
+.comms-desktop .chat-room-options[hidden] { display:none; }
+.comms-desktop .chat-room-options .sui-nav-btn,
+.comms-desktop .chat-header-actions button[aria-controls="chat-room-options"] {
+  width:auto; height:auto; min-height:32px; padding:4px 8px; border:0;
+  display:inline-flex; align-items:center; gap:6px;
+  background:transparent; color:var(--text-body); font:inherit; cursor:pointer;
+}
+.comms-desktop .chat-header-actions button[aria-expanded=true],
+.comms-desktop .chat-room-options .sui-nav-btn:hover { color:var(--text-player-primary); }
+.comms-desktop .chat-room-options .sui-nav-btn span { text-transform:none; }

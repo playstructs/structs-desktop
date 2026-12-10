@@ -106,11 +106,31 @@
       return pane;
     }
 
+    var optionsRoom = null;
     function renderRoom() {
       var page = el('div', 'chat-page');
       var name = (S.room && (S.room.name || S.room.canonical_alias)) || S.roomId || '';
 
       var right = el('div', 'chat-header-actions');
+      var roomKey = JSON.stringify([S.guildId, S.profile && S.profile.user_id, S.roomId]);
+      var options = el('div', 'chat-room-options');
+      options.id = 'chat-room-options';
+      var toggle = el('button', 'sui-nav-btn', 'Room options');
+      toggle.type = 'button';
+      toggle.setAttribute('aria-controls', options.id);
+      function showOptions(open) {
+        optionsRoom = open ? roomKey : null;
+        options.hidden = !open;
+        toggle.setAttribute('aria-expanded', String(open));
+      }
+      showOptions(optionsRoom === roomKey);
+      toggle.addEventListener('click', function () { showOptions(options.hidden); });
+      options.addEventListener('keydown', function (event) {
+        if (event.key === 'Escape') {
+          event.preventDefault(); event.stopPropagation();
+          showOptions(false); toggle.focus();
+        }
+      });
 
       // A DM is with one player, and a battle is the other thing you do with
       // them: the simulator, opened addressed to them. First, because no other
@@ -146,7 +166,8 @@
       quiet.appendChild(icon((muted ? 'icon-disabled sui-text-warning'
                                     : 'icon-alert sui-text-secondary')));
       quiet.addEventListener('click', function () { setMuted(!muted); });
-      right.appendChild(quiet);
+      quiet.appendChild(el('span', '', muted ? 'Unmute room' : 'Mute room'));
+      options.appendChild(quiet);
 
       // Pinned above every section, or not. The guild's own channels arrive
       // pinned; this is the same switch for those and for anything else. The
@@ -158,7 +179,8 @@
       pin.title = isPinned ? 'Pinned above the list \u2014 unpin' : 'Pin this room above the list';
       pin.appendChild(icon(isPinned ? 'icon-beacon sui-text-primary' : 'icon-beacon sui-text-secondary'));
       pin.addEventListener('click', function () { setPinned(!isPinned); });
-      right.appendChild(pin);
+      pin.appendChild(el('span', '', isPinned ? 'Unpin room' : 'Pin room'));
+      options.appendChild(pin);
 
       var find = el('a', 'sui-nav-btn');
       find.id = 'chat-room-search';
@@ -173,9 +195,18 @@
       gear.title = 'Connection';
       gear.appendChild(icon('icon-menu sui-text-secondary'));
       gear.addEventListener('click', function () { go('connection'); });
-      right.appendChild(gear);
+      gear.appendChild(el('span', '', 'Connection'));
+      options.appendChild(gear);
+      if (Chat.canPing && Chat.canPing()) {
+        var ping = el('button', 'sui-nav-btn', 'Prepare Ping');
+        ping.type = 'button';
+        ping.addEventListener('click', function () { showOptions(false); Chat.openPing(); });
+        options.appendChild(ping);
+      }
+      right.appendChild(toggle);
 
       page.appendChild(pageHeader(name, function () { go('channels'); }, right));
+      page.appendChild(options);
 
       // IRC has shown the topic since the beginning: it is the room's own
       // statement of what it is for, and hiding it behind a command wastes it.
