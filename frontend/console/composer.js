@@ -45,7 +45,12 @@
     if(room.encrypted || room.replaced_by || !room.joined || !network.user_id){host.append(node('p','Sending is unavailable in this conversation.'));return null;}
     const key=draftKey(network,room,threadRoot);let draft={body:'',reply:null,state:'draft'},storageError=false;
     try{const saved=JSON.parse(localStorage.getItem(key) || 'null');if(saved && typeof saved.body==='string')draft=saved;}catch(e){storageError=true;}
-    const quote=node('div'),label=node('label',(threadRoot?'Reply in thread · ':'Message ')+(room.name || room.room_id)),input=node('textarea'),status=node('p'),actions=node('div',null,'actions');input.rows=4;if(threadRoot)input.maxLength=2000;input.value=draft.body;input.setAttribute('aria-label',label.textContent);label.append(input);status.setAttribute('role','status');host.append(quote,label,actions,status);
+    const quote=node('div'),bar=node('div',null,'comms-entry-bar'),input=node('textarea'),status=node('p');
+    const target=(threadRoot?'Reply in thread · ':'Message ')+(room.name || room.room_id);
+    input.rows=2;if(threadRoot)input.maxLength=2000;
+    input.value=draft.body;input.placeholder=target;input.setAttribute('aria-label',target);
+    status.setAttribute('role','status');
+    bar.append(input);host.append(quote,bar,status);
     let lastLabel=directoryLabel(draft);
     function persist(){try{
       localStorage.setItem(key,JSON.stringify(draft));
@@ -65,11 +70,12 @@
         draft.state='sent';draft.eventId=result.event_id;
       }catch(e){draft.state='unconfirmed';draft.error=String(e.message || e);}
       persist();inFlight.delete(key);request.settle(draft);
-    });send.className='primary';
-    const recover=button('I checked the conversation — keep editing',()=>{if(inFlight.has(key))return;draft.state='draft';persist();status.textContent='Draft retained. Sending again may duplicate a message that already arrived.';paint();});actions.append(send,recover);
-    if(!threadRoot && inspect && window.ConsoleObjectMessage){
-      actions.append(button('Share game objects',()=>window.ConsoleObjectMessage({node,button,services,inspect,network,room,current})));
-    }
+    });
+    send.className='primary';send.title='Send message';send.setAttribute('aria-label','Send message');
+    const arrow=node('span','\ue904');arrow.setAttribute('aria-hidden','true');
+    send.replaceChildren(arrow);bar.append(send);
+    const recover=button('I checked the conversation — keep editing',()=>{if(inFlight.has(key))return;draft.state='draft';persist();status.textContent='Draft retained. Sending again may duplicate a message that already arrived.';paint();});
+    host.append(recover);
     input.oninput=()=>{draft.body=input.value;persist();paint();};input.onkeydown=e=>{if((e.ctrlKey || e.metaKey) && e.key==='Enter'){e.preventDefault();send.click();}};
     function showOutcome(outcome){
       if(!current())return;

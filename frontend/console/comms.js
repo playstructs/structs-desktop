@@ -167,6 +167,9 @@
                 return true;
               };
               const roomActions=node('div',null,'room-controls');const roomControls=window.ConsoleRoomControls?.({host:roomActions,services,node,button,network:net,room:timeline.room||room,current:context.current,latestEvent:()=>timeline.messages.filter(m=>typeof m.event_id==='string'&&m.event_id.startsWith('$')&&!m.pending).sort((a,b)=>(b.ts||0)-(a.ts||0))[0]?.event_id,onRooms:rooms=>receiveRooms?.(rooms),onMuted:muted=>{const entry=joined.find(r=>r.room_id===room.room_id);if(entry)entry.muted=muted;draw();}});receiveRoom=next=>{if(context.current()){roomControls?.update(next);mentions.dataset.highlight=String(!!next?.mention);}};const roomOptions=node('details',null,'room-options');roomOptions.append(node('summary','Room options'),roomActions);
+              if(composer && inspect && window.ConsoleObjectMessage){
+                roomActions.prepend(button('Share game objects',()=>window.ConsoleObjectMessage({...context,current:context.current})));
+              }
               const threadDrafts=node('section',null,'thread-drafts');
               roomOptions.append(threadDrafts);
               roomOptions.ontoggle=()=>{
