@@ -232,6 +232,24 @@
     const summary=node('p',null,'selection-summary');summary.setAttribute('role','status');main.append(summary);
     const missingDetails=node('details'),missingTitle=node('summary'),missingList=node('p');
     missingDetails.append(missingTitle,missingList);main.append(missingDetails);
+    if(state.production){
+      const available=new Set(state.rows.map(row=>row.player_id));
+      const absent=[...state.production].filter(id=>!available.has(id));
+      if(absent.length){
+        const group=node('details',null,'production-missing');
+        group.append(node('summary',absent.length+(absent.length===1?' production Replicant is':' production Replicants are')+' absent from this roster'));
+        group.ontoggle=()=>{
+          if(!group.open||group.childElementCount>1)return;
+          const list=node('ul');
+          for(const id of absent){
+            const item=node('li'),profile=node('a',id);
+            profile.href='#lab/lookup/object/'+id;item.append(profile);list.append(item);
+          }
+          group.append(list);
+        };
+        main.append(group);
+      }
+    }
     let matchingPlayers=new Set();
     const actions=node('div',null,'actions');
     const all=button('Select all matching',()=>{
@@ -326,6 +344,7 @@
       });
       if(!rows.length){
         let message='No Replicants match these filters.';
+        if(state.production&&!state.rows.length)message='None of the requested production Replicants are in this roster.';
         if(state.station && !state.rows.length){
           message=state.stationObserved?'No owned Replicants were flagged at '+state.station+' in this reading.':'No member readings returned for '+state.station+'.';
           if(state.incompleteReadings)message+=' Incomplete power readings: '+state.incompleteReadings+'.';
