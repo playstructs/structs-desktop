@@ -1993,5 +1993,40 @@
     "remaining": [
       "Verify native Order pop-outs and command handoffs in the next signed application build."
     ]
+  },
+  "release_acceptance_0_2_20": {
+    "candidate": "v0.2.20 · bb21105972950aed59d2d6a81e82fb3c0cb1b85e",
+    "workflow": "https://github.com/playstructs/structs-desktop/actions/runs/48473832026",
+    "verified_before_install": [
+      "All 71 changed frontend test files between v0.2.19 and the tagged candidate passed with the static harness.",
+      "Planet/fleet Comms links resolve through the native map opener on desktop. The raid viewer and map Comms fixture suites pass. The signed application session is still outstanding."
+    ],
+    "signed_session": [
+      {
+        "area": "Energy → Armada",
+        "check": "Starting with a station reporting insufficient power, open its affected Replicants. Compare station ID, members and energy units across the handoff, then review the station distribution and any active rental terms."
+      },
+      {
+        "area": "Armada → Orders",
+        "check": "Filter a large roster by cohort, inspect its Behaviour and replication limits, and review the exact target set before a batch action. Compare acknowledged and failed targets with their execution records."
+      },
+      {
+        "area": "Guild → Comms",
+        "check": "From a recent guild rally open its room, then reopen the same rally from the shared message. Verify guild, planet and event identity, including closed or unavailable rallies."
+      },
+      {
+        "area": "Comms → map",
+        "check": "In a room with history, verify the fixed composer, single send control, thread replies, reactions and moderation. Open the canonical planet or fleet from Room options; verify the observed map target and acting player before exercising an available secondary-account action."
+      },
+      {
+        "area": "Lab",
+        "check": "Follow worker health to the exact Order feed and a referenced Replicant. Keep the outcome and player filter while expanding attempt history. In Growth, switch periods and inspect acquisition, activation and retention coverage."
+      },
+      {
+        "area": "Desktop",
+        "check": "Verify the game and Console Command-K shells, dedicated workspace windows, keyboard focus and saved workspace restoration. Review the five workspaces at full desktop size against the selected wireframes."
+      }
+    ],
+    "boundary": "North Ring and Ashfall are scenario labels. Use observed testnet objects and a secondary test account. Record unavailable conditions separately from successful actions."
   }
 }
