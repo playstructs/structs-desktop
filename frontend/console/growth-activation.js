@@ -10,6 +10,25 @@
   if(!known){host.append(node('p','Resolve unread ledger or activity data before interpreting missing milestones as drop-off.','muted'));return;}
   const refined=cohort.refined,raided=cohort.raided,activated=cohort.activated;
   if(![refined,raided,activated].every(valid)||activated>Math.min(refined,raided)||refined+raided-activated>total)return;
-  const groups=node('dl',null,'facts');[['Refined, no raid recorded',refined-activated],['Raided, no refinement recorded',raided-activated],['Neither milestone recorded',total-refined-raided+activated]].forEach(([label,n])=>groups.append(node('dt',label),node('dd',n.toLocaleString())));host.append(node('h3','Where activation is incomplete'),groups,node('p','These are current observations, not evidence that players have left. New joiners have had less time to activate.','muted'));
+  const remaining=total-activated;
+  if(!remaining){
+    host.append(node('p',total?'All '+total.toLocaleString()+' joiners reached both milestones.':'No joiners in this cohort.'));
+    return;
+  }
+  host.append(node('h3','Where activation is incomplete'),node('p',remaining.toLocaleString()+' of '+total.toLocaleString()+' joiners have yet to reach both milestones.'));
+  const groups=node('ol',null,'activation-groups');
+  const readings=[
+    ['Refined, no raid recorded',refined-activated],
+    ['Raided, no refinement recorded',raided-activated],
+    ['Neither milestone recorded',total-refined-raided+activated]
+  ];
+  for(const [label,count] of readings.sort((a,b)=>b[1]-a[1])){
+    const row=node('li'),value=node('span');
+    const percent=(count/remaining).toLocaleString(undefined,{style:'percent',maximumFractionDigits:1});
+    row.append(node('span',label));
+    value.append(node('strong',count.toLocaleString()),document.createTextNode(' · '+percent));
+    row.append(value);groups.append(row);
+  }
+  host.append(groups,node('p','Percentages are among joiners with incomplete activation. New joiners have had less time to play.','muted'));
  };
 })();

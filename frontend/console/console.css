@@ -614,3 +614,7 @@ input[aria-label="Search transaction attempts"]{width:min(32ch,100%)}
 
 .room-ban-record{overflow-wrap:anywhere}
 .room-ban-record blockquote{margin:4px 0;padding-left:10px;border-left:2px solid #5d7e90;white-space:pre-wrap}
+
+.activation-groups{list-style:none;margin:12px 0;padding:0;max-width:42rem}
+.activation-groups li{display:flex;justify-content:space-between;gap:16px;padding:6px 0;border-bottom:1px solid #394958}
+.activation-groups li>span:last-child{white-space:nowrap;font-variant-numeric:tabular-nums}
