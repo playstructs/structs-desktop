@@ -13,12 +13,16 @@ mount();await tick();assert.match(host.textContent,/1 W – 1 kW/);assert.match(
 const input=d.querySelector('input');input.value='missing';input.dispatchEvent(new w.Event('input'));assert.match(host.textContent,/No offers match/);
 fail=true;[...d.querySelectorAll('button')].find(b=>b.textContent==='Refresh offers').click();await tick();assert.match(host.textContent,/Offers unavailable/);assert.match(host.textContent,/11-1/);
 const offer=(id,max,rate)=>({id,title:id,policy:'openMarket',provider:{capacity_min:1,capacity_max:max,duration_min:5,duration_max:10,rate_amount:rate,rate_denom:'ualpha'}});
-services.energyMarket=async()=>({providers:[offer('10-2',5000,2),offer('10-3',10000,1),offer('10-4',200,1)]});
+services.energyMarket=async()=>({providers:[offer('10-2',5000,2),offer('10-3',10000,1),offer('10-4',200,1),offer('10-5',5000,null),{...offer('10-6',5000,0),provider:{...offer('10-6',5000,0).provider,rate_denom:'zcoin'}}]});
 mount();await tick();
 const form=d.querySelector('details form'),[power,blocks]=form.querySelectorAll('input');
 power.value='2 W';blocks.value=10;form.dispatchEvent(new w.Event('submit',{cancelable:true}));
 const comparison=d.querySelector('table').textContent;
 assert.match(comparison,/40,000 ualpha/);assert.match(comparison,/20,000 ualpha/);assert.doesNotMatch(comparison,/10-4/);
+const offers=[...d.querySelector('table tbody').rows];
+assert.deepEqual(offers.map(row=>row.querySelector('strong').textContent),['10-3','10-2','10-6','10-5']);
+assert.match(offers[2].textContent,/0 zcoin/);
+assert.match(offers[3].textContent,/Quote unavailable/);
 let draft;w.ConsoleEnergyRental=plan=>{draft=plan.draft;};
 [...d.querySelectorAll('button')].find(b=>b.textContent==='Review rental').click();
 assert.equal(draft.capacity,'2 W');assert.equal(draft.duration,10);

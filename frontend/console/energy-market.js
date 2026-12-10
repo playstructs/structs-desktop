@@ -36,6 +36,12 @@
    function within(value,min,max){
      return min!=null && max!=null && min!=='' && max!=='' && Number.isSafeInteger(Number(min)) && Number.isSafeInteger(Number(max)) && Number(min)<=value && value<=Number(max);
    }
+   function quotedRate(provider){
+     const raw=provider.rate_amount,rate=Number(raw);
+     if(typeof provider.rate_denom!=='string'||!provider.rate_denom.trim())return null;
+     if(typeof raw!=='number' && !(typeof raw==='string' && /^\d+$/.test(raw)))return null;
+     return Number.isSafeInteger(rate)&&rate>=0?rate:null;
+   }
    function draw(){
      results.replaceChildren();clear.hidden=!request;
      const q=filter.value.trim().toLowerCase();
@@ -44,16 +50,22 @@
        const p=o.provider||{};
        return !request || within(request.capacity,p.capacity_min,p.capacity_max)&&within(request.duration,p.duration_min,p.duration_max);
      });
-     results.append(node('p',request?rows.length+' providers within published limits for '+request.input+' · '+request.duration.toLocaleString()+' blocks':rows.length+' providers · Comparable prices use the native conversion; quoted terms remain authoritative.','muted'));
+     if(request)rows.sort((left,right)=>{
+       const a=left.provider,b=right.provider,rateA=quotedRate(a),rateB=quotedRate(b);
+       if(rateA===null || rateB===null)return Number(rateA===null)-Number(rateB===null);
+       if(a.rate_denom!==b.rate_denom)return a.rate_denom<b.rate_denom?-1:1;
+       return rateA-rateB;
+     });
+     results.append(node('p',request?rows.length+' providers within published limits for '+request.input+' · '+request.duration.toLocaleString()+' blocks · Lowest payment first within each currency':rows.length+' providers · Comparable prices use the native conversion; quoted terms remain authoritative.','muted'));
      if(!rows.length){results.append(node('p','No offers match this view.'));return;}
      table(results,['Provider','Capacity range',request?'Estimated upfront payment':'Alpha / kW / day','Access',''],rows.map(o=>{
        const p=o.provider||{},name=node('div'),actions=node('div',null,'actions');
        name.append(node('strong',o.title||o.id),node('small',o.owner?.name||o.owner?.id||'Owner unavailable'));actions.append(button('Terms',()=>terms(o)));
        let price=number(p.alpha_per_kw_day);
        if(request){
-         const valid=p.rate_amount!=null && p.rate_amount!=='' && Number.isSafeInteger(Number(p.rate_amount)) && Number(p.rate_amount)>=0 && p.rate_denom;
-         price=valid?(BigInt(request.capacity)*BigInt(request.duration)*BigInt(p.rate_amount)).toLocaleString()+' '+p.rate_denom:'Quote unavailable';
-         if(valid && player && o.policy==='openMarket')actions.append(button('Review rental',()=>window.ConsoleEnergyRental({offer:o,player,services,node,button,inspect,draft:{capacity:request.input,duration:request.duration}})));
+         const rate=quotedRate(p);
+         price=rate!==null?(BigInt(request.capacity)*BigInt(request.duration)*BigInt(rate)).toLocaleString()+' '+p.rate_denom:'Quote unavailable';
+         if(rate!==null && player && o.policy==='openMarket')actions.append(button('Review rental',()=>window.ConsoleEnergyRental({offer:o,player,services,node,button,inspect,draft:{capacity:request.input,duration:request.duration}})));
        }
        return [name,power(p.capacity_min)+' – '+power(p.capacity_max),price,({openMarket:'Open',guildMarket:'Guild permission',closedMarket:'Closed'})[o.policy]||'Unknown',actions];
      }));
