@@ -1796,14 +1796,17 @@
       "Energy distribution rail opens a new substation manager with exact station selection and current sharing facts.",
       "Cap uses whole mW strings, including zero for unlimited, and a separate native impact review.",
       "Review shows affected player IDs and explicit unavailable impact coverage.",
-      "Submission rechecks operator and native impact, including shares, connected count, warnings and affected players."
+      "Submission rechecks operator and native impact, including shares, connected count, warnings and affected players.",
+      "Saved substation and substations sections open the new manager with exact or selected station context. Deck editor exposes both.",
+      "Per-station cap drafts survive Back, refresh and station changes; acknowledged submissions clear that station draft."
     ],
     "validation": [
-      "Focused substation test passed: review before write, changed-impact refusal, unlimited cap and closed-review suppression. No live cap changed."
+      "Focused substation test passed: review before write, changed-impact refusal, unlimited cap and closed-review suppression. No live cap changed.",
+      "Focused tests pass for draft-preserving Back, saved exact station routing, invalid kind refusal and shared-owner isolation; editor test passes."
     ],
     "remaining": [
-      "Visual review and draft-preserving Back behavior.",
-      "Saved substation/substations sections and Command-K entry points.",
+      "Visual review.",
+      "Command-K entry point.",
       "Signed remote build acceptance through main, next-version tag and push; this machine cannot produce signed builds."
     ]
   }
