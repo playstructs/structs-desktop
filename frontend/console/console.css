@@ -284,7 +284,8 @@ nav a{background:transparent;color:inherit;margin-bottom:6px}nav a[aria-current=
 .conversation-scroll{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;overflow-anchor:none;padding:0 16px 0 2px;scrollbar-gutter:stable}
 .conversation-scroll>.comms-messages{margin:0}
 .conversation-latest{align-self:center;flex:none;margin:6px 0;padding:6px 14px;min-height:32px}
-.comms-workspace .comms-composer{flex:none;margin-top:8px;padding-top:12px;max-height:45%;overflow:auto}
+.comms-workspace :is(.conversation-channel,.thread-pane){container-type:size}
+.comms-workspace .comms-composer{flex:none;margin-top:8px;padding-top:12px;max-height:min(100%,max(60%,160px));overflow:auto}
 .comms-workspace .comms-composer textarea{min-height:64px;height:72px;max-height:180px;padding:10px;resize:vertical}
 .comms-workspace .comms-composer label{gap:6px}
 .comms-workspace .comms-composer .actions{margin:8px 0 0}
@@ -576,7 +577,15 @@ input[aria-label="Search transaction attempts"]{width:min(32ch,100%)}
   .comms-workspace .comms-composer textarea{height:48px;min-height:48px}
 }
 
-.comms-workspace .comms-entry-bar textarea{max-height:min(22dvh,160px);overflow-y:auto}
+/* Size the writing area against the space left after room or thread controls. */
+.comms-composer{--entry-chrome:44px}
+.comms-composer:has(.comms-reply-preview:not([hidden])){--entry-chrome:118px}
+.comms-workspace .comms-entry-bar textarea{
+  min-height:48px;max-height:min(22dvh,160px,max(48px,calc(60cqh - var(--entry-chrome))));
+  overflow-y:auto
+}
+/* A thread also shares its column with its parent message and paging controls. */
+.comms-workspace .thread-pane .comms-entry-bar textarea{max-height:min(160px,max(48px,calc(45cqh - 82px)))}
 @supports (field-sizing:content){
   .comms-workspace .comms-entry-bar textarea{field-sizing:content;height:auto}
 }
