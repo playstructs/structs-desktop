@@ -9,20 +9,39 @@
   function selected(){Object.entries(tabs).forEach(([id,b])=>b.setAttribute('aria-current',id===view?'page':'false'));}
   function showDefence(){selected();const token=++generation;defence=window.ConsoleGuildDefence({host:main,guild:selectedGuild,services,node,button,inspect,facts,current:()=>current()&&token===generation});}
   function object(kind,id){inspect(id,(body,visible)=>body.append(window.ConsoleObjectSummary({node,button,services,ping:{kind:'status',refs:[{kind,id}]},current:visible})));}
-  async function load(){selected();defence=null;const request=++generation;main.replaceChildren(node('p','Reading guild…'));rail.replaceChildren();try{
+  async function load(){const expanded=new Set([...rail.querySelectorAll('.guild-control-group[open]')].map(group=>group.querySelector('summary').textContent));selected();defence=null;const request=++generation;main.replaceChildren(node('p','Reading guild…'));rail.replaceChildren();try{
    const guild=await services.guildOverview(guildId);if(!current()||request!==generation)return;if(!guild?.guild_id||guild.ok!==true||(guildId&&guild.guild_id!==guildId))throw Error('Guild details were not returned.');selectedGuild=guild;heading.textContent=guild.name||'Guild';title.querySelector('p').textContent=guild.guild_id+' · Account '+(guild.me?.player_id||'unavailable');main.replaceChildren();
-   rail.append(node('h2','Coordination'));[[guildId?'Your energy':'Review energy','#energy'],[guildId?'Your Armada':'Open Armada','#armada'],[guildId?'Your Comms':'Open Comms','#comms']].forEach(([label,href])=>{const a=node('a',label);a.href=href;rail.append(a,node('br'));});rail.append(node('h2','Your standing'));facts(rail,[['Role',guild.me?.owner?'Owner':guild.me?.admin?'Administrator':guild.me?.member?'Member':guild.me?.member===false?'Visitor':'Unavailable'],['Rank',guild.me?.rank??'Not recorded']]);rail.append(button('Permissions and entry policy',()=>inspect('Guild policy',body=>{facts(body,[['Owner',guild.owner],['Entry rank',guild.entry_rank],['Entry substation',guild.entry_substation_id],['Primary reactor',guild.primary_reactor_id],['Minimum infusion (raw Alpha)',guild.join_minimum],['Direct permissions',guild.permission_coverage?.direct===true?(guild.me?.direct_bits?.join(', ')||'None recorded'):'Unavailable'],['Rank permissions',guild.permission_coverage?.rank===true?(guild.me?.rank_bits?.join(', ')||'None recorded'):'Unavailable'],['Signing key permissions',guild.me?.key_bits?.join(', ')||'Unavailable']]);body.append(node('p','Permissions and applications may be incomplete if their native reads failed.'));})));
-   const history=node('a','Recorded guild activity');history.href='#lab/lookup/object/'+encodeURIComponent(guild.guild_id);rail.append(history);
+   rail.append(node('h2','Coordination'));
+   const jumps=node('div',null,'guild-workspace-links');
+   for(const [label,href] of [[guildId?'Your energy':'Review energy','#energy'],[guildId?'Your Armada':'Open Armada','#armada'],[guildId?'Your Comms':'Open Comms','#comms']]){
+     const link=node('a',label);link.href=href;jumps.append(link);
+   }
+   rail.append(jumps);
    if(window.ConsoleGuildComms)rail.append(button('Find guild conversations',()=>window.ConsoleGuildComms({guild,services,node,button,inspect})));
-   if(window.ConsoleGuildDiplomacy)rail.append(button('Diplomacy',()=>window.ConsoleGuildDiplomacy({guild,services,node,button,inspect,facts})));
-   if(window.ConsoleGuildAdministrators)rail.append(button('Administrators and grants',()=>window.ConsoleGuildAdministrators({guild,services,node,button,inspect,facts})));
-   if(window.ConsoleGuildChainPermissions)rail.append(button('Chain rank permissions',()=>window.ConsoleGuildChainPermissions({guild,services,node,button,inspect,facts})));
-   if(window.ConsoleGuildSettings)rail.append(button('Edit guild settings',()=>window.ConsoleGuildSettings({guild,services,node,button,inspect,facts})));
-   if(window.ConsoleGuildRecord)rail.append(button('Guild record',()=>window.ConsoleGuildRecord({guild,services,node,button,inspect,facts})));
-   if(window.ConsoleGuildRank)rail.append(button('Buy guild rank',()=>window.ConsoleGuildRank({guild,services,node,button,inspect,facts})));
-   if(window.ConsoleGuildEntry)rail.append(button('Your membership options',()=>window.ConsoleGuildEntry({guild,services,node,button,inspect,facts})));
-   rail.append(node('h2','Membership'),button('Invitations and applications',()=>window.ConsoleGuildMembership({guild,services,node,button,inspect,facts})));
-   if(guild.entry_substation_id)rail.append(node('h2','Entry station'),button(guild.entry_substation_id,()=>object('substation',guild.entry_substation_id)));
+   if(guild.entry_substation_id){
+     const station=node('section',null,'guild-entry-station');
+     station.append(node('h2','Entry station'),button(guild.entry_substation_id,()=>object('substation',guild.entry_substation_id)));
+     rail.append(station);
+   }
+   rail.append(node('h2','Membership'));
+   facts(rail,[['Your role',guild.me?.owner?'Owner':guild.me?.admin?'Administrator':guild.me?.member?'Member':guild.me?.member===false?'Visitor':'Unavailable'],['Your rank',guild.me?.rank??'Not recorded']]);
+   rail.append(button('Invitations and applications',()=>window.ConsoleGuildMembership({guild,services,node,button,inspect,facts})));
+   const groups=[
+     ['Your membership',[['Your membership options',window.ConsoleGuildEntry],['Buy guild rank',window.ConsoleGuildRank]]],
+     ['Guild administration',[['Edit guild settings',window.ConsoleGuildSettings],['Administrators and grants',window.ConsoleGuildAdministrators],['Chain rank permissions',window.ConsoleGuildChainPermissions]]],
+     ['Guild activity and diplomacy',[['Guild record',window.ConsoleGuildRecord],['Diplomacy',window.ConsoleGuildDiplomacy]]]
+   ];
+   for(const [label,actions] of groups){
+     const group=node('details',null,'guild-control-group');group.append(node('summary',label));group.open=expanded.has(label);
+     for(const [title,open] of actions){
+       if(open)group.append(button(title,()=>open({guild,services,node,button,inspect,facts})));
+     }
+     if(label==='Guild administration')group.append(button('Permissions and entry policy',()=>inspect('Guild policy',body=>{facts(body,[['Owner',guild.owner],['Entry rank',guild.entry_rank],['Entry substation',guild.entry_substation_id],['Primary reactor',guild.primary_reactor_id],['Minimum infusion (raw Alpha)',guild.join_minimum],['Direct permissions',guild.permission_coverage?.direct===true?(guild.me?.direct_bits?.join(', ')||'None recorded'):'Unavailable'],['Rank permissions',guild.permission_coverage?.rank===true?(guild.me?.rank_bits?.join(', ')||'None recorded'):'Unavailable'],['Signing key permissions',guild.me?.key_bits?.join(', ')||'Unavailable']]);body.append(node('p','Permissions and applications may be incomplete if their native reads failed.'));})));
+     if(label==='Guild activity and diplomacy'){
+       const history=node('a','Recorded guild activity');history.href='#lab/lookup/object/'+encodeURIComponent(guild.guild_id);group.append(history);
+     }
+     if(group.childElementCount>1)rail.append(group);
+   }
    if(control&&!controlOpened){controlOpened=true;window[control]({guild,services,node,button,inspect,facts});}
    if(view==='services'){window.ConsoleGuildServices({host:main,guild,services,node,button,inspect,facts,current:()=>current()&&request===generation});return;}
    if(view==='treasury'){window.ConsoleGuildTreasury({host:main,guild,services,node,button,inspect,facts,current:()=>current()&&request===generation});return;}
