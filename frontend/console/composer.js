@@ -10,9 +10,9 @@
   }
   window.ConsoleRoomDraft={
     key:draftKey,
-    threads(network,room){
-      const prefix=draftKey(network,room).slice(0,-1)+',';
-      const entries=[];
+    threadIndex(network,room){
+      const prefix='structs.console.draft.'+JSON.stringify([network.guild_id,network.user_id,...(room?[room.room_id]:[])]).slice(0,-1)+',';
+      const entries=new Map();
       try{
         for(let i=0;i<localStorage.length;i++){
           const key=localStorage.key(i);
@@ -25,12 +25,14 @@
             let label=directoryLabel(draft);
             if(!label || typeof draft.body!=='string')continue;
             if(draft.state==='pending' && !inFlight.has(key))label='Check send';
-            entries.push({root,label,excerpt:draft.body.trim().slice(0,100)});
+            if(!entries.has(parts[2]))entries.set(parts[2],[]);
+            entries.get(parts[2]).push({root,label,excerpt:draft.body.trim().slice(0,100)});
           }catch{continue;}
         }
-      }catch{return [];}
+      }catch{return new Map();}
       return entries;
     },
+    threads(network,room){return this.threadIndex(network,room).get(room.room_id)||[];},
     label(network,room){
       const key=draftKey(network,room);
       try{
@@ -63,7 +65,7 @@
     function persist(){try{
       localStorage.setItem(key,JSON.stringify(draft));
       const label=directoryLabel(draft);
-      if(!threadRoot && label!==lastLabel){
+      if(label!==lastLabel){
         lastLabel=label;
         window.dispatchEvent(new CustomEvent('console-room-draft',{detail:key}));
       }
