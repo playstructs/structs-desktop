@@ -26,7 +26,7 @@
             if(deck.seat){workspace.append(node('p','Shared seat · '+(deck.seat.name || deck.seat.owner || 'Owner unavailable')));window.ConsoleDeckSeat?.({host:workspace,seat:deck.seat,services,node,button,inspect,facts,current:active});}
             const tabs=node('div',null,'deck-tabs'),sections=node('div',null,'deck-sections');body=node('div',null,'deck-content');tabs.hidden=(deck.tabs?.length||0)<2;workspace.append(tabs,sections,body);
             let sectionGeneration=0;
-            const labels={fleet:'Fleet movement',guildmember:'Manage guild members',guildadmin:'Guild administrators',guildset:'Guild settings',gt:'Guild token',guild:'Guild workspace',rank:'Buy guild rank',player:'Player overview',deliver:'Send Alpha or tokens',record:'Service record',tally:'Hull tally',wallet:'Player wallet',crew:'Cluster',health:'Network health',sounds:'Sound',providers:'Energy providers',energy:'Energy',market:'Market',book:'Agreements',members:'Guild members',guildinbox:'Membership',replication:'Replication',page:'Controls',queue:'Transactions'};
+            const labels={planet:'Planet view',map:'Planet or fleet view',fleet:'Fleet movement',guildmember:'Manage guild members',guildadmin:'Guild administrators',guildset:'Guild settings',gt:'Guild token',guild:'Guild workspace',rank:'Buy guild rank',player:'Player overview',deliver:'Send Alpha or tokens',record:'Service record',tally:'Hull tally',wallet:'Player wallet',crew:'Cluster',health:'Network health',sounds:'Sound',providers:'Energy providers',energy:'Energy',market:'Market',book:'Agreements',members:'Guild members',guildinbox:'Membership',replication:'Replication',page:'Controls',queue:'Transactions'};
             async function show(card){
               cleanup();const view=++sectionGeneration;body.replaceChildren();sections.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.id===card.id)));
               const scoped=()=>active() && view===sectionGeneration;
@@ -37,6 +37,11 @@
               const namedObjects=objectTargets.length>0&&objectTargets.every(id=>/^(?:0|1|2|3|4|5|6|9|10|11)-\d{1,9}$/.test(id));
               if((!deck.seat||namedObjects) && ((card.type==='inspector'&&keys.every(k=>k==='id'))||(card.type==='watchlist'&&keys.every(k=>k==='ids'))))return window.ConsoleDeckObjects({...common,card});
               if(!deck.seat && ['record','tally'].includes(card.type) && keys.every(k=>k==='id'||k===(card.type==='record'?'family':'columns')))return window.ConsoleServiceRecord({...common,player:p.id,family:card.type==='record'?p.family||'':'',columns:card.type==='tally'?p.columns||'':'',mode:card.type==='tally'?'tally':'record'});
+              if(['planet','map'].includes(card.type) && keys.every(k=>k==='id')){
+                const id=p.id,valid=(card.type==='planet'?/^2-\d{1,9}$/:/^(2|9)-\d{1,9}$/).test(id||'');body.append(node('h3',card.title||(card.type==='planet'?'Planet view':'Planet or fleet view')));
+                if(!valid){body.append(node('p','Set an exact '+(card.type==='planet'?'planet':'planet or fleet')+' ID for this view.'));return;}
+                const kind=id.startsWith('2-')?'planet':'fleet',route='#spectator/'+kind+'/'+id;body.append(node('p',id),button('Open '+kind+' view',()=>{if(scoped())window.ConsoleSpectator({...common,routeHash:route,detailOnly:true});}));const link=node('a','Open in Spectator');link.href=route;body.append(link);return;
+              }
               if(!deck.seat && card.type==='fleet' && keys.every(k=>k==='id')){
                 const saved=p.id||'primary';body.append(node('h3',card.title||'Fleet movement'));
                 if(saved!=='primary'&&!/^1-\d{1,9}$/.test(saved)){body.append(node('p','This saved player ID is not supported.'));return;}

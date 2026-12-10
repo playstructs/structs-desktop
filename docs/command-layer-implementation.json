@@ -1753,5 +1753,22 @@
       "Native position check and submission are separate reads; intervening network or automation changes remain possible.",
       "Installed-app browser bridge and live native movement acceptance require a build containing the new routes."
     ]
+  },
+  "saved_planet_map_views": {
+    "status": "Implemented; visual/native acceptance pending",
+    "implemented": [
+      "Saved planet and map sections open exact-object new Spectator details, with a full workspace link.",
+      "Explicit planet/fleet targets support shared Decks without local-account substitution.",
+      "Spectator supports detail-only invocation without loading the raid directory or reading the global route.",
+      "Deck editor exposes planet and planet-or-fleet views with kind validation."
+    ],
+    "validation": [
+      "Saved map routing and existing Spectator routing tests passed.",
+      "Deck editor test passed after making its generic save test explicitly select Energy rather than assuming the first catalogue entry."
+    ],
+    "remaining": [
+      "Visual/native acceptance from saved Deck entry points.",
+      "Saved log sections still require migration; planet detail already includes recorded activity."
+    ]
   }
 }
