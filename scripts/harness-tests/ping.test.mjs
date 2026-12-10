@@ -369,16 +369,7 @@ function pingMsg(id, over) {
   await w.Chat.openRoom(ROOM);
   await tick(60);
   const bar = d.getElementById('chat-composer-host');
-  const pb = await until(() => bar.querySelector('#chat-ping'));
-  const sendBtn = bar.querySelector('#chat-send');
-  check('the composer has a Ping ▸ button beside Send, in the same action-bar group',
-    !!pb && !!sendBtn && pb.parentNode === sendBtn.parentNode && pb.parentNode.classList.contains('sui-action-bar-btn-group') && pb.nextElementSibling === sendBtn);
-  check('…an SUI anchor button (a.sui-panel-btn, href) named Ping ▸',
-    !!pb && pb.tagName === 'A' && pb.classList.contains('sui-panel-btn') && pb.classList.contains('sui-mod-default') && !!pb.getAttribute('href') && pb.getAttribute('aria-label') === 'Ping ▸');
-  const ico = pb && pb.querySelector('i');
-  const iconCss = readFileSync(resolve(repo, 'frontend', 'css', 'structicons.css'), 'utf8');
-  check('…its icon is the game\'s own icon-alert at md (it exists in structicons.css)',
-    !!ico && ico.classList.contains('icon-alert') && ico.classList.contains('sui-icon-md') && /\.icon-alert\b/.test(iconCss));
+  check('Send is the only action in the composer', bar.querySelectorAll('.sui-action-bar-btn-group a').length === 1 && !!bar.querySelector('#chat-send'));
   const input = d.getElementById('chat-input');
   input.value = '';
   const tabE = new w.KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true });
@@ -389,27 +380,18 @@ function pingMsg(id, over) {
   input.dispatchEvent(tab2);
   check('…while Tab on a typed word still completes', tab2.defaultPrevented);
   input.value = '';
-  pb.dispatchEvent(new w.MouseEvent('click', { bubbles: true, cancelable: true }));
+  input.value = '/ping';
+  input.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
   const host = await until(() => d.getElementById('chat-ping-host'));
   const sr = await until(() => { const b = host && host.firstElementChild; return b && b.shadowRoot && b.shadowRoot.querySelector('section[data-ticket="ping"]') && b.shadowRoot; });
   const tk = sr && sr.querySelector('section[data-ticket="ping"]');
-  check('pressing it opens the Ping Ticket above the composer (chat-ping.js, not a second picker)',
+  check('/ping opens the Ping Ticket above the composer (chat-ping.js, not a second picker)',
     !!tk && host.getAttribute('data-room') === ROOM && host.nextElementSibling && host.nextElementSibling.id === 'chat-composer-host');
   const kindFocused = await until(() => tk && sr.activeElement === tk.querySelector('.pg-kind-menu [role="menuitemradio"]'));
   check('…with no kind and no subject fixed: Kind ▾ opens on its first item',
     !!tk && !tk.querySelector('.pg-kind-menu').classList.contains('hidden') && !!kindFocused && ![...tk.querySelectorAll('dl.eff dt')].some((x) => words(x) === 'Subject'), tk && words(tk).slice(0, 120));
   await until(() => tk && /12 members/.test(words(tk.querySelector('.pg-room'))));
   check('…Post in on this room', !!tk && words(tk.querySelector('.pg-room')) === 'SN.Corporation · 12 members ▾', tk && words(tk.querySelector('.pg-room')));
-  // Where openPing would refuse (no Ticket), the button is not drawn.
-  const T = w.Ticket, local = T.local;
-  T.local = null;
-  w.Chat.render();
-  await tick();
-  check('…and is not drawn where Ping cannot open', !!d.getElementById('chat-input') && !d.getElementById('chat-ping'));
-  T.local = local;
-  w.Chat.render();
-  await tick();
-  check('…back once it can', !!d.getElementById('chat-ping'));
   check('no page errors (composer Ping ▸)', (w.__HARNESS_ERRORS__ || []).length === 0, (w.__HARNESS_ERRORS__ || []).join('; '));
   w.close();
 }

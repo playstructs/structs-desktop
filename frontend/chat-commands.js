@@ -60,6 +60,7 @@
       { name: 'group', args: '<player> <player> …', help: 'Start a group with these players' },
       { name: 'join', args: '<room>', help: 'Join a room by name or alias' },
       { name: 'leave', args: '', help: 'Leave the room you are in' },
+      { name: 'ping', args: '', help: 'Prepare a Ping for this room' },
       { name: 'topic', args: '', help: 'Show what this room is about' },
       { name: 'who', args: '', help: 'Who has spoken here' },
       { name: 'whois', args: '<player>', help: 'Look a player up' },
@@ -137,6 +138,12 @@
             '\n\nKeys:\n' + SHORTCUTS.map(function (k) {
               return '  ' + k.keys + '  —  ' + k.help;
             }).join('\n'));
+          return;
+
+        case 'ping':
+          if (rest) { say('Use /ping to choose the object and write a note.', true); return; }
+          if (Chat.canPing && Chat.canPing()) Chat.openPing();
+          else say('Ping is unavailable in this room.', true);
           return;
 
         case 'me':

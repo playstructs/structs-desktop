@@ -28,10 +28,8 @@ html.comms-desktop, .comms-desktop .sui-theme-player {
 .comms-desktop #menu-page-panel-chunk > .height-100.sui-screen { grid-column:2; grid-row:2; border:0; padding:0; min-height:0; background:var(--page-background); }
 .comms-desktop #menu-page-screen-body { padding:0; min-height:0; }
 .comms-desktop #menu-page-body-content { min-width:0; }
-.comms-desktop #chat-composer-host { grid-column:2; grid-row:3; border-top:1px solid var(--border); padding:12px 20px; }
-.comms-desktop #chat-composer .sui-panel { background:transparent; }
+.comms-desktop #chat-composer-host { grid-column:2; grid-row:3; padding:8px 12px; min-width:0; }
 .comms-desktop #chat-input { font:400 14px/1.5 system-ui,sans-serif; color:var(--text-body); min-height:64px; }
-.comms-desktop #chat-send { box-shadow:2px 2px 0 #080f17; }
 .comms-desktop :focus-visible { outline:3px solid #f4c16a; outline-offset:2px; }
 .comms-desktop .sui-screen-nav-item, .comms-desktop .sui-text-label,
 .comms-desktop .sui-text-label-block, .comms-desktop .sui-text-hint,
@@ -83,17 +81,6 @@ html.comms-desktop, .comms-desktop .sui-theme-player {
 .comms-desktop .chat-link, .comms-desktop .pc-res, .comms-desktop .pc-rec-v,
 .comms-desktop .pc-marks { font:400 14px/1.5 system-ui,sans-serif; text-transform:none; }
 .comms-desktop .sui-page-header > .sui-nav-btn:first-child { font-size:18px; font-weight:500; }
-.comms-desktop #chat-composer .sui-panel-chunk { background:transparent; border-image:none; padding:0; }
-.comms-desktop #chat-composer .sui-panel-edge-left,
-.comms-desktop #chat-composer .sui-panel-edge-right,
-.comms-desktop #chat-composer .sui-panel-connector,
-.comms-desktop #chat-composer .sui-panel-top-fill-background,
-.comms-desktop #chat-composer .sui-panel-bottom-fill-background { display:none; }
-.comms-desktop #chat-composer .sui-panel { gap:12px; }
-.comms-desktop #chat-composer .sui-screen { background:transparent; border:0; }
-.comms-desktop #chat-composer .sui-screen-dialogue { padding:8px; border:1px solid var(--border); background:var(--surface-neutral-body); }
-.comms-desktop #chat-send { background:#43cdb6; border:1px solid #43cdb6; color:#133546; padding:12px; min-width:44px; min-height:44px; }
-.comms-desktop #chat-send:active { box-shadow:none; }
 #comms-room-rail h2 { text-transform:none; }
 @media (forced-colors:active) {
  .comms-desktop #comms-room-rail, .comms-desktop #menu-page-panel-chunk, .comms-desktop #menu-page-screen-body { background:Canvas; color:CanvasText; }
@@ -104,7 +91,6 @@ html.comms-desktop, .comms-desktop .sui-theme-player {
 .comms-desktop .sui-page-header > .sui-nav-btn:first-child { min-width:0; max-width:100%; }
 .comms-desktop .sui-page-header > .sui-nav-btn:first-child > span { font:400 22px/1.4 'DirectiveZero',sans-serif; text-transform:none; overflow-wrap:anywhere; }
 .comms-desktop .chat-header-actions { flex-wrap:wrap; }
-.comms-desktop #chat-composer .sui-action-bar-btn-group { background:none; padding:0; }
 .comms-desktop .chat-reaction, .comms-desktop .chat-reply-who,
 .comms-desktop .chat-pins-head, .comms-desktop .chat-encrypted,
 .comms-desktop .chat-work-verdict, .comms-desktop .chat-complete-hint,

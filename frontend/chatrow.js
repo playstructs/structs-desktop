@@ -228,6 +228,7 @@
     var send = el('a', 'sui-panel-btn sui-mod-default');
     if (opts.sendId) send.id = opts.sendId;
     send.href = 'javascript:void(0)';
+    send.setAttribute('aria-label', 'Send message');
     send.appendChild(el('i', 'sui-icon-md icon-arrow'));
     group.appendChild(send);
     bChunk.appendChild(group);

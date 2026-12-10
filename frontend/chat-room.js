@@ -393,22 +393,6 @@
       // only the panel moves across.
       wrap.appendChild(panel);
 
-      // Ping ▸: the one Ping Ticket (chat-ping.js, via Chat.openPing) for this
-      // room, as a second action-bar button beside Send. Not drawn where
-      // openPing would refuse.
-      if (Chat.canPing && Chat.canPing()) {
-        var ping = el('a', 'sui-panel-btn sui-mod-default');
-        ping.id = 'chat-ping';
-        ping.href = 'javascript:void(0)';
-        ping.setAttribute('aria-label', 'Ping ▸');
-        ping.setAttribute('data-sui-tooltip', 'Ping ▸');
-        ping.setAttribute('data-sui-mod-placement', 'top');
-        ping.appendChild(el('i', 'sui-icon-md icon-alert'));
-        ping.addEventListener('click', function (e) { e.preventDefault(); if (Chat.openPing) Chat.openPing(); });
-        send.parentNode.insertBefore(ping, send);
-      }
-
-
       input.addEventListener('keydown', function (e) {
         if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(); return; }
         // Escape drops the reply first. Only once there is none does Escape
@@ -426,7 +410,7 @@
           return;
         }
         // An empty line has nothing to complete, so Tab moves focus on to the
-        // bar's buttons (Ping ▸, Send) instead of being a dead key.
+        // Send button instead of being a dead key.
         if (e.key === 'Tab' && !input.value) return;
         if (e.key === 'Tab') { e.preventDefault(); complete(input, e.shiftKey); return; }
         // Up/Down walk what you have already sent — every IRC client and every

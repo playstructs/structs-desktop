@@ -1436,7 +1436,6 @@
     }).catch(function (e) { if (box.parentNode) box.parentNode.removeChild(box); showError(String(e)); });
   }
   Chat.openPing = openPing;
-  // Whether openPing would open anything here: the composer's Ping ▸ is drawn only then.
   Chat.canPing = function () {
     var P = window.StructsPing, T = window.Ticket;
     return !!(P && P.open && T && T.local && S.view === 'room' && S.roomId);
