@@ -286,3 +286,61 @@ nav a{background:transparent;color:inherit;margin-bottom:6px}nav a[aria-current=
 .conversation-scroll>.comms-messages>li>button:is(:hover,:focus-visible){color:#66e1ca;text-decoration:underline}
 .conversation-scroll .message-reactions>p:empty{display:none}
 .conversation-scroll .message-reactions:has(>.reaction-chips:empty):has(>details[hidden]):has(>p:empty){display:none}
+
+/* The receiver housing uses the same stamped edge and inset screen as the game HUD. */
+.comms-workspace>.workspace-header{
+  align-items:center;min-height:58px;padding:4px 12px 12px;
+  background: url('../img/sui/panel/panel-edge-top-bottom-default.png') repeat-x left bottom / 48px 7px;
+  border:0;
+}
+.comms-workspace>.workspace-header>div{display:flex;align-items:center;gap:14px}
+.comms-workspace>.workspace-header>div::before{
+  content:'';width:48px;height:44px;image-rendering:pixelated;
+  background:url('../img/structs/jamming-sat/jamming-sat-top-weapon.png') center/contain no-repeat,
+             url('../img/structs/jamming-sat/jamming-sat-struct-base.png') center/contain no-repeat;
+}
+.comms-workspace>.workspace-header h1{margin:0;color:#e2e8dc}
+.comms-workspace>.workspace-header::after{
+  content:'';height:18px;flex:1;margin-inline:12px;order:1;opacity:.45;
+  background:radial-gradient(circle,#080f15 1px,transparent 2px) 0 0 / 5px 5px;
+}
+.comms-workspace>.workspace-header>button{order:2}
+.comms-workspace .channel-list button{align-items:center;justify-content:flex-start;border-left:3px solid transparent}
+.comms-workspace .channel-list button::before{content:'#';color:#8fa9af;font-weight:700}
+.comms-workspace .channel-list button[aria-pressed=true]{border-left-color:#e7b770;background:#293b40}
+.comms-workspace .channel-list button[aria-pressed=true]::before{color:#e7b770}
+.comms-workspace .channel-list .unread-count{margin-left:auto}
+.comms-workspace .conversation>h2{font:19px/1.4 Directive,system-ui;color:#e9d9b6}
+.comms-workspace .conversation>.actions button{background:transparent;border:0;min-height:32px;padding:4px 8px}
+.comms-workspace .conversation>.actions button[aria-pressed=true]{color:#75e2ca}
+.comms-workspace .conversation-scroll{
+  border:5px solid #101a20;border-image:url('../img/sui/screen/screen-frame-default.png') 4 4 5 4 / 5px;
+  background:#141e25;padding:0 16px;
+}
+.conversation-scroll>.comms-messages>li[data-event-id]:has(.message-identity){position:relative;padding-left:58px}
+.conversation-scroll>.comms-messages>li>.message-identity>.console-portrait{
+  position:absolute;top:14px;left:2px;width:42px;height:42px;image-rendering:pixelated;
+  outline:2px solid #344754;box-shadow:2px 3px #0a1016;
+}
+.comms-workspace .conversation-channel>.comms-composer{
+  background:#273740;border:1px solid #415763;border-top:3px solid #587077;
+  padding:8px 12px;box-shadow:inset 0 1px #111a21;
+}
+.comms-workspace .conversation-channel>.comms-composer textarea{background:#131f26;border-color:#536869;height:64px}
+.comms-workspace .comms-composer button.primary:not(:disabled):active{transform:translate(1px,2px);box-shadow:none}
+@media(min-width:1100px){
+  .conversation-channel>.comms-composer:has(textarea){display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:0 12px}
+  .conversation-channel>.comms-composer>:not(label):not(.actions){grid-column:1/-1}
+  .conversation-channel>.comms-composer>.actions{margin-bottom:2px}
+}
+.comms-workspace .rally-object{
+  max-width:620px;border:1px solid #646056;border-left:4px solid #dfa55f;
+  background:#222d32 url('../img/briefing/planet-scan.png') right 14px top 12px / 64px no-repeat;
+  padding:12px 90px 10px 16px;image-rendering:pixelated;
+}
+.comms-workspace .rally-object h4{font:15px/1.5 Directive,system-ui;color:#f1ca91;margin:0 0 8px}
+.comms-workspace .rally-object .object-facts{margin:8px 0;gap:2px 12px}
+.comms-workspace .rally-object .actions{margin:6px 0;align-items:center}
+.comms-workspace .rally-object p{margin:6px 0}
+.comms-workspace .rally-object p:empty{display:none}
+@media(max-width:900px){.comms-workspace .rally-object{padding-right:12px;background-size:32px}.comms-workspace .rally-object h4{padding-right:36px}}
