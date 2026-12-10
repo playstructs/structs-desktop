@@ -52,5 +52,21 @@ assert.equal(d.querySelector('.conversation-latest').textContent,'2 new messages
 assert.ok(d.querySelector('[data-event-id=next]'));
 assert.equal(reads,3);
 host.consoleCleanup();event('matrix::timeline',{guild_id:'g',room_id:'r'});assert.equal(d.querySelector('.comms-updates').hidden,true);assert.equal(stops,2);
+// Deliver events between the timeline request and its first paint.
+let finishRoom,attempts=0;
+services.commsTimeline=()=>{attempts++;return new Promise(resolve=>{finishRoom=resolve;});};
+const opening=w.ConsoleComms({host,node,button,services,current:()=>true});
+await new Promise(r=>setTimeout(r,0));
+const during=(name,fields)=>event('matrix::'+name,{guild_id:'g',room_id:'r',...fields});
+during('timeline',{messages:[{event_id:'overlap',body:'Older copy',ts:1},{event_id:'arrived',body:'Secret order',ts:2}]});
+during('redacted',{event_id:'arrived'});
+finishRoom({messages:[{event_id:'overlap',body:'Current copy',ts:1}]});
+await opening;
+assert.deepEqual([...d.querySelectorAll('.comms-messages>li')].map(row=>row.dataset.eventId),['overlap','arrived']);
+assert.match(d.querySelector('[data-event-id=overlap]').textContent,/Current copy/);
+assert.equal(d.querySelector('[data-event-id=arrived]').textContent,'Message removed.');
+assert.equal(d.querySelector('.comms-updates').hidden,true);
+assert.equal(attempts,1);
+host.consoleCleanup();
 w.eval(fs.readFileSync('frontend/console/services.js','utf8'));let unsub=0;w.__TAURI__={event:{listen:async name=>{if(name==='matrix::edited')throw Error('failure');return()=>unsub++;}}};await assert.rejects(()=>w.ConsoleServices.watchComms(()=>{}),/unavailable/);assert.equal(unsub,6);
 console.log('Comms updates: account/room isolation, immediate redaction, explicit refresh, remount cleanup and partial subscription failure passed.');dom.window.close();

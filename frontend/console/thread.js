@@ -77,6 +77,9 @@
     const rendered=new Map();
     function insertReply(message,refreshing=false){
       const key=message.event_id,previous=rendered.get(key);
+      message={...message,...messageChanges?.get(key),...changes.get(key)};
+      if(previous?.messageState.redacted)message.redacted=true;
+      if(message.redacted)Object.assign(message,{body:'Message removed.',reactions:[]});
       if(previous&&!refreshing&&JSON.stringify(previous.messageState)===JSON.stringify(message))return;
       const row=rowFor(message);
       if(previous&&previous.messageState.ts===message.ts)previous.replaceWith(row);
@@ -105,7 +108,7 @@
       let added=0;
       for(const m of replies){
         if(records.has(m.event_id))continue;
-        insertReply(Object.assign(m,changes.get(m.event_id)));
+        insertReply(m);
         added++;
       }
       if(following)list.scrollTop=list.scrollHeight;
@@ -119,7 +122,7 @@
         for(const message of page.messages){
           if(!message?.event_id)continue;
           if(pendingReactions.has(message.event_id))message.reactions=pendingReactions.get(message.event_id);
-          insertReply(Object.assign(message,changes.get(message.event_id)),refreshing);
+          insertReply(message,refreshing);
         }
         next=page.next_batch||null;if(next)cursors.add(next);loaded=true;
         if(follow)list.scrollTop=list.scrollHeight;

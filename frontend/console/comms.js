@@ -178,7 +178,17 @@
           async function open(room,eventId=null,showThreads=false){messageChanges.clear();activeComposer=null;refreshMentions=null;receiveRoom=null;const turn=++roomSerial;receiveTimeline=null;activeRoom=room.room_id;reloadRoom=()=>{history.replaceState(null,'',roomHash(net.guild_id,room.room_id));return open(room);};updates.hidden=true;selected=room.room_id;draw();conversation.replaceChildren(node('h2',room.name || room.room_id));if(room.topic)conversation.append(node('p',room.topic,'muted'));if(room.encrypted)conversation.append(node('p','Encrypted messages cannot be read by this client.'));if(room.replaced_by)conversation.append(node('p','This room has moved to '+room.replaced_by));
             const threadHost=node('aside',null,'thread-pane');threadHost.hidden=true;
             const progress=node('p','Reading messages…');progress.setAttribute('role','status');conversation.append(progress);
+            const arriving=new Map();
+            receiveTimeline=incoming=>{
+              for(const message of incoming){
+                if(message?.event_id)arriving.set(message.event_id,message);
+              }
+              return true;
+            };
             try{const timeline=await services.commsTimeline(net.guild_id,room.room_id);if(!current() || serial!==networkSerial || turn!==roomSerial)return;if(!Array.isArray(timeline?.messages))throw Error('Messages were not returned.');progress.textContent='';
+              for(const message of timeline.messages)arriving.delete(message.event_id);
+              for(const message of arriving.values())timeline.messages.push(message);
+              arriving.clear();
               const composerHost=node('section'),composer=window.ConsoleComposer?.({node,button,services,inspect,host:composerHost,completionMessages:()=>timeline.messages.map(m=>({...m,...messageChanges.get(m.event_id)})),network:net,room:timeline.room || room,current:()=>current() && serial===networkSerial && turn===roomSerial});
               activeComposer=composer;
               for(const message of timeline.messages){
@@ -344,7 +354,13 @@
                 match.classList.add('linked-message');match.tabIndex=-1;match.focus({preventScroll:true});match.scrollIntoView?.({block:'center'});
                 progress.textContent=match.messageState?.redacted?'Linked message was removed.':'Linked message';
               }
-            }catch(e){if(current() && serial===networkSerial && turn===roomSerial)progress.textContent=String(e.message || e);}
+            }catch(e){
+              if(current() && serial===networkSerial && turn===roomSerial){
+                receiveTimeline=null;
+                progress.textContent=String(e.message || e);
+                progress.append(button('Retry conversation',()=>open(room,eventId,showThreads)));
+              }
+            }
           }
           find.oninput=scope.onchange=draw;draw();const target=requested.guild===net.guild_id&&requested.room?joined.find(r=>r.room_id===requested.room):joined[0];if(!target && channels.getClientRects().length)setDirectory(true);if(!target&&requested.guild===net.guild_id&&requested.room){conversation.replaceChildren(node('p','This conversation is unavailable or this account is no longer joined. Choose another channel.'));return;}if(target){const event=requested.guild===net.guild_id&&requested.room===target.room_id?requested.event:null;history.replaceState(null,'',roomHash(net.guild_id,target.room_id,event));await open(target,event);}
         }catch(e){if(current() && serial===networkSerial)status.textContent=String(e.message || e);}
