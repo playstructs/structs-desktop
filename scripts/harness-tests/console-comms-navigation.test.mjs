@@ -13,4 +13,26 @@ assert.match(d.querySelector('.conversation-scroll').textContent,/Archived rally
 assert.doesNotMatch(w.location.hash,/event/);assert.doesNotMatch(d.querySelector('.conversation-scroll').textContent,/Archived rally/);
 services.commsContext=async()=>({room_id:'!other:test',event_id:eventId,messages:[{event_id:eventId,body:'Wrong room'}]});
 w.location.hash=route;await tick();assert.match(d.querySelector('.conversation').textContent,/Linked message unavailable/);assert.doesNotMatch(d.body.textContent,/Wrong room/);
+// An incoming message must leave the reader at the rally until they choose Read updates.
+let notify, finishLookup;
+services.watchComms=async callback=>{notify=callback;return ()=>{};};
+services.commsContext=async()=>({room_id:roomId,event_id:eventId,messages:[{event_id:eventId,body:'Archived rally'}]});
+await mount();
+notify('matrix::timeline',{guild_id:'0-1',room_id:roomId,messages:[{event_id:'$new',body:'On my way'}]});
+assert.equal(d.activeElement.dataset.eventId,eventId);
+services.commsTimeline=async()=>({messages:[{event_id:'$new',body:'On my way'}]});
+d.querySelector('.comms-updates button').click();await tick();
+assert.equal(w.location.hash,'#comms/0-1/'+encodeURIComponent(roomId));
+assert.match(d.querySelector('.conversation-scroll').textContent,/On my way/);
+
+// A delayed response from the old account must never capture focus in the new account.
+services.commsContext=()=>new Promise(resolve=>{finishLookup=resolve;});
+w.location.hash=route;await tick();
+const account=d.querySelector('[aria-label="Comms network"]');
+account.value='0-2';account.dispatchEvent(new w.Event('change'));await tick();
+finishLookup({room_id:roomId,event_id:eventId,messages:[{event_id:eventId,body:'Stale rally'}]});
+await tick();
+assert.match(w.location.hash,/^#comms\/0-2\//);
+assert.doesNotMatch(d.querySelector('.conversation').textContent,/Stale rally/);
+assert.notEqual(d.activeElement.dataset.eventId,eventId);
 console.log('Comms navigation: explicit network/room, Back, refresh continuity, missing-room/account isolation and invalid links passed.');dom.window.close();
