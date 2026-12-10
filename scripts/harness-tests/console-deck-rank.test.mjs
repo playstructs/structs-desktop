@@ -1,0 +1,11 @@
+import {JSDOM} from 'jsdom';import fs from 'node:fs';import assert from 'node:assert/strict';
+const dom=new JSDOM('<main></main>',{runScripts:'outside-only'}),w=dom.window,d=w.document;w.eval(fs.readFileSync('frontend/console/decks.js','utf8'));
+const node=(t,text,c)=>{const n=d.createElement(t);if(text!=null)n.textContent=text;if(c)n.className=c;return n;},button=(t,fn)=>{const n=node('button',t);n.onclick=fn;return n;},tick=()=>new Promise(r=>setTimeout(r,0)),click=t=>[...d.querySelectorAll('button')].find(b=>b.textContent===t).click();
+let saved={cards:[{id:'r',type:'rank',params:{id:'0-5'}}]},opened=[],reads=[],returned='0-5',resolve;
+w.ConsoleGuildRank=ctx=>opened.push(ctx.guild);
+const services={decks:async()=>({names:['Ranks'],active:'Ranks'}),deck:async()=>saved,guildOverview:async id=>{reads.push(id);return resolve?await new Promise(r=>resolve=r):{guild_id:returned,me:{player_id:'1-2'}};}};
+const mount=async()=>{w.ConsoleDecks({host:d.querySelector('main'),services,node,button,current:()=>true});await tick();await tick();};
+await mount();assert.equal(reads.length,0);click('Open rank purchase');await tick();assert.equal(reads.at(-1),'0-5');assert.equal(opened[0].guild_id,'0-5');returned='0-9';click('Open rank purchase');await tick();assert.match(d.body.textContent,/did not match/);assert.equal(opened.length,1);
+saved.cards[0].params.id='';await mount();click('Open rank purchase');await tick();assert.equal(reads.at(-1),null);assert.equal(opened.at(-1).guild_id,'0-9');saved.cards[0].params.id='1-5';await mount();assert.match(d.body.textContent,/saved guild ID is not supported/);assert.ok(![...d.querySelectorAll('button')].some(b=>b.textContent==='Open rank purchase'));
+saved.seat={owner:'1-99'};saved.cards[0].params.id='0-5';await mount();assert.match(d.body.textContent,/shared owner/);assert.ok(![...d.querySelectorAll('button')].some(b=>b.textContent==='Open rank purchase'));
+delete saved.seat;resolve=true;await mount();click('Open rank purchase');await tick();click('Refresh');await tick();const count=opened.length;resolve({guild_id:'0-5',me:{player_id:'1-2'}});await tick();assert.equal(opened.length,count);dom.window.close();console.log('Saved rank: exact/current guild, mismatched guild refusal, shared-seat isolation and stale response suppression passed.');

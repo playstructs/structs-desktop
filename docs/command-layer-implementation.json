@@ -1359,5 +1359,22 @@
     ],
     "transactions_performed": false,
     "preview": "/tmp/structs-guild-rank-1440.png"
+  },
+  "saved_guild_rank_shortcuts": {
+    "status": "Implemented; installed desktop acceptance pending",
+    "implemented": [
+      "Local saved rank sections open new Console purchase controls after reading the exact guild and operator.",
+      "Blank guild preserves current-guild behavior; malformed and mismatched guilds are rejected.",
+      "Deck editor supports adding rank shortcuts and editing their optional guild ID.",
+      "Shared-owner rank sections remain unavailable rather than acting as the local account."
+    ],
+    "validation": [
+      "Focused saved-rank, Deck editor and Deck workspace tests passed.",
+      "Saved-rank test covers explicit/current guild, mismatched guild, invalid IDs, shared-owner isolation and stale response suppression."
+    ],
+    "remaining": [
+      "Installed desktop workflow acceptance.",
+      "Shared-owner purchase workflow requires an explicit supported identity contract."
+    ]
   }
 }
