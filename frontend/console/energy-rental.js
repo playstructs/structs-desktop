@@ -51,8 +51,42 @@
     form.hidden=true;status.textContent='';const details=node('dl',null,'object-facts');[['Account',player],['Provider',offer.id],['Capacity',window.ConsolePower(c)],['Duration',d+' blocks'],['Destination',plan.substation],['Rate per mW per block',rate.toLocaleString()+' '+p.rate_denom],['Estimated upfront payment',(BigInt(c)*BigInt(d)*BigInt(rate)).toLocaleString()+' '+p.rate_denom]].forEach(([label,value])=>details.append(node('dt',label),node('dd',value)));body.append(details,node('p','Estimate uses the published rate. Provider terms can change before execution; the network determines the accepted price.'));
     const actions=node('div',null,'actions'),edit=button('Edit',()=>window.ConsoleEnergyRental({offer,player,services,node,button,inspect,draft:{capacity:capacity.value,duration:d}})),submit=button('Rent and connect',async()=>{
      if(submit.disabled)return;submit.disabled=true;edit.disabled=true;status.textContent='Submitting rental…';
-     try{if(pending())throw Error('Another rental needs checking first.');localStorage.setItem(key,JSON.stringify({...plan,state:'pending'}));const result=await services.rentEnergy(plan);if(result?.ok!==true)throw Error('Rental acknowledgement unavailable.');if(result.connected===true)localStorage.removeItem(key);else localStorage.setItem(key,JSON.stringify({...plan,state:'opened',agreement:result.agreement_id}));if(!current())return;status.textContent=result.connected===true?'Rental connected to '+result.substation_id+'. Refresh Energy to read the new supply.':'Agreement opened. Its allocation is not connected yet. Check agreements before renting again.';if(result.connected!==true)agreementLookup({...plan,agreement:result.agreement_id});else if(result.agreement_id)body.append(node('p','Agreement '+result.agreement_id));}
-     catch(error){if(current()){status.textContent='Rental outcome needs checking. '+(error.message||error)+' Review agreements before trying again.';agreementLookup(plan);}}
+     const pendingRecord=JSON.stringify({...plan,state:'pending',request:crypto.randomUUID()});
+     try{
+       const previous=pending();
+       if(previous){actions.remove();recovery(previous);return;}
+       localStorage.setItem(key,pendingRecord);
+       const result=await services.rentEnergy(plan,current);
+       if(result?.ok!==true)throw Error('Rental acknowledgement unavailable.');
+       if(localStorage.getItem(key)===pendingRecord){
+         if(result.connected===true)localStorage.removeItem(key);
+         else localStorage.setItem(key,JSON.stringify({...plan,state:'opened',agreement:result.agreement_id}));
+       }
+       if(!current())return;
+       status.textContent=result.connected===true?'Rental connected to '+result.substation_id+'. Refresh Energy to read the new supply.':'Agreement opened. Its allocation is not connected yet. Check agreements before renting again.';
+       if(result.connected!==true)agreementLookup({...plan,agreement:result.agreement_id});
+       else if(result.agreement_id)body.append(node('p','Agreement '+result.agreement_id));
+     }catch(error){
+       if(error.beforeSubmission){
+         if(localStorage.getItem(key)===pendingRecord)localStorage.removeItem(key);
+         if(!current())return;
+         status.textContent='Rental not submitted. '+error.message;
+         const refresh=button('Review current offer',async()=>{
+           refresh.disabled=true;
+           try{
+             const market=await services.energyMarket();
+             if(!current())return;
+             const fresh=market?.providers?.find(o=>o.id===plan.provider && o.policy==='openMarket');
+             if(!fresh)throw Error('Provider is no longer offering open-market rentals.');
+             window.ConsoleEnergyRental({offer:fresh,player,services,node,button,inspect,draft:{capacity:capacity.value,duration:d}});
+           }catch(e){if(current())status.textContent=String(e.message||e);}
+           finally{refresh.disabled=false;}
+         });
+         actions.replaceChildren(refresh);
+       }else if(current()){
+         status.textContent='Rental outcome needs checking. '+(error.message||error)+' Review agreements before trying again.';agreementLookup(plan);
+       }
+     }
     });actions.append(edit,submit);body.append(actions);
    }catch(error){if(current()){status.textContent=error.message||String(error);review.disabled=false;busy=false;}}
   };

@@ -681,11 +681,16 @@
       if(result?.ok!==true)throw Error('Native acknowledgement unavailable.');return result;
     },
     energyAgreements: player => read('terminal_agreements',{player}),
-    async rentEnergy(plan){
-      const energy=await this.energy();
-      if(energy?.player_id!==plan.player || energy.substation?.id!==plan.substation)throw Error('Account or destination changed. Reopen the rental review.');
-      const market=await this.energyMarket(),offer=market?.providers?.find(p=>p.id===plan.provider);
-      if(!offer || offer.policy!=='openMarket' || ['rate_amount','rate_denom','capacity_min','capacity_max','duration_min','duration_max'].some(k=>offer.provider?.[k]!==plan.terms[k]))throw Error('Published terms changed. Refresh offers and review again.');
+    async rentEnergy(plan,current=()=>true){
+      try{
+        const energy=await this.energy();
+        if(energy?.player_id!==plan.player || energy.substation?.id!==plan.substation)throw Error('Account or destination changed. Reopen the rental review.');
+        const market=await this.energyMarket(),offer=market?.providers?.find(p=>p.id===plan.provider);
+        if(!offer || offer.policy!=='openMarket' || ['rate_amount','rate_denom','capacity_min','capacity_max','duration_min','duration_max'].some(k=>offer.provider?.[k]!==plan.terms[k]))throw Error('Published terms changed. Review the current offer.');
+        if(!current())throw Error('Rental review closed.');
+      }catch(error){
+        const refusal=new Error(String(error.message||error));refusal.beforeSubmission=true;throw refusal;
+      }
       return read('mcp_energy_rent',{providerId:plan.provider,capacity:plan.capacity,duration:plan.duration});
     },
     playerSearch: query => read('mcp_player_search',{query}),
