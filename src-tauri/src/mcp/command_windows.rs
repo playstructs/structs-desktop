@@ -149,6 +149,12 @@ fn recover_console_placement(window: &tauri::WebviewWindow) {
 }
 
 pub(crate) fn console_route(route: &str) -> Result<&str, String> {
+    if let Some(rest) = route.strip_prefix("armada/raid/") {
+        let parts: Vec<&str> = rest.split('/').collect();
+        let object = |id: &str, prefix: &str| id.strip_prefix(prefix).is_some_and(|n| !n.is_empty() && n.len() <= 9 && n.bytes().all(|b| b.is_ascii_digit()));
+        if parts.len() == 3 && object(parts[0], "2-") && object(parts[1], "1-") && ["0", "10", "20", "40"].contains(&parts[2]) { return Ok(route); }
+    }
+
     if let Some(rest) = route.strip_prefix("guild/0-") {
         let (number, view) = rest.split_once('/').unwrap_or((rest, "members"));
         if !number.is_empty() && number.len() <= 9 && number.bytes().all(|b| b.is_ascii_digit())
@@ -460,6 +466,12 @@ mod tests {
         assert!(give_focus_back(true));
         // A pick opened a window, which took focus first: leave it in front.
         assert!(!give_focus_back(false));
+    }
+
+    #[test]
+    fn simulator_lineups_open_exact_raid_reviews() {
+        for wait in ["0", "10", "20", "40"] { assert!(console_route(&format!("armada/raid/2-4/1-271/{wait}")).is_ok()); }
+        for route in ["armada/raid/1-4/1-271/0", "armada/raid/2-4/0-1/0", "armada/raid/2-4/1-271/5", "armada/raid/2-4/1-271/0/extra"] { assert!(console_route(route).is_err()); }
     }
 
     #[test]

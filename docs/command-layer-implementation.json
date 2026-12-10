@@ -1910,9 +1910,18 @@
       "mcp_ticket_sign raid"
     ],
     "remaining": [
-      "Simulator lineup return handoff into the new raid review; current Simulator still refers to the legacy Raid Ticket.",
       "Bulk raid review and active-raid call-off interface parity.",
       "Native signed-runtime acceptance using a non-primary player."
+    ],
+    "implemented": [
+      "Simulator opens the dedicated Armada raid-review route with exact planet, lead player and simulated wait.",
+      "Raid review preselects only an owned lead and explains hypothetical waiting; preview and submission remain explicit.",
+      "Legacy structs.sim.raid.use storage writes removed from the new Simulator."
+    ],
+    "validation": [
+      "console-simulator-raid, console-raid-route, console-raid-review and console-navigation focused checks passed.",
+      "Simulator handoff review rendered at 1440/720 pixels without overflow; narrow view visually inspected.",
+      "Native simulator_lineups_open_exact_raid_reviews test passed (1 test)."
     ]
   }
 }
