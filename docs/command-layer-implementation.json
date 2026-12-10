@@ -1524,8 +1524,24 @@
       "Browser fixture captured at 1440px and 720px without horizontal overflow; desktop rank-sale editor visually inspected."
     ],
     "remaining": [
-      "Conversion fees, owner/reactor/logo changes and chain rank permissions require separate controls.",
+      "Owner/reactor/logo changes and chain rank permissions require separate controls.",
       "Live native permission/refusal and signing acceptance."
+    ]
+  },
+  "guild_conversion_fee_controls": {
+    "status": "Implemented; live native acceptance pending",
+    "implemented": [
+      "Guild settings include inbound and outbound token conversion fees.",
+      "User enters a percentage; exact decimal conversion produces the native fraction string without floating-point arithmetic.",
+      "Native review shows the requested percentage and native action summary before signing.",
+      "Only recognizable 0\u20131 native decimal values prefill current fees; missing or ambiguous values remain blank."
+    ],
+    "validation": [
+      "Focused Guild settings test covers 5% prefill, minimum decimal step, 0%, 100%, invalid range/syntax and excessive precision.",
+      "Membership review regression test passed."
+    ],
+    "remaining": [
+      "Live native fee permission/refusal and signing acceptance."
     ]
   }
 }
