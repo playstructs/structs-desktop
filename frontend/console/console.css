@@ -450,3 +450,11 @@ nav a{background:transparent;color:inherit;margin-bottom:6px}nav a[aria-current=
 .armada-sources,.armada-sources .roster-freshness{display:flex;align-items:center;justify-content:flex-end;gap:10px;flex-wrap:wrap}
 .armada-sources .roster-freshness{margin:0}
 @media(max-width:900px){.armada-header{flex-wrap:wrap}.armada-sources,.armada-sources .roster-freshness{justify-content:flex-start}}
+.deck-list{gap:0;max-height:60vh;overflow:auto}
+.deck-list button{min-height:36px;background:transparent;border:0;border-bottom:1px solid #394958;padding:6px 10px}
+.deck-list button[aria-pressed=true]{box-shadow:inset 3px 0 #43cdb6}
+.deck-tabs{flex-wrap:wrap;gap:0;border-bottom:1px solid #426270}
+.deck-tabs button{background:transparent;border:0;border-bottom:3px solid transparent}
+.deck-tabs button[aria-pressed=true]{border-bottom-color:#43cdb6}
+.deck-sections button{background:transparent;min-height:32px;padding:3px 10px}
+@media(max-width:900px){.deck-list{max-height:140px}}

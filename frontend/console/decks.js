@@ -3,6 +3,7 @@
   'use strict';
   window.ConsoleDecks=function({host,services,node,button,inspect,facts,current}) {
     let generation=0,selected='',query='',body,temporary=null;
+    const positions=new Map();
     const cleanup=()=>{body?.consoleCleanup?.();};host.consoleCleanup=cleanup;
     async function load(){
       const serial=++generation;cleanup();host.replaceChildren(node('h1','Decks'),node('p','Reading saved workspaces…'));
@@ -11,24 +12,53 @@
         const header=node('header',null,'workspace-header deck-header'),actions=node('div',null,'actions');header.append(node('h1','Decks'),actions);actions.append(button('Open code',()=>window.ConsoleDeckImport({services,node,button,inspect,facts,onOpen:record=>{temporary=record;load();},onSaved:name=>{temporary=null;selected=name;load();}})),button('Shared codes',()=>window.ConsoleDeckShares({services,node,button,inspect,facts})),button('New deck',()=>window.ConsoleDeckEditor({services,node,button,inspect,onSaved:name=>{temporary=null;selected=name;load();}})),button('Refresh',load));host.replaceChildren(header);
         const layout=node('div',null,'deck-workspace'),outline=node('aside'),workspace=node('section');layout.append(outline,workspace);host.append(layout);
         const find=node('input');find.type='search';find.placeholder='Find a deck';find.setAttribute('aria-label','Find a deck');find.value=query;outline.append(find);
-        const list=node('div',null,'deck-list'),titles=new Map();outline.append(list);
-        function drawList(){list.replaceChildren();index.names.filter(name=>(titles.get(name) || name).toLowerCase().includes(query.toLowerCase())).forEach(name=>{const b=button(titles.get(name) || name,()=>{temporary=null;open(name);});b.setAttribute('aria-pressed',String(name===selected));list.append(b);});if(!list.children.length)list.append(node('p','No matching decks.'));}
+        const list=node('div',null,'deck-list'),entries=new Map(),reads=new Map();
+        const empty=node('p','No matching decks.');outline.append(list,empty);
+        const readDeck=name=>{
+          if(!reads.has(name))reads.set(name,services.deck(name).finally(()=>reads.delete(name)));
+          return reads.get(name);
+        };
+        function drawList(){
+          let visible=0;
+          for(const [name,b] of entries){
+            b.hidden=!b.textContent.toLowerCase().includes(query.toLowerCase())&&!name.toLowerCase().includes(query.toLowerCase());
+            b.setAttribute('aria-pressed',String(name===selected));if(!b.hidden)visible++;
+          }
+          empty.hidden=visible>0;
+        }
+        for(const name of index.names){
+          const b=button(name,()=>{temporary=null;open(name);});entries.set(name,b);list.append(b);
+        }
+        const pendingTitles=index.names.values();
+        async function readTitles(){
+          for(const name of pendingTitles){
+            if(!current()||serial!==generation)return;
+            try{
+              const deck=await readDeck(name);
+              if(current()&&serial===generation){entries.get(name).textContent=deck.title||name;drawList();}
+            }catch{/* Keep the saved name available so the player can reopen it. */}
+          }
+        }
         find.oninput=()=>{query=find.value;drawList();};drawList();
-        for(const name of index.names)services.deck(name).then(deck=>{if(!current() || serial!==generation)return;titles.set(name,deck.title || name);drawList();}).catch(()=>{});
         let opening=0;
         async function open(name,shared){
           const request=++opening;selected=shared?'':name;cleanup();drawList();workspace.replaceChildren(node('p','Reading deck…'));
           const active=()=>current() && serial===generation && request===opening;
-          try {const deck=shared?{...shared,seat:shared.seat?.kind==='owner'?{...shared.seat,code:shared.code}:null}:await services.deck(name);if(!active())return;
+          try {const deck=shared?{...shared,seat:shared.seat?.kind==='owner'?{...shared.seat,code:shared.code}:null}:await readDeck(name);if(!active())return;
             const deckHeading=node('header',null,'deck-heading'),deckActions=node('div',null,'actions');deckHeading.append(node('h2',deck.title || name),deckActions);workspace.replaceChildren(deckHeading);
             if(shared)workspace.append(node('p','Opened once · Not saved to your decks','muted'),button('Add to my decks',()=>window.ConsoleDeckImport({services,node,button,inspect,facts,onSaved:name=>{temporary=null;selected=name;load();},initialCode:shared.code})));
             if(!shared&&!deck.seat)deckActions.append(button('Share deck',()=>window.ConsoleDeckShare({name,services,node,button,inspect,facts})),button('Edit deck',()=>window.ConsoleDeckEditor({name,original:deck,services,node,button,inspect,onSaved:()=>load()})));
             if(deck.seat){workspace.append(node('p','Shared seat · '+(deck.seat.name || deck.seat.owner || 'Owner unavailable')));window.ConsoleDeckSeat?.({host:workspace,seat:deck.seat,services,node,button,inspect,facts,current:active});}
             const tabs=node('div',null,'deck-tabs'),sections=node('div',null,'deck-sections');body=node('div',null,'deck-content');tabs.hidden=(deck.tabs?.length||0)<2;workspace.append(tabs,sections,body);
+            const positionKey=shared?'once:'+shared.code:'saved:'+name;
+            const position=positions.get(positionKey)||{tab:null,cards:new Map()};
+            positions.set(positionKey,position);
+            tabs.setAttribute('role','group');tabs.setAttribute('aria-label','Deck tabs');
+            sections.setAttribute('role','group');sections.setAttribute('aria-label','Deck sections');
             let sectionGeneration=0;
             const labels={substation:'Substation controls',substations:'Substations',provider:'Provider controls',log:'Planet activity',planet:'Planet view',map:'Planet or fleet view',fleet:'Fleet movement',guildmember:'Manage guild members',guildadmin:'Guild administrators',guildset:'Guild settings',gt:'Guild token',guild:'Guild workspace',rank:'Buy guild rank',player:'Player overview',deliver:'Send Alpha or tokens',record:'Service record',tally:'Hull tally',wallet:'Player wallet',crew:'Cluster',health:'Network health',sounds:'Sound',providers:'Energy providers',energy:'Energy',market:'Market',book:'Agreements',members:'Guild members',guildinbox:'Membership',replication:'Replication',page:'Controls',queue:'Transactions'};
             async function show(card){
-              cleanup();const view=++sectionGeneration;body.replaceChildren();sections.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.id===card.id)));
+              position.cards.set(position.tab,card.id);cleanup();const view=++sectionGeneration;body.replaceChildren();sections.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.id===card.id)));
               const scoped=()=>active() && view===sectionGeneration;
               const p=card.params || {},keys=Object.keys(p),plain=!keys.length;
               const common={host:body,services,node,button,inspect,facts,current:scoped};
@@ -95,14 +125,15 @@
               body.append(node('p',deck.seat?'This section uses the shared owner’s data. Its new seat-aware view is not available yet.':'This saved section’s new workspace view is not available yet.'));
               const details=node('details');details.append(node('summary','Saved section settings'));const raw=node('pre');raw.textContent=JSON.stringify({type:card.type,params:p},null,2);details.append(raw);body.append(details);
             }
-            function tab(key){cleanup();++sectionGeneration;sections.replaceChildren();body.replaceChildren();tabs.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.key===key)));
+            function tab(key){position.tab=key;cleanup();++sectionGeneration;sections.replaceChildren();body.replaceChildren();tabs.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.key===key)));
               const first=deck.tabs?.[0]?.key;const cards=deck.cards.filter(c=>key===null || (c.tab || first)===key);
               sections.hidden=cards.length<2;cards.forEach(card=>{const b=button(card.title || labels[card.type] || card.type,()=>show(card));b.dataset.id=card.id;sections.append(b);});
-              if(cards.length)show(cards[0]);else body.append(node('p','No sections in this tab.'));
+              if(cards.length)show(cards.find(c=>c.id===position.cards.get(key))||cards[0]);else body.append(node('p','No sections in this tab.'));
             }
-            for(const t of deck.tabs || []){const b=button(t.label || t.key,()=>tab(t.key));b.dataset.key=t.key;tabs.append(b);}tab(deck.tabs?.[0]?.key ?? null);
+            for(const t of deck.tabs || []){const b=button(t.label || t.key,()=>tab(t.key));b.dataset.key=t.key;tabs.append(b);}tab(deck.tabs?.some(t=>t.key===position.tab)?position.tab:deck.tabs?.[0]?.key ?? null);
           }catch(e){if(active())workspace.replaceChildren(node('p','Deck unavailable. '+String(e.message || e)));}
         }
+        for(let i=0;i<Math.min(4,index.names.length);i++)readTitles();
         if(temporary){const shared=await services.importDeck(temporary.code);if(!current()||serial!==generation)return;temporary=shared;open(null,shared);}else if(index.names.length)open(index.names.includes(selected)?selected:index.names.includes(index.active)?index.active:index.names[0]);else workspace.append(node('p','No saved decks.'));
       }catch(e){if(current() && serial===generation)host.replaceChildren(node('h1','Decks'),node('p',String(e.message || e)),button('Retry',load),button('Show saved decks',()=>{temporary=null;load();}));}
     }

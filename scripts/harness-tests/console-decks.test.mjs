@@ -13,5 +13,9 @@ click('Extras');await tick();assert.equal(d.querySelector('.deck-workspace secti
 click('Records');await tick();assert.equal(record.player,'1-271');assert.equal(record.family,'war');click('Hull tally');assert.equal(record.player,'1-272');assert.equal(record.columns,'built,lost');assert.equal(record.mode,'tally');click('RecordsSeat');await tick();assert.match(d.body.textContent,/shared owner/);
 click('Delivery');await tick();assert.match(d.body.textContent,/Beverly · 1-271/);assert.equal(transfer,undefined);click('Open transfer review');await tick();assert.equal(transfer.operator,'1-194');assert.equal(transfer.recipientId,'1-271');click('WrongRecipient');await tick();assert.match(d.body.textContent,/not a supported player ID/);assert.ok(![...d.querySelectorAll('button')].some(b=>b.textContent==='Open transfer review'));click('DeliverySeat');await tick();assert.match(d.body.textContent,/shared owner/);
 click('Player');await tick();assert.equal(inspectedPlayer,'1-271');assert.match(d.body.textContent,/Player overview section/);click('PlayerSeat');await tick();assert.match(d.body.textContent,/shared owner/);
-const search=d.querySelector('input');search.value='RecordsSeat';search.dispatchEvent(new w.Event('input'));assert.equal(d.querySelectorAll('.deck-list button').length,1);
+click('Power trader');await tick();assert.equal(d.querySelector('.deck-tabs [aria-pressed=true]').textContent,'Other');
+assert.equal(d.querySelector('.deck-sections [aria-pressed=true]').textContent,'<img src=x>');
+click('Power');click('Other');assert.match(d.querySelector('.deck-content').textContent,/not available yet/);
+click('Refresh');await tick();await tick();assert.equal(d.querySelector('.deck-sections [aria-pressed=true]').textContent,'<img src=x>');
+const search=d.querySelector('input');search.value='RecordsSeat';search.dispatchEvent(new w.Event('input'));assert.equal(d.querySelectorAll('.deck-list button:not([hidden])').length,1);
 console.log('Decks: tabs, focused content, cleanup, search, safe titles and no primary-account substitution for seat/scoped content passed.');dom.window.close();
