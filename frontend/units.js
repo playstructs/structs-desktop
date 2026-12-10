@@ -96,6 +96,20 @@
     return null;
   }
 
+  // Contribution reviews need a whole milliwatt value without rounding the entry.
+  function parsePowerExact(text) {
+    var raw = String(text == null ? '' : text).trim();
+    if (raw.length > 80) return null;
+    var match = /^(\d{1,3}(?:,\d{3})+|\d+|)(?:\.(\d+))?\s*(mW|W|kW|KW|MW|TW)?$/.exec(raw);
+    if (!match || (!match[1] && !match[2])) return null;
+    var multiplier = mulFor(match[3] === 'kW' ? 'KW' : match[3] || 'mW', SCALES.power);
+    var fraction = match[2] || '';
+    var scaled = BigInt(match[1].replace(/,/g, '') + fraction) * BigInt(multiplier);
+    var divisor = 10n ** BigInt(fraction.length);
+    if (scaled % divisor !== 0n || scaled / divisor > BigInt(Number.MAX_SAFE_INTEGER)) return null;
+    return Number(scaled / divisor);
+  }
+
   /* TIME, on one ladder.
    *
    * There were three, with three different answers for the same instant: an
@@ -150,6 +164,7 @@
     stepFor: stepFor,
     fmtScale: fmtScale,
     parse: parse,
+    parsePowerExact: parsePowerExact,
     fmtAlpha: function (ualpha) { return fmtScale(ualpha, 'alpha'); },
     fmtWatts: function (mw) { return fmtScale(mw, 'power'); },
     fmtOre: function (g) { return fmtScale(g, 'ore'); },
