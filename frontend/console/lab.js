@@ -261,17 +261,22 @@
    table.append(head,body);scroll.append(table);section.append(scroll);
    if(cohorts.played_since)section.append(node('p','Before '+cohorts.played_since+', play counts only mining, refining and raids.','muted'));
  }
- function compareCohorts({host,node,button,segments,windowDays,selected,show}){
+ function compareCohorts({host,node,button,segments,windowDays,selected,show,ordering,setOrdering}){
    const title=node('h2','Compare join cohorts');
    const period=windowDays==='all'?'All recorded joiners':windowDays==='1'?'Joined in the last day':'Joined in the last '+windowDays+' days';
    host.append(title,node('p',period+' · Activation is measured through the latest reading.','muted'));
    const scroll=node('div',null,'table-scroll'),table=node('table'),header=node('thead'),line=node('tr'),body=node('tbody');
    scroll.tabIndex=0;scroll.setAttribute('role','region');scroll.setAttribute('aria-label','Join cohort comparison');
-   for(const label of ['Segment','Joiners','Activated','Activation rate','Median to activation','Unread records']){
+   for(const label of ['Segment','Joiners','Activated','Activation rate','Without recorded activation','Median to activation','Unread records']){
      const th=node('th',label);th.scope='col';line.append(th);
    }
    header.append(line);
-   const selectors=[];
+   const sortLabel=node('label','Order cohorts by '),sort=node('select');
+   for(const [value,label] of [['source','Reported order'],['gap','Most without recorded activation'],['rate','Lowest activation rate']]){
+     const option=node('option',label);option.value=value;sort.append(option);
+   }
+   sort.value=ordering;sortLabel.append(sort);host.append(sortLabel);
+   const selectors=[],ranked=[];
    const count=value=>Number.isSafeInteger(value)&&value>=0;
    segments.forEach((segment,index)=>{
      const label=segment.label||segment.key||'Players';
@@ -289,16 +294,29 @@
      const delay=cohort?.days_to_activate;
      const median=valid && activated>0 && Number.isFinite(delay) && delay>=0 ?
        delay.toLocaleString(undefined,{maximumFractionDigits:1})+' days':'—';
+     const gap=valid?joined-activated:null;
      row.append(name,node('td',count(joined)?joined.toLocaleString():'Unavailable'),
        node('td',valid?activated.toLocaleString():'Unavailable'),
-       node('td',valid?(joined?Math.round(activated/joined*100)+'%':'No joiners'):'Unavailable'),node('td',median));
+       node('td',valid?(joined?Math.round(activated/joined*100)+'%':'No joiners'):'Unavailable'),node('td',gap===null?'Unavailable':gap.toLocaleString()),node('td',median));
      const gaps=node('td');
      for(const [source,key] of [['Ledger','ledger_unread'],['Activity','activity_unread']]){
        const value=cohort?.[key];
        gaps.append(node('small',source+' '+(count(value)?value.toLocaleString():'unavailable')));
      }
-     row.append(gaps);body.append(row);
+     row.append(gaps);
+     ranked.push({row,index,gap,rate:valid&&joined>0?activated/joined:null});
    });
+   function orderRows(){
+     const key=sort.value;
+     const ordered=ranked.slice().sort((a,b)=>{
+       if(key==='source')return a.index-b.index;
+       if(a[key]===null||b[key]===null)return Number(a[key]===null)-Number(b[key]===null)||a.index-b.index;
+       return (key==='gap'?b.gap-a.gap:a.rate-b.rate)||a.index-b.index;
+     });
+     body.append(...ordered.map(item=>item.row));
+   }
+   orderRows();
+   sort.onchange=()=>{setOrdering(sort.value);orderRows();};
    table.className='growth-comparison';table.append(header,body);scroll.append(table);host.append(scroll);
  }
  window.ConsoleGrowth=({host,services,node,button,current})=>{
@@ -308,7 +326,7 @@
     if(!Number.isSafeInteger(total)||total<0||!Number.isSafeInteger(value)||value<0||value>total)return 'Unavailable';
     return total===0?'No joiners':Math.round(value/total*100)+'% · '+number(value)+' / '+number(total);
   }
-  let reading=null,selected=null;
+  let reading=null,selected=null,ordering='source';
   period.onchange=()=>{if(reading&&current())renderReading(reading);};
   async function load(fresh){
     const token=++serial,filters={guild:guild.value.trim()||null,compare:compare.value||null,replicants:replicants.checked};
@@ -352,7 +370,7 @@
      section.append(acquisition,activation,retention);detail.replaceChildren(section);
    }
    selected=selected||data.segments[0];
-   if(data.segments.length>1)compareCohorts({host:results,node,button,segments:data.segments,windowDays,selected,show});
+   if(data.segments.length>1)compareCohorts({host:results,node,button,segments:data.segments,windowDays,selected,show,ordering,setOrdering:value=>{ordering=value;}});
    results.append(detail);
    if(selected)show(selected);
   }
