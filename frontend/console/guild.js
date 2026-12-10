@@ -127,7 +127,7 @@
      for(const [id,affected] of [...stations].sort((a,b)=>b[1].length-a[1].length)){
        const count=affected.length;
        const item=node('li'),station=node('a',id);
-       station.href='#lab/lookup/object/'+id;
+       station.href='#energy/station/'+id;
        const label=count+' matching '+(count===1?'member':'members');
        if(stationFilter===id)item.append(station,node('span',label));
        else{

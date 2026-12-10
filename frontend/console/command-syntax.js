@@ -16,6 +16,7 @@
  }
  function stationCommands(id){
   return [
+   {label:'Open station power for '+id,description:'Energy · Supply, cap and affected players',hash:'#energy/station/'+id},
    {label:'Open affected Replicants at '+id,description:'Armada · Station power readings',hash:'#armada/station/'+id+'/affected'},
    {label:'Review power contribution to '+id,description:'Energy · Review your contribution to this station',hash:'#energy/distribution/'+id},
    {label:'Open substation controls for '+id,description:'Energy · Review the per-player power cap',hash:'#energy/substations/'+id},
@@ -110,6 +111,7 @@
   if(/^trace(?:\s|$)/i.test(value))return 'Trace player followed by a player ID';
   if(/^find(?:\s|$)/i.test(value))return 'Find player followed by a name or address';
   if(/^open\s+(planet|fleet)\s+map(?:\s|$)/i.test(value))return /^open\s+planet/i.test(value)?'Open planet map 2-4410':'Open fleet map 9-2';
+  if(/^open\s+station power(?:\s|$)/i.test(value))return 'Open station power for 4-7';
   if(/^open\s+substation controls for(?:\s|$)/i.test(value))return 'Open substation controls for 4-7';
   if(/^open\s+provider agreements(?:\s|$)/i.test(value))return 'Open provider agreements at 4-7';
   if(/^open\s+affected(?:\s|$)/i.test(value))return 'Open affected Replicants at 4-7';

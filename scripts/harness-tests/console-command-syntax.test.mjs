@@ -68,7 +68,7 @@ for(const query of ['Inspect','Inspect planet','Inspect planet 1-9','Find player
 }
 for(const query of ['4-17','station 4-17','Inspect substation 4-17']){
  const options=syntax.suggestions(query);
- assert.deepEqual(Array.from(options,x=>x.hash),['#lab/lookup/object/4-17','#armada/station/4-17/affected','#energy/distribution/4-17','#energy/substations/4-17','#energy/providers/4-17']);
+ assert.deepEqual(Array.from(options,x=>x.hash),['#lab/lookup/object/4-17','#energy/station/4-17','#armada/station/4-17/affected','#energy/distribution/4-17','#energy/substations/4-17','#energy/providers/4-17']);
  for(const option of options)assert.equal(syntax.parse(option.label).hash,option.hash);
 }
 for(const query of ['Review power contribution to 1-17','Open affected Replicants at 4-17/extra']){

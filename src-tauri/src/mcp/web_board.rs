@@ -1714,7 +1714,7 @@ async fn board_invoke(
         "viz_flow" => from_result(crate::mcp::viz::viz_flow(s("window"), s("scope")).await),
         "viz_pulse" => from_result(crate::mcp::viz::viz_pulse(s("window"), s("scope")).await),
         "viz_wall" => from_result(
-            crate::mcp::viz::viz_wall(s("window"), s("scope"), s("groupBy").or_else(|| s("group_by"))).await,
+            crate::mcp::viz::viz_wall(s("window"), s("scope"), s("groupBy").or_else(|| s("group_by")), s("station")).await,
         ),
         "viz_timeline" => from_result(crate::mcp::viz::viz_timeline(s("window"), s("scope"), s("planet")).await),
         "viz_record" => from_result(crate::mcp::viz::viz_record(s("window"), s("scope")).await),

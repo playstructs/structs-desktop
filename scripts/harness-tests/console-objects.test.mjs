@@ -12,7 +12,7 @@ assert.ok(w.ConsoleHasPowerRequestFallback(canonical));
 assert.equal(w.ConsoleHasPowerRequestFallback({...canonical,body:'I can cover it.'}),false);
 assert.equal(w.ConsoleHasPowerRequestFallback({...canonical,ping:{...ping,refs:[{kind:'player',id:'2-27'}]}}),false);
 const compact=w.ConsoleObjectSummary({node,button,services:{},ping,current:()=>true});
-assert.equal(compact.querySelector('h4 a').hash,'#lab/lookup/object/4-7');
+assert.equal(compact.querySelector('h4 a').hash,'#energy/station/4-7');
 assert.equal(compact.querySelector('.request-references a').hash,'#lab/lookup/object/1-27');
 assert.equal(compact.querySelector('.request-references a').closest('details'),null);
 assert.equal(compact.querySelector('details').open,false);

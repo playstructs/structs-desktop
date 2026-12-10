@@ -20,7 +20,7 @@
   if(request){
     host.classList.add('station-power-request');
     const station=node('a','Substation '+ping.subject.id);
-    station.href='#lab/lookup/object/'+ping.subject.id;heading.append(station);
+    station.href='#energy/station/'+ping.subject.id;heading.append(station);
   }
   if(ping.note)host.append(node('p',ping.note));
   if(!unique.length){host.append(node('p','Object references unavailable.'));return host;}

@@ -874,6 +874,7 @@
       }
       destination('View affected Replicants', 'armada/station/' + p.subject.id + '/affected', 'Armada');
       destination('Review power contribution', 'energy/distribution/' + p.subject.id, 'Energy');
+      destination('Station power', 'energy/station/' + p.subject.id, 'Energy');
       actions.appendChild(feedback);
     }
     // Live: read now if stale, then on the shared 30 s beat.

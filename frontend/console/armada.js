@@ -428,7 +428,7 @@
     const station=stationRoute?.[1]||null;
     const [d,distribution]=await Promise.all([
       services.armada(request?.fresh===true||!!cohort||location.hash.startsWith('#armada/orders')||/^#armada\/replication(?:\/queue)?$/.test(location.hash)),
-      station?services.stations():null
+      station?services.stations(station):null
     ]);
     if(generation!==state.generation)return;
     const identity=d.primary && d.primary.player_id;

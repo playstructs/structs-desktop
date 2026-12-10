@@ -1048,7 +1048,7 @@
       if(!Number.isSafeInteger(plan.additional)||plan.additional<0)throw Error('Invalid power amount.');
       return read('mcp_energy_share',{powerMw:plan.additional,destinationId:plan.destination});
     },
-    stations: () => read('viz_wall',{scope:'armada',group_by:'substation'}),
+    stations: station => read('viz_wall',{scope:'armada',group_by:'substation',...(station?{station}:{})}),
     orders: () => read('mcp_orders_status'),
     orderHistory: order => read('mcp_orders_history',{order,limit:100}),
     agentTasks: () => read('mcp_agent_tasks'),

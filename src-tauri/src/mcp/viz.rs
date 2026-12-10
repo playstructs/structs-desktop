@@ -1043,86 +1043,101 @@ pub fn ready_facts(s: &crate::mcp::perception::Snapshot, pid: &str, tip: u64, co
 }
 
 /// One cell per player in scope, from the snapshot.
-pub fn wall(ctx: &Ctx, scope: &Scope, group_by: &str) -> Result<Value, String> {
-    let by_sub = group_by == "substation";
-    let (costs, clock): (HashMap<String, Option<u64>>, u64) = crate::game_state::GAME_STATE
+fn wall(ctx: &Ctx, scope: &Scope, group_by: &str, station: Option<&str>) -> Result<Value, String> {
+    let (costs, clock): (HashMap<String, Option<u64>>, u64) = if station.is_some() {
+        (HashMap::new(), 0)
+    } else {
+        crate::game_state::GAME_STATE
         .read()
         .map(|g| (g.struct_types.iter().map(|(k, t)| (k.clone(), crate::mcp::armada::per_shot_of(t))).collect(), g.current_block_height))
-        .unwrap_or_default();
-    crate::mcp::perception::with_snapshot(|s| {
-        let tip = clock.max(s.height);
-        let mut cells = Vec::new();
-        let mut groups: BTreeMap<String, (u32, u32, f64, bool)> = BTreeMap::new();
-        let mut subs: BTreeMap<String, (u32, u32, f64)> = BTreeMap::new();
-        let mut ids: Vec<&String> = s.players.keys().filter(|p| scope.has(ctx, p, None)).collect();
-        ids.sort_by_key(|p| p.split('-').nth(1).and_then(|n| n.parse::<u64>().ok()).unwrap_or(u64::MAX));
-        for pid in ids {
-            let row = &s.players[pid];
-            let ga = |k: &str| s.grid_attr(pid, k);
-            let sub = row.get("substationId").or_else(|| row.get("substation_id")).and_then(|v| v.as_str()).filter(|x| !x.is_empty()).map(String::from);
-            let share = sub.as_deref().and_then(|id| s.grid.get(id)).map(|a| a[6] as f64);
-            let cap = ga("capacity").map(|v| v as f64);
-            let draw = match (ga("load"), ga("structsLoad")) {
-                (Some(a), Some(b)) => Some((a + b) as f64),
-                _ => None,
-            };
-            let (dark, headroom) = match (cap, draw) {
-                (Some(c), Some(d)) => {
-                    let supply = c + share.unwrap_or(0.0);
-                    (crate::mcp::substations::dark_need(d, c, share.unwrap_or(0.0)).is_some(), Some(supply - d))
-                }
-                _ => (false, None),
-            };
-            let ore = ga("ore");
-            let group = ctx.groups.get(pid).copied().unwrap_or("other");
-            let key = if by_sub { sub.clone().unwrap_or_else(|| "none".into()) } else { group.to_string() };
-            let e = groups.entry(key.clone()).or_insert((0, 0, 0.0, false));
-            e.0 += 1;
-            e.1 += dark as u32;
-            e.2 += ore.unwrap_or(0) as f64;
-            e.3 |= ore.is_some();
-            if let Some(sb) = &sub {
-                let x = subs.entry(sb.clone()).or_insert((0, 0, 0.0));
-                x.0 += 1;
-                x.1 += dark as u32;
-                if dark {
-                    if let (Some(c), Some(d)) = (cap, draw) {
-                        x.2 = x.2.max(d - c);
-                    }
+        .unwrap_or_default()
+    };
+    crate::mcp::perception::with_snapshot(|s| wall_reading(s, ctx, scope, group_by, station, &costs, clock))
+        .ok_or_else(|| "no snapshot yet".into())
+}
+
+fn substation_of(player: &Value) -> Option<&str> {
+    player.get("substationId").or_else(|| player.get("substation_id"))?.as_str().filter(|id| !id.is_empty())
+}
+
+fn wall_reading(
+    s: &crate::mcp::perception::Snapshot, ctx: &Ctx, scope: &Scope, group_by: &str,
+    station: Option<&str>, costs: &HashMap<String, Option<u64>>, clock: u64,
+) -> Value {
+    let by_sub = group_by == "substation";
+    let tip = clock.max(s.height);
+    let mut cells = Vec::new();
+    let mut groups: BTreeMap<String, (u32, u32, f64, bool)> = BTreeMap::new();
+    let mut subs: BTreeMap<String, (u32, u32, f64)> = BTreeMap::new();
+    let mut ids: Vec<&String> = s.players.iter()
+        .filter(|(pid, row)| scope.has(ctx, pid, None) && station.is_none_or(|id| substation_of(row) == Some(id)))
+        .map(|(pid, _)| pid).collect();
+    ids.sort_by_key(|p| p.split('-').nth(1).and_then(|n| n.parse::<u64>().ok()).unwrap_or(u64::MAX));
+    for pid in ids {
+        let row = &s.players[pid];
+        let ga = |k: &str| s.grid_attr(pid, k);
+        let sub = substation_of(row).map(String::from);
+        let share = sub.as_deref().and_then(|id| s.grid.get(id)).map(|a| a[6] as f64);
+        let cap = ga("capacity").map(|v| v as f64);
+        let draw = match (ga("load"), ga("structsLoad")) {
+            (Some(a), Some(b)) => Some((a + b) as f64),
+            _ => None,
+        };
+        let (dark, headroom) = match (cap, draw) {
+            (Some(c), Some(d)) => {
+                let supply = c + share.unwrap_or(0.0);
+                (crate::mcp::substations::dark_need(d, c, share.unwrap_or(0.0)).is_some(), Some(supply - d))
+            }
+            _ => (false, None),
+        };
+        let ore = ga("ore");
+        let group = ctx.groups.get(pid).copied().unwrap_or("other");
+        let key = if by_sub { sub.clone().unwrap_or_else(|| "none".into()) } else { group.to_string() };
+        let e = groups.entry(key.clone()).or_insert((0, 0, 0.0, false));
+        e.0 += 1;
+        e.1 += dark as u32;
+        e.2 += ore.unwrap_or(0) as f64;
+        e.3 |= ore.is_some();
+        if let Some(sb) = &sub {
+            let x = subs.entry(sb.clone()).or_insert((0, 0, 0.0));
+            x.0 += 1;
+            x.1 += dark as u32;
+            if dark {
+                if let (Some(c), Some(d)) = (cap, draw) {
+                    x.2 = x.2.max(d - c);
                 }
             }
-            cells.push(json!({
-                "id": pid, "name": crate::mcp::feed::name_of(pid), "group": group, "key": key,
-                "substation": sub, "share_mw": share, "capacity_mw": cap, "draw_mw": draw,
-                "headroom_mw": headroom, "dark": dark,
-                "level": headroom.map(|h| headroom_level(dark, h)),
-                "stored_ore_g": ore,
-                "ready": ready_facts(s, pid, tip, &costs),
-            }));
         }
-        let groups: Vec<Value> = groups
-            .into_iter()
-            .map(|(k, (n, dark, ore, known))| json!({ "key": k, "count": n, "dark": dark, "stored_ore_g": if known { json!(ore) } else { Value::Null } }))
-            .collect();
-        let subs: Vec<Value> = subs
-            .into_iter()
-            .map(|(id, (n, dark, need))| {
-                let a = s.grid.get(&id);
-                json!({
-                    "id": id, "members_in_scope": n, "dark": dark, "largest_need_mw": if dark > 0 { json!(need) } else { Value::Null },
-                    "capacity_mw": a.map(|a| a[2]), "load_mw": a.map(|a| a[3]),
-                    "connections": a.map(|a| a[7]), "share_mw": a.map(|a| a[6]),
-                })
+        cells.push(json!({
+            "id": pid, "name": crate::mcp::feed::name_of(pid), "group": group, "key": key,
+            "substation": sub, "share_mw": share, "capacity_mw": cap, "draw_mw": draw,
+            "headroom_mw": headroom, "dark": dark,
+            "level": headroom.map(|h| headroom_level(dark, h)),
+            "stored_ore_g": ore,
+            "ready": station.is_none().then(|| ready_facts(s, pid, tip, costs)),
+        }));
+    }
+    let groups: Vec<Value> = groups
+        .into_iter()
+        .map(|(k, (n, dark, ore, known))| json!({ "key": k, "count": n, "dark": dark, "stored_ore_g": if known { json!(ore) } else { Value::Null } }))
+        .collect();
+    let subs: Vec<Value> = subs
+        .into_iter()
+        .map(|(id, (n, dark, need))| {
+            let a = s.grid.get(&id);
+            json!({
+                "id": id, "members_in_scope": n, "dark": dark, "largest_need_mw": if dark > 0 { json!(need) } else { Value::Null },
+                "capacity_mw": a.map(|a| a[2]), "load_mw": a.map(|a| a[3]),
+                "connections": a.map(|a| a[7]), "share_mw": a.map(|a| a[6]),
             })
-            .collect();
-        Ok(json!({
-            "scope": scope.key(), "scope_word": scope.word(), "group_by": if by_sub { "substation" } else { "behaviour" },
-            "height": s.height, "age_ms": s.age_ms(),
-            "legend": headroom_legend(),
-            "cells": cells, "groups": groups, "substations": subs,
-        }))
+        })
+        .collect();
+    json!({
+        "scope": scope.key(), "scope_word": scope.word(), "group_by": if by_sub { "substation" } else { "behaviour" },
+        "height": s.height, "age_ms": s.age_ms(),
+        "legend": headroom_legend(),
+        "cells": cells, "groups": groups, "substations": subs,
     })
-    .unwrap_or_else(|| Err("no snapshot yet".into()))
 }
 
 // ── viz_record ───────────────────────────────────────────────────────────────
@@ -1605,15 +1620,26 @@ pub async fn viz_pulse(window: Option<String>, scope: Option<String>) -> Result<
 
 /// `viz_wall({window?, scope?, group_by?})` → one cell per player in scope
 /// (`group_by`: `behaviour` or `substation`). The wall is now; `window` is
-/// accepted for the kit's one signature.
+/// accepted for the kit's one signature. A station filter reads power from the
+/// latest snapshot and omits combat readiness.
 #[tauri::command(rename_all = "snake_case")]
-pub async fn viz_wall(window: Option<String>, scope: Option<String>, group_by: Option<String>) -> Result<Value, String> {
+pub async fn viz_wall(window: Option<String>, scope: Option<String>, group_by: Option<String>, station: Option<String>) -> Result<Value, String> {
     let _ = Window::parse(window.as_deref())?;
     let sc = Scope::parse(scope.as_deref())?;
     let gb = group_by.unwrap_or_else(|| "behaviour".into());
+    if let Some(id) = station {
+        use crate::mcp::types::{ObjectId, ObjectKind};
+        if !ObjectId::parse(&id).is_ok_and(|o| o.kind == ObjectKind::Substation) {
+            return Err("Expected a substation ID".into());
+        }
+        // A contribution receipt can be reopened within the cached wall's minute.
+        return tokio::task::spawn_blocking(move || {
+            wall(&Ctx::live(now_millis()), &sc, &gb, Some(&id))
+        }).await.map_err(|e| e.to_string())?;
+    }
     cached(format!("wall|{}|{gb}", sc.key()), move |now| {
         let ctx = Ctx::live(now);
-        wall(&ctx, &sc, &gb)
+        wall(&ctx, &sc, &gb, None)
     })
     .await
 }

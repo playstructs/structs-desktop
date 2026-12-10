@@ -208,6 +208,7 @@ pub(crate) fn console_route(route: &str) -> Result<&str, String> {
         return Err("Invalid Armada roster view".into());
     }
     let object_number = route.strip_prefix("armada/station/4-").and_then(|rest| rest.strip_suffix("/affected"))
+        .or_else(|| route.strip_prefix("energy/station/4-"))
         .or_else(|| route.strip_prefix("energy/distribution/4-"))
         .or_else(|| route.strip_prefix("energy/substations/4-"))
         .or_else(|| route.strip_prefix("energy/providers/4-"))
@@ -619,6 +620,13 @@ pub fn desktop_account_open(app: tauri::AppHandle, window: tauri::WebviewWindow,
 mod tests {
     use super::*;
 
+    #[test]
+    fn station_power_requires_one_substation_id() {
+        assert_eq!(console_route("energy/station/4-17"), Ok("energy/station/4-17"));
+        for route in ["energy/station/1-17", "energy/station/4-", "energy/station/4-17/extra"] {
+            assert!(console_route(route).is_err());
+        }
+    }
     #[test]
     fn saved_armada_roster_requires_an_operator_role_and_metric() {
         assert!(console_route("armada/roster/1-27/raider/stale").is_ok());

@@ -581,3 +581,21 @@ fn ready_facts_read_the_command_ship_its_guard_and_the_charge() {
     assert_eq!(ready_facts(&s, "1-195", 2_591_340, &costs)["cmd"], "none");
     assert!(ready_facts(&s, "1-404", 2_591_340, &costs).is_null());
 }
+
+#[test]
+fn station_power_reads_only_this_armadas_connections() {
+    let mut snapshot = crate::mcp::perception::Snapshot::default();
+    for (id, station) in [(VESK, "4-37"), ("1-201", "4-38"), ("1-600", "4-37")] {
+        snapshot.players.insert(id.into(), json!({ "substationId": station }));
+    }
+    let reading = wall_reading(&snapshot, &ctx(), &Scope::Armada, "substation", Some("4-37"), &HashMap::new(), 0);
+    let cells = reading["cells"].as_array().unwrap();
+    assert_eq!(cells.len(), 1);
+    assert_eq!(cells[0]["id"], VESK);
+    assert!(cells[0]["ready"].is_null());
+    assert!(cells[0]["share_mw"].is_null());
+    assert_eq!(reading["substations"][0]["members_in_scope"], 1);
+    let unfiltered = wall_reading(&snapshot, &ctx(), &Scope::Armada, "substation", None, &HashMap::new(), 0);
+    assert_eq!(unfiltered["cells"].as_array().unwrap().len(), 2);
+    assert!(unfiltered["cells"][0]["ready"].is_object());
+}

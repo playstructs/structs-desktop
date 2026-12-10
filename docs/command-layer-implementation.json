@@ -942,6 +942,11 @@
     ],
     "preview": "/tmp/structs-infuse-held-1440.png"
   },
+  "station_power_review": {
+    "implemented": "Guild, Comms, Energy, contribution receipts and Command-K open the same substation power view. It shows the chain share and cap, the five largest observed Armada shortfalls, incomplete readings and links to the full affected roster. Contribution review checks the destination cap. Station-specific roster reads skip combat readiness and use the latest available snapshot.",
+    "verified": "A read-only testnet record for 4-1 at block 4052054 rendered 5078 connections and an unlimited cap. WebKit followed a fixture Comms request to station 4-37, opened that station’s cap controls and returned to the same room at 490×660 and 1440×900. Focused interface and native checks covered the scoped roster, both palettes, partial data, cap saturation and station route validation.",
+    "remaining": "Verify the same room-to-station handoff in the next signed desktop build."
+  },
   "shared_deck_orders": {
     "implemented": "Open the owner’s Orders in a saved or temporary shared Deck. Read running, holding and blocked counts, review Stand down or Hold all, and select individual Orders to resume. The owner checks which Deck code placed the current hold. Owner-relative player profiles, service records and hull tallies use the named owner.",
     "verified": "Four focused Deck interface checks and 21 native Order and shared-seat tests passed. WebKit at 490×660 and 1440×900 confirmed a one-Order selection, the receipt and the remaining held Order.",

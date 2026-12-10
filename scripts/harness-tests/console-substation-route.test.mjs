@@ -12,3 +12,30 @@ for(const path of ['substations','providers']){
  opened=null;w.location.hash='#energy/'+path+'/4-37';mount();await tick();assert.deepEqual(opened,['1-9','4-37']);
 }
 dom.window.close();console.log('Substation route: independent account resolution and stale navigation suppression passed.');
+
+const page=new JSDOM('<main></main>',{runScripts:'outside-only',url:'https://local.test/#energy/station/4-37'});
+const {window:browser}=page,doc=browser.document;
+for(const name of ['energy-station','energy'])browser.eval(fs.readFileSync('frontend/console/'+name+'.js','utf8'));
+const element=(tag,text,cls)=>{const el=doc.createElement(tag);if(text!=null)el.textContent=text;if(cls)el.className=cls;return el;};
+let mismatch=false,offline=false,observation=true,linkPlan;
+const lookups=[],rosterReads=[];
+browser.ConsoleShareReference=plan=>{linkPlan=plan;};
+browser.ConsoleEnergy({host:doc.querySelector('main'),node:element,button:(text,fn)=>{const b=element('button',text);b.onclick=fn;return b;},
+  services:{objectRecords:async ids=>{lookups.push(...ids);if(offline)throw Error('Chain offline');return {records:[{id:'4-37',height:124,record:{
+    Substation:{id:mismatch?'4-38':'4-37',name:'Relay'},gridAttributes:{capacity:'9007199254740993',connectionCount:'10',connectionCapacity:'8000',connectionCapacityMaximum:'8000'}
+  }}]};},stations:async id=>{rosterReads.push(id);if(!observation)throw Error('No snapshot');return {scope:'armada',height:123,cells:[
+    {substation:id,name:'Scout',id:'1-5',share_mw:8000,headroom_mw:-2000},{substation:id,id:'1-9',share_mw:null,headroom_mw:-900000},
+    {substation:'4-38',name:'Other station',headroom_mw:-8000,share_mw:0}
+  ]};}},current:()=>true});
+await tick();
+assert.deepEqual(lookups,['4-37']);assert.deepEqual(rosterReads,['4-37']);
+assert.match(doc.body.textContent,/9,007,199,254,740,993 mW/);
+assert.match(doc.body.textContent,/Unavailable station load/);assert.match(doc.body.textContent,/Per-player cap reached/);
+assert.match(doc.body.textContent,/1 confirmed short on power · 2 observed · 1 incomplete/);assert.doesNotMatch(doc.body.textContent,/Other station/);
+assert.equal(doc.querySelector('.station-shortfalls a').hash,'#lab/lookup/object/1-5');
+const press=text=>[...doc.querySelectorAll('button')].find(b=>b.textContent===text).click();
+press('Request power in Comms');assert.equal(linkPlan.id,'4-37');assert.deepEqual(Array.from(linkPlan.relatedIds),['1-5']);
+mismatch=true;press('Refresh readings');await tick();assert.match(doc.body.textContent,/No matching station record/);assert.doesNotMatch(doc.body.textContent,/Relay|Per-player cap reached/);
+mismatch=false;observation=false;press('Refresh readings');await tick();assert.match(doc.body.textContent,/Armada observation unavailable/);assert.match(doc.body.textContent,/Block 124/);
+offline=true;observation=true;press('Refresh readings');await tick();assert.match(doc.body.textContent,/Chain offline/);assert.ok(doc.querySelector('a[href="#armada/station/4-37/affected"]'));
+page.window.close();console.log('Station power separates chain and Armada readings, exact scope, cap limits, missing values and independent failures.');

@@ -18,6 +18,8 @@
      return Number.isSafeInteger(rate)&&rate>=0?rate:null;
    };
  window.ConsoleEnergy=({host,services,node,button,inspect,facts,current,embedded=false})=>{
+  const stationPage=!embedded&&/^#energy\/station\/(4-\d{1,9})$/.exec(location.hash);
+  if(stationPage)return window.ConsoleEnergyStation({host,id:stationPage[1],services,node,button,inspect,current});
   host.replaceChildren();const header=node('header',null,'workspace-header'),intro=node('div');intro.append(node(embedded?'h3':'h1','Energy'),node('p','Supply, demand and distribution','muted'));header.append(intro,button('Refresh',()=>show(view)));host.append(header);let view='overview',player=null;const navigation=node('nav',null,'energy-navigation');navigation.setAttribute('aria-label','Energy views');if(!embedded)host.append(navigation);const views=new Map();[['overview','Overview'],['production','Production'],['infusions','Infusions'],['market','Market & agreements']].forEach(([id,label])=>{const control=node('a',label);control.href=id==='overview'?'#energy':'#energy/'+id;views.set(id,control);navigation.append(control);});
   const layout=node('div',null,'armada-layout'),main=node('section'),rail=node('aside',null,'control-rail');layout.append(main,rail);host.append(layout);let generation=0;
   const stationAlerts=node('section',null,'station-alerts');stationAlerts.hidden=true;rail.append(stationAlerts);
@@ -158,7 +160,7 @@
       }));
     }
     const stationRows=[];
-    const scroll=node('div',null,'table-scroll');scroll.tabIndex=0;scroll.setAttribute('role','region');scroll.setAttribute('aria-label','Station distribution');const table=node('table'),head=node('thead'),tr=node('tr');['Station','Supply','Connections','Member share','Affected in Armada',''].forEach(t=>{const th=node('th',t);th.scope='col';tr.append(th);});head.append(tr);const body=node('tbody');table.append(head,body);ordered.forEach(s=>{const row=node('tr'),who=node('td');who.append(node('strong',s.name || s.id));if(s.name && s.name!==s.id)who.append(node('small',s.id));row.append(who,node('td',power(s.capacity_mw)),node('td',s.connections??'Unavailable'),node('td',power(s.share_mw)));const impact=node('td');stationImpact(impact,s);row.append(impact);const action=node('td',null,'station-row-actions');
+    const scroll=node('div',null,'table-scroll');scroll.tabIndex=0;scroll.setAttribute('role','region');scroll.setAttribute('aria-label','Station distribution');const table=node('table'),head=node('thead'),tr=node('tr');['Station','Supply','Connections','Member share','Affected in Armada',''].forEach(t=>{const th=node('th',t);th.scope='col';tr.append(th);});head.append(tr);const body=node('tbody');table.append(head,body);ordered.forEach(s=>{const row=node('tr'),who=node('td');const stationName=node(/^4-\d{1,9}$/.test(s.id)?'a':'strong',s.name || s.id);if(stationName.tagName==='A')stationName.href='#energy/station/'+s.id;who.append(stationName);if(s.name && s.name!==s.id)who.append(node('small',s.id));row.append(who,node('td',power(s.capacity_mw)),node('td',s.connections??'Unavailable'),node('td',power(s.share_mw)));const impact=node('td');stationImpact(impact,s);row.append(impact);const action=node('td',null,'station-row-actions');
     if(player&&confirmed.has(s.id)&&/^4-\d{1,9}$/.test(s.id)&&window.ConsoleEnergyProviders){
       action.append(button('Provider agreements',()=>window.ConsoleEnergyProviders({services,node,button,inspect,facts,player,station:s.id})));
     }
