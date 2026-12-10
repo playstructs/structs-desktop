@@ -121,6 +121,57 @@
    if(segment.shared_server)panel.append(node('p','This server records signups across '+segment.shared_server.guilds+' guilds. Individual guild totals are unavailable.'));
    panel.append(node('p','Starts and completions count events in this period. A session can start in one period and finish in another.','muted'));
  }
+ function renderActivePlayers(section,node,segment){
+   const active=segment.active_users;
+   section.append(node('h3','Recently active players'));
+   if(!active){
+     section.append(node('p','Active player counts unavailable.'));
+     return;
+   }
+   section.append(node('p','Players in this segment who have activated and acted within each period, regardless of when they joined.','muted'));
+   const totals=node('dl',null,'energy-readings');
+   const count=n=>Number.isSafeInteger(n)&&n>=0;
+   for(const [key,label] of [['1','Last 24 hours'],['7','Last 7 days'],['30','Last 30 days']]){
+     const value=active.within?.[key],pair=node('div');
+     pair.append(node('dt',label),node('dd',count(value)?value.toLocaleString():'Unavailable'));
+     totals.append(pair);
+   }
+   section.append(totals);
+   if(!Array.isArray(active.players)||!active.players.length)return;
+   const detail=node('details'),players=active.players,listed=players.length.toLocaleString();
+   detail.append(node('summary','Players active in the last 30 days · '+listed+' listed'));
+   if(count(active.total)&&active.total>players.length)
+     detail.append(node('p','Showing '+listed+' of '+active.total.toLocaleString()+', ranked by days played.','muted'));
+   const search=node('input');search.type='search';search.placeholder='Player name or ID';
+   search.setAttribute('aria-label','Find a listed active player');
+   const scroll=node('div',null,'table-scroll');scroll.tabIndex=0;
+   scroll.setAttribute('role','region');scroll.setAttribute('aria-label','Recently active players');
+   const table=node('table'),head=node('thead'),header=node('tr'),body=node('tbody');
+   for(const label of ['Player','Days played in 30','Last action (UTC)']){
+     const cell=node('th',label);cell.scope='col';header.append(cell);
+   }
+   head.append(header);table.append(head,body);scroll.append(table);detail.append(search,scroll);section.append(detail);
+   function draw(){
+     body.replaceChildren();
+     const query=search.value.trim().toLowerCase();
+     for(const player of players){
+       if(!(String(player.name||'')+' '+String(player.player_id||'')).toLowerCase().includes(query))continue;
+       const row=node('tr'),who=node('th');who.scope='row';
+       const id=player.player_id,validId=/^1-\d{1,9}$/.test(id);
+       const label=node(validId?'a':'span',player.name||id||'Unavailable');
+       if(validId)label.href='#lab/lookup/object/'+id;
+       who.append(label);
+       if(player.name && id && player.name!==id)who.append(node('small',id));
+       const date=new Date(player.last_ms),timestamp=Number.isSafeInteger(player.last_ms)&&Number.isFinite(date.getTime());
+       row.append(who,node('td',count(player.played_30)&&player.played_30<=30?String(player.played_30):'Unavailable'),
+         node('td',timestamp?date.toISOString().slice(0,16).replace('T',' '):'Unavailable'));
+       body.append(row);
+     }
+     if(!body.rows.length){const row=node('tr'),message=node('td','No listed player matches this search.');message.colSpan=3;row.append(message);body.append(row);}
+   }
+   detail.ontoggle=()=>{if(detail.open)draw();};
+   search.oninput=draw;
+ }
  function renderRetention(section,node,segment){
    const cohorts=segment.pirate_cohorts;
    section.append(node('h3','Retention by join week'));
@@ -259,6 +310,7 @@
        if(window.ConsoleGrowthActivation)window.ConsoleGrowthActivation({host:activation,node,cohort});
      }else activation.append(node('p','Join-cohort counts unavailable.'));
      renderRetention(retention,node,segment);
+     renderActivePlayers(retention,node,segment);
      section.append(acquisition,activation,retention);detail.replaceChildren(section);
    }
    selected=selected||data.segments[0];

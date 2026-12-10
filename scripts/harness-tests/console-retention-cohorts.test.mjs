@@ -7,7 +7,10 @@ const node=(tag,text,cls)=>Object.assign(d.createElement(tag),{textContent:text?
 const button=(label,fn)=>Object.assign(node('button',label),{onclick:fn});
 const week={week:'2026-11-02',joined:4,activated:2,retained_w1:0,retained_w2:3,retained_w3:2,retained_w4:null,retained_w8:8,exact:false,ledger_unread:0,activity_unread:1};
 const weeks=[week];
-w.ConsoleGrowth({host:d.querySelector('main'),node,button,current:()=>true,services:{growthTelemetry:async()=>({segments:[{label:'Guild',pirate_cohorts:{weeks,played_since:'2026-10-01'}}]})}});
+w.ConsoleGrowth({host:d.querySelector('main'),node,button,current:()=>true,services:{growthTelemetry:async()=>({segments:[{label:'Guild',active_users:{within:{1:0,7:5,30:12},total:12,players:[
+  {player_id:'1-21',name:'Scout',played_30:5,last_ms:Date.UTC(2026,11,8,20,3)},
+  {player_id:'1-22',name:'Courier',played_30:null,last_ms:null}
+]},pirate_cohorts:{weeks,played_since:'2026-10-01'}}]})}});
 await new Promise(resolve=>setTimeout(resolve,0));
 const table=d.querySelector('.retention-cohorts'),cells=table.tBodies[0].rows[0].cells;
 assert.match(d.querySelector('.lab-stages').children[2].textContent,/75%Played 7–13 days after joining · 3 of 4 joined the week of 2026-11-02/);
@@ -20,6 +23,13 @@ assert.equal(cells[6].textContent,'Not yet');
 assert.equal(cells[10].textContent,'Unavailable');
 assert.match(cells[11].textContent,/Activity 1/);
 assert.match(d.body.textContent,/Before 2026-10-01/);
+const active=d.querySelector('[aria-label="Recently active players"]'),detail=active.closest('details');
+assert.match(detail.textContent,/Showing 2 of 12/);detail.open=true;detail.dispatchEvent(new w.Event('toggle'));
+assert.equal(active.querySelector('a').getAttribute('href'),'#lab/lookup/object/1-21');
+assert.match(active.textContent,/2026-12-08 20:03/);
+const find=detail.querySelector('input');find.value='1-22';find.dispatchEvent(new w.Event('input'));
+assert.equal(active.querySelectorAll('tbody tr').length,1);assert.match(active.textContent,/Courier1-22UnavailableUnavailable/);
+find.value='absent';find.dispatchEvent(new w.Event('input'));assert.match(active.textContent,/No listed player matches/);
 const retention=()=>d.querySelector('.lab-stages').children[2].textContent;
 assert.match(retention(),/Some play records are unread/);
 weeks.push({...week,week:'2026-11-09',retained_w2:null});
