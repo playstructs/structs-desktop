@@ -1773,5 +1773,21 @@
     "remaining": [
       "Native saved-view and watch acceptance; planet/map visual acceptance beyond the activity-first fixture."
     ]
+  },
+  "saved_provider_controls": {
+    "status": "Implemented; native/visual shortcut acceptance pending",
+    "implemented": [
+      "Local saved provider sections open the new manager with the exact provider or an explicit choice when no ID is saved.",
+      "Missing requested providers report unavailable rather than selecting an unrelated provider.",
+      "Deck editor exposes optional provider ID; shared-owner sections remain unsupported."
+    ],
+    "validation": [
+      "Provider tests passed, including missing-target refusal with no form or write.",
+      "Saved control tests passed for exact provider and unselected provider choice; editor tests passed."
+    ],
+    "remaining": [
+      "Visual/native acceptance from saved provider shortcut.",
+      "Substation list and per-connection cap controls remain to be implemented."
+    ]
   }
 }
