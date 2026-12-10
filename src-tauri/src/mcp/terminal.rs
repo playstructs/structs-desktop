@@ -2245,6 +2245,10 @@ pub fn terminal_deploy_slots(window: tauri::WebviewWindow, id: String) -> Result
 #[tauri::command(async)]
 pub fn terminal_fleet_where(window: tauri::WebviewWindow, player: String) -> Result<Value, String> {
     crate::mcp::tools::board_pages::require_trusted(&window)?;
+    terminal_fleet_where_impl(player)
+}
+
+pub(crate) fn terminal_fleet_where_impl(player: String) -> Result<Value, String> {
     let primary = crate::game_state::GAME_STATE.read().ok().and_then(|g| g.player_id.clone());
     let who = if player.trim() == "primary" {
         primary.clone().unwrap_or_default()
@@ -2310,6 +2314,15 @@ pub async fn terminal_fleet_move(
     destination: String,
 ) -> Result<String, String> {
     crate::mcp::tools::board_pages::require_trusted(&window)?;
+    terminal_fleet_move_impl(&app, &registry, player, destination).await
+}
+
+pub(crate) async fn terminal_fleet_move_impl(
+    app: &tauri::AppHandle,
+    registry: &std::sync::Arc<crate::hasher::types::TaskRegistry>,
+    player: String,
+    destination: String,
+) -> Result<String, String> {
     let player = player.trim().to_string();
     let destination = destination.trim().to_string();
     if player.is_empty() {
@@ -2345,9 +2358,9 @@ pub async fn terminal_fleet_move(
 
     let client = crate::mcp::cosmos_client::CosmosClient::new();
     let out = crate::mcp::tools::players::execute(
-        &app,
+        app,
         &client,
-        &registry,
+        registry,
         crate::mcp::tools::players::PlayerParams {
             command: "act".into(),
             player: Some(if is_primary { "primary".into() } else { player }),

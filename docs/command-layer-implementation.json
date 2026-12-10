@@ -1737,18 +1737,21 @@
       "Review explains active Orders or agents can move the fleet again.",
       "Saved local fleet sections open the new controls; blank/primary targets resolve current account on click. Editor offers Fleet movement. Shared-owner sections do not fall back locally.",
       "Destination draft survives Back and refresh; keyboard focus follows the editor/review step and submission status is announced.",
-      "Exact-player profiles show Manage fleet only when the owned roster confirms that player; other fleets remain observable through Follow fleet. Ownership read failures do not discard the profile."
+      "Exact-player profiles show Manage fleet only when the owned roster confirms that player; other fleets remain observable through Follow fleet. Ownership read failures do not discard the profile.",
+      "Fleet position and movement now share native implementation functions between trusted desktop commands and the authenticated browser bridge; existing signing and home guard execute in the shared movement path."
     ],
     "validation": [
       "Focused fleet test passed for review before write, exact native arguments, changed-position refusal, closed-review guard and no assumed Replicant home.",
       "Existing 412-player Armada test passed. No live movement submitted.",
       "Captured 3024-player roster rendered at 1440px and 720px without page overflow; desktop action spacing visually corrected and rechecked. Saved fleet and editor tests passed.",
       "Browser fixture captures at 1440px and 720px show no page overflow; editor and review visually inspected. Browser confirmed Back preserves destination and focuses input. Focused test covers draft/focus transitions.",
-      "Focused player overview test passed for owned/non-owned fleet controls, failed roster reads and stale ownership responses; movement test still passes."
+      "Focused player overview test passed for owned/non-owned fleet controls, failed roster reads and stale ownership responses; movement test still passes.",
+      "cargo check and focused Rust every_command_layer_name_has_an_arm test passed after adding Fleet bridge routes."
     ],
     "remaining": [
       "Live non-primary native move acceptance.",
-      "Native position check and submission are separate reads; intervening network or automation changes remain possible."
+      "Native position check and submission are separate reads; intervening network or automation changes remain possible.",
+      "Installed-app browser bridge and live native movement acceptance require a build containing the new routes."
     ]
   }
 }

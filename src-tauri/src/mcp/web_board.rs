@@ -1308,6 +1308,14 @@ async fn board_invoke(
             (Some(d), Some(a), Some(m)) => from_result(crate::mcp::terminal::terminal_guild_bank_redeem(st.app.clone(), d, a, m, s("player")).await),
             _ => err_json("denom + amount + minAmountAlpha required".into()),
         },
+        "terminal_fleet_where" => match s("player") {
+            Some(player) => from_result(crate::mcp::terminal::terminal_fleet_where_impl(player)),
+            None => err_json("player required".into()),
+        },
+        "terminal_fleet_move" => match (s("player"), s("destination")) {
+            (Some(player), Some(destination)) => from_result(crate::mcp::terminal::terminal_fleet_move_impl(&st.app, &st.registry, player, destination).await),
+            _ => err_json("player + destination required".into()),
+        },
         "terminal_rank_quote" => match body.get("targetRank").and_then(|v| v.as_u64()) {
             Some(t) => from_result(crate::mcp::terminal::terminal_rank_quote(s("guildId"), t).await),
             None => err_json("targetRank required".into()),
@@ -1831,6 +1839,7 @@ mod route_tests {
     /// The Structs Command commands this file routes, plus the older reads
     /// and writes the Command panels lean on.
     const COMMAND_ROUTED: &[&str] = &[
+        "terminal_fleet_move", "terminal_fleet_where",
         "matrix_connect", "matrix_disconnect",
         "crew_list", "crew_stop", "crew_settle",
         "mcp_raid_view_watch", "mcp_raid_view_unwatch",
@@ -1881,7 +1890,7 @@ mod route_tests {
         "mirror_card_query", "open_stream_window",
         "stop_hash_task", "terminal_achievements", "terminal_build_slots",
         "terminal_card_get", "terminal_card_install", "terminal_card_list", "terminal_card_remove",
-        "terminal_deploy_slots", "terminal_fleet_move", "terminal_fleet_where",
+        "terminal_deploy_slots",
         "terminal_player_explore", "terminal_struct_types",
     ];
 
