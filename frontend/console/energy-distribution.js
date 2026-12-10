@@ -3,6 +3,32 @@
  window.ConsoleDistribution=({services,node,button,inspect,player,destination})=>inspect('Distribute power',(body,current)=>{
   const status=node('p','Reading destinations…');status.setAttribute('role','status');body.append(status);
   const power=window.ConsolePower,key='structs.console.distribution.'+player;
+  function followStation(actions,id,allocation){
+    function link(label,hash){
+      const a=node('a',label);a.href=hash;
+      a.onclick=()=>body.closest('dialog')?.close();
+      actions.append(a);
+    }
+    link('Inspect station '+id,'#lab/lookup/object/'+id);
+    if(/^6-\d{1,9}$/.test(allocation))link('Inspect allocation '+allocation,'#lab/lookup/object/'+allocation);
+    link('Affected Replicants in Armada','#armada/station/'+id+'/affected');
+  }
+  function stationReadback(host,id){
+    const reading=node('p');reading.setAttribute('role','status');
+    const check=button('Check station supply',async()=>{
+      if(check.disabled||!current())return;
+      check.disabled=true;reading.textContent='Reading station '+id+'…';
+      try{
+        const response=await services.stations();
+        if(!current())return;
+        const station=response?.substations?.find(s=>s.id===id);
+        if(!station)throw Error('No reading returned for station '+id+'.');
+        reading.textContent='Station '+id+' · Supply '+power(station.capacity_mw)+' · Share per connection '+power(station.share_mw)+' · Connections '+(station.connections??'unavailable')+'.';
+      }catch(error){if(current())reading.textContent=String(error.message||error);}
+      finally{if(current())check.disabled=false;}
+    });
+    host.append(check,reading);
+  }
   async function load(){try{
    const energy=await services.energy();if(!current())return;if(!player||energy.player_id!==player)throw Error('Account changed. Reopen Energy.');
    const pending=localStorage.getItem(key);if(pending){
@@ -10,17 +36,8 @@
      let previous;
      try{previous=JSON.parse(pending);}catch{/* An older saved record may lack object IDs. */}
      if(previous?.player===player&&/^4-\d{1,9}$/.test(previous.destination)){
-       const station=node('a','Inspect station '+previous.destination);
-       station.href='#lab/lookup/object/'+previous.destination;
-       station.onclick=()=>body.closest('dialog')?.close();
-       body.append(station);
-       const allocation=previous.sharing?.allocation_id;
-       if(/^6-\d{1,9}$/.test(allocation)){
-         const link=node('a','Inspect allocation '+allocation);
-         link.href='#lab/lookup/object/'+allocation;
-         link.onclick=()=>body.closest('dialog')?.close();
-         const links=node('div',null,'actions');links.append(station,link);body.append(links);
-       }
+       const links=node('div',null,'actions');
+       followStation(links,previous.destination,previous.sharing?.allocation_id);body.append(links);
      }
      body.append(button('I checked the allocation — continue',()=>{localStorage.removeItem(key);window.ConsoleDistribution({services,node,button,inspect,player,destination});}));return;}
    status.textContent='';body.append(node('p','Add your own generated power to a station, or stop your existing contribution. Shared power is divided among its connections.'));
@@ -50,8 +67,31 @@
     reviewBody.append(node('p',stopping?'Removing this allocation reduces the station’s supply.':'This adds power to the existing allocation; it does not set a replacement total.'));
     const controls=node('div',null,'actions'),back=button('Edit',()=>{reviewBody.remove();form.hidden=false;}),apply=button(stopping?'Stop contribution':'Add power',async()=>{
      if(apply.disabled)return;apply.disabled=true;back.disabled=true;status.textContent='Submitting distribution change…';
-     try{if(localStorage.getItem(key))throw Error('Another change needs checking first.');localStorage.setItem(key,JSON.stringify(plan));const result=await services.distributeEnergy(plan);if(result?.ok!==true)throw Error('Acknowledgement unavailable.');localStorage.removeItem(key);if(!current())return;status.textContent=stopping?'Contribution stopped. Refresh Energy for updated station supply.':'Contribution updated'+(result.power_mw!=null?' to '+power(result.power_mw):'')+'. Refresh Energy for updated station supply.';}
-     catch(error){if(current())status.textContent='Outcome needs checking. '+(error.message||error)+' Inspect the allocation before trying again.';}
+     let result;
+     try{
+       if(localStorage.getItem(key))throw Error('Another change needs checking first.');
+       localStorage.setItem(key,JSON.stringify(plan));
+       result=await services.distributeEnergy(plan);
+       if(result?.ok!==true)throw Error('Acknowledgement unavailable.');
+       localStorage.removeItem(key);
+     }catch(error){
+       if(!current())return;
+       status.textContent='Outcome needs checking. '+(error.message||error);
+       controls.replaceChildren();
+       followStation(controls,dest.id,plan.sharing?.allocation_id);
+       controls.querySelector('a').focus();
+       return;
+     }
+     if(!current())return;
+     const title=node('h3',stopping?'Contribution stopped':'Contribution updated');
+     title.tabIndex=-1;reviewBody.replaceChildren(title);
+     body.replaceChildren(reviewBody);
+     const receipt=stopping?(result.stopped?'Removed allocation '+result.stopped:'No active allocation returned'):
+       (result.power_mw!=null?'Recorded contribution '+power(result.power_mw):'Contribution acknowledged');
+     reviewBody.append(node('p',receipt+' · Station '+dest.id));
+     const links=node('div',null,'actions');
+     followStation(links,dest.id,stopping?null:result.allocation_id);
+     reviewBody.append(links);stationReadback(reviewBody,dest.id);title.focus();
     });controls.append(back,apply);reviewBody.append(controls);body.append(reviewBody);
    }
   }catch(error){if(current())status.textContent=error.message||String(error);}}

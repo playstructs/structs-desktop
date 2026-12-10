@@ -327,8 +327,9 @@
       if(player && window.ConsoleDistribution)powerActions.append(button('Review power contribution',()=>{
         window.ConsoleDistribution({services,node,button,inspect,player,destination:station});
       }));
-      if([...state.stationMembers.keys()].some(id=>shortfall(id)>0) && window.ConsoleShareReference)powerActions.append(button('Request power in Comms',()=>{
-        window.ConsoleShareReference({id:station,name:stationName,kind:'need_power',services,node,button,inspect});
+      const relatedIds=[...state.stationMembers.keys()].filter(id=>shortfall(id)>0);
+      if(relatedIds.length && window.ConsoleShareReference)powerActions.append(button('Request power in Comms',()=>{
+        window.ConsoleShareReference({id:station,name:stationName,kind:'need_power',relatedIds,services,node,button,inspect});
       }));
       rail.append(powerActions);
     }

@@ -10,7 +10,7 @@ assert.match(host.querySelector('.station-alerts').textContent,/North Ring1 shor
 assert.equal(rows()[1].querySelector('summary').textContent,'1 incomplete');
 assert.equal(rows()[1].querySelector('details a').hash,'#lab/lookup/object/1-46');
 assert.doesNotMatch(rows()[1].textContent,/Request power/);
-rows()[0].querySelector('button').click();assert.equal(shared.id,'4-7');assert.equal(shared.kind,'need_power');
+rows()[0].querySelector('button').click();assert.equal(shared.id,'4-7');assert.equal(shared.kind,'need_power');assert.deepEqual(Array.from(shared.relatedIds),['1-45']);
 const affected=host.querySelector('input[type=checkbox]');affected.click();assert.equal(rows().length,1);
 const search=host.querySelector('input[type=search]');search.value='West';search.dispatchEvent(new w.Event('input'));
 assert.match(rows()[0].textContent,/No stations match/);

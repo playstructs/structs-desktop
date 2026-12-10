@@ -36,6 +36,12 @@ assert.equal(posted[1].ping.subject.id,'4-7');assert.equal(posted[1].ping.kind,'
 let contribution;w.ConsoleDistribution=context=>{contribution=context;};services.accountContext=async()=>({player_id:'1-39'});
 host.replaceChildren(w.ConsoleObjectSummary({node,button,services,ping:posted[1].ping,current:()=>true,inspect:()=>{}}));
 click('Review power contribution');await tick();assert.equal(contribution.destination,'4-7');assert.equal(contribution.player,'1-39');
+await w.ConsoleShareReference({id:'4-7',kind:'need_power',relatedIds:['1-1','1-2','1-3','1-4','1-5'],services,node,button,inspect:(_,render)=>{host.replaceChildren();return render(host,()=>true);}});
+assert.match(host.textContent,/links the whole station/);
+click('Prepare draft');await tick();
+assert.equal(w.ConsoleReferenceDraft.entries(network,room)[0].relatedIds,undefined);
+assert.equal(posted.length,2);
+w.ConsoleReferenceDraft.remove(network,room,'4-7');
 const originalStatus=services.commsStatus;
 const other={guild_id:'0-2',user_id:'@elsewhere:two',logged_in:true};
 services.commsStatus=async()=>({selected:other.guild_id,networks:[other,network]});

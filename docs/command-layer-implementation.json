@@ -942,6 +942,15 @@
     ],
     "preview": "/tmp/structs-infuse-held-1440.png"
   },
+  "station_power_response": {
+    "date": "2026-12-10",
+    "changes": [
+      "Energy and station-scoped Armada requests carry the players with confirmed shortfalls into the Comms object review. Larger sets travel as a station-wide request with a link to the affected roster.",
+      "The contribution receipt retains the station and the acknowledged allocation. The player can inspect the allocation in Lab, open the affected roster, or read station supply and share per connection. A stopped allocation is identified on the receipt."
+    ],
+    "verification": "Energy, Armada, reference-sharing and distribution harnesses passed. A macOS WKWebView walkthrough at 490×660 and 1440×900 opened a station contribution, submitted a fixture amount, checked the station reading, and followed the returned allocation to its matching Lab record.",
+    "remaining": "Run the complete guild and Comms response in the signed candidate with native services."
+  },
   "hud_and_comms_layout_review_0_2_25": {
     "date": "2026-12-10",
     "method": "Compared the Apple Silicon v0.2.25 release frontend with candidate code in isolated macOS WKWebViews using the signed archive's styles, fonts and game art. Native service responses and game corner contents were fixtures.",

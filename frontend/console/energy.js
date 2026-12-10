@@ -162,7 +162,10 @@
     if(player&&confirmed.has(s.id)&&/^4-\d{1,9}$/.test(s.id)&&window.ConsoleEnergyProviders){
       action.append(button('Provider agreements',()=>window.ConsoleEnergyProviders({services,node,button,inspect,facts,player,station:s.id})));
     }
-    if(confirmed.has(s.id)&&window.ConsoleShareReference)action.append(button('Request power in Comms',()=>window.ConsoleShareReference({id:s.id,name:s.name,kind:'need_power',services,node,button,inspect})));
+    if(confirmed.has(s.id)&&window.ConsoleShareReference)action.append(button('Request power in Comms',()=>{
+      const relatedIds=affected.get(s.id).filter(m=>hasReading(m)&&m.headroom_mw<0).map(m=>m.id);
+      window.ConsoleShareReference({id:s.id,name:s.name,kind:'need_power',relatedIds,services,node,button,inspect});
+    }));
     if(player&&destinations.has(s.id))action.append(button('Direct power',()=>window.ConsoleDistribution({services,node,button,inspect,player,destination:s.id})));
     if(s.id)action.append(button('Inspect',()=>inspectStation(s)));row.append(action);body.append(row);stationRows.push({row,station:s});});
     const empty=node('tr'),message=node('td');message.colSpan=6;empty.append(message);body.append(empty);
