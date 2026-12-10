@@ -5,6 +5,20 @@
   async function load(){const turn=++serial;body.replaceChildren(node('p','Reading guild record…'));try{
    const data=await services.guildRecord(guild.guild_id);if(!current()||turn!==serial)return;if(data?.kind!=='guild'||data.id!==guild.guild_id)throw Error('Record did not match this guild.');
    body.replaceChildren(node('h3',guild.name||guild.guild_id),button('Refresh record',load));
+   if(/^0-\d{1,9}$/.test(guild.guild_id)){
+     const link='structs://guild/'+guild.guild_id;
+     const feedback=node('span');feedback.setAttribute('role','status');
+     const copy=button('Copy guild link',async()=>{
+       try{await navigator.clipboard.writeText(link);feedback.textContent='Guild link copied.';}
+       catch{feedback.textContent=link;}
+     });
+     const actions=node('div',null,'actions');
+     actions.append(copy);
+     if(window.ConsoleShareReference)actions.append(button('Share in Comms',()=>{
+       if(current() && turn===serial)window.ConsoleShareReference({id:guild.guild_id,name:guild.name,services,node,button,inspect});
+     }));
+     body.append(actions,feedback);
+   }
    const count=value=>(typeof value==='string'&&/^\d+$/.test(value))||(Number.isSafeInteger(value)&&value>=0)?String(value):'Unavailable';
    const board=data.board?.guild_id===guild.guild_id?data.board:null;
    facts(body,[['Guild',guild.guild_id],['Snapshot height',data.height>0?count(data.height):'Unavailable'],['Members in directory',count(board?.members)],['Members in snapshot',data.height>0?count(data.members_in_snapshot):'Unavailable'],['Completed planets',data.planets?.unavailable?'Unavailable':count(data.planets?.count)]]);

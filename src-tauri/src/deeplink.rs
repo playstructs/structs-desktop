@@ -7,6 +7,7 @@
 //!   structs://sim/<code>[/<result>]     the simulator, with that battle loaded
 //!   structs://map/<planet|fleet>        the map viewer on it
 //!   structs://map/<player>              the map viewer on their home planet
+//!   structs://guild/<guild>             the scoped Guild workspace
 //!   structs://<view>/<id>               that Terminal card in a window of its
 //!                                       own — PLAYER, RECORD, TALLY, PROVIDER,
 //!                                       REACTOR — never in the main Terminal
@@ -27,6 +28,7 @@ use tauri::Manager;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Link {
     Home,
+    Guild { id: String },
     Sim { code: String },
     View { view: &'static str, id: String, kind: &'static str },
 }
@@ -120,7 +122,7 @@ pub fn parse(input: &str) -> Option<Link> {
         // /sim/<code>, and /sim/<code>/<result>: a result link opens the
         // battle it was played on, and a malformed result never loses the
         // battle (structs-app links.js, same rule).
-        let ok = is_code(&parts[1]) && (parts.len() == 2 || parts.len() == 3);
+        let ok = (parts.len() == 2 || parts.len() == 3) && is_code(&parts[1]);
         return ok.then(|| Link::Sim { code: parts[1].clone() });
     }
     if parts.len() > 2 { return None; }
@@ -131,6 +133,10 @@ pub fn parse(input: &str) -> Option<Link> {
         _ => (parts[1].as_str(), Some(parts[0].as_str())),
     };
     let kind = kind_of(id)?;
+    if kind == "guild" && word.map_or(true, |w| w.eq_ignore_ascii_case("guild")) {
+        let number = id.strip_prefix("0-")?;
+        return (number.len() <= 9).then(|| Link::Guild { id: id.into() });
+    }
     let view = match word { None => default_view(kind)?, Some(w) => view_name(w)? };
     let (view, kinds, _) = view_spec(view)?;
     if !kinds.contains(&kind) { return None; }
@@ -167,6 +173,7 @@ fn dispatch(app: &tauri::AppHandle, url: &str) {
             if let Some(w) = app.get_webview_window("main") { let _ = w.unminimize(); let _ = w.set_focus(); }
             Ok(())
         }
+        Link::Guild { id } => crate::mcp::command_windows::open_console_workspace(app.clone(), format!("guild/{id}")),
         Link::Sim { code } => crate::simulator::open_battle(app, code),
         Link::View { view: "map", id, kind } => open_map(app, id, kind),
         Link::View { view, id, .. } => match card_for(view) {
@@ -217,6 +224,7 @@ mod tests {
     fn canon(p: &str) -> Option<String> {
         parse(p).map(|l| match l {
             Link::Home => "/".into(),
+            Link::Guild { id } => format!("/guild/{id}"),
             Link::Sim { code } => format!("/sim/{code}"),
             Link::View { view, id, .. } => format!("/{view}/{id}"),
         })
@@ -241,6 +249,16 @@ mod tests {
         assert_eq!(canon("structs://hulls/1-61").as_deref(), Some("/tally/1-61"));
         assert_eq!(canon("structs://profile/1-61").as_deref(), Some("/player/1-61"));
         assert_eq!(canon("structs://MAP/1-61").as_deref(), Some("/map/1-61"));
+    }
+
+    #[test]
+    fn guild_links_target_the_same_scoped_workspace_as_an_in_app_guild_command() {
+        for url in ["structs://guild/0-12", "structs://0-12", "structs://0-12/GUILD", "https://structs.app/guild/0-12"] {
+            assert_eq!(canon(url).as_deref(), Some("/guild/0-12"));
+        }
+        for url in ["structs://guild/1-12", "structs://guild/00-12", "structs://guild/0-1234567890", "structs://0-12/map", "structs://sim"] {
+            assert_eq!(parse(url), None, "{url}");
+        }
     }
 
     #[test]
