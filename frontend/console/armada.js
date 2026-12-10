@@ -465,10 +465,11 @@
     const [account,charts,decks]=await Promise.allSettled([services.accountContext(),services.savedCharts(),services.decks()]);
     const scope=account.status==='fulfilled'?account.value?.player_id:null;
     if(!scope)return {commands:[],note:'Account unavailable; recent commands hidden'};
-    function destination(label,description,hash,keywords,key){
+    function destination(label,description,hash,keywords,key,prepare){
       return {label,description,hash,keywords,key,run:async(isOpen)=>{
         if((await services.accountContext())?.player_id!==scope)throw Error('Account changed. Reopen Commands.');
         if(isOpen&&!isOpen())return;
+        prepare?.();
         if(location.hash===hash)route();else location.hash=hash;
       }};
     }
@@ -483,7 +484,16 @@
       const hash='#decks/saved/'+id,description=counts.get(title)>1?'Saved deck · '+id:'Saved deck';
       items.push(destination('Open deck '+title,description,hash,[id,title],hash));
     }
-    const note=[charts.status==='rejected'?'Saved charts unavailable':'',decks.status==='rejected'?'Saved decks unavailable':''].filter(Boolean).join(' · ');
+    let rosterNote='';
+    try{
+      for(const record of window.ConsoleRosterViewCatalog?.(scope)||[]){
+        const {name,station,destination:hash,view}=record;
+        const description=station?'Armada · Station '+station:hash.startsWith('#armada/production/')?'Armada · Production group':'Armada · Full roster';
+        items.push(destination('Open roster view '+name,description,hash,[name,'Replicants',station||'Armada'],
+          JSON.stringify(['roster',station,name]),()=>{pendingRosterView={operator:scope,destination:hash,view};}));
+      }
+    }catch{rosterNote='Saved roster views unavailable';}
+    const note=[rosterNote,charts.status==='rejected'?'Saved charts unavailable':'',decks.status==='rejected'?'Saved decks unavailable':''].filter(Boolean).join(' · ');
     return {scope,commands:items,note};
   },resolve:text=>window.ConsoleCommandSyntax.suggestions(text).map(item=>({...item,run:()=>{if(item.mapId&&!window.__BOARD_WEB__)return services.openMap(item.mapId);if(location.hash===item.hash)route();else location.hash=item.hash;}}))});document.querySelector('.shell-header').append(button('Commands · ⌘K',menu.open));}
   if(window.ConsoleAccountContext&&services.accountContext){const account=window.ConsoleAccountContext({host:document.querySelector('#identity'),services,node,button,inspect,facts,onChange:()=>{state.selected.clear();state.lastReport=null;route();}});window.addEventListener('beforeunload',account.dispose,{once:true});}
