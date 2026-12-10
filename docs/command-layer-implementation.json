@@ -1063,5 +1063,23 @@
       "Legacy numeric fields and aggregate totals remain approximate; this change covers inventory coin amounts used by the new controls.",
       "No live redemption or transfer performed."
     ]
+  },
+  "deck_workspace_sections": {
+    "date": "2026-12-09",
+    "changes": [
+      "Unscoped local crew, health and sounds sections now render the new Cluster, Network and Sound components inside Decks with nested heading levels.",
+      "Local provider sections open the new provider controls with the current operator explicitly supplied.",
+      "The editor offers these four sections with current wording, and validates wallet subjects before save.",
+      "Wallet editor save/readback coverage verifies the chosen player remains attached to the saved section."
+    ],
+    "verification": [
+      "Decks tests passed for new section dispatch, scoped wallet dispatch, seat/parameter guards and existing cleanup.",
+      "Deck editor tests passed including invalid wallet subject refusal, creation and readback of the selected player."
+    ],
+    "limits": [
+      "Parameterized and shared-owner variants remain unavailable rather than dropping their scope.",
+      "Component behaviour reuses the existing new renderers; tests in this change verify Deck dispatch and context, not every underlying control.",
+      "Native saved-file roundtrip and the remaining legacy section catalogue still require coverage."
+    ]
   }
 }
