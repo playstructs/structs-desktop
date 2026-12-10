@@ -72,6 +72,11 @@
     }
     return report;
   }
+  window.ConsoleRivalRows=result=>{
+    const rows=result?.lists?.grudges;
+    if(!Array.isArray(rows)||!rows.every(r=>/^1-\d{1,9}$/.test(r?.player_id)&&typeof r.muted==='boolean'&&typeof r.expired==='boolean'))throw Error('Rival records unavailable.');
+    return rows;
+  };
   window.ConsoleServices = {
     setStartupLayout:(name,expectedRevision)=>read('console_layout_startup',{name,expectedRevision}),
     desktopLayouts:()=>read('console_layouts_read'),
@@ -784,6 +789,17 @@
       return read('mcp_energy_rent',{providerId:plan.provider,capacity:plan.capacity,duration:plan.duration});
     },
     playerSearch: query => read('mcp_player_search',{query}),
+    async changeRival(rival,action,current){
+      if(!/^1-\d{1,9}$/.test(rival?.player_id)||!['mute','unmute','remove'].includes(action))throw Error('Invalid rivalry change.');
+      const before=window.ConsoleRivalRows(await this.combatRelationships()).find(r=>r.player_id===rival.player_id);
+      if(!before||before.muted!==rival.muted||before.expired!==rival.expired||
+         (action==='remove'&&['last_seen_ms','attacks','weight','note','label','ore_lost','damage_taken','structs_lost'].some(k=>before[k]!==rival[k])))throw Error('The rivalry changed. Refresh rivals before trying again.');
+      if(!current())throw Error('The selected rival changed.');
+      const result=await read('mcp_config_set',{domain:'combat_lists',payload:{kind:'grudge',id:rival.player_id,action}});
+      const rows=window.ConsoleRivalRows(result),after=rows.find(r=>r.player_id===rival.player_id);
+      if(result?.ok!==true||(action==='remove'?!!after:after?.muted!==(action==='mute')))throw Error('Change unconfirmed. Refresh rivals to check its current state.');
+      return rows;
+    },
     combatRelationships: () => read('mcp_war_bundle'),
     previewRaidReturn:fleet=>read('mcp_ticket_preview',{act:'raid_call_off',args:{fleet}}),
     async returnRaidFleet(plan,current){

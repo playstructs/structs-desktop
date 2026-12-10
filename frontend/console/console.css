@@ -696,3 +696,14 @@ input[aria-label="Search transaction attempts"]{width:min(32ch,100%)}
 .agent-task-list time{color:#99afb5;font-size:.92em;font-variant-numeric:tabular-nums}
 .agent-task-list [open]>.object-facts,.agent-task-list [open]>p,.agent-task-list [open]>.actions{margin-inline:20px}
 @media(max-width:700px){.agent-task-list summary{grid-template-columns:minmax(0,1fr) auto}.agent-task-list time{grid-column:1/-1;padding-left:18px}}
+
+.deck-rivals{container-type:inline-size}
+.rival-roster{display:grid;grid-template-columns:minmax(150px,1fr) minmax(0,2fr);gap:20px;align-items:start}
+.rival-roster>ul{list-style:none;padding:0;margin:0;overflow-y:auto;max-height:55dvh}
+.rival-roster li{border-bottom:1px solid #394958;padding:6px 0}
+.rival-roster li button{display:block;width:100%;text-align:left}
+.rival-roster li small{display:block;color:#a7c0c6;margin:2px 8px}
+.rival-roster section{min-width:0;overflow-wrap:anywhere}
+.rival-roster h4{margin-top:0}
+.rival-roster dd{font-variant-numeric:tabular-nums}
+@container(max-width:470px){.rival-roster{grid-template-columns:minmax(0,1fr);gap:12px}.rival-roster>ul{max-height:180px}}
