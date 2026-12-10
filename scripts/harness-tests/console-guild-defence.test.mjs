@@ -5,4 +5,9 @@ mount();await tick();assert.match(d.body.textContent,/Defend 2-7/);assert.match(
 const filter=d.querySelector('[aria-label="Rally status"]');filter.value='all';filter.dispatchEvent(new w.Event('change'));
 const search=d.querySelector('[aria-label="Find rallies"]');search.value='Escort';search.dispatchEvent(new w.Event('input'));
 assert.match(d.body.textContent,/Defend 2-31/);assert.doesNotMatch(d.body.textContent,/Defend 2-7/);
-assert.equal(d.querySelector('a').hash,'#comms/0-1');account='1-2';mount();await tick();assert.match(d.body.textContent,/could not be verified/);services.guildCommand=()=>new Promise(r=>resolve=r);mount();d.querySelector('main').textContent='Other view';resolve({});await tick();assert.equal(d.querySelector('main').textContent,'Other view');console.log('Guild defence: typed rally details, plan/priority rendering, reaction-count semantics, identity and detached-view isolation passed.');dom.window.close();
+assert.equal(d.querySelector('a').hash,'#comms/0-1');account='1-2';mount();await tick();assert.match(d.body.textContent,/could not be verified/);services.guildCommand=()=>new Promise(r=>resolve=r);mount();d.querySelector('main').textContent='Other view';resolve({});await tick();assert.equal(d.querySelector('main').textContent,'Other view');let room=null;
+services.guildCommand=async()=>({guild:'0-1',me:{player:'1-1'},rallies:[],plans:[],rally_room_id:room});
+mount();await tick();assert.match(d.body.textContent,/Guild room unavailable/);assert.equal(d.querySelector('[aria-label="Rally status"]'),null);
+assert.doesNotMatch(d.body.textContent,/0 rallies in the last/);
+room='!guild:test';mount();await tick();assert.match(d.body.textContent,/last 6 hours of cached guild messages/);
+console.log('Guild defence: typed rally details, plan/priority rendering, reaction-count semantics, identity and detached-view isolation passed.');dom.window.close();

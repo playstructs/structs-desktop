@@ -8,7 +8,7 @@
      const back=node('a','Browse guild rallies');
      back.href='#guild/'+guild.guild_id+'/defence';tools.append(back);
    }else{
-     root.append(node('p','Block '+(data.tip??'unavailable')+' · '+data.rallies.length+' rallies returned','muted'));
+     root.append(node('p','Block '+(data.tip??'unavailable')+' · '+(data.rally_room_id===null?'Guild room unavailable':data.rallies.length+' rallies in the last 6 hours'),'muted'));
      const links=node('div',null,'actions');
      links.append(button('Read coordination',load));
      if(data.me?.rights?.rally)links.append(button('Create rally',()=>window.ConsoleGuildRally({guild,data,services,node,button,inspect,facts}),'primary'));
@@ -22,7 +22,7 @@
        const total=data.rallies.filter(r=>value==='all'||(value==='closed')===!!r.closed).length;
        const option=node('option',label+' · '+total);option.value=value;filter.append(option);
      }
-     filter.value=scope;tools.append(search,filter);
+     filter.value=scope;if(data.rally_room_id!==null)tools.append(search,filter);
      search.oninput=()=>{query=search.value;draw();};filter.onchange=()=>{scope=filter.value;draw();};
    }
    root.append(tools,list);
@@ -34,7 +34,7 @@
       return (scope==='all'||(scope==='closed')===!!r.closed) &&
         [raid.planet,raid.fleet,raid.member,raid.attacker,f.note,r.poster_name,r.poster,r.claim?.name,r.claim?.player].some(v=>String(v??'').toLowerCase().includes(term));
     });
-    if(!matches.length)list.append(node('p',rallyId?'This rally is unavailable in this guild’s recent coordination history.':data.rallies.length?'No rallies match this view.':'No rallies returned for this guild.'));
+    if(!matches.length)list.append(node('p',data.rally_room_id===null?'Open guild Comms to check the room connection before reading rally history.':rallyId?'This rally is unavailable in this guild’s recent coordination history.':data.rallies.length?'No rallies match this view.':'No rallies found in the last 6 hours of cached guild messages.'));
     for(const rally of matches){
       const section=node('section',null,'guild-rally'),frame=rally.rally||{},raid=frame.raid||{},heading=node('header');
       heading.append(node('h4','Defend '+(raid.planet||'unknown planet')));

@@ -561,11 +561,11 @@ pub fn rally_tally(reactors: &[(String, Vec<String>)], members: &BTreeMap<String
 
 /// The rallies in a guild room's cached timeline, newest first, with their
 /// claims, answers and whether they closed.
-fn rallies_live(guild: &str, me: &str) -> Vec<RallyView> {
+fn rallies_live(guild: &str, room: Option<&str>) -> Vec<RallyView> {
     let key = crate::matrix::store::key_for(guild, None);
-    let Some(room) = guild_room_id(guild) else { return Vec::new() };
+    let Some(room) = room else { return Vec::new() };
     let my_user = crate::matrix::session_for(&key).ok().map(|s| s.user_id).unwrap_or_default();
-    let (_, msgs) = crate::matrix::client::timeline_of(&key, &room, &my_user);
+    let (_, msgs) = crate::matrix::client::timeline_of(&key, room, &my_user);
     let closed = book(guild).closed;
     let horizon = now_millis() - 6.0 * 3_600_000.0;
     let mut out: Vec<RallyView> = msgs
@@ -574,14 +574,14 @@ fn rallies_live(guild: &str, me: &str) -> Vec<RallyView> {
         .filter_map(|m| {
             let f = m.ping.clone().filter(|p| p.get("kind").and_then(|k| k.as_str()) == Some("rally"))?;
             let poster = m.player_id.clone()?;
-            let reactors = crate::matrix::client::reactors_of(&key, &room, &m.event_id);
+            let reactors = crate::matrix::client::reactors_of(&key, room, &m.event_id);
             let members = members_by_user(guild, reactors.iter().flat_map(|(_, w)| w.iter()));
             let raiding: Vec<String> = reactors.iter().find(|(k, _)| k == RAIDING).map(|(_, w)| w.clone()).unwrap_or_default();
             let mine = reactors.iter().filter(|(k, _)| [DEFENDING, RAIDING, CONTRIBUTING, CANT].contains(&k.as_str())).find(|(_, w)| w.iter().any(|u| *u == my_user)).map(|(k, _)| k.clone());
             Some(RallyView {
                 closed: closed.contains_key(&m.event_id),
                 event_id: m.event_id,
-                room_id: room.clone(),
+                room_id: room.to_owned(),
                 poster_rank: member_of(&poster).filter(|(g, _)| g == guild).and_then(|(_, r)| r),
                 poster_name: if m.sender_name.is_empty() { poster.clone() } else { m.sender_name.clone() },
                 poster,
@@ -592,7 +592,6 @@ fn rallies_live(guild: &str, me: &str) -> Vec<RallyView> {
             })
         })
         .collect();
-    let _ = me;
     out.sort_by(|a, b| b.at_ms.total_cmp(&a.at_ms));
     out
 }
@@ -639,7 +638,7 @@ pub fn needs_rows() -> Vec<NeedRow> {
     let Some(me) = primary() else { return Vec::new() };
     let Some((guild, _)) = member_of(&me) else { return Vec::new() };
     let Some(mv) = me_view(&guild) else { return Vec::new() };
-    let rallies = rallies_live(&guild, &me);
+    let rallies = rallies_live(&guild, guild_room_id(&guild).as_deref());
     let ladder = ladder_of(&guild);
     let mut rows = rally_rows(&rallies, &mv, &ladder, &crate::mcp::feed::name_of);
     rows.extend(war_plan_rows(&guild, &mv, &ladder));
@@ -650,7 +649,7 @@ pub fn needs_rows() -> Vec<NeedRow> {
 pub fn mark_my_raids(rows: &mut [NeedRow]) {
     let Some(me) = primary() else { return };
     let Some((guild, _)) = member_of(&me) else { return };
-    let rallies = rallies_live(&guild, &me);
+    let rallies = rallies_live(&guild, guild_room_id(&guild).as_deref());
     if rallies.is_empty() {
         return;
     }
@@ -896,7 +895,7 @@ pub async fn refresh() {
             }
         }
     }
-    let rallies = rallies_live(&guild, &me);
+    let rallies = rallies_live(&guild, guild_room_id(&guild).as_deref());
     if let Some(mv) = me_view(&guild) {
         answer_defending(&guild, &rallies, &mv).await;
     }
@@ -1491,7 +1490,8 @@ pub async fn mcp_guild_command(guild: Option<String>) -> Result<Value, String> {
         "set_ladder": owner_of(&guild).as_deref() == Some(me.as_str()),
     });
     let key = crate::matrix::store::key_for(&guild, None);
-    let rallies: Vec<Value> = rallies_live(&guild, &me)
+    let room = guild_room_id(&guild);
+    let rallies: Vec<Value> = rallies_live(&guild, room.as_deref())
         .iter()
         .map(|r| {
             let reactors = crate::matrix::client::reactors_of(&key, &r.room_id, &r.event_id);
@@ -1534,6 +1534,7 @@ pub async fn mcp_guild_command(guild: Option<String>) -> Result<Value, String> {
         "ladder_words": { "rally": ladder.words(Right::Rally), "direct": ladder.words(Right::Direct), "publish": ladder.words(Right::Publish) },
         "owner": owner_of(&guild),
         "rallies": rallies,
+        "rally_room_id": room,
         "priority": pr,
         "plans": plans,
         "answered": b.answered,
