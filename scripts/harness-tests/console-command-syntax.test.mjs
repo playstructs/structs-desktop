@@ -38,6 +38,14 @@ for(const query of ['Inspect','Inspect planet','Inspect planet 1-9','Find player
  assert.equal(syntax.suggestions(query).length,0);
  assert.ok(syntax.hint(query));
 }
+for(const query of ['4-17','station 4-17','Inspect substation 4-17']){
+ const options=syntax.suggestions(query);
+ assert.deepEqual(Array.from(options,x=>x.hash),['#lab/lookup/object/4-17','#armada/station/4-17/affected','#energy/distribution/4-17']);
+ for(const option of options)assert.equal(syntax.parse(option.label).hash,option.hash);
+}
+for(const query of ['Review power contribution to 1-17','Open affected Replicants at 4-17/extra']){
+ assert.equal(syntax.parse(query),null);assert.equal(syntax.claims(query),true);assert.ok(syntax.hint(query));
+}
 const scoped=syntax.suggestions('0-53');
 assert.equal(scoped[0].hash,'#lab/lookup/object/0-53');
 assert.equal(scoped[1].hash,'#guild/0-53');assert.equal(scoped[2].hash,'#guild/0-53/defence');

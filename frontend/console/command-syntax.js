@@ -14,6 +14,12 @@
   return (window.ConsoleDestinations||[]).filter(d=>d.label.startsWith('Guild ')&&d.hash!=='#guild/inbox')
     .map(d=>({...d,label:'Open '+d.label+' '+id,hash:d.hash.replace('#guild','#guild/'+id)}));
  }
+ function stationCommands(id){
+  return [
+   {label:'Open affected Replicants at '+id,description:'Armada · Station power readings',hash:'#armada/station/'+id+'/affected'},
+   {label:'Review power contribution to '+id,description:'Energy · Review your contribution to this station',hash:'#energy/distribution/'+id}
+  ];
+ }
  function parse(text,charts=[]){
   const value=String(text||'').trim(),key=value.replace(/^open\s+/i,'').replace(/\s+/g,' ').toLowerCase();
   const guild=/^open guild(?: ([a-z ]+))? (0-\d{1,9})$/i.exec(value.replace(/\s+/g,' '));
@@ -21,6 +27,8 @@
     const label='Open Guild '+(guild[1]||'members')+' '+guild[2];
     return guildViews(guild[2]).find(d=>d.label.toLowerCase()===label.toLowerCase())||null;
   }
+  const stationAction=/^(open affected replicants at|review power contribution to) (4-\d{1,9})$/i.exec(value.replace(/\s+/g,' '));
+  if(stationAction)return stationCommands(stationAction[2])[stationAction[1].toLowerCase().startsWith('open')?0:1];
   const map=/^open\s+(planet|fleet)\s+map\s+((?:2|9)-\d{1,9})$/i.exec(value);
   if(map){
     const kind=map[1].toLowerCase(),id=map[2];
@@ -40,7 +48,7 @@
   const prefix=match[2].split('-')[0],kind=match[1]?.toLowerCase();if(kind&&kinds[kind]!==prefix)return null;
   return {label:'Inspect '+(kind==='replicant'?'Replicant':names[prefix])+' '+match[2],description:'Object details and recorded activity',hash:'#lab/lookup/object/'+match[2]};
  }
- function claims(text){return /^(?:open|inspect|find\s+player)(?:\s|$)/i.test(String(text||'').trim());}
+ function claims(text){return /^(?:open|inspect|find\s+player|review\s+power\s+contribution)(?:\s|$)/i.test(String(text||'').trim());}
  function hint(text){
   const value=String(text||'').trim();
   if(/^inspect\s+behaviour(?:\s|$)/i.test(value))return 'Inspect Behaviour followed by its profile ID';
@@ -48,6 +56,8 @@
   if(/^inspect(?:\s|$)/i.test(value))return 'Inspect planet 2-4410 · Inspect Replicant 1-9';
   if(/^find(?:\s|$)/i.test(value))return 'Find player followed by a name or address';
   if(/^open\s+(planet|fleet)\s+map(?:\s|$)/i.test(value))return /^open\s+planet/i.test(value)?'Open planet map 2-4410':'Open fleet map 9-2';
+  if(/^open\s+affected(?:\s|$)/i.test(value))return 'Open affected Replicants at 4-7';
+  if(/^review\s+power(?:\s|$)/i.test(value))return 'Review power contribution to 4-7';
   if(/^open\s+chart(?:\s|$)/i.test(value))return 'Open chart followed by its saved name';
   if(/^open(?:\s|$)/i.test(value))return 'Open followed by a workspace name';
   return '';
@@ -62,6 +72,8 @@
     const first=[direct,...['members','defence','treasury'].map(view=>views.find(d=>d.label==='Open Guild '+view+' '+guild[1])).filter(Boolean)];
     return [...new Map([...first,...views].map(d=>[d.hash,d])).values(),...saved];
   }
+  const station=/^(?:(?:inspect\s+)?(?:substation|station)\s+)?(4-\d{1,9})$/i.exec(query);
+  if(station&&direct)return [direct,...stationCommands(station[1]),...saved];
   if(direct&&/^(?:planet\s+|fleet\s+)?(?:2|9)-\d{1,9}$/i.test(query)){
     const id=query.split(/\s+/).pop(),kind=id.startsWith('2-')?'planet':'fleet';
     return [direct,parse('Open '+kind+' map '+id),...saved];
