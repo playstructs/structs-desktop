@@ -1045,5 +1045,23 @@
       "No live transfer or collection performed."
     ],
     "preview": "/tmp/structs-deck-wallet-1440.png"
+  },
+  "exact_inventory_coin_amounts": {
+    "date": "2026-12-09",
+    "changes": [
+      "Native inventory adds amount_exact using the original chain integer string for vault and retained coins; legacy numeric amount remains for existing renderers.",
+      "The new service adapter prefers amount_exact, so wallet and transfer balances retain exact digits.",
+      "Token redemption uses exact display formatting and integer comparisons, refusing unsafe numeric balances when no exact value is available."
+    ],
+    "verification": [
+      "cargo check passed.",
+      "Token-redemption tests passed including exact 9007199254740993123-base-unit balance and explicit refusal of its rounded numeric-only counterpart.",
+      "Transfers and scoped Deck-wallet tests passed."
+    ],
+    "limits": [
+      "Native field not yet verified through the installed app.",
+      "Legacy numeric fields and aggregate totals remain approximate; this change covers inventory coin amounts used by the new controls.",
+      "No live redemption or transfer performed."
+    ]
   }
 }

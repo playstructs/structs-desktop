@@ -788,6 +788,7 @@ pub async fn mcp_inventory(player: Option<String>) -> Result<Value, String> {
             json!({
                 "denom": denom,
                 "amount": amount,
+                "amount_exact": c.get("amount").and_then(Value::as_str),
                 "sendable": is_sendable(&denom),
                 "base_name": info.map(|i| i.base_name.clone()),
                 "display_name": info.map(|i| i.display_name.clone()),
@@ -807,6 +808,7 @@ pub async fn mcp_inventory(player: Option<String>) -> Result<Value, String> {
         assets.push(json!({
             "denom": denom,
             "amount": amount,
+                "amount_exact": c.get("amount").and_then(Value::as_str),
             "sendable": false,
             "retained": true,
             "base_name": info.map(|i| i.base_name.clone()),
