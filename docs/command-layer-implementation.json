@@ -1760,15 +1760,16 @@
       "Saved planet and map sections open exact-object new Spectator details, with a full workspace link.",
       "Explicit planet/fleet targets support shared Decks without local-account substitution.",
       "Spectator supports detail-only invocation without loading the raid directory or reading the global route.",
-      "Deck editor exposes planet and planet-or-fleet views with kind validation."
+      "Deck editor exposes planet and planet-or-fleet views with kind validation.",
+      "Saved log sections and the Planet activity editor option open Spectator with searchable history before tactical state, retaining watch and staged-update controls."
     ],
     "validation": [
       "Saved map routing and existing Spectator routing tests passed.",
-      "Deck editor test passed after making its generic save test explicitly select Energy rather than assuming the first catalogue entry."
+      "Deck editor test passed after making its generic save test explicitly select Energy rather than assuming the first catalogue entry.",
+      "Focused tests cover saved log target routing and actual activity-first detail ordering without replacing the saved workspace; activity staging tests pass."
     ],
     "remaining": [
-      "Visual/native acceptance from saved Deck entry points.",
-      "Saved log sections still require migration; planet detail already includes recorded activity."
+      "Visual/native acceptance from saved Deck entry points."
     ]
   }
 }
