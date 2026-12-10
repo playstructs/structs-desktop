@@ -2,6 +2,7 @@ import {JSDOM} from 'jsdom';
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
 const dom=new JSDOM('<main></main>',{runScripts:'outside-only',url:'http://console.test'}),w=dom.window,d=w.document;
+w.eval(fs.readFileSync('frontend/units.js','utf8'));
 for(const file of ['energy','energy-rental','services'])w.eval(fs.readFileSync(`frontend/console/${file}.js`,'utf8'));
 const node=(tag,text)=>{const n=d.createElement(tag);if(text!=null)n.textContent=text;return n;},button=(label,fn)=>{const n=node('button',label);n.onclick=fn;return n;},host=d.querySelector('main'),tick=()=>new Promise(r=>setTimeout(r,0)),click=label=>[...d.querySelectorAll('button')].find(b=>b.textContent===label).click();
 let writes=0,result={ok:true,connected:false,agreement_id:'11-1'};
@@ -9,7 +10,7 @@ const offer={id:'10-1',policy:'openMarket',provider:{capacity_min:1000,capacity_
 const services={energy:async()=>({player_id:'1-1',substation:{id:'4-1'}}),rentEnergy:async plan=>{writes++;assert.equal(plan.capacity,1000);assert.equal(plan.substation,'4-1');return result;}};
 function mount(){w.ConsoleEnergyRental({offer,player:'1-1',services,node,button,inspect:(title,render)=>{host.replaceChildren();render(host,()=>true);}});}
 mount();d.querySelector('input').value=999;d.querySelector('form').dispatchEvent(new w.Event('submit',{cancelable:true}));await tick();assert.match(host.textContent,/within the published/);assert.equal(writes,0);
-d.querySelector('input').value=1000;click('Review rental');await tick();assert.match(host.textContent,/20,000 ualpha/);assert.match(host.textContent,/4-1/);click('Rent and connect');click('Rent and connect');await tick();assert.equal(writes,1);assert.match(host.textContent,/not connected yet/);mount();assert.match(host.textContent,/previous rental needs checking/);click('I checked agreements — start a new review');click('Review rental');await tick();result={ok:true,connected:true,substation_id:'4-1'};click('Rent and connect');await tick();assert.equal(w.localStorage.length,0);assert.match(host.textContent,/Rental connected/);
+d.querySelector('input').value='1 W';click('Review rental');await tick();click('Edit');assert.equal(d.querySelector('input').value,'1 W');click('Review rental');await tick();assert.match(host.textContent,/20,000 ualpha/);assert.match(host.textContent,/4-1/);click('Rent and connect');click('Rent and connect');await tick();assert.equal(writes,1);assert.match(host.textContent,/not connected yet/);mount();assert.match(host.textContent,/previous rental needs checking/);click('I checked agreements — start a new review');click('Review rental');await tick();result={ok:true,connected:true,substation_id:'4-1'};click('Rent and connect');await tick();assert.equal(w.localStorage.length,0);assert.match(host.textContent,/Rental connected/);
 let account='1-2',terms={...offer.provider},calls=[];
 w.__TAURI__={core:{invoke:async(cmd,args)=>{calls.push(cmd);if(cmd==='terminal_energy')return {player_id:account,substation:{id:'4-1'}};if(cmd==='terminal_market')return {providers:[{...offer,provider:terms}]};return {ok:true};}}};
 const plan={player:'1-1',substation:'4-1',provider:'10-1',capacity:1000,duration:10,terms:offer.provider};

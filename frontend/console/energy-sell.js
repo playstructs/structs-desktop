@@ -10,11 +10,12 @@
    facts(body,[['Own generation',window.ConsolePower(energy.own_mw)],['Current headroom',window.ConsolePower(energy.headroom_mw)],['Already allocated out',window.ConsolePower(energy.load_mw)]]);
    const form=node('form',null,'rental-form'),review=node('section');body.append(form,review);
    const field=(title,value)=>{const label=node('label',title),input=node('input');input.type='number';input.step='1';input.min='1';input.required=true;input.value=value;label.append(input);form.append(label);return input;};
-   const power=field(existing?'Additional power (kW)':'Power to offer (kW)',1),rate=existing?null:field('Price (ualpha / mW / block)',1),days=existing?null:field('Maximum agreement length (days)',7);
+   const power=field(existing?'Additional power (kW unless specified)':'Power to offer (kW unless specified)',1),rate=existing?null:field('Price (ualpha / mW / block)',1),days=existing?null:field('Maximum agreement length (days)',7);
+   power.type='text';power.maxLength=80;power.placeholder='e.g. 1.5 kW';
    if(!existing)form.append(node('p','Minimum agreement length: 1 day. The new offer uses zero cancellation penalties.','muted'));
    const next=button('Review offer',()=>{});next.type='submit';form.append(next);let busy=false;
    form.oninput=()=>review.replaceChildren();
-   form.onsubmit=e=>{e.preventDefault();if(busy)return;const powerMw=Number(power.value)*1e6,r=existing?1:Number(rate.value),maxDays=existing?1:Number(days.value);
+   form.onsubmit=e=>{e.preventDefault();if(busy)return;const powerMw=window.StructsUnits.parsePowerExact(power.value,'kW'),r=existing?1:Number(rate.value),maxDays=existing?1:Number(days.value);
     if(!Number.isSafeInteger(powerMw)||powerMw<1e6||!Number.isSafeInteger(r)||r<1||!Number.isSafeInteger(maxDays)||maxDays<1){status.textContent='Enter at least 1 kW, a positive whole-number price and whole days.';return;}
     const plan={player,powerMw,rate:r,maxDays,provider:existing?.provider_id||null,substation:existing?.substation_id||null,offered:existing?.offered_mw??null};review.replaceChildren(node('h3',existing?'Add offered power':'Create offer'));facts(review,[['Account',player],['Power',window.ConsolePower(powerMw)],...(existing?[['Provider',plan.provider],['Contract terms','Unchanged']]:[['Price',r.toLocaleString()+' ualpha / mW / block'],['Agreement duration','1 – '+maxDays+' days'],['Access','Open market']])]);
     if(!existing&&Number.isFinite(energy.block_secs)&&energy.block_secs>0)review.append(node('p','Comparable price: '+(r*86400/energy.block_secs).toLocaleString()+' Alpha / kW / day. Earnings depend on actual rentals.'));

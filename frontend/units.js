@@ -97,12 +97,14 @@
   }
 
   // Contribution reviews need a whole milliwatt value without rounding the entry.
-  function parsePowerExact(text) {
+  function parsePowerExact(text, defaultUnit) {
     var raw = String(text == null ? '' : text).trim();
     if (raw.length > 80) return null;
     var match = /^(\d{1,3}(?:,\d{3})+|\d+|)(?:\.(\d+))?\s*(mW|W|kW|KW|MW|TW)?$/.exec(raw);
     if (!match || (!match[1] && !match[2])) return null;
-    var multiplier = mulFor(match[3] === 'kW' ? 'KW' : match[3] || 'mW', SCALES.power);
+    var unit = match[3] || defaultUnit || 'mW';
+    var multiplier = mulFor(unit === 'kW' ? 'KW' : unit, SCALES.power);
+    if (multiplier == null) return null;
     var fraction = match[2] || '';
     var scaled = BigInt(match[1].replace(/,/g, '') + fraction) * BigInt(multiplier);
     var divisor = 10n ** BigInt(fraction.length);
