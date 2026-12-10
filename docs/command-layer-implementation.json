@@ -1998,6 +1998,9 @@
     "candidate": "v0.2.20 · bb21105972950aed59d2d6a81e82fb3c0cb1b85e",
     "workflow": "https://github.com/playstructs/structs-desktop/actions/runs/48473832026",
     "verified_before_install": [
+      "GitHub Actions run 48473832026 completed successfully and v0.2.20 was published.",
+      "Downloaded Apple Silicon updater archive SHA-256: 0a638692c6bd327c93c64889df23be83b2fbd8aad14dbc187edd84a3802eff11. Asset sizes and digests matched the public release; latest.json identified version 0.2.20 and referenced the matching arm64 signature.",
+      "Extracted app: arm64, version 0.2.20, identifier app.structs.desktop, signing team N7NSNF7TUY. codesign --verify --deep --strict passed. At verification time /Applications/Structs.app was still 0.2.19.",
       "All 71 changed frontend test files between v0.2.19 and the tagged candidate passed with the static harness.",
       "Planet/fleet Comms links resolve through the native map opener on desktop. The raid viewer and map Comms fixture suites pass. The signed application session is still outstanding."
     ],
