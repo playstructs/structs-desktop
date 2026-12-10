@@ -1025,5 +1025,25 @@
       "The native command intentionally re-reads and collects all current retained coins, so final amounts may differ; review states this.",
       "Token amounts are shown exactly in base units with denomination IDs."
     ]
+  },
+  "deck_wallet_workspace": {
+    "date": "2026-12-09",
+    "changes": [
+      "Saved wallet sections now render a new scoped balance table instead of the unavailable-section placeholder. Player wallet is available in the new Deck editor.",
+      "Explicit player IDs must match the returned inventory; primary resolves through account context. Shared-owner seats remain gated rather than substituting local account data.",
+      "Vault, retained signing-address coins and planet ore are distinct. Exact integer strings render without floating-point conversion; unsafe numeric amounts show Exact balance unavailable.",
+      "Send and retained-collection actions retain the selected player. Transfers now refuses a missing requested source rather than falling back to the primary account."
+    ],
+    "verification": [
+      "Deck-wallet, Decks dispatch, Deck editor and Transfers focused tests passed.",
+      "Standalone wallet-section fixture inspected at 1440 pixels; 1440 and 720 pixel captures have no document overflow."
+    ],
+    "limits": [
+      "Shared-owner wallet reads remain unavailable until a seat-scoped inventory contract exists.",
+      "Not every legacy Deck section has a new renderer yet.",
+      "Native inventory still returns numeric amounts for some assets; unsafe values are explicitly unavailable, not reconstructed.",
+      "No live transfer or collection performed."
+    ],
+    "preview": "/tmp/structs-deck-wallet-1440.png"
   }
 }
