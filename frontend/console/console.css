@@ -352,3 +352,13 @@ nav a{background:transparent;color:inherit;margin-bottom:6px}nav a[aria-current=
   position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);
 }
 .conversation-scroll>.comms-messages>li:has(+li.message-continuation){border-bottom-color:transparent;padding-bottom:2px}
+
+.comms-workspace .channel-switch{display:none}
+@media(max-width:900px){
+  .comms-workspace .channel-switch{display:block}
+  .comms-workspace>.comms-layout{grid-template-rows:minmax(0,1fr);gap:0}
+  .comms-workspace .comms-layout>aside{display:none;max-height:none}
+  .comms-workspace .comms-layout.show-channels>aside{display:block}
+  .comms-workspace .comms-layout.show-channels>.conversation{display:none}
+  .comms-workspace .workspace-header::after{margin-inline:0}
+}
