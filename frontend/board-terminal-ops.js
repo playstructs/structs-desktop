@@ -1035,7 +1035,7 @@
   var shareChange = function (now, after, warn) {
     var node = H.el('span');
     node.appendChild(document.createTextNode(H.fmtWatts(now)));
-    node.appendChild(H.el('span', warn ? 'sui-text-warning' : '', ' → ' + H.fmtWatts(after)));
+    node.appendChild(H.el('span', warn ? 'sui-text-warning' : '', ' → ' + (after == null ? 'Unavailable' : H.fmtWatts(after))));
     return node;
   };
   var POLICY_TEXT = { open: 'open', stake: 'stake to join', application: 'by request', 'invite only': 'invite only', 'rank sale': 'rank sale', closed: 'closed' };
@@ -1211,7 +1211,7 @@
           line.appendChild(tbl);
           var pw = H.el('div', 'fstat-l');
           pw.appendChild(document.createTextNode('power '));
-          pw.appendChild(shareChange(im.share_now_mw || 0, im.share_after_mw || 0, im.online_after === false));
+          pw.appendChild(shareChange(im.share_now_mw, im.share_after_mw, im.online_after === false));
           if (im.online_after === false) pw.appendChild(H.el('span', 'sui-text-warning', ' · offline after joining'));
           line.appendChild(pw);
           line.appendChild(doorRow(doors));
@@ -4176,7 +4176,7 @@
       var after = H.el('span');
       after.appendChild(document.createTextNode(H.fmtWatts(im.share_now_mw) + ' → '));
       var low = im.online_after === false;
-      after.appendChild(H.el('span', low ? 'sui-text-warning' : '', H.fmtWatts(im.share_after_mw) + (low ? ' · offline' : '')));
+      after.appendChild(H.el('span', low ? 'sui-text-warning' : '', (im.share_after_mw == null ? 'Unavailable' : H.fmtWatts(im.share_after_mw)) + (low ? ' · offline' : '')));
       body.appendChild(H.fact(im.draw_mw != null ? 'Your share' : 'Share each', after));
       if (im.draw_mw != null) body.appendChild(H.fact('You draw', H.fmtWatts(im.draw_mw)));
     }

@@ -980,7 +980,10 @@ pub async fn preview_as(signer: &Signer, guild_id: Option<String>, action: &str,
             }
             let target = crate::mcp::guild_membership::sub_power(&client, &target_id).await;
             let (draw, now) = crate::mcp::guild_membership::draw_of(&client, &me).await;
-            let v = crate::mcp::guild_membership::joiner_impact(&draw, now, target.as_ref());
+            let v = crate::mcp::guild_membership::joiner_impact(&draw, now, Some(&target_id), target.as_ref());
+            if !target_id.is_empty() && target.is_none() {
+                warnings.push(format!("Power share at {target_id} is unavailable"));
+            }
             if v["online_now"] == true && v["online_after"] == false {
                 warnings.push("you would go offline after joining: the new share is below your draw".into());
             }
@@ -989,9 +992,14 @@ pub async fn preview_as(signer: &Signer, guild_id: Option<String>, action: &str,
         "approve" | "invite" => {
             let override_sub = plan.payload.get("substationId").and_then(|v| v.as_str()).unwrap_or("").to_string();
             let target_id = if override_sub.is_empty() { policy.entry_substation.clone() } else { override_sub };
-            crate::mcp::guild_membership::sub_power(&client, &target_id)
-                .await
-                .map(|s| crate::mcp::guild_membership::guild_impact(&s, 1))
+            match crate::mcp::guild_membership::sub_power(&client, &target_id).await {
+                Some(station) => Some(crate::mcp::guild_membership::guild_impact(&station, 1)),
+                None if !target_id.is_empty() => {
+                    warnings.push(format!("Power share at {target_id} is unavailable"));
+                    Some(json!({ "substation": target_id, "admitting": 1 }))
+                }
+                None => None,
+            }
         }
         _ => None,
     };

@@ -4366,7 +4366,7 @@
         var pw = H.el('div', 'fstat-l');
         pw.appendChild(document.createTextNode('your power ' + H.fmtWatts(im.share_now_mw) + ' → '));
         var low = im.online_after === false;
-        pw.appendChild(H.el('span', low ? 'sui-text-warning' : '', H.fmtWatts(im.share_after_mw) + (low ? ' · offline after joining' : '')));
+        pw.appendChild(H.el('span', low ? 'sui-text-warning' : '', (im.share_after_mw == null ? 'Unavailable' : H.fmtWatts(im.share_after_mw)) + (low ? ' · offline after joining' : '')));
         joinSlot.appendChild(pw);
       }
       joinSlot.appendChild(doorRow(ds.map(function (x) {

@@ -309,20 +309,21 @@ impl Draw {
 
 /// What joining a guild on `target` does to the joiner. `now_share` is
 /// their current substation's share (0 when unconnected).
-pub fn joiner_impact(draw: &Draw, now_share: f64, target: Option<&SubPower>) -> Value {
+pub fn joiner_impact(draw: &Draw, now_share: f64, target_id: Option<&str>, target: Option<&SubPower>) -> Value {
     let after = match target {
-        Some(t) if t.id == draw.substation => t.share_with(0),
-        Some(t) => t.share_with(1),
-        None => 0.0,
+        Some(t) if t.id == draw.substation => Some(t.share_with(0)),
+        Some(t) => Some(t.share_with(1)),
+        None if target_id == Some("") => Some(0.0),
+        None => None,
     };
     json!({
         "draw_mw": draw.need(),
         "capacity_mw": draw.capacity,
         "share_now_mw": now_share,
         "share_after_mw": after,
-        "substation_after": target.map(|t| t.id.clone()).unwrap_or_default(),
+        "substation_after": target_id,
         "online_now": draw.online_with(now_share),
-        "online_after": draw.online_with(after),
+        "online_after": after.map(|share| draw.online_with(share)),
     })
 }
 
@@ -905,7 +906,7 @@ pub async fn door_for(guild_id: String) -> Result<Value, String> {
         "me": st.json(&policy),
         "doors": doors(&policy, &viewer),
         "infused": infused_total.map(|v| v.to_string()),
-        "impact": (!st.member).then(|| joiner_impact(&draw, now_share, target.as_ref())),
+        "impact": (!st.member).then(|| joiner_impact(&draw, now_share, Some(&target_id), target.as_ref())),
         "pending_elsewhere": mine.iter().filter(|a| a.guild != guild_id).count(),
     }))
 }
@@ -935,7 +936,7 @@ pub async fn inbox() -> Result<Value, String> {
             "proposer": a.proposer,
             "substation_id": a.substation,
             "since": since_of(&hist, &a.guild, &me),
-            "impact": joiner_impact(&draw, now_share, target.as_ref()),
+            "impact": joiner_impact(&draw, now_share, (!g.is_null() || !target_id.is_empty()).then_some(target_id.as_str()), target.as_ref()),
         }));
     }
     Ok(json!({
@@ -1067,14 +1068,17 @@ mod tests {
         // 0-2 today: 1.05 kW a member; a typical p75 member draws 2.18 kW.
         let target = SubPower { id: "4-2".into(), capacity: 93_148_795.0, load: 0.0, connections: 80 };
         let draw = Draw { load: 0.0, structs_load: 2_180_000.0, capacity: 0.0, substation: "4-1".into() };
-        let v = joiner_impact(&draw, 7_400_000.0, Some(&target));
+        let v = joiner_impact(&draw, 7_400_000.0, Some(&target.id), Some(&target));
         assert_eq!(v["online_now"], true);
         assert_eq!(v["online_after"], false);
         // Already on the target: no extra connection.
         let here = Draw { substation: "4-2".into(), ..draw.clone() };
-        assert_eq!(joiner_impact(&here, 0.0, Some(&target))["share_after_mw"], target.share_with(0));
+        assert_eq!(joiner_impact(&here, 0.0, Some(&target.id), Some(&target))["share_after_mw"], target.share_with(0));
         // No entry substation: nothing after.
-        assert_eq!(joiner_impact(&draw, 7_400_000.0, None)["share_after_mw"], 0.0);
+        assert_eq!(joiner_impact(&draw, 7_400_000.0, Some(""), None)["share_after_mw"], 0.0);
+        let unread = joiner_impact(&draw, 7_400_000.0, Some("4-2"), None);
+        assert_eq!(unread["substation_after"], "4-2");
+        assert!(unread["share_after_mw"].is_null() && unread["online_after"].is_null());
     }
 
     #[test]
