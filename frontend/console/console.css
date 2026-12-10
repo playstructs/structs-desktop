@@ -425,7 +425,7 @@ nav a{background:transparent;color:inherit;margin-bottom:6px}nav a[aria-current=
 .comms-messages>li:focus-visible{outline:2px solid #f4c16a;outline-offset:-2px}
 
 .guild-power-stations ul{margin:0 0 16px;padding:0;list-style:none;max-height:14rem;overflow:auto}
-.guild-power-stations li{display:flex;align-items:center;gap:12px;padding:6px 0;border-bottom:1px solid #394958}
+.guild-power-stations li{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:6px 0;border-bottom:1px solid #394958}
 .guild-power-stations li span{flex:1}
 
 .guild-conditions{display:flex;flex-wrap:wrap;border-block:1px solid #405459;margin:0 0 16px}

@@ -11,7 +11,7 @@
     }catch{ /* Invalid route is reported below. */ }
   }
   if((route[0]==='#guild'&&((route[1]&&!scoped&&!['members','defence','treasury','services','administrators','permissions','settings','diplomacy','targets','conversations'].includes(route[1]))||(route.length>(scoped?3:2)&&!rallyId)))||!['members','defence','treasury','services'].includes(requestedView)){host.append(node('h1','Guild'),node('p','Invalid guild workspace link.'));return;}
-  const base=guildId?'#guild/'+guildId:'#guild';let generation=0,query='',filter='all',stationFilter='',page=0,view=requestedView,selectedGuild=null,defence=null,controlOpened=false;
+  const base=guildId?'#guild/'+guildId:'#guild';let generation=0,query='',filter='all',stationFilter='',attackedOnly=false,page=0,view=requestedView,selectedGuild=null,defence=null,controlOpened=false;
   const header=node('header',null,'workspace-header'),title=node('div'),heading=node('h1','Guild');title.append(heading,node('p','Membership, power and defence','muted'));header.append(title,button('Your invitations',()=>inspect('Guild inbox',(body,visible)=>window.ConsoleGuildInbox({host:body,services,node,button,inspect,facts,current:()=>current()&&visible()}))),button('Refresh',()=>view==='defence'&&defence?defence.refresh():load()));const layout=node('div',null,'armada-layout'),main=node('section'),rail=node('aside',null,'control-rail guild-control-rail');if(embedded){layout.className='guild-embedded';const controls=node('details',null,'guild-embedded-controls');controls.append(node('summary','Guild controls'),rail);layout.append(controls,main);}else layout.append(main,rail);const navigation=node('nav',null,'energy-navigation');navigation.setAttribute('aria-label','Guild views');const tabs={};for(const [id,label] of [['members','Members'],['defence','Defence'],['treasury','Treasury'],['services','Services']]){tabs[id]=node('a',label);tabs[id].href=id==='members'?base:base+'/'+id;navigation.append(tabs[id]);}host.append(header,navigation,layout);
   function selected(){Object.entries(tabs).forEach(([id,b])=>b.setAttribute('aria-current',id===view?'page':'false'));}
   function showDefence(){selected();const token=++generation;defence=window.ConsoleGuildDefence({host:main,guild:selectedGuild,rallyId,services,node,button,inspect,facts,current:()=>current()&&token===generation});}
@@ -79,7 +79,11 @@
    }
    stationList.value=stationFilter;
    stationList.onchange=()=>{stationFilter=stationList.value;page=0;draw();};
-   controls.append(search,stationList);const results=node('section');main.append(strip,controls,results);
+   const defenceFilter=node('label'),attacked=node('input'),defenceLabel=node('span');
+   attacked.type='checkbox';attacked.checked=attackedOnly;
+   attacked.onchange=()=>{attackedOnly=attacked.checked;page=0;draw();};
+   defenceFilter.append(attacked,defenceLabel);
+   controls.append(search,stationList,defenceFilter);const results=node('section');main.append(strip,controls,results);
    function powerRequests(rows){
      const stations=new Map();
      for(const member of rows){
@@ -101,6 +105,8 @@
          },'text-button');
          show.setAttribute('aria-label','Show '+label+' at '+id);item.append(station,show);
        }
+       const contribution=node('a','Review contribution');contribution.href='#energy/distribution/'+id;
+       contribution.setAttribute('aria-label','Review power contribution to '+id);item.append(contribution);
        if(window.ConsoleShareReference)item.append(button('Request power',()=>window.ConsoleShareReference({id,name:'Substation',kind:'need_power',services,node,button,inspect})));
        list.append(item);
      }
@@ -117,6 +123,12 @@
        control.setAttribute('aria-pressed',String(key===filter));
        if(key===filter)rows=subset;
      }
+     defenceFilter.hidden=filter!=='power';
+     if(filter==='power'){
+       const attackedRows=rows.filter(m=>!!m.under_attack);
+       defenceLabel.textContent='Under attack ('+attackedRows.length.toLocaleString()+')';
+       if(attackedOnly)rows=attackedRows;
+     }
      page=Math.min(page,Math.max(0,Math.ceil(rows.length/25)-1));results.replaceChildren();if(filter==='power')powerRequests(rows);const table=node('table'),head=node('thead'),tr=node('tr'),body=node('tbody'),scroll=node('div',null,'table-scroll guild-roster-scroll');scroll.tabIndex=0;scroll.setAttribute('role','region');scroll.setAttribute('aria-label','Guild members');['Member','Power / defence','Station','Rank',''].forEach(label=>{const th=node('th',label);th.scope='col';tr.append(th);});head.append(tr);table.append(head,body);scroll.append(table);results.append(scroll);
     rows.slice(page*25,page*25+25).forEach(m=>{const row=node('tr'),name=node('td',null,'guild-member-identity'),condition=node('td');if(window.ConsolePortrait)name.append(window.ConsolePortrait(node,m.pfp));name.append(node('strong',m.name||m.player_id),node('small',m.player_id));condition.append(node('span',m.online===false?'Insufficient power':m.online===true?'Powered':'Power unknown'));if(m.under_attack)condition.append(node('strong','Under attack','guild-alert'));const station=node('td');
       if(/^4-\d{1,9}$/.test(m.substation_id)){
@@ -125,6 +137,10 @@
       row.append(name,condition,station,node('td',m.rank??'Unknown'));const action=node('td');
       if(m.under_attack&&guild.me?.member&&/^2-\d{1,9}$/.test(m.planet_id)&&window.ConsoleGuildRally)
         action.append(button('Coordinate defence',()=>window.ConsoleGuildRally({guild,target:m,services,node,button,inspect,facts})));
+      if(filter==='power'&&window.ConsoleDirectMessage&&/^1-\d{1,9}$/.test(m.player_id)){
+        const message=button('Message',()=>window.ConsoleDirectMessage({player:m.player_id,name:m.name,services,node,button,inspect}),'text-button');
+        message.setAttribute('aria-label','Message '+(m.name||m.player_id));action.append(message);
+      }
       action.append(button('Inspect',()=>inspect(m.name||m.player_id,(detail,visible)=>{facts(detail,[['Member',m.player_id],['Planet',m.planet_id],['Substation',m.substation_id],['Last action block',m.last_action_block],['Blocks since action',m.quiet_blocks]]);if(window.ConsoleDirectMessage)detail.append(button('Message player',()=>window.ConsoleDirectMessage({player:m.player_id,name:m.name,services,node,button,inspect})));if(window.ConsolePlayerChallenge)detail.append(window.ConsolePlayerChallenge({player:m.player_id,services,node,button,current:visible}));detail.append(button('Manage member',()=>window.ConsoleGuildMemberControls({guild,member:m,services,node,button,inspect,facts})));detail.append(window.ConsoleObjectSummary({node,button,services,ping:{kind:m.under_attack?'raid_warning':'status',refs:[{kind:'player',id:m.player_id},...(m.planet_id?[{kind:'planet',id:m.planet_id}]:[])]},current:visible}));})));row.append(action);body.append(row);});if(!rows.length){const tr=node('tr'),td=node('td','No members match.');td.colSpan=5;tr.append(td);body.append(tr);}
     const nav=node('div',null,'pagination'),previous=button('Previous',()=>{page--;draw();}),next=button('Next',()=>{page++;draw();});previous.disabled=page===0;next.disabled=(page+1)*25>=rows.length;nav.append(previous,node('span',rows.length+' matching · Page '+(page+1)+' of '+Math.max(1,Math.ceil(rows.length/25))),next);results.append(nav);
    }search.oninput=()=>{query=search.value;page=0;draw();};draw();main.append(node('p','Power and defence use the available network snapshot. “Powered” describes energy supply, not whether a player is connected to the app.','muted'));
