@@ -21,6 +21,7 @@ const freshness=(await w.ConsoleServices.armada()).freshness;assert.equal(freshn
 const plan={operator:'1-1',target:'industry',rows:rows.map(r=>({id:r.player_id,before:'raider',name:r.player_id}))};
 actor='1-2';await assert.rejects(()=>w.ConsoleServices.assign(plan,()=>{}),/Account changed/);assert.equal(writes.length,0);
 actor='1-1';rows[0].profile='changed';await assert.rejects(()=>w.ConsoleServices.assign(plan,()=>{}),/assignments changed/);assert.equal(writes.length,0);rows[0].profile='raider';
+rows.push({player_id:'1-9999',role:'founder'});await assert.rejects(()=>w.ConsoleServices.assign({...plan,rows:[{id:'1-9999',before:'founder'}]},()=>{}),/Selected assignments changed/);assert.equal(writes.length,0);
 const report=await w.ConsoleServices.assign(plan,()=>{});
 assert.equal(writes.length,24);assert.equal(new Set(writes.map(r=>r.payload.request_id)).size,24);
 assert.equal(report.rows[3].state,'Unconfirmed');assert.equal(report.rows[24].state,'Not attempted');assert.equal(report.rows[0].state,'Confirmed');

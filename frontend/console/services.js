@@ -380,7 +380,7 @@
       const current=await this.armada(true);
       if (!plan.operator || current.primary?.player_id!==plan.operator) throw new Error('Account changed. Reopen the review.');
       if (!current.profiles.some(p=>p.id===plan.target)) throw new Error('Behaviour is no longer available. Reopen the review.');
-      const roster=new Map(current.rows.map(r=>[r.player_id,r]));
+      const roster=new Map(current.rows.filter(r=>r.role!=='founder').map(r=>[r.player_id,r]));
       if (plan.rows.some(r=>!roster.has(r.id) || (roster.get(r.id).profile || roster.get(r.id).behaviour || roster.get(r.id).role)!==r.before)) throw new Error('Selected assignments changed. Refresh Armada and review again.');
       const report={id:crypto.randomUUID(),operator:plan.operator,target:plan.target,at:Date.now(),rows:plan.rows.map(r=>({...r,state:'Not attempted'}))};
       const save=()=>{localStorage.setItem('structs.console.assignment.'+plan.operator,JSON.stringify(report));changed(report);};

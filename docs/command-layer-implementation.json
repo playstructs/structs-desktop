@@ -959,5 +959,31 @@
       "Only the identified game HUD and debug-menu entries changed; legacy object windows, app startup and other entry points still need migration review.",
       "Debug-menu handler changes are source-inspected; the HUD suite exercises the HUD paths."
     ]
+  },
+  "live_armada_roster_review": {
+    "date": "2026-12-09",
+    "source": "Captured mcp_roster and mcp_profiles_get from the user-authorized running test session; browser serving briefly enabled and disabled again after capture. No gameplay writes.",
+    "findings": [
+      "3039 roster rows: primary 1-194, 3024 operational Replicants and 14 guild founders. Existing renderer incorrectly included founders in Behaviour assignment selection.",
+      "Built-in Behaviour labels included descriptions, causing repeated long table text and wrapping filters.",
+      "Installed build has no desktop_account_context browser handler or new source-time metadata; captured-data review correctly shows those unavailable rather than inventing values."
+    ],
+    "changes": [
+      "Founder accounts excluded from Armada count, filters and bulk selection; a separate inspector provides object lookup links.",
+      "Assignment adapter also rejects founder targets. Shared service roster still retains founders for other account/treasury workflows.",
+      "Built-in labels use their short name in Armada; custom labels remain unchanged."
+    ],
+    "verification": [
+      "Real captured roster in current Chromium renderer: 3024 selectable Replicants, 14 founder accounts; select-all approximately 74 ms in one measured run.",
+      "Filtering to 1-271 preserved 3024 selected and reported 3023 outside filters. No assignment submitted.",
+      "1440 and 720 pixel widths render 20 roster rows with no document overflow.",
+      "Focused Armada and assignment adapter tests passed, including founder exclusion and refusal."
+    ],
+    "limits": [
+      "Captured-data browser review is not continuous live synchronization or native WebKit acceptance.",
+      "Single timing observation is not a performance benchmark.",
+      "Account-context and freshness fields need the updated native build."
+    ],
+    "preview": "/tmp/structs-live-armada-1440.png"
   }
 }

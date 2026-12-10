@@ -10,7 +10,7 @@
   function label(text,input) { const n=node('label',text);n.append(input);return n; }
   function select(options,value,change) {const n=node('select');options.forEach(([id,name])=>{const o=node('option',name);o.value=id;n.append(o);});n.value=value;n.onchange=()=>change(n.value);return n;}
   function behaviour(r) {return r.profile || r.behaviour || r.role || '';}
-  function name(id) {const p=state.profiles.find(p=>p.id===id);return p ? p.label || p.id : id || 'Not recorded';}
+  function name(id) {const p=state.profiles.find(p=>p.id===id);return p ? (p.builtin ? String(p.label || p.id).split(' — ')[0] : p.label || p.id) : id || 'Not recorded';}
   function status(r) {if(r.err)return 'Unavailable';if(r.offline===true || r.online===false)return 'Offline';return r.doing || (r.mine_eta_s!=null?'Mining':r.refine_eta_s!=null?'Refining':r.planet_id?'Idle':'Unexplored');}
   function matches() {const q=state.query.toLowerCase().trim();return state.rows.filter(r=>(!q || [r.name,r.player_id,name(behaviour(r)),r.planet_id].join(' ').toLowerCase().includes(q)) && (!state.cohort || behaviour(r)===state.cohort) && (!state.status || status(r)===state.status) && (!state.onlySelected || state.selected.has(r.player_id))).sort((a,b)=>{const value=r=>state.sort==='name'?(r.name||r.player_id):state.sort==='behaviour'?name(behaviour(r)):state.sort==='state'?status(r):r.player_id;return String(value(a)).localeCompare(String(value(b)),undefined,{numeric:true})||String(a.player_id).localeCompare(String(b.player_id),undefined,{numeric:true});});}
   function inspect(title, render) {
@@ -75,7 +75,7 @@
   function render() {
     if(['#comms','#energy','#guild','#lab','#decks','#cluster','#spectator','#settings'].includes(location.hash.split('/')[0]))return;
     host.replaceChildren();
-    const header=node('header',null,'workspace-header'), intro=node('div');intro.append(node('h1','Armada · '+state.rows.length.toLocaleString()+' Replicants'),node('p','Owned roster across stations','muted'));header.append(intro,button('Refresh',load));host.append(header);window.ConsoleRosterFreshness?.({host,info:state.freshness,rows:state.rows,node,button,inspect,facts});
+    const header=node('header',null,'workspace-header'), intro=node('div');intro.append(node('h1','Armada · '+state.rows.length.toLocaleString()+' Replicants'),node('p','Owned roster across stations','muted'));header.append(intro,button('Refresh',load));host.append(header);if(state.founders?.length){const founders=button('Founder accounts · '+state.founders.length,()=>inspect('Guild founder accounts',body=>{body.append(node('p','Founder accounts hold guilds and are excluded from Replicant Behaviour assignments.'));const list=node('ul',null,'activity');for(const row of state.founders){const item=node('li'),link=node('a',(row.name||row.player_id)+' · '+row.player_id);link.href='#lab/lookup/object/'+encodeURIComponent(row.player_id);item.append(link);list.append(item);}body.append(list);}));intro.append(founders);}window.ConsoleRosterFreshness?.({host,info:state.freshness,rows:state.rows,node,button,inspect,facts});
     const layout=node('div',null,'armada-layout'), main=node('section',null,'roster'), rail=node('aside',null,'control-rail');rail.setAttribute('aria-label','Armada controls');layout.append(main,rail);host.append(layout);
     const filters=node('div',null,'filters'), find=node('input');find.type='search';find.placeholder='Name, ID or Behaviour';find.value=state.query;find.setAttribute('aria-label','Find Replicants');
     find.oninput=()=>{state.query=find.value;state.page=0;paintRows();};filters.append(label('Find',find));
@@ -110,8 +110,8 @@
     const d=await services.armada(['#armada/orders','#armada/replication'].includes(location.hash));if(generation!==state.generation)return;const identity=d.primary && d.primary.player_id;
     if(state.identity!==identity){if(dialog.open)dialog.close();state.selected.clear();state.query='';state.page=0;state.cohort='';state.status='';state.onlySelected=false;state.sort='id';state.size=20;}state.identity=identity;
     if(!state.assigning){try{const saved=JSON.parse(localStorage.getItem('structs.console.assignment.'+identity) || 'null');state.lastReport=saved && saved.operator===identity && Array.isArray(saved.rows)?saved:null;}catch(e){state.lastReport=null;}}
-    state.rows=d.rows;state.freshness=d.freshness;state.profiles=d.profiles;if(!d.profiles.some(p=>p.id===state.target))state.target=d.profiles[0]?.id || '';
-    const valid=new Set(d.rows.map(r=>r.player_id));state.selected=new Set([...state.selected].filter(id=>valid.has(id)));
+    state.founders=d.rows.filter(r=>r.role==='founder');state.rows=d.rows.filter(r=>r.role!=='founder');state.freshness=d.freshness;state.profiles=d.profiles;if(!d.profiles.some(p=>p.id===state.target))state.target=d.profiles[0]?.id || '';
+    const valid=new Set(state.rows.map(r=>r.player_id));state.selected=new Set([...state.selected].filter(id=>valid.has(id)));
     if(!window.ConsoleAccountContext)document.querySelector('#identity').textContent=d.primary?(d.primary.name || identity)+' · '+identity:'Account not returned';document.querySelector('#connection').textContent='';render();if(location.hash==='#armada/orders'&&identity)orders();else if(location.hash==='#armada/replication'&&identity)capacity();else if(location.hash==='#armada/appearance'&&identity)window.ConsoleAppearance({services,inspect,node,button,facts,operator:identity});
   }catch(e){if(generation!==state.generation)return;document.querySelector('#connection').textContent='Armada unavailable';host.replaceChildren(node('h1','Armada'),node('p',String(e.message || e)),button('Retry',load));}}
   function route(){
