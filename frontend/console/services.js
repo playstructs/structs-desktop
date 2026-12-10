@@ -728,6 +728,7 @@
       const result=await read('terminal_rank_purchase',{guildId:plan.guildId,targetRank:plan.quote.target_rank,maxPrice:plan.quote.price});
       if(result?.ok!==true)throw Error('Purchase acknowledgement unavailable.');return result;
     },
+    guildRecord: id => read('terminal_tearsheet',{id}),
     guildEntry: guildId => read('terminal_guild_door',{guildId}),
     guildMembership: guildId => read('terminal_guild_membership',{guildId}),
     guildPreview: (guildId,action,args) => read('terminal_guild_admin_preview',{guildId,action,args}),

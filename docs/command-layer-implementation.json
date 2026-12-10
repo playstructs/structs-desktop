@@ -1376,5 +1376,22 @@
       "Installed desktop workflow acceptance.",
       "Shared-owner purchase workflow requires an explicit supported identity contract."
     ]
+  },
+  "guild_record_view": {
+    "status": "Implemented; live native acceptance pending",
+    "implemented": [
+      "New Guild record inspector reads existing terminal_tearsheet for exact guild ID.",
+      "Directory and snapshot counts are distinguished; snapshot height zero does not imply known zero members.",
+      "Completed-planet counts remain exact; member power uses precise _p fields only, never rounded legacy fields.",
+      "Source data and partial errors remain inspectable."
+    ],
+    "validation": [
+      "Focused guild record test passed: identity, exact counts, unknown snapshot, precise power requirement and stale responses.",
+      "Browser fixture captured at 1440px and 720px without horizontal overflow; desktop capture visually inspected."
+    ],
+    "remaining": [
+      "Live native record acceptance.",
+      "Historical timeline is not supplied by this reader; this is a record summary rather than an invented trend."
+    ]
   }
 }
