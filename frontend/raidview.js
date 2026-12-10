@@ -1261,6 +1261,35 @@
 
   /* ── Selection ─────────────────────────────────────────────────────────── */
 
+  var requestedStruct = new URLSearchParams(location.hash.slice(1)).get('struct');
+  if (!/^5-[0-9]{1,9}$/.test(requestedStruct)) requestedStruct = null;
+
+  function showStruct(id) {
+    if (!/^5-[0-9]{1,9}$/.test(id)) return;
+    requestedStruct = id;
+    if (state.snapshot) revealRequestedStruct();
+  }
+
+  function revealRequestedStruct() {
+    var id = requestedStruct;
+    if (!id) return;
+    requestedStruct = null;
+    cancelPending();
+    closePopover();
+    state.selectedTile = null;
+    state.selectedId = state.structsById[id] ? id : null;
+    applySelection(state.selectedId);
+    if (window.RaidMap) window.RaidMap.syncSelection();
+    if (!state.selectedId) {
+      note('Struct ' + id + ' is no longer on this map.', 'sui-mod-warning', { stays: true });
+      focusOnOpen();
+      return;
+    }
+    openFocused = true;
+    boardPositioned = true;
+    if (window.RaidMap) window.RaidMap.focusStruct(id);
+  }
+
   function selectStruct(id) {
     if (state.popover) closePopover();
     state.selectedTile = null;
@@ -3639,11 +3668,12 @@
 
     // The rebuild replaces every mount, so every idle player must go first or
     // lottie keeps animating into detached nodes forever.
+    var focusedStruct = document.activeElement.closest('#rv-map [data-sid]')?.dataset.sid;
     stopAllIdle();
     buildGrid(snap);
     var unplaced = placeStructs(snap.structs || []);
     (snap.structs || []).forEach(startIdle);
-    focusOnOpen();
+    if (!requestedStruct) focusOnOpen();
     // Only diff against a real previous state on the same planet — the first
     // snapshot would otherwise deploy the entire garrison at once.
     if (!generationChanged && Object.keys(previous).length) {
@@ -3669,6 +3699,8 @@
     if (unplaced && !window.RaidMap) notices.push(unplaced + ' struct(s) had no free tile (a second fleet contests the same slots).');
     if (unmatchedShots) notices.push(unmatchedShots + ' shot(s) had no matching animation and were shown as a health change only.');
     note(notices.join(' ') || null, snap.warning ? 'sui-mod-warning' : 'sui-mod-secondary', { snapshot: true });
+    if (requestedStruct) revealRequestedStruct();
+    else if (focusedStruct && state.structsById[focusedStruct] && window.RaidMap) window.RaidMap.focusStruct(focusedStruct, true);
   }
 
   /* A live delta from the GRASS stream. These arrive INSTANTLY, ahead of the
@@ -4301,6 +4333,7 @@
   // Exported for the jsdom harness: the pure pieces are worth asserting on
   // without a signed rebuild.
   window.RaidView = {
+    showStruct: showStruct,
     // Bounded id matching — the prefix-collision guard the comms panel needs.
     mentionsObject: mentionsObject,
     resolveShotAnimation: resolveShotAnimation,

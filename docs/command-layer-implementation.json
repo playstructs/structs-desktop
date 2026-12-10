@@ -2103,7 +2103,8 @@
     "current_evidence": [
       "New Console Spectator has observation tables, live subscriptions and a schematic tactical grouping. These do not complete interactive game-map parity.",
       "The signed v0.2.21 review opened fleet 9-271 in its native game map and verified the fleet-to-planet handoff.",
-      "In the post-v0.2.25 candidate, a Guild or Comms rally opens the defended planet directly. Rally details open the raiding fleet or the attacker’s home in the native viewer. Browser Console uses the matching Spectator route. Focused tests verify the destinations; signed acceptance of these rally controls is pending."
+      "In the post-v0.2.25 candidate, a Guild or Comms rally opens the defended planet directly. Rally details open the raiding fleet or the attacker’s home in the native viewer. Browser Console uses the matching Spectator route. Focused tests verify the destinations; signed acceptance of these rally controls is pending.",
+      "The post-v0.2.25 Spectator roster and tactical view open the selected Struct on its planet or followed fleet map. A reused window keeps its watch, opens an overflow group when needed and focuses the exact cell and action bar. Missing Structs are reported. The map fixture and macOS WebKit verified cold and already-open selection. Signed desktop acceptance with a non-primary player remains open."
     ],
     "acceptance": [
       "Demonstrate live planet and fleet maps in the new interface.",

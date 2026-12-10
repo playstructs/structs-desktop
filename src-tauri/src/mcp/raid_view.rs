@@ -489,9 +489,10 @@ pub fn mcp_raid_view_open(
     app: tauri::AppHandle,
     planet_id: Option<String>,
     fleet_id: Option<String>,
+    struct_id: Option<String>,
 ) -> Result<Value, String> {
     let target = parse_target(planet_id.as_deref(), fleet_id.as_deref())?;
-    open_window(&app, &target).map(|_| {
+    open_map_window(&app, &target, struct_id.as_deref()).map(|_| {
         serde_json::json!({ "ok": true, "label": label_for(target.key()), "target": target })
     })
 }
@@ -1072,19 +1073,41 @@ pub fn open_window(
     app: &tauri::AppHandle,
     target: &Target,
 ) -> Result<tauri::WebviewWindow, String> {
+    open_map_window(app, target, None)
+}
+
+fn open_map_window(
+    app: &tauri::AppHandle,
+    target: &Target,
+    struct_id: Option<&str>,
+) -> Result<tauri::WebviewWindow, String> {
     use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
+
+    if let Some(id) = struct_id {
+        if !id.strip_prefix("5-").is_some_and(|n| {
+            (1..=9).contains(&n.len()) && n.bytes().all(|b| b.is_ascii_digit())
+        }) {
+            return Err("invalid Struct id".into());
+        }
+    }
 
     let label = label_for(target.key());
     if let Some(w) = app.get_webview_window(&label) {
         let _ = w.unminimize();
         let _ = w.set_focus();
+        if let Some(id) = struct_id {
+            let value = serde_json::to_string(id).map_err(|e| e.to_string())?;
+            w.eval(&format!("if (window.RaidView) {{ window.RaidView.showStruct({value}); }} else {{ location.hash = 'struct=' + {value}; }}"))
+                .map_err(|e| e.to_string())?;
+        }
         return Ok(w);
     }
 
     // `label` rides along so the renderer can subscribe to its own namespaced
     // event names (`raid-*::<label>` — see spectator::emit) without having to
     // replicate label_for's sanitisation in JS.
-    let url = format!("raidview.html?{}&label={}", target.query(), label);
+    let fragment = struct_id.map(|id| format!("#struct={id}")).unwrap_or_default();
+    let url = format!("raidview.html?{}&label={}{}", target.query(), label, fragment);
     let window = WebviewWindowBuilder::new(app, &label, WebviewUrl::App(url.into()))
         .title(target.title())
         // The map is wider than it is tall — six columns of 128px tiles plus

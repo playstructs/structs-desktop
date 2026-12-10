@@ -411,7 +411,11 @@
     },
     fleetState:fleetId=>read('mcp_raid_state',{fleetId}),
     raids:()=>read('mcp_raids'),
-    openMap:id=>read('mcp_raid_view_open',id.startsWith('2-')?{planetId:id}:{fleetId:id}),
+    openMap:(id,structId)=>{
+      const target=id.startsWith('2-')?{planetId:id}:{fleetId:id};
+      if(structId!=null)target.structId=structId;
+      return read('mcp_raid_view_open',target);
+    },
     raidState:planetId=>read('mcp_raid_state',{planetId}),
     raidLog:planetId=>read('mcp_raid_log',{planetId,limit:200}),
     clusterSigning:()=>read('crew_submit_config'),

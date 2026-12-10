@@ -348,6 +348,7 @@
     var sn = snap();
     var map = doc.getElementById('rv-map');
     if (!ctx || !sn || !map || sn.sim) return;
+    var hadGridFocus = map.contains(doc.activeElement);
     var seat = seatOf(sn);
     var raidish = raidLive(sn) || !!mem.ended;
     map.setAttribute('role', 'grid');
@@ -415,6 +416,7 @@
       }
     });
     syncSelection();
+    if (hadGridFocus && !map.contains(doc.activeElement)) focusCurrent(true);
   }
 
   function toggleMore(key) {
@@ -463,14 +465,27 @@
     cells.forEach(function (c) { c.setAttribute('tabindex', cellKey(c) === focusKey ? '0' : '-1'); });
   }
 
-  function focusCurrent() {
+  function focusCurrent(preventScroll) {
     var map = doc.getElementById('rv-map');
     if (!map || !focusKey) return;
     var n = gridCells(map).filter(function (c) { return cellKey(c) === focusKey; })[0];
     if (n) {
       gridCells(map).forEach(function (c) { c.setAttribute('tabindex', c === n ? '0' : '-1'); });
-      try { n.focus({ preventScroll: false }); } catch (e) { n.focus(); }
+      try { n.focus({ preventScroll: !!preventScroll }); } catch (e) { n.focus(); }
     }
+  }
+
+  function focusStruct(id, preventScroll) {
+    var groups = moreGroups(snap());
+    var key = Object.keys(groups).find(function (k) {
+      return groups[k].some(function (s) { return s.id === id; });
+    });
+    if (key && !moreOpen[key]) {
+      moreOpen[key] = true;
+      decorate();
+    }
+    focusKey = 'sid:' + id;
+    focusCurrent(preventScroll);
   }
 
   function selectSid(sid) {
@@ -1170,6 +1185,7 @@
     isFolded: isFolded,
     decorate: decorate,
     syncSelection: syncSelection,
+    focusStruct: focusStruct,
     render: render,
     // Pure pieces, for the harness.
     waitRange: waitRange,

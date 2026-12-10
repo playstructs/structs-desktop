@@ -22,8 +22,9 @@
        target.startsWith('2-')?{planetId:target}:{fleetId:target})}
    });
  };
- window.ConsoleMapAction=({host,id,label,node,button,services,workspacePath=''})=>{
+ window.ConsoleMapAction=({host,id,structId,label,node,button,services,workspacePath=''})=>{
    if(!/^(2|9)-[0-9]{1,9}$/.test(id))return;
+   if(structId!=null && (window.__BOARD_WEB__ || !/^5-[0-9]{1,9}$/.test(structId)))return;
    const planet=id.startsWith('2-');
    if(window.__BOARD_WEB__){
      const route='#spectator/'+(planet?'planet/':'fleet/')+id;
@@ -32,13 +33,14 @@
      link.href=workspacePath+route;host.append(link);return;
    }
    const status=node('span');status.setAttribute('role','status');
-   const open=button(label||(planet?'Open planet map':'Open fleet map'),async()=>{
+   const open=button(label||(structId?'Show on game map':planet?'Open planet map':'Open fleet map'),async()=>{
      if(open.disabled)return;
      open.disabled=true;status.textContent='';
-     try{await services.openMap(id);}
+     try{if(structId)await services.openMap(id,structId);else await services.openMap(id);}
      catch(error){status.textContent='Map unavailable. '+String(error.message||error);}
      finally{open.disabled=false;}
    });
+   if(structId)open.setAttribute('aria-label','Show '+structId+' on game map');
    host.append(open,status);
  };
 })();

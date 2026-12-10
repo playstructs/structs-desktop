@@ -36,7 +36,7 @@
       function paint(s){
         painted=true;snapshotHost.replaceChildren();
         facts(snapshotHost,[['Planet',s.planet_id],['Defender',s.owner_name || s.owner],['Attacker',s.raider_name || s.raider_id],['Status',words(s.raid_status)],['Shield',s.planetary_shield],['Stored ore',s.stored_ore],['Observed block',s.height],['Defender charge',s.owner_charge],['Attacker charge',s.raider_charge],['Defender energy',s.owner_energy]]);
-        window.ConsoleSpectatorRoster({host:snapshotHost,snapshot:s,node,button,facts,view});
+        window.ConsoleSpectatorRoster({host:snapshotHost,snapshot:s,mapId:planet,services,node,button,facts,view});
       }
       const live=window.ConsoleSpectatorLive?.({body,planet,services,node,button,current:visible,onSnapshot:paint,autoWatch,needsInitial:true,onLog:payload=>{
         if(activity)activity.receive(payload);

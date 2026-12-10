@@ -287,6 +287,29 @@ function apply(w, snap) {
   check('Esc collapses it, focus back on +N', !d.querySelector('#rv-map .rv-more-row') && d.activeElement.classList.contains('rv-more'));
 }
 
+// Spectator can hand a selected Struct to either a fresh map or the current window.
+{
+  const w = await load('planet=2-8812&fixture=map&more=1#struct=5-40216');
+  const d = w.document, view = w.RaidView;
+  function focused(id) {
+    return view._state.selectedId === id && d.activeElement.getAttribute('data-sid') === id
+      && d.activeElement.getAttribute('aria-selected') === 'true';
+  }
+  check('opening a linked overflow unit expands its group and focuses its own cell', focused('5-40216'), [view._state.selectedId, d.activeElement.tagName, d.activeElement.getAttribute('data-sid'), d.querySelector('.rv-more')?.getAttribute('aria-expanded')].join('/'));
+  check('the action bar belongs to the linked Starfighter',
+    !!d.querySelector('[data-action][data-struct="5-40216"]'));
+  view.showStruct('5-33141');
+  check('an open map reveals a folded unit', focused('5-33141'));
+  view.showStruct('5-33141');
+  check('opening the same Struct twice keeps it selected', focused('5-33141'));
+  view.showStruct('2-8812');
+  check('a different kind of object leaves selection intact', focused('5-33141'));
+  view.showStruct('5-999999');
+  check('a departed Struct clears the old selection and explains why',
+    !view._state.selectedId && text(d.getElementById('rv-note')).includes('5-999999 is no longer on this map'));
+  w.close();
+}
+
 // ── No raid: no readout, the board as the game draws it ─────────────────────
 {
   const w = await load('planet=2-1');
