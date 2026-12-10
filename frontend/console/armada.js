@@ -69,24 +69,33 @@
     if(state.assigning)return;
     const ids=[...state.selected],target=state.target;if(!ids.length || !target)return;
     const byId=new Map(state.rows.map(r=>[r.player_id,r]));const plan={operator:state.identity,target,rows:ids.map(id=>{const r=byId.get(id);return {id,name:r?.name || id,pfp_attrs:r?.pfp_attrs,before:behaviour(r || {})};})};
-    reviewPlan(plan);
+    const visibleIds=new Set(matches().rows.map(row=>row.player_id));
+    reviewPlan(plan,new Set(ids.filter(id=>!visibleIds.has(id))));
   }
   function reviewRemaining(report){
     if(state.assigning || !report.finished || report.operator!==state.identity)return;
     const rows=report.rows.filter(r=>r.state==='Not attempted');
     if(rows.length)reviewPlan({previousReport:report.id,operator:report.operator,target:report.target,rows});
   }
-  function reviewPlan(plan){
+  function reviewPlan(plan,outsideIds=new Set()){
     const ids=plan.rows.map(r=>r.id),target=plan.target;
     inspect('Assign '+name(target),async(body,current)=>{
       facts(body,[['Selected Replicants',ids.length],['Acting account',plan.operator],['Replication weights','Unchanged']]);
       const layout=node('div',null,'assignment-layout'),changes=node('section'),effects=node('section');layout.append(changes,effects);body.append(layout);
       changes.append(node('h3','Assignments'));
+      const already=plan.rows.filter(row=>row.before===target).length;
+      const comparison=plan.previousReport?'At original review':'At review';
+      changes.append(node('p',comparison+' · '+(ids.length-already).toLocaleString()+' changing Behaviour · '+already.toLocaleString()+' already on '+name(target)));
+      const outside=node('input');outside.type='checkbox';
+      if(outsideIds.size){
+        const filter=node('label');filter.append(outside,document.createTextNode(' Show only the '+outsideIds.size.toLocaleString()+' selected outside the roster filters'));
+        changes.append(filter);
+      }
       const find=node('input');find.type='search';find.placeholder='Find selected player';find.setAttribute('aria-label','Find selected player');changes.append(find);
       const scroller=node('div',null,'assignment-targets'),table=node('table'),head=node('thead'),row=node('tr');
       ['Replicant',plan.previousReport?'At original review':'Current','Proposed'].forEach(text=>{const th=node('th',text);th.scope='col';row.append(th);});head.append(row);const tbody=node('tbody');table.append(head,tbody);scroller.append(table);changes.append(scroller);
       let targetPage=0;const targetRange=node('p'),targetPager=node('div',null,'pagination');targetRange.setAttribute('role','status');changes.append(targetRange,targetPager);
-      const drawTargets=()=>{tbody.replaceChildren();const q=find.value.toLowerCase().trim(),rows=plan.rows.filter(r=>(r.name+' '+r.id).toLowerCase().includes(q)),pages=Math.max(1,Math.ceil(rows.length/50));targetPage=Math.min(targetPage,pages-1);rows.slice(targetPage*50,(targetPage+1)*50).forEach(r=>{const tr=node('tr'),who=node('td');if(window.ConsolePortrait)who.append(window.ConsolePortrait(node,r.pfp_attrs));who.append(node('span',r.name),node('small',r.id));tr.append(who,node('td',name(r.before)),node('td',name(target)));tbody.append(tr);});targetRange.textContent=(rows.length?'Showing '+(targetPage*50+1)+'–'+Math.min((targetPage+1)*50,rows.length)+' of '+rows.length:'No matching players')+' · '+plan.rows.length+' total selected';targetPager.replaceChildren();const prev=button('Previous players',()=>{targetPage--;scroller.scrollTop=0;drawTargets();targetPager.firstChild.focus();}),next=button('Next players',()=>{targetPage++;scroller.scrollTop=0;drawTargets();targetPager.lastChild.focus();});prev.disabled=targetPage===0;next.disabled=targetPage===pages-1;targetPager.append(prev,node('span','Page '+(targetPage+1)+' of '+pages),next);};find.oninput=()=>{targetPage=0;drawTargets();};drawTargets();
+      const drawTargets=()=>{tbody.replaceChildren();const q=find.value.toLowerCase().trim(),rows=plan.rows.filter(r=>(!outside.checked||outsideIds.has(r.id))&&(r.name+' '+r.id).toLowerCase().includes(q)),pages=Math.max(1,Math.ceil(rows.length/50));targetPage=Math.min(targetPage,pages-1);rows.slice(targetPage*50,(targetPage+1)*50).forEach(r=>{const tr=node('tr'),who=node('td');if(window.ConsolePortrait)who.append(window.ConsolePortrait(node,r.pfp_attrs));who.append(node('span',r.name),node('small',r.id));tr.append(who,node('td',name(r.before)),node('td',name(target)));tbody.append(tr);});targetRange.textContent=(rows.length?'Showing '+(targetPage*50+1)+'–'+Math.min((targetPage+1)*50,rows.length)+' of '+rows.length:'No matching players')+' · '+plan.rows.length+' total selected';targetPager.replaceChildren();const prev=button('Previous players',()=>{targetPage--;scroller.scrollTop=0;drawTargets();targetPager.firstChild.focus();}),next=button('Next players',()=>{targetPage++;scroller.scrollTop=0;drawTargets();targetPager.lastChild.focus();});prev.disabled=targetPage===0;next.disabled=targetPage===pages-1;targetPager.append(prev,node('span','Page '+(targetPage+1)+' of '+pages),next);};find.oninput=outside.onchange=()=>{targetPage=0;drawTargets();};drawTargets();
       effects.append(node('h3','Estimated effects'));const note=node('p','Reading assignment effects…');note.setAttribute('role','status');effects.append(note);
       const estimates=node('div');effects.append(estimates);
       const actions=node('div',null,'actions'),apply=button('Assign '+ids.length+' Replicants',submit,'primary'),retry=button('Refresh preview',preview);
