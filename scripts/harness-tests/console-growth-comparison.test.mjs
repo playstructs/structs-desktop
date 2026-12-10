@@ -11,8 +11,10 @@ const services={growthTelemetry:async()=>{reads++;return {segments:[
   segment('First',{joined:12,activated:3,days_to_activate:0,ledger_unread:1,activity_unread:0}),
   segment('Second',{joined:0,activated:0}),segment('Incomplete',{joined:2,activated:3}),segment('Larger',{joined:100,activated:80}),segment('New',{joined:2,activated:0})
 ]};}};
+w.location.hash='#lab/growth/retention';
 w.ConsoleGrowth({host:d.querySelector('main'),node,button,services,current:()=>true});
 await new Promise(resolve=>setTimeout(resolve,0));
+assert.equal(d.activeElement.textContent,'Retention by join week');
 const rows=d.querySelector('.growth-comparison').tBodies[0].rows;
 assert.equal(rows[0].cells[3].textContent,'25%');assert.equal(rows[0].cells[5].textContent,'0 days');
 assert.equal(rows[1].cells[3].textContent,'No joiners');assert.equal(rows[2].cells[3].textContent,'Unavailable');

@@ -2,6 +2,13 @@
  'use strict';
  window.ConsoleLab=ctx=>{const {host,node,button,current}=ctx;host.replaceChildren();const nav=node('nav',null,'energy-navigation'),body=node('div'),heading=node('div');nav.setAttribute('aria-label','Lab views');const simulatorStatus=node('p');simulatorStatus.setAttribute('role','status');const simulatorButton=button('Open Simulator',async()=>{if(!current()||simulatorButton.disabled)return;simulatorButton.disabled=true;try{await ctx.services.openSimulator();}catch(error){if(current())simulatorStatus.textContent='Simulator unavailable. '+String(error.message||error);}finally{if(current())simulatorButton.disabled=false;}});if(window.__BOARD_WEB__){simulatorButton.disabled=true;simulatorButton.textContent='Simulator · desktop only';}nav.append(simulatorButton);host.append(simulatorStatus);host.append(heading,nav,body);host.consoleCleanup=()=>body.consoleCleanup?.();let generation=0;const tabs={};for(const [id,label] of [['growth','Growth · AARRR'],['charts','Recorded charts'],['operations','Operations'],['lookup','Data lookup'],['network','Network'],['sound','Sound'],['trace','Sound trace']]){tabs[id]=node('a',label);tabs[id].href=id==='growth'?'#lab':'#lab/'+id;nav.append(tabs[id]);}function show(view){body.consoleCleanup?.();body.consoleCleanup=null;const token=++generation;Object.entries(tabs).forEach(([id,b])=>b.setAttribute('aria-current',id===view?'page':'false'));(view==='growth'?window.ConsoleGrowth:view==='charts'?window.ConsoleLabCharts:view==='lookup'?window.ConsoleLabLookup:view==='network'?window.ConsoleLabNetwork:view==='sound'?window.ConsoleLabSound:view==='trace'?window.ConsoleSoundTrace:window.ConsoleLabOperations)({...ctx,host:body,current:()=>current()&&generation===token});const viewHeader=body.querySelector(':scope > .workspace-header');heading.replaceChildren(...(viewHeader?[viewHeader]:[]));}show(Object.hasOwn(tabs,location.hash.split('/')[1])?location.hash.split('/')[1]:'growth');};
 
+ function focusStage(section){
+   const heading=section?.querySelector('h3');
+   if(!heading)return;
+   heading.tabIndex=-1;
+   heading.focus();
+   heading.scrollIntoView?.({block:'nearest'});
+ }
  function renderStages(section,node,segment,cohort,days,sections){
    const count=n=>Number.isSafeInteger(n)&&n>=0;
    const share=(part,total)=>count(part)&&count(total)&&total>0&&part<=total
@@ -28,10 +35,7 @@
      if(target){
        const jump=node('button',name,'growth-stage-jump');
        jump.type='button';jump.setAttribute('aria-label','View '+name.toLowerCase()+' details');
-       jump.onclick=()=>{
-         const heading=target.querySelector('h3');
-         if(heading){heading.tabIndex=-1;heading.focus();heading.scrollIntoView?.({block:'nearest'});}
-       };
+       jump.onclick=()=>focusStage(target);
        item.append(jump);
      }else{item.className='untracked-stage';item.append(node('strong',name));}
      if(value!==null)item.append(node('b',value));
@@ -403,6 +407,7 @@
     return total===0?'No joiners':Math.round(value/total*100)+'% · '+number(value)+' / '+number(total);
   }
   let reading=null,selected=null,ordering='source';
+  let requestedStage=/^#lab\/growth\/(acquisition|activation|retention)$/.exec(location.hash)?.[1];
   period.onchange=()=>{if(reading&&current())renderReading(reading);};
   async function load(fresh){
     const token=++serial,filters={guild:guild.value.trim()||null,compare:compare.value||null,replicants:replicants.checked};
@@ -445,6 +450,10 @@
      renderInactivePlayers(retention,node,segment.left);
      renderActivePlayers(retention,node,segment);
      section.append(acquisition,activation,retention);detail.replaceChildren(section);
+     if(requestedStage){
+       focusStage({acquisition,activation,retention}[requestedStage]);
+       requestedStage=null;
+     }
    }
    selected=selected||data.segments[0];
    if(data.segments.length>1)compareCohorts({host:results,node,button,segments:data.segments,windowDays,selected,show,ordering,setOrdering:value=>{ordering=value;}});
