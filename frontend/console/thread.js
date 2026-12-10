@@ -58,17 +58,38 @@
     if(resumeDraft)composer.querySelector('textarea:not(:disabled)')?.focus({preventScroll:true});
     function rowFor(m){const row=node('li');row.dataset.eventId=m.event_id || '';row.messageState=m;if(m.redacted){row.append(node('p','Message removed.'));return row;}const identity=node('div',null,'message-identity');if(window.ConsolePortrait)identity.append(window.ConsolePortrait(node,m.pfp_attrs));identity.append(node('strong',m.sender_name||m.sender),node('time',Number.isFinite(m.ts)?new Date(m.ts).toLocaleString():'Time not recorded'));if(m.mentions_me)identity.append(node('small','Mentioned you','mention-label'));row.append(identity);if(m.reply_to)row.append(window.ConsoleReplyQuote({node,message:m,network,room,messageChanges:messageChanges||changes}));row.append(window.ConsoleMessageText?window.ConsoleMessageText({node,services,text:m.body,current:active}):node('p',m.body,'message-body'));if(m.kind==='image'&&window.ConsoleMessageMedia)row.append(window.ConsoleMessageMedia({node,button,services,inspect,message:m,network,current:active}));if(m.edited)row.append(node('small','Edited','message-edited'));if(m.ping?.kind==='rally'&&window.ConsoleRallyObject)row.append(window.ConsoleRallyObject({node,button,services,inspect,facts,message:m,network,current:active}));else if(m.ping && window.ConsoleObjectSummary)row.append(window.ConsoleObjectSummary({node,button,services,inspect,facts,ping:m.ping,current:active}));if((m.work||m.sim)&&window.ConsoleSharedResults)row.append(window.ConsoleSharedResults({node,button,services,inspect,message:m,network,room,current:active}));if(window.ConsoleReactions)row.append(window.ConsoleReactions({node,button,services,message:m,network,room,current:active}));if(window.ConsoleMessageActions)row.append(window.ConsoleMessageActions({node,button,services,message:m,network,room,current:active,onRemoved:()=>{row.replaceChildren(node('strong',m.sender_name || m.sender),node('p','Message removed.'));}}));return row;}
     function draw(){list.replaceChildren();[...records.values()].sort((a,b)=>a.ts-b.ts).forEach(m=>list.append(rowFor(m)));}
-    host.receiveMessages=incoming=>{if(!active())return;const following=atLatest();let added=0;incoming.forEach(m=>{if(!m?.event_id || m.thread_root!==root || records.has(m.event_id))return;Object.assign(m,changes.get(m.event_id));records.set(m.event_id,m);const after=[...list.children].find(n=>(n.messageState?.ts || 0)>(m.ts || 0));list.insertBefore(rowFor(m),after || null);added++;});if(added){if(following)list.scrollTop=list.scrollHeight;else newReplies+=added;updateLatest(following);status.textContent=added+(added===1?' new thread reply.':' new thread replies.');}};
+    function captureAnchor(){
+      const edge=list.getBoundingClientRect().top;
+      const row=[...list.children].find(item=>item.getBoundingClientRect().bottom>edge);
+      return row?{id:row.dataset.eventId,top:row.getBoundingClientRect().top}:null;
+    }
+    function restoreAnchor(anchor){
+      const row=anchor&&[...list.children].find(item=>item.dataset.eventId===anchor.id);
+      if(row)list.scrollTop+=row.getBoundingClientRect().top-anchor.top;
+    }
+    host.receiveMessages=incoming=>{
+      if(!active())return;
+      const replies=incoming.filter(m=>m?.event_id&&m.thread_root===root&&!records.has(m.event_id));
+      if(!replies.length)return;
+      const following=atLatest(),anchor=following?null:captureAnchor();
+      let added=0;
+      for(const m of replies){
+        if(records.has(m.event_id))continue;
+        Object.assign(m,changes.get(m.event_id));records.set(m.event_id,m);
+        const after=[...list.children].find(n=>(n.messageState?.ts||0)>(m.ts||0));
+        list.insertBefore(rowFor(m),after||null);added++;
+      }
+      if(following)list.scrollTop=list.scrollHeight;
+      else{newReplies+=added;restoreAnchor(anchor);}
+      updateLatest(following);status.textContent=added+(added===1?' new thread reply.':' new thread replies.');
+    };
     async function load(refreshing=false){if(busy || (!refreshing && loaded && !next))return;busy=true;pendingReactions=new Map();more.disabled=true;refresh.disabled=true;status.textContent='Reading thread…';
-      try{const page=await services.commsThread(network.guild_id,room.room_id,root,refreshing?null:next);if(!active())return;if(!Array.isArray(page?.messages))throw Error('Thread messages were not returned.');if(!refreshing && page.next_batch && (page.next_batch===next || cursors.has(page.next_batch)))throw Error('Thread history did not advance. Refresh the thread.');const edge=list.getBoundingClientRect().top;
-        const anchor=[...list.children].find(row=>row.getBoundingClientRect().bottom>edge);
-        const anchorId=anchor?.dataset.eventId,top=anchor?.getBoundingClientRect().top;
-        const follow=!loaded||(refreshing&&atLatest());
+      try{const page=await services.commsThread(network.guild_id,room.room_id,root,refreshing?null:next);if(!active())return;if(!Array.isArray(page?.messages))throw Error('Thread messages were not returned.');if(!refreshing && page.next_batch && (page.next_batch===next || cursors.has(page.next_batch)))throw Error('Thread history did not advance. Refresh the thread.');const follow=!loaded||(refreshing&&atLatest());
+        const anchor=follow?null:captureAnchor();
         if(refreshing)cursors.clear();
         page.messages.forEach(m=>{if(m.event_id){if(pendingReactions.has(m.event_id))m.reactions=pendingReactions.get(m.event_id);records.set(m.event_id,Object.assign(m,changes.get(m.event_id)));}});next=page.next_batch || null;if(next)cursors.add(next);loaded=true;draw();
-        const same=anchorId&&[...list.children].find(row=>row.dataset.eventId===anchorId);
         if(follow)list.scrollTop=list.scrollHeight;
-        else if(same)list.scrollTop+=same.getBoundingClientRect().top-top;
+        else restoreAnchor(anchor);
         updateLatest(atLatest());
         status.textContent=records.size+(records.size===1?' reply loaded':' replies loaded')+(next?' · Older replies available.':'.');more.textContent='Load older replies';}
       catch(e){if(active())status.textContent=String(e.message || e);}

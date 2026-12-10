@@ -29,6 +29,18 @@ resolvePins({room_id:'r',messages:[{event_id:'late-pin',body:'Late pins'}]});
 await new Promise(r=>setTimeout(r,0));
 assert.equal(d.activeElement.dataset.eventId,'reply');
 assert.equal(d.querySelector('[data-event-id=late-pin]'),null);
+const anchor=d.querySelector('[data-event-id=reply]');
+anchor.messageState.ts=200;
+anchor.getBoundingClientRect=()=>{
+  const top=400-scroll.scrollTop+(d.querySelector('[data-event-id=delayed]')?56:0);
+  return {top,bottom:top+48};
+};
+const before=anchor.getBoundingClientRect().top;
+event('matrix::timeline',{guild_id:'g',room_id:'r',messages:[{event_id:'delayed',sender:'Vesk',ts:150,body:'Delayed delivery'}]});
+assert.equal(anchor.previousElementSibling.dataset.eventId,'delayed');
+assert.equal(anchor.getBoundingClientRect().top,before);
+assert.equal(d.querySelector('.conversation-latest').textContent,'1 new message · Jump to latest');
+assert.equal(d.activeElement,anchor);
 d.querySelector('.comms-updates button').click();await new Promise(r=>setTimeout(r,0));host.consoleCleanup();event('matrix::timeline',{guild_id:'g',room_id:'r'});assert.equal(d.querySelector('.comms-updates').hidden,true);assert.equal(stops,2);
 w.eval(fs.readFileSync('frontend/console/services.js','utf8'));let unsub=0;w.__TAURI__={event:{listen:async name=>{if(name==='matrix::edited')throw Error('failure');return()=>unsub++;}}};await assert.rejects(()=>w.ConsoleServices.watchComms(()=>{}),/unavailable/);assert.equal(unsub,6);
 console.log('Comms updates: account/room isolation, immediate redaction, explicit refresh, remount cleanup and partial subscription failure passed.');dom.window.close();

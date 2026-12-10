@@ -196,13 +196,19 @@
               }
               function paint(items,group=false){messages.replaceChildren();items.slice().sort((a,b)=>a.ts-b.ts).forEach(m=>messages.append(renderMessage(m)));if(group)window.ConsoleGroupConversation?.(messages);if(!items.length)messages.append(node('li','No messages returned.'));}
               let readingPosition=null;
-              function leaveConversation(){
-                if(recent.getAttribute('aria-pressed')!=='true')return;
-                readingPosition=null;
-                if(atLatest())return;
+              function capturePosition(){
+                if(atLatest())return null;
                 const edge=scroll.getBoundingClientRect().top;
                 const first=[...messages.children].find(row=>row.dataset.eventId&&row.getBoundingClientRect().bottom>edge);
-                readingPosition={scrollTop:scroll.scrollTop,event:first?.dataset.eventId,offset:first?first.getBoundingClientRect().top-edge:0};
+                return {scrollTop:scroll.scrollTop,event:first?.dataset.eventId,offset:first?first.getBoundingClientRect().top-edge:0};
+              }
+              function restorePosition(position){
+                scroll.scrollTop=position.scrollTop;
+                const first=position.event&&[...messages.children].find(row=>row.dataset.eventId===position.event);
+                if(first)scroll.scrollTop+=first.getBoundingClientRect().top-scroll.getBoundingClientRect().top-position.offset;
+              }
+              function leaveConversation(){
+                if(recent.getAttribute('aria-pressed')==='true')readingPosition=capturePosition();
               }
               function showConversation(){
                 threadHost.hidden=true;
@@ -217,9 +223,7 @@
                 const position=readingPosition;
                 readingPosition=null;
                 if(!position){showLatest();return;}
-                scroll.scrollTop=position.scrollTop;
-                const first=position.event&&[...messages.children].find(row=>row.dataset.eventId===position.event);
-                if(first)scroll.scrollTop+=first.getBoundingClientRect().top-scroll.getBoundingClientRect().top-position.offset;
+                restorePosition(position);
                 updateLatest(atLatest());
               }
               const recent=button('Conversation',showConversation);
@@ -253,7 +257,18 @@
                 incoming.forEach(m=>{if(!m?.event_id)return;if(known.has(m.event_id))return;known.set(m.event_id,m);timeline.messages.push(m);added.push(m);});
                 if(added.length)updateMentions();
                 if(recent.getAttribute('aria-pressed')!=='true'){if(readingPosition)newMessages+=added.length;return false;}
-                if(added.length){const following=atLatest();messages.querySelectorAll(':scope>li:not([data-event-id])').forEach(n=>n.remove());added.sort((a,b)=>a.ts-b.ts).forEach(m=>{const row=renderMessage(m),after=[...messages.children].find(n=>(n.messageState?.ts || 0)>(m.ts || 0));messages.insertBefore(row,after || null);});window.ConsoleGroupConversation?.(messages);progress.textContent=added.length+(added.length===1?' new message received.':' new messages received.');if(following)showLatest();else{newMessages+=added.length;updateLatest(false);}}
+                if(added.length){
+                  const position=capturePosition();
+                  messages.querySelectorAll(':scope>li:not([data-event-id])').forEach(n=>n.remove());
+                  for(const message of added.sort((a,b)=>a.ts-b.ts)){
+                    const after=[...messages.children].find(row=>(row.messageState?.ts||0)>(message.ts||0));
+                    messages.insertBefore(renderMessage(message),after||null);
+                  }
+                  window.ConsoleGroupConversation?.(messages);
+                  progress.textContent=added.length+(added.length===1?' new message received.':' new messages received.');
+                  if(position){newMessages+=added.length;updateLatest(false);restorePosition(position);}
+                  else showLatest();
+                }
                 return true;
               };
               const roomActions=node('div',null,'room-controls');const roomControls=window.ConsoleRoomControls?.({host:roomActions,services,node,button,network:net,room:timeline.room||room,current:context.current,latestEvent:()=>timeline.messages.filter(m=>typeof m.event_id==='string'&&m.event_id.startsWith('$')&&!m.pending).sort((a,b)=>(b.ts||0)-(a.ts||0))[0]?.event_id,onRooms:rooms=>receiveRooms?.(rooms),onMuted:muted=>{const entry=joined.find(r=>r.room_id===room.room_id);if(entry)entry.muted=muted;draw();}});receiveRoom=next=>{if(context.current()){roomControls?.update(next);syncMap(next);roomMention=!!next?.mention;updateMentions();}};const roomOptions=node('details',null,'room-options');roomOptions.append(node('summary','Room options'),roomActions);
