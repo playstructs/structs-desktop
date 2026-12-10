@@ -679,10 +679,11 @@
       if(action==='connect'&&fresh.logged_in)return {ok:true};if(action==='connect'&&fresh.state==='connecting')throw Error('Sign-in is already in progress.');
       const result=await read(action==='connect'?'matrix_connect':'matrix_disconnect',{guildId:network.guild_id});if(result?.ok!==true)throw Error('Connection change could not be confirmed.');return result;
     },
-    async commsDirect({network,player}){
+    async commsDirect({network,player},current=()=>true){
       if(!/^1-\d+$/.test(player))throw Error('Invalid player ID.');
       const state=await this.commsStatus(),fresh=state?.networks?.find(n=>n.guild_id===network.guild_id);
       if(!network.user_id||!fresh?.logged_in||fresh.user_id!==network.user_id)throw Error('Comms account changed.');
+      if(!current())throw Error('Direct conversation review closed.');
       const result=await read('matrix_dm',{guildId:network.guild_id,playerId:player});
       if(result?.player_id!==player||!/^![^\s:]+:.+$/.test(result.room_id))throw Error('Direct conversation could not be confirmed.');return result;
     },

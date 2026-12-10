@@ -8,7 +8,7 @@ try {
  await new Promise(resolve=>dom.window.addEventListener('load',resolve,{once:true}));
  const w=dom.window,T=w.Board.Terminal;
  const stored=new Map();Object.defineProperty(w,'localStorage',{value:{getItem:k=>stored.get(k)||null,setItem:(k,v)=>stored.set(k,v),removeItem:k=>stored.delete(k)}});
- for(const [text,route] of [['Open chart Ore trend','lab/charts/saved/Ore%20trend'],['Open Armada','armada'],['Trace Replicant 1-42','armada/trace/1-42'],['Open affected Replicants at 4-17','armada/station/4-17/affected'],['Review power contribution to 4-17','energy/distribution/4-17'],['Inspect planet 2-4410','lab/lookup/object/2-4410'],['Inspect Replicant 1-9','lab/lookup/object/1-9'],['Find player Vesk','lab/lookup/find/Vesk']]) {
+ for(const [text,route] of [['Open chart Ore trend','lab/charts/saved/Ore%20trend'],['Open Armada','armada'],['Message player 1-29','comms/player/1-29'],['Trace Replicant 1-42','armada/trace/1-42'],['Open affected Replicants at 4-17','armada/station/4-17/affected'],['Review power contribution to 4-17','energy/distribution/4-17'],['Inspect planet 2-4410','lab/lookup/object/2-4410'],['Inspect Replicant 1-9','lab/lookup/object/1-9'],['Find player Vesk','lab/lookup/find/Vesk']]) {
   assert.equal(T.parse(text)?.route,route,text);
  }
  for(const text of ['Inspect','Inspect planet','Inspect planet 1-9','Find player','Open missing'])assert.equal(T.parse(text),null,text);

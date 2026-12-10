@@ -5,4 +5,11 @@ const node=(tag,text)=>{const n=d.createElement(tag);if(text!=null)n.textContent
 actor='@me:test';await w.ConsoleServices.commsMembership({guildId:'0-1',roomId:'!room:test',actor,userId:'@target:test',action:'kick',reason:'Review fixture'});assert.equal(calls[1].cmd,'matrix_membership');assert.equal(calls[1].args.expectedActor,actor);assert.equal(calls[1].args.action,'kick');assert.equal(calls[1].args.userId,'@target:test');assert.equal(typeof w.ConsoleServices.commsRoomMembership,'function');
 await assert.rejects(()=>w.ConsoleServices.commsMembership({guildId:'0-1',roomId:'!room:test',actor,userId:'@target:test',action:'kick'},()=>false),/review closed/);
 assert.equal(calls.length,2);
+w.eval(fs.readFileSync('frontend/console/comms.js','utf8'));
+w.location.hash='#comms/player/1-29';
+await w.ConsoleComms({host:d.querySelector('main'),services:w.ConsoleServices,node,button,current:()=>true});await tick();
+assert.match(d.body.textContent,/1-29/);assert.equal(calls.length,2);
+await assert.rejects(w.ConsoleServices.commsDirect({network,player:'1-29'},()=>false),/review closed/);assert.equal(calls.length,2);
+[...d.querySelectorAll('button')].find(b=>b.textContent==='Open direct conversation').click();await tick();
+assert.equal(calls[2].args.playerId,'1-29');assert.equal(w.location.hash,'#comms/0-1/!direct%3Atest');
 console.log('Direct conversations: explicit invitation disclosure, exact player/network routing, duplicate suppression, changed identity and independent moderation service passed.');dom.window.close();

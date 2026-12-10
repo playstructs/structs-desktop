@@ -19,12 +19,14 @@
     host.replaceChildren();const header=node('header',null,'workspace-header'),intro=node('div');intro.append(node('h1','Comms'));const reload=button('Refresh',()=>{++networkSerial;++roomSerial;window.ConsoleComms({host,services,node,button,inspect,facts,current:isCurrent});});header.append(intro,reload);host.append(header);
     const status=node('p');status.setAttribute('role','status');host.append(status);
     const discussion=/^#comms\/object\/((?:2|9)-\d{1,9})$/.exec(location.hash);
-    if(discussion){
-      const id=discussion[1],kind=id.startsWith('2-')?'Planet':'Fleet';
+    const direct=/^#comms\/player\/(1-\d{1,9})$/.exec(location.hash);
+    if(discussion||direct){
       const back=node('a','All conversations');back.href='#comms';header.append(back);
       const panel=node('section',null,'object-conversation-lookup');host.append(panel);
-      return window.ConsoleObjectConversation({id,name:kind+' conversation',services,node,button,
-        inspect:(_,render)=>render(panel,()=>current()&&host.contains(panel))});
+      const context={services,node,button,inspect:(_,render)=>render(panel,()=>current()&&host.contains(panel))};
+      if(direct)return window.ConsoleDirectMessage({...context,player:direct[1],name:'Direct conversation'});
+      const id=discussion[1],kind=id.startsWith('2-')?'Planet':'Fleet';
+      return window.ConsoleObjectConversation({...context,id,name:kind+' conversation'});
     }
     const layout=node('div',null,'comms-layout'),rooms=node('aside'),conversation=node('section',null,'conversation');rooms.setAttribute('aria-label','Channels');layout.append(rooms,conversation);host.append(layout);
     rooms.id='comms-channel-directory';
