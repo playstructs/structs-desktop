@@ -11,12 +11,12 @@
   const review=button('Review rental',()=>{});review.type='submit';form.append(review);
   const key='structs.console.rental.'+player;let busy=false;
   function pending(){try{return JSON.parse(localStorage.getItem(key)||'null');}catch{return {state:'unavailable'};}}
+  function link(id,label){
+    const a=node('a',label+' '+id);a.href='#lab/lookup/object/'+id;
+    a.onclick=()=>body.closest('dialog')?.close();return a;
+  }
   function agreementLookup(record){
     const panel=node('section'),rows=node('ul'),message=node('p');message.setAttribute('role','status');
-    function link(id,label){
-      const a=node('a',label+' '+id);a.href='#lab/lookup/object/'+id;
-      a.onclick=()=>body.closest('dialog')?.close();return a;
-    }
     if(/^11-\d{1,9}$/.test(record?.agreement))panel.append(link(record.agreement,'Inspect agreement'));
     if(!record?.provider){body.append(panel);return;}
     const read=button('Check agreements for '+record.provider,async()=>{
@@ -45,10 +45,10 @@
    const c=window.StructsUnits.parsePowerExact(capacity.value),d=Number(duration.value),rate=window.ConsoleEnergyQuotedRate(p);
    if(!Number.isSafeInteger(c)||!Number.isSafeInteger(d)||c<1||d<1||c<Number(p.capacity_min)||c>Number(p.capacity_max)||d<Number(p.duration_min)||d>Number(p.duration_max)){status.textContent='Enter power in whole milliwatts and a whole number of blocks within the published limits.';return;}
    if(rate===null){status.textContent='The quoted rate cannot be verified. Refresh offers.';return;}
-   busy=true;review.disabled=true;status.textContent='Reading account and destination…';
+   busy=true;review.disabled=true;capacity.readOnly=duration.readOnly=true;status.textContent='Reading account and destination…';
    try{const energy=await services.energy();if(!current())return;if(energy?.player_id!==player)throw Error('Account changed. Reopen Energy.');if(!energy.substation?.id)throw Error('Connect to a substation before renting power.');
     const plan={player,provider:offer.id,capacity:c,duration:d,substation:energy.substation.id,terms:{...p},policy:offer.policy};
-    form.hidden=true;status.textContent='';const details=node('dl',null,'object-facts');[['Account',player],['Provider',offer.id],['Capacity',window.ConsolePower(c)],['Duration',d+' blocks'],['Destination',plan.substation],['Rate per mW per block',rate.toLocaleString()+' '+p.rate_denom],['Estimated upfront payment',(BigInt(c)*BigInt(d)*BigInt(rate)).toLocaleString()+' '+p.rate_denom]].forEach(([label,value])=>details.append(node('dt',label),node('dd',value)));body.append(details,node('p','Estimate uses the published rate. Provider terms can change before execution; the network determines the accepted price.'));
+    form.hidden=true;status.textContent='';const details=node('dl',null,'object-facts');[['Account',player],['Provider',offer.id],['Capacity',c>=1000?window.ConsolePower(c)+' ('+c.toLocaleString()+' mW)':window.ConsolePower(c)],['Duration',d+' blocks'],['Destination',plan.substation],['Rate per mW per block',rate.toLocaleString()+' '+p.rate_denom],['Estimated upfront payment',(BigInt(c)*BigInt(d)*BigInt(rate)).toLocaleString()+' '+p.rate_denom]].forEach(([label,value])=>details.append(node('dt',label),node('dd',value)));body.append(details,node('p','Estimate uses the published rate. Provider terms can change before execution; the network determines the accepted price.'));
     const actions=node('div',null,'actions'),edit=button('Edit',()=>window.ConsoleEnergyRental({offer,player,services,node,button,inspect,draft:{capacity:capacity.value,duration:d}})),submit=button('Rent and connect',async()=>{
      if(submit.disabled)return;submit.disabled=true;edit.disabled=true;status.textContent='Submitting rental…';
      const pendingRecord=JSON.stringify({...plan,state:'pending',request:Array.from(crypto.getRandomValues(new Uint32Array(4)))});
@@ -65,7 +65,13 @@
        if(!current())return;
        status.textContent=result.connected===true?'Rental connected to '+result.substation_id+'. Refresh Energy to read the new supply.':'Agreement opened. Its allocation is not connected yet. Check agreements before renting again.';
        if(result.connected!==true)agreementLookup({...plan,agreement:result.agreement_id});
-       else if(result.agreement_id)body.append(node('p','Agreement '+result.agreement_id));
+       else{
+         actions.replaceChildren();
+         for(const [id,pattern,label] of [[result.agreement_id,/^11-\d{1,9}$/,'Inspect agreement'],
+           [result.allocation_id,/^6-\d{1,9}$/,'Inspect allocation'],[result.substation_id,/^4-\d{1,9}$/,'Inspect destination']]){
+           if(pattern.test(id))actions.append(link(id,label));
+         }
+       }
      }catch(error){
        if(error.beforeSubmission){
          if(localStorage.getItem(key)===pendingRecord)localStorage.removeItem(key);
@@ -88,7 +94,7 @@
        }
      }
     });actions.append(edit,submit);body.append(actions);
-   }catch(error){if(current()){status.textContent=error.message||String(error);review.disabled=false;busy=false;}}
+   }catch(error){if(current()){status.textContent=error.message||String(error);review.disabled=false;capacity.readOnly=duration.readOnly=false;busy=false;}}
   };
  });
 })();
