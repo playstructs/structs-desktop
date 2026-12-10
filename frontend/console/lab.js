@@ -53,17 +53,64 @@
    table.append(head,body);scroll.append(table);section.append(scroll);
    if(cohorts.played_since)section.append(node('p','Before '+cohorts.played_since+', play counts only mining, refining and raids.','muted'));
  }
+ function compareCohorts({host,node,button,segments,windowDays,show}){
+   const title=node('h2','Compare join cohorts');
+   const period=windowDays==='all'?'All recorded joiners':windowDays==='1'?'Joined in the last day':'Joined in the last '+windowDays+' days';
+   host.append(title,node('p',period+' · Activation is measured through the latest reading.','muted'));
+   const scroll=node('div',null,'table-scroll'),table=node('table'),header=node('thead'),line=node('tr'),body=node('tbody');
+   scroll.tabIndex=0;scroll.setAttribute('role','region');scroll.setAttribute('aria-label','Join cohort comparison');
+   for(const label of ['Segment','Joiners','Activated','Activation rate','Median to activation','Unread records']){
+     const th=node('th',label);th.scope='col';line.append(th);
+   }
+   header.append(line);
+   const selectors=[];
+   const count=value=>Number.isSafeInteger(value)&&value>=0;
+   segments.forEach((segment,index)=>{
+     const label=segment.label||segment.key||'Players';
+     const cohort=segment.pirate_cohorts?.windows?.find(w=>String(w.days)===windowDays);
+     const row=node('tr'),name=node('th');name.scope='row';
+     const select=button(label,()=>{
+       selectors.forEach((control,i)=>control.setAttribute('aria-pressed',String(i===index)));
+       show(segment);
+     },'text-button');
+     select.setAttribute('aria-label','Show details for '+label);
+     select.setAttribute('aria-pressed',String(index===0));
+     selectors.push(select);name.append(select);
+     const joined=cohort?.joined,activated=cohort?.activated;
+     const valid=count(joined)&&count(activated)&&activated<=joined;
+     const delay=cohort?.days_to_activate;
+     const median=valid && activated>0 && Number.isFinite(delay) && delay>=0 ?
+       delay.toLocaleString(undefined,{maximumFractionDigits:1})+' days':'—';
+     row.append(name,node('td',count(joined)?joined.toLocaleString():'Unavailable'),
+       node('td',valid?activated.toLocaleString():'Unavailable'),
+       node('td',valid?(joined?Math.round(activated/joined*100)+'%':'No joiners'):'Unavailable'),node('td',median));
+     const gaps=node('td');
+     for(const [source,key] of [['Ledger','ledger_unread'],['Activity','activity_unread']]){
+       const value=cohort?.[key];
+       gaps.append(node('small',source+' '+(count(value)?value.toLocaleString():'unavailable')));
+     }
+     row.append(gaps);body.append(row);
+   });
+   table.className='growth-comparison';table.append(header,body);scroll.append(table);host.append(scroll);
+ }
  window.ConsoleGrowth=({host,services,node,button,current})=>{
   host.replaceChildren();let serial=0;const heading=node('header',null,'workspace-header'),intro=node('div');intro.append(node('h1','Lab'),node('p','Growth telemetry · AARRR','muted'));heading.append(intro,button('Refresh',()=>load(true)));const controls=node('form',null,'actions'),guild=node('input'),compare=node('select'),replicants=node('input'),period=node('select'),repLabel=node('label','Include Replicants ');guild.placeholder='All guilds · or enter 0-…';guild.setAttribute('aria-label','Guild filter');for(const [value,label] of [['','Combined'],['interface','Compare interfaces'],['guild','Compare guilds'],['replicant','Compare players / Replicants']]){const o=node('option',label);o.value=value;compare.append(o);}compare.setAttribute('aria-label','Comparison');replicants.type='checkbox';repLabel.append(replicants);const submit=button('Apply filters',()=>{});submit.type='submit';period.setAttribute('aria-label','Join cohort window');for(const [value,label] of [['1','Joined in last day'],['7','Joined in last 7 days'],['30','Joined in last 30 days'],['all','All recorded joiners']]){const option=node('option',label);option.value=value;period.append(option);}period.value='7';controls.append(guild,compare,period,repLabel,submit);const results=node('section');host.append(heading,controls,results);controls.onsubmit=e=>{e.preventDefault();load(false);};
   const number=v=>v==null||!Number.isFinite(Number(v))?'Unavailable':Number(v).toLocaleString();
-  function rate(value,total){return value==null?'Not yet / unavailable':!total?'—':Math.round(value/total*100)+'% · '+number(value)+' / '+number(total);}
+  function rate(value,total){
+    if(!Number.isSafeInteger(total)||total<0||!Number.isSafeInteger(value)||value<0||value>total)return 'Unavailable';
+    return total===0?'No joiners':Math.round(value/total*100)+'% · '+number(value)+' / '+number(total);
+  }
   async function load(fresh){const token=++serial,windowDays=period.value,filters={guild:guild.value.trim()||null,compare:compare.value||null,replicants:replicants.checked};results.replaceChildren(node('p','Reading growth telemetry…'));try{const data=await services.growthTelemetry(filters,fresh);if(!current()||token!==serial)return;if(!Array.isArray(data?.segments))throw Error('Telemetry segments were not returned.');results.replaceChildren();intro.querySelector('p').textContent='Growth telemetry · '+(data.generated_ms?new Date(data.generated_ms).toLocaleString():'Read time unavailable');
    const stages=node('ol',null,'lab-stages');[['Acquisition','Players joining'],['Activation','Refined Alpha and initiated a raid'],['Retention','Gameplay in each week after joining'],['Referral','Attribution not recorded'],['Revenue','Payment attribution not recorded']].forEach(([label,description])=>{const li=node('li');li.append(node('strong',label),node('p',description));stages.append(li);});results.append(stages,node('p','Alpha production and energy transfers are gameplay activity, not revenue. Referral and revenue remain unmeasured in this data source.','muted'));
    if(!data.segments.length)results.append(node('p','No segments returned for these filters.'));
-   for(const segment of data.segments){const section=node('section',null,'lab-segment');section.append(node('h2',segment.label||segment.key||'Players'));const windows=segment.pirate_cohorts?.windows,cohort=windows?.find(w=>String(w.days)===windowDays);section.append(node('h3',windowDays==='all'?'All recorded joiners':windowDays==='1'?'Joined in the last day':'Joined in the last '+windowDays+' days'));if(cohort?.from)section.append(node('p','Join dates from '+cohort.from,'muted'));if(cohort){const counts=node('dl',null,'energy-readings');[['Joined',cohort.joined],['Activated',cohort.activated],['Ledgers unread',cohort.ledger_unread]].forEach(([label,value])=>{const pair=node('div');pair.append(node('dt',label),node('dd',number(value)));counts.append(pair);});section.append(counts,node('p','Activation: '+rate(cohort.activated,cohort.joined)+'. Counts refer to the same join cohort; activation may occur at any time after joining.'));if(window.ConsoleGrowthActivation)window.ConsoleGrowthActivation({host:section,node,cohort});}else section.append(node('p','Join-cohort counts unavailable.'));
+   const detail=node('div');
+   function show(segment){const section=node('section',null,'lab-segment');section.append(node('h2',segment.label||segment.key||'Players'));const windows=segment.pirate_cohorts?.windows,cohort=windows?.find(w=>String(w.days)===windowDays);section.append(node('h3',windowDays==='all'?'All recorded joiners':windowDays==='1'?'Joined in the last day':'Joined in the last '+windowDays+' days'));if(cohort?.from)section.append(node('p','Join dates from '+cohort.from,'muted'));if(cohort){const counts=node('dl',null,'energy-readings');[['Joined',cohort.joined],['Activated',cohort.activated],['Ledgers unread',cohort.ledger_unread]].forEach(([label,value])=>{const pair=node('div');pair.append(node('dt',label),node('dd',number(value)));counts.append(pair);});section.append(counts,node('p','Activation: '+rate(cohort.activated,cohort.joined)+'. Counts refer to the same join cohort; activation may occur at any time after joining.'));if(window.ConsoleGrowthActivation)window.ConsoleGrowthActivation({host:section,node,cohort});}else section.append(node('p','Join-cohort counts unavailable.'));
     renderRetention(section,node,segment);
-    results.append(section);
+    detail.replaceChildren(section);
    }
+   if(data.segments.length>1)compareCohorts({host:results,node,button,segments:data.segments,windowDays,show});
+   results.append(detail);
+   if(data.segments.length)show(data.segments[0]);
   }catch(error){if(current()&&token===serial)results.replaceChildren(node('p','Growth telemetry unavailable. '+(error.message||error)),button('Retry',()=>load(true)));}}
   load(false);
  };

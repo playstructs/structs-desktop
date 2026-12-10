@@ -380,3 +380,8 @@ nav a{background:transparent;color:inherit;margin-bottom:6px}nav a[aria-current=
 .retention-cohorts th[scope=row]{position:sticky;left:0;min-width:120px;text-transform:none;font-size:13px}
 .retention-cohorts small{display:block;margin:0;white-space:nowrap}
 .retention-cohorts .retention-reading{background:linear-gradient(to right,#43cdb6 var(--retention-fill),#394958 0) left bottom 4px / 100% 3px no-repeat}
+.growth-comparison{font-variant-numeric:tabular-nums}
+.growth-comparison tbody th{background:transparent;text-transform:none}
+.growth-comparison tbody tr:has([aria-pressed=true]){background:#23363c;box-shadow:inset 3px 0 #43cdb6}
+.growth-comparison th button{color:inherit;text-align:left;font:inherit;font-size:14px}
+.growth-comparison small{display:block;margin:0}
