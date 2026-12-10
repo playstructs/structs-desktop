@@ -2811,14 +2811,17 @@ pub async fn mcp_role_pfp_set_impl(
 /// unguarded, like the other board reads. Each half degrades independently:
 /// a signed-out webview still leaves history working, and vice versa.
 #[tauri::command]
-pub async fn mcp_tx_snapshot(app: tauri::AppHandle) -> Value {
-    let (queue, queue_error) =
+pub async fn mcp_tx_snapshot(app: tauri::AppHandle, history_only: Option<bool>, limit: Option<usize>) -> Value {
+    let (queue, queue_error) = if history_only == Some(true) {
+        (Value::Null, Value::Null)
+    } else {
         match crate::mcp::txq_bridge::call(&app, "snapshot", json!({}), 10).await {
             Ok(v) => (v, Value::Null),
             Err(e) => (Value::Null, json!(e)),
-        };
-    let (history, history_error) = match tokio::task::spawn_blocking(|| {
-        crate::mcp::telemetry::tx_attempts_recent(50)
+        }
+    };
+    let (history, history_error) = match tokio::task::spawn_blocking(move || {
+        crate::mcp::telemetry::tx_attempts_recent(limit.unwrap_or(50).clamp(1, 200))
     })
     .await
     {

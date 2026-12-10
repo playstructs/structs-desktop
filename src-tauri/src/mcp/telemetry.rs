@@ -1317,8 +1317,8 @@ pub fn tx_attempts_recent(limit: usize) -> Result<Vec<Value>, String> {
             }))
         })
         .map_err(|e| e.to_string())?
-        .filter_map(|r| r.ok())
-        .collect();
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| e.to_string())?;
     Ok(rows)
 }
 

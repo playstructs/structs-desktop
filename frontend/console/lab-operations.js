@@ -2,6 +2,7 @@
  'use strict';
  window.ConsoleLabOperations=({host,services,node,button,inspect,facts,current})=>{
   host.replaceChildren();let serial=0;const header=node('header',null,'workspace-header'),title=node('div');title.append(node('h1','Lab'),node('p','Operations · Order health and transaction attempts','muted'));header.append(title,button('Refresh',load));const work=node('section'),transactions=node('section');host.append(header,work,transactions);
+  let attemptQuery='',attemptOutcome='',attemptLimit=50;
   function table(parent,headers,rows){const scroll=node('div',null,'table-scroll');scroll.tabIndex=0;scroll.setAttribute('role','region');scroll.setAttribute('aria-label',headers[0]+' observations');const table=node('table'),head=node('thead'),row=node('tr'),body=node('tbody');headers.forEach(label=>{const th=node('th',label);th.scope='col';row.append(th);});head.append(row);rows.forEach(values=>{const tr=node('tr');values.forEach(value=>{const td=node('td');if(value?.nodeType)td.append(value);else td.textContent=value??'Unavailable';tr.append(td);});body.append(tr);});table.append(head,body);scroll.append(table);parent.append(scroll);}
   async function load(){const token=++serial;work.replaceChildren(node('h2','Order health'),node('p','Reading…'));transactions.replaceChildren(node('h2','Transaction attempts'),node('p','Reading…'));await Promise.allSettled([readWork(token),readTransactions(token)]);}
   function orderFeed(order){
@@ -44,8 +45,39 @@
       work.append(node('p','Counts are per worker. Unfinished runs may still be working.','muted'));
     }catch(error){if(current()&&token===serial)work.replaceChildren(node('h2','Order health'),node('p','Health unavailable. '+(error.message||error)));}
   }
-  async function readTransactions(token){try{const data=await services.transactionSnapshot();if(!current()||token!==serial)return;transactions.replaceChildren(node('h2','Transaction attempts'));if(data?.queue_error)transactions.append(node('p','Signing queue unavailable. '+data.queue_error));if(data?.history_error)throw Error(data.history_error);if(!Array.isArray(data?.history))throw Error('Attempt history was not returned.');transactions.append(node('p','Latest 50 recorded attempts. Multiple attempts can belong to one transaction.','muted'));const search=node('input'),outcome=node('select');search.type='search';search.placeholder='Player, action, hash or error';search.setAttribute('aria-label','Search transaction attempts');outcome.setAttribute('aria-label','Transaction outcome');const all=node('option','All outcomes');all.value='';outcome.append(all);[...new Set(data.history.map(r=>r.outcome).filter(Boolean))].sort().forEach(value=>{const option=node('option',value);option.value=value;outcome.append(option);});const controls=node('div',null,'actions'),results=node('section');controls.append(search,outcome);transactions.append(controls,results);
-   function draw(){const q=search.value.toLowerCase().trim(),rows=data.history.filter(r=>(!outcome.value||r.outcome===outcome.value)&&[r.player_id,r.action,r.context,r.tx_hash,r.raw_error,r.translated].join(' ').toLowerCase().includes(q));results.replaceChildren(node('p',rows.length+' matching attempts'));if(!rows.length){results.append(node('p','No recorded attempts match.'));return;}table(results,['Time','Player / action','Outcome','Attempt','Reason',''],rows.map(r=>{const who=node('div');who.append(node('strong',r.player_id||'Unknown player'),node('small',r.action||r.context));return [Number(r.ts_ms)>0?new Date(r.ts_ms).toLocaleTimeString():'Unavailable',who,r.outcome,r.attempt,r.translated||r.raw_error||'No error recorded',button('Inspect',()=>inspect('Transaction attempt',(body)=>{facts(body,[['Player',r.player_id],['Action',r.action],['Context',r.context],['Attempt',r.attempt],['Outcome',r.outcome],['Hash',r.tx_hash],['Code',r.code],['Duration (ms)',r.duration_ms],['Recorded',r.ts_ms?new Date(r.ts_ms).toLocaleString():null]]);if(r.translated)body.append(node('p',r.translated));if(r.raw_error){const details=node('details');details.append(node('summary','Raw error'),node('pre',r.raw_error));body.append(details);}if(r.player_id)body.append(button('Recorded player activity',()=>window.ConsoleTrace({services,node,button,inspect,player:{player_id:r.player_id}})));}))];}));}search.oninput=outcome.onchange=draw;draw();
+  async function readTransactions(token){
+   try{
+    const data=await services.transactionHistory(attemptLimit);
+    if(!current()||token!==serial)return;
+    if(data?.history_error||!Array.isArray(data?.history))throw Error(data?.history_error||'Attempt history was not returned.');
+    transactions.replaceChildren(node('h2','Transaction attempts'));
+    const controls=node('div',null,'actions'),results=node('section'),search=node('input'),outcome=node('select');
+    search.type='search';search.placeholder='Player ID, action, hash or error';search.value=attemptQuery;
+    search.setAttribute('aria-label','Search transaction attempts');outcome.setAttribute('aria-label','Transaction outcome');
+    const all=node('option','All outcomes');all.value='';outcome.append(all);
+    const values=new Set(data.history.map(r=>r.outcome).filter(Boolean));
+    if(attemptOutcome)values.add(attemptOutcome);
+    for(const value of [...values].sort()){const option=node('option',value);option.value=value;outcome.append(option);}
+    outcome.value=attemptOutcome;controls.append(search,outcome);
+    if(attemptLimit===50 && data.history.length>=50){
+      const expand=button('Search latest 200 attempts',()=>{
+        expand.disabled=true;expand.textContent='Reading attempts…';attemptLimit=200;readTransactions(token);
+      });
+      controls.append(expand);
+    }
+    transactions.append(controls,results);
+    function draw(){
+      attemptQuery=search.value;attemptOutcome=outcome.value;
+      const q=attemptQuery.trim().toLowerCase();
+      const exactPlayer=/^1-\d+$/.test(q);
+      const rows=data.history.filter(r=>{
+        if(attemptOutcome && r.outcome!==attemptOutcome)return false;
+        if(exactPlayer)return r.player_id===q;
+        return [r.player_id,r.action,r.context,r.tx_hash,r.raw_error,r.translated].join(' ').toLowerCase().includes(q);
+      });
+      results.replaceChildren(node('p',rows.length+' of '+data.history.length+' loaded attempts · latest '+attemptLimit,'muted'));
+      if(!rows.length){results.append(node('p',data.history.length?'No recorded attempts match.':'No transaction attempts recorded.'));return;}
+      table(results,['Time','Player / action','Outcome','Attempt','Reason','Details'],rows.map(r=>{const who=node('div');who.append(node('strong',r.player_id||'Unknown player'),node('small',r.action||r.context));return [Number(r.ts_ms)>0?new Date(r.ts_ms).toLocaleTimeString():'Unavailable',who,r.outcome,r.attempt,r.translated||r.raw_error||'No error recorded',button('Inspect',()=>inspect('Transaction attempt',(body)=>{facts(body,[['Player',r.player_id],['Action',r.action],['Context',r.context],['Attempt',r.attempt],['Outcome',r.outcome],['Hash',r.tx_hash],['Code',r.code],['Duration (ms)',r.duration_ms],['Recorded',r.ts_ms?new Date(r.ts_ms).toLocaleString():null]]);if(r.translated)body.append(node('p',r.translated));if(r.raw_error){const details=node('details');details.append(node('summary','Raw error'),node('pre',r.raw_error));body.append(details);}if(r.player_id)body.append(button('Recorded player activity',()=>window.ConsoleTrace({services,node,button,inspect,player:{player_id:r.player_id}})));}))];}));}search.oninput=outcome.onchange=draw;draw();
   }catch(error){if(current()&&token===serial)transactions.replaceChildren(node('h2','Transaction attempts'),node('p','History unavailable. '+(error.message||error)));}}
   load();
  };
