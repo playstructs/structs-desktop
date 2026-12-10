@@ -34,7 +34,11 @@
            lock(false);editor.querySelector('input')?.focus();
          }));
        }
-       if(result?.key)review.append(node('p','Operation '+result.key));const log=node('a','Review transaction attempts');log.href='#lab/operations';log.onclick=()=>body.closest('dialog')?.close();review.append(log);
+       if(result?.key)review.append(node('p','Operation '+result.key));
+       const lead=stopped?draft[stop].raider:null;
+       const log=node('a',lead?'Review transaction attempts for '+lead:'Review transaction attempts');
+       log.href=lead?'#lab/operations/player/'+lead:'#lab/operations';
+       log.onclick=()=>body.closest('dialog')?.close();review.append(log);
      },'primary');review.append(send);
     }catch(error){if(current()&&token===serial)status.textContent=String(error.message||error);}finally{if(current()&&token===serial)lock(false);}}
    edit();

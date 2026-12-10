@@ -1,8 +1,10 @@
 (function(){
  'use strict';
- window.ConsoleLabOperations=({host,services,node,button,inspect,facts,current})=>{
+ window.ConsoleLabOperations=({host,services,node,button,inspect,facts,current,routeHash=location.hash})=>{
   host.replaceChildren();let serial=0;const header=node('header',null,'workspace-header'),title=node('div');title.append(node('h1','Lab'),node('p','Operations · Order health and transaction attempts','muted'));header.append(title,button('Refresh',load));const work=node('section'),transactions=node('section');host.append(header,work,transactions);
-  let attemptQuery='',attemptOutcome='',attemptLimit=50;
+  const playerRoute=/^#lab\/operations\/player\/(1-\d{1,9})$/.exec(routeHash);
+  let attemptQuery=playerRoute?.[1]||'',attemptOutcome='',attemptLimit=playerRoute?200:50;
+  if(playerRoute)host.insertBefore(transactions,work);
   function table(parent,headers,rows){const scroll=node('div',null,'table-scroll');scroll.tabIndex=0;scroll.setAttribute('role','region');scroll.setAttribute('aria-label',headers[0]+' observations');const table=node('table'),head=node('thead'),row=node('tr'),body=node('tbody');headers.forEach(label=>{const th=node('th',label);th.scope='col';row.append(th);});head.append(row);rows.forEach(values=>{const tr=node('tr');values.forEach(value=>{const td=node('td');if(value?.nodeType)td.append(value);else td.textContent=value??'Unavailable';tr.append(td);});body.append(tr);});table.append(head,body);scroll.append(table);parent.append(scroll);}
   async function load(){const token=++serial;work.replaceChildren(node('h2','Order health'),node('p','Reading…'));transactions.replaceChildren(node('h2','Transaction attempts'),node('p','Reading…'));await Promise.allSettled([readWork(token),readTransactions(token)]);}
   function orderFeed(order){

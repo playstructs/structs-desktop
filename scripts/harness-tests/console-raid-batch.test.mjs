@@ -7,6 +7,7 @@ const mount=()=>w.ConsoleRaidBatch({planets:pairs.map(p=>p.planet),services:w.Co
 const click=text=>[...d.querySelectorAll('button')].find(b=>b.textContent===text).click();const assign=()=>{pairs.forEach(p=>{const input=d.querySelector('[aria-label="Lead for '+p.planet+'"]');input.value=p.raider;input.dispatchEvent(new w.Event('input'));});};
 await mount();assign();click('Review batch');await tick();assert.equal(d.querySelector('input').closest('section').hidden,true);click('Edit assignments');assert.equal(d.querySelector('input').value,'1-271');assert.equal(d.querySelector('input').closest('section').hidden,false);click('Review batch');await tick();assert.equal(writes.length,0);click('Submit 3 raids');click('Submit 3 raids');await tick();assert.equal(writes.length,1);assert.deepEqual(Array.from(writes[0].args.raiders),pairs.map(p=>p.raider));assert.match(host.textContent,/Submitted/);assert.match(host.textContent,/Stopped here/);assert.match(host.textContent,/Not attempted/);
 assert.equal(host.querySelector('[aria-label="Follow fleet 9-2"]').hash,'#spectator/fleet/9-2');
+assert.equal(host.querySelector('a[href="#lab/operations/player/1-272"]').textContent,'Review transaction attempts for 1-272');
 click('Review unattempted raids');
 assert.deepEqual([...host.querySelectorAll('input')].map(n=>n.value),['1-273']);
 assert.equal(d.activeElement.getAttribute('aria-label'),'Lead for 2-6');
