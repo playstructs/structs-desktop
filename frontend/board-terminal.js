@@ -2050,7 +2050,7 @@
       return invoke('desktop_account_context').catch(function () { return null; }).then(function (account) {
         return executePlan(plan).then(function (result) {
           if (account && account.player_id && destination) return invoke('desktop_account_context').catch(function () { return null; }).then(function (after) {
-            if (after && after.player_id === account.player_id) rememberCommand(account.player_id, destination.label);
+            if (after && after.player_id === account.player_id) rememberCommand(account.player_id, destination.key || destination.label);
             return result;
           });
           return result;

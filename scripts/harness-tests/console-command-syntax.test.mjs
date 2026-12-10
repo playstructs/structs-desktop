@@ -24,6 +24,13 @@ for(const q of ['Open Substation controls','substations','station caps'])assert.
 for(const q of ['Open Guild inbox','Guild invitations','Membership requests'])assert.equal(syntax.parse(q).hash,'#guild/inbox');
 for(const [command,path] of [['Compare a rental','compare'],['Compare offers','compare'],['Your agreements','agreements'],['agreements','agreements'],['Manage providers','providers']])
  assert.equal(syntax.parse(command).hash,'#energy/market/'+path);
+for(const query of ['Compare a rental','Compare offers','Open Compare a rental']){
+ const command=syntax.parse(query);
+ assert.equal(command.label,'Compare a rental');
+ assert.equal(command.key,'Open Compare a rental');
+ assert.equal(command.hash,'#energy/market/compare');
+}
+assert.equal(syntax.suggestions('rental').find(c=>c.hash==='#energy/market/compare').label,'Compare a rental');
 assert.equal(syntax.parse('Open Energy market').hash,'#energy/market');
 assert.equal(syntax.parse('Open   Energy   market').hash,'#energy/market');
 for(const query of ['Inspect','Inspect planet','Inspect planet 1-9','Find player','Open missing']) {
@@ -53,7 +60,7 @@ assert.equal(syntax.parse('2-4410').label,'Inspect planet 2-4410');
 assert.equal(syntax.parse('Inspect planet 1-9'),null);
 assert.equal(syntax.parse('Inspect planet 2-1/extra'),null);
 assert.equal(syntax.parse('Find player Vesk & Orrin').hash,'#lab/lookup/find/Vesk%20%26%20Orrin');
-assert.ok(syntax.suggestions('').every(item=>item.label.startsWith('Open ')));
+assert.ok(syntax.suggestions('').every(item=>syntax.parse(item.label)?.hash===item.hash));
 assert.equal(syntax.suggestions('Inspect fleet 9-2')[0].label,'Inspect fleet 9-2');
 const node=(tag,text)=>{const el=d.createElement(tag);if(text!=null)el.textContent=text;return el;},button=(text,fn)=>{const el=node('button',text);el.onclick=fn;return el;};
 let requested,search;

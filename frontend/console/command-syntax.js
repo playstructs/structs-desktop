@@ -5,6 +5,11 @@
  const names={0:'guild',1:'player',2:'planet',3:'reactor',6:'allocation',11:'agreement',4:'station',5:'Struct',9:'fleet',10:'provider'};
  const aliases={substations:'substation controls','station caps':'substation controls','guild invitations':'guild inbox','membership requests':'guild inbox',access:'access settings','web board':'access settings',policies:'automation settings',protection:'automation settings',prices:'price book',valuations:'price book',engine:'hashing engine',hashing:'hashing engine',notifications:'settings','sell power':'power offer',providers:'provider controls','manage providers':'provider controls',agreements:'your agreements','compare offers':'compare a rental',appearance:'replicant appearance',portraits:'replicant appearance',lab:'growth telemetry',market:'energy market',telemetry:'growth telemetry',aarrr:'growth telemetry',lookup:'data lookup',replication:'replication controls',guild:'guild members'};
  const orders={harvest:'Harvest',build:'Build',infuse:'Infuse',sweep:'Sweep',replicate:'Replicate',cluster_work:'Cluster work',cluster_sign:'Cluster sign',defend:'Defend',response:'Response',raid:'Raid',patrol:'Patrol',rebuild_losses:'Rebuild losses',delegation:'Delegation',damage_control:'Damage control'};
+ function destinationCommand(destination){
+  const openLabel='Open '+destination.label;
+  if(destination.hash==='#energy/market/compare')return {...destination,key:openLabel};
+  return {...destination,label:openLabel};
+ }
  function guildViews(id){
   return (window.ConsoleDestinations||[]).filter(d=>d.label.startsWith('Guild ')&&d.hash!=='#guild/inbox')
     .map(d=>({...d,label:'Open '+d.label+' '+id,hash:d.hash.replace('#guild','#guild/'+id)}));
@@ -27,7 +32,7 @@
   const order=/^inspect\s+order\s+(.+)$/i.exec(value);if(order){const key=order[1].trim().replace(/\s+/g,' ').toLowerCase(),entry=Object.entries(orders).find(([id,name])=>key===id||key===name.toLowerCase());return entry?{label:'Inspect Order '+entry[1],description:'Settings, limits and activity',hash:'#armada/orders/'+entry[0]}:null;}
   const chart=/^open\s+chart\s+(.+)$/i.exec(value);if(chart){const query=chart[1].trim(),saved=charts.find(c=>String(c.name||'').toLowerCase()===query.toLowerCase())||charts.find(c=>c.word&&String(c.word).toLowerCase()===query.toLowerCase()),name=saved?String(saved.name):query;if(name.length>40||! /^[\p{L}\p{N} _-]+$/u.test(name))return null;return {label:'Open chart '+name,description:'Saved chart',hash:'#lab/charts/saved/'+encodeURIComponent(name)};}
   const destination=(window.ConsoleDestinations||[]).find(d=>d.label.toLowerCase()===(aliases[key]||key));
-  if(destination)return {...destination,label:'Open '+destination.label};
+  if(destination)return destinationCommand(destination);
   const find=/^find\s+player\s+(.+)$/i.exec(value);
   if(find){const query=find[1].trim();if(!query||query.length>120||/[\x00-\x1f\x7f]/.test(query))return null;return {label:'Find player '+query,description:'Search players by name or address',hash:'#lab/lookup/find/'+encodeURIComponent(query)};}
   const match=/^(?:inspect\s+)?(?:(guild|player|replicant|planet|reactor|allocation|agreement|station|substation|struct|fleet|provider)\s+)?((?:0|1|2|3|4|5|6|9|10|11)-\d{1,9})$/i.exec(value);
@@ -66,7 +71,7 @@
   if(/^inspect\s+order(?:\s|$)/i.test(query)){const search=query.replace(/^inspect\s+order\s*/i,'').toLowerCase();return Object.entries(orders).filter(([id,name])=>(id+' '+name).toLowerCase().includes(search)).map(([id])=>parse('Inspect Order '+id));}
   if(/^(?:inspect|find\s+player)(?:\s|$)/i.test(query))return [];
   const search=query.replace(/^open(?:\s+|$)/i,'').toLowerCase();
-  return (window.ConsoleDestinations||[]).filter(d=>!search||(d.label+' '+d.description).toLowerCase().includes(search)).map(d=>({...d,label:'Open '+d.label})).concat(saved);
+  return (window.ConsoleDestinations||[]).filter(d=>!search||(d.label+' '+d.description).toLowerCase().includes(search)).map(destinationCommand).concat(saved);
  }
  window.ConsoleCommandSyntax={parse,suggestions,claims,hint};
 })();
