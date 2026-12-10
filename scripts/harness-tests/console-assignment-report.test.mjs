@@ -3,12 +3,12 @@ const dom=new JSDOM('<main></main>',{runScripts:'outside-only'}),w=dom.window,d=
 w.eval(fs.readFileSync('frontend/console/assignment-report.js','utf8'));
 const node=(tag,text,cls)=>{const n=d.createElement(tag);n.textContent=text||'';if(cls)n.className=cls;return n;},button=(text,fn)=>{const b=node('button',text);b.onclick=fn;return b;};
 const update=w.ConsoleAssignmentReport({host:d.querySelector('main'),node,button}),rows=Array.from({length:3024},(_,i)=>({id:'1-'+i,name:'Pilot '+i,state:i===3000?'Unconfirmed':'Confirmed',error:i===3000?'No acknowledgement':null,requestId:'req-'+i}));update({rows});assert.equal(d.querySelectorAll('li').length,50);
-const filter=d.querySelector('select');filter.value='Unconfirmed';filter.dispatchEvent(new w.Event('change'));assert.equal(d.querySelectorAll('li').length,1);assert.match(d.querySelector('li').textContent,/req-3000/);
-rows[0].state='Unconfirmed';update({rows});assert.equal(filter.value,'Unconfirmed');assert.equal(d.querySelectorAll('li').length,2);
+const choice=key=>[...d.querySelectorAll('.assignment-outcomes button')].find(c=>c.textContent.toLowerCase().includes(key));choice('unconfirmed').click();assert.equal(d.querySelectorAll('li').length,1);assert.match(d.querySelector('li').textContent,/req-3000/);
+rows[0].state='Unconfirmed';update({rows});assert.equal(choice('unconfirmed').getAttribute('aria-pressed'),'true');assert.equal(d.querySelectorAll('li').length,2);
 const search=d.querySelector('input');search.value='req-3000';search.dispatchEvent(new w.Event('input'));assert.equal(d.querySelectorAll('li').length,1);assert.match(d.querySelector('li').textContent,/No acknowledgement/);
-filter.value='All';search.value='';search.dispatchEvent(new w.Event('input'));d.querySelector('.pagination').lastChild.click();assert.match(d.querySelector('li').textContent,/Pilot 50/);const href=d.querySelector('li a');
+choice('all').click();search.value='';search.dispatchEvent(new w.Event('input'));d.querySelector('.pagination').lastChild.click();assert.match(d.querySelector('li').textContent,/Pilot 50/);const href=d.querySelector('li a');
 assert.equal(href,null);
-filter.value='Unconfirmed';filter.dispatchEvent(new w.Event('change'));
+choice('unconfirmed').click();
 const trace=d.querySelectorAll('li a')[1].getAttribute('href');assert.equal(trace,'#lab/lookup/request/1-3000/req-3000');
 w.location.hash=trace;for(const file of ['execution','lab-lookup'])w.eval(fs.readFileSync('frontend/console/'+file+'.js','utf8'));
 let subject;

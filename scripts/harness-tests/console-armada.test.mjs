@@ -59,7 +59,9 @@ outside.click();assert.doesNotMatch(d.querySelector('.assignment-targets tbody')
 assert.match(d.querySelector('.assignment-targets + p').textContent,/of 411 · 412 total selected/);outside.click();
 controls().find(b=>b.textContent==='Next players').click();assert.match(d.querySelector('.assignment-targets tbody').textContent,/NR-051/);const targetFind=d.querySelector('[aria-label="Find selected player"]');targetFind.value='NR-412';targetFind.dispatchEvent(new w.Event('input'));assert.equal(d.querySelectorAll('.assignment-targets tbody tr').length,1);assert.match(d.querySelector('#inspector-body').textContent,/412 total selected/);
 const submit=controls().find(b=>b.textContent==='Assign 412 Replicants');assert.equal(submit.disabled,false);submit.click();submit.click();await tick();
-assert.equal(calls.filter(c=>c.assign).length,1);assert.equal(calls.find(c=>c.assign).assign.rows.length,412);assert.match(d.querySelector('.assignment-result').textContent,/410 confirmed/);assert.equal(d.querySelectorAll('.assignment-report li').length,50);
+assert.equal(calls.filter(c=>c.assign).length,1);assert.equal(calls.find(c=>c.assign).assign.rows.length,412);assert.match(d.querySelector('.assignment-result').textContent,/410 confirmed/);assert.equal(d.querySelectorAll('.assignment-report li').length,1);
+assert.match(d.querySelector('.assignment-report li').textContent,/Unconfirmed/);
+d.querySelector('.assignment-outcomes button').click();assert.equal(d.querySelectorAll('.assignment-report li').length,50);
 controls().find(b=>b.textContent==='Review 1 unattempted assignments').click();await tick();
 assert.deepEqual(Array.from(calls.filter(c=>c.ids).at(-1).ids),['1-3411']);assert.equal(calls.filter(c=>c.assign).length,1);
 d.querySelector('#close-inspector').click();
