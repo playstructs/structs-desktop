@@ -292,6 +292,7 @@ nav a{background:transparent;color:inherit;margin-bottom:6px}nav a[aria-current=
 .comms-workspace .thread-pane:not([hidden]){display:flex;flex-direction:column;min-height:0;overflow:hidden}
 .comms-workspace .thread-pane .comms-messages{flex:1;min-height:0;max-height:none;overflow:auto}
 .comms-workspace .thread-root{max-height:100px;overflow:auto;flex:none}
+.comms-workspace .thread-root:has(>details[open]){max-height:min(32%,240px)}
 .comms-workspace .thread-pane>header{flex:none}
 .comms-workspace .thread-pane>.actions{margin-bottom:4px;flex:none}
 @media(max-width:1200px){.comms-workspace .conversation-split:has(.thread-pane:not([hidden])){grid-template-columns:minmax(0,1fr)}.comms-workspace .conversation-split:has(.thread-pane:not([hidden]))>.conversation-channel{display:none}.comms-workspace .thread-pane{border:0;padding:0}}

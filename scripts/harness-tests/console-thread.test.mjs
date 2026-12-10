@@ -43,6 +43,19 @@ await new Promise(r=>setTimeout(r,0));assert.equal(host.querySelector('.thread-r
 w.ConsoleThread(ctx);host.receiveChange('matrix::redacted',{event_id:'root'});
 resolveParent({room_id:'r',event_id:'root',messages:[{event_id:'root',body:'Old text'}]});
 await new Promise(r=>setTimeout(r,0));assert.equal(host.querySelector('.thread-root').textContent,'Message removed.');
+w.eval(fs.readFileSync('frontend/console/rally-object.js','utf8'));
+w.ConsoleThread(ctx);
+resolveParent({room_id:'r',event_id:'root',messages:[{event_id:'root',sender_name:'Vesk',body:'Rally · 2-7 · Hold east',ping:{kind:'rally',raid:{planet:'2-7'},asks:['watch'],note:'Hold east'}}]});
+await new Promise(r=>setTimeout(r,0));
+const pinned=host.querySelector('.thread-root details');
+assert.equal(pinned.open,false);assert.equal(pinned.querySelector('summary').textContent,'Vesk · Defend planet 2-7');
+pinned.open=true;
+assert.match(pinned.textContent,/Watch the raid/);assert.match(pinned.textContent,/Hold east/);
+assert.equal(pinned.querySelector('a').hash,'#lab/lookup/object/2-7');
+const threadInput=host.querySelector('textarea');threadInput.value='On my way';
+host.receiveChange('matrix::redacted',{event_id:'root'});
+assert.equal(host.querySelector('.thread-root').textContent,'Message removed.');
+assert.equal(threadInput.value,'On my way');
 w.eval(fs.readFileSync('frontend/console/services.js','utf8'));let dispatch;w.__TAURI__={core:{invoke:async(cmd,args)=>{if(cmd==='matrix_status')return {networks:[{guild_id:'g',user_id:'me',logged_in:true}]};dispatch={cmd,args};return {event_id:'ok'};}}};await w.ConsoleServices.commsSend({guildId:'g',userId:'me',roomId:'r',threadRoot:'root',body:'Reply'});assert.equal(dispatch.cmd,'matrix_sim_reply');assert.equal(dispatch.args.eventId,'root');
 const mentions=[{name:'Scout',user_id:'@scout:room.test'}];
 for(const threadRoot of ['root',null]){

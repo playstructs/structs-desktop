@@ -6,7 +6,7 @@
     const root=message.thread_root || message.event_id;
     const opener=returnFocus||document.activeElement;
     const header=node('header'),close=button('Close thread',()=>{host.hidden=true;host.threadToken=null;if(opener?.isConnected)opener.focus({preventScroll:true});});header.append(node('h3','Thread'),close);host.append(header);header.tabIndex=-1;header.focus({preventScroll:true});header.scrollIntoView?.({block:'nearest'});
-    const parent=node('p',null,'thread-root');
+    const parent=node('div',null,'thread-root');
     host.append(parent);
     const changes=new Map();
     let original=message.event_id===root?message:null;
@@ -15,7 +15,24 @@
       if(original?.redacted||recent?.redacted||known?.redacted){parent.textContent='Message removed.';return;}
       const sender=original?.sender_name||original?.sender;
       const text=recent?.body??known?.body??original?.body;
-      parent.textContent=text?(sender?sender+': ':'')+text:'Thread '+root;
+      if(original?.ping?.kind==='rally'&&window.ConsoleRallyObject&&/^2-\d{1,9}$/.test(original.ping.raid?.planet||'')){
+        const expanded=parent.querySelector('details')?.open||false;
+        const details=node('details'),summary=node('summary',(sender?sender+' · ':'')+'Defend planet '+original.ping.raid.planet);
+        const rally={...original,body:text};
+        details.open=expanded;
+        details.append(summary);
+        if(text&&!window.ConsoleHasRallyFallback(rally)){
+          details.append(window.ConsoleMessageText?window.ConsoleMessageText({node,services,text,current:active}):node('p',text));
+        }
+        details.append(window.ConsoleRallyObject({node,button,services,inspect,facts,message:rally,network,current:()=>active()&&parent.contains(details)}));
+        parent.replaceChildren(details);
+        return;
+      }
+      const label=text?(sender?sender+': ':'')+text:'Thread '+root;
+      const href=window.ConsoleMessageLink?.(network.guild_id,room.room_id,root);
+      if(href){
+        const link=node('a',label);link.href=href;link.title='View original message';parent.replaceChildren(link);
+      }else parent.textContent=label;
     }
     paintParent();
     if(!original&&services.commsContext){
