@@ -949,11 +949,13 @@
     for (var i = 0; i < S.rooms.length; i++) {
       if (S.rooms[i].room_id === roomId) { S.room = S.rooms[i]; break; }
     }
+    var initialRoom = S.room, guildId = S.guildId;
     render();
     return invoke('matrix_timeline', { guildId: S.guildId, roomId: roomId, limit: 60 })
       .then(function (res) {
-        if (S.roomId !== roomId) return;   // the user moved on while we waited
-        if (res && res.room) S.room = res.room;
+        if (S.guildId !== guildId || S.roomId !== roomId) return;
+        // A sync may already have delivered newer room permissions and pins.
+        if (S.room === initialRoom && res && res.room) S.room = res.room;
         S.messages = (res && res.messages) || [];
         S.seen = (res && res.seen) || null;
         following(true);                 // a room you just opened starts at the end
@@ -1228,7 +1230,15 @@
   function onRooms(payload) {
     if (!payload) return;
     if (payload.guild_id && payload.guild_id !== S.guildId) return;
+    var previousPins = S.room && S.room.pinned || [];
     adoptRooms(payload.rooms);
+    var updated = S.rooms.find(function (room) { return room.room_id === S.roomId; });
+    if (updated) {
+      S.room = updated;
+      var pins = updated.pinned || [];
+      if (S.view === 'room' && S.pinsOpen[S.roomId] && pins.length &&
+          (pins.length !== previousPins.length || pins.some(function (id, i) { return id !== previousPins[i]; }))) loadPins();
+    }
     S.loading = false;
     // Both views, not just the channel list: unread now ARRIVES on this push
     // rather than being counted when a message lands, and the tab strip is

@@ -73,15 +73,9 @@
       return wrap;
     }
 
-    // The same room reaches this window twice — as `S.room` from opening it, and
-    // as an entry in `S.rooms` from the live room-list push. Either can be the
-    // one carrying the pins, so ask both rather than picking a favourite and
-    // being silently wrong when the other one is fresher.
     function pinsOf(roomId) {
-      var a = (S.roomId === roomId && S.room && S.room.pinned) || null;
-      var b = (unreadFor(roomId) || {}).pinned || null;
-      if (a && b) return a.length >= b.length ? a : b;
-      return a || b || [];
+      var room = S.roomId === roomId && S.room || unreadFor(roomId);
+      return room && room.pinned || [];
     }
 
     // Who was answered, by the name a player knows them by. The quote carries a

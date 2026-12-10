@@ -28,11 +28,11 @@ function boot(state = {}, fixtures = {}) {
   return { w, pn: w.ChatPins(ctx), calls, S };
 }
 
-// 1. The same room reaches the window twice; whichever copy is fresher wins.
+// The open room can have fewer pins than the cached directory after an unpin.
 {
   const { pn, S } = boot();
   S.room.pinned = ['$a']; S.rooms[0].pinned = ['$a', '$b'];
-  assert.equal(pn.pinsOf('!r:x').length, 2);
+  assert.deepEqual(pn.pinsOf('!r:x'), ['$a']);
   S.room.pinned = ['$a', '$b', '$c'];
   assert.equal(pn.pinsOf('!r:x').length, 3);
   assert.equal(pn.pinCount(), 3); assert.ok(pn.isPinned('$b') && !pn.isPinned('$z'));

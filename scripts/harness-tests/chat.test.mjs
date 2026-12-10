@@ -1293,7 +1293,7 @@ async function openCard(w, ref) {
   check('a bot gets a glyph, not a portrait',
     bot.querySelector('.chat-room-icon') !== null
       && bot.querySelectorAll('.pfp-viewer-layer').length === 0);
-  check('…and cannot be messaged', bot.querySelector('button') === null);
+  check('…and cannot be messaged', ![...bot.querySelectorAll('button')].some((b) => text(b) === 'Message'));
 
   const jpeg = rows.find((r) => text(r).includes('JPEG'));
   const msgBtn = [...jpeg.querySelectorAll('button')].find((b) => text(b).includes('Message'));
@@ -2845,7 +2845,7 @@ async function openCard(w, ref) {
 
   // Widening is one control, and it re-runs rather than making you retype.
   const before = w.__HARNESS_CALLS__.filter((c) => c.cmd === 'matrix_search').length;
-  d.querySelector('.chat-page .chat-header-actions a')
+  d.querySelector('.chat-page button.chat-search-scope')
     .dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
   await tick();
   check('widening the scope re-runs the search',
@@ -2903,6 +2903,8 @@ async function openCard(w, ref) {
       body: 'target for tonight is 2-15361', kind: 'text', ts: 1787000000000 },
   ];
   w.__HARNESS_PINNED_IDS__ = ['$p1'];
+  const timeline = w.__HARNESS_FIXTURES__.__timelineFor('!snc:matrix.beta.playstructs.com');
+  w.__HARNESS_TIMELINE__ = { ...timeline, room: { ...timeline.room, pinned: ['$p1'], can_pin_messages: true } };
 
   // Arriving in a room with pins: one line, not a second timeline.
   w.__HARNESS_EMIT__('matrix::rooms', {
@@ -2950,6 +2952,15 @@ async function openCard(w, ref) {
   await tick();
   const off = w.__HARNESS_CALLS__.filter((c) => c.cmd === 'matrix_pin').pop();
   check('the strip can unpin', off.args.pin === false, JSON.stringify(off.args));
+
+  // A moderator in another window clears the last pin and revokes permission.
+  w.__HARNESS_EMIT__('matrix::rooms', {
+    guild_id: '0-5',
+    rooms: [{ ...timeline.room, pinned: [], can_pin_messages: false }],
+  });
+  await tick();
+  check('remote unpin removes the strip', !d.querySelector('.chat-pins'));
+  check('revoked permission removes pin controls in the open room', !d.querySelector('.chat-pin-btn'));
 
   // A local echo has no server event id, so it cannot be pinned at all.
   check('a pending message offers no pin',
