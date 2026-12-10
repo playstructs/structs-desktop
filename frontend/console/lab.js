@@ -21,14 +21,17 @@
      ?Math.round(part/total*100)+'%':'Unavailable';
    const weeks=Array.isArray(segment.pirate_cohorts?.weeks)?segment.pirate_cohorts.weeks:[];
    const span=days==='all'?(cohort?.from?'Joined since '+cohort.from:'All joiners in the recorded cohort'):days==='1'?'Joined in the last day':'Joined in the last '+days+' days';
-   const activationCoverage=cohort && (cohort.ledger_unread>0 || cohort.activity_unread>0)
-     ? ' · Some play records are unread.' : '';
+   const activationRate=share(cohort?.activated,cohort?.joined);
+   let activationCaption=activationRate==='Unavailable'?'Refined Alpha and initiated a raid':
+     cohort.activated.toLocaleString()+' of '+cohort.joined.toLocaleString()+' joiners refined Alpha and initiated a raid';
+   if(cohort?.ledger_unread>0||cohort?.activity_unread>0)activationCaption+=' · Some play records are unread.';
+   else if(cohort?.joined>0&&(!count(cohort.ledger_unread)||!count(cohort.activity_unread)))activationCaption+=' · Record coverage unknown.';
    const stages=node('ol',null,'lab-stages');
    stages.setAttribute('aria-label','Pirate metrics');
    let retentionValue,retentionCaption;
    for(const [name,value,caption] of [
      ['Acquisition',count(cohort?.joined)?cohort.joined.toLocaleString():'Unavailable',span],
-     ['Activation',cohort?.joined===0?'No joiners':share(cohort?.activated,cohort?.joined),'Of these joiners, refined Alpha and initiated a raid'+activationCoverage],
+     ['Activation',cohort?.joined===0?'No joiners':activationRate,activationCaption],
      ['Retention','',''],
      ['Referral',null,'Referral attribution not recorded'],
      ['Revenue',null,'Payment attribution not recorded']
@@ -479,15 +482,15 @@
    const windowDays=period.value;
    results.replaceChildren();
    intro.querySelector('p').textContent='Growth telemetry · '+(data.generated_ms?new Date(data.generated_ms).toLocaleString():'Read time unavailable');
-   if(!data.segments.length)results.append(node('p','No segments returned for these filters.'));
-   const detail=node('div');
+   if(!data.segments.length){results.append(node('p','No segments returned for these filters.'));return;}
+   const section=node('section',null,'lab-segment'),overview=node('div'),comparison=node('div'),detail=node('div');
+   section.append(overview,comparison,detail);results.append(section);
    function show(segment){
      growthView.segment=segment.key??segment.label;
-     const section=node('section',null,'lab-segment');
-     section.append(node('h2',segment.label||segment.key||'Players'));
+     overview.replaceChildren(node('h2',segment.label||segment.key||'Players'));
      const cohort=segment.pirate_cohorts?.windows?.find(w=>String(w.days)===windowDays);
      const acquisition=node('div'),activation=node('section'),retention=node('section');
-     const updateRetentionStage=renderStages(section,node,segment,cohort,windowDays,{Acquisition:acquisition,Activation:activation,Retention:retention});
+     const updateRetentionStage=renderStages(overview,node,segment,cohort,windowDays,{Acquisition:acquisition,Activation:activation,Retention:retention});
      renderAcquisition(acquisition,node,segment,windowDays);
      activation.append(node('h3','Activation · '+(windowDays==='all'?'all recorded joiners':windowDays==='1'?'joined in the last day':'joined in the last '+windowDays+' days')));
      if(cohort?.from)activation.append(node('p','Join dates from '+cohort.from,'muted'));
@@ -503,16 +506,15 @@
      renderRetention(retention,node,segment,updateRetentionStage);
      renderInactivePlayers(retention,node,segment.left);
      renderActivePlayers(retention,node,segment);
-     section.append(acquisition,activation,retention);detail.replaceChildren(section);
+     detail.replaceChildren(acquisition,activation,retention);
      if(requestedStage){
        focusStage({acquisition,activation,retention}[requestedStage]);
        requestedStage=null;
      }
    }
    const selected=data.segments.find(segment=>(segment.key??segment.label)===growthView.segment)||data.segments[0];
-   if(data.segments.length>1)compareCohorts({host:results,node,button,segments:data.segments,windowDays,selected,show,ordering:growthView.ordering,setOrdering:value=>{growthView.ordering=value;}});
-   results.append(detail);
-   if(selected)show(selected);
+   if(data.segments.length>1)compareCohorts({host:comparison,node,button,segments:data.segments,windowDays,selected,show,ordering:growthView.ordering,setOrdering:value=>{growthView.ordering=value;}});
+   show(selected);
   }
   load(false);
  };
