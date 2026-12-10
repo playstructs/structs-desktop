@@ -19,6 +19,7 @@
   rail.append(node('h2','Transfers'),button('Send Alpha or tokens',()=>window.ConsoleTransfers({services,node,button,inspect,facts,operator:player})));
   let activeView=null,stationQuery='',onlyAffected=false;
   async function show(next){
+   rail.hidden=next==='market'&&!player;
    stationAlerts.hidden=true;const same=next===view;view=next;views.forEach((control,id)=>control.setAttribute('aria-current',id===view?'page':'false'));
    if(view==='overview'){activeView=null;return load();}
    if(same&&activeView&&(view!=='market'||player)){activeView.refresh();return;}
@@ -28,6 +29,7 @@
     try{account=await services.energy();}catch(error){if(next!=='market')throw error;}
     if(!current()||request!==generation)return;
     player=account?.player_id||null;
+    rail.hidden=next==='market'&&!player;
     if(!player&&next!=='market')throw Error('Account unavailable.');
     intro.querySelector('p').textContent=player?'Account '+player:'Public market';
     const component=view==='production'?window.ConsoleProduction:view==='infusions'?window.ConsoleInfusions:window.ConsoleEnergyMarket;

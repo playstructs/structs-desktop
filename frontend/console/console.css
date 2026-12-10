@@ -544,3 +544,6 @@ input[aria-label="Search transaction attempts"]{width:min(32ch,100%)}
 .comms-staged-objects:not([hidden]){margin-bottom:6px}
 .comms-staged-objects summary{cursor:pointer}
 .comms-staged-objects>div{max-height:14vh;overflow:auto}
+
+.armada-layout:has(> .control-rail[hidden]){grid-template-columns:minmax(0,1fr)}
+.armada-layout>.control-rail[hidden]{display:none}
