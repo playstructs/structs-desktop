@@ -4969,14 +4969,42 @@ pub async fn fetch_message(
 }
 
 /// A bounded historical excerpt; it never replaces the live room timeline.
-pub async fn message_context(session: &Session, room_id: &str, event_id: &str) -> Result<Vec<Message>, String> {
+pub async fn message_context(session: &Session, room_id: &str, event_id: &str) -> Result<Value, String> {
     let url = format!("{}/rooms/{}/context/{}?limit=20", base(session), urlseg(room_id), urlseg(event_id));
     let value = authed(session, move |c, s| c.get(&url).bearer_auth(&s.access_token)).await?;
     directory::resolve_many(&directory::senders_in(&value)).await;
     let map = STATE.read().unwrap();
     let empty = GuildState::default();
     let gs = map.get(&session.guild_id).unwrap_or(&empty);
-    render_context(&value, gs, room_id, event_id, &session.user_id)
+    let messages = render_context(&value, gs, room_id, event_id, &session.user_id)?;
+    Ok(json!({ "room_id":room_id, "event_id":event_id, "actor":session.user_id, "messages":messages,
+        "earlier":value["start"].as_str(), "later":value["end"].as_str() }))
+}
+
+/// Walk one edge of a historical excerpt, without changing the live room's backfill cursor.
+pub async fn context_page(session: &Session, room_id: &str, event_id: &str, direction: &str, cursor: &str) -> Result<Value, String> {
+    let dir = match direction { "earlier" => "b", "later" => "f", _ => return Err("Unknown context direction".into()) };
+    if cursor.is_empty() { return Err("Missing history cursor".into()); }
+    let url = format!("{}/rooms/{}/messages", base(session), urlseg(room_id));
+    let token = cursor.to_owned();
+    let value = authed(session, move |c, s| c.get(&url).bearer_auth(&s.access_token)
+        .query(&[("dir",dir), ("from",token.as_str()), ("limit","30")])).await?;
+    directory::resolve_many(&directory::senders_in(&value)).await;
+    let map = STATE.read().unwrap();
+    let empty = GuildState::default();
+    let gs = map.get(&session.guild_id).unwrap_or(&empty);
+    let messages = render_context_page(&value, gs, room_id, &session.user_id, dir == "b")?;
+    Ok(json!({ "room_id":room_id, "event_id":event_id, "actor":session.user_id, "direction":direction,
+        "cursor":cursor, "next":value["end"].as_str(), "messages":messages }))
+}
+
+fn render_context_page(value: &Value, gs: &GuildState, room_id: &str, user_id: &str, backwards: bool) -> Result<Vec<Message>, String> {
+    let chunk = value["chunk"].as_array().ok_or("History page did not contain events")?;
+    let mut messages: Vec<_> = chunk.iter()
+        .filter(|ev| ev["room_id"].as_str().is_none_or(|id| id == room_id))
+        .filter_map(|ev| render_event(ev, gs, room_id, user_id)).collect();
+    if backwards { messages.reverse(); }
+    Ok(messages)
 }
 
 fn render_context(value: &Value, gs: &GuildState, room_id: &str, event_id: &str, user_id: &str) -> Result<Vec<Message>, String> {
@@ -5965,6 +5993,12 @@ mod tests {
             vec!["$old","$near","$target","$next"]);
         assert!(render_context(&value,&gs,room,"$missing","@me:x").is_err());
         assert!(render_context(&value,&gs,"!wrong:x","$target","@me:x").is_err());
+        let page = json!({"chunk":[event("$near",room),event("$unrelated","!other:x"),event("$older",room)]});
+        for (backwards, expected) in [(true, ["$older","$near"]), (false, ["$near","$older"])] {
+            let rows = render_context_page(&page,&gs,room,"@me:x",backwards).unwrap();
+            assert_eq!(rows.iter().map(|m|m.event_id.as_str()).collect::<Vec<_>>(), expected);
+        }
+        assert!(render_context_page(&json!({}),&gs,room,"@me:x",true).is_err());
     }
 
     #[test]

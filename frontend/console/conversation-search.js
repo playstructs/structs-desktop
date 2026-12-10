@@ -31,17 +31,19 @@
         const reading=node('p','Reading surrounding messages…');
         reading.setAttribute('role','status');context.replaceChildren(reading);
         try{
-          const data=await services.commsContext(network.guild_id,room.room_id,hit.message.event_id);
+          const data=await services.commsContext(network.guild_id,room.room_id,hit.message.event_id,network.user_id);
           if(!current()||serial!==generation)return;
-          if(data?.room_id!==room.room_id||data.event_id!==hit.message.event_id||
+          if((data?.actor!=null&&data.actor!==network.user_id)||data?.room_id!==room.room_id||data.event_id!==hit.message.event_id||
              !Array.isArray(data.messages)||!data.messages.some(m=>m.event_id===hit.message.event_id))
             throw Error('Surrounding conversation did not include this message.');
           const list=node('ol',null,'comms-messages');
-          for(const message of data.messages.slice().sort((a,b)=>a.ts-b.ts)){
+          for(const message of data.messages){
             const item=window.ConsoleMessage({...ctx,message,current:()=>current()&&serial===generation});
             if(message.event_id===hit.message.event_id)item.classList.add('search-match');
             list.append(item);
           }
+          window.ConsoleContextHistory?.({...ctx,list,data,current:()=>current()&&serial===generation,
+            render:message=>window.ConsoleMessage({...ctx,message,current:()=>current()&&serial===generation})});
           const back=button('Back to search result',()=>{expand(false);open.focus();});
           context.replaceChildren(list,back);loaded=true;
         }catch(error){

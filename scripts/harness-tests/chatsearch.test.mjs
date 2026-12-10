@@ -148,6 +148,9 @@ for (const invalid of [false, true]) {
     assert.match(view.textContent,/Matching message/);
     assert.match(view.textContent,/<script>unsafe/);
     assert.equal(view.querySelector('script,img'),null);
+    const open=[...view.querySelectorAll('button')].find(b=>b.textContent==='Read from this message');
+    open.click();await tick();
+    assert.deepEqual(JSON.parse(JSON.stringify(calls.find(c=>c[0]==='open_console_window')[1])),{route:'comms/0-1/!old%3Ax/event/%24old'});
   }
 }
 

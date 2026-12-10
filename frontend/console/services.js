@@ -682,7 +682,8 @@
       if(subscriptions.some(r=>r.status==='rejected')){stop();throw Error('Comms update connection unavailable.');}return stop;
     },
     commsSearch: (guildId,roomId,query,nextBatch) => read('matrix_search',{guildId,roomId,query,nextBatch:nextBatch || null}),
-    commsContext: (guildId,roomId,eventId) => read('matrix_message_context',{guildId,roomId,eventId}),
+    commsContext: (guildId,roomId,eventId,expectedActor) => read('matrix_message_context',{guildId,roomId,eventId,expectedActor}),
+    commsContextPage: (guildId,roomId,eventId,direction,cursor,expectedActor) => read('matrix_message_context',{guildId,roomId,eventId,direction,cursor,expectedActor}),
     commsRoles: (guildId,roomId) => read('matrix_room_roles',{guildId,roomId}),
     async commsRoleSet(plan){
       const result=await read('matrix_room_role_set',{guildId:plan.guildId,roomId:plan.roomId,userId:plan.userId,level:plan.level,expectedLevels:plan.snapshot.levels,expectedActor:plan.snapshot.actor});

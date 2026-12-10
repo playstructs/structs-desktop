@@ -171,7 +171,23 @@
         retry.addEventListener('click', function () { loadContext(hit, key); });
         return;
       }
-      pane.appendChild(el('p', 'chat-search-summary', 'Historical excerpt · up to 20 surrounding events. This is not the full room history.'));
+      var guild=S.guildId;
+      function linkToMessage(row,message,label) {
+        if(!guild||!hit.room_id||!/^\$[!-~]{1,254}$/.test(message.event_id))return;
+        var route='comms/'+[guild,hit.room_id].map(encodeURIComponent).join('/')+'/event/'+encodeURIComponent(message.event_id);
+        if(window.__BOARD_WEB__){
+          var link=row.appendChild(el('a','chat-ref-action',label));
+          link.href='console/index.html#'+route;
+        }else{
+          var open=row.appendChild(el('button','chat-ref-action',label));open.type='button';
+          open.addEventListener('click',function(){
+            if(open.disabled||guild!==S.guildId)return;
+            open.disabled=true;
+            invoke('open_console_window',{route:route}).catch(function(error){ctx.showError(String(error));})
+              .finally(function(){open.disabled=false;});
+          });
+        }
+      }
       state.messages.forEach(function (message) {
         var match = message.event_id === hit.message.event_id;
         var row = pane.appendChild(el('article', 'chat-context-entry' + (match ? ' chat-context-match' : '')));
@@ -182,7 +198,9 @@
           var time = row.appendChild(el('time', null, date.toLocaleString()));
           time.dateTime = date.toISOString();
         }
-        row.appendChild(el('p', null, message.body || 'No text content'));
+        row.appendChild(el('p', null, message.redacted?'Message removed.':message.body || 'No text content'));
+        if(match || (!message.redacted&&(message.ping||message.work||message.sim||message.kind==='image')))
+          linkToMessage(row,message,match?'Read from this message':'Open message in Comms');
       });
     }
 

@@ -1814,10 +1814,18 @@ pub async fn matrix_thread_page(guild_id: String, room_id: String, event_id: Str
 
 /// Read the surrounding conversation for one historical search result.
 #[tauri::command]
-pub async fn matrix_message_context(guild_id: String, room_id: String, event_id: String) -> Result<Value, String> {
+pub async fn matrix_message_context(guild_id: String, room_id: String, event_id: String,
+    direction: Option<String>, cursor: Option<String>, expected_actor: Option<String>) -> Result<Value, String> {
     let session = session_for(&guild_id)?;
-    let messages = client::message_context(&session, &room_id, &event_id).await?;
-    Ok(json!({ "room_id": room_id, "event_id": event_id, "messages": messages }))
+    if expected_actor.as_ref().is_some_and(|id| id != &session.user_id) {
+        return Err("Comms account changed. Reopen the conversation.".into());
+    }
+    match (direction, cursor) {
+        (None, None) => client::message_context(&session, &room_id, &event_id).await,
+        (Some(dir), Some(token)) if expected_actor.is_some() =>
+            client::context_page(&session, &room_id, &event_id, &dir, &token).await,
+        _ => Err("Reopen the message to read its surrounding conversation.".into()),
+    }
 }
 
 /// What has been said about one game object, anywhere the player can read.

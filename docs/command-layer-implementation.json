@@ -942,6 +942,11 @@
     ],
     "preview": "/tmp/structs-infuse-held-1440.png"
   },
+  "historical_comms_paging": {
+    "implemented": "A linked room message and an inline search result both support reading earlier and later messages. Paging preserves the matching event and displays embedded game objects with their usual actions. Standalone search opens the same event in Comms.",
+    "verified": "Five interface harnesses and the focused native Matrix context test passed. Fixture-backed WebKit at 1440×900 and 490×660 paged both ways, returned focus to the match, displayed a working substation link and returned to the recent conversation.",
+    "remaining": "Follow an older search hit across multiple homeserver pages in a signed candidate using a secondary account."
+  },
   "room_membership_authority": {
     "implemented": "Console Comms and standalone People use the same observed invite, remove, ban and unban permissions. Both compare the acting account and the target’s room power, including immutable creators. Both retain member browsing when room permission reads fail. Membership review identifies the target and acting Matrix account. A typed target without a previously observed membership can still be moderated from standalone People.",
     "verified": "Five focused frontend harnesses and the native role-change test passed. Fixture-backed WebKit at 1440×900 and 490×660 opened Members from a joined room. A moderator with ban level 60 and kick level 70 could review a ban for a lower-level pilot, had no ban control for a peer or creator, and could not unban. No live room membership or power level was changed.",

@@ -778,3 +778,7 @@ input[aria-label="Search transaction attempts"]{width:min(32ch,100%)}
 .member-review .moderation-remove { background:#552f34; color:#ffd8cc; border-color:#dd9386; }
 
 .room-member-invite[hidden] { display:none; }
+
+.comms-messages > .context-page-control { display:flex; flex-wrap:wrap; align-items:center; gap:6px 12px; padding:8px 0; }
+.context-page-control span { color:#a7c0c6; }
+.context-page-control button[aria-disabled=true] { color:#a7c0c6; cursor:default; }

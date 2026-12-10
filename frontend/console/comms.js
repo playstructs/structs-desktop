@@ -368,11 +368,14 @@
                 historyHost.hidden=true;recent.setAttribute('aria-pressed','false');messages.replaceChildren();
                 progress.textContent='Finding the linked message…';
                 try{
-                  const data=await services.commsContext(net.guild_id,room.room_id,requestedEvent);
+                  const data=await services.commsContext(net.guild_id,room.room_id,requestedEvent,net.user_id);
                   if(!context.current()||viewSerial!==request)return;
-                  if(data?.room_id!==room.room_id||data.event_id!==requestedEvent||!Array.isArray(data.messages)||!data.messages.some(m=>m.event_id===requestedEvent))
+                  if((data?.actor!=null&&data.actor!==net.user_id)||data?.room_id!==room.room_id||data.event_id!==requestedEvent||!Array.isArray(data.messages)||!data.messages.some(m=>m.event_id===requestedEvent))
                     throw Error('The room did not return the linked message.');
-                  paint(data.messages);
+                  const historical={...context,current:()=>context.current()&&viewSerial===request};
+                  const render=message=>window.ConsoleMessage({...historical,message});
+                  messages.replaceChildren(...data.messages.map(render));
+                  window.ConsoleContextHistory?.({...historical,list:messages,data,render});
                   match=[...messages.children].find(row=>row.dataset.eventId===requestedEvent);
                 }catch(error){
                   if(context.current()&&viewSerial===request)progress.textContent='Linked message unavailable. '+String(error.message||error)+' Select Conversation for recent messages.';
