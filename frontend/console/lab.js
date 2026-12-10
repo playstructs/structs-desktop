@@ -315,12 +315,16 @@
    }
    const comparison=node('div');
    periodFilter.append(period);section.append(periodFilter,comparison);
-   compareReturnWeeks(comparison,node,cohorts.weeks,2);
-   period.onchange=()=>{
+   period.value=growthView.returnWeek;
+   function applyReturnWeek(){
      const selected=Number(period.value);
      compareReturnWeeks(comparison,node,cohorts.weeks,selected||2);
      for(const cell of table.querySelectorAll('[data-return-week]'))
        cell.hidden=selected!==0 && Number(cell.dataset.returnWeek)!==selected;
+   }
+   period.onchange=()=>{
+     growthView.returnWeek=period.value;
+     applyReturnWeek();
    };
    for(const label of ['Join week (UTC)','Joiners','Activated',...periods.map(n=>'Week '+n),'Unread records']){
      const th=node('th',label);th.scope='col';
@@ -355,7 +359,9 @@
        gaps.append(node('small',label+' '+(count(week[key])?week[key]:'unavailable')));
      row.append(gaps);body.append(row);
    }
-   table.append(head,body);scroll.append(table);section.append(scroll);
+   table.append(head,body);
+   applyReturnWeek();
+   scroll.append(table);section.append(scroll);
    if(cohorts.played_since)section.append(node('p','Before '+cohorts.played_since+', play counts only mining, refining and raids.','muted'));
  }
  function compareCohorts({host,node,button,segments,windowDays,selected,show,ordering,setOrdering}){
@@ -416,7 +422,7 @@
    sort.onchange=()=>{setOrdering(sort.value);orderRows();};
    table.className='growth-comparison';table.append(header,body);scroll.append(table);host.append(scroll);
  }
- const growthView={filters:{guild:null,compare:null,replicants:false},period:'7',ordering:'source',segment:null};
+ const growthView={filters:{guild:null,compare:null,replicants:false},period:'7',returnWeek:'0',ordering:'source',segment:null};
  window.ConsoleGrowth=({host,services,node,button,current})=>{
   host.replaceChildren();let serial=0;const heading=node('header',null,'workspace-header'),intro=node('div');intro.append(node('h1','Lab'),node('p','Growth telemetry · AARRR','muted'));heading.append(intro,button('Refresh',()=>load(true)));const controls=node('form',null,'actions'),guild=node('input'),compare=node('select'),replicants=node('input'),period=node('select'),repLabel=node('label','Include Replicants ');guild.placeholder='All guilds · or enter 0-…';guild.setAttribute('aria-label','Guild filter');for(const [value,label] of [['','Combined'],['interface','Compare interfaces'],['guild','Compare guilds'],['replicant','Compare players / Replicants']]){const o=node('option',label);o.value=value;compare.append(o);}compare.setAttribute('aria-label','Comparison');replicants.type='checkbox';repLabel.append(replicants);const submit=button('Apply filters',()=>{});submit.type='submit';period.setAttribute('aria-label','Join cohort window');for(const [value,label] of [['1','Joined in last day'],['7','Joined in last 7 days'],['30','Joined in last 30 days'],['all','All recorded joiners']]){const option=node('option',label);option.value=value;period.append(option);}period.value=growthView.period;guild.value=growthView.filters.guild||'';compare.value=growthView.filters.compare||'';replicants.checked=growthView.filters.replicants;controls.append(guild,compare,period,repLabel,submit);const results=node('section');host.append(heading,controls,results);const pendingFilters=node('span','Filters have unapplied changes.','muted');
   pendingFilters.hidden=true;controls.append(pendingFilters);
