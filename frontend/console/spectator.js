@@ -17,11 +17,53 @@
     body.append(actions);
   }
   function fleet(id){inspect('Fleet · '+id,(body,visible)=>{coordination(body,id,visible);window.ConsoleSpectatorFleet({body,fleet:id,services,node,button,facts,current:visible});});}
-  async function detail(raid){inspect((activityFirst?'Planet activity · ':'Raid · ')+raid.planet_id,async(body,visible)=>{body.append(node('p','Reading planet state and activity…'));const [state,log]=await Promise.allSettled([services.raidState(raid.planet_id),services.raidLog(raid.planet_id)]);if(!visible())return;body.replaceChildren();coordination(body,raid.planet_id,visible);let activity;const queued=[];if(state.status==='fulfilled'&&state.value?.snapshot?.planet_id===raid.planet_id){const snapshotHost=node('section',null,'spectator-snapshot');body.append(snapshotHost);const view={};const paint=s=>{snapshotHost.replaceChildren();facts(snapshotHost,[['Planet',s.planet_id],['Defender',s.owner_name || s.owner],['Attacker',s.raider_name || s.raider_id],['Status',words(s.raid_status)],['Shield',s.planetary_shield],['Stored ore',s.stored_ore],['Observed block',s.height],['Defender charge',s.owner_charge],['Attacker charge',s.raider_charge],['Defender energy',s.owner_energy]]);window.ConsoleSpectatorRoster({host:snapshotHost,snapshot:s,node,button,facts,view});};paint(state.value.snapshot);window.ConsoleSpectatorLive?.({body,planet:raid.planet_id,services,node,button,current:visible,onSnapshot:paint,generation:state.value.generation,onLog:payload=>{if(activity)activity.receive(payload);else queued.push(payload);}});}else body.append(node('p','Current planet state unavailable. '+String(state.reason?.message || state.value?.reason || 'No verified snapshot returned.')));
-    body.append(node('h3','Recorded planet activity'),node('p','Up to 200 recent entries, including activity outside this raid. The indexer may return a partial history.','muted'));
-    if(log.status==='fulfilled'&&log.value?.planet_id===raid.planet_id&&Array.isArray(log.value.rows)){activity=window.ConsoleSpectatorActivity({host:body,node,button,rows:log.value.rows,players:log.value.players || {}});queued.forEach(payload=>activity.receive(payload));}else body.append(node('p','Activity unavailable. '+String(log.reason?.message || 'Response did not match this planet.')));
-   if(activityFirst){const snapshot=body.querySelector('.spectator-snapshot');if(snapshot){const heading=node('h3','Current planet state');heading.tabIndex=-1;body.append(heading,snapshot);const jump=button('Jump to current planet state',()=>{heading.focus();heading.scrollIntoView({block:'start'});});body.insertBefore(jump,body.querySelector('h3'));}}
-   });}
+  function detail(raid){
+    const planet=raid.planet_id;
+    inspect((activityFirst?'Planet activity · ':'Raid · ')+planet,async(body,visible)=>{
+      coordination(body,planet,visible);
+      const snapshotHost=node('section',null,'spectator-snapshot'),history=node('section');
+      snapshotHost.append(node('p','Reading planet state…'));
+      const historyStatus=node('p','Reading activity…');
+      history.append(node('h3','Recorded planet activity'),node('p','Up to 200 recent entries, including activity outside this raid. The indexer may return a partial history.','muted'),historyStatus);
+      if(activityFirst){
+        const heading=node('h3','Current planet state');heading.tabIndex=-1;
+        const jump=button('Jump to current planet state',()=>{heading.focus();heading.scrollIntoView({block:'start'});});
+        body.append(jump,history,heading,snapshotHost);
+      }else body.append(snapshotHost,history);
+      let activity;
+      const queued=[];
+      async function readState(){
+        try{
+          const result=await services.raidState(planet);
+          if(!visible())return;
+          if(result?.snapshot?.planet_id!==planet)throw Error(result?.reason || 'No verified snapshot returned.');
+          const view={};
+          function paint(s){
+            snapshotHost.replaceChildren();
+            facts(snapshotHost,[['Planet',s.planet_id],['Defender',s.owner_name || s.owner],['Attacker',s.raider_name || s.raider_id],['Status',words(s.raid_status)],['Shield',s.planetary_shield],['Stored ore',s.stored_ore],['Observed block',s.height],['Defender charge',s.owner_charge],['Attacker charge',s.raider_charge],['Defender energy',s.owner_energy]]);
+            window.ConsoleSpectatorRoster({host:snapshotHost,snapshot:s,node,button,facts,view});
+          }
+          paint(result.snapshot);
+          window.ConsoleSpectatorLive?.({body,planet,services,node,button,current:visible,onSnapshot:paint,generation:result.generation,onLog:payload=>{
+            if(activity)activity.receive(payload);
+            else queued.push(payload);
+          }});
+        }catch(error){if(visible())snapshotHost.replaceChildren(node('p','Current planet state unavailable. '+String(error.message || error)));}
+      }
+      async function readHistory(){
+        let rows=[],players={};
+        try{
+          const log=await services.raidLog(planet);
+          if(!visible())return;
+          if(log?.planet_id!==planet || !Array.isArray(log.rows))throw Error('Response did not match this planet.');
+          rows=log.rows;players=log.players || {};historyStatus.remove();
+        }catch(error){if(!visible())return;historyStatus.textContent='Activity unavailable. '+String(error.message || error);}
+        activity=window.ConsoleSpectatorActivity({host:history,node,button,rows,players});
+        queued.splice(0).forEach(payload=>activity.receive(payload));
+      }
+      await Promise.all([readState(),readHistory()]);
+    });
+  }
   const title=deckSection?.title||'Spectator',heading=deckSection?'h3':'h1';
   let timer;
   if(deckSection)host.consoleCleanup=()=>{clearTimeout(timer);++generation;};
