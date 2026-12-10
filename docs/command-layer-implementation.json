@@ -1321,5 +1321,23 @@
       "Foreign-guild permissions and membership-action acceptance not yet exercised.",
       "Saved guild-card parity still requires entry/rank/token workflows and guild history."
     ]
+  },
+  "guild_membership_entry": {
+    "status": "Implemented; live membership transaction acceptance pending",
+    "implemented": [
+      "New Guild membership inspector reads native offered actions for the exact guild and operator.",
+      "Request, withdraw request, accept or decline invitation, and direct join use existing native action previews and signing.",
+      "Membership review displays native power-share impact and destination; unavailable actions retain their native reasons.",
+      "Closing or superseding a review prevents submission before signing, including after asynchronous revalidation."
+    ],
+    "validation": [
+      "Focused guild entry, membership and Guild workspace tests passed.",
+      "Entry test covers native offered actions, wrong operator rejection, preview-before-signing and closed-review refusal; adapter test covers closure before native submission."
+    ],
+    "remaining": [
+      "Rank purchase remains explicitly unavailable in this inspector until its new controls are implemented.",
+      "Live membership transactions and installed desktop visual acceptance remain unverified.",
+      "No game transactions or primary-account exploration performed."
+    ]
   }
 }

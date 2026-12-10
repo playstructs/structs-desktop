@@ -718,6 +718,7 @@
     rallyTally: eventId => read('mcp_rally_tally',{eventId}),
     guildOverview: (guildId=null) => {if(guildId!==null&&!/^0-\d{1,9}$/.test(guildId))return Promise.reject(Error('An exact guild ID is required.'));return read('terminal_guild_admin_overview',guildId?{guildId}:{});},
     guildMembers: guildId => read('terminal_guild_members',{guildId}),
+    guildEntry: guildId => read('terminal_guild_door',{guildId}),
     guildMembership: guildId => read('terminal_guild_membership',{guildId}),
     guildPreview: (guildId,action,args) => read('terminal_guild_admin_preview',{guildId,action,args}),
     async guildApply(plan,current=()=>true){
