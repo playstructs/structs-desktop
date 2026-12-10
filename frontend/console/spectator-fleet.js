@@ -4,6 +4,7 @@
   const status=node('p','Reading fleet location…'),location=node('section',null,'spectator-snapshot'),activityHost=node('section'),actions=node('div',null,'actions');
   status.setAttribute('role','status');
   let disposed=false,stop=null,epoch=0,revision=0,request=0,planet=null,generation=null,activity=null,pending=null;
+  let view={};
   const alive=()=>!disposed&&current();
   const apply=button('Apply latest observation',()=>{if(!pending)return;paint(pending);pending=null;apply.hidden=true;});apply.hidden=true;
   const toggle=button('Follow fleet',async()=>{
@@ -21,8 +22,8 @@
    finally{if(alive()&&token===epoch)toggle.disabled=false;}
   });
   actions.append(toggle,apply);body.append(actions,status,location,activityHost);
-  function clear(){++revision;++request;planet=null;generation=null;pending=null;activity=null;apply.hidden=true;location.replaceChildren();activityHost.replaceChildren();}
-  function paint(snapshot){location.replaceChildren();facts(location,[['Fleet',fleet],['Planet',snapshot.planet_id],['Defender',snapshot.owner_name||snapshot.owner],['Observed block',snapshot.height],['Shield',snapshot.planetary_shield],['Stored ore',snapshot.stored_ore]]);const target=node('a','Watch current planet');target.href='#spectator/planet/'+encodeURIComponent(snapshot.planet_id);location.append(target);window.ConsoleSpectatorRoster({host:location,snapshot,node,button,facts});}
+  function clear(){view={};++revision;++request;planet=null;generation=null;pending=null;activity=null;apply.hidden=true;location.replaceChildren();activityHost.replaceChildren();}
+  function paint(snapshot){location.replaceChildren();facts(location,[['Fleet',fleet],['Planet',snapshot.planet_id],['Defender',snapshot.owner_name||snapshot.owner],['Observed block',snapshot.height],['Shield',snapshot.planetary_shield],['Stored ore',snapshot.stored_ore]]);const target=node('a','Watch current planet');target.href='#spectator/planet/'+encodeURIComponent(snapshot.planet_id);location.append(target);window.ConsoleSpectatorRoster({host:location,snapshot,node,button,facts,view});}
   function accept(value){
    if(!alive())return;
    const snapshot=value?.snapshot;
