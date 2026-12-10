@@ -16,5 +16,13 @@ const lines=[{id:'group',lines:[{id:'x',words:'Exact error',more:{request_id:'re
 w.ConsoleLabLookup({host:d.querySelector('main'),node,button,current:()=>true,services:{objectActivity:async value=>{subject=value;return {lines};}}});
 await new Promise(resolve=>setTimeout(resolve,0));
 assert.equal(subject.id,'1-3000');assert.equal(subject.kind,'player');assert.match(d.body.textContent,/Exact error/);assert.doesNotMatch(d.body.textContent,/Different attempt/);
+const reportHost=node('section');d.body.append(reportHost);
+const inline=w.ConsoleAssignmentReport({host:reportHost,node,button,current:()=>true,services:{objectActivity:async({id})=>{assert.equal(id,'1-3000');return {lines};}}});
+inline({finished:true,rows:[rows[3000]]});
+const disclosure=reportHost.querySelector('details');disclosure.open=true;
+await new Promise(resolve=>setTimeout(resolve,10));
+assert.match(disclosure.textContent,/Exact error/);assert.doesNotMatch(disclosure.textContent,/Different attempt/);
+disclosure.open=false;assert.ok(reportHost.querySelector('li').textContent.includes('Pilot 3000'));
+reportHost.remove();
 lines.length=0;[...d.querySelectorAll('button')].find(b=>b.textContent==='Refresh trace').click();
 await new Promise(resolve=>setTimeout(resolve,0));assert.match(d.body.textContent,/No matching request/);dom.window.close();console.log('Assignment reports: 3024 outcomes, bounded rendering, failure/request search and filter retention passed.');

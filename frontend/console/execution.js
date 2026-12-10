@@ -2,6 +2,21 @@
 (function(){
   'use strict';
   function time(ms){return Number.isFinite(ms)?new Date(ms).toLocaleString():'Time not recorded';}
+  window.ConsoleRequestTrace=({host,node,button,services,player,requestId,current})=>{
+    const reading=node('section'),retry=button('Refresh trace',read);
+    host.append(retry,reading);
+    async function read(){
+      retry.disabled=true;reading.textContent='Reading player activity…';
+      try{
+        const data=await services.objectActivity({kind:'player',id:player});
+        if(!current())return;
+        if(!Array.isArray(data?.lines)||data.error)throw Error(data?.error||'Activity unavailable.');
+        reading.replaceChildren();window.ConsoleExecutionList({node,body:reading,lines:data.lines,requestId});
+      }catch(error){if(current())reading.textContent='Trace unavailable. '+(error.message||error);}
+      finally{if(current())retry.disabled=false;}
+    }
+    read();
+  };
   window.ConsoleExecutionList=({node,body,lines,requestId=null})=>{
     const records=[],seen=new Set();
     function visit(line){if(!line || typeof line!=='object')return;const keyed=typeof line.id==='string'&&line.id.length>0;if((requestId===null||line.more?.request_id===requestId)&&(!keyed||!seen.has(line.id))){records.push(line);if(keyed)seen.add(line.id);}if(Array.isArray(line.lines))line.lines.forEach(visit);}

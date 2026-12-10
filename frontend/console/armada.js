@@ -64,7 +64,7 @@
     window.ConsoleBehaviourInspection({services,inspect,node,button,facts,profileId,operator,showCohort});
   }
   function capacity() {window.ConsoleReplication({services,inspect,node,button,facts,operator:state.identity});}
-  function batchReport() {inspect('Last assignment',body=>{const report=state.lastReport;if(!report){body.append(node('p','No assignment report available.'));return;}body.append(node('p','Saved on this device. These are request outcomes; refresh Armada for current assignments.'));window.ConsoleAssignmentReport({host:body,node,button,reviewRemaining})(report);});}
+  function batchReport() {inspect('Last assignment',(body,current)=>{const report=state.lastReport;if(!report){body.append(node('p','No assignment report available.'));return;}body.append(node('p','Saved on this device. These are request outcomes; refresh Armada for current assignments.'));window.ConsoleAssignmentReport({host:body,node,button,services,current,reviewRemaining})(report);});}
   function review() {
     if(state.assigning)return;
     const ids=[...state.selected],target=state.target;if(!ids.length || !target)return;
@@ -119,7 +119,7 @@
       function paintReport(report) {
         if(report.operator===state.identity)state.lastReport=report;
         if(!current())return;
-        if(!reportRenderer)reportRenderer=window.ConsoleAssignmentReport({host:result,node,button,reviewRemaining});
+        if(!reportRenderer)reportRenderer=window.ConsoleAssignmentReport({host:result,node,button,services,current,reviewRemaining});
         reportRenderer(report);
       }
       async function submit() {

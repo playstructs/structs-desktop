@@ -32,21 +32,10 @@ if(['3','6','11'].includes(id.split('-')[0])){window.ConsoleEnergyRecord({host:d
    const player=parts[3];
    if(parts.length!==5||!/^1-\d{1,9}$/.test(player)||!requestId){status.textContent='Invalid assignment request link.';return;}
    input.value=player;
-   const token=++detailSerial,reading=node('section');
+   const token=++detailSerial,trace=node('section');
    const profile=node('a','Open player record');profile.href='#lab/lookup/object/'+player;
-   const retry=button('Refresh trace',read),actions=node('div',null,'actions');actions.append(retry,profile);
-   detail.append(node('h2','Assignment request'),node('p','Player '+player),node('p','Request '+requestId),actions,reading);
-   async function read(){
-    retry.disabled=true;reading.textContent='Reading player activity…';
-    try{
-     const data=await services.objectActivity({kind:'player',id:player});
-     if(!current()||token!==detailSerial)return;
-     if(!Array.isArray(data?.lines)||data.error)throw Error(data?.error||'Activity unavailable.');
-     reading.replaceChildren();window.ConsoleExecutionList({node,body:reading,lines:data.lines,requestId});
-    }catch(error){if(current()&&token===detailSerial)reading.textContent='Trace unavailable. '+(error.message||error);}
-    finally{if(current()&&token===detailSerial)retry.disabled=false;}
-   }
-   read();return;
+   detail.append(node('h2','Assignment request'),node('p','Player '+player),node('p','Request '+requestId),profile,trace);
+   window.ConsoleRequestTrace({host:trace,node,button,services,player,requestId,current:()=>current()&&token===detailSerial});return;
   }
   if(parts[0]==='#lab'&&parts[1]==='lookup'&&['object','find'].includes(parts[2])){
    try{input.value=decodeURIComponent(parts.slice(3).join('/'));if(input.value)form.requestSubmit();}catch(error){status.textContent='Invalid lookup link.';}

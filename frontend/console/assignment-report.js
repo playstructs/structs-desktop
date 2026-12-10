@@ -1,6 +1,6 @@
 (function(){
  'use strict';
- window.ConsoleAssignmentReport=({host,node,button,reviewRemaining})=>{
+ window.ConsoleAssignmentReport=({host,node,button,services,current,reviewRemaining})=>{
   let rows=[],page=0;const size=50;
   const root=node('section',null,'assignment-report'),totals=node('p'),filters=node('div',null,'filters'),search=node('input'),state=node('select'),range=node('p'),list=node('ol',null,'activity'),pager=node('div',null,'pagination');
   let report;
@@ -15,6 +15,14 @@
    if(row.requestId){
     item.append(node('small','Request '+row.requestId));
     if(row.state==='Unconfirmed'){
+     if(report.finished && services && current){
+      const details=node('details'),body=node('section');details.append(node('summary','Request trace'),body);
+      details.ontoggle=()=>{
+       if(!details.open||body.childNodes.length||!current())return;
+       window.ConsoleRequestTrace({host:body,node,button,services,player:row.id,requestId:row.requestId,current:()=>current()&&root.contains(details)});
+      };
+      item.append(details);
+     }
      const trace=node('a','Trace request in Lab');
      trace.href='#lab/lookup/request/'+encodeURIComponent(row.id)+'/'+encodeURIComponent(row.requestId);
      const actions=node('div',null,'actions');actions.append(trace);item.append(actions);
