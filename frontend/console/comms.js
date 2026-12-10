@@ -360,6 +360,7 @@
               };
               if(showThreads)roomOptions.open=true;
               views.append(roomOptions);const split=node('div',null,'conversation-split'),channel=node('div',null,'conversation-channel');const historyHost=node('div',null,'conversation-history');window.ConsoleConversationHistory?.({host:historyHost,onLoaded:updateMentions,messages,timeline,services,network:net,room,node,button,render:renderMessage,current:context.current,isRecent:()=>recent.getAttribute('aria-pressed')==='true'});scroll.append(historyHost,messages);channel.append(scroll,latest,composerHost);split.append(channel,threadHost);conversation.append(split);
+              window.ConsoleFollowTranscriptResize?.(scroll,()=>context.current()&&recent.getAttribute('aria-pressed')==='true'&&!eventId);
               if(!eventId){showLatest();return;}
               const requestedEvent=eventId,request=++viewSerial;
               let match=[...messages.children].find(row=>row.dataset.eventId===requestedEvent);

@@ -1,6 +1,21 @@
 /* Incremental history keeps existing message rows and the composer mounted. */
 (function(){
  'use strict';
+ // A taller writer shortens the transcript without adding or removing messages.
+ window.ConsoleFollowTranscriptResize=(scroller,isRecent)=>{
+  if(!window.ResizeObserver)return;
+  let height=scroller.clientHeight,width=scroller.clientWidth;
+  const observer=new ResizeObserver(()=>{
+   if(!scroller.isConnected){observer.disconnect();return;}
+   const nextHeight=scroller.clientHeight,nextWidth=scroller.clientWidth;
+   if(isRecent()&&height>nextHeight&&nextHeight>0&&width===nextWidth){
+    const previousGap=scroller.scrollHeight-height-scroller.scrollTop;
+    if(previousGap<=1)scroller.scrollTop=scroller.scrollHeight;
+   }
+   height=nextHeight;width=nextWidth;
+  });
+  observer.observe(scroller);
+ };
  window.ConsoleConversationHistory=({host,messages,timeline,services,network,room,node,button,render,current,isRecent,onLoaded})=>{
   let busy=false,more=true;const status=node('span');status.setAttribute('role','status');const load=button('Load older messages',async()=>{
    if(busy||!more)return;busy=true;load.disabled=true;status.textContent='Reading older messages…';

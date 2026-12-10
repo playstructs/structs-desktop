@@ -6,4 +6,18 @@ await w.ConsoleComms({host:d.querySelector('main'),services,node,button,current:
 mode='fail';click('Load older messages');await tick();assert.match(d.body.textContent,/offline/);assert.ok([...d.querySelectorAll('button')].find(b=>b.textContent==='Retry older messages'&&!b.disabled));mode='pending';click('Retry older messages');resolve({messages:[],more:false});await tick();assert.ok([...d.querySelectorAll('button')].find(b=>b.textContent==='Beginning of history'&&b.disabled));
 // A pending page cannot populate a different room.
 click('Refresh');await tick();click('Load older messages');const oldResolve=resolve;[...d.querySelectorAll('.channel-list button')].find(b=>b.textContent==='B').click();await tick();oldResolve({messages:[{event_id:'$wrong',body:'Wrong room'}],more:true});await tick();assert.doesNotMatch(d.querySelector('.conversation').textContent,/Wrong room/);
+// Resizing the draft follows a previously bottom-aligned transcript only.
+const scroller=node('div');d.body.append(scroller);
+let resized,disconnected=false,height=200;
+w.ResizeObserver=class{
+ constructor(fn){resized=fn;}
+ observe(target){assert.equal(target,scroller);}
+ disconnect(){disconnected=true;}
+};
+Object.defineProperties(scroller,{clientHeight:{get:()=>height},clientWidth:{value:450},scrollHeight:{value:600}});
+scroller.scrollTop=400;
+w.ConsoleFollowTranscriptResize(scroller,()=>true);
+height=140;resized();assert.equal(scroller.scrollTop,600);
+scroller.scrollTop=170;height=100;resized();assert.equal(scroller.scrollTop,170);
+scroller.remove();resized();assert.equal(disconnected,true);
 console.log('Conversation history: overlap dedupe, chronological rows, retained composer/draft, tab isolation, explicit retry/end and stale-room guard passed.');dom.window.close();

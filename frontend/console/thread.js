@@ -70,6 +70,7 @@
     }
     latest.hidden=true;
     list.onscroll=()=>updateLatest(atLatest());
+    window.ConsoleFollowTranscriptResize?.(list,active);
     const more=button('Load thread',()=>load(false)),refresh=button('Refresh thread',()=>load(true));actions.append(more,refresh,latest);
     window.ConsoleComposer({node,button,services,host:composer,network,room,current:active,threadRoot:root,completionMessages:()=>[original,...records.values()].filter(Boolean).map(m=>({...m,...messageChanges?.get(m.event_id),...changes.get(m.event_id)}))});
     if(resumeDraft)composer.querySelector('textarea:not(:disabled)')?.focus({preventScroll:true});
