@@ -649,6 +649,19 @@
     },
     playerSearch: query => read('mcp_player_search',{query}),
     combatRelationships: () => read('mcp_war_bundle'),
+    raidRoster:()=>read('mcp_roster',{refreshIfOlderMs:0}),
+    previewRaid:(planet,raider)=>read('mcp_ticket_preview',{act:'raid',args:{planet,raider}}),
+    async submitRaid(plan,current){
+      try{
+        if(!/^2-\d{1,9}$/.test(plan.planet)||!/^1-\d{1,9}$/.test(plan.raider))throw Error('Invalid raid selection.');
+        const roster=await this.raidRoster();if(!plan.operator||roster?.rows?.find(r=>r.role==='primary')?.player_id!==plan.operator)throw Error('Account changed. Reopen raid review.');if(!Array.isArray(roster?.rows)||!roster.rows.some(r=>r.player_id===plan.raider))throw Error('Selected player is no longer in your roster.');
+        const fresh=await this.previewRaid(plan.planet,plan.raider);
+        if(fresh?.act!=='raid'||fresh.planet!==plan.planet||fresh.raider!==plan.raider||fresh.refusal)throw Error(fresh?.refusal?.words||'Raid preview unavailable.');
+        if(['fleet','effect','signs','signatures','window','gaps'].some(k=>JSON.stringify(fresh[k])!==JSON.stringify(plan.preview[k])))throw Error('Raid conditions changed. Review again.');
+        if(!current())throw Error('Raid review closed.');
+      }catch(error){error.beforeSubmission=true;throw error;}
+      return read('mcp_ticket_sign',{act:'raid',args:{planet:plan.planet,raider:plan.raider}});
+    },
     guildTargets:(guild,page=0,sort='ore')=>{if(!/^0-\d{1,9}$/.test(guild))throw Error('Invalid guild.');return read('mcp_war_targets',{filter:{guild},page,page_size:25,sort});},
     guildDiplomacy:(guild,window='14d')=>read('mcp_diplomacy',{guild,window}),
     guildStanding(data,guild){

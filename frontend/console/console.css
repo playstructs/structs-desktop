@@ -244,3 +244,5 @@ nav a{background:transparent;color:inherit;margin-bottom:6px}nav a[aria-current=
 .guild-target-actions{display:flex;flex-direction:column;align-items:flex-start;gap:8px}
 
 .guild-comparison-form{display:flex;align-items:end;flex-wrap:wrap;gap:12px}.guild-comparison-form label{display:flex;flex-direction:column;gap:6px}.guild-comparison-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}.guild-comparison-actions button{margin:0 8px 8px 0}
+
+.raid-review-form{display:flex;align-items:end;gap:12px;flex-wrap:wrap}.raid-review-form label{display:flex;flex:1;min-width:220px;flex-direction:column;gap:6px}
