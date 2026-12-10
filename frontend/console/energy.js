@@ -25,7 +25,7 @@
    activeView=null;const request=++generation;main.replaceChildren(node('p','Reading account…'));
    try{const account=await services.energy();if(!current()||request!==generation)return;player=account?.player_id;if(!player)throw Error('Account unavailable.');intro.querySelector('p').textContent='Account '+player;
     const component=view==='production'?window.ConsoleProduction:view==='infusions'?window.ConsoleInfusions:window.ConsoleEnergyMarket;
-    activeView=component({host:main,services,node,button,inspect,facts,current:()=>current()&&request===generation,player,initialFilter:!embedded&&location.hash==='#energy/production/extraction'?'mine':!embedded&&location.hash==='#energy/production/refining'?'refine':'all'});
+    activeView=component({host:main,services,node,button,inspect,facts,current:()=>current()&&request===generation,player,marketSection:!embedded&&view==='market'?location.hash.split('/')[2]:null,initialFilter:!embedded&&location.hash==='#energy/production/extraction'?'mine':!embedded&&location.hash==='#energy/production/refining'?'refine':'all'});
     if(!embedded&&view==='market'){const action=location.hash.split('/')[2];if(action==='sell')window.ConsoleEnergySell({services,node,button,inspect,facts,player});else if(action==='providers')window.ConsoleEnergyProviders({services,node,button,inspect,facts,player});}
    }catch(error){if(current()&&request===generation){activeView=null;main.replaceChildren(node('p','Could not open this view. '+(error.message||error)),button('Retry',()=>show(view)));}}
   }

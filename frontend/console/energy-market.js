@@ -1,7 +1,7 @@
 /* Market terms and actual agreements share a workspace, not a card renderer. */
 (function(){
  'use strict';
- window.ConsoleEnergyMarket=({host,services,node,button,inspect,facts,current,player})=>{
+ window.ConsoleEnergyMarket=({host,services,node,button,inspect,facts,current,player,marketSection})=>{
   const root=node('section',null,'energy-market');host.replaceChildren(root);
   const visible=()=>current() && host.contains(root),power=window.ConsolePower,quotedRate=window.ConsoleEnergyQuotedRate;
   const number=v=>v==null || v==='' || !Number.isFinite(Number(v))?'Unavailable':Number(v).toLocaleString(undefined,{maximumFractionDigits:6});
@@ -26,6 +26,7 @@
    const clear=button('Clear comparison',()=>{request=null;capacity.value='';duration.value='';feedback.textContent='';draw();});clear.type='button';
    feedback.setAttribute('role','status');form.append(apply,clear,feedback);
    if(request){capacity.value=request.input;duration.value=request.duration;compare.open=true;}
+   if(marketSection==='compare'){marketSection=null;compare.open=true;capacity.focus();}
    form.onsubmit=e=>{
      e.preventDefault();const mw=window.StructsUnits.parsePowerExact(capacity.value),blocks=Number(duration.value);
      if(!Number.isSafeInteger(mw)||mw<=0||!Number.isSafeInteger(blocks)||blocks<=0){
@@ -86,6 +87,8 @@
    }
    agreements.append(node('p','Agreement prices are omitted here: this read returns current provider rates, which may differ from the terms originally accepted.','muted'));
   }catch(e){if(visible()&&token===agreementRead)agreements.replaceChildren(node('h3','Your agreements'),node('p','Agreements unavailable. '+(e.message||e)),button('Retry agreements',readAgreements));}}
-  readMarket();readAgreements();return {refresh:()=>{readMarket();readAgreements();}};
+  readMarket();readAgreements();
+  if(marketSection==='agreements'){agreements.tabIndex=-1;agreements.setAttribute('aria-label','Your agreements');agreements.focus();}
+  return {refresh:()=>{readMarket();readAgreements();}};
  };
 })();

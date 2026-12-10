@@ -7,8 +7,8 @@ for(const file of ['energy','energy-market'])w.eval(fs.readFileSync(`frontend/co
 const node=(tag,text)=>{const n=d.createElement(tag);if(text!=null)n.textContent=text;return n;},button=(label,fn)=>{const n=node('button',label);n.onclick=fn;return n;},host=d.querySelector('main'),tick=()=>new Promise(r=>setTimeout(r,0));
 let details,fail=false,resolve;
 const services={energyMarket:async()=>{if(fail)throw Error('Network unavailable');return {providers:[{id:'10-1',title:'North Ring',policy:'guildMarket',owner:{id:'1-4'},provider:{capacity_min:1000,capacity_max:1e6,alpha_per_kw_day:null,rate_amount:2,rate_denom:'ualpha'}}]};},energyAgreements:async player=>({player,height:20,bought:[{id:'11-1',capacity:1000,active:true,end_block:30,allocation_id:'6-7',provider_id:'10-1'}],sold:[{id:'11-2',counterparty:'1-5',allocation_id:'4-9'}]})};
-const mount=()=>w.ConsoleEnergyMarket({host,services,node,button,current:()=>true,player:'1-2',inspect:(title,render)=>{details=node('div');render(details);}});
-mount();await tick();assert.match(host.textContent,/1 W – 1 kW/);assert.match(host.textContent,/Guild permission/);assert.match(host.textContent,/Rented supply/);assert.match(host.textContent,/11-1Unavailable1 WActive30/);assert.match(host.textContent,/current provider rates/);
+const mount=marketSection=>w.ConsoleEnergyMarket({marketSection,host,services,node,button,current:()=>true,player:'1-2',inspect:(title,render)=>{details=node('div');render(details);}});
+mount('agreements');await tick();assert.equal(d.activeElement.getAttribute('aria-label'),'Your agreements');assert.match(host.textContent,/1 W – 1 kW/);assert.match(host.textContent,/Guild permission/);assert.match(host.textContent,/Rented supply/);assert.match(host.textContent,/11-1Unavailable1 WActive30/);assert.match(host.textContent,/current provider rates/);
 for(const [kind,id] of [['allocation','6-7'],['provider','10-1'],['player','1-5']]){
   assert.equal(host.querySelector('a[aria-label="Inspect '+kind+' '+id+'"]').hash,'#lab/lookup/object/'+id);
 }
@@ -22,7 +22,7 @@ assert.match(host.textContent,/Sold capacitySome provider owners are unavailable
 assert.doesNotMatch(host.textContent,/Sold capacityNo agreements/);
 const offer=(id,max,rate)=>({id,title:id,policy:'openMarket',provider:{capacity_min:1,capacity_max:max,duration_min:5,duration_max:10,rate_amount:rate,rate_denom:'ualpha'}});
 services.energyMarket=async()=>({providers:[offer('10-2',5000,2),offer('10-3',10000,1),offer('10-4',200,1),offer('10-5',5000,null),{...offer('10-6',5000,0),provider:{...offer('10-6',5000,0).provider,rate_denom:'zcoin'}}]});
-mount();await tick();
+mount('compare');await tick();assert.ok(d.querySelector('details').open);assert.equal(d.activeElement,d.querySelector('details input'));
 const form=d.querySelector('details form'),[power,blocks]=form.querySelectorAll('input');
 power.value='2 W';blocks.value=10;form.dispatchEvent(new w.Event('submit',{cancelable:true}));
 const comparison=d.querySelector('table').textContent;

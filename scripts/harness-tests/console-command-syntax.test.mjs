@@ -22,6 +22,8 @@ for(const query of ['Inspect Order missing','Inspect Order raid/extra','Inspect 
 for(const [name,route] of [['Guild administrators','administrators'],['Guild rank permissions','permissions'],['Guild settings','settings'],['Guild diplomacy','diplomacy'],['Guild targets','targets'],['Guild conversations','conversations']])assert.equal(syntax.parse('Open '+name).hash,'#guild/'+route);
 for(const q of ['Open Substation controls','substations','station caps'])assert.equal(syntax.parse(q).hash,'#energy/substations');
 for(const q of ['Open Guild inbox','Guild invitations','Membership requests'])assert.equal(syntax.parse(q).hash,'#guild/inbox');
+for(const [command,path] of [['Compare a rental','compare'],['Compare offers','compare'],['Your agreements','agreements'],['agreements','agreements'],['Manage providers','providers']])
+ assert.equal(syntax.parse(command).hash,'#energy/market/'+path);
 assert.equal(syntax.parse('Open Energy market').hash,'#energy/market');
 assert.equal(syntax.parse('Open   Energy   market').hash,'#energy/market');
 for(const query of ['Inspect','Inspect planet','Inspect planet 1-9','Find player','Open missing']) {
