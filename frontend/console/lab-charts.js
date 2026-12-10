@@ -15,7 +15,7 @@
    const unit=series.source==='bank'&&series.metric==='supply'?'base token units':unitName(series.unit),section=node('section',null,'metric-plot');section.append(node('h3',(series.label||series.metric)+' · '+(series.subject||series.source)));grid.append(section);
    if(series.error){section.append(node('p','Series unavailable. '+series.error));continue;}
    const raw=Array.isArray(series.values)?series.values:[],base=indexed?raw.find(v=>valid(v)&&v!==0):null,values=raw.map(v=>valid(v)?indexed?(base==null?null:v/base*100):v:null),drawable=v=>valid(v)&&(!log||v>0),known=values.filter(drawable),selected=node('p');
-   inspectors.push(()=>{const i=Number(cursor.value);selected.textContent=fmt(raw[i])+(unit?' '+unit:'')+(indexed?' · Index '+fmt(values[i]):'')+(valid(values[i])&&!drawable(values[i])?' · Outside logarithmic scale':'');});section.append(selected);
+   inspectors.push(()=>{const i=Number(cursor.value);selected.textContent=fmt(raw[i])+(valid(raw[i])&&unit?' '+unit:'')+(indexed?' · Index '+fmt(values[i]):'')+(valid(values[i])&&!drawable(values[i])?' · Outside logarithmic scale':'');});section.append(selected);
    const readings=node('details'),table=node('table'),thead=node('thead'),head=node('tr'),tbody=node('tbody');
    for(const title of ['Time','Original reading','Unit',...(indexed?['Index']:[])]){const th=node('th',title);th.scope='col';head.append(th);}thead.append(head);
    readings.append(node('summary','Readings table'));raw.forEach((v,i)=>{const row=node('tr');row.append(node('td',stamp(i)),node('td',valid(v)?String(v):'No reading'),node('td',unit));if(indexed)row.append(node('td',valid(values[i])?String(values[i]):'No reading'));tbody.append(row);});table.append(thead,tbody);readings.append(table);
@@ -32,8 +32,28 @@
     if(options.mode==='area')line('path',{d:areas.join(''),fill:'#43cdb6','fill-opacity':0.16,stroke:'none'});
     line('path',{d:path,fill:'none',stroke:'#43cdb6','stroke-width':2});values.forEach((v,i)=>{if(drawable(v)&&!drawable(values[i-1])&&!drawable(values[i+1]))line('circle',{cx:x(i),cy:y(v),r:3,fill:'#43cdb6'});});
    }
-   const marker=line('line',{x1:580,x2:580,y1:15,y2:145,stroke:'#f4c16a','stroke-dasharray':'4 4'});inspectors.push(()=>{marker.setAttribute('x1',x(Number(cursor.value)));marker.setAttribute('x2',x(Number(cursor.value)));});section.append(svg,node('p',stamp(0)+' – '+stamp(Math.max(0,count-1))+' · '+(series.samples??'Unknown')+' source samples','muted'),readings);
+   const marker=line('line',{x1:580,x2:580,y1:15,y2:145,stroke:'#f4c16a','stroke-dasharray':'4 4'});inspectors.push(()=>{marker.setAttribute('x1',x(Number(cursor.value)));marker.setAttribute('x2',x(Number(cursor.value)));});svg.onclick=event=>{
+     const matrix=svg.getScreenCTM();
+     if(!matrix)return;
+     const point=new DOMPoint(event.clientX,event.clientY).matrixTransform(matrix.inverse());
+     if(point.x<60||point.x>580||point.y<15||point.y>145)return;
+     inspectTime(Math.round((point.x-60)/520*(count-1)));
+   };
+   section.append(svg);
+   if(minimum!==maximum){
+     const extremes=node('div',null,'metric-extremes');
+     for(const [label,value] of [['Low',minimum],['High',maximum]]){
+       const i=values.indexOf(value),units=indexed?'index':unit;
+       const jump=node('button',label+' '+fmt(value)+(units?' '+units:''),'text-button');
+       jump.type='button';jump.title='First '+label.toLowerCase()+' at '+stamp(i);
+       jump.onclick=()=>inspectTime(i);
+       extremes.append(jump);
+     }
+     section.append(extremes);
+   }
+   section.append(node('p',stamp(0)+' – '+stamp(Math.max(0,count-1))+' · '+(series.samples??'Unknown')+' source samples','muted'),readings);
   }
+  function inspectTime(index){cursor.value=index;update();cursor.focus({preventScroll:true});}
   function update(){readout.textContent=count?stamp(Number(cursor.value)):'No time samples';cursor.setAttribute('aria-valuetext',readout.textContent);inspectors.forEach(fn=>fn());}cursor.oninput=update;update();
  };
  window.ConsoleLabCharts=({host,services,node,button,current})=>{

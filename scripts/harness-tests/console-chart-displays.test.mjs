@@ -12,5 +12,15 @@ draw([0,null,5,10],{index:'1'});assert.match(host.textContent,/Index 200/);asser
 draw([0,null,0],{index:'1'});assert.equal(host.querySelector('svg'),null);assert.match(host.textContent,/No non-zero reading/);assert.equal(host.querySelectorAll('tbody tr').length,3);
 draw([0,-1,null],{scale:'log'});assert.equal(host.querySelector('svg'),null);assert.match(host.textContent,/No positive readings/);
 for(const v of [0.001,100,Number.MIN_VALUE,1e308])draw([v,v],{scale:'log'});
+host.replaceChildren();w.ConsoleMetricPlots({host,node,data:{start_ms:0,step_ms:60000,series:[
+ {source:'stat',metric:'power',unit:'mw',values:[null,20,20,4]},
+ {source:'stat',metric:'load',unit:'mw',values:[1,null,8,3]}
+]}});
+const plots=host.querySelectorAll('.metric-plot'),timeCursor=host.querySelector('input');
+plots[0].querySelectorAll('.metric-extremes button')[1].click();
+assert.equal(timeCursor.value,'1');assert.equal(d.activeElement,timeCursor);
+assert.match(plots[1].querySelector('p').textContent,/No reading/);
+plots[1].querySelectorAll('.metric-extremes button')[1].click();
+assert.equal(timeCursor.value,'2');assert.equal(plots[0].querySelector('p').textContent,'20 mW');
 assert.throws(()=>draw([1],{mode:'pie'}),/Unsupported/);
 console.log('Chart displays: signed bars, area gaps, logarithmic exclusions, indexing with zero/missing baselines, unchanged raw tables, flat log domains and finite SVG geometry passed.');w.close();
