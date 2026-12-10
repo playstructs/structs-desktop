@@ -1,11 +1,11 @@
 /* Incremental history keeps existing message rows and the composer mounted. */
 (function(){
  'use strict';
- window.ConsoleConversationHistory=({host,messages,timeline,services,network,room,node,button,render,current,isRecent})=>{
+ window.ConsoleConversationHistory=({host,messages,timeline,services,network,room,node,button,render,current,isRecent,onLoaded})=>{
   let busy=false,more=true;const status=node('span');status.setAttribute('role','status');const load=button('Load older messages',async()=>{
    if(busy||!more)return;busy=true;load.disabled=true;status.textContent='Reading older messages…';
    try{const result=await services.commsHistory(network.guild_id,room.room_id);if(!current())return;if(!Array.isArray(result?.messages)||typeof result.more!=='boolean')throw Error('History page was not returned.');
-    const known=new Set(timeline.messages.map(m=>m.event_id).filter(Boolean)),added=[];for(const m of result.messages){if(!m?.event_id||known.has(m.event_id))continue;known.add(m.event_id);timeline.messages.push(m);added.push(m);}more=result.more;
+    const known=new Set(timeline.messages.map(m=>m.event_id).filter(Boolean)),added=[];for(const m of result.messages){if(!m?.event_id||known.has(m.event_id))continue;known.add(m.event_id);timeline.messages.push(m);added.push(m);}more=result.more;if(added.length)onLoaded?.();
     if(isRecent()){
      const scroller=messages.closest('.conversation-scroll'),edge=scroller?.getBoundingClientRect().top||0,anchor=[...messages.children].find(row=>row.getBoundingClientRect().bottom>edge),top=anchor?.getBoundingClientRect().top;
      if(added.length)messages.querySelectorAll(':scope>li:not([data-event-id])').forEach(n=>n.remove());

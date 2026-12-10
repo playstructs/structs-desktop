@@ -444,9 +444,6 @@ nav a{background:transparent;color:inherit;margin-bottom:6px}nav a[aria-current=
 .channel-list strong{overflow-wrap:anywhere;min-width:0}
 
 .message-identity .mention-label{color:#f4c16a;font-size:12px}
-.conversation .jump-mention{display:none}
-.conversation:has(.conversation-history:not([hidden])):has(.conversation-scroll .mention-label) .jump-mention,
-.conversation:has(.conversation-history:not([hidden])) .jump-mention[data-highlight=true]{display:inline-block}
 .comms-messages>li:focus-visible{outline:2px solid #f4c16a;outline-offset:-2px}
 
 .guild-power-stations ul{margin:0 0 16px;padding:0;list-style:none;max-height:14rem;overflow:auto}

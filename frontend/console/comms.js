@@ -10,7 +10,7 @@
   function requestedRoom(){const hash=location.hash;if(!hash||hash==='#comms')return {};if(!hash.startsWith('#comms/'))return {};const parts=hash.slice(7).split('/');if((parts.length>2 && (parts.length!==4||parts[2]!=='event'))||parts.some(p=>!p))throw Error('Invalid conversation link.');let values;try{values=parts.map(decodeURIComponent);}catch(error){throw Error('Invalid conversation link.');}if(values.some(v=>v.length>1024||/[\x00-\x1f\x7f]/.test(v)))throw Error('Invalid conversation link.');if(values[3]&&!/^\$[!-~]{1,254}$/.test(values[3]))throw Error('Invalid message link.');return {guild:values[0],room:values[1],event:values[3]};}
 
   window.ConsoleComms=async({host,services,node,button,inspect,facts,current})=>{
-    host.consoleCleanup?.();let disposed=false,stopUpdates=null,activeGuild=null,activeUser=null,activeRoom=null,messageChanges=new Map(),reloadRoom=null,activeComposer=null,receiveTimeline=null,receiveRooms=null,receiveRoom=null,refreshDrafts=null;host.classList.add('comms-workspace');host.consoleCleanup=()=>{disposed=true;window.removeEventListener('console-room-draft',draftChanged);window.removeEventListener('storage',draftChanged);stopUpdates?.();host.classList.remove('comms-workspace');};
+    host.consoleCleanup?.();let disposed=false,stopUpdates=null,activeGuild=null,activeUser=null,activeRoom=null,messageChanges=new Map(),reloadRoom=null,activeComposer=null,refreshMentions=null,receiveTimeline=null,receiveRooms=null,receiveRoom=null,refreshDrafts=null;host.classList.add('comms-workspace');host.consoleCleanup=()=>{disposed=true;window.removeEventListener('console-room-draft',draftChanged);window.removeEventListener('storage',draftChanged);stopUpdates?.();host.classList.remove('comms-workspace');};
     function draftChanged(event){refreshDrafts?.(event.type==='storage'?event.key:event.detail);}
     window.addEventListener('console-room-draft',draftChanged);
     window.addEventListener('storage',draftChanged);
@@ -62,6 +62,7 @@
       if(name==='matrix::reactions' && Array.isArray(payload.reactions)){host.querySelectorAll('.thread-pane').forEach(pane=>pane.receiveChange?.(name,payload));host.querySelectorAll('[data-event-id]').forEach(row=>{if(row.dataset.eventId===payload.event_id)row.querySelector('.message-reactions')?.applyReactions?.(payload.reactions);});return;}
       if(name==='matrix::redacted' || name==='matrix::edited'){
         const removed=name==='matrix::redacted';
+        if(removed)refreshMentions?.();
         if(!removed&&typeof payload.body!=='string')return;
         const change=messageChanges.get(payload.event_id);
         if(change){
@@ -162,7 +163,7 @@
             if(!matches.length)list.append(node('p',joined.length?'No conversations match.':'No joined channels returned.'));
           }
           receiveRooms=next=>{if(!current() || serial!==networkSerial)return;joined=next.filter(r=>r.joined && !r.superseded);joined.forEach(readDraft);draw();receiveRoom?.(joined.find(r=>r.room_id===selected));if(selected && !joined.some(r=>r.room_id===selected)){++roomSerial;receiveTimeline=null;reloadRoom=null;activeRoom=null;conversation.replaceChildren(node('p','This account is no longer joined to the selected room.'));}};
-          async function open(room,eventId=null,showThreads=false){messageChanges.clear();activeComposer=null;receiveRoom=null;const turn=++roomSerial;receiveTimeline=null;activeRoom=room.room_id;reloadRoom=()=>{history.replaceState(null,'',roomHash(net.guild_id,room.room_id));return open(room);};updates.hidden=true;selected=room.room_id;draw();conversation.replaceChildren(node('h2',room.name || room.room_id));if(room.topic)conversation.append(node('p',room.topic,'muted'));if(room.encrypted)conversation.append(node('p','Encrypted messages cannot be read by this client.'));if(room.replaced_by)conversation.append(node('p','This room has moved to '+room.replaced_by));
+          async function open(room,eventId=null,showThreads=false){messageChanges.clear();activeComposer=null;refreshMentions=null;receiveRoom=null;const turn=++roomSerial;receiveTimeline=null;activeRoom=room.room_id;reloadRoom=()=>{history.replaceState(null,'',roomHash(net.guild_id,room.room_id));return open(room);};updates.hidden=true;selected=room.room_id;draw();conversation.replaceChildren(node('h2',room.name || room.room_id));if(room.topic)conversation.append(node('p',room.topic,'muted'));if(room.encrypted)conversation.append(node('p','Encrypted messages cannot be read by this client.'));if(room.replaced_by)conversation.append(node('p','This room has moved to '+room.replaced_by));
             const threadHost=node('aside',null,'thread-pane');threadHost.hidden=true;
             const progress=node('p','Reading messages…');progress.setAttribute('role','status');conversation.append(progress);
             try{const timeline=await services.commsTimeline(net.guild_id,room.room_id);if(!current() || serial!==networkSerial || turn!==roomSerial)return;if(!Array.isArray(timeline?.messages))throw Error('Messages were not returned.');progress.textContent='';
@@ -238,16 +239,24 @@
                 target.tabIndex=-1;target.focus({preventScroll:true});target.scrollIntoView?.({block:'center'});
                 progress.textContent='Mention '+(index+1)+' of '+rows.length+' in loaded messages.';
               });
-              mentions.className='jump-mention';mentions.dataset.highlight=String(!!room.mention);
+              mentions.className='jump-mention';
+              let roomMention=!!room.mention;
+              function updateMentions(){
+                if(!context.current())return;
+                mentions.hidden=!roomMention&&!timeline.messages.some(m=>m.mentions_me&&!m.redacted&&!messageChanges.get(m.event_id)?.redacted);
+              }
+              refreshMentions=updateMentions;
+              updateMentions();
               views.append(recent,pins,searchView,members,mentions);conversation.insertBefore(views,progress);paint(timeline.messages,true);
               receiveTimeline=incoming=>{
                 if(!context.current())return false;const known=new Map(timeline.messages.filter(m=>m.event_id).map(m=>[m.event_id,m])),added=[];
                 incoming.forEach(m=>{if(!m?.event_id)return;if(known.has(m.event_id))return;known.set(m.event_id,m);timeline.messages.push(m);added.push(m);});
+                if(added.length)updateMentions();
                 if(recent.getAttribute('aria-pressed')!=='true'){if(readingPosition)newMessages+=added.length;return false;}
                 if(added.length){const following=atLatest();messages.querySelectorAll(':scope>li:not([data-event-id])').forEach(n=>n.remove());added.sort((a,b)=>a.ts-b.ts).forEach(m=>{const row=renderMessage(m),after=[...messages.children].find(n=>(n.messageState?.ts || 0)>(m.ts || 0));messages.insertBefore(row,after || null);});window.ConsoleGroupConversation?.(messages);progress.textContent=added.length+(added.length===1?' new message received.':' new messages received.');if(following)showLatest();else{newMessages+=added.length;updateLatest(false);}}
                 return true;
               };
-              const roomActions=node('div',null,'room-controls');const roomControls=window.ConsoleRoomControls?.({host:roomActions,services,node,button,network:net,room:timeline.room||room,current:context.current,latestEvent:()=>timeline.messages.filter(m=>typeof m.event_id==='string'&&m.event_id.startsWith('$')&&!m.pending).sort((a,b)=>(b.ts||0)-(a.ts||0))[0]?.event_id,onRooms:rooms=>receiveRooms?.(rooms),onMuted:muted=>{const entry=joined.find(r=>r.room_id===room.room_id);if(entry)entry.muted=muted;draw();}});receiveRoom=next=>{if(context.current()){roomControls?.update(next);syncMap(next);mentions.dataset.highlight=String(!!next?.mention);}};const roomOptions=node('details',null,'room-options');roomOptions.append(node('summary','Room options'),roomActions);
+              const roomActions=node('div',null,'room-controls');const roomControls=window.ConsoleRoomControls?.({host:roomActions,services,node,button,network:net,room:timeline.room||room,current:context.current,latestEvent:()=>timeline.messages.filter(m=>typeof m.event_id==='string'&&m.event_id.startsWith('$')&&!m.pending).sort((a,b)=>(b.ts||0)-(a.ts||0))[0]?.event_id,onRooms:rooms=>receiveRooms?.(rooms),onMuted:muted=>{const entry=joined.find(r=>r.room_id===room.room_id);if(entry)entry.muted=muted;draw();}});receiveRoom=next=>{if(context.current()){roomControls?.update(next);syncMap(next);roomMention=!!next?.mention;updateMentions();}};const roomOptions=node('details',null,'room-options');roomOptions.append(node('summary','Room options'),roomActions);
               const mapControls=node('span');let mappedId;
               function syncMap(roomState){
                 const id=window.StructsRoomMapId?.(roomState);
@@ -278,7 +287,7 @@
                 }
               };
               if(showThreads)roomOptions.open=true;
-              views.append(roomOptions);const split=node('div',null,'conversation-split'),channel=node('div',null,'conversation-channel');const historyHost=node('div',null,'conversation-history');window.ConsoleConversationHistory?.({host:historyHost,messages,timeline,services,network:net,room,node,button,render:renderMessage,current:context.current,isRecent:()=>recent.getAttribute('aria-pressed')==='true'});scroll.append(historyHost,messages);channel.append(scroll,latest,composerHost);split.append(channel,threadHost);conversation.append(split);
+              views.append(roomOptions);const split=node('div',null,'conversation-split'),channel=node('div',null,'conversation-channel');const historyHost=node('div',null,'conversation-history');window.ConsoleConversationHistory?.({host:historyHost,onLoaded:updateMentions,messages,timeline,services,network:net,room,node,button,render:renderMessage,current:context.current,isRecent:()=>recent.getAttribute('aria-pressed')==='true'});scroll.append(historyHost,messages);channel.append(scroll,latest,composerHost);split.append(channel,threadHost);conversation.append(split);
               if(!eventId){showLatest();return;}
               const requestedEvent=eventId,request=++viewSerial;
               let match=[...messages.children].find(row=>row.dataset.eventId===requestedEvent);
