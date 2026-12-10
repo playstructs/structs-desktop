@@ -158,7 +158,7 @@ pub(crate) fn console_route(route: &str) -> Result<&str, String> {
     if let Some(rest) = route.strip_prefix("guild/0-") {
         let (number, view) = rest.split_once('/').unwrap_or((rest, "members"));
         if !number.is_empty() && number.len() <= 9 && number.bytes().all(|b| b.is_ascii_digit())
-            && ["members", "defence", "treasury", "services", "administrators", "permissions", "settings"].contains(&view) { return Ok(route); }
+            && ["members", "defence", "treasury", "services", "administrators", "permissions", "settings", "diplomacy", "targets", "conversations"].contains(&view) { return Ok(route); }
     }
     for (prefix, kind) in [("spectator/planet/", "2"), ("spectator/fleet/", "9")] {
         if let Some(id) = route.strip_prefix(prefix) {
@@ -184,7 +184,7 @@ pub(crate) fn console_route(route: &str) -> Result<&str, String> {
     }
     match route {
         "armada" | "armada/appearance" | "armada/orders" | "armada/replication" | "energy" | "energy/production"
-        | "energy/substations" | "energy/transfers" | "energy/market" | "energy/market/sell" | "energy/market/providers" | "energy/infusions" | "guild" | "guild/inbox" | "guild/administrators" | "guild/permissions" | "guild/settings" | "guild/members" | "guild/services" | "guild/treasury" | "guild/defence" | "comms" | "lab" | "lab/operations"
+        | "energy/substations" | "energy/transfers" | "energy/market" | "energy/market/sell" | "energy/market/providers" | "energy/infusions" | "guild" | "guild/inbox" | "guild/administrators" | "guild/permissions" | "guild/settings" | "guild/diplomacy" | "guild/targets" | "guild/conversations" | "guild/members" | "guild/services" | "guild/treasury" | "guild/defence" | "comms" | "lab" | "lab/operations"
         | "lab/charts" | "lab/lookup" | "lab/network" | "lab/sound" | "lab/trace" | "decks" | "cluster"
         | "spectator" | "settings" | "settings/interface" | "settings/layouts" | "settings/engine" | "settings/prices" | "settings/desktop-alerts" | "settings/automation" | "settings/access" => Ok(route),
         _ => Err("Unknown Console destination".into()),
@@ -240,12 +240,29 @@ fn dossier_name(kind: &str, id: &str, given: Option<String>) -> String {
     }
 }
 
+/// Guild object launches use the replacement workspace with an exact guild route.
+fn guild_dossier_route(kind: &str, id: &str) -> Result<Option<String>, String> {
+    if kind != "guild" { return Ok(None); }
+    let route = format!("guild/{}", id.trim());
+    // Require a guild identity, not an unscoped Guild control destination.
+    let number = id.trim().strip_prefix("0-").ok_or("Guild ID required")?;
+    if number.is_empty() || number.len() > 9 || !number.bytes().all(|b| b.is_ascii_digit()) { return Err("Invalid guild ID".into()); }
+    console_route(&route)?;
+    Ok(Some(route))
+}
+
 /// `mcp_dossier_window({kind, id, name?})` → `{label, opened}`: open the
 /// Dossier window for one object, or raise the one already open.
 #[tauri::command(async, rename_all = "snake_case")]
 pub fn mcp_dossier_window(app: tauri::AppHandle, kind: String, id: String, name: Option<String>) -> Result<Value, String> {
     let kind = kind.trim().to_ascii_lowercase();
     let label = dossier_label(&kind, &id)?;
+    if let Some(route) = guild_dossier_route(&kind, &id)? {
+        let label = "console-guild";
+        let opened = app.get_webview_window(label).is_none();
+        open_console_workspace(app, route)?;
+        return Ok(json!({"label":label,"opened":opened}));
+    }
     if let Some(w) = app.get_webview_window(&label) {
         let _ = w.unminimize();
         let _ = w.set_focus();
@@ -481,6 +498,16 @@ mod tests {
             assert!(console_route(expected).is_ok());
         }
         assert!(appliance_console_route("unknown").is_err());
+    }
+
+    #[test]
+    fn guild_dossiers_launch_the_exact_replacement_workspace() {
+        assert_eq!(guild_dossier_route("guild", " 0-12 ").unwrap(), Some("guild/0-12".into()));
+        assert!(guild_dossier_route("guild", "1-12").is_err());
+        assert!(guild_dossier_route("guild", "settings").is_err());
+        assert!(guild_dossier_route("guild", "0-12/defence").is_err());
+        assert_eq!(guild_dossier_route("planet", "2-12").unwrap(), None);
+        for view in ["diplomacy", "targets", "conversations"] { assert!(console_route(&format!("guild/0-12/{view}")).is_ok()); assert!(console_route(&format!("guild/{view}")).is_ok()); }
     }
 
     #[test]

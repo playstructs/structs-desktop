@@ -1813,15 +1813,15 @@
     ]
   },
   "release_preflight_0_2_19": {
-    "status": "Remote release building at 98797cc after user pushed tag",
+    "status": "Published successfully; installed signed 0.2.19 verified",
     "validation": [
       "184 Console test files run: 179 initially passed, five failures investigated and all five pass after fixes.",
       "Fixed missing terminal_achievements browser dispatcher route.",
       "Updated stale test assumptions for link navigation, explicit Refresh selection and realistic Comms URL origins.",
-      "cargo check passed after browser dispatcher fix."
+      "cargo check passed after browser dispatcher fix.",
+      "Release run 48454756038: all four platform builds and publish-release succeeded. Installed app and MCP report 0.2.19; see installed_release_acceptance_0_2_19."
     ],
     "remaining": [
-      "Follow https://github.com/playstructs/structs-desktop/actions/runs/48454756038 through remote build/signing and publication.",
       "Remote main still observed at 5c2c317; this session still cannot authenticate its push. Local main remains at 98797cc.",
       "Later work continues on codex/command-layer-implementation and is not included in v0.2.19.",
       "Perform signed native acceptance; full goal remains incomplete."
@@ -1871,7 +1871,6 @@
     ],
     "remaining": [
       "Signed-runtime and visual acceptance.",
-      "Guild legacy dossier cutover requires diplomacy parity; audit found old Target, Trade, Talk and Standing actions absent from the new Guild workspace.",
       "Other legacy dossier kinds still require capability parity before replacement."
     ]
   },
@@ -1961,5 +1960,20 @@
       "Verify direct object actions and result updates using a non-primary test player."
     ],
     "priority_note": "User explicitly said this need not be prioritized as long as it remains in the todo list."
+  },
+  "guild_workspace_launch_migration": {
+    "status": "Implemented after v0.2.19; signed-runtime acceptance pending",
+    "implemented": [
+      "Native Guild dossier launch now opens console-guild at the exact guild route. Other dossier kinds retain their current launch paths.",
+      "Guild workspace links to its exact recorded-activity lookup.",
+      "Command-K includes Guild diplomacy, Guild targets and Guild conversations; scoped routes preserve the selected guild."
+    ],
+    "validation": [
+      "Focused Guild UI, command language and workspace navigation tests passed.",
+      "Expanded native guild_dossiers_launch_the_exact_replacement_workspace test passed (1 test), including scoped/unscoped diplomacy, target and conversation routes."
+    ],
+    "remaining": [
+      "Signed-runtime acceptance of native Guild pop-outs and new Command-K destinations."
+    ]
   }
 }
