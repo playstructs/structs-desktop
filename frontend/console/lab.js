@@ -8,15 +8,17 @@
      ?Math.round(part/total*100)+'%':'Unavailable';
    const weeks=segment.pirate_cohorts?.weeks||[];
    const week=weeks.findLast(w=>w.week&&w.joined>0&&count(w.retained_w2)&&w.retained_w2<=w.joined);
+   const awaitingWeekTwo=weeks.some(w=>count(w.joined)&&w.joined>0&&w.retained_w2===null);
+   const incomplete=week && (week.ledger_unread>0 || week.activity_unread>0);
    const span=days==='all'?'All recorded joiners':days==='1'?'Joined in the last day':'Joined in the last '+days+' days';
    const stages=node('ol',null,'lab-stages');
    stages.setAttribute('aria-label','Pirate metrics');
    for(const [name,value,caption] of [
      ['Acquisition',count(cohort?.joined)?cohort.joined.toLocaleString():'Unavailable',span],
      ['Activation',cohort?.joined===0?'No joiners':share(cohort?.activated,cohort?.joined),'Of these joiners, refined Alpha and initiated a raid'],
-     ['Retention',week?share(week.retained_w2,week.joined):'Unavailable',week?
-       'Played 7–13 days after joining · '+week.retained_w2.toLocaleString()+' of '+week.joined.toLocaleString()+' joined the week of '+week.week+(week.exact===false?' (approximate)':''):
-       'Week 2 return among joiners'],
+     ['Retention',week?share(week.retained_w2,week.joined):awaitingWeekTwo?'Not yet':'Unavailable',week?
+       'Played 7–13 days after joining · '+week.retained_w2.toLocaleString()+' of '+week.joined.toLocaleString()+' joined the week of '+week.week+(week.exact===false?' (approximate)':'')+(incomplete?' · Some play records are unread.':''):
+       awaitingWeekTwo?'The week 2 return window is still open for these joiners.':'Week 2 return among joiners'],
      ['Referral',null,'Referral attribution not recorded'],
      ['Revenue',null,'Payment attribution not recorded']
    ]){
@@ -119,7 +121,7 @@
      section.append(node('p','No join-week cohorts returned.'));
      return;
    }
-   section.append(node('p','Each cell shows how many joiners played during that week after joining.'));
+   section.append(node('p','Each cell counts joiners who played during that week after joining. A week appears once the return window has closed for the entire cohort.'));
    const scroll=node('div',null,'table-scroll');
    scroll.tabIndex=0;
    scroll.setAttribute('role','region');
