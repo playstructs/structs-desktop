@@ -13,15 +13,25 @@ assert.match(d.querySelector('.conversation-scroll').textContent,/Archived rally
 assert.doesNotMatch(w.location.hash,/event/);assert.doesNotMatch(d.querySelector('.conversation-scroll').textContent,/Archived rally/);
 services.commsContext=async()=>({room_id:'!other:test',event_id:eventId,messages:[{event_id:eventId,body:'Wrong room'}]});
 w.location.hash=route;await tick();assert.match(d.querySelector('.conversation').textContent,/Linked message unavailable/);assert.doesNotMatch(d.body.textContent,/Wrong room/);
-// An incoming message must leave the reader at the rally until they choose Read updates.
+// Stay at the linked rally until the player returns to the buffered conversation.
 let notify, finishLookup;
 services.watchComms=async callback=>{notify=callback;return ()=>{};};
 services.commsContext=async()=>({room_id:roomId,event_id:eventId,messages:[{event_id:eventId,body:'Archived rally'}]});
+w.ConsoleComposer=({host})=>{host.append(node('textarea'));return {};};
 await mount();
+const draft=d.querySelector('textarea');
+draft.value='Hold the station';
+const timelineReads=calls.length;
 notify('matrix::timeline',{guild_id:'0-1',room_id:roomId,messages:[{event_id:'$new',body:'On my way'}]});
 assert.equal(d.activeElement.dataset.eventId,eventId);
-services.commsTimeline=async()=>({messages:[{event_id:'$new',body:'On my way'}]});
-d.querySelector('.comms-updates button').click();await tick();
+assert.equal(d.querySelector('.comms-updates').hidden,true);
+const conversationButton=[...d.querySelectorAll('.conversation button')].find(b=>b.textContent==='Conversation · 1 new');
+notify('matrix::timeline',{guild_id:'0-1',room_id:roomId,messages:[{event_id:'$new',body:'On my way'}]});
+assert.equal(conversationButton.textContent,'Conversation · 1 new');
+conversationButton.click();await tick();
+assert.equal(conversationButton.textContent,'Conversation');
+assert.equal(calls.length,timelineReads);
+assert.equal(d.querySelector('textarea'),draft);assert.equal(draft.value,'Hold the station');
 assert.equal(w.location.hash,'#comms/0-1/'+encodeURIComponent(roomId));
 assert.match(d.querySelector('.conversation-scroll').textContent,/On my way/);
 

@@ -100,6 +100,7 @@
           }
           if(row.parentElement?.classList.contains('comms-messages'))window.ConsoleGroupConversation?.(row.parentElement);
         });
+        if(change)return;
       }
       updateText.textContent='This conversation has updates.';updateButton.hidden=false;updates.hidden=false;
     }).then(stop=>{if(disposed)stop();else stopUpdates=stop;}).catch(e=>{if(current()){updateText.textContent=String(e.message || e)+' Refresh to check messages.';updateButton.hidden=true;updates.hidden=false;}});
@@ -229,6 +230,7 @@
                 for(const view of [searchView,members,pins])view.setAttribute('aria-pressed','false');
                 composerHost.hidden=false;
                 recent.setAttribute('aria-pressed','true');
+                recent.textContent='Conversation';
                 progress.textContent='';
                 paint(timeline.messages,true);
                 const position=readingPosition;
@@ -267,7 +269,13 @@
                 if(!context.current())return false;const known=new Map(timeline.messages.filter(m=>m.event_id).map(m=>[m.event_id,m])),added=[];
                 incoming.forEach(m=>{if(!m?.event_id)return;if(known.has(m.event_id))return;known.set(m.event_id,m);timeline.messages.push(m);added.push(m);});
                 if(added.length)updateMentions();
-                if(recent.getAttribute('aria-pressed')!=='true'){if(readingPosition)newMessages+=added.length;return false;}
+                if(recent.getAttribute('aria-pressed')!=='true'){
+                  if(added.length){
+                    newMessages+=added.length;
+                    recent.textContent='Conversation · '+newMessages+' new';
+                  }
+                  return true;
+                }
                 if(added.length){
                   const position=capturePosition();
                   messages.querySelectorAll(':scope>li:not([data-event-id])').forEach(n=>n.remove());
