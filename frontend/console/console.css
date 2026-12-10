@@ -242,3 +242,5 @@ nav a{background:transparent;color:inherit;margin-bottom:6px}nav a[aria-current=
 .guild-history-plot svg{display:block;width:100%;height:auto;margin-top:16px}.history-label{fill:var(--text,#c9dadc);font:12px sans-serif}.history-axis{stroke:#66818d;stroke-width:1}.history-gap{stroke:#a9b9be;stroke-width:2;stroke-dasharray:2 2}.history-ours{fill:#55c4b3}.history-theirs{fill:#e7b76c}.history-cursor{fill:none;stroke:#d6e5e9;stroke-width:1;pointer-events:none}.guild-history-controls{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.guild-history-controls input{flex:1;min-width:100px}
 
 .guild-target-actions{display:flex;flex-direction:column;align-items:flex-start;gap:8px}
+
+.guild-comparison-form{display:flex;align-items:end;flex-wrap:wrap;gap:12px}.guild-comparison-form label{display:flex;flex-direction:column;gap:6px}.guild-comparison-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}.guild-comparison-actions button{margin:0 8px 8px 0}

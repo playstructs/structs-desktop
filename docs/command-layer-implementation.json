@@ -1883,7 +1883,8 @@
       "Links to Energy market, Patrol controls and Comms.",
       "Guild conversations uses exact published guild directory with explicit Comms-account choice, fresh identity check, existing public-channel join review and exact-room navigation.",
       "Two-panel history charts for raids, ore, Struct losses and erased mining blocks use a shared scale, explicit record gaps, keyboard interval selection and exact-value table.",
-      "Guild target inspector uses exact native guild filtering before pagination, scan age and restrictions, plus exact planet Spectator/Simulator handoffs."
+      "Guild target inspector uses exact native guild filtering before pagination, scan age and restrictions, plus exact planet Spectator/Simulator handoffs.",
+      "Guild comparison reads both exact guild IDs for the same period, attributes each column to interactions with your guilds, preserves partial failures and refuses changed own-guild context. Links retain each selected guild."
     ],
     "validation": [
       "console-guild-diplomacy.test.mjs passed: unknown vs zero, review, exact guild, undo, duplicate click, concurrent change, own guild and closed view.",
@@ -1891,10 +1892,11 @@
       "Chromium fixture visually inspected at 1440 and 720 pixels; no horizontal overflow.",
       "console-guild-comms.test.mjs: exact directory/account/room, explicit join review, changed identity and missing directory refusal; existing Comms discovery test passed.",
       "console-guild-history.test.mjs passed: missing versus zero, common scale, metric changes, exact readings, interval selection and malformed data; chart visually inspected at 1440/720 pixels without overflow.",
-      "console-guild-targets.test.mjs passed; targeted native guild_target_filter_is_exact_and_composes_with_other_filters passed (1 test). Desktop fixture rendered at 1440/720 pixels without page overflow."
+      "console-guild-targets.test.mjs passed; targeted native guild_target_filter_is_exact_and_composes_with_other_filters passed (1 test). Desktop fixture rendered at 1440/720 pixels without page overflow.",
+      "console-guild-comparison.test.mjs passed: IDs/period, attribution, zeros/missing, partial errors, context mismatch, stale responses and navigation. Visually reviewed at 1440/720 pixels without page overflow."
     ],
     "remaining": [
-      "Guild comparison and new raid submission review (current target actions inspect/analyze only).",
+      "New raid submission review (current target actions inspect/analyze only).",
       "Signed-runtime acceptance; no live combat preferences or raids changed."
     ]
   }
