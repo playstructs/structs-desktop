@@ -482,7 +482,7 @@ pub fn sort_rows(rows: &mut [Value], sort: &str) {
 }
 
 /// Keep a row? `filter` is a word (`rivals`, `open`, `picked`, `patrol`,
-/// `all`), free text, or `{standing?, window?, picked?, q?}`. Pure.
+/// `all`), free text, or `{guild?, standing?, window?, picked?, q?}`. Pure.
 pub fn keep_row(r: &Value, filter: &Value) -> bool {
     let text = |q: &str| {
         let q = q.to_lowercase();
@@ -500,7 +500,8 @@ pub fn keep_row(r: &Value, filter: &Value) -> bool {
             q => text(q),
         },
         Value::Object(m) => {
-            m.get("standing").and_then(|v| v.as_str()).is_none_or(|s| r["standing"] == s)
+            m.get("guild").is_none_or(|g| g.as_str().is_some_and(|id| r["guild"] == id))
+                && m.get("standing").and_then(|v| v.as_str()).is_none_or(|s| r["standing"] == s)
                 && m.get("window").and_then(|v| v.as_str()).is_none_or(|k| r["window"]["kind"] == k || (k == "open" && r["window"]["open"] == true))
                 && m.get("picked").and_then(|v| v.as_bool()).is_none_or(|p| r["gate"]["picked"] == p)
                 && m.get("q").and_then(|v| v.as_str()).is_none_or(text)
@@ -1604,6 +1605,15 @@ pub async fn sign(app: &tauri::AppHandle, act: &str, args: &Value) -> Result<Val
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn guild_target_filter_is_exact_and_composes_with_other_filters() {
+        let row = serde_json::json!({"guild":"0-12","name":"Pilot","window":{"open":true}});
+        assert!(super::keep_row(&row, &serde_json::json!({"guild":"0-12","window":"open"})));
+        assert!(!super::keep_row(&row, &serde_json::json!({"guild":"0-1"})));
+        assert!(!super::keep_row(&row, &serde_json::json!({"guild":12})));
+        assert!(!super::keep_row(&row, &serde_json::json!({"guild":"0-12","q":"absent"})));
+    }
+
     use super::*;
     use crate::mcp::types::PlayerId;
 

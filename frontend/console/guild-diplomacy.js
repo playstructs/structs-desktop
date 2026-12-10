@@ -28,6 +28,7 @@
    }
    if(window.ConsoleGuildHistory){const history=node('section');content.append(history);window.ConsoleGuildHistory({host:history,data,pair,node,button});}
    content.append(node('p','History uses available local records in six-hour intervals. Unrecorded intervals are not evidence of no activity. Reads may be cached for one minute.','muted'));
+   if(window.ConsoleGuildTargets)content.append(button('Inspect guild targets',()=>window.ConsoleGuildTargets({guild,services,node,button,inspect})));
    if(window.ConsoleGuildComms)content.append(button('Find guild conversations',()=>window.ConsoleGuildComms({guild,services,node,button,inspect})));const links=node('nav',null,'guild-diplomacy-links');links.setAttribute('aria-label','Diplomacy workspaces');for(const [label,href] of [['Energy market','#energy/market'],['Patrol controls','#armada/orders'],['Comms','#comms']]){const a=node('a',label);a.href=href;a.onclick=()=>body.closest('dialog')?.close();links.append(a);}content.append(links);
   }catch(error){if(current()&&token===serial)status.textContent='Diplomacy unavailable. '+String(error.message||error);}}
   load();

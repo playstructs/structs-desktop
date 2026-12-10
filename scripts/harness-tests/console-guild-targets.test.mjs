@@ -1,0 +1,11 @@
+import {JSDOM} from 'jsdom';import fs from 'node:fs';import assert from 'node:assert/strict';
+const dom=new JSDOM('<main></main>',{runScripts:'outside-only',url:'https://console.test'}),w=dom.window,d=w.document;for(const f of ['services','guild-targets'])w.eval(fs.readFileSync('frontend/console/'+f+'.js','utf8'));
+const node=(tag,text)=>{const n=d.createElement(tag);if(text!=null)n.textContent=text;return n;},button=(text,fn)=>{const n=node('button',text);n.onclick=fn;return n;},tick=()=>new Promise(r=>setTimeout(r,0)),host=d.querySelector('main');
+let mixed=false,reads=[],opens=0,fail=false;
+w.__TAURI__={core:{invoke:async(cmd,args)=>{if(cmd==='simulator_console_open'){opens++;if(fail)throw Error('No simulator');return;}assert.equal(cmd,'mcp_war_targets');reads.push(args);return {page:args.page,pages:24,total:600,at_block:123,rows:[{guild:mixed?'0-120':'0-12',planet:args.page?'2-50':'2-4',player:'1-8',name:'Pilot',stored_ore:0,gate:{picked:false},reach:{raiders:null,of:8}}]};}}};
+w.ConsoleGuildTargets({guild:{guild_id:'0-12'},services:w.ConsoleServices,node,button,inspect:(_,fn)=>fn(host,()=>true)});await tick();assert.equal(reads[0].filter.guild,'0-12');assert.equal(reads[0].page_size,25);assert.match(host.textContent,/600 candidates/);assert.match(host.textContent,/Unknown \/ 8/);assert.equal(host.querySelector('a').hash,'#spectator/planet/2-4');
+const click=text=>[...host.querySelectorAll('button')].find(b=>b.textContent===text).click();click('Analyze raid');await tick();assert.equal(opens,1);assert.equal(JSON.parse(w.localStorage.getItem('structs.sim.raid')).planet,'2-4');
+click('Next');await tick();assert.equal(reads.at(-1).page,1);assert.equal(host.querySelector('a').hash,'#spectator/planet/2-50');
+mixed=true;click('Refresh targets');await tick();assert.match(host.textContent,/could not be verified/);assert.equal(host.querySelector('table'),null);
+fail=true;await assert.rejects(()=>w.ConsoleServices.analyzeRaid('2-8'),/No simulator/);assert.equal(w.localStorage.getItem('structs.sim.raid'),null);
+console.log('Guild targets: native exact-guild paging beyond 500, missing reach, exact planet inspection/analysis, mixed guild refusal and failed handoff cleanup passed.');dom.window.close();

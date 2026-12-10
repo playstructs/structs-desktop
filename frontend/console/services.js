@@ -199,6 +199,11 @@
       return result;
     },
     openSimulator:()=>read('simulator_console_open'),
+    async analyzeRaid(planet){
+      if(!/^2-\d{1,9}$/.test(planet))throw Error('Invalid planet.');
+      const key='structs.sim.raid',request=JSON.stringify({planet,at_ms:Date.now()});localStorage.setItem(key,request);
+      try{return await this.openSimulator();}catch(error){if(localStorage.getItem(key)===request)localStorage.removeItem(key);throw error;}
+    },
     challengePlayer(player){
       if(!/^1-\d{1,9}$/.test(player))throw Error('A valid player ID is required.');
       return read('sim_address_open',{playerId:player});
@@ -644,6 +649,7 @@
     },
     playerSearch: query => read('mcp_player_search',{query}),
     combatRelationships: () => read('mcp_war_bundle'),
+    guildTargets:(guild,page=0,sort='ore')=>{if(!/^0-\d{1,9}$/.test(guild))throw Error('Invalid guild.');return read('mcp_war_targets',{filter:{guild},page,page_size:25,sort});},
     guildDiplomacy:(guild,window='14d')=>read('mcp_diplomacy',{guild,window}),
     guildStanding(data,guild){
       const lists=data?.lists;if(!lists||!['yours','allied','rival_guilds'].every(k=>Array.isArray(lists[k])))throw Error('Guild combat lists unavailable.');
