@@ -5,8 +5,17 @@
  const names={0:'guild',1:'player',2:'planet',3:'reactor',6:'allocation',11:'agreement',4:'station',5:'Struct',9:'fleet',10:'provider'};
  const aliases={substations:'substation controls','station caps':'substation controls','guild invitations':'guild inbox','membership requests':'guild inbox',access:'access settings','web board':'access settings',policies:'automation settings',protection:'automation settings',prices:'price book',valuations:'price book',engine:'hashing engine',hashing:'hashing engine',notifications:'settings','sell power':'power offer',providers:'provider controls',appearance:'replicant appearance',portraits:'replicant appearance',lab:'growth telemetry',market:'energy market',telemetry:'growth telemetry',aarrr:'growth telemetry',lookup:'data lookup',replication:'replication controls',guild:'guild members'};
  const orders={harvest:'Harvest',build:'Build',infuse:'Infuse',sweep:'Sweep',replicate:'Replicate',cluster_work:'Cluster work',cluster_sign:'Cluster sign',defend:'Defend',response:'Response',raid:'Raid',patrol:'Patrol',rebuild_losses:'Rebuild losses',delegation:'Delegation',damage_control:'Damage control'};
+ function guildViews(id){
+  return (window.ConsoleDestinations||[]).filter(d=>d.label.startsWith('Guild ')&&d.hash!=='#guild/inbox')
+    .map(d=>({...d,label:'Open '+d.label+' '+id,hash:d.hash.replace('#guild','#guild/'+id)}));
+ }
  function parse(text,charts=[]){
   const value=String(text||'').trim(),key=value.replace(/^open\s+/i,'').replace(/\s+/g,' ').toLowerCase();
+  const guild=/^open guild(?: ([a-z ]+))? (0-\d{1,9})$/i.exec(value.replace(/\s+/g,' '));
+  if(guild){
+    const label='Open Guild '+(guild[1]||'members')+' '+guild[2];
+    return guildViews(guild[2]).find(d=>d.label.toLowerCase()===label.toLowerCase())||null;
+  }
   const map=/^open\s+(planet|fleet)\s+map\s+((?:2|9)-\d{1,9})$/i.exec(value);
   if(map){
     const kind=map[1].toLowerCase(),id=map[2];
@@ -42,6 +51,12 @@
   const query=String(text||'').trim(),direct=parse(query,charts);
   const chartSearch=query.replace(/^open\s+chart(?:\s+|$)/i,'').toLowerCase();
   const saved=charts.filter(c=>!chartSearch||(String(c.name)+' '+String(c.word||'')).toLowerCase().includes(chartSearch)).map(c=>{const d=parse('Open chart '+c.name);return d?{...d,description:'Saved chart'+(c.word?' · '+c.word:'')}:null;}).filter(Boolean);
+  const guild=/^(?:(?:open\s+)?guild\s+)?(0-\d{1,9})$/i.exec(query);
+  if(guild&&direct){
+    const views=guildViews(guild[1]);
+    const first=[direct,...['members','defence','treasury'].map(view=>views.find(d=>d.label==='Open Guild '+view+' '+guild[1])).filter(Boolean)];
+    return [...new Map([...first,...views].map(d=>[d.hash,d])).values(),...saved];
+  }
   if(direct&&/^(?:planet\s+|fleet\s+)?(?:2|9)-\d{1,9}$/i.test(query)){
     const id=query.split(/\s+/).pop(),kind=id.startsWith('2-')?'planet':'fleet';
     return [direct,parse('Open '+kind+' map '+id),...saved];

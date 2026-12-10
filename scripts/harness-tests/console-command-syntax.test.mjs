@@ -29,6 +29,13 @@ for(const query of ['Inspect','Inspect planet','Inspect planet 1-9','Find player
  assert.equal(syntax.suggestions(query).length,0);
  assert.ok(syntax.hint(query));
 }
+const scoped=syntax.suggestions('0-53');
+assert.equal(scoped[0].hash,'#lab/lookup/object/0-53');
+assert.equal(scoped[1].hash,'#guild/0-53');assert.equal(scoped[2].hash,'#guild/0-53/defence');
+for(const item of scoped)assert.equal(syntax.parse(item.label).hash,item.hash);
+assert.equal(syntax.parse('Open guild 0-53').hash,'#guild/0-53');
+assert.equal(syntax.parse('Open guild rank permissions 0-53').hash,'#guild/0-53/permissions');
+assert.equal(syntax.parse('Open guild inbox 0-53'),null);assert.equal(syntax.parse('Open guild members 1-53'),null);
 const charts=[{name:'Ore trend',word:'ORE'},{name:'Power demand',word:'DEMAND'}];
 assert.equal(syntax.parse('Open chart ore',charts).hash,'#lab/charts/saved/Ore%20trend');
 assert.ok(syntax.suggestions('demand',charts).some(d=>d.label==='Open chart Power demand'));
