@@ -64,7 +64,12 @@
         const removed=name==='matrix::redacted';
         if(!removed&&typeof payload.body!=='string')return;
         const change=messageChanges.get(payload.event_id);
-        if(change)activeComposer?.updateReply?.(payload.event_id,change);
+        if(change){
+          activeComposer?.updateReply?.(payload.event_id,change);
+          for(const quote of conversation.querySelectorAll('[data-reply-event-id]')){
+            if(quote.dataset.replyEventId===payload.event_id)quote.updateExcerpt?.(change);
+          }
+        }
         host.querySelectorAll('.thread-pane').forEach(pane=>pane.receiveChange?.(name,payload));
         host.querySelectorAll('[data-event-id]').forEach(row=>{
           if(row.dataset.eventId!==payload.event_id)return;
@@ -154,7 +159,12 @@
               const composerHost=node('section'),composer=window.ConsoleComposer?.({node,button,services,inspect,host:composerHost,network:net,room:timeline.room || room,current:()=>current() && serial===networkSerial && turn===roomSerial});
               activeComposer=composer;
               for(const message of timeline.messages){
-                if(message.redacted||message.edited)composer?.updateReply?.(message.event_id,message);
+                if(message.redacted||message.edited){
+                  const change={edited:!!message.edited,body:message.body,...messageChanges.get(message.event_id)};
+                  if(message.redacted)Object.assign(change,{redacted:true,body:'Message removed.'});
+                  messageChanges.set(message.event_id,change);
+                  composer?.updateReply?.(message.event_id,change);
+                }
               }
               for(const [id,change] of messageChanges)composer?.updateReply?.(id,change);
               const messages=node('ol',null,'comms-messages'),views=node('div',null,'actions'),scroll=node('div',null,'conversation-scroll');scroll.tabIndex=0;scroll.setAttribute('role','region');scroll.setAttribute('aria-label','Conversation history');let viewSerial=0;
@@ -169,7 +179,7 @@
               }
               scroll.onscroll=()=>updateLatest(atLatest());
               function showLatest(){scroll.scrollTop=scroll.scrollHeight;updateLatest(true);}
-              const context={node,button,services,inspect,facts,network:net,room:timeline.room || room,current:()=>current() && serial===networkSerial && turn===roomSerial,composer,threadHost};
+              const context={node,button,services,inspect,facts,messageChanges,network:net,room:timeline.room || room,current:()=>current() && serial===networkSerial && turn===roomSerial,composer,threadHost};
               function renderMessage(message){
                 const changes=messageChanges.get(message.event_id);
                 if(changes)Object.assign(message,changes);

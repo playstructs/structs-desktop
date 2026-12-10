@@ -19,27 +19,33 @@
     }
   };
 
-  window.ConsoleReplyQuote=({node,message,network,room})=>{
+  window.ConsoleReplyQuote=({node,message,network,room,messageChanges})=>{
     const quote=node('blockquote');
-    const excerpt=[message.reply_sender,message.reply_excerpt].filter(Boolean).join(' · ');
+    quote.dataset.replyEventId=message.reply_to;
     const href=window.ConsoleMessageLink?.(network.guild_id,room.room_id,message.reply_to);
-    if(href){
-      const link=node('a',excerpt||'View original message');
-      link.href=href;link.title='View original message';
-      link.setAttribute('aria-label',excerpt?'View original message · '+excerpt:'View original message');
-      quote.append(link);
-    }else quote.textContent=excerpt||'Reply';
+    const content=node(href?'a':'span');
+    if(href){content.href=href;content.title='View original message';}
+    quote.append(content);
+    quote.updateExcerpt=change=>{
+      let excerpt=message.reply_excerpt;
+      if(change?.redacted)excerpt='Message removed.';
+      else if(change?.edited&&typeof change.body==='string')excerpt=change.body.length>180?change.body.slice(0,180)+'…':change.body;
+      const label=[message.reply_sender,excerpt].filter(Boolean).join(' · ');
+      content.textContent=label||(href?'View original message':'Reply');
+      if(href)content.setAttribute('aria-label',label?'View original message · '+label:'View original message');
+    };
+    quote.updateExcerpt(messageChanges?.get(message.reply_to));
     return quote;
   };
 
-window.ConsoleMessage=({node,button,services,inspect,facts,message:m,network,room,current,composer,threadHost})=>{
-const row=node('li'),identity=node('div',null,'message-identity');row.dataset.eventId=m.event_id || '';row.messageState=m;if(m.redacted){row.append(node('p','Message removed.'));return row;} if(window.ConsolePortrait)identity.append(window.ConsolePortrait(node,m.pfp_attrs));identity.append(node('strong',m.sender_name || m.sender),node('time',Number.isFinite(m.ts)?new Date(m.ts).toLocaleString():'Time not recorded'));if(m.mentions_me)identity.append(node('small','Mentioned you','mention-label'));row.append(identity);if(m.reply_to)row.append(window.ConsoleReplyQuote({node,message:m,network,room}));row.append(window.ConsoleMessageText?window.ConsoleMessageText({node,services,text:m.body,current}):node('p',m.body,'message-body'));if(m.kind==='image'&&window.ConsoleMessageMedia)row.append(window.ConsoleMessageMedia({node,button,services,inspect,message:m,network,current}));if(m.edited)row.append(node('small','Edited','message-edited'));if(m.thread_root)row.append(node('small','Thread reply'));
+window.ConsoleMessage=({node,button,services,inspect,facts,message:m,network,room,current,composer,threadHost,messageChanges})=>{
+const row=node('li'),identity=node('div',null,'message-identity');row.dataset.eventId=m.event_id || '';row.messageState=m;if(m.redacted){row.append(node('p','Message removed.'));return row;} if(window.ConsolePortrait)identity.append(window.ConsolePortrait(node,m.pfp_attrs));identity.append(node('strong',m.sender_name || m.sender),node('time',Number.isFinite(m.ts)?new Date(m.ts).toLocaleString():'Time not recorded'));if(m.mentions_me)identity.append(node('small','Mentioned you','mention-label'));row.append(identity);if(m.reply_to)row.append(window.ConsoleReplyQuote({node,message:m,network,room,messageChanges}));row.append(window.ConsoleMessageText?window.ConsoleMessageText({node,services,text:m.body,current}):node('p',m.body,'message-body'));if(m.kind==='image'&&window.ConsoleMessageMedia)row.append(window.ConsoleMessageMedia({node,button,services,inspect,message:m,network,current}));if(m.edited)row.append(node('small','Edited','message-edited'));if(m.thread_root)row.append(node('small','Thread reply'));
                 if(m.ping?.kind==='rally'&&window.ConsoleRallyObject)row.append(window.ConsoleRallyObject({node,button,services,inspect,facts,message:m,network,current}));
                 else if(m.ping && window.ConsoleObjectSummary)row.append(window.ConsoleObjectSummary({node,button,services,inspect,facts,ping:m.ping,current}));
                 if((m.work||m.sim)&&window.ConsoleSharedResults)row.append(window.ConsoleSharedResults({node,button,services,inspect,message:m,network,room,current}));
                 if(window.ConsoleReactions)row.append(window.ConsoleReactions({node,button,services,inspect,facts,message:m,network,room,current}));
                 if(composer && m.event_id && m.sender)row.append(button('Reply',()=>composer.reply(m)));
-                if(m.event_id)row.append(button('Thread',()=>window.ConsoleThread({node,button,services,host:threadHost,network,room,message:m,current,inspect,facts})));
+                if(m.event_id)row.append(button('Thread',()=>window.ConsoleThread({node,button,services,host:threadHost,network,room,message:m,current,inspect,facts,messageChanges})));
                 if(window.ConsoleMessageActions)row.append(window.ConsoleMessageActions({node,button,services,inspect,facts,message:m,network,room,current,onRemoved:()=>{row.replaceChildren(node('strong',m.sender_name || m.sender),node('p','Message removed.'));}}));
 return row;
 };})();
