@@ -619,6 +619,7 @@
     },
     playerSearch: query => read('mcp_player_search',{query}),
     combatRelationships: () => read('mcp_war_bundle'),
+    playerHistory: id => read('terminal_tearsheet',{id}),
     playerAchievements: player => read('terminal_achievements',{player}),
     playerProfile: player => read('mcp_player_profile',{player}),
     playerDetail: player => read('mcp_player_detail',{player}),

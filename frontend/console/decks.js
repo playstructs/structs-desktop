@@ -26,7 +26,7 @@
             if(deck.seat){workspace.append(node('p','Shared seat · '+(deck.seat.name || deck.seat.owner || 'Owner unavailable')));window.ConsoleDeckSeat?.({host:workspace,seat:deck.seat,services,node,button,inspect,facts,current:active});}
             const tabs=node('div',null,'deck-tabs'),sections=node('div',null,'deck-sections');body=node('div',null,'deck-content');tabs.hidden=(deck.tabs?.length||0)<2;workspace.append(tabs,sections,body);
             let sectionGeneration=0;
-            const labels={deliver:'Send Alpha or tokens',record:'Service record',tally:'Hull tally',wallet:'Player wallet',crew:'Cluster',health:'Network health',sounds:'Sound',providers:'Energy providers',energy:'Energy',market:'Market',book:'Agreements',members:'Guild members',guildinbox:'Membership',replication:'Replication',page:'Controls',queue:'Transactions'};
+            const labels={player:'Player overview',deliver:'Send Alpha or tokens',record:'Service record',tally:'Hull tally',wallet:'Player wallet',crew:'Cluster',health:'Network health',sounds:'Sound',providers:'Energy providers',energy:'Energy',market:'Market',book:'Agreements',members:'Guild members',guildinbox:'Membership',replication:'Replication',page:'Controls',queue:'Transactions'};
             async function show(card){
               cleanup();const view=++sectionGeneration;body.replaceChildren();sections.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.id===card.id)));
               const scoped=()=>active() && view===sectionGeneration;
@@ -43,6 +43,7 @@
                 body.append(node('p',recipient?'To '+(p.name?p.name+' · ':'')+recipient:'Choose a recipient, source and asset in Transfers.'));
                 const status=node('p');status.setAttribute('role','status');const open=button('Open transfer review',async()=>{if(!scoped()||open.disabled)return;open.disabled=true;status.textContent='Reading account…';try{const account=await services.accountContext();if(!scoped())return;if(!account?.player_id)throw Error('Account unavailable.');status.textContent='';window.ConsoleTransfers({...common,operator:account.player_id,recipientId:recipient});}catch(error){if(scoped())status.textContent='Transfers unavailable. '+String(error.message||error);}finally{if(scoped())open.disabled=false;}});body.append(open,status);return;
               }
+              if(!deck.seat && card.type==='player' && keys.every(k=>k==='id'))return window.ConsolePlayerOverview({...common,player:p.id});
               const workspaceComponent={crew:'ConsoleCluster',health:'ConsoleLabNetwork',sounds:'ConsoleLabSound'}[card.type];
               if(!deck.seat && plain && workspaceComponent){const sectionNode=(tag,text,cls)=>node(/^h[1-4]$/.test(tag)?'h'+(Number(tag.slice(1))+2):tag,text,cls);return window[workspaceComponent]({...common,node:sectionNode});}
               if(!deck.seat && card.type==='wallet' && keys.every(k=>k==='id'))return window.ConsoleDeckWallet({...common,card});

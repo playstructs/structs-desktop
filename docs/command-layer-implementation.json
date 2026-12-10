@@ -1196,5 +1196,22 @@
       "Installed Matrix interaction not exercised; no message sent during this change.",
       "Staged references last for the current window session; inserted message drafts use existing persistent storage."
     ]
+  },
+  "saved_player_overviews": {
+    "status": "New local Deck renderer implemented; capability parity and installed runtime acceptance still incomplete",
+    "implemented": [
+      "Saved player sections render the Console overview with their exact ID; Deck editor can add and configure them.",
+      "Player overview includes direct-message, transfer and Comms-reference actions, relationships and lazy service-record/history views.",
+      "New history presentation retains Tearsheet ranks, snapshot timing, scalar history fields and source data; unknown snapshot state is not shown as a real zero.",
+      "Shared-seat player sections remain explicit unavailable until the owner network can be preserved."
+    ],
+    "validation": [
+      "Focused player history, overview, Deck routing/editor and Lab lookup tests passed."
+    ],
+    "remaining": [
+      "Struct count/inventory and Comms presence are not yet shown in the new overview.",
+      "Guild Tearsheet sections not migrated by this player-only change.",
+      "Installed app acceptance not performed."
+    ]
   }
 }

@@ -23,6 +23,7 @@
      finally{if(current()&&turn===serial)send.disabled=false;}
     });links.append(send);host.append(status);}
     if(inspect&&window.ConsoleShareReference)links.append(button('Share in Comms',()=>{if(current()&&turn===serial)window.ConsoleShareReference({id:player,name:p.name,services,node,button,inspect});}));
+    if(inspect&&window.ConsoleDirectMessage)links.append(button('Message player',()=>{if(current()&&turn===serial)window.ConsoleDirectMessage({player,name:p.name,services,node,button,inspect});}));
     host.append(links);
     if(window.ConsolePlayerStanding){const relationships=node('section');host.append(relationships);window.ConsolePlayerStanding({host:relationships,player,guild:p.guildId,services,node,button,current:()=>current()&&turn===serial});}
     const columns=node('div',null,'player-overview-columns');
@@ -40,6 +41,7 @@
      ['Attacks made',exact(data.activity?.attacks_made)],['Attacks taken',exact(data.activity?.attacks_taken)]
     ]);
     host.append(columns,node('p','Read '+new Date().toLocaleTimeString()+'. Unavailable values are not zero; historical coverage depends on the guild index.','muted'));
+    if(window.ConsolePlayerHistory){const history=node('details'),body=node('div');history.append(node('summary','History and rankings'),body);let loaded=false;history.ontoggle=()=>{if(!history.open||loaded||!current()||turn!==serial)return;loaded=true;window.ConsolePlayerHistory({host:body,player,services,node,button,current:()=>current()&&turn===serial});};host.append(history);}
     if(window.ConsoleServiceRecord){const records=node('details'),body=node('div');records.append(node('summary','Service record and hull tally'),body);let loaded=false;records.ontoggle=()=>{if(!records.open||loaded||!current()||turn!==serial)return;loaded=true;window.ConsoleServiceRecord({host:body,player,services,node,button,current:()=>current()&&turn===serial});};host.append(records);}
    }catch(error){if(current()&&turn===serial)host.replaceChildren(node('p','Player profile unavailable. '+String(error.message||error)),button('Retry profile',load));}
   }
