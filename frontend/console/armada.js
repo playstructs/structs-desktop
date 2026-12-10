@@ -86,7 +86,7 @@
     };
     window.ConsoleBehaviourInspection({services,inspect,node,button,facts,profileId,operator,showCohort});
   }
-  function capacity() {window.ConsoleReplication({services,inspect,node,button,facts,operator:state.identity});}
+  function capacity() {window.ConsoleReplication({services,inspect,node,button,facts,operator:state.identity,queueFirst:location.hash==='#armada/replication/queue'});}
   function batchReport(){
     inspect('Assignment history',(body,current)=>{
       let latest=state.lastReport;
@@ -410,7 +410,7 @@
     const stationRoute=/^#armada\/station\/(4-\d{1,9})\/affected$/.exec(location.hash);
     const station=stationRoute?.[1]||null;
     const [d,distribution]=await Promise.all([
-      services.armada(request?.fresh===true||!!cohort||location.hash.startsWith('#armada/orders')||location.hash==='#armada/replication'),
+      services.armada(request?.fresh===true||!!cohort||location.hash.startsWith('#armada/orders')||/^#armada\/replication(?:\/queue)?$/.test(location.hash)),
       station?services.stations():null
     ]);
     if(generation!==state.generation)return;
@@ -463,7 +463,7 @@
     for(const id of state.selected){
       if(!valid.has(id)){removedSelection.push(id);state.selected.delete(id);}
     }
-    if(!window.ConsoleAccountContext)document.querySelector('#identity').textContent=d.primary?(d.primary.name || identity)+' · '+identity:'Account not returned';document.querySelector('#connection').textContent='';render(removedSelection);if(/^#armada\/orders(?:\/[a-z_]+)?$/.test(location.hash)&&identity)orders(location.hash.split('/')[2]||null);else if(location.hash==='#armada/replication'&&identity)capacity();else if(location.hash==='#armada/appearance'&&identity)window.ConsoleAppearance({services,inspect,node,button,facts,operator:identity});
+    if(!window.ConsoleAccountContext)document.querySelector('#identity').textContent=d.primary?(d.primary.name || identity)+' · '+identity:'Account not returned';document.querySelector('#connection').textContent='';render(removedSelection);if(/^#armada\/orders(?:\/[a-z_]+)?$/.test(location.hash)&&identity)orders(location.hash.split('/')[2]||null);else if(/^#armada\/replication(?:\/queue)?$/.test(location.hash)&&identity)capacity();else if(location.hash==='#armada/appearance'&&identity)window.ConsoleAppearance({services,inspect,node,button,facts,operator:identity});
   }catch(e){if(generation!==state.generation)return;document.querySelector('#connection').textContent='Armada unavailable';host.replaceChildren(node('h1','Armada'),node('p',String(e.message || e)),button('Retry',()=>load(request)));}}
   function route(){
     if(pendingRosterView?.destination!==location.hash)pendingRosterView=null;

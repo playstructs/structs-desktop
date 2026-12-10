@@ -196,6 +196,7 @@ fn main() {
             mcp::terminal::terminal_layout_set,
             mcp::terminal::terminal_market,
             mcp::auto_replicate::mcp_replicate,
+            mcp::auto_replicate::mcp_queue_replication,
             mcp::auto_replicate::terminal_replication,
             mcp::energy_card::terminal_energy,
             mcp::energy_card::mcp_energy_share,

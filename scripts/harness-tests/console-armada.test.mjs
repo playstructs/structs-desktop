@@ -102,7 +102,7 @@ assert.deepEqual(Array.from(calls.filter(c=>c.ids).at(-1).ids),['1-3411']);asser
 d.querySelector('#close-inspector').click();
 controls().find(b=>b.textContent==='Trace').click();await tick();assert.equal(calls.find(c=>c.activity).activity,'1-3000');
 d.querySelector('#close-inspector').click();controls().find(b=>b.textContent==='Limits and blockers').click();await tick();
-assert.match(d.querySelector('#inspector-body').textContent,/Unlimited/);assert.match(d.querySelector('#inspector-body').textContent,/Room now0/);
+assert.match(d.querySelector('#inspector-body').textContent,/Unlimited/);assert.equal([...d.querySelectorAll('.replication-readings dt')].find(term=>term.textContent==='Room at last check').nextElementSibling.textContent,'0');
 assert.ok(!html.includes('board-terminal'));assert.ok(!html.includes('command-desktop'));
 let opened;w.ConsoleOrders=ctx=>{opened=ctx.operator;};w.location.hash='#armada/orders';await tick();await tick();assert.equal(opened,'1-1');
 const rosterFind=d.querySelector('[aria-label="Find Replicants"]');rosterFind.value='';rosterFind.dispatchEvent(new w.Event('input'));
@@ -217,4 +217,10 @@ assert.equal(controls().find(b=>b.textContent==='Edit Behaviour').disabled,true)
 assignmentTarget().value='raider';assignmentTarget().dispatchEvent(new w.Event('change'));
 assert.equal(reviewRemaining.disabled,false);
 assert.equal(controls().find(b=>b.textContent==='Edit Behaviour').disabled,false);
+w.ConsoleServices.capacity=async()=>({room_now:2,queue:0,config:{dry_run:false},order_held:false});
+w.ConsoleServices.queueBirths=()=>{throw Error('Opening the queue must not submit a birth request');};
+w.location.hash='#armada/replication/queue';await tick();await tick();
+assert.equal(d.querySelector('#inspector').open,true);
+assert.equal(d.querySelector('#inspector-body legend').textContent,'Queue Replicants');
+assert.equal(d.querySelector('#inspector-body input[type=number]').value,'1');
 console.log('New Armada: 412-player selection, hidden selection, exact preview/activity and capacity checks passed.');dom.window.close();

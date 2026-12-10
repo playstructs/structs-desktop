@@ -173,7 +173,7 @@
         "Behaviour workspace now includes a native terminal_replication capacity summary: room now, queue, ceiling and limiting factor beside cohort controls. Zero ceiling means Unlimited per native room_for; missing fields remain unknown, failed refresh clears old values and allows retry, detached responses are ignored. Existing native Behaviour/replication editors retained. Armada harness passes native values, unavailable/retry and zero/null semantics alongside existing batch contracts. Chromium reviewed at 1440x1000 and 720x1000 without page overflow; simplified heading hierarchy and narrow control wrapping. No real replication requested."
       ],
       "remaining": [
-        "Reconcile Behaviour/cohort detail, history, Activity and Orders against the wireframes. Replication limits now have an editor for roster ceiling, per-round births, interval and minimum power share. Verify a save and its capacity readback in the signed app.",
+        "Reconcile Behaviour/cohort detail, history, Activity and Orders against the wireframes. Replication limits now have an editor for roster ceiling, per-round births, interval and minimum power share. Verify a limits save and capacity readback in the signed app, then follow a reviewed manual birth request from the queue receipt through the Replicate Order.",
         "Complete native runtime acceptance of persisted batch history, request tracing and current-configuration comparisons; last-ten report persistence now has focused reload and failure coverage.",
         "Accept the flattened Armada routes and keyboard navigation in the native desktop; legacy route compatibility is retained."
       ]

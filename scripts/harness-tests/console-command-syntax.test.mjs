@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 const dom=new JSDOM('<main></main>',{runScripts:'outside-only',url:'https://console.test/'}),w=dom.window,d=w.document;
 for(const file of ['destinations','command-syntax','lab-lookup'])w.eval(fs.readFileSync('frontend/console/'+file+'.js','utf8'));
 const syntax=w.ConsoleCommandSyntax;
+for(const label of ['Open replication queue','Queue Replicants','Queue births'])assert.equal(syntax.parse(label).hash,'#armada/replication/queue');
 for(const label of ['Open replication limits','Open roster ceiling'])assert.equal(syntax.parse(label).hash,'#armada/replication');
 assert.equal(syntax.parse('Message Replicant 1-29').hash,'#comms/player/1-29');
 assert.equal(syntax.parse('Message player 2-29'),null);

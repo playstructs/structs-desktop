@@ -265,7 +265,7 @@ pub(crate) fn console_route(route: &str) -> Result<&str, String> {
         }
     }
     match route {
-        "armada" | "armada/appearance" | "armada/orders" | "armada/replication" | "energy" | "energy/production" | "energy/production/extraction" | "energy/production/refining"
+        "armada" | "armada/appearance" | "armada/orders" | "armada/replication" | "armada/replication/queue" | "energy" | "energy/production" | "energy/production/extraction" | "energy/production/refining"
         | "energy/substations" | "energy/transfers" | "energy/market" | "energy/market/compare" | "energy/market/shortfall" | "energy/market/agreements" | "energy/market/sell" | "energy/market/providers" | "energy/infusions" | "guild" | "guild/inbox" | "guild/administrators" | "guild/permissions" | "guild/settings" | "guild/diplomacy" | "guild/targets" | "guild/conversations" | "guild/members" | "guild/services" | "guild/treasury" | "guild/defence" | "comms" | "lab" | "lab/operations"
         | "lab/growth/acquisition" | "lab/growth/activation" | "lab/growth/retention"
         | "lab/charts" | "lab/lookup" | "lab/network" | "lab/sound" | "lab/trace" | "decks" | "cluster"
@@ -647,6 +647,8 @@ mod tests {
             assert_eq!(appliance_console_route(kind).unwrap(), expected);
             assert!(console_route(expected).is_ok());
         }
+        assert!(console_route("armada/replication/queue").is_ok());
+        assert!(console_route("armada/replication/queue/10").is_err());
         assert!(appliance_console_route("unknown").is_err());
     }
 

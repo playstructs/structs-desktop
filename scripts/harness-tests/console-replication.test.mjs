@@ -68,4 +68,47 @@ failSave=true;byText('Save limits').click();await tick();assert.equal(byText('Sa
 readFails=true;byText('Read current limits').click();await tick();assert.match(main.textContent,/Device unavailable/);
 readFails=false;byText('Retry capacity').click();await tick();assert.match(main.textContent,/Roster ceiling Unlimited/);
 assert.equal(limitWrites.length,2);
+// Follow a reviewed request through live queue changes and a lost acknowledgement.
+await main.consoleCleanup?.();
+main.replaceChildren();
+let watcher,gone=false,ackLost=true,queueWrites=[],fetched=[],resolveCapacity;
+Object.assign(snapshot,{order_held:false,queue_instance:'run1',queue_reading:1,incubating:[],held:{n:7}});
+snapshot.config.dry_run=false;
+w.__TAURI__.event={listen:async(name,fn)=>{assert.equal(name,'replication');watcher=fn;return ()=>{gone=true;};}};
+w.__TAURI__.core.invoke=async(cmd,args)=>{
+ if(cmd==='terminal_replication'){
+  if(args.requestId){fetched.push(args.requestId);return {...snapshot,request_receipt:queueWrites.at(-1)};}
+  if(resolveCapacity===null)return new Promise(resolve=>{resolveCapacity=resolve;});
+  return snapshot;
+ }
+ if(cmd==='mcp_profiles_get')return {profiles};
+ if(cmd==='mcp_queue_replication'){
+  queueWrites.push({...args.request});
+  if(ackLost)throw Error('Connection interrupted');
+  return {accepted:{...args.request}};
+ }
+ throw Error(cmd);
+};
+await w.ConsoleReplication({node,button,operator:'1-1',facts:()=>{},
+ inspect:(_,render)=>render(main,()=>!gone),services:w.ConsoleServices,queueFirst:true});
+assert.equal(queueWrites.length,0);
+const count=main.querySelector('.order-settings input');count.value='51';count.dispatchEvent(new w.Event('input'));
+assert.equal(byText('Queue births').disabled,true);count.value='10';count.dispatchEvent(new w.Event('input'));
+const push=(seq,num,instance='run1')=>watcher({payload:{queue_instance:instance,queue_reading:seq,queue:num,replicants:3038,incubating:[{name:'Echo',snapshot:'Scout'}],held:{n:num-1,reason:'energy'}}});
+push(3,12);push(2,11);assert.equal(main.querySelectorAll('.replication-readings dd')[1].textContent,'12');
+assert.match(main.textContent,/1 starting · 11 waiting/);assert.match(main.textContent,/Echo · Scout/);
+assert.equal(main.querySelector('.order-settings input'),count);assert.equal(count.value,'10');
+const queueButton=byText('Queue 10 births');queueButton.click();queueButton.click();await tick();
+assert.equal(queueWrites.length,1);assert.equal(queueWrites[0].operator,'1-1');assert.equal(queueWrites[0].count,10);
+watcher({payload:{queue_instance:'run1',queue_reading:4,replicants:3038,queue:22,last_request:queueWrites[0],held:{n:22}}});
+assert.equal([...main.querySelectorAll('a')].find(a=>a.textContent==='Trace queue request').hash,'#lab/lookup/request/1-1/'+queueWrites[0].request_id);
+assert.match(main.textContent,/Queue request unconfirmed/);byText('Check receipt').click();await tick();
+assert.match(main.textContent,/Queue accepted 10 births/);assert.equal(queueWrites.length,1);assert.deepEqual(fetched,[queueWrites[0].request_id]);
+assert.equal(main.querySelectorAll('.replication-readings dd')[1].textContent,'22');
+resolveCapacity=null;byText('Refresh capacity').click();await tick();push(1,5,'restarted');resolveCapacity(snapshot);await tick();
+assert.equal(main.querySelectorAll('.replication-readings dd')[1].textContent,'5');
+snapshot.order_held=true;byText('Refresh capacity').click();await tick();
+assert.equal(byText('Queue births…'),undefined);
+assert.equal([...main.querySelectorAll('a')].find(a=>a.textContent==='Open held Replicate Order').hash,'#armada/orders/replicate');
+main.consoleCleanup();await tick();assert.equal(gone,true);
 console.log('Replication: proportions, invalid inputs, captured review, actor/stale checks, journal and partial failure passed.');dom.window.close();

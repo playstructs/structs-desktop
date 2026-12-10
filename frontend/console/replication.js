@@ -66,22 +66,106 @@
     };
   }
 
-  window.ConsoleReplication=({services,inspect,node,button,facts,operator})=>inspect('Replication',async(body,current)=>{
+  const reasons={bridge:'Game bridge unavailable',chain:'Guild power unavailable',energy:'Energy per connection',
+    hashing:'Hashing capacity',ceiling:'Roster ceiling','no snapshot':'No Behaviour has a positive replication weight'};
+  const births=n=>n===1?'1 birth':n+' births';
+  const sameRequest=(a,b)=>a&&['request_id','count','operator','dry_run'].every(k=>a[k]===b[k]);
+
+  function requestBirths({editor,node,button,operator,services,current,data,readCapacity}){
+    const form=node('form',null,'order-settings'),fields=node('fieldset'),count=node('input');
+    count.type='number';count.min='1';count.max='50';count.step='1';count.required=true;count.value='1';
+    const label=node('label','Births to add (1–50)');label.append(count);
+    fields.append(node('legend','Queue Replicants'),label);form.append(fields);
+    const summary=node('p'),status=node('p');status.setAttribute('role','status');
+    const mode=node('p',data.config.dry_run?'Dry run is on. Births stay queued and can start when dry run is turned off.':
+      'Queued births use the Behaviour mix. Each new Replicant signs up and explores its own planet.');
+    const actions=node('div',null,'actions'),submit=button('Queue 1 birth',()=>{},'primary'),cancel=button('Cancel',()=>readCapacity());
+    submit.type='submit';actions.append(submit,cancel);
+    form.append(mode,summary,actions,status);editor.replaceChildren(form);count.focus();
+    const update=()=>{
+      const n=count.valueAsNumber,valid=count.validity.valid&&Number.isInteger(n);
+      submit.disabled=!valid;
+      submit.textContent=valid?'Queue '+births(n):'Queue births';
+      summary.textContent=valid?'Add '+births(n)+' to the local Armada as '+operator+'. Room at last check: '+data.room_now+'.':'';
+    };
+    count.oninput=update;update();
+    form.onsubmit=async event=>{
+      event.preventDefault();if(fields.disabled||submit.disabled||!form.reportValidity()||!current())return;
+      const request={request_id:crypto.randomUUID(),operator,count:count.valueAsNumber,dry_run:data.config.dry_run};
+      fields.disabled=submit.disabled=cancel.disabled=true;
+      status.textContent='Adding births to the queue…';
+      const accepted=()=>readCapacity('Queue accepted '+births(request.count)+'.');
+      try{
+        const receipt=await services.queueBirths(request);
+        if(!current())return;
+        if(!sameRequest(receipt?.accepted,request))throw Error('Receipt unavailable.');
+        await accepted();
+      }catch(error){
+        if(!current())return;
+        status.textContent='Queue request unconfirmed. '+String(error.message||error);
+        const check=button('Check receipt',async()=>{
+          if(check.disabled)return;check.disabled=true;
+          try{
+            const fresh=await services.capacity(request.request_id);if(!current())return;
+            if(sameRequest(fresh?.request_receipt,request)){await accepted();return;}
+            status.textContent='No matching receipt in the last 64 requests. Check the queue before adding more births.';
+          }catch(e){if(current())status.textContent='Receipt unavailable. '+String(e.message||e);}
+          finally{if(current())check.disabled=false;}
+        });
+        actions.replaceChildren(check,button('Return to queue',()=>readCapacity()));check.focus();
+      }
+    };
+  }
+
+  window.ConsoleReplication=({services,inspect,node,button,facts,operator,queueFirst=false})=>inspect('Replication',async(body,current)=>{
     const note=node('p');note.setAttribute('role','status');
     const capacity=node('section',null,'replication-capacity'),editor=node('section');
     body.append(note,capacity,editor);
+    let newest=null,paintQueue=null,queueRead=0;
+    const stop=Promise.resolve(services.watchReplication?.(reading=>{
+      if(!current()||!Number.isSafeInteger(reading?.queue_reading)||
+          (newest?.queue_instance===reading.queue_instance&&newest?.queue_reading>=reading.queue_reading))return;
+      newest=reading;paintQueue?.(reading);
+    })).catch(()=>null);
+    body.consoleCleanup=()=>{stop.then(unlisten=>unlisten?.());};
     async function readCapacity(saved=''){
+      const serial=++queueRead,atStart=newest;paintQueue=null;
       capacity.replaceChildren();editor.replaceChildren();note.textContent=[saved,'Reading capacity…'].filter(Boolean).join(' ');
       try{
-        const d=await services.capacity();if(!current())return;
+        const d=await services.capacity();if(!current()||serial!==queueRead)return;
         if(!Number.isSafeInteger(d?.room_now)||d.room_now<0)throw Error('Current replication capacity unavailable.');
         const title=node('h3','Replication capacity');
         const metrics=node('dl',null,'replication-readings');
-        for(const [label,value] of [['Replicants',d.replicants],['Queued',d.queue],['Room this round',d.room_now]]){
-          const pair=node('div');pair.append(node('dt',label),node('dd',value==null?'—':String(value)));metrics.append(pair);
-        }
-        capacity.append(title,metrics);
-        const reasons={bridge:'Game bridge unavailable',chain:'Guild power unavailable',energy:'Energy per connection',hashing:'Hashing capacity',ceiling:'Roster ceiling'};
+        const numbers=['Replicants','Queued','Room at last check'].map(label=>{
+          const pair=node('div'),value=node('dd','—');pair.append(node('dt',label),value);metrics.append(pair);return value;
+        });
+        numbers[2].textContent=String(d.room_now);
+        const queueInfo=node('details'),queueLabel=node('summary'),queueBody=node('div');
+        queueInfo.append(queueLabel,queueBody);capacity.append(title,metrics,queueInfo);
+        paintQueue=reading=>{
+          numbers[0].textContent=String(reading.replicants??'—');numbers[1].textContent=String(reading.queue??'—');
+          const starting=Array.isArray(reading.incubating)?reading.incubating:[];
+          const waiting=reading.held?.n,reason=reading.held?.reason,receipt=reading.last_request;
+          queueInfo.hidden=!(starting.length||waiting>0||receipt);
+          queueLabel.textContent=[starting.length?starting.length+' starting':'',waiting>0?waiting+' waiting':''].filter(Boolean).join(' · ')||'Last queue request';
+          queueBody.replaceChildren();
+          if(waiting>0&&reason)queueBody.append(node('p','Last round held by '+(reasons[reason]||reason)+'.'));
+          if(starting.length){
+            const list=node('ul');for(const birth of starting)list.append(node('li',[birth.name,birth.snapshot].filter(Boolean).join(' · ')));queueBody.append(list);
+          }
+          if(receipt){
+            queueBody.append(node('p','Last request · '+births(receipt.count)+' from '+receipt.operator));
+            if(/^1-\d{1,9}$/.test(receipt.operator)&&typeof receipt.request_id==='string'&&receipt.request_id.length<=128){
+              const trace=node('a','Trace queue request');
+              trace.href='#lab/lookup/request/'+receipt.operator+'/'+encodeURIComponent(receipt.request_id);
+              trace.onclick=()=>body.closest('dialog')?.close();queueBody.append(trace);
+            }
+          }
+        };
+        if(!newest||(newest.queue_instance===d.queue_instance
+          ? !Number.isSafeInteger(newest.queue_reading)||newest.queue_reading<=d.queue_reading
+          : newest===atStart))newest=d;
+        paintQueue(newest);
         const limits=[['Roster ceiling',d.config?.ceiling===0?'Unlimited':d.config?.ceiling],['Births per round',d.config?.max_per_round]];
         if(d.room_reason)limits.push(['Limited by',reasons[d.room_reason]||d.room_reason]);
         if(d.energy){
@@ -94,6 +178,19 @@
         if(d.config?.min_share_mw!=null)limits.push(['Minimum share',power(d.config.min_share_mw)]);
         facts(capacity,limits);
         const actions=node('div',null,'actions'),refresh=button('Refresh capacity',()=>readCapacity());
+        if(operator&&typeof d.config?.dry_run==='boolean'&&typeof d.order_held==='boolean'&&services.queueBirths){
+          if(d.order_held){
+            const order=node('a','Open held Replicate Order');order.href='#armada/orders/replicate';
+            order.onclick=()=>body.closest('dialog')?.close();actions.append(order);
+          }else{
+            const openQueue=()=>{
+              actions.hidden=true;
+              requestBirths({editor,node,button,operator,services,current,data:d,readCapacity});
+            };
+            actions.append(button('Queue births…',openQueue,'primary'));
+            if(queueFirst){queueFirst=false;openQueue();}
+          }
+        }
         if(operator&&fields.every(([key])=>valid(key,d.config?.[key]))){
           actions.append(button('Edit replication limits',()=>{
             actions.hidden=true;
@@ -108,7 +205,7 @@
         }
         actions.append(refresh);capacity.append(actions);note.textContent=saved;
       }catch(error){
-        if(current()){note.textContent=[saved,String(error.message||error)].filter(Boolean).join(' ');capacity.append(button('Retry capacity',()=>readCapacity(saved)));}
+        if(current()&&serial===queueRead){note.textContent=[saved,String(error.message||error)].filter(Boolean).join(' ');capacity.append(button('Retry capacity',()=>readCapacity(saved)));}
       }
     }
     await readCapacity();

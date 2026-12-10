@@ -1193,7 +1193,11 @@ async fn board_invoke(
         "terminal_market" => from_result(crate::mcp::terminal::terminal_market().await),
         // The Replication card: a read, and the press (the bearer token is
         // the operator authority here, as it is for mcp_config_set).
-        "terminal_replication" => from_result(crate::mcp::auto_replicate::terminal_replication(st.app.clone()).await),
+        "terminal_replication" => from_result(crate::mcp::auto_replicate::terminal_replication(st.app.clone(), s("requestId")).await),
+        "mcp_queue_replication" => match serde_json::from_value(body["request"].clone()) {
+            Ok(request) => from_result(crate::mcp::auto_replicate::queue_replication(&st.app, request)),
+            Err(_) => err_json("A reviewed birth request is required".into()),
+        },
         "mcp_replicate" => from_result(
             crate::mcp::auto_replicate::mcp_replicate(
                 st.app.clone(),

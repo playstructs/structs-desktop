@@ -192,6 +192,37 @@ struct QueueState {
     /// Presses this session, for the feed line.
     #[serde(default)]
     presses: u64,
+    #[serde(default)]
+    requests: Vec<BirthRequest>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BirthRequest {
+    request_id: String,
+    operator: String,
+    count: u32,
+    dry_run: bool,
+}
+
+impl BirthRequest {
+    fn record(&self, queue: &mut QueueState, operator: Option<&str>, dry_run: bool, held: bool) -> Result<bool, String> {
+        if !(1..=50).contains(&self.count) || uuid::Uuid::parse_str(&self.request_id).is_err() {
+            return Err("Choose 1 to 50 births and review the request again.".into());
+        }
+        if self.operator.is_empty() || Some(self.operator.as_str()) != operator {
+            return Err("The acting player changed. Reopen replication.".into());
+        }
+        if let Some(existing) = queue.requests.iter().find(|r| r.request_id == self.request_id) {
+            return if existing == self { Ok(false) } else { Err("Request identifier already used.".into()) };
+        }
+        if held { return Err("The Replicate Order is held. Resume it before adding births.".into()); }
+        if self.dry_run != dry_run { return Err("Replication mode changed. Review the request again.".into()); }
+        queue.pending = queue.pending.checked_add(self.count).ok_or("Replication queue is full")?;
+        queue.presses += u64::from(self.count);
+        if queue.requests.len() >= 64 { queue.requests.remove(0); }
+        queue.requests.push(self.clone());
+        Ok(true)
+    }
 }
 
 static QUEUE: LazyLock<Mutex<QueueState>> =
@@ -217,7 +248,12 @@ pub fn view() -> Value {
         None
     };
     let held = s.pending.saturating_sub(s.incubating.len() as u32);
+    static INSTANCE: LazyLock<String> = LazyLock::new(|| uuid::Uuid::new_v4().to_string());
+    static READING: AtomicU64 = AtomicU64::new(0);
     json!({
+        "queue_instance": INSTANCE.as_str(),
+        "queue_reading": READING.fetch_add(1, Ordering::Relaxed),
+        "last_request": s.requests.last(),
         "queue": s.pending,
         "replicants": replicants,
         "incubating": s.incubating,
@@ -245,12 +281,16 @@ pub fn press(app: &tauri::AppHandle, n: u32) -> Value {
         s.presses += n as u64;
         persist(&s);
     }
+    wake_round(app);
+    view()
+}
+
+fn wake_round(app: &tauri::AppHandle) {
     announce(app);
     let app_t = app.clone();
     tauri::async_runtime::spawn(async move {
         tick(&app_t, true).await;
     });
-    view()
 }
 
 // ── Room: the pure half ──────────────────────────────────────────────────────
@@ -689,15 +729,52 @@ pub async fn mcp_replicate(app: tauri::AppHandle, n: Option<u32>) -> Result<Valu
     Ok(press(&app, n.unwrap_or(1)))
 }
 
+/// Add the reviewed quantity once and retain its receipt with the pending births.
+#[tauri::command]
+pub async fn mcp_queue_replication(app: tauri::AppHandle, window: tauri::WebviewWindow, request: BirthRequest) -> Result<Value, String> {
+    crate::mcp::tools::board_pages::require_trusted(&window)?;
+    queue_replication(&app, request)
+}
+
+pub(crate) fn queue_replication(app: &tauri::AppHandle, request: BirthRequest) -> Result<Value, String> {
+    let held = crate::mcp::order_book::is_held("replicate");
+    let added = {
+        let account = crate::game_state::GAME_STATE.read().map_err(|_| "Account unavailable")?;
+        let config = CONFIG.read().map_err(|_| "Replication settings unavailable")?;
+        let mut queue = q();
+        let mut next = queue.clone();
+        let added = request.record(&mut next, account.player_id.as_deref(), config.dry_run, held)?;
+        if added {
+            let path = crate::mcp::cache_store::cache_path(QUEUE_CACHE).ok_or("Replication queue storage unavailable")?;
+            let body = serde_json::to_vec(&next).map_err(|e| e.to_string())?;
+            crate::mcp::config_store::write_state(&path, &body)?;
+            *queue = next;
+        }
+        added
+    };
+    if added {
+        let mut line = crate::mcp::feed::FeedLine::acting(format!("queued {} {} for Replicate", request.count, if request.count == 1 { "birth" } else { "births" }))
+            .about(crate::mcp::feed::Ref::system("roster", "Armada"));
+        line.more = Some(json!({"action":"queue_births","count":request.count,"request_id":request.request_id,"player":request.operator}));
+        crate::mcp::feed::report(line);
+        wake_round(app);
+    }
+    Ok(json!({"accepted": request}))
+}
+
 /// Everything the Replication card draws, in one read.
 #[tauri::command]
-pub async fn terminal_replication(app: tauri::AppHandle) -> Result<Value, String> {
+pub async fn terminal_replication(app: tauri::AppHandle, request_id: Option<String>) -> Result<Value, String> {
     let _ = &app;
     let cfg = get();
     let gp = guild_power(false).await;
     let sig = signals(gp.as_ref(), &cfg);
     let (room, why) = room_for(&cfg, &sig);
     let mut v = view();
+    if let Some(id) = request_id {
+        v["request_receipt"] = json!(q().requests.iter().find(|r| r.request_id == id));
+    }
+    v["order_held"] = json!(crate::mcp::order_book::is_held("replicate"));
     let queue_now = v.get("queue").and_then(|q| q.as_u64()).unwrap_or(0);
     if let Some(o) = v.as_object_mut() {
         // The room as it stands NOW, not as the last round saw it.
@@ -1053,6 +1130,27 @@ mod tests {
         assert_eq!(signals(Some(&sub), &cfg).energy_room, Some(0));
         sub.sub_connection_max = cfg.min_share_mw;
         assert!(signals(Some(&sub), &cfg).energy_room.unwrap() > 0);
+    }
+
+    #[test]
+    fn reviewed_births_keep_one_receipt_and_validate_actor_count_and_mode() {
+        let mut queue: QueueState = serde_json::from_value(json!({"pending": 3})).unwrap();
+        let request = BirthRequest { request_id: uuid::Uuid::new_v4().to_string(), operator: "1-27".into(), count: 10, dry_run: false };
+        let actor = Some("1-27");
+        assert!(request.record(&mut queue, Some("1-28"), false, false).is_err());
+        assert!(request.record(&mut queue, actor, true, false).is_err());
+        assert!(request.record(&mut queue, actor, false, true).is_err());
+        for count in [0, 51] {
+            assert!(BirthRequest { count, ..request.clone() }.record(&mut queue, actor, false, false).is_err());
+        }
+        assert_eq!(queue.pending, 3);
+        assert_eq!(request.record(&mut queue, actor, false, false), Ok(true));
+        assert_eq!(queue.pending, 13);
+        let mut restored: QueueState = serde_json::from_value(json!(queue)).unwrap();
+        assert_eq!(request.record(&mut restored, actor, true, true), Ok(false));
+        assert!(BirthRequest { count: 2, ..request.clone() }.record(&mut restored, actor, false, false).is_err());
+        assert_eq!(restored.pending, 13);
+        assert_eq!(restored.requests, vec![request]);
     }
 
     #[test]
