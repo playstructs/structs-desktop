@@ -1524,7 +1524,7 @@
       "Browser fixture captured at 1440px and 720px without horizontal overflow; desktop rank-sale editor visually inspected."
     ],
     "remaining": [
-      "Owner/reactor/logo changes require separate controls.",
+      "Guild artwork controls remain outstanding.",
       "Live native permission/refusal and signing acceptance."
     ]
   },
@@ -1616,6 +1616,23 @@
     "remaining": [
       "Installed desktop acceptance.",
       "Other legacy administration sections still need individual parity review."
+    ]
+  },
+  "guild_reactor_ownership_controls": {
+    "status": "Implemented; native acceptance pending",
+    "implemented": [
+      "Guild settings supports primary reactor changes with exact reactor ID and current/new comparison.",
+      "Separate ownership option starts with an empty recipient; native preview must match guild and new owner in both target and payload.",
+      "Ownership review identifies current/new owner and the transfer of guild, vault and owned objects.",
+      "No automatic submission; existing native eligibility checks and signing remain authoritative."
+    ],
+    "validation": [
+      "Focused Guild settings test covers reactor prefill, new reactor and owner arguments, review details and no automatic ownership submission.",
+      "Guild entry and rank-permission regression tests passed."
+    ],
+    "remaining": [
+      "Visual desktop review and live native preview/refusal acceptance.",
+      "Guild artwork controls remain outstanding."
     ]
   }
 }
