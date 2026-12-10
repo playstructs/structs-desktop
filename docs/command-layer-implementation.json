@@ -1345,16 +1345,19 @@
       "New rank form available in Guild and native-offered rank admission option.",
       "Native quote displays current/target rank, admission context, exact vault balance and maximum price in base token units.",
       "Editing target invalidates review; account, quote and open review rechecked before native purchase.",
-      "Existing Rust purchase command receives reviewed exact maximum price."
+      "Existing Rust purchase command receives reviewed exact maximum price.",
+      "Readable exact decimal token amounts use native denomination metadata, with base units in expandable details; unknown precision retains explicit base units."
     ],
     "validation": [
       "Focused rank, guild entry and Guild workspace tests passed.",
-      "Tests cover values above JavaScript safe integer range, changed quote/account, closed review and target edits."
+      "Tests cover values above JavaScript safe integer range, changed quote/account, closed review and target edits.",
+      "Browser fixture reviewed at 1440px and 720px without horizontal overflow; keyboard-submittable rank form and primary purchase emphasis.",
+      "Focused rank test verifies decimal formatting above safe integer range and exact base-unit preservation."
     ],
     "remaining": [
-      "Native desktop visual review and live transaction acceptance.",
-      "Human-friendly token denomination formatting alongside exact base units."
+      "Native desktop and live purchase acceptance remain pending; visual preview uses fixture data."
     ],
-    "transactions_performed": false
+    "transactions_performed": false,
+    "preview": "/tmp/structs-guild-rank-1440.png"
   }
 }
