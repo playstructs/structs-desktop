@@ -526,3 +526,17 @@ input[aria-label="Search transaction attempts"]{width:min(32ch,100%)}
 .comms-reply-preview strong{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .comms-reply-preview blockquote span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 .comms-reply-preview button{flex:none}
+
+@media(max-width:620px){
+  .shell{grid-template-columns:minmax(0,1fr);grid-template-rows:auto 1fr}
+  .shell>nav{display:flex;flex-wrap:wrap;align-items:center;gap:2px 4px;padding:6px 12px;border:0;border-bottom:1px solid #395564}
+  .shell>nav .identity{margin:0 6px 0 0}
+  .shell>nav a{margin:0;padding:5px 8px}
+  .shell:has(>#workspace.comms-workspace){grid-template-rows:auto minmax(0,1fr)}
+}
+@media(max-width:620px) and (max-height:700px){
+  .shell:has(>#workspace.comms-workspace){height:auto;overflow:visible}
+  #workspace.comms-workspace,.comms-workspace .conversation,.comms-workspace .conversation-split,.conversation-channel{overflow:visible}
+  .comms-workspace .conversation-scroll,.comms-workspace .thread-pane .comms-messages{flex:none;height:36dvh;overflow:auto}
+  .comms-workspace .comms-composer{max-height:none;overflow:visible}
+}
