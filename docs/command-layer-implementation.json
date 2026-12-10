@@ -942,6 +942,11 @@
     ],
     "preview": "/tmp/structs-infuse-held-1440.png"
   },
+  "order_subject_attempt_history": {
+    "implemented": "A transaction attempt links to the exact Order and subject, including Structs recorded for proof completions. The scope persists when switching between issues and all outcomes. The native history query applies both filters before its result limit. Both command palettes accept Trace Order Raid for 5-17.",
+    "verified": "Two focused Rust tests and three interface harnesses passed. Fixture-backed WebKit at 1440×900 and 490×660 followed a Raid issue into the Struct’s history, showed a timeout and a subsequent success, and toggled the outcome scope while retaining the subject.",
+    "remaining": "Verify a scoped history and receipt against native telemetry in a signed candidate. The subject view groups recorded attempts and does not establish that separate sends belong to one request."
+  },
   "filtered_armada_sweep": {
     "implemented": "A filtered sweep reviews matching Replicants across every roster page and respects their Behaviour preferences. An explicit selection retains its override and lists selected IDs outside the current view.",
     "verified": "Five focused native tests and two interface harnesses passed. In fixture-backed WebKit at 1440×900 and 490×660, the 65 matching players from a 260-player roster opened a review for 64 transfers and one skipped player. The reviewed total was 576 g.",

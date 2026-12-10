@@ -68,6 +68,25 @@ assert.equal(d.querySelector('a[href="#lab/operations/order/raid"]').textContent
 assert.doesNotMatch(d.querySelector('main').textContent,/cache/);
 d.querySelector('tbody button').click();
 assert.doesNotMatch(inspector.textContent,/Recorded player activity/);
+assert.ok(inspector.querySelector('a[href="#lab/lookup/object/5-1"]'));
+const subjectTrace='#lab/operations/order/raid/subject/5-1';
+assert.equal(inspector.querySelector('a').hash,subjectTrace);
+assert.equal(d.querySelector('tbody a').hash,subjectTrace);
+services.transactionHistory=async(...scope)=>{
+  args=scope;
+  return {history:['success','skipped'].map(outcome=>({player_id:'5-1',action:'Complete proof',outcome})),order_scope:{id:'raid',name:'Raid',issues_only:false}};
+};
+w.ConsoleLabOperations({...orderContext,routeHash:subjectTrace});await tick();
+assert.deepEqual(args,[200,'5-1','raid',false]);assert.equal(d.querySelectorAll('main section table')[0].querySelectorAll('tbody tr').length,2);
+assert.match(d.querySelector('main').textContent,/Latest attempt · success/);
+assert.ok(d.querySelector('a[href="'+subjectTrace+'/issues"]'));
+assert.ok(d.querySelector('a[href="#lab/operations/order/raid"]'));
+services.transactionHistory=async()=>({history:[{player_id:'1-31'}],order_scope:{id:'raid',name:'Raid',issues_only:false}});
+d.querySelector('header button').click();await tick();assert.match(d.querySelector('main').textContent,/different subject/);
+services.transactionHistory=async()=>assert.fail('Malformed traces must not read a broader history');
+w.ConsoleLabOperations({...orderContext,routeHash:subjectTrace+'/broken'});await tick();
+assert.match(d.querySelector('main').textContent,/Invalid Order link/);
+w.ConsoleLabOperations(orderContext);await tick();
 services.transactionHistory=async()=>({history:[],order_scope:{id:'raid',name:'Raid',issues_only:true}});
 d.querySelector('header button').click();await tick();
 [...d.querySelectorAll('button')].find(b=>b.textContent==='Read Order activity').click();await tick();

@@ -574,6 +574,11 @@ nav a{background:transparent;color:inherit;margin-bottom:6px}nav a[aria-current=
 .station-row-actions button:is(:hover,:focus-visible){text-decoration:underline}
 
 .operation-exception{color:#ffb3a9;font-weight:650}
+.lab-attempts + .lab-worker-health { margin-top: 32px; }
+.lab-attempts .actions { align-items: center; gap: 8px 18px; }
+.attempt-scope { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 16px; margin: 0 0 12px; }
+.attempt-scope strong { color: #e2e8dc; }
+.attempt-scope span { color: #a7c0c6; }
 .attempt-player small{display:block;color:#a7c0c6}
 input[aria-label="Search transaction attempts"]{width:min(32ch,100%)}
 

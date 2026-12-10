@@ -1330,11 +1330,14 @@ fn tx_attempts_on(conn: &Connection, limit: usize, player: Option<&str>, order: 
     let mut stmt = conn.prepare(&sql).map_err(|e| e.to_string())?;
     let rows = stmt.query_map(rusqlite::params_from_iter(args), |r| {
         let context: String = r.get(1)?;
-        if definition.is_some_and(|def| crate::mcp::feed::order_of(&context).as_deref() != Some(def.name)) {
+        let attributed = crate::mcp::feed::order_of(&context)
+            .and_then(|name| crate::mcp::order_book::by_name(&name));
+        if definition.is_some_and(|def| attributed.map(|o| o.id) != Some(def.id)) {
             return Ok(None);
         }
         Ok(Some(json!({
             "ts_ms": r.get::<_, f64>(0)?, "context": context, "action": r.get::<_, String>(2)?,
+            "order": attributed.map(|o| json!({"id":o.id, "name":o.name})),
             "player_id": r.get::<_, Option<String>>(3)?, "attempt": r.get::<_, i64>(4)?,
             "outcome": r.get::<_, String>(5)?, "tx_hash": r.get::<_, Option<String>>(6)?,
             "code": r.get::<_, Option<i64>>(7)?, "raw_error": r.get::<_, Option<String>>(8)?,
@@ -1854,6 +1857,12 @@ mod tests {
         let rows = tx_attempts_on(&conn, 2, None, Some("raid"), true, now).unwrap();
         assert_eq!(rows.len(), 2);
         assert_eq!(rows[0]["context"], "pow_complete:5-17:raid");
+        assert_eq!(rows[0]["order"], json!({"id":"raid","name":"Raid"}));
+        conn.execute("UPDATE tx_attempts SET player_id = '5-17' WHERE context LIKE 'pow_complete:5-17:%'", []).unwrap();
+        let subject = tx_attempts_on(&conn, 200, Some("5-17"), Some("raid"), false, now).unwrap();
+        assert_eq!(subject.len(), 1);
+        assert_eq!(subject[0]["context"], "pow_complete:5-17:raid");
+        assert_eq!(subject[0]["player_id"], "5-17");
         assert_eq!(rows[1]["context"], "auto_raid:1-2");
         assert_eq!(tx_attempts_on(&conn, 200, None, Some("raid"), false, now).unwrap().len(), 3);
         assert!(tx_attempts_on(&conn, 200, None, Some("unknown"), false, now).is_err());
