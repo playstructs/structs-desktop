@@ -152,8 +152,16 @@
               const composerHost=node('section'),composer=window.ConsoleComposer?.({node,button,services,inspect,host:composerHost,network:net,room:timeline.room || room,current:()=>current() && serial===networkSerial && turn===roomSerial});
               const messages=node('ol',null,'comms-messages'),views=node('div',null,'actions'),scroll=node('div',null,'conversation-scroll');scroll.tabIndex=0;scroll.setAttribute('role','region');scroll.setAttribute('aria-label','Conversation history');let viewSerial=0;
               const atLatest=()=>scroll.scrollHeight-scroll.clientHeight-scroll.scrollTop<48;
-              const latest=button('Jump to latest',()=>{scroll.scrollTop=scroll.scrollHeight;latest.hidden=true;});latest.className='conversation-latest';latest.hidden=true;scroll.onscroll=()=>{latest.hidden=atLatest()||recent.getAttribute('aria-pressed')!=='true';};
-              function showLatest(){scroll.scrollTop=scroll.scrollHeight;latest.hidden=true;latest.textContent='Jump to latest';}
+              let newMessages=0;
+              const latest=button('Jump to latest',()=>{showLatest();scroll.focus({preventScroll:true});});
+              latest.className='conversation-latest';latest.hidden=true;
+              function updateLatest(following){
+                if(following)newMessages=0;
+                latest.hidden=following||recent.getAttribute('aria-pressed')!=='true';
+                latest.textContent=newMessages?newMessages+(newMessages===1?' new message':' new messages')+' · Jump to latest':'Jump to latest';
+              }
+              scroll.onscroll=()=>updateLatest(atLatest());
+              function showLatest(){scroll.scrollTop=scroll.scrollHeight;updateLatest(true);}
               const context={node,button,services,inspect,facts,network:net,room:timeline.room || room,current:()=>current() && serial===networkSerial && turn===roomSerial,composer,threadHost};
               function renderMessage(message){
                 const changes=messageChanges.get(message.event_id);
@@ -181,7 +189,7 @@
                 if(!context.current())return false;const known=new Map(timeline.messages.filter(m=>m.event_id).map(m=>[m.event_id,m])),added=[];
                 incoming.forEach(m=>{if(!m?.event_id)return;if(known.has(m.event_id))return;known.set(m.event_id,m);timeline.messages.push(m);added.push(m);});
                 if(recent.getAttribute('aria-pressed')!=='true')return false;
-                if(added.length){const following=atLatest();messages.querySelectorAll(':scope>li:not([data-event-id])').forEach(n=>n.remove());added.sort((a,b)=>a.ts-b.ts).forEach(m=>{const row=renderMessage(m),after=[...messages.children].find(n=>(n.messageState?.ts || 0)>(m.ts || 0));messages.insertBefore(row,after || null);});window.ConsoleGroupConversation?.(messages);progress.textContent=added.length+(added.length===1?' new message received.':' new messages received.');if(following)showLatest();else{latest.textContent='New messages · Jump to latest';latest.hidden=false;}}
+                if(added.length){const following=atLatest();messages.querySelectorAll(':scope>li:not([data-event-id])').forEach(n=>n.remove());added.sort((a,b)=>a.ts-b.ts).forEach(m=>{const row=renderMessage(m),after=[...messages.children].find(n=>(n.messageState?.ts || 0)>(m.ts || 0));messages.insertBefore(row,after || null);});window.ConsoleGroupConversation?.(messages);progress.textContent=added.length+(added.length===1?' new message received.':' new messages received.');if(following)showLatest();else{newMessages+=added.length;updateLatest(false);}}
                 return true;
               };
               const roomActions=node('div',null,'room-controls');const roomControls=window.ConsoleRoomControls?.({host:roomActions,services,node,button,network:net,room:timeline.room||room,current:context.current,latestEvent:()=>timeline.messages.filter(m=>typeof m.event_id==='string'&&m.event_id.startsWith('$')&&!m.pending).sort((a,b)=>(b.ts||0)-(a.ts||0))[0]?.event_id,onRooms:rooms=>receiveRooms?.(rooms),onMuted:muted=>{const entry=joined.find(r=>r.room_id===room.room_id);if(entry)entry.muted=muted;draw();}});receiveRoom=next=>{if(context.current()){roomControls?.update(next);syncMap(next);mentions.dataset.highlight=String(!!next?.mention);}};const roomOptions=node('details',null,'room-options');roomOptions.append(node('summary','Room options'),roomActions);

@@ -6,6 +6,14 @@ const node=(t,text,c)=>{const n=d.createElement(t);if(text!=null)n.textContent=t
 const calls=[],sends=[],host=d.querySelector('main');let count=0;
 const ctx={node,button,host,network:{guild_id:'g',user_id:'me'},room:{room_id:'r',name:'Defence',joined:true},message:{event_id:'child',thread_root:'root'},current:()=>true,services:{commsThread:async(...args)=>{calls.push(args);count++;return {messages:[{event_id:'reply',sender:'Vesk',body:count===1?'First':'Updated',ts:1}],next_batch:count===1?'older':null};},commsSend:async plan=>{sends.push(plan);return {event_id:'sent'};}}};w.ConsoleThread(ctx);await new Promise(r=>setTimeout(r,0));assert.deepEqual(calls[0],['g','r','root',null]);[...d.querySelectorAll('button')].find(b=>b.textContent==='Load older replies').click();await new Promise(r=>setTimeout(r,0));assert.equal(calls[1][3],'older');assert.equal(d.querySelectorAll('.comms-messages li').length,1);assert.match(d.body.textContent,/Updated/);const text=d.querySelector('textarea');text.value='Ready';text.dispatchEvent(new w.Event('input'));d.querySelector('.primary').click();await new Promise(r=>setTimeout(r,0));assert.equal(sends[0].threadRoot,'root');
 const draft=d.querySelector('textarea');draft.value='Draft in progress';draft.dispatchEvent(new w.Event('input'));draft.focus();host.receiveMessages([{event_id:'live',thread_root:'root',body:'Live reply',ts:5},{event_id:'elsewhere',thread_root:'other',body:'Other thread',ts:6}]);assert.equal(d.querySelector('textarea'),draft);assert.equal(d.activeElement,draft);assert.equal(draft.value,'Draft in progress');assert.match(host.textContent,/Live reply/);assert.doesNotMatch(host.textContent,/Other thread/);
+const history=host.querySelector('.comms-messages'),latest=[...host.querySelectorAll('button')].find(b=>b.textContent==='Latest reply');
+Object.defineProperty(history,'scrollHeight',{value:800});Object.defineProperty(history,'clientHeight',{value:200});
+history.scrollTop=80;history.onscroll();
+host.receiveMessages([{event_id:'next',thread_root:'root',ts:7}]);
+host.receiveMessages([{event_id:'next',thread_root:'root',ts:7},{event_id:'last',thread_root:'root',ts:8}]);
+assert.equal(latest.textContent,'2 new replies · Jump to latest');assert.equal(history.scrollTop,80);
+latest.click();assert.equal(latest.hidden,true);assert.equal(d.activeElement,history);
+history.scrollTop=80;history.onscroll();assert.equal(latest.textContent,'Latest reply');
 host.receiveChange('matrix::redacted',{event_id:'reply'});
 host.receiveChange('matrix::edited',{event_id:'root',body:'Updated rally'});
 assert.equal(host.querySelector('.thread-root').textContent,'Updated rally');
