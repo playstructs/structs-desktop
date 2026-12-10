@@ -1545,7 +1545,7 @@
     ]
   },
   "guild_chain_rank_permissions": {
-    "status": "Implemented; visual and native acceptance pending",
+    "status": "Implemented and browser fixture reviewed; live native acceptance pending",
     "implemented": [
       "Dedicated chain rank-permission inspector lists returned guild rules and distinguishes stale Admin entries.",
       "Set or remove one operational permission threshold on an exact object, with native preview before confirmation.",
@@ -1554,12 +1554,28 @@
     ],
     "validation": [
       "Focused chain-permission test passed for returned rules, Admin distinction, threshold/removal arguments and wrong-object refusal.",
-      "Guild settings and membership review regression tests passed."
+      "Guild settings and membership review regression tests passed.",
+      "Desktop fixture visually inspected; 1440px and 720px layout checks passed."
     ],
     "remaining": [
-      "Visual desktop acceptance.",
-      "Native permission read coverage is not yet explicit; empty results carry a partial-read caveat.",
       "Live native preview/refusal and signing acceptance."
+    ]
+  },
+  "guild_permission_coverage": {
+    "status": "Implemented; native compile and focused interface checks passed",
+    "implemented": [
+      "Guild overview reports direct/rank/application read coverage and errors separately from returned lists.",
+      "Rank rules use the existing bounded pagination walk; missing expected arrays are errors.",
+      "Guild policy inspector no longer labels unread direct/rank grants as none.",
+      "Chain rank inspector distinguishes confirmed empty rules from unavailable coverage."
+    ],
+    "validation": [
+      "cargo check passed.",
+      "Focused chain-permission and Guild workspace tests passed.",
+      "Browser fixture captured at 1440px and 720px without page overflow; desktop editor visually inspected."
+    ],
+    "remaining": [
+      "Native runtime acceptance of permission pagination and read-failure coverage."
     ]
   }
 }

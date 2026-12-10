@@ -577,9 +577,9 @@ async fn walk(client: &CosmosClient, path: &str, list_key: &str) -> Result<Vec<V
             None => format!("{path}{sep}pagination.limit=1000"),
         };
         let page = client.lcd_get(&url).await?;
-        if let Some(Value::Array(a)) = page.get(list_key) {
-            rows.extend(a.iter().cloned());
-        }
+        let records = page.get(list_key).and_then(Value::as_array)
+            .ok_or_else(|| format!("{path}: response is missing {list_key}"))?;
+        rows.extend(records.iter().cloned());
         key = page.pointer("/pagination/next_key").and_then(|k| k.as_str()).filter(|k| !k.is_empty()).map(String::from);
         if key.is_none() {
             return Ok(rows);
@@ -671,20 +671,17 @@ pub async fn overview_as(signer: &Signer, guild_id: Option<String>) -> Result<Va
     let g = guild.get("Guild").cloned().unwrap_or(Value::Null);
     let owner = g.get("owner").and_then(|o| o.as_str()).unwrap_or("").to_string();
 
-    let grants = walk(&client, &format!("/structs/permission/object/{guild_id}"), "permissionRecords")
-        .await
-        .map(|rows| parse_object_grants(&rows, &guild_id))
-        .unwrap_or_default();
-    let rank_grants = client
-        .lcd_get(&format!("/structs/guild_rank_permission/object/{guild_id}/guild/{guild_id}"))
-        .await
-        .ok()
-        .and_then(|v| v.get("guild_rank_permission_records").and_then(|a| a.as_array()).cloned())
-        .map(|rows| parse_rank_grants(&rows, &guild_id))
-        .unwrap_or_default();
-    let applications = walk(&client, "/structs/guild_membership_application", "GuildMembershipApplication")
-        .await
-        .unwrap_or_default();
+    let grants_read = walk(&client, &format!("/structs/permission/object/{guild_id}"), "permissionRecords").await;
+    let rank_read = walk(&client, &format!("/structs/guild_rank_permission/object/{guild_id}/guild/{guild_id}"), "guild_rank_permission_records").await;
+    let applications_read = walk(&client, "/structs/guild_membership_application", "GuildMembershipApplication").await;
+    let coverage = json!({
+        "direct": grants_read.is_ok(), "rank": rank_read.is_ok(), "applications": applications_read.is_ok(),
+        "direct_error": grants_read.as_ref().err(), "rank_error": rank_read.as_ref().err(),
+        "applications_error": applications_read.as_ref().err(),
+    });
+    let grants = parse_object_grants(&grants_read.unwrap_or_default(), &guild_id);
+    let rank_grants = parse_rank_grants(&rank_read.unwrap_or_default(), &guild_id);
+    let applications = applications_read.unwrap_or_default();
 
     let member = own_guild == guild_id;
     let is_owner = owner == me;
@@ -767,6 +764,7 @@ pub async fn overview_as(signer: &Signer, guild_id: Option<String>) -> Result<Va
         "officers": officers.iter().map(|(r, id)| json!({ "player_id": id, "rank": r })).collect::<Vec<_>>(),
         "grants": admins,
         "rank_grants": ranks,
+        "permission_coverage": coverage,
         "pending": pending,
         "me": {
             "player_id": me,
