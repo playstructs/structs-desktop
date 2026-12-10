@@ -45,9 +45,11 @@ window.ConsoleMessage=({node,button,services,inspect,facts,message:m,network,roo
                 if(m.ping?.kind==='rally'&&window.ConsoleRallyObject)row.append(window.ConsoleRallyObject({node,button,services,inspect,facts,message:m,network,current}));
                 else if(m.ping && window.ConsoleObjectSummary)row.append(window.ConsoleObjectSummary({node,button,services,inspect,facts,ping:m.ping,current}));
                 if((m.work||m.sim)&&window.ConsoleSharedResults)row.append(window.ConsoleSharedResults({node,button,services,inspect,message:m,network,room,current}));
-                if(window.ConsoleReactions)row.append(window.ConsoleReactions({node,button,services,inspect,facts,message:m,network,room,current}));
-                if(composer && m.event_id && m.sender)row.append(button('Reply',()=>composer.reply(m)));
-                if(m.event_id)row.append(button('Thread',()=>window.ConsoleThread({node,button,services,host:threadHost,network,room,message:m,current,inspect,facts,messageChanges})));
-                if(window.ConsoleMessageActions)row.append(window.ConsoleMessageActions({node,button,services,inspect,facts,message:m,network,room,current,onRemoved:()=>{row.replaceChildren(node('strong',m.sender_name || m.sender),node('p','Message removed.'));}}));
+  const actions=node('div',null,'message-tools');
+  if(composer&&m.event_id&&m.sender)actions.append(button('Reply',()=>composer.reply(m)));
+  if(m.event_id)actions.append(button('Thread',()=>window.ConsoleThread({node,button,services,host:threadHost,network,room,message:m,current,inspect,facts,messageChanges})));
+  if(window.ConsoleReactions)actions.append(window.ConsoleReactions({node,button,services,inspect,facts,message:m,network,room,current}));
+  if(window.ConsoleMessageActions)actions.append(window.ConsoleMessageActions({node,button,services,inspect,facts,message:m,network,room,current,onRemoved:()=>{row.replaceChildren(node('strong',m.sender_name||m.sender),node('p','Message removed.'));}}));
+  row.append(actions);
 return row;
 };})();

@@ -300,8 +300,14 @@ nav a{background:transparent;color:inherit;margin-bottom:6px}nav a[aria-current=
 .conversation-scroll .message-identity{align-items:center;gap:10px}
 .conversation-scroll .message-identity strong{color:#d4e5e4}
 .conversation-scroll .message-identity time{color:#9aafb4}
-.conversation-scroll>.comms-messages>li>button{background:transparent;border:0;color:#a7c0c6;padding:3px 6px;min-height:28px;margin:0 6px 0 0}
-.conversation-scroll>.comms-messages>li>button:is(:hover,:focus-visible){color:#66e1ca;text-decoration:underline}
+.message-tools{display:flex;align-items:baseline;flex-wrap:wrap;gap:0 12px}
+.message-tools>button,.message-tools summary{min-height:28px;padding:4px 0;border:0;background:transparent;color:#a7c0c6;font:inherit;font-size:12px;cursor:pointer}
+.message-tools>button:is(:hover,:focus-visible),.message-tools summary:is(:hover,:focus-visible){color:#75e2ca;text-decoration:underline}
+.message-tools>.message-reactions{display:contents}
+.message-tools .reaction-chips:not(:empty){order:-1;flex-basis:100%;margin-bottom:4px}
+.message-tools .reaction-chips:empty,.message-tools>span:empty{display:none}
+.message-tools>.message-actions,.message-tools .message-reactions>details{margin:0}
+.message-tools>.message-actions[open],.message-tools .message-reactions>details[open],.message-tools .message-reactions>p:not(:empty){flex-basis:100%}
 .conversation-scroll .message-reactions>p:empty{display:none}
 .conversation-scroll .message-reactions:has(>.reaction-chips:empty):has(>details[hidden]):has(>p:empty){display:none}
 
