@@ -134,6 +134,8 @@ fn main() {
             mcp::tx_queue::mcp_transaction_response,
             mcp::ui_bridge::mcp_ui_response,
             mcp::command_windows::desktop_account_open,
+            identity_backup::desktop_account_export,
+            identity_backup::desktop_account_export_finish,
             mcp::command_windows::desktop_account_context,
             mcp::vplayer_bridge::vplayer_response,
             mcp::native_signer::native_signer_import,

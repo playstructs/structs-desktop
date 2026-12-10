@@ -441,6 +441,8 @@ const WEB_LABEL: &str = "web-board";
 /// rearranged. Answering with a reason (not "unknown command") lets the page
 /// fail cleanly.
 const WEB_REFUSED: &[(&str, &str)] = &[
+    ("desktop_account_export", "Export account keys in the Structs desktop app."),
+    ("desktop_account_export_finish", "Account exports are confirmed only by the game window."),
     ("console_layout_preview", "Review display placements in the Structs desktop app."),
     ("console_layout_startup", "Choose startup layouts in the Structs desktop app."),
     ("console_layouts_read", "Desktop layouts are available in the Structs desktop app."),

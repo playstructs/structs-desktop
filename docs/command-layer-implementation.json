@@ -701,5 +701,29 @@
       "Non-Console window migration and remaining account/device and feature coverage."
     ],
     "preview": "/tmp/structs-layout-display-preview-1440.png"
+  },
+  "account_desktop_controls": {
+    "status": "Desktop account additions implemented; native end-to-end acceptance remains",
+    "changes": [
+      "Account inspector shows the synchronized public wallet address with a copy action.",
+      "Manage devices opens the existing SUI Account/devices flow; authentication, recovery and approvals remain in the preserved game experience.",
+      "Download account key offers a player-specific review, then asks the game window to use its existing save_identity_backup writer.",
+      "Expected player and training-session checks, one pending export across Console windows, game-only result confirmation and a timeout that reports an unknown outcome.",
+      "The recovery phrase never enters Console; its service receives only saved acknowledgement or an error.",
+      "Browser account inspection retains public address copying but disables native account/device/export actions."
+    ],
+    "verification": [
+      "account-navigation.test.mjs passed for device route, expected-player/training checks and existing key-writer invocation with acknowledgement-only return.",
+      "console-account-context.test.mjs passed for address copy, device handoff, explicit export review/cancel, duplicate prevention, saved acknowledgement and browser restriction.",
+      "Browser dispatch/refusal coverage checks 166 command names (presence only).",
+      "cargo check --tests passed.",
+      "Chromium account/export-review fixture inspected at 1440 pixels; 1440 and 720 pixel widths show no horizontal overflow."
+    ],
+    "limits": [
+      "No real account key exported; no real clipboard, device, sign-in or account changes.",
+      "Native game-to-Console result callback, timeout and actual file export remain for acceptance.",
+      "Broader full-feature reconciliation and legacy-window migration remain outstanding."
+    ],
+    "preview": "/tmp/structs-account-controls-1440.png"
   }
 }

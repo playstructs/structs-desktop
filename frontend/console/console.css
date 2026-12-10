@@ -200,3 +200,4 @@ nav a{background:transparent;color:inherit;margin-bottom:6px}nav a[aria-current=
 .window-recovery{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:12px 24px;border-bottom:1px solid #5d7e90;background:#133546}.window-recovery p{margin:0}.window-recovery button{flex-shrink:0}
 .workspace-window-status{padding:12px 24px;margin:0;background:#133546;border-bottom:1px solid #5d7e90}.shell-header{height:auto;min-height:66px;flex-wrap:wrap;padding-block:10px}.shell-header button{white-space:nowrap}
 .window-layouts>div>section{margin-block:28px}.window-layouts form{margin-top:16px;align-items:end}.window-layouts label{display:grid;gap:6px}.window-layouts section>button{margin:0 8px 12px 0}.window-layouts li{margin:12px 0}.window-layouts li button{margin-left:12px}.window-layouts table{min-width:650px}
+.account-recovery>section:not(:empty){margin-top:16px}

@@ -225,3 +225,31 @@ mod tests {
         assert!(!stamp.contains(':') && stamp.ends_with('Z') && stamp.len() == 20);
     }
 }
+
+// The Console asks the game window to perform its existing export. Only an
+// acknowledgement crosses back; the mnemonic never enters the Console.
+type ExportReply = tokio::sync::oneshot::Sender<Result<(), String>>;
+static EXPORTS: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<String, ExportReply>>> = std::sync::LazyLock::new(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+
+#[tauri::command(async)]
+pub async fn desktop_account_export(app:tauri::AppHandle,window:tauri::WebviewWindow,player_id:String)->Result<Value,String>{
+ use tauri::Manager;
+ if !crate::mcp::command_windows::is_console_label(window.label()){return Err("Export account keys from Console".into());}
+ if crate::game_state::GAME_STATE.read().map_err(|_|"Account unavailable")?.player_id.as_deref()!=Some(&player_id){return Err("Account changed. Reopen Account before exporting.".into());}
+ let main=app.get_webview_window("main").ok_or("Game window unavailable")?;
+ let request=uuid::Uuid::new_v4().to_string();let (sender,receiver)=tokio::sync::oneshot::channel();
+ {let mut pending=EXPORTS.lock().map_err(|_|"Export unavailable")?;if !pending.is_empty(){return Err("An account export is already pending".into());}pending.insert(request.clone(),sender);}
+ let id=serde_json::to_string(&request).map_err(|e|e.to_string())?;let player=serde_json::to_string(&player_id).map_err(|e|e.to_string())?;
+ let script=format!(r#"(async()=>{{let success=false;try{{await window.StructsAccountNavigation.exportKey({player});success=true;}}catch(_){{}}await window.__TAURI__.core.invoke('desktop_account_export_finish',{{request:{id},success}});}})().catch(()=>{{}})"#);
+ if let Err(error)=main.eval(&script){if let Ok(mut pending)=EXPORTS.lock(){pending.remove(&request);}return Err(error.to_string());}
+ let result=tokio::time::timeout(std::time::Duration::from_secs(45),receiver).await;
+ if let Ok(mut pending)=EXPORTS.lock(){pending.remove(&request);}
+ match result{Ok(Ok(Ok(())))=>Ok(json!({"saved":true})),Ok(Ok(Err(error)))=>Err(error),_=>Err("Export confirmation unavailable. Check Downloads before trying again.".into())}
+}
+
+#[tauri::command]
+pub fn desktop_account_export_finish(window:tauri::WebviewWindow,request:String,success:bool)->Result<(),String>{
+ if window.label()!="main"{return Err("Only the game window can confirm account export".into());}
+ let sender=EXPORTS.lock().map_err(|_|"Export unavailable")?.remove(&request).ok_or("Export request expired")?;
+ let _=sender.send(if success{Ok(())}else{Err("The game could not export this account key. Check that the account is signed in and its recovery key is available on this device.".into())});Ok(())
+}

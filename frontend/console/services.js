@@ -209,7 +209,8 @@
     workStatus:w=>read('matrix_work_status',{objectId:w.object,task:w.task,blockStart:w.block_start}),
     acceptWork:(guildId,roomId,offerEvent,w)=>read('matrix_work_accept',{guildId,roomId,offerEvent,objectId:w.object,task:w.task,blockStart:w.block_start,difficulty:w.difficulty,targetId:w.target||null}),
     accountContext:()=>read('desktop_account_context'),
-    openAccount:()=>read('desktop_account_open'),
+    openAccount:(section='account')=>read('desktop_account_open',{section}),
+    exportAccountKey:playerId=>read('desktop_account_export',{playerId}),
     infusions:()=>read('mcp_infusions'),
     autoInfusion:async()=>{const data=await read('mcp_config_bundle');return data?.loops?.infuse;},
     async saveAutoInfusion(operator,original,proposed){

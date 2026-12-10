@@ -429,18 +429,20 @@ pub(crate) fn account_context() -> Result<Value, String> {
         "player_id": state.player_id,
         "name": state.player_name,
         "guild_id": state.guild_id,
+        "wallet_address": state.wallet_address,
     }))
 }
 
 /// Bring the existing game account flow forward without copying its identity controls.
 #[tauri::command]
-pub fn desktop_account_open(app: tauri::AppHandle, window: tauri::WebviewWindow) -> Result<Value, String> {
+pub fn desktop_account_open(app: tauri::AppHandle, window: tauri::WebviewWindow, section:Option<String>) -> Result<Value, String> {
     crate::mcp::tools::board_pages::require_trusted(&window)?;
     let main = app.get_webview_window("main").ok_or("Game window is unavailable")?;
     main.unminimize().map_err(|e| e.to_string())?;
     main.show().map_err(|e| e.to_string())?;
     main.set_focus().map_err(|e| e.to_string())?;
-    main.eval(r#"try { window.StructsAccountNavigation.open(); } catch (_) { window.alert('Account controls are not ready. Wait for the game to load, then open Settings.'); }"#).map_err(|e| e.to_string())?;
+    let section=section.as_deref().unwrap_or("account");if !["account","devices"].contains(&section){return Err("Unknown account section".into());}
+    main.eval(&format!("try {{ window.StructsAccountNavigation.open({}); }} catch (_) {{ window.alert('Account controls are not ready. Wait for the game to load, then open Settings.'); }}",serde_json::to_string(section).map_err(|e|e.to_string())?)).map_err(|e| e.to_string())?;
     Ok(json!({ "requested": true }))
 }
 
