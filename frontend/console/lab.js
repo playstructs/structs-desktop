@@ -42,6 +42,8 @@
    head.append(heading);
    const count=value=>Number.isSafeInteger(value)&&value>=0;
    const format=value=>count(value)?value.toLocaleString():'—';
+   let mostDropped=0;
+   const largestLosses=[];
    for(const step of steps){
      const label=String(step.key||'').replace(/^signup\./,'').split('.')
        .map(part=>part.replace(/_/g,' ').replace(/^./,initial=>initial.toUpperCase()).replace(/\bfaq\b/gi,'FAQ')).join(' · ');
@@ -50,8 +52,24 @@
      if(step.previous==null&&step.next==null)name.append(node('small','Optional step'));
      const rate=count(step.dropped)&&count(step.reached)&&step.reached>0&&step.dropped<=step.reached
        ?(step.dropped/step.reached).toLocaleString(undefined,{style:'percent',maximumFractionDigits:1}):'—';
+     if(step.next && rate!=='—' && step.dropped>0 && step.dropped>=mostDropped){
+       if(step.dropped>mostDropped)largestLosses.length=0;
+       mostDropped=step.dropped;
+       largestLosses.push({label,reached:step.reached,rate});
+     }
      row.append(name,node('td',format(step.reached)),node('td',format(step.skipped)),node('td',format(step.dropped)),node('td',rate));
      body.append(row);
+   }
+   if(largestLosses.length){
+     const summary=node('div',null,'signup-dropoff');
+     summary.append(node('h4','Most recorded signup drop-offs · all time'));
+     const list=node('ul');
+     for(const {label,reached,rate} of largestLosses){
+       const item=node('li');
+       item.append(node('strong',label),document.createTextNode(' · '+format(mostDropped)+' of '+format(reached)+' sessions ('+rate+')'));
+       list.append(item);
+     }
+     summary.append(list);panel.append(summary);
    }
    table.append(head,body);
    const scroll=node('div',null,'table-scroll');

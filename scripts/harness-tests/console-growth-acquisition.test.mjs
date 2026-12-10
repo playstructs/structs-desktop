@@ -10,6 +10,9 @@ const server={version:'tutorial-5',all:{started:100,signed_up:52},windows:[
 ],prior:{day:'2026-12-07',started:4,signed_up:3}};
 const signup={steps:[
   {key:'signup.recovery_key',previous:null,next:'signup.finish',reached:40,skipped:0,dropped:6},
+  {key:'signup.connect',next:'finish',reached:30,skipped:0,dropped:6},
+  {key:'signup.wait',next:'finish',reached:1,skipped:0,dropped:1},
+  {key:'signup.invalid',next:'finish',reached:1,skipped:0,dropped:9},
   {key:'signup.faq',previous:null,next:null,reached:0,skipped:0,dropped:null}
 ]};
 w.ConsoleGrowth({host:d.querySelector('main'),node,button,current:()=>true,services:{growthTelemetry:async()=>({segments:[{pirate_server:server,signup,shared_server:{guilds:3}}]})}});
@@ -22,4 +25,5 @@ await period('all');assert.match(panel(),/All recorded sessions/);assert.match(p
 assert.match(panel(),/Signup steps · all time/);
 assert.match(panel(),/Recovery key400615%/);
 assert.match(panel(),/FAQOptional step00——/);
+assert.deepEqual([...d.querySelectorAll('.signup-dropoff li')].map(row=>row.textContent),['Recovery key · 6 of 40 sessions (15%)','Connect · 6 of 30 sessions (20%)']);
 dom.window.close();console.log('Signup readings: exact and partial windows, shared servers and independent zero counts passed.');
