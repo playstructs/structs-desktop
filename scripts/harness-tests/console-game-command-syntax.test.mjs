@@ -7,6 +7,7 @@ const dom=await JSDOM.fromFile(file,{url:pathToFileURL(file).href+'?view=palette
 try {
  await new Promise(resolve=>dom.window.addEventListener('load',resolve,{once:true}));
  const w=dom.window,T=w.Board.Terminal;
+ const stored=new Map();Object.defineProperty(w,'localStorage',{value:{getItem:k=>stored.get(k)||null,setItem:(k,v)=>stored.set(k,v),removeItem:k=>stored.delete(k)}});
  for(const [text,route] of [['Open chart Ore trend','lab/charts/saved/Ore%20trend'],['Open Armada','armada'],['Inspect planet 2-4410','lab/lookup/object/2-4410'],['Inspect Replicant 1-9','lab/lookup/object/1-9'],['Find player Vesk','lab/lookup/find/Vesk']]) {
   assert.equal(T.parse(text)?.route,route,text);
  }
@@ -14,11 +15,20 @@ try {
  assert.notEqual(T.parse('ROOM 2-1')?.kind,'console');
  T.charts=[{name:'Ore trend',word:'ORE'}];
  assert.equal(T.parse('Open chart ore')?.route,'lab/charts/saved/Ore%20trend');
- T.paletteOnly();T.openPalette('Open chart Or');
+ const charts=T.charts;let actor='1-195',fail=false;const calls=[];w.Board.T.core.invoke=async(cmd,args)=>{calls.push({cmd,args});if(cmd==='desktop_account_context')return {player_id:actor};if(cmd==='terminal_charts')return charts;if(cmd==='open_console_window'&&fail)throw Error('Unavailable');};
+ T.paletteOnly();T.openPalette('Open chart Or');await new Promise(r=>setTimeout(r,0));
  assert.match(w.document.querySelector('.tm-suggest').textContent,/Open chart Ore trend/);
  assert.ok(w.document.querySelector('#tm-palette .sui-panel'));
- const calls=[];w.Board.T.core.invoke=async(cmd,args)=>{calls.push({cmd,args});};
+ calls.length=0;
  await T.execute('Inspect planet 2-4410');
- assert.deepEqual(calls.map(c=>[c.cmd,c.args.route]),[['open_console_window','lab/lookup/object/2-4410']]);
+ assert.deepEqual(calls.filter(c=>c.cmd==='open_console_window').map(c=>[c.cmd,c.args.route]),[['open_console_window','lab/lookup/object/2-4410']]);
+ await T.loadCommandRecents();assert.equal(T.commandRecentRows()[0].line,'Inspect planet 2-4410');
+ await T.execute('Open chart ore');assert.equal(T.commandRecentRows()[0].line,'Open chart Ore trend');
+ fail=true;await assert.rejects(()=>T.execute('Open Energy'),/Unavailable/);assert.ok(!T.commandRecentRows().some(r=>r.line==='Open Energy'));fail=false;
+ actor='1-196';await T.loadCommandRecents();assert.equal(T.commandRecentRows().length,0);
+ actor='1-195';await T.loadCommandRecents();assert.equal(T.commandRecentRows().length,2);
+ T.charts=[];assert.equal(T.commandRecentRows().length,1);
+ T.closePalette();T.openPalette('');await new Promise(r=>setTimeout(r,0));
+ const clear=[...w.document.querySelectorAll('.tm-suggest-row')].find(n=>n.textContent.includes('Clear recent commands'));assert.ok(clear);clear.dispatchEvent(new w.MouseEvent('mousedown',{bubbles:true,cancelable:true}));assert.equal(T.commandRecentRows().length,0);
  console.log('Game SUI palette: new object syntax, incomplete-command isolation and native Console handoff passed.');
 } finally {dom.window.close();}

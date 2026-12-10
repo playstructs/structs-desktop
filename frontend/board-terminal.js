@@ -2000,7 +2000,7 @@
   /* ── Saved charts ────────────────────────────────────────────────────────
    * Kept in Rust (`terminal_charts`); cached here for the grammar. Loaded
    * when the Terminal enters and when the palette opens — never at the
-   * palette page's boot, which asks the app for nothing. */
+   * palette opening, alongside its account scope. */
   Terminal.charts = null;
   Terminal.loadCharts = function () {
     return invoke('terminal_charts').then(function (list) { Terminal.charts = Array.isArray(list) ? list : []; return Terminal.charts; })
@@ -2045,6 +2045,18 @@
   Terminal.execute = function (line) {
     var plan = Terminal.parse(line);
     if (!plan) return false;
+    if (plan.kind === 'console') {
+      var destination = consoleDestination(line);
+      return invoke('desktop_account_context').catch(function () { return null; }).then(function (account) {
+        return executePlan(plan).then(function (result) {
+          if (account && account.player_id && destination) return invoke('desktop_account_context').catch(function () { return null; }).then(function (after) {
+            if (after && after.player_id === account.player_id) rememberCommand(account.player_id, destination.label);
+            return result;
+          });
+          return result;
+        });
+      });
+    }
     return executePlan(plan);
   };
   function executePlan(plan) {
@@ -2514,6 +2526,28 @@
     if (param('view') !== 'palette' || commandHost()) return null;
     return window.ConsoleCommandSyntax ? window.ConsoleCommandSyntax.parse(line, Terminal.charts || []) : null;
   }
+  var commandScope = null, commandScopeRequest = 0;
+  function commandKey(scope) { return 'structs.game.commands.' + scope; }
+  function recentCommands(scope) {
+    if (!scope) return [];
+    try { var rows = JSON.parse(localStorage.getItem(commandKey(scope)) || '[]'); return Array.isArray(rows) ? rows.filter(function (s) { return typeof s === 'string'; }).slice(0, 8) : []; } catch (_) { return []; }
+  }
+  function rememberCommand(scope, label) {
+    try { localStorage.setItem(commandKey(scope), JSON.stringify([label].concat(recentCommands(scope).filter(function (s) { return s !== label; })).slice(0, 8))); } catch (_) {}
+  }
+  Terminal.loadCommandRecents = function () {
+    var request = ++commandScopeRequest; commandScope = null;
+    return invoke('desktop_account_context').then(function (account) {
+      if (request === commandScopeRequest) commandScope = account && account.player_id || null;
+    }).catch(function () {});
+  };
+  Terminal.commandRecentRows = function () {
+    return recentCommands(commandScope).map(function (line) {
+      var d = consoleDestination(line);
+      if (!d || (line.indexOf('Open chart ') === 0 && !(Terminal.charts || []).some(function (c) { return 'Open chart ' + c.name === line; }))) return null;
+      return {line:d.label,words:d.label,what:d.description,run:true,group:'Recent commands'};
+    }).filter(Boolean);
+  };
   function commandRows(line) {
     if (param('view') === 'palette' && !commandHost() && window.ConsoleCommandSyntax) {
       var rows = window.ConsoleCommandSyntax.suggestions(line, Terminal.charts || []).map(function (d) { return {line:d.label,words:d.label,what:d.description,run:true,group:'Commands'}; });
@@ -3224,6 +3258,14 @@
     var p = palette();
     if (!p) return false;
     p.hidden = false;
+    if (param('view') === 'palette' && !commandHost()) {
+      var request = Terminal.loadCommandRecents();
+      Terminal.charts = [];
+      Promise.all([request, Terminal.loadCharts()]).then(function () {
+        var input = document.getElementById('tm-cmd');
+        if (input && !p.hidden) input.dispatchEvent(new Event('input', {bubbles:true}));
+      });
+    }
     var cmd = document.getElementById('tm-cmd');
     if (cmd) {
       if (prefix != null) { cmd.value = String(prefix); }
@@ -3567,7 +3609,14 @@
      * leads; a typed subject is its row; then the words. */
     function compose(line) {
       if (consoleDestination(line) || consoleCommand(line)) return commandRows(line);
-      if (!String(line).trim()) return Terminal.emptyRows().concat(commandRows(line));
+      if (!String(line).trim()) {
+        if (param('view') === 'palette' && !commandHost()) {
+          var recent = Terminal.commandRecentRows(), commands = commandRows(line);
+          var clear = recent.length ? [{words:'Clear recent commands',what:'This account on this device',group:'Recent commands',activate:function () { try { localStorage.removeItem(commandKey(commandScope)); } catch (_) {} refresh(); return true; }}] : [];
+          return recent.concat(clear, Terminal.emptyRows(), commands.filter(function (r) { return !recent.some(function (v) { return v.line === r.line; }); }));
+        }
+        return Terminal.emptyRows().concat(commandRows(line));
+      }
       // P6-D: a deck code is a subject (B13:4a): its Deck row leads, alone.
       var dk = window.StructsDecks ? window.StructsDecks.paletteRows(line, function () { if (cmd.value === line) refresh(); }) : [];
       if (dk.length) return dk;

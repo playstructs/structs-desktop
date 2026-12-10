@@ -4245,7 +4245,7 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
        * a keystroke in a launcher must never put words in front of people. */
       matrix_open: 1,
       // Saved charts, so a chart's own ⌘K word works over the game too.
-      terminal_charts: 1,
+      terminal_charts: 1, desktop_account_context: 1,
       /* `MAP` is the full map viewer — the Raid View window, ungated and
        * read-only — and bare `MAP` is your own planet, which the roster's
        * primary row names. Both were refused here, so the word parsed, the

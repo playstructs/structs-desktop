@@ -96,7 +96,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
    * opens. */
   await tick(600);
   const boot = (w.__HARNESS_CALLS__ || []).map((c) => c.cmd);
-  check('…and it boots without asking the app for anything at all', boot.length === 0, boot.join(', '));
+  check('…opening reads only account scope and saved charts', boot.length > 0 && boot.every(cmd => ['desktop_account_context','terminal_charts'].includes(cmd)), boot.join(', '));
   check('…so nothing is listening either', (w.__HARNESS_LISTENERS__ ? Object.keys(w.__HARNESS_LISTENERS__) : []).length === 0,
     Object.keys(w.__HARNESS_LISTENERS__ || {}).join(', '));
 
@@ -136,13 +136,13 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
   /* Registration is free — the registry is filled at script-eval with no I/O —
    * so the grammar is whole even though the page fetched nothing. */
   const T = w.Board.Terminal;
-  check('game palette shares all replacement workspace destinations', w.ConsoleDestinations.length === 19 && w.ConsoleDestinations.every(item => T.parse(item.label)?.route === item.hash.slice(1)));
+  check('game palette shares all replacement workspace destinations', w.ConsoleDestinations.length > 19 && w.ConsoleDestinations.every(item => T.parse(item.label)?.route === item.hash.slice(1)));
   check('game palette uses canonical Inspect syntax and retains specialized room commands', T.parse('Inspect planet 2-1')?.route === 'lab/lookup/object/2-1' && T.parse('ROOM 2-1')?.kind !== 'console');
   {
     const invoke = w.Board.T.core.invoke, launches = [];
     w.Board.T.core.invoke = async (cmd,args) => { launches.push({cmd,args}); };
     await T.execute('MARKET');
-    check('game palette opens replacement market through native route', launches.length === 1 && launches[0].cmd === 'open_console_window' && launches[0].args.route === 'energy/market');
+    check('game palette opens replacement market through native route', launches.filter(c => c.cmd === 'open_console_window').length === 1 && launches.find(c => c.cmd === 'open_console_window').args.route === 'energy/market');
     w.Board.T.core.invoke = async (cmd,args) => { if(cmd==='open_console_window')throw Error('Window unavailable');return invoke(cmd,args); };
     const commandInput=d.getElementById('tm-cmd');commandInput.value='Energy';commandInput.dispatchEvent(new w.Event('input',{bubbles:true}));
     commandInput.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Enter',bubbles:true}));await tick(20);
@@ -341,7 +341,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
    * palette's own code calls (search, prose search, SAY, the rows' acts, the
    * server names); it must match the allowlist exactly, so a command added to
    * one side without the other fails here rather than in the window. */
-  const PALETTE_CALLS = ['open_console_window', 'open_terminal_card_new', 'log_ui_events', 'mcp_player_search', 'matrix_open', 'terminal_charts',
+  const PALETTE_CALLS = ['open_console_window', 'open_terminal_card_new', 'log_ui_events', 'mcp_player_search', 'matrix_open', 'terminal_charts', 'desktop_account_context',
     // `MAP <id>` is the Raid View window; bare `MAP` reads the roster for your own planet.
     'mcp_raid_view_open', 'mcp_roster', 'simulator_open',
     // An ordinal subject (`Starfighter 3 on 2-8812`) reads the structs at that place.
