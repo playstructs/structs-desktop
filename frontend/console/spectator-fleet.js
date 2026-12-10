@@ -7,9 +7,13 @@
   let view={};
   const alive=()=>!disposed&&current();
   const apply=button('Apply latest observation',()=>{if(!pending)return;paint(pending);pending=null;apply.hidden=true;});apply.hidden=true;
-  const toggle=button('Follow fleet',async()=>{
+  const connection=node('span');connection.setAttribute('role','status');
+  const toggle=button('Follow fleet',toggleFollowing);
+  async function toggleFollowing(){
+   if(toggle.disabled||!alive())return;
+   connection.textContent='';
    if(stop){const dispose=stop;stop=null;++epoch;toggle.disabled=true;try{await dispose();if(alive())status.textContent='Following stopped. Showing the last observation.';}catch(error){if(alive())status.textContent='Could not confirm watch cleanup. '+String(error.message||error);}finally{if(alive()){toggle.disabled=false;toggle.textContent='Follow fleet';}}return;}
-   const token=++epoch;toggle.disabled=true;status.textContent='Connecting to fleet observations…';
+   const token=++epoch;let observed=false;toggle.disabled=true;status.textContent='Connecting to fleet observations…';
    try{const dispose=await services.watchFleet(fleet,(kind,value)=>{
     if(!alive()||token!==epoch)return;
     if(kind==='raid-detached'&&value?.ended){
@@ -18,17 +22,20 @@
       unavailable('Fleet watch disconnected. '+String(value.reason||''));
       return;
     }
-    if(kind==='raid-detached'&&value?.unavailable){unavailable(value.reason);return;}
+    if(kind==='raid-detached'&&value?.unavailable){observed=true;unavailable(value.reason);return;}
     if(kind==='raid-target-moved'){clear();planet=value?.planet_id||null;status.textContent=planet?'Fleet arrived at '+planet+'. Reading observation…':'Fleet is between planets.';return;}
-    if(kind==='raid-detached'){clear();status.textContent='Fleet is between planets. Waiting for its next location.';return;}
-    if(kind==='raid-snapshot'){++request;accept(value);}
+    if(kind==='raid-detached'){observed=true;clear();status.textContent='Fleet is between planets. Waiting for its next location.';return;}
+    if(kind==='raid-snapshot'){observed=true;++request;accept(value);}
     else if(kind==='raid-delta')refresh();
     else if(kind==='raid-log'&&value?.generation===generation)activity?.receive(value);
-   });if(!alive()||token!==epoch){await dispose();return;}stop=dispose;toggle.textContent='Stop following';refresh();}
-   catch(error){if(alive()&&token===epoch)status.textContent='Following unavailable. '+String(error.message||error);}
+   });if(!alive()||token!==epoch){await dispose();return;}stop=dispose;toggle.textContent='Stop following';if(!observed)refresh();}
+   catch(error){if(alive()&&token===epoch){
+     connection.textContent='Live updates unavailable. '+String(error.message||error);
+     toggle.textContent='Reconnect to fleet';refresh();
+   }}
    finally{if(alive()&&token===epoch)toggle.disabled=false;}
-  });
-  actions.append(toggle,apply);body.append(actions,status,location,activityHost);
+  }
+  actions.append(toggle,apply,connection);body.append(actions,status,location,activityHost);
   function unavailable(reason){
     ++request;pending=null;apply.hidden=true;
     const target=location.querySelector('a[data-fleet-location]');
@@ -53,6 +60,6 @@
   }
   async function refresh(){const token=++request,watchEpoch=epoch;try{const value=await services.fleetState(fleet);if(alive()&&token===request&&watchEpoch===epoch)accept(value);}catch(error){if(alive()&&token===request&&watchEpoch===epoch)unavailable('Fleet observation unavailable. '+String(error.message||error));}}
   body.consoleCleanup=()=>{disposed=true;++epoch;++revision;const dispose=stop;stop=null;dispose?.().catch(()=>{});};
-  refresh();
+  toggleFollowing();
  };
 })();
