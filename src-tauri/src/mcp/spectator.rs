@@ -1793,6 +1793,20 @@ pub fn generation_for(target: &Target) -> u64 {
         .unwrap_or(0)
 }
 
+fn fleet_planet(record: &Value, fleet_id: &str) -> Result<Option<String>, String> {
+    let fleet = record.get("Fleet").unwrap_or(record);
+    if fleet["id"].as_str() != Some(fleet_id) {
+        return Err("Fleet record did not match the requested fleet".into());
+    }
+    match fleet.get("locationId") {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(id)) if id.is_empty() => Ok(None),
+        Some(Value::String(id)) if crate::mcp::types::ObjectId::parse(id)
+            .is_ok_and(|object| object.kind == crate::mcp::types::ObjectKind::Planet) => Ok(Some(id.clone())),
+        _ => Err("Fleet location did not identify a planet".into()),
+    }
+}
+
 /// The pull half of the protocol: build the current state for a target ON
 /// DEMAND, for the window to fetch on load.
 ///
@@ -1808,14 +1822,10 @@ pub async fn pull_state(target: &Target) -> Value {
     let client = crate::mcp::cosmos_client::CosmosClient::new();
     let planet_id = match target {
         Target::Planet { planet_id } => Some(planet_id.clone()),
-        Target::Fleet { fleet_id } => client
-            .entity("fleet", fleet_id)
-            .await
-            .ok()
-            .and_then(|v| {
-                let b = v.get("Fleet").unwrap_or(&v).clone();
-                str_of(b.get("locationId"))
-            }),
+        Target::Fleet { fleet_id } => match client.entity("fleet", fleet_id).await.and_then(|v| fleet_planet(&v, fleet_id)) {
+            Ok(at) => at,
+            Err(error) => return json!({"snapshot": null, "unavailable": true, "reason": format!("Fleet location unavailable. {error}")}),
+        },
     };
     let Some(pid) = planet_id else {
         return json!({
@@ -2154,9 +2164,10 @@ fn spawn_watcher(app: tauri::AppHandle, key: String) {
         // Start hot: a freshly-opened window should feel live immediately;
         // the first snapshot then decides whether the planet is actually quiet.
         let mut raid_hot = true;
+        let mut location_unavailable = false;
         loop {
             // Exit as soon as nobody is looking, or the feature was disabled.
-            let (target, windows, planet_id, generation, wake) = {
+            let (target, windows, planet_id, mut generation, wake) = {
                 let w = WATCHES.lock().unwrap();
                 match w.get(&key) {
                     Some(e) if !e.windows.is_empty() => (
@@ -2175,11 +2186,22 @@ fn spawn_watcher(app: tauri::AppHandle, key: String) {
             let planet_id = match &target {
                 Target::Planet { planet_id } => Some(planet_id.clone()),
                 Target::Fleet { fleet_id } => {
-                    let at = client
-                        .entity("fleet", fleet_id)
-                        .await
-                        .ok()
-                        .and_then(|v| str_of(v.get("Fleet").and_then(|f| f.get("locationId"))));
+                    let at = match client.entity("fleet", fleet_id).await.and_then(|v| fleet_planet(&v, fleet_id)) {
+                        Ok(at) => at,
+                        Err(error) => {
+                            // Keep the last location and cursors until we observe an actual move.
+                            if !location_unavailable {
+                                for label in &windows {
+                                    emit(&app, label, "raid-detached", json!({"unavailable": true, "reason": format!("Fleet location unavailable. {error}")}));
+                                }
+                            }
+                            location_unavailable = true;
+                            last_snapshot = 0.0;
+                            tokio::time::sleep(std::time::Duration::from_millis(SHOT_POLL_MS)).await;
+                            continue;
+                        }
+                    };
+                    location_unavailable = false;
                     if at != planet_id {
                         // Moved: reset the shot cursor and force a rebuild, so
                         // the new planet never inherits the old one's combat —
@@ -2192,6 +2214,7 @@ fn spawn_watcher(app: tauri::AppHandle, key: String) {
                             e.shot_cursor = fresh_shot_cursor();
                             e.log_cursor = fresh_shot_cursor();
                             e.generation += 1;
+                            generation = e.generation;
                         }
                         last_snapshot = 0.0;
                         for label in &windows {
@@ -2661,6 +2684,15 @@ mod stream_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fleet_location_requires_a_matching_record() {
+        assert!(fleet_planet(&json!({}), "9-1").is_err());
+        assert!(fleet_planet(&json!({"Fleet":{"id":"9-2","locationId":""}}), "9-1").is_err());
+        assert_eq!(fleet_planet(&json!({"id":"9-1","locationId":""}), "9-1"), Ok(None));
+        assert_eq!(fleet_planet(&json!({"Fleet":{"id":"9-1","locationId":"2-7"}}), "9-1"), Ok(Some("2-7".into())));
+        assert!(fleet_planet(&json!({"id":"9-1","locationId":"1-7"}), "9-1").is_err());
+    }
 
     /// r24 D4: Nov 18 as the activity log has it: Kestrin's arrival at 190,
     /// three Battleship shots on the Extractor, the landing at 228 with 410

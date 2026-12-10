@@ -25,6 +25,10 @@ assert.doesNotMatch(body.textContent,/Units at 2-old/);assert.equal(logs.length,
 handler('raid-snapshot',state('2-new',2));assert.match(body.textContent,/Units at 2-new/);
 handler('raid-log',{generation:1,rows:[{}]});assert.equal(logs.length,0);
 handler('raid-log',{generation:2,rows:[{}]});assert.equal(logs.length,1);
+handler('raid-detached',{unavailable:true,reason:'Fleet location unavailable.'});
+assert.match(body.textContent,/Last observed at 2-new/);assert.match(body.textContent,/Units at 2-new/);
+assert.equal(d.querySelector('button').textContent,'Stop following');
+handler('raid-snapshot',state('2-new',2));assert.equal(body.querySelector('a[data-fleet-location]').textContent,'Watch current planet');
 handler('raid-detached',{ended:true,reason:'Network offline'});
 assert.match(body.textContent,/Fleet watch disconnected.*Network offline.*Last observed at 2-new/);
 assert.match(body.textContent,/Units at 2-new/);
