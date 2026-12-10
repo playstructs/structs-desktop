@@ -1704,20 +1704,21 @@
     ]
   },
   "personal_guild_inbox_parity": {
-    "status": "Implemented; visual and native acceptance pending",
+    "status": "Implemented and visually reviewed; native acceptance pending",
     "implemented": [
       "Personal inbox reads terminal_guild_inbox, displaying invitations and requests across guilds with native power impact.",
       "Accept, decline and request withdrawal enter the shared exact-guild/account preview and confirmation flow.",
       "Guild header opens the inbox even before the Guild overview resolves; saved guildinbox sections render it directly.",
       "Deck editor offers Your guild invitations.",
-      "Empty lists say no entries returned; snapshot source coverage is not assumed complete."
+      "Empty lists say no entries returned; snapshot source coverage is not assumed complete.",
+      "Compact invitation rows show guild identity, proposer and before/after power; guild links dismiss the inspector before navigation."
     ],
     "validation": [
       "Focused inbox test passed for cross-guild targets, reported power warning, review-only entry points and stale confirmation guard.",
-      "Saved Guild and Deck editor tests passed."
+      "Saved Guild and Deck editor tests passed.",
+      "Populated example inbox visually reviewed at 1440px and 720px without page overflow; exact-guild acceptance review visually inspected. Scenario names are fixtures, not live guild claims."
     ],
     "remaining": [
-      "Visual review of populated personal inbox.",
       "Live native read and submission acceptance.",
       "Native pending application reads currently suppress source errors; explicit coverage reporting remains needed."
     ]
