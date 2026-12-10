@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 const dom=new JSDOM('<main></main>',{runScripts:'outside-only',url:'https://console.test/'}),w=dom.window,d=w.document;
 for(const file of ['destinations','command-syntax','lab-lookup'])w.eval(fs.readFileSync('frontend/console/'+file+'.js','utf8'));
 const syntax=w.ConsoleCommandSyntax;
+for(const q of ['Open Substation controls','substations','station caps'])assert.equal(syntax.parse(q).hash,'#energy/substations');
 for(const q of ['Open Guild inbox','Guild invitations','Membership requests'])assert.equal(syntax.parse(q).hash,'#guild/inbox');
 assert.equal(syntax.parse('Open Energy market').hash,'#energy/market');
 assert.equal(syntax.parse('Open   Energy   market').hash,'#energy/market');

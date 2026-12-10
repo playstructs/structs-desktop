@@ -1799,15 +1799,16 @@
       "Submission rechecks operator and native impact, including shares, connected count, warnings and affected players.",
       "Saved substation and substations sections open the new manager with exact or selected station context. Deck editor exposes both.",
       "Per-station cap drafts survive Back, refresh and station changes; acknowledged submissions clear that station draft.",
-      "Review compares current/new caps in readable power units and retains the exact submitted mW amount. Affected player IDs link to their profiles."
+      "Review compares current/new caps in readable power units and retains the exact submitted mW amount. Affected player IDs link to their profiles.",
+      "Command-K supports Substation controls, Substations and Station caps through #energy/substations; native windows accept the route. Account context is resolved independently of Energy summary reads."
     ],
     "validation": [
       "Focused substation test passed: review before write, changed-impact refusal, unlimited cap and closed-review suppression. No live cap changed.",
       "Focused tests pass for draft-preserving Back, saved exact station routing, invalid kind refusal and shared-owner isolation; editor test passes.",
-      "Example 180-connection station captured at 1440px and 720px without page overflow. Desktop editor and three-player impact review visually inspected; focused substation test passed."
+      "Example 180-connection station captured at 1440px and 720px without page overflow. Desktop editor and three-player impact review visually inspected; focused substation test passed.",
+      "Command syntax, navigation and dedicated substation route tests pass; cargo check passes."
     ],
     "remaining": [
-      "Command-K entry point.",
       "Signed remote build acceptance through main, next-version tag and push; this machine cannot produce signed builds."
     ]
   }
