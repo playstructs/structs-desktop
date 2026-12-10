@@ -12,10 +12,53 @@
    body.append(node('p','Published provider terms. Availability and eligibility must be checked when arranging a rental.'));
    const list=node('dl',null,'object-facts');[['Provider',offer.id],['Owner',offer.owner?.id||'Unavailable'],['Access',offer.policy||'Unavailable'],['Capacity range',power(p.capacity_min)+' – '+power(p.capacity_max)],['Duration',number(p.duration_min)+' – '+number(p.duration_max)+' blocks'],['Quoted rate',number(p.rate_amount)+' '+(p.rate_denom||'unknown denomination')+' / mW / block'],['Comparable price',number(p.alpha_per_kw_day)+' Alpha / kW / day'],['Conversion source',p.fx_source||'Unavailable']].forEach(([label,value])=>list.append(node('dt',label),node('dd',value)));body.append(list);if(offer.policy==='openMarket' && player)body.append(button('Arrange rental',()=>window.ConsoleEnergyRental({offer,player,services,node,button,inspect})));
   });}
-  let marketRead=0,agreementRead=0,query='',policy='all';
+  let marketRead=0,agreementRead=0,query='',policy='all',request=null;
   async function readMarket(){const token=++marketRead;market.replaceChildren(node('h3','Published offers'),node('p','Reading offers…'));try{const data=await services.energyMarket();if(!visible()||token!==marketRead)return;if(!Array.isArray(data?.providers))throw Error('No provider list returned.');market.replaceChildren(node('h3','Published offers'));
    const filter=node('input');filter.type='search';filter.value=query;filter.placeholder='Find provider or owner';filter.setAttribute('aria-label','Find provider or owner');const access=node('select');access.setAttribute('aria-label','Market access');[['all','All access policies'],['openMarket','Open market'],['guildMarket','Guild market'],['closedMarket','Closed market']].forEach(([value,label])=>{const option=node('option',label);option.value=value;access.append(option);});access.value=policy;const controls=node('div',null,'actions'),results=node('div');controls.append(filter,access,button('Refresh offers',readMarket));market.append(controls,results);
-   function draw(){results.replaceChildren();const q=filter.value.trim().toLowerCase(),rows=data.providers.filter(o=>(access.value==='all'||o.policy===access.value)&&[o.id,o.title,o.owner?.id,o.owner?.name].join(' ').toLowerCase().includes(q));results.append(node('p',rows.length+' providers · Comparable prices use the native conversion; quoted terms remain authoritative.','muted'));if(!rows.length){results.append(node('p','No offers match this view.'));return;}table(results,['Provider','Capacity range','Alpha / kW / day','Access',''],rows.map(o=>{const p=o.provider||{},name=node('div');name.append(node('strong',o.title||o.id),node('small',o.owner?.name||o.owner?.id||'Owner unavailable'));return [name,power(p.capacity_min)+' – '+power(p.capacity_max),number(p.alpha_per_kw_day),({openMarket:'Open',guildMarket:'Guild permission',closedMarket:'Closed'})[o.policy]||'Unknown',button('Terms',()=>terms(o))];}));}filter.oninput=()=>{query=filter.value;draw();};access.onchange=()=>{policy=access.value;draw();};draw();
+   const compare=node('details'),form=node('form',null,'actions'),capacity=node('input'),duration=node('input'),feedback=node('span');
+   compare.append(node('summary','Compare a rental'),form);market.insertBefore(compare,results);
+   capacity.placeholder='e.g. 1.5 kW';capacity.required=true;capacity.maxLength=80;
+   duration.type='number';duration.min='1';duration.step='1';duration.required=true;
+   for(const [title,input] of [['Capacity (mW unless specified)',capacity],['Duration (blocks)',duration]]){
+     const label=node('label',title);label.append(input);form.append(label);
+   }
+   const apply=button('Compare offers',()=>{});apply.type='submit';
+   const clear=button('Clear comparison',()=>{request=null;capacity.value='';duration.value='';feedback.textContent='';draw();});clear.type='button';
+   feedback.setAttribute('role','status');form.append(apply,clear,feedback);
+   if(request){capacity.value=request.input;duration.value=request.duration;compare.open=true;}
+   form.onsubmit=e=>{
+     e.preventDefault();const mw=window.StructsUnits.parsePowerExact(capacity.value),blocks=Number(duration.value);
+     if(!Number.isSafeInteger(mw)||mw<=0||!Number.isSafeInteger(blocks)||blocks<=0){
+       feedback.textContent='Enter positive power in whole milliwatts and a whole number of blocks.';return;
+     }
+     feedback.textContent='';request={input:capacity.value,capacity:mw,duration:blocks};draw();
+   };
+   function within(value,min,max){
+     return min!=null && max!=null && min!=='' && max!=='' && Number.isSafeInteger(Number(min)) && Number.isSafeInteger(Number(max)) && Number(min)<=value && value<=Number(max);
+   }
+   function draw(){
+     results.replaceChildren();clear.hidden=!request;
+     const q=filter.value.trim().toLowerCase();
+     const rows=data.providers.filter(o=>{
+       if(access.value!=='all'&&o.policy!==access.value || ![o.id,o.title,o.owner?.id,o.owner?.name].join(' ').toLowerCase().includes(q))return false;
+       const p=o.provider||{};
+       return !request || within(request.capacity,p.capacity_min,p.capacity_max)&&within(request.duration,p.duration_min,p.duration_max);
+     });
+     results.append(node('p',request?rows.length+' providers within published limits for '+request.input+' · '+request.duration.toLocaleString()+' blocks':rows.length+' providers · Comparable prices use the native conversion; quoted terms remain authoritative.','muted'));
+     if(!rows.length){results.append(node('p','No offers match this view.'));return;}
+     table(results,['Provider','Capacity range',request?'Estimated upfront payment':'Alpha / kW / day','Access',''],rows.map(o=>{
+       const p=o.provider||{},name=node('div'),actions=node('div',null,'actions');
+       name.append(node('strong',o.title||o.id),node('small',o.owner?.name||o.owner?.id||'Owner unavailable'));actions.append(button('Terms',()=>terms(o)));
+       let price=number(p.alpha_per_kw_day);
+       if(request){
+         const valid=p.rate_amount!=null && p.rate_amount!=='' && Number.isSafeInteger(Number(p.rate_amount)) && Number(p.rate_amount)>=0 && p.rate_denom;
+         price=valid?(BigInt(request.capacity)*BigInt(request.duration)*BigInt(p.rate_amount)).toLocaleString()+' '+p.rate_denom:'Quote unavailable';
+         if(valid && player && o.policy==='openMarket')actions.append(button('Review rental',()=>window.ConsoleEnergyRental({offer:o,player,services,node,button,inspect,draft:{capacity:request.input,duration:request.duration}})));
+       }
+       return [name,power(p.capacity_min)+' – '+power(p.capacity_max),price,({openMarket:'Open',guildMarket:'Guild permission',closedMarket:'Closed'})[o.policy]||'Unknown',actions];
+     }));
+   }
+   filter.oninput=()=>{query=filter.value;draw();};access.onchange=()=>{policy=access.value;draw();};draw();
   }catch(e){if(visible()&&token===marketRead)market.replaceChildren(node('h3','Published offers'),node('p','Offers unavailable. '+(e.message||e)),button('Retry offers',readMarket));}}
   async function readAgreements(){const token=++agreementRead;agreements.replaceChildren(node('h3','Your agreements'));if(!player){agreements.append(node('p','Select an account to read agreements.'));return;}agreements.append(node('p','Reading agreements…'));try{const data=await services.energyAgreements(player);if(!visible()||token!==agreementRead)return;if(data?.player!==player||!Array.isArray(data.bought)||!Array.isArray(data.sold))throw Error('Account agreement response could not be verified.');agreements.replaceChildren(node('h3','Your agreements'),node('p','Account '+player+' · Block '+number(data.height),'muted'),button('Refresh agreements',readAgreements));
    for(const [key,title] of [['bought','Rented supply'],['sold','Sold capacity']]){agreements.append(node('h4',title));if(!data[key].length){agreements.append(node('p','No agreements returned.'));continue;}table(agreements,['Agreement','Counterparty','Capacity','State','End block'],data[key].map(a=>{const link=node('a',a.id);link.href='#lab/lookup/object/'+encodeURIComponent(a.id);return [link,a.counterparty||'Unavailable',power(a.capacity),!data.height?'Unknown':a.active?'Active':Number(a.start_block)>data.height?'Scheduled':'Ended',number(a.end_block)];}));}
