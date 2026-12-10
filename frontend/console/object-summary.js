@@ -3,7 +3,7 @@
  window.ConsoleObjectSummary=({node,button,services,ping,current,inspect,facts})=>{
   const host=node('section',null,'shared-object'),labels={raid_warning:'Raid warning',need_power:'Need power',cluster_call:'Cluster call',target:'Target',status:'Status',rally:'Rally'};
   host.append(node('h4',labels[ping.kind] || 'Shared objects'));if(ping.note)host.append(node('p',ping.note));
-  const codes={guild:0,player:1,replicant:1,planet:2,raid:2,reactor:3,substation:4,struct:5,fleet:9,provider:10,agreement:11};
+  const codes={guild:0,player:1,replicant:1,planet:2,raid:2,reactor:3,substation:4,struct:5,allocation:6,fleet:9,provider:10,agreement:11};
   const refs=[ping.subject,...(Array.isArray(ping.refs)?ping.refs:[])].filter(r=>r && Object.hasOwn(codes,r.kind) && new RegExp('^'+codes[r.kind]+'-[0-9]{1,9}$').test(r.id));
   const unique=[...new Map(refs.map(r=>[r.kind+':'+r.id,r])).values()].slice(0,8);
   if(!unique.length){host.append(node('p','Object references unavailable.'));return host;}
@@ -41,7 +41,7 @@
     };entry.append(activity);entries.append(entry);
   });}
   async function load(){const request=++serial;refresh.disabled=true;status.textContent='Reading object summaries…';try{const ids=[...new Set(unique.map(ref=>ref.id))];
-    const recordIds=ids.filter(id=>/^(3|11)-/.test(id));
+    const recordIds=ids.filter(id=>/^(3|6|11)-/.test(id));
     const summaryIds=ids.filter(id=>!recordIds.includes(id));
     const [summaryRead,recordRead]=await Promise.allSettled([
       summaryIds.length?services.objectSummaries(summaryIds):{refs:[]},
@@ -51,12 +51,18 @@
     const summaries=(Array.isArray(summaryRead.value?.refs)?summaryRead.value.refs:[]).filter(row=>row&&!row.error&&summaryIds.includes(row.id));
     for(const record of Array.isArray(recordRead.value?.records)?recordRead.value.records:[]){
       if(!recordIds.includes(record?.id)||record.error)continue;
-      const reactor=record.id.startsWith('3-'),kind=reactor?'Reactor':'Agreement';
+      const kind=({'3':'Reactor','6':'Allocation','11':'Agreement'})[record.id.split('-')[0]];
       const entity=record.record?.[kind]||record.record?.[kind.toLowerCase()];
       if(entity?.id!==record.id)continue;
-      const fields=reactor?[['owner','Owner'],['power','Power (mW)']]:[['providerId','Provider'],['capacity','Capacity (mW)'],['endBlock','End block']];
-      summaries.push({id:record.id,title:kind,subtitle:record.height?'Block '+record.height:null,
-        rows:fields.filter(([key])=>entity[key]!=null).map(([key,label])=>({label,value:entity[key]}))});
+      const fields={
+        Reactor:[['owner','Owner'],['power','Power (mW)']],
+        Allocation:[['sourceObjectId','Source'],['destinationId','Destination'],['controller','Controller']],
+        Agreement:[['providerId','Provider'],['capacity','Capacity (mW)'],['endBlock','End block']]
+      }[kind];
+      const rows=fields.filter(([key])=>entity[key]!=null).map(([key,label])=>({label,value:entity[key]}));
+      const power=record.record?.gridAttributes?.power;
+      if(kind==='Allocation' && power!=null)rows.push({label:'Power (mW)',value:power});
+      summaries.push({id:record.id,title:kind,subtitle:record.height?'Block '+record.height:null,rows});
     }
     paint(summaries);
     const missing=ids.filter(id=>!summaries.some(row=>row.id===id)).length;

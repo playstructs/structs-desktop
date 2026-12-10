@@ -36,7 +36,7 @@
               window.ConsoleReferenceDraft.remove(network,room,id);
               if(current())references();
             }
-            if(inspect && window.ConsoleObjectMessage && !id.startsWith('6-')){
+            if(inspect && window.ConsoleObjectMessage){
               row.append(button('Prepare object message',()=>{
                 if(current())window.ConsoleObjectMessage({node,button,services,inspect,network,room,current,initialId:id,onPosted:clear});
               }));

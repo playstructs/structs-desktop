@@ -1,7 +1,7 @@
 /* Compose a native Matrix ping in the current room. */
 window.ConsoleObjectMessage = function ({node,button,services,inspect,network,room,current,initialId,onPosted}) {
   const kinds = {need_power:'Need power', raid_warning:'Raid warning', cluster_call:'Cluster call', target:'Target', status:'Status'};
-  const types = {0:'guild',1:'player',2:'planet',3:'reactor',4:'substation',5:'struct',9:'fleet',10:'provider',11:'agreement'};
+  const types = {0:'guild',1:'player',2:'planet',3:'reactor',4:'substation',5:'struct',6:'allocation',9:'fleet',10:'provider',11:'agreement'};
   inspect('Share game objects', (body,visible) => {
     const active = () => visible() && current();
     const kind=node('select'), ids=node('input'), note=node('textarea');
@@ -28,7 +28,7 @@ window.ConsoleObjectMessage = function ({node,button,services,inspect,network,ro
       }
       const refs=[];
       for(const id of tokens){
-        const match=/^(0|1|2|3|4|5|9|10|11)-\d{1,9}$/.exec(id);
+        const match=/^(0|1|2|3|4|5|6|9|10|11)-\d{1,9}$/.exec(id);
         if(!match){status.textContent='Unsupported object ID: '+id;return;}
         refs.push({id,kind:types[match[1]]});
       }

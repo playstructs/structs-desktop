@@ -43,9 +43,9 @@
   ];
   var MAX_REFS = 4;
   var ID_RE = /^\d{1,2}-\d{1,9}$/;
-  var KIND_OF_CODE = { 0: 'guild', 1: 'player', 2: 'planet', 3: 'reactor', 4: 'substation', 5: 'struct', 9: 'fleet', 10: 'provider', 11: 'agreement' };
+  var KIND_OF_CODE = { 0: 'guild', 1: 'player', 2: 'planet', 3: 'reactor', 4: 'substation', 5: 'struct', 6: 'allocation', 9: 'fleet', 10: 'provider', 11: 'agreement' };
   var KIND_WORD = { guild: 'Guild', player: 'Player', replicant: 'Player', planet: 'Planet', raid: 'Raid', reactor: 'Reactor',
-    substation: 'Substation', struct: 'Struct', fleet: 'Fleet', provider: 'Provider', agreement: 'Agreement' };
+    substation: 'Substation', struct: 'Struct', allocation: 'Allocation', fleet: 'Fleet', provider: 'Provider', agreement: 'Agreement' };
 
   function str(v) { return v == null ? '' : String(v); }
   function el(tag, cls, text) {

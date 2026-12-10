@@ -62,6 +62,7 @@ fn kind_code(kind: &str) -> Option<u8> {
         "reactor" => Some(3),
         "substation" => Some(4),
         "struct" => Some(5),
+        "allocation" => Some(6),
         "fleet" => Some(9),
         "provider" => Some(10),
         "agreement" => Some(11),
@@ -613,6 +614,16 @@ mod tests {
         assert_eq!(f["subject"], s("substation", "4-7"));
         assert_eq!(f["note"], "use Dockside");
         assert_eq!(body_for(&f), "Need power \u{b7} 4-7 \u{b7} use Dockside");
+    }
+
+    #[test]
+    fn allocation_messages_keep_the_exact_chain_reference() {
+        let allocation = s("allocation", "6-21");
+        let power = frame("need_power", Some(&allocation), &[], "restore flow").unwrap();
+        assert_eq!(power["subject"], allocation);
+        let status = frame("status", None, &[allocation.clone()], "").unwrap();
+        assert_eq!(status["refs"][0], allocation);
+        assert!(frame("need_power", Some(&s("allocation", "11-21")), &[], "").is_err());
     }
 
     #[test]

@@ -6,12 +6,13 @@ const card=w.ConsoleObjectSummary({node,button,current:()=>true,ping:{kind:'need
 let target;
 w.ConsoleSubstations=ctx=>{target=ctx;};
 const mixed=w.ConsoleObjectSummary({node,button,current:()=>true,inspect:()=>{},facts:()=>{},ping:{
-  subject:{kind:'agreement',id:'11-8'},refs:[{kind:'substation',id:'4-7'},{kind:'guild',id:'0-9'},{kind:'reactor',id:'3-6'}]
+  subject:{kind:'agreement',id:'11-8'},refs:[{kind:'substation',id:'4-7'},{kind:'guild',id:'0-9'},{kind:'reactor',id:'3-6'},{kind:'allocation',id:'6-21'}]
 },services:{
   accountContext:async()=>({player_id:'1-271'}),
   objectSummaries:async ids=>{assert.deepEqual(Array.from(ids),['4-7','0-9']);throw Error('Summary offline');},
-  objectRecords:async ids=>{assert.deepEqual(Array.from(ids),['11-8','3-6']);return {records:[
+  objectRecords:async ids=>{assert.deepEqual(Array.from(ids),['11-8','3-6','6-21']);return {records:[
     {id:'11-8',height:42,record:{Agreement:{id:'11-8',capacity:'0',providerId:'10-2'}}},
+    {id:'6-21',height:42,record:{Allocation:{id:'6-21',sourceObjectId:'3-7',destinationId:'4-7'},gridAttributes:{power:'9007199254740993'}}},
     {id:'3-6',record:{Reactor:{id:'3-60',owner:'Wrong reactor'}}}
   ]};}
 }});
@@ -19,7 +20,7 @@ d.body.append(mixed);
 const find=label=>[...mixed.querySelectorAll('button')].find(b=>b.textContent===label);
 await find('Read current state').onclick();
 assert.match(mixed.textContent,/Block 42/);assert.match(mixed.textContent,/Capacity \(mW\)0/);
-assert.doesNotMatch(mixed.textContent,/Wrong reactor/);
+assert.doesNotMatch(mixed.textContent,/Wrong reactor/);assert.match(mixed.textContent,/Source3-7Destination4-7Power \(mW\)9007199254740993/);
 assert.equal(mixed.querySelector('a[href="#guild/0-9"]').textContent,'Open guild');
 await find('Substation controls').onclick();assert.equal(target.selectedStation,'4-7');assert.equal(target.player,'1-271');
 console.log('Objects: exact typed references, deduplication, safe text, native facts and scoped activity passed.');dom.window.close();
