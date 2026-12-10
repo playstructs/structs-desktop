@@ -4,7 +4,7 @@
   const services=window.ConsoleServices, host=document.querySelector('#workspace');
   const state={rows:[],profiles:[],selected:new Set(),query:'',cohort:'',status:'',powerFilter:'',onlySelected:false,page:0,size:20,sort:'id',target:'',generation:0};
   const dialog=document.querySelector('#inspector'), detail=document.querySelector('#inspector-body');
-  let detailGeneration=0, returnFocus=null;
+  let detailGeneration=0, returnFocus=null, pendingRosterView=null;
   function node(tag, text, cls) { const n=document.createElement(tag);if(text!=null)n.textContent=text;if(cls)n.className=cls;return n; }
   function button(text, action, cls) { const n=node('button',text,cls);n.type='button';n.onclick=action;return n; }
   function label(text,input) { const n=node('label',text);n.append(input);return n; }
@@ -227,7 +227,13 @@
     }
     main.append(filters);
     const options=node('details',null,'roster-options');options.append(node('summary','Display options'));main.append(options);
-    const display=node('div',null,'actions roster-display');display.append(label('Sort by',select([...(state.station?[['shortfall','Largest power shortfall']]:[]),['id','Player ID'],['name','Name'],['behaviour','Behaviour'],['state','State']],state.sort,v=>{state.sort=v;state.page=0;paintRows();})),label('Rows per page',select([['20','20'],['50','50'],['100','100']],String(state.size),v=>{state.size=Number(v);state.page=0;paintRows();})));options.append(display);window.ConsoleArmadaViews?.({host:main,node,button,operator:state.identity,station:state.station,snapshot:()=>state,onApply:view=>{Object.assign(state,view,{page:0,onlySelected:false});render();}});
+    const display=node('div',null,'actions roster-display');display.append(label('Sort by',select([...(state.station?[['shortfall','Largest power shortfall']]:[]),['id','Player ID'],['name','Name'],['behaviour','Behaviour'],['state','State']],state.sort,v=>{state.sort=v;state.page=0;paintRows();})),label('Rows per page',select([['20','20'],['50','50'],['100','100']],String(state.size),v=>{state.size=Number(v);state.page=0;paintRows();})));options.append(display);window.ConsoleArmadaViews?.({host:main,node,button,operator:state.identity,station:state.station,snapshot:()=>state,onApply:(view,ids)=>{
+      const destination=ids?'#armada/production/'+state.identity+'/'+ids.join(','):'#armada';
+      if(!state.station&&(ids||state.production)&&location.hash!==destination){
+        pendingRosterView={destination,operator:state.identity,view};location.hash=destination;return;
+      }
+      Object.assign(state,view,{page:0,onlySelected:false});render();
+    }});
     const only=node('input');only.type='checkbox';only.checked=state.onlySelected;only.onchange=()=>{state.onlySelected=only.checked;state.page=0;paintRows();};const onlyLabel=label('',only);onlyLabel.append(document.createTextNode(' Show selected identities only'));main.append(onlyLabel);
     const summary=node('p',null,'selection-summary');summary.setAttribute('role','status');main.append(summary);
     const missingDetails=node('details'),missingTitle=node('summary'),missingList=node('p');
@@ -400,12 +406,18 @@
       }
       Object.assign(state,{cohort:cohort.profileId,query:'',status:'',onlySelected:false,page:0});
     }
+    if(pendingRosterView){
+      if(pendingRosterView.destination===location.hash&&pendingRosterView.operator===identity)
+        Object.assign(state,pendingRosterView.view,{page:0,onlySelected:false});
+      pendingRosterView=null;
+    }
     if(!state.assigning){try{const saved=JSON.parse(localStorage.getItem('structs.console.assignment.'+identity) || 'null');state.lastReport=saved && saved.operator===identity && Array.isArray(saved.rows)?saved:null;}catch(e){state.lastReport=null;}}
     state.founders=station||production?[]:d.rows.filter(r=>r.role==='founder');state.rows=d.rows.filter(r=>r.role!=='founder' && (!production||production.has(r.player_id)) && (!stationMembers||stationMembers.has(r.player_id)));state.freshness=d.freshness;state.profiles=d.profiles;if(!d.profiles.some(p=>p.id===state.target))state.target=d.profiles[0]?.id || '';
     const valid=new Set(state.rows.map(r=>r.player_id));state.selected=new Set([...state.selected].filter(id=>valid.has(id)));
     if(!window.ConsoleAccountContext)document.querySelector('#identity').textContent=d.primary?(d.primary.name || identity)+' · '+identity:'Account not returned';document.querySelector('#connection').textContent='';render();if(/^#armada\/orders(?:\/[a-z_]+)?$/.test(location.hash)&&identity)orders(location.hash.split('/')[2]||null);else if(location.hash==='#armada/replication'&&identity)capacity();else if(location.hash==='#armada/appearance'&&identity)window.ConsoleAppearance({services,inspect,node,button,facts,operator:identity});
   }catch(e){if(generation!==state.generation)return;document.querySelector('#connection').textContent='Armada unavailable';host.replaceChildren(node('h1','Armada'),node('p',String(e.message || e)),button('Retry',()=>load(cohort)));}}
   function route(){
+    if(pendingRosterView?.destination!==location.hash)pendingRosterView=null;
     const restoreViewFocus=!!document.activeElement?.matches('.energy-navigation a');
     host.consoleCleanup?.();
     host.consoleCleanup=null;
