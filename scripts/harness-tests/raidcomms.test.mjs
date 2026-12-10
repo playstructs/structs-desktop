@@ -9,7 +9,7 @@ const src = fs.readFileSync(new URL('../../frontend/raidview-comms.js', import.m
 const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 
 function boot(target, fixtures = {}) {
-  const dom = new JSDOM('<!doctype html><html><body><div id="rv-chat-head"><span class="rv-chat-title"></span></div><div id="rv-chat-count"></div><div id="rv-chat-body"></div><div id="rv-chat-compose"><div id="rv-chat-entry"></div></div><div id="rv-chat-error"></div></body></html>', { runScripts: 'outside-only' });
+  const dom = new JSDOM('<!doctype html><html><body><div id="rv-chat-head"><span class="rv-chat-title"></span></div><div id="rv-chat-count"></div><div id="rv-chat-body"></div><div id="rv-chat-compose"><label id="rv-chat-speaker" hidden></label><div id="rv-chat-entry"></div></div><div id="rv-chat-error"></div></body></html>', { runScripts: 'outside-only' });
   const w = dom.window;
   const calls = [];
   const el = (tag, cls, text) => { const n = w.document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
@@ -89,8 +89,22 @@ const planet = { id: '2-15361', kind: 'planet' };
   await tick(5);
   const order = calls.filter((c) => ['matrix_object_room_create', 'matrix_send'].includes(c[0]));
   assert.equal(JSON.stringify(order.map((c) => c[0])), JSON.stringify(['matrix_object_room_create', 'matrix_send']));
+  assert.equal(order[0][1].guildId,'0-1');
   assert.equal(JSON.stringify(order[1][1]), JSON.stringify({ guildId: '0-1', roomId: '!p:x', body: 'target the extractor', msgtype: null }));
   assert.ok(rc.inRoom()); assert.equal(input.value, '');
+}
+
+{
+  let finish;
+  const {rc,w}=boot(planet,{matrix_send:()=>new Promise(resolve=>{finish=resolve;}),
+    mcp_inventory:{player:{player_id:'1-9',name:'Scout'}}});
+  Object.assign(rc.chatState,{connected:true,guildId:'0-1',room:{room_id:'!p:x',joined:true}});
+  rc.syncComposer();await rc.loadMyPfp();
+  assert.equal(w.document.querySelector('#rv-chat-speaker').textContent,'Speaking as Scout (1-9)');
+  const input=w.document.getElementById('rv-chat-input');
+  input.value='First message';rc.sendChat();await tick();
+  input.value='Follow-up';finish({});await tick();
+  assert.equal(input.value,'Follow-up');
 }
 
 // 5. Comms' slash rules: `//` escapes, `/me` emotes, anything else is refused rather than published.

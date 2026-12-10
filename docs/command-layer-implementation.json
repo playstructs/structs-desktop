@@ -2010,6 +2010,11 @@
       "fix_validation": "Repeated the same handoff with only the patched Console shell script substituted. The signed service returned both snapshots; the planet tactical roster rendered for 2-105578. The browser-access setting was restored. No gameplay actions were submitted.",
       "remaining": "Verify the fix in a subsequent signed bundle and exercise an eligible secondary-player action in the native map window."
     },
+    "installed_native_fleet_map": {
+      "entry": "Opened structs://map/9-271 with the installed v0.2.20 application after confirming secondary player 1-271 owned the fleet.",
+      "observed": "Captured the native Map · Fleet 9-271 window. The map rendered occupied tiles, resource readings, the fleet at planet 2-105578, the battle log and the fleet conversation with its action-bar composer.",
+      "remaining": "The signed map launch and target are verified. The new sender label, action-owner label, raid-warning entry point and a secondary-player action still need signed-window acceptance."
+    },
     "signed_session": [
       {
         "area": "Energy → Armada",

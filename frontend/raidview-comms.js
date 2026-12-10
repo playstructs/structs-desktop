@@ -241,6 +241,12 @@
      * that admits it.
      */
     function paintComposerIdentity() {
+      var speaker = document.getElementById('rv-chat-speaker');
+      if (speaker && !isSim()) {
+        speaker.hidden = false;
+        speaker.textContent = 'Speaking as ' + (chatState.myId
+          ? whoLine(chatState.myName, chatState.myId) : 'your primary player');
+      }
       var portrait = chatState.composer && chatState.composer.portrait;
       if (!portrait) return;
       paintPfp(portrait.querySelector('.sui-screen-portrait-image'), chatState.myPfp);
@@ -521,8 +527,11 @@
       var input = chatState.composer && chatState.composer.input;
       var err = document.getElementById('rv-chat-error');
       if (!input || chatState.sending) return;
-      var text = input.value.trim();
-      if (!text || !reachableRoom()) return;
+      var draft = input.value, text = draft.trim();
+      var comms = window.StructsComms;
+      if (!text || !chatState.connected || !reachableRoom() || (comms && !comms.can('send'))) return;
+      var room = chatState.room;
+      var guild = room.guild_id || chatState.guildId || sessionKey();
 
       /* A leading slash means the same things it means in Comms.
        *
@@ -574,24 +583,23 @@
       // Speaking is what joins you. A room the player never said anything in is
       // not a room they wanted, so the membership is bought at the moment they
       // show they want it — not when the window happened to open.
-      var ready = inRoom() || !reachableRoom()
-        ? Promise.resolve()
-        : window.__TAURI__.core.invoke('matrix_object_room_create', { objectId: target().id })
+      var ready = inRoom() ? Promise.resolve(room.room_id)
+        : window.__TAURI__.core.invoke('matrix_object_room_create', { objectId: target().id, guildId: guild })
             .then(function (res) {
-              chatState.room = Object.assign({}, chatState.room, res, { joined: true });
+              if (!res || !res.room_id) throw new Error('Could not open the conversation.');
+              if (room.room_id && room.room_id !== res.room_id) throw new Error('Conversation changed. Review your message.');
+              if (chatState.room === room) chatState.room = Object.assign({}, room, res, { joined: true });
+              return res.room_id;
             });
 
-      ready.then(function () {
-        // One destination: the object's own room. `ready` above has just
-        // joined or created it, so `inRoom()` is true by here.
-        var target = chatState.room && chatState.room.room_id;
-        if (!target) throw new Error('no room to send to');
+      ready.then(function (roomId) {
+        if (!roomId) throw new Error('No room to send to.');
         return window.__TAURI__.core.invoke('matrix_send', {
-          guildId: chatState.guildId, roomId: target, body: text, msgtype: msgtype,
+          guildId: guild, roomId: roomId, body: text, msgtype: msgtype,
         });
       }).then(function () {
         chatState.sending = false;
-        input.value = '';
+        if (input.value === draft) input.value = '';
         chatState.loading = false;
         if (inRoom()) {
           // A real room echoes the message straight back through sync, so there
