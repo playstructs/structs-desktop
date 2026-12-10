@@ -1,5 +1,6 @@
 (function(){
   'use strict';
+  let speakerSerial=0;
   const inFlight=new Map(),sentByConversation=new Map();
   const draftKey=(network,room,threadRoot)=>'structs.console.draft.'+JSON.stringify([network.guild_id,network.user_id,room.room_id,...(threadRoot?[threadRoot]:[])]);
   function addressedPlayers(body,messages){
@@ -79,15 +80,20 @@
     input.rows=2;if(threadRoot)input.maxLength=2000;
     input.value=draft.body;input.placeholder=target;input.setAttribute('aria-label',target);input.title='Enter to send · Shift+Enter for a new line · ↑/↓ to recall sent messages · Tab to complete a name or object ID · Esc to finish cycling';
     status.setAttribute('role','status');
+    const profile=network.profile?.user_id===network.user_id ? network.profile : null;
+    const playerId=/^@(1-\d+):/.exec(network.user_id)?.[1] || network.user_id;
+    const name=profile?.display_name;
+    const caption=node('div','Speaking as '+(name && name!==playerId ? name+' · ' : '')+playerId,'comms-entry-identity');
+    caption.id='comms-entry-identity-'+(++speakerSerial);
+    caption.title=network.user_id;
+    input.setAttribute('aria-describedby',caption.id);
     if(window.ConsolePortrait){
-      const profile=network.profile?.user_id===network.user_id ? network.profile : null;
       const speaker=node('span',null,'comms-entry-speaker');
-      speaker.title='Speaking as '+(profile?.display_name ? profile.display_name+' · ' : '')+network.user_id;
-      speaker.setAttribute('role','img');speaker.setAttribute('aria-label',speaker.title);
+      speaker.setAttribute('aria-hidden','true');
       speaker.append(window.ConsolePortrait(node,profile?.pfp_attrs));
       bar.append(speaker);
     }
-    bar.append(input);host.append(quote,bar,status);
+    bar.append(input);host.append(quote,caption,bar,status);
     const measureDraft=window.CSS&&!CSS.supports('field-sizing','content');
     function fitDraft(){
       if(!measureDraft||!input.clientWidth)return;

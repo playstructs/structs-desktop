@@ -15,10 +15,11 @@ const scope=d.querySelector('[aria-label="Conversation filter"]');
 find.value='';for(const value of ['mentions','direct','unread']){scope.value=value;scope.dispatchEvent(new w.Event('change'));assert.equal(d.querySelectorAll('.channel-list button').length,1);assert.match(d.querySelector('.channel-list button').getAttribute('aria-label'),/North Ring, Direct message, You were mentioned, 3 unread/);}
 assert.match(d.querySelector('.conversation').textContent,/Defend Ashfall/);
 const speaker=d.querySelector('.comms-entry-speaker');
-assert.equal(speaker.getAttribute('aria-label'),'Speaking as Orrin · me');
+assert.equal(speaker.getAttribute('aria-hidden'),'true');
 assert.ok(speaker.querySelector('.pfp-layer-head'));
 assert.equal(d.querySelectorAll('.comms-entry-bar button').length,1);
 const draft=d.querySelector('.comms-composer textarea');
+assert.equal(d.getElementById(draft.getAttribute('aria-describedby')).textContent,'Speaking as Orrin · me');
 scope.value='drafts';scope.dispatchEvent(new w.Event('change'));
 assert.equal(d.querySelectorAll('.channel-list button').length,0);
 draft.value='Hold position';draft.dispatchEvent(new w.Event('input'));

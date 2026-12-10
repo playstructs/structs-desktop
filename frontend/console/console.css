@@ -362,6 +362,7 @@ nav a{background:transparent;color:inherit;margin-bottom:6px}nav a[aria-current=
 .comms-entry-bar::before{right:100%;border-image:url('../img/sui/panel/panel-edge-left-default.png') 6 0 12 6 / 6px 0 12px 6px}
 .comms-entry-bar::after{left:100%;border-image:url('../img/sui/panel/panel-edge-right-default.png') 6 6 12 0 / 6px 6px 12px 0}
 .comms-entry-bar:has(.comms-entry-speaker){grid-template-columns:auto minmax(0,1fr) auto}
+.comms-entry-identity{margin:0 6px 4px;color:#b9cad0;font:inherit;font-size:13px;line-height:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .comms-entry-speaker{display:grid;place-items:center;background:#151c24;border:solid transparent;border-width:4px 4px 5px;border-image:url('../img/sui/screen/screen-frame-default.png') 4 4 5 4}
 .comms-entry-speaker .console-portrait{width:40px;height:40px;outline:0}
 .comms-workspace .comms-entry-bar textarea{
