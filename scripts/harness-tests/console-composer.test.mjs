@@ -4,7 +4,12 @@ import assert from 'node:assert/strict';
 const dom=new JSDOM('<main></main>',{url:'https://console.test',runScripts:'outside-only'}),w=dom.window,d=w.document;
 const node=(t,text,c)=>{const n=d.createElement(t);if(text!=null)n.textContent=text;if(c)n.className=c;return n;};const button=(text,fn)=>{const n=node('button',text);n.onclick=fn;return n;};w.eval(fs.readFileSync('frontend/console/composer.js','utf8'));
 let calls=[],fail=true;const context={node,button,network:{guild_id:'g',user_id:'@me:test'},room:{room_id:'r',name:'Defence',joined:true},current:()=>true,services:{commsSend:async plan=>{calls.push(plan);if(fail)throw Error('Disconnected');return {event_id:'sent'};}}};
-const mount=()=>{d.querySelector('main').replaceChildren();return w.ConsoleComposer({...context,host:d.querySelector('main')});};let composer=mount();const input=d.querySelector('textarea');input.value='Hold the line';input.dispatchEvent(new w.Event('input'));composer.reply({event_id:'original',sender:'@vesk:test',body:'Defend Ashfall'});for(const modifiers of [{shiftKey:true},{isComposing:true},{keyCode:229}]){
+const mount=()=>{d.querySelector('main').replaceChildren();return w.ConsoleComposer({...context,host:d.querySelector('main')});};let composer=mount();const input=d.querySelector('textarea');input.value='Hold the line';input.dispatchEvent(new w.Event('input'));composer.reply({event_id:'original',sender:'@vesk:test',body:'Defend Ashfall'});const escape=new w.KeyboardEvent('keydown',{key:'Escape',cancelable:true,bubbles:true});
+input.dispatchEvent(escape);assert.equal(escape.defaultPrevented,true);assert.equal(input.value,'Hold the line');
+assert.equal(d.querySelector('.comms-reply-preview').hidden,true);assert.equal(d.activeElement,input);
+assert.equal(JSON.parse(w.localStorage.getItem(w.ConsoleRoomDraft.key(context.network,context.room))).reply,null);
+composer.reply({event_id:'original',sender:'@vesk:test',body:'Defend Ashfall'});
+for(const modifiers of [{shiftKey:true},{isComposing:true},{keyCode:229}]){
   const event=new w.KeyboardEvent('keydown',{key:'Enter',cancelable:true,...modifiers});
   input.dispatchEvent(event);assert.equal(event.defaultPrevented,false);assert.equal(calls.length,0);
 }

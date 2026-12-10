@@ -45,7 +45,7 @@
     if(room.encrypted || room.replaced_by || !room.joined || !network.user_id){host.append(node('p','Sending is unavailable in this conversation.'));return null;}
     const key=draftKey(network,room,threadRoot);let draft={body:'',reply:null,state:'draft'},storageError=false;
     try{const saved=JSON.parse(localStorage.getItem(key) || 'null');if(saved && typeof saved.body==='string')draft=saved;}catch(e){storageError=true;}
-    const quote=node('div'),bar=node('div',null,'comms-entry-bar'),input=node('textarea'),status=node('p');
+    const quote=node('div',null,'comms-reply-preview'),bar=node('div',null,'comms-entry-bar'),input=node('textarea'),status=node('p');
     const target=(threadRoot?'Reply in thread · ':'Message ')+(room.name || room.room_id);
     input.rows=2;if(threadRoot)input.maxLength=2000;
     input.value=draft.body;input.placeholder=target;input.setAttribute('aria-label',target);input.title='Enter to send · Shift+Enter for a new line';
@@ -68,7 +68,17 @@
         window.dispatchEvent(new CustomEvent('console-room-draft',{detail:key}));
       }
       return true;}catch(e){status.textContent='Draft could not be saved on this device. Copy your text before leaving.';return false;}}
-    function paint(){quote.replaceChildren();if(draft.reply){quote.append(node('blockquote',(draft.reply.sender_name || draft.reply.sender)+': '+draft.reply.body),button('Cancel reply',()=>{if(draft.state!=='draft')return;draft.reply=null;persist();paint();}));}
+    function cancelReply(){
+      if(draft.state!=='draft'||!draft.reply)return;
+      draft.reply=null;persist();paint();input.focus();
+    }
+    function paint(){
+      quote.replaceChildren();quote.hidden=!draft.reply;
+      if(draft.reply){
+        const excerpt=node('blockquote');
+        excerpt.append(node('strong','Reply to '+(draft.reply.sender_name||draft.reply.sender)),node('span',draft.reply.body));
+        quote.append(excerpt,button('Cancel reply',cancelReply,'text-button'));
+      }
       input.disabled=draft.state!=='draft';send.disabled=draft.state!=='draft' || !input.value.trim();recover.hidden=!['pending','unconfirmed'].includes(draft.state);recover.disabled=inFlight.has(key);
     }
     const send=button('Send message',async()=>{
@@ -85,7 +95,9 @@
     const recover=button('I checked the conversation — keep editing',()=>{if(inFlight.has(key))return;draft.state='draft';persist();status.textContent='Draft retained. Sending again may duplicate a message that already arrived.';paint();});
     host.append(recover);
     input.oninput=()=>{draft.body=input.value;persist();paint();};input.onkeydown=e=>{
-      if(e.isComposing || e.keyCode===229 || e.key!=='Enter' || e.shiftKey)return;
+      if(e.isComposing || e.keyCode===229)return;
+      if(e.key==='Escape' && draft.reply && draft.state==='draft'){e.preventDefault();e.stopPropagation();cancelReply();return;}
+      if(e.key!=='Enter' || e.shiftKey)return;
       e.preventDefault();send.click();
     };
     function showOutcome(outcome){
@@ -93,7 +105,7 @@
       draft=outcome;
       if(draft.state==='sent'){
         draft={body:'',reply:null,state:'draft'};input.value='';
-        status.textContent='Sent. Refresh the conversation to read it from the server.';persist();
+        status.textContent='Sent.';persist();
       }else{status.textContent='Send not confirmed. '+draft.error+' Check the conversation before another attempt.';}
       paint();
     }

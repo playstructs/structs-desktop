@@ -520,3 +520,9 @@ input[aria-label="Search transaction attempts"]{width:min(32ch,100%)}
 .energy-market details>form input{width:10rem;max-width:100%}
 .energy-market td .actions{margin:0}
 .energy-market td small{margin-left:0}
+
+.comms-reply-preview:not([hidden]){display:flex;align-items:center;gap:12px;margin:0 0 6px}
+.comms-reply-preview blockquote{flex:1;min-width:0;margin:0}
+.comms-reply-preview strong{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.comms-reply-preview blockquote span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.comms-reply-preview button{flex:none}
