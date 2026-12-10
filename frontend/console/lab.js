@@ -172,6 +172,27 @@
    detail.ontoggle=()=>{if(detail.open)draw();};
    search.oninput=draw;
  }
+ function compareReturnWeeks(host,node,weeks,period){
+   host.replaceChildren();
+   const key='retained_w'+period;
+   const dated=weeks.filter(w=>/^\d{4}-\d{2}-\d{2}$/.test(w.week)).sort((a,b)=>b.week.localeCompare(a.week));
+   const latest=dated.findIndex(w=>w[key]!==null);
+   const recent=dated[latest],prior=dated[latest+1];
+   if(latest<0||!prior||Date.parse(recent.week)-Date.parse(prior.week)!==7*86400000)return;
+   const valid=w=>Number.isSafeInteger(w.joined)&&w.joined>0&&Number.isSafeInteger(w[key])&&w[key]>=0&&w[key]<=w.joined;
+   if(!valid(recent)||!valid(prior))return;
+   const rate=w=>100*w[key]/w.joined;
+   const format=n=>n.toLocaleString(undefined,{maximumFractionDigits:1});
+   const delta=rate(recent)-rate(prior);
+   const change=delta===0?'No change':(delta>0?'Up ':'Down ')+(Math.abs(delta)<0.1?'less than 0.1':format(Math.abs(delta)))+' percentage '+(format(Math.abs(delta))==='1'?'point':'points');
+   host.append(node('h4','Week '+period+' return · '+change));
+   for(const w of [recent,prior]){
+     const counts=w[key].toLocaleString()+' of '+w.joined.toLocaleString()+' returned';
+     host.append(node('p',w.week+' · '+format(rate(w))+'% · '+counts+(w.exact===false?' · Approximate join week':'')));
+   }
+   if([recent,prior].some(w=>w.ledger_unread!==0||w.activity_unread!==0))
+     host.append(node('p','Record coverage is incomplete or unknown for this comparison.','muted'));
+ }
  function renderRetention(section,node,segment){
    const cohorts=segment.pirate_cohorts;
    section.append(node('h3','Retention by join week'));
@@ -195,9 +216,12 @@
      const option=node('option',n?'Week '+n+' · days '+((n-1)*7)+'–'+(n*7-1):'All eight weeks');
      option.value=String(n);period.append(option);
    }
-   periodFilter.append(period);section.append(periodFilter);
+   const comparison=node('div');
+   periodFilter.append(period);section.append(periodFilter,comparison);
+   compareReturnWeeks(comparison,node,cohorts.weeks,2);
    period.onchange=()=>{
      const selected=Number(period.value);
+     compareReturnWeeks(comparison,node,cohorts.weeks,selected||2);
      for(const cell of table.querySelectorAll('[data-return-week]'))
        cell.hidden=selected!==0 && Number(cell.dataset.returnWeek)!==selected;
    };
