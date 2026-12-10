@@ -62,7 +62,7 @@ const missing=[...d.querySelectorAll('details')].find(el=>el.querySelector('summ
 assert.equal(missing.hidden,false);assert.equal(missing.querySelector('p').textContent,'9-999');
 const assignmentsBefore=calls.filter(c=>c.assign).length;
 controls().find(b=>b.textContent==='Deselect 411 outside filters').click();
-assert.match(d.querySelector('.selection-summary').textContent,/1 matching · 1 selected · 0 selected outside/);
+assert.match(d.querySelector('.selection-summary').textContent,/^1 matching · 1 selected$/);
 cohort.value='';cohort.dispatchEvent(new w.Event('change'));
 assert.match(d.querySelector('.selection-summary').textContent,/2 matching · 1 selected/);
 controls().find(b=>b.textContent==='Review 1 selected').click();await tick();

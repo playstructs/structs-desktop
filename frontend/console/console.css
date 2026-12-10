@@ -428,3 +428,25 @@ nav a{background:transparent;color:inherit;margin-bottom:6px}nav a[aria-current=
 .guild-control-group{border-bottom:1px solid #394958;padding-block:4px}
 .guild-control-group summary{cursor:pointer;padding:9px 0;font-weight:600}
 .guild-control-group>:is(button,a){display:block;width:fit-content;max-width:100%;margin:4px 0 8px}
+
+.roster-options,.roster-views{display:inline-block;vertical-align:top;margin:0 18px 10px 0}
+.roster-options[open],.roster-views[open]{display:block}
+.roster-options summary,.roster-views summary{cursor:pointer;color:#b5d4da}
+.roster-options .roster-display{margin:10px 0}
+.roster-views+label,.roster-options+label{display:block}
+.armada-layout>.control-rail{border:0;padding:0}
+.armada-draft{border-top:3px solid #43cdb6;border-bottom:1px solid #426270;background:#152e39;padding:18px}
+.armada-draft h2,.armada-operations h2{margin:0 0 14px}
+.armada-draft label{display:grid;gap:4px}
+.armada-draft select{margin:0}
+.armada-draft .primary{width:100%;margin:10px 0 14px}
+.armada-tools{display:flex;flex-wrap:wrap;gap:8px 16px}
+.armada-draft>.text-button{margin-top:12px}
+.armada-operations{margin-top:24px}
+.armada-operations button{display:block;text-align:left;width:100%;border-width:0 0 1px;background:transparent}
+.roster .roster-exception{background-image:url('../img/sui/hud/hud-indicator-caret-warning.png');background-repeat:no-repeat;background-position:4px center;background-size:8px auto;padding-left:17px}
+.armada-draft-jump{display:none}
+@media(max-width:900px){.armada-draft-jump{display:inline-block}}
+.armada-sources,.armada-sources .roster-freshness{display:flex;align-items:center;justify-content:flex-end;gap:10px;flex-wrap:wrap}
+.armada-sources .roster-freshness{margin:0}
+@media(max-width:900px){.armada-header{flex-wrap:wrap}.armada-sources,.armada-sources .roster-freshness{justify-content:flex-start}}

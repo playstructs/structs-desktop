@@ -112,7 +112,7 @@
   function render() {
     if(['#comms','#energy','#guild','#lab','#decks','#cluster','#spectator','#settings'].includes(location.hash.split('/')[0]))return;
     host.replaceChildren();
-    const header=node('header',null,'workspace-header'), intro=node('div');intro.append(node('h1','Armada · '+state.rows.length.toLocaleString()+' Replicants'),node('p','Owned roster across stations','muted'));header.append(intro,button('Refresh',load));host.append(header);if(state.founders?.length){const founders=button('Founder accounts · '+state.founders.length,()=>inspect('Guild founder accounts',body=>{body.append(node('p','Founder accounts hold guilds and are excluded from Replicant Behaviour assignments.'));const list=node('ul',null,'activity');for(const row of state.founders){const item=node('li'),link=node('a',(row.name||row.player_id)+' · '+row.player_id);link.href='#lab/lookup/object/'+encodeURIComponent(row.player_id);item.append(link);list.append(item);}body.append(list);}));intro.append(founders);}window.ConsoleRosterFreshness?.({host,info:state.freshness,rows:state.rows,node,button,inspect,facts});
+    const header=node('header',null,'workspace-header armada-header'), intro=node('div'),sourceControls=node('div',null,'armada-sources');intro.append(node('h1','Armada · '+state.rows.length.toLocaleString()+' Replicants'),node('p','Owned roster across stations','muted'));sourceControls.append(button('Refresh',load));header.append(intro,sourceControls);host.append(header);if(state.founders?.length){const founders=button('Founder accounts · '+state.founders.length,()=>inspect('Guild founder accounts',body=>{body.append(node('p','Founder accounts hold guilds and are excluded from Replicant Behaviour assignments.'));const list=node('ul',null,'activity');for(const row of state.founders){const item=node('li'),link=node('a',(row.name||row.player_id)+' · '+row.player_id);link.href='#lab/lookup/object/'+encodeURIComponent(row.player_id);item.append(link);list.append(item);}body.append(list);}));intro.append(founders);}window.ConsoleRosterFreshness?.({host:sourceControls,info:state.freshness,rows:state.rows,node,button,inspect,facts});
     const layout=node('div',null,'armada-layout'), main=node('section',null,'roster'), rail=node('aside',null,'control-rail');rail.setAttribute('aria-label','Armada controls');layout.append(main,rail);host.append(layout);
     const filters=node('div',null,'filters'), find=node('input');find.type='search';find.placeholder='Name, Behaviour or IDs';find.title='Paste player, planet or fleet IDs separated by spaces, commas or lines.';find.value=state.query;find.setAttribute('aria-label','Find Replicants');
     find.onpaste=event=>{
@@ -122,9 +122,12 @@
       find.dispatchEvent(new Event('input',{bubbles:true}));
     };
     find.oninput=()=>{state.query=find.value;state.page=0;paintRows();};filters.append(label('Find',find));
-    filters.append(label('Cohort',select([['','All'],...state.profiles.map(p=>[p.id,name(p.id)]),...(state.cohort&&!state.profiles.some(p=>p.id===state.cohort)?[[state.cohort,state.cohort+' (unavailable)']]:[])],state.cohort,v=>{state.cohort=v;state.page=0;paintRows();})));
+    const cohortSizes=new Map();
+    for(const row of state.rows){const id=behaviour(row);cohortSizes.set(id,(cohortSizes.get(id)||0)+1);}
+    filters.append(label('Cohort',select([['','All'],...state.profiles.map(p=>[p.id,name(p.id)+' · '+(cohortSizes.get(p.id)||0)]),...(state.cohort&&!state.profiles.some(p=>p.id===state.cohort)?[[state.cohort,state.cohort+' (unavailable)']]:[])],state.cohort,v=>{state.cohort=v;state.page=0;paintRows();})));
     filters.append(label('State',select([['','All'],...[...new Set([...state.rows.map(status),...(state.status?[state.status]:[])])].sort().map(s=>[s,s])],state.status,v=>{state.status=v;state.page=0;paintRows();})));main.append(filters);
-    const display=node('div',null,'actions roster-display');display.append(label('Sort by',select([['id','Player ID'],['name','Name'],['behaviour','Behaviour'],['state','State']],state.sort,v=>{state.sort=v;state.page=0;paintRows();})),label('Rows per page',select([['20','20'],['50','50'],['100','100']],String(state.size),v=>{state.size=Number(v);state.page=0;paintRows();})));main.append(display);window.ConsoleArmadaViews?.({host:main,node,button,operator:state.identity,snapshot:()=>state,onApply:view=>{Object.assign(state,view,{page:0,onlySelected:false});render();}});
+    const options=node('details',null,'roster-options');options.append(node('summary','Display options'));main.append(options);
+    const display=node('div',null,'actions roster-display');display.append(label('Sort by',select([['id','Player ID'],['name','Name'],['behaviour','Behaviour'],['state','State']],state.sort,v=>{state.sort=v;state.page=0;paintRows();})),label('Rows per page',select([['20','20'],['50','50'],['100','100']],String(state.size),v=>{state.size=Number(v);state.page=0;paintRows();})));options.append(display);window.ConsoleArmadaViews?.({host:main,node,button,operator:state.identity,snapshot:()=>state,onApply:view=>{Object.assign(state,view,{page:0,onlySelected:false});render();}});
     const only=node('input');only.type='checkbox';only.checked=state.onlySelected;only.onchange=()=>{state.onlySelected=only.checked;state.page=0;paintRows();};const onlyLabel=label('',only);onlyLabel.append(document.createTextNode(' Show selected identities only'));main.append(onlyLabel);
     const summary=node('p',null,'selection-summary');summary.setAttribute('role','status');main.append(summary);
     const missingDetails=node('details'),missingTitle=node('summary'),missingList=node('p');
@@ -144,16 +147,22 @@
     });
     const clear=button('Clear selection',()=>{state.selected.clear();paintRows();});
     const reviewButton=button('Review selected',review,'primary');
-    actions.append(all,trim,clear,reviewButton);main.append(actions);
+    const jumpToDraft=button('Behaviour assignment',()=>target.focus(),'armada-draft-jump');
+    actions.append(all,trim,clear,jumpToDraft);main.append(actions);
     const scroll=node('div',null,'table-scroll roster-scroll');scroll.tabIndex=0;scroll.setAttribute('role','region');scroll.setAttribute('aria-label','Replicant roster');const table=node('table'),head=node('thead'),hr=node('tr');['Select','Replicant','Cohort / Behaviour','State','Actions'].forEach(t=>{const th=node('th',t);th.scope='col';hr.append(th);});head.append(hr);const tbody=node('tbody');table.append(head,tbody);scroll.append(table);main.append(scroll);
     const pager=node('div',null,'pagination');main.append(pager);
-    rail.append(node('h2','Behaviour draft'));const target=select(state.profiles.map(p=>[p.id,name(p.id)]),state.target,v=>{state.target=v;paintRows();});target.setAttribute('aria-label','Assignment Behaviour');rail.append(target,node('p','Select Replicants to review an assignment. Filtering keeps your selection.','muted'));
-    if(state.lastReport)rail.append(button('Last assignment results',batchReport));
-    rail.append(button('Inspect Behaviour',()=>inspectBehaviour(state.target)));
-    rail.append(button('Edit Behaviour',()=>window.ConsoleBehaviourEditor({services,inspect,node,button,facts,profileId:state.target,operator:state.identity})));
-    rail.append(button('Replicant appearance',()=>window.ConsoleAppearance({services,inspect,node,button,facts,operator:state.identity})));
-    rail.append(node('h2','Orders'),button('Review Orders and activity',orders));
-    rail.append(node('h2','Why is replication waiting?'),button('Limits and blockers',capacity));
+    const draft=node('section',null,'armada-draft'),draftActions=node('div',null,'armada-tools');
+    const target=select(state.profiles.map(p=>[p.id,name(p.id)]),state.target,v=>{state.target=v;paintRows();});
+    target.setAttribute('aria-label','Assignment Behaviour');
+    draftActions.append(button('Inspect Behaviour',()=>inspectBehaviour(state.target),'text-button'),
+      button('Edit Behaviour',()=>window.ConsoleBehaviourEditor({services,inspect,node,button,facts,profileId:state.target,operator:state.identity}),'text-button'));
+    draft.append(node('h2','Behaviour assignment'),label('Assign Behaviour',target),reviewButton,draftActions);
+    if(state.lastReport)draft.append(button('Last assignment results',batchReport,'text-button'));
+    rail.append(draft);
+    const operations=node('section',null,'armada-operations');
+    operations.append(node('h2','Armada controls'),button('Review Orders and activity',orders),button('Limits and blockers',capacity),
+      button('Replicant appearance',()=>window.ConsoleAppearance({services,inspect,node,button,facts,operator:state.identity})));
+    rail.append(operations);
     function paintRows(added=new Set()) {
       const {rows,missing}=matches();
       matchingPlayers=new Set(rows.map(r=>r.player_id));
@@ -163,7 +172,7 @@
       missingDetails.hidden=!missing.size;
       missingTitle.textContent=missing.size+(missing.size===1?' ID':' IDs')+' absent from this roster';
       missingList.textContent=[...missing].join(', ');
-      summary.textContent=rows.length+' matching · '+state.selected.size+' selected · '+outside+' selected outside these filters';
+      summary.textContent=rows.length+' matching · '+state.selected.size+' selected'+(outside?' · '+outside+' selected outside these filters':'');
       all.textContent='Select all '+rows.length+' matching';all.disabled=!rows.length;clear.disabled=!state.selected.size;reviewButton.textContent='Review '+state.selected.size+' selected';reviewButton.disabled=!!state.assigning || !state.selected.size || !state.target;
       const pages=Math.max(1,Math.ceil(rows.length/state.size));state.page=Math.min(state.page,pages-1);tbody.replaceChildren();
       rows.slice(state.page*state.size,(state.page+1)*state.size).forEach(r=>{const tr=node('tr'),cell=node('td'),check=node('input');check.type='checkbox';check.checked=state.selected.has(r.player_id);check.setAttribute('aria-label','Select '+(r.name || r.player_id));check.onchange=()=>{check.checked?state.selected.add(r.player_id):state.selected.delete(r.player_id);paintRows(check.checked?new Set([r.player_id]):new Set());const next=[...tbody.querySelectorAll('input')].find(n=>n.dataset.id===r.player_id);if(next)next.focus();};check.dataset.id=r.player_id;cell.append(check);tr.append(cell);
