@@ -1,6 +1,7 @@
 (function(){
  'use strict';
  window.ConsoleGuild=({host,services,node,button,inspect,facts,current,routeHash=location.hash,embedded=false})=>{
+  if(routeHash==='#guild/inbox'){host.replaceChildren();const back=node('a','Guild members');back.href='#guild';const content=node('section');host.append(back,content);window.ConsoleGuildInbox({host:content,services,node,button,inspect,facts,current});return;}
   host.replaceChildren();const route=routeHash.split('/'),scoped=route[1]&&/^0-\d{1,9}$/.test(route[1]),guildId=scoped?route[1]:null,requestedView=route[scoped?2:1]||'members';
   if((route[0]==='#guild'&&((route[1]&&!scoped&&!['members','defence','treasury','services'].includes(route[1]))||route.length>(scoped?3:2)))||!['members','defence','treasury','services'].includes(requestedView)){host.append(node('h1','Guild'),node('p','Invalid guild workspace link.'));return;}
   const base=guildId?'#guild/'+guildId:'#guild';let generation=0,query='',filter='all',page=0,view=requestedView,selectedGuild=null,defence=null;
