@@ -6,8 +6,8 @@ w.eval(fs.readFileSync('frontend/console/lab.js','utf8'));
 const node=(tag,text,cls)=>Object.assign(d.createElement(tag),{textContent:text??'',className:cls||''});
 const button=(label,fn)=>Object.assign(node('button',label),{onclick:fn});
 const segment=(label,cohort)=>({label,pirate_cohorts:{weeks:[],windows:[{days:7,...cohort}]}});
-let reads=0;
-const services={growthTelemetry:async()=>{reads++;return {segments:[
+let reads=0,lastFilters;
+const services={growthTelemetry:async filters=>{reads++;lastFilters=filters;return {segments:[
   segment('First',{joined:12,activated:3,days_to_activate:0,ledger_unread:1,activity_unread:0}),
   segment('Second',{joined:0,activated:0}),segment('Incomplete',{joined:2,activated:3}),segment('Larger',{joined:100,activated:80}),segment('New',{joined:2,activated:0})
 ]};}};
@@ -41,4 +41,19 @@ for(const [stage,detail] of [['acquisition','Acquisition · signup sessions'],['
   stages.querySelector('[aria-label="View '+stage+' details"]').click();
   assert.equal(d.activeElement.textContent,detail);
 }
+const guild=d.querySelector('[aria-label="Guild filter"]');
+guild.value='0-17';
+const action=label=>[...d.querySelectorAll('button')].find(b=>b.textContent===label);
+action('Refresh').click();await new Promise(resolve=>setTimeout(resolve,0));
+assert.equal(lastFilters.guild,null);
+assert.equal(d.querySelector('.lab-segment h2').textContent,'Incomplete');
+action('Apply filters').click();await new Promise(resolve=>setTimeout(resolve,0));
+assert.equal(lastFilters.guild,'0-17');
+action('Larger').click();
+w.ConsoleGrowth({host:d.querySelector('main'),node,button,services,current:()=>true});
+await new Promise(resolve=>setTimeout(resolve,0));
+assert.equal(d.querySelector('[aria-label="Guild filter"]').value,'0-17');
+assert.equal(d.querySelector('[aria-label="Join cohort window"]').value,'30');
+assert.equal(d.querySelector('option[value="rate"]').parentElement.value,'rate');
+assert.equal(d.querySelector('.lab-segment h2').textContent,'Larger');
 dom.window.close();console.log('Growth comparison: denominators, missing evidence and segment selection passed.');

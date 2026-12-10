@@ -399,19 +399,34 @@
    sort.onchange=()=>{setOrdering(sort.value);orderRows();};
    table.className='growth-comparison';table.append(header,body);scroll.append(table);host.append(scroll);
  }
+ const growthView={filters:{guild:null,compare:null,replicants:false},period:'7',ordering:'source',segment:null};
  window.ConsoleGrowth=({host,services,node,button,current})=>{
-  host.replaceChildren();let serial=0;const heading=node('header',null,'workspace-header'),intro=node('div');intro.append(node('h1','Lab'),node('p','Growth telemetry · AARRR','muted'));heading.append(intro,button('Refresh',()=>load(true)));const controls=node('form',null,'actions'),guild=node('input'),compare=node('select'),replicants=node('input'),period=node('select'),repLabel=node('label','Include Replicants ');guild.placeholder='All guilds · or enter 0-…';guild.setAttribute('aria-label','Guild filter');for(const [value,label] of [['','Combined'],['interface','Compare interfaces'],['guild','Compare guilds'],['replicant','Compare players / Replicants']]){const o=node('option',label);o.value=value;compare.append(o);}compare.setAttribute('aria-label','Comparison');replicants.type='checkbox';repLabel.append(replicants);const submit=button('Apply filters',()=>{});submit.type='submit';period.setAttribute('aria-label','Join cohort window');for(const [value,label] of [['1','Joined in last day'],['7','Joined in last 7 days'],['30','Joined in last 30 days'],['all','All recorded joiners']]){const option=node('option',label);option.value=value;period.append(option);}period.value='7';controls.append(guild,compare,period,repLabel,submit);const results=node('section');host.append(heading,controls,results);controls.onsubmit=e=>{e.preventDefault();load(false);};
+  host.replaceChildren();let serial=0;const heading=node('header',null,'workspace-header'),intro=node('div');intro.append(node('h1','Lab'),node('p','Growth telemetry · AARRR','muted'));heading.append(intro,button('Refresh',()=>load(true)));const controls=node('form',null,'actions'),guild=node('input'),compare=node('select'),replicants=node('input'),period=node('select'),repLabel=node('label','Include Replicants ');guild.placeholder='All guilds · or enter 0-…';guild.setAttribute('aria-label','Guild filter');for(const [value,label] of [['','Combined'],['interface','Compare interfaces'],['guild','Compare guilds'],['replicant','Compare players / Replicants']]){const o=node('option',label);o.value=value;compare.append(o);}compare.setAttribute('aria-label','Comparison');replicants.type='checkbox';repLabel.append(replicants);const submit=button('Apply filters',()=>{});submit.type='submit';period.setAttribute('aria-label','Join cohort window');for(const [value,label] of [['1','Joined in last day'],['7','Joined in last 7 days'],['30','Joined in last 30 days'],['all','All recorded joiners']]){const option=node('option',label);option.value=value;period.append(option);}period.value=growthView.period;guild.value=growthView.filters.guild||'';compare.value=growthView.filters.compare||'';replicants.checked=growthView.filters.replicants;controls.append(guild,compare,period,repLabel,submit);const results=node('section');host.append(heading,controls,results);const pendingFilters=node('span','Filters have unapplied changes.','muted');
+  pendingFilters.hidden=true;controls.append(pendingFilters);
+  const formFilters=()=>({guild:guild.value.trim()||null,compare:compare.value||null,replicants:replicants.checked});
+  controls.oninput=()=>{
+    const draft=formFilters();
+    pendingFilters.hidden=Object.keys(draft).every(key=>draft[key]===growthView.filters[key]);
+  };
+  controls.onsubmit=e=>{
+    e.preventDefault();
+    const next=formFilters();
+    pendingFilters.hidden=true;
+    if(Object.keys(next).some(key=>growthView.filters[key]!==next[key]))growthView.segment=null;
+    growthView.filters=next;
+    load(false);
+  };
   const number=v=>v==null||!Number.isFinite(Number(v))?'Unavailable':Number(v).toLocaleString();
   function rate(value,total){
     if(!Number.isSafeInteger(total)||total<0||!Number.isSafeInteger(value)||value<0||value>total)return 'Unavailable';
     return total===0?'No joiners':Math.round(value/total*100)+'% · '+number(value)+' / '+number(total);
   }
-  let reading=null,selected=null,ordering='source';
+  let reading=null;
   let requestedStage=/^#lab\/growth\/(acquisition|activation|retention)$/.exec(location.hash)?.[1];
-  period.onchange=()=>{if(reading&&current())renderReading(reading);};
+  period.onchange=()=>{growthView.period=period.value;if(reading&&current())renderReading(reading);};
   async function load(fresh){
-    const token=++serial,filters={guild:guild.value.trim()||null,compare:compare.value||null,replicants:replicants.checked};
-    reading=null;selected=null;results.replaceChildren(node('p','Reading growth telemetry…'));
+    const token=++serial,filters=growthView.filters;
+    reading=null;results.replaceChildren(node('p','Reading growth telemetry…'));
     try{
       const data=await services.growthTelemetry(filters,fresh);
       if(!current()||token!==serial)return;
@@ -428,7 +443,7 @@
    if(!data.segments.length)results.append(node('p','No segments returned for these filters.'));
    const detail=node('div');
    function show(segment){
-     selected=segment;
+     growthView.segment=segment.key??segment.label;
      const section=node('section',null,'lab-segment');
      section.append(node('h2',segment.label||segment.key||'Players'));
      const cohort=segment.pirate_cohorts?.windows?.find(w=>String(w.days)===windowDays);
@@ -455,8 +470,8 @@
        requestedStage=null;
      }
    }
-   selected=selected||data.segments[0];
-   if(data.segments.length>1)compareCohorts({host:results,node,button,segments:data.segments,windowDays,selected,show,ordering,setOrdering:value=>{ordering=value;}});
+   const selected=data.segments.find(segment=>(segment.key??segment.label)===growthView.segment)||data.segments[0];
+   if(data.segments.length>1)compareCohorts({host:results,node,button,segments:data.segments,windowDays,selected,show,ordering:growthView.ordering,setOrdering:value=>{growthView.ordering=value;}});
    results.append(detail);
    if(selected)show(selected);
   }
