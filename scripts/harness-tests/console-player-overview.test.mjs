@@ -20,6 +20,12 @@ mountFleet(async()=>true);await tick();[...host.querySelectorAll('button')].find
 mountFleet(async()=>false);await tick();assert.ok(![...host.querySelectorAll('button')].some(b=>b.textContent==='Manage fleet'));assert.ok([...host.querySelectorAll('a')].some(a=>a.textContent.startsWith('Follow fleet')));
 mountFleet(async()=>{throw Error('offline');});await tick();assert.match(host.textContent,/owned roster could not be read/);assert.match(host.textContent,/Current resources/);
 mountFleet(()=>new Promise(r=>ownershipResolve=r));await tick();active=false;host.textContent='Another view';ownershipResolve(true);await tick();assert.equal(host.textContent,'Another view');active=true;
+let localReads=0;
+w.ConsolePlayerStanding=()=>{localReads++;};
+w.ConsolePlayerPresence=()=>{localReads++;};
+w.ConsolePlayerOverview({host,player:'1-271',shared:true,node,button,current:()=>true,inspect:()=>{},facts:()=>{},services:{playerProfile:async id=>{assert.equal(id,'1-271');return data;},ownedPlayer:async()=>{localReads++;return true;}}});
+await tick();assert.equal(localReads,0);assert.match(host.textContent,/Current resources/);
+assert.doesNotMatch(host.textContent,/Manage fleet|Send to this player|Comms presence/);
 data={...data,entity:{...data.entity,Player:{id:'1-999'}}};mount();await tick();assert.match(host.textContent,/did not match/);assert.equal(host.querySelectorAll('a').length,0);
 w.ConsolePlayerOverview({host,player:'1-271',node,button,current:()=>active,services:{playerProfile:()=>new Promise(r=>resolve=r)}});active=false;host.textContent='New workspace';resolve(data);await tick();assert.equal(host.textContent,'New workspace');
 dom.window.close();console.log('Player overview: exact identity, exact large values, zero/missing distinction, scoped links and stale read suppression passed.');

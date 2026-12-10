@@ -1,7 +1,7 @@
 /* Exact-player dossier with explicit management entry points for owned players. */
 (function(){
  'use strict';
- window.ConsolePlayerOverview=({host,player,services,node,button,current,inspect,facts})=>{
+ window.ConsolePlayerOverview=({host,player,services,node,button,current,inspect,facts,shared=false})=>{
   let serial=0;
   const exact=(value,exponent=0)=>window.ConsoleTransferDisplayUnits(value,exponent)??'Unavailable';
   const sum=(a,b)=>{if(![a,b].every(v=>typeof v==='string'?/^\d+$/.test(v):Number.isSafeInteger(v)&&v>=0))return null;return (BigInt(a)+BigInt(b)).toString();};
@@ -16,20 +16,20 @@
     identity.append(node('h3',p.name||player),node('p',player,'muted'));header.append(identity,button('Refresh profile',load));host.replaceChildren(header);
     const links=node('div',null,'player-overview-links');
     for(const [label,id,pattern,route] of [['Guild',p.guildId,/^0-\d+$/,'#lab/lookup/object/'],['Watch planet',p.planetId,/^2-\d+$/,'#spectator/planet/'],['Follow fleet',p.fleetId,/^9-\d+$/,'#spectator/fleet/']])if(pattern.test(id||'')){const guild=data.guild,guildLabel=label==='Guild'&&(guild?.id===id||guild?.guild_id===id)&&guild.name?((guild.tag?'['+guild.tag+'] ':'')+guild.name):label;const a=node('a',guildLabel+' · '+id);a.href=route+encodeURIComponent(id);links.append(a);}
-    if(inspect&&facts&&window.ConsoleTransfers){const status=node('p');status.setAttribute('role','status');const send=button('Send to this player',async()=>{
+    if(!shared&&inspect&&facts&&window.ConsoleTransfers){const status=node('p');status.setAttribute('role','status');const send=button('Send to this player',async()=>{
      if(!current()||turn!==serial||send.disabled)return;send.disabled=true;status.textContent='Reading account…';
      try{const account=await services.accountContext();if(!current()||turn!==serial)return;if(!/^1-\d{1,9}$/.test(account?.player_id||''))throw Error('Account unavailable.');status.textContent='';window.ConsoleTransfers({services,node,button,inspect,facts,operator:account.player_id,recipientId:player});}
      catch(error){if(current()&&turn===serial)status.textContent='Transfers unavailable. '+String(error.message||error);}
      finally{if(current()&&turn===serial)send.disabled=false;}
     });links.append(send);host.append(status);}
-    if(inspect&&window.ConsoleShareReference)links.append(button('Share in Comms',()=>{if(current()&&turn===serial)window.ConsoleShareReference({id:player,name:p.name,services,node,button,inspect});}));
-    if(inspect&&window.ConsoleDirectMessage)links.append(button('Message player',()=>{if(current()&&turn===serial)window.ConsoleDirectMessage({player,name:p.name,services,node,button,inspect});}));
+    if(!shared&&inspect&&window.ConsoleShareReference)links.append(button('Share in Comms',()=>{if(current()&&turn===serial)window.ConsoleShareReference({id:player,name:p.name,services,node,button,inspect});}));
+    if(!shared&&inspect&&window.ConsoleDirectMessage)links.append(button('Message player',()=>{if(current()&&turn===serial)window.ConsoleDirectMessage({player,name:p.name,services,node,button,inspect});}));
     host.append(links);
-    if(inspect&&facts&&window.ConsoleFleetMove&&services.ownedPlayer&&/^9-\d{1,9}$/.test(p.fleetId||'')){
+    if(!shared&&inspect&&facts&&window.ConsoleFleetMove&&services.ownedPlayer&&/^9-\d{1,9}$/.test(p.fleetId||'')){
      const ownership=node('small','Checking fleet controls…');links.append(ownership);
      services.ownedPlayer(player).then(owned=>{if(!current()||turn!==serial)return;ownership.remove();if(owned===true)links.append(button('Manage fleet',()=>{if(current()&&turn===serial)window.ConsoleFleetMove({player,services,node,button,inspect,facts});}));}).catch(()=>{if(current()&&turn===serial)ownership.textContent='Fleet controls unavailable: owned roster could not be read.';});
     }
-    if(window.ConsolePlayerStanding){const relationships=node('section');host.append(relationships);window.ConsolePlayerStanding({host:relationships,player,guild:p.guildId,services,node,button,current:()=>current()&&turn===serial});}
+    if(!shared&&window.ConsolePlayerStanding){const relationships=node('section');host.append(relationships);window.ConsolePlayerStanding({host:relationships,player,guild:p.guildId,services,node,button,current:()=>current()&&turn===serial});}
     const columns=node('div',null,'player-overview-columns');
     const section=(title,rows)=>{const area=node('section'),list=node('dl',null,'object-facts');area.append(node('h4',title),list);for(const [label,value] of rows)list.append(node('dt',label),node('dd',value));columns.append(area);};
     const grid=entity.gridAttributes||{},energyLoad=sum(grid.load,grid.structsLoad),capacity=sum(grid.capacity,grid.connectionCapacity);
@@ -47,7 +47,7 @@
     ]);
     host.append(columns,node('p','Read '+new Date().toLocaleTimeString()+'. Unavailable values are not zero; historical coverage depends on the guild index.','muted'));
     const source=node('details');source.append(node('summary','Player source data'),node('pre',JSON.stringify(data,null,2)));host.append(source);
-    if(window.ConsolePlayerPresence){const presence=node('details'),body=node('div');presence.append(node('summary','Comms presence'),body);let loaded=false;presence.ontoggle=()=>{if(!presence.open||loaded||!current()||turn!==serial)return;loaded=true;window.ConsolePlayerPresence({host:body,player,services,node,button,current:()=>current()&&turn===serial});};host.append(presence);}
+    if(!shared&&window.ConsolePlayerPresence){const presence=node('details'),body=node('div');presence.append(node('summary','Comms presence'),body);let loaded=false;presence.ontoggle=()=>{if(!presence.open||loaded||!current()||turn!==serial)return;loaded=true;window.ConsolePlayerPresence({host:body,player,services,node,button,current:()=>current()&&turn===serial});};host.append(presence);}
     if(window.ConsolePlayerInventory){const inventory=node('details'),body=node('div');inventory.append(node('summary','Struct inventory'),body);let loaded=false;inventory.ontoggle=()=>{if(!inventory.open||loaded||!current()||turn!==serial)return;loaded=true;window.ConsolePlayerInventory({host:body,player,services,node,button,current:()=>current()&&turn===serial});};host.append(inventory);}
     if(window.ConsolePlayerHistory){const history=node('details'),body=node('div');history.append(node('summary','History and rankings'),body);let loaded=false;history.ontoggle=()=>{if(!history.open||loaded||!current()||turn!==serial)return;loaded=true;window.ConsolePlayerHistory({host:body,player,services,node,button,current:()=>current()&&turn===serial});};host.append(history);}
     if(window.ConsoleServiceRecord){const records=node('details'),body=node('div');records.append(node('summary','Service record and hull tally'),body);let loaded=false;records.ontoggle=()=>{if(!records.open||loaded||!current()||turn!==serial)return;loaded=true;window.ConsoleServiceRecord({host:body,player,services,node,button,current:()=>current()&&turn===serial});};host.append(records);}

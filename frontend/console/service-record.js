@@ -6,7 +6,7 @@
   const value=v=>v!==null&&v!==undefined&&(typeof v==='number'||typeof v==='string')&&String(v).trim()!==''&&Number.isSafeInteger(Number(v))&&Number(v)>=0?Number(v):null;
   const format=(v,row={})=>v===null?'Unavailable':window.ConsoleTransferDisplayUnits(v,row.fmt==='alpha'?6:0)+(row.fmt==='alpha'?' g Alpha':row.fmt==='ore'?' g ore':'');
   const columnLabels={built:'Built',kills:'Kills by this hull',damage:'Damage by this hull',destroyed:'Enemy hulls destroyed',lost:'Lost'};
-  const requestedColumns=columns?columns.split(','):Object.keys(columnLabels);
+  const requestedColumns=typeof columns!=='string'?[]:columns?columns.split(','):Object.keys(columnLabels);
   const link=node('a','Inspect player');link.href='#lab/lookup/object/'+encodeURIComponent(player);
   const header=node('header',null,'workspace-header'),actions=node('div',null,'actions');header.append(node('h3','Service record · '+player),actions);actions.append(link,button('Refresh record',()=>load()));
   const filters=node('div',null,'record-filters'),viewLabel=node('label','View'),viewInput=node('select'),familyLabel=node('label','Section'),familyInput=node('select'),searchLabel=node('label','Find a record or hull'),search=node('input');search.type='search';
@@ -35,7 +35,7 @@
   async function load(){const turn=++serial;data=null;content.replaceChildren();coverage.replaceChildren();status.textContent='Reading service record…';try{
     if(!catalogue)throw Error('Achievement definitions unavailable.');if(!/^1-\d{1,9}$/.test(player))throw Error('An exact player ID is required.');
     if(family&&!catalogue.FAMILIES.some(f=>f.key===family))throw Error('Saved achievement section is not supported.');
-    if(requestedColumns.some(k=>!Object.hasOwn(columnLabels,k))||new Set(requestedColumns).size!==requestedColumns.length)throw Error('Saved hull columns are not supported.');
+    if(!requestedColumns.length||requestedColumns.some(k=>!Object.hasOwn(columnLabels,k))||new Set(requestedColumns).size!==requestedColumns.length)throw Error('Saved hull columns are not supported.');
     const result=await services.playerAchievements(player);if(!current()||turn!==serial)return;if(result?.player_id!==player||!result.counters||!Array.isArray(result.hulls))throw Error('Service record did not match the requested player.');
     data={...result,readAt:new Date().toLocaleTimeString()};coverage.append(node('summary','Record coverage'),node('p','Combat coverage: '+(result.coverage?.combat==='full'?'Available':'Incomplete or unavailable')+'. Unavailable values are not zero.'));
     for(const [source,reason] of Object.entries(result.unavailable||{}))coverage.append(node('p',source+': '+String(reason)));
