@@ -231,3 +231,5 @@ html.comms-desktop, .comms-desktop .sui-theme-player {
 .comms-desktop .chat-header-actions button[aria-expanded=true],
 .comms-desktop .chat-room-options .sui-nav-btn:hover { color:var(--text-player-primary); }
 .comms-desktop .chat-room-options .sui-nav-btn span { text-transform:none; }
+
+.comms-desktop .chat-speaking-as { margin: 0 0 4px; font-size: 12px; color: #b2c9d0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

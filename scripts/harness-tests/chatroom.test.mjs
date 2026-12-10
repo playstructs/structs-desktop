@@ -15,7 +15,7 @@ function boot(state = {}, fixtures = {}) {
   w.StructsChatRow = { composer: (o) => { const node = el('div', 'wrap'); const panel = el('div', 'panel'); node.appendChild(panel); const input = el('input'); input.id = o.inputId; const send = el('a', 'send'); const portrait = el('div', 'portrait'); panel.appendChild(input); panel.appendChild(send); panel.appendChild(portrait); return { node, input, send, portrait }; } };
   w.eval(fs.readFileSync(new URL('../../frontend/console/map-action.js', import.meta.url),'utf8'));
   w.eval(src);
-  const S = Object.assign({ guildId: '0-1', roomId: '!r:x', view: 'room', room: { name: 'Galaxy Net' }, messages: [], typing: [], lastRead: {}, profile: { pfp_attrs: null, avatar_published: true } }, state);
+  const S = Object.assign({ guildId: '0-1', roomId: '!r:x', view: 'room', room: { name: 'Galaxy Net' }, messages: [], typing: [], lastRead: {}, networks: [{guild_id:'0-1', user_id:'@1-194:x'}], profile: { user_id:'@1-194:x', pfp_attrs: null, avatar_published: true } }, state);
   const ctx = {
     el, icon: (n, s) => { const i = el('i', s ? n + ' ' + s : n); return i; }, byId: (id) => w.document.getElementById(id),
     clear: (n) => { while (n.firstChild) n.removeChild(n.firstChild); },
@@ -237,6 +237,17 @@ for (const [alias,arg,id] of [['#planet-2-17:s','planetId','2-17'],['#fleet-9-8:
   resolve({messages:[{event_id:'$late',thread_root:'$new',body:'Old account message'}],next_batch:null}); await tick();
   assert.doesNotMatch(pane().textContent,/Old account message/);
   assert.equal(pane().querySelector('.comms-thread-more').disabled,false);
+  w.close();
+}
+
+{
+  const {w, rm, S} = boot({networks:[{guild_id:'0-1', user_id:'@1-271:x'}], profile:{user_id:'@1-194:x', display_name:'Other sender'}});
+  w.document.documentElement.classList.add('comms-desktop');
+  const bar=rm.composer();
+  assert.equal(bar.querySelector('.chat-speaking-as').textContent,'Speaking as 1-271');
+  assert.equal(bar.querySelector('#chat-input').getAttribute('aria-describedby'),'chat-speaking-as');
+  S.profile={user_id:'@1-271:x',display_name:'Pilot'};
+  assert.equal(rm.composer().querySelector('.chat-speaking-as').textContent,'Speaking as Pilot · 1-271');
   w.close();
 }
 

@@ -395,15 +395,29 @@
        * near-copy for the raid rail — so the two drifted, and the rail grew a
        * `.sui-panel-chunk-spacer-indicator` bar under the face and a different
        * send-button wrapper. Same code now; the differences cannot come back. */
+      var network = (S.networks || []).find(function (n) { return n.guild_id === S.guildId; });
+      var speakerId = network && network.user_id;
+      var profile = speakerId && S.profile && S.profile.user_id === speakerId ? S.profile : null;
+      if (document.documentElement.classList.contains('comms-desktop')) {
+        var playerMatch = /^@(1-\d+):/.exec(speakerId || '');
+        var identity = playerMatch ? playerMatch[1] : speakerId;
+        var speaker = profile && profile.display_name && identity !== profile.display_name
+          ? profile.display_name + ' · ' + identity : identity;
+        var caption = el('div', 'chat-speaking-as', speakerId ? 'Speaking as ' + speaker : 'Sender unavailable');
+        caption.id = 'chat-speaking-as';
+        caption.title = caption.textContent;
+        wrap.appendChild(caption);
+      }
       var made = window.StructsChatRow.composer({
         inputId: 'chat-input',
         sendId: 'chat-send',
         portraitId: 'chat-composer-portrait',
         placeholder: 'Message, or /help',
-        pfpAttrs: S.profile && S.profile.pfp_attrs,
+        pfpAttrs: profile && profile.pfp_attrs,
       });
       var panel = made.node.firstChild;
       var input = made.input;
+      if (caption) input.setAttribute('aria-describedby', caption.id);
       var send = made.send;
       var portrait = made.portrait;
 
@@ -413,7 +427,7 @@
       // element that is already the subject.
       portrait.setAttribute('data-sui-mod-placement', 'top');
       portrait.setAttribute('data-sui-tooltip',
-        S.profile && S.profile.avatar_published
+        !profile ? 'Sender portrait unavailable' : profile.avatar_published
           ? 'Your portrait is published — other clients see this face'
           : 'Your portrait is not published yet; it will be shortly');
 
