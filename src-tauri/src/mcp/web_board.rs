@@ -784,7 +784,7 @@ async fn board_invoke(
             }
             _ => err_json("role + config required".into()),
         },
-        "mcp_tx_snapshot" => ok_json(board_pages::mcp_tx_snapshot(st.app.clone(), flag("historyOnly"), count("limit")).await),
+        "mcp_tx_snapshot" => ok_json(board_pages::mcp_tx_snapshot(st.app.clone(), flag("historyOnly"), count("limit"), s("playerId")).await),
         "mcp_tx_mutate" => match (s("op"), s("id")) {
             (Some(op), Some(id)) => from_result(
                 board_pages::mcp_tx_mutate_impl(

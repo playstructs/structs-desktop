@@ -3,7 +3,7 @@
  window.ConsoleLabOperations=({host,services,node,button,inspect,facts,current,routeHash=location.hash})=>{
   host.replaceChildren();let serial=0;const header=node('header',null,'workspace-header'),title=node('div');title.append(node('h1','Lab'),node('p','Operations · Order health and transaction attempts','muted'));header.append(title,button('Refresh',load));const work=node('section'),transactions=node('section');host.append(header,work,transactions);
   const playerRoute=/^#lab\/operations\/player\/(1-\d{1,9})$/.exec(routeHash);
-  let attemptQuery=playerRoute?.[1]||'',attemptOutcome='',attemptLimit=playerRoute?200:50;
+  let attemptQuery='',attemptOutcome='',attemptLimit=playerRoute?200:50;
   if(playerRoute)host.insertBefore(transactions,work);
   function table(parent,headers,rows){const scroll=node('div',null,'table-scroll');scroll.tabIndex=0;scroll.setAttribute('role','region');scroll.setAttribute('aria-label',headers[0]+' observations');const table=node('table'),head=node('thead'),row=node('tr'),body=node('tbody');headers.forEach(label=>{const th=node('th',label);th.scope='col';row.append(th);});head.append(row);rows.forEach(values=>{const tr=node('tr');values.forEach(value=>{const td=node('td');if(value?.nodeType)td.append(value);else td.textContent=value??'Unavailable';tr.append(td);});body.append(tr);});table.append(head,body);scroll.append(table);parent.append(scroll);}
   async function load(){const token=++serial;work.replaceChildren(node('h2','Order health'),node('p','Reading…'));transactions.replaceChildren(node('h2','Transaction attempts'),node('p','Reading…'));await Promise.allSettled([readWork(token),readTransactions(token)]);}
@@ -50,7 +50,7 @@
   }
   async function readTransactions(token){
    try{
-    let data=await services.transactionHistory(attemptLimit);
+    let data=await services.transactionHistory(attemptLimit,playerRoute?.[1]);
     if(!current()||token!==serial)return;
     if(data?.history_error||!Array.isArray(data?.history))throw Error(data?.history_error||'Attempt history was not returned.');
     transactions.replaceChildren(node('h2','Transaction attempts'));
@@ -64,6 +64,10 @@
       outcome.replaceChildren(all);
       for(const value of [...values].sort()){const option=node('option',value);option.value=value;outcome.append(option);}
       outcome.value=attemptOutcome;
+    }
+    if(playerRoute){
+      const scope=node('p','Attempts for '+playerRoute[1]+' · '),allPlayers=node('a','All players');
+      allPlayers.href='#lab/operations';scope.append(allPlayers);transactions.append(scope);
     }
     updateOutcomes();controls.append(search,outcome);
     if(attemptLimit===50 && data.history.length>=50){
@@ -92,6 +96,7 @@
       const q=attemptQuery.trim().toLowerCase();
       const exactPlayer=/^1-\d+$/.test(q);
       const rows=data.history.filter(r=>{
+        if(playerRoute&&r.player_id!==playerRoute[1])return false;
         if(attemptOutcome && r.outcome!==attemptOutcome)return false;
         if(exactPlayer)return r.player_id===q;
         return [r.player_id,r.action,r.context,r.tx_hash,r.raw_error,r.translated].join(' ').toLowerCase().includes(q);

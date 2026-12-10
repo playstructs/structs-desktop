@@ -15,9 +15,13 @@ services.transactionHistory=readHistory;expand.click();await tick();
 assert.equal(d.activeElement,search);assert.equal(d.querySelector('input'),search);
 assert.deepEqual(limits,[50,200]);assert.equal(d.querySelector('input').value,'1-9');assert.equal(d.querySelectorAll('tbody tr').length,1);
 d.querySelector('header button').click();await tick();assert.equal(limits.at(-1),200);assert.equal(d.querySelector('select').value,'failed');
+services.transactionHistory=async(limit,player)=>{
+ assert.equal(player,'1-9');limits.push(limit);
+ return {history:[{player_id:'1-9',action:'raid',outcome:'timeout'}]};
+};
 w.ConsoleLabOperations({host:d.querySelector('main'),services,node,button,current:()=>true,routeHash:'#lab/operations/player/1-9'});
 await tick();assert.equal(limits.at(-1),200);assert.equal(d.querySelector('h2').textContent,'Transaction attempts');
-assert.equal(d.querySelector('input').value,'1-9');assert.equal(d.querySelectorAll('tbody tr').length,1);
+assert.match(d.body.textContent,/Attempts for 1-9/);assert.equal(d.querySelector('input').value,'');assert.equal(d.querySelectorAll('tbody tr').length,1);
 services.transactionHistory=async()=>({history_error:'Database unavailable'});
 w.eval(fs.readFileSync('frontend/console/execution.js','utf8'));
 const raidWorker={loop:'auto_raid',runs:4,errors:2,blocked_reason:'No charge',orders:[{id:'raid',name:'Raid'},{id:'patrol',name:'Patrol'}]};

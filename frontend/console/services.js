@@ -858,7 +858,7 @@
     networkHealth: () => read('mcp_health'),
     operations: () => read('mcp_work'),
     transactionSnapshot: () => read('mcp_tx_snapshot'),
-    transactionHistory: limit => read('mcp_tx_snapshot',{historyOnly:true,limit}),
+    transactionHistory: (limit,playerId) => read('mcp_tx_snapshot',{historyOnly:true,limit,...(playerId?{playerId}:{})}),
     growthTelemetry: (filters,fresh=false) => read('terminal_onboarding',{filters,fresh}),
     guildCommand: guild => read('mcp_guild_command',{guild}),
     async guildPermissionsUpdate(plan){

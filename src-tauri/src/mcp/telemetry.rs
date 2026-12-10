@@ -271,6 +271,7 @@ CREATE TABLE IF NOT EXISTS tx_attempts (
   duration_ms REAL
 );
 CREATE INDEX IF NOT EXISTS idx_tx_ts  ON tx_attempts(ts_ms);
+CREATE INDEX IF NOT EXISTS idx_tx_player ON tx_attempts(player_id, id);
 CREATE INDEX IF NOT EXISTS idx_tx_ctx ON tx_attempts(context, ts_ms);
 
 CREATE TABLE IF NOT EXISTS pow_solves (
@@ -1291,17 +1292,18 @@ pub fn loop_health(window_ms: f64) -> Result<Vec<Value>, String> {
 /// Recent tx attempts, newest first — per-row detail (unlike `tx_summary`'s
 /// aggregates). Feeds the board TX page's RECENT RESULTS section; covers the
 /// vplayer fire-and-forget txs that never enter the primary's signing queue.
-pub fn tx_attempts_recent(limit: usize) -> Result<Vec<Value>, String> {
+pub fn tx_attempts_recent(limit: usize, player: Option<&str>) -> Result<Vec<Value>, String> {
     let conn = open_read()?;
-    let mut stmt = conn
-        .prepare(
-            "SELECT ts_ms, context, action, player_id, attempt, outcome,
-                    tx_hash, code, raw_error, translated, duration_ms
-             FROM tx_attempts ORDER BY id DESC LIMIT ?1",
-        )
+    let filter = if player.is_some() { "WHERE player_id = ?2" } else { "WHERE ?2 IS NULL" };
+    let sql = format!(
+        "SELECT ts_ms, context, action, player_id, attempt, outcome,
+                tx_hash, code, raw_error, translated, duration_ms
+         FROM tx_attempts {filter} ORDER BY id DESC LIMIT ?1"
+    );
+    let mut stmt = conn.prepare(&sql)
         .map_err(|e| e.to_string())?;
     let rows = stmt
-        .query_map([limit.min(200) as i64], |r| {
+        .query_map(rusqlite::params![limit.min(200) as i64, player], |r| {
             Ok(serde_json::json!({
                 "ts_ms": r.get::<_, f64>(0)?,
                 "context": r.get::<_, String>(1)?,
