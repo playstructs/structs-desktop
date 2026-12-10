@@ -1943,5 +1943,23 @@
       "No gameplay transactions submitted.",
       "These runtime checks cover release commit 98797cc, not later implementation commits."
     ]
+  },
+  "interactive_planet_fleet_maps": {
+    "status": "Outstanding; normal backlog priority per user instruction",
+    "required": [
+      "Load any supported planet or fleet into a full map using the Structs game map language and existing assets.",
+      "Watch raids live, including fleet movement, Struct state and combat updates.",
+      "Select map objects and perform available actions as an owned virtual player using existing native authority/signing.",
+      "Preserve readable spectator, attacker and defender contexts within the new unified interface."
+    ],
+    "current_evidence": [
+      "New Console Spectator has observation tables, live subscriptions and a schematic tactical grouping. These do not complete interactive game-map parity.",
+      "Legacy frontend/raidview.js implements game-board choreography and owned-player action controls; frontend/raidview-map.js provides commander/defender/spectator layers."
+    ],
+    "acceptance": [
+      "Demonstrate live planet and fleet maps in the new interface.",
+      "Verify direct object actions and result updates using a non-primary test player."
+    ],
+    "priority_note": "User explicitly said this need not be prioritized as long as it remains in the todo list."
   }
 }
