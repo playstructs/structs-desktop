@@ -1,14 +1,30 @@
 (function(){
   'use strict';
-  window.ConsoleThread=({node,button,services,host,network,room,message,current,inspect,facts,messageChanges})=>{
+  window.ConsoleThread=({node,button,services,host,network,room,message,current,inspect,facts,messageChanges,resumeDraft=false,returnFocus=null})=>{
     const token={};host.threadToken=token;host.hidden=false;host.replaceChildren();
     const active=()=>current() && host.threadToken===token && !host.hidden;
     const root=message.thread_root || message.event_id;
-    const opener=document.activeElement;
+    const opener=returnFocus||document.activeElement;
     const header=node('header'),close=button('Close thread',()=>{host.hidden=true;host.threadToken=null;if(opener?.isConnected)opener.focus({preventScroll:true});});header.append(node('h3','Thread'),close);host.append(header);header.tabIndex=-1;header.focus({preventScroll:true});header.scrollIntoView?.({block:'nearest'});
-    const parent=node('p',message.thread_root?'Thread '+root:(message.sender_name || message.sender)+': '+message.body,'thread-root');
+    const parent=node('p',null,'thread-root');
     host.append(parent);
     const changes=new Map();
+    let original=message.event_id===root?message:null;
+    function paintParent(){
+      const recent=changes.get(root),known=messageChanges?.get(root);
+      if(original?.redacted||recent?.redacted||known?.redacted){parent.textContent='Message removed.';return;}
+      const sender=original?.sender_name||original?.sender;
+      const text=recent?.body??known?.body??original?.body;
+      parent.textContent=text?(sender?sender+': ':'')+text:'Thread '+root;
+    }
+    paintParent();
+    if(!original&&services.commsContext){
+      services.commsContext(network.guild_id,room.room_id,root).then(result=>{
+        if(!active()||result?.room_id!==room.room_id||result.event_id!==root)return;
+        original=result.messages?.find(m=>m.event_id===root);
+        paintParent();
+      }).catch(()=>{}); // Replies and the saved draft remain usable without the parent.
+    }
     let pendingReactions=null;
     host.receiveChange=(kind,payload)=>{
       if(!active()||!payload.event_id)return;
@@ -21,7 +37,7 @@
       if(kind==='matrix::edited'&&typeof payload.body!=='string')return;
       const change=kind==='matrix::redacted'?{body:'Message removed.',redacted:true}:{body:payload.body,edited:true};
       changes.set(id,change);
-      if(id===root)parent.textContent=change.redacted?change.body:message.thread_root?change.body:(message.sender_name||message.sender)+': '+change.body;
+      if(id===root)paintParent();
       if(records.has(id))Object.assign(records.get(id),change);
     };
     const list=node('ol',null,'comms-messages'),status=node('p'),actions=node('div',null,'actions'),composer=node('section');status.setAttribute('role','status');host.append(list,status,actions,composer);
@@ -39,6 +55,7 @@
     list.onscroll=()=>updateLatest(atLatest());
     const more=button('Load thread',()=>load(false)),refresh=button('Refresh thread',()=>load(true));actions.append(more,refresh,latest);
     window.ConsoleComposer({node,button,services,host:composer,network,room,current:active,threadRoot:root});
+    if(resumeDraft)composer.querySelector('textarea:not(:disabled)')?.focus({preventScroll:true});
     function rowFor(m){const row=node('li');row.dataset.eventId=m.event_id || '';row.messageState=m;if(m.redacted){row.append(node('p','Message removed.'));return row;}const identity=node('div',null,'message-identity');if(window.ConsolePortrait)identity.append(window.ConsolePortrait(node,m.pfp_attrs));identity.append(node('strong',m.sender_name||m.sender),node('time',Number.isFinite(m.ts)?new Date(m.ts).toLocaleString():'Time not recorded'));if(m.mentions_me)identity.append(node('small','Mentioned you','mention-label'));row.append(identity);if(m.reply_to)row.append(window.ConsoleReplyQuote({node,message:m,network,room,messageChanges:messageChanges||changes}));row.append(window.ConsoleMessageText?window.ConsoleMessageText({node,services,text:m.body,current:active}):node('p',m.body,'message-body'));if(m.kind==='image'&&window.ConsoleMessageMedia)row.append(window.ConsoleMessageMedia({node,button,services,inspect,message:m,network,current:active}));if(m.edited)row.append(node('small','Edited','message-edited'));if(m.ping?.kind==='rally'&&window.ConsoleRallyObject)row.append(window.ConsoleRallyObject({node,button,services,inspect,facts,message:m,network,current:active}));else if(m.ping && window.ConsoleObjectSummary)row.append(window.ConsoleObjectSummary({node,button,services,inspect,facts,ping:m.ping,current:active}));if((m.work||m.sim)&&window.ConsoleSharedResults)row.append(window.ConsoleSharedResults({node,button,services,inspect,message:m,network,room,current:active}));if(window.ConsoleReactions)row.append(window.ConsoleReactions({node,button,services,message:m,network,room,current:active}));if(window.ConsoleMessageActions)row.append(window.ConsoleMessageActions({node,button,services,message:m,network,room,current:active,onRemoved:()=>{row.replaceChildren(node('strong',m.sender_name || m.sender),node('p','Message removed.'));}}));return row;}
     function draw(){list.replaceChildren();[...records.values()].sort((a,b)=>a.ts-b.ts).forEach(m=>list.append(rowFor(m)));}
     host.receiveMessages=incoming=>{if(!active())return;const following=atLatest();let added=0;incoming.forEach(m=>{if(!m?.event_id || m.thread_root!==root || records.has(m.event_id))return;Object.assign(m,changes.get(m.event_id));records.set(m.event_id,m);const after=[...list.children].find(n=>(n.messageState?.ts || 0)>(m.ts || 0));list.insertBefore(rowFor(m),after || null);added++;});if(added){if(following)list.scrollTop=list.scrollHeight;else newReplies+=added;updateLatest(following);status.textContent=added+(added===1?' new thread reply.':' new thread replies.');}};

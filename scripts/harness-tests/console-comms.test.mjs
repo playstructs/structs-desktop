@@ -48,4 +48,5 @@ assert.equal(resumes.length,1);assert.match(resumes[0].textContent,/Bring the fl
 resumes[0].click();
 assert.match(d.querySelector('.thread-root').textContent,/older-root/);
 assert.equal(d.querySelector('.thread-pane textarea').value,'Bring the fleet home');
+assert.equal(d.activeElement,d.querySelector('.thread-pane textarea'));
 console.log('New Comms: network/room scope, joined-room filtering, stale-response isolation, search and safe message text passed.');dom.window.close();

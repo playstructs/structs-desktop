@@ -242,7 +242,7 @@
                     if(!context.current())return;
                     roomOptions.open=false;
                     roomOptions.querySelector('summary').focus();
-                    window.ConsoleThread({...context,host:threadHost,message:{thread_root:root}});
+                    window.ConsoleThread({...context,host:threadHost,message:{thread_root:root},resumeDraft:true,returnFocus:roomOptions.querySelector('summary')});
                   });
                   threadDrafts.append(resume);
                 }
