@@ -3,7 +3,7 @@
   function ordinary(message) {
     return message?.sender && (!message.kind || message.kind==='text') &&
       !message.ping && !message.work && !message.sim && !message.reply_to &&
-      !message.thread_root && !message.redacted && !message.edited && Number.isFinite(message.ts);
+      !message.thread_root && !message.mentions_me && !message.redacted && !message.edited && Number.isFinite(message.ts);
   }
 
   window.ConsoleGroupConversation = function (list) {
@@ -20,7 +20,7 @@
   };
 
 window.ConsoleMessage=({node,button,services,inspect,facts,message:m,network,room,current,composer,threadHost})=>{
-const row=node('li'),identity=node('div',null,'message-identity');row.dataset.eventId=m.event_id || '';row.messageState=m;if(m.redacted){row.append(node('p','Message removed.'));return row;} if(window.ConsolePortrait)identity.append(window.ConsolePortrait(node,m.pfp_attrs));identity.append(node('strong',m.sender_name || m.sender),node('time',Number.isFinite(m.ts)?new Date(m.ts).toLocaleString():'Time not recorded'));row.append(identity);if(m.reply_to)row.append(node('blockquote',[m.reply_sender,m.reply_excerpt || 'Reply to '+m.reply_to].filter(Boolean).join(' · ')));row.append(window.ConsoleMessageText?window.ConsoleMessageText({node,services,text:m.body,current}):node('p',m.body,'message-body'));if(m.kind==='image'&&window.ConsoleMessageMedia)row.append(window.ConsoleMessageMedia({node,button,services,inspect,message:m,network,current}));if(m.edited)row.append(node('small','Edited','message-edited'));if(m.thread_root)row.append(node('small','Thread reply'));
+const row=node('li'),identity=node('div',null,'message-identity');row.dataset.eventId=m.event_id || '';row.messageState=m;if(m.redacted){row.append(node('p','Message removed.'));return row;} if(window.ConsolePortrait)identity.append(window.ConsolePortrait(node,m.pfp_attrs));identity.append(node('strong',m.sender_name || m.sender),node('time',Number.isFinite(m.ts)?new Date(m.ts).toLocaleString():'Time not recorded'));if(m.mentions_me)identity.append(node('small','Mentioned you','mention-label'));row.append(identity);if(m.reply_to)row.append(node('blockquote',[m.reply_sender,m.reply_excerpt || 'Reply to '+m.reply_to].filter(Boolean).join(' · ')));row.append(window.ConsoleMessageText?window.ConsoleMessageText({node,services,text:m.body,current}):node('p',m.body,'message-body'));if(m.kind==='image'&&window.ConsoleMessageMedia)row.append(window.ConsoleMessageMedia({node,button,services,inspect,message:m,network,current}));if(m.edited)row.append(node('small','Edited','message-edited'));if(m.thread_root)row.append(node('small','Thread reply'));
                 if(m.ping?.kind==='rally'&&window.ConsoleRallyObject)row.append(window.ConsoleRallyObject({node,button,services,inspect,facts,message:m,network,current}));
                 else if(m.ping && window.ConsoleObjectSummary)row.append(window.ConsoleObjectSummary({node,button,services,inspect,facts,ping:m.ping,current}));
                 if((m.work||m.sim)&&window.ConsoleSharedResults)row.append(window.ConsoleSharedResults({node,button,services,inspect,message:m,network,room,current}));
