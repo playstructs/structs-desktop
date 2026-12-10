@@ -24,19 +24,27 @@
     var refreshRooms = ctx.refreshRooms, openRoom = ctx.openRoom, sendMessage = ctx.sendMessage, say = ctx.say;
     var S = ctx.S, Chat = ctx.Chat || {};
 
-    var moderation = null, memberRead = 0;
-    function memberContext() { return [S.guildId, S.roomId, S.profile && S.profile.user_id].join(':'); }
+    var moderation = null, memberRead = 0, authority = null, authorityKey, permissionError = false;
+    function roomAuthority() { return authorityKey === memberContext() ? authority : null; }
+    function permissions(id, membership) { return roomAuthority()?.actions(id, membership) || []; }
+    function memberActor() {
+      var network=(S.networks || []).find(function(n){return n.guild_id===S.guildId;});
+      return network?.user_id || S.profile?.user_id;
+    }
+    function memberContext() { return JSON.stringify([S.guildId, S.roomId, memberActor()]); }
     function memberScope() {
       var key = memberContext();
       if (S.memberFilterKey !== key) { S.memberFilterKey = key; S.memberFilter = ''; S.memberMode = 'join'; }
       return key;
     }
     var memberActions = { kick: 'Remove from room', ban: 'Ban member', unban: 'Unban member', invite: 'Invite member' };
-    function sameRoom(m) { return S.guildId === m.guild && S.roomId === m.room && (S.profile && S.profile.user_id) === m.actor; }
-    function beginModeration(user, action) {
+    function sameRoom(m) { return S.guildId === m.guild && S.roomId === m.room && memberActor() === m.actor; }
+    function beginModeration(user, membership) {
+      var allowed = permissions(user, membership);
+      if (!allowed.length) return;
       if (moderation && sameRoom(moderation) && moderation.pending) return;
-      moderation = { guild:S.guildId, room:S.roomId, actor:S.profile && S.profile.user_id, roomName:(S.room && S.room.name) || S.roomId,
-        user:user || '', action:action || 'kick', reason:'', review:false, pending:false, error:'', result:'' };
+      moderation = { guild:S.guildId, room:S.roomId, actor:memberActor(), roomName:(S.room && S.room.name) || S.roomId,
+        user:user || '', membership:membership, action:allowed[0], reason:'', review:false, pending:false, error:'', result:'' };
       render();
       var field = document.getElementById('chat-member-target'); if (field) field.focus();
     }
@@ -51,33 +59,55 @@
       } else if (!m.review) {
         function field(title, node) { var label = panel.appendChild(el('label',null,title)); label.appendChild(node); return node; }
         var target = field('Matrix member ID', el('input')); target.id = 'chat-member-target'; target.value = m.user;
-        target.placeholder = '@user:server'; target.autocomplete = 'off';
-        target.addEventListener('input', function () { m.user = target.value; });
+        target.readOnly=!!m.membership; target.placeholder = '@user:server'; target.autocomplete = 'off';
+        target.addEventListener('input', function () { m.user = target.value; updateActions(); });
         var action = field('Action', el('select'));
-        Object.keys(memberActions).forEach(function (key) { var opt = action.appendChild(el('option',null,memberActions[key])); opt.value=key; });
-        action.value = m.action; action.addEventListener('change', function () { m.action=action.value; });
+        function choices() {
+          var listed = S.members.find(function(member){return member.user_id === m.user.trim();});
+          return permissions(m.user.trim(),m.membership || (listed && S.memberMode));
+        }
+        function updateActions() {
+          var allowed=choices();
+          action.replaceChildren();
+          if(!allowed.includes(m.action)){
+            m.action='';
+            var prompt=action.appendChild(el('option',null,allowed.length?'Choose an action':'No available actions'));
+            prompt.value='';prompt.disabled=true;
+          }
+          allowed.forEach(function (key) { var opt=action.appendChild(el('option',null,memberActions[key])); opt.value=key; });
+          action.value=m.action;
+          action.parentElement.hidden=allowed.length===1 && !!m.action;
+          review.disabled=!m.action;
+          panel.querySelector('h3').textContent=action.parentElement.hidden?memberActions[m.action]:'Manage membership';
+        }
+        action.addEventListener('change', function () { m.action=action.value; updateActions(); });
         var reason = field('Reason (optional)', el('input')); reason.value=m.reason;
         reason.addEventListener('input', function () { m.reason=reason.value; });
-        var review = panel.appendChild(el('button','chat-ref-action','Review action')); review.type='button';
+        var review = panel.appendChild(el('button','chat-ref-action','Review action')); review.type='button'; updateActions();
         review.addEventListener('click',function () {
           m.user=m.user.trim();
           if (!/^@[^\s:]+:[^\s]+$/.test(m.user)) { m.error='Enter the exact Matrix member ID (@user:server).'; render(); return; }
+          if (!choices().includes(m.action)) return;
+          m.manualTarget=!m.membership && !S.members.some(function(member){return member.user_id===m.user;});
           m.error=''; m.review=true; render();
           var confirm=document.getElementById('chat-member-confirm'); if(confirm) confirm.focus();
         });
       } else {
         panel.appendChild(el('p',null, memberActions[m.action] + ': ' + m.user));
         panel.appendChild(el('p',null, 'Room: ' + m.roomName + ' · ' + m.room));
+        panel.appendChild(el('p',null,'Acting as '+m.actor));
         if (m.reason.trim()) panel.appendChild(el('p',null,'Reason: ' + m.reason.trim()));
         panel.appendChild(el('p','chat-member-help', m.action==='kick' ? 'They may rejoin if the room allows it.' : m.action==='ban' ? 'They cannot rejoin until the ban is lifted.' : m.action==='unban' ? 'Lifting the ban does not join them to the room.' : 'They will receive an invitation to this room.'));
+        var allowed=permissions(m.user,m.membership).includes(m.action);
+        if(!allowed && !m.pending)panel.appendChild(el('p',null,'Room permissions changed. Review the action again.'));
         var confirm=panel.appendChild(el('button','chat-ref-action',m.pending ? 'Sending…' : memberActions[m.action]));
-        confirm.id='chat-member-confirm'; confirm.type='button'; confirm.disabled=m.pending;
+        confirm.id='chat-member-confirm'; confirm.type='button'; confirm.disabled=m.pending||!allowed;
         confirm.addEventListener('click',function () {
-          if(m.pending || !sameRoom(m)) return;
+          if(m.pending || moderation!==m || !sameRoom(m) || !permissions(m.user,m.membership).includes(m.action)) return;
           m.pending=true; m.error=''; render();
-          invoke('matrix_membership',{guildId:m.guild,roomId:m.room,userId:m.user,action:m.action,reason:m.reason.trim() || null})
+          invoke('matrix_membership',{guildId:m.guild,roomId:m.room,userId:m.user,action:m.action,reason:m.reason.trim() || null,expectedActor:m.actor,manualTarget:m.manualTarget})
             .then(function (result) {
-              if (!result || result.ok!==true) throw new Error('No confirmation returned. Refresh the member list before retrying.');
+              if (result?.ok!==true || result.room_id!==m.room || result.user_id!==m.user || result.action!==m.action) throw new Error('No matching confirmation returned. Refresh the member list before retrying.');
               m.pending=false; m.result=memberActions[m.action] + ' confirmed for ' + m.user + '.';
               if(sameRoom(m) && moderation===m && S.view==='members') { render(); loadMembers(); }
             }).catch(function (error) {
@@ -97,27 +127,24 @@
     var roles = null;
     function openRoles() {
       if (roles && sameRoom(roles) && roles.pending) return;
-      roles = {guild:S.guildId,room:S.roomId,actor:S.profile && S.profile.user_id,user:'',value:'0',useDefault:false,loading:false,pending:false,review:false};
+      roles = {guild:S.guildId,room:S.roomId,actor:memberActor(),user:'',value:'0',useDefault:false,loading:false,pending:false,review:false};
       readRoles(roles);
     }
     function readRoles(r) {
       if (r.loading || r.pending || !sameRoom(r)) return;
       r.loading=true; r.error=''; r.review=false; r.snapshot=null; r.result=''; render();
       invoke('matrix_room_roles',{guildId:r.guild,roomId:r.room}).then(function (snapshot) {
-        if (!snapshot || !snapshot.create || !snapshot.actor || !Object.prototype.hasOwnProperty.call(snapshot,'levels')) throw new Error('Room roles unavailable');
+        r.authority=window.ChatRoomAuthority(snapshot,r.actor,r.room);
         if (roles!==r || !sameRoom(r)) return;
         r.snapshot=snapshot;
       }).catch(function (e) { if(roles===r && sameRoom(r)) r.error=String(e && e.message || e); })
         .finally(function () { r.loading=false; if(roles===r && sameRoom(r)) render(); });
     }
     function roleValue(r) {
-      var snapshot=r.snapshot, create=snapshot.create, content=create.content || {}, levels=snapshot.levels;
-      var modern=Number(content.room_version || '1')>=12;
-      var creator=(modern ? create.sender : (content.creator || create.sender))===r.user;
-      if(modern && (creator || (content.additional_creators || []).indexOf(r.user)>=0)) return 'Creator · immutable';
-      if(!levels) return creator ? '100 · creator default' : '0 · room default';
-      if(levels.users && Object.prototype.hasOwnProperty.call(levels.users,r.user)) return String(levels.users[r.user]);
-      return String(levels.users_default == null ? 0 : levels.users_default) + ' · room default';
+      var levels=r.snapshot.levels,power=r.authority.power(r.user);
+      if(power===Infinity) return 'Creator · immutable';
+      if(!levels && r.authority.creator===r.user) return '100 · creator default';
+      return String(power)+(Object.hasOwn(levels?.users || {},r.user)?'':' · room default');
     }
     function rolesPanel() {
       var r=roles;
@@ -135,15 +162,22 @@
         if(modern) assignments.appendChild(el('p',null,'Creators (immutable): ' + [create.sender].concat(content.additional_creators || []).filter(Boolean).join(', ')));
         var users=(r.snapshot.levels && r.snapshot.levels.users) || {};
         if(!Object.keys(users).length) assignments.appendChild(el('p',null,'No explicit member levels recorded.'));
+        var readOnly=r.authority.roleRestriction();
         Object.keys(users).sort().forEach(function(user){
+          if(readOnly){assignments.appendChild(el('p',null,user+' · '+users[user]));return;}
           var choose=assignments.appendChild(el('button','chat-ref-action',user + ' · ' + users[user])); choose.type='button';
           choose.addEventListener('click',function(){r.user=user;r.value=String(users[user]);r.useDefault=false;render();});
         });
+        if(readOnly){
+          panel.appendChild(el('p',null,readOnly));
+          action('Read current roles',function(){readRoles(r);});action('Close roles',function(){roles=null;render();});
+          return panel;
+        }
         function field(title,node) { var label=panel.appendChild(el('label',null,title)); label.appendChild(node); return node; }
         var target=field('Matrix member ID',el('input')); target.value=r.user; target.placeholder='@user:server'; target.className='chat-role-target';
         target.addEventListener('input',function(){r.user=target.value;});
         var mode=field('Assignment',el('select')); [['custom','Set power level'],['default','Use room default']].forEach(function(v){var o=mode.appendChild(el('option',null,v[1]));o.value=v[0];});mode.value=r.useDefault?'default':'custom';
-        var level=field('Power level',el('input')); level.type='number';level.step='1';level.value=r.value;level.disabled=r.useDefault;level.className='chat-role-level';
+        var level=field('Power level',el('input')); level.type='number';level.step='1';level.max=String(r.authority.maximum);level.value=r.value;level.disabled=r.useDefault;level.className='chat-role-level';
         level.addEventListener('input',function(){r.value=level.value;});
         mode.addEventListener('change',function(){r.useDefault=mode.value==='default';level.disabled=r.useDefault;});
         panel.appendChild(el('p',null,'Room default: ' + (r.snapshot.levels && r.snapshot.levels.users_default != null ? r.snapshot.levels.users_default : 0) + '. Custom room rules may use any integer level.'));
@@ -151,7 +185,8 @@
           r.user=r.user.trim();
           if(!/^@[^\s:]+:[^\s]+$/.test(r.user)) r.error='Enter the exact Matrix member ID.';
           else if(!r.useDefault && (!r.value.trim() || !Number.isSafeInteger(Number(r.value)))) r.error='Enter a whole-number power level.';
-          else if(roleValue(r)==='Creator · immutable') r.error='Creator authority cannot be changed in this room version.';
+          else if(r.authority.roleRestriction(r.user)) r.error=r.authority.roleRestriction(r.user);
+          else if(!r.useDefault && Number(r.value)>r.authority.maximum) r.error='Your maximum assignable level is '+r.authority.maximum+'.';
           else {r.error='';r.review=true;} render();
         });
       } else if(r.snapshot && r.review) {
@@ -161,7 +196,7 @@
           if(r.pending || roles!==r || !sameRoom(r)) return;
           r.pending=true;r.error='';render();
           invoke('matrix_room_role_set',{guildId:r.guild,roomId:r.room,userId:r.user,level:r.useDefault?null:Number(r.value),expectedLevels:r.snapshot.levels,expectedActor:r.snapshot.actor})
-            .then(function(result){if(!result || result.ok!==true) throw new Error('No confirmation returned');r.result='Role change accepted for ' + r.user + '. Event ' + result.event_id;})
+            .then(function(result){if(!result || result.ok!==true) throw new Error('No confirmation returned');r.result='Role change accepted for ' + r.user + '. Event ' + result.event_id;if(sameRoom(r)&&S.view==='members')loadMembers();})
             .catch(function(e){r.error='Change not confirmed: ' + String(e && e.message || e) + '. Read current roles before another attempt.';r.review=false;r.snapshot=null;})
             .finally(function(){r.pending=false;if(roles===r && sameRoom(r))render();});
         },r.pending);
@@ -230,7 +265,13 @@
       page.appendChild(scroll);
       filter();
       input.disabled = !!S.membersLoading;
-      manage.disabled = !!S.membersLoading;
+      var options=permissions('');
+      if(options.length===1 && options[0]==='invite')manage.textContent='Invite member';
+      manage.hidden=!options.length; manage.disabled=!!S.membersLoading;
+      if(permissionError && authorityKey===filterKey){
+        var retryPermissions=el('button','chat-ref-action','Retry room permissions');
+        retryPermissions.type='button';retryPermissions.onclick=function(){loadMembers();render();};toolbar.appendChild(retryPermissions);
+      }
       return page;
     }
 
@@ -296,10 +337,12 @@
         row.appendChild(right);
         row.addEventListener('click', function () { startDm(p.player_id); });
       }
-      if (p.user_id && !p.is_self) {
-        var manage=el('button','chat-ref-action',p.membership === 'ban' ? 'Unban' : 'Manage'); manage.type='button';
+      var membership=p.membership==='ban'?'ban':'join';
+      var permitted=permissions(p.user_id,membership);
+      if (p.user_id && !p.is_self && permitted.length) {
+        var manage=el('button','chat-ref-action',permitted.length>1?'Manage':{kick:'Remove',ban:'Ban',unban:'Unban'}[permitted[0]]); manage.type='button';
         manage.setAttribute('aria-label','Manage membership for ' + (p.name || p.user_id));
-        manage.addEventListener('click',function (event) { event.stopPropagation(); beginModeration(p.user_id, p.membership === 'ban' ? 'unban' : 'kick'); });
+        manage.addEventListener('click',function (event) { event.stopPropagation(); beginModeration(p.user_id, membership); });
         var actions=row.querySelector('.sui-result-row-right-section');
         if(!actions) actions=row.appendChild(el('div','sui-result-row-right-section'));
         actions.appendChild(manage);
@@ -312,6 +355,10 @@
       var room = S.roomId, guild = S.guildId, key = memberScope(), mode = S.memberMode, request = ++memberRead;
       function current() { return request === memberRead && memberContext() === key && S.memberMode === mode; }
       S.membersLoading = true; S.membersError = false;
+      authority=null; authorityKey=key; permissionError=false;
+      invoke('matrix_room_roles',{guildId:guild,roomId:room}).then(function(snapshot){
+        if(current()) authority=window.ChatRoomAuthority(snapshot,memberActor(),room);
+      }).catch(function(){if(current()) permissionError=true;}).finally(function(){if(current() && S.view==='members')render();});
       return invoke(mode === 'ban' ? 'matrix_banned_members' : 'matrix_members', { guildId: S.guildId, roomId: room })
         .then(function (res) {
           if (!current()) return;

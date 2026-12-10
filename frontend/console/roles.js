@@ -1,6 +1,6 @@
 (function(){
  'use strict';
- window.ConsoleRoles=async({node,button,services,host,network,room,member,current})=>{
+ window.ConsoleRoles=async({node,button,services,host,network,room,member,current,onChanged})=>{
   const marker={};host.roleMarker=marker;const active=()=>current() && host.roleMarker===marker;
   const heading=node('h3','Room role · '+(member.name || member.user_id));
   heading.tabIndex=-1;
@@ -10,31 +10,18 @@
   heading.focus();
   function refreshButton(){
     return button('Read current role',()=>{
-      if(active())window.ConsoleRoles({node,button,services,host,network,room,member,current});
+      if(active())window.ConsoleRoles({node,button,services,host,network,room,member,current,onChanged});
     });
   }
   try{const snapshot=await services.commsRoles(network.guild_id,room.room_id);if(!active())return;if(!snapshot?.create || !Object.hasOwn(snapshot,'levels') || snapshot.actor!==network.user_id || snapshot.room_id!==room.room_id)throw Error('Room authority is unavailable for this account.');
-   const content=snapshot.create.content||{},modern=Number(content.room_version||1)>=12;
-   const creator=modern?snapshot.create.sender:(content.creator||snapshot.create.sender);
-   const creators=new Set([creator,...(Array.isArray(content.additional_creators)?content.additional_creators:[])]);
+   const {creator,power:powerOf,roleRestriction,maximum}=window.ChatRoomAuthority(snapshot,network.user_id,room.room_id);
    const levels=snapshot.levels,explicit=Object.hasOwn(levels?.users||{},member.user_id);
    const defaultLevel=Number(levels?.users_default??0);
-   function powerOf(id){
-     if(modern&&creators.has(id))return Infinity;
-     if(!levels&&creator===id)return 100;
-     return Number(levels?.users?.[id]??defaultLevel);
-   }
-   const existing=powerOf(member.user_id),actor=powerOf(snapshot.actor);
+   const existing=powerOf(member.user_id);
    if(existing===Infinity){status.textContent=(member.user_id===creator?'Room creator':'Additional room creator')+' · Creator authority cannot be changed in this room version.';return;}
    status.textContent='Current authority: '+existing+(explicit?' · Explicit assignment':' · Default');
-   const required=Number(levels?.events?.['m.room.power_levels']??levels?.state_default??50);
-   if(actor<required){
-     host.append(node('p','Editing room roles requires power level '+required+'. Your level is '+actor+'.'));return;
-   }
-   if(explicit&&member.user_id!==snapshot.actor&&actor<=existing){
-     host.append(node('p','Changing this member’s assigned level requires a level above '+existing+'.'));return;
-   }
-   const maximum=levels&&Number.isFinite(actor)?actor:Number.MAX_SAFE_INTEGER;
+   const restriction=roleRestriction(member.user_id);
+   if(restriction){host.append(node('p',restriction));return;}
    const form=node('form'),mode=node('select'),input=node('input');[['custom','Set power level'],['default','Use room default']].forEach(([id,text])=>{const o=node('option',text);o.value=id;mode.append(o);});input.type='number';input.step='1';input.min=String(Number.MIN_SAFE_INTEGER);input.max=String(maximum);input.required=true;input.value=String(existing);
    [['Assignment',mode],['Power level',input]].forEach(([title,control])=>{const label=node('label',title);label.append(control);form.append(label);});mode.onchange=()=>input.disabled=mode.value==='default';const review=button('Review role change',()=>{});review.type='submit';form.append(node('p','Room default: '+defaultLevel),review);host.append(form);if(document.activeElement===heading)input.focus();
    form.onsubmit=e=>{e.preventDefault();if(!form.reportValidity())return;const level=mode.value==='default'?null:input.valueAsNumber;if(level!==null && !Number.isSafeInteger(level))return;
@@ -48,6 +35,7 @@
       try{
         const response=await services.commsRoleSet(plan);
         if(!active())return;
+        onChanged?.();
         feedback.textContent='Role change acknowledged'+(response.event_id?' · Event '+response.event_id:'')+'.';
       }catch(error){
         if(!active())return;

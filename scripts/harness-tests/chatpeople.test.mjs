@@ -11,9 +11,11 @@ const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 function boot(fixtures = {}) {
   const dom = new JSDOM('<!doctype html><html><body></body></html>', { runScripts: 'outside-only' });
   const w = dom.window;
+  w.eval(fs.readFileSync(new URL('../../frontend/chat-room-authority.js', import.meta.url),'utf8'));
   w.eval(src);
   const calls = [];
-  const S = { guildId: '0-1', roomId: '!r:x', view: 'members', members: [], browse: [], people: [], room: { name: 'Galaxy Net' } };
+  const S = { guildId: '0-1', roomId: '!r:x', view: 'members', members: [], browse: [], people: [], profile:{user_id:'@owner:x'}, room: { name: 'Galaxy Net' } };
+  fixtures.matrix_room_roles ??= ({roomId})=>({actor:'@owner:x',room_id:roomId,create:{sender:'@owner:x',content:{room_version:'12'}},levels:{}});
   const el = (tag, cls, text) => { const n = w.document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
   const ctx = {
     el,
@@ -191,9 +193,9 @@ console.log('member filtering, read failure and room-switch checks passed');
 // Member moderation captures its room and target, requires review, and preserves refusals.
 {
   let rejectAction;
-  const {w,pp,S,calls}=boot({matrix_membership:()=>new Promise((_,reject)=>{rejectAction=reject;})});
+  const {w,pp,S,calls}=boot({matrix_members:{members:[{user_id:'@pilot:x',name:'Pilot',player_id:'1-9'}]},matrix_membership:()=>new Promise((_,reject)=>{rejectAction=reject;})});
   const mount=()=>w.document.body.replaceChildren(pp.renderMembers());
-  S.members=[{user_id:'@pilot:x',name:'Pilot',player_id:'1-9'}]; mount();
+  await pp.loadMembers();mount();
   w.document.querySelector('[aria-label="Manage membership for Pilot"]').click(); mount();
   assert.equal(w.document.querySelector('#chat-member-target').value,'@pilot:x');
   const select=w.document.querySelector('.chat-member-manage select'); select.value='ban'; select.dispatchEvent(new w.Event('change'));
@@ -202,7 +204,7 @@ console.log('member filtering, read failure and room-switch checks passed');
   assert.equal(calls.filter(c=>c[0]==='matrix_membership').length,0);
   w.document.querySelector('#chat-member-confirm').click(); mount();
   assert.equal(w.document.querySelector('#chat-member-confirm').disabled,true);
-  assert.deepEqual(JSON.parse(JSON.stringify(calls.find(c=>c[0]==='matrix_membership')[1])),{guildId:'0-1',roomId:'!r:x',userId:'@pilot:x',action:'ban',reason:null});
+  assert.deepEqual(JSON.parse(JSON.stringify(calls.find(c=>c[0]==='matrix_membership')[1])),{guildId:'0-1',roomId:'!r:x',userId:'@pilot:x',action:'ban',reason:null,expectedActor:'@owner:x',manualTarget:false});
   rejectAction(new Error('Forbidden')); await tick(); mount();
   assert.match(w.document.querySelector('[role=alert]').textContent,/not confirmed.*Forbidden/);
   assert.ok(w.document.querySelector('#chat-member-confirm'));
@@ -217,8 +219,8 @@ console.log('Member moderation checks passed');
 
 // Successful invitations refresh the authoritative list, including targets outside it.
 {
-  const {w,pp,S,calls}=boot({matrix_membership:{ok:true},matrix_members:{members:[]}});
-  const mount=()=>w.document.body.replaceChildren(pp.renderMembers()); mount();
+  const {w,pp,S,calls}=boot({matrix_membership:args=>({ok:true,room_id:args.roomId,user_id:args.userId,action:args.action}),matrix_members:{members:[]}});
+  const mount=()=>w.document.body.replaceChildren(pp.renderMembers()); await pp.loadMembers();mount();
   w.document.getElementById('chat-manage-members').click(); mount();
   let target=w.document.getElementById('chat-member-target'); target.value='not-an-id'; target.dispatchEvent(new w.Event('input'));
   [...w.document.querySelectorAll('button')].find(b=>b.textContent==='Review action').click(); mount();
@@ -230,7 +232,7 @@ console.log('Member moderation checks passed');
   w.document.getElementById('chat-member-confirm').click(); await tick(); mount();
   assert.match(w.document.querySelector('.chat-member-manage [role=status]').textContent,/Invite member confirmed for @new:x/);
   assert.equal(calls.find(c=>c[0]==='matrix_membership')[1].reason,'Defence crew');
-  assert.equal(calls.filter(c=>c[0]==='matrix_members').length,1);
+  assert.equal(calls.filter(c=>c[0]==='matrix_members').length,2);
   w.close();
 }
 console.log('Member invitation and refresh checks passed');
@@ -263,6 +265,23 @@ console.log('Member invitation and refresh checks passed');
 }
 console.log('Banned member browsing checks passed');
 
+// A ban-only moderator sees only Ban on lower-level members and cannot unban.
+{
+  const snap={actor:'@owner:x',room_id:'!r:x',create:{sender:'@creator:x',content:{room_version:'12'}},levels:{users:{'@owner:x':55,'@peer:x':55},kick:60,ban:50,invite:70}};
+  const fixtures={matrix_room_roles:snap,matrix_members:{members:[{name:'Pilot',user_id:'@pilot:x'},{name:'Peer',user_id:'@peer:x'}]},matrix_banned_members:{members:[{name:'Past member',user_id:'@past:x',membership:'ban'}]}};
+  const {w,pp}=boot(fixtures),mount=()=>w.document.body.replaceChildren(pp.renderMembers());
+  await pp.loadMembers();mount();
+  assert.equal(w.document.querySelector('[aria-label="Manage membership for Pilot"]').textContent,'Ban');
+  assert.equal(w.document.querySelector('[aria-label="Manage membership for Peer"]'),null);
+  w.document.querySelector('[aria-label="Manage membership for Pilot"]').click();mount();
+  assert.deepEqual([...w.document.querySelector('.chat-member-manage select').options].map(o=>o.value),['ban']);
+  const list=w.document.querySelector('.chat-member-scope');list.value='ban';list.dispatchEvent(new w.Event('change'));await tick();mount();
+  assert.equal(w.document.querySelector('[aria-label="Manage membership for Past member"]'),null);
+  fixtures.matrix_room_roles=new Error('Offline');await pp.loadMembers();mount();
+  assert.match(w.document.body.textContent,/Past member/);
+  assert.ok(w.document.getElementById('chat-manage-members').hidden);
+  w.close();
+}
 // Room roles review exact member and observed state; failures require a fresh read.
 {
   const snapshot={actor:'@owner:x',room_id:'!r:x',create:{sender:'@owner:x',content:{room_version:'12'}},levels:{users:{'@member:x':20},users_default:5,events:{'custom.event':75}}};

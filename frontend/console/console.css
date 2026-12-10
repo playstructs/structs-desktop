@@ -772,3 +772,9 @@ input[aria-label="Search transaction attempts"]{width:min(32ch,100%)}
 .growth-trend input[type=range] { width: 100%; margin: 0; padding: 0; min-height: 30px; accent-color: #f4c16a; }
 .growth-trend-readout { margin: 2px 0 10px; font-variant-numeric: tabular-nums; }
 .growth-trend details table { width: 100%; margin-top: 8px; min-width: 0; }
+
+.moderation-identity { display:flex; gap:12px; align-items:center; margin-bottom:12px; }
+.moderation-identity strong,.moderation-identity span { display:block; overflow-wrap:anywhere; }
+.member-review .moderation-remove { background:#552f34; color:#ffd8cc; border-color:#dd9386; }
+
+.room-member-invite[hidden] { display:none; }

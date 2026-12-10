@@ -2321,7 +2321,9 @@ async fn room_roles_snapshot(session: &store::Session, room_id: &str) -> Result<
         Some(event) => event.get("content").filter(|c| c.is_object()).cloned().ok_or("Room power levels are malformed")?,
         None => Value::Null,
     };
-    Ok(json!({ "levels": levels, "create": create, "actor": session.user_id, "room_id": room_id }))
+    let membership = events.iter().find(|e| e["type"] == "m.room.member" && e["state_key"].as_str() == Some(&session.user_id))
+        .and_then(|e| e["content"]["membership"].as_str());
+    Ok(json!({ "levels": levels, "create": create, "actor": session.user_id, "actor_membership": membership, "room_id": room_id }))
 }
 
 fn changed_room_role(levels: &Value, create: &Value, user: &str, level: Option<i64>) -> Result<Value, String> {
@@ -2369,6 +2371,7 @@ pub async fn matrix_membership(
     action: String,
     reason: Option<String>,
     expected_actor: Option<String>,
+    manual_target: Option<bool>,
 ) -> Result<Value, String> {
     if !user_id.starts_with('@') || !user_id.contains(':') || user_id.chars().any(char::is_whitespace) {
         return Err("Use an exact Matrix member ID (@user:server)".into());
@@ -2378,9 +2381,11 @@ pub async fn matrix_membership(
         if session.user_id != actor {
             return Err("Comms account changed. Refresh members.".into());
         }
-        let expected = match action.as_str() {
-            "kick" | "ban" => Some("join"),
-            "unban" => Some("ban"),
+        // A manually entered ID has no observed membership to recheck.
+        let expected = match (action.as_str(), manual_target) {
+            (_, Some(true)) => None,
+            ("kick" | "ban", _) => Some("join"),
+            ("unban", _) => Some("ban"),
             _ => None,
         };
         if let Some(expected) = expected {

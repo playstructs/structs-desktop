@@ -122,7 +122,7 @@
         "Finish full native lifecycle service-contract and runtime acceptance; Flow, Harvest and Alpha layouts are integrated and the native build passes.",
         "Finish the Guild Command subview and owner review in the signed app. For defence, follow a guild rally into Comms, read who answered, and follow the member’s direct copy back to the original. The replacement UI and scoped response read have fixture and native cache coverage.",
         "Comms native paginated-thread/account-switch acceptance, secondary-page styling and embedded-window sizing require further work.",
-        "Accept the room-role editor at native runtime and finish creator-authority reconciliation across remaining controls; banned-member browsing now has focused interface coverage. Remove/Ban/Unban/Invite now have exact-target UI and need native runtime acceptance. Redaction affordance now handles creator authority and observed numeric thresholds; other role controls still need reconciliation. The server remains authoritative.",
+        "Verify the role editor and Remove, Ban, Unban and Invite in a signed test room with a secondary account. Both People views now use observed membership thresholds and creator authority. The homeserver authorizes each change.",
         "Complete richer context attachment navigation and accept historical-context and paginated-thread endpoints against a native runtime; general thread paging now has focused interface coverage."
       ]
     },
@@ -941,6 +941,11 @@
       "Native held-configuration refusal has compilation evidence, not runtime acceptance."
     ],
     "preview": "/tmp/structs-infuse-held-1440.png"
+  },
+  "room_membership_authority": {
+    "implemented": "Console Comms and standalone People use the same observed invite, remove, ban and unban permissions. Both compare the acting account and the target’s room power, including immutable creators. Both retain member browsing when room permission reads fail. Membership review identifies the target and acting Matrix account. A typed target without a previously observed membership can still be moderated from standalone People.",
+    "verified": "Five focused frontend harnesses and the native role-change test passed. Fixture-backed WebKit at 1440×900 and 490×660 opened Members from a joined room. A moderator with ban level 60 and kick level 70 could review a ban for a lower-level pilot, had no ban control for a peer or creator, and could not unban. No live room membership or power level was changed.",
+    "remaining": "Verify role changes and room-member moderation in a signed candidate using a secondary account and a test room."
   },
   "lab_daily_growth": {
     "implemented": "Growth compares daily joins and first activations for the selected segment over 7, 30 or 60 UTC days. Each series has a labelled scale, with a shared-scale option. Peak controls, pointer and keyboard inspection, and the readings table use the same dates and values. The chart marks incomplete days and gaps.",
