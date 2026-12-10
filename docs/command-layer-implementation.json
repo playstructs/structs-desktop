@@ -1652,5 +1652,22 @@
       "Live native picture preview/refusal and signing acceptance.",
       "Published website logo editing is a separate integration and is not implemented by the chain picture control."
     ]
+  },
+  "guild_direct_grants_view": {
+    "status": "Implemented; visual and native acceptance pending",
+    "implemented": [
+      "New administrators and grants inspector lists direct grants with search and 25-row paging.",
+      "Owner authority is distinguished from direct administrator permission; owner row has no administrator removal action.",
+      "Grant and revoke actions use existing exact-player native previews and confirmation.",
+      "Missing coverage is unavailable, including administrator status in member controls."
+    ],
+    "validation": [
+      "Focused direct-grant test passed for paging, search, owner row, grant/removal targets and unknown coverage.",
+      "Existing member-control tests passed."
+    ],
+    "remaining": [
+      "Desktop visual review and live native permission/signing acceptance.",
+      "Saved legacy guildadmin section migration remains pending."
+    ]
   }
 }
