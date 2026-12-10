@@ -395,3 +395,9 @@ nav a{background:transparent;color:inherit;margin-bottom:6px}nav a[aria-current=
 .lab-stages b{display:block;margin-top:6px;font-size:1.35rem;font-variant-numeric:tabular-nums}
 .message-actions label:has(textarea){display:grid;gap:6px;margin-block:10px}
 .message-actions textarea{box-sizing:border-box;width:100%;padding:8px;background:#131f26;color:inherit;border:1px solid #536869;font:inherit;resize:vertical}
+
+.comms-workspace .channel-list .direct-conversation::before{display:none}
+.channel-list .console-portrait{width:28px;height:28px;flex:none}
+.channel-list .room-mention{color:#f4c16a;font-weight:bold;margin-left:auto}
+.comms-workspace .room-mention+.unread-count{margin-left:0}
+.channel-list strong{overflow-wrap:anywhere;min-width:0}
