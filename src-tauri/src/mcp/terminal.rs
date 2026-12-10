@@ -1382,43 +1382,80 @@ pub async fn terminal_guild_banks() -> Result<Value, String> {
 pub async fn terminal_guild_bank_history(guild_id: String) -> Result<Value, String> {
     let client = crate::mcp::cosmos_client::CosmosClient::new();
     let raw = client.guild.guild_bank_history(&guild_id, true).await?;
-    let mut rows: Vec<Value> = raw.as_array().cloned().unwrap_or_default();
-    rows.sort_by(|a, b| a.get("bucket").and_then(|v| v.as_str()).unwrap_or("").cmp(b.get("bucket").and_then(|v| v.as_str()).unwrap_or("")));
+    let rows = raw.as_array().ok_or("Guild token history response is not a list")?;
     let denom = format!("uguild.{guild_id}");
-    // Net supply change per bucket: minted and burned of the token itself.
-    let mut buckets: std::collections::BTreeMap<String, (f64, f64, f64)> = Default::default(); // bucket → (minted, burned, infused)
-    for r in &rows {
-        let b = r.get("bucket").and_then(|v| v.as_str()).unwrap_or("").to_string();
-        let action = r.get("action").and_then(|v| v.as_str()).unwrap_or("");
-        let d = r.get("denom").and_then(|v| v.as_str()).unwrap_or("");
-        let vol = parse_num(r.get("volume")).unwrap_or(0.0);
-        let e = buckets.entry(b).or_insert((0.0, 0.0, 0.0));
-        match action {
-            "minted" if d == denom => e.0 += vol,
-            "burned" if d == denom => e.1 += vol,
-            "infused" | "defusion_completed" => e.2 += vol,
-            _ => {}
+    let banks = terminal_guild_banks().await.unwrap_or(Value::Null);
+    let current_supply = banks.get("banks").and_then(Value::as_array)
+        .and_then(|rows| rows.iter().find(|b| b["guild_id"].as_str() == Some(guild_id.as_str())))
+        .and_then(|b| b["supply_exact"].as_str()).and_then(|s| s.parse::<i128>().ok());
+    let series = exact_bank_history(rows, &denom, current_supply)?;
+    Ok(json!({ "guild_id": guild_id, "denom": denom,
+        "current_supply": current_supply.map(|n| n as f64),
+        "current_supply_exact": current_supply.map(|n| n.to_string()), "series": series }))
+}
+
+fn bank_ledger_integer(value: &Value) -> Option<i128> {
+    match value {
+        Value::String(s) => {
+            let digits = s.strip_prefix('-').unwrap_or(s);
+            (!digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())).then(|| s.parse().ok()).flatten()
         }
+        Value::Number(n) => n.as_i64().map(i128::from).or_else(|| n.as_u64().map(i128::from)),
+        _ => None,
     }
-    let current_supply = {
-        let banks = terminal_guild_banks().await.unwrap_or(Value::Null);
-        banks.get("banks").and_then(|b| b.as_array()).and_then(|b| b.iter().find(|x| x.get("guild_id").and_then(|v| v.as_str()) == Some(guild_id.as_str())))
-            .and_then(|b| b.get("supply")).and_then(|v| v.as_f64())
-    };
-    // Walk back: supply at the END of bucket i = current − Σ(net changes after i).
-    let keys: Vec<String> = buckets.keys().cloned().collect();
-    let mut after = 0.0;
-    let mut supply_at: Vec<Option<f64>> = vec![None; keys.len()];
-    for i in (0..keys.len()).rev() {
-        supply_at[i] = current_supply.map(|s| s - after);
-        let (m, b, _) = buckets[&keys[i]];
-        after += m + b; // volumes are signed by the ledger's direction
+}
+
+// Exact display fields accompany the legacy numeric series used by older charts.
+fn exact_bank_history(rows: &[Value], denom: &str, current: Option<i128>) -> Result<Vec<Value>, String> {
+    let mut buckets: std::collections::BTreeMap<String, [i128; 3]> = Default::default();
+    for row in rows {
+        let slot = match row["action"].as_str() {
+            Some("minted") if row["denom"].as_str() == Some(denom) => 0,
+            Some("burned") if row["denom"].as_str() == Some(denom) => 1,
+            Some("infused" | "defusion_completed") => 2,
+            _ => continue,
+        };
+        let bucket = row["bucket"].as_str().filter(|s| !s.is_empty()).ok_or("Ledger bucket is missing")?;
+        let volume = bank_ledger_integer(&row["volume"]).ok_or("Ledger volume is not an exact integer")?;
+        let sum = &mut buckets.entry(bucket.into()).or_default()[slot];
+        *sum = sum.checked_add(volume).ok_or("Ledger volume exceeds supported integer range")?;
     }
-    let series: Vec<Value> = keys.iter().enumerate().map(|(i, k)| {
-        let (m, b, inf) = buckets[k];
-        json!({ "bucket": k, "minted": m, "burned": b, "infused": inf, "supply": supply_at[i] })
-    }).collect();
-    Ok(json!({ "guild_id": guild_id, "denom": denom, "current_supply": current_supply, "series": series }))
+    let mut after = 0i128;
+    let mut series = Vec::with_capacity(buckets.len());
+    for (bucket, [minted, burned, infused]) in buckets.into_iter().rev() {
+        let supply = current.and_then(|n| n.checked_sub(after)).filter(|n| *n >= 0);
+        series.push(json!({"bucket": bucket,
+            "minted": minted as f64, "burned": burned as f64, "infused": infused as f64,
+            "supply": supply.map(|n| n as f64),
+            "minted_exact": minted.to_string(), "burned_exact": burned.to_string(),
+            "infused_exact": infused.to_string(), "supply_exact": supply.map(|n| n.to_string())}));
+        after = after.checked_add(minted).and_then(|n| n.checked_add(burned))
+            .ok_or("Ledger history exceeds supported integer range")?;
+    }
+    series.reverse();
+    Ok(series)
+}
+
+#[cfg(test)]
+mod bank_history_precision_tests {
+    use super::*;
+    #[test]
+    fn bank_history_preserves_large_signed_movements() {
+        let rows = vec![json!({"bucket":"2026-12-08","action":"minted","denom":"uguild.0-1","volume":"9007199254740993"}),
+            json!({"bucket":"2026-12-09","action":"burned","denom":"uguild.0-1","volume":"-1"})];
+        let result = exact_bank_history(&rows, "uguild.0-1", Some(9007199254740992)).unwrap();
+        assert_eq!(result[0]["minted_exact"], "9007199254740993");
+        assert_eq!(result[0]["supply_exact"], "9007199254740993");
+        assert_eq!(result[1]["burned_exact"], "-1");
+        assert_eq!(result[1]["supply_exact"], "9007199254740992");
+        assert!(exact_bank_history(&rows, "uguild.0-1", None).unwrap()[0]["supply_exact"].is_null());
+        let bad = vec![json!({"bucket":"x","action":"minted","denom":"uguild.0-1","volume":"bad"})];
+        assert!(exact_bank_history(&bad, "uguild.0-1", Some(1)).is_err());
+        assert!(exact_bank_history(&bad, "uguild.0-2", Some(1)).unwrap().is_empty());
+        let overflow = vec![json!({"bucket":"x","action":"minted","denom":"uguild.0-1","volume":i128::MAX.to_string()}),
+            json!({"bucket":"x","action":"minted","denom":"uguild.0-1","volume":"1"})];
+        assert!(exact_bank_history(&overflow, "uguild.0-1", Some(1)).is_err());
+    }
 }
 
 // ── Tearsheets ──────────────────────────────────────────────────────────────

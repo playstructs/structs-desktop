@@ -1462,8 +1462,23 @@
     ],
     "remaining": [
       "Installed desktop live response acceptance.",
-      "Ledger history still reconstructs supply using floating-point arithmetic.",
       "Other numeric Treasury source fields require separate precision review."
+    ]
+  },
+  "native_bank_history_exact": {
+    "status": "Implemented; focused native and interface tests passed",
+    "implemented": [
+      "Ledger bucket totals and supply reconstruction use checked signed integer arithmetic.",
+      "Exact string fields accompany legacy numeric history fields; Treasury uses exact values and preserves unknown supply.",
+      "Malformed relevant volumes and integer overflow return explicit errors rather than zero totals."
+    ],
+    "validation": [
+      "Targeted Rust bank_history_preserves_large_signed_movements passed: 1 test, 1763 filtered out.",
+      "Treasury amount and history interface tests passed with exact large movements, signed micro-unit burns and unknown reconstructed supply."
+    ],
+    "remaining": [
+      "Live native desktop response acceptance.",
+      "Supply is reconstructed from the bank snapshot and ledger response; their read times are not an atomic chain snapshot."
     ]
   }
 }
