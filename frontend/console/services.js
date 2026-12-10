@@ -842,10 +842,11 @@
       }catch(error){const refusal=new Error(String(error.message||error));refusal.beforeSubmission=true;throw refusal;}
       return plan.action==='answer'?read('mcp_rally_answer',{eventId:plan.eventId,answer:plan.answer,on:plan.on}):read('mcp_rally_claim',{eventId:plan.eventId,release:!!plan.release});
     },
-    async postRally(plan){
+    async postRally(plan,current=()=>true){
       try{const command=await this.guildCommand(plan.guildId);if(command?.guild!==plan.guildId||command.me?.player!==plan.operator||command.me?.rights?.rally!==true)throw Error('Account or rally permission changed. Reopen Guild.');
       const roster=await this.guildMembers(plan.guildId),member=roster?.members?.find(row=>row.player_id===plan.member);
-      if(roster?.guild_id!==plan.guildId||!member?.under_attack||member.planet_id!==plan.planet||JSON.stringify(member.under_attack)!==JSON.stringify(plan.observedRaid))throw Error('Raid observation changed. Review the member again.');
+      if(roster?.guild_id!==plan.guildId||!member?.under_attack||member.planet_id!==plan.planet||['by','fleet','home'].some(key=>(member.under_attack[key]??null)!==(plan.observedRaid?.[key]??null)))throw Error('Raid observation changed. Review the member again.');
+      if(!current())throw Error('Rally review closed.');
       }catch(error){const refusal=new Error(String(error.message||error));refusal.beforeSubmission=true;throw refusal;}
       return read('matrix_rally_post',{guild_id:plan.guildId,planet:plan.planet,member:plan.member,attacker:plan.attacker||null,fleet:plan.fleet||null,home:plan.home||null,asks:plan.asks,direct:plan.direct,words:plan.note});
     },

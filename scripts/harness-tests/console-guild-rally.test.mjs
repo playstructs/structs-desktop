@@ -17,4 +17,24 @@ await openTarget(member);assert.equal(d.querySelector('select').value,member.pla
 await openTarget({...member,planet_id:'2-8'});assert.equal(d.querySelector('form'),null);
 let rally;w.ConsoleRallyResponse=ctx=>{rally=ctx.rally;};await openTarget(member,[{event_id:'$active',rally:{raid:{planet:'2-1',member:'1-2',attacker:'1-3'}}}]);
 d.querySelector('button').click();assert.equal(rally.event_id,'$active');assert.equal(writes.length,1);
+changed=false;
+await assert.rejects(w.ConsoleServices.postRally({
+ guildId:'0-1',operator:'1-1',member:'1-2',planet:'2-1',observedRaid:member.under_attack
+},()=>false),e=>e.beforeSubmission&&/closed/.test(e.message));
+const main=d.querySelector('main');
+w.ConsoleGuildRally({guild:{guild_id:'0-1',me:{player_id:'1-1'}},target:member,services:w.ConsoleServices,node,button,
+ inspect:(_,render)=>{main.replaceChildren();render(main,()=>true);},facts:(host,rows)=>host.append(node('p',rows.flat().join(' ')))});
+await tick();
+d.querySelector('textarea').value='Please watch the landing';
+d.querySelector('.check-label input').checked=true;
+d.querySelector('form').dispatchEvent(new w.Event('submit',{cancelable:true}));
+member.under_attack={by:'1-99',fleet:'9-99'};
+d.querySelector('.primary').click();await tick();
+assert.match(main.textContent,/Raid observation changed/);
+[...main.querySelectorAll('button')].find(b=>b.textContent==='Refresh rally review').click();await tick();
+assert.equal(main.querySelector('textarea').value,'Please watch the landing');
+assert.equal(main.querySelector('.check-label input').checked,true);
+assert.match(main.textContent,/Attacker 1-99/);
+assert.equal(main.querySelector('.primary'),null);
+assert.equal(writes.length,1);
 console.log('Guild rally: explicit recipients, unknown-home exclusion, safe note, exact native post, duplicate-click guard and changed permission/raid refusal passed.');dom.window.close();

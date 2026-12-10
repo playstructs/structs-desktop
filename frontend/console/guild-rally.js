@@ -1,6 +1,6 @@
 (function(){
  'use strict';
- window.ConsoleGuildRally=({guild,data,target,services,node,button,inspect,facts})=>inspect('Create defence rally',async(body,current)=>{
+ window.ConsoleGuildRally=({guild,data,target,draft,services,node,button,inspect,facts})=>inspect('Create defence rally',async(body,current)=>{
   body.append(node('p','Reading members under attack…'));
   try{
    if(!data){
@@ -25,14 +25,22 @@
    note.maxLength=280;note.rows=3;noteLabel.append(note);direct.type='checkbox';directLabel.append(direct,document.createTextNode('Also send directly to the member'));const review=button('Review rally',()=>{});review.type='submit';form.append(memberLabel,context,requests,noteLabel,directLabel,review);body.append(form,status,reviewHost);
    function selected(){return members.find(m=>m.player_id===select.value);}
    function describe(){const member=selected(),raid=member.under_attack||{};context.replaceChildren();facts(context,[['Planet',member.planet_id],['Attacker',raid.by],['Attacker’s home',raid.home]]);asks.raid.disabled=!raid.home;if(asks.raid.disabled)asks.raid.checked=false;}
+   if(draft&&target){
+     note.value=draft.note;direct.checked=draft.direct;
+     for(const [key,input] of Object.entries(asks))input.checked=draft.asks.includes(key);
+   }
    select.onchange=describe;describe();
    form.onsubmit=event=>{event.preventDefault();const member=selected(),raid=member.under_attack||{},plan={guildId:guild.guild_id,operator:data.me.player,member:member.player_id,planet:member.planet_id,attacker:raid.by,fleet:raid.fleet,home:raid.home,observedRaid:raid,asks:Object.keys(asks).filter(key=>asks[key].checked&&!asks[key].disabled),note:note.value.trim(),direct:direct.checked};if(!plan.asks.length){status.textContent='Choose at least one request for the guild.';return;}form.hidden=true;status.textContent='';reviewHost.replaceChildren(node('h3','Review rally'));
-    facts(reviewHost,[['Post as',plan.operator],['Guild',guild.name||guild.guild_id],['Member',member.name||member.player_id],['Defend planet',plan.planet],['Request',plan.asks.map(key=>({raid:'Raid the attacker’s home',contribute:'Contribute work',watch:'Watch the raid'})[key]).join(', ')],['Recipients','Guild room'+(plan.direct?' and a direct message to '+(member.name||member.player_id):'')]]);if(plan.note)reviewHost.append(node('blockquote',plan.note));reviewHost.append(node('p','This posts a coordination request. It does not launch a fleet or assign a Behaviour.'));
-    const actions=node('div',null,'actions'),back=button('Edit rally',()=>{reviewHost.replaceChildren();form.hidden=false;status.textContent='';}),post=button('Post rally',async()=>{if(post.disabled)return;post.disabled=true;back.disabled=true;status.textContent='Posting rally…';try{const result=await services.postRally(plan);if(!current())return;if(result?.guild_id!==plan.guildId||!Array.isArray(result.posted)||result.posted.length!==(plan.direct?2:1)||result.posted.some(p=>!p.event_id||!p.room_id))throw Error('Posting acknowledgement incomplete.');status.textContent='Rally posted. Refresh coordination to read responses.';const list=node('ul');for(const receipt of result.posted){
+    facts(reviewHost,[['Post as',plan.operator],['Guild',guild.name||guild.guild_id],['Member',member.name||member.player_id],['Defend planet',plan.planet],['Attacker',plan.attacker||'Unknown'],['Raiding fleet',plan.fleet||'Unknown'],...(plan.asks.includes('raid')?[['Attacker’s home',plan.home]]:[]),['Request',plan.asks.map(key=>({raid:'Raid the attacker’s home',contribute:'Contribute work',watch:'Watch the raid'})[key]).join(', ')],['Recipients','Guild room'+(plan.direct?' and a direct message to '+(member.name||member.player_id):'')]]);if(plan.note)reviewHost.append(node('blockquote',plan.note));reviewHost.append(node('p','This posts a coordination request. It does not launch a fleet or assign a Behaviour.'));
+    const actions=node('div',null,'actions'),back=button('Edit rally',()=>{reviewHost.replaceChildren();form.hidden=false;status.textContent='';}),post=button('Post rally',async()=>{if(post.disabled)return;post.disabled=true;back.disabled=true;status.textContent='Posting rally…';try{const result=await services.postRally(plan,current);if(!current())return;if(result?.guild_id!==plan.guildId||!Array.isArray(result.posted)||result.posted.length!==(plan.direct?2:1)||result.posted.some(p=>!p.event_id||!p.room_id))throw Error('Posting acknowledgement incomplete.');status.textContent='Rally posted. Refresh coordination to read responses.';const list=node('ul');for(const receipt of result.posted){
       const item=node('li'),link=node('a',receipt.room_id);
       link.href=window.ConsoleCommsLink(plan.guildId,receipt.room_id,receipt.event_id);
       link.onclick=()=>body.closest('dialog')?.close();item.append(link,node('small',receipt.event_id));list.append(item);
-    }reviewHost.append(list);}catch(error){if(current()){status.textContent=(error.beforeSubmission?'Not posted. ':'Posting may be partial. Check Comms before trying again. ')+String(error.message||error);if(error.beforeSubmission)back.disabled=false;}}if(current()){const link=node('a','Open Comms');link.href='#comms';reviewHost.append(link);}},'primary');actions.append(back,post);reviewHost.append(actions);
+    }reviewHost.append(list);}catch(error){if(current()){status.textContent=(error.beforeSubmission?'Not posted. ':'Posting may be partial. Check Comms before trying again. ')+String(error.message||error);if(error.beforeSubmission){
+       actions.replaceChildren(button('Refresh rally review',()=>window.ConsoleGuildRally({
+         guild,target:member,draft:plan,services,node,button,inspect,facts
+       })));
+     }}}if(current()){const link=node('a','Open Comms');link.href='#comms/'+encodeURIComponent(plan.guildId);link.onclick=()=>body.closest('dialog')?.close();reviewHost.append(link);}},'primary');actions.append(back,post);reviewHost.append(actions);
    };
   }catch(error){if(current())body.replaceChildren(node('p',String(error.message||error)));}
  });
