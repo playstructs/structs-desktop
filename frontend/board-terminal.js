@@ -1862,7 +1862,7 @@
    * Everywhere else the grammar is exactly what it always was. */
   function parseLine(line, host) {
     var destination = consoleDestination(line);
-    if (destination) return { kind: 'console', route: destination.hash.slice(1) };
+    if (destination) return destination.mapId ? { kind: 'console', mapId: destination.mapId } : { kind: 'console', route: destination.hash.slice(1) };
     if (consoleCommand(line)) return null;
     var parts = String(line || '').trim().split(/\s+/).filter(Boolean);
     if (!parts.length) return null;
@@ -2061,7 +2061,10 @@
   };
   function executePlan(plan) {
     if (!plan) return false;
-    if (plan.kind === 'console') return invoke('open_console_window', { route: plan.route });
+    if (plan.kind === 'console') {
+      if (plan.mapId) return invoke('mcp_raid_view_open', plan.mapId.startsWith('2-') ? { planetId: plan.mapId } : { fleetId: plan.mapId });
+      return invoke('open_console_window', { route: plan.route });
+    }
     // Command's palette: a subject is its Dossier, a retired word its place.
     if (plan.kind === 'dossier') return openSubject({ kind: plan.subject, id: plan.id });
     if (plan.kind === 'place') return goPlace(plan);

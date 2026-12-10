@@ -4,6 +4,14 @@ import assert from 'node:assert/strict';
 const dom=new JSDOM('<main></main>',{runScripts:'outside-only',url:'https://console.test/'}),w=dom.window,d=w.document;
 for(const file of ['destinations','command-syntax','lab-lookup'])w.eval(fs.readFileSync('frontend/console/'+file+'.js','utf8'));
 const syntax=w.ConsoleCommandSyntax;
+for(const [kind,id] of [['planet','2-4410'],['fleet','9-2']]){
+ const results=syntax.suggestions(id);
+ assert.equal(results[0].label,'Inspect '+kind+' '+id);
+ const map=results[1];assert.equal(map.label,'Open '+kind+' map '+id);assert.equal(map.mapId,id);
+ assert.equal(syntax.parse(map.label).hash,'#spectator/'+kind+'/'+id);
+}
+assert.equal(syntax.parse('Open fleet map 2-4410'),null);
+assert.equal(syntax.parse('Open planet map 2-4410/extra'),null);
 for(const [name,id] of [['Raid','raid'],['Cluster work','cluster_work'],['Rebuild losses','rebuild_losses'],['Damage control','damage_control']])assert.equal(syntax.parse('Inspect Order '+name).hash,'#armada/orders/'+id);
 assert.equal(syntax.suggestions('Inspect Order').length,14);
 assert.equal(syntax.suggestions('Inspect Order Cluster').length,2);

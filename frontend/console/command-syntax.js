@@ -7,6 +7,12 @@
  const orders={harvest:'Harvest',build:'Build',infuse:'Infuse',sweep:'Sweep',replicate:'Replicate',cluster_work:'Cluster work',cluster_sign:'Cluster sign',defend:'Defend',response:'Response',raid:'Raid',patrol:'Patrol',rebuild_losses:'Rebuild losses',delegation:'Delegation',damage_control:'Damage control'};
  function parse(text,charts=[]){
   const value=String(text||'').trim(),key=value.replace(/^open\s+/i,'').replace(/\s+/g,' ').toLowerCase();
+  const map=/^open\s+(planet|fleet)\s+map\s+((?:2|9)-\d{1,9})$/i.exec(value);
+  if(map){
+    const kind=map[1].toLowerCase(),id=map[2];
+    if(kinds[kind]!==id.split('-')[0])return null;
+    return {label:'Open '+kind+' map '+id,description:kind==='planet'?'Watch this planet':'Follow this fleet',hash:'#spectator/'+kind+'/'+id,mapId:id};
+  }
   const behaviour=/^inspect\s+behaviour\s+([A-Za-z0-9_-]{1,64})$/i.exec(value);
   if(behaviour)return {label:'Inspect Behaviour '+behaviour[1],description:'Builds, activity rules and defence',hash:'#armada/behaviour/'+behaviour[1]};
   const order=/^inspect\s+order\s+(.+)$/i.exec(value);if(order){const key=order[1].trim().replace(/\s+/g,' ').toLowerCase(),entry=Object.entries(orders).find(([id,name])=>key===id||key===name.toLowerCase());return entry?{label:'Inspect Order '+entry[1],description:'Settings, limits and activity',hash:'#armada/orders/'+entry[0]}:null;}
@@ -27,6 +33,7 @@
   if(/^inspect\s+order(?:\s|$)/i.test(value))return 'Inspect Order Raid · Inspect Order Cluster work';
   if(/^inspect(?:\s|$)/i.test(value))return 'Inspect planet 2-4410 · Inspect Replicant 1-9';
   if(/^find(?:\s|$)/i.test(value))return 'Find player followed by a name or address';
+  if(/^open\s+(planet|fleet)\s+map(?:\s|$)/i.test(value))return /^open\s+planet/i.test(value)?'Open planet map 2-4410':'Open fleet map 9-2';
   if(/^open\s+chart(?:\s|$)/i.test(value))return 'Open chart followed by its saved name';
   if(/^open(?:\s|$)/i.test(value))return 'Open followed by a workspace name';
   return '';
@@ -35,6 +42,10 @@
   const query=String(text||'').trim(),direct=parse(query,charts);
   const chartSearch=query.replace(/^open\s+chart(?:\s+|$)/i,'').toLowerCase();
   const saved=charts.filter(c=>!chartSearch||(String(c.name)+' '+String(c.word||'')).toLowerCase().includes(chartSearch)).map(c=>{const d=parse('Open chart '+c.name);return d?{...d,description:'Saved chart'+(c.word?' · '+c.word:'')}:null;}).filter(Boolean);
+  if(direct&&/^(?:planet\s+|fleet\s+)?(?:2|9)-\d{1,9}$/i.test(query)){
+    const id=query.split(/\s+/).pop(),kind=id.startsWith('2-')?'planet':'fleet';
+    return [direct,parse('Open '+kind+' map '+id),...saved];
+  }
   if(direct){const exact=saved.find(d=>d.hash===direct.hash);return exact?[exact,...saved.filter(d=>d.hash!==direct.hash)]:[...saved,direct];}
   if(/^open\s+chart(?:\s|$)/i.test(query))return saved;
   if(/^inspect\s+order(?:\s|$)/i.test(query)){const search=query.replace(/^inspect\s+order\s*/i,'').toLowerCase();return Object.entries(orders).filter(([id,name])=>(id+' '+name).toLowerCase().includes(search)).map(([id])=>parse('Inspect Order '+id));}
