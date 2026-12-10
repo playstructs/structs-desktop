@@ -39,6 +39,12 @@
     if(kinds[kind]!==id.split('-')[0])return null;
     return {label:(planet?'Watch planet ':'Follow fleet ')+id,description:'Spectator · '+(planet?'Planet activity and raid details':'Fleet location and activity'),hash:'#spectator/'+kind+'/'+id};
   }
+  const discussion=/^discuss\s+(planet|fleet)\s+((?:2|9)-\d{1,9})$/i.exec(value);
+  if(discussion){
+    const kind=discussion[1].toLowerCase(),id=discussion[2];
+    if(kinds[kind]!==id.split('-')[0])return null;
+    return {label:'Discuss '+kind+' '+id,description:'Comms · Choose an account and open the object conversation',hash:'#comms/object/'+id};
+  }
   const map=/^open\s+(planet|fleet)\s+map\s+((?:2|9)-\d{1,9})$/i.exec(value);
   if(map){
     const kind=map[1].toLowerCase(),id=map[2];
@@ -58,13 +64,14 @@
   const prefix=match[2].split('-')[0],kind=match[1]?.toLowerCase();if(kind&&kinds[kind]!==prefix)return null;
   return {label:'Inspect '+(kind==='replicant'?'Replicant':names[prefix])+' '+match[2],description:'Object details and recorded activity',hash:'#lab/lookup/object/'+match[2]};
  }
- function claims(text){return /^(?:open|inspect|watch\s+planet|follow\s+fleet|trace\s+(?:player|replicant|request)|find\s+player|review\s+power\s+contribution)(?:\s|$)/i.test(String(text||'').trim());}
+ function claims(text){return /^(?:open|inspect|discuss|watch\s+planet|follow\s+fleet|trace\s+(?:player|replicant|request)|find\s+player|review\s+power\s+contribution)(?:\s|$)/i.test(String(text||'').trim());}
  function hint(text){
   const value=String(text||'').trim();
   if(/^inspect\s+behaviour(?:\s|$)/i.test(value))return 'Inspect Behaviour followed by its profile ID';
   if(/^inspect\s+order(?:\s|$)/i.test(value))return 'Inspect Order Raid · Inspect Order Cluster work';
   if(/^inspect(?:\s|$)/i.test(value))return 'Inspect planet 2-4410 · Inspect Replicant 1-9';
   if(/^watch(?:\s|$)/i.test(value))return 'Watch planet followed by a planet ID, such as 2-4410';
+  if(/^discuss(?:\s|$)/i.test(value))return 'Discuss planet 2-4410 · Discuss fleet 9-2';
   if(/^follow(?:\s|$)/i.test(value))return 'Follow fleet followed by a fleet ID, such as 9-2';
   if(/^trace\s+request(?:\s|$)/i.test(value))return 'Trace request <request ID> for player <player ID>';
   if(/^trace(?:\s|$)/i.test(value))return 'Trace player followed by a player ID';
@@ -93,7 +100,8 @@
   if(direct&&/^(?:inspect\s+)?(?:planet\s+|fleet\s+)?(?:2|9)-\d{1,9}$/i.test(query)){
     const id=query.split(/\s+/).pop(),kind=id.startsWith('2-')?'planet':'fleet';
     const spectator=parse((kind==='planet'?'Watch planet ':'Follow fleet ')+id);
-    return window.__BOARD_WEB__?[direct,spectator,...saved]:[direct,parse('Open '+kind+' map '+id),spectator,...saved];
+    const discuss=parse('Discuss '+kind+' '+id);
+    return window.__BOARD_WEB__?[direct,spectator,discuss,...saved]:[direct,parse('Open '+kind+' map '+id),spectator,discuss,...saved];
   }
   if(direct){const exact=saved.find(d=>d.hash===direct.hash);return exact?[exact,...saved.filter(d=>d.hash!==direct.hash)]:[...saved,direct];}
   if(/^open\s+chart(?:\s|$)/i.test(query))return saved;

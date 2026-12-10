@@ -21,12 +21,14 @@ for(const [kind,id] of [['planet','2-4410'],['fleet','9-2']]){
  assert.equal(syntax.parse(map.label).hash,'#spectator/'+kind+'/'+id);
  const watch=results[2];assert.equal(watch.label,(kind==='planet'?'Watch planet ':'Follow fleet ')+id);
  assert.equal(syntax.parse(watch.label).hash,map.hash);assert.equal(watch.mapId,undefined);
- w.__BOARD_WEB__=true;assert.deepEqual(Array.from(syntax.suggestions(id),r=>r.label),[results[0].label,watch.label]);delete w.__BOARD_WEB__;
+ const discuss=results[3];assert.equal(discuss.hash,'#comms/object/'+id);assert.equal(syntax.parse(discuss.label).hash,discuss.hash);
+ w.__BOARD_WEB__=true;assert.deepEqual(Array.from(syntax.suggestions(id),r=>r.label),[results[0].label,watch.label,discuss.label]);delete w.__BOARD_WEB__;
 
 }
 for(const q of ['Follow fleet 2-4410','Watch planet 9-2','Watch planet 2-1/extra','Follow fleet']){
  assert.equal(syntax.parse(q),null);assert.equal(syntax.claims(q),true);assert.ok(syntax.hint(q));
 }
+assert.equal(syntax.parse('Discuss fleet 2-4410'),null);
 assert.equal(syntax.parse('Open fleet map 2-4410'),null);
 assert.equal(syntax.parse('Open planet map 2-4410/extra'),null);
 for(const [name,id] of [['Raid','raid'],['Cluster work','cluster_work'],['Rebuild losses','rebuild_losses'],['Damage control','damage_control']])assert.equal(syntax.parse('Inspect Order '+name).hash,'#armada/orders/'+id);

@@ -15,8 +15,17 @@
     window.addEventListener('console-room-draft',draftChanged);
     window.addEventListener('storage',draftChanged);
     const isCurrent=current;current=()=>!disposed && isCurrent();
+    let networkSerial=0,roomSerial=0;
     host.replaceChildren();const header=node('header',null,'workspace-header'),intro=node('div');intro.append(node('h1','Comms'));const reload=button('Refresh',()=>{++networkSerial;++roomSerial;window.ConsoleComms({host,services,node,button,inspect,facts,current:isCurrent});});header.append(intro,reload);host.append(header);
     const status=node('p');status.setAttribute('role','status');host.append(status);
+    const discussion=/^#comms\/object\/((?:2|9)-\d{1,9})$/.exec(location.hash);
+    if(discussion){
+      const id=discussion[1],kind=id.startsWith('2-')?'Planet':'Fleet';
+      const back=node('a','All conversations');back.href='#comms';header.append(back);
+      const panel=node('section',null,'object-conversation-lookup');host.append(panel);
+      return window.ConsoleObjectConversation({id,name:kind+' conversation',services,node,button,
+        inspect:(_,render)=>render(panel,()=>current()&&host.contains(panel))});
+    }
     const layout=node('div',null,'comms-layout'),rooms=node('aside'),conversation=node('section',null,'conversation');rooms.setAttribute('aria-label','Channels');layout.append(rooms,conversation);host.append(layout);
     rooms.id='comms-channel-directory';
     const channels=button('Channels',()=>setDirectory(!layout.classList.contains('show-channels')));
@@ -92,7 +101,7 @@
       }
       updateText.textContent='This conversation has updates.';updateButton.hidden=false;updates.hidden=false;
     }).then(stop=>{if(disposed)stop();else stopUpdates=stop;}).catch(e=>{if(current()){updateText.textContent=String(e.message || e)+' Refresh to check messages.';updateButton.hidden=true;updates.hidden=false;}});
-    let networkSerial=0,roomSerial=0;
+
     status.textContent='Reading Comms…';
     try{const requested=requestedRoom();const state=await services.commsStatus();if(!current() || !host.contains(layout))return;if(!Array.isArray(state?.networks))throw Error('Comms accounts were not returned.');
       if(!state.networks.length){status.textContent=state.error || 'No Comms network is available for this account.';return;}
