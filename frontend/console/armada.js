@@ -311,6 +311,15 @@
     const settings=location.hash.split('/')[0]==='#settings',spectator=location.hash.split('/')[0]==='#spectator',cluster=location.hash.split('/')[0]==='#cluster',decks=location.hash.split('/')[0]==='#decks',lab=location.hash.split('/')[0]==='#lab',guild=location.hash.split('/')[0]==='#guild',comms=location.hash.split('/')[0]==='#comms',energy=location.hash.split('/')[0]==='#energy',destination=settings?'#settings':spectator?'#spectator':cluster?'#cluster':decks?'#decks':lab?'#lab':guild?'#guild':energy?'#energy':comms?'#comms':'#armada';
     document.querySelectorAll('nav a').forEach(a=>{if(a.hash===destination)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');});
     document.title='Structs · '+(settings?'Settings':spectator?'Spectator':cluster?'Cluster':decks?'Decks':lab?'Lab':guild?'Guild':energy?'Energy':comms?'Comms':'Armada');document.querySelector('#connection').textContent='';
+    if(location.hash.startsWith('#armada/trace/')){
+      const match=/^#armada\/trace\/(1-\d{1,9})$/.exec(location.hash);
+      const roster=node('a','Open Armada roster');roster.href='#armada';
+      if(!match){host.replaceChildren(node('h1','Invalid activity link'),roster);return;}
+      const generation=state.generation,body=node('section');
+      host.replaceChildren(node('h1','Recorded activity · '+match[1]),roster,body);
+      window.ConsoleTrace({host:body,services,node,button,player:{player_id:match[1]},current:()=>generation===state.generation});
+      return;
+    }
     if(location.hash.startsWith('#armada/station/') && !/^#armada\/station\/4-\d{1,9}\/affected$/.test(location.hash)){
       host.replaceChildren(node('h1','Armada'),node('p','Invalid station link.'));return;
     }

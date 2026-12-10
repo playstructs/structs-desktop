@@ -27,6 +27,8 @@
     const label='Open Guild '+(guild[1]||'members')+' '+guild[2];
     return guildViews(guild[2]).find(d=>d.label.toLowerCase()===label.toLowerCase())||null;
   }
+  const trace=/^trace\s+(?:player|replicant)\s+(1-\d{1,9})$/i.exec(value);
+  if(trace)return {label:'Trace player '+trace[1],description:'Recorded activity by severity, actor or request',hash:'#armada/trace/'+trace[1]};
   const stationAction=/^(open affected replicants at|review power contribution to) (4-\d{1,9})$/i.exec(value.replace(/\s+/g,' '));
   if(stationAction)return stationCommands(stationAction[2])[stationAction[1].toLowerCase().startsWith('open')?0:1];
   const map=/^open\s+(planet|fleet)\s+map\s+((?:2|9)-\d{1,9})$/i.exec(value);
@@ -48,12 +50,13 @@
   const prefix=match[2].split('-')[0],kind=match[1]?.toLowerCase();if(kind&&kinds[kind]!==prefix)return null;
   return {label:'Inspect '+(kind==='replicant'?'Replicant':names[prefix])+' '+match[2],description:'Object details and recorded activity',hash:'#lab/lookup/object/'+match[2]};
  }
- function claims(text){return /^(?:open|inspect|find\s+player|review\s+power\s+contribution)(?:\s|$)/i.test(String(text||'').trim());}
+ function claims(text){return /^(?:open|inspect|trace\s+(?:player|replicant)|find\s+player|review\s+power\s+contribution)(?:\s|$)/i.test(String(text||'').trim());}
  function hint(text){
   const value=String(text||'').trim();
   if(/^inspect\s+behaviour(?:\s|$)/i.test(value))return 'Inspect Behaviour followed by its profile ID';
   if(/^inspect\s+order(?:\s|$)/i.test(value))return 'Inspect Order Raid · Inspect Order Cluster work';
   if(/^inspect(?:\s|$)/i.test(value))return 'Inspect planet 2-4410 · Inspect Replicant 1-9';
+  if(/^trace(?:\s|$)/i.test(value))return 'Trace player followed by a player ID';
   if(/^find(?:\s|$)/i.test(value))return 'Find player followed by a name or address';
   if(/^open\s+(planet|fleet)\s+map(?:\s|$)/i.test(value))return /^open\s+planet/i.test(value)?'Open planet map 2-4410':'Open fleet map 9-2';
   if(/^open\s+affected(?:\s|$)/i.test(value))return 'Open affected Replicants at 4-7';
@@ -72,6 +75,8 @@
     const first=[direct,...['members','defence','treasury'].map(view=>views.find(d=>d.label==='Open Guild '+view+' '+guild[1])).filter(Boolean)];
     return [...new Map([...first,...views].map(d=>[d.hash,d])).values(),...saved];
   }
+  const player=/^(?:(?:inspect\s+)?(?:player|replicant)\s+)?(1-\d{1,9})$/i.exec(query);
+  if(player&&direct)return [direct,parse('Trace player '+player[1]),...saved];
   const station=/^(?:(?:inspect\s+)?(?:substation|station)\s+)?(4-\d{1,9})$/i.exec(query);
   if(station&&direct)return [direct,...stationCommands(station[1]),...saved];
   if(direct&&/^(?:planet\s+|fleet\s+)?(?:2|9)-\d{1,9}$/i.test(query)){

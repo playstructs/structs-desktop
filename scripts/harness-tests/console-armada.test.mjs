@@ -119,4 +119,8 @@ assert.match(d.querySelector('tbody').textContent,/No member readings returned f
 assert.ok(!controls().some(b=>b.textContent==='Request power in Comms'));
 w.location.hash='#armada';await tick();await tick();
 assert.match(d.querySelector('h1').textContent,/412 Replicants/);
+w.location.hash='#armada/trace/1-3012';await tick();await tick();
+assert.match(d.querySelector('h1').textContent,/Recorded activity · 1-3012/);
+assert.equal(calls.filter(c=>c.activity).at(-1).activity,'1-3012');
+assert.ok(d.querySelector('#workspace [aria-label="Activity severity"]'));
 console.log('New Armada: 412-player selection, hidden selection, exact preview/activity and capacity checks passed.');dom.window.close();

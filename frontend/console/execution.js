@@ -47,7 +47,7 @@
   };
   window.ConsoleTrace=ctx=>{
     const {services,inspect,node,button,player}=ctx;
-    inspect('Activity · '+(player.name || player.player_id),async(body,current)=>{
+    async function render(body,current){
       body.append(node('p','Recorded activity for '+player.player_id+'. Up to 100 feed entries, including their grouped records. This is not a complete execution trace.'));
       const status=node('p'),results=node('section');status.setAttribute('role','status');const refresh=button('Refresh activity',load);body.append(refresh,status,results);let serial=0;
       async function load(){const request=++serial;refresh.disabled=true;status.textContent='Reading activity…';
@@ -57,7 +57,9 @@
         catch(e){if(current() && request===serial){results.replaceChildren();status.textContent=String(e.message || e);}}
         finally{if(current() && request===serial)refresh.disabled=false;}
       }await load();
-    });
+    }
+    if(ctx.host)return render(ctx.host,ctx.current);
+    inspect('Activity · '+(player.name || player.player_id),render);
   };
   window.ConsoleOrders=({services,inspect,node,button,facts,operator,initialOrder=null})=>inspect('Orders',async(body,current)=>{
     const note=node('p','Reading Orders…');note.setAttribute('role','status');body.append(note);
