@@ -10,6 +10,27 @@
   }
   window.ConsoleRoomDraft={
     key:draftKey,
+    threads(network,room){
+      const prefix=draftKey(network,room).slice(0,-1)+',';
+      const entries=[];
+      try{
+        for(let i=0;i<localStorage.length;i++){
+          const key=localStorage.key(i);
+          if(!key?.startsWith(prefix))continue;
+          try{
+            const parts=JSON.parse(key.slice('structs.console.draft.'.length));
+            const root=parts[3];
+            if(parts.length!==4 || typeof root!=='string' || !root)continue;
+            const draft=JSON.parse(localStorage.getItem(key));
+            let label=directoryLabel(draft);
+            if(!label || typeof draft.body!=='string')continue;
+            if(draft.state==='pending' && !inFlight.has(key))label='Check send';
+            entries.push({root,label,excerpt:draft.body.trim().slice(0,100)});
+          }catch{continue;}
+        }
+      }catch{return [];}
+      return entries;
+    },
     label(network,room){
       const key=draftKey(network,room);
       try{

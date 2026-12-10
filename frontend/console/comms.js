@@ -166,7 +166,25 @@
                 if(added.length){const following=atLatest();messages.querySelectorAll(':scope>li:not([data-event-id])').forEach(n=>n.remove());added.sort((a,b)=>a.ts-b.ts).forEach(m=>{const row=window.ConsoleMessage({...context,message:m}),after=[...messages.children].find(n=>(n.messageState?.ts || 0)>(m.ts || 0));messages.insertBefore(row,after || null);});window.ConsoleGroupConversation?.(messages);progress.textContent=added.length+(added.length===1?' new message received.':' new messages received.');if(following)showLatest();else{latest.textContent='New messages · Jump to latest';latest.hidden=false;}}
                 return true;
               };
-              const roomActions=node('div',null,'room-controls');const roomControls=window.ConsoleRoomControls?.({host:roomActions,services,node,button,network:net,room:timeline.room||room,current:context.current,latestEvent:()=>timeline.messages.filter(m=>typeof m.event_id==='string'&&m.event_id.startsWith('$')&&!m.pending).sort((a,b)=>(b.ts||0)-(a.ts||0))[0]?.event_id,onRooms:rooms=>receiveRooms?.(rooms),onMuted:muted=>{const entry=joined.find(r=>r.room_id===room.room_id);if(entry)entry.muted=muted;draw();}});receiveRoom=next=>{if(context.current()){roomControls?.update(next);mentions.dataset.highlight=String(!!next?.mention);}};const roomOptions=node('details',null,'room-options');roomOptions.append(node('summary','Room options'),roomActions);views.append(roomOptions);const split=node('div',null,'conversation-split'),channel=node('div',null,'conversation-channel');const historyHost=node('div',null,'conversation-history');window.ConsoleConversationHistory?.({host:historyHost,messages,timeline,services,network:net,room,node,button,render:m=>window.ConsoleMessage({...context,message:m}),current:context.current,isRecent:()=>recent.getAttribute('aria-pressed')==='true'});scroll.append(historyHost,messages);channel.append(scroll,latest,composerHost);split.append(channel,threadHost);conversation.append(split);showLatest();
+              const roomActions=node('div',null,'room-controls');const roomControls=window.ConsoleRoomControls?.({host:roomActions,services,node,button,network:net,room:timeline.room||room,current:context.current,latestEvent:()=>timeline.messages.filter(m=>typeof m.event_id==='string'&&m.event_id.startsWith('$')&&!m.pending).sort((a,b)=>(b.ts||0)-(a.ts||0))[0]?.event_id,onRooms:rooms=>receiveRooms?.(rooms),onMuted:muted=>{const entry=joined.find(r=>r.room_id===room.room_id);if(entry)entry.muted=muted;draw();}});receiveRoom=next=>{if(context.current()){roomControls?.update(next);mentions.dataset.highlight=String(!!next?.mention);}};const roomOptions=node('details',null,'room-options');roomOptions.append(node('summary','Room options'),roomActions);
+              const threadDrafts=node('section',null,'thread-drafts');
+              roomOptions.append(threadDrafts);
+              roomOptions.ontoggle=()=>{
+                threadDrafts.replaceChildren();
+                if(!roomOptions.open || !context.current())return;
+                const drafts=window.ConsoleRoomDraft?.threads(net,room) || [];
+                if(drafts.length)threadDrafts.append(node('h3','Unfinished thread replies'));
+                for(const {root,label,excerpt} of drafts){
+                  const resume=button((label==='Draft'?'Resume reply':label)+' · '+(excerpt||root),()=>{
+                    if(!context.current())return;
+                    roomOptions.open=false;
+                    roomOptions.querySelector('summary').focus();
+                    window.ConsoleThread({...context,host:threadHost,message:{thread_root:root}});
+                  });
+                  threadDrafts.append(resume);
+                }
+              };
+              views.append(roomOptions);const split=node('div',null,'conversation-split'),channel=node('div',null,'conversation-channel');const historyHost=node('div',null,'conversation-history');window.ConsoleConversationHistory?.({host:historyHost,messages,timeline,services,network:net,room,node,button,render:m=>window.ConsoleMessage({...context,message:m}),current:context.current,isRecent:()=>recent.getAttribute('aria-pressed')==='true'});scroll.append(historyHost,messages);channel.append(scroll,latest,composerHost);split.append(channel,threadHost);conversation.append(split);showLatest();
             }catch(e){if(current() && serial===networkSerial && turn===roomSerial)progress.textContent=String(e.message || e);}
           }
           find.oninput=scope.onchange=draw;draw();const target=requested.guild===net.guild_id&&requested.room?joined.find(r=>r.room_id===requested.room):joined[0];if(!target && channels.getClientRects().length)setDirectory(true);if(!target&&requested.guild===net.guild_id&&requested.room){conversation.replaceChildren(node('p','This conversation is unavailable or this account is no longer joined. Choose another channel.'));return;}if(target){history.replaceState(null,'',roomHash(net.guild_id,target.room_id));await open(target);}
