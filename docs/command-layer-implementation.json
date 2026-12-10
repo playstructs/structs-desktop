@@ -1498,8 +1498,18 @@
       "ok": false
     },
     "remaining": [
-      "Run acceptance with an authorized authenticated Guild API context.",
+      "Establish a usable authenticated context for isolated review, or verify from an updated authenticated installed session.",
       "Verify bank amounts and history rows render from actual native responses; current run stopped before those assertions."
-    ]
+    ],
+    "authenticated_attempt": {
+      "report": "/var/folders/l4/mnhsvg3j0nj7w_z7w919m1hw0000gn/T/structs-console-review-8z3qvoj0/phase-6.json",
+      "observed": {
+        "error": "Native Treasury review failed: {\"error\":\"Guild API 401 https://beta.playstructs.com/api/guild-bank: {\\\"success\\\":false,\\\"errors\\\":{\\\"authentication_error\\\":\\\"Login required\\\"},\\\"data\\\":null}\",\"ok\":false}",
+        "ok": false
+      },
+      "mode": "Phase 6 initializes stored device key for normal Guild API login; no transaction IPC or gameplay startup.",
+      "build": "Passed",
+      "outcome": "HTTP 401 again; usable session was not established. Log contains no keychain completion message; key availability was not established."
+    }
   }
 }

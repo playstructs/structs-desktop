@@ -1,5 +1,6 @@
 //! Isolated native UI acceptance runner. Entered only by a debug CLI flag.
 //! No game, wallet, MCP server, background roster or automation startup.
+//! Phase 6 loads the existing device key only for Guild API login; no transaction IPC is registered.
 use serde_json::{json,Value};
 use std::{path::PathBuf,sync::{OnceLock,Mutex,LazyLock},time::Duration};
 use tauri::Manager;
@@ -22,7 +23,7 @@ fn check(value:bool,message:&str)->Result<(),String>{if value{Ok(())}else{Err(me
 async fn exercise(app:tauri::AppHandle,phase:u8)->Result<Value,String>{
  tokio::time::sleep(Duration::from_millis(700)).await;
  if phase==4{return inventory_review(&app).await;}
- if phase==5{return treasury_review(&app).await;}
+ if phase==5||phase==6{return treasury_review(&app).await;}
  let root_probe=probe(&app,"console").await?;check(root_probe["hash"]=="#settings/layouts","Layout route did not render")?;
  let controller=app.get_webview_window("console").ok_or("Controller missing")?;
  if phase==1{
@@ -110,13 +111,13 @@ async fn treasury_review(app:&tauri::AppHandle)->Result<Value,String>{
 #[cfg(debug_assertions)]
 pub fn run(directory:PathBuf,phase:u8){
  let temp=std::env::temp_dir().canonicalize().expect("Temp directory");std::fs::create_dir_all(&directory).expect("Review directory");let directory=directory.canonicalize().expect("Review directory");
- assert!(directory.parent()==Some(temp.as_path())&&directory.file_name().is_some_and(|n|n.to_string_lossy().starts_with("structs-console-review-")),"Review directory must be a dedicated temp directory");assert!((1..=5).contains(&phase));
+ assert!(directory.parent()==Some(temp.as_path())&&directory.file_name().is_some_and(|n|n.to_string_lossy().starts_with("structs-console-review-")),"Review directory must be a dedicated temp directory");assert!((1..=6).contains(&phase));
  let id_path=directory.join("store-id");if !id_path.exists(){std::fs::write(&id_path,uuid::Uuid::new_v4().to_string()).expect("Review store id");}let id=std::fs::read_to_string(&id_path).expect("Review store id");ROOT.set(directory.clone()).expect("Review initialized once");
  let mut context=crate::app_context();context.config_mut().identifier=format!("app.structs.console-review.{}",id.trim());context.config_mut().app.windows.clear();
  let filename=directory.join("window-state.json").to_string_lossy().to_string();let result_dir=directory.clone();
  tauri::Builder::default().plugin(tauri_plugin_window_state::Builder::default().with_filename(filename).with_state_flags(tauri_plugin_window_state::StateFlags::SIZE|tauri_plugin_window_state::StateFlags::POSITION|tauri_plugin_window_state::StateFlags::MAXIMIZED).build())
  .invoke_handler(tauri::generate_handler![console_review_probe,windows::open_console_window,windows::open_console_workspace,layouts::console_layouts_read,layouts::console_layout_save,layouts::console_layout_restore,layouts::console_layout_preview,layouts::console_layout_startup,crate::mcp::tools::board_pages::mcp_player_detail,crate::mcp::terminal::terminal_guild_banks,crate::mcp::terminal::terminal_guild_bank_history])
- .setup(move|app|{let handle=app.handle().clone();if phase==1||phase==4||phase==5{windows::open_console_window(handle.clone(),Some("settings/layouts".into()))?;}else if !layouts::restore_startup(&handle){windows::reopen_console_if_persisted(&handle);}
+ .setup(move|app|{if phase==6{crate::mcp::native_signer::init();}let handle=app.handle().clone();if phase==1||phase>=4{windows::open_console_window(handle.clone(),Some("settings/layouts".into()))?;}else if !layouts::restore_startup(&handle){windows::reopen_console_if_persisted(&handle);}
   let output=result_dir.join(format!("phase-{phase}.json"));tauri::async_runtime::spawn(async move{let result=match exercise(handle.clone(),phase).await{Ok(value)=>json!({"ok":true,"result":value}),Err(error)=>json!({"ok":false,"error":error})};let _=std::fs::write(output,serde_json::to_vec_pretty(&result).unwrap());windows::note_console_quitting();handle.exit(if result["ok"]==true{0}else{1});});Ok(())})
  .build(context).expect("Build isolated Console review").run(|_,event|{if matches!(event,tauri::RunEvent::ExitRequested{..}){windows::note_console_quitting();}});
 }
