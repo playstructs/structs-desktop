@@ -942,6 +942,11 @@
     ],
     "preview": "/tmp/structs-infuse-held-1440.png"
   },
+  "deck_window_layout_review": {
+    "implemented": "Decks opens the layout manager in its own Settings window. The saved-layout library shows the included windows and supports searches by layout, window or route. Restore review identifies windows that will open or switch view, shows revised placement and allows individual windows to stay parked. When a restore is interrupted, its report distinguishes an unknown outcome from a window never attempted.",
+    "verified": "The layout, Deck and Deck tab harnesses passed. In WebKit at 490×660 and 1440×900, the review showed all three destination states without horizontal scrolling, kept keyboard focus on the selected review and disabled the display choice for a parked window.",
+    "remaining": "Verify physical multi-display restoration and an interrupted restore report in the signed application."
+  },
   "standalone_comms_action_bar": {
     "implemented": "Ordinary timeline, typing and presence updates keep the mounted SUI message field. Tab moves on when there is no completion, and Escape ends a multi-match cycle. Closing a standalone secondary Comms window uses its own native window handle.",
     "verified": "The room and completion tests passed. In WebKit at 380×480 and 560×820, a typing update preserved the focused field and its backward selection; exactly one Send control was visible at each size. The native command compiled and its window-label test passed.",

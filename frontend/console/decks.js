@@ -11,6 +11,17 @@
       try {
         const index=await services.decks();if(!current() || serial!==generation)return;
         const header=node('header',null,'workspace-header deck-header'),actions=node('div',null,'actions');header.append(node('h1','Decks'),actions);actions.append(button('Open code',()=>window.ConsoleDeckImport({services,node,button,inspect,facts,onOpen:record=>{temporary=record;load();},onSaved:name=>{temporary=null;selected=name;load();}})),button('Shared codes',()=>window.ConsoleDeckShares({services,node,button,inspect,facts})),button('New deck',()=>window.ConsoleNewDeck({services,node,button,inspect,onSaved:name=>{temporary=null;selected=name;load();}})),button('Refresh',load));host.replaceChildren(header);
+        if(!window.__BOARD_WEB__){
+          const status=node('span');status.setAttribute('role','status');
+          const layouts=button('Window layouts',async()=>{
+            if(layouts.disabled)return;
+            layouts.disabled=true;status.textContent='';
+            try{await services.openWorkspaceWindow('settings/layouts');}
+            catch(error){if(current()&&status.isConnected)status.textContent=String(error.message||error);}
+            finally{layouts.disabled=false;}
+          });
+          actions.append(layouts,status);
+        }
         const layout=node('div',null,'deck-workspace'),outline=node('aside'),workspace=node('section');layout.append(outline,workspace);host.append(layout);
         const find=node('input');find.type='search';find.placeholder='Find a deck';find.setAttribute('aria-label','Find a deck');find.value=query;outline.append(find);
         const list=node('div',null,'deck-list'),entries=new Map(),reads=new Map();
