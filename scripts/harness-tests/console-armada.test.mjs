@@ -52,6 +52,15 @@ jump(21);assert.equal(d.querySelectorAll('tbody tr').length,12);assert.match(d.q
 jump(22);assert.equal(d.querySelector('[aria-label="Roster page"]').value,'21');
 jump(1);assert.equal(d.querySelectorAll('tbody tr').length,20);
 
+const pageCheck=d.querySelector('thead input[type=checkbox]');
+pageCheck.click();assert.match(d.querySelector('.selection-summary').textContent,/412 matching · 20 selected/);
+jump(21);assert.equal(pageCheck.checked,false);
+d.querySelector('tbody input').click();assert.equal(pageCheck.indeterminate,true);
+pageCheck.click();assert.equal(pageCheck.checked,true);
+assert.match(d.querySelector('.selection-summary').textContent,/412 matching · 32 selected/);
+pageCheck.click();assert.match(d.querySelector('.selection-summary').textContent,/412 matching · 20 selected/);
+jump(1);assert.equal(pageCheck.checked,true);pageCheck.click();
+
 const nextPage=[...d.querySelectorAll('.pagination button')].find(b=>b.textContent==='Next');
 nextPage.click();assert.equal(d.activeElement,nextPage);jump(20);nextPage.click();
 assert.equal(d.activeElement,d.querySelector('[aria-label="Roster page"]'));jump(1);

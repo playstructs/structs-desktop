@@ -274,6 +274,20 @@
     const jumpToDraft=button('Behaviour assignment',()=>target.focus(),'armada-draft-jump');
     actions.append(all,trim,clear,jumpToDraft);main.append(actions);
     const scroll=node('div',null,'table-scroll roster-scroll');scroll.tabIndex=0;scroll.setAttribute('role','region');scroll.setAttribute('aria-label','Replicant roster');const table=node('table'),head=node('thead'),hr=node('tr');['Select','Replicant','Cohort / Behaviour','State',...(state.station?['Power shortfall']:[]),'Actions'].forEach(t=>{const th=node('th',t);th.scope='col';hr.append(th);});head.append(hr);const tbody=node('tbody');table.append(head,tbody);scroll.append(table);main.append(scroll);
+    const pageCheck=node('input');
+    pageCheck.type='checkbox';
+    const pageSelection=label('Page ',pageCheck);
+    hr.firstChild.replaceChildren(pageSelection);
+    let pageRows=[];
+    pageCheck.onchange=()=>{
+      const added=new Set();
+      for(const {player_id:id} of pageRows){
+        if(!pageCheck.checked)state.selected.delete(id);
+        else if(!state.selected.has(id)){state.selected.add(id);added.add(id);}
+      }
+      paintRows(added);
+      if(pageCheck.disabled)(state.onlySelected?only:find).focus();
+    };
     const pager=node('div',null,'pagination');main.append(pager);
     const page=node('input'),pageTotal=document.createTextNode('');
     page.type='number';page.min=1;page.setAttribute('aria-label','Roster page');
@@ -325,7 +339,14 @@
       summary.textContent=rows.length+' matching · '+state.selected.size+' selected'+(outside?' · '+outside+' selected outside these filters':'');
       all.textContent='Select all '+rows.length+' matching';all.disabled=!rows.length;clear.disabled=!state.selected.size;reviewButton.textContent='Review '+state.selected.size+' selected';reviewButton.disabled=!!state.assigning || !state.selected.size || !state.target;
       const pages=Math.max(1,Math.ceil(rows.length/state.size));state.page=Math.min(state.page,pages-1);tbody.replaceChildren();
-      rows.slice(state.page*state.size,(state.page+1)*state.size).forEach((r,index)=>{const tr=node('tr'),cell=node('td'),check=node('input');check.type='checkbox';check.checked=state.selected.has(r.player_id);check.setAttribute('aria-label','Select '+(r.name || r.player_id));check.onchange=()=>{check.checked?state.selected.add(r.player_id):state.selected.delete(r.player_id);paintRows(check.checked?new Set([r.player_id]):new Set());const checks=[...tbody.querySelectorAll('input')];
+      pageRows=rows.slice(state.page*state.size,(state.page+1)*state.size);
+      const selectedOnPage=pageRows.filter(row=>state.selected.has(row.player_id)).length;
+      pageCheck.disabled=!pageRows.length;
+      pageCheck.checked=pageRows.length>0 && selectedOnPage===pageRows.length;
+      pageCheck.indeterminate=selectedOnPage>0 && !pageCheck.checked;
+      pageSelection.title=(pageCheck.checked?'Deselect':'Select')+' all Replicants on this page';
+      pageCheck.setAttribute('aria-label',pageSelection.title);
+      pageRows.forEach((r,index)=>{const tr=node('tr'),cell=node('td'),check=node('input');check.type='checkbox';check.checked=state.selected.has(r.player_id);check.setAttribute('aria-label','Select '+(r.name || r.player_id));check.onchange=()=>{check.checked?state.selected.add(r.player_id):state.selected.delete(r.player_id);paintRows(check.checked?new Set([r.player_id]):new Set());const checks=[...tbody.querySelectorAll('input')];
           const target=checks.find(n=>n.dataset.id===r.player_id)||checks[Math.min(index,checks.length-1)]||only;
           target.focus();};check.dataset.id=r.player_id;cell.append(check);tr.append(cell);
         tr.classList.toggle('is-selected',check.checked);const who=node('td',null,'replicant-identity');if(window.ConsolePortrait)who.append(window.ConsolePortrait(node,r.pfp_attrs));const profile=button(r.name || r.player_id,()=>inspect('Player '+r.player_id,(body,current)=>{
