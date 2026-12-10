@@ -1148,5 +1148,20 @@
     "remaining": [
       "Installed app interaction and real testnet transfer acceptance not performed in this change."
     ]
+  },
+  "deck_delivery_sections": {
+    "status": "Implemented for local Decks; installed runtime acceptance pending",
+    "implemented": [
+      "Existing deliver sections open the new transfer review with their exact saved recipient and display name.",
+      "New Deck editor can add delivery sections and edit the recipient; changing the ID clears an outdated saved display name.",
+      "Invalid recipient IDs and unsupported parameters do not silently substitute an account.",
+      "Shared-seat delivery remains unavailable until owner-scoped signing is supported."
+    ],
+    "validation": [
+      "Focused Deck routing and editor tests passed, including exact recipient, explicit review, invalid ID refusal, shared-seat refusal and display-name clearing."
+    ],
+    "remaining": [
+      "Installed app Deck-to-transfer interaction not exercised."
+    ]
   }
 }
