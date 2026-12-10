@@ -51,7 +51,7 @@
     form.hidden=true;status.textContent='';const details=node('dl',null,'object-facts');[['Account',player],['Provider',offer.id],['Capacity',window.ConsolePower(c)],['Duration',d+' blocks'],['Destination',plan.substation],['Rate per mW per block',rate.toLocaleString()+' '+p.rate_denom],['Estimated upfront payment',(BigInt(c)*BigInt(d)*BigInt(rate)).toLocaleString()+' '+p.rate_denom]].forEach(([label,value])=>details.append(node('dt',label),node('dd',value)));body.append(details,node('p','Estimate uses the published rate. Provider terms can change before execution; the network determines the accepted price.'));
     const actions=node('div',null,'actions'),edit=button('Edit',()=>window.ConsoleEnergyRental({offer,player,services,node,button,inspect,draft:{capacity:capacity.value,duration:d}})),submit=button('Rent and connect',async()=>{
      if(submit.disabled)return;submit.disabled=true;edit.disabled=true;status.textContent='Submitting rental…';
-     const pendingRecord=JSON.stringify({...plan,state:'pending',request:crypto.randomUUID()});
+     const pendingRecord=JSON.stringify({...plan,state:'pending',request:Array.from(crypto.getRandomValues(new Uint32Array(4)))});
      try{
        const previous=pending();
        if(previous){actions.remove();recovery(previous);return;}
