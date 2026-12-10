@@ -61,7 +61,12 @@
    const count=value=>Number.isSafeInteger(value)&&value>=0;
    const format=value=>count(value)?value.toLocaleString():'—';
    let mostDropped=0;
-   const largestLosses=[];
+   const largestLosses=[],entries=[];
+   const order=node('select'),orderLabel=node('label','Order by ');
+   for(const [value,label] of [['steps','Signup sequence'],['count','Most sessions dropped'],['rate','Highest drop rate']]){
+     const option=node('option',label);option.value=value;order.append(option);
+   }
+   orderLabel.append(order);detail.append(orderLabel);
    for(const step of steps){
      const label=String(step.key||'').replace(/^signup\./,'').split('.')
        .map(part=>part.replace(/_/g,' ').replace(/^./,initial=>initial.toUpperCase()).replace(/\bfaq\b/gi,'FAQ')).join(' · ');
@@ -75,9 +80,19 @@
        mostDropped=step.dropped;
        largestLosses.push({label,reached:step.reached,rate});
      }
+     const comparable=!!step.next&&rate!=='—';
+     entries.push({row,count:comparable?step.dropped:null,rate:comparable?step.dropped/step.reached:null});
      row.append(name,node('td',format(step.reached)),node('td',format(step.skipped)),node('td',format(step.dropped)),node('td',rate));
      body.append(row);
    }
+   order.onchange=()=>{
+     const sorted=[...entries],key=order.value;
+     if(key==='count'||key==='rate')sorted.sort((a,b)=>{
+       if(a[key]===null||b[key]===null)return Number(a[key]===null)-Number(b[key]===null);
+       return b[key]-a[key];
+     });
+     body.replaceChildren(...sorted.map(entry=>entry.row));
+   };
    if(largestLosses.length){
      const summary=node('div',null,'signup-dropoff');
      summary.append(node('h4','Most recorded signup drop-offs · all time'));

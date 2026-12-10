@@ -28,6 +28,12 @@ assert.match(panel(),/Signup steps · all time/);
 assert.match(panel(),/Recovery key400615%/);
 assert.match(panel(),/FAQOptional step00——/);
 assert.deepEqual([...d.querySelectorAll('.signup-dropoff li')].map(row=>row.textContent),['Recovery key · 6 of 40 sessions (15%)','Connect · 6 of 30 sessions (20%)']);
+const order=d.querySelector('.growth-acquisition details select');
+const ordered=()=>[...order.closest('details').querySelectorAll('tbody th')].map(cell=>cell.textContent);
+for(const [value,first] of [['rate','Wait'],['count','Recovery key'],['steps','Recovery key']]){
+ order.value=value;order.dispatchEvent(new w.Event('change'));assert.equal(ordered()[0],first);
+ if(value==='rate')assert.deepEqual(ordered().slice(0,3),['Wait','Connect','Recovery key']);
+}
 assert.match(panel(),/Since 2026-10-09, 13 of 20 joiners had a recorded signup \(65%\)/);
 const guildTable=d.querySelector('[aria-label="Signup coverage by guild"]');
 assert.equal(guildTable.querySelector('tbody tr a').hash,'#lab/lookup/object/0-2');
