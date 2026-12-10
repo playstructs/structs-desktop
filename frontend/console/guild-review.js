@@ -1,5 +1,32 @@
 (function(){
  'use strict';
+ window.ConsoleMembershipHistory=({host,node,data,player,guild})=>{
+  if(data.history_error||!Array.isArray(data.history)){
+   host.append(node('p','Membership history unavailable.'+(data.history_error?' '+data.history_error:''),'muted'));
+   return;
+  }
+  const rows=data.history.filter(row=>row&&(guild?row.guild_id===guild:row.player_id===player));
+  const details=node('details'),summary=node('summary','Recent membership decisions · '+rows.length);
+  details.append(summary);host.append(details);
+  if(!rows.length){details.append(node('p','No recent decisions returned.'));return;}
+  const list=node('ol',null,'activity');
+  for(const row of rows){
+   const id=guild?row.player_id:row.guild_id;
+   const kind=row.join_type==='invite'?'Invitation':row.join_type==='request'?'Application':'Membership';
+   const entry=node('li'),identity=node('strong',id||'Unknown');
+   if((guild?/^1-\d{1,9}$/:/^0-\d{1,9}$/).test(id||'')){
+    const link=node('a',id);link.href=(guild?'#lab/lookup/object/':'#guild/')+id;
+    link.onclick=()=>host.closest('dialog')?.close();identity.replaceChildren(link);
+   }
+   entry.append(identity,node('p',kind+' · '+(row.status||'Outcome unavailable')));
+   const date=typeof row.updated_at==='string'?new Date(row.updated_at):null;
+   if(date&&Number.isFinite(date.getTime())){
+    const time=node('time',date.toLocaleString());time.dateTime=date.toISOString();entry.append(time);
+   }
+   list.append(entry);
+  }
+  details.append(list);
+ };
  window.ConsoleGuildReview=async({body,current,guild,services,node,button,facts,action,args,back,before})=>{
   const settings={pfp:'picture reference change',primary_reactor:'primary reactor change',owner:'ownership transfer',rank_permission:'rank permission change',rank_permission_revoke:'rank permission removal',convert_in_fee:'token conversion in fee change',convert_out_fee:'token conversion out fee change',entry_rank:'entry rank change',entry_substation:'entry station change',join_minimum:'minimum infusion change',bypass_request:'request waiver change',bypass_invite:'invitation waiver change',name:'guild name change',endpoint:'endpoint change',rank_sale:'rank sale change'};const ownActions=['request','request_revoke','accept_invite','decline_invite','join'];const labels={...settings,request:'membership request',request_revoke:'request withdrawal',accept_invite:'invitation acceptance',decline_invite:'invitation decline',join:'guild membership',approve:'admission',deny:'denial',invite:'invitation',invite_revoke:'withdrawal',set_rank:'rank change',kick:'member removal',grant_admin:'administrator grant',revoke_admin:'administrator removal'};
   body.replaceChildren();const status=node('p','Reading action preview…');status.setAttribute('role','status');body.append(status);

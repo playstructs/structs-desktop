@@ -10,7 +10,7 @@
    for(const [key,title] of [['requests','Applications'],['invites','Invitations']]){content.append(node('h3',title));if(!data[key].length)content.append(node('p',complete?'No pending '+title.toLowerCase()+'.':'No entries returned.'));for(const row of data[key]){const item=node('div',null,'member-row'),identity=node('div'),actions=node('div',null,'actions');const player=node(/^1-\d{1,9}$/.test(row.player_id)?'a':'strong',row.name||row.player_id);
      if(player.tagName==='A'){player.href='#lab/lookup/object/'+row.player_id;player.onclick=()=>body.closest('dialog')?.close();}
      identity.append(player,node('small',row.player_id+' · Draw '+window.ConsolePower(row.draw_mw)));if(key==='requests')actions.append(button('Review admission',()=>review('approve',row.player_id,row.substation_id)),button('Review denial',()=>review('deny',row.player_id)));else actions.append(button('Review withdrawal',()=>review('invite_revoke',row.player_id)));item.append(identity,actions);content.append(item);}}
-   if(data.history_error)content.append(node('p','Membership history unavailable. '+data.history_error));
+   window.ConsoleMembershipHistory({host:content,node,data,guild:guild.guild_id});
   }catch(error){if(current()&&token===serial)status.textContent='Membership unavailable. '+(error.message||error);}}
   load();
  });

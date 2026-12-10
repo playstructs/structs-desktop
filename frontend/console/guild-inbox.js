@@ -14,7 +14,7 @@
       const reviewTurn=++generation;window.ConsoleGuildReview({body:host,current:()=>current()&&reviewTurn===generation,guild:{guild_id:row.guild_id,me:{player_id:data.player_id}},services,node,button,facts,action,args:{},back:load});
      });open.disabled=!valid;actions.append(open);}item.append(actions);host.append(item);}
    }
-   if(data.history_error)host.append(node('p','Membership history unavailable. '+data.history_error));
+   window.ConsoleMembershipHistory({host:host,node,data,player:data.player_id});
   }catch(error){if(current()&&turn===generation)host.replaceChildren(node('h3','Your guild invitations and requests'),node('p','Inbox unavailable. '+String(error.message||error)),button('Retry inbox',load));}}
   load();
  };
