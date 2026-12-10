@@ -597,7 +597,8 @@
       }catch(error){
         const refusal=new Error(String(error?.message||error));refusal.beforeSubmission=true;throw refusal;
       }
-      const result=plan.threadRoot?await read('matrix_sim_reply',{guildId:plan.guildId,roomId:plan.roomId,eventId:plan.threadRoot,body:plan.body}):await read('matrix_send',{guildId:plan.guildId,roomId:plan.roomId,body:plan.body,msgtype:'m.text',replyTo:plan.reply?{eventId:plan.reply.event_id,sender:plan.reply.sender,body:plan.reply.body}:null});
+      const mentions=plan.mentions?.length?{mentions:plan.mentions}:{};
+      const result=plan.threadRoot?await read('matrix_sim_reply',{guildId:plan.guildId,roomId:plan.roomId,eventId:plan.threadRoot,body:plan.body,...mentions}):await read('matrix_send',{guildId:plan.guildId,roomId:plan.roomId,body:plan.body,msgtype:'m.text',...mentions,replyTo:plan.reply?{eventId:plan.reply.event_id,sender:plan.reply.sender,body:plan.reply.body}:null});
       if(!result?.event_id)throw new Error('Message acknowledgement unavailable.');return result;
     },
     async commsReact(plan){

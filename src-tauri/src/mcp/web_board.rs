@@ -908,7 +908,7 @@ async fn board_invoke(
             _ => err_json("guildId, roomId and eventId required".into()),
         },
         "matrix_sim_reply" => match (s("guildId"), s("roomId"), s("eventId"), s("body")) {
-            (Some(guild), Some(room), Some(event), Some(text)) => from_result(crate::matrix::matrix_sim_reply(guild, room, event, text).await),
+            (Some(guild), Some(room), Some(event), Some(text)) => from_result(crate::matrix::matrix_sim_reply(guild, room, event, text, body.get("mentions").and_then(|v| v.as_array()).cloned()).await),
             _ => err_json("guildId, roomId, eventId and body required".into()),
         },
         "matrix_work_status" => match (s("objectId"), s("task"), body.get("blockStart").and_then(Value::as_u64)) {

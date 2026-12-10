@@ -2,6 +2,27 @@
   'use strict';
   const inFlight=new Map(),sentByConversation=new Map();
   const draftKey=(network,room,threadRoot)=>'structs.console.draft.'+JSON.stringify([network.guild_id,network.user_id,room.room_id,...(threadRoot?[threadRoot]:[])]);
+  function addressedPlayers(body,messages){
+    if(!body.includes('@'))return [];
+    const names=new Map(),found=new Map();
+    for(const m of messages){
+      if(!m?.sender_name||m.redacted||!/^@[^\s:]+:[^\s]+$/.test(m.sender))continue;
+      const name=m.sender_name.toLowerCase();
+      if(!names.has(name))names.set(name,m.sender);
+      else if(names.get(name)!==m.sender)names.set(name,null);
+    }
+    const candidates=[...names.keys()].sort((a,b)=>b.length-a.length);
+    for(const marker of body.matchAll(/@/g)){
+      const i=marker.index;
+      if(i>0&&/[\p{L}\p{N}_.@-]/u.test(body[i-1]))continue;
+      const tail=body.slice(i+1);
+      const match=candidates.find(name=>tail.slice(0,name.length).toLowerCase()===name &&
+        !/^[\p{L}\p{N}_-]/u.test(tail.slice(name.length)) && !/^\.[\p{L}\p{N}]/u.test(tail.slice(name.length)));
+      const id=names.get(match);
+      if(id)found.set(id,{name:tail.slice(0,match.length),user_id:id});
+    }
+    return [...found.values()];
+  }
   function directoryLabel(draft){
     if(!draft || draft.state==='sent')return '';
     if(draft.state==='unconfirmed')return 'Check send';
@@ -106,7 +127,7 @@
     const send=button('Send message',async()=>{
       if(inFlight.has(key) || draft.state!=='draft' || !input.value.trim())return;draft.body=input.value;draft.state='pending';const request={settle:showOutcome};inFlight.set(key,request);if(!persist()){inFlight.delete(key);draft.state='draft';paint();return;}paint();status.textContent='Sending…';
       try{
-        const result=await services.commsSend({guildId:network.guild_id,userId:network.user_id,roomId:room.room_id,body:draft.body,reply:draft.reply,threadRoot});
+        const result=await services.commsSend({guildId:network.guild_id,userId:network.user_id,roomId:room.room_id,body:draft.body,mentions:addressedPlayers(draft.body,completionMessages()),reply:draft.reply,threadRoot});
         draft.state='sent';draft.eventId=result.event_id;
         if(keyboard){
           recallState.sent=sentByConversation.get(key)||recallState.sent;

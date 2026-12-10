@@ -629,6 +629,21 @@ pub async fn matrix_send(
     // in client.rs so the wire format has exactly one gatekeeper.
     let kind = client::msgtype_or_text(msgtype.as_deref());
 
+    let pairs = resolved_mentions(body, mentions);
+
+    // Replying carries what is being answered, so the fallback other clients
+    // rely on can be built in one place — see `client::send_full`.
+    let reply = reply_to.as_ref().map(|r| client::Reply {
+        event_id: r.event_id.as_str(),
+        sender: r.sender.as_str(),
+        body: r.body.as_str(),
+    });
+    let event_id =
+        client::send_full(&session, &room_id, body, kind, &pairs, reply).await?;
+    Ok(json!({ "event_id": event_id, "msgtype": kind, "mentioned": pairs.len() }))
+}
+
+fn resolved_mentions(body: &str, mentions: Option<Vec<Value>>) -> Vec<(String, String)> {
     // `@Name` runs the window matched to real people. Both halves matter:
     // `m.mentions` is what NOTIFIES them and the pill is what Element renders,
     // so a message addressed to someone reached them as neither until now.
@@ -656,22 +671,11 @@ pub async fn matrix_send(
     // it has no address book, so `@Marklifer` typed there notified nobody and
     // said nothing about having failed. The same text in two windows must not
     // mean two different things.
-    let pairs = if pairs.is_empty() {
+    if pairs.is_empty() && body.contains('@') {
         mentions_from_directory(body)
     } else {
         pairs
-    };
-
-    // Replying carries what is being answered, so the fallback other clients
-    // rely on can be built in one place — see `client::send_full`.
-    let reply = reply_to.as_ref().map(|r| client::Reply {
-        event_id: r.event_id.as_str(),
-        sender: r.sender.as_str(),
-        body: r.body.as_str(),
-    });
-    let event_id =
-        client::send_full(&session, &room_id, body, kind, &pairs, reply).await?;
-    Ok(json!({ "event_id": event_id, "msgtype": kind, "mentioned": pairs.len() }))
+    }
 }
 
 /// `@name` in a message body, matched against the on-chain player directory.
@@ -1289,7 +1293,7 @@ pub async fn matrix_sim_post(
 
 /// A line of talk in a challenge's thread, from the simulator's panel.
 #[tauri::command]
-pub async fn matrix_sim_reply(guild_id: String, room_id: String, event_id: String, body: String) -> Result<Value, String> {
+pub async fn matrix_sim_reply(guild_id: String, room_id: String, event_id: String, body: String, mentions: Option<Vec<Value>>) -> Result<Value, String> {
     let session = session_for(&guild_id)?;
     let body = body.trim();
     if body.is_empty() {
@@ -1298,7 +1302,7 @@ pub async fn matrix_sim_reply(guild_id: String, room_id: String, event_id: Strin
     if body.chars().count() > 2000 {
         return Err("that is too long for one message".into());
     }
-    let id = client::send_in_thread(&session, &room_id, &event_id, body).await?;
+    let id = client::send_in_thread(&session, &room_id, &event_id, body, &resolved_mentions(body, mentions)).await?;
     Ok(json!({ "event_id": id }))
 }
 

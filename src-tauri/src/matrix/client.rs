@@ -4191,6 +4191,17 @@ fn formatted_with_pills(body: &str, mentions: &[(String, String)]) -> Option<Str
     if changed { Some(html) } else { None }
 }
 
+fn add_mentions(payload: &mut Value, body: &str, mentions: &[(String, String)]) {
+    if !mentions.is_empty() {
+        let ids: Vec<String> = mentions.iter().map(|(_, id)| id.clone()).collect();
+        payload["m.mentions"] = json!({ "user_ids": ids });
+        if let Some(html) = formatted_with_pills(body, mentions) {
+            payload["format"] = json!("org.matrix.custom.html");
+            payload["formatted_body"] = json!(html);
+        }
+    }
+}
+
 pub async fn send(
     session: &Session,
     room_id: &str,
@@ -4261,14 +4272,7 @@ pub async fn send_full(
     if let Some(r) = reply.as_ref() {
         payload["m.relates_to"] = json!({ "m.in_reply_to": { "event_id": r.event_id } });
     }
-    if !mentions.is_empty() {
-        let ids: Vec<String> = mentions.iter().map(|(_, id)| id.clone()).collect();
-        payload["m.mentions"] = json!({ "user_ids": ids });
-        if let Some(html) = formatted_with_pills(body, mentions) {
-            payload["format"] = json!("org.matrix.custom.html");
-            payload["formatted_body"] = json!(html);
-        }
-    }
+    add_mentions(&mut payload, body, mentions);
     let v = authed_send(session, move |c, s| {
         c.put(&url).bearer_auth(&s.access_token).json(&payload)
     })
@@ -4809,7 +4813,7 @@ pub async fn send_event_in_thread(session: &Session, room_id: &str, root: &str, 
 }
 
 /// A plain line of talk inside a thread — the simulator's thread composer.
-pub async fn send_in_thread(session: &Session, room_id: &str, root: &str, body: &str) -> Result<String, String> {
+pub async fn send_in_thread(session: &Session, room_id: &str, root: &str, body: &str, mentions: &[(String, String)]) -> Result<String, String> {
     let txn = format!("structs{}{}", auth::now_secs(), TXN.fetch_add(1, Ordering::Relaxed));
     let url = format!(
         "{}/rooms/{}/send/m.room.message/{}",
@@ -4817,7 +4821,8 @@ pub async fn send_in_thread(session: &Session, room_id: &str, root: &str, body: 
         urlseg(room_id),
         urlseg(&txn)
     );
-    let payload = json!({ "msgtype": "m.text", "body": body, "m.relates_to": thread_relation(root) });
+    let mut payload = json!({ "msgtype": "m.text", "body": body, "m.relates_to": thread_relation(root) });
+    add_mentions(&mut payload, body, mentions);
     let v = authed_send(session, move |c, s| {
         c.put(&url).bearer_auth(&s.access_token).json(&payload)
     })

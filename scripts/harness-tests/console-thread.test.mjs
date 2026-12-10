@@ -31,4 +31,10 @@ w.ConsoleThread(ctx);host.receiveChange('matrix::redacted',{event_id:'root'});
 resolveParent({room_id:'r',event_id:'root',messages:[{event_id:'root',body:'Old text'}]});
 await new Promise(r=>setTimeout(r,0));assert.equal(host.querySelector('.thread-root').textContent,'Message removed.');
 w.eval(fs.readFileSync('frontend/console/services.js','utf8'));let dispatch;w.__TAURI__={core:{invoke:async(cmd,args)=>{if(cmd==='matrix_status')return {networks:[{guild_id:'g',user_id:'me',logged_in:true}]};dispatch={cmd,args};return {event_id:'ok'};}}};await w.ConsoleServices.commsSend({guildId:'g',userId:'me',roomId:'r',threadRoot:'root',body:'Reply'});assert.equal(dispatch.cmd,'matrix_sim_reply');assert.equal(dispatch.args.eventId,'root');
+const mentions=[{name:'Scout',user_id:'@scout:room.test'}];
+for(const threadRoot of ['root',null]){
+ await w.ConsoleServices.commsSend({guildId:'g',userId:'me',roomId:'r',threadRoot,body:'@Scout report',mentions});
+ assert.equal(dispatch.cmd,threadRoot?'matrix_sim_reply':'matrix_send');
+ assert.deepEqual(dispatch.args.mentions,mentions);
+}
 console.log('Threads: exact root, cursor pagination, deduplication, closed-pane isolation and native thread-send dispatch passed.');dom.window.close();
