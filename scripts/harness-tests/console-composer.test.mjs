@@ -51,4 +51,14 @@ for(const confirmed of [true,false]){
   }
 }
 w.eval(fs.readFileSync('frontend/console/services.js','utf8'));let sent=0;w.__TAURI__={core:{invoke:async(cmd)=>{if(cmd==='matrix_status')return {networks:[{guild_id:'g',user_id:'@other:test',logged_in:true}]};sent++;}}};await assert.rejects(()=>w.ConsoleServices.commsSend({guildId:'g',userId:'@me:test',roomId:'r',body:'text'}),/account changed/);assert.equal(sent,0);
+context.services=w.ConsoleServices;context.room={room_id:'another',name:'Defence',joined:true};
+composer=mount();composer.reply({event_id:'$target',sender:'@vesk:test',body:'Need defenders'});
+const retained=d.querySelector('textarea');retained.value='On my way';retained.dispatchEvent(new w.Event('input'));
+await d.querySelector('.primary').onclick();
+assert.equal(sent,0);assert.match(d.body.textContent,/Message was not sent.*account changed/);
+assert.equal(retained.disabled,false);
+mount();assert.equal(d.querySelector('textarea').value,'On my way');
+assert.match(d.querySelector('blockquote').textContent,/Need defenders/);
+assert.equal(d.querySelector('textarea').disabled,false);
+context.room.superseded=true;mount();assert.equal(d.querySelector('textarea'),null);
 console.log('Composer: exact reply, duplicate submit guard, persisted ambiguous outcome, draft recovery, room isolation and changed-account refusal passed.');dom.window.close();

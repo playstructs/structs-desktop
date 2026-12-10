@@ -42,7 +42,7 @@
   };
   window.ConsoleComposer=({node,button,services,host,network,room,current,inspect,threadRoot=null})=>{
     host.className='comms-composer';
-    if(room.encrypted || room.replaced_by || !room.joined || !network.user_id){host.append(node('p','Sending is unavailable in this conversation.'));return null;}
+    if(room.encrypted || room.replaced_by || room.superseded || !room.joined || !network.user_id){host.append(node('p','Sending is unavailable in this conversation.'));return null;}
     const key=draftKey(network,room,threadRoot);let draft={body:'',reply:null,state:'draft'},storageError=false;
     try{const saved=JSON.parse(localStorage.getItem(key) || 'null');if(saved && typeof saved.body==='string')draft=saved;}catch(e){storageError=true;}
     const quote=node('div',null,'comms-reply-preview'),bar=node('div',null,'comms-entry-bar'),input=node('textarea'),status=node('p');
@@ -100,7 +100,7 @@
       try{
         const result=await services.commsSend({guildId:network.guild_id,userId:network.user_id,roomId:room.room_id,body:draft.body,reply:draft.reply,threadRoot});
         draft.state='sent';draft.eventId=result.event_id;
-      }catch(e){draft.state='unconfirmed';draft.error=String(e.message || e);}
+      }catch(e){draft.state=e.beforeSubmission?'draft':'unconfirmed';draft.error=String(e.message || e);}
       persist();inFlight.delete(key);request.settle(draft);
     });
     send.className='primary';send.title='Send message';send.setAttribute('aria-label','Send message');
@@ -120,7 +120,8 @@
       if(draft.state==='sent'){
         draft={body:'',reply:null,state:'draft'};input.value='';
         status.textContent='Sent.';persist();
-      }else{status.textContent='Send not confirmed. '+draft.error+' Check the conversation before another attempt.';}
+      }else if(draft.state==='draft'){status.textContent='Message was not sent. '+draft.error;}
+      else{status.textContent='Send not confirmed. '+draft.error+' Check the conversation before another attempt.';}
       paint();
     }
     const request=inFlight.get(key);

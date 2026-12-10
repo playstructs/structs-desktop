@@ -589,8 +589,13 @@
       return result;
     },
     async commsSend(plan){
-      const state=await this.commsStatus(),net=state?.networks?.find(n=>n.guild_id===plan.guildId);
-      if(!net?.logged_in || !plan.userId || net.user_id!==plan.userId)throw new Error('Comms account changed. Refresh before sending.');
+      try{
+        const state=await this.commsStatus(),net=state?.networks?.find(n=>n.guild_id===plan.guildId);
+        if(!net?.logged_in || !plan.userId || net.user_id!==plan.userId)
+          throw Error('Comms account changed. Refresh before sending.');
+      }catch(error){
+        const refusal=new Error(String(error?.message||error));refusal.beforeSubmission=true;throw refusal;
+      }
       const result=plan.threadRoot?await read('matrix_sim_reply',{guildId:plan.guildId,roomId:plan.roomId,eventId:plan.threadRoot,body:plan.body}):await read('matrix_send',{guildId:plan.guildId,roomId:plan.roomId,body:plan.body,msgtype:'m.text',replyTo:plan.reply?{eventId:plan.reply.event_id,sender:plan.reply.sender,body:plan.reply.body}:null});
       if(!result?.event_id)throw new Error('Message acknowledgement unavailable.');return result;
     },
