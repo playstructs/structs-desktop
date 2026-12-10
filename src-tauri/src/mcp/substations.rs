@@ -19,6 +19,7 @@
 //! no charge, no proof.
 
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 
 use crate::mcp::cosmos_client::CosmosClient;
 use crate::mcp::founders::Signer;
@@ -118,7 +119,10 @@ pub fn knocked_offline(players: &[Connected], current_share: u64, new_share: u64
     }
     players
         .iter()
-        .filter(|(_, own, draw)| *draw <= own + current_share && *draw > own + new_share)
+        .filter(|(_, own, draw)| {
+            let required_share = draw.saturating_sub(*own);
+            required_share <= current_share && required_share > new_share
+        })
         .map(|(id, _, _)| id.clone())
         .collect()
 }
@@ -132,11 +136,26 @@ fn connected_players(substation_id: &str) -> Option<Vec<Connected>> {
             .filter(|(_, row)| {
                 row.get("substationId").or_else(|| row.get("substation_id")).and_then(|v| v.as_str()) == Some(substation_id)
             })
-            .map(|(pid, _)| {
-                let g = |k: &str| s.grid_attr(pid, k).unwrap_or(0);
-                (pid.clone(), g("capacity"), g("load") + g("structsLoad"))
+            .filter_map(|(pid, _)| {
+                let own = s.grid_attr(pid, "capacity")?;
+                let draw = s.grid_attr(pid, "load")?.checked_add(s.grid_attr(pid, "structsLoad")?)?;
+                Some((pid.clone(), own, draw))
             })
             .collect()
+    })
+}
+
+/// Apply the existing share preview to the connections present in this snapshot.
+fn power_impact(players: &mut [Connected], current_share: u64, new_share: u64) -> Value {
+    players.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+    let still_short = players.iter()
+        .filter(|(_, own, draw)| draw.saturating_sub(*own) > current_share.max(new_share))
+        .map(|(id, _, _)| id).collect::<Vec<_>>();
+    json!({
+        "assessed": players.len(),
+        "losing": knocked_offline(players, current_share, new_share),
+        "regaining": knocked_offline(players, new_share, current_share),
+        "still_short": still_short,
     })
 }
 
@@ -154,15 +173,17 @@ struct Station {
 impl Station {
     fn of(v: &Value) -> Self {
         let g = |k: &str| num(v.pointer(&format!("/gridAttributes/{k}")));
+        let whole = |key: &str| v["gridAttributes"][key].as_u64()
+            .or_else(|| v["gridAttributes"][key].as_str()?.parse::<u64>().ok()).unwrap_or(0);
         let s = v.get("Substation").unwrap_or(v);
         Self {
             owner: s.get("owner").and_then(|o| o.as_str()).unwrap_or("").to_string(),
             closing: crate::mcp::tools::board_pages::substation_deletion_pending(v),
             capacity: g("capacity"),
             load: g("load"),
-            count: g("connectionCount") as u64,
-            share: g("connectionCapacity") as u64,
-            maximum: g("connectionCapacityMaximum") as u64,
+            count: whole("connectionCount"),
+            share: whole("connectionCapacity"),
+            maximum: whole("connectionCapacityMaximum"),
         }
     }
     fn usable(&self) -> f64 {
@@ -268,6 +289,7 @@ pub async fn list_as(signer: &Signer) -> Result<Value, String> {
             "share_mw": st.share,
             "uncapped_share_mw": st.uncapped(),
             "connection_max_mw": st.maximum,
+            "connection_max_exact_mw": st.maximum.to_string(),
             "capped": st.maximum > 0 && st.uncapped() > st.maximum,
             "can_update": why.is_some() && !st.closing,
             "standing": why,
@@ -359,16 +381,16 @@ pub async fn preview_as(signer: &Signer, substation_id: &str, action: &str, args
             fmt_mw(uncapped)
         ));
     }
-    let (offline, checked) = match connected_players(substation_id) {
-        Some(players) => (knocked_offline(&players, st.share, after), true),
-        None => (Vec::new(), false),
-    };
+    let impact = connected_players(substation_id).map(|mut players| power_impact(&mut players, st.share, after));
+    let offline = impact.as_ref().and_then(|i| i["losing"].as_array()).cloned().unwrap_or_default();
+    let checked = impact.as_ref().is_some_and(|i| i["assessed"].as_u64() == Some(st.count));
     if !offline.is_empty() {
         warnings.push(format!("{} connected player(s) lose power at {} per player", offline.len(), fmt_mw(after)));
-    } else if !checked && after < st.share {
-        warnings.push("could not check who loses power: the local snapshot is not ready".into());
     }
-    Ok(json!({
+    if !checked && after < st.share {
+        warnings.push("Power readings are incomplete for this station.".into());
+    }
+    let mut preview = json!({
         "ok": problems.is_empty(),
         "signed_as": signer.describe(),
         "problems": problems,
@@ -381,13 +403,26 @@ pub async fn preview_as(signer: &Signer, substation_id: &str, action: &str, args
         "standing": why,
         "connection_count": st.count,
         "connection_max_mw": st.maximum,
+        "connection_max_exact_mw": st.maximum.to_string(),
         "new_connection_max_mw": plan.maximum,
         "share_mw": st.share,
         "share_after_mw": after,
         "uncapped_share_mw": uncapped,
         "knocked_offline": offline,
         "offline_checked": checked,
-    }))
+        "power_impact": impact,
+    });
+    preview["review_key"] = json!(hex::encode(Sha256::digest(preview.to_string().as_bytes())));
+    Ok(preview)
+}
+
+fn check_review_key(args: &Value, fresh: &Value) -> Result<(), String> {
+    if let Some(key) = args.get("review_key") {
+        if key.as_str().is_none() || key != &fresh["review_key"] {
+            return Err("Substation impact changed. Review again.".into());
+        }
+    }
+    Ok(())
 }
 
 /// Sign a substation action, after re-running the preview.
@@ -401,6 +436,7 @@ pub async fn execute_as(app: &tauri::AppHandle, signer: &Signer, substation_id: 
         let why: Vec<&str> = pv["problems"].as_array().map(|a| a.iter().filter_map(|v| v.as_str()).collect()).unwrap_or_default();
         return Err(format!("refused: {}", why.join("; ")));
     }
+    check_review_key(args, &pv)?;
     let plan = plan(substation_id, action, args)?;
     let summary = plan.summary.clone();
     let res = crate::mcp::feed::reported(
@@ -426,6 +462,26 @@ pub async fn execute_as(app: &tauri::AppHandle, signer: &Signer, substation_id: 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_reviewed_cap_requires_the_same_native_preview() {
+        let fresh = json!({"review_key":"current"});
+        assert!(check_review_key(&json!({"review_key":"previous"}), &fresh).is_err());
+        assert!(check_review_key(&json!({"review_key":null}), &fresh).is_err());
+        assert!(check_review_key(&json!({"review_key":"current"}), &fresh).is_ok());
+        assert!(check_review_key(&json!({"value":"7"}), &fresh).is_ok());
+        let station = Station::of(&json!({"gridAttributes":{"connectionCapacityMaximum":"18446744073709551615"}}));
+        assert_eq!(station.maximum, u64::MAX);
+    }
+
+    #[test]
+    fn the_cap_review_names_who_recovers_and_who_remains_short() {
+        let mut players = [("1-3".into(), 10, 31), ("1-2".into(), 10, 30), ("1-1".into(), 10, 20),
+            ("1-4".into(), u64::MAX, u64::MAX)];
+        let raised = power_impact(&mut players, 10, 20);
+        assert_eq!(raised, json!({"assessed":4, "losing":[], "regaining":["1-2"], "still_short":["1-3"]}));
+        assert_eq!(power_impact(&mut players, 20, 10)["losing"], json!(["1-2"]));
+    }
 
     #[test]
     fn dark_is_load_above_own_capacity_plus_share() {

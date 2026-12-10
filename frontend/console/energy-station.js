@@ -17,11 +17,17 @@
       return n.toLocaleString()+(unit?' mW':'');
     }
     const share=amount('connectionCapacity'),cap=amount('connectionCapacityMaximum');
-    return {station,height:entry.height,value,capped:cap!==null&&cap>0n&&share!==null&&share>=cap};
+    return {station,height:entry.height,value,maximum:cap,capped:cap!==null&&cap>0n&&share!==null&&share>=cap};
   };
-  window.ConsoleEnergyStation=({host,id,services,node,button,inspect,current})=>{
+  window.ConsoleEnergyStation=({host,id,services,node,button,inspect,current,reopen})=>{
     host.replaceChildren();
-    const link=(label,href)=>{const a=node('a',label);a.href=href;return a;};
+    const link=(label,href)=>{
+      const a=node('a',label);a.href=href;
+      if(reopen&&href===location.hash)a.onclick=e=>{
+        if(e.button===0&&!e.metaKey&&!e.ctrlKey&&!e.shiftKey&&!e.altKey){e.preventDefault();reopen();}
+      };
+      return a;
+    };
     const header=node('header',null,'workspace-header');
     const heading=node('div'),title=node('h1','Substation '+id),icon=node('img');
     icon.src='../img/sui/icon/icon-energy.png';icon.alt='';icon.width=24;icon.height=24;
@@ -33,6 +39,7 @@
     header.classList.add('station-power-header');
     const layout=node('div',null,'station-power-layout');
     layout.append(grid,armada);host.append(header,layout);
+    const playerNames=new Map();
     let generation=0;
     function readings(host,items){
       const list=node('dl',null,'replication-readings');
@@ -59,6 +66,7 @@
     function drawArmada(snapshot){
       if(snapshot?.scope!=='armada'||!Array.isArray(snapshot.cells))throw Error('No Armada reading returned.');
       const members=snapshot.cells.filter(row=>row.substation===id);
+      for(const row of members)if(row.name&&row.name!==row.id)playerNames.set(row.id,row.name);
       const complete=row=>Number.isFinite(row.share_mw)&&Number.isFinite(row.headroom_mw);
       const short=members.filter(row=>complete(row)&&row.headroom_mw<0).sort((a,b)=>a.headroom_mw-b.headroom_mw);
       const missing=members.filter(row=>!complete(row)).length;
@@ -82,7 +90,7 @@
     }
     async function load(){
       const turn=++generation;
-      refresh.disabled=true;
+      refresh.disabled=true;playerNames.clear();
       title.lastChild.textContent='Substation '+id;
       grid.replaceChildren(node('h2','Station power'));
       armada.replaceChildren(node('h2','Your Armada'));
@@ -104,6 +112,6 @@
       await Promise.all([gridRead,read(armada,()=>services.stations(id),drawArmada,'Armada observation unavailable.')]);
       if(current()&&turn===generation)refresh.disabled=false;
     }
-    load();
+    load();return {refresh:load,nameOfPlayer:id=>playerNames.get(id)};
   };
 })();

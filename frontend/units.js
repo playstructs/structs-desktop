@@ -97,7 +97,7 @@
   }
 
   // Contribution reviews need a whole milliwatt value without rounding the entry.
-  function parsePowerExact(text, defaultUnit) {
+  function parseMilliwatts(text, defaultUnit) {
     var raw = String(text == null ? '' : text).trim();
     if (raw.length > 80) return null;
     var match = /^(\d{1,3}(?:,\d{3})+|\d+|)(?:\.(\d+))?\s*(mW|W|kW|KW|MW|TW)?$/.exec(raw);
@@ -108,8 +108,11 @@
     var fraction = match[2] || '';
     var scaled = BigInt(match[1].replace(/,/g, '') + fraction) * BigInt(multiplier);
     var divisor = 10n ** BigInt(fraction.length);
-    if (scaled % divisor !== 0n || scaled / divisor > BigInt(Number.MAX_SAFE_INTEGER)) return null;
-    return Number(scaled / divisor);
+    return scaled % divisor === 0n ? scaled / divisor : null;
+  }
+  function parsePowerExact(text, defaultUnit) {
+    var amount = parseMilliwatts(text, defaultUnit);
+    return amount !== null && amount <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(amount) : null;
   }
 
   /* TIME, on one ladder.
@@ -166,6 +169,7 @@
     stepFor: stepFor,
     fmtScale: fmtScale,
     parse: parse,
+    parseMilliwatts: parseMilliwatts,
     parsePowerExact: parsePowerExact,
     fmtAlpha: function (ualpha) { return fmtScale(ualpha, 'alpha'); },
     fmtWatts: function (mw) { return fmtScale(mw, 'power'); },

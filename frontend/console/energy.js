@@ -18,8 +18,29 @@
      return Number.isSafeInteger(rate)&&rate>=0?rate:null;
    };
  window.ConsoleEnergy=({host,services,node,button,inspect,facts,current,embedded=false})=>{
-  const stationPage=!embedded&&/^#energy\/station\/(4-\d{1,9})$/.exec(location.hash);
-  if(stationPage)return window.ConsoleEnergyStation({host,id:stationPage[1],services,node,button,inspect,current});
+  const stationRoute=location.hash;
+  const scoped=!embedded&&/^#energy\/(station|substations|distribution|providers)\/(4-\d{1,9})$/.exec(stationRoute);
+  let stationPage=null,opening=false;
+  async function openStationControls(){
+    if(opening||!current()||location.hash!==stationRoute)return;
+    opening=true;
+    try{
+      const account=await services.accountContext();
+      if(!current()||location.hash!==stationRoute)return;
+      if(!/^1-\d{1,9}$/.test(account?.player_id||''))throw Error('Account unavailable.');
+      const controls={services,node,button,inspect,facts,player:account.player_id};
+      if(scoped?.[1]==='distribution')window.ConsoleDistribution({...controls,destination:scoped[2]});
+      else if(scoped?.[1]==='providers')window.ConsoleEnergyProviders({...controls,station:scoped[2]});
+      else window.ConsoleSubstations({...controls,selectedStation:scoped?.[2],onRecorded:stationPage?.refresh,nameOfPlayer:stationPage?.nameOfPlayer});
+    }catch(error){
+      if(current()&&location.hash===stationRoute)inspect('Station power',body=>body.append(node('p','Could not open station controls. '+String(error.message||error))));
+    }finally{opening=false;}
+  }
+  if(scoped){
+    stationPage=window.ConsoleEnergyStation({host,id:scoped[2],services,node,button,inspect,current,reopen:openStationControls});
+    if(scoped[1]!=='station')openStationControls();
+    return;
+  }
   host.replaceChildren();const header=node('header',null,'workspace-header'),intro=node('div');intro.append(node(embedded?'h3':'h1','Energy'),node('p','Supply, demand and distribution','muted'));header.append(intro,button('Refresh',()=>show(view)));host.append(header);let view='overview',player=null;const navigation=node('nav',null,'energy-navigation');navigation.setAttribute('aria-label','Energy views');if(!embedded)host.append(navigation);const views=new Map();[['overview','Overview'],['production','Production'],['infusions','Infusions'],['market','Market & agreements']].forEach(([id,label])=>{const control=node('a',label);control.href=id==='overview'?'#energy':'#energy/'+id;views.set(id,control);navigation.append(control);});
   const layout=node('div',null,'armada-layout'),main=node('section'),rail=node('aside',null,'control-rail');layout.append(main,rail);host.append(layout);let generation=0;
   const stationAlerts=node('section',null,'station-alerts');stationAlerts.hidden=true;rail.append(stationAlerts);
@@ -185,20 +206,7 @@
     search.oninput=filter.onchange=filterRows;filterRows();scroll.append(table);main.append(scroll);
    }else main.append(node('p','Station observations unavailable. Refresh to retry.'));
   }
-  const stationRoute=location.hash;
-  const scoped=/^#energy\/(distribution|substations|providers)\/(4-\d{1,9})$/.exec(stationRoute);
-  if(!embedded&&(scoped||stationRoute==='#energy/substations')){
-    services.accountContext().then(account=>{
-      if(!current()||location.hash!==stationRoute)return;
-      if(!/^1-\d{1,9}$/.test(account?.player_id||''))throw Error('Account unavailable.');
-      const controls={services,node,button,inspect,facts,player:account.player_id};
-      if(scoped?.[1]==='distribution')window.ConsoleDistribution({...controls,destination:scoped[2]});
-      else if(scoped?.[1]==='providers')window.ConsoleEnergyProviders({...controls,station:scoped[2]});
-      else window.ConsoleSubstations({...controls,selectedStation:scoped?.[2]});
-    }).catch(error=>{
-      if(current()&&location.hash===stationRoute)inspect('Station power',body=>body.append(node('p','Could not open station controls. '+String(error.message||error))));
-    });
-  }
+  if(!embedded&&stationRoute==='#energy/substations')openStationControls();
   if(!embedded&&location.hash==='#energy/transfers')services.energy().then(d=>{if(current())window.ConsoleTransfers({services,node,button,inspect,facts,operator:d.player_id});}).catch(error=>main.append(node('p',String(error.message||error))));
   show(!embedded && ['production','infusions','market'].includes(location.hash.split('/')[1])?location.hash.split('/')[1]:'overview');
  };

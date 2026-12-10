@@ -777,11 +777,23 @@
     energySubstations:()=>read('terminal_substations'),
     previewSubstation:plan=>read('terminal_substation_preview',{substationId:plan.station,action:'connection_max',args:{value:plan.value}}),
     async changeSubstation(plan,current){
-      const account=await this.accountContext();if(account?.player_id!==plan.player)throw Error('Account changed.');
-      const fresh=await this.previewSubstation(plan);
-      if(fresh?.ok!==true||fresh.substation_id!==plan.station||fresh.signed_as?.player_id!==plan.player||['action','payload','warnings','share_mw','share_after_mw','connection_count','connection_max_mw','knocked_offline','offline_checked','signed_as'].some(k=>JSON.stringify(fresh[k])!==JSON.stringify(plan.preview[k])))throw Error('Substation impact changed. Review again.');
-      if(!current())throw Error('Substation review closed.');
-      const result=await read('terminal_substation_action',{substationId:plan.station,action:'connection_max',args:{value:plan.value}});if(result?.ok!==true)throw Error('Native acknowledgement unavailable.');return result;
+      const reviewed=plan.preview;
+      const key=/^[0-9a-f]{64}$/.test(reviewed?.review_key||'')?reviewed.review_key:null;
+      try{
+        const account=await this.accountContext();
+        if(account?.player_id!==plan.player)throw Error('Account changed.');
+        if(reviewed?.ok!==true||reviewed.substation_id!==plan.station||reviewed.signed_as?.player_id!==plan.player||
+          reviewed.action!=='connection_max'||reviewed.payload?.substationId!==plan.station||reviewed.payload?.connectionCapacityMaximum!==plan.value)
+          throw Error('Preview does not match this cap change.');
+        if(!key){
+          const fresh=await this.previewSubstation(plan);
+          if(fresh?.ok!==true||fresh.substation_id!==plan.station||['action','payload','warnings','share_mw','share_after_mw','connection_count','connection_max_mw','knocked_offline','offline_checked','power_impact','signed_as'].some(k=>JSON.stringify(fresh[k])!==JSON.stringify(reviewed[k])))throw Error('Substation impact changed. Review again.');
+        }
+        if(!current())throw Error('Substation review closed.');
+      }catch(error){throw Object.assign(Error(error.message||String(error)),{beforeSubmission:true});}
+      const args={value:plan.value};if(key)args.review_key=key;
+      const result=await read('terminal_substation_action',{substationId:plan.station,action:'connection_max',args});
+      if(result?.ok!==true)throw Error('Native acknowledgement unavailable.');return result;
     },
     energyProviders:()=>read('terminal_providers'),
     previewProvider:plan=>read('terminal_provider_preview',{providerId:plan.provider,action:plan.action,args:plan.args}),

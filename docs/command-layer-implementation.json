@@ -942,6 +942,11 @@
     ],
     "preview": "/tmp/structs-infuse-held-1440.png"
   },
+  "station_cap_impact_review": {
+    "implemented": "Station controls show the current and projected per-player cap and share, players regaining or losing power, those still short and snapshot coverage. The signer checks that the native preview still matches. The receipt reads the recorded cap, share and block for the exact station. A readback can be repeated independently of submission.",
+    "verified": "WebKit followed a fixture guild-room request through a 6 to 7 kW cap review and one acknowledged submission to the same station, at 490×660 and 1440×900. Focused interface and native tests covered unit entry, individual impacts, partial coverage, changed reviews, unavailable readback and read-only stations.",
+    "remaining": "Observe a cap change and its readback on a test-controlled station in a signed build."
+  },
   "station_power_review": {
     "implemented": "Guild, Comms, Energy, contribution receipts and Command-K open the same substation power view. It shows the chain share and cap, the five largest observed Armada shortfalls, incomplete readings and links to the full affected roster. Contribution review checks the destination cap. Station-specific roster reads skip combat readiness and use the latest available snapshot.",
     "verified": "A read-only testnet record for 4-1 at block 4052054 rendered 5078 connections and an unlimited cap. WebKit followed a fixture Comms request to station 4-37, opened that station’s cap controls and returned to the same room at 490×660 and 1440×900. Focused interface and native checks covered the scoped roster, both palettes, partial data, cap saturation and station route validation.",
