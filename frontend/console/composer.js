@@ -88,6 +88,23 @@
       bar.append(speaker);
     }
     bar.append(input);host.append(quote,bar,status);
+    const measureDraft=window.CSS&&!CSS.supports('field-sizing','content');
+    function fitDraft(){
+      if(!measureDraft||!input.clientWidth)return;
+      const scroll=input.scrollTop;
+      input.style.height='0px';
+      const border=input.offsetHeight-input.clientHeight;
+      input.style.height=(input.scrollHeight+border)+'px';
+      input.scrollTop=scroll;
+    }
+    if(measureDraft&&window.ResizeObserver){
+      let width=0;
+      const resize=new ResizeObserver(entries=>{
+        const next=entries[0].contentRect.width;
+        if(next!==width){width=next;fitDraft();}
+      });
+      resize.observe(bar);
+    }
     let lastLabel=directoryLabel(draft);
     function persist(){try{
       localStorage.setItem(key,JSON.stringify(draft));
@@ -125,6 +142,7 @@
       paintControls();
     }
     function paintControls(){
+      fitDraft();
       quote.querySelector('button')?.toggleAttribute('disabled',draft.state!=='draft');
       input.disabled=draft.state!=='draft';send.disabled=draft.state!=='draft' || !input.value.trim();recover.hidden=!['pending','unconfirmed'].includes(draft.state);recover.disabled=inFlight.has(key);
     }
