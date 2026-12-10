@@ -486,3 +486,10 @@ nav a{background:transparent;color:inherit;margin-bottom:6px}nav a[aria-current=
 .station-power-actions{padding-bottom:16px}
 .station-power-actions h2{margin:0 0 8px}
 .station-power-actions button{display:block;width:100%;text-align:start}
+
+.energy-stages li{padding:0}
+.energy-stages a{display:grid;grid-template-columns:24px minmax(0,1fr);align-items:center;gap:4px 8px;height:100%;padding:12px;text-decoration:none}
+.energy-stages a:hover strong,.energy-stages a:focus-visible strong{text-decoration:underline}
+.energy-stages a img{width:24px;height:24px;object-fit:contain;image-rendering:pixelated}
+.energy-stages a strong{margin:0}
+.energy-stages a span{grid-column:1/-1;font-size:14px;color:#c5d7d9}

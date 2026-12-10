@@ -6,4 +6,11 @@ for(const name of ['energy','energy-production','energy-market'])w.eval(fs.readF
 const node=(t,text,c)=>{const n=d.createElement(t);if(text!=null)n.textContent=text;if(c)n.className=c;return n;},button=(label,fn)=>{const n=node('button',label);n.onclick=fn;return n;},tick=()=>new Promise(r=>setTimeout(r,0)),click=label=>{const control=[...d.querySelectorAll('button,a')].find(b=>b.textContent===label);if(control.tagName==='A'){w.location.hash=control.hash;mount();}else control.click();};let reads=0;
 const services={energy:async()=>({player_id:'1-1'}),stations:async()=>({substations:[]}),production:async()=>{reads++;return {rows:[{player_id:'1-1',role:'primary',name:'Alpha'},{player_id:'1-2',name:'Beta'}]};},energyMarket:async()=>({providers:[]}),energyAgreements:async player=>({player,bought:[],sold:[]})};
 const mount=()=>w.ConsoleEnergy({host:d.querySelector('main'),node,button,services,inspect:()=>{},facts:()=>{},current:()=>true});mount();await tick();click('Production');await tick();assert.equal(d.querySelector('[aria-current=page]').textContent,'Production');const search=d.querySelector('input');search.value='Beta';search.dispatchEvent(new w.Event('input'));click('Refresh');await tick();assert.equal(reads,2);assert.equal(d.querySelector('input').value,'Beta');assert.equal(d.querySelectorAll('tbody tr').length,1);click('Market & agreements');await tick();assert.match(d.body.textContent,/Published offers/);click('Refresh');await tick();assert.match(d.body.textContent,/Published offers/);click('Overview');await tick();assert.match(d.body.textContent,/Energy lifecycle/);assert.equal(d.querySelector('[aria-current=page]').textContent,'Overview');
+for(const [stage,filter] of [['extraction','mine'],['refining','refine']]){
+  const link=d.querySelector('.energy-stages a[href="#energy/production/'+stage+'"]');
+  w.location.hash=link.hash;mount();await tick();
+  assert.equal(d.querySelector('[aria-label="Production filter"]').value,filter);
+  click('Refresh');await tick();assert.equal(d.querySelector('[aria-label="Production filter"]').value,filter);
+  click('Overview');await tick();
+}
 console.log('Energy navigation: explicit views, refresh stays in view, production search survives reread and overview return passed.');dom.window.close();

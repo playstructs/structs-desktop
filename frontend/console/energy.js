@@ -20,7 +20,7 @@
    activeView=null;const request=++generation;main.replaceChildren(node('p','Reading account…'));
    try{const account=await services.energy();if(!current()||request!==generation)return;player=account?.player_id;if(!player)throw Error('Account unavailable.');intro.querySelector('p').textContent='Account '+player;
     const component=view==='production'?window.ConsoleProduction:view==='infusions'?window.ConsoleInfusions:window.ConsoleEnergyMarket;
-    activeView=component({host:main,services,node,button,inspect,facts,current:()=>current()&&request===generation,player});
+    activeView=component({host:main,services,node,button,inspect,facts,current:()=>current()&&request===generation,player,initialFilter:!embedded&&location.hash==='#energy/production/extraction'?'mine':!embedded&&location.hash==='#energy/production/refining'?'refine':'all'});
     if(!embedded&&view==='market'){const action=location.hash.split('/')[2];if(action==='sell')window.ConsoleEnergySell({services,node,button,inspect,facts,player});else if(action==='providers')window.ConsoleEnergyProviders({services,node,button,inspect,facts,player});}
    }catch(error){if(current()&&request===generation){activeView=null;main.replaceChildren(node('p','Could not open this view. '+(error.message||error)),button('Retry',()=>show(view)));}}
   }
@@ -30,7 +30,20 @@
     const d=energy.value;player=d.player_id;intro.querySelector('p').textContent='Account '+(d.player_id || 'unavailable')+' · Read '+new Date().toLocaleTimeString();
     if(Number.isFinite(d.headroom_mw) && d.headroom_mw<0){const alert=node('section',null,'energy-warning');alert.append(node('h2','Demand exceeds supply'),node('p','Current shortfall: '+power(-d.headroom_mw)+'. Review distribution before adding Replicants.'));main.append(alert);}
     window.ConsoleEnergyBalance?.({host:main,data:d,node,power});
-    main.append(node('h2','Energy lifecycle'));const stages=node('ol',null,'energy-stages');[['Extract','Ore'],['Refine','Alpha'],['Infuse','Generation'],['Distribute','Allocated out']].forEach(([step,output],i)=>{const li=node('li');li.append(node('small',step),node('strong',output));if(i===1)li.append(node('span',d.wallet_g==null || !Number.isFinite(Number(d.wallet_g))?'Balance unavailable':'Wallet · '+Number(d.wallet_g).toLocaleString()+' g Alpha'));if(i===2)li.append(node('span',power(d.own_mw)));if(i===3)li.append(node('span',power(d.load_mw)));stages.append(li);});main.append(stages);
+    main.append(node('h2','Energy lifecycle'));
+    const stages=node('ol',null,'energy-stages');
+    const wallet=d.wallet_g==null || !Number.isFinite(Number(d.wallet_g))?'Balance unavailable':Number(d.wallet_g).toLocaleString()+' g Alpha in wallet';
+    for(const [title,href,art,reading] of [
+      ['Extract ore','#energy/production/extraction','alpha-ore','Extraction cycles'],
+      ['Refine Alpha','#energy/production/refining','alpha-matter',wallet],
+      ['Infuse Alpha','#energy/infusions','energy',power(d.own_mw)+' generated'],
+      ['Distribute power','#energy/substations','players',power(d.load_mw)+' allocated out']
+    ]){
+      const stage=node('li'),link=node('a'),icon=node('img');
+      icon.src='../img/sui/icon/icon-'+art+'.png';icon.alt='';
+      link.href=href;link.append(icon,node('strong',title),node('span',reading));stage.append(link);stages.append(stage);
+    }
+    main.append(stages);
     const observations=node('dl',null,'energy-readings');[['Own generation',d.own_mw],['Received share',d.shared_mw],['Rented',d.rented_mw],['Total supply',d.supply_mw],['Total draw',d.draw_mw],['Headroom',d.headroom_mw]].forEach(([title,value])=>{const group=node('div');group.append(node('dt',title),node('dd',power(value)));observations.append(group);});if(!Number.isFinite(d.supply_mw)||!Number.isFinite(d.draw_mw)||d.supply_mw<0||d.draw_mw<0)main.append(observations);main.append(node('p','Allocated out: '+power(d.load_mw)+' · Included in total draw.','muted'));
    }else{player=null;main.append(node('p','Account energy unavailable. '+(energy.reason?.message || energy.reason || 'No observation returned.')));}
    main.append(node('h2','Station distribution'),node('p','Connections observed across your Armada.','muted'));
