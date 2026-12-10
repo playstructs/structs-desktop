@@ -471,6 +471,26 @@ pub fn desktop_account_context(window: tauri::WebviewWindow) -> Result<Value, St
     account_context()
 }
 
+/// Resolve the published mark for the active player's guild through the game's image cache.
+#[tauri::command]
+pub async fn desktop_guild_mark(window: tauri::WebviewWindow) -> Result<Value, String> {
+    crate::mcp::tools::board_pages::require_trusted(&window)?;
+    active_guild_mark().await
+}
+
+pub(crate) async fn active_guild_mark() -> Result<Value, String> {
+    let account = account_context()?;
+    let Some(id) = account["guild_id"].as_str().filter(|_| account["player_id"].is_string()) else {
+        return Ok(Value::Null);
+    };
+    let client = crate::mcp::cosmos_client::CosmosClient::new();
+    crate::mcp::game_stats::ensure_guilds(&client).await;
+    let Some(guild) = crate::mcp::game_stats::guild_summary(id) else { return Ok(Value::Null); };
+    let Some(url) = guild["logo"].as_str() else { return Ok(Value::Null); };
+    let image = crate::remote_image::remote_image(url.to_owned()).await?;
+    Ok(json!({"guild_id": id, "name": guild["name"], "image": image["data_url"]}))
+}
+
 /// Shared read for the authenticated browser and trusted native window.
 pub(crate) fn account_context() -> Result<Value, String> {
     let state = crate::game_state::GAME_STATE.read().map_err(|_| "Account context unavailable")?;

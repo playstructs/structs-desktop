@@ -555,6 +555,7 @@ async fn board_invoke(
             Some(label) => from_result(crate::mcp::web_spectator::watch(&st.app, s("planetId"), s("fleetId"), label, command == "mcp_raid_view_watch")),
             None => err_json("label required".into()),
         },
+        "desktop_guild_mark" => from_result(crate::mcp::command_windows::active_guild_mark().await),
         "desktop_account_context" => from_result(crate::mcp::command_windows::account_context()),
         "mcp_board_html" => ok_json(board::mcp_board_html()),
         "mcp_board_refresh" => {

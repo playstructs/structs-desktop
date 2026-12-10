@@ -3,8 +3,41 @@
  window.ConsoleAccountContext=({host,services,node,button,inspect,facts,onChange})=>{
   let account=null,known=false,disposed=false,serial=0;
   const control=button('Reading account…',open,'account-control');host.replaceChildren(control);
+  const mark=document.querySelector('#active-guild-mark');
+  let markGuild=null, markVersion=0, nextMarkRead=0;
+  function updateMark(guildId){
+    if(!mark || !services.activeGuildMark)return;
+    if(markGuild!==guildId){
+      markVersion++;
+      markGuild=guildId;
+      nextMarkRead=0;
+      mark.hidden=true;
+      mark.replaceChildren();
+      mark.removeAttribute('href');
+    }
+    if(!guildId || Date.now()<nextMarkRead)return;
+    nextMarkRead=Date.now()+60000;
+    const version=++markVersion;
+    services.activeGuildMark().then(result=>{
+      if(disposed || version!==markVersion)return;
+      if(result?.guild_id!==guildId || !result.image?.startsWith('data:image/')){
+        mark.hidden=true;
+        return;
+      }
+      if(mark.firstElementChild?.getAttribute('src')===result.image && !mark.hidden)return;
+      const image=node('img');
+      image.alt='';
+      image.onload=()=>{if(!disposed && version===markVersion)mark.hidden=false;};
+      image.onerror=()=>{if(version===markVersion)mark.hidden=true;};
+      mark.href='#guild/'+guildId;
+      mark.setAttribute('aria-label','Open '+(result.name || guildId));
+      mark.title=result.name || guildId;
+      mark.replaceChildren(image);
+      image.src=result.image;
+    }).catch(()=>{if(version===markVersion)mark.hidden=true;});
+  }
   function paint(){control.replaceChildren(node('strong',account?.player_id?(account.name||account.player_id):'No active player'));if(account?.player_id)control.append(node('small',account.player_id));control.setAttribute('aria-label','Account · '+control.textContent);}
-  async function refresh(){const request=++serial;try{const next=await services.accountContext();if(disposed||request!==serial)return;if(!next||typeof next!=='object'||!Object.hasOwn(next,'player_id'))throw Error('Account context unavailable.');const changed=known&&(account?.player_id!==next.player_id||account?.guild_id!==next.guild_id);account=next;known=true;paint();if(changed)onChange();}catch(error){if(!disposed&&request===serial){control.textContent='Account unavailable';control.setAttribute('aria-label','Account unavailable · Retry');}}}
+  async function refresh(){const request=++serial;try{const next=await services.accountContext();if(disposed||request!==serial)return;if(!next||typeof next!=='object'||!Object.hasOwn(next,'player_id'))throw Error('Account context unavailable.');const changed=known&&(account?.player_id!==next.player_id||account?.guild_id!==next.guild_id);account=next;known=true;updateMark(account.player_id ? account.guild_id : null);paint();if(changed)onChange();}catch(error){if(!disposed&&request===serial){updateMark(null);control.textContent='Account unavailable';control.setAttribute('aria-label','Account unavailable · Retry');}}}
   function open(){inspect('Account',async(body,current)=>{
    body.append(node('p','Reading the game account…'));
    try{const data=await services.accountContext();if(!current())return;body.replaceChildren();if(data?.player_id)facts(body,[['Player',data.name||data.player_id],['Player ID',data.player_id],['Guild',data.guild_id],['Wallet address',data.wallet_address||'Not reported']]);else body.append(node('p','No active player reported by the game.'));

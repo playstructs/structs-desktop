@@ -149,6 +149,7 @@ fn main() {
             identity_backup::desktop_account_export,
             identity_backup::desktop_account_export_finish,
             mcp::command_windows::desktop_account_context,
+            mcp::command_windows::desktop_guild_mark,
             mcp::vplayer_bridge::vplayer_response,
             mcp::native_signer::native_signer_import,
             mcp::native_signer::native_signer_status,

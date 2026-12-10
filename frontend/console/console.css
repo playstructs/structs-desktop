@@ -365,3 +365,8 @@ nav a{background:transparent;color:inherit;margin-bottom:6px}nav a[aria-current=
 .behaviour-preview-builds{display:flex;flex-wrap:wrap;gap:6px 18px;padding:0;list-style-position:inside}
 .behaviour-preview-builds li{padding:4px 8px;border-bottom:2px solid #5d7e90}
 .behaviour-preview-builds li::marker{color:#f4c16a;font-variant-numeric:tabular-nums}
+.shell-marks{display:flex;align-items:center;gap:14px;flex:none}
+.shell-marks a{display:grid;place-items:center;min-width:40px;height:42px}
+.shell-marks a[hidden]{display:none}
+.shell-marks .brand img{width:36px;height:36px;object-fit:contain;image-rendering:pixelated}
+#active-guild-mark img{display:block;max-width:80px;max-height:36px;object-fit:contain}
