@@ -463,3 +463,8 @@ nav a{background:transparent;color:inherit;margin-bottom:6px}nav a[aria-current=
 .deck-defence-incidents details>summary{cursor:pointer;font-variant-numeric:tabular-nums}
 .deck-attention{list-style:none;padding:0}
 .deck-attention li{display:flex;align-items:baseline;justify-content:space-between;gap:8px 20px;flex-wrap:wrap}
+.deck-starters{display:grid;margin-bottom:16px}
+.deck-starters button{display:grid;grid-template-columns:minmax(140px,.65fr) minmax(0,1.7fr);align-items:baseline;gap:6px 16px;padding:12px;text-align:left;background:transparent;border-width:0 0 1px}
+.deck-starters button:hover{background:#133546}
+.deck-starters span{color:#b5d4da}
+@media(max-width:600px){.deck-starters button{grid-template-columns:1fr}}

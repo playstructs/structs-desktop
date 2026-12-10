@@ -2,9 +2,31 @@
 (function(){
  'use strict';
  const catalogue=[['Substation controls','substation',{id:''}],['Substations','substations',{}],['Provider controls','provider',{id:''}],['Cluster bounties','crewpay',{}],['Proof queue','pow',{}],['Solve performance','solve',{}],['Needs you','next',{}],['War orders','posture',{}],['Defence incidents','incidents',{}],['Raid targets','targets',{}],['Raid observations','raids',{}],['Planet activity','log',{id:''}],['Planet view','planet',{id:''}],['Planet or fleet view','map',{id:''}],['Fleet movement','fleet',{id:'primary'}],['Your guild invitations','guildinbox',{}],['Energy','energy',{}],['Market & agreements','market',{}],['Guild','members',{id:''}],['Transactions','queue',{}],['Replication','replication',{}],['Orders','page',{page:'config:loops'}],['Behaviours','page',{page:'config:profiles'}],['Replicant appearance','page',{page:'config:appearance'}],['Object inspector','inspector',{id:''}],['Watchlist','watchlist',{ids:''}],['Player wallet','wallet',{id:'primary'}],['Cluster','crew',{}],['Network health','health',{}],['Sound controls','sounds',{}],['Energy providers','providers',{}],['Service record','record',{id:'',family:''}],['Hull tally','tally',{id:'',columns:''}],['Send Alpha or tokens','deliver',{to:''}],['Player overview','player',{id:''}],['Buy guild rank','rank',{id:''}],['Watch guild','guild',{id:''}],['Guild token','gt',{id:''}],['Guild settings','guildset',{id:''}],['Guild administrators','guildadmin',{id:''}],['Manage guild members','guildmember',{id:''}]];
- window.ConsoleDeckEditor=({name,original,services,node,button,inspect,onSaved})=>inspect(original?'Edit deck':'New deck',(body,current)=>{
+ const starters=[
+  ['Power trader',['Energy','Market & agreements','Energy providers','Transactions']],
+  ['Guild officer',['Needs you','Guild','Your guild invitations','Substations']],
+  ['Replicant operator',['Behaviours','Replication','Orders','Replicant appearance']],
+  ['Hasher',['Proof queue','Cluster','Cluster bounties','Solve performance']],
+  ['Raid leader',['Raid targets','Raid observations','War orders','Defence incidents']]
+ ];
+ function section(label){
+  const [title,type,params]=catalogue.find(entry=>entry[0]===label);
+  return {id:'section-'+crypto.randomUUID().replaceAll('-',''),title,type,params:{...params},w:1};
+ }
+ window.ConsoleNewDeck=ctx=>ctx.inspect('New deck',body=>{
+  const {node,button}=ctx,choices=node('div',null,'deck-starters');
+  function choose(title,labels){
+   window.ConsoleDeckEditor({...ctx,initial:{version:0,title,tabs:[],cards:labels.map(section)}});
+  }
+  for(const [title,labels] of starters){
+   const pick=button('',()=>choose(title,labels));
+   pick.append(node('strong',title),node('span',labels.join(' · ')));choices.append(pick);
+  }
+  body.append(choices,button('Start with a blank deck',()=>choose('',[])));
+ });
+ window.ConsoleDeckEditor=({name,original,initial,services,node,button,inspect,onSaved})=>inspect(original?'Edit deck':'New deck',(body,current)=>{
   let saving=false;
-  const draft=JSON.parse(JSON.stringify(original || {version:0,title:'',tabs:[],cards:[]}));
+  const draft=JSON.parse(JSON.stringify(original || initial || {version:0,title:'',tabs:[],cards:[]}));
   if(draft.seat){body.append(node('p','Shared-seat decks cannot be edited here.'));return;}
   const form=node('form',null,'deck-editor'),titleLabel=node('label','Deck name'),title=node('input');title.value=draft.title || name || '';title.required=true;title.maxLength=100;titleLabel.append(title);form.append(titleLabel);
   draft.tabs=draft.tabs || [];
@@ -24,7 +46,7 @@
   });if(!draft.tabs.length)tabList.append(node('li','All sections appear together.'));}
   const list=node('ol',null,'deck-edit-sections');form.append(node('h3','Sections'),list);
   const addLabel=node('label','Add section'),choices=node('select');catalogue.forEach(([label],i)=>{const o=node('option',label);o.value=i;choices.append(o);});addLabel.append(choices);
-  const add=button('Add section',()=>{const [title,type,params]=catalogue[Number(choices.value)];draft.cards.push({id:'section-'+crypto.randomUUID().replaceAll('-',''),type,title,params:{...params},w:1,...(draft.tabs?.length?{tab:draft.tabs[0].key}:{})});draw();});form.append(addLabel,add);
+  const add=button('Add section',()=>{const draftSection=section(catalogue[Number(choices.value)][0]);if(draft.tabs.length)draftSection.tab=draft.tabs[0].key;draft.cards.push(draftSection);draw();});form.append(addLabel,add);
   window.ConsoleDeckChartPicker?.({host:form,services,node,button,current:()=>current()&&!saving,onAdd:section=>{if(!current()||saving)return;draft.cards.push({...section,id:'section-'+crypto.randomUUID().replaceAll('-',''),...(draft.tabs.length?{tab:draft.tabs[0].key}:{})});draw();}});
   const status=node('p');status.setAttribute('role','status');const save=button('Save deck',()=>{});save.type='submit';save.className='primary';const cancel=button('Cancel',()=>body.closest('dialog').close());const actions=node('div',null,'actions');actions.append(save,cancel);form.append(status,actions);body.append(form);
   function draw(){list.replaceChildren();draft.cards.forEach((card,i)=>{const li=node('li'),label=node('label','Section name'),input=node('input');input.value=card.title || catalogue.find(c=>c[1]===card.type&&(card.type!=='page'||c[2].page===card.params?.page))?.[0] || card.type;input.maxLength=100;input.oninput=()=>{card.title=input.value;};label.append(input);li.append(label);
