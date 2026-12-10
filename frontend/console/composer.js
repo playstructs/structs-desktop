@@ -1,7 +1,7 @@
 (function(){
   'use strict';
   const inFlight=new Set();
-  window.ConsoleComposer=({node,button,services,host,network,room,current,threadRoot=null})=>{
+  window.ConsoleComposer=({node,button,services,host,network,room,current,inspect,threadRoot=null})=>{
     host.className='comms-composer';
     if(room.encrypted || room.replaced_by || !room.joined || !network.user_id){host.append(node('p','Sending is unavailable in this conversation.'));return null;}
     const key='structs.console.draft.'+JSON.stringify([network.guild_id,network.user_id,room.room_id,...(threadRoot?[threadRoot]:[])]);let draft={body:'',reply:null,state:'draft'},storageError=false;
@@ -17,6 +17,9 @@
       catch(e){draft.state='unconfirmed';draft.error=String(e.message || e);persist();if(current()){status.textContent='Send not confirmed. '+draft.error+' Check the conversation before another attempt.';paint();}}finally{inFlight.delete(key);if(current())paint();}
     });send.className='primary';
     const recover=button('I checked the conversation — keep editing',()=>{if(inFlight.has(key))return;draft.state='draft';persist();status.textContent='Draft retained. Sending again may duplicate a message that already arrived.';paint();});actions.append(send,recover);
+    if(!threadRoot && inspect && window.ConsoleObjectMessage){
+      actions.append(button('Share game objects',()=>window.ConsoleObjectMessage({node,button,services,inspect,network,room,current})));
+    }
     input.oninput=()=>{draft.body=input.value;persist();paint();};input.onkeydown=e=>{if((e.ctrlKey || e.metaKey) && e.key==='Enter'){e.preventDefault();send.click();}};
     if(draft.state==='sent'){draft={body:'',reply:null,state:'draft'};input.value='';persist();status.textContent='Previous message was acknowledged.';}
     else if(draft.state!=='draft')status.textContent='Previous send is unconfirmed. Check the conversation before another attempt.';

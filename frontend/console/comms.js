@@ -66,7 +66,7 @@
             const threadHost=node('aside',null,'thread-pane');threadHost.hidden=true;
             const progress=node('p','Reading messages…');progress.setAttribute('role','status');conversation.append(progress);
             try{const timeline=await services.commsTimeline(net.guild_id,room.room_id);if(!current() || serial!==networkSerial || turn!==roomSerial)return;if(!Array.isArray(timeline?.messages))throw Error('Messages were not returned.');progress.textContent='';
-              const composerHost=node('section'),composer=window.ConsoleComposer?.({node,button,services,host:composerHost,network:net,room:timeline.room || room,current:()=>current() && serial===networkSerial && turn===roomSerial});
+              const composerHost=node('section'),composer=window.ConsoleComposer?.({node,button,services,inspect,host:composerHost,network:net,room:timeline.room || room,current:()=>current() && serial===networkSerial && turn===roomSerial});
               const messages=node('ol',null,'comms-messages'),views=node('div',null,'actions'),scroll=node('div',null,'conversation-scroll');scroll.tabIndex=0;scroll.setAttribute('role','region');scroll.setAttribute('aria-label','Conversation history');let viewSerial=0;
               const atLatest=()=>scroll.scrollHeight-scroll.clientHeight-scroll.scrollTop<48;
               const latest=button('Jump to latest',()=>{scroll.scrollTop=scroll.scrollHeight;latest.hidden=true;});latest.className='conversation-latest';latest.hidden=true;scroll.onscroll=()=>{latest.hidden=atLatest()||recent.getAttribute('aria-pressed')!=='true';};

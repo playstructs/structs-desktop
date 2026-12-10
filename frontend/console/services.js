@@ -496,6 +496,20 @@
         return result;
       }finally{orderMutation=false;}
     },
+    async postObjectMessage({network,room,ping,current}){
+      try{
+        const status=await this.commsStatus();
+        const session=status?.networks?.find(n=>n.guild_id===network.guild_id);
+        if(!session?.logged_in || !network.user_id || session.user_id!==network.user_id)throw Error('Comms account changed.');
+        const directory=await this.commsRooms(network.guild_id);
+        const target=directory?.rooms?.find(r=>r.room_id===room.room_id);
+        if(!target?.joined || target.encrypted || target.replaced_by || target.superseded)throw Error('This room is unavailable for posting.');
+        if(!current())throw Error('Message review closed.');
+      }catch(error){throw Object.assign(Error(String(error.message||error)),{beforePost:true});}
+      const result=await read('matrix_ping_post',{guild_id:network.guild_id,room:room.room_id,kind:ping.kind,subject:ping.subject,refs:ping.refs,words:ping.note});
+      if(!result?.event_id || result.room_id!==room.room_id || result.guild_id!==network.guild_id)throw Error('Post acknowledgement unavailable.');
+      return result;
+    },
     async commsSend(plan){
       const state=await this.commsStatus(),net=state?.networks?.find(n=>n.guild_id===plan.guildId);
       if(!net?.logged_in || !plan.userId || net.user_id!==plan.userId)throw new Error('Comms account changed. Refresh before sending.');

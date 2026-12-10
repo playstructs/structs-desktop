@@ -1,0 +1,53 @@
+/* Compose a native Matrix ping in the current room. */
+window.ConsoleObjectMessage = function ({node,button,services,inspect,network,room,current}) {
+  const kinds = {need_power:'Need power', raid_warning:'Raid warning', cluster_call:'Cluster call', target:'Target', status:'Status'};
+  const types = {0:'guild',1:'player',2:'planet',3:'reactor',4:'substation',5:'struct',9:'fleet',10:'provider',11:'agreement'};
+  inspect('Share game objects', (body,visible) => {
+    const active = () => visible() && current();
+    const kind=node('select'), ids=node('input'), note=node('textarea');
+    for(const [value,text] of Object.entries(kinds)){
+      const option=node('option',text);option.value=value;kind.append(option);
+    }
+    ids.placeholder='4-7';note.rows=2;note.maxLength=280;
+    const field=(text,input)=>{const label=node('label',text);label.append(input);return label;};
+    const heading=node('p','To '+(room.name||room.room_id)+' · '+network.user_id);
+    const form=node('form',null,'object-message-form');
+    const idLabel=field('Object ID',ids);
+    kind.onchange=()=>{idLabel.firstChild.textContent=kind.value==='status'?'Object IDs (up to four)':'Object ID';};
+    const status=node('p');status.setAttribute('role','status');
+    const review=button('Review message',()=>{});review.type='submit';
+    form.append(field('Message type',kind),idLabel,field('Note (optional)',note),review);
+    function edit(){body.replaceChildren(heading,form,status);status.textContent='';}
+    form.onsubmit=event=>{
+      event.preventDefault();if(!active())return;
+      const selected=kind.value;
+      const tokens=[...new Set(ids.value.trim().split(/[\s,]+/).filter(Boolean))];
+      if(!tokens.length || tokens.length>(selected==='status'?4:1)){
+        status.textContent=selected==='status'?'Enter one to four object IDs.':'Enter one object ID.';return;
+      }
+      const refs=[];
+      for(const id of tokens){
+        const match=/^(0|1|2|3|4|5|9|10|11)-\d{1,9}$/.exec(id);
+        if(!match){status.textContent='Unsupported object ID: '+id;return;}
+        refs.push({id,kind:types[match[1]]});
+      }
+      const ping={kind:selected,subject:selected==='status'?null:refs[0],refs:selected==='status'?refs:[],note:note.value.trim()};
+      const preview=window.ConsoleObjectSummary({node,button,services,ping,current:active});
+      const back=button('Edit message',edit);
+      const send=button('Post to '+(room.name||room.room_id),async()=>{
+        if(send.disabled || !active())return;
+        send.disabled=true;back.disabled=true;status.textContent='Posting…';
+        try{
+          await services.postObjectMessage({network,room,ping,current:active});
+          if(active())body.replaceChildren(heading,node('p','Posted to '+(room.name||room.room_id)+'.'));
+        }catch(error){if(active()){
+          status.textContent=String(error.message||error);
+          if(error.beforePost){send.disabled=false;back.disabled=false;}
+          else status.append(document.createTextNode(' Check the conversation before posting again.'));
+        }}
+      },'primary');
+      status.textContent='';body.replaceChildren(heading,preview,back,send,status);
+    };
+    edit();
+  });
+};
