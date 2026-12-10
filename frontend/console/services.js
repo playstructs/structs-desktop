@@ -72,6 +72,15 @@
     }
     return report;
   }
+  window.ConsoleTargetLists=result=>{
+    const l=result?.lists,player=id=>typeof id==='string'&&/^1-\d{1,9}$/.test(id),guild=id=>typeof id==='string'&&/^0-\d{1,9}$/.test(id);
+    if(!Array.isArray(l?.protected_players)||!l.protected_players.every(player)||
+       !Array.isArray(l.allies)||!l.allies.every(guild)||!Array.isArray(l.partners)||!l.partners.every(id=>l.allies.includes(id))||
+       !Array.isArray(l.priority_guilds)||!l.priority_guilds.every(g=>guild(g?.guild_id)&&Number.isFinite(g.weight)&&g.weight>=0&&g.weight<=10))throw Error('Target list readings unavailable.');
+    const partners=new Set(l.partners);
+    return {player:l.protected_players.map(id=>({id})),allied:l.allies.map(id=>({id,partner:partners.has(id)})),
+      priority:l.priority_guilds.map(g=>({id:g.guild_id,weight:g.weight,label:typeof g.label==='string'?g.label:''})).sort((a,b)=>b.weight-a.weight)};
+  };
   window.ConsoleRivalRows=result=>{
     const rows=result?.lists?.grudges;
     if(!Array.isArray(rows)||!rows.every(r=>/^1-\d{1,9}$/.test(r?.player_id)&&typeof r.muted==='boolean'&&typeof r.expired==='boolean'))throw Error('Rival records unavailable.');
@@ -789,6 +798,22 @@
       return read('mcp_energy_rent',{providerId:plan.provider,capacity:plan.capacity,duration:plan.duration});
     },
     playerSearch: query => read('mcp_player_search',{query}),
+    async saveTargetRule({kind,id,expected,next},current){
+      const weight=v=>typeof v==='number'&&Number.isFinite(v)&&v>=0&&v<=10;
+      const player=kind==='player',removing=next===null;
+      if(player){
+        if(!/^1-\d{1,9}$/.test(id)||expected!==removing||(!removing&&next!==true))throw Error('Invalid player protection change.');
+      }else if(kind!=='priority'||!/^0-\d{1,9}$/.test(id)||(expected!==null&&!weight(expected))||(!removing&&!weight(next))||next===expected){
+        throw Error('Invalid guild priority change.');
+      }
+      const payload={kind:player?'protected':'priority_guild',id,action:removing?'remove':'add',expected};
+      if(!player&&!removing)payload.weight=next;
+      if(!current())throw Error('Target list review closed.');
+      const result=await read('mcp_config_set',{domain:'combat_lists',payload});
+      const saved=window.ConsoleTargetLists(result),row=saved[kind].find(r=>r.id===id);
+      if(!result.ok||(removing?!!row:player?!row:row?.weight!==next))throw Error('Change unconfirmed. Refresh target lists.');
+      return saved;
+    },
     async changeRival(rival,action,current){
       if(!/^1-\d{1,9}$/.test(rival?.player_id)||!['mute','unmute','remove'].includes(action))throw Error('Invalid rivalry change.');
       const before=window.ConsoleRivalRows(await this.combatRelationships()).find(r=>r.player_id===rival.player_id);

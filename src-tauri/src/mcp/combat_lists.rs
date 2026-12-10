@@ -594,26 +594,44 @@ pub fn remove_grudge(player_id: &str) -> bool {
 }
 
 pub fn upsert_priority_guild(guild_id: &str, label: Option<String>, weight: Option<f64>) -> GuildWeight {
+    with_mut(|l| put_guild_weight(l, guild_id, label, weight))
+}
+
+fn put_guild_weight(l: &mut CombatLists, guild_id: &str, label: Option<String>, weight: Option<f64>) -> GuildWeight {
+    let idx = match l.priority_guilds.iter().position(|g| g.guild_id == guild_id) {
+        Some(i) => i,
+        None => {
+            l.priority_guilds.push(GuildWeight {
+                guild_id: guild_id.to_string(),
+                label: None,
+                weight: 1.0,
+            });
+            l.priority_guilds.len() - 1
+        }
+    };
+    let g = &mut l.priority_guilds[idx];
+    if label.is_some() {
+        g.label = label;
+    }
+    if let Some(w) = weight {
+        g.weight = w.clamp(0.0, 10.0);
+    }
+    g.clone()
+}
+
+/// Apply an operator's reviewed change against the value still held by the Raid Order.
+pub fn change_priority_weight(id: &str, expected: Option<f64>, next: Option<f64>) -> Result<(), String> {
     with_mut(|l| {
-        let idx = match l.priority_guilds.iter().position(|g| g.guild_id == guild_id) {
-            Some(i) => i,
-            None => {
-                l.priority_guilds.push(GuildWeight {
-                    guild_id: guild_id.to_string(),
-                    label: None,
-                    weight: 1.0,
-                });
-                l.priority_guilds.len() - 1
-            }
-        };
-        let g = &mut l.priority_guilds[idx];
-        if label.is_some() {
-            g.label = label;
+        if l.priority_guilds.iter().find(|g| g.guild_id == id).map(|g| g.weight) != expected {
+            return Err("Guild priority changed. Refresh target lists.".into());
         }
-        if let Some(w) = weight {
-            g.weight = w.clamp(0.0, 10.0);
+        if let Some(weight) = next {
+            if !(0.0..=10.0).contains(&weight) { return Err("Use a priority weight from 0 to 10.".into()); }
+            put_guild_weight(l, id, None, Some(weight));
+        } else {
+            l.priority_guilds.retain(|g| g.guild_id != id);
         }
-        g.clone()
+        Ok(())
     })
 }
 
@@ -784,12 +802,18 @@ fn own_guilds() -> Vec<String> {
 }
 
 pub fn set_protected(player_id: &str, protected: bool) {
+    let _ = change_protection(player_id, None, protected);
+}
+
+pub fn change_protection(player_id: &str, expected: Option<bool>, protected: bool) -> Result<(), String> {
     with_mut(|l| {
-        l.protected_players.retain(|p| p != player_id);
-        if protected {
-            l.protected_players.push(player_id.to_string());
+        if expected.is_some_and(|v| v != l.protected_players.iter().any(|p| p == player_id)) {
+            return Err("Player protection changed. Refresh target lists.".into());
         }
-    });
+        l.protected_players.retain(|p| p != player_id);
+        if protected { l.protected_players.push(player_id.to_string()); }
+        Ok(())
+    })
 }
 
 /// Drop lapsed auto grudges. Cheap; call from either loop's scan.
@@ -859,6 +883,22 @@ pub fn snapshot_with(yours: &[String]) -> serde_json::Value {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn reviewed_target_changes_preserve_newer_rules() {
+        set_for_test(CombatLists::default());
+        upsert_priority_guild("0-3", Some("Foundry".into()), Some(4.0));
+        assert!(change_priority_weight("0-3", None, Some(1.0)).is_err());
+        assert!(change_priority_weight("0-3", Some(3.0), None).is_err());
+        change_priority_weight("0-3", Some(4.0), Some(0.0)).unwrap();
+        assert_eq!(get().priority_guilds[0].label.as_deref(), Some("Foundry"));
+        assert!(change_priority_weight("0-3", None, None).is_err());
+        change_priority_weight("0-3", Some(0.0), None).unwrap();
+        assert!(get().priority_guilds.is_empty());
+        change_protection("1-8", Some(false), true).unwrap();
+        assert!(change_protection("1-8", Some(false), false).is_err());
+        assert_eq!(get().protected_players, ["1-8"]);
+    }
+
     #[test]
     fn ore_a_raider_takes_lands_on_their_record_without_another_attack() {
         set_for_test(CombatLists::default());

@@ -707,3 +707,12 @@ input[aria-label="Search transaction attempts"]{width:min(32ch,100%)}
 .rival-roster h4{margin-top:0}
 .rival-roster dd{font-variant-numeric:tabular-nums}
 @container(max-width:470px){.rival-roster{grid-template-columns:minmax(0,1fr);gap:12px}.rival-roster>ul{max-height:180px}}
+
+.raid-target-rules{container-type:inline-size}
+.raid-target-rules>ul{margin:12px 0;padding:0;list-style:none;max-height:52dvh;overflow:auto}
+.raid-target-rules>ul li{display:flex;align-items:center;gap:8px 14px;flex-wrap:wrap;border-bottom:1px solid #394958;padding:8px 0}
+.raid-target-rules>ul li a{flex:1 1 11ch;overflow-wrap:anywhere}
+.raid-target-rules li span{font-variant-numeric:tabular-nums}
+.raid-target-rules form label{display:grid;gap:4px}
+.raid-target-rules>section:not(:empty){padding:12px 0;border-block:1px solid #5d7e90}
+.raid-target-rules>section button{margin:3px 6px 3px 0}

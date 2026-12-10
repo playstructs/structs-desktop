@@ -6,6 +6,13 @@
   const patrol=order.id==='patrol',name=patrol?'Patrol':'Raid',groups=patrol?patrolGroups:raidGroups,fields=groups.flatMap(([,rows])=>rows);
   const root=node('section',null,'order-settings'),status=node('p'),body=node('div');status.setAttribute('role','status');root.append(node('h3',name+' settings'),status,body);host.append(root);let before,draft,postures,busy=false,previous=null;
   const active=()=>current()&&root.isConnected;
+  if(!patrol&&window.ConsoleProtectedLists){
+   const disclosure=node('details'),summary=node('summary','Protected and priority targets'),panel=node('div');
+   disclosure.append(summary,panel);root.append(disclosure);
+   disclosure.ontoggle=()=>{
+    if(disclosure.open&&!panel.firstChild)window.ConsoleProtectedLists({host:panel,node,button,services,current:active});
+   };
+  }
   const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
   function show(value){return Array.isArray(value)?value.join(', ')||'None':typeof value==='boolean'?(value?'On':'Off'):String(value);}
   function draw(){body.replaceChildren();const form=node('form'),review=node('section'),save=button('Save '+name+' settings',()=>{});save.type='submit';

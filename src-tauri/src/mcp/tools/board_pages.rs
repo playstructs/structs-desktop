@@ -2453,6 +2453,13 @@ async fn config_set_domain(
                     );
                     format!("{id} set to Rival · weight {:.1}", g.weight)
                 }
+                ("priority_guild", "add" | "remove") if payload.get("expected").is_some() => {
+                    let value = &payload["expected"];
+                    let expected = if value.is_null() { None } else { Some(value.as_f64().ok_or("Invalid expected priority weight")?) };
+                    let next = if action == "remove" { None } else { Some(f("weight").ok_or("Priority weight required")?) };
+                    cl::change_priority_weight(&id, expected, next)?;
+                    format!("updated guild priority for {id}")
+                }
                 ("priority_guild", "remove") => {
                     cl::remove_priority_guild(&id);
                     format!("priority guild {id} removed")
@@ -2488,7 +2495,8 @@ async fn config_set_domain(
                 }
                 ("protected", a) => {
                     let prot = a != "remove";
-                    cl::set_protected(&id, prot);
+                    let expected = payload.get("expected").map(|v| v.as_bool().ok_or("Invalid expected player protection")).transpose()?;
+                    cl::change_protection(&id, expected, prot)?;
                     format!("{id} {}", if prot { "set to Protected" } else { "no longer Protected" })
                 }
                 (other, _) => return Err(format!("combat_lists: unknown kind '{other}'")),

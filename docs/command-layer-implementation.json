@@ -942,6 +942,11 @@
     ],
     "preview": "/tmp/structs-infuse-held-1440.png"
   },
+  "protected_and_priority_targets": {
+    "implemented": "Saved Protected sections and the Raid Order expose protected players, allied and partner guilds, and weighted priority guilds. Changes to protection and priority use the reviewed value under the native combat-list write lock. Guild standing opens in the exact guild’s Diplomacy view.",
+    "verified": "The focused native target-change test and the Protected, Raid settings and Deck starter interface tests passed. WebKit at 490×660 and 1440×900 showed the before/after weight alongside the partner exclusion without horizontal overflow.",
+    "remaining": "Verify the Deck and Raid Order handoff and native change acknowledgement in a signed build."
+  },
   "deck_rivals": {
     "implemented": "Existing local grudges sections and the Raid leader starter open a searchable Rivals roster, with attack and loss readings, status filters, player lookup, guild diplomacy and player sharing in Comms. Operators can review a mute, unmute or removal. The idle roster refreshes every 30 seconds. Shared seats do not read the local rivalry list.",
     "verified": "Deck, starter and Rivals tests passed, including stale removal review, mutation acknowledgement and shared-seat isolation. A 48-rival fixture fit WebKit at 490×660 and 1440×900 with working search and exact player lookup links.",
