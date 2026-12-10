@@ -1813,7 +1813,7 @@
     ]
   },
   "release_preflight_0_2_19": {
-    "status": "Preflight passed; prepared for remote release",
+    "status": "Prepared locally at 98797cc; push blocked by GitHub authentication",
     "validation": [
       "184 Console test files run: 179 initially passed, five failures investigated and all five pass after fixes.",
       "Fixed missing terminal_achievements browser dispatcher route.",
@@ -1821,8 +1821,24 @@
       "cargo check passed after browser dispatcher fix."
     ],
     "remaining": [
-      "Fast-forward main and push next version tag for remote signing, then follow release result.",
-      "Full goal remains incomplete; signed native acceptance is still required."
+      "HTTPS push failed for unavailable credentials; SSH authentication also failed. Remote main remains at 5c2c317 and no remote v0.2.19 was observed.",
+      "Local main and v0.2.19 remain at 98797cc. Later work continues on codex/command-layer-implementation without moving the prepared tag.",
+      "Push authenticated release and perform signed native acceptance; full goal remains incomplete."
+    ]
+  },
+  "guild_control_destinations": {
+    "status": "Implemented; native route acceptance pending",
+    "implemented": [
+      "Shared command catalogue exposes Guild administrators, Guild rank permissions and Guild settings.",
+      "Current-guild and exact-guild routes open the respective new inspector after verified overview, with the Guild roster underneath.",
+      "Native separate windows accept these routes."
+    ],
+    "validation": [
+      "Command syntax and Guild tests pass, including exact-guild administrator route and invalid-route rejection.",
+      "cargo check passed."
+    ],
+    "remaining": [
+      "Signed remote build acceptance."
     ]
   }
 }
