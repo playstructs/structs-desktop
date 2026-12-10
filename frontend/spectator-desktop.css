@@ -12,6 +12,7 @@
 .spectator-console #rv-chat-head .rv-chat-title { font:600 17px/1.4 system-ui,sans-serif; text-transform:none; }
 .spectator-console #rv-chat-body { padding:16px; gap:16px; }
 .spectator-console #rv-chat .chat-msg-sender { font-weight:600; }
+.spectator-console #rv-chat .rv-chat-room { font:inherit; font-size:12px; color:var(--accent-primary); opacity:1; }
 .spectator-console #rv-chat .chat-msg-time { font-size:12px; }
 .spectator-console #rv-chat-compose { border-top:1px solid var(--border-subtle); padding:12px; }
 .spectator-console #rv-chat-entry textarea { font:400 14px/1.5 system-ui,sans-serif; }

@@ -942,6 +942,11 @@
     ],
     "preview": "/tmp/structs-infuse-held-1440.png"
   },
+  "spectator_comms_handoff": {
+    "implemented": "The map rail opens its joined planet or fleet conversation from the topic. Mentions from another room open the source message in full Comms under the reading account. The rail retains the reader’s position during live updates and catches up after an in-flight read.",
+    "verified": "The focused raid Comms harness passed. With fixture room data at 490×660 and 1440×900, WebKit verified the oldest entry was reachable, an earlier message stayed in place as the timeline advanced, and the destination Comms screen focused the referenced historical message.",
+    "remaining": "Check real window focus and message history through a signed candidate and a connected secondary test account."
+  },
   "lab_activation_player_drilldown": {
     "implemented": "Activation groups in each join window and join week link to the player lookup for up to five recent joiners per group. Unresolved records have their own count. Earlier telemetry payloads retain their aggregate view.",
     "verified": "18 focused Rust tests passed. The interface harness exercised partial evidence and cohort switching. In fixture-backed WebKit at 490×660 and 1440×900, selecting a join week and expanding a group exposed the correct player lookup without horizontal overflow.",

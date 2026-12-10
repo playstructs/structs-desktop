@@ -9,7 +9,7 @@ const src = fs.readFileSync(new URL('../../frontend/raidview-comms.js', import.m
 const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 
 function boot(target, fixtures = {}) {
-  const dom = new JSDOM('<!doctype html><html><body><div id="rv-chat-head"><span class="rv-chat-title"></span></div><div id="rv-chat-count"></div><div id="rv-chat-body"></div><div id="rv-chat-compose"><label id="rv-chat-speaker" hidden></label><div id="rv-chat-entry"></div></div><div id="rv-chat-error"></div></body></html>', { runScripts: 'outside-only' });
+  const dom = new JSDOM('<!doctype html><html><body><div id="rv-chat-head"><a id="rv-chat-title-btn"><span class="rv-chat-title"></span></a></div><div id="rv-chat-link-status"></div><div id="rv-chat-count"></div><div id="rv-chat-body"></div><div id="rv-chat-compose"><label id="rv-chat-speaker" hidden></label><div id="rv-chat-entry"></div></div><div id="rv-chat-error"></div></body></html>', { runScripts: 'outside-only' });
   const w = dom.window;
   const calls = [];
   const el = (tag, cls, text) => { const n = w.document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
@@ -57,6 +57,65 @@ const planet = { id: '2-15361', kind: 'planet' };
   assert.deepEqual(links().map(a=>a.getAttribute('href')), ['console/index.html#spectator/planet/2-32',
     'console/index.html#spectator/fleet/9-45','console/index.html#lab/lookup/object/1-8','console/index.html#lab/lookup/object/11-4']);
   assert.ok(links().every(a=>a.target==='_blank'));
+  w.close();
+}
+
+// A source room and a joined room both open full Comms under the reading identity.
+{
+  const { rc, w, calls } = boot(planet,{open_console_workspace:new Error('Window unavailable')});
+  const d=w.document, title=d.getElementById('rv-chat-title-btn');
+  Object.assign(rc.chatState,{connected:true,guildId:'0-1#1-8',rows:[
+    {room_name:'Defence',room_id:'!ops:h',message:{event_id:'$a/b:c',body:'On station'}},
+    {room_name:'Old result',message:{body:'No known room'}}
+  ]});
+  rc.renderChat();
+  assert.equal(title.hasAttribute('href'),false);
+  const links=d.querySelectorAll('a.rv-chat-room');
+  assert.equal(links[1].hasAttribute('href'),false);
+  links[0].click();
+  await tick();
+  assert.equal(calls[0][0],'open_console_workspace');
+  assert.equal(calls[0][1].route,'comms/0-1%231-8/!ops%3Ah/event/%24a%2Fb%3Ac');
+  assert.match(d.getElementById('rv-chat-link-status').textContent,/Window unavailable/);
+  rc.chatState.room={joined:true,room_id:'!planet:h',guild_id:'0-2#1-9'};
+  rc.chatState.rows=[];
+  rc.renderChat();title.click();await tick();
+  assert.equal(calls[1][1].route,'comms/0-2%231-9/!planet%3Ah');
+  w.__BOARD_WEB__=true;rc.renderChat();
+  assert.equal(title.getAttribute('href'),'console/index.html#comms/0-2%231-9/!planet%3Ah');
+  assert.equal(title.target,'_blank');
+  rc.chatState.connected=false;rc.renderChat();
+  assert.equal(title.hasAttribute('href'),false);
+  assert.equal(title.onclick,null);
+  w.close();
+}
+
+// A pending mentions read cannot replace the timeline after joining. Timeline events
+// for the same room and identity coalesce while the request is in flight.
+{
+  let resolveMentions,finishRead,reads=0;
+  const { rc,w }=boot(planet,{
+    matrix_object_room:{guild_id:'0-2',room_id:'!ops:h',joined:false},
+    matrix_object_chatter:()=>new Promise(resolve=>{resolveMentions=resolve;}),
+    matrix_timeline:()=>{
+      ++reads;
+      if(reads===1)return new Promise(resolve=>{finishRead=resolve;});
+      return {room:{name:'Defence'},messages:[{event_id:'$latest',body:'Fleet arrived'}]};
+    }
+  });
+  let timeline;
+  w.StructsEvents.listen=(name,fn)=>{if(name==='matrix::timeline')timeline=fn;};
+  rc.wireChat();await tick();
+  rc.chatState.room.joined=true;rc.loadChat();
+  resolveMentions({connected:true,guild_id:'0-1',hits:[{message:{body:'Old result'}}]});await tick();
+  assert.equal(reads,1);assert.equal(rc.chatState.rows.length,0);
+  const notify=(guild,room)=>timeline({payload:{guild_id:guild,room_id:room,messages:[{body:planet.id,self:true}]}});
+  notify('0-1','!ops:h');notify('0-2','!other:h');
+  notify('0-2','!ops:h');notify('0-2','!ops:h');
+  finishRead({room:{name:'Defence'},messages:[]});await tick();
+  assert.equal(reads,2);assert.equal(rc.chatState.rows[0].message.body,'Fleet arrived');
+  notify('0-1','!ops:h');notify('0-2','!other:h');await tick();
+  assert.equal(reads,2);assert.equal(rc.chatState.guildId,'0-2');
   w.close();
 }
 

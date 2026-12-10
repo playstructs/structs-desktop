@@ -139,9 +139,6 @@
     }
 
     function wireChat() {
-      // No "open in comms" door any more: this rail IS the planet's room, and a
-      // link out of it was a leftover from when it was only a digest of what
-      // other rooms had said.
       // The rail is always open, so there is nothing to toggle and nothing to
       // defer: read the conversation as soon as the window has a target. The
       // room lookup comes first because it decides WHICH read happens.
@@ -163,14 +160,10 @@
         window.StructsEvents.listen('matrix::timeline', function (e) {
           var p = (e && e.payload) || {};
           if (!target() || !p.messages) return;
-          // In the object's own room, BELONGING is the test — every message
-          // there is about this object whether or not it names it, which is the
-          // whole point of having the room. Outside it, naming is all we have.
-          var hit = inRoom() && p.room_id === chatState.room.room_id
-            ? p.messages.some(function (m) { return m && !m.self; })
-            : p.messages.some(function (m) {
-                return m && !m.self && mentionsObject(m.body, target().id);
-              });
+          var guild = (inRoom() && chatState.room.guild_id) || chatState.guildId || sessionKey();
+          if (p.guild_id && guild && p.guild_id !== guild) return;
+          var hit = inRoom() ? p.room_id === chatState.room.room_id && p.messages.length > 0
+            : p.messages.some(function (m) { return m && mentionsObject(m.body, target().id); });
           if (!hit) return;
           loadChat();
         });
@@ -263,76 +256,99 @@
       return !!(chatState.room && chatState.room.room_id && chatState.room.joined);
     }
 
+    var readAgain = false;
     function loadChat() {
-      if (!target() || chatState.loading) return;
-      // Nothing is read with a session the state says is not usable — mid
-      // sign-in the token in hand is the dead one, and the read would only
-      // fail in a way that looks like something else. `onCommsState` reads
-      // the moment it comes up.
-      var C = window.StructsComms;
-      if (C && C.known() && !C.signedIn()) {
+      if (!target()) return;
+      var comms = window.StructsComms;
+      if (comms && comms.known() && !comms.signedIn()) {
         chatState.connected = false;
         chatState.readError = null;
         syncComposer();
         renderChat();
         return;
       }
-      if (inRoom()) return loadRoomChat();
-      // A simulator with nothing to talk about has no rail to fill.
-      if (isSim()) return;
-      chatState.loading = true;
-      window.__TAURI__.core.invoke('matrix_object_chatter', { objectId: target().id, guildId: sessionKey() })
-        .then(function (res) {
-          chatState.loading = false;
-          // Rust's own word on whether there was a session to read with.
-          chatState.connected = !!(res && res.connected);
-          chatState.readError = null;
-          chatState.guildId = (res && res.guild_id) || null;
-          chatState.rows = (res && res.hits) || [];
-          syncComposer();
-          renderChat();
-        })
-        .catch(function (e) {
-          // The READ failed. That is not "not signed in" — the session is
-          // whatever the state says it is — and the panel must not claim it.
-          chatState.loading = false;
-          chatState.rows = [];
-          chatState.readError = String(e && e.message || e || 'could not read');
-          renderChat();
-        });
-    }
+      if (chatState.loading) {
+        readAgain = true;
+        return;
+      }
+      var room = inRoom() ? chatState.room : null;
+      if (isSim() && !room) return;
+      var objectId = target().id, key = sessionKey();
+      var guild = room ? room.guild_id || chatState.guildId || key : key;
+      function stillReading() {
+        return target() && target().id === objectId && sessionKey() === key &&
+          !(comms && comms.known() && !comms.signedIn()) &&
+          (room ? inRoom() && chatState.room.room_id === room.room_id &&
+            (chatState.room.guild_id || chatState.guildId || key) === guild : !inRoom());
+      }
 
-    /* Read the object's own room.
-     *
-     * Mapped into the same row shape the search path produces, so there is one
-     * renderer and the two ways of getting messages cannot drift apart in how
-     * they look.
-     */
-    function loadRoomChat() {
       chatState.loading = true;
-      window.__TAURI__.core.invoke('matrix_timeline', {
-        guildId: chatState.room.guild_id || chatState.guildId,
-        roomId: chatState.room.room_id, limit: 40,
-      }).then(function (res) {
-        chatState.loading = false;
-        chatState.connected = true;
+      var read = room
+        ? window.__TAURI__.core.invoke('matrix_timeline', { guildId: guild, roomId: room.room_id, limit: 40 })
+        : window.__TAURI__.core.invoke('matrix_object_chatter', { objectId: objectId, guildId: guild });
+      return read.then(function (res) {
+        if (!stillReading()) { readAgain = true; return; }
+        if (room) {
+          var name = (res && res.room && res.room.name) || '';
+          chatState.roomName = name;
+          chatState.roomTopic = (res && res.room && res.room.topic) || '';
+          chatState.rows = ((res && res.messages) || []).map(function (message) {
+            return { message: message, room_id: room.room_id, room_name: name };
+          });
+          chatState.guildId = guild;
+          chatState.connected = true;
+        } else {
+          chatState.roomName = '';
+          chatState.roomTopic = '';
+          chatState.guildId = (res && res.guild_id) || null;
+          chatState.connected = !!(res && res.connected);
+          chatState.rows = (res && res.hits) || [];
+        }
         chatState.readError = null;
-        chatState.guildId = chatState.room.guild_id || chatState.guildId;
-        var name = (res && res.room && res.room.name) || '';
-        chatState.roomName = name;
-        chatState.roomTopic = (res && res.room && res.room.topic) || '';
-        chatState.rows = ((res && res.messages) || []).map(function (m) {
-          return { message: m, room_id: chatState.room.room_id, room_name: name };
-        });
         syncComposer();
         renderChat();
-      }).catch(function () {
+      }).catch(function (error) {
+        if (!stillReading()) { readAgain = true; return; }
+        if (room && !isSim()) {
+          // A lost membership falls back to mentions from joined rooms.
+          chatState.room = null;
+          readAgain = true;
+        } else {
+          chatState.rows = [];
+          chatState.readError = String(error.message || error);
+          renderChat();
+        }
+      }).finally(function () {
         chatState.loading = false;
-        // The room went unreadable — we were removed, or it was upgraded. Fall
-        // back rather than showing an empty panel that looks like silence.
-        chatState.room = null;
-        loadChat();
+        if (readAgain) { readAgain = false; return loadChat(); }
       });
+    }
+
+    function roomLink(link, guild, room, event, label) {
+      if (!link) return;
+      link.onclick = null;
+      ['href', 'aria-label', 'title', 'target', 'rel'].forEach(function (attr) { link.removeAttribute(attr); });
+      if (isSim() || !chatState.connected || !/^[!-~]{1,1024}$/.test(guild || '') ||
+          !/^![!-~]{1,1023}$/.test(room || '')) return;
+      var route = 'comms/' + encodeURIComponent(guild) + '/' + encodeURIComponent(room);
+      if (event) {
+        if (!/^\$[!-~]{1,254}$/.test(event)) return;
+        route += '/event/' + encodeURIComponent(event);
+      }
+      link.href = 'console/index.html#' + route;
+      link.target = '_blank';
+      link.rel = 'noopener';
+      link.title = label;
+      link.setAttribute('aria-label', label);
+      if (window.__BOARD_WEB__) return;
+      link.onclick = function (e) {
+        e.preventDefault();
+        var feedback = document.getElementById('rv-chat-link-status');
+        if (feedback) feedback.textContent = '';
+        window.__TAURI__.core.invoke('open_console_workspace', { route: route }).catch(function (error) {
+          if (feedback) feedback.textContent = 'Could not open Comms. ' + String(error.message || error);
+        });
+      };
     }
 
     function renderChat() {
@@ -371,6 +387,17 @@
        */
       var title = head && head.querySelector('.rv-chat-title');
       if (title) title.textContent = chatState.roomTopic || defaultTopic();
+      var joined = inRoom();
+      roomLink(document.getElementById('rv-chat-title-btn'), joined && (chatState.room.guild_id || chatState.guildId),
+        joined && chatState.room.room_id, null, 'Open ' + objectTitle() + ' in Comms');
+      var following = body.scrollHeight - body.scrollTop - body.clientHeight <= 4;
+      var top = body.getBoundingClientRect().top;
+      var anchor = !following && Array.from(body.children).find(function (row) {
+        return row.dataset.message && row.getBoundingClientRect().bottom > top;
+      });
+      var offset = anchor && anchor.getBoundingClientRect().top - top;
+      var previousScroll = body.scrollTop;
+      var focused = body.contains(document.activeElement) && document.activeElement.getAttribute('href');
       body.textContent = '';
       if (count) {
         count.textContent = chatState.rows.length ? String(chatState.rows.length) : '';
@@ -436,14 +463,18 @@
           rule.appendChild(el('span', null, 'new messages'));
           body.appendChild(rule);
         }
-        var node = R.render(m, prev, {});
+        var node = R.render(m, !joined && h.room_id ? null : prev, {});
+        if (m.event_id) node.dataset.message = JSON.stringify([h.room_id, m.event_id]);
         // Which room a line came from only tells you something when the lines
         // come from DIFFERENT rooms. In the object's own room every row would
         // repeat the same name; the panel title says it once instead. On the
         // search path it rides the sender line, where the clock would be.
-        if (!inRoom() && h.room_name) {
-          var meta = node.querySelector('.chat-msg-meta');
-          if (meta) meta.insertBefore(el('span', 'rv-chat-room', h.room_name), meta.firstChild);
+        if (!joined && (h.room_name || h.room_id)) {
+          var meta = node.querySelector('.chat-msg-meta') || node;
+          var source = el('a', 'rv-chat-room', h.room_name || h.room_id);
+          roomLink(source, chatState.guildId, h.room_id, m.event_id,
+            'Open ' + (m.event_id ? 'message in ' : '') + (h.room_name || h.room_id) + ' in Comms');
+          meta.insertBefore(source, meta.firstChild);
         }
         body.appendChild(node);
         if ((m.kind || 'text') !== 'event') prev = m;
@@ -478,6 +509,18 @@
         } });
         if (b) node.appendChild(b);
       });
+      if (focused) {
+        var replacement = Array.from(body.querySelectorAll('a[href]')).find(function (a) {
+          return a.getAttribute('href') === focused;
+        });
+        if (replacement) replacement.focus({ preventScroll: true });
+      }
+      var sameRow = anchor && Array.from(body.children).find(function (row) {
+        return row.dataset.message === anchor.dataset.message;
+      });
+      if (following) body.scrollTop = body.scrollHeight;
+      else if (sameRow) body.scrollTop += sameRow.getBoundingClientRect().top - top - offset;
+      else body.scrollTop = previousScroll;
     }
 
     // Which room a message from here goes to.
@@ -613,7 +656,6 @@
       }).then(function () {
         chatState.sending = false;
         if (input.value === draft) input.value = '';
-        chatState.loading = false;
         if (inRoom()) {
           // A real room echoes the message straight back through sync, so there
           // is nothing to wait for.
@@ -623,7 +665,7 @@
           // The search path is different: a just-sent message is not indexed the
           // instant it lands, so re-reading now would show nothing new and read
           // as a failed send. Deferred one beat.
-          setTimeout(function () { chatState.loading = false; loadChat(); }, 1200);
+          setTimeout(loadChat, 1200);
         }
       }).catch(function (e) {
         chatState.sending = false;
@@ -651,7 +693,7 @@
     return {
       chatState: chatState, objectTitle: objectTitle, defaultTopic: defaultTopic, objectWord: objectWord,
       mentionsObject: mentionsObject, wireChat: wireChat, loadMyPfp: loadMyPfp, resolveRoom: resolveRoom,
-      paintComposerIdentity: paintComposerIdentity, inRoom: inRoom, loadChat: loadChat, loadRoomChat: loadRoomChat,
+      paintComposerIdentity: paintComposerIdentity, inRoom: inRoom, loadChat: loadChat, loadRoomChat: loadChat,
       renderChat: renderChat, syncComposer: syncComposer, sendChat: sendChat, reachableRoom: reachableRoom,
       wireComposer: wireComposer, onCommsState: onCommsState,
     };
