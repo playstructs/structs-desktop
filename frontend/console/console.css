@@ -513,3 +513,10 @@ nav a{background:transparent;color:inherit;margin-bottom:6px}nav a[aria-current=
 input[aria-label="Search transaction attempts"]{width:min(32ch,100%)}
 
 .comms-messages>li.linked-message{outline:2px solid #43cdb6;outline-offset:-2px}
+
+.energy-market input[type=search]{width:min(100%,16rem)}
+.energy-market details>form{align-items:end;margin:12px 0 16px}
+.energy-market details>form label{display:grid;gap:4px}
+.energy-market details>form input{width:10rem;max-width:100%}
+.energy-market td .actions{margin:0}
+.energy-market td small{margin-left:0}
