@@ -47,7 +47,10 @@
     render(detail,()=>generation===detailGeneration && dialog.open);
   }
   document.querySelector('#close-inspector').onclick=()=>dialog.close();
-  dialog.addEventListener('close',()=>{window.ConsoleMotion?.cancel();detail.consoleCleanup?.();detail.consoleCleanup=null;++detailGeneration;if(returnFocus && returnFocus.isConnected)returnFocus.focus();});
+  dialog.addEventListener('close',()=>{
+    // A route can reopen the shared dialog before the previous close event is delivered.
+    if(dialog.open)return;
+    window.ConsoleMotion?.cancel();detail.consoleCleanup?.();detail.consoleCleanup=null;++detailGeneration;if(returnFocus && returnFocus.isConnected)returnFocus.focus();});
   function facts(parent,entries) {const dl=node('dl',null,'facts');entries.forEach(([key,value])=>{dl.append(node('dt',key),node('dd',value==null?'Not recorded':String(value)));});parent.append(dl);}
   function activity(r) {window.ConsoleTrace({services,inspect,node,button,facts,player:r});}
   function orders(initialOrder=null) {window.ConsoleOrders({services,inspect,node,button,facts,operator:state.identity,initialOrder:typeof initialOrder==='string'?initialOrder:null});}

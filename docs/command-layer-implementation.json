@@ -2004,6 +2004,12 @@
       "All 71 changed frontend test files between v0.2.19 and the tagged candidate passed with the static harness.",
       "Planet/fleet Comms links resolve through the native map opener on desktop. The raid viewer and map Comms fixture suites pass. The signed application session is still outstanding."
     ],
+    "installed_secondary_fleet_review": {
+      "verified": "Installed bundle signature passed and the running MCP server reported 0.2.20. Player 1-271 was in guild 0-1 on station 4-1. Fleet 9-271 reported that player as owner and planet 2-105578 as its current location.",
+      "signed_finding": "In the signed browser interface the fleet inspector resolved the correct planet, but opening it left the new inspector waiting for data. A queued close event from the fleet inspector invalidated the planet inspector.",
+      "fix_validation": "Repeated the same handoff with only the patched Console shell script substituted. The signed service returned both snapshots; the planet tactical roster rendered for 2-105578. The browser-access setting was restored. No gameplay actions were submitted.",
+      "remaining": "Verify the fix in a subsequent signed bundle and exercise an eligible secondary-player action in the native map window."
+    },
     "signed_session": [
       {
         "area": "Energy → Armada",
