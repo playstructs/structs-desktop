@@ -1,5 +1,6 @@
 (function(){
  'use strict';
+ const rosterViews=new Map();
  window.ConsoleGuild=({host,services,node,button,inspect,facts,current,routeHash=location.hash,embedded=false})=>{
   if(routeHash==='#guild/inbox'){host.replaceChildren();const back=node('a','Guild members');back.href='#guild';const content=node('section');host.append(back,content);window.ConsoleGuildInbox({host:content,services,node,button,inspect,facts,current});return;}
   host.replaceChildren();const route=routeHash.split('/'),scoped=route[1]&&/^0-\d{1,9}$/.test(route[1]),guildId=scoped?route[1]:null,requested=route[scoped?2:1]||'members',control=['administrators','permissions','settings','diplomacy','targets','conversations'].includes(requested)?{administrators:'ConsoleGuildAdministrators',permissions:'ConsoleGuildChainPermissions',settings:'ConsoleGuildSettings',diplomacy:'ConsoleGuildDiplomacy',targets:'ConsoleGuildTargets',conversations:'ConsoleGuildComms'}[requested]:null,requestedView=control?'members':requested;
@@ -74,6 +75,12 @@
    const status=node('p','Reading members…');main.append(node('h2','Members'),status);let roster;
    try{roster=await services.guildMembers(guild.guild_id);if(!current()||request!==generation)return;if(roster?.guild_id!==guild.guild_id||!Array.isArray(roster.members))throw Error('Guild roster could not be verified.');}catch(error){if(current()&&request===generation)status.textContent='Members unavailable. '+(error.message||error);return;}
    const members=roster.members;status.remove();
+   const viewKey=!embedded&&guild.me?.player_id ? guild.me.player_id+'/'+guild.guild_id : null;
+   if(!embedded){
+     const saved=rosterViews.get(viewKey);
+     query=saved?.query??'';filter=saved?.filter??'all';stationFilter=saved?.stationFilter??'';
+     attackedOnly=saved?.attackedOnly??false;page=saved?.page??0;
+   }
    const conditions=[
      ['all','All members',()=>true],
      ['power','Insufficient power',m=>m.online===false],
@@ -101,7 +108,11 @@
    attacked.type='checkbox';attacked.checked=attackedOnly;
    attacked.onchange=()=>{attackedOnly=attacked.checked;page=0;draw();};
    defenceFilter.append(attacked,defenceLabel);
-   controls.append(search,stationList,defenceFilter);const results=node('section');main.append(strip,controls,results);
+   const reset=button('Clear filters',()=>{
+     query=search.value='';filter='all';stationFilter=stationList.value='';attackedOnly=attacked.checked=false;
+     page=0;draw();search.focus();
+   },'text-button');
+   controls.append(search,stationList,defenceFilter,reset);const results=node('section');main.append(strip,controls,results);
    function powerRequests(rows){
      const stations=new Map();
      for(const member of rows){
@@ -147,7 +158,10 @@
        defenceLabel.textContent='Under attack ('+attackedRows.length.toLocaleString()+')';
        if(attackedOnly)rows=attackedRows;
      }
-     page=Math.min(page,Math.max(0,Math.ceil(rows.length/25)-1));results.replaceChildren();if(filter==='power')powerRequests(rows);const table=node('table'),head=node('thead'),tr=node('tr'),body=node('tbody'),scroll=node('div',null,'table-scroll guild-roster-scroll');scroll.tabIndex=0;scroll.setAttribute('role','region');scroll.setAttribute('aria-label','Guild members');['Member','Power / defence','Station','Rank',''].forEach(label=>{const th=node('th',label);th.scope='col';tr.append(th);});head.append(tr);table.append(head,body);scroll.append(table);results.append(scroll);
+     page=Math.min(page,Math.max(0,Math.ceil(rows.length/25)-1));
+     reset.hidden=!query&&filter==='all'&&!stationFilter&&!attackedOnly;
+     if(viewKey)rosterViews.set(viewKey,{query,filter,stationFilter,attackedOnly,page});
+     results.replaceChildren();if(filter==='power')powerRequests(rows);const table=node('table'),head=node('thead'),tr=node('tr'),body=node('tbody'),scroll=node('div',null,'table-scroll guild-roster-scroll');scroll.tabIndex=0;scroll.setAttribute('role','region');scroll.setAttribute('aria-label','Guild members');['Member','Power / defence','Station','Rank',''].forEach(label=>{const th=node('th',label);th.scope='col';tr.append(th);});head.append(tr);table.append(head,body);scroll.append(table);results.append(scroll);
     rows.slice(page*25,page*25+25).forEach(m=>{const row=node('tr'),name=node('td',null,'guild-member-identity'),condition=node('td');if(window.ConsolePortrait)name.append(window.ConsolePortrait(node,m.pfp));name.append(node('strong',m.name||m.player_id),node('small',m.player_id));condition.append(node('span',m.online===false?'Insufficient power':m.online===true?'Powered':'Power unknown'));if(m.under_attack){
         condition.append(node('strong','Under attack','guild-alert'));
         const attacker=m.under_attack.by;
