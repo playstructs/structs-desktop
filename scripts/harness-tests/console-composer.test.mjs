@@ -6,5 +6,23 @@ const node=(t,text,c)=>{const n=d.createElement(t);if(text!=null)n.textContent=t
 let calls=[],fail=true;const context={node,button,network:{guild_id:'g',user_id:'@me:test'},room:{room_id:'r',name:'Defence',joined:true},current:()=>true,services:{commsSend:async plan=>{calls.push(plan);if(fail)throw Error('Disconnected');return {event_id:'sent'};}}};
 const mount=()=>{d.querySelector('main').replaceChildren();return w.ConsoleComposer({...context,host:d.querySelector('main')});};let composer=mount();const input=d.querySelector('textarea');input.value='Hold the line';input.dispatchEvent(new w.Event('input'));composer.reply({event_id:'original',sender:'@vesk:test',body:'Defend Ashfall'});d.querySelector('.primary').click();d.querySelector('.primary').click();await new Promise(r=>setTimeout(r,0));assert.equal(calls.length,1);assert.equal(calls[0].reply.event_id,'original');assert.equal(d.querySelector('.primary').disabled,true);mount();assert.match(d.body.textContent,/Previous send is unconfirmed/);assert.equal(d.querySelector('textarea').value,'Hold the line');assert.equal(d.querySelector('.primary').disabled,true);
 [...d.querySelectorAll('button')].find(b=>b.textContent.startsWith('I checked')).click();fail=false;d.querySelector('.primary').click();await new Promise(r=>setTimeout(r,0));assert.equal(d.querySelector('textarea').value,'');assert.match(d.body.textContent,/Sent/);context.room={room_id:'other',joined:true};mount();assert.equal(d.querySelector('textarea').value,'');
+for(const confirmed of [true,false]){
+  let settle;
+  context.services.commsSend=()=>new Promise((resolve,reject)=>{settle=()=>confirmed?resolve({event_id:'ok'}):reject(Error('Offline'));});
+  mount();
+  const text=d.querySelector('textarea');
+  text.value='Relay';text.dispatchEvent(new w.Event('input'));
+  d.querySelector('.primary').click();mount();
+  assert.match(d.body.textContent,/Sending…/);
+  assert.equal(d.querySelector('textarea').disabled,true);
+  settle();await new Promise(r=>setTimeout(r,0));
+  assert.equal(d.querySelector('textarea').value,confirmed?'':'Relay');
+  assert.equal(d.querySelector('textarea').disabled,!confirmed);
+  if(!confirmed){
+    const recover=[...d.querySelectorAll('button')].find(b=>b.textContent.startsWith('I checked'));
+    assert.equal(recover.disabled,false);recover.click();
+    assert.equal(d.querySelector('textarea').disabled,false);
+  }
+}
 w.eval(fs.readFileSync('frontend/console/services.js','utf8'));let sent=0;w.__TAURI__={core:{invoke:async(cmd)=>{if(cmd==='matrix_status')return {networks:[{guild_id:'g',user_id:'@other:test',logged_in:true}]};sent++;}}};await assert.rejects(()=>w.ConsoleServices.commsSend({guildId:'g',userId:'@me:test',roomId:'r',body:'text'}),/account changed/);assert.equal(sent,0);
 console.log('Composer: exact reply, duplicate submit guard, persisted ambiguous outcome, draft recovery, room isolation and changed-account refusal passed.');dom.window.close();

@@ -1,6 +1,6 @@
 (function(){
   'use strict';
-  const inFlight=new Set();
+  const inFlight=new Map();
   window.ConsoleComposer=({node,button,services,host,network,room,current,inspect,threadRoot=null})=>{
     host.className='comms-composer';
     if(room.encrypted || room.replaced_by || !room.joined || !network.user_id){host.append(node('p','Sending is unavailable in this conversation.'));return null;}
@@ -12,16 +12,30 @@
       input.disabled=draft.state!=='draft';send.disabled=draft.state!=='draft' || !input.value.trim();recover.hidden=!['pending','unconfirmed'].includes(draft.state);recover.disabled=inFlight.has(key);
     }
     const send=button('Send message',async()=>{
-      if(inFlight.has(key) || draft.state!=='draft' || !input.value.trim())return;draft.body=input.value;draft.state='pending';if(!persist()){draft.state='draft';paint();return;}inFlight.add(key);paint();status.textContent='Sending…';
-      try{const result=await services.commsSend({guildId:network.guild_id,userId:network.user_id,roomId:room.room_id,body:draft.body,reply:draft.reply,threadRoot});draft.state='sent';draft.eventId=result.event_id;persist();if(!current())return;status.textContent='Sent. Refresh the conversation to read it from the server.';draft={body:'',reply:null,state:'draft'};input.value='';persist();paint();}
-      catch(e){draft.state='unconfirmed';draft.error=String(e.message || e);persist();if(current()){status.textContent='Send not confirmed. '+draft.error+' Check the conversation before another attempt.';paint();}}finally{inFlight.delete(key);if(current())paint();}
+      if(inFlight.has(key) || draft.state!=='draft' || !input.value.trim())return;draft.body=input.value;draft.state='pending';if(!persist()){draft.state='draft';paint();return;}const request={settle:showOutcome};inFlight.set(key,request);paint();status.textContent='Sending…';
+      try{
+        const result=await services.commsSend({guildId:network.guild_id,userId:network.user_id,roomId:room.room_id,body:draft.body,reply:draft.reply,threadRoot});
+        draft.state='sent';draft.eventId=result.event_id;
+      }catch(e){draft.state='unconfirmed';draft.error=String(e.message || e);}
+      persist();inFlight.delete(key);request.settle(draft);
     });send.className='primary';
     const recover=button('I checked the conversation — keep editing',()=>{if(inFlight.has(key))return;draft.state='draft';persist();status.textContent='Draft retained. Sending again may duplicate a message that already arrived.';paint();});actions.append(send,recover);
     if(!threadRoot && inspect && window.ConsoleObjectMessage){
       actions.append(button('Share game objects',()=>window.ConsoleObjectMessage({node,button,services,inspect,network,room,current})));
     }
     input.oninput=()=>{draft.body=input.value;persist();paint();};input.onkeydown=e=>{if((e.ctrlKey || e.metaKey) && e.key==='Enter'){e.preventDefault();send.click();}};
-    if(draft.state==='sent'){draft={body:'',reply:null,state:'draft'};input.value='';persist();status.textContent='Previous message was acknowledged.';}
+    function showOutcome(outcome){
+      if(!current())return;
+      draft=outcome;
+      if(draft.state==='sent'){
+        draft={body:'',reply:null,state:'draft'};input.value='';
+        status.textContent='Sent. Refresh the conversation to read it from the server.';persist();
+      }else{status.textContent='Send not confirmed. '+draft.error+' Check the conversation before another attempt.';}
+      paint();
+    }
+    const request=inFlight.get(key);
+    if(request){request.settle=showOutcome;status.textContent='Sending…';}
+    else if(draft.state==='sent'){draft={body:'',reply:null,state:'draft'};input.value='';persist();status.textContent='Previous message was acknowledged.';}
     else if(draft.state!=='draft')status.textContent='Previous send is unconfirmed. Check the conversation before another attempt.';
     else if(storageError)status.textContent='Saved draft could not be read.';
     if(!threadRoot && window.ConsoleReferenceDraft){
