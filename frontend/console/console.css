@@ -411,3 +411,13 @@ nav a{background:transparent;color:inherit;margin-bottom:6px}nav a[aria-current=
 .guild-power-stations ul{margin:0 0 16px;padding:0;list-style:none;max-height:14rem;overflow:auto}
 .guild-power-stations li{display:flex;align-items:center;gap:12px;padding:6px 0;border-bottom:1px solid #394958}
 .guild-power-stations li span{flex:1}
+
+.guild-conditions{display:flex;flex-wrap:wrap;border-block:1px solid #405459;margin:0 0 16px}
+.guild-conditions button{flex:1 1 110px;display:grid;gap:3px;justify-items:start;padding:9px 12px;background:transparent;border:0;border-bottom:3px solid transparent;text-align:left}
+.guild-conditions b{font-size:21px;line-height:1.2;font-variant-numeric:tabular-nums}
+.guild-conditions button[aria-pressed=true]{background:#26383c;border-bottom-color:#43cdb6}
+.guild-conditions button:hover{background:#253137}
+.guild-conditions button[data-condition=attack] b,.guild-conditions button[data-condition=power] b{color:#f4c16a}
+
+.guild-control-rail>a,.guild-control-rail>button{display:block;max-width:100%;width:fit-content;margin-bottom:8px}
+.guild-control-rail>br{display:none}
