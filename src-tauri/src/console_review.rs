@@ -22,6 +22,7 @@ fn check(value:bool,message:&str)->Result<(),String>{if value{Ok(())}else{Err(me
 async fn exercise(app:tauri::AppHandle,phase:u8)->Result<Value,String>{
  tokio::time::sleep(Duration::from_millis(700)).await;
  if phase==4{return inventory_review(&app).await;}
+ if phase==5{return treasury_review(&app).await;}
  let root_probe=probe(&app,"console").await?;check(root_probe["hash"]=="#settings/layouts","Layout route did not render")?;
  let controller=app.get_webview_window("console").ok_or("Controller missing")?;
  if phase==1{
@@ -79,16 +80,43 @@ async fn inventory_review(app:&tauri::AppHandle)->Result<Value,String>{
   }tokio::time::sleep(Duration::from_millis(100)).await;}
  Err("Native inventory review timed out".into())
 }
+async fn treasury_review(app:&tauri::AppHandle)->Result<Value,String>{
+ let window=app.get_webview_window("console").ok_or("Review window missing")?;
+ let script=r#"(async()=>{try{
+  for(let i=0;i<100&&!window.ConsoleGuildTreasury;i++)await new Promise(r=>setTimeout(r,100));
+  const node=(tag,text,cls)=>{const n=document.createElement(tag);if(text!=null)n.textContent=text;if(cls)n.className=cls;return n;},button=(text,fn)=>{const b=node('button',text);b.onclick=fn;return b;};
+  const banks=await ConsoleServices.guildBanks(),history=await ConsoleServices.guildBankHistory('0-1'),bank=banks.banks?.find(b=>b.guild_id==='0-1');
+  if(!bank||typeof bank.collateral_exact!=='string'||typeof bank.supply_exact!=='string')throw Error('Exact native bank amounts missing');
+  if(history.guild_id!=='0-1'||!Array.isArray(history.series))throw Error('Native history mismatch');
+  const host=document.querySelector('#workspace');host.replaceChildren();
+  const unavailable=async()=>{throw Error('Account actions excluded from isolated review');};
+  ConsoleGuildTreasury({host,guild:{guild_id:'0-1',me:{}},services:{guildBanks:async()=>banks,guildBankHistory:async()=>history,transferStores:unavailable,chartSeries:unavailable},node,button,inspect:()=>{},facts:()=>{},current:()=>true});
+  for(let i=0;i<100&&!host.querySelector('tbody');i++)await new Promise(r=>setTimeout(r,100));
+  const format=value=>value==null?'Unavailable':(String(value).startsWith('-')?'-':'')+ConsoleTransferDisplayUnits(String(value).replace(/^-/,''),6);
+  const readings=[...host.querySelectorAll('.treasury-readings dd')].map(n=>n.textContent);
+  if(readings[2]!==format(bank.collateral_exact)||readings[3]!==format(bank.supply_exact))throw Error('Rendered bank amounts differ from native exact fields');
+  const rows=[...host.querySelectorAll('tbody tr')],expected=[...history.series].reverse();
+  if(rows.length!==expected.length)throw Error('Rendered ledger row count differs');
+  for(let i=0;i<rows.length;i++){const cells=rows[i].querySelectorAll('td');for(const [column,key] of [[1,'minted_exact'],[2,'burned_exact'],[3,'supply_exact']]){if(cells[column].textContent!==format(expected[i][key]))throw Error('Rendered ledger amount differs: '+key);}}
+  await __TAURI__.core.invoke('console_review_probe',{payload:{ok:true,guild:'0-1',collateral:bank.collateral_exact,supply:bank.supply_exact,historyRows:rows.length,overflow:document.documentElement.scrollWidth>innerWidth,accountActions:false}});
+ }catch(error){await __TAURI__.core.invoke('console_review_probe',{payload:{ok:false,error:String(error.message||error)}});}})()"#;
+ window.eval(script).map_err(|e|e.to_string())?;
+ for _ in 0..1200{if let Some(value)=PROBES.lock().map_err(|_|"Probe lock")?.remove("console"){
+  check(value["ok"]==true,&format!("Native Treasury review failed: {value}"))?;
+  check(value["overflow"]==false,"Treasury overflows window")?;return Ok(value);
+ }tokio::time::sleep(Duration::from_millis(100)).await;}
+ Err("Native Treasury review timed out".into())
+}
 #[cfg(debug_assertions)]
 pub fn run(directory:PathBuf,phase:u8){
  let temp=std::env::temp_dir().canonicalize().expect("Temp directory");std::fs::create_dir_all(&directory).expect("Review directory");let directory=directory.canonicalize().expect("Review directory");
- assert!(directory.parent()==Some(temp.as_path())&&directory.file_name().is_some_and(|n|n.to_string_lossy().starts_with("structs-console-review-")),"Review directory must be a dedicated temp directory");assert!((1..=4).contains(&phase));
+ assert!(directory.parent()==Some(temp.as_path())&&directory.file_name().is_some_and(|n|n.to_string_lossy().starts_with("structs-console-review-")),"Review directory must be a dedicated temp directory");assert!((1..=5).contains(&phase));
  let id_path=directory.join("store-id");if !id_path.exists(){std::fs::write(&id_path,uuid::Uuid::new_v4().to_string()).expect("Review store id");}let id=std::fs::read_to_string(&id_path).expect("Review store id");ROOT.set(directory.clone()).expect("Review initialized once");
  let mut context=crate::app_context();context.config_mut().identifier=format!("app.structs.console-review.{}",id.trim());context.config_mut().app.windows.clear();
  let filename=directory.join("window-state.json").to_string_lossy().to_string();let result_dir=directory.clone();
  tauri::Builder::default().plugin(tauri_plugin_window_state::Builder::default().with_filename(filename).with_state_flags(tauri_plugin_window_state::StateFlags::SIZE|tauri_plugin_window_state::StateFlags::POSITION|tauri_plugin_window_state::StateFlags::MAXIMIZED).build())
- .invoke_handler(tauri::generate_handler![console_review_probe,windows::open_console_window,windows::open_console_workspace,layouts::console_layouts_read,layouts::console_layout_save,layouts::console_layout_restore,layouts::console_layout_preview,layouts::console_layout_startup,crate::mcp::tools::board_pages::mcp_player_detail])
- .setup(move|app|{let handle=app.handle().clone();if phase==1||phase==4{windows::open_console_window(handle.clone(),Some("settings/layouts".into()))?;}else if !layouts::restore_startup(&handle){windows::reopen_console_if_persisted(&handle);}
+ .invoke_handler(tauri::generate_handler![console_review_probe,windows::open_console_window,windows::open_console_workspace,layouts::console_layouts_read,layouts::console_layout_save,layouts::console_layout_restore,layouts::console_layout_preview,layouts::console_layout_startup,crate::mcp::tools::board_pages::mcp_player_detail,crate::mcp::terminal::terminal_guild_banks,crate::mcp::terminal::terminal_guild_bank_history])
+ .setup(move|app|{let handle=app.handle().clone();if phase==1||phase==4||phase==5{windows::open_console_window(handle.clone(),Some("settings/layouts".into()))?;}else if !layouts::restore_startup(&handle){windows::reopen_console_if_persisted(&handle);}
   let output=result_dir.join(format!("phase-{phase}.json"));tauri::async_runtime::spawn(async move{let result=match exercise(handle.clone(),phase).await{Ok(value)=>json!({"ok":true,"result":value}),Err(error)=>json!({"ok":false,"error":error})};let _=std::fs::write(output,serde_json::to_vec_pretty(&result).unwrap());windows::note_console_quitting();handle.exit(if result["ok"]==true{0}else{1});});Ok(())})
  .build(context).expect("Build isolated Console review").run(|_,event|{if matches!(event,tauri::RunEvent::ExitRequested{..}){windows::note_console_quitting();}});
 }

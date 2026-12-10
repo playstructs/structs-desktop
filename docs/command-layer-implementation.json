@@ -1480,5 +1480,26 @@
       "Live native desktop response acceptance.",
       "Supply is reconstructed from the bank snapshot and ledger response; their read times are not an atomic chain snapshot."
     ]
+  },
+  "native_treasury_acceptance": {
+    "status": "Attempted; authenticated API required, acceptance not passed",
+    "implemented": [
+      "Isolated native review phase 5 registers production bank and history handlers and compares rendered exact Treasury values with their responses.",
+      "Read-only scope excludes account, wallet, automation and transaction startup; temporary app state."
+    ],
+    "validation": [
+      "Native debug build completed successfully.",
+      "Ran phase 5 against testnet; report returned ok:false because guild-bank endpoint requires login (HTTP 401).",
+      "Process exit was zero despite failure; report ok is the authoritative acceptance outcome."
+    ],
+    "report": "/var/folders/l4/mnhsvg3j0nj7w_z7w919m1hw0000gn/T/structs-console-review-rdolfkzi/phase-5.json",
+    "observed": {
+      "error": "Native Treasury review failed: {\"error\":\"Guild API 401 https://beta.playstructs.com/api/guild-bank: {\\\"success\\\":false,\\\"errors\\\":{\\\"authentication_error\\\":\\\"Login required\\\"},\\\"data\\\":null}\",\"ok\":false}",
+      "ok": false
+    },
+    "remaining": [
+      "Run acceptance with an authorized authenticated Guild API context.",
+      "Verify bank amounts and history rows render from actual native responses; current run stopped before those assertions."
+    ]
   }
 }
