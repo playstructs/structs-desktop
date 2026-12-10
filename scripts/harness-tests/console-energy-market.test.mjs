@@ -69,6 +69,16 @@ const [requested,term]=d.querySelectorAll('details form input');assert.equal(req
 assert.equal(term.value,'');assert.equal(d.activeElement,term);
 term.value='6';term.form.dispatchEvent(new w.Event('submit',{cancelable:true}));
 assert.match(d.querySelector('table').textContent,/18,000 ualpha/);
+term.value='9';term.dispatchEvent(new w.Event('input'));
+assert.equal([...host.querySelectorAll('button')].some(b=>b.textContent==='Review rental'),false);
+assert.match(host.textContent,/Compare offers again/);
+[...d.querySelectorAll('button')].find(b=>b.textContent==='Refresh offers').click();await tick();
+const [editedCapacity,editedDuration]=d.querySelectorAll('details form input');
+assert.equal(editedCapacity.value,'3000');assert.equal(editedDuration.value,'9');
+assert.equal([...host.querySelectorAll('button')].some(b=>b.textContent==='Review rental'),false);
+editedDuration.form.dispatchEvent(new w.Event('submit',{cancelable:true}));
+[...d.querySelectorAll('button')].find(b=>b.textContent==='Review rental').click();
+assert.equal(draft.duration,9);assert.equal(draft.capacity,'3000');
 const deals=count=>Array.from({length:count},(_,i)=>({id:'11-'+(i+1),capacity:1000,active:true,end_block:100+i}));
 services.energyAgreements=async player=>({player,height:100,bought:deals(211),sold:deals(63)});
 mount();await tick();
