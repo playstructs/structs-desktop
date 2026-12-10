@@ -504,3 +504,7 @@ nav a{background:transparent;color:inherit;margin-bottom:6px}nav a[aria-current=
 .station-alerts li span{white-space:nowrap;color:#e9c891;font-variant-numeric:tabular-nums}
 .station-row-actions button{display:block;border:0;background:transparent;min-height:28px;padding:3px 4px;text-align:start;color:#83daca}
 .station-row-actions button:is(:hover,:focus-visible){text-decoration:underline}
+
+.operation-exception{color:#ffb3a9;font-weight:650}
+.attempt-player small{display:block;color:#a7c0c6}
+input[aria-label="Search transaction attempts"]{width:min(32ch,100%)}

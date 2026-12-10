@@ -36,11 +36,12 @@
         for(const order of row.orders||[]){
           if(typeof order.name==='string'&&/^[a-z][a-z0-9_]*$/.test(order.id))feeds.append(button(order.name,()=>orderFeed(order)));
         }
-        const blocker=node('div',row.blocked_reason||'None recorded');
+        const blocker=node('div',row.blocked_reason||'None recorded',row.blocked_reason?'operation-exception':null);
         if(row.blocked_reason && Number.isFinite(row.blocked_at_ms)){
           const when=node('small',new Date(row.blocked_at_ms).toLocaleString());blocker.append(when);
         }
-        return [row.loop,row.runs,row.actions,row.errors,row.unfinished_runs,blocker,feeds.childElementCount?feeds:'—'];
+        const errors=row.errors>0?node('strong',String(row.errors),'operation-exception'):row.errors;
+        return [row.loop,row.runs,row.actions,errors,row.unfinished_runs,blocker,feeds.childElementCount?feeds:'—'];
       }));
       work.append(node('p','Counts are per worker. Unfinished runs may still be working.','muted'));
     }catch(error){if(current()&&token===serial)work.replaceChildren(node('h2','Order health'),node('p','Health unavailable. '+(error.message||error)));}
@@ -77,7 +78,23 @@
       });
       results.replaceChildren(node('p',rows.length+' of '+data.history.length+' loaded attempts · latest '+attemptLimit,'muted'));
       if(!rows.length){results.append(node('p',data.history.length?'No recorded attempts match.':'No transaction attempts recorded.'));return;}
-      table(results,['Time','Player / action','Outcome','Attempt','Reason','Details'],rows.map(r=>{const who=node('div');who.append(node('strong',r.player_id||'Unknown player'),node('small',r.action||r.context));return [Number(r.ts_ms)>0?new Date(r.ts_ms).toLocaleTimeString():'Unavailable',who,r.outcome,r.attempt,r.translated||r.raw_error||'No error recorded',button('Inspect',()=>inspect('Transaction attempt',(body)=>{facts(body,[['Player',r.player_id],['Action',r.action],['Context',r.context],['Attempt',r.attempt],['Outcome',r.outcome],['Hash',r.tx_hash],['Code',r.code],['Duration (ms)',r.duration_ms],['Recorded',r.ts_ms?new Date(r.ts_ms).toLocaleString():null]]);if(r.translated)body.append(node('p',r.translated));if(r.raw_error){const details=node('details');details.append(node('summary','Raw error'),node('pre',r.raw_error));body.append(details);}if(r.player_id)body.append(button('Recorded player activity',()=>window.ConsoleTrace({services,node,button,inspect,player:{player_id:r.player_id}})));}))];}));}search.oninput=outcome.onchange=draw;draw();
+      const failed=new Set(['chain_error','timeout','bridge_error','rate_limited','work_failure','block_quota','failed']);
+      table(results,['Time','Player / action','Outcome','Attempt','Reason','Details'],rows.map(r=>{
+        const player=r.player_id||'Unknown player',action=r.action||r.context||'Unknown action';
+        const who=node('div',null,'attempt-player');who.append(node('strong',player),node('small',action));
+        const outcomeText=String(r.outcome||'Unavailable').replaceAll('_',' ');
+        const result=node(failed.has(r.outcome)?'strong':'span',outcomeText,failed.has(r.outcome)?'operation-exception':null);
+        const recorded=Number(r.ts_ms)>0?new Date(r.ts_ms):null;
+        const open=button('Inspect',()=>inspect('Transaction attempt',body=>{
+          facts(body,[['Player',r.player_id],['Action',r.action],['Context',r.context],['Attempt',r.attempt],['Outcome',r.outcome],['Hash',r.tx_hash],['Code',r.code],['Duration (ms)',r.duration_ms],['Recorded',recorded?.toLocaleString()]]);
+          if(r.translated)body.append(node('p',r.translated));
+          if(r.raw_error){const detail=node('details');detail.append(node('summary','Raw error'),node('pre',r.raw_error));body.append(detail);}
+          if(r.player_id)body.append(button('Recorded player activity',()=>window.ConsoleTrace({services,node,button,inspect,player:{player_id:r.player_id}})));
+        }));
+        open.setAttribute('aria-label',['Inspect',action,'for',player,'· attempt',r.attempt,recorded?.toLocaleString()].filter(v=>v!=null).join(' '));
+        return [recorded?.toLocaleTimeString()||'Unavailable',who,result,r.attempt,r.translated||r.raw_error||'No error recorded',open];
+      }));
+    }search.oninput=outcome.onchange=draw;draw();
   }catch(error){if(current()&&token===serial)transactions.replaceChildren(node('h2','Transaction attempts'),node('p','History unavailable. '+(error.message||error)));}}
   load();
  };
