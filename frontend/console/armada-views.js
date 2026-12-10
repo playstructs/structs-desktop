@@ -3,7 +3,7 @@
  const sorts=['name','id','behaviour','state'];
  window.ConsoleArmadaViews=({host,node,button,operator,snapshot,onApply})=>{
   if(!operator)return;const key='structs.console.armada.views.'+operator;
-  const valid=v=>v&&typeof v.name==='string'&&v.name.length>0&&v.name.length<=60&&['query','cohort','status'].every(k=>typeof v[k]==='string'&&v[k].length<=200)&&sorts.includes(v.sort)&&[20,50,100].includes(v.size);
+  const valid=v=>v&&typeof v.name==='string'&&v.name.length>0&&v.name.length<=60&&typeof v.query==='string'&&['cohort','status'].every(k=>typeof v[k]==='string'&&v[k].length<=200)&&sorts.includes(v.sort)&&[20,50,100].includes(v.size);
   const root=node('details',null,'roster-views'),status=node('p');status.setAttribute('role','status');root.append(node('summary','Saved roster views'));host.append(root);let views;
   try{const parsed=JSON.parse(localStorage.getItem(key)||'[]');if(!Array.isArray(parsed)||parsed.length>50||!parsed.every(valid))throw Error('Saved view data is invalid.');views=parsed;}catch(e){root.append(node('p','Saved views unavailable. '+String(e.message||e)));return;}
   const controls=node('div',null,'actions'),select=node('select'),name=node('input');select.setAttribute('aria-label','Saved roster view');name.placeholder='View name';name.maxLength=60;name.setAttribute('aria-label','Roster view name');
