@@ -11,33 +11,39 @@
     for(const attribute of ['href','title','aria-label'])mark.removeAttribute(attribute);
   }
   function updateMark(guildId){
-    if(!mark || !services.activeGuildMark)return;
+    if(!mark)return;
+    guildId=/^0-\d{1,9}$/.test(guildId)?guildId:null;
+    function label(title){
+      mark.href='#guild/'+guildId;mark.title=title;
+      mark.setAttribute('aria-label','Open '+title);
+    }
+    function showIdentifier(){
+      const title='Guild '+guildId;
+      mark.textContent=title;label(title);mark.hidden=false;
+    }
     if(markGuild!==guildId){
       markVersion++;
       markGuild=guildId;
       nextMarkRead=0;
       clearMark();
+      if(guildId)showIdentifier();
     }
-    if(!guildId || Date.now()<nextMarkRead)return;
+    if(!guildId || !services.activeGuildMark || Date.now()<nextMarkRead)return;
     nextMarkRead=Date.now()+60000;
     const version=++markVersion;
     services.activeGuildMark().then(result=>{
       if(disposed || version!==markVersion)return;
       if(result?.guild_id!==guildId || !result.image?.startsWith('data:image/')){
-        clearMark();
+        showIdentifier();
         return;
       }
-      const title=result.name || guildId;
-      function label(){
-        mark.href='#guild/'+guildId;mark.title=title;
-        mark.setAttribute('aria-label','Open '+title);
-      }
-      if(mark.firstElementChild?.getAttribute('src')===result.image && !mark.hidden){label();return;}
+      const title=result.name || 'Guild '+guildId;
+      if(mark.firstElementChild?.getAttribute('src')===result.image && !mark.hidden){label(title);return;}
       const image=node('img');
       image.alt='';
       image.onload=()=>{
         if(disposed || version!==markVersion)return;
-        mark.replaceChildren(image);label();mark.hidden=false;
+        mark.replaceChildren(image);label(title);mark.hidden=false;
       };
       image.src=result.image;
     }).catch(()=>{}); // A failed refresh can keep the last loaded mark for this guild.
