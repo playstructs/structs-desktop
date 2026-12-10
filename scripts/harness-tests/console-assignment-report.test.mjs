@@ -23,6 +23,22 @@ const disclosure=reportHost.querySelector('details');disclosure.open=true;
 await new Promise(resolve=>setTimeout(resolve,10));
 assert.match(disclosure.textContent,/Exact error/);assert.doesNotMatch(disclosure.textContent,/Different attempt/);
 disclosure.open=false;assert.ok(reportHost.querySelector('li').textContent.includes('Pilot 3000'));
+const lookupHost=node('section');d.body.append(lookupHost);
+const batch={id:'batch',finished:true,operator:'1-9',target:'guard',rows:[1,2,3,4].map(i=>({id:'1-'+i,name:'Pilot '+i,state:'Unconfirmed'}))};
+let account='1-9',reads=0;
+const render=w.ConsoleAssignmentReport({host:lookupHost,node,button,current:()=>true,services:{armada:async fresh=>{
+  assert.equal(fresh,true);reads++;return {primary:{player_id:account},rows:[
+    {player_id:'1-1',profile:'guard'},{player_id:'1-2',profile:'mine'},{player_id:'1-3',profile:'guard',err:'offline'}
+  ]};
+}}});
+render(batch);
+const check=[...lookupHost.querySelectorAll('button')].find(b=>b.textContent==='Check unconfirmed Behaviours');
+await check.onclick();
+assert.equal(reads,1);assert.match(lookupHost.textContent,/1 on guard · 1 on another Behaviour · 2 unavailable/);
+assert.deepEqual([...lookupHost.querySelectorAll('li p')].map(n=>n.textContent),['Roster Behaviour · guard','Roster Behaviour · mine','Roster Behaviour · Unavailable','Roster Behaviour · Unavailable']);
+assert.ok(batch.rows.every(r=>r.state==='Unconfirmed'));
+account='1-10';await check.onclick();assert.match(lookupHost.textContent,/active account differs/);
+assert.equal(lookupHost.querySelectorAll('li p').length,0);lookupHost.remove();
 reportHost.remove();
 lines.length=0;[...d.querySelectorAll('button')].find(b=>b.textContent==='Refresh trace').click();
 await new Promise(resolve=>setTimeout(resolve,0));assert.match(d.body.textContent,/No matching request/);dom.window.close();console.log('Assignment reports: 3024 outcomes, bounded rendering, failure/request search and filter retention passed.');
