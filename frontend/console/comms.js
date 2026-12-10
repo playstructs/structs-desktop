@@ -181,8 +181,6 @@
               function showLatest(){scroll.scrollTop=scroll.scrollHeight;updateLatest(true);}
               const context={node,button,services,inspect,facts,messageChanges,network:net,room:timeline.room || room,current:()=>current() && serial===networkSerial && turn===roomSerial,composer,threadHost};
               function renderMessage(message){
-                const changes=messageChanges.get(message.event_id);
-                if(changes)Object.assign(message,changes);
                 return window.ConsoleMessage({...context,message});
               }
               function paint(items,group=false){messages.replaceChildren();items.slice().sort((a,b)=>a.ts-b.ts).forEach(m=>messages.append(renderMessage(m)));if(group)window.ConsoleGroupConversation?.(messages);if(!items.length)messages.append(node('li','No messages returned.'));}
