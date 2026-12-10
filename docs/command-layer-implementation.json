@@ -942,6 +942,11 @@
     ],
     "preview": "/tmp/structs-infuse-held-1440.png"
   },
+  "energy_agreement_extension": {
+    "implemented": "Review and extend an owned rental from the Energy portfolio, the agreement’s Lab record or Extend agreement <ID> in either command palette. The review shows the new end block and exact additional collateral. The signing path reads the agreement and provider again, binds to the owner and sends MsgAgreementDurationIncrease through the existing signer. Recorded end-block checks refresh the portfolio.",
+    "verified": "Checked the message and collateral calculation against the v0.23.0 keeper. Three focused native tests and six focused frontend harnesses passed. Fixture-backed WebKit at 490×660 and 1440×900 exercised a 20-block extension with 80 Alpha additional collateral, one submission, end-block readback and portfolio refresh.",
+    "remaining": "Verify a real extension, collateral debit and end-block readback for an owned test rental in a signed candidate."
+  },
   "spectator_comms_handoff": {
     "implemented": "The map rail opens its joined planet or fleet conversation from the topic. Mentions from another room open the source message in full Comms under the reading account. The rail retains the reader’s position during live updates and catches up after an in-flight read.",
     "verified": "The focused raid Comms harness passed. With fixture room data at 490×660 and 1440×900, WebKit verified the oldest entry was reachable, an earlier message stayed in place as the timeline advanced, and the destination Comms screen focused the referenced historical message.",

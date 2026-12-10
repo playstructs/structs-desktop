@@ -805,7 +805,17 @@
       const result=await read('terminal_provider_action',{providerId:plan.provider,action:plan.action,args:plan.args});
       if(result?.ok!==true)throw Error('Native acknowledgement unavailable.');return result;
     },
-    energyAgreements: player => read('terminal_agreements',{player}),
+    agreementTerms:id=>read('terminal_agreement_terms',{agreementId:id}),
+    async extendAgreement(reviewed,endBlock,current){
+      try{
+        const account=await this.accountContext();
+        if(account?.player_id!==reviewed.owner||!current())throw Error('Account or agreement view changed.');
+      }catch(error){throw Object.assign(Error(String(error.message||error)),{beforeSigning:true});}
+      const result=await read('terminal_extend_agreement',{reviewed,endBlock});
+      if(result?.state==='refused')throw Object.assign(Error(result.reason),{refused:true});
+      return result;
+    },
+    energyAgreements: (player,refresh=false) => read('terminal_agreements',{player,refresh}),
     async connectEnergyAllocation(plan,current){
       const [energy,data]=await Promise.all([this.energy(),this.objectRecords([plan.allocation])]);
       const entry=data?.records?.find(row=>row.id===plan.allocation);

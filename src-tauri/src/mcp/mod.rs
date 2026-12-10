@@ -41,6 +41,7 @@ pub mod charts;
 pub mod auto_infuse;
 pub mod auto_sweep;
 pub mod auto_replicate;
+pub mod agreement_extension;
 pub mod energy_card;
 pub mod onboarding;
 pub mod orders;

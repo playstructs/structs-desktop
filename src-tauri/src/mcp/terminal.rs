@@ -1107,19 +1107,20 @@ pub async fn terminal_tx_receipt(tx_hash: String) -> Result<Value, String> {
 /// chain's agreement store in pages, cached a minute; the provider side comes
 /// through the market read above so the two agree on rates.
 #[tauri::command]
-pub async fn terminal_agreements(player: String) -> Result<Value, String> {
+pub async fn terminal_agreements(player: String, refresh: Option<bool>) -> Result<Value, String> {
     static CACHE: LazyLock<Mutex<(f64, Value)>> = LazyLock::new(|| Mutex::new((0.0, Value::Null)));
     const TTL_MS: f64 = 60_000.0;
     let now = crate::hasher::types::now_millis();
     let all = {
         let c = lock(&CACHE);
-        if !c.1.is_null() && now - c.0 < TTL_MS { Some(c.1.clone()) } else { None }
+        if refresh != Some(true) && !c.1.is_null() && now - c.0 < TTL_MS { Some(c.1.clone()) } else { None }
     };
     let all = match all {
         Some(v) => v,
         None => {
             let v = Value::Array(market_records("agreement", "Agreement").await?);
-            *lock(&CACHE) = (now, v.clone());
+            let mut cache = lock(&CACHE);
+            if now >= cache.0 { *cache = (now, v.clone()); }
             v
         }
     };

@@ -212,6 +212,7 @@ pub(crate) fn console_route(route: &str) -> Result<&str, String> {
         .or_else(|| route.strip_prefix("energy/distribution/4-"))
         .or_else(|| route.strip_prefix("energy/substations/4-"))
         .or_else(|| route.strip_prefix("energy/providers/4-"))
+        .or_else(|| route.strip_prefix("energy/market/extend/11-"))
         .or_else(|| route.strip_prefix("lab/operations/player/1-"))
         .or_else(|| route.strip_prefix("armada/trace/1-"));
     if let Some(number) = object_number {
@@ -620,6 +621,13 @@ pub fn desktop_account_open(app: tauri::AppHandle, window: tauri::WebviewWindow,
 mod tests {
     use super::*;
 
+    #[test]
+    fn agreement_extension_requires_one_agreement_id() {
+        assert!(console_route("energy/market/extend/11-84").is_ok());
+        for route in ["energy/market/extend/10-84", "energy/market/extend/11-", "energy/market/extend/11-84/sign"] {
+            assert!(console_route(route).is_err());
+        }
+    }
     #[test]
     fn station_power_requires_one_substation_id() {
         assert_eq!(console_route("energy/station/4-17"), Ok("energy/station/4-17"));

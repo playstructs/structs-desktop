@@ -328,7 +328,7 @@ async fn slow(client: &CosmosClient, pid: &str, guild_id: &str, my_sub_id: &str,
     } else {
         crate::mcp::guild_power::resolve_guild_power(client, guild_id).await.ok()
     };
-    let agreements = crate::mcp::terminal::terminal_agreements(pid.to_string()).await.unwrap_or(Value::Null);
+    let agreements = crate::mcp::terminal::terminal_agreements(pid.to_string(), None).await.unwrap_or(Value::Null);
     let active = |k: &str| -> Vec<Value> {
         agreements
             .get(k)

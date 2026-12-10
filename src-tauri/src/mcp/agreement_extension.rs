@@ -1,0 +1,228 @@
+//! Extend a rented agreement using the terms the player reviewed in Energy.
+use std::collections::HashMap;
+use std::sync::LazyLock;
+use tokio::sync::Mutex;
+
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+
+use super::{cosmos_client::CosmosClient, signer, tx_retry};
+use crate::matrix::refs::parse_id;
+
+#[derive(Debug, Deserialize, Serialize, PartialEq)]
+pub struct Terms {
+    agreement: String,
+    owner: String,
+    provider: String,
+    capacity: String,
+    end_block: String,
+    rate: String,
+    denom: String,
+}
+
+fn decimal(v: &Value) -> Result<String, String> {
+    let value = v
+        .as_str()
+        .map(str::to_owned)
+        .or_else(|| v.as_u64().map(|n| n.to_string()))
+        .ok_or("Agreement terms are missing")?;
+    if value.is_empty() || !value.bytes().all(|b| b.is_ascii_digit()) {
+        return Err("Agreement terms are invalid".into());
+    }
+    Ok(value)
+}
+
+fn terms_from(agreement_id: &str, a: &Value, p: &Value) -> Result<Terms, String> {
+    let owner = a["owner"].as_str().unwrap_or_default();
+    let provider = a["providerId"].as_str().unwrap_or_default();
+    if a["id"] != agreement_id
+        || !matches!(parse_id(owner), Some((1, _)))
+        || p["id"] != provider
+        || !matches!(parse_id(provider), Some((10, _)))
+    {
+        return Err("Agreement or provider record changed".into());
+    }
+    let denom = p["rate"]["denom"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .ok_or("Provider rate denomination unavailable")?;
+    Ok(Terms {
+        agreement: agreement_id.into(),
+        owner: owner.into(),
+        provider: provider.into(),
+        capacity: decimal(&a["capacity"])?,
+        end_block: decimal(&a["endBlock"])?,
+        rate: decimal(&p["rate"]["amount"])?,
+        denom: denom.into(),
+    })
+}
+
+#[tauri::command]
+pub async fn terminal_agreement_terms(agreement_id: String) -> Result<Terms, String> {
+    if !matches!(parse_id(&agreement_id), Some((11, _))) {
+        return Err("Agreement ID required".into());
+    }
+    let client = CosmosClient::new();
+    let record = client
+        .lcd_get(&format!("/structs/agreement/{agreement_id}"))
+        .await?;
+    let a = &record["Agreement"];
+    let provider = a["providerId"]
+        .as_str()
+        .filter(|id| matches!(parse_id(id), Some((10, _))))
+        .ok_or("Provider unavailable for this agreement")?;
+    let p = client
+        .lcd_get(&format!("/structs/provider/{provider}"))
+        .await?;
+    terms_from(&agreement_id, a, &p["Provider"])
+}
+
+fn extension(reviewed: &Terms, current: &Terms, end_block: &str) -> Result<Value, String> {
+    if reviewed != current {
+        return Err("Agreement or price changed. Review the current terms.".into());
+    }
+    let previous = current
+        .end_block
+        .parse::<u64>()
+        .map_err(|_| "Current end block unavailable")?;
+    let increase = end_block
+        .parse::<u64>()
+        .ok()
+        .and_then(|end| end.checked_sub(previous))
+        .filter(|blocks| *blocks > 0)
+        .ok_or("Choose a later end block")?;
+    Ok(json!({ "agreementId":current.agreement, "durationIncrease":increase.to_string() }))
+}
+
+struct Submitted {
+    terms: Terms,
+    target: String,
+    receipt: Value,
+}
+
+impl Submitted {
+    fn previous_result(&self, reviewed: &Terms, target: &str) -> Option<Value> {
+        if self.terms.end_block != reviewed.end_block {
+            return None;
+        }
+        if self.terms == *reviewed && self.target == target {
+            return Some(self.receipt.clone());
+        }
+        Some(
+            json!({"state":"refused","reason":"An extension was already submitted for the reviewed end block. Check the recorded agreement."}),
+        )
+    }
+}
+
+pub async fn extend(
+    app: &tauri::AppHandle,
+    reviewed: Terms,
+    end_block: String,
+) -> Result<Value, String> {
+    static SUBMITTED: LazyLock<Mutex<HashMap<String, Submitted>>> =
+        LazyLock::new(|| Mutex::new(HashMap::new()));
+    let mut submitted = match SUBMITTED.try_lock() {
+        Ok(guard) => guard,
+        Err(_) => {
+            return Ok(
+                json!({"state":"refused","reason":"Another extension is in progress. Read current terms again."}),
+            )
+        }
+    };
+    if let Some(result) = submitted
+        .get(&reviewed.agreement)
+        .and_then(|last| last.previous_result(&reviewed, &end_block))
+    {
+        return Ok(result);
+    }
+    let prepare = async {
+        let current = terminal_agreement_terms(reviewed.agreement.clone()).await?;
+        let payload = extension(&reviewed, &current, &end_block)?;
+        let owner = signer::held()
+            .into_iter()
+            .find(|h| h.player_id == current.owner)
+            .ok_or("The agreement owner is unavailable on this device")?;
+        Ok::<_, String>((payload, owner.index))
+    }
+    .await;
+    let (payload, index) = match prepare {
+        Ok(plan) => plan,
+        Err(reason) => return Ok(json!({"state":"refused","reason":reason})),
+    };
+    Ok(
+        match tx_retry::sign_once_coded(
+            app,
+            index,
+            "/structs.structs.MsgAgreementDurationIncrease",
+            payload,
+            "energy:extend",
+        )
+        .await
+        {
+            Ok(result) => {
+                let receipt = json!({"state":"submitted","tx":result.get("transactionHash").or_else(||result.get("txhash"))});
+                submitted.insert(
+                    reviewed.agreement.clone(),
+                    Submitted {
+                        terms: reviewed,
+                        target: end_block,
+                        receipt: receipt.clone(),
+                    },
+                );
+                receipt
+            }
+            Err((reason, Some(_))) => json!({"state":"refused","reason":reason}),
+            Err((reason, None)) => json!({"state":"unconfirmed","reason":reason}),
+        },
+    )
+}
+
+#[tauri::command]
+pub async fn terminal_extend_agreement(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+    reviewed: Terms,
+    end_block: String,
+) -> Result<Value, String> {
+    super::tools::board_pages::require_trusted(&window)?;
+    extend(&app, reviewed, end_block).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn extension_uses_the_reviewed_owner_rate_and_exact_end_block() {
+        let a = json!({"id":"11-8","providerId":"10-2","owner":"1-9","capacity":"4000","endBlock":"9007199254740993"});
+        let mut p = json!({"id":"10-2","rate":{"amount":"30","denom":"ualpha"}});
+        let q = terms_from("11-8", &a, &p).unwrap();
+        let args = extension(&q, &q, "9007199254740998").unwrap();
+        assert_eq!(args, json!({"agreementId":"11-8","durationIncrease":"5"}));
+        assert!(super::super::chain_codec::encode(
+            "/structs.structs.MsgAgreementDurationIncrease",
+            &args,
+            "structs1review"
+        )
+        .is_ok());
+        assert!(extension(&q, &q, &q.end_block).is_err());
+        p["rate"]["amount"] = json!("31");
+        assert!(extension(&q, &terms_from("11-8", &a, &p).unwrap(), "9007199254740998").is_err());
+        let prior = Submitted {
+            terms: terms_from("11-8", &a, &p).unwrap(),
+            target: "9007199254740998".into(),
+            receipt: json!({"tx":"fixture"}),
+        };
+        assert_eq!(
+            prior.previous_result(&prior.terms, &prior.target),
+            Some(prior.receipt.clone())
+        );
+        assert_eq!(
+            prior
+                .previous_result(&prior.terms, "9007199254741000")
+                .unwrap()["state"],
+            "refused"
+        );
+        p["id"] = json!("10-3");
+        assert!(terms_from("11-8", &a, &p).is_err());
+    }
+}

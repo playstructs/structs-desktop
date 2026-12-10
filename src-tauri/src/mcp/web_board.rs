@@ -1255,7 +1255,7 @@ async fn board_invoke(
             body.get("limit").and_then(|v| v.as_u64()).map(|n| n as usize),
         )),
         "terminal_agreements" => match s("player") {
-            Some(p) => from_result(crate::mcp::terminal::terminal_agreements(p).await),
+            Some(p) => from_result(crate::mcp::terminal::terminal_agreements(p, body["refresh"].as_bool()).await),
             None => err_json("player required".into()),
         },
         "terminal_guild_banks" => from_result(crate::mcp::terminal::terminal_guild_banks().await),
@@ -1380,6 +1380,14 @@ async fn board_invoke(
             None => err_json("action required".into()),
         },
         "terminal_providers" => from_result(crate::mcp::providers::list().await),
+        "terminal_agreement_terms" => match s("agreementId") {
+            Some(id) => from_result(crate::mcp::agreement_extension::terminal_agreement_terms(id).await),
+            None => err_json("Agreement ID required".into()),
+        },
+        "terminal_extend_agreement" => match (serde_json::from_value(body["reviewed"].clone()), s("endBlock")) {
+            (Ok(reviewed), Some(end)) => from_result(crate::mcp::agreement_extension::extend(&st.app, reviewed, end).await),
+            _ => err_json("Reviewed agreement and end block required".into()),
+        },
         "terminal_provider_preview" => match (s("providerId"), s("action")) {
             (Some(p), Some(a)) => from_result(crate::mcp::providers::preview(&p, &a, body.get("args").unwrap_or(&Value::Null)).await),
             _ => err_json("providerId + action required".into()),

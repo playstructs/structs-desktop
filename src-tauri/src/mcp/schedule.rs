@@ -127,6 +127,7 @@ const ECONOMY_INPUTS: &[&str] = &[
     "MsgSubstationPlayerMigrate",
     "MsgAgreementOpen",
     "MsgAgreementClose",
+    "MsgAgreementDurationIncrease",
     "MsgAgreementCapacityIncrease",
     "MsgAgreementCapacityDecrease",
 ];

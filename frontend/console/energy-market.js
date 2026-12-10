@@ -154,7 +154,7 @@
   }catch(e){if(visible()&&token===marketRead)market.replaceChildren(node('h3','Published offers'),node('p','Offers unavailable. '+(e.message||e)),button('Retry offers',readMarket));}}
   let agreementQuery='',agreementState='';
   const expiryOnly={bought:false,sold:false};
-  async function readAgreements(){const token=++agreementRead;agreements.replaceChildren(node('h3','Your agreements'));if(!player){agreements.append(node('p','Select an account to read agreements.'));return;}agreements.append(node('p','Reading agreements…'));try{const data=await services.energyAgreements(player);if(!visible()||token!==agreementRead)return;if(data?.player!==player||!Array.isArray(data.bought)||!Array.isArray(data.sold))throw Error('Account agreement response could not be verified.');agreements.replaceChildren(node('h3','Your agreements'),node('p','Account '+player+' · Block '+number(data.height),'muted'),button('Refresh agreements',readAgreements));
+  async function readAgreements(refresh=false){const token=++agreementRead;agreements.replaceChildren(node('h3','Your agreements'));if(!player){agreements.append(node('p','Select an account to read agreements.'));return;}agreements.append(node('p','Reading agreements…'));try{const data=await services.energyAgreements(player,refresh);if(!visible()||token!==agreementRead)return;if(data?.player!==player||!Array.isArray(data.bought)||!Array.isArray(data.sold))throw Error('Account agreement response could not be verified.');agreements.replaceChildren(node('h3','Your agreements'),node('p','Account '+player+' · Block '+number(data.height),'muted'),button('Refresh agreements',()=>readAgreements(true)));
    function recordLink(value,prefix,label){
      if(typeof value!=='string'||!value.startsWith(prefix+'-')||!/^\d+-\d{1,9}$/.test(value))return 'Unavailable';
      const link=node('a',value);link.href='#lab/lookup/object/'+value;
@@ -238,7 +238,16 @@
        if(query||agreementState||expiryOnly[key])list.append(node('p',records.length+' of '+data[key].length+' agreements','muted'));
        const rows=pageRecords.map(a=>{
          const state=lifecycle(a);
-         return [recordLink(a.id,11,'agreement'),recordLink(a.counterparty,1,'player'),power(a.capacity),state,number(a.end_block),
+         let agreement=recordLink(a.id,11,'agreement');
+         if(purchases&&state==='Active'&&agreement.nodeType&&window.ConsoleAgreementExtension){
+           const actions=node('div',null,'actions');
+           const extend=button('Extend',()=>window.ConsoleAgreementExtension({
+             agreement:a.id,player,services,node,button,inspect,onRecorded:()=>{if(visible())readAgreements(true);}
+           }));
+           extend.setAttribute('aria-label','Extend agreement '+a.id);actions.append(agreement,extend);
+           agreement=actions;
+         }
+         return [agreement,recordLink(a.counterparty,1,'player'),power(a.capacity),state,number(a.end_block),
            recordLink(a.allocation_id,6,'allocation'),recordLink(a.provider_id,10,'provider')];
        });
        table(list,['Agreement','Counterparty','Capacity','State','End block','Allocation','Provider'],rows);
@@ -248,6 +257,6 @@
   }catch(e){if(visible()&&token===agreementRead)agreements.replaceChildren(node('h3','Your agreements'),node('p','Agreements unavailable. '+(e.message||e)),button('Retry agreements',readAgreements));}}
   readMarket();readAgreements();
   if(marketSection==='agreements'){agreements.tabIndex=-1;agreements.setAttribute('aria-label','Your agreements');agreements.focus();}
-  return {refresh:()=>{readMarket();readAgreements();}};
+  return {refresh:()=>{readMarket();readAgreements(true);}};
  };
 })();

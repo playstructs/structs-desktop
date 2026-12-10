@@ -33,4 +33,12 @@ allocation.destinationId='';control('Refresh object').click();await tick();
 control('Connect to my substation').click();control('Confirm connection').click();await tick();
 assert.deepEqual(JSON.parse(JSON.stringify(connections)),[{allocationId:'6-8',destinationId:'4-2'}]);
 assert.match(host.textContent,/Connection submitted/);
+for(const [account,available] of [['1-3',true],['1-4',false]]){
+  w.ConsoleEnergyRecord({id:'11-8',kind:'agreement',host,node,button,current:()=>true,
+    services:{accountContext:async()=>({player_id:account}),objectRecords:async()=>({records:[
+      {id:'11-8',record:{Agreement:{id:'11-8',owner:'1-3'}}}
+    ]})}});
+  await tick();
+  assert.equal(!!host.querySelector('a[href="#energy/market/extend/11-8"]'),available);
+}
 console.log('Energy inspection: typed syntax, Lab route handoff, exact records, lossless numeric strings, related-object links, mismatch refusal and detached-view isolation passed.');dom.window.close();

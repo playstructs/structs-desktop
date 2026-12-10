@@ -201,6 +201,8 @@ fn main() {
             mcp::energy_card::terminal_energy,
             mcp::energy_card::mcp_energy_share,
             mcp::energy_card::mcp_energy_keep,
+            mcp::agreement_extension::terminal_agreement_terms,
+            mcp::agreement_extension::terminal_extend_agreement,
             mcp::energy_card::mcp_energy_rent,
             mcp::energy_card::mcp_energy_sell,
             mcp::terminal::terminal_ore_radar,

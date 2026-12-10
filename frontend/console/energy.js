@@ -64,7 +64,13 @@
     if(!player&&next!=='market')throw Error('Account unavailable.');
     intro.querySelector('p').textContent=player?'Account '+player:'Public market';
     const component=view==='production'?window.ConsoleProduction:view==='infusions'?window.ConsoleInfusions:window.ConsoleEnergyMarket;
-    activeView=component({host:main,services,node,button,inspect,facts,current:()=>current()&&request===generation,player,shortfallMw:shortfall(account),marketSection:!embedded&&view==='market'?location.hash.split('/')[2]:null,initialFilter:!embedded&&location.hash==='#energy/production/extraction'?'mine':!embedded&&location.hash==='#energy/production/refining'?'refine':'all'});
+    const extension=!embedded&&view==='market'&&/^#energy\/market\/extend\/(11-\d{1,9})$/.exec(location.hash);
+    activeView=component({host:main,services,node,button,inspect,facts,current:()=>current()&&request===generation,player,shortfallMw:shortfall(account),marketSection:extension?'agreements':!embedded&&view==='market'?location.hash.split('/')[2]:null,initialFilter:!embedded&&location.hash==='#energy/production/extraction'?'mine':!embedded&&location.hash==='#energy/production/refining'?'refine':'all'});
+    if(extension){
+      if(player)window.ConsoleAgreementExtension({agreement:extension[1],player,services,node,button,inspect,
+        onRecorded:()=>{if(current()&&request===generation)activeView?.refresh();}});
+      else main.prepend(node('p','Select an account to extend this agreement.'));
+    }
     if(player&&!embedded&&view==='market'){const action=location.hash.split('/')[2];if(action==='sell')window.ConsoleEnergySell({services,node,button,inspect,facts,player});else if(action==='providers')window.ConsoleEnergyProviders({services,node,button,inspect,facts,player});}
    }catch(error){if(current()&&request===generation){activeView=null;main.replaceChildren(node('p','Could not open this view. '+(error.message||error)),button('Retry',()=>show(view)));}}
   }

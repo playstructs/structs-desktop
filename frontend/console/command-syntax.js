@@ -44,6 +44,8 @@
     const label='Open Guild '+(guild[1]||'members')+' '+guild[2];
     return guildViews(guild[2]).find(d=>d.label.toLowerCase()===label.toLowerCase())||null;
   }
+  const extension=/^extend\s+agreement\s+(11-\d{1,9})$/i.exec(value);
+  if(extension)return {label:'Extend agreement '+extension[1],description:'Energy · Review duration and collateral',hash:'#energy/market/extend/'+extension[1]};
   const request=/^trace\s+request\s+([!-~]{1,128})\s+for\s+(?:player|replicant)\s+(1-\d{1,9})$/i.exec(value);
   if(request)return {label:'Trace request '+request[1]+' for player '+request[2],description:'Lab · Recorded activity for this player and request',hash:'#lab/lookup/request/'+request[2]+'/'+encodeURIComponent(request[1])};
   const message=/^message\s+(?:player|replicant)\s+(1-\d{1,9})$/i.exec(value);
@@ -96,9 +98,10 @@
   const prefix=match[2].split('-')[0],kind=match[1]?.toLowerCase();if(kind&&kinds[kind]!==prefix)return null;
   return {label:'Inspect '+(kind==='replicant'?'Replicant':names[prefix])+' '+match[2],description:'Object details and recorded activity',hash:'#lab/lookup/object/'+match[2]};
  }
- function claims(text){return /^(?:open|inspect|discuss|message\s+(?:player|replicant)|watch\s+planet|follow\s+fleet|trace\s+(?:player|replicant|request|order)|find\s+player|review\s+power\s+contribution)(?:\s|$)/i.test(String(text||'').trim());}
+ function claims(text){return /^(?:open|inspect|discuss|extend\s+agreement|message\s+(?:player|replicant)|watch\s+planet|follow\s+fleet|trace\s+(?:player|replicant|request|order)|find\s+player|review\s+power\s+contribution)(?:\s|$)/i.test(String(text||'').trim());}
  function hint(text){
   const value=String(text||'').trim();
+  if(/^extend(?:\s|$)/i.test(value))return 'Extend agreement followed by its ID, such as 11-84';
   if(/^inspect\s+behaviour(?:\s|$)/i.test(value))return 'Inspect Behaviour followed by its profile ID';
   if(/^inspect\s+order(?:\s|$)/i.test(value))return 'Inspect Order Raid · Inspect Order Cluster work';
   if(/^inspect(?:\s|$)/i.test(value))return 'Inspect planet 2-4410 · Inspect Replicant 1-9';
@@ -132,6 +135,8 @@
   }
   const player=/^(?:(?:inspect\s+)?(?:player|replicant)\s+)?(1-\d{1,9})$/i.exec(query);
   if(player&&direct)return [direct,parse('Trace player '+player[1]),parse('Message player '+player[1]),...saved];
+  const agreement=/^(?:(?:inspect\s+)?agreement\s+)?(11-\d{1,9})$/i.exec(query);
+  if(agreement&&direct)return [direct,parse('Extend agreement '+agreement[1]),...saved];
   const station=/^(?:(?:inspect\s+)?(?:substation|station)\s+)?(4-\d{1,9})$/i.exec(query);
   if(station&&direct)return [direct,...stationCommands(station[1]),...saved];
   if(direct&&/^(?:inspect\s+)?(?:planet\s+|fleet\s+)?(?:2|9)-\d{1,9}$/i.test(query)){
