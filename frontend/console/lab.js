@@ -44,6 +44,7 @@
    panel.append(node('h3','Acquisition · signup sessions'));
    section.append(panel);
    renderSignupTotals(panel,node,segment,windowDays);
+   renderSignupCoverage(panel,node,segment.coverage);
    const steps=segment.signup?.steps;
    if(!Array.isArray(steps)||!steps.length)return;
    const detail=node('details'),table=node('table'),head=node('thead'),body=node('tbody');
@@ -89,6 +90,40 @@
    scroll.tabIndex=0;scroll.setAttribute('role','region');
    scroll.setAttribute('aria-label',(segment.label||'Segment')+' signup steps');
    scroll.append(table);detail.append(scroll);panel.append(detail);
+ }
+ function renderSignupCoverage(panel,node,coverage){
+   const valid=row=>Number.isSafeInteger(row?.joined)&&row.joined>=0&&
+     Number.isSafeInteger(row.tracked)&&row.tracked>=0&&row.tracked<=row.joined;
+   const title=node('h4','Signup tracking coverage');
+   panel.append(title);
+   if(!valid(coverage)||!coverage.since){
+     panel.append(node('p','Coverage unavailable.','muted'));return;
+   }
+   const fmt=n=>n.toLocaleString();
+   const share=(n,total)=>(n/total).toLocaleString(undefined,{style:'percent',maximumFractionDigits:1});
+   const scope='Since '+coverage.since;
+   panel.append(node('p',coverage.joined?
+     scope+', '+fmt(coverage.tracked)+' of '+fmt(coverage.joined)+' joiners had a recorded signup ('+share(coverage.tracked,coverage.joined)+').':
+     scope+', no joiners were recorded for this segment.'));
+   if(!Array.isArray(coverage.guilds)||coverage.guilds.length<2)return;
+   const detail=node('details'),scroll=node('div',null,'table-scroll');
+   detail.append(node('summary','Coverage by guild'));
+   scroll.tabIndex=0;scroll.setAttribute('role','region');scroll.setAttribute('aria-label','Signup coverage by guild');
+   const table=node('table'),head=node('thead'),labels=node('tr'),body=node('tbody');
+   for(const name of ['Guild','Joiners','Tracked','Without signup record','Coverage']){
+     const th=node('th',name);th.scope='col';labels.append(th);
+   }
+   const gap=row=>valid(row)?row.joined-row.tracked:-1;
+   for(const guild of [...coverage.guilds].sort((a,b)=>gap(b)-gap(a))){
+     const row=node('tr'),name=node('th',guild?.guild||'Unknown guild');name.scope='row';
+     if(/^0-\d{1,9}$/.test(guild?.guild)){
+       const link=node('a',guild.guild);link.href='#lab/lookup/object/'+guild.guild;name.replaceChildren(link);
+     }
+     const values=valid(guild)?[fmt(guild.joined),fmt(guild.tracked),fmt(gap(guild)),guild.joined?share(guild.tracked,guild.joined):'No joiners']:
+       ['—','—','—','Unavailable'];
+     row.append(name,...values.map(value=>node('td',value)));body.append(row);
+   }
+   head.append(labels);table.append(head,body);scroll.append(table);detail.append(scroll);panel.append(detail);
  }
  function renderSignupTotals(panel,node,segment,windowDays){
    const server=segment.pirate_server;

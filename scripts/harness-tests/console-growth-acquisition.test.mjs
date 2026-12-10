@@ -15,7 +15,9 @@ const signup={steps:[
   {key:'signup.invalid',next:'finish',reached:1,skipped:0,dropped:9},
   {key:'signup.faq',previous:null,next:null,reached:0,skipped:0,dropped:null}
 ]};
-w.ConsoleGrowth({host:d.querySelector('main'),node,button,current:()=>true,services:{growthTelemetry:async()=>({segments:[{pirate_server:server,signup,shared_server:{guilds:3}}]})}});
+const coverage={since:'2026-10-09',joined:20,tracked:13,guilds:[
+  {guild:'0-1',joined:10,tracked:9},{guild:'0-2',joined:10,tracked:4}]};
+w.ConsoleGrowth({host:d.querySelector('main'),node,button,current:()=>true,services:{growthTelemetry:async()=>({segments:[{pirate_server:server,signup,coverage,shared_server:{guilds:3}}]})}});
 const tick=()=>new Promise(resolve=>setTimeout(resolve,0));
 const panel=()=>d.querySelector('.growth-acquisition').textContent;
 await tick();assert.match(panel(),/Last 7 days/);assert.match(panel(),/Signup starts0Completed signups2/);assert.match(panel(),/across 3 guilds/);
@@ -26,4 +28,11 @@ assert.match(panel(),/Signup steps · all time/);
 assert.match(panel(),/Recovery key400615%/);
 assert.match(panel(),/FAQOptional step00——/);
 assert.deepEqual([...d.querySelectorAll('.signup-dropoff li')].map(row=>row.textContent),['Recovery key · 6 of 40 sessions (15%)','Connect · 6 of 30 sessions (20%)']);
+assert.match(panel(),/Since 2026-10-09, 13 of 20 joiners had a recorded signup \(65%\)/);
+const guildTable=d.querySelector('[aria-label="Signup coverage by guild"]');
+assert.equal(guildTable.querySelector('tbody tr a').hash,'#lab/lookup/object/0-2');
+assert.equal(guildTable.querySelector('tbody tr').cells[3].textContent,'6');
+coverage.joined=0;coverage.tracked=0;coverage.guilds=[];await period('7');
+assert.match(panel(),/no joiners were recorded/);
+coverage.tracked=2;await period('7');assert.match(panel(),/Coverage unavailable/);
 dom.window.close();console.log('Signup readings: exact and partial windows, shared servers and independent zero counts passed.');
