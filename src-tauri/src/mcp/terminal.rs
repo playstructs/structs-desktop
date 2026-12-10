@@ -1238,6 +1238,29 @@ fn guild_member_count(gid: &str) -> Option<usize> {
     .flatten()
 }
 
+// Balance displays need the source integer, not the chart's floating-point approximation.
+fn exact_bank_amount(value: Option<&Value>) -> Option<String> {
+    match value? {
+        Value::String(s) if !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()) => s.parse::<u128>().ok().map(|n| n.to_string()),
+        Value::Number(n) => n.as_u64().map(|n| n.to_string()),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod exact_bank_amount_tests {
+    use super::*;
+    #[test]
+    fn bank_display_retains_source_integer_precision() {
+        assert_eq!(exact_bank_amount(Some(&json!("9007199254740993"))), Some("9007199254740993".into()));
+        assert_eq!(exact_bank_amount(Some(&json!(u64::MAX))), Some(u64::MAX.to_string()));
+        assert_eq!(exact_bank_amount(Some(&json!("0"))), Some("0".into()));
+        for value in [Value::Null, json!(""), json!("1.5"), json!(-1), json!(1.5), json!(true)] {
+            assert_eq!(exact_bank_amount(Some(&value)), None);
+        }
+    }
+}
+
 /// Every guild bank as the API answers, plus this app's sampled ratio ring
 /// per guild. Cached a minute; sampled at most hourly.
 #[tauri::command]
@@ -1268,7 +1291,9 @@ pub async fn terminal_guild_banks() -> Result<Value, String> {
                 "logo": row.as_ref().and_then(|g| g.get("logo")).cloned().unwrap_or(Value::Null),
                 "denom": r.get("denom").cloned().unwrap_or(Value::Null),
                 "collateral": parse_num(r.get("collateral")),
+                "collateral_exact": exact_bank_amount(r.get("collateral")),
                 "supply": parse_num(r.get("supply")),
+                "supply_exact": exact_bank_amount(r.get("supply")),
                 "ratio": parse_num(r.get("ratio")),
             })
         })

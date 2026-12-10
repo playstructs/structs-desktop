@@ -1448,5 +1448,22 @@
       "This preserves precision supplied by native readers; it cannot recover precision already lost in numeric backend responses.",
       "Chart sampling remains approximate numeric data and is separate from exact balance formatting."
     ]
+  },
+  "native_bank_exact_amounts": {
+    "status": "Implemented; focused native and interface tests passed",
+    "implemented": [
+      "Native bank response adds collateral_exact and supply_exact strings parsed from source integers, without floating-point conversion.",
+      "Existing numeric chart fields remain compatible.",
+      "Treasury prefers exact fields and preserves null as unavailable rather than falling back to approximate numeric values."
+    ],
+    "validation": [
+      "cargo test bank_display_retains_source_integer_precision passed: 1 test, 1762 filtered out.",
+      "Focused Treasury amount test passed, including preference for exact values and null coverage."
+    ],
+    "remaining": [
+      "Installed desktop live response acceptance.",
+      "Ledger history still reconstructs supply using floating-point arithmetic.",
+      "Other numeric Treasury source fields require separate precision review."
+    ]
   }
 }
