@@ -12,4 +12,5 @@ await mount();await review();changed=true;click('Submit raid');await tick();asse
 changed=false;refusal=true;await mount();await review();assert.match(host.textContent,/Target protected/);assert.equal([...d.querySelectorAll('button')].some(b=>b.textContent==='Submit raid'),false);
 refusal=false;await mount();await review();operator='1-999';click('Submit raid');await tick();assert.equal(writes.length,1);assert.match(host.textContent,/Account changed/);
 operator='1-195';unknown=true;await mount();await review();click('Submit raid');await tick();assert.equal(writes.length,2);assert.match(host.textContent,/outcome unknown/);assert.equal(d.querySelector('input').disabled,true);assert.equal(d.querySelector('a').hash,'#spectator/planet/2-4');
+assert.equal([...host.querySelectorAll('a')].find(a=>a.textContent==='Transaction attempts for 1-271').hash,'#lab/operations/player/1-271');
 console.log('Raid review: searchable roster, explicit submit, exact native arguments, duplicate suppression, changed fleet/account refusal, native refusal and unknown outcome handling passed.');dom.window.close();
