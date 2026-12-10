@@ -8,11 +8,18 @@ const button=(label,fn)=>Object.assign(node('button',label),{onclick:fn});
 const server={version:'tutorial-5',all:{started:100,signed_up:52},windows:[
   {days:7,started:0,signed_up:2},{days:30,started:null,signed_up:null}
 ],prior:{day:'2026-12-07',started:4,signed_up:3}};
-w.ConsoleGrowth({host:d.querySelector('main'),node,button,current:()=>true,services:{growthTelemetry:async()=>({segments:[{pirate_server:server,shared_server:{guilds:3}}]})}});
+const signup={steps:[
+  {key:'signup.recovery_key',previous:null,next:'signup.finish',reached:40,skipped:0,dropped:6},
+  {key:'signup.faq',previous:null,next:null,reached:0,skipped:0,dropped:null}
+]};
+w.ConsoleGrowth({host:d.querySelector('main'),node,button,current:()=>true,services:{growthTelemetry:async()=>({segments:[{pirate_server:server,signup,shared_server:{guilds:3}}]})}});
 const tick=()=>new Promise(resolve=>setTimeout(resolve,0));
 const panel=()=>d.querySelector('.growth-acquisition').textContent;
 await tick();assert.match(panel(),/Last 7 days/);assert.match(panel(),/Signup starts0Completed signups2/);assert.match(panel(),/across 3 guilds/);
 async function period(value){d.querySelector('[aria-label="Join cohort window"]').value=value;d.querySelector('form').dispatchEvent(new w.Event('submit',{cancelable:true}));await tick();}
 await period('30');assert.match(panel(),/Full window unavailable/);assert.match(panel(),/Change since 2026-12-07/);assert.match(panel(),/Signup starts4Completed signups3/);
 await period('all');assert.match(panel(),/All recorded sessions/);assert.match(panel(),/Signup starts100Completed signups52/);
+assert.match(panel(),/Signup steps · all time/);
+assert.match(panel(),/Recovery key400615%/);
+assert.match(panel(),/FAQOptional step00——/);
 dom.window.close();console.log('Signup readings: exact and partial windows, shared servers and independent zero counts passed.');

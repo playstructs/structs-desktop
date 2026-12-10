@@ -388,3 +388,6 @@ nav a{background:transparent;color:inherit;margin-bottom:6px}nav a[aria-current=
 .growth-acquisition{margin:18px 0 26px;padding:0 0 10px;border-bottom:1px solid #394958}
 .growth-acquisition .energy-readings{margin:10px 0}
 .growth-acquisition p{margin-bottom:8px}
+.growth-acquisition summary{cursor:pointer;padding-block:8px}
+.growth-acquisition th[scope=row] small{display:block;font-weight:normal}
+.growth-acquisition td,.growth-acquisition th[scope=col]:nth-child(n+2){text-align:right;font-variant-numeric:tabular-nums}

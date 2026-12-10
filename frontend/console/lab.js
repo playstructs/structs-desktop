@@ -6,6 +6,36 @@
    const panel=node('section',null,'growth-acquisition');
    panel.append(node('h3','Acquisition · signup sessions'));
    section.append(panel);
+   renderSignupTotals(panel,node,segment,windowDays);
+   const steps=segment.signup?.steps;
+   if(!Array.isArray(steps)||!steps.length)return;
+   const detail=node('details'),table=node('table'),head=node('thead'),body=node('tbody');
+   detail.append(node('summary','Signup steps · all time'));
+   const heading=node('tr');
+   for(const label of ['Signup step','Reached','Skipped','Dropped','Drop rate']){
+     const cell=node('th',label);cell.scope='col';heading.append(cell);
+   }
+   head.append(heading);
+   const count=value=>Number.isSafeInteger(value)&&value>=0;
+   const format=value=>count(value)?value.toLocaleString():'—';
+   for(const step of steps){
+     const label=String(step.key||'').replace(/^signup\./,'').split('.')
+       .map(part=>part.replace(/_/g,' ').replace(/^./,initial=>initial.toUpperCase()).replace(/\bfaq\b/gi,'FAQ')).join(' · ');
+     const row=node('tr'),name=node('th',label);
+     name.scope='row';
+     if(step.previous==null&&step.next==null)name.append(node('small','Optional step'));
+     const rate=count(step.dropped)&&count(step.reached)&&step.reached>0&&step.dropped<=step.reached
+       ?(step.dropped/step.reached).toLocaleString(undefined,{style:'percent',maximumFractionDigits:1}):'—';
+     row.append(name,node('td',format(step.reached)),node('td',format(step.skipped)),node('td',format(step.dropped)),node('td',rate));
+     body.append(row);
+   }
+   table.append(head,body);
+   const scroll=node('div',null,'table-scroll');
+   scroll.tabIndex=0;scroll.setAttribute('role','region');
+   scroll.setAttribute('aria-label',(segment.label||'Segment')+' signup steps');
+   scroll.append(table);detail.append(scroll);panel.append(detail);
+ }
+ function renderSignupTotals(panel,node,segment,windowDays){
    const server=segment.pirate_server;
    if(!server){
      panel.append(node('p','Signup session counts are unavailable for this segment.','muted'));
