@@ -14,8 +14,9 @@ w.ConsoleSubstations=ctx=>opened.push(ctx);
 w.ConsoleLabLookup({host:d.querySelector('main'),services,node,button,facts,inspect,current:()=>true});
 async function lookup(id){d.querySelector('input').value=id;d.querySelector('form').dispatchEvent(new w.Event('submit',{cancelable:true}));await tick();}
 const control=label=>[...d.querySelectorAll('button')].find(b=>b.textContent===label);
+let shared;w.ConsoleShareReference=context=>{shared=context;};
 for(const [id,label,key] of [['10-7','Provider controls','selectedProvider'],['4-12','Substation controls','selectedStation']]){
- await lookup(id);control(label).click();await tick();const ctx=opened.at(-1);
+ await lookup(id);control('Share in Comms').click();assert.equal(shared.id,id);control(label).click();await tick();const ctx=opened.at(-1);
  assert.equal(ctx[key],id);assert.equal(ctx.player,'1-271');assert.equal(ctx.facts,facts);assert.equal(ctx.inspect,inspect);
 }
 account=async()=>({player_id:'bad'});await lookup('10-8');control('Provider controls').click();await tick();

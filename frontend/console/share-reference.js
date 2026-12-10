@@ -12,7 +12,25 @@
     const ids=read(network,room);if(!ids.includes(id))ids.push(id);sessionStorage.setItem(key(network,room),JSON.stringify(ids));body.closest('dialog')?.close();location.hash='#comms/'+encodeURIComponent(network.guild_id)+'/'+encodeURIComponent(room.room_id);
    }catch(error){if(current()&&token===serial){status.textContent=String(error.message||error);draw();}}finally{choosing=false;}
   }
-  function draw(){list.replaceChildren();const q=search.value.trim().toLowerCase();const matches=rooms.filter(r=>((r.name||'')+' '+r.room_id).toLowerCase().includes(q));for(const room of matches.slice(0,limit)){const row=node('div',null,'member-row');row.append(node('span',room.name||room.room_id),button('Prepare draft',()=>choose(room)));list.append(row);}if(matches.length>limit)list.append(button('Show more conversations',()=>{limit+=50;draw();}));if(!list.children.length)list.append(node('p','No matching writable conversations.'));}
+  function draw(){
+    list.replaceChildren();
+    const q=search.value.trim().toLowerCase();
+    const matches=rooms.filter(room=>((room.name||'')+' '+room.room_id).toLowerCase().includes(q));
+    const byName=(a,b)=>String(a.name||a.room_id).localeCompare(String(b.name||b.room_id));
+    matches.sort((a,b)=>(a.home_rank??Infinity)-(b.home_rank??Infinity)||byName(a,b));
+    for(const room of matches.slice(0,limit)){
+      const row=node('div',null,'member-row'),identity=node('span');
+      const title=room.name||room.room_id;
+      identity.append(node('strong',title));
+      if(room.name)identity.append(node('small',room.room_id));
+      const prepare=button('Prepare draft',()=>choose(room));
+      prepare.setAttribute('aria-label','Prepare draft in '+title+' · '+room.room_id);
+      row.append(identity,prepare);
+      list.append(row);
+    }
+    if(matches.length>limit)list.append(button('Show more conversations',()=>{limit+=50;draw();}));
+    if(!matches.length)list.append(node('p','No matching writable conversations.'));
+  }
   async function load(){const token=++serial;rooms=[];limit=50;list.replaceChildren();status.textContent='Reading conversations…';try{const result=await services.commsRooms(networkSelect.value);if(!current()||token!==serial)return;if(!Array.isArray(result?.rooms))throw Error('Conversation list unavailable.');rooms=result.rooms.filter(r=>r.joined&&!r.encrypted&&!r.replaced_by&&!r.superseded);status.textContent='';draw();}catch(error){if(current()&&token===serial)status.textContent=String(error.message||error);}}
   search.oninput=()=>{limit=50;draw();};networkSelect.onchange=load;
   try{if(!valid(id))throw Error('An exact object ID is required.');const state=await services.commsStatus();if(!current())return;networks=state?.networks?.filter(n=>n.logged_in&&n.user_id)||[];if(!networks.length)throw Error('No connected Comms account is available.');for(const network of networks){const option=node('option',(network.guild_name||network.guild_id)+' · '+network.user_id);option.value=network.guild_id;networkSelect.append(option);}if(networks.some(n=>n.guild_id===state.selected))networkSelect.value=state.selected;await load();}catch(error){if(current())status.textContent=String(error.message||error);}
