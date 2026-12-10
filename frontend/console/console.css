@@ -228,3 +228,4 @@ nav a{background:transparent;color:inherit;margin-bottom:6px}nav a[aria-current=
 .guild-settings-form{display:grid;gap:20px;margin:20px 0}.guild-settings-form>div{display:grid;gap:16px}.guild-settings-form label{display:grid;gap:6px}.guild-settings-form input,.guild-settings-form select{width:100%;min-width:0}.guild-settings-form>button{justify-self:start}
 
 .chain-rank-rules li>button{margin:4px 0 4px 12px}
+.guild-settings-form[hidden],.guild-settings-form label[hidden]{display:none}

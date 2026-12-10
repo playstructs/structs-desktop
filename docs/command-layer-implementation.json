@@ -1524,7 +1524,7 @@
       "Browser fixture captured at 1440px and 720px without horizontal overflow; desktop rank-sale editor visually inspected."
     ],
     "remaining": [
-      "Guild artwork controls remain outstanding.",
+      "Published website logo editing requires its own integration; on-chain picture reference control is implemented.",
       "Live native permission/refusal and signing acceptance."
     ]
   },
@@ -1633,6 +1633,24 @@
     "remaining": [
       "Visual desktop review and live native preview/refusal acceptance.",
       "Guild artwork controls remain outstanding."
+    ]
+  },
+  "guild_picture_reference": {
+    "status": "Implemented; native submission acceptance pending",
+    "implemented": [
+      "Guild overview exposes current on-chain pfp field.",
+      "Settings supports on-chain picture reference changes, with exact reference matching in native preview and current/new display.",
+      "Copy distinguishes this chain reference from the separate published guild website logo.",
+      "Settings review is a separate step; Back preserves inputs. Hidden forms and conditional fields now explicitly override grid styles."
+    ],
+    "validation": [
+      "cargo check passed.",
+      "Focused settings test passed for picture reference, review/Back preservation and other setting types.",
+      "Ownership review captured at 1440px and 720px without page overflow; desktop review visually inspected and form-hidden computed style checked."
+    ],
+    "remaining": [
+      "Live native picture preview/refusal and signing acceptance.",
+      "Published website logo editing is a separate integration and is not implemented by the chain picture control."
     ]
   }
 }

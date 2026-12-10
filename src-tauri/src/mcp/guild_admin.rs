@@ -746,6 +746,7 @@ pub async fn overview_as(signer: &Signer, guild_id: Option<String>) -> Result<Va
         "name": g.get("name"),
         "owner": owner,
         "endpoint": g.get("endpoint"),
+        "pfp": g.get("pfp"),
         "entry_rank": num(g.get("entryRank")) as u64,
         "entry_substation_id": g.get("entrySubstationId"),
         "primary_reactor_id": g.get("primaryReactorId"),
