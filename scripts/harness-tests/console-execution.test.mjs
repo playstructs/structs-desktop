@@ -27,4 +27,20 @@ await revisionContext.refresh();assert.equal(exactCalls.at(-1),'cluster_work');
 const filter=main.querySelector('input');filter.value='cluster_work';filter.oninput();assert.equal(main.querySelectorAll('.order-picker button').length,1);
 exactCalls.length=0;await w.ConsoleOrders({...options,initialOrder:'removed_order'});assert.match(main.textContent,/requested Order removed_order was not returned/);assert.equal(exactCalls.length,0);assert.equal(main.querySelector('[aria-pressed="true"]'),null);
 await main.querySelector('[data-id="harvest"]').onclick();assert.deepEqual(exactCalls,['harvest']);
+{
+main.replaceChildren();
+let fail=false,lines=[{id:'a',actor:'agent',severity:'error',words:'Allocation failed',more:{request_id:'req-A'}}];
+const traceServices={activity:async()=>{if(fail)throw Error('Disconnected');return {lines};},assignmentTrace:async(player,id)=>{assert.equal(player,'1-42');assert.equal(id,'req-A');return {lines};}};
+await w.ConsoleTrace({host:main,current:()=>true,node,button,player:{player_id:'1-42'},services:traceServices});
+const traceFilter=main.querySelector('input'),actor=main.querySelector('[aria-label="Activity actor"]'),severity=main.querySelector('[aria-label="Activity severity"]');
+traceFilter.value='Allocation';traceFilter.dispatchEvent(new w.Event('input'));actor.value='agent';severity.value='error';severity.dispatchEvent(new w.Event('change'));
+main.querySelector('.execution-list button').click();await new Promise(r=>setTimeout(r,0));
+const requestHeading=main.querySelector('h3');
+assert.equal(requestHeading.textContent,'Request req-A');
+const refresh=[...main.querySelectorAll('button')].find(b=>b.textContent==='Refresh activity');
+fail=true;await refresh.onclick();assert.match(main.textContent,/Showing activity read at/);assert.ok(main.contains(requestHeading));
+fail=false;lines=[{id:'b',actor:'player',severity:'info',words:'New event'}];await refresh.onclick();
+assert.equal(traceFilter.value,'Allocation');assert.equal(actor.value,'agent');assert.equal(severity.value,'error');
+assert.match(main.textContent,/No loaded records match/);assert.ok(main.contains(requestHeading));
+}
 console.log('Execution readouts: grouped records, deduplication, exact request search, text safety, Order scopes and late-response isolation passed.');dom.window.close();
