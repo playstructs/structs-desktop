@@ -198,22 +198,23 @@
           const staged=window.ConsoleReferenceDraft.entries(network,room);
           pending.hidden=!staged.length;
           summary.textContent=staged.length===1?'Staged object · '+staged[0].id:staged.length+' staged objects';
-          for(const {id,kind} of staged){
+          for(const {id,kind,relatedIds} of staged){
             const row=node('div',null,'actions');
-            row.append(node('span',id));
+            const refs=[id,...(relatedIds||[])].join(' ');
+            row.append(node('span',refs));
             function clear(){
               window.ConsoleReferenceDraft.remove(network,room,id);
               if(current()){references();(pending.hidden?input:summary).focus();}
             }
             if(inspect && window.ConsoleObjectMessage){
               row.append(button(kind==='need_power'?'Review power request':kind==='raid_warning'?'Review raid warning':'Prepare object message',()=>{
-                if(current())window.ConsoleObjectMessage({node,button,services,inspect,network,room,current,initialId:id,initialKind:kind,onPosted:clear});
+                if(current())window.ConsoleObjectMessage({node,button,services,inspect,network,room,current,initialId:id,initialKind:kind,relatedIds,onPosted:clear});
               }));
             }
-            row.append(button('Add reference to draft',()=>{
+            row.append(button(relatedIds?.length?'Add references to draft':'Add reference to draft',()=>{
               if(draft.state!=='draft'||!current()){status.textContent='Check the previous send before editing this draft.';return;}
               const previous=draft.body;
-              draft.body=input.value+(input.value.trim()?'\n':'')+id;
+              draft.body=input.value+(input.value.trim()?'\n':'')+refs;
               if(!persist()){draft.body=previous;return;}
               input.value=draft.body;
               try{clear();}catch{status.textContent='Reference added, but its reminder could not be cleared.';}

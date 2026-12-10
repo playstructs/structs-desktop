@@ -4,7 +4,7 @@ const node=(tag,text,cls)=>{const n=d.createElement(tag);if(cls)n.className=cls;
 const network={guild_id:'0-1',user_id:'@captain:one',logged_in:true},room={room_id:'!defence:one',name:'Defence',joined:true};let identity=network,sends=0;
 const services={commsStatus:async()=>({networks:[identity]}),commsRooms:async()=>({rooms:[room,{room_id:'!secret',joined:true,encrypted:true},{room_id:'!invite',joined:false}]}),commsSend:async()=>{sends++;return {event_id:'$sent'};}};
 const key='structs.console.draft.'+JSON.stringify([network.guild_id,network.user_id,room.room_id]),original={body:'Hold position',reply:{sender:'Commander',body:'Defend',event_id:'$reply'},state:'draft'};w.localStorage.setItem(key,JSON.stringify(original));
-const share=(id='1-271',kind)=>w.ConsoleShareReference({id,kind,preferredGuild:kind==='raid_warning'?network.guild_id:undefined,name:id==='1-271'?'Beverly':'Allocation',services,node,button,inspect:(_,render)=>{host.replaceChildren();return render(host,()=>true);}}),click=text=>[...host.querySelectorAll('button')].find(b=>b.textContent===text).click();
+const share=(id='1-271',kind)=>w.ConsoleShareReference({id,kind,relatedIds:kind==='raid_warning'?['9-2','1-6','1-6']:[],preferredGuild:kind==='raid_warning'?network.guild_id:undefined,name:id==='1-271'?'Beverly':'Allocation',services,node,button,inspect:(_,render)=>{host.replaceChildren();return render(host,()=>true);}}),click=text=>[...host.querySelectorAll('button')].find(b=>b.textContent===text).click();
 await share();assert.equal(host.querySelectorAll('button').length,1);click('Prepare draft');await tick();assert.equal(w.location.hash,'#comms/0-1/!defence%3Aone');assert.equal(w.localStorage.getItem(key),JSON.stringify(original));assert.equal(sends,0);
 function compose(){host.replaceChildren();w.ConsoleComposer({host,services,node,button,network,room,current:()=>true});}
 compose();assert.equal(host.querySelector('textarea').value,'Hold position');click('Add reference to draft');assert.equal(host.querySelector('textarea').value,'Hold position\n1-271');assert.equal(JSON.parse(w.localStorage.getItem(key)).reply.event_id,'$reply');assert.equal(sends,0);assert.equal(w.ConsoleReferenceDraft.read(network,room).length,0);
@@ -43,8 +43,12 @@ await share('2-7','raid_warning');assert.equal(host.querySelector('select').valu
 click('Prepare draft');await tick();
 host.replaceChildren();w.ConsoleComposer({host,services,node,button,network,room,current:()=>true,inspect:(_,render)=>render(sheet,()=>true)});
 click('Review raid warning');assert.equal(sheet.querySelector('select').value,'raid_warning');
+const related=sheet.querySelectorAll('input')[1];assert.equal(related.value,'9-2 1-6');
+related.value='9-2 1-6 1-7 1-8 1-9';review();assert.match(sheet.textContent,/up to four related/);
+related.value='9-2 1-6';
 review();assert.equal(posted.length,2);
 [...sheet.querySelectorAll('button')].find(b=>b.textContent==='Post to Defence').click();await tick();
 assert.equal(posted[2].ping.subject.id,'2-7');assert.equal(posted[2].ping.kind,'raid_warning');
+assert.deepEqual(Array.from(posted[2].ping.refs,r=>r.kind+' '+r.id),['fleet 9-2','player 1-6']);
 services.commsStatus=originalStatus;
 w.sessionStorage.clear();await share();identity={...network,user_id:'@other:one'};click('Prepare draft');await tick();assert.match(host.textContent,/account changed/);assert.equal(w.sessionStorage.length,0);assert.equal(sends,0);dom.window.close();console.log('Reference sharing: scoped destination, existing draft/reply preservation, unconfirmed-send guard, changed-account refusal and no automatic sends passed.');

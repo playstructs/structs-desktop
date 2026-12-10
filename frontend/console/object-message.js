@@ -1,5 +1,5 @@
 /* Compose a native Matrix ping in the current room. */
-window.ConsoleObjectMessage = function ({node,button,services,inspect,network,room,current,initialId,initialKind,onPosted}) {
+window.ConsoleObjectMessage = function ({node,button,services,inspect,network,room,current,initialId,initialKind,relatedIds,onPosted}) {
   const kinds = {need_power:'Need power', raid_warning:'Raid warning', cluster_call:'Cluster call', target:'Target', status:'Status'};
   const types = {0:'guild',1:'player',2:'planet',3:'reactor',4:'substation',5:'struct',6:'allocation',9:'fleet',10:'provider',11:'agreement'};
   inspect('Share game objects', (body,visible) => {
@@ -14,10 +14,13 @@ window.ConsoleObjectMessage = function ({node,button,services,inspect,network,ro
     const heading=node('p','To '+(room.name||room.room_id)+' · '+network.user_id);
     const form=node('form',null,'object-message-form');
     const idLabel=field(kind.value==='status'?'Object IDs (up to four)':'Object ID',ids);
-    kind.onchange=()=>{idLabel.firstChild.textContent=kind.value==='status'?'Object IDs (up to four)':'Object ID';};
+    const related=node('input'),relatedField=field('Related object IDs (optional, up to four)',related);
+    if(Array.isArray(relatedIds))related.value=relatedIds.join(' ');
+    relatedField.hidden=kind.value!=='raid_warning';
+    kind.onchange=()=>{relatedField.hidden=kind.value!=='raid_warning';idLabel.firstChild.textContent=kind.value==='status'?'Object IDs (up to four)':'Object ID';};
     const status=node('p');status.setAttribute('role','status');
     const review=button('Review message',()=>{});review.type='submit';
-    form.append(field('Message type',kind),idLabel,field('Note (optional)',note),review);
+    form.append(field('Message type',kind),idLabel,relatedField,field('Note (optional)',note),review);
     function edit(){body.replaceChildren(heading,form,status);status.textContent='';}
     form.onsubmit=event=>{
       event.preventDefault();if(!active())return;
@@ -26,13 +29,15 @@ window.ConsoleObjectMessage = function ({node,button,services,inspect,network,ro
       if(!tokens.length || tokens.length>(selected==='status'?4:1)){
         status.textContent=selected==='status'?'Enter one to four object IDs.':'Enter one object ID.';return;
       }
+      const extra=selected==='raid_warning'?[...new Set(related.value.trim().split(/[\s,]+/).filter(id=>id&&!tokens.includes(id)))]:[];
+      if(extra.length>4){status.textContent='Enter up to four related object IDs.';return;}
       const refs=[];
-      for(const id of tokens){
+      for(const id of [...tokens,...extra]){
         const match=/^(0|1|2|3|4|5|6|9|10|11)-\d{1,9}$/.exec(id);
         if(!match){status.textContent='Unsupported object ID: '+id;return;}
         refs.push({id,kind:types[match[1]]});
       }
-      const ping={kind:selected,subject:selected==='status'?null:refs[0],refs:selected==='status'?refs:[],note:note.value.trim()};
+      const ping={kind:selected,subject:selected==='status'?null:refs[0],refs:selected==='status'?refs:refs.slice(1),note:note.value.trim()};
       const preview=window.ConsoleObjectSummary({node,button,services,ping,current:active});
       const back=button('Edit message',edit);
       const send=button('Post to '+(room.name||room.room_id),async()=>{

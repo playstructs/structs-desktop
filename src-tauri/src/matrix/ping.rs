@@ -161,14 +161,14 @@ pub fn body_for(frame: &Value) -> String {
         return rally_body(frame);
     }
     let mut parts = vec![label(kind).unwrap_or("Ping").to_string()];
-    let ids: Vec<&str> = match frame.get("subject").and_then(|s| s.get("id")).and_then(|i| i.as_str()) {
-        Some(id) => vec![id],
-        None => frame
-            .get("refs")
-            .and_then(|r| r.as_array())
-            .map(|a| a.iter().filter_map(|r| r.get("id").and_then(|i| i.as_str())).collect())
-            .unwrap_or_default(),
-    };
+    let mut ids = Vec::new();
+    for object in frame.get("subject").into_iter().chain(frame["refs"].as_array().into_iter().flatten()) {
+        if let Some(id) = object["id"].as_str() {
+            if !ids.contains(&id) {
+                ids.push(id);
+            }
+        }
+    }
     if !ids.is_empty() {
         parts.push(ids.join(", "));
     }
@@ -598,6 +598,12 @@ mod tests {
 
     fn s(kind: &str, id: &str) -> Value {
         json!({ "kind": kind, "id": id })
+    }
+
+    #[test]
+    fn raid_warning_text_names_the_related_fleet_and_players() {
+        let warning = frame("raid_warning", Some(&s("planet", "2-7")), &[s("fleet", "9-2"), s("player", "1-6")], "").unwrap();
+        assert_eq!(body_for(&warning), "Raid warning · 2-7, 9-2, 1-6");
     }
 
     #[test]

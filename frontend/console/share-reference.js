@@ -7,7 +7,11 @@
    const stored=JSON.parse(sessionStorage.getItem(key(network,room))||'[]');
    if(!Array.isArray(stored))throw Error('Staged references could not be read.');
    const rows=stored.map(value=>typeof value==='string'?{id:value}:value);
-   if(rows.some(row=>!row||!valid(row.id)))throw Error('Staged references could not be read.');
+   for(const row of rows){
+     if(!row||!valid(row.id))throw Error('Staged references could not be read.');
+     const ids=row.relatedIds;
+     if(ids!==undefined&&(!Array.isArray(ids)||ids.length>4||!ids.every(valid)))throw Error('Related references could not be read.');
+   }
    return rows;
  }
  window.ConsoleReferenceDraft={
@@ -15,11 +19,15 @@
    read:(network,room)=>entries(network,room).map(row=>row.id),
    remove(network,room,id){sessionStorage.setItem(key(network,room),JSON.stringify(entries(network,room).filter(row=>row.id!==id)));}
  };
- window.ConsoleShareReference=({id,name,kind='status',preferredGuild,services,node,button,inspect})=>inspect(kind==='need_power'?'Request power in Comms':kind==='raid_warning'?'Share raid warning':'Share in Comms',async(body,current)=>{
+ window.ConsoleShareReference=({id,name,kind='status',preferredGuild,relatedIds=[],services,node,button,inspect})=>inspect(kind==='need_power'?'Request power in Comms':kind==='raid_warning'?'Share raid warning':'Share in Comms',async(body,current)=>{
   let serial=0,networks=[],rooms=[],choosing=false,limit=50;const status=node('p'),networkLabel=node('label','Comms account'),networkSelect=node('select'),searchLabel=node('label','Find a conversation'),search=node('input'),list=node('div');search.type='search';networkLabel.append(networkSelect);searchLabel.append(search);status.setAttribute('role','status');const controls=node('div',null,'record-filters');controls.append(networkLabel,searchLabel);body.append(node('p',(name?name+' · ':'')+id),node('p','Choose the conversation where you want to share this object.'),controls,status,list);
   async function choose(room){if(choosing||!current())return;choosing=true;const token=serial,network=networks.find(n=>n.guild_id===networkSelect.value);if(!network){choosing=false;return;}list.querySelectorAll('button').forEach(b=>b.disabled=true);status.textContent='Checking Comms account…';try{
     const fresh=await services.commsStatus();if(!current()||token!==serial)return;const active=fresh?.networks?.find(n=>n.guild_id===network.guild_id);if(!active?.logged_in||active.user_id!==network.user_id)throw Error('Comms account changed. Reopen sharing.');
-    const rows=entries(network,room).filter(row=>row.id!==id);rows.push({id,kind});sessionStorage.setItem(key(network,room),JSON.stringify(rows));body.closest('dialog')?.close();location.hash='#comms/'+encodeURIComponent(network.guild_id)+'/'+encodeURIComponent(room.room_id);
+    const rows=entries(network,room).filter(row=>row.id!==id);
+    const draft={id,kind};
+    if(relatedIds.length)draft.relatedIds=[...new Set(relatedIds.filter(valid))].slice(0,4);
+    rows.push(draft);sessionStorage.setItem(key(network,room),JSON.stringify(rows));
+    body.closest('dialog')?.close();location.hash='#comms/'+encodeURIComponent(network.guild_id)+'/'+encodeURIComponent(room.room_id);
    }catch(error){if(current()&&token===serial){status.textContent=String(error.message||error);draw();}}finally{choosing=false;}
   }
   function draw(){
