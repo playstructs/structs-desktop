@@ -391,3 +391,5 @@ nav a{background:transparent;color:inherit;margin-bottom:6px}nav a[aria-current=
 .growth-acquisition summary{cursor:pointer;padding-block:8px}
 .growth-acquisition th[scope=row] small{display:block;font-weight:normal}
 .growth-acquisition td,.growth-acquisition th[scope=col]:nth-child(n+2){text-align:right;font-variant-numeric:tabular-nums}
+
+.lab-stages b{display:block;margin-top:6px;font-size:1.35rem;font-variant-numeric:tabular-nums}

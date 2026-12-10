@@ -9,6 +9,7 @@ const week={week:'2026-11-02',joined:4,activated:2,retained_w1:0,retained_w2:3,r
 w.ConsoleGrowth({host:d.querySelector('main'),node,button,current:()=>true,services:{growthTelemetry:async()=>({segments:[{label:'Guild',pirate_cohorts:{weeks:[week],played_since:'2026-10-01'}}]})}});
 await new Promise(resolve=>setTimeout(resolve,0));
 const table=d.querySelector('.retention-cohorts'),cells=table.tBodies[0].rows[0].cells;
+assert.match(d.querySelector('.lab-stages').children[2].textContent,/75%Played 7–13 days after joining · 3 of 4 joined the week of 2026-11-02/);
 assert.equal(table.tHead.rows[0].cells.length,12);
 assert.match(cells[0].textContent,/Approximate/);
 assert.equal(cells[2].textContent,'2 / 4');
