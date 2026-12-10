@@ -2627,11 +2627,17 @@ pub fn open_chat_window_as(
 /// does not obviously grant. The window is opened from Rust; closing it from
 /// Rust is one mechanism instead of two.
 #[tauri::command(async)]
-pub fn close_chat_window(app: tauri::AppHandle) -> Result<(), String> {
-    if let Some(w) = app.get_webview_window("chat") {
-        w.close().map_err(|e| e.to_string())?;
+pub fn close_chat_window(window: tauri::WebviewWindow) -> Result<(), String> {
+    if !is_chat_window(window.label()) {
+        return Err("Close Comms from its own window.".into());
     }
-    Ok(())
+    window.close().map_err(|e| e.to_string())
+}
+
+fn is_chat_window(label: &str) -> bool {
+    label == "chat" || label.strip_prefix("chat-1-").is_some_and(|id|
+        !id.is_empty() && id.bytes().all(|c| c.is_ascii_digit())
+    )
 }
 
 /// Message a player from ANYWHERE in the app.
@@ -3017,6 +3023,16 @@ pub fn boot(app: tauri::AppHandle) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn comms_close_accepts_only_the_requesting_chat_window() {
+        for label in [super::chat_window_label(None), super::chat_window_label(Some("1-27"))] {
+            assert!(super::is_chat_window(&label));
+        }
+        for label in ["main", "console-comms", "chat-1-", "chat-1-old"] {
+            assert!(!super::is_chat_window(label));
+        }
+    }
+
     #[test]
     fn room_role_change_preserves_rules_and_creator_authority() {
         let legacy = serde_json::json!({"sender":"@owner:x","content":{"room_version":"10"}});

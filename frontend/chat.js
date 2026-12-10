@@ -709,6 +709,7 @@
     // Every text field the window has; only one exists at a time. A field
     // missing here loses its caret on every repaint — the channel filter
     // repaints per keystroke, so it took one letter and dropped the focus.
+    var mountedInput = byId('chat-input');
     var draft = null;
     for (var di = 0; di < DRAFT_FIELDS.length && !draft; di++) draft = draftOf(DRAFT_FIELDS[di]);
     var timeline = byId('chat-timeline');
@@ -754,7 +755,7 @@
     var nextComposerKey = S.view === 'room' ? composerKey() : null;
     if (draft && draft.id === 'chat-input' && renderedComposerKey !== nextComposerKey) draft = null;
     if (!draft && nextComposerKey && roomDrafts[nextComposerKey]) draft = roomDrafts[nextComposerKey].field;
-    restoreDraft(draft);
+    if (!mountedInput || mountedInput !== byId('chat-input') || draft?.id !== 'chat-input') restoreDraft(draft);
     renderedComposerKey = nextComposerKey;
     saveRoomDraft();
     keepPlace(prevTop);

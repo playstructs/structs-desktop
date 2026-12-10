@@ -36,7 +36,7 @@ function boot(state = {}, fixtures = {}) {
     messageNode: (m) => el('div', 'msg', m.body), excerpt: (t) => t,
     editChip: () => null, cancelEdit: () => calls.push(['cancelEdit']),
     maybeLoadHistory: () => {}, noteTyping: (v) => calls.push(['noteTyping', v]),
-    submit: () => calls.push(['submit']), complete: (i, back) => calls.push(['complete', back]),
+    submit: () => calls.push(['submit']), complete: (i, back) => { calls.push(['complete', back]); return fixtures.matches; },
     recall: (i, d) => calls.push(['recall', d]), resetCompletion: () => {}, clearCompletionHint: () => {},
   };
   return { w, rm: w.ChatRoom(ctx), calls, S };
@@ -118,6 +118,28 @@ for (const [alias,arg,id] of [['#planet-2-17:s','planetId','2-17'],['#fleet-9-8:
   input.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'ArrowUp' }));
   assert.ok(calls.some((c) => c[0] === 'recall' && c[1] === -1), 'Up from the start of the line recalls');
   assert.ok(/published/.test(host.querySelector('.portrait').getAttribute('data-sui-tooltip')));
+}
+
+// Incoming messages preserve the live editor. Destination changes remount it.
+{
+  const fixtures={matches:0};
+  const {rm,w,S}=boot({},fixtures);
+  rm.renderRoom();
+  const input=w.document.getElementById('chat-input');
+  input.focus();input.value='Hold the line';input.setSelectionRange(2,8,'backward');
+  S.messages.push({event_id:'$new',ts:7,body:'Incoming'});
+  rm.renderRoom();
+  assert.equal(w.document.activeElement,input);
+  assert.equal(w.document.getElementById('chat-input'),input);
+  assert.deepEqual([input.selectionStart,input.selectionEnd,input.selectionDirection],[2,8,'backward']);
+  function key(value){return input.dispatchEvent(new w.KeyboardEvent('keydown',{key:value,cancelable:true}));}
+  assert.equal(key('Tab'),true);
+  fixtures.matches=3;
+  assert.equal(key('Tab'),false);
+  assert.equal(key('Escape'),false);
+  assert.equal(key('Escape'),true);
+  S.roomId='!other:x';rm.renderRoom();
+  assert.notEqual(w.document.getElementById('chat-input'),input);
 }
 
 // 5. Escape drops the reply first; the chip above the bar names what is being answered.

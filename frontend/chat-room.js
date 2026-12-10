@@ -107,6 +107,26 @@
     }
 
     var optionsRoom = null;
+    var lastComposerState = null;
+    function roomSpeaker() {
+      var network = (S.networks || []).find(function (n) { return n.guild_id === S.guildId; });
+      var id = network && network.user_id;
+      return {id: id, profile: id && S.profile && S.profile.user_id === id ? S.profile : null};
+    }
+    function mountComposer(host) {
+      var speaker = roomSpeaker(), profile = speaker.profile;
+      var reply = S.replyTo, edit = S.editing;
+      // A Matrix push repaints the timeline. Keep the editor mounted so WebKit
+      // retains marked text, undo history, selection direction and field scroll.
+      var state = JSON.stringify([S.guildId, S.roomId, speaker.id, S.profile && S.profile.user_id,
+        document.documentElement.classList.contains('comms-desktop'),
+        profile && [profile.display_name, profile.pfp_attrs, profile.avatar_published],
+        reply && [reply.event_id, reply.sender_name, reply.sender, reply.body, S.replyContextHidden],
+        edit && [edit.event_id, edit.body]]);
+      if (host.firstChild && state === lastComposerState) return;
+      clear(host); host.appendChild(composer(speaker));
+      lastComposerState = state;
+    }
     function renderRoom() {
       var page = el('div', 'chat-page');
       var name = (S.room && (S.room.name || S.room.canonical_alias)) || S.roomId || '';
@@ -339,7 +359,7 @@
       // the panel — see chat.html. Rendering it into the page would put it back
       // inside the screen's border.
       var host = byId('chat-composer-host');
-      if (host) { clear(host); host.appendChild(composer()); }
+      if (host) mountComposer(host);
       return page;
     }
 
@@ -378,7 +398,7 @@
       return chip;
     }
 
-    function composer() {
+    function composer(speakerInfo) {
       var wrap = el('div', 'sui-panel-wrapper-fit-content');
       wrap.id = 'chat-composer';
       var chip = editChip() || replyChip();
@@ -395,9 +415,8 @@
        * near-copy for the raid rail — so the two drifted, and the rail grew a
        * `.sui-panel-chunk-spacer-indicator` bar under the face and a different
        * send-button wrapper. Same code now; the differences cannot come back. */
-      var network = (S.networks || []).find(function (n) { return n.guild_id === S.guildId; });
-      var speakerId = network && network.user_id;
-      var profile = speakerId && S.profile && S.profile.user_id === speakerId ? S.profile : null;
+      speakerInfo = speakerInfo || roomSpeaker();
+      var speakerId = speakerInfo.id, profile = speakerInfo.profile;
       if (document.documentElement.classList.contains('comms-desktop')) {
         var playerMatch = /^@(1-\d+):/.exec(speakerId || '');
         var identity = playerMatch ? playerMatch[1] : speakerId;
@@ -431,9 +450,13 @@
           ? 'Your portrait is published — other clients see this face'
           : 'Your portrait is not published yet; it will be shortly');
 
+      var cycling = false;
+      function endCompletion() {
+        cycling = false; resetCompletion(); clearCompletionHint();
+      }
+      input.addEventListener('blur', endCompletion);
       input.addEventListener('input', function () {
-        resetCompletion();
-        clearCompletionHint();
+        endCompletion();
         noteTyping(input.value);
       });
       // The shared builder returns its own fit-content wrapper; this window
@@ -446,6 +469,9 @@
         if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(); return; }
         // Escape drops the reply first. Only once there is none does Escape
         // mean "leave the room" — the usual innermost-thing-first rule.
+        if (e.key === 'Escape' && cycling) {
+          e.preventDefault(); e.stopPropagation(); endCompletion(); return;
+        }
         if (e.key === 'Escape' && S.editing) {
           e.preventDefault(); e.stopPropagation();
           cancelEdit();
@@ -461,7 +487,13 @@
         // An empty line has nothing to complete, so Tab moves focus on to the
         // Send button instead of being a dead key.
         if (e.key === 'Tab' && !input.value) return;
-        if (e.key === 'Tab') { e.preventDefault(); complete(input, e.shiftKey); return; }
+        if (e.key === 'Tab') {
+          var matches = complete(input, e.shiftKey);
+          if (matches) e.preventDefault();
+          cycling = matches > 1;
+          if (!cycling) resetCompletion();
+          return;
+        }
         // Up/Down walk what you have already sent — every IRC client and every
         // shell does this, and it is the fastest way to fix a typo or repeat a
         // command. Only from the ends of the line, so it never fights editing.
