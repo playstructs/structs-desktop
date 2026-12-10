@@ -11,4 +11,12 @@ d.querySelector('.primary').click();await tick();assert.match(host.textContent,/
 assert.equal(w.localStorage.length,1);assert.equal(endpoint.value,'https://new.example/guild.json');
 assert.equal(writes.length,1);assert.equal(endpoint.disabled,false);
 submit();await tick();assert.match(host.textContent,/Endpoint changed since the first read/);
-d.querySelector('.primary').click();await tick();assert.equal(writes.length,2);assert.equal(writes[1].args.action,'endpoint');assert.equal(writes[1].args.args.endpoint,'https://new.example/guild.json');assert.equal(w.localStorage.length,0);dom.window.close();console.log('Guild services: scoped local saves, preserved config, draft retention, URL and stale guards, invalid-document refusal and separate native publication passed.');
+d.querySelector('.primary').click();await tick();assert.equal(writes.length,2);assert.equal(writes[1].args.action,'endpoint');assert.equal(writes[1].args.args.endpoint,'https://new.example/guild.json');assert.equal(w.localStorage.length,0);
+const marker=JSON.stringify({guild:'0-1',endpoint:'https://new.example/guild.json',at:'2026-12-10T12:00:00Z'});
+w.localStorage.setItem('structs.console.endpoint.1-1.0-1.pending',marker);
+ctx.services.guildOverview=async id=>({...guild,guild_id:id,endpoint:'https://new.example/guild.json'});
+w.ConsoleGuildEndpoint(ctx);[...host.querySelectorAll('button')].find(b=>b.textContent==='Read published endpoint').click();await tick();
+assert.match(host.textContent,/currently publishes the proposed endpoint/);assert.equal(writes.length,2);
+assert.equal(host.querySelector('a').hash,'#lab/operations/player/1-1');
+assert.equal(w.localStorage.length,1);
+dom.window.close();console.log('Guild services: scoped local saves, preserved config, draft retention, URL and stale guards, invalid-document refusal and separate native publication passed.');

@@ -15,7 +15,39 @@
   function publish(){window.ConsoleGuildEndpoint({guild,services,node,button,inspect,facts});}load();
  };
  window.ConsoleGuildEndpoint=({guild,services,node,button,inspect,facts})=>inspect('Published guild endpoint',(body,current)=>{
-  const key='structs.console.endpoint.'+guild.me?.player_id+'.'+guild.guild_id,status=node('p'),form=node('form',null,'rental-form'),label=node('label','Hosted guild.json URL'),input=node('input'),review=node('section');status.setAttribute('role','status');input.type='url';input.required=true;input.setAttribute('aria-label','Hosted guild.json URL');input.value=guild.endpoint||'';try{input.value=localStorage.getItem(key)||input.value;}catch{}label.append(input);try{const pending=localStorage.getItem(key+'.pending');if(pending){body.append(node('p','An endpoint publication needs checking before another submission.'),node('pre',pending),button('I checked the published endpoint and activity',()=>{localStorage.removeItem(key+'.pending');window.ConsoleGuildEndpoint({guild,services,node,button,inspect,facts});}));return;}}catch{}const next=button('Check and review publication',()=>{});next.type='submit';form.append(label,next);body.append(node('p','This changes the endpoint published for the guild on-chain. It does not upload guild.json or replace your local connection edits.'),form,status,review);let serial=0,busy=false;
+  const key='structs.console.endpoint.'+guild.me?.player_id+'.'+guild.guild_id,status=node('p'),form=node('form',null,'rental-form'),label=node('label','Hosted guild.json URL'),input=node('input'),review=node('section');status.setAttribute('role','status');input.type='url';input.required=true;input.setAttribute('aria-label','Hosted guild.json URL');input.value=guild.endpoint||'';try{input.value=localStorage.getItem(key)||input.value;}catch{}label.append(input);
+  function showPending(marker){
+   let record=null,latestGuild=guild;
+   try{record=JSON.parse(marker);}catch{}
+   const destination=record?.guild===guild.guild_id&&typeof record.endpoint==='string'?record.endpoint:null;
+   const reading=node('p');reading.setAttribute('role','status');
+   const activity=node('a','Review transaction attempts');
+   activity.href='#lab/operations/player/'+guild.me.player_id;activity.onclick=()=>body.closest('dialog')?.close();
+   const check=button('Read published endpoint',async()=>{
+    if(check.disabled||!current())return;
+    check.disabled=true;reading.textContent='Reading guild endpoint…';
+    try{
+     const observed=await services.guildOverview(guild.guild_id);
+     if(!current()||!body.contains(reading))return;
+     if(observed?.guild_id!==guild.guild_id||observed.me?.player_id!==guild.me.player_id||typeof observed.endpoint!=='string')
+       throw Error('Guild endpoint could not be verified for this account.');
+     latestGuild={...guild,endpoint:observed.endpoint};
+     reading.textContent=destination&&observed.endpoint===destination?'The guild currently publishes the proposed endpoint.':
+       'Currently published: '+(observed.endpoint||'No endpoint')+'.';
+    }catch(error){if(current())reading.textContent='Endpoint reading unavailable. '+String(error.message||error);}
+    finally{if(current())check.disabled=false;}
+   });
+   const back=button('I checked the published endpoint and activity',()=>{
+    if(!current())return;
+    if(localStorage.getItem(key+'.pending')===marker)localStorage.removeItem(key+'.pending');
+    window.ConsoleGuildEndpoint({guild:latestGuild,services,node,button,inspect,facts});
+   });
+   body.replaceChildren(node('h3','Check endpoint publication'));
+   if(destination)facts(body,[['Proposed endpoint',destination],['Submitted at',record.at]]);
+   body.append(check,reading,activity,back);
+  }
+  try{const pending=localStorage.getItem(key+'.pending');if(pending){showPending(pending);return;}}catch{}
+  const next=button('Check and review publication',()=>{});next.type='submit';form.append(label,next);body.append(node('p','This changes the endpoint published for the guild on-chain. It does not upload guild.json or replace your local connection edits.'),form,status,review);let serial=0,busy=false;
   input.oninput=()=>{serial++;review.replaceChildren();status.textContent='';try{localStorage.setItem(key,input.value);}catch{status.textContent='Draft could not be saved.';}};
   form.onsubmit=async event=>{event.preventDefault();if(busy||!form.reportValidity())return;const endpoint=input.value.trim(),turn=++serial;busy=true;next.disabled=true;review.replaceChildren();status.textContent='Checking hosted endpoint…';try{const checked=await services.checkGuildEndpoint(guild.guild_id,endpoint);if(!current()||turn!==serial)return;review.append(node('details'));const detail=review.lastChild;detail.append(node('summary','Endpoint check result'),node('pre',JSON.stringify(checked,null,2)));if(checked?.ok!==true)throw Error(checked?.why||'Hosted endpoint check failed.');const preview=await services.guildPreview(guild.guild_id,'endpoint',{endpoint});if(!current()||turn!==serial)return;if(preview.guild_id!==guild.guild_id||preview.action!=='endpoint')throw Error('Publication preview did not match this guild.');status.textContent='';facts(review,[['Guild',guild.guild_id],['Current endpoint',guild.endpoint||'Not recorded'],['Proposed endpoint',endpoint]]);for(const text of [...preview.problems||[],...preview.warnings||[]])review.append(node('p',text));const apply=button('Publish endpoint',async()=>{if(busy||!current()||turn!==serial)return;busy=true;apply.disabled=true;input.disabled=true;next.disabled=true;status.textContent='Submitting endpoint change…';
       const pendingKey=key+'.pending',marker=JSON.stringify({guild:guild.guild_id,endpoint,at:new Date().toISOString()});
@@ -34,7 +66,10 @@
          busy=false;input.disabled=false;next.disabled=false;review.replaceChildren();
          status.textContent='Not submitted. '+String(error.message||error);next.focus();
         }
-       }else if(current())status.textContent='Publication needs checking. '+String(error.message||error)+' Check activity before retrying.';
+       }else if(current()){
+        if(marked){showPending(marker);body.prepend(node('p','Publication unconfirmed. '+String(error.message||error)));}
+        else status.textContent=String(error.message||error);
+       }
       }},'primary');apply.disabled=preview.ok!==true;review.append(apply);
   }catch(error){if(current()&&turn===serial)status.textContent=String(error.message||error);}finally{busy=false;if(current())next.disabled=false;}};
  });
