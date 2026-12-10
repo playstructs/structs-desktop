@@ -638,3 +638,14 @@ input[aria-label="Search transaction attempts"]{width:min(32ch,100%)}
 .provider-agreements :is(th,td){padding:8px}
 .provider-agreements th{position:sticky;top:0;background:#1a2029}
 .provider-agreements td small{display:block;white-space:nowrap}
+
+.station-power-request{max-width:620px;border-left-color:#43cdb6;padding:12px 16px}
+.station-power-request h4{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;margin:0;
+  padding-left:30px;background:url('../img/sui/icon/icon-energy.png') left center / 22px no-repeat;image-rendering:pixelated}
+.station-power-request h4>a{font:400 14px/1.5 system-ui}
+.station-power-request>p{overflow-wrap:anywhere;margin:8px 0}
+.request-references{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px;margin-block:8px;font-variant-numeric:tabular-nums}
+.request-references span{color:#b5c8cb}
+.station-power-request>.actions{align-items:center;margin:10px 0}
+.station-power-request>.actions [role=status]:empty{display:none}
+.station-power-request>details>summary{cursor:pointer;color:#b5c8cb}

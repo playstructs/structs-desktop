@@ -14,7 +14,7 @@ const main=d.querySelector('main');
 w.ConsoleObjectMessage({node,button,services:w.ConsoleServices,inspect:(_,draw)=>draw(main,()=>true),current:()=>true,network,room});
 const form=main.querySelector('form'),submit=()=>form.dispatchEvent(new w.Event('submit',{cancelable:true}));
 const input=form.querySelector('input');input.value='4-7 2-3';submit();assert.match(main.textContent,/Enter one object ID/);
-input.value='4-7';submit();assert.match(main.textContent,/Need power/);assert.equal(calls.length,0);
+input.value='4-7';submit();assert.match(main.textContent,/Power request/);assert.equal(calls.length,0);
 const post=[...main.querySelectorAll('button')].find(b=>b.textContent==='Post to Operations');
 identity={...network,user_id:'@other:test'};await post.onclick();assert.equal(calls.length,0);assert.equal(post.disabled,false);
 identity=network;await Promise.all([post.onclick(),post.onclick()]);assert.equal(calls.length,1);

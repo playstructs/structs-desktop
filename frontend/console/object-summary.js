@@ -1,37 +1,67 @@
 (function(){
  'use strict';
+ const codes={guild:0,player:1,replicant:1,planet:2,raid:2,reactor:3,substation:4,struct:5,allocation:6,fleet:9,provider:10,agreement:11};
+ const valid=ref=>ref && Object.hasOwn(codes,ref.kind) && new RegExp('^'+codes[ref.kind]+'-[0-9]{1,9}$').test(ref.id);
+ const stationRequest=window.ConsoleIsStationPowerRequest=ping=>ping?.kind==='need_power'&&ping.subject?.kind==='substation'&&valid(ping.subject);
+ window.ConsoleHasPowerRequestFallback=message=>{
+   const ping=message.ping;
+   if(!stationRequest(ping)||!Array.isArray(ping.refs)||!ping.refs.every(valid))return false;
+   const ids=[...new Set([ping.subject.id,...ping.refs.map(r=>r.id)])];
+   return message.body===['Need power',ids.join(', '),ping.note].filter(Boolean).join(' · ');
+ };
  window.ConsoleObjectSummary=({node,button,services,ping,current,inspect,facts})=>{
   const host=node('section',null,'shared-object'),labels={raid_warning:'Raid warning',need_power:'Need power',cluster_call:'Cluster call',target:'Target',status:'Status',rally:'Rally'};
-  host.append(node('h4',labels[ping.kind] || 'Shared objects'));if(ping.note)host.append(node('p',ping.note));
-  const codes={guild:0,player:1,replicant:1,planet:2,raid:2,reactor:3,substation:4,struct:5,allocation:6,fleet:9,provider:10,agreement:11};
-  const refs=[ping.subject,...(Array.isArray(ping.refs)?ping.refs:[])].filter(r=>r && Object.hasOwn(codes,r.kind) && new RegExp('^'+codes[r.kind]+'-[0-9]{1,9}$').test(r.id));
+  const request=stationRequest(ping);
+  const refs=[ping.subject,...(Array.isArray(ping.refs)?ping.refs:[])].filter(valid);
   const unique=[...new Map(refs.map(r=>[r.kind+':'+r.id,r])).values()].slice(0,8);
+  const heading=node('h4',request?'Power request':labels[ping.kind] || 'Shared objects');
+  let details=host;
+  host.append(heading);
+  if(request){
+    host.classList.add('station-power-request');
+    const station=node('a','Substation '+ping.subject.id);
+    station.href='#lab/lookup/object/'+ping.subject.id;heading.append(station);
+  }
+  if(ping.note)host.append(node('p',ping.note));
   if(!unique.length){host.append(node('p','Object references unavailable.'));return host;}
-  const status=node('p');status.setAttribute('role','status');const entries=node('div');host.append(entries);const refresh=button('Read current state',load);host.append(refresh,status);let serial=0;
+  if(request){
+    const related=unique.filter(ref=>ref.id!==ping.subject.id);
+    if(related.length){
+      const players=related.every(ref=>codes[ref.kind]===1);
+      const links=node('div',null,'request-references');
+      links.append(node('span',players?(related.length===1?'Linked player':'Linked players'):'Linked objects'));
+      for(const ref of related){
+        const link=node('a',ref.id);link.href='#lab/lookup/object/'+ref.id;
+        link.setAttribute('aria-label','Inspect '+ref.kind+' '+ref.id);links.append(link);
+      }
+      host.append(links);
+    }
+    const actions=node('div',null,'actions');
+    if(inspect&&window.ConsoleDistribution){
+      const feedback=node('span');feedback.setAttribute('role','status');
+      const direct=button('Review power contribution',async()=>{
+        if(direct.disabled||!current())return;
+        direct.disabled=true;feedback.textContent='';
+        try{
+          const account=await services.accountContext();
+          if(!current()||!host.isConnected)return;
+          if(!/^1-\d{1,9}$/.test(account?.player_id||''))throw Error('Active player unavailable.');
+          window.ConsoleDistribution({services,node,button,inspect,player:account.player_id,destination:ping.subject.id});
+        }catch(error){if(current()&&host.isConnected)feedback.textContent=String(error.message||error);}
+        finally{direct.disabled=false;}
+      },'primary');
+      actions.append(direct,feedback);
+    }
+    const roster=node('a','Affected Replicants in your Armada');
+    roster.href='#armada/station/'+ping.subject.id+'/affected';actions.append(roster);host.append(actions);
+    details=node('details');details.append(node('summary','Object details and activity'));host.append(details);
+  }
+  const status=node('p');status.setAttribute('role','status');const entries=node('div');details.append(entries);const refresh=button('Read current state',load);details.append(refresh,status);let serial=0;
   function paint(summaries){entries.replaceChildren();unique.forEach(ref=>{const summary=summaries?.find(s=>s.id===ref.id),entry=node('section',null,'object-entry');entry.append(node('strong',summary?.title || ref.kind+' '+ref.id),node('small',ref.id));if(summary?.subtitle)entry.append(node('p',summary.subtitle));
     if(summaries && !summary)entry.append(node('p','Current summary unavailable.'));
     if(Array.isArray(summary?.rows)){const facts=node('dl',null,'object-facts');summary.rows.forEach(r=>{if(r?.label)facts.append(node('dt',r.label),node('dd',r.value==null?'Not recorded':String(r.value)));});entry.append(facts);}
     const actions=node('div',null,'actions'),lookup=node('a','Inspect');lookup.href='#lab/lookup/object/'+encodeURIComponent(ref.id);actions.append(lookup);if(/^(?:2|9)-/.test(ref.id)){const watch=node('a',ref.id.startsWith('2-')?'Watch planet':'Follow fleet');watch.href='#spectator/'+(ref.id.startsWith('2-')?'planet/':'fleet/')+encodeURIComponent(ref.id);actions.append(watch);if(!window.__BOARD_WEB__)window.ConsoleMapAction?.({host:actions,id:ref.id,node,button,services});}if(ref.kind==='guild'){
       const guild=node('a','Open guild');guild.href='#guild/'+ref.id;actions.append(guild);
-    }
-    if(ping.kind==='need_power' && ref.kind==='substation' && ref.id===ping.subject?.id){
-      const roster=node('a','Affected Replicants in your Armada');
-      roster.href='#armada/station/'+ref.id+'/affected';actions.append(roster);
-    }
-    if(inspect&&ping.kind==='need_power'&&ref.kind==='substation'&&ref.id===ping.subject?.id&&window.ConsoleDistribution){
-      const status=node('span');status.setAttribute('role','status');
-      const direct=button('Review power contribution',async()=>{
-        if(direct.disabled||!current())return;
-        direct.disabled=true;
-        try{
-          const account=await services.accountContext();
-          if(!current()||!entries.contains(entry))return;
-          if(!/^1-\d{1,9}$/.test(account?.player_id||''))throw Error('Active player unavailable.');
-          window.ConsoleDistribution({services,node,button,inspect,player:account.player_id,destination:ref.id});
-        }catch(error){if(current()&&entries.contains(entry))status.textContent=String(error.message||error);}
-        finally{direct.disabled=false;}
-      });
-      actions.append(direct,status);
     }
     if(inspect && facts && ['substation','provider'].includes(ref.kind)){
       const provider=ref.kind==='provider';
