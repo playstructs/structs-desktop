@@ -1511,5 +1511,21 @@
       "build": "Passed",
       "outcome": "HTTP 401 again; usable session was not established. Log contains no keychain completion message; key availability was not established."
     }
+  },
+  "guild_policy_settings": {
+    "status": "Implemented; native transaction acceptance pending",
+    "implemented": [
+      "New Guild settings editor covers entry rank/station, minimum infusion, request/invitation waivers, name, published endpoint and rank sales.",
+      "Fresh overview must match guild and operator; submitted native preview must match guild and action.",
+      "Rank-sale amounts stay exact strings; changes invalidate pending review. Existing native permissions and signing remain authoritative."
+    ],
+    "validation": [
+      "Focused settings, membership and entry review tests passed.",
+      "Browser fixture captured at 1440px and 720px without horizontal overflow; desktop rank-sale editor visually inspected."
+    ],
+    "remaining": [
+      "Conversion fees, owner/reactor/logo changes and chain rank permissions require separate controls.",
+      "Live native permission/refusal and signing acceptance."
+    ]
   }
 }

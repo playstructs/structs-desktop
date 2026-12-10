@@ -224,3 +224,5 @@ nav a{background:transparent;color:inherit;margin-bottom:6px}nav a[aria-current=
 .guild-embedded>section{min-width:0}.guild-embedded-controls{margin:0 0 24px;border-bottom:1px solid #394958;padding-bottom:16px}.guild-embedded-controls>summary{cursor:pointer;color:#43cdb6}.guild-embedded-controls>.control-rail{border-left:0;padding:20px 0 0;max-width:620px}.guild-embedded-controls .control-rail>button{margin:0 8px 12px 0}.deck-content .guild-embedded input[type=search]{width:min(100%,360px)}
 
 .chart-display-options>summary{cursor:pointer;padding:10px 0}.chart-display-options .actions{margin-top:12px}.chart-display-options>a{display:inline-block;margin-bottom:12px}
+
+.guild-settings-form{display:grid;gap:20px;margin:20px 0}.guild-settings-form>div{display:grid;gap:16px}.guild-settings-form label{display:grid;gap:6px}.guild-settings-form input,.guild-settings-form select{width:100%;min-width:0}.guild-settings-form>button{justify-self:start}
