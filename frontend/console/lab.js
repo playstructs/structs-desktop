@@ -443,8 +443,23 @@
  }
  const growthView={filters:{guild:null,compare:null,replicants:false},period:'7',returnWeek:'0',ordering:'source',segment:null};
  window.ConsoleGrowth=({host,services,node,button,current})=>{
+  const copied=location.hash.startsWith('#lab/growth/view/');
+  const restored=copied&&window.ConsoleCommandSyntax?.growthRoute(location.hash);
+  if(copied&&!restored){const back=node('a','Open growth telemetry');back.href='#lab';host.replaceChildren(node('h1','Lab'),node('p','Invalid growth view.'),back);return;}
+  if(restored)Object.assign(growthView,restored);
+  let requestedSegment=restored?.segment;
   host.replaceChildren();let serial=0;const heading=node('header',null,'workspace-header'),intro=node('div');intro.append(node('h1','Lab'),node('p','Growth telemetry · AARRR','muted'));heading.append(intro,button('Refresh',()=>load(true)));const controls=node('form',null,'actions'),guild=node('input'),compare=node('select'),replicants=node('input'),period=node('select'),repLabel=node('label','Include Replicants ');guild.placeholder='All guilds · or enter 0-…';guild.setAttribute('aria-label','Guild filter');for(const [value,label] of [['','Combined'],['interface','Compare interfaces'],['guild','Compare guilds'],['replicant','Compare players / Replicants']]){const o=node('option',label);o.value=value;compare.append(o);}compare.setAttribute('aria-label','Comparison');replicants.type='checkbox';repLabel.append(replicants);const submit=button('Apply filters',()=>{});submit.type='submit';period.setAttribute('aria-label','Join cohort window');for(const [value,label] of [['1','Joined in last day'],['7','Joined in last 7 days'],['30','Joined in last 30 days'],['all','All recorded joiners']]){const option=node('option',label);option.value=value;period.append(option);}period.value=growthView.period;guild.value=growthView.filters.guild||'';compare.value=growthView.filters.compare||'';replicants.checked=growthView.filters.replicants;controls.append(guild,compare,period,repLabel,submit);const results=node('section');host.append(heading,controls,results);const pendingFilters=node('span','Filters have unapplied changes.','muted');
   pendingFilters.hidden=true;controls.append(pendingFilters);
+  const feedback=node('span');feedback.setAttribute('role','status');
+  const copy=button('Copy view for ⌘K',async()=>{
+    const {filters,period,returnWeek,ordering,segment}=growthView;
+    const hash='#lab/growth/view/'+[filters.guild||'all',filters.compare||'combined',filters.replicants?'everyone':'players',period,returnWeek,ordering,encodeURIComponent(segment)].join('/');
+    if(!window.ConsoleCommandSyntax?.growthRoute(hash)){feedback.textContent='This view could not be copied.';return;}
+    const command='Open growth view '+hash;
+    try{await navigator.clipboard.writeText(command);if(current())feedback.textContent='Growth view copied. Paste it in ⌘K.';}
+    catch{if(current())feedback.textContent=command;}
+  });
+  copy.type='button';controls.append(copy,feedback);
   const formFilters=()=>({guild:guild.value.trim()||null,compare:compare.value||null,replicants:replicants.checked});
   controls.oninput=()=>{
     const draft=formFilters();
@@ -455,7 +470,7 @@
     const next=formFilters();
     pendingFilters.hidden=true;
     if(Object.keys(next).some(key=>growthView.filters[key]!==next[key]))growthView.segment=null;
-    growthView.filters=next;
+    requestedSegment=null;growthView.filters=next;
     load(false);
   };
   const number=v=>v==null||!Number.isFinite(Number(v))?'Unavailable':Number(v).toLocaleString();
@@ -468,7 +483,7 @@
   period.onchange=()=>{growthView.period=period.value;if(reading&&current())renderReading(reading);};
   async function load(fresh){
     const token=++serial,filters=growthView.filters;
-    reading=null;results.replaceChildren(node('p','Reading growth telemetry…'));
+    copy.disabled=true;feedback.textContent='';reading=null;results.replaceChildren(node('p','Reading growth telemetry…'));
     try{
       const data=await services.growthTelemetry(filters,fresh);
       if(!current()||token!==serial)return;
@@ -486,7 +501,10 @@
    const section=node('section',null,'lab-segment'),overview=node('div'),comparison=node('div'),detail=node('div');
    section.append(overview,comparison,detail);results.append(section);
    function show(segment){
+     requestedSegment=null;
      growthView.segment=segment.key??segment.label;
+     copy.disabled=!growthView.segment;
+     feedback.textContent='';
      overview.replaceChildren(node('h2',segment.label||segment.key||'Players'));
      const cohort=segment.pirate_cohorts?.windows?.find(w=>String(w.days)===windowDays);
      const acquisition=node('div'),activation=node('section'),retention=node('section');
@@ -512,9 +530,13 @@
        requestedStage=null;
      }
    }
-   const selected=data.segments.find(segment=>(segment.key??segment.label)===growthView.segment)||data.segments[0];
+   const selected=data.segments.find(segment=>(segment.key??segment.label)===growthView.segment)||(requestedSegment?null:data.segments[0]);
    if(data.segments.length>1)compareCohorts({host:comparison,node,button,segments:data.segments,windowDays,selected,show,ordering:growthView.ordering,setOrdering:value=>{growthView.ordering=value;}});
-   show(selected);
+   if(selected)show(selected);
+   else{
+     overview.append(node('p','Cohort '+requestedSegment+' is unavailable in this reading.'));
+     if(data.segments.length===1)overview.append(button('View '+(data.segments[0].label||data.segments[0].key),()=>show(data.segments[0])));
+   }
   }
   load(false);
  };

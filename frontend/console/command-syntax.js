@@ -22,8 +22,22 @@
    {label:'Open provider agreements at '+id,description:'Energy · Your providers and guild providers at this station',hash:'#energy/providers/'+id}
   ];
  }
+ function growthRoute(hash){
+  const parts=/^#lab\/growth\/view\/(all|0-\d{1,9})\/(combined|interface|guild|replicant)\/(players|everyone)\/(1|7|30|all)\/([0-8])\/(source|gap|rate)\/([^/]{1,384})$/.exec(hash);
+  if(!parts)return null;
+  const [,guild,compare,population,period,returnWeek,ordering,encoded]=parts;
+  let segment;
+  try{segment=decodeURIComponent(encoded);}catch{return null;}
+  if(!segment.trim()||/[\x00-\x1f\x7f]/.test(segment)||encodeURIComponent(segment)!==encoded)return null;
+  return {filters:{guild:guild==='all'?null:guild,compare:compare==='combined'?null:compare,replicants:population==='everyone'},period,returnWeek,ordering,segment};
+ }
  function parse(text,charts=[]){
   const value=String(text||'').trim(),key=value.replace(/^open\s+/i,'').replace(/\s+/g,' ').toLowerCase();
+  const growth=/^open growth view (#lab\/growth\/view\/\S+)$/i.exec(value);
+  if(growth){
+    const view=growthRoute(growth[1]);
+    return view?{key:'Open growth view '+growth[1],label:'Open growth view · '+view.segment,description:'Lab · '+(view.period==='all'?'All recorded joiners':view.period+'-day join window'),hash:growth[1]}:null;
+  }
   const guild=/^open guild(?: ([a-z ]+))? (0-\d{1,9})$/i.exec(value.replace(/\s+/g,' '));
   if(guild){
     const label='Open Guild '+(guild[1]||'members')+' '+guild[2];
@@ -130,5 +144,5 @@
   }
   return destinations.map(destinationCommand).concat(saved);
  }
- window.ConsoleCommandSyntax={parse,suggestions,claims,hint};
+ window.ConsoleCommandSyntax={parse,suggestions,claims,hint,growthRoute};
 })();

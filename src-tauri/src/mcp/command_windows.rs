@@ -148,24 +148,29 @@ fn recover_console_placement(window: &tauri::WebviewWindow) {
     }
 }
 
-// Validate the printable, canonical encodeURIComponent segments used by Matrix links.
-fn encoded_matrix_segment(segment: &str, max_len: usize) -> bool {
+// Decode the canonical segments produced by JavaScript's encodeURIComponent.
+fn decoded_console_segment(segment: &str, max_len: usize) -> Option<Vec<u8>> {
     let literal = |b: u8| b.is_ascii_alphanumeric() || b"-_.!~*'()".contains(&b);
     let mut bytes = segment.as_bytes();
-    let mut len = 0;
+    let mut decoded = Vec::new();
     while let Some((&first, rest)) = bytes.split_first() {
+        if decoded.len() == max_len { return None; }
         if first == b'%' && rest.len() >= 2 {
             let mut value = [0u8];
             if rest[..2].iter().any(u8::is_ascii_lowercase) || hex::decode_to_slice(&rest[..2], &mut value).is_err()
-                || !value[0].is_ascii_graphic() || literal(value[0]) { return false; }
+                || literal(value[0]) { return None; }
+            decoded.push(value[0]);
             bytes = &rest[2..];
         } else if literal(first) {
+            decoded.push(first);
             bytes = rest;
-        } else { return false; }
-        len += 1;
-        if len > max_len { return false; }
+        } else { return None; }
     }
-    len > 0
+    (!decoded.is_empty()).then_some(decoded)
+}
+
+fn encoded_matrix_segment(segment: &str, max_len: usize) -> bool {
+    decoded_console_segment(segment, max_len).is_some_and(|bytes| bytes.iter().all(u8::is_ascii_graphic))
 }
 
 pub(crate) fn console_route(route: &str) -> Result<&str, String> {
@@ -179,6 +184,19 @@ pub(crate) fn console_route(route: &str) -> Result<&str, String> {
             _ => false,
         };
         if valid { return Ok(route); }
+    }
+    if let Some(path) = route.strip_prefix("lab/growth/view/") {
+        let parts: Vec<_> = path.split('/').collect();
+        if let [guild, "combined" | "interface" | "guild" | "replicant", "players" | "everyone",
+            "1" | "7" | "30" | "all", week, "source" | "gap" | "rate", segment] = parts.as_slice() {
+            let guild_ok = *guild == "all" || guild.strip_prefix("0-").is_some_and(|id|
+                !id.is_empty() && id.len() <= 9 && id.bytes().all(|b| b.is_ascii_digit()));
+            if guild_ok && matches!(week.as_bytes(), [b'0'..=b'8']) && segment.len() <= 384
+                && decoded_console_segment(segment, 384).and_then(|bytes| String::from_utf8(bytes).ok())
+                    .is_some_and(|name| !name.trim().is_empty() && !name.bytes().any(|b| b.is_ascii_control())) {
+                return Ok(route);
+            }
+        }
     }
     let object_number = route.strip_prefix("armada/station/4-").and_then(|rest| rest.strip_suffix("/affected"))
         .or_else(|| route.strip_prefix("energy/distribution/4-"))
@@ -586,6 +604,18 @@ pub fn desktop_account_open(app: tauri::AppHandle, window: tauri::WebviewWindow,
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn growth_view_routes_restore_only_valid_readings() {
+        let prefix = "lab/growth/view/0-17/interface/everyone/30/8/gap/";
+        for name in ["desktop", "Guild%20A", "%C3%89quipe"] {
+            assert!(console_route(&format!("{prefix}{name}")).is_ok());
+        }
+        for name in ["", "%00", "%FF", "%", "../wrong", "%20", "%61"] {
+            assert!(console_route(&format!("{prefix}{name}")).is_err());
+        }
+        assert!(console_route("lab/growth/view/all/combined/players/4/2/source/all").is_err());
+    }
 
     #[test]
     fn request_trace_routes_require_a_player_and_one_request() {

@@ -11,6 +11,9 @@ try {
  for(const [text,route] of [['Open chart Ore trend','lab/charts/saved/Ore%20trend'],['Open Armada','armada'],['Open provider agreements at 4-17','energy/providers/4-17'],['Open substation controls for 4-17','energy/substations/4-17'],['Message player 1-29','comms/player/1-29'],['Trace Replicant 1-42','armada/trace/1-42'],['Open affected Replicants at 4-17','armada/station/4-17/affected'],['Review power contribution to 4-17','energy/distribution/4-17'],['Inspect planet 2-4410','lab/lookup/object/2-4410'],['Inspect Replicant 1-9','lab/lookup/object/1-9'],['Find player Vesk','lab/lookup/find/Vesk']]) {
   assert.equal(T.parse(text)?.route,route,text);
  }
+ const view='lab/growth/view/all/interface/everyone/30/3/rate/Web%20client';
+ const growth=w.ConsoleCommandSyntax.suggestions('Open growth view #'+view)[0];
+ assert.equal(T.parse(growth.key).route,view);
  for(const text of ['Inspect','Inspect planet','Inspect planet 1-9','Find player','Open missing'])assert.equal(T.parse(text),null,text);
  assert.notEqual(T.parse('ROOM 2-1')?.kind,'console');
  T.charts=[{name:'Ore trend',word:'ORE'}];
@@ -28,6 +31,10 @@ try {
  actor='1-196';await T.loadCommandRecents();assert.equal(T.commandRecentRows().length,0);
  actor='1-195';await T.loadCommandRecents();assert.equal(T.commandRecentRows().length,2);
  T.charts=[];assert.equal(T.commandRecentRows().length,1);
+ await T.execute(growth.key);
+ assert.equal(calls.filter(c=>c.cmd==='open_console_window').at(-1).args.route,view);
+ assert.equal(T.commandRecentRows()[0].line,growth.key);
+ assert.equal(T.commandRecentRows()[0].words,'Open growth view · Web client');
  T.closePalette();T.openPalette('');await new Promise(r=>setTimeout(r,0));
  const clear=[...w.document.querySelectorAll('.tm-suggest-row')].find(n=>n.textContent.includes('Clear recent commands'));assert.ok(clear);clear.dispatchEvent(new w.MouseEvent('mousedown',{bubbles:true,cancelable:true}));assert.equal(T.commandRecentRows().length,0);
  console.log('Game SUI palette: new object syntax, incomplete-command isolation and native Console handoff passed.');

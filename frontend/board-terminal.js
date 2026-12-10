@@ -2554,12 +2554,12 @@
     return recentCommands(commandScope).map(function (line) {
       var d = consoleDestination(line);
       if (!d || (line.indexOf('Open chart ') === 0 && !(Terminal.charts || []).some(function (c) { return 'Open chart ' + c.name === line; }))) return null;
-      return {line:d.label,words:d.label,what:d.description,run:true,group:'Recent commands'};
+      return {line:d.key||d.label,words:d.label,what:d.description,run:true,group:'Recent commands'};
     }).filter(Boolean);
   };
   function commandRows(line) {
     if (param('view') === 'palette' && !commandHost() && window.ConsoleCommandSyntax) {
-      var rows = window.ConsoleCommandSyntax.suggestions(line, Terminal.charts || []).map(function (d) { return {line:d.label,words:d.label,what:d.description,run:true,group:'Commands'}; });
+      var rows = window.ConsoleCommandSyntax.suggestions(line, Terminal.charts || []).map(function (d) { return {line:d.key||d.label,words:d.label,what:d.description,run:true,group:'Commands'}; });
       // Older specialized commands remain searchable until their replacements land.
       return rows.length || consoleCommand(line) ? rows : suggestFor(line);
     }

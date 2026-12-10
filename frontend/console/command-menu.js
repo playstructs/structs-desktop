@@ -28,7 +28,7 @@
     matching=[...byKey.values()];browse.hidden=true;
     if(!q){
       const recentItems=recent.flatMap(label=>{
-        const command=matching.find(c=>key(c)===label)||(!label.startsWith('Open chart ')?resolve?.(label)?.find(c=>c.label===label):null);
+        const command=matching.find(c=>key(c)===label)||(!label.startsWith('Open chart ')?resolve?.(label)?.find(c=>key(c)===label):null);
         return command?[{...command,description:'Recent · '+command.description}]:[];
       });
       const roots=workspaces.map(hash=>matching.find(c=>c.hash===hash)).filter(Boolean);
