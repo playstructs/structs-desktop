@@ -59,6 +59,46 @@
   scroll.tabIndex=0;scroll.setAttribute('role','region');scroll.setAttribute('aria-label','Activation milestones');
   scroll.append(table);host.append(scroll,node('p','Median times use players with a recorded first milestone time.','muted'));
   const known=cohort.ledger_unread===0&&cohort.activity_unread===0;
+  const evidence=cohort.activation_gaps;
+  const labels=[
+   ['refined_only','Refined, no raid recorded'],['raided_only','Raided, no refinement recorded'],
+   ['neither','Neither milestone recorded'],['unresolved','Insufficient records']
+  ];
+  if(evidence&&valid(cohort.activated)&&labels.every(([key])=>valid(evidence[key]?.count))
+      &&labels.reduce((sum,[key])=>sum+evidence[key].count,cohort.activated)===total){
+   const remaining=total-cohort.activated;
+   if(!remaining){
+    host.append(node('p',total?'All '+total.toLocaleString()+' joiners reached both milestones.':'No joiners in this cohort.'));
+    return;
+   }
+   host.append(node('h3','Joiners without recorded activation'),node('p',remaining.toLocaleString()+' of '+size));
+   const groups=node('div',null,'activation-evidence');
+   const ranked=labels.slice(0,3).sort(([a],[b])=>evidence[b].count-evidence[a].count);
+   for(const [key,label] of [...ranked,labels[3]]){
+    const {count,players}=evidence[key];
+    if(!count)continue;
+    const group=node('details'),heading=node('summary');
+    heading.append(node('span',label),node('strong',count.toLocaleString()));
+    group.append(heading);
+    if(key==='unresolved')group.append(node('p','Missing or partial records prevent classification.'));
+    if(Array.isArray(players)&&players.length){
+     const list=node('ul');
+     for(const player of players){
+      const item=node('li'),id=player?.player_id;
+      if(/^1-\d{1,9}$/.test(id)){
+       const link=node('a',player.name?player.name+' · '+id:id);
+       link.href='#lab/lookup/object/'+id;item.append(link);
+      }else item.textContent=player?.name||'Player lookup unavailable';
+      list.append(item);
+     }
+     if(players.length<count)group.append(node('p','Most recent joiners shown: '+players.length+' of '+count.toLocaleString()));
+     group.append(list);
+    }else group.append(node('p','Player list unavailable.'));
+    groups.append(group);
+   }
+   host.append(groups);
+   return;
+  }
   if(!known){host.append(node('p','Resolve unread ledger or activity data before interpreting missing milestones as drop-off.','muted'));return;}
   const refined=cohort.refined,raided=cohort.raided,activated=cohort.activated;
   if(![refined,raided,activated].every(valid)||activated>Math.min(refined,raided)||refined+raided-activated>total)return;

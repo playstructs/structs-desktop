@@ -397,7 +397,10 @@ impl Member<'_> {
 }
 
 /// One player's journey so far, from the day they joined.
-struct Journey {
+struct Journey<'a> {
+    player_id: &'a str,
+    name: &'a str,
+    activation_gap: Option<&'static str>,
     joined: i64,
     tracked: bool,
     acted: bool,
@@ -416,13 +419,25 @@ struct Journey {
     playing: bool,
 }
 
-fn journey(m: &Member, joined: i64, tracked: bool, today: i32) -> Journey {
+fn journey<'a>(m: &Member<'a>, player_id: &'a str, joined: i64, tracked: bool, today: i32) -> Journey<'a> {
     let played = m.played_days();
     let jd = epoch_day(joined);
     // A mine, refine or raid is an action whatever `lastAction` says (it can
     // lag one), so every stage stays a subset of `acted`.
     let acted = m.facts.last_active_ms.is_some() || m.mined() || m.refined() || m.raided();
+    let activation_gap = match (m.refined(), m.raided()) {
+        (true, true) => None,
+        _ if m.stats.is_none()
+            || (!m.refined() && (m.facts.refined_g.is_none() || m.facts.ledger_truncated))
+            || (acted && m.facts.activity_ms == 0) => Some("unresolved"),
+        (true, false) => Some("refined_only"),
+        (false, true) => Some("raided_only"),
+        (false, false) => Some("neither"),
+    };
     Journey {
+        player_id,
+        name: &m.facts.name,
+        activation_gap,
         joined,
         tracked,
         acted,
@@ -460,6 +475,14 @@ fn tally(js: &[&Journey], ready: &dyn Fn(i32) -> bool) -> serde_json::Map<String
     o.insert("activated".into(), json!(n(&|j| j.activated)));
     o.insert("ledger_unread".into(), json!(n(&|j| j.ledger_unread)));
     o.insert("activity_unread".into(), json!(n(&|j| j.activity_unread)));
+    let mut gaps = serde_json::Map::new();
+    for key in ["refined_only", "raided_only", "neither", "unresolved"] {
+        let group = js.iter().filter(|j| j.activation_gap == Some(key));
+        let players: Vec<Value> = group.clone().take(5)
+            .map(|j| json!({ "player_id": j.player_id, "name": j.name })).collect();
+        gaps.insert(key.into(), json!({ "count": group.count(), "players": players }));
+    }
+    o.insert("activation_gaps".into(), Value::Object(gaps));
     let mut timed = serde_json::Map::new();
     let delays = [
         ("days_to_mine", js.iter().filter_map(|j| j.days_to[0]).collect::<Vec<_>>()),
@@ -493,10 +516,13 @@ fn tally(js: &[&Journey], ready: &dyn Fn(i32) -> bool) -> serde_json::Map<String
 /// - `tracked[i]`: member i's own signup session was recorded.
 /// - `played_since`: the earliest day the activity feed covers for anyone;
 ///   before it, played counts only mines, refines and raids.
-pub fn cohorts(members: &[Member], tracked: &[bool], now: i64) -> Value {
+pub fn cohorts(members: &[Member], ids: &[&str], tracked: &[bool], now: i64) -> Value {
     debug_assert_eq!(members.len(), tracked.len());
     let today = epoch_day(now);
-    let js: Vec<Journey> = members.iter().zip(tracked).filter_map(|(m, t)| Some(journey(m, m.facts.created_ms?, *t, today))).collect();
+    debug_assert_eq!(members.len(), ids.len());
+    let mut js: Vec<Journey> = members.iter().zip(ids).zip(tracked)
+        .filter_map(|((m, id), t)| Some(journey(m, id, m.facts.created_ms?, *t, today))).collect();
+    js.sort_unstable_by(|a, b| b.joined.cmp(&a.joined).then_with(|| a.player_id.cmp(b.player_id)));
     let first = monday(today) - 7 * (COHORT_WEEKS - 1);
     let weeks: Vec<Value> = (0..COHORT_WEEKS)
         .map(|i| {
@@ -892,7 +918,7 @@ mod tests {
         let ra = raids(24 * 10);
         let young = joiner(2, Some(1), None, &[1]);
         let ms = [Member { facts: &a, stats: Some(&ra) }, Member { facts: &b, stats: None }, Member { facts: &c, stats: None }, Member { facts: &young, stats: None }];
-        let co = cohorts(&ms, &[true, false, false, true], NOW);
+        let co = cohorts(&ms, &["1-1", "1-2", "1-3", "1-4"], &[true, false, false, true], NOW);
         let weeks = co["weeks"].as_array().unwrap();
         assert_eq!(weeks.len(), COHORT_WEEKS as usize);
         let old = weeks.iter().find(|w| w["joined"] == 3).expect("the three share a week");
@@ -917,12 +943,44 @@ mod tests {
     }
 
     #[test]
+    fn activation_gaps_keep_partial_records_separate_and_limit_the_newest_examples() {
+        let refined = joiner(2, Some(1), Some(1), &[]);
+        let older = joiner(4, Some(3), Some(3), &[]);
+        let neither = joiner(2, Some(1), None, &[]);
+        let mut truncated = neither.clone();
+        truncated.ledger_truncated = true;
+        let no_raids = PlayerStats::default();
+        let raid = raids(24);
+        let mut rows = vec![Member { facts: &refined, stats: Some(&no_raids) }; 5];
+        rows.extend([
+            Member { facts: &older, stats: Some(&no_raids) },
+            Member { facts: &neither, stats: Some(&raid) },
+            Member { facts: &neither, stats: Some(&no_raids) },
+            Member { facts: &truncated, stats: Some(&raid) },
+            Member { facts: &refined, stats: None },
+            Member { facts: &refined, stats: Some(&raid) },
+        ]);
+        let ids = ["1-6", "1-5", "1-4", "1-3", "1-2", "1-1", "1-7", "1-8", "1-9", "1-10", "1-11"];
+        let co = cohorts(&rows, &ids, &[false; 11], NOW);
+        let w = co["windows"].as_array().unwrap().iter().find(|w| w["days"] == 7).unwrap();
+        let gaps = &w["activation_gaps"];
+        assert_eq!(w["activated"], 1);
+        assert_eq!(gaps["unresolved"]["count"], 2);
+        assert_eq!(gaps["raided_only"]["players"][0]["player_id"], "1-7");
+        assert_eq!(gaps["neither"]["players"][0]["player_id"], "1-8");
+        assert_eq!(gaps["refined_only"]["count"], 6);
+        let listed: Vec<_> = gaps["refined_only"]["players"].as_array().unwrap()
+            .iter().map(|p| p["player_id"].as_str().unwrap()).collect();
+        assert_eq!(listed, ["1-2", "1-3", "1-4", "1-5", "1-6"]);
+    }
+
+    #[test]
     fn an_unread_ledger_or_feed_is_counted_as_unread_not_as_nothing() {
         let mut a = joiner(10, Some(1), None, &[]);
         a.mined_g = None;
         a.refined_g = None;
         a.activity_ms = 0;
-        let co = cohorts(&[Member { facts: &a, stats: None }], &[false], NOW);
+        let co = cohorts(&[Member { facts: &a, stats: None }], &["1-1"], &[false], NOW);
         let all = co["windows"].as_array().unwrap().last().unwrap();
         assert_eq!((all["ledger_unread"].as_u64(), all["activity_unread"].as_u64()), (Some(1), Some(1)));
         assert!(co["played_since"].is_null());
@@ -1074,7 +1132,7 @@ mod live {
         let srv = last.as_ref().map(|(g, v)| server_windows(&h, Some(g), v, None, now)).unwrap_or(Value::Null);
         println!("SRV {srv}");
         let tr: Vec<bool> = u.players.iter().filter(|(id, _)| human(id)).map(|(id, _)| sessions.get(id).map_or(false, |s| s.reached(crate::mcp::onboarding::PLAYER_STEP).is_some())).collect();
-        let co = cohorts(&ms, &tr, now);
+        let co = cohorts(&ms, &ids, &tr, now);
         for w in co["weeks"].as_array().unwrap() {
             println!("C {w}");
         }

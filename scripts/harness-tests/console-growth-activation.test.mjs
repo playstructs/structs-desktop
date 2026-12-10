@@ -19,5 +19,21 @@ assert.deepEqual([...host.querySelectorAll('tbody tr')].map(row=>row.lastChild.t
 assert.equal(host.querySelector('meter').max,10);
 scope.value='';scope.dispatchEvent(new w.Event('change'));
 assert.equal(host.querySelector('meter').max,100);
+const evidence={
+ refined_only:{count:40,players:[{player_id:'1-8',name:'Scout'}]},
+ raided_only:{count:10,players:[]},neither:{count:18,players:[]},
+ unresolved:{count:2,players:[{player_id:'1-x',name:'Unknown'}]}
+};
+host.replaceChildren();
+w.ConsoleGrowthActivation({host,node,cohort:{...cohort,ledger_unread:2,activation_gaps:evidence},weeks:[week]});
+assert.deepEqual([...host.querySelectorAll('.activation-evidence summary')].map(el=>el.textContent),[
+ 'Refined, no raid recorded40','Neither milestone recorded18','Raided, no refinement recorded10','Insufficient records2'
+]);
+assert.equal(host.querySelector('.activation-evidence a').hash,'#lab/lookup/object/1-8');
+assert.equal(host.querySelectorAll('.activation-evidence a').length,1);
+assert.match(host.textContent,/Most recent joiners shown/);
+const changeWeek=host.querySelector('select');
+changeWeek.value=week.week;changeWeek.dispatchEvent(new w.Event('change'));
+assert.equal(host.querySelector('.activation-evidence'),null);
 const services={growthTelemetry:async()=>({segments:[{label:'Players',pirate_cohorts:{windows:[cohort,{...cohort,days:30,joined:200,from:'2026-11-09'}],weeks:[]}}]})};w.ConsoleGrowth({host,services,node,button,current:()=>true});await tick();const period=host.querySelector('[aria-label="Join cohort window"]');assert.equal(period.value,'7');period.value='30';host.querySelector('form').dispatchEvent(new w.Event('submit',{cancelable:true}));await tick();assert.match(host.textContent,/Joined in the last 30 days/);assert.match(host.textContent,/Join dates from 2026-11-09/);assert.equal(host.querySelector('meter').max,200);assert.match(host.querySelector('.lab-stages li:nth-child(4)').textContent,/Referral attribution not recorded/);assert.match(host.querySelector('.lab-stages li:nth-child(5)').textContent,/Payment attribution not recorded/);
 console.log('Growth activation: shared cohort denominators, independent milestones, zero timing, mutually exclusive incomplete groups, read-gap suppression and period selection passed.');dom.window.close();

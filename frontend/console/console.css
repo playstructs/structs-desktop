@@ -663,6 +663,11 @@ input[aria-label="Search transaction attempts"]{width:min(32ch,100%)}
 .activation-milestones td:last-child{white-space:nowrap}
 .activation-milestones td small{display:block;margin-left:0}
 @container (max-width:540px){.activation-milestones :is(th,td){padding:8px 5px}}
+.activation-evidence{max-width:42rem}
+.activation-evidence details{border-bottom:1px solid #394958}
+.activation-evidence summary{cursor:pointer;padding:.55rem 0}
+.activation-evidence summary strong{float:inline-end;font-variant-numeric:tabular-nums;margin-inline-start:.75rem}
+.activation-evidence ul{margin:.35rem 0 .75rem;padding-inline-start:1.5rem;overflow-wrap:anywhere}
 .activation-groups{list-style:none;margin:12px 0;padding:0;max-width:42rem}
 .activation-groups li{display:flex;justify-content:space-between;gap:16px;padding:6px 0;border-bottom:1px solid #394958}
 .activation-groups li>span:last-child{white-space:nowrap;font-variant-numeric:tabular-nums}

@@ -1772,7 +1772,7 @@ pub async fn terminal_onboarding(
                 "pirate": crate::mcp::pirate::stages(&pirate_members, now),
                 "pirate_series": crate::mcp::pirate::series(&pirate_members, now),
                 "pirate_server": server,
-                "pirate_cohorts": crate::mcp::pirate::cohorts(&pirate_members, &is_tracked, now),
+                "pirate_cohorts": crate::mcp::pirate::cohorts(&pirate_members, &member_ids, &is_tracked, now),
                 "left": crate::mcp::pirate::left(&pirate_members, &member_ids, now),
                 "played": crate::mcp::pirate::played(&pirate_members, now),
                 "active_users": crate::mcp::pirate::active_users(&pirate_members, &member_ids, now),
