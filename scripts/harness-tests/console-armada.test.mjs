@@ -52,4 +52,18 @@ const rosterFind=d.querySelector('[aria-label="Find Replicants"]');rosterFind.va
 const displayChoice=label=>[...d.querySelectorAll('label')].find(n=>n.textContent.startsWith(label)).querySelector('select');
 const sort=displayChoice('Sort by');sort.value='state';sort.dispatchEvent(new w.Event('change'));assert.match(d.querySelector('tbody tr').textContent,/Blocked/);
 const size=displayChoice('Rows per page');size.value='100';size.dispatchEvent(new w.Event('change'));assert.equal(d.querySelectorAll('.roster tbody tr').length,100);assert.match(d.querySelector('.selection-summary').textContent,/412 selected/);
+// A second filter may hide a valid ID. Only references absent from the full roster belong in the disclosure.
+rosterFind.value='1-3000, 2-0, 1-3200, 9-999, 9-999';
+rosterFind.dispatchEvent(new w.Event('input'));
+const cohort=displayChoice('Cohort');cohort.value='raider';cohort.dispatchEvent(new w.Event('change'));
+const missing=[...d.querySelectorAll('details')].find(el=>el.querySelector('summary')?.textContent==='1 ID absent from this roster');
+assert.equal(missing.hidden,false);assert.equal(missing.querySelector('p').textContent,'9-999');
+const assignmentsBefore=calls.filter(c=>c.assign).length;
+controls().find(b=>b.textContent==='Deselect 411 outside filters').click();
+assert.match(d.querySelector('.selection-summary').textContent,/1 matching · 1 selected · 0 selected outside/);
+cohort.value='';cohort.dispatchEvent(new w.Event('change'));
+assert.match(d.querySelector('.selection-summary').textContent,/2 matching · 1 selected/);
+controls().find(b=>b.textContent==='Review 1 selected').click();await tick();
+assert.deepEqual(Array.from(calls.filter(c=>c.ids).at(-1).ids),['1-3000']);
+assert.equal(calls.filter(c=>c.assign).length,assignmentsBefore);
 console.log('New Armada: 412-player selection, hidden selection, exact preview/activity and capacity checks passed.');dom.window.close();

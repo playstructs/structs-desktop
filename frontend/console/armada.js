@@ -16,12 +16,21 @@
     const q=state.query.toLowerCase().trim();
     const tokens=q.split(/[\s,]+/).filter(Boolean);
     const ids=tokens.length&&tokens.every(token=>/^(1|2|9)-\d{1,9}$/.test(token))?new Set(tokens):null;
+    const missing=new Set(ids);
     function search(row){
       if(!q)return true;
-      if(ids)return [row.player_id,row.planet_id,row.fleet_id].some(id=>ids.has(id));
+      if(ids){
+        let found=false;
+        for(const id of [row.player_id,row.planet_id,row.fleet_id]){
+          if(ids.has(id)){missing.delete(id);found=true;}
+        }
+        return found;
+      }
       return [row.name,row.player_id,name(behaviour(row)),row.planet_id,row.fleet_id].join(' ').toLowerCase().includes(q);
     }
-    return state.rows.filter(r=>search(r) && (!state.cohort || behaviour(r)===state.cohort) && (!state.status || status(r)===state.status) && (!state.onlySelected || state.selected.has(r.player_id))).sort((a,b)=>{const value=r=>state.sort==='name'?(r.name||r.player_id):state.sort==='behaviour'?name(behaviour(r)):state.sort==='state'?status(r):r.player_id;return String(value(a)).localeCompare(String(value(b)),undefined,{numeric:true})||String(a.player_id).localeCompare(String(b.player_id),undefined,{numeric:true});});}
+    const rows=state.rows.filter(r=>search(r) && (!state.cohort || behaviour(r)===state.cohort) && (!state.status || status(r)===state.status) && (!state.onlySelected || state.selected.has(r.player_id))).sort((a,b)=>{const value=r=>state.sort==='name'?(r.name||r.player_id):state.sort==='behaviour'?name(behaviour(r)):state.sort==='state'?status(r):r.player_id;return String(value(a)).localeCompare(String(value(b)),undefined,{numeric:true})||String(a.player_id).localeCompare(String(b.player_id),undefined,{numeric:true});});
+    return {rows,missing};
+  }
   function inspect(title, render) {
     returnFocus=document.activeElement;const generation=++detailGeneration;
     detail.consoleCleanup?.();detail.consoleCleanup=null;document.querySelector('#inspector-title').textContent=title;detail.replaceChildren();const opening=!dialog.open;dialog.showModal();if(opening)window.ConsoleMotion?.panel(dialog);
@@ -109,7 +118,24 @@
     const display=node('div',null,'actions roster-display');display.append(label('Sort by',select([['id','Player ID'],['name','Name'],['behaviour','Behaviour'],['state','State']],state.sort,v=>{state.sort=v;state.page=0;paintRows();})),label('Rows per page',select([['20','20'],['50','50'],['100','100']],String(state.size),v=>{state.size=Number(v);state.page=0;paintRows();})));main.append(display);window.ConsoleArmadaViews?.({host:main,node,button,operator:state.identity,snapshot:()=>state,onApply:view=>{Object.assign(state,view,{page:0,onlySelected:false});render();}});
     const only=node('input');only.type='checkbox';only.checked=state.onlySelected;only.onchange=()=>{state.onlySelected=only.checked;state.page=0;paintRows();};const onlyLabel=label('',only);onlyLabel.append(document.createTextNode(' Show selected identities only'));main.append(onlyLabel);
     const summary=node('p',null,'selection-summary');summary.setAttribute('role','status');main.append(summary);
-    const actions=node('div',null,'actions');const all=button('Select all matching',()=>{const added=new Set(matches().filter(r=>!state.selected.has(r.player_id)).map(r=>r.player_id));matches().forEach(r=>state.selected.add(r.player_id));paintRows(added);});const clear=button('Clear selection',()=>{state.selected.clear();paintRows();});const reviewButton=button('Review selected',review,'primary');actions.append(all,clear,reviewButton);main.append(actions);
+    const missingDetails=node('details'),missingTitle=node('summary'),missingList=node('p');
+    missingDetails.append(missingTitle,missingList);main.append(missingDetails);
+    let matchingPlayers=new Set();
+    const actions=node('div',null,'actions');
+    const all=button('Select all matching',()=>{
+      const added=new Set();
+      for(const id of matchingPlayers){
+        if(!state.selected.has(id)){state.selected.add(id);added.add(id);}
+      }
+      paintRows(added);
+    });
+    const trim=button('Deselect outside filters',()=>{
+      for(const id of state.selected)if(!matchingPlayers.has(id))state.selected.delete(id);
+      paintRows();reviewButton.focus();
+    });
+    const clear=button('Clear selection',()=>{state.selected.clear();paintRows();});
+    const reviewButton=button('Review selected',review,'primary');
+    actions.append(all,trim,clear,reviewButton);main.append(actions);
     const scroll=node('div',null,'table-scroll roster-scroll');scroll.tabIndex=0;scroll.setAttribute('role','region');scroll.setAttribute('aria-label','Replicant roster');const table=node('table'),head=node('thead'),hr=node('tr');['Select','Replicant','Cohort / Behaviour','State','Actions'].forEach(t=>{const th=node('th',t);th.scope='col';hr.append(th);});head.append(hr);const tbody=node('tbody');table.append(head,tbody);scroll.append(table);main.append(scroll);
     const pager=node('div',null,'pagination');main.append(pager);
     rail.append(node('h2','Behaviour draft'));const target=select(state.profiles.map(p=>[p.id,name(p.id)]),state.target,v=>{state.target=v;paintRows();});target.setAttribute('aria-label','Assignment Behaviour');rail.append(target,node('p','Select Replicants to review an assignment. Filtering keeps your selection.','muted'));
@@ -120,7 +146,14 @@
     rail.append(node('h2','Orders'),button('Review Orders and activity',orders));
     rail.append(node('h2','Why is replication waiting?'),button('Limits and blockers',capacity));
     function paintRows(added=new Set()) {
-      const rows=matches(),ids=new Set(rows.map(r=>r.player_id)),outside=[...state.selected].filter(id=>!ids.has(id)).length;
+      const {rows,missing}=matches();
+      matchingPlayers=new Set(rows.map(r=>r.player_id));
+      const outside=[...state.selected].filter(id=>!matchingPlayers.has(id)).length;
+      trim.hidden=!outside || outside===state.selected.size;
+      trim.textContent='Deselect '+outside+' outside filters';
+      missingDetails.hidden=!missing.size;
+      missingTitle.textContent=missing.size+(missing.size===1?' ID':' IDs')+' absent from this roster';
+      missingList.textContent=[...missing].join(', ');
       summary.textContent=rows.length+' matching · '+state.selected.size+' selected · '+outside+' selected outside these filters';
       all.textContent='Select all '+rows.length+' matching';all.disabled=!rows.length;clear.disabled=!state.selected.size;reviewButton.textContent='Review '+state.selected.size+' selected';reviewButton.disabled=!!state.assigning || !state.selected.size || !state.target;
       const pages=Math.max(1,Math.ceil(rows.length/state.size));state.page=Math.min(state.page,pages-1);tbody.replaceChildren();
