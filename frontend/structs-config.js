@@ -4550,6 +4550,8 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
       return nav;
     }
     window.addEventListener('resize', place);
+    // SUI's pixel font can finish loading after the strip's first measurement.
+    if (document.fonts) document.fonts.addEventListener('loadingdone', place);
 
     /* Icons are the game's: the corners' sprite icons where one fits, the
      * glyph font otherwise. Power uses the corner's own pair — energy, and
