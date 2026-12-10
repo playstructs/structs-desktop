@@ -554,3 +554,15 @@ input[aria-label="Search transaction attempts"]{width:min(32ch,100%)}
 
 .workspace-header>div:has(>.guild-workspace-mark){display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:12px;align-items:center}
 .guild-workspace-mark{grid-row:1 / span 2;max-width:72px;max-height:48px;object-fit:contain;image-rendering:pixelated}
+
+.guild-header>.actions{flex-shrink:0;gap:8px}
+.guild-controls-toggle{display:none}
+.guild-layout>.guild-control-rail{grid-column:2;grid-row:1}
+.guild-layout>section{grid-column:1;grid-row:1;min-width:0}
+@media(max-width:900px){
+  .guild-layout{gap:12px}
+  .guild-layout>.guild-control-rail,.guild-layout>section{grid-column:1;grid-row:auto}
+  .guild-controls-toggle{display:block;margin-left:auto;align-self:center;min-height:34px;padding:4px 10px}
+  .guild-layout:not(.show-guild-controls)>.guild-control-rail{display:none}
+  .guild-header{flex-wrap:wrap;gap:10px}
+}
