@@ -1114,8 +1114,23 @@
     ],
     "remaining": [
       "Installed app reader acceptance.",
-      "Native achievement cache is keyed only by player ID; guild/network context isolation requires follow-up.",
       "General saved player section still needs remaining actions before migration."
+    ]
+  },
+  "service_record_cache_context": {
+    "status": "Implemented; cargo check and focused native test passed",
+    "implemented": [
+      "Cache keys include player, Reactor endpoint, Guild API endpoint and connection revision.",
+      "Endpoint snapshots serialize with native connection reloads; an A-to-B-to-A switch has a distinct revision.",
+      "History walks use a pinned Guild API client and reject results after a connection change.",
+      "Existing three-minute expiry and bounded cache retained."
+    ],
+    "validation": [
+      "cargo check passed.",
+      "cargo test --bin structs-app service_record_cache_isolates passed: player, guild endpoint, Reactor endpoint, connection revision and expiry isolation."
+    ],
+    "remaining": [
+      "Installed app switching during an in-flight history read not exercised."
     ]
   }
 }

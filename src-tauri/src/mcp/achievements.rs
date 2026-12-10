@@ -775,23 +775,29 @@ fn owned(id: &str) -> Owned {
 
 // ── the command ─────────────────────────────────────────────────────────────
 
-static CACHE: LazyLock<Mutex<HashMap<String, (Instant, Value)>>> =
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+struct CacheKey {
+    player: String,
+    connection: crate::mcp::cosmos_client::ConnectionContext,
+}
+
+static CACHE: LazyLock<Mutex<HashMap<CacheKey, (Instant, Value)>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
-fn cached(id: &str) -> Option<Value> {
+fn cached(key: &CacheKey) -> Option<Value> {
     let c = CACHE.lock().ok()?;
-    let (at, v) = c.get(id)?;
+    let (at, v) = c.get(key)?;
     (at.elapsed() < TTL).then(|| v.clone())
 }
 
-fn remember(id: &str, v: &Value) {
+fn remember(key: CacheKey, v: &Value) {
     if let Ok(mut c) = CACHE.lock() {
         // Bounded: the roster is large and a Terminal can only show a handful
         // of these at once.
         if c.len() > 64 {
             c.clear();
         }
-        c.insert(id.to_string(), (Instant::now(), v.clone()));
+        c.insert(key, (Instant::now(), v.clone()));
     }
 }
 
@@ -805,17 +811,31 @@ pub async fn terminal_achievements(player: String) -> Result<Value, String> {
     if !id.starts_with("1-") {
         return Err(format!("{id} is not a player id"));
     }
-    if let Some(hit) = cached(&id) {
+    let key = CacheKey {
+        player: id.clone(),
+        connection: crate::mcp::cosmos_client::connection_context(),
+    };
+    if let Some(hit) = cached(&key) {
+        ensure_connection(&key.connection)?;
         return Ok(hit);
     }
-    let out = build(&id).await?;
-    remember(&id, &out);
+    // Freeze this read's Guild API: a paginated walk must not mix endpoints
+    // when the user switches connections halfway through it.
+    let guild = GuildApiClient::new(std::sync::Arc::new(std::sync::RwLock::new(key.connection.guild.clone())));
+    let out = build(&id, &guild).await?;
+    ensure_connection(&key.connection)?;
+    remember(key, &out);
     Ok(out)
 }
 
-async fn build(id: &str) -> Result<Value, String> {
-    let client = crate::mcp::cosmos_client::CosmosClient::new();
-    let g = &client.guild;
+fn ensure_connection(expected: &crate::mcp::cosmos_client::ConnectionContext) -> Result<(), String> {
+    if *expected != crate::mcp::cosmos_client::connection_context() {
+        return Err("Connection changed while reading this service record. Refresh the record.".into());
+    }
+    Ok(())
+}
+
+async fn build(id: &str, g: &GuildApiClient) -> Result<Value, String> {
     let mut rec = Record::default();
     let mut unavailable = Map::new();
 
@@ -969,6 +989,38 @@ fn hulls_json(rec: &Record) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn service_record_cache_isolates_connections_players_and_reloads() {
+        let key = CacheKey {
+            player: "1-cache-test".into(),
+            connection: crate::mcp::cosmos_client::ConnectionContext {
+                revision: 12,
+                reactor: "https://chain-a.invalid".into(),
+                guild: "https://guild-a.invalid/api".into(),
+            },
+        };
+        let payload = json!({"player_id": key.player, "counters": {"kills": 7}});
+        remember(key.clone(), &payload);
+        assert_eq!(cached(&key), Some(payload));
+        let mut other = key.clone();
+        other.player = "1-other-cache-test".into();
+        assert!(cached(&other).is_none());
+        other = key.clone();
+        other.connection.guild = "https://guild-b.invalid/api".into();
+        assert!(cached(&other).is_none());
+        other = key.clone();
+        other.connection.reactor = "https://chain-b.invalid".into();
+        assert!(cached(&other).is_none());
+        // A -> B -> A must still invalidate the original A read.
+        other = key.clone();
+        other.connection.revision += 2;
+        assert!(cached(&other).is_none());
+        CACHE.lock().unwrap().get_mut(&key).unwrap().0 = Instant::now() - TTL;
+        assert!(cached(&key).is_none());
+        CACHE.lock().unwrap().remove(&key);
+    }
+
 
     /* One volley: a Destroyer firing a guided weapon, three shots — one that
      * lands through armour, one blocked by a defender, one that kills.

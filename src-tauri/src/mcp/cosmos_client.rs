@@ -311,13 +311,34 @@ fn guild_api_cell() -> &'static Arc<RwLock<String>> {
     })
 }
 
+// Serializes endpoint snapshots with reloads; never held across a network read.
+static CONNECTION_REVISION: std::sync::Mutex<u64> = std::sync::Mutex::new(0);
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct ConnectionContext {
+    pub revision: u64,
+    pub reactor: String,
+    pub guild: String,
+}
+
+pub(crate) fn connection_context() -> ConnectionContext {
+    let revision = CONNECTION_REVISION.lock().unwrap();
+    ConnectionContext {
+        revision: *revision,
+        reactor: reactor_api_base(),
+        guild: guild_api_cell().read().unwrap().clone(),
+    }
+}
+
 /// Re-read the active guild config into the global URL cells.
 /// Call after any change to the active guild.
 pub fn reload_all() {
+    let mut revision = CONNECTION_REVISION.lock().unwrap();
     if let Some(c) = guild_config::get_active_guild_config() {
         *reactor_api_cell().write().unwrap() = c.reactor_api;
         *guild_api_cell().write().unwrap() = c.guild_api;
     }
+    *revision = revision.wrapping_add(1);
 }
 
 /// Typed Cosmos REST API client for querying game state.
