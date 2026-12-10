@@ -612,10 +612,22 @@ pub async fn mcp_work_impl(registry: &Arc<TaskRegistry>) -> Result<Value, String
     .await
     .map_err(|e| e.to_string())?;
 
+    let health_error = loop_health.as_ref().err().cloned();
+    let mut health = loop_health.unwrap_or_default();
+    for row in &mut health {
+        let name = row["loop"].as_str();
+        let orders: Vec<_> = crate::mcp::order_book::ORDERS.iter()
+            .filter(|order| name.is_some() && order.loop_name == name)
+            .map(|order| json!({ "id": order.id, "name": order.name }))
+            .collect();
+        row["orders"] = json!(orders);
+    }
+
     Ok(json!({
         "tasks": tasks,
         "counts": { "running": running, "waiting": waiting, "completed": completed },
-        "loop_health": loop_health.unwrap_or_default(),
+        "loop_health": health,
+        "loop_health_error": health_error,
         "tx_summary": tx_summary.unwrap_or_else(|e| json!({ "error": e })),
         "pow_stats": pow_stats.unwrap_or_else(|e| json!({ "error": e })),
         "hash_config": crate::mcp::tools::hasher::hash_config_json(),
