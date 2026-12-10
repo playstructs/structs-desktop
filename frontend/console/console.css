@@ -236,3 +236,5 @@ nav a{background:transparent;color:inherit;margin-bottom:6px}nav a[aria-current=
 .guild-inbox-row>small{display:block;margin:2px 0 10px}.guild-inbox-power{margin-bottom:12px}.guild-inbox-row .energy-warning{margin-bottom:12px}
 .roster-row-actions .text-button+.text-button{margin-left:14px}
 .planet-activity>.actions input{width:min(100%,420px);flex:1;min-width:180px}.planet-activity .execution-list li{padding:12px 0}.planet-activity .execution-list p{margin:4px 0}
+
+.guild-diplomacy-links{display:flex;flex-wrap:wrap;gap:12px 24px;padding:8px 0 16px}

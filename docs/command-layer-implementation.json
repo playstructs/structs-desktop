@@ -1874,5 +1874,22 @@
       "Guild legacy dossier cutover requires diplomacy parity; audit found old Target, Trade, Talk and Standing actions absent from the new Guild workspace.",
       "Other legacy dossier kinds still require capability parity before replacement."
     ]
+  },
+  "guild_diplomacy_controls": {
+    "status": "Implemented after v0.2.19; partial diplomacy parity",
+    "implemented": [
+      "Guild rail opens a new diplomacy inspector with 7/14/30-day native pair totals and explicit missing-record states.",
+      "Local combat standing review/save/undo uses existing native combat-list updates, fresh standing checks, own-guild refusal and duplicate suppression.",
+      "Links to Energy market, Patrol controls and Comms."
+    ],
+    "validation": [
+      "console-guild-diplomacy.test.mjs passed: unknown vs zero, review, exact guild, undo, duplicate click, concurrent change, own guild and closed view.",
+      "Existing console-guild.test.mjs passed.",
+      "Chromium fixture visually inspected at 1440 and 720 pixels; no horizontal overflow."
+    ],
+    "remaining": [
+      "Guild-specific Comms handoff and target selection, historical series and guild comparison.",
+      "Signed-runtime acceptance; no live combat preferences changed."
+    ]
   }
 }

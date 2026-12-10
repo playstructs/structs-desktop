@@ -644,6 +644,22 @@
     },
     playerSearch: query => read('mcp_player_search',{query}),
     combatRelationships: () => read('mcp_war_bundle'),
+    guildDiplomacy:(guild,window='14d')=>read('mcp_diplomacy',{guild,window}),
+    guildStanding(data,guild){
+      const lists=data?.lists;if(!lists||!['yours','allied','rival_guilds'].every(k=>Array.isArray(lists[k])))throw Error('Guild combat lists unavailable.');
+      if(lists.yours.includes(guild))return 'yours';
+      if(lists.rival_guilds.some(r=>r.guild_id===guild))return 'rival';
+      const ally=lists.allied.find(r=>r.guild_id===guild);return ally?(ally.kind==='partner'?'partner':'ally'):'none';
+    },
+    async changeGuildStanding(plan,current){
+      if(!/^0-\d{1,9}$/.test(plan.guild)||!['none','rival','ally','partner'].includes(plan.next))throw Error('Invalid guild standing.');
+      const fresh=await this.guildDiplomacy(plan.guild);
+      const before=this.guildStanding(fresh,plan.guild);if(before==='yours')throw Error('This is one of your guilds.');
+      if(before!==plan.before)throw Error('Standing changed. Refresh diplomacy.');
+      if(!current())throw Error('Diplomacy review closed.');
+      const result=await read('mcp_config_set',{domain:'combat_lists',payload:{action:'set',kind:'guild',id:plan.guild,standing:plan.next,label:plan.name||plan.guild}});
+      if(result?.ok!==true||this.guildStanding({lists:{...result.lists,yours:fresh.lists.yours}},plan.guild)!==plan.next)throw Error('Standing could not be confirmed. Refresh diplomacy.');return result;
+    },
     playerHistory: id => read('terminal_tearsheet',{id}),
     playerAchievements: player => read('terminal_achievements',{player}),
     playerProfile: player => read('mcp_player_profile',{player}),
