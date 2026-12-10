@@ -344,3 +344,11 @@ nav a{background:transparent;color:inherit;margin-bottom:6px}nav a[aria-current=
 .comms-workspace .rally-object p{margin:6px 0}
 .comms-workspace .rally-object p:empty{display:none}
 @media(max-width:900px){.comms-workspace .rally-object{padding-right:12px;background-size:32px}.comms-workspace .rally-object h4{padding-right:36px}}
+
+/* Keep author and timestamp available to assistive technology on follow-up lines.
+   The sibling check also restores identity immediately after a removed message. */
+.conversation-scroll>.comms-messages>li:has(>.message-identity)+li.message-continuation{padding-top:3px}
+.conversation-scroll>.comms-messages>li:has(>.message-identity)+li.message-continuation>.message-identity{
+  position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);
+}
+.conversation-scroll>.comms-messages>li:has(+li.message-continuation){border-bottom-color:transparent;padding-bottom:2px}
