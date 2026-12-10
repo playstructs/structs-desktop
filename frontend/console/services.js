@@ -748,6 +748,17 @@
       if(result?.ok!==true)throw Error('Native acknowledgement unavailable.');return result;
     },
     energyAgreements: player => read('terminal_agreements',{player}),
+    async connectEnergyAllocation(plan,current){
+      const [energy,data]=await Promise.all([this.energy(),this.objectRecords([plan.allocation])]);
+      const entry=data?.records?.find(row=>row.id===plan.allocation);
+      const allocation=entry?.record?.Allocation||entry?.record?.allocation;
+      if(!/^1-\d{1,9}$/.test(plan.player)||energy?.player_id!==plan.player||
+         !/^4-\d{1,9}$/.test(plan.station)||energy.substation?.id!==plan.station)throw Error('Account or substation changed. Refresh the allocation.');
+      if(entry?.error||allocation?.id!==plan.allocation||allocation.controller!==plan.player||allocation.destinationId)throw Error('Allocation changed. Refresh its record.');
+      if(!current())throw Error('Allocation review closed.');
+      const result=await read('mcp_allocation_connect',{allocationId:plan.allocation,destinationId:plan.station});
+      if(result?.ok!==true)throw Error('Connection acknowledgement unavailable.');
+    },
     async rentEnergy(plan,current=()=>true){
       try{
         const energy=await this.energy();

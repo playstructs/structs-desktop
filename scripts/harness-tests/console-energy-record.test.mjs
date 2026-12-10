@@ -10,4 +10,27 @@ resolve({records:[{id:'6-21',record:{Allocation:{id:'6-21'}}}]});await tick();
 [...host.querySelectorAll('button')].find(b=>b.textContent==='Share in Comms').click();
 assert.equal(shared.id,'6-21');assert.equal(shared.name,'Allocation');
 w.ConsoleEnergyRecord({host,services,node,button,id:'3-4',kind:'reactor',current:()=>current});current=false;host.textContent='Next workspace';resolve({records:[{id:'3-4',record:{Reactor:{id:'3-4'}}}]});await tick();assert.equal(host.textContent,'Next workspace');
+w.eval(fs.readFileSync('frontend/console/services.js','utf8'));
+const allocation={id:'6-8',controller:'1-3',destinationId:''};
+const energy={player_id:'1-3',substation:{id:'4-2'}};
+const connections=[];
+w.__TAURI__={core:{invoke:async(cmd,args)=>{
+  if(cmd==='mcp_object_records')return {records:[{id:'6-8',record:{Allocation:{...allocation}}}]};
+  if(cmd==='terminal_energy')return energy;
+  if(cmd==='mcp_allocation_connect'){connections.push(args);return {ok:true};}
+  throw Error(cmd);
+}}};
+const control=label=>[...host.querySelectorAll('button')].find(b=>b.textContent===label);
+w.ConsoleEnergyRecord({host,services:w.ConsoleServices,node,button,id:'6-8',kind:'allocation',current:()=>true});
+await tick();control('Connect to my substation').click();
+assert.match(host.textContent,/6-8 to substation 4-2 for player 1-3/);
+control('Cancel').click();assert.equal(connections.length,0);
+control('Connect to my substation').click();allocation.destinationId='4-7';
+control('Confirm connection').click();await tick();
+assert.match(host.textContent,/Allocation changed/);assert.equal(connections.length,0);
+control('Refresh object').click();await tick();assert.equal(control('Connect to my substation'),undefined);
+allocation.destinationId='';control('Refresh object').click();await tick();
+control('Connect to my substation').click();control('Confirm connection').click();await tick();
+assert.deepEqual(JSON.parse(JSON.stringify(connections)),[{allocationId:'6-8',destinationId:'4-2'}]);
+assert.match(host.textContent,/Connection submitted/);
 console.log('Energy inspection: typed syntax, Lab route handoff, exact records, lossless numeric strings, related-object links, mismatch refusal and detached-view isolation passed.');dom.window.close();
