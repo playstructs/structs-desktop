@@ -378,6 +378,15 @@
       if(!Array.isArray(roster?.rows))throw Error('Owned roster unavailable.');
       return roster.rows.some(row=>row.player_id===player);
     },
+    async canExplore(player){
+      const roster=await read('mcp_roster',{refreshIfOlderMs:120000});
+      if(!Array.isArray(roster?.rows))throw Error('Owned roster unavailable.');
+      const primary=roster.rows.find(row=>row.role==='primary')?.player_id;
+      const row=roster.rows.find(row=>row.player_id===player);
+      return !!primary && player!==primary && Number.isInteger(row?.index) && row.index>0 &&
+        ['bait','productive','raider'].includes(row.role) && !row.err && !row.planet_id;
+    },
+    explorePlayer:player=>read('terminal_player_explore',{player}),
     fleetPosition:player=>{if(!/^1-\d{1,9}$/.test(player))return Promise.reject(Error('An exact player ID is required.'));return read('terminal_fleet_where',{player});},
     async moveFleet({player,before,destination},current){
       if(!/^2-\d{1,9}$/.test(destination))throw Error('An exact destination planet is required.');

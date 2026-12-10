@@ -25,6 +25,9 @@
     if(!shared&&inspect&&window.ConsoleShareReference)links.append(button('Share in Comms',()=>{if(current()&&turn===serial)window.ConsoleShareReference({id:player,name:p.name,services,node,button,inspect});}));
     if(!shared&&inspect&&window.ConsoleDirectMessage)links.append(button('Message player',()=>{if(current()&&turn===serial)window.ConsoleDirectMessage({player,name:p.name,services,node,button,inspect});}));
     host.append(links);
+    if(!shared && (p.planetId===undefined || p.planetId==='') && services.canExplore){
+     window.ConsolePlayerExplore({links,player,name:p.name,services,node,button,current:()=>current()&&turn===serial});
+    }
     if(!shared&&inspect&&facts&&window.ConsoleFleetMove&&services.ownedPlayer&&/^9-\d{1,9}$/.test(p.fleetId||'')){
      const ownership=node('small','Checking fleet controls…');links.append(ownership);
      services.ownedPlayer(player).then(owned=>{if(!current()||turn!==serial)return;ownership.remove();if(owned===true)links.append(button('Manage fleet',()=>{if(current()&&turn===serial)window.ConsoleFleetMove({player,services,node,button,inspect,facts});}));}).catch(()=>{if(current()&&turn===serial)ownership.textContent='Fleet controls unavailable: owned roster could not be read.';});

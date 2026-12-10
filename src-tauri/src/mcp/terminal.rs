@@ -2400,41 +2400,57 @@ pub(crate) async fn terminal_fleet_move_impl(
 pub async fn terminal_player_explore(
     app: tauri::AppHandle,
     window: tauri::WebviewWindow,
-    registry: tauri::State<'_, std::sync::Arc<crate::hasher::types::TaskRegistry>>,
     player: String,
 ) -> Result<String, String> {
     crate::mcp::tools::board_pages::require_trusted(&window)?;
-    if player.trim().is_empty() {
-        return Err("explore: player required".into());
+    terminal_player_explore_impl(&app, player).await
+}
+
+fn first_planet_available(player: &str, entity: &Value) -> Result<(), String> {
+    let record = &entity["Player"];
+    if record["id"].as_str() != Some(player) {
+        return Err("Player lookup returned a different or missing player.".into());
     }
-    let client = crate::mcp::cosmos_client::CosmosClient::new();
-    let out = crate::mcp::tools::players::execute(
-        &app,
-        &client,
-        &registry,
-        crate::mcp::tools::players::PlayerParams {
-            command: "act".into(),
-            player: Some(player),
-            action: Some("explore".into()),
-            args: json!({}),
-            name: None,
-            index: None,
-            role: None,
-            guild_id: None,
-            limit: None,
-            offset: None,
-        },
-    )
-    .await;
-    let text = out
-        .iter()
-        .filter_map(|c| c.as_text().map(|t| t.text.clone()))
-        .collect::<Vec<_>>()
-        .join("\n");
-    if text.starts_with("Error:") || text.starts_with("Blocked:") || text.starts_with("No virtual player") {
-        return Err(text);
+    match record.get("planetId") {
+        None => Ok(()), // Protobuf omits default strings.
+        Some(Value::String(id)) if id.is_empty() => Ok(()),
+        Some(Value::String(id)) => Err(format!("This Replicant already has planet {id}.")),
+        _ => Err("Planet status unavailable.".into()),
     }
-    Ok(text)
+}
+
+pub(crate) async fn terminal_player_explore_impl(
+    app: &tauri::AppHandle,
+    player: String,
+) -> Result<String, String> {
+    use crate::mcp::virtual_players::{VPlayerRole, REGISTRY};
+    let signer = || -> Result<(String, u32), String> {
+        let owner = crate::game_state::GAME_STATE.read().ok()
+            .and_then(|g| g.player_id.clone()).filter(|id| !id.is_empty())
+            .ok_or("No active account.")?;
+        let reg = REGISTRY.read().map_err(|_| "Replicant roster unavailable.")?;
+        if player == owner || reg.owner.as_ref() != Some(&owner) {
+            return Err("Choose a Replicant owned by the active account.".into());
+        }
+        let row = reg.players.iter().find(|row| row.player_id.as_ref() == Some(&player))
+            .filter(|row| row.index > 0 && row.role != VPlayerRole::Founder)
+            .ok_or("Choose an owned Replicant with a launchable role.")?;
+        Ok((owner, row.index))
+    };
+    let identity = signer()?;
+    let entity = crate::mcp::cosmos_client::CosmosClient::new().query_entity("player", &player).await?;
+    first_planet_available(&player, &entity)?;
+    if signer()? != identity {
+        return Err("Active account or Replicant changed. Open the player again.".into());
+    }
+    let (kind, payload) = crate::mcp::tools::players::build_virtual_msg("explore", &json!({}), &player)?;
+    let result = crate::mcp::tx_retry::sign_once(app, identity.1, &kind, payload, &format!("players_act:{player}")).await?;
+    let hash = result.get("transactionHash").or_else(|| result.get("txhash"))
+        .and_then(Value::as_str).filter(|s| !s.is_empty());
+    Ok(match hash {
+        Some(hash) => format!("Explore submitted for {player} · tx {hash}"),
+        None => format!("Explore submitted for {player}"),
+    })
 }
 
 /* ── A guild's people ───────────────────────────────────────────────────────
@@ -2646,6 +2662,22 @@ pub async fn terminal_scout(target: String) -> Result<Value, String> {
         "defender": scout_side(&structs, &types, "defender"),
         "attacker": scout_side(&structs, &types, "attacker"),
     }))
+}
+
+#[cfg(test)]
+mod first_exploration_tests {
+    use super::*;
+
+    #[test]
+    fn requires_exact_player_and_no_existing_planet() {
+        for record in [json!({"id":"1-7"}), json!({"id":"1-7", "planetId":""})] {
+            assert!(first_planet_available("1-7", &json!({"Player": record})).is_ok());
+        }
+        for record in [json!({"id":"1-7","planetId":"2-8"}), json!({"id":"1-7","planetId":null}),
+            json!({"id":"1-8"}), Value::Null] {
+            assert!(first_planet_available("1-7", &json!({"Player": record})).is_err());
+        }
+    }
 }
 
 #[cfg(test)]
