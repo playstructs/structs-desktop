@@ -32,6 +32,7 @@ main.replaceChildren();
 let fail=false,lines=[{id:'a',actor:'agent',severity:'error',words:'Allocation failed',more:{request_id:'req-A'}}];
 const traceServices={activity:async()=>{if(fail)throw Error('Disconnected');return {lines};},assignmentTrace:async(player,id)=>{assert.equal(player,'1-42');assert.equal(id,'req-A');return {lines};}};
 await w.ConsoleTrace({host:main,current:()=>true,node,button,player:{player_id:'1-42'},services:traceServices});
+assert.equal(main.querySelector('a[href="#lab/operations/player/1-42"]').textContent,'Transaction attempts');
 const traceFilter=main.querySelector('input'),actor=main.querySelector('[aria-label="Activity actor"]'),severity=main.querySelector('[aria-label="Activity severity"]');
 traceFilter.value='Allocation';traceFilter.dispatchEvent(new w.Event('input'));actor.value='agent';severity.value='error';severity.dispatchEvent(new w.Event('change'));
 main.querySelector('.execution-list button').click();await new Promise(r=>setTimeout(r,0));

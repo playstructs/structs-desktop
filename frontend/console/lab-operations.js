@@ -102,6 +102,10 @@
         return [r.player_id,r.action,r.context,r.tx_hash,r.raw_error,r.translated].join(' ').toLowerCase().includes(q);
       });
       results.replaceChildren(node('p',rows.length+' of '+data.history.length+' loaded attempts · latest '+attemptLimit,'muted'));
+      if(!playerRoute&&/^1-\d{1,9}$/.test(q)){
+        const history=node('a','Open transaction history for '+q);
+        history.href='#lab/operations/player/'+q;results.append(history);
+      }
       if(!rows.length){results.append(node('p',data.history.length?'No recorded attempts match.':'No transaction attempts recorded.'));return;}
       const failed=new Set(['chain_error','timeout','bridge_error','rate_limited','work_failure','block_quota','failed']);
       table(results,['Time','Player / action','Outcome','Attempt','Reason','Details'],rows.map(r=>{

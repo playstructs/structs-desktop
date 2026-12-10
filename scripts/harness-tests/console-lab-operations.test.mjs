@@ -4,6 +4,7 @@ services.transactionHistory=async limit=>{limits.push(limit);return {history:Arr
 d.querySelector('header button').click();await tick();
 assert.equal(d.querySelector('select').value,'failed');assert.equal(d.querySelectorAll('tbody tr').length,0);
 const search=d.querySelector('input');search.value='1-9';search.dispatchEvent(new w.Event('input'));
+assert.equal(d.querySelector('a[href="#lab/operations/player/1-9"]').textContent,'Open transaction history for 1-9');
 const expand=[...d.querySelectorAll('button')].find(b=>b.textContent==='Search latest 200 attempts');
 expand.focus();
 const readHistory=services.transactionHistory;

@@ -74,7 +74,14 @@
     const {services,inspect,node,button,player}=ctx;
     async function render(body,current){
       body.append(node('p','Recorded activity for '+player.player_id+'. Up to 100 feed entries, including their grouped records. This is not a complete execution trace.'));
-      const status=node('p'),results=node('section');status.setAttribute('role','status');const refresh=button('Refresh activity',load);body.append(refresh,status,results);let serial=0,activityList=null,lastRead=null;
+      const status=node('p'),results=node('section');status.setAttribute('role','status');const refresh=button('Refresh activity',load);const actions=node('div',null,'actions');actions.append(refresh);
+      if(/^1-\d{1,9}$/.test(player.player_id)){
+        const attempts=node('a','Transaction attempts');
+        attempts.href='#lab/operations/player/'+player.player_id;
+        attempts.onclick=()=>body.closest('dialog')?.close();
+        actions.append(attempts);
+      }
+      body.append(actions,status,results);let serial=0,activityList=null,lastRead=null;
       async function load(){const request=++serial;refresh.disabled=true;status.textContent='Reading activity…';
         try{const data=await services.activity(player.player_id);if(!current() || request!==serial)return;if(!Array.isArray(data?.lines) || data.error)throw Error(data?.error || 'Activity was not returned.');if(activityList)activityList.update(data.lines);
           else activityList=window.ConsoleExecutionList({node,body:results,lines:data.lines,traceRequest:(host,requestId)=>{
