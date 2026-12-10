@@ -1393,5 +1393,23 @@
       "Live native record acceptance.",
       "Historical timeline is not supplied by this reader; this is a record summary rather than an invented trend."
     ]
+  },
+  "saved_guild_workspaces": {
+    "status": "Implemented; visual and native acceptance pending",
+    "implemented": [
+      "Local guild sections and explicitly scoped members sections render the new Guild workspace.",
+      "Guild component accepts explicit route context, independent of Deck route; tabs retain guild selection.",
+      "Deck editor offers Watch guild and optional guild selection for member sections.",
+      "Embedded headings preserve hierarchy, and narrow content containers move coordination controls below the roster.",
+      "Shared-owner sections retain unavailable state rather than using local account actions."
+    ],
+    "validation": [
+      "Focused real Guild-in-Deck integration test passed, including roster and scoped tab links.",
+      "Existing Guild, Deck workspace and Deck editor tests passed."
+    ],
+    "remaining": [
+      "Browser and native desktop visual acceptance of embedded Guild layout.",
+      "Guild token and administration legacy section families need separate parity review."
+    ]
   }
 }

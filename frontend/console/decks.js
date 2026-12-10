@@ -26,7 +26,7 @@
             if(deck.seat){workspace.append(node('p','Shared seat · '+(deck.seat.name || deck.seat.owner || 'Owner unavailable')));window.ConsoleDeckSeat?.({host:workspace,seat:deck.seat,services,node,button,inspect,facts,current:active});}
             const tabs=node('div',null,'deck-tabs'),sections=node('div',null,'deck-sections');body=node('div',null,'deck-content');tabs.hidden=(deck.tabs?.length||0)<2;workspace.append(tabs,sections,body);
             let sectionGeneration=0;
-            const labels={rank:'Buy guild rank',player:'Player overview',deliver:'Send Alpha or tokens',record:'Service record',tally:'Hull tally',wallet:'Player wallet',crew:'Cluster',health:'Network health',sounds:'Sound',providers:'Energy providers',energy:'Energy',market:'Market',book:'Agreements',members:'Guild members',guildinbox:'Membership',replication:'Replication',page:'Controls',queue:'Transactions'};
+            const labels={guild:'Guild workspace',rank:'Buy guild rank',player:'Player overview',deliver:'Send Alpha or tokens',record:'Service record',tally:'Hull tally',wallet:'Player wallet',crew:'Cluster',health:'Network health',sounds:'Sound',providers:'Energy providers',energy:'Energy',market:'Market',book:'Agreements',members:'Guild members',guildinbox:'Membership',replication:'Replication',page:'Controls',queue:'Transactions'};
             async function show(card){
               cleanup();const view=++sectionGeneration;body.replaceChildren();sections.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.id===card.id)));
               const scoped=()=>active() && view===sectionGeneration;
@@ -56,7 +56,13 @@
               if(!deck.seat && card.type==='wallet' && keys.every(k=>k==='id'))return window.ConsoleDeckWallet({...common,card});
               if(!deck.seat && plain && card.type==='energy')return window.ConsoleEnergy({...common,embedded:true});
               if(!deck.seat && plain && card.type==='queue')return window.ConsoleLabOperations(common);
-              if(!deck.seat && plain && ['members','guildinbox'].includes(card.type))return window.ConsoleGuild(common);
+              if(!deck.seat && ['guild','members'].includes(card.type) && keys.every(k=>k==='id')){
+                const id=p.id;
+                if((card.type==='guild'&&!id)||(id!==undefined&&id!==''&&!/^0-\d{1,9}$/.test(id))){body.append(node('p','Set an exact guild ID for this section.'));return;}
+                const sectionNode=(tag,text,cls)=>node(/^h[1-4]$/.test(tag)?'h'+(Number(tag.slice(1))+2):tag,text,cls);
+                return window.ConsoleGuild({...common,node:sectionNode,routeHash:id?'#guild/'+id:'#guild'});
+              }
+              if(!deck.seat && plain && card.type==='guildinbox')return window.ConsoleGuild(common);
               if(!deck.seat && (plain && card.type==='market' || card.type==='book' && keys.length===1 && p.id==='primary')){
                 body.append(node('p','Reading account…'));
                 try {const account=await services.energy();if(!scoped())return;if(!account?.player_id)throw Error('Account unavailable.');return window.ConsoleEnergyMarket({...common,player:account.player_id});}
