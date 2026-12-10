@@ -1910,21 +1910,37 @@
       "mcp_ticket_sign raid"
     ],
     "remaining": [
-      "Bulk raid review interface parity.",
-      "Signed-runtime and visual acceptance of active-raid return; no live returns submitted.",
-      "Native signed-runtime acceptance using a non-primary player."
+      "Visual and signed-runtime acceptance of bulk review and active-raid return.",
+      "Native signed-runtime acceptance using a non-primary player; no raid/return writes attempted."
     ],
     "implemented": [
       "Simulator opens the dedicated Armada raid-review route with exact planet, lead player and simulated wait.",
       "Raid review preselects only an owned lead and explains hypothetical waiting; preview and submission remain explicit.",
       "Legacy structs.sim.raid.use storage writes removed from the new Simulator.",
-      "Spectator offers return review for observed attacking fleets; the review rechecks the native expedition and account before the existing raid_call_off sign command."
+      "Spectator offers return review for observed attacking fleets; the review rechecks the native expedition and account before the existing raid_call_off sign command.",
+      "Guild target selection persists across pages and opens paged bulk assignments/review. Existing raid_bulk preview/sign handles execution; results distinguish confirmed fleets, the stopping target, unattempted targets and unknown outcomes."
     ],
     "validation": [
       "console-simulator-raid, console-raid-route, console-raid-review and console-navigation focused checks passed.",
       "Simulator handoff review rendered at 1440/720 pixels without overflow; narrow view visually inspected.",
       "Native simulator_lineups_open_exact_raid_reviews test passed (1 test).",
-      "console-raid-return and console-spectator focused checks passed: exact fleet/planet, explicit submit, duplicate suppression, changed target/account, native refusal and uncertain result."
+      "console-raid-return and console-spectator focused checks passed: exact fleet/planet, explicit submit, duplicate suppression, changed target/account, native refusal and uncertain result.",
+      "console-raid-batch and updated console-guild-targets tests passed: exact pairs, explicit submission, partial stop results, changed fleet refusal and cross-page selection."
+    ]
+  },
+  "installed_release_acceptance_0_2_19": {
+    "status": "Read-only runtime checks passed; full UI acceptance incomplete",
+    "version": "0.2.19",
+    "checks": [
+      "Running /Applications/Structs.app arm64 executable and bundle version verified.",
+      "codesign --verify --deep --strict passed.",
+      "MCP initialize reports structs-app 0.2.19.",
+      "Released browser bridge terminal_achievements and terminal_fleet_where reads succeeded for 1-271; fleet response identified player 1-271 and fleet 9-271.",
+      "Browser serving restored to prior disabled state after checks."
+    ],
+    "limitations": [
+      "No gameplay transactions submitted.",
+      "These runtime checks cover release commit 98797cc, not later implementation commits."
     ]
   }
 }

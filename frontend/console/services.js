@@ -660,6 +660,20 @@
       }catch(error){error.beforeSubmission=true;throw error;}
       return read('mcp_ticket_sign',{act:'raid_call_off',args:{fleet:plan.fleet}});
     },
+    validateRaidPairs(pairs){
+      if(!Array.isArray(pairs)||!pairs.length||pairs.some(p=>!/^2-\d{1,9}$/.test(p.planet)||!/^1-\d{1,9}$/.test(p.raider)))throw Error('Assign one owned player ID to every planet.');
+      if(new Set(pairs.map(p=>p.planet)).size!==pairs.length||new Set(pairs.map(p=>p.raider)).size!==pairs.length)throw Error('Use each planet and lead player only once.');
+    },
+    previewBulkRaid(pairs){this.validateRaidPairs(pairs);return read('mcp_ticket_preview',{act:'raid_bulk',args:{planets:pairs.map(p=>p.planet),raiders:pairs.map(p=>p.raider)}});},
+    async submitBulkRaid(plan,current){
+      try{this.validateRaidPairs(plan.pairs);const roster=await this.raidRoster();if(!plan.operator||roster?.rows?.find(r=>r.role==='primary')?.player_id!==plan.operator)throw Error('Account changed. Reopen batch review.');
+        if(plan.pairs.some(p=>!roster.rows.some(r=>r.player_id===p.raider)))throw Error('A lead player is no longer in your roster.');
+        const fresh=await this.previewBulkRaid(plan.pairs);if(fresh?.act!=='raid_bulk'||fresh.refusal)throw Error(fresh?.refusal?.words||'Batch preview unavailable.');
+        if(!Array.isArray(fresh.pairs)||fresh.pairs.length!==plan.pairs.length||fresh.pairs.some((p,i)=>p.planet!==plan.pairs[i].planet||p.raider!==plan.pairs[i].raider))throw Error('Batch preview changed targets.');
+        if(['pairs','effect','signs','signatures'].some(k=>JSON.stringify(fresh[k])!==JSON.stringify(plan.preview[k])))throw Error('Batch conditions changed. Review again.');if(!current())throw Error('Batch review closed.');
+      }catch(error){error.beforeSubmission=true;throw error;}
+      return read('mcp_ticket_sign',{act:'raid_bulk',args:{planets:plan.pairs.map(p=>p.planet),raiders:plan.pairs.map(p=>p.raider)}});
+    },
     raidRoster:()=>read('mcp_roster',{refreshIfOlderMs:0}),
     previewRaid:(planet,raider)=>read('mcp_ticket_preview',{act:'raid',args:{planet,raider}}),
     async submitRaid(plan,current){
