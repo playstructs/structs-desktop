@@ -534,11 +534,13 @@ input[aria-label="Search transaction attempts"]{width:min(32ch,100%)}
   .shell>nav a{margin:0;padding:5px 8px}
   .shell:has(>#workspace.comms-workspace){grid-template-rows:auto minmax(0,1fr)}
 }
-@media(max-width:620px) and (max-height:700px){
-  .shell:has(>#workspace.comms-workspace){height:auto;overflow:visible}
-  #workspace.comms-workspace,.comms-workspace .conversation,.comms-workspace .conversation-split,.conversation-channel{overflow:visible}
-  .comms-workspace .conversation-scroll,.comms-workspace .thread-pane .comms-messages{flex:none;height:36dvh;overflow:auto}
-  .comms-workspace .comms-composer{max-height:none;overflow:visible}
+@media(max-width:900px) and (max-height:700px){
+  .comms-workspace .conversation>.actions{max-height:23dvh;overflow:auto;align-content:flex-start}
+  .comms-workspace .conversation:has(.thread-pane:not([hidden]))>.actions,
+  .comms-workspace .conversation:has(.thread-pane:not([hidden]))>p.muted{display:none}
+  .comms-workspace .thread-root{max-height:3em;margin-block:4px;padding-bottom:4px}
+  .comms-workspace .thread-pane>p[role=status]{margin:2px 0}
+  .comms-workspace .comms-composer textarea{height:48px;min-height:48px}
 }
 
 .comms-staged-objects:not([hidden]){margin-bottom:6px}
