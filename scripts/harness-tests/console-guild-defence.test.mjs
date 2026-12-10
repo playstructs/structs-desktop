@@ -1,7 +1,10 @@
 import {JSDOM} from 'jsdom';import fs from 'node:fs';import assert from 'node:assert/strict';
 const dom=new JSDOM('<main></main>',{runScripts:'outside-only'}),w=dom.window,d=w.document;w.eval(fs.readFileSync('frontend/console/comms.js','utf8'));w.eval(fs.readFileSync('frontend/console/guild-defence.js','utf8'));const node=(t,text)=>{const n=d.createElement(t);if(text!=null)n.textContent=text;return n;},button=(text,fn)=>{const n=node('button',text);n.onclick=fn;return n;},tick=()=>new Promise(r=>setTimeout(r,0)),facts=(parent,entries)=>entries.forEach(([k,v])=>parent.append(node('p',k+': '+v)));let account='1-1',resolve;
 const services={guildCommand:async()=>({guild:'0-1',me:{player:account},rallies:[{closed:true,rally:{raid:{planet:'2-31'},note:'Escort returned'}},{event_id:'rally-1',rally:{raid:{planet:'2-7',member:'1-9'},note:'Hold North Ring',asks:['defend']},tally:{keys:[{key:'Defending',count:3,names:['Vesk']}]}}],plans:[{version:2,by_name:'Vesk',lines:[{words:'Hold replication'}]}],priority:{items:[{task:'refine',player:'1-9'}]}})};const mount=()=>w.ConsoleGuildDefence({host:d.querySelector('main'),guild:{guild_id:'0-1',me:{player_id:'1-1'}},services,node,button,facts,inspect:()=>{},current:()=>true});
+let warning;w.ConsoleShareReference=context=>{warning=context;};
 mount();await tick();assert.match(d.body.textContent,/Defend 2-7/);assert.match(d.body.textContent,/Hold replication/);assert.match(d.body.textContent,/Refine · 1-9/);assert.match(d.body.textContent,/not a count of unique defenders/);assert.doesNotMatch(d.body.textContent,/Escort returned/);
+[...d.querySelectorAll('button')].find(b=>b.textContent==='Share raid warning').click();
+assert.deepEqual([warning.id,warning.kind,warning.preferredGuild],['2-7','raid_warning','0-1']);
 const filter=d.querySelector('[aria-label="Rally status"]');filter.value='all';filter.dispatchEvent(new w.Event('change'));
 const search=d.querySelector('[aria-label="Find rallies"]');search.value='Escort';search.dispatchEvent(new w.Event('input'));
 assert.match(d.body.textContent,/Defend 2-31/);assert.doesNotMatch(d.body.textContent,/Defend 2-7/);
@@ -10,4 +13,5 @@ services.guildCommand=async()=>({guild:'0-1',me:{player:'1-1'},rallies:[],plans:
 mount();await tick();assert.match(d.body.textContent,/Guild room unavailable/);assert.equal(d.querySelector('[aria-label="Rally status"]'),null);
 assert.doesNotMatch(d.body.textContent,/0 rallies in the last/);
 room='!guild:test';mount();await tick();assert.match(d.body.textContent,/last 6 hours of cached guild messages/);
+assert.equal([...d.querySelectorAll('a')].find(a=>a.textContent==='Open rally room').hash,'#comms/0-1/!guild%3Atest');
 console.log('Guild defence: typed rally details, plan/priority rendering, reaction-count semantics, identity and detached-view isolation passed.');dom.window.close();

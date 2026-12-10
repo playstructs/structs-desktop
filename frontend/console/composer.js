@@ -206,7 +206,7 @@
               if(current()){references();(pending.hidden?input:summary).focus();}
             }
             if(inspect && window.ConsoleObjectMessage){
-              row.append(button(kind==='need_power'?'Review power request':'Prepare object message',()=>{
+              row.append(button(kind==='need_power'?'Review power request':kind==='raid_warning'?'Review raid warning':'Prepare object message',()=>{
                 if(current())window.ConsoleObjectMessage({node,button,services,inspect,network,room,current,initialId:id,initialKind:kind,onPosted:clear});
               }));
             }

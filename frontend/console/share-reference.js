@@ -15,7 +15,7 @@
    read:(network,room)=>entries(network,room).map(row=>row.id),
    remove(network,room,id){sessionStorage.setItem(key(network,room),JSON.stringify(entries(network,room).filter(row=>row.id!==id)));}
  };
- window.ConsoleShareReference=({id,name,kind='status',services,node,button,inspect})=>inspect(kind==='need_power'?'Request power in Comms':'Share in Comms',async(body,current)=>{
+ window.ConsoleShareReference=({id,name,kind='status',preferredGuild,services,node,button,inspect})=>inspect(kind==='need_power'?'Request power in Comms':kind==='raid_warning'?'Share raid warning':'Share in Comms',async(body,current)=>{
   let serial=0,networks=[],rooms=[],choosing=false,limit=50;const status=node('p'),networkLabel=node('label','Comms account'),networkSelect=node('select'),searchLabel=node('label','Find a conversation'),search=node('input'),list=node('div');search.type='search';networkLabel.append(networkSelect);searchLabel.append(search);status.setAttribute('role','status');const controls=node('div',null,'record-filters');controls.append(networkLabel,searchLabel);body.append(node('p',(name?name+' · ':'')+id),node('p','Choose the conversation where you want to share this object.'),controls,status,list);
   async function choose(room){if(choosing||!current())return;choosing=true;const token=serial,network=networks.find(n=>n.guild_id===networkSelect.value);if(!network){choosing=false;return;}list.querySelectorAll('button').forEach(b=>b.disabled=true);status.textContent='Checking Comms account…';try{
     const fresh=await services.commsStatus();if(!current()||token!==serial)return;const active=fresh?.networks?.find(n=>n.guild_id===network.guild_id);if(!active?.logged_in||active.user_id!==network.user_id)throw Error('Comms account changed. Reopen sharing.');
@@ -43,6 +43,8 @@
   }
   async function load(){const token=++serial;rooms=[];limit=50;list.replaceChildren();status.textContent='Reading conversations…';try{const result=await services.commsRooms(networkSelect.value);if(!current()||token!==serial)return;if(!Array.isArray(result?.rooms))throw Error('Conversation list unavailable.');rooms=result.rooms.filter(r=>r.joined&&!r.encrypted&&!r.replaced_by&&!r.superseded);status.textContent='';draw();}catch(error){if(current()&&token===serial)status.textContent=String(error.message||error);}}
   search.oninput=()=>{limit=50;draw();};networkSelect.onchange=load;
-  try{if(!valid(id))throw Error('An exact object ID is required.');const state=await services.commsStatus();if(!current())return;networks=state?.networks?.filter(n=>n.logged_in&&n.user_id)||[];if(!networks.length)throw Error('No connected Comms account is available.');for(const network of networks){const option=node('option',(network.guild_name||network.guild_id)+' · '+network.user_id);option.value=network.guild_id;networkSelect.append(option);}if(networks.some(n=>n.guild_id===state.selected))networkSelect.value=state.selected;await load();}catch(error){if(current())status.textContent=String(error.message||error);}
+  try{if(!valid(id))throw Error('An exact object ID is required.');const state=await services.commsStatus();if(!current())return;networks=state?.networks?.filter(n=>n.logged_in&&n.user_id)||[];if(!networks.length)throw Error('No connected Comms account is available.');for(const network of networks){const option=node('option',(network.guild_name||network.guild_id)+' · '+network.user_id);option.value=network.guild_id;networkSelect.append(option);}const initial=[preferredGuild,state.selected].find(id=>networks.some(n=>n.guild_id===id));
+    if(initial)networkSelect.value=initial;
+    await load();}catch(error){if(current())status.textContent=String(error.message||error);}
  });
 })();
