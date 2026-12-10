@@ -47,16 +47,21 @@
    }else{player=null;main.append(node('p','Account energy unavailable. '+(energy.reason?.message || energy.reason || 'No observation returned.')));}
    main.append(node('h2','Station distribution'));
    if(stations.status==='fulfilled' && Array.isArray(stations.value?.substations)){
-    const affected=new Map();
+    const affected=new Map(), incomplete=new Map();
     for(const member of stations.value.cells||[]){
-      if(!member.dark||!member.substation)continue;
+      if(!member.substation)continue;
+      if(!Number.isFinite(member.headroom_mw)||!Number.isFinite(member.share_mw))
+        incomplete.set(member.substation,(incomplete.get(member.substation)||0)+1);
+      if(!member.dark)continue;
       if(!affected.has(member.substation))affected.set(member.substation,[]);
       affected.get(member.substation).push(member);
     }
     const destinations=new Set((energy.value?.destinations||[]).map(dest=>dest.id));
     function stationImpact(cell,station){
       const members=affected.get(station.id)||[];
-      if(!members.length){cell.textContent=Number.isInteger(station.dark)?String(station.dark):'Unavailable';return;}
+      if(!members.length){cell.textContent=Number.isInteger(station.dark)?String(station.dark):'Unavailable';
+        if(incomplete.has(station.id))cell.append(node('small',incomplete.get(station.id)+' incomplete'));
+        return;}
       const detail=node('details'),list=node('ul');
       detail.append(node('summary',members.length+' flagged'));
       members.sort((a,b)=>a.headroom_mw-b.headroom_mw);
@@ -75,6 +80,7 @@
         roster.href='#armada/station/'+station.id+'/affected';detail.append(roster);
       }
       cell.append(detail);
+      if(incomplete.has(station.id))cell.append(node('small',incomplete.get(station.id)+' incomplete'));
     }
     const controls=node('div',null,'actions'),search=node('input'),filter=node('input'),label=node('label');
     search.type='search';search.placeholder='Station name or ID';search.setAttribute('aria-label','Find station by name or ID');search.value=stationQuery;
@@ -99,7 +105,7 @@
       }));
     }
     const stationRows=[];
-    const scroll=node('div',null,'table-scroll');scroll.tabIndex=0;scroll.setAttribute('role','region');scroll.setAttribute('aria-label','Station distribution');const table=node('table'),head=node('thead'),tr=node('tr');['Station','Supply','Connections','Member share','Affected in Armada',''].forEach(t=>{const th=node('th',t);th.scope='col';tr.append(th);});head.append(tr);const body=node('tbody');table.append(head,body);ordered.forEach(s=>{const row=node('tr'),who=node('td');who.append(node('strong',s.name || s.id),node('small',s.id));row.append(who,node('td',power(s.capacity_mw)),node('td',s.connections??'Unavailable'),node('td',power(s.share_mw)));const impact=node('td');stationImpact(impact,s);row.append(impact);const action=node('td',null,'station-row-actions');
+    const scroll=node('div',null,'table-scroll');scroll.tabIndex=0;scroll.setAttribute('role','region');scroll.setAttribute('aria-label','Station distribution');const table=node('table'),head=node('thead'),tr=node('tr');['Station','Supply','Connections','Member share','Affected in Armada',''].forEach(t=>{const th=node('th',t);th.scope='col';tr.append(th);});head.append(tr);const body=node('tbody');table.append(head,body);ordered.forEach(s=>{const row=node('tr'),who=node('td');who.append(node('strong',s.name || s.id));if(s.name && s.name!==s.id)who.append(node('small',s.id));row.append(who,node('td',power(s.capacity_mw)),node('td',s.connections??'Unavailable'),node('td',power(s.share_mw)));const impact=node('td');stationImpact(impact,s);row.append(impact);const action=node('td',null,'station-row-actions');
     if(stationCount(s)>0&&window.ConsoleShareReference)action.append(button('Request power in Comms',()=>window.ConsoleShareReference({id:s.id,name:s.name,kind:'need_power',services,node,button,inspect})));
     if(player&&destinations.has(s.id))action.append(button('Direct power',()=>window.ConsoleDistribution({services,node,button,inspect,player,destination:s.id})));
     if(s.id)action.append(button('Inspect',()=>inspectStation(s)));row.append(action);body.append(row);stationRows.push({row,station:s});});
