@@ -990,6 +990,8 @@
     stations: () => read('viz_wall',{scope:'armada',group_by:'substation'}),
     orders: () => read('mcp_orders_status'),
     orderHistory: order => read('mcp_orders_history',{order,limit:100}),
+    agentTasks: () => read('mcp_agent_tasks'),
+    agentActivity: () => read('mcp_feed_lines',{actor:'AGENT',limit:100}),
     orderActivity: name => read('mcp_feed_lines',{actor:'ORDER '+name,limit:100}),
     activity: id => read('mcp_feed_lines', {subject:{kind:'player',id},limit:100}),
     preview: (ids, behaviour) => read('mcp_behaviour_preview', {ids,behaviour})

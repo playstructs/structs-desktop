@@ -1,7 +1,9 @@
 (function(){
  'use strict';
  window.ConsoleLabOperations=({host,services,node,button,inspect,facts,current,routeHash=location.hash})=>{
+  if(routeHash==='#lab/operations/agents')return window.ConsoleLabAgents({host,services,node,button,current});
   host.replaceChildren();let serial=0;const header=node('header',null,'workspace-header'),title=node('div');title.append(node('h1','Lab'),node('p','Operations · Order health and transaction attempts','muted'));header.append(title,button('Refresh',load));const work=node('section'),transactions=node('section');host.append(header,work,transactions);
+  const agents=node('a','Agent activity');agents.href='#lab/operations/agents';header.append(agents);
   const playerRoute=/^#lab\/operations\/player\/(1-\d{1,9})$/.exec(routeHash);
   const orderRoute=/^#lab\/operations\/order\/([a-z][a-z0-9_]*)(\/issues)?$/.exec(routeHash);
   const orderId=orderRoute?.[1],issuesOnly=!!orderRoute?.[2];

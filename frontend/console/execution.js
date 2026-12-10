@@ -17,11 +17,11 @@
     }
     read();
   };
-  window.ConsoleExecutionList=({node,body,lines,requestId=null,traceRequest})=>{
+  window.ConsoleExecutionList=({node,body,lines,requestId=null,traceRequest,actor=null})=>{
     const records=[],seen=new Set();
-    function visit(line){if(!line || typeof line!=='object')return;const keyed=typeof line.id==='string'&&line.id.length>0;if((requestId===null||line.more?.request_id===requestId)&&(!keyed||!seen.has(line.id))){records.push(line);if(keyed)seen.add(line.id);}if(Array.isArray(line.lines))line.lines.forEach(visit);}
+    function visit(line){if(!line || typeof line!=='object')return;const keyed=typeof line.id==='string'&&line.id.length>0;if((!actor||line.actor===actor)&&(requestId===null||line.more?.request_id===requestId)&&(!keyed||!seen.has(line.id))){records.push(line);if(keyed)seen.add(line.id);}if(Array.isArray(line.lines))line.lines.forEach(visit);}
     const controls=node('div',null,'execution-filters'),search=node('input'),select=node('select'),severity=node('select');search.type='search';search.placeholder='Request ID, words, player or Order';search.setAttribute('aria-label','Filter recorded activity');
-    select.setAttribute('aria-label','Activity actor');severity.setAttribute('aria-label','Activity severity');controls.append(search,select,severity);
+    select.setAttribute('aria-label','Activity actor');severity.setAttribute('aria-label','Activity severity');controls.append(search);if(!actor)controls.append(select);controls.append(severity);
     function options(control,label,key){
       const selected=control.value,values=new Set(records.map(record=>record[key]).filter(Boolean));
       if(selected)values.add(selected);

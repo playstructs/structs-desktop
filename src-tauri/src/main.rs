@@ -443,6 +443,7 @@ fn main() {
             mcp::tools::board_pages::mcp_tx_mutate,
             mcp::tools::mass_action::mcp_mass_action,
             mcp::tools::map::mcp_render_map,
+            mcp::agent_tasks::mcp_agent_tasks,
             mcp::feed::mcp_feed_lines,
             mcp::feed::mcp_assignment_trace,
             mcp::feed::mcp_feed_mark_seen,

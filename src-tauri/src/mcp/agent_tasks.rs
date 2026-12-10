@@ -152,6 +152,44 @@ pub fn cancel_task(task_id: &str) -> Result<(), McpError> {
     }
 }
 
+/// A task's operating record for Lab. Tool replies can be large; only a
+/// failure's short explanation belongs in this listing.
+fn lab_record(entry: &Archived, detail: &DetailedTask) -> Value {
+    let t = &detail.task;
+    let mut tool_error = false;
+    let reason = match &detail.payload {
+        TaskPayload::Completed { result } if result.get("isError").and_then(Value::as_bool) == Some(true) => {
+            tool_error = true;
+            result.get("content").and_then(Value::as_array).and_then(|blocks| blocks.iter()
+                .find_map(|block| block.get("text").and_then(Value::as_str)))
+        }
+        TaskPayload::Failed { error } => error.get("message").and_then(Value::as_str),
+        _ => None,
+    };
+    let mut objects: Vec<_> = ids_in(&entry.summary).into_iter().collect();
+    objects.sort();
+    serde_json::json!({
+        "id": t.task_id, "summary": entry.summary, "tool": entry.tool, "status": t.status,
+        "tool_error": tool_error, "reason": reason.map(|r| r.chars().take(360).collect::<String>()),
+        "progress": t.status_message, "created_at": t.created_at, "updated_at": t.last_updated_at,
+        "objects": objects
+    })
+}
+
+#[tauri::command(async)]
+pub fn mcp_agent_tasks() -> Value {
+    let archive = ARCHIVE.lock().unwrap_or_else(|p| p.into_inner());
+    let mut entries: Vec<_> = archive.values().collect();
+    // Inspect active work first even if many later tasks have already ended.
+    entries.sort_by(|a,b| is_terminal(a.task.status()).cmp(&is_terminal(b.task.status()))
+        .then_with(|| b.task.task.last_updated_at.cmp(&a.task.task.last_updated_at)));
+    let tasks: Vec<_> = entries.iter().take(ARCHIVE_CAP).map(|entry| {
+        let live = if is_terminal(entry.task.status()) { None } else { MANAGER.get_task(&entry.task.task.task_id).ok() };
+        lab_record(entry, live.as_ref().unwrap_or(&entry.task))
+    }).collect();
+    serde_json::json!({"tasks": tasks, "total": entries.len()})
+}
+
 /// Unfinished tasks, for the dashboard.
 pub fn running() -> Vec<(String, String, String)> {
     let ids: Vec<(String, String)> = ARCHIVE
@@ -468,6 +506,26 @@ pub fn narrate(ex: &crate::mcp::auto_raid::Expedition) -> String {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn lab_distinguishes_a_tool_refusal_from_a_successful_completed_task() {
+        let task = Task::new("test", TaskStatus::Working, "2026-01-01T00:00:00Z", "2026-01-01T00:05:00Z")
+            .with_status_message("Mining 5-17");
+        let entry = Archived {
+            task: DetailedTask::new(task.clone(), TaskPayload::Working),
+            tool: "structs_action".into(),
+            summary: "mine 5-17 as 1-39".into(),
+        };
+        assert_eq!(lab_record(&entry, &entry.task)["objects"], json!(["1-39","5-17"]));
+        let completed = DetailedTask::new(task, TaskPayload::Completed { result: json!({
+            "isError": true, "content": [{"type":"text","text":"No charge"}], "unused":"full payload"
+        }).as_object().unwrap().clone() });
+        let row = lab_record(&entry, &completed);
+        assert_eq!(row["tool_error"], true);
+        assert_eq!(row["reason"], "No charge");
+        assert_eq!(row["status"], "completed");
+        assert!(!row.to_string().contains("full payload"));
+    }
 
     #[test]
     fn ids_are_taken_whole() {

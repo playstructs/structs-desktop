@@ -1402,6 +1402,7 @@ async fn board_invoke(
         // call the same public bodies the native wrappers call after
         // `require_trusted`: the bearer token is the operator.
         // Feed and Needs you.
+        "mcp_agent_tasks" => ok_json(crate::mcp::agent_tasks::mcp_agent_tasks()),
         "mcp_feed_lines" => ok_json(feed::mcp_feed_lines(
             num("since_ms"),
             num("until_ms"),
@@ -1868,7 +1869,7 @@ mod route_tests {
         "crew_list", "crew_stop", "crew_settle", "crew_reward_edit",
         "mcp_raid_view_watch", "mcp_raid_view_unwatch",
         "sound_config_get", "sound_config_set", "sound_mount_set", "sound_trace_set", "sound_trace", "sound_bytes",
-        "mcp_feed_lines", "mcp_assignment_trace", "mcp_feed_mark_seen", "mcp_feed_open", "mcp_needs_you",
+        "mcp_agent_tasks", "mcp_feed_lines", "mcp_assignment_trace", "mcp_feed_mark_seen", "mcp_feed_open", "mcp_needs_you",
         "mcp_orders_status", "mcp_orders_hold", "mcp_orders_resume", "mcp_signer_pause",
         "mcp_orders_history", "mcp_orders_revert", "mcp_orders_redo",
         "mcp_armada_structs", "mcp_behaviour_preview",

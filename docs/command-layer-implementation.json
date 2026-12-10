@@ -942,6 +942,15 @@
     ],
     "preview": "/tmp/structs-infuse-held-1440.png"
   },
+  "lab_agent_activity": {
+    "date": "2026-12-10",
+    "changes": [
+      "Lab Operations, Access settings and the command menu open Agent activity. Tasks show the native task ID, tool, status, progress or failure reason and links to referenced objects. Completed tool calls that returned an error remain distinguishable from successful work.",
+      "The task list refreshes every 15 seconds while work is active and the view is visible. Recorded actions uses the existing AGENT feed and object links. The task archive and activity feed are separate sources."
+    ],
+    "verification": "The native task projection test and focused Agent, Operations, Access and execution-readout harnesses passed. A WebKit walkthrough at 490×660 and 1440×900 checked a failed task, its object link and the separate agent-attributed feed using fixture data.",
+    "runtime_baseline": "Confirmed the signed v0.2.25 process at /Applications/Structs.app and read 20 native feed entries through local MCP. The sample contained 19 ORDER and one REGISTRY record. The new task view is on the implementation branch and still needs signed-candidate acceptance."
+  },
   "order_attempt_handoff": {
     "date": "2026-12-10",
     "changes": [
