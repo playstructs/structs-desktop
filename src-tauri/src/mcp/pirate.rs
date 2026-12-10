@@ -17,7 +17,7 @@ use std::collections::BTreeMap;
 use serde_json::{json, Value};
 
 use crate::mcp::onboarding_history::Day;
-use crate::mcp::onboarding_players::{epoch_day, PlayerFacts, PlayerStats, LEDGER_V};
+use crate::mcp::onboarding_players::{epoch_day, PlayerFacts, PlayerStats, ACTIVITY_DAYS, LEDGER_V};
 
 /// The windows every stage is counted over, in days.
 pub const WINDOWS: [i64; 3] = [1, 7, 30];
@@ -408,13 +408,14 @@ struct Journey<'a> {
     refined: bool,
     raided: bool,
     activated: bool,
-    /// Acted, but the ledger is unread: mined/refined (and so activated) unknown.
-    ledger_unread: bool,
+    /// Ledger facts are present, including a successful read with zero credits.
+    ledger_read: bool,
     /// Acted, but the activity feed is unread: only mines, refines and raids count as played.
     activity_unread: bool,
     days_to_activate: Option<f64>,
     /// Days from joining to the first mine, refine and raid.
     days_to: [Option<f64>; 3],
+    last_activity_read: Option<i32>,
     first_play: [Option<i32>; RETAINED_WEEKS.len()],
     ledger_partial: bool,
     raid_history_unread: bool,
@@ -447,7 +448,7 @@ fn journey<'a>(m: &Member<'a>, player_id: &'a str, joined: i64, tracked: bool, t
         refined: m.refined(),
         raided: m.raided(),
         activated: m.activated(),
-        ledger_unread: acted && m.facts.mined_g.is_none(),
+        ledger_read: m.facts.mined_g.is_some(),
         activity_unread: acted && m.facts.activity_ms == 0,
         days_to_activate: m.activated_ms().map(|t| (t - joined).max(0) as f64 / DAY_MS as f64),
         days_to: [
@@ -456,6 +457,7 @@ fn journey<'a>(m: &Member<'a>, player_id: &'a str, joined: i64, tracked: bool, t
             m.stats.and_then(|s| s.first_raid_ms).filter(|_| m.raided()),
         ]
         .map(|t| t.map(|t| (t - joined).max(0) as f64 / DAY_MS as f64)),
+        last_activity_read: (m.facts.activity_ms > 0).then(|| epoch_day(m.facts.activity_ms)),
         first_play: RETAINED_WEEKS.map(|n| {
             let start = jd + 7 * (n - 1);
             played.get(played.partition_point(|d| *d < start)).copied().filter(|d| *d < start + 7)
@@ -480,7 +482,7 @@ fn tally(js: &[&Journey], ready: &dyn Fn(i32) -> bool) -> serde_json::Map<String
     o.insert("raided".into(), json!(n(&|j| j.raided)));
     o.insert("refined_or_raided".into(), json!(n(&|j| j.refined || j.raided)));
     o.insert("activated".into(), json!(n(&|j| j.activated)));
-    o.insert("ledger_unread".into(), json!(n(&|j| j.ledger_unread)));
+    o.insert("ledger_unread".into(), json!(n(&|j| j.acted && !j.ledger_read)));
     o.insert("activity_unread".into(), json!(n(&|j| j.activity_unread)));
     let mut gaps = serde_json::Map::new();
     for key in ["refined_only", "raided_only", "neither", "unresolved"] {
@@ -521,8 +523,8 @@ fn tally(js: &[&Journey], ready: &dyn Fn(i32) -> bool) -> serde_json::Map<String
 ///   joined. `null` until the week's last possible joiner has had week N.
 /// - `playing`: played in the last `PLAYING_DAYS`.
 /// - `tracked[i]`: member i's own signup session was recorded.
-/// - `played_since`: the earliest day the activity feed covers for anyone;
-///   before it, played counts only mines, refines and raids.
+/// - `played_since`: earliest start of any member’s latest activity read.
+///   Previous reads can also supply recorded play before this date.
 pub fn cohorts(members: &[Member], ids: &[&str], tracked: &[bool], now: i64, include_players: bool) -> Value {
     debug_assert_eq!(members.len(), tracked.len());
     let today = epoch_day(now);
@@ -545,7 +547,8 @@ pub fn cohorts(members: &[Member], ids: &[&str], tracked: &[bool], now: i64, inc
                         if let Some(day) = j.first_play[i] { first_play.insert(week.to_string(), json!(day_label(day))); }
                     }
                     json!({ "player_id": j.player_id, "name": j.name, "joined": day_label(epoch_day(j.joined)),
-                        "first_play": first_play, "ledger_unread": j.ledger_unread, "ledger_partial": j.ledger_partial,
+                        "first_play": first_play, "ledger_unread": !j.ledger_read, "ledger_partial": j.ledger_partial,
+                        "last_activity_read": j.last_activity_read.map(day_label),
                         "activity_unread": j.activity_unread, "raid_history_unread": j.raid_history_unread })
                 }).collect();
                 o.insert("players".into(), json!(players));
@@ -567,8 +570,8 @@ pub fn cohorts(members: &[Member], ids: &[&str], tracked: &[bool], now: i64, inc
             Value::Object(o)
         })
         .collect();
-    let played_since = members.iter().filter(|m| m.facts.activity_ms > 0).map(|m| epoch_day(m.facts.activity_ms) - 30).min().map(day_label);
-    json!({ "weeks": weeks, "windows": windows, "played_since": played_since, "retained_weeks": RETAINED_WEEKS, "playing_days": PLAYING_DAYS })
+    let played_since = members.iter().filter(|m| m.facts.activity_ms > 0).map(|m| epoch_day(m.facts.activity_ms) - ACTIVITY_DAYS).min().map(day_label);
+    json!({ "weeks": weeks, "windows": windows, "played_since": played_since, "activity_window_days": ACTIVITY_DAYS, "retained_weeks": RETAINED_WEEKS, "playing_days": PLAYING_DAYS })
 }
 
 /// Where the players who left got to: everyone not active in the last
@@ -960,6 +963,8 @@ mod tests {
         }
         let returning = players.iter().find(|p| p["player_id"] == "1-1").unwrap();
         assert_eq!(returning["first_play"]["2"], day_label(epoch_day(NOW - 22 * DAY_MS)));
+        assert_eq!(returning["last_activity_read"], day_label(epoch_day(NOW)));
+        assert_eq!(players.iter().find(|p| p["player_id"] == "1-3").unwrap()["last_activity_read"], Value::Null);
         assert!(co["windows"].as_array().unwrap().iter().all(|group| group.get("players").is_none()));
         assert_eq!(old["playing"], 1);
         let new = weeks.last().unwrap();

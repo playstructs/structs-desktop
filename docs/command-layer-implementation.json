@@ -943,9 +943,9 @@
     "preview": "/tmp/structs-infuse-held-1440.png"
   },
   "lab_retention_players": {
-    "implemented": "Measured retention cells open the players from the same segment and weekly reading. The two outcomes show the first recorded play date or the individual UTC observation window. Player lookup, search, pagination, approximate join dates and known record gaps are available in context.",
-    "verified": "All 18 native pirate-metric tests and three focused Lab harnesses passed. At desktop and compact sizes WebKit opened a completed 83-player cohort, paged its 64 players without recorded play, resolved a player lookup link, and inspected the first-play date for the 19 recorded returns.",
-    "remaining": "Verify a dated retention cell and its player lookup against a signed candidate with native telemetry."
+    "implemented": "Measured retention cells open the players from the same segment and weekly reading. The two outcomes show the first recorded play date or the individual UTC observation window. Player lookup, search, pagination, approximate join dates and known record gaps are available in context. Each player’s latest activity-read date is compared with their individual return week. Filtering distinguishes unread feeds, early reads and older windows, while earlier saved play can still count.",
+    "verified": "All 18 native pirate-metric tests and three focused Lab harnesses passed. At desktop and compact sizes WebKit opened a completed 83-player cohort, paged its 64 players without recorded play, resolved a player lookup link, and inspected the first-play date for the 19 recorded returns. On the Dec 10 16:46 UTC cached reading from signed v0.2.25, the candidate’s native calculation reconciled every player list in all 44 measured cells. Desktop and compact WebKit verified that the Nov 16 join week had three recorded week-two returns among 23 joiners. Of the other 20, 16 feeds had never been read and four had last been read before the window closed.",
+    "remaining": "Verify the signed candidate’s complete native invoke and player lookup path. The calculation and renderer have been checked with the installed app’s cached telemetry."
   },
   "guild_station_power_requests": {
     "implemented": "Guild power requests carry the guild and substation in the message. In both Comms windows, the recipient can open the current guild roster at that station and check insufficient power, attack, unknown power, or all members. Cmd-K and separate windows accept the exact guild/station link.",

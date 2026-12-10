@@ -160,7 +160,7 @@ pub const PLAYED_ACTIONS: &[(&str, &str)] = &[
     ("struct_move", "owner"),
 ];
 /// How far back the per-player activity feed reaches, in days.
-const ACTIVITY_DAYS: i32 = 30;
+pub(super) const ACTIVITY_DAYS: i32 = 30;
 const ACTIVITY_BUDGET: usize = 1_500;
 const ACTIVITY_CONCURRENCY: usize = 6;
 

@@ -1655,8 +1655,7 @@
 
   // ── STAY: who comes back, and how often ──
   var TRI_WEEKS = 8;
-  /* Week N after joining began before the activity feed reaches back (it keeps
-   * 30 days a read): for it, played counts only mines, refines and raids. */
+  /* This join week predates every player's latest feed window. Earlier reads may still supply play days. */
   function beforeFeed(seg, week, n) {
     var since = ((seg && seg.pirate_cohorts) || {}).played_since;
     if (!since) return true;
@@ -1664,7 +1663,7 @@
   }
   function feedNote(seg) {
     var since = ((seg && seg.pirate_cohorts) || {}).played_since;
-    return since ? 'Before ' + shortDay(since) + ' only mines, refines and raids count as played: the activity feed reaches no further back.' : 'The activity feed is not read yet: only mines, refines and raids count as played.';
+    return since ? 'Latest activity reads begin on ' + shortDay(since) + '. Earlier play can come from saved activity, the ledger or raid history.' : 'The activity feed is not read yet: only mines, refines and raids count as played.';
   }
   /* Played in week N after joining, of every joiner that week; a week not lived yet is blank. */
   function triangle(seg) {

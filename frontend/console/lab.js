@@ -381,7 +381,7 @@
              const wasOpen=activeCell===open;closePlayers();if(wasOpen)return;
              activeCell=open;open.setAttribute('aria-expanded','true');
              window.ConsoleRetentionPlayers({host:players,node,week,period:n,segment:segment.label||segment.key||'Players',
-               trigger:open,close:closePlayers,playedSince:cohorts.played_since});
+               trigger:open,close:closePlayers,activityDays:cohorts.activity_window_days});
            };
            open.append(percentage,number);cell.append(open);
          }else cell.append(percentage,number);
@@ -398,7 +398,7 @@
    table.append(head,body);
    applyReturnWeek();
    scroll.append(table);section.append(scroll,players);
-   if(cohorts.played_since)section.append(node('p','Before '+cohorts.played_since+', play counts only mining, refining and raids.','muted'));
+   if(cohorts.played_since)section.append(node('p','Latest activity reads begin on '+cohorts.played_since+' across this segment. Earlier play can come from saved activity, the ledger or raid history.','muted'));
  }
  function compareCohorts({host,node,button,segments,windowDays,selected,show,ordering,setOrdering}){
    const title=node('h2','Compare join cohorts');
