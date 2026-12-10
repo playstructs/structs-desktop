@@ -124,7 +124,7 @@ w.eval(fs.readFileSync('frontend/console/energy.js','utf8'));
 w.ConsoleServices.stations=async()=>({substations:[{id:'4-7',name:'North Ring'}],cells:[
   {id:'1-3012',substation:'4-7',dark:true,headroom_mw:-3000,share_mw:1000},
   {id:'1-3001',substation:'4-7',dark:true},{id:'1-3002',substation:'4-7',dark:false},
-  {id:'1-3000',substation:'4-8',dark:true},{id:'1-9999',substation:'4-7',dark:true}
+  {id:'1-3000',substation:'4-8',dark:true},{id:'1-9999',name:'Relay',substation:'4-7',dark:true,share_mw:1000,headroom_mw:-5000}
 ]});
 let contribution,powerRequest;
 w.ConsoleDistribution=plan=>{contribution=plan;};
@@ -136,6 +136,12 @@ assert.match(d.querySelector('tbody tr').textContent,/1-3012.*3 W/);
 assert.match(d.querySelector('tbody').textContent,/1-3001.*Reading incomplete/);
 assert.match(d.querySelector('.armada-header').textContent,/North Ring/);
 assert.match(d.querySelector('.selection-summary').textContent,/2 matching · 0 selected/);
+const externalMembers=d.querySelector('.roster-missing');
+assert.equal(externalMembers.querySelector('summary').textContent,'1 flagged station member outside this roster');
+externalMembers.open=true;externalMembers.ontoggle();
+assert.equal(externalMembers.querySelector('a').hash,'#lab/lookup/object/1-9999');
+assert.match(externalMembers.querySelector('li').textContent,/Relay · 1-9999 · 5 W short/);
+assert.equal(d.querySelector('.roster tbody input[data-id="1-9999"]'),null);
 const readingFilter=[...d.querySelectorAll('label')].find(label=>label.textContent.startsWith('Power reading')).querySelector('select');
 for(const [value,id] of [['incomplete','1-3001'],['confirmed','1-3012']]){
   readingFilter.value=value;readingFilter.dispatchEvent(new w.Event('change'));
@@ -145,9 +151,11 @@ controls().find(b=>b.textContent==='Review power contribution').click();
 assert.equal(contribution.player,'1-1');assert.equal(contribution.destination,'4-7');
 controls().find(b=>b.textContent==='Request power in Comms').click();
 assert.equal(powerRequest.kind,'need_power');assert.equal(powerRequest.id,'4-7');
-w.ConsoleServices.stations=async()=>({cells:[{id:'1-3001',substation:'4-1',dark:false,headroom_mw:null}],substations:[]});
+w.ConsoleServices.stations=async()=>({cells:[{id:'1-3001',substation:'4-1',dark:false,headroom_mw:null},{id:'1-9999',substation:'4-1',dark:true,share_mw:0,headroom_mw:-5000}],substations:[]});
 w.location.hash='#armada/station/4-1/affected';await tick();await tick();
 assert.match(d.querySelector('tbody').textContent,/No owned Replicants were flagged at 4-1.*Incomplete power readings: 1/);
+controls().find(b=>b.textContent==='Request power in Comms').click();
+assert.equal(powerRequest.id,'4-1');
 w.location.hash='#armada/station/4-8/affected';await tick();await tick();
 assert.match(d.querySelector('tbody').textContent,/No member readings returned for 4-8/);
 assert.ok(!controls().some(b=>b.textContent==='Request power in Comms'));
@@ -171,7 +179,7 @@ assert.equal(w.location.hash,'#armada/production/1-1/1-3012,1-3001');
 assert.equal(d.querySelector('[aria-label="Find Replicants"]').value,'1-3012');
 assert.match(d.querySelector('.selection-summary').textContent,/1 matching · 0 selected/);
 w.location.hash='#armada/production/1-1/1-3012,1-999999';await tick();await tick();
-const absent=d.querySelector('.production-missing');
+const absent=d.querySelector('.roster-missing');
 assert.match(absent.querySelector('summary').textContent,/1 production Replicant is absent/);
 absent.open=true;await tick();
 assert.equal(absent.querySelector('a').hash,'#lab/lookup/object/1-999999');

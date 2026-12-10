@@ -238,18 +238,29 @@
     const summary=node('p',null,'selection-summary');summary.setAttribute('role','status');main.append(summary);
     const missingDetails=node('details'),missingTitle=node('summary'),missingList=node('p');
     missingDetails.append(missingTitle,missingList);main.append(missingDetails);
-    if(state.production){
+    if(state.production||state.station){
       const available=new Set(state.rows.map(row=>row.player_id));
-      const absent=[...state.production].filter(id=>!available.has(id));
+      const requested=state.production||state.stationMembers.keys();
+      const absent=[...requested].filter(id=>!available.has(id));
       if(absent.length){
-        const group=node('details',null,'production-missing');
-        group.append(node('summary',absent.length+(absent.length===1?' production Replicant is':' production Replicants are')+' absent from this roster'));
+        const group=node('details',null,'roster-missing');
+        const summary=state.station
+          ? absent.length+(absent.length===1?' flagged station member':' flagged station members')+' outside this roster'
+          : absent.length+(absent.length===1?' production Replicant is':' production Replicants are')+' absent from this roster';
+        group.append(node('summary',summary));
         group.ontoggle=()=>{
           if(!group.open||group.childElementCount>1)return;
           const list=node('ul');
           for(const id of absent){
-            const item=node('li'),profile=node('a',id);
-            profile.href='#lab/lookup/object/'+id;item.append(profile);list.append(item);
+            const item=node('li'),member=state.stationMembers?.get(id);
+            const profile=node('a',member?.name&&member.name!==id?member.name+' · '+id:id);
+            profile.href='#lab/lookup/object/'+id;item.append(profile);
+            if(member){
+              const amount=shortfall(id);
+              const reading=amount===null?'Reading incomplete':amount>0?window.ConsolePower(amount)+' short':'No measured shortfall';
+              item.append(node('span',' · '+reading));
+            }
+            list.append(item);
           }
           group.append(list);
         };
@@ -316,7 +327,7 @@
       if(player && window.ConsoleDistribution)powerActions.append(button('Review power contribution',()=>{
         window.ConsoleDistribution({services,node,button,inspect,player,destination:station});
       }));
-      if(confirmed && window.ConsoleShareReference)powerActions.append(button('Request power in Comms',()=>{
+      if([...state.stationMembers.keys()].some(id=>shortfall(id)>0) && window.ConsoleShareReference)powerActions.append(button('Request power in Comms',()=>{
         window.ConsoleShareReference({id:station,name:stationName,kind:'need_power',services,node,button,inspect});
       }));
       rail.append(powerActions);
@@ -423,7 +434,7 @@
       const readings=distribution.cells.filter(cell=>cell.substation===station);
       state.stationObserved=readings.length>0;
       state.incompleteReadings=readings.filter(cell=>!Number.isFinite(cell.headroom_mw)||!Number.isFinite(cell.share_mw)).length;
-      stationMembers=new Map(readings.filter(cell=>cell.dark===true).map(cell=>[cell.id,cell]));
+      stationMembers=new Map(readings.filter(cell=>cell.dark===true&&/^1-\d{1,9}$/.test(cell.id)).map(cell=>[cell.id,cell]));
     }
     state.stationMembers=stationMembers;state.stationName=distribution?.substations?.find(s=>s.id===station)?.name;
     if((state.station||null)!==station||(state.productionRoute||null)!==productionRoute){
