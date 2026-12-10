@@ -1,11 +1,52 @@
 (function(){
  'use strict';
  window.ConsoleSpectatorLive=({body,planet,services,node,button,current,onSnapshot,onLog,generation})=>{
-  const bar=node('section',null,'actions'),status=node('span');status.setAttribute('role','status');let stop=null,epoch=0,pending=null,reading=false,disposed=false;
-  const toggle=button('Watch updates',async()=>{if(stop){await end();return;}const token=++epoch;toggle.disabled=true;status.textContent='Connecting…';try{const dispose=await services.watchRaid(planet,(kind,value)=>{if(disposed||!current()||token!==epoch)return;if(kind==='raid-log'){if(value?.generation===generation)onLog?.(value);return;}if(kind==='raid-detached'){status.textContent='Watch disconnected. Stop and reconnect to retry.';return;}if(kind==='raid-snapshot'&&value?.snapshot?.planet_id===planet){generation=value.generation;pending=value.snapshot;show();}else if(kind==='raid-delta')pull(token);});if(disposed||!current()||token!==epoch){await dispose();return;}stop=dispose;toggle.textContent='Stop watching';status.textContent=pending?'Updated observation available.':'Watching for observations.';}catch(error){if(!disposed&&current()&&token===epoch)status.textContent=String(error.message || error);}finally{if(!disposed&&current()&&token===epoch)toggle.disabled=false;}});
+  const bar=node('section',null,'actions'),status=node('span');status.setAttribute('role','status');let stop=null,epoch=0,pending=null,disposed=false;
+  const toggle=button('Watch updates',async()=>{
+    if(stop){await end();return;}
+    const token=++epoch;
+    let reading=false,queued=false,revision=0,detached=false;
+    const active=()=>!disposed && current() && token===epoch;
+    function accept(value){
+      generation=value.generation;pending=value.snapshot;show();
+    }
+    async function pull(){
+      queued=true;
+      if(reading)return;
+      reading=true;
+      try{
+        while(queued && active() && !detached){
+          queued=false;
+          const started=revision;
+          try{
+            const value=await services.raidState(planet);
+            if(active() && started===revision && value?.snapshot?.planet_id===planet)accept(value);
+          }catch(error){
+            if(active() && started===revision)status.textContent='Latest observation unavailable. '+String(error.message || error);
+          }
+        }
+      }finally{reading=false;}
+    }
+    toggle.disabled=true;status.textContent='Connecting…';
+    try{
+      const dispose=await services.watchRaid(planet,(kind,value)=>{
+        if(!active())return;
+        if(kind==='raid-detached'){
+          ++revision;queued=false;detached=true;
+          status.textContent='Watch disconnected. Stop and reconnect to retry.';
+        }else if(kind==='raid-snapshot' && value?.snapshot?.planet_id===planet){
+          ++revision;queued=false;detached=false;accept(value);
+        }else if(kind==='raid-delta' && !detached)pull();
+        else if(kind==='raid-log' && !detached && value?.generation===generation)onLog?.(value);
+      });
+      if(!active()){await dispose();return;}
+      stop=dispose;toggle.textContent='Stop watching';
+      if(!detached)status.textContent=pending?'Updated observation available.':'Watching for observations.';
+    }catch(error){if(active())status.textContent=String(error.message || error);}
+    finally{if(active())toggle.disabled=false;}
+  });
   const apply=button('Apply latest observation',()=>{if(!pending)return;onSnapshot(pending);pending=null;apply.hidden=true;status.textContent='Latest observation applied.';});apply.hidden=true;bar.append(toggle,apply,status);body.prepend(bar);
   function show(){apply.hidden=false;status.textContent='Updated observation available.';}
-  async function pull(token){if(reading)return;reading=true;try{const value=await services.raidState(planet);if(!disposed&&current()&&token===epoch&&value?.snapshot?.planet_id===planet){pending=value.snapshot;show();}}catch(error){if(!disposed&&current()&&token===epoch)status.textContent='Latest observation unavailable. '+String(error.message || error);}finally{reading=false;}}
   async function end(){++epoch;const dispose=stop;stop=null;toggle.disabled=true;try{await dispose?.();status.textContent='Watching stopped.';}catch(error){status.textContent='Could not confirm watch cleanup. '+String(error.message || error);}finally{toggle.textContent='Watch updates';toggle.disabled=false;}}
   body.consoleCleanup=()=>{disposed=true;++epoch;const dispose=stop;stop=null;dispose?.().catch(()=>{});};
  };
