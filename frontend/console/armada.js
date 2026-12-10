@@ -184,7 +184,7 @@
       preview();
     });
   }
-  function render() {
+  function render(removedSelection=[]) {
     if(['#comms','#energy','#guild','#lab','#decks','#cluster','#spectator','#settings'].includes(location.hash.split('/')[0]))return;
     host.replaceChildren();
     const header=node('header',null,'workspace-header armada-header'), intro=node('div'),sourceControls=node('div',null,'armada-sources');
@@ -194,7 +194,7 @@
     const confirmed=state.station?state.rows.filter(r=>shortfall(r.player_id)>0).length:0;
     const incomplete=state.station?state.rows.filter(r=>shortfall(r.player_id)===null).length:0;
     const subtitle=state.station?(state.stationObserved?count+' flagged · '+confirmed+' confirmed short on power'+(incomplete?' · '+incomplete+' with incomplete readings':''):'Station member readings unavailable'):state.production?'From Energy production · '+state.production.size+' requested · '+state.rows.length+' in roster':'Owned roster across stations';
-    intro.append(node('h1',heading),node('p',subtitle,'muted'));sourceControls.append(button('Refresh',load));header.append(intro,sourceControls);host.append(header);if(state.station||state.production){const all=node('a','Show full Armada');all.href='#armada';intro.append(all);}if(state.founders?.length){const founders=button('Founder accounts · '+state.founders.length,()=>inspect('Guild founder accounts',body=>{body.append(node('p','Founder accounts hold guilds and are excluded from Replicant Behaviour assignments.'));const list=node('ul',null,'activity');for(const row of state.founders){const item=node('li'),link=node('a',(row.name||row.player_id)+' · '+row.player_id);link.href='#lab/lookup/object/'+encodeURIComponent(row.player_id);item.append(link);list.append(item);}body.append(list);}));intro.append(founders);}window.ConsoleRosterFreshness?.({host:sourceControls,info:state.freshness,rows:state.rows,node,button,inspect,facts});
+    intro.append(node('h1',heading),node('p',subtitle,'muted'));sourceControls.append(button('Refresh',()=>load({fresh:true})));header.append(intro,sourceControls);host.append(header);if(state.station||state.production){const all=node('a','Show full Armada');all.href='#armada';intro.append(all);}if(state.founders?.length){const founders=button('Founder accounts · '+state.founders.length,()=>inspect('Guild founder accounts',body=>{body.append(node('p','Founder accounts hold guilds and are excluded from Replicant Behaviour assignments.'));const list=node('ul',null,'activity');for(const row of state.founders){const item=node('li'),link=node('a',(row.name||row.player_id)+' · '+row.player_id);link.href='#lab/lookup/object/'+encodeURIComponent(row.player_id);item.append(link);list.append(item);}body.append(list);}));intro.append(founders);}window.ConsoleRosterFreshness?.({host:sourceControls,info:state.freshness,rows:state.rows,node,button,inspect,facts});
     const layout=node('div',null,'armada-layout'), main=node('section',null,'roster'), rail=node('aside',null,'control-rail');rail.setAttribute('aria-label','Armada controls');layout.append(main,rail);host.append(layout);
     const filters=node('div',null,'filters'), find=node('input');find.type='search';find.placeholder='Name, Behaviour or IDs';find.title='Paste player, planet or fleet IDs separated by spaces, commas or lines.';find.value=state.query;find.setAttribute('aria-label','Find Replicants');
     find.onpaste=event=>{
@@ -255,6 +255,12 @@
         };
         main.append(group);
       }
+    }
+    if(removedSelection.length){
+      const notice=node('details'),count=removedSelection.length;
+      notice.append(node('summary',count.toLocaleString()+(count===1?' Replicant removed':' Replicants removed')+' from selection'));
+      notice.append(node('p','These players are absent from the updated roster.'),node('p',removedSelection.join(', ')));
+      main.append(notice);
     }
     let matchingPlayers=new Set();
     const actions=node('div',null,'actions');
@@ -386,7 +392,7 @@
     const stationRoute=/^#armada\/station\/(4-\d{1,9})\/affected$/.exec(location.hash);
     const station=stationRoute?.[1]||null;
     const [d,distribution]=await Promise.all([
-      services.armada(!!cohort||location.hash.startsWith('#armada/orders')||location.hash==='#armada/replication'),
+      services.armada(request?.fresh===true||!!cohort||location.hash.startsWith('#armada/orders')||location.hash==='#armada/replication'),
       station?services.stations():null
     ]);
     if(generation!==state.generation)return;
@@ -434,9 +440,13 @@
     }
     if(!state.assigning){try{const saved=JSON.parse(localStorage.getItem('structs.console.assignment.'+identity) || 'null');state.lastReport=saved && saved.operator===identity && Array.isArray(saved.rows)?saved:null;}catch(e){state.lastReport=null;}}
     state.founders=station||production?[]:d.rows.filter(r=>r.role==='founder');state.rows=d.rows.filter(r=>r.role!=='founder' && (!production||production.has(r.player_id)) && (!stationMembers||stationMembers.has(r.player_id)));state.freshness=d.freshness;state.profiles=d.profiles;if(!d.profiles.some(p=>p.id===state.target))state.target=d.profiles[0]?.id || '';
-    const valid=new Set(state.rows.map(r=>r.player_id));state.selected=new Set([...state.selected].filter(id=>valid.has(id)));
-    if(!window.ConsoleAccountContext)document.querySelector('#identity').textContent=d.primary?(d.primary.name || identity)+' · '+identity:'Account not returned';document.querySelector('#connection').textContent='';render();if(/^#armada\/orders(?:\/[a-z_]+)?$/.test(location.hash)&&identity)orders(location.hash.split('/')[2]||null);else if(location.hash==='#armada/replication'&&identity)capacity();else if(location.hash==='#armada/appearance'&&identity)window.ConsoleAppearance({services,inspect,node,button,facts,operator:identity});
-  }catch(e){if(generation!==state.generation)return;document.querySelector('#connection').textContent='Armada unavailable';host.replaceChildren(node('h1','Armada'),node('p',String(e.message || e)),button('Retry',()=>load(cohort)));}}
+    const valid=new Set(state.rows.map(r=>r.player_id));
+    const removedSelection=[];
+    for(const id of state.selected){
+      if(!valid.has(id)){removedSelection.push(id);state.selected.delete(id);}
+    }
+    if(!window.ConsoleAccountContext)document.querySelector('#identity').textContent=d.primary?(d.primary.name || identity)+' · '+identity:'Account not returned';document.querySelector('#connection').textContent='';render(removedSelection);if(/^#armada\/orders(?:\/[a-z_]+)?$/.test(location.hash)&&identity)orders(location.hash.split('/')[2]||null);else if(location.hash==='#armada/replication'&&identity)capacity();else if(location.hash==='#armada/appearance'&&identity)window.ConsoleAppearance({services,inspect,node,button,facts,operator:identity});
+  }catch(e){if(generation!==state.generation)return;document.querySelector('#connection').textContent='Armada unavailable';host.replaceChildren(node('h1','Armada'),node('p',String(e.message || e)),button('Retry',()=>load(request)));}}
   function route(){
     if(pendingRosterView?.destination!==location.hash)pendingRosterView=null;
     const restoreViewFocus=!!document.activeElement?.matches('.energy-navigation a');

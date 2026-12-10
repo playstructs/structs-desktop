@@ -186,4 +186,15 @@ w.location.hash='#armada/trace/1-3012';await tick();await tick();
 assert.match(d.querySelector('h1').textContent,/Recorded activity · 1-3012/);
 assert.equal(calls.filter(c=>c.activity).at(-1).activity,'1-3012');
 assert.ok(d.querySelector('#workspace [aria-label="Activity severity"]'));
+w.location.hash='#armada';await tick();await tick();
+d.querySelector('.roster thead input').click();
+const refreshed=rows.filter(row=>row.player_id!=='1-3002');
+w.ConsoleServices.armada=async fresh=>{
+  assert.equal(fresh,true);
+  return {primary:{player_id:'1-1'},rows:refreshed,profiles:[{id:'raider',label:'Raider'}]};
+};
+controls().find(b=>b.textContent==='Refresh').click();await tick();
+assert.match(d.querySelector('.selection-summary').textContent,/411 matching · 99 selected/);
+const removed=[...d.querySelectorAll('.roster details')].find(el=>el.querySelector('summary')?.textContent==='1 Replicant removed from selection');
+assert.match(removed.textContent,/1-3002/);
 console.log('New Armada: 412-player selection, hidden selection, exact preview/activity and capacity checks passed.');dom.window.close();
