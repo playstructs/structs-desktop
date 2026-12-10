@@ -5,8 +5,22 @@
   const root=node('section',null,'energy-market');host.replaceChildren(root);
   const visible=()=>current() && host.contains(root),power=window.ConsolePower,quotedRate=window.ConsoleEnergyQuotedRate;
   const number=v=>v==null || v==='' || !Number.isFinite(Number(v))?'Unavailable':Number(v).toLocaleString(undefined,{maximumFractionDigits:6});
-  const market=node('section'),agreements=node('section');root.append(node('h2','Offers and agreements'),node('p','Published limits describe the provider’s terms; they do not confirm remaining capacity. Reads may be cached for up to one minute.','muted'),market,agreements);
-  if(player){const controls=node('div',null,'actions');controls.append(button('Sell power',()=>window.ConsoleEnergySell({services,node,button,inspect,facts,player})),button('Manage providers',()=>window.ConsoleEnergyProviders({services,node,button,inspect,facts,player})));root.insertBefore(controls,market);}
+  const market=node('section'),agreements=node('section'),offers=node('div');
+  const portfolioFirst=marketSection==='agreements';
+  root.append(node('h2','Offers and agreements'));
+  offers.append(node('p','Published limits describe provider terms. Check availability when arranging a rental. Market reads may be cached for up to one minute.','muted'));
+  if(player){
+    const controls=node('div',null,'actions');
+    controls.append(button('Sell power',()=>window.ConsoleEnergySell({services,node,button,inspect,facts,player})),
+      button('Manage providers',()=>window.ConsoleEnergyProviders({services,node,button,inspect,facts,player})));
+    if(!portfolioFirst){
+      const portfolio=node('a','Your agreements');portfolio.href='#energy/market/agreements';controls.append(portfolio);
+    }
+    offers.append(controls);
+  }
+  offers.append(market);
+  if(portfolioFirst)root.append(agreements,offers);
+  else root.append(offers,agreements);
   function table(parent,labels,rows){const scroll=node('div',null,'table-scroll');scroll.tabIndex=0;scroll.setAttribute('role','region');scroll.setAttribute('aria-label',labels[0]+' table');const t=node('table'),head=node('thead'),hr=node('tr'),body=node('tbody');labels.forEach(label=>{const th=node('th',label);th.scope='col';hr.append(th);});head.append(hr);rows.forEach(cells=>{const tr=node('tr');cells.forEach(content=>{const td=node('td');if(content?.nodeType)td.append(content);else td.textContent=content;tr.append(td);});body.append(tr);});t.append(head,body);scroll.append(t);parent.append(scroll);}
   function terms(offer){const p=offer.provider||{},rate=quotedRate(p);inspect(offer.title||offer.id,(body)=>{
    body.append(node('p','Published provider terms. Availability and eligibility must be checked when arranging a rental.'));
