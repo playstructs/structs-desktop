@@ -122,6 +122,10 @@
         excerpt.append(heading,node('span',draft.reply.body));
         quote.append(excerpt,button('Cancel reply',cancelReply,'text-button'));
       }
+      paintControls();
+    }
+    function paintControls(){
+      quote.querySelector('button')?.toggleAttribute('disabled',draft.state!=='draft');
       input.disabled=draft.state!=='draft';send.disabled=draft.state!=='draft' || !input.value.trim();recover.hidden=!['pending','unconfirmed'].includes(draft.state);recover.disabled=inFlight.has(key);
     }
     const send=button('Send message',async()=>{
@@ -146,7 +150,7 @@
     let cycling=false;
     function stopCompletion(){cycling=false;keyboard?.resetCompletion();}
     input.onblur=stopCompletion;
-    input.oninput=()=>{stopCompletion();recallState.sentAt=-1;draft.body=input.value;persist();paint();};input.onkeydown=e=>{
+    input.oninput=()=>{stopCompletion();recallState.sentAt=-1;draft.body=input.value;persist();paintControls();};input.onkeydown=e=>{
       if(e.isComposing || e.keyCode===229)return;
       if(e.key==='Tab' && keyboard && !e.ctrlKey && !e.metaKey && !e.altKey && input.selectionStart===input.selectionEnd){
         recallState.messages=completionMessages().filter(m=>m&&!m.redacted).sort((a,b)=>(a.ts||0)-(b.ts||0));
@@ -155,7 +159,7 @@
           e.preventDefault();
           cycling=matches>1;
           if(!cycling)keyboard.resetCompletion();
-          recallState.sentAt=-1;draft.body=input.value;persist();paint();
+          recallState.sentAt=-1;draft.body=input.value;persist();paintControls();
         }
         return;
       }
@@ -167,7 +171,7 @@
         const newer=e.key==='ArrowDown' && recallState.sentAt>=0 && input.selectionStart===input.value.length;
         if(older||newer){
           e.preventDefault();keyboard.recall(input,older?-1:1);
-          draft.body=input.value;persist();paint();return;
+          draft.body=input.value;persist();paintControls();return;
         }
       }
       if(e.key==='Escape' && draft.reply && draft.state==='draft'){e.preventDefault();e.stopPropagation();cancelReply();return;}

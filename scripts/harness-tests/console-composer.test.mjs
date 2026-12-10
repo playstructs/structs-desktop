@@ -10,6 +10,7 @@ const original=d.querySelector('.comms-reply-preview a');
 assert.equal(original.hash,'#comms/g/r/event/%24original');
 assert.equal(original.getAttribute('aria-label'),'View original message from @vesk:test');
 original.click();assert.equal(calls.length,0);
+input.dispatchEvent(new w.Event('input'));assert.equal(d.querySelector('.comms-reply-preview a'),original);
 composer.updateReply('$other',{redacted:true});
 assert.match(d.querySelector('blockquote').textContent,/Defend Ashfall/);
 composer.updateReply('$original',{edited:true,body:'Hold Ashfall'});

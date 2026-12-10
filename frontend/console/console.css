@@ -572,6 +572,12 @@ input[aria-label="Search transaction attempts"]{width:min(32ch,100%)}
   .comms-workspace .comms-composer textarea{height:48px;min-height:48px}
 }
 
+@supports (field-sizing:content){
+  .comms-workspace .comms-entry-bar textarea{
+    field-sizing:content;height:auto;max-height:min(22dvh,160px);overflow-y:auto
+  }
+}
+
 .comms-staged-objects:not([hidden]){margin-bottom:6px}
 .comms-staged-objects summary{cursor:pointer}
 .comms-staged-objects>div{max-height:14vh;overflow:auto}
