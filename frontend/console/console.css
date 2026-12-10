@@ -271,6 +271,7 @@ nav a{background:transparent;color:inherit;margin-bottom:6px}nav a[aria-current=
 #workspace.comms-workspace{display:flex;flex-direction:column;min-height:0;overflow:hidden;padding-bottom:16px}
 .comms-workspace>.workspace-header{flex:none;margin-bottom:16px;padding-bottom:12px}
 .comms-workspace>p:empty{display:none}
+.comms-sync-notice{margin:0 0 10px;color:#f4c16a;overflow-wrap:anywhere}
 .comms-workspace>.comms-layout{flex:1;min-height:0;gap:24px}
 .comms-workspace .comms-layout>aside{min-height:0;overflow:auto}
 .comms-workspace .conversation{display:flex;flex-direction:column;min-height:0;max-width:none;overflow:hidden}

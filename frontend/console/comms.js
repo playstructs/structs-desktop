@@ -15,7 +15,8 @@
     window.addEventListener('console-room-draft',draftChanged);
     window.addEventListener('storage',draftChanged);
     const isCurrent=current;current=()=>!disposed && isCurrent();
-    let networkSerial=0,roomSerial=0;
+    let networkSerial=0,roomSerial=0,awaitingSession=false,stateSequence=-1;
+    let clearDirectory=null,sessionSnapshot=null;
     host.replaceChildren();const header=node('header',null,'workspace-header'),intro=node('div');intro.append(node('h1','Comms'));const reload=button('Refresh',()=>{++networkSerial;++roomSerial;window.ConsoleComms({host,services,node,button,inspect,facts,current:isCurrent});});header.append(intro,reload);host.append(header);
     const status=node('p');status.setAttribute('role','status');host.append(status);
     const discussion=/^#comms\/object\/((?:2|9)-\d{1,9})$/.exec(location.hash);
@@ -49,18 +50,42 @@
       }
     });
     const updates=node('div',null,'comms-updates'),updateText=node('span'),updateButton=button('Read updates',()=>{updates.hidden=true;reloadRoom?.();});updates.hidden=true;updates.setAttribute('role','status');updates.append(updateText,updateButton);host.insertBefore(updates,layout);
+    const syncNotice=node('p',null,'comms-sync-notice');
+    syncNotice.setAttribute('role','status');host.insertBefore(syncNotice,updates);
+    function syncHealth(stalled,reason){
+      syncNotice.textContent=stalled?'Message updates interrupted. '+(reason||'Waiting for Matrix to reconnect.'):'';
+    }
+    function applySession(identity){
+      if(!identity)return false;
+      const different=activeUser&&identity.user_id&&identity.user_id!==activeUser;
+      if(identity.capabilities?.read===false || identity.capabilities?.send===false || different){
+        awaitingSession=true;++networkSerial;++roomSerial;
+        receiveTimeline=reloadRoom=receiveRoom=receiveRooms=refreshDrafts=refreshMentions=activeComposer=null;
+        activeRoom=null;messageChanges.clear();clearDirectory?.();updates.hidden=true;syncHealth(false);
+        conversation.replaceChildren(node('p','Comms connection unavailable. Open Connection to review recovery.'));
+        return true;
+      }
+      if(awaitingSession && identity.capabilities?.read===true && identity.user_id){
+        awaitingSession=false;reload.click();return true;
+      }
+      if(identity.phase==='stalled'||identity.phase==='live')syncHealth(identity.phase==='stalled',identity.reason);
+      return false;
+    }
     if(services.watchComms)services.watchComms((name,payload)=>{
       if(!current() || !payload)return;
       if(name==='matrix::state'){
-        const identity=payload.identities?.[activeGuild];
-        if(identity && (identity.capabilities?.read===false || (identity.user_id && identity.user_id!==activeUser))){++roomSerial;receiveTimeline=null;reloadRoom=null;activeRoom=null;conversation.replaceChildren(node('p','Comms connection unavailable. Open Connection to review recovery.'));return;}
-        if(identity?.capabilities?.send===false){conversation.querySelectorAll('button,input,textarea,select').forEach(control=>control.disabled=true);updateText.textContent='Sending is unavailable for this Comms session. Open Connection to review recovery.';updateButton.hidden=true;updates.hidden=false;}
+        if(Number.isSafeInteger(payload.seq)){
+          if(payload.seq<stateSequence)return;
+          stateSequence=payload.seq;
+        }
+        sessionSnapshot=payload.identities;
+        if(activeGuild)applySession(sessionSnapshot?.[activeGuild]);
         return;
       }
-      if(payload.guild_id!==activeGuild)return;
+      if(payload.guild_id!==activeGuild||awaitingSession)return;
       if(name==='matrix::rooms' && receiveRooms && Array.isArray(payload.rooms)){receiveRooms(payload.rooms);return;}
       if(name==='matrix::rooms'){updateText.textContent='Channel information changed. Refresh Comms to read it.';updateButton.hidden=true;updates.hidden=false;return;}
-      if(name==='matrix::sync_health'){if(payload.error){updateText.textContent='Comms updates interrupted. '+String(payload.error);updateButton.hidden=true;updates.hidden=false;}return;}
+      if(name==='matrix::sync_health'){if(typeof payload.ok==='boolean')syncHealth(!payload.ok,payload.reason);return;}
       if(payload.room_id!==activeRoom)return;
       if(name==='matrix::timeline' && Array.isArray(payload.messages)){conversation.querySelectorAll('.thread-pane').forEach(pane=>pane.receiveMessages?.(payload.messages));if(receiveTimeline?.(payload.messages))return;}
       if(typeof payload.event_id==='string'){
@@ -117,6 +142,9 @@
       async function loadRooms(){const serial=++networkSerial;++roomSerial;list.replaceChildren();conversation.replaceChildren();find.value='';scope.value='all';const selectedNetwork=state.networks.find(n=>n.guild_id===network.value);
         const profile=state.selected===selectedNetwork.guild_id && state.profile?.user_id===selectedNetwork.user_id ? state.profile : null;
         const net={...selectedNetwork,profile};activeGuild=net.guild_id;activeUser=net.user_id;activeRoom=null;reloadRoom=null;receiveTimeline=null;receiveRooms=null;refreshDrafts=null;updates.hidden=true;
+        clearDirectory=()=>{list.replaceChildren();find.oninput=scope.onchange=null;status.textContent='';};
+        awaitingSession=!net.logged_in;syncHealth(net.logged_in&&net.state==='stalled',net.reason);
+        if(applySession(sessionSnapshot?.[net.guild_id]))return;
         if(!net.logged_in){if(channels.getClientRects().length)setDirectory(true);status.textContent=(net.reason || 'Comms is not connected.')+' Open Connection to sign in or review recovery.';return;}
         status.textContent='Reading channels…';
         try{const result=await services.commsRooms(net.guild_id);if(!current() || serial!==networkSerial)return;if(!Array.isArray(result?.rooms))throw Error('Channels were not returned.');let joined=result.rooms.filter(r=>r.joined && !r.superseded);status.textContent='';
@@ -175,7 +203,7 @@
             if(!matches.length)list.append(node('p',joined.length?'No conversations match.':'No joined channels returned.'));
           }
           receiveRooms=next=>{if(!current() || serial!==networkSerial)return;joined=next.filter(r=>r.joined && !r.superseded);joined.forEach(readDraft);draw();receiveRoom?.(joined.find(r=>r.room_id===selected));if(selected && !joined.some(r=>r.room_id===selected)){++roomSerial;receiveTimeline=null;reloadRoom=null;activeRoom=null;conversation.replaceChildren(node('p','This account is no longer joined to the selected room.'));}};
-          async function open(room,eventId=null,showThreads=false){messageChanges.clear();activeComposer=null;refreshMentions=null;receiveRoom=null;const turn=++roomSerial;receiveTimeline=null;activeRoom=room.room_id;reloadRoom=()=>{history.replaceState(null,'',roomHash(net.guild_id,room.room_id));return open(room);};updates.hidden=true;selected=room.room_id;draw();conversation.replaceChildren(node('h2',room.name || room.room_id));if(room.topic)conversation.append(node('p',room.topic,'muted'));if(room.encrypted)conversation.append(node('p','Encrypted messages cannot be read by this client.'));if(room.replaced_by)conversation.append(node('p','This room has moved to '+room.replaced_by));
+          async function open(room,eventId=null,showThreads=false){if(!current()||serial!==networkSerial)return;messageChanges.clear();activeComposer=null;refreshMentions=null;receiveRoom=null;const turn=++roomSerial;receiveTimeline=null;activeRoom=room.room_id;reloadRoom=()=>{history.replaceState(null,'',roomHash(net.guild_id,room.room_id));return open(room);};updates.hidden=true;selected=room.room_id;draw();conversation.replaceChildren(node('h2',room.name || room.room_id));if(room.topic)conversation.append(node('p',room.topic,'muted'));if(room.encrypted)conversation.append(node('p','Encrypted messages cannot be read by this client.'));if(room.replaced_by)conversation.append(node('p','This room has moved to '+room.replaced_by));
             const threadHost=node('aside',null,'thread-pane');threadHost.hidden=true;
             const progress=node('p','Reading messages…');progress.setAttribute('role','status');conversation.append(progress);
             const arriving=new Map();
