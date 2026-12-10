@@ -44,7 +44,13 @@
   }
   root.append(node('h3','Assignment results'),totals,remaining,compare,reading,filters,range,list,pager);host.append(root);
   search.type='search';search.placeholder='Player, request ID or error';search.setAttribute('aria-label','Find assignment result');
-  filters.append(search);range.setAttribute('role','status');
+  const rosterFilter=node('label','Roster comparison '),rosterChoice=node('select');
+  for(const [value,label] of [['all','All readings'],['matching','On target Behaviour'],['other','On another Behaviour'],['missing','Reading unavailable']]){
+    const option=node('option',label);option.value=value;rosterChoice.append(option);
+  }
+  rosterFilter.append(rosterChoice);rosterFilter.hidden=true;
+  rosterChoice.onchange=()=>{interacted=true;page=0;draw();};
+  filters.append(search,rosterFilter);range.setAttribute('role','status');
   function resultItem(row){
    const item=node('li');
    item.append(node('strong',row.name+' · '+row.id+' — '+row.state));
@@ -70,13 +76,24 @@
   }
   function draw(){
    for(const [key,control] of outcomes)control.setAttribute('aria-pressed',String(key===outcome));
-   const q=search.value.trim().toLowerCase(),matches=rows.filter(r=>(outcome==='All'||r.state===outcome)&&[r.name,r.id,r.requestId,r.error].join(' ').toLowerCase().includes(q));
+   rosterFilter.hidden=!observed||!['All','Unconfirmed'].includes(outcome);
+   const q=search.value.trim().toLowerCase();
+   const matches=rows.filter(row=>{
+     if(outcome!=='All'&&row.state!==outcome)return false;
+     if(!rosterFilter.hidden&&rosterChoice.value!=='all'){
+       if(!observed.has(row.id))return false;
+       const profile=observed.get(row.id);
+       const bucket=!profile?'missing':profile===report.target?'matching':'other';
+       if(bucket!==rosterChoice.value)return false;
+     }
+     return [row.name,row.id,row.requestId,row.error].join(' ').toLowerCase().includes(q);
+   });
    const pages=Math.max(1,Math.ceil(matches.length/size));page=Math.min(page,pages-1);
    list.replaceChildren(...matches.slice(page*size,(page+1)*size).map(resultItem));
    list.start=page*size+1;range.textContent=matches.length?'Showing '+(page*size+1)+'–'+Math.min((page+1)*size,matches.length)+' of '+matches.length+' matching results':'No matching results';pager.replaceChildren();pager.hidden=pages<=1;if(pager.hidden)return;const previous=button('Previous results',()=>{interacted=true;page--;draw();pager.firstChild.focus();}),next=button('Next results',()=>{interacted=true;page++;draw();pager.lastChild.focus();});previous.disabled=page===0;next.disabled=page>=pages-1;pager.append(previous,node('span','Page '+(page+1)+' of '+pages),next);}
   search.oninput=()=>{interacted=true;page=0;draw();};
   return value=>{
-   if(report!==value){readSerial++;observed=null;reading.textContent='';compare.disabled=false;}
+   if(report!==value){readSerial++;observed=null;rosterChoice.value='all';reading.textContent='';compare.disabled=false;}
    report=value;rows=report.rows;const counts=rows.reduce((a,r)=>(a[r.state]=(a[r.state]||0)+1,a),{});remaining.hidden=!(reviewRemaining && report.finished && report.id && counts['Not attempted']);
    compare.hidden=!(report.finished&&report.operator&&report.target&&counts.Unconfirmed&&services?.armada&&current);
    remaining.textContent='Review '+(counts['Not attempted']||0)+' unattempted assignments';
