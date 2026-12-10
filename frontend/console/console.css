@@ -402,6 +402,9 @@ nav a{background:transparent;color:inherit;margin-bottom:6px}nav a[aria-current=
 .growth-acquisition th[scope=row] small{display:block;font-weight:normal}
 .growth-acquisition td,.growth-acquisition th[scope=col]:nth-child(n+2){text-align:right;font-variant-numeric:tabular-nums}
 
+.lab-stages .growth-stage-jump{padding:0;border:0;background:transparent;color:#43cdb6;font:inherit;font-weight:bold;text-align:left;text-decoration:underline;text-underline-offset:4px;cursor:pointer}
+.lab-stages .growth-stage-jump:hover{color:#b5f8ed}
+.lab-segment h3:focus-visible,.growth-stage-jump:focus-visible{outline:2px solid #43cdb6;outline-offset:3px}
 .lab-stages b{display:block;margin-top:6px;font-size:1.35rem;font-variant-numeric:tabular-nums}
 .message-actions label:has(textarea){display:grid;gap:6px;margin-block:10px}
 .message-actions textarea{box-sizing:border-box;width:100%;padding:8px;background:#131f26;color:inherit;border:1px solid #536869;font:inherit;resize:vertical}

@@ -20,4 +20,14 @@ rows[1].querySelector('button').click();
 assert.equal(d.querySelector('.lab-segment h2').textContent,'Second');assert.equal(reads,1);
 assert.equal(rows[0].querySelector('button').getAttribute('aria-pressed'),'false');
 rows[2].querySelector('button').click();assert.match(d.querySelector('.lab-segment').textContent,/Activation: Unavailable/);
+const period=d.querySelector('[aria-label="Join cohort window"]');
+period.value='30';period.dispatchEvent(new w.Event('change'));
+assert.equal(reads,1);assert.equal(d.querySelector('.lab-segment h2').textContent,'Incomplete');
+assert.equal(d.querySelector('button[aria-pressed=true]').textContent,'Incomplete');
+const stages=d.querySelector('.lab-stages');
+assert.equal(stages.querySelectorAll('button').length,3);
+for(const [stage,detail] of [['acquisition','Acquisition · signup sessions'],['activation','Activation · joined in the last 30 days'],['retention','Retention by join week']]){
+  stages.querySelector('[aria-label="View '+stage+' details"]').click();
+  assert.equal(d.activeElement.textContent,detail);
+}
 dom.window.close();console.log('Growth comparison: denominators, missing evidence and segment selection passed.');
