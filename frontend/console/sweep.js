@@ -18,7 +18,11 @@
       list.replaceChildren(...matches.slice(start,start+25).map(r=>{
         const row=node('li'),identity=node(trace?'a':'strong',r.name||r.player_id);
         if(trace){identity.href='#lab/operations/player/'+r.player_id;identity.onclick=()=>host.closest('dialog')?.close();}
-        row.append(identity,node('span',(r.name?r.player_id+' · ':'')+(r.reason||alpha(r.amount_ualpha))));return row;
+        row.append(identity);
+        const outcome=r.reason||(r.amount_ualpha!=null?alpha(r.amount_ualpha):'');
+        const detail=[r.name?r.player_id:'',outcome].filter(Boolean).join(' · ');
+        if(detail)row.append(node('span',detail));
+        return row;
       }));
       if(!matches.length)list.append(node('li','No matching Replicants.'));
       pager.hidden=matches.length<=25;
@@ -27,13 +31,25 @@
     }
     search.oninput=()=>{page=0;draw();};draw();
   }
-  window.ConsoleSweep=({services,node,button,inspect,facts,operator,players=null})=>inspect('Sweep Alpha now',async(body,current)=>{
+  window.ConsoleSweep=({services,node,button,inspect,facts,operator,players=null,filtered=false,outsideIds=[]})=>inspect('Sweep Alpha now',async(body,current)=>{
     const status=node('p','Reading Sweep settings…');status.setAttribute('role','status');
     const form=node('form',null,'rental-form'),fields=node('fieldset'),review=node('section',null,'sweep-review');
     const args={to_owner_id:operator};
     let version=0,submitted=false,stop=null;
     body.consoleCleanup=()=>{version++;stop?.();};
-    body.append(node('p',players?'Scope · '+players.length.toLocaleString()+' selected Replicants. Selection includes players outside the filters and overrides their Behaviour’s sweep preference.':'Scope · All eligible Replicants in your Armada.'),status,form,review);
+    let scope='All eligible Replicants in your Armada.';
+    if(players){
+      const count=players.length.toLocaleString();
+      scope=filtered?count+' matching Replicants across all roster pages. Sweep follows their Behaviours.'
+        :count+' selected Replicants. Selection overrides their Behaviour’s sweep preference.';
+    }
+    body.append(node('p',scope));
+    if(outsideIds.length)sources(body,outsideIds.map(player_id=>({player_id})),node,button,'Selected outside roster filters');
+    body.append(status,form,review);
+    if(filtered){
+      if(!players?.length){status.textContent='No matching Replicants.';return;}
+      args.respect_behaviour=true;
+    }
     try{
       const settings=await services.orderSettings('sweep');if(!current())return;
       fields.append(node('legend','This sweep'));
@@ -48,7 +64,7 @@
         field.append(input);fields.append(field);controls.push([key,input]);
       }
       args.include_bait=settings.include_bait===true;
-      if(!players){
+      if(!players||filtered){
         const field=node('label','Include bait'),flag=node('input');flag.type='checkbox';flag.checked=args.include_bait;
         flag.oninput=()=>{args.include_bait=flag.checked;};field.prepend(flag);fields.append(field);
       }
@@ -65,6 +81,7 @@
           const plan=await services.sweepPreview(players,options);
           if(!current()||turn!==version)return;
           if(plan?.to_owner_id!==operator||!Array.isArray(plan.entries)||!Array.isArray(plan.skipped))throw Error('Sweep destination or roster changed. Reopen Armada.');
+          if(filtered&&plan.respect_behaviour!==true)throw Error('The preview could not verify Behaviour preferences. Refresh Armada.');
           const seen=new Set(),selection=players&&new Set(players);
           let total=0n;
           for(const row of plan.entries){

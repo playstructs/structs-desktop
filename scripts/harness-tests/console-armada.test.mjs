@@ -28,7 +28,16 @@ assert.equal(d.querySelectorAll('.replicant-identity .console-portrait img').len
 const jump=value=>{const page=d.querySelector('[aria-label="Roster page"]');page.value=value;page.dispatchEvent(new w.Event('change'));};
 const stateFilter=[...d.querySelectorAll('.filters label')].find(n=>n.textContent.startsWith('State')).control;
 const applyState=value=>{stateFilter.value=value;stateFilter.dispatchEvent(new w.Event('change'));};
+let sweepScope;
+w.ConsoleSweep=scope=>{sweepScope=scope;};
+const reviewSweep=()=>[...d.querySelectorAll('button')].find(b=>/^Review (Armada )?sweep/.test(b.textContent));
+reviewSweep().click();assert.equal(sweepScope.players,null);
+const rosterSearch=d.querySelector('[aria-label="Find Replicants"]');
+rosterSearch.value='zero matches here';rosterSearch.dispatchEvent(new w.Event('input'));assert.ok(reviewSweep().disabled);
+rosterSearch.value='';rosterSearch.dispatchEvent(new w.Event('input'));
 applyState(':attention');
+reviewSweep().click();assert.equal(sweepScope.filtered,true);assert.equal(new Set(sweepScope.players).size,48);
+assert.ok(sweepScope.players.includes('1-3405'));
 assert.match(d.querySelector('.selection-summary').textContent,/48 matching · 0 selected/);
 assert.equal(d.querySelectorAll('tbody .roster-exception').length,20);
 assert.match(d.querySelector('tbody').textContent,/Offline/);
@@ -116,6 +125,8 @@ const cohort=displayChoice('Cohort');cohort.value='raider';cohort.dispatchEvent(
 const missing=[...d.querySelectorAll('details')].find(el=>el.querySelector('summary')?.textContent==='1 ID absent from this roster');
 assert.equal(missing.hidden,false);assert.equal(missing.querySelector('p').textContent,'9-999');
 const assignmentsBefore=calls.filter(c=>c.assign).length;
+reviewSweep().click();assert.equal(sweepScope.players.length,412);assert.equal(sweepScope.outsideIds.length,411);
+assert.ok(!sweepScope.outsideIds.includes('1-3000'));assert.ok(!sweepScope.filtered);
 controls().find(b=>b.textContent==='Deselect 411 outside filters').click();
 assert.match(d.querySelector('.selection-summary').textContent,/^1 matching · 1 selected$/);
 cohort.value='';cohort.dispatchEvent(new w.Event('change'));

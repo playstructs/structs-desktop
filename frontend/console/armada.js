@@ -91,8 +91,8 @@
     window.ConsoleBehaviourInspection({services,inspect,node,button,facts,profileId,operator,showCohort});
   }
   function capacity() {window.ConsoleReplication({services,inspect,node,button,facts,operator:state.identity,queueFirst:location.hash==='#armada/replication/queue'});}
-  function sweep(players=null){
-    window.ConsoleSweep({services,inspect,node,button,facts,operator:state.identity,players});
+  function sweep(players=null,scope={}){
+    window.ConsoleSweep({services,inspect,node,button,facts,operator:state.identity,players,...scope});
   }
   function batchReport(){
     inspect('Assignment history',(body,current)=>{
@@ -293,7 +293,7 @@
     });
     const trim=button('Deselect outside filters',()=>{
       for(const id of state.selected)if(!matchingPlayers.has(id))state.selected.delete(id);
-      paintRows();reviewButton.focus();
+      paintRows();(reviewButton.disabled?find:reviewButton).focus();
     });
     const clear=button('Clear selection',()=>{state.selected.clear();paintRows();(state.onlySelected?only:find).focus();});
     const reviewButton=button('Review selected',review,'primary');
@@ -356,16 +356,25 @@
     if(state.lastReport)draft.append(button('Assignment history',batchReport,'text-button'));
     rail.append(draft);
     const operations=node('section',null,'armada-operations');
-    const sweepButton=button('Review Alpha sweep',()=>sweep(state.selected.size?[...state.selected]:null));
+    const filteredSweep=()=>Boolean(state.station||state.production||state.query.trim()||state.role||state.cohort||state.status||state.powerFilter||state.onlySelected);
+    const sweepButton=button('Review Alpha sweep',()=>{
+      if(state.selected.size){
+        const players=[...state.selected];
+        sweep(players,{outsideIds:players.filter(id=>!matchingPlayers.has(id))});
+      }else if(filteredSweep()){
+        if(matchingPlayers.size)sweep([...matchingPlayers],{filtered:true});
+      }else sweep();
+    });
     operations.append(node('h2','Armada controls'),sweepButton,button('Review Orders and activity',orders),button('Limits and blockers',capacity),
       button('Replicant appearance',()=>window.ConsoleAppearance({services,inspect,node,button,facts,operator:state.identity})));
     rail.append(operations);
     function paintRows(added=new Set()) {
       const {rows,missing}=matches();
       matchingPlayers=new Set(rows.map(r=>r.player_id));
-      sweepButton.textContent=state.selected.size?'Review sweep · '+state.selected.size+' selected':'Review Armada sweep';
+      sweepButton.textContent=state.selected.size?'Review sweep · '+state.selected.size+' selected':filteredSweep()?'Review sweep · '+matchingPlayers.size+' matching':'Review Armada sweep';
+      sweepButton.disabled=!state.identity||(!state.selected.size&&(!state.rows.length||(filteredSweep()&&!matchingPlayers.size)));
       const outside=[...state.selected].filter(id=>!matchingPlayers.has(id)).length;
-      trim.hidden=!outside || outside===state.selected.size;
+      trim.hidden=!outside;
       trim.textContent='Deselect '+outside+' outside filters';
       missingDetails.hidden=!missing.size;
       missingTitle.textContent=missing.size+(missing.size===1?' ID':' IDs')+' absent from this roster';

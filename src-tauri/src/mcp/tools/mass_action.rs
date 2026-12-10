@@ -94,6 +94,7 @@ pub struct SweepArgs {
     pub min_send_alpha: f64,
     pub min_charge: u64,
     pub include_bait: bool,
+    pub respect_behaviour: bool,
 }
 
 fn sweep_args(v: &Value) -> SweepArgs {
@@ -101,6 +102,7 @@ fn sweep_args(v: &Value) -> SweepArgs {
         keep_reserve_alpha: v.get("keep_reserve").and_then(|x| x.as_f64()).unwrap_or(0.0),
         min_send_alpha: v.get("min_send").and_then(|x| x.as_f64()).unwrap_or(1.0),
         min_charge: v.get("min_charge").and_then(|x| x.as_u64()).unwrap_or(8),
+        respect_behaviour: v.get("respect_behaviour") == Some(&Value::Bool(true)),
         include_bait: v.get("include_bait").and_then(|x| x.as_bool()).unwrap_or(false),
     }
 }
@@ -115,19 +117,19 @@ pub(crate) fn build_sweep_plan(
 ) -> (Vec<PlanEntry>, Vec<Value>) {
     let mut entries = Vec::new();
     let mut skipped = Vec::new();
+    let selected: Option<std::collections::HashSet<&str>> = selection.map(|ids| ids.iter().map(String::as_str).collect());
     for r in rows {
-        // Primary is the DESTINATION, never a source.
         let Some(index) = r.index else { continue };
-        if let Some(sel) = selection {
-            if !sel.contains(&r.player_id) {
-                continue;
-            }
-        } else if !crate::mcp::profile::capabilities_for(&r.player_id, &r.role).sweeps_alpha
+        if selected.as_ref().is_some_and(|ids| !ids.contains(r.player_id.as_str())) {
+            continue;
+        }
+        if (selected.is_none() || a.respect_behaviour)
+            && !crate::mcp::profile::capabilities_for(&r.player_id, &r.role).sweeps_alpha
             && !(a.include_bait && r.role == "bait")
         {
-            // Sweeping is a PROFILE capability now. This also fixes a real gap:
-            // the old string test made raiders unreachable by any sweep, with no
-            // flag to opt them in — a profile can simply say `sweeps_alpha`.
+            if selected.is_some() {
+                skipped.push(json!({ "player_id":r.player_id, "name":r.name, "reason":"Sweep disabled by Behaviour" }));
+            }
             continue;
         }
         let mut skip = |reason: &str| {
@@ -195,6 +197,7 @@ async fn sweep_alpha(app: tauri::AppHandle, request: MassActionRequest) -> Resul
         return Ok(json!({
             "mode": "dry_run",
             "entries": entries,
+            "respect_behaviour": a.respect_behaviour,
             "total_alpha": sweep_total(&entries),
             "skipped": skipped,
             "to_owner_id": to_owner,
@@ -616,7 +619,7 @@ mod tests {
     }
 
     fn args(keep: f64, min_send: f64, min_charge: u64, bait: bool) -> SweepArgs {
-        SweepArgs { keep_reserve_alpha: keep, min_send_alpha: min_send, min_charge, include_bait: bait }
+        SweepArgs { keep_reserve_alpha: keep, min_send_alpha: min_send, min_charge, include_bait: bait, respect_behaviour:false }
     }
 
     #[test]
@@ -672,6 +675,26 @@ mod tests {
         let (entries, _) = build_sweep_plan(&rows, Some(&sel), args(0.0, 1.0, 8, false));
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].player_id, "1-303"); // explicit selection wins, even bait
+    }
+
+    #[test]
+    fn filtered_sweep_respects_behaviour_inside_the_matching_roster() {
+        let rows = vec![
+            row("1-303", Some(33), "bait", 9e6, 9, None),
+            row("1-305", Some(35), "productive", 9e6, 9, None),
+            row("1-307", Some(37), "productive", 9e6, 9, None),
+        ];
+        let ids = vec!["1-303".into(), "1-305".into()];
+        let settings = sweep_args(&json!({"respect_behaviour":true}));
+        let (entries, skipped) = build_sweep_plan(&rows, Some(&ids), settings);
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].player_id, "1-305");
+        assert_eq!(skipped.len(), 1);
+        assert_eq!(skipped[0]["player_id"], "1-303");
+        assert_eq!(skipped[0]["reason"], "Sweep disabled by Behaviour");
+        let (entries, _) = build_sweep_plan(&rows, Some(&ids), SweepArgs { include_bait:true, ..settings });
+        assert_eq!(entries.len(), 2);
+        assert!(build_sweep_plan(&rows, Some(&vec![]), settings).0.is_empty());
     }
 
     #[test]

@@ -942,6 +942,11 @@
     ],
     "preview": "/tmp/structs-infuse-held-1440.png"
   },
+  "filtered_armada_sweep": {
+    "implemented": "A filtered sweep reviews matching Replicants across every roster page and respects their Behaviour preferences. An explicit selection retains its override and lists selected IDs outside the current view.",
+    "verified": "Five focused native tests and two interface harnesses passed. In fixture-backed WebKit at 1440×900 and 490×660, the 65 matching players from a 260-player roster opened a review for 64 transfers and one skipped player. The reviewed total was 576 g.",
+    "remaining": "Verify the scoped preview and Behaviour skips in a signed candidate."
+  },
   "energy_agreement_extension": {
     "implemented": "Review and extend an owned rental from the Energy portfolio, the agreement’s Lab record or Extend agreement <ID> in either command palette. The review shows the new end block and exact additional collateral. The signing path reads the agreement and provider again, binds to the owner and sends MsgAgreementDurationIncrease through the existing signer. Recorded end-block checks refresh the portfolio.",
     "verified": "Checked the message and collateral calculation against the v0.23.0 keeper. Three focused native tests and six focused frontend harnesses passed. Fixture-backed WebKit at 490×660 and 1440×900 exercised a 20-block extension with 80 Alpha additional collateral, one submission, end-block readback and portfolio refresh.",

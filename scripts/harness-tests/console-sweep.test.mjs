@@ -7,11 +7,11 @@ const w=dom.window,d=w.document,body=d.querySelector('main');
 for(const name of ['services','transfers','sweep'])w.eval(fs.readFileSync('frontend/console/'+name+'.js','utf8'));
 const operator='1-20',players=Array.from({length:31},(_,i)=>'1-'+(100+i));
 const entries=players.slice(0,29).map((id,i)=>({player_id:id,index:i+1,name:'Pilot '+i,amount_ualpha:'1000001',alpha_before:2}));
-let actualOwner=operator,requests=[],active=true,handler,unsub=0,closeDuringListen=false;
+let ackBehaviour=true,actualOwner=operator,requests=[],active=true,handler,unsub=0,closeDuringListen=false;
 w.__TAURI__={core:{invoke:async(cmd,{request})=>{
   assert.equal(cmd,'mcp_mass_action');requests.push(request);
   if(request.mode==='dry_run'){
-    return {entries,skipped:[{player_id:players[29],reason:'low charge'}],to_owner_id:actualOwner};
+    return {respect_behaviour:ackBehaviour&&request.args.respect_behaviour,entries,skipped:[{player_id:players[29],reason:'low charge'}],to_owner_id:actualOwner};
   }
   handler('board-mass-done',{job_id:'different',action:'sweep_alpha',ok:999});
   handler('board-mass-done',{job_id:'sweep-22',action:'sweep_alpha',ok:26,failed:2,failed_players:players.slice(0,2).map(player_id=>({player_id,reason:'Low charge'}))});
@@ -24,7 +24,7 @@ const services={...w.ConsoleServices,
   sweepEvents:async fn=>{handler=fn;if(closeDuringListen)active=false;return ()=>{unsub++;};}
 };
 const facts=(parent,rows)=>rows.forEach(r=>parent.append(node('p',r.join(' · '))));
-const mount=(scope=players)=>{body.consoleCleanup?.();body.replaceChildren();active=true;return w.ConsoleSweep({services,node,button,facts,players:scope,operator,inspect:(_,fn)=>fn(body,()=>active)});};
+const mount=(scope=players,options={})=>{body.consoleCleanup?.();body.replaceChildren();active=true;return w.ConsoleSweep({services,node,button,facts,players:scope,operator,...options,inspect:(_,fn)=>fn(body,()=>active)});};
 const tick=()=>new Promise(r=>setTimeout(r,0));
 await mount();
 const submit=()=>body.querySelector('button.primary');
@@ -43,4 +43,14 @@ assert.ok(body.querySelector('a[href="#lab/operations/player/1-100"]'));
 assert.equal(body.querySelector('a').hash,'#lab/operations/order/sweep');assert.ok(unsub);
 actualOwner='1-777';await mount(null);assert.equal(submit(),null);assert.match(body.textContent,/destination or roster changed/);
 actualOwner=operator;await mount();closeDuringListen=true;submit().click();await tick();assert.equal(requests.filter(r=>r.mode==='execute').length,1);
+closeDuringListen=false;
+await mount(players,{outsideIds:[players[0]]});
+const outside=[...body.querySelectorAll('details')].find(el=>el.querySelector('summary').textContent.startsWith('Selected outside'));
+assert.equal(outside.querySelector('li').textContent,players[0]);
+const before=requests.length;await mount([],{filtered:true});assert.equal(requests.length,before);assert.equal(submit(),null);
+ackBehaviour=false;await mount(players,{filtered:true});assert.equal(submit(),null);assert.match(body.textContent,/could not verify Behaviour/);
+ackBehaviour=true;await mount(players,{filtered:true});assert.ok(body.querySelector('input[type=checkbox]'));
+assert.equal(requests.at(-1).args.respect_behaviour,true);submit().click();await tick();
+assert.equal(requests.at(-1).mode,'execute');assert.equal(requests.at(-1).args.respect_behaviour,true);
+assert.equal(requests.at(-1).players,players);assert.equal(requests.at(-1).plan,entries);
 dom.window.close();console.log('Sweep review: scoped preview, exact amounts, paging, plan echo, stale recipient, early completion and dismissed review passed.');

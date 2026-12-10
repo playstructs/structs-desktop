@@ -134,6 +134,7 @@ impl AutoSweepConfig {
             min_send_alpha: self.min_send_alpha,
             min_charge: self.min_charge,
             include_bait: self.include_bait,
+            respect_behaviour: true,
         }
     }
 }
