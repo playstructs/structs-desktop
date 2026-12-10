@@ -110,6 +110,7 @@ struct ConfigFile {
 const CONFIG_VERSION: u32 = 2;
 
 fn config_path() -> PathBuf {
+    if let Some(root) = crate::console_review::root() { return root.join("guild_configs.json"); }
     let data_dir = dirs::data_dir()
         .unwrap_or_else(|| PathBuf::from("."))
         .join("structs-app");

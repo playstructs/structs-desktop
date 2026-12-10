@@ -100,6 +100,7 @@ impl Default for McpConfig {
 
 impl McpConfig {
     fn config_path() -> Option<PathBuf> {
+        if let Some(root) = crate::console_review::root() { return Some(root.join(CONFIG_FILENAME)); }
         dirs::config_dir().map(|d| d.join("structs-app").join(CONFIG_FILENAME))
     }
 

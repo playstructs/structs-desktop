@@ -12,6 +12,7 @@ use std::sync::{LazyLock, Mutex};
 
 /// Absolute path of a config file `<config_dir>/structs-app/<filename>`.
 pub fn config_path(filename: &str) -> Option<PathBuf> {
+    if let Some(root) = crate::console_review::root() { return Some(root.join(filename)); }
     #[cfg(not(test))]
     {
         dirs::config_dir().map(|d| d.join("structs-app").join(filename))

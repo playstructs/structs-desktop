@@ -1214,7 +1214,7 @@
     ]
   },
   "player_struct_inventory": {
-    "status": "Implemented; focused UI tests and cargo check passed",
+    "status": "Implemented and verified with live data in isolated native desktop build",
     "implemented": [
       "Lazy player Struct inventory with exact-ID filtering, 50-item pages and inspector links.",
       "Native player-detail read now reports inventory coverage and errors instead of equating failed reads with zero Structs.",
@@ -1223,11 +1223,10 @@
     ],
     "validation": [
       "Focused inventory and player overview tests passed.",
-      "cargo check passed for explicit inventory coverage/error contract."
+      "cargo check passed for explicit inventory coverage/error contract.",
+      "Isolated native Tauri/WebKit acceptance passed with live non-primary player 1-271: 25 Structs, coverage true, correct filter/link, no overflow."
     ],
-    "remaining": [
-      "Installed native coverage contract not exercised."
-    ]
+    "remaining": []
   },
   "unified_lab_player_inspection": {
     "status": "Implemented; installed runtime acceptance pending",
@@ -1277,6 +1276,31 @@
       "Installed build returns 25 Struct IDs but lacks the new structs_available coverage field; inventory acceptance needs updated native build.",
       "Relationships and other readers were not captured for this preview and remain explicitly unavailable in the isolated renderer.",
       "No game transactions or primary-account exploration performed."
+    ]
+  },
+  "native_player_inventory_acceptance": {
+    "status": "Passed in isolated native desktop build",
+    "build": "cargo build --manifest-path src-tauri/Cargo.toml --bin structs-app --quiet",
+    "report": "/var/folders/l4/mnhsvg3j0nj7w_z7w919m1hw0000gn/T/structs-console-review-5d6dj2lj/phase-4.json",
+    "observed": {
+      "count": 25,
+      "coverage": true,
+      "expected": 25,
+      "filter": "5-362031",
+      "ok": true,
+      "overflow": false,
+      "player": "1-271",
+      "rendered": 25
+    },
+    "verified": [
+      "Production Rust player-detail handler read non-primary player 1-271 from the public testnet.",
+      "Native coverage contract true, count 25; Console inventory rendered all 25 in WebKit.",
+      "Exact ID filter and Lab inspector link verified; no horizontal overflow.",
+      "Review mode uses a temporary guild config, empty registry and separate WebKit state; no wallet, MCP server, automation or signing startup."
+    ],
+    "limits": [
+      "This is isolated native acceptance, not replacement of the currently installed application.",
+      "Other player/profile/Comms actions still need native acceptance."
     ]
   }
 }

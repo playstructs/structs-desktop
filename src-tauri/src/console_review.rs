@@ -21,6 +21,7 @@ async fn probe(app:&tauri::AppHandle,label:&str)->Result<Value,String>{
 fn check(value:bool,message:&str)->Result<(),String>{if value{Ok(())}else{Err(message.into())}}
 async fn exercise(app:tauri::AppHandle,phase:u8)->Result<Value,String>{
  tokio::time::sleep(Duration::from_millis(700)).await;
+ if phase==4{return inventory_review(&app).await;}
  let root_probe=probe(&app,"console").await?;check(root_probe["hash"]=="#settings/layouts","Layout route did not render")?;
  let controller=app.get_webview_window("console").ok_or("Controller missing")?;
  if phase==1{
@@ -58,16 +59,36 @@ async fn exercise(app:tauri::AppHandle,phase:u8)->Result<Value,String>{
   Ok(json!({"phase":phase,"energy":energy,"checks":["last-session reopening","explicit-close exclusion","persisted WebKit workspace memory"]}))
  }
 }
+async fn inventory_review(app:&tauri::AppHandle)->Result<Value,String>{
+ let window=app.get_webview_window("console").ok_or("Review window missing")?;
+ let script=r#"(async()=>{try{
+  for(let i=0;i<100&&!window.ConsolePlayerInventory;i++)await new Promise(r=>setTimeout(r,100));
+  const host=document.querySelector('#workspace'),node=(tag,text,cls)=>{const n=document.createElement(tag);if(text!=null)n.textContent=text;if(cls)n.className=cls;return n;},button=(text,fn)=>{const b=node('button',text);b.onclick=fn;return b;};
+  let observed=null;const services={playerDetail:async player=>{if(player!=='1-271')throw Error('Unexpected review player');observed=await ConsoleServices.playerDetail(player);return observed;}};
+  host.replaceChildren(node('h1','Player inventory review'));const body=node('section');host.append(body);ConsolePlayerInventory({host:body,player:'1-271',services,node,button,current:()=>true});
+  for(let i=0;i<600;i++){if(observed&&body.querySelector('input')&&!body.querySelector('input').disabled)break;if(body.textContent.includes('Inventory unavailable.'))throw Error(body.textContent);await new Promise(r=>setTimeout(r,100));}
+  if(!observed||observed.player_id!=='1-271'||observed.structs_available!==true)throw Error('Native inventory coverage missing');
+  const before=[...body.querySelectorAll('li a')].map(a=>a.textContent),last=observed.struct_ids.at(-1);if(last){const input=body.querySelector('input');input.value=last;input.dispatchEvent(new Event('input'));if(![...body.querySelectorAll('li a')].some(a=>a.textContent===last&&a.hash==='#lab/lookup/object/'+last))throw Error('Exact Struct handoff missing');}
+  await __TAURI__.core.invoke('console_review_probe',{payload:{ok:true,player:observed.player_id,coverage:observed.structs_available,count:observed.struct_count,rendered:before.length,expected:Math.min(50,new Set(observed.struct_ids).size),filter:last||null,overflow:document.documentElement.scrollWidth>innerWidth}});
+ }catch(error){await __TAURI__.core.invoke('console_review_probe',{payload:{ok:false,error:String(error.message||error)}});}})()"#;
+ window.eval(script).map_err(|e|e.to_string())?;
+ for _ in 0..750{if let Some(value)=PROBES.lock().map_err(|_|"Probe lock")?.remove("console"){
+   check(value["ok"]==true,&format!("Native inventory review failed: {value}"))?;
+   check(value["rendered"]==value["expected"],"Inventory page length differs from native result")?;
+   check(value["overflow"]==false,"Inventory overflows window")?;return Ok(value);
+  }tokio::time::sleep(Duration::from_millis(100)).await;}
+ Err("Native inventory review timed out".into())
+}
 #[cfg(debug_assertions)]
 pub fn run(directory:PathBuf,phase:u8){
  let temp=std::env::temp_dir().canonicalize().expect("Temp directory");std::fs::create_dir_all(&directory).expect("Review directory");let directory=directory.canonicalize().expect("Review directory");
- assert!(directory.parent()==Some(temp.as_path())&&directory.file_name().is_some_and(|n|n.to_string_lossy().starts_with("structs-console-review-")),"Review directory must be a dedicated temp directory");assert!((1..=3).contains(&phase));
+ assert!(directory.parent()==Some(temp.as_path())&&directory.file_name().is_some_and(|n|n.to_string_lossy().starts_with("structs-console-review-")),"Review directory must be a dedicated temp directory");assert!((1..=4).contains(&phase));
  let id_path=directory.join("store-id");if !id_path.exists(){std::fs::write(&id_path,uuid::Uuid::new_v4().to_string()).expect("Review store id");}let id=std::fs::read_to_string(&id_path).expect("Review store id");ROOT.set(directory.clone()).expect("Review initialized once");
  let mut context=crate::app_context();context.config_mut().identifier=format!("app.structs.console-review.{}",id.trim());context.config_mut().app.windows.clear();
  let filename=directory.join("window-state.json").to_string_lossy().to_string();let result_dir=directory.clone();
  tauri::Builder::default().plugin(tauri_plugin_window_state::Builder::default().with_filename(filename).with_state_flags(tauri_plugin_window_state::StateFlags::SIZE|tauri_plugin_window_state::StateFlags::POSITION|tauri_plugin_window_state::StateFlags::MAXIMIZED).build())
- .invoke_handler(tauri::generate_handler![console_review_probe,windows::open_console_window,windows::open_console_workspace,layouts::console_layouts_read,layouts::console_layout_save,layouts::console_layout_restore,layouts::console_layout_preview,layouts::console_layout_startup])
- .setup(move|app|{let handle=app.handle().clone();if phase==1{windows::open_console_window(handle.clone(),Some("settings/layouts".into()))?;}else if !layouts::restore_startup(&handle){windows::reopen_console_if_persisted(&handle);}
+ .invoke_handler(tauri::generate_handler![console_review_probe,windows::open_console_window,windows::open_console_workspace,layouts::console_layouts_read,layouts::console_layout_save,layouts::console_layout_restore,layouts::console_layout_preview,layouts::console_layout_startup,crate::mcp::tools::board_pages::mcp_player_detail])
+ .setup(move|app|{let handle=app.handle().clone();if phase==1||phase==4{windows::open_console_window(handle.clone(),Some("settings/layouts".into()))?;}else if !layouts::restore_startup(&handle){windows::reopen_console_if_persisted(&handle);}
   let output=result_dir.join(format!("phase-{phase}.json"));tauri::async_runtime::spawn(async move{let result=match exercise(handle.clone(),phase).await{Ok(value)=>json!({"ok":true,"result":value}),Err(error)=>json!({"ok":false,"error":error})};let _=std::fs::write(output,serde_json::to_vec_pretty(&result).unwrap());windows::note_console_quitting();handle.exit(if result["ok"]==true{0}else{1});});Ok(())})
  .build(context).expect("Build isolated Console review").run(|_,event|{if matches!(event,tauri::RunEvent::ExitRequested{..}){windows::note_console_quitting();}});
 }

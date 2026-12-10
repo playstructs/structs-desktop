@@ -353,6 +353,7 @@ pub struct StructTypeInfo {
 pub static GAME_STATE: std::sync::LazyLock<RwLock<GameStateSync>> =
     std::sync::LazyLock::new(|| {
         let mut gs = GameStateSync::default();
+        if crate::console_review::root().is_some() { return RwLock::new(gs); }
         // Load persisted player ID so it's available before first JS sync
         if let Some(path) = dirs::config_dir().map(|d| d.join("structs-app").join("last_player.txt")) {
             if let Ok(pid) = std::fs::read_to_string(&path) {
