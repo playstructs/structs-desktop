@@ -1668,8 +1668,24 @@
       "Captured testnet grants rendered in a fixture at 1440px and 720px, visually reviewed without page overflow. No live grant changes."
     ],
     "remaining": [
-      "Live native permission/signing acceptance.",
-      "Saved legacy guildadmin section migration remains pending."
+      "Live native permission/signing acceptance."
+    ]
+  },
+  "saved_guild_administrator_shortcuts": {
+    "status": "Implemented; native end-to-end acceptance pending",
+    "implemented": [
+      "Local saved guildadmin sections open the new administrators inspector after a fresh exact-guild/account overview.",
+      "Blank guild IDs resolve the current guild on opening; explicit IDs are validated and checked against the response.",
+      "The resolved Guild workspace link preserves access to membership, settings and rank permissions.",
+      "Deck editor offers Guild administrators with an optional guild ID. Shared-owner shortcuts remain explicitly unsupported rather than falling back to the local account."
+    ],
+    "validation": [
+      "Focused saved-shortcut test passed for explicit/current guilds, mismatched response refusal and shared-owner isolation.",
+      "Deck editor test passed."
+    ],
+    "remaining": [
+      "Native end-to-end shortcut acceptance.",
+      "Shared-owner administration requires an explicit supported account context."
     ]
   }
 }
