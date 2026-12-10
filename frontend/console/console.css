@@ -374,3 +374,9 @@ nav a{background:transparent;color:inherit;margin-bottom:6px}nav a[aria-current=
 .object-message-form label{display:grid;gap:4px}
 .object-message-form textarea{background:#131f26;color:inherit;padding:10px;font:inherit}
 .object-message-form button{justify-self:start}
+
+.retention-cohorts{font-variant-numeric:tabular-nums}
+.lab-segment .retention-cohorts td{min-width:76px;vertical-align:top}
+.retention-cohorts th[scope=row]{position:sticky;left:0;min-width:120px;text-transform:none;font-size:13px}
+.retention-cohorts small{display:block;margin:0;white-space:nowrap}
+.retention-cohorts .retention-reading{background:linear-gradient(to right,#43cdb6 var(--retention-fill),#394958 0) left bottom 4px / 100% 3px no-repeat}
