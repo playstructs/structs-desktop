@@ -7,7 +7,7 @@ Object.defineProperty(w.crypto,'randomUUID',{value:randomUUID});
 let actor='1-1',writes=[];
 const rows=Array.from({length:30},(_,i)=>({player_id:'1-'+(i+100),role:'raider',profile:'raider'}));
 w.__TAURI__={core:{invoke:async(cmd,args)=>{
- if(cmd==='mcp_roster')return {rows:[{player_id:actor,role:'primary'},...rows]};
+ if(cmd==='mcp_roster')return {rows:[{player_id:actor,role:'primary'},...rows],read_at_ms:1000,refreshed_at_ms:900,native_stream_current:true,perception:{age_s:2800,refresh_every_s:3600}};
  if(cmd==='mcp_profiles_get')return {profiles:[{id:'industry'}]};
  if(cmd==='mcp_config_set'){
   const saved=JSON.parse(w.localStorage.getItem('structs.console.assignment.1-1'));
@@ -17,6 +17,7 @@ w.__TAURI__={core:{invoke:async(cmd,args)=>{
  throw Error(cmd);
 }}};
 w.eval(fs.readFileSync('frontend/console/services.js','utf8'));
+const freshness=(await w.ConsoleServices.armada()).freshness;assert.equal(freshness.readAt,1000);assert.equal(freshness.streamCurrent,true);assert.equal(freshness.perception.age_s,2800);
 const plan={operator:'1-1',target:'industry',rows:rows.map(r=>({id:r.player_id,before:'raider',name:r.player_id}))};
 actor='1-2';await assert.rejects(()=>w.ConsoleServices.assign(plan,()=>{}),/Account changed/);assert.equal(writes.length,0);
 actor='1-1';rows[0].profile='changed';await assert.rejects(()=>w.ConsoleServices.assign(plan,()=>{}),/assignments changed/);assert.equal(writes.length,0);rows[0].profile='raider';

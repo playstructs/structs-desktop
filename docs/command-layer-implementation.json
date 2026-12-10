@@ -864,5 +864,24 @@
       "This window-only runner does not register account, game, data or signing commands; live-session workflow acceptance remains separate.",
       "The broader interface migration and feature reconciliation remain incomplete."
     ]
+  },
+  "armada_source_freshness": {
+    "date": "2026-12-09",
+    "changes": [
+      "Native roster responses now include read time, perception summary, native stream currency and snapshot refresh state. No additional network requests.",
+      "Armada retains source metadata and offers a compact Data sources inspector; full snapshot age is distinct from streamed updates and roster sweep time.",
+      "Unavailable rows and overdue full refreshes are surfaced; missing metadata on older app builds is explicitly unknown."
+    ],
+    "verification": [
+      "cargo check passed.",
+      "Focused roster freshness, assignment adapter and 412-player Armada tests passed.",
+      "Chromium synthetic 3,038-player roster rendered 20 rows per page at 1440 and 720 pixels with no horizontal overflow; 1440-pixel screenshot inspected."
+    ],
+    "limits": [
+      "Synthetic large-roster rendering is not a live performance benchmark.",
+      "New native response metadata has not yet been exercised in the installed app.",
+      "Source details are captured at read time; this does not introduce continuous table refresh."
+    ],
+    "preview": "/tmp/structs-roster-freshness-1440.png"
   }
 }

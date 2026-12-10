@@ -427,6 +427,10 @@ pub fn snapshot_json() -> Value {
         "refreshed_at_ms": refreshed_at,
         "refreshing": SWEEP_IN_FLIGHT.load(Ordering::Relaxed),
         "current_block": current_block,
+        "read_at_ms": now_millis(),
+        "perception": crate::mcp::perception::with_snapshot(|s| s.summary()),
+        "native_stream_current": crate::mcp::grass_native::authoritative(),
+        "perception_refreshing": crate::mcp::perception::is_refreshing(),
     })
 }
 

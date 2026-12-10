@@ -363,7 +363,7 @@
         read('mcp_roster', {refreshIfOlderMs:fresh ? 0 : 120000}), read('mcp_profiles_get')
       ]);
       if (!roster || !Array.isArray(roster.rows) || !profiles || !Array.isArray(profiles.profiles)) throw new Error('Armada records were not returned.');
-      return {primary:roster.rows.find(r => r.role === 'primary'), rows:roster.rows.filter(r => r.player_id && r.role !== 'primary'), profiles:profiles.profiles.filter(p => p.id && p.id !== 'founder')};
+      return {primary:roster.rows.find(r => r.role === 'primary'), rows:roster.rows.filter(r => r.player_id && r.role !== 'primary'), profiles:profiles.profiles.filter(p => p.id && p.id !== 'founder'), freshness:{readAt:roster.read_at_ms,rosterAt:roster.refreshed_at_ms,refreshing:roster.refreshing,perception:roster.perception,streamCurrent:roster.native_stream_current,perceptionRefreshing:roster.perception_refreshing}};
     },
     async assign(plan, changed) {
       const current=await this.armada(true);
