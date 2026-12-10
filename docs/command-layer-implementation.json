@@ -1098,5 +1098,24 @@
       "Saved legacy player section migration still requires its remaining service-record, standing, transfer and sharing controls.",
       "No live profile read or game mutation during this change."
     ]
+  },
+  "player_service_records": {
+    "status": "Implemented in Console Lab and local Decks; native runtime acceptance pending",
+    "implemented": [
+      "New searchable achievement table using existing achievement definitions and tier ladders; family filter and explicit unknown values.",
+      "New sortable hull tally with existing Structs art, separate attacker/target counters, selected saved columns and ambit counts.",
+      "Lazy service-record loading from player overview; exact player identity checked on every response.",
+      "Local saved record and tally sections render the new interface; editor can add and configure them. Shared-seat records remain explicit unsupported rather than substituting local context.",
+      "Coverage details and three-minute native-cache caveat retained."
+    ],
+    "validation": [
+      "Focused service record, Deck routing/editor and player overview tests passed.",
+      "1440px and 720px fixture previews have no horizontal page overflow; desktop record and hull tally visually inspected."
+    ],
+    "remaining": [
+      "Installed app reader acceptance.",
+      "Native achievement cache is keyed only by player ID; guild/network context isolation requires follow-up.",
+      "General saved player section still needs remaining actions before migration."
+    ]
   }
 }

@@ -32,6 +32,7 @@
      ['Attacks made',exact(data.activity?.attacks_made)],['Attacks taken',exact(data.activity?.attacks_taken)]
     ]);
     host.append(columns,node('p','Read '+new Date().toLocaleTimeString()+'. Unavailable values are not zero; historical coverage depends on the guild index.','muted'));
+    if(window.ConsoleServiceRecord){const records=node('details'),body=node('div');records.append(node('summary','Service record and hull tally'),body);let loaded=false;records.ontoggle=()=>{if(!records.open||loaded||!current()||turn!==serial)return;loaded=true;window.ConsoleServiceRecord({host:body,player,services,node,button,current:()=>current()&&turn===serial});};host.append(records);}
    }catch(error){if(current()&&turn===serial)host.replaceChildren(node('p','Player profile unavailable. '+String(error.message||error)),button('Retry profile',load));}
   }
   load();
