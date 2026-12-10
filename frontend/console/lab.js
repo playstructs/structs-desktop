@@ -9,15 +9,21 @@
    heading.focus();
    heading.scrollIntoView?.({block:'nearest'});
  }
+ function measuredReturnWeeks(weeks,period){
+   const key='retained_w'+period;
+   return weeks.filter(w=>/^\d{4}-\d{2}-\d{2}$/.test(w?.week)&&
+     Number.isSafeInteger(w.joined)&&w.joined>0&&Number.isSafeInteger(w[key])&&w[key]>=0&&w[key]<=w.joined)
+     .sort((a,b)=>b.week.localeCompare(a.week));
+ }
  function renderStages(section,node,segment,cohort,days,sections){
    const count=n=>Number.isSafeInteger(n)&&n>=0;
    const share=(part,total)=>count(part)&&count(total)&&total>0&&part<=total
      ?Math.round(part/total*100)+'%':'Unavailable';
    const weeks=segment.pirate_cohorts?.weeks||[];
-   const week=weeks.findLast(w=>w.week&&w.joined>0&&count(w.retained_w2)&&w.retained_w2<=w.joined);
+   const [week]=measuredReturnWeeks(weeks,2);
    const awaitingWeekTwo=weeks.some(w=>count(w.joined)&&w.joined>0&&w.retained_w2===null);
    const incomplete=week && (week.ledger_unread>0 || week.activity_unread>0);
-   const span=days==='all'?'All recorded joiners':days==='1'?'Joined in the last day':'Joined in the last '+days+' days';
+   const span=days==='all'?(cohort?.from?'Joined since '+cohort.from:'All joiners in the recorded cohort'):days==='1'?'Joined in the last day':'Joined in the last '+days+' days';
    const activationCoverage=cohort && (cohort.ledger_unread>0 || cohort.activity_unread>0)
      ? ' · Some play records are unread.' : '';
    const stages=node('ol',null,'lab-stages');
@@ -270,12 +276,8 @@
  function compareReturnWeeks(host,node,weeks,period){
    host.replaceChildren();
    const key='retained_w'+period;
-   const dated=weeks.filter(w=>/^\d{4}-\d{2}-\d{2}$/.test(w.week)).sort((a,b)=>b.week.localeCompare(a.week));
-   const latest=dated.findIndex(w=>w[key]!==null);
-   const recent=dated[latest],prior=dated[latest+1];
-   if(latest<0||!prior||Date.parse(recent.week)-Date.parse(prior.week)!==7*86400000)return;
-   const valid=w=>Number.isSafeInteger(w.joined)&&w.joined>0&&Number.isSafeInteger(w[key])&&w[key]>=0&&w[key]<=w.joined;
-   if(!valid(recent)||!valid(prior))return;
+   const [recent,prior]=measuredReturnWeeks(weeks,period);
+   if(!prior||Date.parse(recent.week)-Date.parse(prior.week)!==7*86400000)return;
    const rate=w=>100*w[key]/w.joined;
    const format=n=>n.toLocaleString(undefined,{maximumFractionDigits:1});
    const delta=rate(recent)-rate(prior);
