@@ -1096,6 +1096,23 @@ pub fn terminal_ore_radar(limit: Option<usize>) -> Value {
     json!({ "height": height, "planets_with_ore": total_with_ore, "planets": planets })
 }
 
+/// Read the signed fee and recorded gas for exactly one included transaction.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn terminal_tx_receipt(tx_hash: String) -> Result<Value, String> {
+    if tx_hash.len() != 64 || !tx_hash.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err("A 64-digit transaction hash is required".into());
+    }
+    let hash = tx_hash.to_ascii_uppercase();
+    let tx = crate::mcp::cosmos_client::CosmosClient::new()
+        .lcd_get(&format!("/cosmos/tx/v1beta1/txs/{hash}")).await?;
+    let receipt = &tx["tx_response"];
+    if !receipt["txhash"].as_str().is_some_and(|id| id.eq_ignore_ascii_case(&hash)) {
+        return Err("No matching chain receipt was returned".into());
+    }
+    Ok(json!({"hash": hash, "height": receipt["height"], "gas_used": receipt["gas_used"],
+              "fees": tx.pointer("/tx/auth_info/fee/amount")}))
+}
+
 // ── Agreements: the book ────────────────────────────────────────────────────
 
 /// Every agreement touching one player — bought (they are the consumer) and

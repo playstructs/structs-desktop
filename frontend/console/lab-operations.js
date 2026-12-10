@@ -85,8 +85,24 @@
         const outcomeText=String(r.outcome||'Unavailable').replaceAll('_',' ');
         const result=node(failed.has(r.outcome)?'strong':'span',outcomeText,failed.has(r.outcome)?'operation-exception':null);
         const recorded=Number(r.ts_ms)>0?new Date(r.ts_ms):null;
-        const open=button('Inspect',()=>inspect('Transaction attempt',body=>{
+        const open=button('Inspect',()=>inspect('Transaction attempt',(body,shown)=>{
           facts(body,[['Player',r.player_id],['Action',r.action],['Context',r.context],['Attempt',r.attempt],['Outcome',r.outcome],['Hash',r.tx_hash],['Code',r.code],['Duration (ms)',r.duration_ms],['Recorded',recorded?.toLocaleString()]]);
+          if(/^[a-f0-9]{64}$/i.test(r.tx_hash||'')){
+            const receipt=node('section'),status=node('p');status.setAttribute('role','status');
+            const read=button('Read chain receipt',async()=>{
+              read.disabled=true;status.textContent='Reading chain receipt…';
+              try{
+                const data=await services.transactionReceipt(r.tx_hash);
+                if(!current()||!shown())return;
+                if(data?.hash?.toUpperCase()!==r.tx_hash.toUpperCase())throw Error('Transaction hash mismatch.');
+                const fees=Array.isArray(data.fees)&&data.fees.every(f=>/^\d+$/.test(f?.amount)&&f.denom)
+                  ?data.fees.map(f=>f.amount+' '+f.denom).join(' + ')||'No fee listed':'Unavailable';
+                status.textContent='';read.remove();
+                facts(receipt,[['Included at block',data.height],['Gas used',data.gas_used],['Signed fee',fees]]);
+              }catch(error){if(current()&&shown()){read.disabled=false;status.textContent='Chain receipt unavailable. '+String(error.message||error);}}
+            });
+            receipt.append(read,status);body.append(receipt);
+          }
           if(r.translated)body.append(node('p',r.translated));
           if(r.raw_error){const detail=node('details');detail.append(node('summary','Raw error'),node('pre',r.raw_error));body.append(detail);}
           if(r.player_id)body.append(button('Recorded player activity',()=>window.ConsoleTrace({services,node,button,inspect,player:{player_id:r.player_id}})));

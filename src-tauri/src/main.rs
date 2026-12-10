@@ -396,6 +396,7 @@ fn main() {
             matrix::matrix_take_pending_transfer,
             mcp::game_stats::mcp_game_stats_snapshot,
             mcp::tools::board_pages::mcp_health,
+            mcp::terminal::terminal_tx_receipt,
             mcp::tools::board_pages::mcp_allocations,
             mcp::tools::board_pages::mcp_allocation_preview,
             mcp::tools::board_pages::mcp_allocation_set_power,
