@@ -611,3 +611,6 @@ input[aria-label="Search transaction attempts"]{width:min(32ch,100%)}
 .room-member-identity .console-portrait{image-rendering:pixelated}
 .room-member-tag{color:#86cdbc}
 .member-row>.room-member-actions{display:flex;flex:0 1 auto;gap:6px;flex-wrap:wrap;max-width:100%}
+
+.room-ban-record{overflow-wrap:anywhere}
+.room-ban-record blockquote{margin:4px 0;padding-left:10px;border-left:2px solid #5d7e90;white-space:pre-wrap}
