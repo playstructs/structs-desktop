@@ -149,6 +149,11 @@ fn recover_console_placement(window: &tauri::WebviewWindow) {
 }
 
 pub(crate) fn console_route(route: &str) -> Result<&str, String> {
+    if let Some(number) = route.strip_prefix("armada/station/4-").and_then(|rest| rest.strip_suffix("/affected")) {
+        if !number.is_empty() && number.len() <= 9 && number.bytes().all(|b| b.is_ascii_digit()) {
+            return Ok(route);
+        }
+    }
     if let Some(id) = route.strip_prefix("armada/behaviour/") {
         if !id.is_empty() && id.len() <= 64 && id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_')) {
             return Ok(route);

@@ -57,7 +57,12 @@
         else item.append(node('span',' · Reading incomplete'));
         list.append(item);
       }
-      detail.append(list);cell.append(detail);
+      detail.append(list);
+      if(/^4-\d{1,9}$/.test(station.id)){
+        const roster=node('a','View affected Replicants in Armada');
+        roster.href='#armada/station/'+station.id+'/affected';detail.append(roster);
+      }
+      cell.append(detail);
     }
     const controls=node('div',null,'actions'),search=node('input'),filter=node('input'),label=node('label');
     search.type='search';search.placeholder='Find station by name or ID';search.setAttribute('aria-label','Find station by name or ID');search.value=stationQuery;

@@ -68,4 +68,14 @@ assert.match(d.querySelector('.selection-summary').textContent,/2 matching · 1 
 controls().find(b=>b.textContent==='Review 1 selected').click();await tick();
 assert.deepEqual(Array.from(calls.filter(c=>c.ids).at(-1).ids),['1-3000']);
 assert.equal(calls.filter(c=>c.assign).length,assignmentsBefore);
+w.ConsoleServices.stations=async()=>({cells:[
+  {id:'1-3001',substation:'4-7',dark:true},{id:'1-3002',substation:'4-7',dark:false},
+  {id:'1-3000',substation:'4-8',dark:true},{id:'1-9999',substation:'4-7',dark:true}
+]});
+w.location.hash='#armada/station/4-7/affected';await tick();await tick();
+assert.match(d.querySelector('h1').textContent,/1 Replicants?/);
+assert.match(d.querySelector('tbody').textContent,/1-3001/);
+assert.match(d.querySelector('.selection-summary').textContent,/1 matching · 0 selected/);
+w.location.hash='#armada';await tick();await tick();
+assert.match(d.querySelector('h1').textContent,/412 Replicants/);
 console.log('New Armada: 412-player selection, hidden selection, exact preview/activity and capacity checks passed.');dom.window.close();
