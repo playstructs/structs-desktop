@@ -50,7 +50,24 @@
   }
   rosterFilter.append(rosterChoice);rosterFilter.hidden=true;
   rosterChoice.onchange=()=>{interacted=true;page=0;draw();};
-  filters.append(search,rosterFilter);range.setAttribute('role','status');
+  let matchingIds=[];
+  const copyStatus=node('span');copyStatus.setAttribute('role','status');
+  const manual=node('textarea');manual.readOnly=true;manual.hidden=true;
+  manual.setAttribute('aria-label','Matching Replicant IDs');
+  const copy=button('Copy matching IDs',async()=>{
+    const ids=matchingIds;
+    if(!ids.length)return;
+    const text=ids.join(' ');
+    try{
+      await navigator.clipboard.writeText(text);
+      if(ids===matchingIds)copyStatus.textContent=ids.length+(ids.length===1?' Replicant ID copied.':' Replicant IDs copied.');
+    }catch{
+      if(ids!==matchingIds)return;
+      manual.value=text;manual.hidden=false;manual.focus();manual.select();
+      copyStatus.textContent='Copy the selected IDs.';
+    }
+  });
+  filters.append(search,rosterFilter,copy,copyStatus,manual);range.setAttribute('role','status');
   function resultItem(row){
    const item=node('li');
    item.append(node('strong',row.name+' · '+row.id+' — '+row.state));
@@ -88,6 +105,9 @@
      }
      return [row.name,row.id,row.requestId,row.error].join(' ').toLowerCase().includes(q);
    });
+   matchingIds=[...new Set(matches.map(row=>row.id).filter(id=>/^1-\d{1,9}$/.test(id)))];
+   copy.hidden=!report.finished;copy.disabled=!matchingIds.length;
+   copyStatus.textContent='';manual.hidden=true;manual.value='';
    const pages=Math.max(1,Math.ceil(matches.length/size));page=Math.min(page,pages-1);
    list.replaceChildren(...matches.slice(page*size,(page+1)*size).map(resultItem));
    list.start=page*size+1;range.textContent=matches.length?'Showing '+(page*size+1)+'–'+Math.min((page+1)*size,matches.length)+' of '+matches.length+' matching results':'No matching results';pager.replaceChildren();pager.hidden=pages<=1;if(pager.hidden)return;const previous=button('Previous results',()=>{interacted=true;page--;draw();pager.firstChild.focus();}),next=button('Next results',()=>{interacted=true;page++;draw();pager.lastChild.focus();});previous.disabled=page===0;next.disabled=page>=pages-1;pager.append(previous,node('span','Page '+(page+1)+' of '+pages),next);}
