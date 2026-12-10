@@ -181,11 +181,41 @@ struct Slow {
     /// it could not be read (an absent infusion is a real 0).
     infused_ualpha: Option<f64>,
 }
-static SLOW: LazyLock<Mutex<Slow>> = LazyLock::new(|| Mutex::new(Slow::default()));
+#[derive(Default)]
+struct EnergyCache {
+    context: [String; 4],
+    reading: Slow,
+    revision: u64,
+}
+
+impl EnergyCache {
+    fn begin(&mut self, context: &[String; 4], fresh: bool, now: f64) -> Result<Slow, u64> {
+        let age = now - self.reading.at;
+        if !fresh && self.context == *context && self.reading.at > 0.0 && (0.0..SLOW_TTL_MS).contains(&age) {
+            return Ok(self.reading.clone());
+        }
+        self.invalidate();
+        self.context.clone_from(context);
+        Err(self.revision)
+    }
+
+    fn invalidate(&mut self) {
+        self.revision = self.revision.wrapping_add(1);
+        self.reading.at = 0.0;
+    }
+
+    fn store(&mut self, revision: u64, reading: &Slow) {
+        if self.revision == revision {
+            self.reading = reading.clone();
+        }
+    }
+}
+
+static SLOW: LazyLock<Mutex<EnergyCache>> = LazyLock::new(|| Mutex::new(EnergyCache::default()));
 
 fn invalidate() {
     if let Ok(mut s) = SLOW.lock() {
-        s.at = 0.0;
+        s.invalidate();
     }
 }
 
@@ -283,15 +313,16 @@ async fn crew_substation(client: &CosmosClient) -> Option<String> {
     count.into_iter().max_by_key(|(_, n)| *n).map(|(s, _)| s)
 }
 
-async fn slow(client: &CosmosClient, pid: &str, guild_id: &str, my_sub_id: &str, fresh: bool) -> Slow {
+async fn slow(client: &CosmosClient, pid: &str, guild_id: &str, my_sub_id: &str, address: &str, fresh: bool) -> Slow {
     let now = now_millis();
-    if !fresh {
-        if let Ok(s) = SLOW.lock() {
-            if s.at > 0.0 && now - s.at < SLOW_TTL_MS {
-                return s.clone();
-            }
-        }
-    }
+    let context = [pid, guild_id, my_sub_id, address].map(str::to_owned);
+    let revision = match SLOW.lock() {
+        Ok(mut cache) => match cache.begin(&context, fresh, now) {
+            Ok(reading) => return reading,
+            Err(revision) => Some(revision),
+        },
+        Err(_) => None,
+    };
     let guild = if guild_id.is_empty() {
         None
     } else {
@@ -405,7 +436,7 @@ async fn slow(client: &CosmosClient, pid: &str, guild_id: &str, my_sub_id: &str,
                 .collect()
         })
         .unwrap_or_default();
-    let infused_ualpha = match (guild.as_ref().map(|g| g.reactor_id.clone()).filter(|r| !r.is_empty()), crate::game_state::GAME_STATE.read().ok().and_then(|g| g.wallet_address.clone()).filter(|a| !a.is_empty())) {
+    let infused_ualpha = match (guild.as_ref().map(|g| g.reactor_id.clone()).filter(|r| !r.is_empty()), (!address.is_empty()).then_some(address)) {
         (Some(rid), Some(address)) => match client.lcd_get(&format!("/structs/infusion/{rid}/{address}")).await {
             Ok(v) => Some(num(v.pointer("/Infusion/fuel"))),
             Err(e) if crate::mcp::cosmos_client::is_absent_object(&e) => Some(0.0),
@@ -414,8 +445,8 @@ async fn slow(client: &CosmosClient, pid: &str, guild_id: &str, my_sub_id: &str,
         _ => None,
     };
     let s = Slow { at: now, guild, rented_mw, rentals, selling, income_per_block, destinations, my_sub, provider, offers, infused_ualpha };
-    if let Ok(mut c) = SLOW.lock() {
-        *c = s.clone();
+    if let (Some(revision), Ok(mut cache)) = (revision, SLOW.lock()) {
+        cache.store(revision, &s);
     }
     s
 }
@@ -472,7 +503,16 @@ pub async fn terminal_energy(fresh: Option<bool>) -> Result<Value, String> {
     let wallet_g = num(p.pointer("/playerInventory/rocks/amount")) / UALPHA_PER_GRAM;
     let substation_id = substation_of(&p);
 
-    let s = slow(&client, &pid, &guild_id, &substation_id, fresh.unwrap_or(false)).await;
+    let s = slow(&client, &pid, &guild_id, &substation_id, &address, fresh.unwrap_or(false)).await;
+    {
+        let gs = crate::game_state::GAME_STATE.read().map_err(|e| e.to_string())?;
+        if gs.player_id.as_deref() != Some(pid.as_str())
+            || gs.guild_id.as_deref().unwrap_or_default() != guild_id
+            || gs.wallet_address.as_deref().unwrap_or_default() != address
+        {
+            return Err("account changed while reading energy; refresh to read the current account".into());
+        }
+    }
     // Rented power is connected to the substation the player is on, so it
     // arrives inside `connectionCapacity`, split across everyone there. Show
     // the player's slice of it as Rented and the rest of the share as Shared.
@@ -784,9 +824,9 @@ pub async fn mcp_energy_sell_impl(app: tauri::AppHandle, power_mw: f64, rate: u6
     if rate == 0 {
         return Err("the price must be at least 1 ualpha per mW per block".into());
     }
-    let (pid, guild_id, _) = primary()?;
+    let (pid, guild_id, address) = primary()?;
     let client = CosmosClient::new();
-    let existing = slow(&client, &pid, &guild_id, "", true).await.provider;
+    let existing = slow(&client, &pid, &guild_id, "", &address, true).await.provider;
     if let Some((provider_id, sub, _)) = existing.filter(|(_, s, _)| is_substation(s)) {
         let out = share_into(&app, &client, &pid, &sub, power_mw).await?;
         return Ok(json!({ "ok": true, "provider_id": provider_id, "substation_id": sub, "grew": out }));
@@ -876,6 +916,28 @@ pub fn mcp_energy_keep(window: tauri::WebviewWindow, enabled: bool) -> Result<Va
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn slow_energy_reads_follow_the_account_and_ignore_superseded_results() {
+        let a = ["1-10", "0-1", "4-4", "wallet-a"].map(str::to_owned);
+        let mut cache = EnergyCache::default();
+        let reading = Slow { at: 100.0, ..Default::default() };
+        let first = cache.begin(&a, false, 100.0).err().unwrap();
+        cache.store(first, &reading);
+        assert!(cache.begin(&a, false, 101.0).is_ok());
+        for i in 0..4 {
+            let mut other = a.clone();
+            other[i].push('2');
+            let revision = cache.begin(&other, false, 101.0).err().unwrap();
+            cache.store(first, &reading);
+            assert_eq!(cache.reading.at, 0.0);
+            cache.invalidate();
+            cache.store(revision, &reading);
+            assert_eq!(cache.reading.at, 0.0);
+            let reset = cache.begin(&a, false, 102.0).err().unwrap();
+            cache.store(reset, &reading);
+        }
+    }
 
     #[test]
     fn states_follow_headroom_room_and_spare() {
