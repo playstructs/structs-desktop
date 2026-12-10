@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   const services=window.ConsoleServices, host=document.querySelector('#workspace');
-  const state={rows:[],profiles:[],selected:new Set(),query:'',cohort:'',status:'',onlySelected:false,page:0,size:20,sort:'id',target:'',generation:0};
+  const state={rows:[],profiles:[],selected:new Set(),query:'',cohort:'',status:'',powerFilter:'',onlySelected:false,page:0,size:20,sort:'id',target:'',generation:0};
   const dialog=document.querySelector('#inspector'), detail=document.querySelector('#inspector-body');
   let detailGeneration=0, returnFocus=null;
   function node(tag, text, cls) { const n=document.createElement(tag);if(text!=null)n.textContent=text;if(cls)n.className=cls;return n; }
@@ -33,7 +33,12 @@
       }
       return [row.name,row.player_id,name(behaviour(row)),row.planet_id,row.fleet_id].join(' ').toLowerCase().includes(q);
     }
-    const rows=state.rows.filter(r=>search(r) && (!state.cohort || behaviour(r)===state.cohort) && (!state.status || status(r)===state.status) && (!state.onlySelected || state.selected.has(r.player_id))).sort((a,b)=>{
+    function matchesPower(id){
+      if(!state.station||!state.powerFilter)return true;
+      const amount=shortfall(id);
+      return state.powerFilter==='confirmed'?amount>0:amount===null;
+    }
+    const rows=state.rows.filter(r=>search(r) && matchesPower(r.player_id) && (!state.cohort || behaviour(r)===state.cohort) && (!state.status || status(r)===state.status) && (!state.onlySelected || state.selected.has(r.player_id))).sort((a,b)=>{
       if(state.sort==='shortfall'){
         const difference=(shortfall(b.player_id)??-1)-(shortfall(a.player_id)??-1);
         if(difference)return difference;
@@ -138,7 +143,9 @@
     const count=state.rows.length.toLocaleString()+(state.rows.length===1?' Replicant':' Replicants');
     const stationLabel=state.stationName && state.stationName!==state.station?state.stationName+' · '+state.station:state.station;
     const heading=state.station?'Power shortfalls · '+stationLabel:'Armada · '+count;
-    const subtitle=state.station?(state.stationObserved?count+' flagged in this reading':'Station member readings unavailable'):'Owned roster across stations';
+    const confirmed=state.station?state.rows.filter(r=>shortfall(r.player_id)>0).length:0;
+    const incomplete=state.station?state.rows.filter(r=>shortfall(r.player_id)===null).length:0;
+    const subtitle=state.station?(state.stationObserved?count+' flagged · '+confirmed+' confirmed short on power'+(incomplete?' · '+incomplete+' with incomplete readings':''):'Station member readings unavailable'):'Owned roster across stations';
     intro.append(node('h1',heading),node('p',subtitle,'muted'));sourceControls.append(button('Refresh',load));header.append(intro,sourceControls);host.append(header);if(state.station){const all=node('a','Show full Armada');all.href='#armada';intro.append(all);}if(state.founders?.length){const founders=button('Founder accounts · '+state.founders.length,()=>inspect('Guild founder accounts',body=>{body.append(node('p','Founder accounts hold guilds and are excluded from Replicant Behaviour assignments.'));const list=node('ul',null,'activity');for(const row of state.founders){const item=node('li'),link=node('a',(row.name||row.player_id)+' · '+row.player_id);link.href='#lab/lookup/object/'+encodeURIComponent(row.player_id);item.append(link);list.append(item);}body.append(list);}));intro.append(founders);}window.ConsoleRosterFreshness?.({host:sourceControls,info:state.freshness,rows:state.rows,node,button,inspect,facts});
     const layout=node('div',null,'armada-layout'), main=node('section',null,'roster'), rail=node('aside',null,'control-rail');rail.setAttribute('aria-label','Armada controls');layout.append(main,rail);host.append(layout);
     const filters=node('div',null,'filters'), find=node('input');find.type='search';find.placeholder='Name, Behaviour or IDs';find.title='Paste player, planet or fleet IDs separated by spaces, commas or lines.';find.value=state.query;find.setAttribute('aria-label','Find Replicants');
@@ -152,7 +159,13 @@
     const cohortSizes=new Map();
     for(const row of state.rows){const id=behaviour(row);cohortSizes.set(id,(cohortSizes.get(id)||0)+1);}
     filters.append(label('Cohort',select([['','All'],...state.profiles.map(p=>[p.id,name(p.id)+' · '+(cohortSizes.get(p.id)||0)]),...(state.cohort&&!state.profiles.some(p=>p.id===state.cohort)?[[state.cohort,state.cohort+' (unavailable)']]:[])],state.cohort,v=>{state.cohort=v;state.page=0;paintRows();})));
-    filters.append(label('State',select([['','All'],...[...new Set([...state.rows.map(status),...(state.status?[state.status]:[])])].sort().map(s=>[s,s])],state.status,v=>{state.status=v;state.page=0;paintRows();})));main.append(filters);
+    filters.append(label('State',select([['','All'],...[...new Set([...state.rows.map(status),...(state.status?[state.status]:[])])].sort().map(s=>[s,s])],state.status,v=>{state.status=v;state.page=0;paintRows();})));if(state.station){
+      const powerFilter=select([['','All flagged'],['confirmed','Confirmed shortfall'],['incomplete','Incomplete reading']],state.powerFilter,value=>{
+        state.powerFilter=value;state.page=0;paintRows();
+      });
+      filters.append(label('Power reading',powerFilter));
+    }
+    main.append(filters);
     const options=node('details',null,'roster-options');options.append(node('summary','Display options'));main.append(options);
     const display=node('div',null,'actions roster-display');display.append(label('Sort by',select([...(state.station?[['shortfall','Largest power shortfall']]:[]),['id','Player ID'],['name','Name'],['behaviour','Behaviour'],['state','State']],state.sort,v=>{state.sort=v;state.page=0;paintRows();})),label('Rows per page',select([['20','20'],['50','50'],['100','100']],String(state.size),v=>{state.size=Number(v);state.page=0;paintRows();})));options.append(display);window.ConsoleArmadaViews?.({host:main,node,button,operator:state.identity,station:state.station,snapshot:()=>state,onApply:view=>{Object.assign(state,view,{page:0,onlySelected:false});render();}});
     const only=node('input');only.type='checkbox';only.checked=state.onlySelected;only.onchange=()=>{state.onlySelected=only.checked;state.page=0;paintRows();};const onlyLabel=label('',only);onlyLabel.append(document.createTextNode(' Show selected identities only'));main.append(onlyLabel);
@@ -199,7 +212,7 @@
       if(player && window.ConsoleDistribution)powerActions.append(button('Review power contribution',()=>{
         window.ConsoleDistribution({services,node,button,inspect,player,destination:station});
       }));
-      if(window.ConsoleShareReference)powerActions.append(button('Request power in Comms',()=>{
+      if(confirmed && window.ConsoleShareReference)powerActions.append(button('Request power in Comms',()=>{
         window.ConsoleShareReference({id:station,name:stationName,kind:'need_power',services,node,button,inspect});
       }));
       rail.append(powerActions);
@@ -274,9 +287,9 @@
     state.stationMembers=stationMembers;state.stationName=distribution?.substations?.find(s=>s.id===station)?.name;
     if((state.station||null)!==station){
       state.sort=station?'shortfall':'id';
-      state.selected.clear();Object.assign(state,{station,query:'',cohort:'',status:'',onlySelected:false,page:0});
+      state.selected.clear();Object.assign(state,{station,query:'',cohort:'',status:'',powerFilter:'',onlySelected:false,page:0});
     }
-    if(state.identity!==identity){if(dialog.open)dialog.close();state.selected.clear();state.query='';state.page=0;state.cohort='';state.status='';state.onlySelected=false;state.sort=station?'shortfall':'id';state.size=20;}state.identity=identity;
+    if(state.identity!==identity){if(dialog.open)dialog.close();state.selected.clear();state.query='';state.page=0;state.cohort='';state.status='';state.powerFilter='';state.onlySelected=false;state.sort=station?'shortfall':'id';state.size=20;}state.identity=identity;
     if(cohort){
       if(!identity || identity!==cohort.operator){
         document.querySelector('#connection').textContent='';

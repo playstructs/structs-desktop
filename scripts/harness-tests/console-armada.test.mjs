@@ -97,11 +97,16 @@ w.ConsoleDistribution=plan=>{contribution=plan;};
 w.ConsoleShareReference=plan=>{powerRequest=plan;};
 w.location.hash='#armada/station/4-7/affected';await tick();await tick();
 assert.equal(d.querySelector('h1').textContent,'Power shortfalls · North Ring · 4-7');
-assert.match(d.querySelector('.armada-header p').textContent,/2 Replicants flagged/);
+assert.match(d.querySelector('.armada-header p').textContent,/2 Replicants flagged · 1 confirmed short on power · 1 with incomplete readings/);
 assert.match(d.querySelector('tbody tr').textContent,/1-3012.*3 W/);
 assert.match(d.querySelector('tbody').textContent,/1-3001.*Reading incomplete/);
 assert.match(d.querySelector('.armada-header').textContent,/North Ring/);
 assert.match(d.querySelector('.selection-summary').textContent,/2 matching · 0 selected/);
+const readingFilter=[...d.querySelectorAll('label')].find(label=>label.textContent.startsWith('Power reading')).querySelector('select');
+for(const [value,id] of [['incomplete','1-3001'],['confirmed','1-3012']]){
+  readingFilter.value=value;readingFilter.dispatchEvent(new w.Event('change'));
+  assert.deepEqual([...d.querySelectorAll('.roster tbody input')].map(input=>input.dataset.id),[id]);
+}
 controls().find(b=>b.textContent==='Review power contribution').click();
 assert.equal(contribution.player,'1-1');assert.equal(contribution.destination,'4-7');
 controls().find(b=>b.textContent==='Request power in Comms').click();
@@ -111,6 +116,7 @@ w.location.hash='#armada/station/4-1/affected';await tick();await tick();
 assert.match(d.querySelector('tbody').textContent,/No owned Replicants were flagged at 4-1.*Incomplete power readings: 1/);
 w.location.hash='#armada/station/4-8/affected';await tick();await tick();
 assert.match(d.querySelector('tbody').textContent,/No member readings returned for 4-8/);
+assert.ok(!controls().some(b=>b.textContent==='Request power in Comms'));
 w.location.hash='#armada';await tick();await tick();
 assert.match(d.querySelector('h1').textContent,/412 Replicants/);
 console.log('New Armada: 412-player selection, hidden selection, exact preview/activity and capacity checks passed.');dom.window.close();
