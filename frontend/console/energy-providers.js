@@ -3,15 +3,31 @@
  const actions={withdraw:'Collect earnings',capacity_min:'Minimum capacity',capacity_max:'Maximum capacity',duration_min:'Minimum duration',duration_max:'Maximum duration',access:'Access policy',delete:'Close provider'};
  const amount=v=>/^\d+$/.test(String(v))?BigInt(v).toLocaleString():String(v??'Unavailable');
  const money=rows=>Array.isArray(rows)&&rows.length?rows.map(r=>amount(r.amount)+' '+r.denom).join(' · '):'No balance returned';
- window.ConsoleEnergyProviders=({services,node,button,inspect,facts,player,selectedProvider})=>inspect('Manage providers',async(body,current)=>{
-  const status=node('p','Reading providers…');status.setAttribute('role','status');body.append(status);let selected=selectedProvider,submitting=false;const refresh=button('Refresh providers',()=>{if(!submitting)window.ConsoleEnergyProviders({services,node,button,inspect,facts,player,selectedProvider:selected});});const toolbar=node('div',null,'actions');toolbar.append(refresh);body.append(toolbar);
+ window.ConsoleEnergyProviders=({services,node,button,inspect,facts,player,selectedProvider,station})=>inspect(station?'Provider agreements · '+station:'Manage providers',async(body,current)=>{
+  const status=node('p','Reading providers…');status.setAttribute('role','status');body.append(status);let selected=selectedProvider,submitting=false;const refresh=button('Refresh providers',()=>{if(!submitting)window.ConsoleEnergyProviders({services,node,button,inspect,facts,player,selectedProvider:selected,station});});const toolbar=node('div',null,'actions');toolbar.append(refresh);body.append(toolbar);
   try{const data=await services.energyProviders();if(!current())return;if(data?.owner!==player||!Array.isArray(data.providers))throw Error('Provider account could not be verified.');
    status.textContent='Your providers and guild-owned providers. Review each action to check permissions and effects.';
-   if(selected&&!data.providers.some(p=>p.id===selected)){status.textContent='Provider '+selected+' was not returned for this account. Refresh providers to check again.';return;}
-   if(!data.providers.length){body.append(node('p','No owned or guild providers returned.'));return;}
-   const select=node('select');select.setAttribute('aria-label','Provider');data.providers.forEach(p=>{const o=node('option',p.id+(p.guild_owned?' · Guild':' · Yours'));o.value=p.id;select.append(o);});if(data.providers.some(p=>p.id===selected))select.value=selected;toolbar.append(select);const content=node('section');body.append(content);
-   function draw(){selected=select.value;const provider=data.providers.find(p=>p.id===select.value);content.replaceChildren();facts(content,[['Owner',provider.owner],['Substation',provider.substation_id],['Earnings',money(provider.earnings)],['Collateral',money(provider.collateral)],['Capacity range',amount(provider.capacity_min)+ ' – '+amount(provider.capacity_max)+ ' mW'],['Duration range',amount(provider.duration_min)+ ' – '+amount(provider.duration_max)+ ' blocks'],['Access',({openMarket:'Open market',guildMarket:'Granted access',closedMarket:'Closed to new agreements'})[provider.access]||provider.access]]);
-    const contracts=node('details');contracts.append(node('summary','Agreements · '+(provider.agreements?.length??0)));const list=node('ul');(provider.agreements||[]).forEach(a=>list.append(node('li',a.id+' · '+a.owner+' · '+a.capacity_mw+' mW · Ends at block '+a.end_block)));contracts.append(list,node('p','Refresh agreements to check current state.','muted'));content.append(contracts);
+   const providers=station?data.providers.filter(p=>p.substation_id===station):data.providers;
+   if(selected&&!providers.some(p=>p.id===selected)){status.textContent='Provider '+selected+' was not returned for this account. Refresh providers to check again.';return;}
+   if(!providers.length){body.append(node('p',station?'No owned or guild providers returned for this substation.':'No owned or guild providers returned.'));return;}
+   const select=node('select');select.setAttribute('aria-label','Provider');providers.forEach(p=>{const o=node('option',p.id+(p.guild_owned?' · Guild':' · Yours'));o.value=p.id;select.append(o);});if(providers.some(p=>p.id===selected))select.value=selected;toolbar.append(select);const content=node('section');body.append(content);
+   function draw(){selected=select.value;const provider=providers.find(p=>p.id===select.value);content.replaceChildren();facts(content,[['Owner',provider.owner],['Substation',provider.substation_id],['Earnings',money(provider.earnings)],['Collateral',money(provider.collateral)],['Capacity range',amount(provider.capacity_min)+ ' – '+amount(provider.capacity_max)+ ' mW'],['Duration range',amount(provider.duration_min)+ ' – '+amount(provider.duration_max)+ ' blocks'],['Access',({openMarket:'Open market',guildMarket:'Granted access',closedMarket:'Closed to new agreements'})[provider.access]||provider.access]]);
+    const contracts=node('details'),records=provider.agreements;
+    contracts.open=!!station;
+    contracts.append(node('summary',Array.isArray(records)?'Agreements · '+records.length:'Agreements unavailable'));
+    if(Array.isArray(records)&&records.length){
+      const list=node('ul');
+      for(const agreement of records){
+        const item=node('li');
+        if(/^11-\d{1,9}$/.test(agreement.id)){
+          const link=node('a',agreement.id);link.href='#lab/lookup/object/'+agreement.id;item.append(link);
+        }else item.append(node('span','Agreement ID unavailable'));
+        item.append(node('span',' · '+(agreement.owner||'Consumer unavailable')+' · '+amount(agreement.capacity_mw)+' mW · Ends at block '+amount(agreement.end_block)));
+        list.append(item);
+      }
+      contracts.append(list);
+    }
+    content.append(contracts);
     const activity=node('section');let activityRequest=0;const trace=button('Recorded provider activity',async()=>{const token=++activityRequest;trace.disabled=true;activity.replaceChildren(node('p','Reading provider activity…'));try{const result=await services.objectActivity({kind:'provider',id:provider.id});if(!current()||!content.contains(activity)||token!==activityRequest)return;if(result?.error||!Array.isArray(result?.lines))throw Error(result?.error||'No activity response.');activity.replaceChildren(node('h3','Recorded activity'));window.ConsoleExecutionList({node,body:activity,lines:result.lines});}catch(error){if(current()&&content.contains(activity)&&token===activityRequest)activity.replaceChildren(node('p','Activity unavailable. '+String(error.message||error)));}finally{if(current()&&content.contains(activity)&&token===activityRequest)trace.disabled=false;}});const historyActions=node('div',null,'actions');historyActions.append(trace);content.append(historyActions,activity);
     if(provider.substation_closing)content.append(node('p','The provider’s substation is closing.'));
     const form=node('form',null,'rental-form'),action=node('select'),value=node('input'),policy=node('select'),field=node('label');action.setAttribute('aria-label','Provider action');Object.entries(actions).forEach(([key,title])=>{const o=node('option',title);o.value=key;action.append(o);});value.type='text';value.inputMode='numeric';value.setAttribute('aria-label','New contract limit');policy.setAttribute('aria-label','New access policy');[['open','Open market'],['guild','Granted access'],['closed','Closed to new agreements']].forEach(([key,title])=>{const o=node('option',title);o.value=key;policy.append(o);});const preview=node('section'),submit=button('Review action',()=>{});submit.type='submit';form.append(action,field,submit);content.append(form,preview);let serial=0,busy=false;
