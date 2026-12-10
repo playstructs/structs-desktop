@@ -29,6 +29,14 @@ jump(21);assert.equal(d.querySelectorAll('tbody tr').length,12);assert.match(d.q
 jump(22);assert.equal(d.querySelector('[aria-label="Roster page"]').value,'21');
 jump(1);assert.equal(d.querySelectorAll('tbody tr').length,20);
 
+const nextPage=[...d.querySelectorAll('.pagination button')].find(b=>b.textContent==='Next');
+nextPage.click();assert.equal(d.activeElement,nextPage);jump(20);nextPage.click();
+assert.equal(d.activeElement,d.querySelector('[aria-label="Roster page"]'));jump(1);
+d.querySelectorAll('tbody input')[0].click();d.querySelectorAll('tbody input')[1].click();
+const selectedOnly=[...d.querySelectorAll('label')].find(label=>label.textContent.includes('Show selected identities only')).control;
+selectedOnly.click();d.querySelector('tbody input').click();
+assert.equal(d.activeElement.dataset.id,'1-3001');d.activeElement.click();
+assert.equal(d.activeElement,selectedOnly);selectedOnly.click();
 const controls=()=>[...d.querySelectorAll('button')];
 controls().find(b=>b.textContent==='Select all 412 matching').click();
 assert.match(d.querySelector('.selection-summary').textContent,/412 selected/);

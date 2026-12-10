@@ -167,12 +167,26 @@
       for(const id of state.selected)if(!matchingPlayers.has(id))state.selected.delete(id);
       paintRows();reviewButton.focus();
     });
-    const clear=button('Clear selection',()=>{state.selected.clear();paintRows();});
+    const clear=button('Clear selection',()=>{state.selected.clear();paintRows();(state.onlySelected?only:find).focus();});
     const reviewButton=button('Review selected',review,'primary');
     const jumpToDraft=button('Behaviour assignment',()=>target.focus(),'armada-draft-jump');
     actions.append(all,trim,clear,jumpToDraft);main.append(actions);
     const scroll=node('div',null,'table-scroll roster-scroll');scroll.tabIndex=0;scroll.setAttribute('role','region');scroll.setAttribute('aria-label','Replicant roster');const table=node('table'),head=node('thead'),hr=node('tr');['Select','Replicant','Cohort / Behaviour','State',...(state.station?['Power shortfall']:[]),'Actions'].forEach(t=>{const th=node('th',t);th.scope='col';hr.append(th);});head.append(hr);const tbody=node('tbody');table.append(head,tbody);scroll.append(table);main.append(scroll);
     const pager=node('div',null,'pagination');main.append(pager);
+    const page=node('input'),pageTotal=document.createTextNode('');
+    page.type='number';page.min=1;page.setAttribute('aria-label','Roster page');
+    function changePage(index,control){
+      state.page=index;scroll.scrollTop=0;paintRows();
+      (control.disabled?page:control).focus();
+    }
+    const prev=button('Previous',()=>changePage(state.page-1,prev));
+    const next=button('Next',()=>changePage(state.page+1,next));
+    page.onchange=()=>{
+      const value=Number(page.value);
+      if(!Number.isInteger(value)||value<1||value>Number(page.max)){page.value=state.page+1;return;}
+      changePage(value-1,page);
+    };
+    const pageLabel=label('Page ',page);pageLabel.append(pageTotal);pager.append(prev,pageLabel,next);
     if(state.station){
       const station=state.station,player=state.identity,stationName=state.stationName;
       const powerActions=node('section',null,'station-power-actions');
@@ -209,7 +223,9 @@
       summary.textContent=rows.length+' matching · '+state.selected.size+' selected'+(outside?' · '+outside+' selected outside these filters':'');
       all.textContent='Select all '+rows.length+' matching';all.disabled=!rows.length;clear.disabled=!state.selected.size;reviewButton.textContent='Review '+state.selected.size+' selected';reviewButton.disabled=!!state.assigning || !state.selected.size || !state.target;
       const pages=Math.max(1,Math.ceil(rows.length/state.size));state.page=Math.min(state.page,pages-1);tbody.replaceChildren();
-      rows.slice(state.page*state.size,(state.page+1)*state.size).forEach(r=>{const tr=node('tr'),cell=node('td'),check=node('input');check.type='checkbox';check.checked=state.selected.has(r.player_id);check.setAttribute('aria-label','Select '+(r.name || r.player_id));check.onchange=()=>{check.checked?state.selected.add(r.player_id):state.selected.delete(r.player_id);paintRows(check.checked?new Set([r.player_id]):new Set());const next=[...tbody.querySelectorAll('input')].find(n=>n.dataset.id===r.player_id);if(next)next.focus();};check.dataset.id=r.player_id;cell.append(check);tr.append(cell);
+      rows.slice(state.page*state.size,(state.page+1)*state.size).forEach((r,index)=>{const tr=node('tr'),cell=node('td'),check=node('input');check.type='checkbox';check.checked=state.selected.has(r.player_id);check.setAttribute('aria-label','Select '+(r.name || r.player_id));check.onchange=()=>{check.checked?state.selected.add(r.player_id):state.selected.delete(r.player_id);paintRows(check.checked?new Set([r.player_id]):new Set());const checks=[...tbody.querySelectorAll('input')];
+          const target=checks.find(n=>n.dataset.id===r.player_id)||checks[Math.min(index,checks.length-1)]||only;
+          target.focus();};check.dataset.id=r.player_id;cell.append(check);tr.append(cell);
         tr.classList.toggle('is-selected',check.checked);const who=node('td',null,'replicant-identity');if(window.ConsolePortrait)who.append(window.ConsolePortrait(node,r.pfp_attrs));const profile=button(r.name || r.player_id,()=>inspect('Player '+r.player_id,(body,current)=>{
           window.ConsolePlayerOverview({host:body,player:r.player_id,services,node,button,current,inspect,facts});
         }),'text-button');
@@ -228,7 +244,8 @@
           if(state.incompleteReadings)message+=' Incomplete power readings: '+state.incompleteReadings+'.';
         }
         const row=node('tr'),cell=node('td',message);cell.colSpan=hr.children.length;row.append(cell);tbody.append(row);}
-      pager.replaceChildren();const prev=button('Previous',()=>{state.page--;scroll.scrollTop=0;paintRows();}),next=button('Next',()=>{state.page++;scroll.scrollTop=0;paintRows();});prev.disabled=state.page===0;next.disabled=state.page===pages-1;const page=node('input');page.type='number';page.min=1;page.max=pages;page.value=state.page+1;page.setAttribute('aria-label','Roster page');page.onchange=()=>{const value=Number(page.value);if(!Number.isInteger(value)||value<1||value>pages){page.value=state.page+1;return;}state.page=value-1;scroll.scrollTop=0;paintRows();pager.querySelector('input').focus();};const pageLabel=label('Page ',page);pageLabel.append(document.createTextNode(' of '+pages));pager.append(prev,pageLabel,next);
+      prev.disabled=state.page===0;next.disabled=state.page===pages-1;
+      page.max=pages;page.value=state.page+1;pageTotal.textContent=' of '+pages;
     }
     paintRows();
   }
