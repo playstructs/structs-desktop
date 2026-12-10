@@ -1,5 +1,5 @@
 /* Compose a native Matrix ping in the current room. */
-window.ConsoleObjectMessage = function ({node,button,services,inspect,network,room,current}) {
+window.ConsoleObjectMessage = function ({node,button,services,inspect,network,room,current,initialId,onPosted}) {
   const kinds = {need_power:'Need power', raid_warning:'Raid warning', cluster_call:'Cluster call', target:'Target', status:'Status'};
   const types = {0:'guild',1:'player',2:'planet',3:'reactor',4:'substation',5:'struct',9:'fleet',10:'provider',11:'agreement'};
   inspect('Share game objects', (body,visible) => {
@@ -8,11 +8,12 @@ window.ConsoleObjectMessage = function ({node,button,services,inspect,network,ro
     for(const [value,text] of Object.entries(kinds)){
       const option=node('option',text);option.value=value;kind.append(option);
     }
+    if(initialId){ids.value=initialId;kind.value='status';}
     ids.placeholder='4-7';note.rows=2;note.maxLength=280;
     const field=(text,input)=>{const label=node('label',text);label.append(input);return label;};
     const heading=node('p','To '+(room.name||room.room_id)+' · '+network.user_id);
     const form=node('form',null,'object-message-form');
-    const idLabel=field('Object ID',ids);
+    const idLabel=field(kind.value==='status'?'Object IDs (up to four)':'Object ID',ids);
     kind.onchange=()=>{idLabel.firstChild.textContent=kind.value==='status'?'Object IDs (up to four)':'Object ID';};
     const status=node('p');status.setAttribute('role','status');
     const review=button('Review message',()=>{});review.type='submit';
@@ -40,6 +41,9 @@ window.ConsoleObjectMessage = function ({node,button,services,inspect,network,ro
         try{
           await services.postObjectMessage({network,room,ping,current:active});
           if(active())body.replaceChildren(heading,node('p','Posted to '+(room.name||room.room_id)+'.'));
+          if(onPosted && tokens.includes(initialId)){
+            try{onPosted();}catch{if(active())body.append(node('p','The staged reference could not be cleared.'));}
+          }
         }catch(error){if(active()){
           status.textContent=String(error.message||error);
           if(error.beforePost){send.disabled=false;back.disabled=false;}

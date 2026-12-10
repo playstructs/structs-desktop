@@ -24,7 +24,40 @@
     if(draft.state==='sent'){draft={body:'',reply:null,state:'draft'};input.value='';persist();status.textContent='Previous message was acknowledged.';}
     else if(draft.state!=='draft')status.textContent='Previous send is unconfirmed. Check the conversation before another attempt.';
     else if(storageError)status.textContent='Saved draft could not be read.';
-    if(!threadRoot&&window.ConsoleReferenceDraft){const pending=node('section');host.prepend(pending);function references(){pending.replaceChildren();try{for(const id of window.ConsoleReferenceDraft.read(network,room)){const row=node('div',null,'actions');row.append(node('span',id),button('Add reference to draft',()=>{if(draft.state!=='draft'||!current()){status.textContent='Check the previous send before editing this draft.';return;}const previous=draft.body;draft.body=input.value+(input.value.trim()?'\n':'')+id;if(!persist()){draft.body=previous;return;}input.value=draft.body;try{window.ConsoleReferenceDraft.remove(network,room,id);}catch(error){status.textContent='Reference added, but its reminder could not be cleared.';}paint();references();input.focus();}),button('Dismiss reference',()=>{try{window.ConsoleReferenceDraft.remove(network,room,id);references();}catch(error){status.textContent=String(error.message||error);}}));pending.append(row);}}catch(error){pending.append(node('p',String(error.message||error)));}}references();}
+    if(!threadRoot && window.ConsoleReferenceDraft){
+      const pending=node('section');host.prepend(pending);
+      function references(){
+        pending.replaceChildren();
+        try{
+          for(const id of window.ConsoleReferenceDraft.read(network,room)){
+            const row=node('div',null,'actions');
+            row.append(node('span',id));
+            function clear(){
+              window.ConsoleReferenceDraft.remove(network,room,id);
+              if(current())references();
+            }
+            if(inspect && window.ConsoleObjectMessage && !id.startsWith('6-')){
+              row.append(button('Prepare object message',()=>{
+                if(current())window.ConsoleObjectMessage({node,button,services,inspect,network,room,current,initialId:id,onPosted:clear});
+              }));
+            }
+            row.append(button('Add reference to draft',()=>{
+              if(draft.state!=='draft'||!current()){status.textContent='Check the previous send before editing this draft.';return;}
+              const previous=draft.body;
+              draft.body=input.value+(input.value.trim()?'\n':'')+id;
+              if(!persist()){draft.body=previous;return;}
+              input.value=draft.body;
+              try{clear();}catch{status.textContent='Reference added, but its reminder could not be cleared.';}
+              paint();input.focus();
+            }),button('Dismiss reference',()=>{
+              try{clear();}catch(error){status.textContent=String(error.message||error);}
+            }));
+            pending.append(row);
+          }
+        }catch(error){pending.append(node('p',String(error.message||error)));}
+      }
+      references();
+    }
     paint();return {reply:m=>{if(draft.state!=='draft')return;draft.reply={event_id:m.event_id,sender:m.sender,sender_name:m.sender_name,body:m.body};persist();paint();input.focus();}};
   };
 })();

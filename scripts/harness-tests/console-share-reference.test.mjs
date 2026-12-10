@@ -9,4 +9,18 @@ await share();assert.equal(host.querySelectorAll('button').length,1);click('Prep
 function compose(){host.replaceChildren();w.ConsoleComposer({host,services,node,button,network,room,current:()=>true});}
 compose();assert.equal(host.querySelector('textarea').value,'Hold position');click('Add reference to draft');assert.equal(host.querySelector('textarea').value,'Hold position\n1-271');assert.equal(JSON.parse(w.localStorage.getItem(key)).reply.event_id,'$reply');assert.equal(sends,0);assert.equal(w.ConsoleReferenceDraft.read(network,room).length,0);
 await share();click('Prepare draft');await tick();w.localStorage.setItem(key,JSON.stringify({...original,state:'unconfirmed'}));compose();click('Add reference to draft');assert.equal(host.querySelector('textarea').value,'Hold position');assert.equal(w.ConsoleReferenceDraft.read(network,room).length,1);assert.match(host.textContent,/Check the previous send/);
+for(const file of ['object-message','object-summary'])w.eval(fs.readFileSync('frontend/console/'+file+'.js','utf8'));
+const sheet=d.createElement('section');d.body.append(sheet);
+host.replaceChildren();w.localStorage.setItem(key,JSON.stringify(original));
+w.ConsoleComposer({host,services,node,button,network,room,current:()=>true,inspect:(_,render)=>render(sheet,()=>true)});
+let posted=[];
+services.postObjectMessage=async plan=>{posted.push(plan);};
+click('Prepare object message');
+assert.equal(sheet.querySelector('input').value,'1-271');assert.equal(sheet.querySelector('select').value,'status');
+const review=()=>sheet.querySelector('form').dispatchEvent(new w.Event('submit',{cancelable:true}));
+review();assert.equal(posted.length,0);assert.equal(w.ConsoleReferenceDraft.read(network,room).length,1);
+[...sheet.querySelectorAll('button')].find(b=>b.textContent==='Post to Defence').click();
+await tick();assert.equal(posted.length,1);assert.equal(posted[0].ping.refs[0].id,'1-271');
+assert.equal(posted[0].room.room_id,room.room_id);assert.equal(w.ConsoleReferenceDraft.read(network,room).length,0);
+assert.equal(w.localStorage.getItem(key),JSON.stringify(original));
 w.sessionStorage.clear();await share();identity={...network,user_id:'@other:one'};click('Prepare draft');await tick();assert.match(host.textContent,/account changed/);assert.equal(w.sessionStorage.length,0);assert.equal(sends,0);dom.window.close();console.log('Reference sharing: scoped destination, existing draft/reply preservation, unconfirmed-send guard, changed-account refusal and no automatic sends passed.');
