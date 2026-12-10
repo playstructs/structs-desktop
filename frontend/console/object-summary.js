@@ -14,6 +14,10 @@
     const actions=node('div',null,'actions'),lookup=node('a','Inspect');lookup.href='#lab/lookup/object/'+encodeURIComponent(ref.id);actions.append(lookup);if(/^(?:2|9)-/.test(ref.id)){const watch=node('a',ref.id.startsWith('2-')?'Watch planet':'Follow fleet');watch.href='#spectator/'+(ref.id.startsWith('2-')?'planet/':'fleet/')+encodeURIComponent(ref.id);actions.append(watch);if(!window.__BOARD_WEB__)window.ConsoleMapAction?.({host:actions,id:ref.id,node,button,services});}if(ref.kind==='guild'){
       const guild=node('a','Open guild');guild.href='#guild/'+ref.id;actions.append(guild);
     }
+    if(ping.kind==='need_power' && ref.kind==='substation' && ref.id===ping.subject?.id){
+      const roster=node('a','Affected Replicants in your Armada');
+      roster.href='#armada/station/'+ref.id+'/affected';actions.append(roster);
+    }
     if(inspect&&ping.kind==='need_power'&&ref.kind==='substation'&&ref.id===ping.subject?.id&&window.ConsoleDistribution){
       const status=node('span');status.setAttribute('role','status');
       const direct=button('Review power contribution',async()=>{

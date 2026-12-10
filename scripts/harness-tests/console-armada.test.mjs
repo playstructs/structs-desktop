@@ -74,12 +74,19 @@ w.ConsoleServices.stations=async()=>({substations:[{id:'4-7',name:'North Ring'}]
   {id:'1-3001',substation:'4-7',dark:true},{id:'1-3002',substation:'4-7',dark:false},
   {id:'1-3000',substation:'4-8',dark:true},{id:'1-9999',substation:'4-7',dark:true}
 ]});
+let contribution,powerRequest;
+w.ConsoleDistribution=plan=>{contribution=plan;};
+w.ConsoleShareReference=plan=>{powerRequest=plan;};
 w.location.hash='#armada/station/4-7/affected';await tick();await tick();
 assert.match(d.querySelector('h1').textContent,/2 Replicants/);
 assert.match(d.querySelector('tbody tr').textContent,/1-3012.*3 W/);
 assert.match(d.querySelector('tbody').textContent,/1-3001.*Reading incomplete/);
 assert.match(d.querySelector('.armada-header').textContent,/North Ring/);
 assert.match(d.querySelector('.selection-summary').textContent,/2 matching · 0 selected/);
+controls().find(b=>b.textContent==='Review power contribution').click();
+assert.equal(contribution.player,'1-1');assert.equal(contribution.destination,'4-7');
+controls().find(b=>b.textContent==='Request power in Comms').click();
+assert.equal(powerRequest.kind,'need_power');assert.equal(powerRequest.id,'4-7');
 w.location.hash='#armada';await tick();await tick();
 assert.match(d.querySelector('h1').textContent,/412 Replicants/);
 console.log('New Armada: 412-player selection, hidden selection, exact preview/activity and capacity checks passed.');dom.window.close();

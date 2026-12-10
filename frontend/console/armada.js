@@ -161,6 +161,18 @@
     actions.append(all,trim,clear,jumpToDraft);main.append(actions);
     const scroll=node('div',null,'table-scroll roster-scroll');scroll.tabIndex=0;scroll.setAttribute('role','region');scroll.setAttribute('aria-label','Replicant roster');const table=node('table'),head=node('thead'),hr=node('tr');['Select','Replicant','Cohort / Behaviour','State',...(state.station?['Power shortfall']:[]),'Actions'].forEach(t=>{const th=node('th',t);th.scope='col';hr.append(th);});head.append(hr);const tbody=node('tbody');table.append(head,tbody);scroll.append(table);main.append(scroll);
     const pager=node('div',null,'pagination');main.append(pager);
+    if(state.station){
+      const station=state.station,player=state.identity,stationName=state.stationName;
+      const powerActions=node('section',null,'station-power-actions');
+      powerActions.append(node('h2','Station power'));
+      if(player && window.ConsoleDistribution)powerActions.append(button('Review power contribution',()=>{
+        window.ConsoleDistribution({services,node,button,inspect,player,destination:station});
+      }));
+      if(window.ConsoleShareReference)powerActions.append(button('Request power in Comms',()=>{
+        window.ConsoleShareReference({id:station,name:stationName,kind:'need_power',services,node,button,inspect});
+      }));
+      rail.append(powerActions);
+    }
     const draft=node('section',null,'armada-draft'),draftActions=node('div',null,'armada-tools');
     const target=select(state.profiles.map(p=>[p.id,name(p.id)]),state.target,v=>{state.target=v;paintRows();});
     target.setAttribute('aria-label','Assignment Behaviour');

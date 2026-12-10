@@ -482,3 +482,7 @@ nav a{background:transparent;color:inherit;margin-bottom:6px}nav a[aria-current=
 .signup-dropoff{border-inline-start:3px solid #dfa55f;padding-inline-start:12px;margin:16px 0}
 .signup-dropoff h4{margin:0 0 4px}
 .signup-dropoff ul{list-style:none;padding:0;margin:0;font-variant-numeric:tabular-nums}
+
+.station-power-actions{padding-bottom:16px}
+.station-power-actions h2{margin:0 0 8px}
+.station-power-actions button{display:block;width:100%;text-align:start}
