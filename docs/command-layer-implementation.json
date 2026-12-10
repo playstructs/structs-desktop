@@ -1726,5 +1726,25 @@
       "Live native read and submission acceptance.",
       "Runtime acceptance of native source failure and pagination coverage; other legacy consumers still receive the compatibility row-only read."
     ]
+  },
+  "armada_fleet_movement": {
+    "status": "Implemented; visual and native acceptance pending",
+    "implemented": [
+      "Each Replicant row exposes Fleet controls using terminal_fleet_where and terminal_fleet_move.",
+      "Movement requires a destination and separate review; the service rechecks fleet identity and location before invoking native movement.",
+      "Existing native signing and primary home guard remain authoritative. No chain simulation added.",
+      "Replicant snapshot planet is not presented as a known home; return-home shortcut is limited to primary records where native home is known.",
+      "Review explains active Orders or agents can move the fleet again."
+    ],
+    "validation": [
+      "Focused fleet test passed for review before write, exact native arguments, changed-position refusal, closed-review guard and no assumed Replicant home.",
+      "Existing 412-player Armada test passed. No live movement submitted."
+    ],
+    "remaining": [
+      "Visual acceptance of Armada action density and movement dialog.",
+      "Live non-primary native move acceptance.",
+      "Saved legacy fleet sections and player overview entry points.",
+      "Native position check and submission are separate reads; intervening network or automation changes remain possible."
+    ]
   }
 }

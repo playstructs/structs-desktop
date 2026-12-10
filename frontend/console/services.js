@@ -287,6 +287,15 @@
       return stop;
     },
     watchFleet(fleetId,handler){return this.watchRaid(null,handler,fleetId);},
+    fleetPosition:player=>{if(!/^1-\d{1,9}$/.test(player))return Promise.reject(Error('An exact player ID is required.'));return read('terminal_fleet_where',{player});},
+    async moveFleet({player,before,destination},current){
+      if(!/^2-\d{1,9}$/.test(destination))throw Error('An exact destination planet is required.');
+      if(!current())throw Error('Movement review closed.');
+      const fresh=await this.fleetPosition(player);
+      if(fresh.player!==player||before.player!==player||!/^9-\d{1,9}$/.test(fresh.fleet_id)||['fleet_id','at','home','is_primary'].some(key=>fresh[key]!==before[key]))throw Error('Fleet position changed. Review again.');
+      if(!current())throw Error('Movement review closed.');
+      return read('terminal_fleet_move',{player,destination});
+    },
     fleetState:fleetId=>read('mcp_raid_state',{fleetId}),
     raids:()=>read('mcp_raids'),
     raidState:planetId=>read('mcp_raid_state',{planetId}),
