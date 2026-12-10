@@ -4440,6 +4440,7 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
     var NB = ' ';
     var S = { replicants: null, replicate: null, used: null, cluster: null, needs: 0, status: null };
     var host = null, nav = null, launchError = '';
+    var clusterRead = 0, statusRead = 0;
 
     function ask(cmd, args) {
       try { return Promise.resolve(TAURI.core.invoke(cmd, args || {})); } catch (err) { return Promise.reject(err); }
@@ -4465,8 +4466,9 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
       out.push({ key: 'power', k: 'Power used', v: used == null ? '—' : used + '%', cls: used != null && used >= 90 && hudOn('power_used') ? 'warn' : '', label: null });
       var unhealthy = st && (st.verdict === 'degraded' || st.verdict === 'stopped');
       var clusterLabel = 'Cluster ' + (m.cluster === 'me' ? '· own work' : m.cluster || 'status unavailable');
+      if (m.statusUnavailable) clusterLabel += ' · System status unavailable';
       if (unhealthy) clusterLabel += ' · System ' + st.verdict + (st.words ? ': ' + st.words : '');
-      out.push({ key: 'cluster', k: 'Cluster', v: '', cls: unhealthy ? 'warn' : '', label: clusterLabel });
+      out.push({ key: 'cluster', k: 'Cluster', v: '', cls: unhealthy || m.statusUnavailable || !m.cluster ? 'warn' : '', label: clusterLabel });
       return out;
     }
     function keycapLabel(n) {
@@ -4652,12 +4654,17 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
         if (cap > 0 && isFinite(draw)) S.used = Math.floor(draw / cap * 100 + 0.5);
       }, function () {});
       var n = ask('mcp_needs_you').then(function (d) { if (d && d.count != null) S.needs = Number(d.count) || 0; }, function () {});
+      var configToken = ++clusterRead, statusToken = ++statusRead;
       var k = ask('crew_work_config').then(function (d) {
-        var cfg = d && d.config;
-        if (cfg && cfg.enabled != null) S.cluster = cfg.enabled ? 'in sync' : 'me';
-      }, function () {});
+        if (configToken !== clusterRead) return;
+        var enabled = d && d.config && d.config.enabled;
+        S.cluster = typeof enabled !== 'boolean' ? null : enabled ? '· shared work enabled' : 'me';
+      }, function () { if (configToken === clusterRead) S.cluster = null; });
       var q = ask('mcp_notify_routes').then(function (d) { S.routes = routeMap(d); }, function () {});   // P6-S
-      var v = ask('mcp_status').then(function (d) { if (d && d.verdict) S.status = d; }, function () {});   // r24 1A
+      var v = ask('mcp_status').then(function (d) { if (statusToken !== statusRead) return;
+        S.statusUnavailable = !(d && d.verdict);
+        if (!S.statusUnavailable) S.status = d;
+      }, function () { if (statusToken === statusRead) S.statusUnavailable = true; });
       return Promise.all([a, b, c, n, k, q, v]).then(paint);
     }
     // P6-S: the routing table as {row: dests}.
@@ -4667,7 +4674,7 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
       return out;
     }
     if (window.StructsEvents) window.StructsEvents.listen('notify-routes', function (e) { S.routes = routeMap(e && e.payload); paint(); });
-    if (window.StructsEvents) window.StructsEvents.listen('status-changed', function (e) { var d = e && e.payload; if (d && d.verdict) { S.status = d; paint(); } });
+    if (window.StructsEvents) window.StructsEvents.listen('status-changed', function (e) { var d = e && e.payload; if (d && d.verdict) { ++statusRead; S.statusUnavailable = false; S.status = d; paint(); } });
 
     window.StructsHUD = { chips: chips, keycapLabel: keycapLabel, state: S, paint: paint, read: read, press: press };
     var start = function () { read(); setInterval(read, 15000); };

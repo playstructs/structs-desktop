@@ -42,6 +42,7 @@ function world(at) {
     terminal_energy: { supply_mw: (at >= 2591352 ? 20.8 : (at >= 2591348 ? 19.8 : 18.4)) * 1e6, draw_mw: 16.9e6 },
     mcp_needs_you: { count: at >= 2591352 ? (raid ? 1 : 0) : (at >= 2591348 ? 1 : (at >= 2591345 ? 2 : (at >= 2591344 ? 3 : 4))) },
     mcp_raids: { raids: raid ? [{ live: true, our_side: 'defender', planet_id: '2-4410' }] : [] },   // never read: no raid chip
+    mcp_status: { verdict: 'ok' },
     crew_work_config: { config: { enabled: true } },
   };
 }
@@ -58,6 +59,7 @@ async function boot(at, opts = {}) {
   w.__TAURI__ = { core: { invoke: (cmd, args) => {
     calls.push({ cmd, args });
     const W = world(state.at);
+    if (cmd === state.failedRead) return Promise.reject(Error('Unavailable'));
     if (cmd === 'open_console_window' && opts.noWindow) return Promise.reject('Command open_console_window not found');
     if (cmd === 'mcp_status' && opts.status) return Promise.resolve(JSON.parse(JSON.stringify(opts.status)));
     if (cmd in W) return Promise.resolve(JSON.parse(JSON.stringify(W[cmd])));
@@ -134,8 +136,8 @@ check('…a warning value in the game\'s warning colour', n.querySelector('[data
       'no HUD component writes it — the strip would cover the game\'s readouts');
   }
 }
-check('three chips then the keycap: `REPLICANTS 412 · blocked by power` (amber) · `POWER USED 92%` (amber) · `CLUSTER in sync` · `⌘K 4`',
-  chips(t.d).join(' | ') === 'warn:Replicants 412 · blocked by power | warn:Power used 92% | :Cluster in sync | K:⌘K 4', chips(t.d).join(' | '));
+check('three chips then the keycap: `REPLICANTS 412 · blocked by power` (amber) · `POWER USED 92%` (amber) · `CLUSTER · shared work enabled` · `⌘K 4`',
+  chips(t.d).join(' | ') === 'warn:Replicants 412 · blocked by power | warn:Power used 92% | :Cluster · shared work enabled | K:⌘K 4', chips(t.d).join(' | '));
 check('the Replicants chip is named `Replicants 412, Replicate blocked by power`', n.querySelector('[data-chip="replicate"]').getAttribute('aria-label') === 'Replicants 412, Replicate blocked by power');
 check('the keycap is named `Command palette, 4 need you`, its badge (a SUI badge) 4', keycap(n).getAttribute('aria-label') === 'Command palette, 4 need you' && words(keycap(n).querySelector('.sui-badge.sui-mod-solid')) === '4');
 check('the reads are the HUD\'s polls (the board family\'s events never reach the game)', ['terminal_replication', 'mcp_orders_status', 'terminal_energy', 'mcp_needs_you'].every((c) => t.calls.some((x) => x.cmd === c)));
@@ -159,7 +161,7 @@ check('StructsHUD.chips is a pure function of the state', S && S.chips({ replica
 S.state.replicants=3038;S.paint();
 check('Replicants have no grouping separator', n.querySelector('[data-chip="replicate"] span').textContent.startsWith('3038'));
 const computer=n.querySelector('[data-chip="cluster"]');
-check('Cluster uses a white icon with its state in the tooltip',!words(computer)&&computer.getAttribute('aria-label')==='Cluster in sync'&&computer.firstChild.style.color==='var(--text-ticker)');
+check('Cluster uses a white icon with its state in the tooltip',!words(computer)&&computer.getAttribute('aria-label')==='Cluster · shared work enabled'&&computer.firstChild.style.color==='var(--text-ticker)');
 // A missing Console route is reported instead of silently opening a legacy card.
 t = await boot(2591340, { noWindow: true });
 await until(() => strip(t.d));
@@ -171,17 +173,17 @@ check('failed launch exposes a retry message without opening a legacy card', /Co
 console.log('— §3a one story: calm on the story\'s blocks');
 const at = async (blk) => { const x = await boot(blk); await until(() => strip(x.d) && strip(x.d).querySelectorAll('a').length >= 4); return chips(x.d).join(' | '); };
 let c = await at(2591348);
-check('348 (B8:1a): `POWER USED 85%` plain, REPLICANTS keeps its amber, ⌘K 1', c === 'warn:Replicants 412 · blocked by power | :Power used 85% | :Cluster in sync | K:⌘K 1', c);
+check('348 (B8:1a): `POWER USED 85%` plain, REPLICANTS keeps its amber, ⌘K 1', c === 'warn:Replicants 412 · blocked by power | :Power used 85% | :Cluster · shared work enabled | K:⌘K 1', c);
 c = await at(2591352);
 check('352: `POWER USED 81%`, no badge', /\| :Power used 81% \|/.test(c) && /K:⌘K$/.test(c), c);
 c = await at(2591353);
-check('353 (K0 part 23, B10:3r): every chip plain with no state word; the keycap has no badge', c === ':Replicants 412 | :Power used 81% | :Cluster in sync | K:⌘K', c);
+check('353 (K0 part 23, B10:3r): every chip plain with no state word; the keycap has no badge', c === ':Replicants 412 | :Power used 81% | :Cluster · shared work enabled | K:⌘K', c);
 let x = await boot(2591353);
 await until(() => strip(x.d) && keycap(strip(x.d)));
 check('…named `Command palette, nothing needs you`; no chip carries a state name', keycap(strip(x.d)).getAttribute('aria-label') === 'Command palette, nothing needs you' && strip(x.d).querySelector('[data-chip="replicate"]').getAttribute('aria-label') === 'Replicants 412');
 c = await at(2591400);
 check('400: a raid on us adds no chip (too common to hold a place over the game); it reaches ⌘K\'s count, `REPLICANTS 416`; ⌘K 1',
-  c === ':Replicants 416 | :Power used 81% | :Cluster in sync | K:⌘K 1', c);
+  c === ':Replicants 416 | :Power used 81% | :Cluster · shared work enabled | K:⌘K 1', c);
 x = await boot(2591400);
 await until(() => strip(x.d) && keycap(strip(x.d)));
 check('…no raid chip and no raid read; the keycap is `Command palette, 1 needs you`',
@@ -204,6 +206,16 @@ console.log('— the verdict on the HUD: Stopped only');
   await tick(50);
   check('Degraded never reaches the HUD (its fallback carries the work)', !strip(v.d).querySelector('[data-chip="system"]'), chips(v.d).join(' | '));
   check('Degraded colours the computer red and explains the issue in its tooltip',strip(v.d).querySelector('[data-chip="cluster"] i').style.color==='var(--icon-colour-destructive)' && strip(v.d).querySelector('[data-chip="cluster"]').getAttribute('data-sui-tooltip').includes('relay 2'));
+  const recovered = await boot(2591340);
+  for (const cmd of ['crew_work_config','mcp_status']) {
+    recovered.state.failedRead = cmd;
+    await recovered.w.StructsHUD.read();
+    const indicator = strip(recovered.d).querySelector('[data-chip="cluster"]');
+    check(cmd+' failure is red and explained',indicator.dataset.state==='warn' && indicator.getAttribute('aria-label').includes('unavailable'));
+    recovered.state.failedRead = null;
+    await recovered.w.StructsHUD.read();
+    check(cmd+' recovery clears the warning',!strip(recovered.d).querySelector('[data-chip="cluster"]').hasAttribute('data-state'));
+  }
   v = await boot(2591340, { status: verdict('stopped', 'signer link') });
   await until(() => strip(v.d) && strip(v.d).querySelector('[data-chip="system"]'));
   const sys = strip(v.d).querySelector('[data-chip="system"]');
