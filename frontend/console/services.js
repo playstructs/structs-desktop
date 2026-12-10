@@ -729,6 +729,7 @@
       if(result?.ok!==true)throw Error('Purchase acknowledgement unavailable.');return result;
     },
     guildRecord: id => read('terminal_tearsheet',{id}),
+    guildInbox: () => read('terminal_guild_inbox'),
     guildEntry: guildId => read('terminal_guild_door',{guildId}),
     guildMembership: guildId => read('terminal_guild_membership',{guildId}),
     guildPreview: (guildId,action,args) => read('terminal_guild_admin_preview',{guildId,action,args}),

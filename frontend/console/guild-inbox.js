@@ -1,0 +1,22 @@
+(function(){
+ 'use strict';
+ window.ConsoleGuildInbox=({host,services,node,button,inspect,facts,current})=>{
+  let generation=0;
+  async function load(){const turn=++generation;host.replaceChildren(node('h3','Your guild invitations and requests'),node('p','Reading membership inbox…'));try{
+   const data=await services.guildInbox();if(!current()||turn!==generation)return;
+   if(!/^1-\d{1,9}$/.test(data?.player_id)||!Array.isArray(data.invites)||!Array.isArray(data.requests))throw Error('Membership inbox could not be verified.');
+   host.replaceChildren(node('h3','Your guild invitations and requests'),button('Refresh inbox',load));facts(host,[['Player',data.player_id],['Current guild',data.guild_id||'None recorded']]);
+   for(const [key,title] of [['invites','Invitations to you'],['requests','Your requests']]){
+    host.append(node('h4',title));if(!data[key].length)host.append(node('p','No entries returned.'));
+    for(const row of data[key]){const item=node('section',null,'guild-inbox-row'),valid=/^0-\d{1,9}$/.test(row.guild_id),name=node(valid?'a':'strong',row.guild_name||row.guild_id||'Unknown guild');if(valid)name.href='#guild/'+row.guild_id;item.append(name);facts(item,[['Guild',row.guild_id],...(row.proposer?[['Proposed by',row.proposer]]:[]),['Power share now',window.ConsolePower(row.impact?.share_now_mw)],['Power share after joining',window.ConsolePower(row.impact?.share_after_mw)]]);if(row.impact?.online_after===false)item.append(node('p','Insufficient power after joining.','energy-warning'));
+     const actions=node('div',null,'actions');for(const [action,label] of key==='invites'?[['accept_invite','Review acceptance'],['decline_invite','Review decline']]:[['request_revoke','Review withdrawal']]){const open=button(label,()=>{
+      if(!current()||turn!==generation)return;
+      const reviewTurn=++generation;window.ConsoleGuildReview({body:host,current:()=>current()&&reviewTurn===generation,guild:{guild_id:row.guild_id,me:{player_id:data.player_id}},services,node,button,facts,action,args:{},back:load});
+     });open.disabled=!valid;actions.append(open);}item.append(actions);host.append(item);}
+   }
+   host.append(node('p','The native snapshot may omit applications when an application source is unavailable.','muted'));
+   if(data.history_error)host.append(node('p','Membership history unavailable. '+data.history_error));
+  }catch(error){if(current()&&turn===generation)host.replaceChildren(node('h3','Your guild invitations and requests'),node('p','Inbox unavailable. '+String(error.message||error)),button('Retry inbox',load));}}
+  load();
+ };
+})();

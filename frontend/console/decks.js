@@ -63,7 +63,7 @@
                 const sectionNode=(tag,text,cls)=>node(/^h[1-4]$/.test(tag)?'h'+(Number(tag.slice(1))+2):tag,text,cls);
                 return window.ConsoleGuild({...common,node:sectionNode,embedded:true,routeHash:id?'#guild/'+id+(card.type==='gt'?'/treasury':''):'#guild'});
               }
-              if(!deck.seat && plain && card.type==='guildinbox')return window.ConsoleGuild(common);
+              if(!deck.seat && plain && card.type==='guildinbox')return window.ConsoleGuildInbox(common);
               if(!deck.seat && (plain && card.type==='market' || card.type==='book' && keys.length===1 && p.id==='primary')){
                 body.append(node('p','Reading account…'));
                 try {const account=await services.energy();if(!scoped())return;if(!account?.player_id)throw Error('Account unavailable.');return window.ConsoleEnergyMarket({...common,player:account.player_id});}
