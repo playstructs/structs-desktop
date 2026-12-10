@@ -149,6 +149,10 @@ pub(crate) fn build_sweep_plan(
         }
         // Floored base units: the send is never more than the plan showed.
         let amount = crate::mcp::types::Alpha::new(send_alpha).floor_to_ualpha();
+        if amount.get() == 0 {
+            skip("no Alpha available");
+            continue;
+        }
         entries.push(PlanEntry {
             player_id: r.player_id.clone(),
             index,
@@ -180,18 +184,18 @@ async fn sweep_alpha(app: tauri::AppHandle, request: MassActionRequest) -> Resul
     let a = sweep_args(&request.args);
     // v0.22: vault→vault by owner id; the primary verified to exist on chain.
     let to_owner = crate::mcp::send_guard::verified_primary_owner().await?;
+    if let Some(expected) = request.args.get("to_owner_id") {
+        if expected.as_str() != Some(&to_owner) {
+            return Err("Sweep destination changed. Review again.".into());
+        }
+    }
     let rows = roster_cache::all_rows();
     let (entries, skipped) = build_sweep_plan(&rows, request.players.as_ref(), a);
-    let total_alpha: f64 = entries
-        .iter()
-        .map(|e| crate::mcp::types::Ualpha::new(e.amount_ualpha.parse().unwrap_or(0)).to_alpha().get())
-        .sum();
-
     if request.mode == "dry_run" {
         return Ok(json!({
             "mode": "dry_run",
             "entries": entries,
-            "total_alpha": total_alpha,
+            "total_alpha": sweep_total(&entries),
             "skipped": skipped,
             "to_owner_id": to_owner,
             "roster_age_ms": now_millis() - roster_cache::refreshed_at_ms(),
@@ -210,21 +214,8 @@ async fn sweep_alpha(app: tauri::AppHandle, request: MassActionRequest) -> Resul
     if JOB_RUNNING.swap(true, Ordering::SeqCst) {
         return Err("another mass job is already running".into());
     }
-    // Re-validate each echoed entry against the CURRENT roster (5% tolerance):
-    // a player that spent/moved alpha since the preview is skipped, not re-planned.
-    let mut accepted: Vec<PlanEntry> = Vec::new();
-    let mut stale = 0usize;
-    for e in plan {
-        let ok = roster_cache::get_row(&e.player_id).is_some_and(|r| {
-            let amount = e.amount_ualpha.parse::<f64>().unwrap_or(f64::MAX);
-            r.err.is_none() && r.alpha_ualpha * 1.05 >= amount + crate::mcp::types::Alpha::new(a.keep_reserve_alpha).floor_to_ualpha().get() as f64
-        });
-        if ok {
-            accepted.push(e);
-        } else {
-            stale += 1;
-        }
-    }
+    let (accepted, skipped_players) = reviewed_entries(plan, entries);
+    let stale = skipped_players.len();
     if accepted.is_empty() {
         JOB_RUNNING.store(false, Ordering::SeqCst);
         return Err(format!("plan is fully stale ({stale} entries) — refresh the roster and retry"));
@@ -232,6 +223,7 @@ async fn sweep_alpha(app: tauri::AppHandle, request: MassActionRequest) -> Resul
 
     let job_id = format!("sweep-{}", now_millis() as u64);
     let total = accepted.len();
+    let total_alpha = sweep_total(&accepted);
     feed::report(armada_line(by, format!("started a sweep of ~{} from {} player(s) to you", crate::mcp::tools::format::format_alpha_whole(total_alpha), total), feed::Ref::player(&to_owner)));
 
     let to_owner_done = to_owner.clone();
@@ -240,9 +232,11 @@ async fn sweep_alpha(app: tauri::AppHandle, request: MassActionRequest) -> Resul
         let ok = Arc::new(AtomicUsize::new(0));
         let failed = Arc::new(AtomicUsize::new(0));
         let done = Arc::new(AtomicUsize::new(0));
+        let failures = Arc::new(std::sync::Mutex::new(Vec::new()));
         let swept = Arc::new(std::sync::Mutex::new(0.0f64));
         let app_c = app.clone();
         let to = to_owner.clone();
+        let failures_c = failures.clone();
         let (ok_c, failed_c, done_c, swept_c, job_c) =
             (ok.clone(), failed.clone(), done.clone(), swept.clone(), job.clone());
         loop_util::for_each_player_concurrent(
@@ -251,13 +245,13 @@ async fn sweep_alpha(app: tauri::AppHandle, request: MassActionRequest) -> Resul
             move |e| {
                 let app = app_c.clone();
                 let to = to.clone();
+                let failures = failures_c.clone();
                 let (ok, failed, done, swept, job) =
                     (ok_c.clone(), failed_c.clone(), done_c.clone(), swept_c.clone(), job_c.clone());
                 async move {
-                    // A player we hold no HD key for must refuse, never sign
-                    // (registry_address defaults to "").
-                    let payload = if registry_address(e.index).is_empty() {
-                        Err(format!("hd index {} is not in the vplayer registry", e.index))
+                    // Account and exact HD identity may have changed since review.
+                    let payload = if !owns_sweep_source(&to, &e) {
+                        Err(format!("{} is no longer held by this account", e.player_id))
                     } else {
                         crate::mcp::send_guard::vault_send_payload(&e.player_id, &to, "ualpha", &e.amount_ualpha)
                     };
@@ -266,6 +260,7 @@ async fn sweep_alpha(app: tauri::AppHandle, request: MassActionRequest) -> Resul
                         Err(err) => {
                             failed.fetch_add(1, Ordering::Relaxed);
                             done.fetch_add(1, Ordering::Relaxed);
+                            failures.lock().unwrap_or_else(|p| p.into_inner()).push(json!({"player_id": e.player_id, "reason": err}));
                             tlog("sweep", Sev::Warn, format!("{} refused: {err}", e.player_id));
                             return;
                         }
@@ -286,6 +281,7 @@ async fn sweep_alpha(app: tauri::AppHandle, request: MassActionRequest) -> Resul
                         }
                         Err(err) => {
                             failed.fetch_add(1, Ordering::Relaxed);
+                            failures.lock().unwrap_or_else(|p| p.into_inner()).push(json!({"player_id": e.player_id, "reason": err}));
                             tlog("sweep", Sev::Warn, format!("{} send failed: {err}", e.player_id));
                         }
                     }
@@ -305,6 +301,7 @@ async fn sweep_alpha(app: tauri::AppHandle, request: MassActionRequest) -> Resul
             },
         )
         .await;
+        let failed_players = std::mem::take(&mut *failures.lock().unwrap_or_else(|p| p.into_inner()));
         let swept_total = *swept.lock().unwrap_or_else(|p| p.into_inner());
         feed::report(armada_line(
             by,
@@ -324,25 +321,49 @@ async fn sweep_alpha(app: tauri::AppHandle, request: MassActionRequest) -> Resul
                 "job_id": job, "action": "sweep_alpha",
                 "ok": ok.load(Ordering::Relaxed),
                 "failed": failed.load(Ordering::Relaxed),
-                "total": total, "swept_alpha": swept_total,
+                "total": total, "swept_alpha": swept_total, "failed_players": failed_players,
             }),
         );
         JOB_RUNNING.store(false, Ordering::SeqCst);
         roster_cache::trigger_sweep(app, 0.0);
     });
 
-    Ok(json!({ "mode": "execute", "job_id": job_id, "accepted": total, "skipped_stale": stale }))
+    Ok(json!({ "mode": "execute", "job_id": job_id, "accepted": total, "skipped_stale": stale, "skipped_players": skipped_players }))
 }
 
-fn registry_address(index: u32) -> String {
-    REGISTRY
-        .read()
-        .unwrap_or_else(|e| e.into_inner())
-        .players
-        .iter()
-        .find(|p| p.index == index)
-        .map(|p| p.address.clone())
-        .unwrap_or_default()
+fn owns_sweep_source(owner: &str, entry: &PlanEntry) -> bool {
+    let active = crate::game_state::GAME_STATE.read().ok().and_then(|g| g.player_id.clone());
+    if active.as_deref() != Some(owner) || entry.player_id == owner || entry.index == 0 {
+        return false;
+    }
+    let reg = REGISTRY.read().unwrap_or_else(|e| e.into_inner());
+    reg.owner.as_deref() == Some(owner) && reg.players.iter().any(|p|
+        p.index == entry.index && p.player_id.as_ref() == Some(&entry.player_id) && !p.address.is_empty())
+}
+
+fn sweep_total(entries: &[PlanEntry]) -> f64 {
+    entries.iter().map(|e| crate::mcp::types::Ualpha::new(e.amount_ualpha.parse().unwrap_or(0)).to_alpha().get()).sum()
+}
+
+// Keep the reviewed amount when a balance grows. A depleted reserve, lost charge,
+// duplicate sender or changed signing identity makes that entry ineligible.
+fn reviewed_entries(plan: Vec<PlanEntry>, current: Vec<PlanEntry>) -> (Vec<PlanEntry>, Vec<String>) {
+    let mut eligible: std::collections::HashMap<_, _> = current.into_iter()
+        .map(|e| (e.player_id.clone(), e)).collect();
+    let mut accepted = Vec::new();
+    let mut skipped = Vec::new();
+    for e in plan {
+        let amount = e.amount_ualpha.parse::<u128>().ok().filter(|&a| a > 0);
+        let available = eligible.remove(&e.player_id)
+            .filter(|fresh| e.index > 0 && fresh.index == e.index)
+            .and_then(|fresh| fresh.amount_ualpha.parse::<u128>().ok());
+        if amount.zip(available).is_some_and(|(send, max)| send <= max) {
+            accepted.push(e);
+        } else {
+            skipped.push(e.player_id);
+        }
+    }
+    (accepted, skipped)
 }
 
 // ── Launch Players ───────────────────────────────────────────────────────────
@@ -617,6 +638,32 @@ mod tests {
         assert_eq!(entries[0].player_id, "1-300");
         assert_eq!(entries[0].amount_ualpha, "4500000");
         assert_eq!(skipped.len(), 3); // min_send, charge, stale (bait+primary not "skipped", just not sources)
+    }
+
+    #[test]
+    fn sweep_executes_only_reviewed_senders_at_the_reviewed_amount() {
+        let rows = vec![
+            row("1-31", Some(1), "productive", 2e6, 8, None),
+            row("1-32", Some(2), "productive", 3e6, 8, None),
+            row("1-33", Some(3), "productive", 4e6, 8, None),
+            row("1-34", Some(4), "productive", 5e6, 8, None),
+        ];
+        let rules = args(1.0, 1.0, 8, false);
+        let (mut plan, _) = build_sweep_plan(&rows, None, rules);
+        plan.push(plan[0].clone());
+        let mut changed = rows;
+        changed[0].alpha_ualpha *= 2.0;
+        changed[1].charge = 0;
+        changed[2].index = Some(12);
+        changed[3].alpha_ualpha -= 1.0;
+        let (current, _) = build_sweep_plan(&changed, None, rules);
+        let (accepted, stale) = reviewed_entries(plan, current);
+        assert_eq!(stale, ["1-32", "1-33", "1-34", "1-31"]);
+        assert_eq!(accepted.len(), 1);
+        assert_eq!(accepted[0].amount_ualpha, "1000000");
+        assert_eq!(sweep_total(&accepted), 1.0);
+        let zero = row("1-31", Some(1), "productive", 0.0, 8, None);
+        assert!(build_sweep_plan(&[zero], None, args(0.0, 0.0, 0, false)).0.is_empty());
     }
 
     #[test]

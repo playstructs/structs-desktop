@@ -378,6 +378,15 @@
       if(!Array.isArray(roster?.rows))throw Error('Owned roster unavailable.');
       return roster.rows.some(row=>row.player_id===player);
     },
+    sweepPreview:(players,args)=>read('mcp_mass_action',{request:{action:'sweep_alpha',mode:'dry_run',players,args}}),
+    sweepNow:(players,args,plan)=>read('mcp_mass_action',{request:{action:'sweep_alpha',mode:'execute',players,args,plan}}),
+    async sweepEvents(handler){
+      const event=window.__TAURI__?.event;
+      if(!event?.listen)return ()=>{};
+      const subscriptions=await Promise.allSettled(['board-mass-progress','board-mass-done'].map(
+        name=>event.listen(name,e=>handler(name,e.payload))));
+      return ()=>subscriptions.forEach(r=>{if(r.status==='fulfilled')r.value();});
+    },
     async canExplore(player){
       const roster=await read('mcp_roster',{refreshIfOlderMs:120000});
       if(!Array.isArray(roster?.rows))throw Error('Owned roster unavailable.');

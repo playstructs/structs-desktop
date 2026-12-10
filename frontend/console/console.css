@@ -724,3 +724,4 @@ input[aria-label="Search transaction attempts"]{width:min(32ch,100%)}
 .deck-armada .energy-readings{margin:10px 0}
 .deck-armada td{white-space:nowrap}
 @container(max-width:540px){.deck-armada :is(th,td){padding:7px 4px}.deck-armada tbody th{overflow-wrap:anywhere}}
+.sweep-review details{margin:16px 0}.sweep-review ul{list-style:none;padding:0}.sweep-review li{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 16px;border-bottom:1px solid #394958;padding:5px 0}.sweep-review li span{overflow-wrap:anywhere;min-width:0;font-variant-numeric:tabular-nums}.sweep-review>a{margin-inline-start:12px}

@@ -942,6 +942,11 @@
     ],
     "preview": "/tmp/structs-infuse-held-1440.png"
   },
+  "immediate_armada_sweep": {
+    "implemented": "Armada reviews a one-time sweep for its selection or all eligible Replicants. The local Armada Deck and Command-K open the full-Armada review. Operators can adjust the reserve, minimum transfer and charge for this sweep, inspect each source and submit its displayed amount to the named vault. Receipts distinguish skipped and failed players and link to their attempts.",
+    "verified": "Focused native and UI checks covered exact plan echo, a changed recipient, stale sources and an early job completion. A 320-source WebKit fixture rendered the review and result at 490×660 and 1440×900.",
+    "remaining": "Check a one-time sweep and the linked attempts in a signed desktop build."
+  },
   "replicant_first_planet": {
     "implemented": "An owned planetless Replicant’s player overview offers Explore. The review names the signer. The native command checks the active roster and the player’s chain record before signing once. A subsequent player read supplies the planet map target. Shared player views omit the action.",
     "verified": "Focused player, map and Deck checks passed. WebKit at 490×660 and 1440×900 followed confirmation through a fixture receipt to its recorded planet. Native first-planet checks passed.",
@@ -950,7 +955,7 @@
   "deck_armada_roster": {
     "implemented": "Saved Armada sections read the configured role and resource sort. The paged roster shows holdings, charge, read gaps and player lookup. Its full-roster link restores the operator, role and ordering, independently of Behaviour. The primary-only view opens that player's lookup. Named Armada views support these filters.",
     "verified": "A 320-player fixture retained the first raider, ordered by oldest read, across the Deck-to-Armada handoff in WebKit at 490×660 and 1440×900. Focused tests covered paging, partial balances, account changes, shared-seat isolation, saved views, the operator starter and native route validation.",
-    "remaining": "Verify in a signed build. The Replication queue and Sweep Order are linked. Immediate Alpha sweep and player creation at an explicit HD index still need parity review. Individual Explore is implemented in the player overview."
+    "remaining": "Verify in a signed build. The Replication queue and Sweep Order are linked. Player creation at an explicit HD index still needs parity review. The immediate Armada sweep has a dedicated review. Individual Explore is implemented in the player overview."
   },
   "protected_and_priority_targets": {
     "implemented": "Saved Protected sections and the Raid Order expose protected players, allied and partner guilds, and weighted priority guilds. Changes to protection and priority use the reviewed value under the native combat-list write lock. Guild standing opens in the exact guild’s Diplomacy view.",

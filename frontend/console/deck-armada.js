@@ -75,7 +75,7 @@
     }
     draw();links.replaceChildren();const open=node('a',role==='primary'?'Inspect primary player':'Open Replicant roster');
     open.href=role==='primary'?'#lab/lookup/object/'+d.primary.player_id:'#armada/roster/'+d.primary.player_id+'/'+role+'/'+sort;
-    const births=node('a','Replication queue'),sweep=node('a','Sweep Order');births.href='#armada/replication/queue';sweep.href='#armada/orders/sweep';links.append(open,births,sweep);status.textContent='';
+    const births=node('a','Replication queue'),sweep=node('a','Sweep Order');births.href='#armada/replication/queue';sweep.href='#armada/orders/sweep';const immediate=node('a','Review Armada sweep');immediate.href='#armada/sweep';links.append(open,births,immediate,sweep);status.textContent='';
    }catch(error){if(active()){summary.textContent='';totals.replaceChildren();rows=[];content.replaceChildren();links.replaceChildren();status.textContent=String(error.message||error);}}
    finally{if(active()){busy=false;refresh.disabled=false;}}
   }

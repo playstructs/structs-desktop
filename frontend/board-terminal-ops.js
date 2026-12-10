@@ -1969,20 +1969,21 @@
             done: function () { invoke('mcp_roster_refresh', {}).catch(function () {}); T.refresh(ctx.id, true); },
           }));
         };
-        var sweep = { armed: false };
+        var sweep = { plan: null };
         host.appendChild(slot);
         host.appendChild(doorRow([
           { label: 'New player', onClick: newPlayer },
           { label: 'Sweep Alpha', primary: true, onClick: function (a) {
-            if (!sweep.armed) {
+            if (!sweep.plan) {
               invoke('mcp_mass_action', { request: { action: 'sweep_alpha', mode: 'dry_run' } }).then(function (r) {
                 var n = (r && r.entries || []).length;
                 if (!n) { a.textContent = 'Nothing to sweep'; return; }
                 a.textContent = 'Confirm sweep of ' + n + ' ~' + H.fmtAlpha(Number(r.total_alpha || 0) * 1e6);
-                sweep.armed = true;
+                sweep.plan = r;
               }).catch(function (e) { a.textContent = 'Sweep: ' + e; });
             } else {
-              invoke('mcp_mass_action', { request: { action: 'sweep_alpha', mode: 'execute' } }).then(function () { a.textContent = 'Sweeping…'; sweep.armed = false; }).catch(function (e) { a.textContent = 'Sweep: ' + e; });
+              var reviewed = sweep.plan; sweep.plan = null;
+              invoke('mcp_mass_action', { request: { action: 'sweep_alpha', mode: 'execute', plan: reviewed.entries, args: { to_owner_id: reviewed.to_owner_id } } }).then(function () { a.textContent = 'Sweeping…'; }).catch(function (e) { a.textContent = 'Sweep: ' + e; });
             }
           } },
           { label: 'Refresh roster', onClick: function (a) { invoke('mcp_roster_refresh').then(function () { a.textContent = 'Sweeping roster…'; }); } },

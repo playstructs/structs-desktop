@@ -91,6 +91,9 @@
     window.ConsoleBehaviourInspection({services,inspect,node,button,facts,profileId,operator,showCohort});
   }
   function capacity() {window.ConsoleReplication({services,inspect,node,button,facts,operator:state.identity,queueFirst:location.hash==='#armada/replication/queue'});}
+  function sweep(players=null){
+    window.ConsoleSweep({services,inspect,node,button,facts,operator:state.identity,players});
+  }
   function batchReport(){
     inspect('Assignment history',(body,current)=>{
       let latest=state.lastReport;
@@ -353,12 +356,14 @@
     if(state.lastReport)draft.append(button('Assignment history',batchReport,'text-button'));
     rail.append(draft);
     const operations=node('section',null,'armada-operations');
-    operations.append(node('h2','Armada controls'),button('Review Orders and activity',orders),button('Limits and blockers',capacity),
+    const sweepButton=button('Review Alpha sweep',()=>sweep(state.selected.size?[...state.selected]:null));
+    operations.append(node('h2','Armada controls'),sweepButton,button('Review Orders and activity',orders),button('Limits and blockers',capacity),
       button('Replicant appearance',()=>window.ConsoleAppearance({services,inspect,node,button,facts,operator:state.identity})));
     rail.append(operations);
     function paintRows(added=new Set()) {
       const {rows,missing}=matches();
       matchingPlayers=new Set(rows.map(r=>r.player_id));
+      sweepButton.textContent=state.selected.size?'Review sweep · '+state.selected.size+' selected':'Review Armada sweep';
       const outside=[...state.selected].filter(id=>!matchingPlayers.has(id)).length;
       trim.hidden=!outside || outside===state.selected.size;
       trim.textContent='Deselect '+outside+' outside filters';
@@ -486,7 +491,7 @@
     for(const id of state.selected){
       if(!valid.has(id)){removedSelection.push(id);state.selected.delete(id);}
     }
-    if(!window.ConsoleAccountContext)document.querySelector('#identity').textContent=d.primary?(d.primary.name || identity)+' · '+identity:'Account not returned';document.querySelector('#connection').textContent='';render(removedSelection);if(/^#armada\/orders(?:\/[a-z_]+)?$/.test(location.hash)&&identity)orders(location.hash.split('/')[2]||null);else if(/^#armada\/replication(?:\/queue)?$/.test(location.hash)&&identity)capacity();else if(location.hash==='#armada/appearance'&&identity)window.ConsoleAppearance({services,inspect,node,button,facts,operator:identity});
+    if(!window.ConsoleAccountContext)document.querySelector('#identity').textContent=d.primary?(d.primary.name || identity)+' · '+identity:'Account not returned';document.querySelector('#connection').textContent='';render(removedSelection);if(/^#armada\/orders(?:\/[a-z_]+)?$/.test(location.hash)&&identity)orders(location.hash.split('/')[2]||null);else if(/^#armada\/replication(?:\/queue)?$/.test(location.hash)&&identity)capacity();else if(location.hash==='#armada/sweep'&&identity)sweep();else if(location.hash==='#armada/appearance'&&identity)window.ConsoleAppearance({services,inspect,node,button,facts,operator:identity});
   }catch(e){if(generation!==state.generation)return;document.querySelector('#connection').textContent='Armada unavailable';host.replaceChildren(node('h1','Armada'),node('p',String(e.message || e)),button('Retry',()=>load(request)));}}
   function route(){
     if(location.hash.startsWith('#armada/roster/'))state.presetPath=null;
