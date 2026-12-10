@@ -34,4 +34,14 @@ assert.deepEqual(writes.slice(24).map(call=>call.payload.player),resume.rows.map
 assert.equal(completed.rows.length,30);assert.equal(completed.rows[3].requestId,report.rows[3].requestId);
 assert.equal(completed.rows[3].state,'Unconfirmed');assert.equal(completed.rows[29].state,'Confirmed');
 await assert.rejects(()=>w.ConsoleServices.assign(resume,()=>{}),/report changed/);assert.equal(writes.length,30);
+assert.equal(w.ConsoleServices.assignmentHistory(plan.operator).length,0);
+const nextPlan={...plan,rows:plan.rows.slice(0,1)};
+await w.ConsoleServices.assign(nextPlan,()=>{});
+let history=w.ConsoleServices.assignmentHistory(plan.operator);
+assert.equal(history.length,1);assert.equal(history[0].id,completed.id);
+assert.equal(history[0].rows[3].requestId,report.rows[3].requestId);
+assert.equal(w.ConsoleServices.assignmentHistory('1-2').length,0);
+for(let i=0;i<10;i++)await w.ConsoleServices.assign(nextPlan,()=>{});
+history=w.ConsoleServices.assignmentHistory(plan.operator);
+assert.equal(history.length,9);assert.equal(new Set(history.map(r=>r.id)).size,9);
 console.log('Assignment adapter: account/changed-plan checks, write-ahead records and stop on unknown response passed.');dom.window.close();

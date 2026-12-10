@@ -69,7 +69,23 @@
     window.ConsoleBehaviourInspection({services,inspect,node,button,facts,profileId,operator,showCohort});
   }
   function capacity() {window.ConsoleReplication({services,inspect,node,button,facts,operator:state.identity});}
-  function batchReport() {inspect('Last assignment',(body,current)=>{const report=state.lastReport;if(!report){body.append(node('p','No assignment report available.'));return;}body.append(node('p','Saved on this device. These are request outcomes; refresh Armada for current assignments.'));window.ConsoleAssignmentReport({host:body,node,button,services,current,reviewRemaining})(report);});}
+  function batchReport(){
+    inspect('Assignment history',(body,current)=>{
+      const latest=state.lastReport;
+      if(!latest){body.append(node('p','No assignment report available.'));return;}
+      const reports=[latest,...(services.assignmentHistory?.(state.identity)||[]).filter(r=>r.id!==latest.id)];
+      const panel=node('section');
+      function show(report){
+        panel.replaceChildren();
+        window.ConsoleAssignmentReport({host:panel,node,button,services,current,reviewRemaining:report===latest?reviewRemaining:null})(report);
+      }
+      if(reports.length>1){
+        const picker=select(reports.map((r,i)=>[String(i),(i===0?'Latest · ':'')+new Date(r.at).toLocaleString()+' · '+name(r.target)+' · '+r.rows.length+' Replicants']),'0',value=>show(reports[Number(value)]));
+        body.append(label('Assignment batch',picker));
+      }
+      body.append(node('p','Saved on this device. Refresh Armada to see current Behaviours.'),panel);show(latest);
+    });
+  }
   function review() {
     if(state.assigning)return;
     const ids=[...state.selected],target=state.target;if(!ids.length || !target)return;
@@ -223,7 +239,7 @@
     draftActions.append(button('Inspect Behaviour',()=>inspectBehaviour(state.target),'text-button'),
       button('Edit Behaviour',()=>window.ConsoleBehaviourEditor({services,inspect,node,button,facts,profileId:state.target,operator:state.identity}),'text-button'));
     draft.append(node('h2','Behaviour assignment'),label('Assign Behaviour',target),reviewButton,draftActions);
-    if(state.lastReport)draft.append(button('Last assignment results',batchReport,'text-button'));
+    if(state.lastReport)draft.append(button('Assignment history',batchReport,'text-button'));
     rail.append(draft);
     const operations=node('section',null,'armada-operations');
     operations.append(node('h2','Armada controls'),button('Review Orders and activity',orders),button('Limits and blockers',capacity),

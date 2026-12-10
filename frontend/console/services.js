@@ -423,10 +423,32 @@
         if(remaining.length!==plan.rows.length || remaining.some((r,i)=>r.id!==plan.rows[i].id || r.before!==plan.rows[i].before))throw Error('Remaining assignments changed. Reopen the report.');
         report=saved;
       }
+      const historyKey=key+'.history';
+      if(!plan.previousReport){
+        let previous;
+        try{previous=JSON.parse(localStorage.getItem(key)||'null');}catch{/* A damaged previous report cannot be archived. */}
+        if(previous?.id && previous.operator===plan.operator && Array.isArray(previous.rows)){
+          const history=this.assignmentHistory(plan.operator).filter(item=>item.id!==previous.id);
+          history.unshift(previous);history.length=Math.min(history.length,9);
+          while(history.length){
+            try{localStorage.setItem(historyKey,JSON.stringify(history));break;}
+            catch(error){if(error.name!=='QuotaExceededError')throw error;history.pop();}
+          }
+          if(!history.length)localStorage.removeItem(historyKey);
+        }
+      }
       report.id=crypto.randomUUID();
       report.finished=false;
       const pending=report.rows.filter(r=>r.state==='Not attempted');
-      const save=()=>{localStorage.setItem(key,JSON.stringify(report));changed(report);};
+      const save=()=>{
+        const value=JSON.stringify(report);
+        try{localStorage.setItem(key,value);}
+        catch(error){
+          if(error.name!=='QuotaExceededError'||!localStorage.getItem(historyKey))throw error;
+          localStorage.removeItem(historyKey);localStorage.setItem(key,value);
+        }
+        changed(report);
+      };
       save();
       for(let offset=0;offset<pending.length;offset+=24) {
         if(offset){
@@ -448,6 +470,12 @@
         if(chunk.some(r=>r.state==='Unconfirmed')) break;
       }
       return report;
+    },
+    assignmentHistory(operator){
+      try{
+        const reports=JSON.parse(localStorage.getItem('structs.console.assignment.'+operator+'.history')||'[]');
+        return Array.isArray(reports)?reports.filter(r=>r?.operator===operator&&r.id&&Array.isArray(r.rows)).slice(0,9):[];
+      }catch{return [];}
     },
     profiles: () => read('mcp_profiles_get'),
     async saveProfile(original, proposed, operator) {
