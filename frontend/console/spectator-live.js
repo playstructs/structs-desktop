@@ -33,7 +33,11 @@
         if(!active())return;
         if(kind==='raid-detached'){
           ++revision;queued=false;detached=true;
-          status.textContent='Watch disconnected. Stop and reconnect to retry.';
+          pending=null;apply.hidden=true;
+          if(value?.ended){
+            ++epoch;stop=null;toggle.disabled=false;toggle.textContent='Reconnect to planet';
+            status.textContent='Planet watch disconnected. '+String(value.reason||'');
+          }else status.textContent='Watch disconnected. Stop and reconnect to retry.';
         }else if(kind==='raid-snapshot' && value?.snapshot?.planet_id===planet){
           ++revision;queued=false;detached=false;accept(value);
         }else if(kind==='raid-delta' && !detached)pull();

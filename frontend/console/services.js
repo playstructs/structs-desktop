@@ -349,7 +349,7 @@
         try{const result=await read('mcp_raid_view_watch',{...target,label});if(result?.ok!==true)throw Error('Watch acknowledgement unavailable.');
           // A stopped view may have an in-flight renewal: release its late lease too.
           if(stopped)await read('mcp_raid_view_unwatch',{...target,label});
-        }catch(error){if(!stopped){stopped=true;unlisten();handler('raid-detached',{reason:String(error.message||error)});await read('mcp_raid_view_unwatch',{...target,label}).catch(()=>{});}}
+        }catch(error){if(!stopped){stopped=true;unlisten();handler('raid-detached',{ended:true,reason:String(error.message||error)});await read('mcp_raid_view_unwatch',{...target,label}).catch(()=>{});}}
         finally{renewing=false;}
       }
       try {for(const kind of ['raid-snapshot','raid-delta','raid-detached','raid-log','raid-target-moved'])stops.push(await event.listen(kind+'::'+label,e=>{if(!stopped)handler(kind,e.payload);}));
