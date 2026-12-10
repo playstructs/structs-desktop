@@ -362,3 +362,6 @@ nav a{background:transparent;color:inherit;margin-bottom:6px}nav a[aria-current=
   .comms-workspace .comms-layout.show-channels>.conversation{display:none}
   .comms-workspace .workspace-header::after{margin-inline:0}
 }
+.behaviour-preview-builds{display:flex;flex-wrap:wrap;gap:6px 18px;padding:0;list-style-position:inside}
+.behaviour-preview-builds li{padding:4px 8px;border-bottom:2px solid #5d7e90}
+.behaviour-preview-builds li::marker{color:#f4c16a;font-variant-numeric:tabular-nums}
