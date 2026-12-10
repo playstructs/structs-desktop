@@ -23,8 +23,14 @@
   function facts(parent,entries) {const dl=node('dl',null,'facts');entries.forEach(([key,value])=>{dl.append(node('dt',key),node('dd',value==null?'Not recorded':String(value)));});parent.append(dl);}
   function activity(r) {window.ConsoleTrace({services,inspect,node,button,facts,player:r});}
   function orders(initialOrder=null) {window.ConsoleOrders({services,inspect,node,button,facts,operator:state.identity,initialOrder:typeof initialOrder==='string'?initialOrder:null});}
-  function inspectBehaviour(profileId) {
-    window.ConsoleBehaviourInspection({services,inspect,node,button,facts,profileId,operator:state.identity});
+  function inspectBehaviour(profileId,operator=state.identity) {
+    const showCohort=()=>{
+      if(dialog.open)dialog.close();
+      if(location.hash!=='#armada')history.pushState(null,'','#armada');
+      host.replaceChildren(node('h1','Armada'),node('p','Reading cohort…'));
+      return load({profileId,operator});
+    };
+    window.ConsoleBehaviourInspection({services,inspect,node,button,facts,profileId,operator,showCohort});
   }
   function capacity() {window.ConsoleReplication({services,inspect,node,button,facts,operator:state.identity});}
   function batchReport() {inspect('Last assignment',body=>{const report=state.lastReport;if(!report){body.append(node('p','No assignment report available.'));return;}body.append(node('p','Saved on this device. These are request outcomes; refresh Armada for current assignments.'));window.ConsoleAssignmentReport({host:body,node,button})(report);});}
@@ -111,14 +117,22 @@
     }
     paintRows();
   }
-  async function load() {const generation=++state.generation;document.querySelector('#connection').textContent='Reading Armada…';try{
-    const d=await services.armada((location.hash.startsWith('#armada/orders')||location.hash==='#armada/replication'));if(generation!==state.generation)return;const identity=d.primary && d.primary.player_id;
+  async function load(request=null) {const cohort=request?.profileId ? request : null;const generation=++state.generation;document.querySelector('#connection').textContent='Reading Armada…';try{
+    const d=await services.armada((!!cohort||location.hash.startsWith('#armada/orders')||location.hash==='#armada/replication'));if(generation!==state.generation)return;const identity=d.primary && d.primary.player_id;
     if(state.identity!==identity){if(dialog.open)dialog.close();state.selected.clear();state.query='';state.page=0;state.cohort='';state.status='';state.onlySelected=false;state.sort='id';state.size=20;}state.identity=identity;
+    if(cohort){
+      if(!identity || identity!==cohort.operator){
+        document.querySelector('#connection').textContent='';
+        host.replaceChildren(node('h1','Armada'),node('p','Active player changed. Reopen the Behaviour from the current roster.'),button('Open Armada roster',()=>load()));
+        return;
+      }
+      Object.assign(state,{cohort:cohort.profileId,query:'',status:'',onlySelected:false,page:0});
+    }
     if(!state.assigning){try{const saved=JSON.parse(localStorage.getItem('structs.console.assignment.'+identity) || 'null');state.lastReport=saved && saved.operator===identity && Array.isArray(saved.rows)?saved:null;}catch(e){state.lastReport=null;}}
     state.founders=d.rows.filter(r=>r.role==='founder');state.rows=d.rows.filter(r=>r.role!=='founder');state.freshness=d.freshness;state.profiles=d.profiles;if(!d.profiles.some(p=>p.id===state.target))state.target=d.profiles[0]?.id || '';
     const valid=new Set(state.rows.map(r=>r.player_id));state.selected=new Set([...state.selected].filter(id=>valid.has(id)));
     if(!window.ConsoleAccountContext)document.querySelector('#identity').textContent=d.primary?(d.primary.name || identity)+' · '+identity:'Account not returned';document.querySelector('#connection').textContent='';render();if(/^#armada\/orders(?:\/[a-z_]+)?$/.test(location.hash)&&identity)orders(location.hash.split('/')[2]||null);else if(location.hash==='#armada/replication'&&identity)capacity();else if(location.hash==='#armada/appearance'&&identity)window.ConsoleAppearance({services,inspect,node,button,facts,operator:identity});
-  }catch(e){if(generation!==state.generation)return;document.querySelector('#connection').textContent='Armada unavailable';host.replaceChildren(node('h1','Armada'),node('p',String(e.message || e)),button('Retry',load));}}
+  }catch(e){if(generation!==state.generation)return;document.querySelector('#connection').textContent='Armada unavailable';host.replaceChildren(node('h1','Armada'),node('p',String(e.message || e)),button('Retry',()=>load(cohort)));}}
   function route(){
     const restoreViewFocus=!!document.activeElement?.matches('.energy-navigation a');
     host.consoleCleanup?.();
@@ -140,7 +154,7 @@
         let operator=null;
         try{operator=(await services.accountContext())?.player_id;}catch{/* Inspection also supports read-only access. */}
         if(generation!==state.generation || token!==request)return;
-        window.ConsoleBehaviourInspection({services,inspect,node,button,facts,profileId:match[1],operator});
+        inspectBehaviour(match[1],operator || null);
       };
       host.append(node('p',match[1]),button('Inspect Behaviour',open),back);
       open();

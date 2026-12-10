@@ -19,6 +19,8 @@ window.ConsoleBehaviourInspection = function (context) {
         ['Replication weight', profile.replication_weight]
       ]);
 
+      if (context.showCohort && operator) body.append(button('View cohort in Armada', context.showCohort));
+
       const preview = profile.preview;
       body.append(node('h3', 'Build preview'));
       if (preview) {
