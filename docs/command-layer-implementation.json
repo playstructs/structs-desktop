@@ -1335,9 +1335,26 @@
       "Entry test covers native offered actions, wrong operator rejection, preview-before-signing and closed-review refusal; adapter test covers closure before native submission."
     ],
     "remaining": [
-      "Rank purchase remains explicitly unavailable in this inspector until its new controls are implemented.",
       "Live membership transactions and installed desktop visual acceptance remain unverified.",
       "No game transactions or primary-account exploration performed."
     ]
+  },
+  "guild_rank_purchase": {
+    "status": "Implemented; native desktop and live purchase acceptance pending",
+    "implemented": [
+      "New rank form available in Guild and native-offered rank admission option.",
+      "Native quote displays current/target rank, admission context, exact vault balance and maximum price in base token units.",
+      "Editing target invalidates review; account, quote and open review rechecked before native purchase.",
+      "Existing Rust purchase command receives reviewed exact maximum price."
+    ],
+    "validation": [
+      "Focused rank, guild entry and Guild workspace tests passed.",
+      "Tests cover values above JavaScript safe integer range, changed quote/account, closed review and target edits."
+    ],
+    "remaining": [
+      "Native desktop visual review and live transaction acceptance.",
+      "Human-friendly token denomination formatting alongside exact base units."
+    ],
+    "transactions_performed": false
   }
 }
