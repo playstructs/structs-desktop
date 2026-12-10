@@ -149,6 +149,9 @@ fn recover_console_placement(window: &tauri::WebviewWindow) {
 }
 
 pub(crate) fn console_route(route: &str) -> Result<&str, String> {
+    if let Some(id) = route.strip_prefix("armada/orders/") {
+        if super::order_book::def(id).is_some() { return Ok(route); }
+    }
     if let Some(rest) = route.strip_prefix("armada/raid/") {
         let parts: Vec<&str> = rest.split('/').collect();
         let object = |id: &str, prefix: &str| id.strip_prefix(prefix).is_some_and(|n| !n.is_empty() && n.len() <= 9 && n.bytes().all(|b| b.is_ascii_digit()));
@@ -240,8 +243,15 @@ fn dossier_name(kind: &str, id: &str, given: Option<String>) -> String {
     }
 }
 
-/// Guild object launches use the replacement workspace with an exact guild route.
-fn guild_dossier_route(kind: &str, id: &str) -> Result<Option<String>, String> {
+/// Guild and Order launches use their replacement workspace at the exact object.
+fn console_dossier_route(kind: &str, id: &str) -> Result<Option<String>, String> {
+    if kind == "order" {
+        let key = id.trim().to_ascii_lowercase();
+        let key = key.strip_prefix("auto_").unwrap_or(&key);
+        let key = match key { "crew_work" => "cluster_work", "crew_submit" => "cluster_sign", other => other };
+        let order = super::order_book::by_name(key).ok_or("Unknown Order")?;
+        return Ok(Some(format!("armada/orders/{}", order.id)));
+    }
     if kind != "guild" { return Ok(None); }
     let route = format!("guild/{}", id.trim());
     // Require a guild identity, not an unscoped Guild control destination.
@@ -257,8 +267,8 @@ fn guild_dossier_route(kind: &str, id: &str) -> Result<Option<String>, String> {
 pub fn mcp_dossier_window(app: tauri::AppHandle, kind: String, id: String, name: Option<String>) -> Result<Value, String> {
     let kind = kind.trim().to_ascii_lowercase();
     let label = dossier_label(&kind, &id)?;
-    if let Some(route) = guild_dossier_route(&kind, &id)? {
-        let label = "console-guild";
+    if let Some(route) = console_dossier_route(&kind, &id)? {
+        let label = if kind == "order" { "console-armada" } else { "console-guild" };
         let opened = app.get_webview_window(label).is_none();
         open_console_workspace(app, route)?;
         return Ok(json!({"label":label,"opened":opened}));
@@ -502,12 +512,27 @@ mod tests {
 
     #[test]
     fn guild_dossiers_launch_the_exact_replacement_workspace() {
-        assert_eq!(guild_dossier_route("guild", " 0-12 ").unwrap(), Some("guild/0-12".into()));
-        assert!(guild_dossier_route("guild", "1-12").is_err());
-        assert!(guild_dossier_route("guild", "settings").is_err());
-        assert!(guild_dossier_route("guild", "0-12/defence").is_err());
-        assert_eq!(guild_dossier_route("planet", "2-12").unwrap(), None);
+        assert_eq!(console_dossier_route("guild", " 0-12 ").unwrap(), Some("guild/0-12".into()));
+        assert!(console_dossier_route("guild", "1-12").is_err());
+        assert!(console_dossier_route("guild", "settings").is_err());
+        assert!(console_dossier_route("guild", "0-12/defence").is_err());
+        assert_eq!(console_dossier_route("planet", "2-12").unwrap(), None);
         for view in ["diplomacy", "targets", "conversations"] { assert!(console_route(&format!("guild/0-12/{view}")).is_ok()); assert!(console_route(&format!("guild/{view}")).is_ok()); }
+    }
+
+    #[test]
+    fn order_dossiers_launch_exact_replacement_controls() {
+        for order in super::super::order_book::ORDERS {
+            let route = format!("armada/orders/{}", order.id);
+            assert_eq!(console_route(&route).unwrap(), route);
+            assert_eq!(console_dossier_route("order", order.id).unwrap(), Some(route));
+        }
+        for (alias, id) in [("auto_raid", "raid"), ("crew_work", "cluster_work"), ("crew_submit", "cluster_sign"), ("keep_powered", "infuse")] {
+            assert_eq!(console_dossier_route("order", alias).unwrap(), Some(format!("armada/orders/{id}")));
+        }
+        assert!(console_dossier_route("order", "missing").is_err());
+        assert!(console_route("armada/orders/raid/extra").is_err());
+        assert!(console_route("armada/orders/missing").is_err());
     }
 
     #[test]

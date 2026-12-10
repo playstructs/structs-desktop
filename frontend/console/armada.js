@@ -22,7 +22,7 @@
   dialog.addEventListener('close',()=>{window.ConsoleMotion?.cancel();detail.consoleCleanup?.();detail.consoleCleanup=null;++detailGeneration;if(returnFocus && returnFocus.isConnected)returnFocus.focus();});
   function facts(parent,entries) {const dl=node('dl',null,'facts');entries.forEach(([key,value])=>{dl.append(node('dt',key),node('dd',value==null?'Not recorded':String(value)));});parent.append(dl);}
   function activity(r) {window.ConsoleTrace({services,inspect,node,button,facts,player:r});}
-  function orders() {window.ConsoleOrders({services,inspect,node,button,facts,operator:state.identity});}
+  function orders(initialOrder=null) {window.ConsoleOrders({services,inspect,node,button,facts,operator:state.identity,initialOrder:typeof initialOrder==='string'?initialOrder:null});}
   function capacity() {window.ConsoleReplication({services,inspect,node,button,facts,operator:state.identity});}
   function batchReport() {inspect('Last assignment',body=>{const report=state.lastReport;if(!report){body.append(node('p','No assignment report available.'));return;}body.append(node('p','Saved on this device. These are request outcomes; refresh Armada for current assignments.'));window.ConsoleAssignmentReport({host:body,node,button})(report);});}
   function review() {
@@ -108,12 +108,12 @@
     paintRows();
   }
   async function load() {const generation=++state.generation;document.querySelector('#connection').textContent='Reading Armada…';try{
-    const d=await services.armada(['#armada/orders','#armada/replication'].includes(location.hash));if(generation!==state.generation)return;const identity=d.primary && d.primary.player_id;
+    const d=await services.armada((location.hash.startsWith('#armada/orders')||location.hash==='#armada/replication'));if(generation!==state.generation)return;const identity=d.primary && d.primary.player_id;
     if(state.identity!==identity){if(dialog.open)dialog.close();state.selected.clear();state.query='';state.page=0;state.cohort='';state.status='';state.onlySelected=false;state.sort='id';state.size=20;}state.identity=identity;
     if(!state.assigning){try{const saved=JSON.parse(localStorage.getItem('structs.console.assignment.'+identity) || 'null');state.lastReport=saved && saved.operator===identity && Array.isArray(saved.rows)?saved:null;}catch(e){state.lastReport=null;}}
     state.founders=d.rows.filter(r=>r.role==='founder');state.rows=d.rows.filter(r=>r.role!=='founder');state.freshness=d.freshness;state.profiles=d.profiles;if(!d.profiles.some(p=>p.id===state.target))state.target=d.profiles[0]?.id || '';
     const valid=new Set(state.rows.map(r=>r.player_id));state.selected=new Set([...state.selected].filter(id=>valid.has(id)));
-    if(!window.ConsoleAccountContext)document.querySelector('#identity').textContent=d.primary?(d.primary.name || identity)+' · '+identity:'Account not returned';document.querySelector('#connection').textContent='';render();if(location.hash==='#armada/orders'&&identity)orders();else if(location.hash==='#armada/replication'&&identity)capacity();else if(location.hash==='#armada/appearance'&&identity)window.ConsoleAppearance({services,inspect,node,button,facts,operator:identity});
+    if(!window.ConsoleAccountContext)document.querySelector('#identity').textContent=d.primary?(d.primary.name || identity)+' · '+identity:'Account not returned';document.querySelector('#connection').textContent='';render();if(/^#armada\/orders(?:\/[a-z_]+)?$/.test(location.hash)&&identity)orders(location.hash.split('/')[2]||null);else if(location.hash==='#armada/replication'&&identity)capacity();else if(location.hash==='#armada/appearance'&&identity)window.ConsoleAppearance({services,inspect,node,button,facts,operator:identity});
   }catch(e){if(generation!==state.generation)return;document.querySelector('#connection').textContent='Armada unavailable';host.replaceChildren(node('h1','Armada'),node('p',String(e.message || e)),button('Retry',load));}}
   function route(){
     const restoreViewFocus=!!document.activeElement?.matches('.energy-navigation a');

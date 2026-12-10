@@ -31,16 +31,16 @@
       }await load();
     });
   };
-  window.ConsoleOrders=({services,inspect,node,button,facts,operator})=>inspect('Orders',async(body,current)=>{
+  window.ConsoleOrders=({services,inspect,node,button,facts,operator,initialOrder=null})=>inspect('Orders',async(body,current)=>{
     const note=node('p','Reading Orders…');note.setAttribute('role','status');body.append(note);
-    const refresh=button('Refresh Orders',()=>window.ConsoleOrders({services,inspect,node,button,facts,operator}));
-    const layout=node('div',null,'orders-layout'),catalogue=node('section'),detail=node('section');layout.append(catalogue,detail);body.append(layout);let selection=0,selectedOrderId=null;
+    const refresh=button('Refresh Orders',()=>window.ConsoleOrders({services,inspect,node,button,facts,operator,initialOrder:selectedOrderId}));
+    const layout=node('div',null,'orders-layout'),catalogue=node('section'),detail=node('section');layout.append(catalogue,detail);body.append(layout);let selection=0,selectedOrderId=initialOrder;
     try{const data=await services.orders();if(!current())return;if(!Array.isArray(data?.orders))throw Error('Orders were not returned.');
       note.textContent='';note.hidden=true;
-      if(!data.orders.length){catalogue.append(node('p','No Orders returned.'));return;}
+      if(!data.orders.length){catalogue.append(refresh,node('p','No Orders returned.'));return;}
       const filter=node('input');filter.type='search';filter.placeholder='Find Order or blocker';filter.setAttribute('aria-label','Find Order');const list=node('div',null,'order-picker');catalogue.append(refresh,filter,list);refresh.style.marginBottom='12px';filter.style.display='block';
       const buttons=[];
-      function draw(){list.replaceChildren();buttons.length=0;const q=filter.value.toLowerCase();data.orders.filter(r=>[r.name,r.state,r.blocked_by,r.scope].join(' ').toLowerCase().includes(q)).forEach(r=>{const b=button('',()=>open(r));b.append(node('strong',r.name),node('small',[r.state,r.blocked_by || r.waits].filter(Boolean).join(' · ')));b.dataset.id=r.id;b.setAttribute('aria-pressed',String(r.id===selectedOrderId));buttons.push(b);list.append(b);});if(!buttons.length)list.append(node('p','No Orders match.'));}
+      function draw(){list.replaceChildren();buttons.length=0;const q=filter.value.toLowerCase();data.orders.filter(r=>[r.id,r.name,r.state,r.blocked_by,r.scope].join(' ').toLowerCase().includes(q)).forEach(r=>{const b=button('',()=>open(r));b.append(node('strong',r.name),node('small',[r.state,r.blocked_by || r.waits].filter(Boolean).join(' · ')));b.dataset.id=r.id;b.setAttribute('aria-pressed',String(r.id===selectedOrderId));buttons.push(b);list.append(b);});if(!buttons.length)list.append(node('p','No Orders match.'));}
       async function open(order){selectedOrderId=order.id;const turn=++selection;buttons.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.id===order.id)));detail.replaceChildren(node('h3',order.name));
         const summary=node('section'),quick=node('p');detail.append(quick);
         function paintSummary(){quick.textContent=[order.state,order.scope].filter(Boolean).join(' · ');summary.replaceChildren();facts(summary,[['State',order.state],['Scope',order.scope],['Blocker',order.blocked_detail || order.blocked_by || 'None recorded'],['Waiting for',order.waits || 'None recorded'],['Budget',order.budget?order.budget.used+' / '+(order.budget.limit ?? 'Not recorded')+' '+(order.budget.unit || ''):null],['Autonomy',order.autonomy]]);}paintSummary();
@@ -79,13 +79,13 @@
         panels.forEach(([label,panel],index)=>{const tab=button(label,()=>selectTab(index));tab.id='order-tab-'+turn+'-'+index;tab.setAttribute('role','tab');panel.id='order-panel-'+turn+'-'+index;tab.setAttribute('aria-controls',panel.id);panel.setAttribute('role','tabpanel');panel.setAttribute('aria-labelledby',tab.id);tab.onkeydown=event=>{let next;if(event.key==='ArrowRight')next=(index+1)%panels.length;else if(event.key==='ArrowLeft')next=(index+panels.length-1)%panels.length;else if(event.key==='Home')next=0;else if(event.key==='End')next=panels.length-1;else return;event.preventDefault();selectTab(next);tabs[next].focus();};tabs.push(tab);tabBar.append(tab);});
         detail.append(tabBar,...panels.map(([,panel])=>panel));selectTab(window.ConsoleOrderSettings?.supports?.(order.id)?1:0);
         let historySerial=0;
-        async function loadHistory(){const revisionRead=++historySerial;try{const result=await services.orderHistory(order.id);if(!current()||turn!==selection||revisionRead!==historySerial)return;if(!Array.isArray(result?.revisions))throw Error('Configuration history unavailable.');history.replaceChildren(node('h3','Configuration history'));window.ConsoleRevisionHistory({node,button,services,body:history,revisions:result.revisions,order:order.id,operator,current:()=>current()&&turn===selection,refresh:()=>window.ConsoleOrders({services,inspect,node,button,facts,operator})});}catch(error){if(current()&&turn===selection&&revisionRead===historySerial)history.replaceChildren(node('h3','Configuration history'),node('p',String(error.message||error)),button('Retry history',loadHistory));}}
+        async function loadHistory(){const revisionRead=++historySerial;try{const result=await services.orderHistory(order.id);if(!current()||turn!==selection||revisionRead!==historySerial)return;if(!Array.isArray(result?.revisions))throw Error('Configuration history unavailable.');history.replaceChildren(node('h3','Configuration history'));window.ConsoleRevisionHistory({node,button,services,body:history,revisions:result.revisions,order:order.id,operator,current:()=>current()&&turn===selection,refresh:()=>window.ConsoleOrders({services,inspect,node,button,facts,operator,initialOrder:order.id})});}catch(error){if(current()&&turn===selection&&revisionRead===historySerial)history.replaceChildren(node('h3','Configuration history'),node('p',String(error.message||error)),button('Retry history',loadHistory));}}
         await Promise.allSettled([
           (async()=>{try{const result=await services.orderActivity(order.name);if(!current() || turn!==selection)return;if(!Array.isArray(result?.lines) || result.error)throw Error(result?.error || 'Activity unavailable.');window.ConsoleExecutionList({node,body:activity,lines:result.lines});}catch(e){if(current() && turn===selection)activity.append(node('p',String(e.message || e)));}})(),
           loadHistory()
         ]);
       }
-      filter.oninput=draw;draw();await open(data.orders[0]);
+      filter.oninput=draw;draw();const requested=initialOrder?data.orders.find(order=>order.id===initialOrder):data.orders[0];if(requested)await open(requested);else detail.append(node('h3','Order unavailable'),node('p','The requested Order '+initialOrder+' was not returned. Choose another Order or refresh.'));
     }catch(e){if(current()){note.hidden=false;note.textContent=String(e.message || e);}}
   });
 })();

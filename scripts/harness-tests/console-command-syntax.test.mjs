@@ -4,6 +4,13 @@ import assert from 'node:assert/strict';
 const dom=new JSDOM('<main></main>',{runScripts:'outside-only',url:'https://console.test/'}),w=dom.window,d=w.document;
 for(const file of ['destinations','command-syntax','lab-lookup'])w.eval(fs.readFileSync('frontend/console/'+file+'.js','utf8'));
 const syntax=w.ConsoleCommandSyntax;
+for(const [name,id] of [['Raid','raid'],['Cluster work','cluster_work'],['Rebuild losses','rebuild_losses'],['Damage control','damage_control']])assert.equal(syntax.parse('Inspect Order '+name).hash,'#armada/orders/'+id);
+assert.equal(syntax.suggestions('Inspect Order').length,14);
+assert.equal(syntax.suggestions('Inspect Order Cluster').length,2);
+assert.equal(syntax.suggestions('Inspect Order missing').length,0);
+assert.equal(syntax.parse('Inspect Order cluster_sign').hash,'#armada/orders/cluster_sign');
+for(const query of ['Inspect Order missing','Inspect Order raid/extra','Inspect Order'])assert.equal(syntax.parse(query),null);
+
 for(const [name,route] of [['Guild administrators','administrators'],['Guild rank permissions','permissions'],['Guild settings','settings'],['Guild diplomacy','diplomacy'],['Guild targets','targets'],['Guild conversations','conversations']])assert.equal(syntax.parse('Open '+name).hash,'#guild/'+route);
 for(const q of ['Open Substation controls','substations','station caps'])assert.equal(syntax.parse(q).hash,'#energy/substations');
 for(const q of ['Open Guild inbox','Guild invitations','Membership requests'])assert.equal(syntax.parse(q).hash,'#guild/inbox');

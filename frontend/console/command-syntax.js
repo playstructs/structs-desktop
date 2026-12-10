@@ -4,8 +4,10 @@
  const kinds={guild:'0',player:'1',replicant:'1',planet:'2',reactor:'3',allocation:'6',agreement:'11',station:'4',substation:'4',struct:'5',fleet:'9',provider:'10'};
  const names={0:'guild',1:'player',2:'planet',3:'reactor',6:'allocation',11:'agreement',4:'station',5:'Struct',9:'fleet',10:'provider'};
  const aliases={substations:'substation controls','station caps':'substation controls','guild invitations':'guild inbox','membership requests':'guild inbox',access:'access settings','web board':'access settings',policies:'automation settings',protection:'automation settings',prices:'price book',valuations:'price book',engine:'hashing engine',hashing:'hashing engine',notifications:'settings','sell power':'power offer',providers:'provider controls',appearance:'replicant appearance',portraits:'replicant appearance',lab:'growth telemetry',market:'energy market',telemetry:'growth telemetry',aarrr:'growth telemetry',lookup:'data lookup',replication:'replication controls',guild:'guild members'};
+ const orders={harvest:'Harvest',build:'Build',infuse:'Infuse',sweep:'Sweep',replicate:'Replicate',cluster_work:'Cluster work',cluster_sign:'Cluster sign',defend:'Defend',response:'Response',raid:'Raid',patrol:'Patrol',rebuild_losses:'Rebuild losses',delegation:'Delegation',damage_control:'Damage control'};
  function parse(text,charts=[]){
   const value=String(text||'').trim(),key=value.replace(/^open\s+/i,'').replace(/\s+/g,' ').toLowerCase();
+  const order=/^inspect\s+order\s+(.+)$/i.exec(value);if(order){const key=order[1].trim().replace(/\s+/g,' ').toLowerCase(),entry=Object.entries(orders).find(([id,name])=>key===id||key===name.toLowerCase());return entry?{label:'Inspect Order '+entry[1],description:'Settings, limits and activity',hash:'#armada/orders/'+entry[0]}:null;}
   const chart=/^open\s+chart\s+(.+)$/i.exec(value);if(chart){const query=chart[1].trim(),saved=charts.find(c=>String(c.name||'').toLowerCase()===query.toLowerCase())||charts.find(c=>c.word&&String(c.word).toLowerCase()===query.toLowerCase()),name=saved?String(saved.name):query;if(name.length>40||! /^[\p{L}\p{N} _-]+$/u.test(name))return null;return {label:'Open chart '+name,description:'Saved chart',hash:'#lab/charts/saved/'+encodeURIComponent(name)};}
   const destination=(window.ConsoleDestinations||[]).find(d=>d.label.toLowerCase()===(aliases[key]||key));
   if(destination)return {...destination,label:'Open '+destination.label};
@@ -19,6 +21,7 @@
  function claims(text){return /^(?:open|inspect|find\s+player)(?:\s|$)/i.test(String(text||'').trim());}
  function hint(text){
   const value=String(text||'').trim();
+  if(/^inspect\s+order(?:\s|$)/i.test(value))return 'Inspect Order Raid · Inspect Order Cluster work';
   if(/^inspect(?:\s|$)/i.test(value))return 'Inspect planet 2-4410 · Inspect Replicant 1-9';
   if(/^find(?:\s|$)/i.test(value))return 'Find player followed by a name or address';
   if(/^open\s+chart(?:\s|$)/i.test(value))return 'Open chart followed by its saved name';
@@ -31,6 +34,7 @@
   const saved=charts.filter(c=>!chartSearch||(String(c.name)+' '+String(c.word||'')).toLowerCase().includes(chartSearch)).map(c=>{const d=parse('Open chart '+c.name);return d?{...d,description:'Saved chart'+(c.word?' · '+c.word:'')}:null;}).filter(Boolean);
   if(direct){const exact=saved.find(d=>d.hash===direct.hash);return exact?[exact,...saved.filter(d=>d.hash!==direct.hash)]:[...saved,direct];}
   if(/^open\s+chart(?:\s|$)/i.test(query))return saved;
+  if(/^inspect\s+order(?:\s|$)/i.test(query)){const search=query.replace(/^inspect\s+order\s*/i,'').toLowerCase();return Object.entries(orders).filter(([id,name])=>(id+' '+name).toLowerCase().includes(search)).map(([id])=>parse('Inspect Order '+id));}
   if(/^(?:inspect|find\s+player)(?:\s|$)/i.test(query))return [];
   const search=query.replace(/^open(?:\s+|$)/i,'').toLowerCase();
   return (window.ConsoleDestinations||[]).filter(d=>!search||(d.label+' '+d.description).toLowerCase().includes(search)).map(d=>({...d,label:'Open '+d.label})).concat(saved);

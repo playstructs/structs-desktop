@@ -13,4 +13,18 @@ const search=main.querySelector('input');search.value='request-123';search.dispa
 main.replaceChildren();const calls=[];let resolveFirst;
 await w.ConsoleOrders({node,button,facts:()=>{},inspect:(_,render)=>{render(main,()=>true);},services:{orders:async()=>({orders:[{id:'raid',name:'Raid',state:'running'},{id:'replicate',name:'Replicate',state:'blocked'}]}),orderHistory:async id=>{calls.push(['history',id]);return {revisions:[]};},orderActivity:async name=>{calls.push(['activity',name]);if(name==='Raid')return new Promise(r=>resolveFirst=r);return {lines:[{id:'rep',words:'Replicate record'}]};}}});
 await new Promise(r=>setTimeout(r,0));[...main.querySelectorAll('button')].find(b=>b.dataset.id==='replicate').click();await new Promise(r=>setTimeout(r,0));resolveFirst({lines:[{id:'raid',words:'Stale raid record'}]});await new Promise(r=>setTimeout(r,0));assert.match(main.textContent,/Replicate record/);assert.doesNotMatch(main.textContent,/Stale raid record/);assert.ok(calls.some(c=>c[0]==='history' && c[1]==='replicate'));assert.ok(calls.some(c=>c[0]==='activity' && c[1]==='Replicate'));
+// Exact launches must not substitute a different Order, including after refresh.
+const exactCalls=[];let revisionContext;
+w.ConsoleRevisionHistory=ctx=>{revisionContext=ctx;};
+const exactServices={orders:async()=>({orders:[{id:'harvest',name:'Harvest',state:'running'},{id:'cluster_work',name:'Cluster work',state:'running'}]}),orderHistory:async id=>{exactCalls.push(id);return {revisions:[]};},orderActivity:async()=>({lines:[]})};
+const exactInspect=(_,render)=>{main.replaceChildren();return render(main,()=>true);};
+const options={node,button,facts:()=>{},inspect:exactInspect,services:exactServices};
+await w.ConsoleOrders({...options,initialOrder:'cluster_work'});
+assert.deepEqual(exactCalls,['cluster_work']);assert.equal(main.querySelector('[aria-pressed="true"]').dataset.id,'cluster_work');
+await [...main.querySelectorAll('button')].find(b=>b.textContent==='Refresh Orders').onclick();
+assert.deepEqual(exactCalls,['cluster_work','cluster_work']);
+await revisionContext.refresh();assert.equal(exactCalls.at(-1),'cluster_work');
+const filter=main.querySelector('input');filter.value='cluster_work';filter.oninput();assert.equal(main.querySelectorAll('.order-picker button').length,1);
+exactCalls.length=0;await w.ConsoleOrders({...options,initialOrder:'removed_order'});assert.match(main.textContent,/requested Order removed_order was not returned/);assert.equal(exactCalls.length,0);assert.equal(main.querySelector('[aria-pressed="true"]'),null);
+await main.querySelector('[data-id="harvest"]').onclick();assert.deepEqual(exactCalls,['harvest']);
 console.log('Execution readouts: grouped records, deduplication, exact request search, text safety, Order scopes and late-response isolation passed.');dom.window.close();
