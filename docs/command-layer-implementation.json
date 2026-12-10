@@ -1005,5 +1005,25 @@
       "Single timing observation does not include server preview latency and is not a benchmark."
     ],
     "preview": "/tmp/structs-live-armada-review-1440.png"
+  },
+  "retained_coin_collection": {
+    "date": "2026-12-09",
+    "reference": "docs/structs-app-reference/03-features-terminal.md:2323",
+    "changes": [
+      "Transfers exposes retained coin collection for a selected player with retained balances, including founders retained in the shared source roster.",
+      "Dedicated review shows signing address, vault and exact base-unit coin amounts from the native preview; action explicitly moves all sendable retained coins with a final native balance read.",
+      "Adapter rechecks operator, selected player, addresses and coin amounts before dispatching the existing collection command.",
+      "Per-player local receipt prevents duplicate submissions after unconfirmed outcomes and retains the returned transaction hash for checking."
+    ],
+    "verification": [
+      "Focused retained-coin tests cover preview, duplicate prevention, receipt persistence, changed balances/account refusal and empty-balance disablement.",
+      "Existing Transfers focused tests pass and verify the new retained entry point with the native sendable:false retained-asset shape.",
+      "Browser dispatcher coverage passes for 168 commands (presence only)."
+    ],
+    "limits": [
+      "No real coins moved. Native preview/signing/settlement still need live acceptance.",
+      "The native command intentionally re-reads and collects all current retained coins, so final amounts may differ; review states this.",
+      "Token amounts are shown exactly in base units with denomination IDs."
+    ]
   }
 }

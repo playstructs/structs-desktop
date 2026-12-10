@@ -1,0 +1,14 @@
+(function(){
+ 'use strict';
+ window.ConsoleRetained=({services,node,button,inspect,facts,operator,player})=>inspect('Move retained coins to vault',async(body,current)=>{
+  const key='structs.console.collect.'+operator+'.'+player,status=node('p','Reading retained coins…');status.setAttribute('role','status');body.append(status);let busy=false;
+  const activity=()=>{const link=node('a','Check transaction activity');link.href='#lab/operations';body.append(link);};
+  try{
+   const previous=localStorage.getItem(key);if(previous){const record=JSON.parse(previous);status.textContent=record.result?'Collection acknowledged. Check transaction activity for confirmation.':'A previous collection needs checking before another attempt.';facts(body,[['Player',player],['Requested',record.at],['Transaction',record.result?.tx||'No acknowledgement']]);activity();body.append(button('I checked the collection result',()=>{localStorage.removeItem(key);window.ConsoleRetained({services,node,button,inspect,facts,operator,player});}));return;}
+   const preview=await services.retainedPreview(player);if(!current())return;if(preview?.player?.player_id!==player)throw Error('Preview did not match this player.');status.textContent='';facts(body,[['Player',(preview.player.name||player)+' · '+player],['From signing address',preview.player.address],['To player vault',preview.vault_address]]);
+   const list=node('ul');for(const coin of preview.coins||[])list.append(node('li',coin.amount+' base units · '+coin.denom));body.append(list);for(const problem of preview.problems||[])body.append(node('p',problem));
+   body.append(node('p','Moves all sendable retained coins into this player’s own vault in one transaction. The app re-reads balances before signing, so the final amounts may change. This does not send coins to another player.'));
+   const apply=button('Move all retained coins',async()=>{if(busy||!current()||apply.disabled)return;busy=true;apply.disabled=true;status.textContent='Submitting collection…';try{if(localStorage.getItem(key))throw Error('Another collection needs checking.');const record={player,preview,at:new Date().toISOString()};localStorage.setItem(key,JSON.stringify(record));const result=await services.collectRetained({operator,player,preview},current);localStorage.setItem(key,JSON.stringify({...record,result}));if(current()){status.textContent='Collection acknowledged. Check transaction activity for confirmation.';facts(body,[['Transaction',result.tx||'Pending']]);}}catch(error){if(error.beforeSubmission)localStorage.removeItem(key);if(current())status.textContent=String(error.message||error)+' Check activity before trying again.';}},'primary');apply.disabled=preview.ok!==true||!preview.coins?.length;body.append(apply);activity();
+  }catch(error){if(current())status.textContent=String(error.message||error);}
+ });
+})();

@@ -46,6 +46,15 @@
     guildBankHistory:guild=>read('terminal_guild_bank_history',{guildId:guild}),
     transferStores:()=>read('mcp_alpha_stores'),
     transferInventory:player=>read('mcp_inventory',{player}),
+    retainedPreview:player=>read('mcp_collect_retained_preview',{player}),
+    async collectRetained(plan,current){
+      try{const account=await this.accountContext();if(!plan.operator||account?.player_id!==plan.operator)throw Error('Account changed. Reopen Transfers.');
+        const fresh=await this.retainedPreview(plan.player);if(fresh?.ok!==true||fresh.player?.player_id!==plan.player)throw Error((fresh?.problems||[]).join('; ')||'Collection unavailable.');
+        const coins=p=>JSON.stringify((p.coins||[]).map(c=>[c.denom,c.amount]).sort((a,b)=>a[0].localeCompare(b[0])));
+        if(fresh.player.address!==plan.preview.player.address||fresh.vault_address!==plan.preview.vault_address||coins(fresh)!==coins(plan.preview))throw Error('Retained balances changed. Review again.');if(!current())throw Error('Collection closed.');
+      }catch(error){const refusal=new Error(String(error.message||error));refusal.beforeSubmission=true;throw refusal;}
+      const result=await read('mcp_collect_retained',{player:plan.player});if(result?.ok!==true)throw Error('Collection acknowledgement unavailable.');return result;
+    },
     previewTransfer:(act,args)=>read('mcp_ticket_preview',{act,args}),
     sendTransfer(plan,current){if(!['send','guild_send'].includes(plan.act))throw Error('Invalid transfer type.');return this.signEconomyReview(plan,current);},
     async signEconomyReview(plan,current){
