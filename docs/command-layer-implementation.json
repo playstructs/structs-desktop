@@ -1132,5 +1132,21 @@
     "remaining": [
       "Installed app switching during an in-flight history read not exercised."
     ]
+  },
+  "player_transfer_handoff": {
+    "status": "Implemented; installed runtime acceptance pending",
+    "implemented": [
+      "Lab player overview opens the new transfer review with the exact inspected player as recipient.",
+      "Source, asset and amount remain editable; no amount or signing action is supplied by the player handoff.",
+      "Unresolved-transfer recovery preserves the newly requested source and recipient after the earlier result is checked.",
+      "Account lookup errors and stale player-view results cannot silently open a transfer."
+    ],
+    "validation": [
+      "Focused transfer, player overview and Lab lookup tests passed.",
+      "Tests cover recipient preview arguments, source selection, blank extra recipient, previous-result recovery, invalid recipient refusal and stale account lookup."
+    ],
+    "remaining": [
+      "Installed app interaction and real testnet transfer acceptance not performed in this change."
+    ]
   }
 }
