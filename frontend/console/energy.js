@@ -69,6 +69,22 @@
       link.href=href;link.append(icon,node('strong',title),node('span',reading));stage.append(link);stages.append(stage);
     }
     main.append(stages);
+    if(!embedded&&player&&services.production){
+      services.production(false).then(snapshot=>{
+        if(!current()||request!==generation||!main.contains(stages))return;
+        const rows=snapshot?.rows;
+        if(!Array.isArray(rows)||rows.find(r=>r.role==='primary')?.player_id!==d.player_id)return;
+        for(const [stage,key] of [['extraction','mine_eta_s'],['refining','refine_eta_s']]){
+          const observed=rows.filter(r=>!r.err&&Number.isFinite(r[key]));
+          if(!observed.length)continue;
+          const ready=observed.filter(r=>r[key]<=0).length;
+          const link=stages.querySelector('a[href="#energy/production/'+stage+'"]');
+          const count=node('span',ready+' ready / '+observed.length+' observed');
+          if(stage==='extraction')link.querySelector('span').replaceWith(count);
+          else link.append(count);
+        }
+      }).catch(()=>{}); // The stage links remain usable without a roster reading.
+    }
     const observations=node('dl',null,'energy-readings');[['Own generation',d.own_mw],['Received share',d.shared_mw],['Rented',d.rented_mw],['Total supply',d.supply_mw],['Total draw',d.draw_mw],['Headroom',d.headroom_mw]].forEach(([title,value])=>{const group=node('div');group.append(node('dt',title),node('dd',power(value)));observations.append(group);});if(!Number.isFinite(d.supply_mw)||!Number.isFinite(d.draw_mw)||d.supply_mw<0||d.draw_mw<0)main.append(observations);
    }else{player=null;main.append(node('p','Account energy unavailable. '+(energy.reason?.message || energy.reason || 'No observation returned.')));}
    main.append(node('h2','Station distribution'));

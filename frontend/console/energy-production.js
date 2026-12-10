@@ -1,7 +1,7 @@
 (function(){
  'use strict';
  window.ConsoleProduction=({host,services,node,button,inspect,current,player,initialFilter='all'})=>{
-  const root=node('section',null,'energy-production');host.replaceChildren(root);const visible=()=>current()&&host.contains(root);let serial=0,query='',filter=initialFilter,page=0,sortKey='',ascending=true;
+  const root=node('section',null,'energy-production');host.replaceChildren(root);const visible=()=>current()&&host.contains(root);let serial=0,query='',filter=initialFilter,page=0,sortKey=initialFilter==='mine'?'mine_eta_s':initialFilter==='refine'?'refine_eta_s':'',ascending=true;
   const quantity=(v,scale=1)=>v==null||!Number.isFinite(Number(v))?'Unavailable':(Number(v)/scale).toLocaleString(undefined,{maximumFractionDigits:3});
   const cycle=v=>v==null?'Not observed':!Number.isFinite(Number(v))?'Unavailable':Number(v)<=0?'Ready / working':Math.ceil(Number(v)/60)+' min to threshold';
   async function load(){const token=++serial;root.replaceChildren(node('h2','Extraction and refining'),node('p','Reading production…'));try{

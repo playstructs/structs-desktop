@@ -958,7 +958,7 @@
       const result=await read('terminal_guild_admin',{guildId:plan.guildId,action:plan.action,args:plan.args});
       if(result?.ok!==true)throw Error('Guild action acknowledgement unavailable.');return result;
     },
-    production: () => read('mcp_roster',{refreshIfOlderMs:0}),
+    production: (fresh=true) => read('mcp_roster',{refreshIfOlderMs:fresh?0:120000}),
     powerMargins:()=>read('mcp_energy'),
     energy: () => read('terminal_energy',{fresh:true}),
     async distributeEnergy(plan){
