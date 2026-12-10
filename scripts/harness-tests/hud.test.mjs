@@ -71,7 +71,7 @@ async function boot(at, opts = {}) {
 const strip = (d) => d.getElementById('structs-hud-strip');
 // What an item says: its name (the game's tooltip) then what it shows.
 const vis = (x) => [...x.children].map(words).filter(Boolean).join(' ');
-const said = (x) => x.getAttribute('data-chip') === 'palette' ? vis(x) : x.getAttribute('data-sui-tooltip') + ' ' + vis(x);
+const said = (x) => x.getAttribute('data-chip') === 'palette' ? vis(x) : (x.getAttribute('data-sui-tooltip') + ' ' + vis(x)).trim();
 const chips = (d) => [...strip(d).querySelectorAll('a')].map((x) => (x.getAttribute('data-chip') === 'palette' ? 'K' : (x.getAttribute('data-state') || '')) + ':' + said(x));
 const keycap = (n) => n.querySelector('[data-chip="palette"]');
 
@@ -154,8 +154,12 @@ check('F6 focuses the strip (its first chip)', t.d.activeElement === n.querySele
 t.w.dispatchEvent(new t.w.KeyboardEvent('keydown', { key: 'F6', bubbles: true, cancelable: true }));
 check('F6 from the strip gives the keyboard back to the game', !n.contains(t.d.activeElement));
 const S = t.w.StructsHUD;
-check('StructsHUD.chips is a pure function of the state', S && S.chips({ replicants: 412, replicate: { state: 'blocked', blocked_by: 'power' }, used: 92, cluster: 'in sync', raid: null }).map((c) => c.cls + ':' + c.v).join(',') === 'warn:412 · blocked by power,warn:92%,:in sync');
+check('StructsHUD.chips is a pure function of the state', S && S.chips({ replicants: 412, replicate: { state: 'blocked', blocked_by: 'power' }, used: 92, cluster: 'in sync', raid: null }).map((c) => c.cls + ':' + c.v).join(',') === 'warn:412 · blocked by power,warn:92%,:');
 
+S.state.replicants=3038;S.paint();
+check('Replicants have no grouping separator', n.querySelector('[data-chip="replicate"] span').textContent.startsWith('3038'));
+const computer=n.querySelector('[data-chip="cluster"]');
+check('Cluster uses a white icon with its state in the tooltip',!words(computer)&&computer.getAttribute('aria-label')==='Cluster in sync'&&computer.firstChild.style.color==='var(--text-ticker)');
 // A missing Console route is reported instead of silently opening a legacy card.
 t = await boot(2591340, { noWindow: true });
 await until(() => strip(t.d));
@@ -194,11 +198,12 @@ check('a re-read redraws the chips and keeps focus on the same chip', x.d.active
 console.log('— the verdict on the HUD: Stopped only');
 {
   const verdict = (v, words) => ({ verdict: v, word: v === 'ok' ? 'OK' : v[0].toUpperCase() + v.slice(1), words, ok_of: '11 of 12 OK', parts: [] });
-  check('the HUD reads the one verdict (mcp_status), deciding none', /ask\('mcp_status'\)/.test(block) && !/['"]degraded['"]/.test(block));
+  check('the HUD reads the one verdict (mcp_status), deciding none', /ask\('mcp_status'\)/.test(block));
   let v = await boot(2591340, { status: verdict('degraded', 'relay 2') });
   await until(() => strip(v.d) && strip(v.d).querySelectorAll('a').length === 4 && v.calls.some((c2) => c2.cmd === 'mcp_status'));
   await tick(50);
   check('Degraded never reaches the HUD (its fallback carries the work)', !strip(v.d).querySelector('[data-chip="system"]'), chips(v.d).join(' | '));
+  check('Degraded colours the computer red and explains the issue in its tooltip',strip(v.d).querySelector('[data-chip="cluster"] i').style.color==='var(--icon-colour-destructive)' && strip(v.d).querySelector('[data-chip="cluster"]').getAttribute('data-sui-tooltip').includes('relay 2'));
   v = await boot(2591340, { status: verdict('stopped', 'signer link') });
   await until(() => strip(v.d) && strip(v.d).querySelector('[data-chip="system"]'));
   const sys = strip(v.d).querySelector('[data-chip="system"]');

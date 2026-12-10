@@ -4438,7 +4438,7 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
 
     var HOST_ID = 'structs-hud-strip';
     var NB = ' ';
-    var S = { replicants: null, replicate: null, used: null, cluster: 'in sync', needs: 0, status: null };
+    var S = { replicants: null, replicate: null, used: null, cluster: null, needs: 0, status: null };
     var host = null, nav = null, launchError = '';
 
     function ask(cmd, args) {
@@ -4455,7 +4455,7 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
         out.push({ key: 'system', k: 'System', v: 'stopped' + (why ? ' · ' + why : ''), cls: 'warn',
           label: 'System stopped' + (why ? ', ' + why : '') + ', open Network diagnostics' });
       }
-      var rep = m.replicants == null ? '—' : Number(m.replicants).toLocaleString('en-US');
+      var rep = m.replicants == null ? '—' : String(m.replicants);
       // P6-S: a chip's state shows only while its routing row (B14:3) has HUD on.
       var hudOn = function (row) { var r = m.routes && m.routes[row]; return !r || !r.hud || r.hud.on !== false; };
       var blocked = hudOn('order_blocked') && m.replicate && m.replicate.state === 'blocked' ? 'blocked by ' + String(m.replicate.blocked_by || 'power') : null;
@@ -4463,7 +4463,10 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
         label: blocked ? 'Replicants ' + rep + ', Replicate ' + blocked : null });
       var used = m.used == null ? null : Math.round(Number(m.used));
       out.push({ key: 'power', k: 'Power used', v: used == null ? '—' : used + '%', cls: used != null && used >= 90 && hudOn('power_used') ? 'warn' : '', label: null });
-      out.push({ key: 'cluster', k: 'Cluster', v: String(m.cluster || 'in sync'), cls: '', label: null });
+      var unhealthy = st && (st.verdict === 'degraded' || st.verdict === 'stopped');
+      var clusterLabel = 'Cluster ' + (m.cluster === 'me' ? '· own work' : m.cluster || 'status unavailable');
+      if (unhealthy) clusterLabel += ' · System ' + st.verdict + (st.words ? ': ' + st.words : '');
+      out.push({ key: 'cluster', k: 'Cluster', v: '', cls: unhealthy ? 'warn' : '', label: clusterLabel });
       return out;
     }
     function keycapLabel(n) {
@@ -4499,15 +4502,34 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
           'transform-origin:50% 0', 'z-index:' + STRIP_Z, 'pointer-events:initial', 'white-space:nowrap'].join(';'));
       };
       style(2 * k);
-      var me = host.getBoundingClientRect();
-      if (!me.width) return;
-      var below = 0;
-      document.querySelectorAll('.status-bar-panel-top-left, .status-bar-panel-top-right').forEach(function (c) {
-        var r = c.getBoundingClientRect();
-        if (!r.width || !r.height) return;              // the other planet's corner, hidden
-        if (r.left < me.right && me.left < r.right && r.top < me.bottom && me.top < r.bottom) below = Math.max(below, r.bottom);
+      var powerIcon = host.querySelector('[data-chip="power"] i');
+      if (powerIcon) powerIcon.style.display = '';
+      var left = 0, right = window.innerWidth, bottom = 0;
+      var rect = host.getBoundingClientRect();
+      document.querySelectorAll('.status-bar-panel-top-left, .status-bar-panel-top-right').forEach(function (corner) {
+        var r = corner.getBoundingClientRect();
+        if (!r.width || !r.height || r.top >= rect.bottom || r.bottom <= rect.top) return;
+        if (corner.classList.contains('status-bar-panel-top-left')) left = Math.max(left, r.right);
+        else right = Math.min(right, r.left);
+        bottom = Math.max(bottom, r.bottom);
       });
-      if (below) style(Math.ceil(below) + 2 * k);
+      if (!bottom || (rect.left >= left && rect.right <= right)) return;
+      // The resource panels can have different widths. Use the actual free span.
+      function fits() {
+        var r = host.getBoundingClientRect();
+        if (r.width + 4 * k > right - left) return false;
+        host.style.left = (window.innerWidth / 2 + (left + right - r.left - r.right) / 2) + 'px';
+        return true;
+      }
+      if (fits()) return;
+      host.style.gap = 'var(--spacing-sm)';
+      if (fits()) return;
+      if (powerIcon) {
+        powerIcon.style.display = 'none';
+        if (fits()) return;
+        powerIcon.style.display = '';
+      }
+      style(Math.ceil(bottom) + 2 * k);
     }
     function ensure() {
       if (host && host.isConnected) return nav;
@@ -4541,12 +4563,17 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
       return a;
     }
     function chipEl(c) {
-      var a = item(c.key, c.k, c.label || (c.k + ' ' + c.v));
+      var a = item(c.key, c.key === 'cluster' ? c.label : c.k, c.label || (c.k + ' ' + c.v));
       if (c.cls) a.setAttribute('data-state', c.cls);
       var i = document.createElement('i');
       var icon = c.key === 'power' && c.cls === 'warn' ? 'sui-icon-energy-insufficient' : ICON[c.key];
       i.className = 'sui-icon sui-icon-md ' + icon;
       i.setAttribute('aria-hidden', 'true');
+      if (c.key === 'cluster') {
+        i.style.color = c.cls === 'warn' ? 'var(--icon-colour-destructive)' : 'var(--text-ticker)';
+        a.appendChild(i);
+        return a;
+      }
       var v = document.createElement('span');
       v.textContent = c.v;
       if (c.cls === 'warn') v.className = 'sui-text-warning';
