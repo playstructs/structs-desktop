@@ -1,6 +1,7 @@
 // Prevents additional console window on Windows in release
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod console_review;
 mod fd_limit;
 mod game_state;
 mod guild_config;
@@ -19,8 +20,18 @@ mod simulator;
 mod deeplink;
 mod updater;
 
+fn app_context() -> tauri::Context<tauri::Wry> {
+    tauri::generate_context!()
+}
+
 fn main() {
     fd_limit::raise_at_startup();
+    #[cfg(debug_assertions)]
+    if std::env::args().nth(1).as_deref()==Some("--console-review") {
+        let directory=std::env::args().nth(2).expect("Review temp directory required");
+        let phase=std::env::args().nth(3).expect("Review phase required").parse().expect("Numeric phase");
+        console_review::run(directory.into(),phase);return;
+    }
 
     // Windows WebView2 (Chromium) can crash the renderer with an "Out of Memory"
     // error page at launch when its GPU process / driver over-allocates. Disabling
@@ -1016,7 +1027,7 @@ try {{
             }
             Ok(())
         })
-        .build(tauri::generate_context!())
+        .build(app_context())
         .expect("error while building structs app")
         .run(|_app_handle, event| {
             // Mark shutdown BEFORE windows are torn down, so the board window's

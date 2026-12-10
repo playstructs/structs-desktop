@@ -725,5 +725,144 @@
       "Broader full-feature reconciliation and legacy-window migration remain outstanding."
     ],
     "preview": "/tmp/structs-account-controls-1440.png"
+  },
+  "native_console_window_acceptance": {
+    "date": "2026-12-09",
+    "status": "passed on macOS 15.8.2 with current display configuration",
+    "runner": "src-tauri/src/console_review.rs",
+    "invocation": "Debug binary: structs-app --console-review <dedicated temp directory beginning structs-console-review-> <1|2|3>; run phases sequentially using the same directory. Build with cargo build --manifest-path src-tauri/Cargo.toml --bin structs-app.",
+    "implementation": [
+      "Debug-only entry skips production setup and registers only Console window/layout commands plus renderer acknowledgement.",
+      "Separate metadata directory, app identifier and WebKit store preserve the installed session.",
+      "Shared Tauri context factory avoids duplicate embedded Info.plist symbols."
+    ],
+    "evidence": [
+      {
+        "ok": true,
+        "result": {
+          "checks": [
+            "native rendering and IPC",
+            "separate workspace routes",
+            "duplicate suppression",
+            "save and stale revision refusal",
+            "changed display refusal",
+            "actual placement",
+            "explicit close persistence"
+          ],
+          "comms": {
+            "hash": "#comms",
+            "heading": "Comms",
+            "layout": false,
+            "saved": "#energy"
+          },
+          "energy": {
+            "hash": "#energy",
+            "heading": "Energy",
+            "layout": false,
+            "saved": "#energy"
+          },
+          "observed": {
+            "x": 480,
+            "y": 50
+          },
+          "phase": 1,
+          "restored": {
+            "adjusted": false,
+            "label": "console-energy",
+            "status": "restored"
+          },
+          "root": {
+            "hash": "#settings/layouts",
+            "heading": "Settings",
+            "layout": true,
+            "saved": null
+          }
+        }
+      },
+      {
+        "ok": true,
+        "result": {
+          "checks": [
+            "named startup overrides previous close",
+            "startup report",
+            "switch back to last session",
+            "separate workspace memory"
+          ],
+          "energy": {
+            "hash": "#energy/production",
+            "heading": "Energy",
+            "layout": false,
+            "saved": "#energy/production"
+          },
+          "phase": 2,
+          "startup_report": {
+            "name": "Native acceptance",
+            "revision": 2,
+            "rows": [
+              {
+                "state": "Restored",
+                "window": {
+                  "height": 1988,
+                  "label": "console",
+                  "maximized": false,
+                  "route": "settings/layouts",
+                  "width": 2880,
+                  "x": 480,
+                  "y": 50
+                }
+              },
+              {
+                "state": "Restored",
+                "window": {
+                  "height": 1988,
+                  "label": "console-comms",
+                  "maximized": false,
+                  "route": "comms",
+                  "width": 2880,
+                  "x": 480,
+                  "y": 50
+                }
+              },
+              {
+                "state": "Restored",
+                "window": {
+                  "height": 1988,
+                  "label": "console-energy",
+                  "maximized": false,
+                  "route": "energy",
+                  "width": 2880,
+                  "x": 480,
+                  "y": 50
+                }
+              }
+            ],
+            "source": "startup"
+          }
+        }
+      },
+      {
+        "ok": true,
+        "result": {
+          "checks": [
+            "last-session reopening",
+            "explicit-close exclusion",
+            "persisted WebKit workspace memory"
+          ],
+          "energy": {
+            "hash": "#energy/production",
+            "heading": "Energy",
+            "layout": false,
+            "saved": "#energy/production"
+          },
+          "phase": 3
+        }
+      }
+    ],
+    "limits": [
+      "Physical monitor removal, mixed-DPI transitions, maximized/fullscreen restoration and Windows/Linux were not exercised.",
+      "Renderer acknowledgement verifies route, heading and storage; it does not prove every control or visual detail.",
+      "This window-only runner does not register account, game, data or signing commands; live-session workflow acceptance remains separate.",
+      "The broader interface migration and feature reconciliation remain incomplete."
+    ]
   }
 }

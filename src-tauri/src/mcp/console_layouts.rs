@@ -31,7 +31,7 @@ pub fn console_layout_preview(window:tauri::WebviewWindow,name:String,expected_r
 pub struct Layout {pub name:String,pub windows:Vec<Placement>}
 #[derive(Default,Serialize,Deserialize)]
 struct Library {revision:u64,layouts:Vec<Layout>,#[serde(default)] startup_layout:Option<String>}
-fn path()->Result<std::path::PathBuf,String>{Ok(dirs::config_dir().ok_or("Configuration directory unavailable")?.join("structs-app").join("console_layouts.json"))}
+fn path()->Result<std::path::PathBuf,String>{if let Some(root)=crate::console_review::root(){return Ok(root.join("console_layouts.json"));}Ok(dirs::config_dir().ok_or("Configuration directory unavailable")?.join("structs-app").join("console_layouts.json"))}
 fn read()->Result<Library,String>{match std::fs::read(path()?){Ok(bytes)=>serde_json::from_slice(&bytes).map_err(|e|e.to_string()),Err(e) if e.kind()==std::io::ErrorKind::NotFound=>Ok(Library::default()),Err(e)=>Err(e.to_string())}}
 fn caller(window:&tauri::WebviewWindow)->Result<(),String>{if is_console_label(window.label()){Ok(())}else{Err("Open layouts in Console".into())}}
 fn validate(layout:&Layout)->Result<(),String>{

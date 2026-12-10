@@ -33,7 +33,7 @@ pub fn note_console_quitting() {
 }
 
 fn console_session_path(label: &str) -> Option<std::path::PathBuf> {
-    dirs::config_dir().map(|p| p.join("structs-app").join(format!("{label}_window.json")))
+    crate::console_review::root().map(|p|p.join(format!("{label}_window.json"))).or_else(||dirs::config_dir().map(|p| p.join("structs-app").join(format!("{label}_window.json"))))
 }
 
 fn remember_console_open(label: &str, open: bool) {
@@ -95,14 +95,16 @@ pub(crate) fn open_console_at(app: tauri::AppHandle, label: &str, route: Option<
     let base=label.strip_prefix("console-").map(|workspace|format!("console/index.html?workspace={workspace}"))
         .unwrap_or_else(||"console/index.html".into());
     let url=route.map(|route|format!("{base}#{route}")).unwrap_or(base);
-    let window = WebviewWindowBuilder::new(&app, label, WebviewUrl::App(url.into()))
+    let builder = WebviewWindowBuilder::new(&app, label, WebviewUrl::App(url.into()))
         .title("Structs — Console")
         .inner_size(1440.0, 1000.0)
         .min_inner_size(720.0, 600.0)
         .on_page_load(|window,payload| {
             if payload.event()==tauri::webview::PageLoadEvent::Finished {recover_console_placement(&window);}
-        })
-        .build()
+        });
+    #[cfg(target_os="macos")]
+    let builder=if let Some(id)=crate::console_review::store_id(){builder.data_store_identifier(id)}else{builder};
+    let window=builder.build()
         .map_err(|e| e.to_string())?;
     let saved_label=label.to_string();
     window.on_window_event(move |event| {
@@ -112,8 +114,10 @@ pub(crate) fn open_console_at(app: tauri::AppHandle, label: &str, route: Option<
         }
     });
     remember_console_open(label,true);
+    if crate::console_review::root().is_none(){
     crate::mcp::roster_cache::trigger_sweep(app.clone(), 60_000.0);
     crate::mcp::roster_cache::ensure_background_refresh(app);
+    }
     Ok(())
 }
 
