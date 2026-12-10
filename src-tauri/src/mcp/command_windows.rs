@@ -180,7 +180,9 @@ pub(crate) fn console_route(route: &str) -> Result<&str, String> {
         };
         if valid { return Ok(route); }
     }
-    if let Some(number) = route.strip_prefix("armada/station/4-").and_then(|rest| rest.strip_suffix("/affected")) {
+    let station = route.strip_prefix("armada/station/4-").and_then(|rest| rest.strip_suffix("/affected"))
+        .or_else(|| route.strip_prefix("energy/distribution/4-"));
+    if let Some(number) = station {
         if !number.is_empty() && number.len() <= 9 && number.bytes().all(|b| b.is_ascii_digit()) {
             return Ok(route);
         }

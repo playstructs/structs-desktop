@@ -262,6 +262,8 @@ function pingMsg(id, over) {
   check('failed Armada navigation can be retried from the request', !openRoster.disabled && /Try again/.test(words(card.querySelector('.chat-ping-actions [role=status]'))));
   openRoster.click(); await tick();
   check('the request opens the station-scoped Armada roster', openedRoute === 'armada/station/4-4/affected' && !words(card.querySelector('.chat-ping-actions [role=status]')));
+  card.querySelectorAll('.chat-ping-actions button')[1].click(); await tick();
+  check('the request opens a contribution review for its subject', openedRoute === 'energy/distribution/4-4');
   bridge.invoke = originalInvoke;
   const note = card && card.querySelector('.chat-ping-note');
   check('…the Note rides on the card, as text (no markup parsed)', !!note && note.textContent === 'use Dockside <img src=x onerror="alert(1)">' && !card.querySelector('img[src="x"]'));

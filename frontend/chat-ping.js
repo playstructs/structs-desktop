@@ -827,21 +827,25 @@
     if (p.kind === 'raid_warning') mapAction(box, p.subject);
     if (p.kind === 'need_power' && p.subject && p.subject.kind === 'substation' &&
         /^4-\d{1,9}$/.test(p.subject.id) && root.__TAURI__ && root.__TAURI__.core && root.__TAURI__.core.invoke) {
-      var roster = btn('sui-screen-btn sui-mod-secondary', '');
-      roster.appendChild(el('span', 'sui-text-label-block', 'View affected Replicants'));
+      var actions = box.appendChild(el('div', 'chat-ping-actions'));
       var feedback = el('span', 'sui-text-hint');
       feedback.setAttribute('role', 'status');
-      roster.addEventListener('click', function (event) {
-        event.stopPropagation();
-        if (roster.disabled) return;
-        roster.disabled = true;
-        feedback.textContent = '';
-        invoke('open_console_window', { route: 'armada/station/' + p.subject.id + '/affected' }).catch(function () {
-          feedback.textContent = 'Could not open Armada. Try again.';
-        }).finally(function () { roster.disabled = false; });
-      });
-      var actions = box.appendChild(el('div', 'chat-ping-actions'));
-      actions.appendChild(roster);
+      function destination(label, route, workspace) {
+        var control = btn('sui-screen-btn sui-mod-secondary', '');
+        control.appendChild(el('span', 'sui-text-label-block', label));
+        control.addEventListener('click', function (event) {
+          event.stopPropagation();
+          if (control.disabled) return;
+          control.disabled = true;
+          feedback.textContent = '';
+          invoke('open_console_window', { route: route }).catch(function () {
+            feedback.textContent = 'Could not open ' + workspace + '. Try again.';
+          }).finally(function () { control.disabled = false; });
+        });
+        actions.appendChild(control);
+      }
+      destination('View affected Replicants', 'armada/station/' + p.subject.id + '/affected', 'Armada');
+      destination('Review power contribution', 'energy/distribution/' + p.subject.id, 'Energy');
       actions.appendChild(feedback);
     }
     // Live: read now if stale, then on the shared 30 s beat.

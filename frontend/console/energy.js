@@ -149,7 +149,19 @@
     search.oninput=filter.onchange=filterRows;filterRows();scroll.append(table);main.append(scroll);
    }else main.append(node('p','Station observations unavailable. Refresh to retry.'));
   }
-  if(!embedded&&location.hash==='#energy/substations')services.accountContext().then(account=>{if(current()){if(!/^1-\d{1,9}$/.test(account?.player_id||''))throw Error('Account unavailable.');window.ConsoleSubstations({services,node,button,inspect,facts,player:account.player_id});}}).catch(error=>{if(current())main.append(node('p','Substation controls unavailable. '+String(error.message||error)));});
+  const stationRoute=location.hash;
+  const contribution=/^#energy\/distribution\/(4-\d{1,9})$/.exec(stationRoute);
+  if(!embedded&&(contribution||stationRoute==='#energy/substations')){
+    services.accountContext().then(account=>{
+      if(!current()||location.hash!==stationRoute)return;
+      if(!/^1-\d{1,9}$/.test(account?.player_id||''))throw Error('Account unavailable.');
+      const controls={services,node,button,inspect,facts,player:account.player_id};
+      if(contribution)window.ConsoleDistribution({...controls,destination:contribution[1]});
+      else window.ConsoleSubstations(controls);
+    }).catch(error=>{
+      if(current()&&location.hash===stationRoute)inspect('Station power',body=>body.append(node('p','Could not open station controls. '+String(error.message||error))));
+    });
+  }
   if(!embedded&&location.hash==='#energy/transfers')services.energy().then(d=>{if(current())window.ConsoleTransfers({services,node,button,inspect,facts,operator:d.player_id});}).catch(error=>main.append(node('p',String(error.message||error))));
   show(!embedded && ['production','infusions','market'].includes(location.hash.split('/')[1])?location.hash.split('/')[1]:'overview');
  };
