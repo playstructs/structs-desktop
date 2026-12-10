@@ -1,11 +1,47 @@
 (function(){
  'use strict';
  window.ConsoleMembers=({node,button,services,host,network,room,current})=>{
-  host.append(node('h3','Room members'));const tools=node('div',null,'actions'),search=node('input'),mode=node('select'),status=node('p'),list=node('div'),review=node('section',null,'member-review');search.type='search';search.placeholder='Name or Matrix ID';search.setAttribute('aria-label','Find member');[['join','Members'],['ban','Banned members']].forEach(([id,label])=>{const o=node('option',label);o.value=id;mode.append(o);});mode.setAttribute('aria-label','Membership list');status.setAttribute('role','status');tools.append(search,mode,button('Refresh members',load),button('Invite member',()=>manage(null,'invite')));host.append(tools,status,list,review);let serial=0,rows=null;
-  function draw(){list.replaceChildren();if(!rows)return;const q=search.value.toLowerCase();rows.filter(m=>[m.name,m.user_id].join(' ').toLowerCase().includes(q)).forEach(m=>{const row=node('div',null,'member-row'),who=node('div');who.append(node('strong',m.name || m.user_id),node('small',m.user_id));row.append(who);if(mode.value==='join'&&m.user_id!==network.user_id&&/^1-\d{1,9}$/.test(m.player_id)&&window.ConsolePlayerChallenge)row.append(window.ConsolePlayerChallenge({player:m.player_id,services,node,button,current}));row.append(button('Room role',()=>window.ConsoleRoles({node,button,services,host:review,network,room,member:m,current}))); if(m.user_id!==network.user_id)row.append(button(mode.value==='ban'?'Unban':'Manage',()=>manage(m,mode.value==='ban'?'unban':'kick')));list.append(row);});if(!list.children.length)list.append(node('p',rows.length?'No members match.':'No members returned.'));}
+  host.append(node('h3','Room members'));const tools=node('div',null,'actions'),search=node('input'),mode=node('select'),status=node('p'),list=node('div'),review=node('section',null,'member-review');search.type='search';search.placeholder='Name, player ID or Matrix ID';search.setAttribute('aria-label','Find member');[['join','Members'],['ban','Banned members']].forEach(([id,label])=>{const o=node('option',label);o.value=id;mode.append(o);});mode.setAttribute('aria-label','Membership list');status.setAttribute('role','status');tools.append(search,mode,button('Refresh members',load),button('Invite member',()=>manage(null,'invite')));let serial=0,rows=null,page=0;
+  const size=25,pager=node('nav',null,'pagination');
+  pager.setAttribute('aria-label','Member list pages');
+  function move(delta,control){
+    page+=delta;draw();
+    if(control.disabled)(delta>0?previous:next).focus();
+  }
+  const previous=button('Previous',()=>move(-1,previous)),next=button('Next',()=>move(1,next));
+  pager.append(previous,next);pager.hidden=true;
+  host.append(tools,status,pager,review,list);
+  function draw(){
+    list.replaceChildren();
+    if(!rows)return;
+    const q=search.value.trim().toLowerCase();
+    const matches=rows.filter(m=>[m.name,m.user_id,m.player_id].some(value=>value?.toLowerCase().includes(q)));
+    page=Math.min(page,Math.max(0,Math.ceil(matches.length/size)-1));
+    const start=page*size,end=Math.min(start+size,matches.length);
+    pager.hidden=matches.length<=size;
+    previous.disabled=page===0;next.disabled=end===matches.length;
+    const noun=mode.value==='ban'?'banned member':'member';
+    status.textContent=matches.length?(start+1)+'–'+end+' of '+matches.length+' '+noun+(matches.length===1?'':'s')+(q?' matching':'')+'.':'';
+    for(const m of matches.slice(start,end)){
+      const row=node('div',null,'member-row'),who=node('div');
+      who.append(node('strong',m.name||m.user_id),node('small',m.user_id));
+      const player=/^1-\d{1,9}$/.test(m.player_id);
+      if(player){
+        const profile=node('a',m.player_id);profile.href='#lab/lookup/object/'+m.player_id;
+        profile.setAttribute('aria-label','Inspect player '+m.player_id);who.append(profile);
+      }
+      row.append(who);
+      if(mode.value==='join'&&m.user_id!==network.user_id&&player&&window.ConsolePlayerChallenge)
+        row.append(window.ConsolePlayerChallenge({player:m.player_id,services,node,button,current}));
+      row.append(button('Room role',()=>window.ConsoleRoles({node,button,services,host:review,network,room,member:m,current})));
+      if(m.user_id!==network.user_id)row.append(button(mode.value==='ban'?'Unban':'Manage',()=>manage(m,mode.value==='ban'?'unban':'kick')));
+      list.append(row);
+    }
+    if(!matches.length)list.append(node('p',rows.length?'No members match.':'No members returned.'));
+  }
   async function load(){
     const request=++serial,banned=mode.value==='ban';
-    rows=null;
+    rows=null;pager.hidden=true;
     list.replaceChildren();
     status.textContent=banned?'Reading banned members…':'Reading members…';
     try{
@@ -14,8 +50,6 @@
       if(!Array.isArray(result?.members))throw Error('Member list unavailable.');
       rows=result.members;
       draw();
-      const noun=banned?'banned member':'member';
-      status.textContent=rows.length+' '+noun+(rows.length===1?'':'s')+' returned.';
     }catch(error){
       if(current()&&request===serial)status.textContent=String(error.message||error);
     }
@@ -24,6 +58,6 @@
    [['Matrix member ID',target],['Action',choice],['Reason (optional)',reason]].forEach(([text,input])=>{const label=node('label',text);label.append(input);form.append(label);});const next=button('Review action',()=>{});next.type='submit';form.append(next);review.append(form);target.focus();
    form.onsubmit=e=>{e.preventDefault();if(!form.reportValidity())return;const plan={guildId:network.guild_id,roomId:room.room_id,actor:network.user_id,userId:target.value.trim(),action:choice.value,reason:reason.value.trim()};review.replaceChildren(node('h3',labels[plan.action]),node('p',plan.userId+' · '+(room.name || room.room_id)),node('p',({kick:'They may rejoin if the room allows it.',ban:'They cannot rejoin until the ban is lifted.',unban:'Lifting the ban does not join them to this room.',invite:'They will receive an invitation to this room.'})[plan.action]));if(plan.reason)review.append(node('p','Reason: '+plan.reason));review.append(node('p','The homeserver checks your permission to perform this action.'));const feedback=node('p');feedback.setAttribute('role','status');let attempted=false;const cancel=button('Cancel',()=>review.replaceChildren()),apply=button(labels[plan.action],async()=>{if(attempted)return;attempted=true;apply.disabled=true;cancel.disabled=true;feedback.textContent='Applying membership change…';try{await services.commsMembership(plan);if(!current())return;feedback.textContent='Membership change acknowledged.';await load();}catch(error){if(current())feedback.textContent='Action not confirmed. Refresh members before another attempt. '+String(error.message || error);}});apply.className='primary';review.append(cancel,apply,feedback);apply.focus();};
   }
-  mode.onchange=()=>{review.roleMarker=null;review.replaceChildren();load();};search.oninput=draw;load();
+  mode.onchange=()=>{page=0;review.roleMarker=null;review.replaceChildren();load();};search.oninput=()=>{page=0;draw();};load();
  };
 })();
