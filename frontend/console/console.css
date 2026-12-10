@@ -226,3 +226,5 @@ nav a{background:transparent;color:inherit;margin-bottom:6px}nav a[aria-current=
 .chart-display-options>summary{cursor:pointer;padding:10px 0}.chart-display-options .actions{margin-top:12px}.chart-display-options>a{display:inline-block;margin-bottom:12px}
 
 .guild-settings-form{display:grid;gap:20px;margin:20px 0}.guild-settings-form>div{display:grid;gap:16px}.guild-settings-form label{display:grid;gap:6px}.guild-settings-form input,.guild-settings-form select{width:100%;min-width:0}.guild-settings-form>button{justify-self:start}
+
+.chain-rank-rules li>button{margin:4px 0 4px 12px}

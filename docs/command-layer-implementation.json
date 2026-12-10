@@ -1577,5 +1577,29 @@
     "remaining": [
       "Native runtime acceptance of permission pagination and read-failure coverage."
     ]
+  },
+  "guild_permission_endpoint_review": {
+    "status": "Live endpoint shapes verified; full native overview acceptance remains pending",
+    "observed": [
+      "Public testnet rank-permission endpoint for 0-1 returned one rank-1 rule with permissions 16777216 (names and pictures), pagination null.",
+      "Public direct-permission endpoint returned permissionRecords with a null next_key.",
+      "Rank-permission query for a non-existent guild returned an explicit empty guild_rank_permission_records array."
+    ],
+    "evidence": [
+      "/tmp/structs-permission-response-0.json",
+      "/tmp/structs-permission-response-1.json",
+      "/tmp/structs-permission-response-2.json"
+    ],
+    "implemented": [
+      "Returned operational rules offer Edit actions that prefill exact object, permission and rank.",
+      "New permission selection starts empty and required, avoiding an implicit Play grant."
+    ],
+    "validation": [
+      "Focused chain-permission test passed, including edit prefill and explicit permission selection."
+    ],
+    "limits": [
+      "Read-only public endpoint calls; no account actions or transactions.",
+      "This verifies endpoint response shape, not the full native overview or signing workflow."
+    ]
   }
 }
