@@ -46,6 +46,9 @@ for(const query of ['4-17','station 4-17','Inspect substation 4-17']){
 for(const query of ['Review power contribution to 1-17','Open affected Replicants at 4-17/extra']){
  assert.equal(syntax.parse(query),null);assert.equal(syntax.claims(query),true);assert.ok(syntax.hint(query));
 }
+assert.equal(syntax.suggestions('capacity provider').some(o=>o.hash==='#energy/market/compare'),true);
+assert.equal(syntax.suggestions('Inspect planet 2-8')[1].mapId,'2-8');
+assert.equal(syntax.suggestions('Inspect fleet 2-8').length,0);
 const scoped=syntax.suggestions('0-53');
 assert.equal(scoped[0].hash,'#lab/lookup/object/0-53');
 assert.equal(scoped[1].hash,'#guild/0-53');assert.equal(scoped[2].hash,'#guild/0-53/defence');

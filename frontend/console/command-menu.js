@@ -8,7 +8,24 @@
     browseAll=!browseAll;keyboardChoice=null;selected=0;draw();input.focus();results.scrollTop=0;
   });
   dialog.insertBefore(browse,status);
-  function draw(){const q=input.value.trim().toLowerCase();const base=resolve?resolve(input.value):commands.filter(c=>[c.label,c.description,...(c.keywords||[])].join(' ').toLowerCase().includes(q));const found=extra.filter(c=>!q||[c.label,c.description,...(c.keywords||[])].join(' ').toLowerCase().includes(q));const byKey=new Map();for(const command of base)byKey.set(key(command),command);for(const command of found)byKey.set(key(command),command);matching=[...byKey.values()];browse.hidden=true;
+  function draw(){const q=input.value.trim().toLowerCase();const words=q.split(/\s+/);
+    const matches=c=>{const text=[c.label,c.description,...(c.keywords||[])].join(' ').toLowerCase();return words.every(word=>text.includes(word));};
+    const chartQuery=/^open\s+chart(?:\s+|$)/.test(q);
+    const base=resolve?resolve(input.value):commands.filter(matches);
+    const found=extra.filter(c=>(!chartQuery||c.label.startsWith('Open chart '))&&matches(c));
+    const byKey=new Map();
+    for(const command of base){
+      // Chart names and aliases belong to the loaded account catalogue.
+      if(chartQuery&&loadCatalog&&command.label.startsWith('Open chart '))continue;
+      byKey.set(key(command),command);
+    }
+    const exactChart=q.replace(/^open\s+chart\s+/,'');
+    if(chartQuery){
+      const priority=c=>c.label.toLowerCase()===q?0:(c.keywords||[]).some(word=>String(word).toLowerCase()===exactChart)?1:2;
+      found.sort((a,b)=>priority(a)-priority(b));
+    }
+    for(const command of found)byKey.set(key(command),command);
+    matching=[...byKey.values()];browse.hidden=true;
     if(!q){
       const recentItems=recent.flatMap(label=>{
         const command=matching.find(c=>key(c)===label)||(!label.startsWith('Open chart ')?resolve?.(label)?.find(c=>c.label===label):null);
@@ -25,7 +42,7 @@
       const index=matching.findIndex(command=>key(command)===keyboardChoice);
       if(index>=0)selected=index;else keyboardChoice=null;
     }
-    clear.hidden=!recent.length;selected=Math.min(selected,Math.max(0,matching.length-1));results.replaceChildren();matching.forEach((command,i)=>{const option=button('',()=>run(command));option.id='console-command-'+i;option.setAttribute('role','option');option.setAttribute('aria-selected',String(i===selected));option.tabIndex=-1;option.append(node('strong',command.label),node('small',command.description));results.append(option);});input.setAttribute('aria-expanded','true');if(matching.length)input.setAttribute('aria-activedescendant','console-command-'+selected);else input.removeAttribute('aria-activedescendant');status.textContent=matching.length?matching.length+(matching.length===1?' command':' commands')+catalogNote:(window.ConsoleCommandSyntax?.hint(input.value)||'No matching commands.');}
+    clear.hidden=!recent.length;selected=Math.min(selected,Math.max(0,matching.length-1));results.replaceChildren();matching.forEach((command,i)=>{const option=button('',()=>run(command));option.id='console-command-'+i;option.setAttribute('role','option');option.setAttribute('aria-selected',String(i===selected));option.tabIndex=-1;option.append(node('strong',command.label),node('small',command.description));results.append(option);});input.setAttribute('aria-expanded','true');if(matching.length)input.setAttribute('aria-activedescendant','console-command-'+selected);else input.removeAttribute('aria-activedescendant');status.textContent=matching.length?matching.length+(matching.length===1?' command':' commands')+catalogNote:(chartQuery&&loadCatalog?(catalogNote?catalogNote.replace(/^ · /,''):'No matching saved charts.'):(window.ConsoleCommandSyntax?.hint(input.value)||'No matching commands.'));}
   async function run(command){if(busy)return;busy=true;try{await command.run(()=>dialog.open);if(scope){recent=[key(command),...recent.filter(label=>label!==key(command))].slice(0,12);try{localStorage.setItem('structs.console.commands.'+scope,JSON.stringify(recent));}catch{}}dialog.close();}catch(error){status.textContent=error.message||String(error);}finally{busy=false;}}
   function open(){if(dialog.open){input.focus();return;}previous=document.activeElement;input.value='';keyboardChoice=null;selected=0;browseAll=false;extra=[];recent=[];scope=null;catalogNote=loadCatalog?' · reading saved commands…':'';draw();dialog.showModal();input.focus();if(loadCatalog){const turn=++catalogSerial;Promise.resolve().then(loadCatalog).then(data=>{if(!dialog.open||turn!==catalogSerial)return;extra=data.commands||[];scope=data.scope||null;try{const values=scope?JSON.parse(localStorage.getItem('structs.console.commands.'+scope)||'[]'):[];recent=Array.isArray(values)?values.filter(v=>typeof v==='string'&&v.length<=180).slice(0,12):[];}catch{}catalogNote=data.note?' · '+data.note:'';draw();if(keyboardChoice)results.children[selected]?.scrollIntoView?.({block:'nearest'});}).catch(()=>{if(dialog.open&&turn===catalogSerial){catalogNote=' · saved commands unavailable';draw();}});}}
   input.oninput=()=>{keyboardChoice=null;selected=0;browseAll=false;draw();results.scrollTop=0;};input.onkeydown=event=>{

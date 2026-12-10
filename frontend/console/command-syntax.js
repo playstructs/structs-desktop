@@ -79,7 +79,7 @@
   if(player&&direct)return [direct,parse('Trace player '+player[1]),...saved];
   const station=/^(?:(?:inspect\s+)?(?:substation|station)\s+)?(4-\d{1,9})$/i.exec(query);
   if(station&&direct)return [direct,...stationCommands(station[1]),...saved];
-  if(direct&&/^(?:planet\s+|fleet\s+)?(?:2|9)-\d{1,9}$/i.test(query)){
+  if(direct&&/^(?:inspect\s+)?(?:planet\s+|fleet\s+)?(?:2|9)-\d{1,9}$/i.test(query)){
     const id=query.split(/\s+/).pop(),kind=id.startsWith('2-')?'planet':'fleet';
     return [direct,parse('Open '+kind+' map '+id),...saved];
   }
@@ -88,7 +88,16 @@
   if(/^inspect\s+order(?:\s|$)/i.test(query)){const search=query.replace(/^inspect\s+order\s*/i,'').toLowerCase();return Object.entries(orders).filter(([id,name])=>(id+' '+name).toLowerCase().includes(search)).map(([id])=>parse('Inspect Order '+id));}
   if(/^(?:inspect|find\s+player)(?:\s|$)/i.test(query))return [];
   const search=query.replace(/^open(?:\s+|$)/i,'').toLowerCase();
-  return (window.ConsoleDestinations||[]).filter(d=>!search||(d.label+' '+d.description).toLowerCase().includes(search)).map(destinationCommand).concat(saved);
+  const words=search.split(/\s+/);
+  const destinations=(window.ConsoleDestinations||[]).filter(d=>{
+    const text=(d.label+' '+d.description).toLowerCase();
+    return words.every(word=>text.includes(word));
+  });
+  if(search){
+    const rank=d=>d.label.toLowerCase().startsWith(search)?0:words.every(word=>d.label.toLowerCase().includes(word))?1:2;
+    destinations.sort((a,b)=>rank(a)-rank(b));
+  }
+  return destinations.map(destinationCommand).concat(saved);
  }
  window.ConsoleCommandSyntax={parse,suggestions,claims,hint};
 })();
