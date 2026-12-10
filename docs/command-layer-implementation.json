@@ -1910,18 +1910,21 @@
       "mcp_ticket_sign raid"
     ],
     "remaining": [
-      "Bulk raid review and active-raid call-off interface parity.",
+      "Bulk raid review interface parity.",
+      "Signed-runtime and visual acceptance of active-raid return; no live returns submitted.",
       "Native signed-runtime acceptance using a non-primary player."
     ],
     "implemented": [
       "Simulator opens the dedicated Armada raid-review route with exact planet, lead player and simulated wait.",
       "Raid review preselects only an owned lead and explains hypothetical waiting; preview and submission remain explicit.",
-      "Legacy structs.sim.raid.use storage writes removed from the new Simulator."
+      "Legacy structs.sim.raid.use storage writes removed from the new Simulator.",
+      "Spectator offers return review for observed attacking fleets; the review rechecks the native expedition and account before the existing raid_call_off sign command."
     ],
     "validation": [
       "console-simulator-raid, console-raid-route, console-raid-review and console-navigation focused checks passed.",
       "Simulator handoff review rendered at 1440/720 pixels without overflow; narrow view visually inspected.",
-      "Native simulator_lineups_open_exact_raid_reviews test passed (1 test)."
+      "Native simulator_lineups_open_exact_raid_reviews test passed (1 test).",
+      "console-raid-return and console-spectator focused checks passed: exact fleet/planet, explicit submit, duplicate suppression, changed target/account, native refusal and uncertain result."
     ]
   }
 }

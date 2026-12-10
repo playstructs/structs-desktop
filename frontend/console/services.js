@@ -649,6 +649,17 @@
     },
     playerSearch: query => read('mcp_player_search',{query}),
     combatRelationships: () => read('mcp_war_bundle'),
+    previewRaidReturn:fleet=>read('mcp_ticket_preview',{act:'raid_call_off',args:{fleet}}),
+    async returnRaidFleet(plan,current){
+      try{if(!/^9-\d{1,9}$/.test(plan.fleet)||!/^2-\d{1,9}$/.test(plan.planet))throw Error('Invalid raid selection.');
+        const account=await this.accountContext();if(!plan.operator||account?.player_id!==plan.operator)throw Error('Account changed. Reopen raid return.');
+        const fresh=await this.previewRaidReturn(plan.fleet);
+        if(fresh?.act!=='raid_call_off'||fresh.refusal||fresh.fleet!==plan.fleet||fresh.planet!==plan.planet)throw Error(fresh?.refusal?.words||'Active raid changed. Refresh Spectator.');
+        if(['effect','signs','signatures'].some(k=>JSON.stringify(fresh[k])!==JSON.stringify(plan.preview[k])))throw Error('Return plan changed. Review again.');
+        if(!current())throw Error('Raid return review closed.');
+      }catch(error){error.beforeSubmission=true;throw error;}
+      return read('mcp_ticket_sign',{act:'raid_call_off',args:{fleet:plan.fleet}});
+    },
     raidRoster:()=>read('mcp_roster',{refreshIfOlderMs:0}),
     previewRaid:(planet,raider)=>read('mcp_ticket_preview',{act:'raid',args:{planet,raider}}),
     async submitRaid(plan,current){
