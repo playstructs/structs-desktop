@@ -19,21 +19,17 @@
    const count=n=>Number.isSafeInteger(n)&&n>=0;
    const share=(part,total)=>count(part)&&count(total)&&total>0&&part<=total
      ?Math.round(part/total*100)+'%':'Unavailable';
-   const weeks=segment.pirate_cohorts?.weeks||[];
-   const [week]=measuredReturnWeeks(weeks,2);
-   const awaitingWeekTwo=weeks.some(w=>count(w.joined)&&w.joined>0&&w.retained_w2===null);
-   const incomplete=week && (week.ledger_unread>0 || week.activity_unread>0);
+   const weeks=Array.isArray(segment.pirate_cohorts?.weeks)?segment.pirate_cohorts.weeks:[];
    const span=days==='all'?(cohort?.from?'Joined since '+cohort.from:'All joiners in the recorded cohort'):days==='1'?'Joined in the last day':'Joined in the last '+days+' days';
    const activationCoverage=cohort && (cohort.ledger_unread>0 || cohort.activity_unread>0)
      ? ' · Some play records are unread.' : '';
    const stages=node('ol',null,'lab-stages');
    stages.setAttribute('aria-label','Pirate metrics');
+   let retentionValue,retentionCaption;
    for(const [name,value,caption] of [
      ['Acquisition',count(cohort?.joined)?cohort.joined.toLocaleString():'Unavailable',span],
      ['Activation',cohort?.joined===0?'No joiners':share(cohort?.activated,cohort?.joined),'Of these joiners, refined Alpha and initiated a raid'+activationCoverage],
-     ['Retention',week?share(week.retained_w2,week.joined):awaitingWeekTwo?'Not yet':'Unavailable',week?
-       'Played 7–13 days after joining · '+week.retained_w2.toLocaleString()+' of '+week.joined.toLocaleString()+' joined the week of '+week.week+(week.exact===false?' (approximate)':'')+(incomplete?' · Some play records are unread.':''):
-       awaitingWeekTwo?'The week 2 return window is still open for these joiners.':'Week 2 return among joiners'],
+     ['Retention','',''],
      ['Referral',null,'Referral attribution not recorded'],
      ['Revenue',null,'Payment attribution not recorded']
    ]){
@@ -45,9 +41,28 @@
        item.append(jump);
      }else{item.className='untracked-stage';item.append(node('strong',name));}
      if(value!==null)item.append(node('b',value));
-     item.append(node('p',caption));stages.append(item);
+     const description=node('p',caption);item.append(description);stages.append(item);
+     if(name==='Retention'){retentionValue=item.querySelector('b');retentionCaption=description;}
    }
    section.append(stages);
+   function updateRetention(period){
+     const key='retained_w'+period,[week]=measuredReturnWeeks(weeks,period);
+     if(!week){
+       const pending=weeks.some(w=>count(w?.joined)&&w.joined>0&&w[key]===null);
+       retentionValue.textContent=pending?'Not yet':'Unavailable';
+       retentionCaption.textContent=pending?'The week '+period+' return window is still open for these joiners.':'Week '+period+' return among joiners';
+       return;
+     }
+     retentionValue.textContent=share(week[key],week.joined);
+     const days=((period-1)*7)+'–'+(period*7-1);
+     let caption='Played '+days+' days after joining · '+week[key].toLocaleString()+' of '+week.joined.toLocaleString()+' joined the week of '+week.week;
+     if(week.exact===false)caption+=' (approximate)';
+     if(week.ledger_unread>0||week.activity_unread>0)caption+=' · Some play records are unread.';
+     else if(!count(week.ledger_unread)||!count(week.activity_unread))caption+=' · Record coverage unknown.';
+     retentionCaption.textContent=caption;
+   }
+   updateRetention(Number(growthView.returnWeek)||2);
+   return updateRetention;
  }
  function renderAcquisition(section,node,segment,windowDays){
    const panel=node('section',null,'growth-acquisition');
@@ -290,7 +305,7 @@
    if([recent,prior].some(w=>w.ledger_unread!==0||w.activity_unread!==0))
      host.append(node('p','Record coverage is incomplete or unknown for this comparison.','muted'));
  }
- function renderRetention(section,node,segment){
+ function renderRetention(section,node,segment,updateStage){
    const cohorts=segment.pirate_cohorts;
    section.append(node('h3','Retention by join week'));
    if(!Array.isArray(cohorts?.weeks)){
@@ -324,6 +339,7 @@
    }
    period.onchange=()=>{
      growthView.returnWeek=period.value;
+     updateStage(Number(period.value)||2);
      applyReturnWeek();
    };
    for(const label of ['Join week (UTC)','Joiners','Activated',...periods.map(n=>'Week '+n),'Unread records']){
@@ -471,7 +487,7 @@
      section.append(node('h2',segment.label||segment.key||'Players'));
      const cohort=segment.pirate_cohorts?.windows?.find(w=>String(w.days)===windowDays);
      const acquisition=node('div'),activation=node('section'),retention=node('section');
-     renderStages(section,node,segment,cohort,windowDays,{Acquisition:acquisition,Activation:activation,Retention:retention});
+     const updateRetentionStage=renderStages(section,node,segment,cohort,windowDays,{Acquisition:acquisition,Activation:activation,Retention:retention});
      renderAcquisition(acquisition,node,segment,windowDays);
      activation.append(node('h3','Activation · '+(windowDays==='all'?'all recorded joiners':windowDays==='1'?'joined in the last day':'joined in the last '+windowDays+' days')));
      if(cohort?.from)activation.append(node('p','Join dates from '+cohort.from,'muted'));
@@ -484,7 +500,7 @@
        if(cohort.ledger_unread!==0||cohort.activity_unread!==0)activation.append(node('p','Unread records · '+unread.join(' · '),'muted'));
        if(window.ConsoleGrowthActivation)window.ConsoleGrowthActivation({host:activation,node,cohort});
      }else activation.append(node('p','Join-cohort counts unavailable.'));
-     renderRetention(retention,node,segment);
+     renderRetention(retention,node,segment,updateRetentionStage);
      renderInactivePlayers(retention,node,segment.left);
      renderActivePlayers(retention,node,segment);
      section.append(acquisition,activation,retention);detail.replaceChildren(section);
