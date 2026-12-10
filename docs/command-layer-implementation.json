@@ -1302,5 +1302,24 @@
       "This is isolated native acceptance, not replacement of the currently installed application.",
       "Other player/profile/Comms actions still need native acceptance."
     ]
+  },
+  "scoped_guild_workspace": {
+    "status": "Implemented; native route acceptance pending",
+    "implemented": [
+      "Guild workspace accepts exact routes such as #guild/0-5 and #guild/0-5/treasury.",
+      "Native overview request carries guildId; mismatched guild responses and malformed routes are rejected.",
+      "Members, Defence, Treasury and Services links retain guild context; session restoration preserves scoped guild routes.",
+      "Lab guild inspection offers Open guild workspace. Coordination links explicitly identify the operator\u2019s own workspaces.",
+      "Unknown membership state remains unavailable rather than implied visitor."
+    ],
+    "validation": [
+      "Focused Guild, session-restoration and Lab lookup tests passed.",
+      "cargo check passed for guild-specific native routes."
+    ],
+    "remaining": [
+      "Native separate-window acceptance for scoped guild routes.",
+      "Foreign-guild permissions and membership-action acceptance not yet exercised.",
+      "Saved guild-card parity still requires entry/rank/token workflows and guild history."
+    ]
   }
 }

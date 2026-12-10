@@ -716,7 +716,7 @@
       return read('matrix_rally_post',{guild_id:plan.guildId,planet:plan.planet,member:plan.member,attacker:plan.attacker||null,fleet:plan.fleet||null,home:plan.home||null,asks:plan.asks,direct:plan.direct,words:plan.note});
     },
     rallyTally: eventId => read('mcp_rally_tally',{eventId}),
-    guildOverview: () => read('terminal_guild_admin_overview'),
+    guildOverview: (guildId=null) => {if(guildId!==null&&!/^0-\d{1,9}$/.test(guildId))return Promise.reject(Error('An exact guild ID is required.'));return read('terminal_guild_admin_overview',guildId?{guildId}:{});},
     guildMembers: guildId => read('terminal_guild_members',{guildId}),
     guildMembership: guildId => read('terminal_guild_membership',{guildId}),
     guildPreview: (guildId,action,args) => read('terminal_guild_admin_preview',{guildId,action,args}),

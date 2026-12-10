@@ -149,6 +149,11 @@ fn recover_console_placement(window: &tauri::WebviewWindow) {
 }
 
 pub(crate) fn console_route(route: &str) -> Result<&str, String> {
+    if let Some(rest) = route.strip_prefix("guild/0-") {
+        let (number, view) = rest.split_once('/').unwrap_or((rest, "members"));
+        if !number.is_empty() && number.len() <= 9 && number.bytes().all(|b| b.is_ascii_digit())
+            && ["members", "defence", "treasury", "services"].contains(&view) { return Ok(route); }
+    }
     for (prefix, kind) in [("spectator/planet/", "2"), ("spectator/fleet/", "9")] {
         if let Some(id) = route.strip_prefix(prefix) {
             if let Some((actual, number)) = id.split_once('-') {
@@ -173,7 +178,7 @@ pub(crate) fn console_route(route: &str) -> Result<&str, String> {
     }
     match route {
         "armada" | "armada/appearance" | "armada/orders" | "armada/replication" | "energy" | "energy/production"
-        | "energy/transfers" | "energy/market" | "energy/market/sell" | "energy/market/providers" | "energy/infusions" | "guild" | "guild/services" | "guild/treasury" | "guild/defence" | "comms" | "lab" | "lab/operations"
+        | "energy/transfers" | "energy/market" | "energy/market/sell" | "energy/market/providers" | "energy/infusions" | "guild" | "guild/members" | "guild/services" | "guild/treasury" | "guild/defence" | "comms" | "lab" | "lab/operations"
         | "lab/charts" | "lab/lookup" | "lab/network" | "lab/sound" | "lab/trace" | "decks" | "cluster"
         | "spectator" | "settings" | "settings/interface" | "settings/layouts" | "settings/engine" | "settings/prices" | "settings/desktop-alerts" | "settings/automation" | "settings/access" => Ok(route),
         _ => Err("Unknown Console destination".into()),
