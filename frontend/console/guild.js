@@ -130,11 +130,22 @@
        if(attackedOnly)rows=attackedRows;
      }
      page=Math.min(page,Math.max(0,Math.ceil(rows.length/25)-1));results.replaceChildren();if(filter==='power')powerRequests(rows);const table=node('table'),head=node('thead'),tr=node('tr'),body=node('tbody'),scroll=node('div',null,'table-scroll guild-roster-scroll');scroll.tabIndex=0;scroll.setAttribute('role','region');scroll.setAttribute('aria-label','Guild members');['Member','Power / defence','Station','Rank',''].forEach(label=>{const th=node('th',label);th.scope='col';tr.append(th);});head.append(tr);table.append(head,body);scroll.append(table);results.append(scroll);
-    rows.slice(page*25,page*25+25).forEach(m=>{const row=node('tr'),name=node('td',null,'guild-member-identity'),condition=node('td');if(window.ConsolePortrait)name.append(window.ConsolePortrait(node,m.pfp));name.append(node('strong',m.name||m.player_id),node('small',m.player_id));condition.append(node('span',m.online===false?'Insufficient power':m.online===true?'Powered':'Power unknown'));if(m.under_attack)condition.append(node('strong','Under attack','guild-alert'));const station=node('td');
+    rows.slice(page*25,page*25+25).forEach(m=>{const row=node('tr'),name=node('td',null,'guild-member-identity'),condition=node('td');if(window.ConsolePortrait)name.append(window.ConsolePortrait(node,m.pfp));name.append(node('strong',m.name||m.player_id),node('small',m.player_id));condition.append(node('span',m.online===false?'Insufficient power':m.online===true?'Powered':'Power unknown'));if(m.under_attack){
+        condition.append(node('strong','Under attack','guild-alert'));
+        const attacker=m.under_attack.by;
+        if(/^1-\d{1,9}$/.test(attacker)){
+          const link=node('a',m.under_attack.by_name||attacker);
+          link.href='#lab/lookup/object/'+attacker;link.title=attacker;
+          const by=node('small','Attacker · ');by.append(link);condition.append(by);
+        }
+      }const station=node('td');
       if(/^4-\d{1,9}$/.test(m.substation_id)){
         const link=node('a',m.substation_id);link.href='#lab/lookup/object/'+m.substation_id;station.append(link);
       }else station.textContent='Not recorded';
       row.append(name,condition,station,node('td',m.rank??'Unknown'));const action=node('td');
+      if(m.under_attack&&/^2-\d{1,9}$/.test(m.planet_id)){
+        window.ConsoleMapAction?.({host:action,id:m.planet_id,label:'Watch raid',node,button,services});
+      }
       if(m.under_attack&&guild.me?.member&&/^2-\d{1,9}$/.test(m.planet_id)&&window.ConsoleGuildRally)
         action.append(button('Coordinate defence',()=>window.ConsoleGuildRally({guild,target:m,services,node,button,inspect,facts})));
       if(filter==='power'&&window.ConsoleDirectMessage&&/^1-\d{1,9}$/.test(m.player_id)){

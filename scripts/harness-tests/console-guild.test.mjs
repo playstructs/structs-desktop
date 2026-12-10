@@ -1,12 +1,16 @@
 import {JSDOM} from 'jsdom';import fs from 'node:fs';import assert from 'node:assert/strict';
-const dom=new JSDOM('<main></main>',{runScripts:'outside-only'}),w=dom.window,d=w.document;w.eval(fs.readFileSync('frontend/console/guild.js','utf8'));const node=(t,text,c)=>{const n=d.createElement(t);if(text!=null)n.textContent=text;if(c)n.className=c;return n;},button=(text,fn)=>{const n=node('button',text);n.onclick=fn;return n;},tick=()=>new Promise(r=>setTimeout(r,0));let valid=true;
-const services={guildOverview:async()=>({ok:true,guild_id:'0-1',name:'Review guild',me:{player_id:'1-1',member:true}}),guildMembers:async id=>({guild_id:valid?id:'0-wrong',members:Array.from({length:60},(_,i)=>({player_id:'1-'+i,name:'Member '+i,online:i%3===0?undefined:i%3===1,under_attack:i===2?{}:null,substation_id:i===5?'4-70':i===0?null:'4-7'}))})};
+const dom=new JSDOM('<main></main>',{runScripts:'outside-only'}),w=dom.window,d=w.document;w.eval(fs.readFileSync('frontend/console/guild.js','utf8'));w.eval(fs.readFileSync('frontend/console/map-action.js','utf8'));const node=(t,text,c)=>{const n=d.createElement(t);if(text!=null)n.textContent=text;if(c)n.className=c;return n;},button=(text,fn)=>{const n=node('button',text);n.onclick=fn;return n;},tick=()=>new Promise(r=>setTimeout(r,0));let valid=true;
+let watched;const services={openMap:async id=>{watched=id;},guildOverview:async()=>({ok:true,guild_id:'0-1',name:'Review guild',me:{player_id:'1-1',member:true}}),guildMembers:async id=>({guild_id:valid?id:'0-wrong',members:Array.from({length:60},(_,i)=>({player_id:'1-'+i,name:'Member '+i,online:i%3===0?undefined:i%3===1,planet_id:'2-'+(100+i),under_attack:i===2?{by:'1-79',by_name:'Kestrel',fleet:'9-43'}:null,substation_id:i===5?'4-70':i===0?null:'4-7'}))})};
 w.ConsoleGuild({host:d.querySelector('main'),services,node,button,inspect:()=>{},facts:()=>{},current:()=>true});await tick();await tick();assert.equal(d.querySelectorAll('tbody tr').length,25);assert.equal(d.querySelector('[data-condition=power]').getAttribute('aria-label'),'Insufficient power · 20');assert.equal(d.querySelector('[data-condition=attack]').getAttribute('aria-label'),'Under attack · 1');assert.match(d.body.textContent,/Power unknown/);assert.doesNotMatch(d.body.textContent,/Online/);const condition=key=>d.querySelector('[data-condition='+key+']').click();let request;w.ConsoleShareReference=ctx=>{request=ctx;};condition('power');
 let recipient;
 w.ConsoleDirectMessage=ctx=>{recipient=ctx.player;};
 const attacked=[...d.querySelectorAll('label')].find(l=>l.textContent==='Under attack (1)').querySelector('input');
 attacked.click();
 assert.equal(d.querySelectorAll('tbody tr').length,1);
+const raidRow=d.querySelector('tbody tr');
+assert.equal(raidRow.querySelector('a[title="1-79"]').hash,'#lab/lookup/object/1-79');
+[...raidRow.querySelectorAll('button')].find(b=>b.textContent==='Watch raid').click();await tick();
+assert.equal(watched,'2-102');
 d.querySelector('[aria-label="Message Member 2"]').click();assert.equal(recipient,'1-2');
 assert.equal(d.querySelector('[aria-label="Review power contribution to 4-7"]').hash,'#energy/distribution/4-7');
 attacked.click();
