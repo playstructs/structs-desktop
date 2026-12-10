@@ -1492,6 +1492,9 @@ fn redact_message(gs: &mut GuildState, room_id: &str, event_id: &str) -> bool {
         if m.event_id == event_id {
             m.kind = "notice";
             m.body = "message removed".to_string();
+            m.ping = None;
+            m.work = None;
+            m.sim = None;
             m.mxc = None;
             m.reply_to = None;
             m.reply_sender = None;
@@ -5181,7 +5184,22 @@ pub fn reactions_of(session: &Session, room_id: &str, event_id: &str) -> Vec<Rea
 /// player id, which a self-chosen display name cannot fake.
 pub fn reactors_of(guild_id: &str, room_id: &str, event_id: &str) -> Vec<(String, Vec<String>)> {
     let map = STATE.read().unwrap();
-    let Some(keys) = map.get(guild_id).and_then(|gs| gs.reactions.get(room_id)).and_then(|r| r.get(event_id)) else {
+    map.get(guild_id).map(|gs| event_reactors(gs, room_id, event_id)).unwrap_or_default()
+}
+
+/// An empty tally is meaningful only when this session actually has the rally.
+pub fn cached_rally_reactors(key: &str, room_id: &str, event_id: &str) -> Option<Vec<(String, Vec<String>)>> {
+    let map = STATE.read().unwrap();
+    let gs = map.get(key)?;
+    let message = gs.timelines.get(room_id)?.iter().find(|m| m.event_id == event_id)?;
+    if message.ping.as_ref()?.get("kind")?.as_str()? != "rally" {
+        return None;
+    }
+    Some(event_reactors(gs, room_id, event_id))
+}
+
+fn event_reactors(gs: &GuildState, room_id: &str, event_id: &str) -> Vec<(String, Vec<String>)> {
+    let Some(keys) = gs.reactions.get(room_id).and_then(|events| events.get(event_id)) else {
         return Vec::new();
     };
     let mut out: Vec<(String, Vec<String>)> = keys
@@ -7229,6 +7247,30 @@ mod tests {
                    "only the redacted message changes");
 
         STATE.write().unwrap().remove("red");
+    }
+
+    #[test]
+    fn rally_responses_require_the_cached_event_in_the_exact_session_and_room() {
+        let key = "rally-test#1-27";
+        let room = "!lobby:test";
+        let mut state = GuildState::default();
+        let event = json!({"type":"m.room.message","event_id":"$rally","sender":"@a:test",
+            "origin_server_ts":1,"content":{"msgtype":"m.text","body":"Rally"}});
+        let mut message = render_event(&event, &state, room, "@me:test").unwrap();
+        message.ping = Some(json!({"kind":"rally"}));
+        state.timelines.insert(room.into(), vec![message]);
+        STATE.write().unwrap().insert(key.into(), state);
+        assert_eq!(cached_rally_reactors(key, room, "$rally"), Some(vec![]));
+        assert!(cached_rally_reactors("rally-test", room, "$rally").is_none());
+        assert!(cached_rally_reactors(key, "!other:test", "$rally").is_none());
+        assert!(cached_rally_reactors(key, room, "$copy").is_none());
+        let reaction = json!({"type":"m.reaction","event_id":"$answer","sender":"@a:test",
+            "content":{"m.relates_to":{"rel_type":"m.annotation","event_id":"$rally","key":":defending:"}}});
+        assert!(apply_reaction(STATE.write().unwrap().get_mut(key).unwrap(), room, &reaction));
+        assert_eq!(cached_rally_reactors(key, room, "$rally"), Some(vec![(":defending:".into(), vec!["@a:test".into()])]));
+        assert!(redact_message(STATE.write().unwrap().get_mut(key).unwrap(), room, "$rally"));
+        assert!(cached_rally_reactors(key, room, "$rally").is_none());
+        STATE.write().unwrap().remove(key);
     }
 
     /// Reactions are counted by WHO, not how many.

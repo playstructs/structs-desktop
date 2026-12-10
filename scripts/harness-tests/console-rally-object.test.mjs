@@ -22,6 +22,42 @@ exists=false;root=mount();root.querySelector('button').click();await tick();asse
 root=mount('0-other');root.querySelector('button').click();await tick();assert.equal(opened,1);assert.match(root.textContent,/current guild account/);
 root=mount('0-1','2-1/../../');assert.equal(root.querySelector('button'),null);
 services.guildOverview=()=>new Promise(r=>resolve=r);root=mount();root.querySelector('button').click();root.remove();resolve({guild_id:'0-1',me:{player_id:'1-1'}});await tick();assert.equal(opened,1);
+// Reading an expanded rally uses the current Comms session, even for a secondary player.
+w.eval(fs.readFileSync('frontend/console/reactions.js','utf8'));
+let reads=0;
+const scoped={guildId:'0-1#1-27',userId:'@secondary:test',roomId:'!guild:test'};
+const results={guild_id:scoped.guildId,room_id:scoped.roomId,event_id:'$inline',
+  claim:{name:'Vesk'},tally:{keys:[{key:':defending:',count:2,names:['Aria','Pike']},{key:':cant:',count:1,names:['private']}] }};
+services.rallyTally=async(event,scope)=>{
+  reads++;assert.equal(event,results.event_id);assert.deepEqual({...scope},scoped);return results;
+};
+let writes=0;services.commsReact=()=>{writes++;};
+const post=w.ConsoleMessage({node,button,services,inspect:()=>{},facts:()=>{},current:()=>true,
+  network:{guild_id:scoped.guildId,user_id:scoped.userId},room:{room_id:scoped.roomId,joined:true},
+  message:{event_id:results.event_id,ping,reactions:[{key:':cant:',count:1,who:['private']},{key:'o7',count:1,who:['Vesk']}]}
+});
+d.querySelector('main').replaceChildren(post);
+assert.equal(reads,0);assert.doesNotMatch(post.textContent,/private|Respond or manage claim/);
+assert.equal([...post.querySelectorAll('a')].find(a=>a.textContent==='Open rally in Guild defence').hash,'#guild/0-1/defence/rally/%24inline');
+const panel=post.querySelector('.rally-responses');panel.open=true;await tick();await tick();
+assert.equal(reads,1);assert.match(panel.textContent,/Defending · 2Aria, Pike/);assert.match(panel.textContent,/Can’t help · 1/);
+assert.match(panel.textContent,/Target claimed by Vesk/);assert.doesNotMatch(post.textContent,/private/);
+assert.match(post.querySelector('.reaction-chips').textContent,/o7/);
+post.querySelector('.message-reactions input').value=':raiding:';
+post.querySelector('.message-reactions form').dispatchEvent(new w.Event('submit',{cancelable:true}));
+assert.equal(writes,0);assert.match(post.textContent,/Use the rally controls/);
+results.room_id='!other:test';panel.querySelector('button').click();await tick();
+assert.match(panel.textContent,/Showing the last read/);assert.match(panel.textContent,/Aria, Pike/);
+results.room_id=scoped.roomId;results.tally.keys=[];results.claim=null;panel.refreshIfOpen();await tick();
+assert.match(panel.textContent,/No guild responses recorded/);assert.doesNotMatch(panel.textContent,/Aria|Vesk/);
+panel.open=false;await tick();const closedReads=reads;panel.refreshIfOpen();assert.equal(reads,closedReads);
+for(const original of ['$original',undefined]){
+ const copy=w.ConsoleRallyObject({node,button,services,inspect:()=>{},facts:()=>{},current:()=>true,
+  network:{guild_id:'0-1',user_id:'@member:test'},room:{room_id:'!dm:test',section:'direct'},
+  message:{event_id:'$dm',ping:{...ping,direct:true,guild_event_id:original}}});
+ assert.equal(copy.querySelector('.actions a').hash,'#guild/0-1/defence'+(original?'/rally/%24original':''));
+ assert.equal(copy.querySelector('.rally-responses'),null);assert.doesNotMatch(copy.textContent,/Respond or manage claim/);
+}
 // Follow the actual Comms link into Guild, including an archived rally on the same planet.
 for (const file of ['guild.js','guild-defence.js']) w.eval(fs.readFileSync('frontend/console/'+file,'utf8'));
 const guildId='0-17',eventId='$raid/a:b+9',roomId='!defence:guild';

@@ -928,7 +928,7 @@
       }catch(error){const refusal=new Error(String(error.message||error));refusal.beforeSubmission=true;throw refusal;}
       return read('matrix_rally_post',{guild_id:plan.guildId,planet:plan.planet,member:plan.member,attacker:plan.attacker||null,fleet:plan.fleet||null,home:plan.home||null,asks:plan.asks,direct:plan.direct,words:plan.note});
     },
-    rallyTally: eventId => read('mcp_rally_tally',{eventId}),
+    rallyTally: (eventId, scope) => read('mcp_rally_tally',{eventId,...scope}),
     guildOverview: (guildId=null) => {if(guildId!==null&&!/^0-\d{1,9}$/.test(guildId))return Promise.reject(Error('An exact guild ID is required.'));return read('terminal_guild_admin_overview',guildId?{guildId}:{});},
     guildMembers: guildId => read('terminal_guild_members',{guildId}),
     guildRankQuote: (guildId,targetRank) => read('terminal_rank_quote',{guildId,targetRank}),

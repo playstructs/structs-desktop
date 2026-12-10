@@ -391,6 +391,10 @@ nav a{background:transparent;color:inherit;margin-bottom:6px}nav a[aria-current=
 .comms-workspace .rally-object .object-facts{margin:8px 0;gap:2px 12px}
 .comms-workspace .rally-object .actions{margin:6px 0;align-items:center}
 .comms-workspace .rally-object p{margin:6px 0}
+.rally-responses dl{display:grid;grid-template-columns:max-content minmax(0,1fr);align-items:baseline;gap:4px 12px;margin:8px 0}
+.rally-responses dt{display:flex;align-items:center;gap:6px}
+.rally-responses dt img{width:16px;height:16px;object-fit:contain;image-rendering:pixelated}
+.rally-responses dd{margin:0;overflow-wrap:anywhere}
 .comms-workspace .rally-object p:empty{display:none}
 @media(max-width:900px){.comms-workspace .rally-object{padding-right:12px;background-size:32px}.comms-workspace .rally-object h4{padding-right:36px}}
 

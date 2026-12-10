@@ -329,7 +329,7 @@ pub fn parse_rally(f: &Value) -> Option<Value> {
         _ => return None,
     };
     let planet = s(raid.get("planet"))??;
-    rally_frame(
+    let mut frame = rally_frame(
         &planet,
         s(raid.get("member"))?.as_deref(),
         s(raid.get("attacker"))?.as_deref(),
@@ -339,7 +339,15 @@ pub fn parse_rally(f: &Value) -> Option<Value> {
         f.get("direct").and_then(|d| d.as_bool()).unwrap_or(false),
         note,
     )
-    .ok()
+    .ok()?;
+    if frame["direct"] == true {
+        if let Some(event) = f.get("guild_event_id").and_then(Value::as_str) {
+            if event.starts_with('$') && (2..=255).contains(&event.len()) && event.bytes().all(|b| b.is_ascii_graphic()) {
+                frame["guild_event_id"] = json!(event);
+            }
+        }
+    }
+    Some(frame)
 }
 
 /// `Rally · 2-6377 · 2-5851 · Grell on Mirelle. His home is open.`
@@ -494,7 +502,11 @@ pub async fn matrix_rally_post(
     let body = rally_body(&f);
     let mut posted: Vec<Value> = Vec::new();
     for room_id in &rooms {
-        let event_id = super::client::send_keyed(&session, room_id, &body, RALLY_KEY, f.clone()).await?;
+        let mut copy = f.clone();
+        if let Some(guild_post) = posted.first() {
+            copy["guild_event_id"] = guild_post["event_id"].clone();
+        }
+        let event_id = super::client::send_keyed(&session, room_id, &body, RALLY_KEY, copy).await?;
         posted.push(json!({ "event_id": event_id, "room_id": room_id }));
     }
     crate::mcp::guild_command::note_rally_posted(&chain_guild, &posted[0], &f);
@@ -706,6 +718,11 @@ mod tests {
         assert_eq!(rally_body(&f), "Rally \u{b7} 2-6377, 2-5851 \u{b7} Grell on Mirelle. His home is open.");
         let content = json!({ "msgtype": "m.text", "body": rally_body(&f), RALLY_KEY: f.clone() });
         assert_eq!(parse(&content), Some(f.clone()), "the window reads the rally off `ping`");
+        let mut copy = f.clone();
+        copy["guild_event_id"] = json!("$original");
+        assert_eq!(parse_rally(&copy), Some(copy.clone()));
+        copy["guild_event_id"] = json!("$invalid reference");
+        assert_eq!(parse_rally(&copy), Some(f.clone()));
         // Raid needs a home; Direct needs a member; ids are what they say.
         assert!(rally_frame("2-6377", None, None, None, None, &["raid".into()], false, "").is_err());
         assert!(rally_frame("2-6377", None, None, None, None, &[], true, "").is_err());

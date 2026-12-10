@@ -120,7 +120,7 @@
       ],
       "remaining": [
         "Finish full native lifecycle service-contract and runtime acceptance; Flow, Harvest and Alpha layouts are integrated and the native build passes.",
-        "Finish remaining Guild Command subview and native owner workflow acceptance; owner overview, Chronicle, member filtering, Ranks, Warplan, Cluster and Log layouts have focused reviews.",
+        "Finish the Guild Command subview and owner review in the signed app. For defence, follow a guild rally into Comms, read who answered, and follow the member’s direct copy back to the original. The replacement UI and scoped response read have fixture and native cache coverage.",
         "Comms native paginated-thread/account-switch acceptance, secondary-page styling and embedded-window sizing require further work.",
         "Accept the room-role editor at native runtime and finish creator-authority reconciliation across remaining controls; banned-member browsing now has focused interface coverage. Remove/Ban/Unban/Invite now have exact-target UI and need native runtime acceptance. Redaction affordance now handles creator authority and observed numeric thresholds; other role controls still need reconciliation. The server remains authoritative.",
         "Complete richer context attachment navigation and accept historical-context and paginated-thread endpoints against a native runtime; general thread paging now has focused interface coverage."

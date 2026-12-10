@@ -1583,15 +1583,33 @@ pub async fn mcp_rally_claim(event_id: String, release: Option<bool>) -> Result<
 
 /// A rally's answers, counted (members only; names only those who acted).
 #[tauri::command(async)]
-pub fn mcp_rally_tally(event_id: String) -> Result<Value, String> {
-    let (_, guild) = primary_guild()?;
-    let key = crate::matrix::store::key_for(&guild, None);
-    let room = guild_room_id(&guild).ok_or("no guild room joined yet")?;
-    let reactors = crate::matrix::client::reactors_of(&key, &room, &event_id);
-    let members = members_by_user(&guild, reactors.iter().flat_map(|(_, w)| w.iter()));
+pub fn mcp_rally_tally(event_id: String, guild_id: Option<String>, room_id: Option<String>, user_id: Option<String>) -> Result<Value, String> {
+    let (key, room, reactors) = match (guild_id, room_id, user_id) {
+        (None, None, None) => {
+            let (_, guild) = primary_guild()?;
+            let room = guild_room_id(&guild).ok_or("no guild room joined yet")?;
+            let reactors = crate::matrix::client::reactors_of(&guild, &room, &event_id);
+            (guild, room, reactors)
+        }
+        (Some(key), Some(room), Some(user)) => {
+            let session = crate::matrix::session_for(&key)?;
+            if session.user_id != user {
+                return Err("Comms account changed".into());
+            }
+            if !crate::matrix::client::guild_room(&key).is_some_and(|r| r.joined && r.room_id == room) {
+                return Err("Open the original rally in the guild room to read its responses.".into());
+            }
+            let reactors = crate::matrix::client::cached_rally_reactors(&key, &room, &event_id)
+                .ok_or("This rally is unavailable in the current guild room history.")?;
+            (key, room, reactors)
+        }
+        _ => return Err("The Comms account, room and sender are required together.".into()),
+    };
+    let guild = crate::matrix::store::guild_of(&key);
+    let members = members_by_user(guild, reactors.iter().flat_map(|(_, w)| w.iter()));
     let t = rally_tally(&reactors, &members);
     let raiding: Vec<String> = reactors.iter().find(|(k, _)| k == RAIDING).map(|(_, w)| w.clone()).unwrap_or_default();
-    Ok(json!({ "event_id": event_id, "tally": t, "claim": claim_winner(&raiding, &members).map(|c| json!({ "player": c.0, "name": c.1 })), "payoff": book(&guild).closed.get(&event_id) }))
+    Ok(json!({ "event_id": event_id, "guild_id": key, "room_id": room, "tally": t, "claim": claim_winner(&raiding, &members).map(|c| json!({ "player": c.0, "name": c.1 })), "payoff": book(guild).closed.get(&event_id) }))
 }
 
 /// Direct ▸ (C1:3t): put a member's own mine or refine first from the next

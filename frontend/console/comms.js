@@ -95,7 +95,7 @@
         else if(!changes.redacted && name==='matrix::reactions' && Array.isArray(payload.reactions))changes.reactions=payload.reactions;
         if(Object.keys(changes).length)messageChanges.set(payload.event_id,changes);
       }
-      if(name==='matrix::reactions' && Array.isArray(payload.reactions)){host.querySelectorAll('.thread-pane').forEach(pane=>pane.receiveChange?.(name,payload));host.querySelectorAll('[data-event-id]').forEach(row=>{if(row.dataset.eventId===payload.event_id)row.querySelector('.message-reactions')?.applyReactions?.(payload.reactions);});return;}
+      if(name==='matrix::reactions' && Array.isArray(payload.reactions)){host.querySelectorAll('.thread-pane').forEach(pane=>pane.receiveChange?.(name,payload));host.querySelectorAll('[data-event-id]').forEach(row=>{if(row.dataset.eventId===payload.event_id){row.querySelector('.message-reactions')?.applyReactions?.(payload.reactions);row.querySelector('.rally-responses')?.refreshIfOpen();}});return;}
       if(name==='matrix::redacted' || name==='matrix::edited'){
         const removed=name==='matrix::redacted';
         if(removed)refreshMentions?.();
