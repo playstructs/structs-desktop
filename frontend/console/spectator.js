@@ -17,7 +17,7 @@
     body.append(actions);
   }
   function fleet(id){inspect('Fleet · '+id,(body,visible)=>{coordination(body,id,visible);window.ConsoleSpectatorFleet({body,fleet:id,services,node,button,facts,current:visible});});}
-  function detail(raid){
+  function detail(raid,autoWatch=false){
     const planet=raid.planet_id;
     inspect((activityFirst?'Planet activity · ':'Raid · ')+planet,async(body,visible)=>{
       coordination(body,planet,visible);
@@ -32,23 +32,25 @@
       }else body.append(snapshotHost,history);
       let activity;
       const queued=[];
+      const view={};let painted=false;
+      function paint(s){
+        painted=true;snapshotHost.replaceChildren();
+        facts(snapshotHost,[['Planet',s.planet_id],['Defender',s.owner_name || s.owner],['Attacker',s.raider_name || s.raider_id],['Status',words(s.raid_status)],['Shield',s.planetary_shield],['Stored ore',s.stored_ore],['Observed block',s.height],['Defender charge',s.owner_charge],['Attacker charge',s.raider_charge],['Defender energy',s.owner_energy]]);
+        window.ConsoleSpectatorRoster({host:snapshotHost,snapshot:s,node,button,facts,view});
+      }
+      const live=window.ConsoleSpectatorLive?.({body,planet,services,node,button,current:visible,onSnapshot:paint,autoWatch,needsInitial:true,onLog:payload=>{
+        if(activity)activity.receive(payload);
+        else queued.push(payload);
+      }});
       async function readState(){
         try{
           const result=await services.raidState(planet);
-          if(!visible())return;
+          if(!visible()||painted)return;
           if(result?.snapshot?.planet_id!==planet)throw Error(result?.reason || 'No verified snapshot returned.');
-          const view={};
-          function paint(s){
-            snapshotHost.replaceChildren();
-            facts(snapshotHost,[['Planet',s.planet_id],['Defender',s.owner_name || s.owner],['Attacker',s.raider_name || s.raider_id],['Status',words(s.raid_status)],['Shield',s.planetary_shield],['Stored ore',s.stored_ore],['Observed block',s.height],['Defender charge',s.owner_charge],['Attacker charge',s.raider_charge],['Defender energy',s.owner_energy]]);
-            window.ConsoleSpectatorRoster({host:snapshotHost,snapshot:s,node,button,facts,view});
-          }
-          paint(result.snapshot);
-          window.ConsoleSpectatorLive?.({body,planet,services,node,button,current:visible,onSnapshot:paint,generation:result.generation,onLog:payload=>{
-            if(activity)activity.receive(payload);
-            else queued.push(payload);
-          }});
-        }catch(error){if(visible())snapshotHost.replaceChildren(node('p','Current planet state unavailable. '+String(error.message || error)));}
+          if(live)live.initialRead(result);else paint(result.snapshot);
+        }catch(error){if(visible()&&!painted)snapshotHost.replaceChildren(node('p','Current planet state unavailable. '+String(error.message || error)),button('Retry planet reading',()=>{
+          snapshotHost.replaceChildren(node('p','Reading planet state…'));readState();
+        }));}
       }
       async function readHistory(){
         let rows=[],players={};
@@ -100,6 +102,6 @@
       timer=setTimeout(poll,10000);
     }
    }catch(error){if(current()&&request===generation)host.replaceChildren(node(heading,title),node('p',String(error.message || error)),button('Retry',load));}}
-  if(!detailOnly)load();const target=/^#spectator\/(planet|fleet)\/((?:2|9)-\d{1,9})$/.exec(routeHash);if(target&&((target[1]==='planet'&&target[2].startsWith('2-'))||(target[1]==='fleet'&&target[2].startsWith('9-')))){if(target[1]==='planet')detail({planet_id:target[2]});else fleet(target[2]);}
+  if(!detailOnly)load();const target=/^#spectator\/(planet|fleet)\/((?:2|9)-\d{1,9})$/.exec(routeHash);if(target&&((target[1]==='planet'&&target[2].startsWith('2-'))||(target[1]==='fleet'&&target[2].startsWith('9-')))){if(target[1]==='planet')detail({planet_id:target[2]},!detailOnly&&!activityFirst);else fleet(target[2]);}
  };
 })();

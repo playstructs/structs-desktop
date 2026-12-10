@@ -1,14 +1,18 @@
 (function(){
  'use strict';
- window.ConsoleSpectatorLive=({body,planet,services,node,button,current,onSnapshot,onLog,generation})=>{
+ window.ConsoleSpectatorLive=({body,planet,services,node,button,current,onSnapshot,onLog,generation,autoWatch=false,needsInitial=false})=>{
   const bar=node('section',null,'actions'),status=node('span');status.setAttribute('role','status');let stop=null,epoch=0,pending=null,disposed=false;
-  const toggle=button('Watch updates',async()=>{
+  const toggle=button('Watch updates',toggleWatch);
+  async function toggleWatch(){
+    if(toggle.disabled||disposed||!current())return;
     if(stop){await end();return;}
     const token=++epoch;
     let reading=false,queued=false,revision=0,detached=false;
     const active=()=>!disposed && current() && token===epoch;
     function accept(value){
-      generation=value.generation;pending=value.snapshot;show();
+      generation=value.generation;
+      if(needsInitial){needsInitial=false;onSnapshot(value.snapshot);status.textContent='Watching for observations.';}
+      else{pending=value.snapshot;show();}
     }
     async function pull(){
       queued=true;
@@ -48,10 +52,16 @@
       if(!detached)status.textContent=pending?'Updated observation available.':'Watching for observations.';
     }catch(error){if(active())status.textContent=String(error.message || error);}
     finally{if(active())toggle.disabled=false;}
-  });
+  }
   const apply=button('Apply latest observation',()=>{if(!pending)return;onSnapshot(pending);pending=null;apply.hidden=true;status.textContent='Latest observation applied.';});apply.hidden=true;bar.append(toggle,apply,status);body.prepend(bar);
   function show(){apply.hidden=false;status.textContent='Updated observation available.';}
   async function end(){++epoch;const dispose=stop;stop=null;toggle.disabled=true;try{await dispose?.();status.textContent='Watching stopped.';}catch(error){status.textContent='Could not confirm watch cleanup. '+String(error.message || error);}finally{toggle.textContent='Watch updates';toggle.disabled=false;}}
   body.consoleCleanup=()=>{disposed=true;++epoch;const dispose=stop;stop=null;dispose?.().catch(()=>{});};
+  if(autoWatch)toggleWatch();
+  return {initialRead(value){
+    if(!needsInitial||disposed||!current()||value?.snapshot?.planet_id!==planet)return;
+    needsInitial=false;generation=value.generation;onSnapshot(value.snapshot);
+  }};
+
  };
 })();
