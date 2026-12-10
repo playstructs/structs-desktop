@@ -817,6 +817,25 @@
       line.appendChild(named(r, 'chat-ping-id'));
     });
     if (p.note) box.appendChild(el('div', 'chat-ping-note', p.note));
+    if (p.kind === 'need_power' && p.subject && p.subject.kind === 'substation' &&
+        /^4-\d{1,9}$/.test(p.subject.id) && root.__TAURI__ && root.__TAURI__.core && root.__TAURI__.core.invoke) {
+      var roster = btn('sui-screen-btn sui-mod-secondary', '');
+      roster.appendChild(el('span', 'sui-text-label-block', 'View affected Replicants'));
+      var feedback = el('span', 'sui-text-hint');
+      feedback.setAttribute('role', 'status');
+      roster.addEventListener('click', function (event) {
+        event.stopPropagation();
+        if (roster.disabled) return;
+        roster.disabled = true;
+        feedback.textContent = '';
+        invoke('open_console_window', { route: 'armada/station/' + p.subject.id + '/affected' }).catch(function () {
+          feedback.textContent = 'Could not open Armada. Try again.';
+        }).finally(function () { roster.disabled = false; });
+      });
+      var actions = box.appendChild(el('div', 'chat-ping-actions'));
+      actions.appendChild(roster);
+      actions.appendChild(feedback);
+    }
     // Live: read now if stale, then on the shared 30 s beat.
     var c0 = { key: key, ids: ids, node: box, render: ctx.render || null };
     cardCtxs.push(c0);

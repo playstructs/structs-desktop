@@ -249,6 +249,20 @@ function pingMsg(id, over) {
   check('a ping lands as its card: an article "Need power, … 4-4"', !!card && card.getAttribute('role') === 'article' && /^Need power, .*4-4$/.test(card.getAttribute('aria-label') || ''), card && card.getAttribute('aria-label'));
   check('…its header: Need power · ‹time› · live · ‹age›', !!card && words(card.querySelector('.chat-ping-kind')) === 'Need power' && /^\d\d:\d\d · live · (now|\d+ s)$/.test(words(card.querySelector('.chat-ping-age'))), card && words(card.querySelector('.chat-ping-head')));
   check('…each ref is the shared Row (the substation, live)', !!card && !!card.querySelector('.chat-ref.chat-mod-row[data-id="4-4"]'));
+  const openRoster = card.querySelector('.chat-ping-actions button');
+  const bridge = w.__TAURI__.core, originalInvoke = bridge.invoke;
+  let openedRoute, firstAttempt = true;
+  bridge.invoke = (command, args) => {
+    if (command !== 'open_console_window') return originalInvoke(command, args);
+    openedRoute = args.route;
+    if (firstAttempt) { firstAttempt = false; return Promise.reject(Error('Window unavailable')); }
+    return Promise.resolve();
+  };
+  openRoster.click(); await tick();
+  check('failed Armada navigation can be retried from the request', !openRoster.disabled && /Try again/.test(words(card.querySelector('.chat-ping-actions [role=status]'))));
+  openRoster.click(); await tick();
+  check('the request opens the station-scoped Armada roster', openedRoute === 'armada/station/4-4/affected' && !words(card.querySelector('.chat-ping-actions [role=status]')));
+  bridge.invoke = originalInvoke;
   const note = card && card.querySelector('.chat-ping-note');
   check('…the Note rides on the card, as text (no markup parsed)', !!note && note.textContent === 'use Dockside <img src=x onerror="alert(1)">' && !card.querySelector('img[src="x"]'));
   const msgNode = card && card.closest('.chat-msg');
