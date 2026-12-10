@@ -458,3 +458,6 @@ nav a{background:transparent;color:inherit;margin-bottom:6px}nav a[aria-current=
 .deck-tabs button[aria-pressed=true]{border-bottom-color:#43cdb6}
 .deck-sections button{background:transparent;min-height:32px;padding:3px 10px}
 @media(max-width:900px){.deck-list{max-height:140px}}
+.deck-war-orders{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:24px}
+.deck-war-orders h4{margin:12px 0}
+.deck-defence-incidents details>summary{cursor:pointer;font-variant-numeric:tabular-nums}
