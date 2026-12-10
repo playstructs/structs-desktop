@@ -120,7 +120,7 @@
   }
   function review() {
     if(state.assigning)return;
-    const ids=[...state.selected],target=state.target;if(!ids.length || !target)return;
+    const ids=[...state.selected],target=state.target;if(!ids.length || !state.profiles.some(p=>p.id===target))return;
     const byId=new Map(state.rows.map(r=>[r.player_id,r]));const plan={operator:state.identity,target,rows:ids.map(id=>{const r=byId.get(id);return {id,name:r?.name || id,pfp_attrs:r?.pfp_attrs,before:behaviour(r || {})};})};
     const visibleIds=new Set(matches().rows.map(row=>row.player_id));
     reviewPlan(plan,new Set(ids.filter(id=>!visibleIds.has(id))));
@@ -322,10 +322,15 @@
       rail.append(powerActions);
     }
     const draft=node('section',null,'armada-draft'),draftActions=node('div',null,'armada-tools');
-    const target=select(state.profiles.map(p=>[p.id,name(p.id)]),state.target,v=>{state.target=v;paintRows();});
+    const targets=state.profiles.map(p=>[p.id,name(p.id)]);
+    const targetMissing=state.target && !state.profiles.some(p=>p.id===state.target);
+    if(targetMissing)targets.unshift([state.target,state.target+' (unavailable)']);
+    const target=select(targets,state.target,v=>{state.target=v;paintRows();});
+    if(targetMissing)target.options[0].disabled=true;
     target.setAttribute('aria-label','Assignment Behaviour');
-    draftActions.append(button('Inspect Behaviour',()=>inspectBehaviour(state.target),'text-button'),
-      button('Edit Behaviour',()=>window.ConsoleBehaviourEditor({services,inspect,node,button,facts,profileId:state.target,operator:state.identity}),'text-button'));
+    const inspectTarget=button('Inspect Behaviour',()=>inspectBehaviour(state.target),'text-button');
+    const editTarget=button('Edit Behaviour',()=>window.ConsoleBehaviourEditor({services,inspect,node,button,facts,profileId:state.target,operator:state.identity}),'text-button');
+    draftActions.append(inspectTarget,editTarget);
     draft.append(node('h2','Behaviour assignment'),label('Assign Behaviour',target),reviewButton,draftActions);
     if(state.lastReport)draft.append(button('Assignment history',batchReport,'text-button'));
     rail.append(draft);
@@ -343,7 +348,9 @@
       missingTitle.textContent=missing.size+(missing.size===1?' ID':' IDs')+' absent from this roster';
       missingList.textContent=[...missing].join(', ');
       summary.textContent=rows.length+' matching · '+state.selected.size+' selected'+(outside?' · '+outside+' selected outside these filters':'');
-      all.textContent='Select all '+rows.length+' matching';all.disabled=!rows.length;clear.disabled=!state.selected.size;reviewButton.textContent='Review '+state.selected.size+' selected';reviewButton.disabled=!!state.assigning || !state.selected.size || !state.target;
+      const hasTarget=state.profiles.some(p=>p.id===state.target);
+      inspectTarget.disabled=editTarget.disabled=!hasTarget;
+      all.textContent='Select all '+rows.length+' matching';all.disabled=!rows.length;clear.disabled=!state.selected.size;reviewButton.textContent='Review '+state.selected.size+' selected';reviewButton.disabled=!!state.assigning || !state.selected.size || !hasTarget;
       const pages=Math.max(1,Math.ceil(rows.length/state.size));state.page=Math.min(state.page,pages-1);tbody.replaceChildren();
       pageRows=rows.slice(state.page*state.size,(state.page+1)*state.size);
       const selectedOnPage=pageRows.filter(row=>state.selected.has(row.player_id)).length;
@@ -424,7 +431,7 @@
       state.selected.clear();Object.assign(state,{station,query:'',cohort:'',status:'',powerFilter:'',onlySelected:false,page:0});
     }
     state.production=production;state.productionRoute=productionRoute;
-    if(state.identity!==identity){if(dialog.open)dialog.close();state.selected.clear();state.query='';state.page=0;state.cohort='';state.status='';state.powerFilter='';state.onlySelected=false;state.sort=station?'shortfall':'id';state.size=20;}state.identity=identity;
+    if(state.identity!==identity){if(dialog.open)dialog.close();state.target='';state.selected.clear();state.query='';state.page=0;state.cohort='';state.status='';state.powerFilter='';state.onlySelected=false;state.sort=station?'shortfall':'id';state.size=20;}state.identity=identity;
     if(cohort){
       if(!identity || identity!==cohort.operator){
         document.querySelector('#connection').textContent='';
@@ -439,7 +446,7 @@
       pendingRosterView=null;
     }
     if(!state.assigning){try{const saved=JSON.parse(localStorage.getItem('structs.console.assignment.'+identity) || 'null');state.lastReport=saved && saved.operator===identity && Array.isArray(saved.rows)?saved:null;}catch(e){state.lastReport=null;}}
-    state.founders=station||production?[]:d.rows.filter(r=>r.role==='founder');state.rows=d.rows.filter(r=>r.role!=='founder' && (!production||production.has(r.player_id)) && (!stationMembers||stationMembers.has(r.player_id)));state.freshness=d.freshness;state.profiles=d.profiles;if(!d.profiles.some(p=>p.id===state.target))state.target=d.profiles[0]?.id || '';
+    state.founders=station||production?[]:d.rows.filter(r=>r.role==='founder');state.rows=d.rows.filter(r=>r.role!=='founder' && (!production||production.has(r.player_id)) && (!stationMembers||stationMembers.has(r.player_id)));state.freshness=d.freshness;state.profiles=d.profiles;if(!state.target || (!state.selected.size && !d.profiles.some(p=>p.id===state.target)))state.target=d.profiles[0]?.id || '';
     const valid=new Set(state.rows.map(r=>r.player_id));
     const removedSelection=[];
     for(const id of state.selected){
