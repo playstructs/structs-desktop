@@ -12,7 +12,7 @@
   rail.append(node('h2','Distribution'),button('Direct power',()=>window.ConsoleDistribution({services,node,button,inspect,player})));
   rail.append(button('Manage substations',()=>window.ConsoleSubstations({services,node,button,inspect,facts,player})));
   rail.append(node('h2','Transfers'),button('Send Alpha or tokens',()=>window.ConsoleTransfers({services,node,button,inspect,facts,operator:player})));
-  let activeView=null;
+  let activeView=null,stationQuery='',onlyAffected=false;
   async function show(next){
    const same=next===view;view=next;views.forEach((control,id)=>control.setAttribute('aria-current',id===view?'page':'false'));
    if(view==='overview'){activeView=null;return load();}
@@ -59,10 +59,30 @@
       }
       detail.append(list);cell.append(detail);
     }
-    const scroll=node('div',null,'table-scroll');scroll.tabIndex=0;scroll.setAttribute('role','region');scroll.setAttribute('aria-label','Station distribution');const table=node('table'),head=node('thead'),tr=node('tr');['Station','Supply','Connections','Member share','Affected in Armada',''].forEach(t=>{const th=node('th',t);th.scope='col';tr.append(th);});head.append(tr);const body=node('tbody');table.append(head,body);stations.value.substations.forEach(s=>{const row=node('tr'),who=node('td');who.append(node('strong',s.name || s.id),node('small',s.id));row.append(who,node('td',power(s.capacity_mw)),node('td',s.connections??'Unavailable'),node('td',power(s.share_mw)));const impact=node('td');stationImpact(impact,s);row.append(impact);const action=node('td');
-    if(s.dark>0&&window.ConsoleShareReference)action.append(button('Request power in Comms',()=>window.ConsoleShareReference({id:s.id,name:s.name,kind:'need_power',services,node,button,inspect})));
+    const controls=node('div',null,'actions'),search=node('input'),filter=node('input'),label=node('label');
+    search.type='search';search.placeholder='Find station by name or ID';search.setAttribute('aria-label','Find station by name or ID');search.value=stationQuery;
+    filter.type='checkbox';filter.checked=onlyAffected;label.append(filter,node('span','Affected stations only'));
+    controls.append(search,label);main.append(controls);
+    const stationCount=s=>Math.max(Number.isInteger(s.dark)?s.dark:0,affected.get(s.id)?.length||0);
+    const ordered=stations.value.substations.slice().sort((a,b)=>stationCount(b)-stationCount(a));
+    const stationRows=[];
+    const scroll=node('div',null,'table-scroll');scroll.tabIndex=0;scroll.setAttribute('role','region');scroll.setAttribute('aria-label','Station distribution');const table=node('table'),head=node('thead'),tr=node('tr');['Station','Supply','Connections','Member share','Affected in Armada',''].forEach(t=>{const th=node('th',t);th.scope='col';tr.append(th);});head.append(tr);const body=node('tbody');table.append(head,body);ordered.forEach(s=>{const row=node('tr'),who=node('td');who.append(node('strong',s.name || s.id),node('small',s.id));row.append(who,node('td',power(s.capacity_mw)),node('td',s.connections??'Unavailable'),node('td',power(s.share_mw)));const impact=node('td');stationImpact(impact,s);row.append(impact);const action=node('td');
+    if(stationCount(s)>0&&window.ConsoleShareReference)action.append(button('Request power in Comms',()=>window.ConsoleShareReference({id:s.id,name:s.name,kind:'need_power',services,node,button,inspect})));
     if(player&&destinations.has(s.id))action.append(button('Direct power',()=>window.ConsoleDistribution({services,node,button,inspect,player,destination:s.id})));
-    if(s.id)action.append(button('Inspect',()=>inspectStation(s)));row.append(action);body.append(row);});if(!stations.value.substations.length){const row=node('tr'),cell=node('td','No stations returned for this scope.');cell.colSpan=6;row.append(cell);body.append(row);}scroll.append(table);main.append(scroll);
+    if(s.id)action.append(button('Inspect',()=>inspectStation(s)));row.append(action);body.append(row);stationRows.push({row,station:s});});
+    const empty=node('tr'),message=node('td');message.colSpan=6;empty.append(message);body.append(empty);
+    function filterRows(){
+      stationQuery=search.value;onlyAffected=filter.checked;
+      const term=stationQuery.trim().toLowerCase();
+      let matches=0;
+      for(const {row,station} of stationRows){
+        row.hidden=(onlyAffected && !stationCount(station)) || ![station.name,station.id].join(' ').toLowerCase().includes(term);
+        if(!row.hidden)matches++;
+      }
+      empty.hidden=matches>0;
+      message.textContent=stationRows.length?'No stations match these filters.':'No stations returned for this scope.';
+    }
+    search.oninput=filter.onchange=filterRows;filterRows();scroll.append(table);main.append(scroll);
    }else main.append(node('p','Station observations unavailable. Refresh to retry.'));
   }
   if(!embedded&&location.hash==='#energy/substations')services.accountContext().then(account=>{if(current()){if(!/^1-\d{1,9}$/.test(account?.player_id||''))throw Error('Account unavailable.');window.ConsoleSubstations({services,node,button,inspect,facts,player:account.player_id});}}).catch(error=>{if(current())main.append(node('p','Substation controls unavailable. '+String(error.message||error)));});
