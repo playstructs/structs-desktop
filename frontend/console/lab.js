@@ -121,6 +121,47 @@
    if(segment.shared_server)panel.append(node('p','This server records signups across '+segment.shared_server.guilds+' guilds. Individual guild totals are unavailable.'));
    panel.append(node('p','Starts and completions count events in this period. A session can start in one period and finish in another.','muted'));
  }
+ function renderInactivePlayers(section,node,reading){
+   if(!reading)return;
+   const count=n=>Number.isSafeInteger(n)&&n>=0;
+   section.append(node('h3','Inactivity by milestone'));
+   if(!count(reading.days)||!reading.days||!count(reading.left)||!count(reading.players)||reading.left>reading.players){
+     section.append(node('p','Inactivity counts unavailable.'));
+     return;
+   }
+   section.append(node('p',reading.left.toLocaleString()+' of '+reading.players.toLocaleString()+
+     ' players across all join dates have no recorded action in the last '+reading.days+' days.'));
+   if(!reading.left)return;
+   const groups=[
+     ['never_acted','No action recorded'],['acted_only','Acted only'],['mined_only','Mined only'],
+     ['refined_no_raid','Refined without a recorded raid'],['raided_no_refine','Raided without recorded refinement'],
+     ['activated','Activated'],['not_read','Milestone unread']
+   ].filter(([key])=>count(reading.furthest?.[key])&&reading.furthest[key]>0)
+     .sort(([a],[b])=>reading.furthest[b]-reading.furthest[a]);
+   if(!groups.length){section.append(node('p','Milestone breakdown unavailable.'));return;}
+   const label=node('label','Last recorded milestone '),select=node('select'),records=node('div');
+   for(const [key,title] of groups){
+     const option=node('option',title+' · '+reading.furthest[key].toLocaleString());
+     option.value=key;select.append(option);
+   }
+   function show(){
+     const key=select.value,total=reading.furthest[key],players=reading.who?.[key];
+     records.replaceChildren();
+     if(!Array.isArray(players)||!players.length){records.append(node('p','Player list unavailable.'));return;}
+     const detail=node('details'),list=node('ul');
+     detail.append(node('summary','View players · '+players.length.toLocaleString()+' of '+total.toLocaleString()+' listed'));
+     for(const player of players){
+       const item=node('li'),id=player.player_id;
+       const name=[player.name,id].filter(Boolean).join(' · ')||'Unnamed player';
+       if(/^1-\d{1,9}$/.test(id)){
+         const link=node('a',name);link.href='#lab/lookup/object/'+id;item.append(link);
+       }else item.textContent=name;
+       list.append(item);
+     }
+     detail.append(list);records.append(detail);
+   }
+   label.append(select);section.append(label,records);select.onchange=show;show();
+ }
  function renderActivePlayers(section,node,segment){
    const active=segment.active_users;
    section.append(node('h3','Recently active players'));
@@ -366,6 +407,7 @@
        if(window.ConsoleGrowthActivation)window.ConsoleGrowthActivation({host:activation,node,cohort});
      }else activation.append(node('p','Join-cohort counts unavailable.'));
      renderRetention(retention,node,segment);
+     renderInactivePlayers(retention,node,segment.left);
      renderActivePlayers(retention,node,segment);
      section.append(acquisition,activation,retention);detail.replaceChildren(section);
    }

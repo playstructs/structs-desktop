@@ -7,7 +7,7 @@ const node=(tag,text,cls)=>Object.assign(d.createElement(tag),{textContent:text?
 const button=(label,fn)=>Object.assign(node('button',label),{onclick:fn});
 const week={week:'2026-11-02',joined:4,activated:2,retained_w1:0,retained_w2:3,retained_w3:2,retained_w4:null,retained_w8:8,exact:false,ledger_unread:0,activity_unread:1};
 const weeks=[week];
-w.ConsoleGrowth({host:d.querySelector('main'),node,button,current:()=>true,services:{growthTelemetry:async()=>({segments:[{label:'Guild',active_users:{within:{1:0,7:5,30:12},total:12,players:[
+w.ConsoleGrowth({host:d.querySelector('main'),node,button,current:()=>true,services:{growthTelemetry:async()=>({segments:[{label:'Guild',left:{days:7,left:4,players:12,furthest:{activated:1,refined_no_raid:3},who:{refined_no_raid:[{player_id:'1-29',name:'Ember'}]}},active_users:{within:{1:0,7:5,30:12},total:12,players:[
   {player_id:'1-21',name:'Scout',played_30:5,last_ms:Date.UTC(2026,11,8,20,3)},
   {player_id:'1-22',name:'Courier',played_30:null,last_ms:null}
 ]},pirate_cohorts:{weeks,played_since:'2026-10-01'}}]})}});
@@ -23,6 +23,14 @@ assert.equal(cells[6].textContent,'Not yet');
 assert.equal(cells[10].textContent,'Unavailable');
 assert.match(cells[11].textContent,/Activity 1/);
 assert.match(d.body.textContent,/Before 2026-10-01/);
+const milestone=[...d.querySelectorAll('label')].find(l=>l.textContent.startsWith('Last recorded milestone')).control;
+assert.match(d.body.textContent,/4 of 12 players across all join dates/);
+assert.equal(milestone.value,'refined_no_raid');
+const records=milestone.parentElement.nextElementSibling;
+assert.match(records.textContent,/1 of 3 listed/);
+assert.equal(records.querySelector('a').hash,'#lab/lookup/object/1-29');
+milestone.value='activated';milestone.dispatchEvent(new w.Event('change'));
+assert.equal(records.textContent,'Player list unavailable.');
 const active=d.querySelector('[aria-label="Recently active players"]'),detail=active.closest('details');
 assert.match(detail.textContent,/Showing 2 of 12/);detail.open=true;detail.dispatchEvent(new w.Event('toggle'));
 assert.equal(active.querySelector('a').getAttribute('href'),'#lab/lookup/object/1-21');
