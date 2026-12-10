@@ -341,6 +341,7 @@
       const fresh=await this.clusterLedger(room);if(JSON.stringify(fresh.plan)!==JSON.stringify(plan))throw Error('Payment plan changed. Reopen the review.');
       const result=await read('crew_settle',{roomId:room});if(!Array.isArray(result?.paid))throw Error('Settlement response unavailable.');return result;
     },
+    saveRewardTerms:edit=>read('crew_reward_edit',{edit}),
     clusterCrews:()=>read('crew_list'),
     async clusterPreview(operator,roomId){
       const before=await this.clusterCrews(),crew=before?.crews?.find(c=>c.room_id===roomId);

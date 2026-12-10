@@ -885,6 +885,48 @@ pub fn crew_list() -> Result<Value, String> {
     }))
 }
 
+#[derive(Deserialize)]
+pub struct RewardEdit {
+    operator: String,
+    room: String,
+    before: Pay,
+    after: Pay,
+}
+
+pub fn edit_rewards(edit: RewardEdit) -> Result<Value, String> {
+    let (player, _) = me()?;
+    if player != edit.operator {
+        return Err("Account changed. Reopen reward terms.".into());
+    }
+    let pay = &edit.after;
+    if !crate::mcp::tools::board_pages::is_sendable(&pay.denom)
+        || [pay.rate_per_difficulty, pay.per_helper_cap, pay.epoch_cap, pay.min_payout]
+            .iter().any(|n| !n.is_finite() || *n < 0.0)
+        || pay.epoch_secs == 0 {
+        return Err("Invalid reward terms.".into());
+    }
+    let mut config = CONFIG.write().map_err(|_| "Contribution settings unavailable")?;
+    let mut next = config.clone();
+    let crew = next.crews.iter_mut().find(|c| c.room_id == edit.room)
+        .ok_or("Contribution no longer exists.")?;
+    if crew.pay != edit.before {
+        return Err("Reward terms changed. Reopen the review.".into());
+    }
+    crew.pay = edit.after;
+    let result = json!({ "room": edit.room, "pay": crew.pay });
+    crate::mcp::config_store::try_save_config(FILENAME, &next)?;
+    *config = next;
+    drop(config);
+    announce_terms_if_public(&edit.room);
+    Ok(result)
+}
+
+#[tauri::command(async)]
+pub fn crew_reward_edit(window: tauri::WebviewWindow, edit: RewardEdit) -> Result<Value, String> {
+    crate::mcp::tools::board_pages::require_trusted(&window)?;
+    edit_rewards(edit)
+}
+
 #[tauri::command(async)]
 pub fn crew_save(window: tauri::WebviewWindow, crew: Crew) -> Result<Value, String> {
     crate::mcp::tools::board_pages::require_trusted(&window)?;

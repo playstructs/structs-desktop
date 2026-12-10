@@ -25,6 +25,8 @@
             ['Per difficulty',amount(pay.rate_per_difficulty)],['Per helper per epoch',pay.per_helper_cap===0?'Unlimited':amount(pay.per_helper_cap)],
             ['Epoch cap',pay.epoch_cap===0?'Unlimited':amount(pay.epoch_cap)],['Minimum payout',amount(pay.min_payout)],
             ['Epoch length',pay.epoch_secs==null?null:pay.epoch_secs+' s']]);
+          terms.append(ctx.button('Edit reward terms',()=>window.ConsoleRewardTerms({...ctx,operator:data.player_id,guild:data.guild_id,crew,
+            onSaved:updated=>{crew.pay=updated;if(current()&&request===revision)show();}})));
         }else terms.append(node('p','Reward terms unavailable.'));
         const ledger=node('section');detail.append(terms,ledger);
         window.ConsoleClusterBounty({...ctx,host:ledger,room:crew.room_id,operator:data.player_id,current:()=>current()&&request===revision});

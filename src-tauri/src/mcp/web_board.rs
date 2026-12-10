@@ -1585,6 +1585,10 @@ async fn board_invoke(
         // Cluster: reads, the work switch (its body past the gate is
         // `crew_work::set`) and the grants, which sign as the web window.
         "crew_list" => from_result(crate::mcp::crew::crew_list()),
+        "crew_reward_edit" => match opt("edit").map(serde_json::from_value::<crate::mcp::crew::RewardEdit>) {
+            Some(Ok(edit)) => from_result(crate::mcp::crew::edit_rewards(edit)),
+            _ => err_json("Expected current and proposed reward terms.".into()),
+        },
         "crew_stop" => match s("crewId") {
             Some(id) => from_result(feed::as_window(WEB_LABEL, crate::mcp::crew::crew_stop_impl(st.app.clone(), id)).await),
             None => err_json("crewId required".into()),
@@ -1847,7 +1851,7 @@ mod route_tests {
         "terminal_achievements",
         "terminal_fleet_move", "terminal_fleet_where",
         "matrix_connect", "matrix_disconnect",
-        "crew_list", "crew_stop", "crew_settle",
+        "crew_list", "crew_stop", "crew_settle", "crew_reward_edit",
         "mcp_raid_view_watch", "mcp_raid_view_unwatch",
         "sound_config_get", "sound_config_set", "sound_mount_set", "sound_trace_set", "sound_trace", "sound_bytes",
         "mcp_feed_lines", "mcp_feed_mark_seen", "mcp_feed_open", "mcp_needs_you",

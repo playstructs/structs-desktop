@@ -340,6 +340,7 @@ fn main() {
             matrix::matrix_work_submit,
             // Crews — team hashing over the chain's own hash-permission bits.
             mcp::crew::crew_list,
+            mcp::crew::crew_reward_edit,
             mcp::crew::crew_save,
             mcp::crew::crew_forget,
             mcp::crew::crew_grant,
