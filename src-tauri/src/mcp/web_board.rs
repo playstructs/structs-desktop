@@ -448,6 +448,8 @@ const WEB_REFUSED: &[(&str, &str)] = &[
     ("console_layouts_read", "Desktop layouts are available in the Structs desktop app."),
     ("console_layout_save", "Save desktop layouts in the Structs desktop app."),
     ("console_layout_restore", "Restore desktop layouts in the Structs desktop app."),
+    ("open_chat_window", "Open Comms in this browser."),
+    ("open_console_window", "Open the Console destination in this browser."),
     ("open_console_workspace", "Open a separate browser window using the Console window control."),
     ("apply_guild_switch", "Switch the game connection in the Structs desktop app."),
     ("matrix_open_url", "Open links in this browser, not on the machine running Structs."),

@@ -419,12 +419,13 @@
     var a = el('a');
     a.setAttribute('data-workspace', workspace.key);
     if (workspace.section) a.setAttribute('data-room', roomOf(workspace.section).key);
-    a.href = workspace.window ? 'chat.html' : '#/' + workspace.section + (workspace.tab ? '/' + workspace.tab : '');
+    a.href = workspace.window ? (window.__BOARD_WEB__ ? 'console/index.html#comms' : 'chat.html') : '#/' + workspace.section + (workspace.tab ? '/' + workspace.tab : '');
     if (workspace.icon) {
       var img = el('img'); img.src = workspace.icon; img.alt = ''; a.appendChild(img);
     }
     a.appendChild(doc.createTextNode(workspace.label));
     if (workspace.window) {
+      if (window.__BOARD_WEB__) return a;
       a.setAttribute('aria-label', 'Comms, open chat window');
       a.addEventListener('click', function (event) {
         event.preventDefault();

@@ -2062,6 +2062,12 @@
   function executePlan(plan) {
     if (!plan) return false;
     if (plan.kind === 'console') {
+      if (window.__BOARD_WEB__) {
+        var url = new URL('console/index.html', window.location.href);
+        url.hash = plan.mapId ? 'spectator/' + (plan.mapId.startsWith('2-') ? 'planet/' : 'fleet/') + plan.mapId : plan.route;
+        window.location.assign(url.href);
+        return Promise.resolve(true);
+      }
       if (plan.mapId) return invoke('mcp_raid_view_open', plan.mapId.startsWith('2-') ? { planetId: plan.mapId } : { fleetId: plan.mapId });
       return invoke('open_console_window', { route: plan.route });
     }
