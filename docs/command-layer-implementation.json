@@ -1856,5 +1856,23 @@
     "remaining": [
       "Companion/HUD signed-runtime launch acceptance."
     ]
+  },
+  "lab_energy_object_controls": {
+    "status": "Implemented after v0.2.19; signed acceptance pending",
+    "implemented": [
+      "Provider and substation lookups open their exact-object managers after reading the current account.",
+      "Reactor records open exact-reactor holdings, defusions and migrations using the existing infusion controls, with refresh and explicit account context.",
+      "Reactor, allocation and agreement records link to the relevant Energy workspace."
+    ],
+    "validation": [
+      "console-lab-energy-controls.test.mjs: exact object handoff, facts helper, invalid account and stale lookup isolation.",
+      "console-reactor-inspection.test.mjs: Lab handoff, exact reactor filtering across all three views and selected holding management.",
+      "Existing energy record, infusion holdings, pending infusions and Lab lookup focused checks pass."
+    ],
+    "remaining": [
+      "Signed-runtime and visual acceptance.",
+      "Guild legacy dossier cutover requires diplomacy parity; audit found old Target, Trade, Talk and Standing actions absent from the new Guild workspace.",
+      "Other legacy dossier kinds still require capability parity before replacement."
+    ]
   }
 }
