@@ -318,11 +318,11 @@ pub fn status_of(rows: &[order_book::OrderRow], share: &Share) -> Value {
 
 /// The owner's power as the roster last read it (`{load, capacity}` in mW), for
 /// the seat's Power card; `null` before the roster has swept.
-fn primary_power() -> Value {
+fn primary_power(owner: &str) -> Value {
     let snap = crate::mcp::roster_cache::snapshot_json();
     snap.get("rows")
         .and_then(|r| r.as_array())
-        .and_then(|rows| rows.iter().find(|r| r.get("role").and_then(|x| x.as_str()) == Some("primary")))
+        .and_then(|rows| rows.iter().find(|r| r["role"] == "primary" && r["player_id"].as_str() == Some(owner) && r["err"].is_null()))
         .map(|r| json!({ "load": r.get("load").cloned().unwrap_or(Value::Null), "capacity": r.get("capacity").cloned().unwrap_or(Value::Null) }))
         .unwrap_or(Value::Null)
 }
@@ -330,7 +330,7 @@ fn primary_power() -> Value {
 fn status_now(s: &Share) -> Value {
     let mut v = status_of(&order_book::rows(), s);
     if !cfg!(test) {
-        v["power"] = primary_power();
+        v["power"] = primary_power(&s.owner);
     }
     v
 }

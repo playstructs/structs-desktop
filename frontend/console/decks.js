@@ -50,7 +50,8 @@
             const deckHeading=node('header',null,'deck-heading'),deckActions=node('div',null,'actions');deckHeading.append(node('h2',deck.title || name),deckActions);workspace.replaceChildren(deckHeading);
             if(shared)workspace.append(node('p','Opened once · Not saved to your decks','muted'),button('Add to my decks',()=>window.ConsoleDeckImport({services,node,button,inspect,facts,onSaved:name=>{temporary=null;selected=name;load();},initialCode:shared.code})));
             if(!shared&&!deck.seat)deckActions.append(button('Share deck',()=>window.ConsoleDeckShare({name,services,node,button,inspect,facts})),button('Edit deck',()=>window.ConsoleDeckEditor({name,original:deck,services,node,button,inspect,onSaved:()=>load()})));
-            if(deck.seat){workspace.append(node('p','Shared seat · '+(deck.seat.name || deck.seat.owner || 'Owner unavailable')));window.ConsoleDeckSeat?.({host:workspace,seat:deck.seat,services,node,button,inspect,facts,current:active});}
+            let ownerView;
+            if(deck.seat){workspace.append(node('p','Shared seat · '+(deck.seat.name || deck.seat.owner || 'Owner unavailable')));ownerView=window.ConsoleDeckSeat?.({host:workspace,seat:deck.seat,services,node,button,inspect,facts,current:active});}
             const tabs=node('div',null,'deck-tabs'),sections=node('div',null,'deck-sections');body=node('div',null,'deck-content');tabs.hidden=(deck.tabs?.length||0)<2;workspace.append(tabs,sections,body);
             const positionKey=shared?'once:'+shared.code:'saved:'+name;
             const position=positions.get(positionKey)||{tab:null,cards:new Map()};
@@ -114,6 +115,9 @@
               const workspaceComponent={crew:'ConsoleCluster',health:'ConsoleLabNetwork',sounds:'ConsoleLabSound'}[card.type];
               if(!deck.seat && plain && workspaceComponent){const sectionNode=(tag,text,cls)=>node(/^h[1-4]$/.test(tag)?'h'+(Number(tag.slice(1))+2):tag,text,cls);return window[workspaceComponent]({...common,node:sectionNode});}
               if(!deck.seat && card.type==='wallet' && keys.every(k=>k==='id'))return window.ConsoleDeckWallet({...common,card});
+              if(deck.seat && ownerView && plain && card.type==='energy'){
+                const panel=node('section');body.append(panel);ownerView.showPower(panel);return;
+              }
               if(!deck.seat && plain && card.type==='energy')return window.ConsoleEnergy({...common,embedded:true});
               if(!deck.seat && plain && card.type==='queue')return window.ConsoleLabOperations(common);
               if(!deck.seat && ['guild','members','guildmember','gt'].includes(card.type) && keys.every(k=>k==='id')){

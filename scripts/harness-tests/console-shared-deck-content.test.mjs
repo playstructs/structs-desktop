@@ -11,4 +11,16 @@ let objects=0,charts=0;w.ConsoleDeckObjects=({host,card})=>{objects++;host.textC
 w.ConsoleDecks({host:d.querySelector('main'),services:{decks:async()=>({names:['Shared']}),deck:async()=>({seat:{owner:'1-99'},cards})},node,button,current:()=>true});await tick();await tick();assert.equal(objects,1);
 for(const label of ['Named objects','Named chart','Relative chart','Relative object']){[...d.querySelectorAll('button')].find(b=>b.textContent===label).click();await tick();}
 assert.equal(objects,2);assert.equal(charts,1);assert.match(d.body.textContent,/shared owner/);
+for(const file of ['energy','energy-balance','deck-seat'])w.eval(fs.readFileSync('frontend/console/'+file+'.js','utf8'));
+let reads=0,localReads=0,fail=false;
+const sharedEnergy={seat:{owner:'1-99',name:'Scout'},cards:[{id:'p',type:'energy'}]};
+w.ConsoleDecks({host:d.querySelector('main'),services:{decks:async()=>({names:['Power']}),deck:async()=>sharedEnergy,
+  deckSeat:async()=>{reads++;if(fail)throw Error('Disconnected');return {status:{owner:'1-99',power:{load:"3000",capacity:1000}}};},
+  energy:async()=>{localReads++;}},node,button,facts:()=>{},current:()=>true});
+await tick();await tick();
+assert.equal(reads,1);assert.match(d.querySelector('.deck-content').textContent,/2 W shortfall/);
+assert.equal(d.querySelector('.deck-content .balance-sources'),null);
+fail=true;[...d.querySelectorAll('button')].find(b=>b.textContent==='Refresh owner status').click();await tick();
+assert.match(d.querySelector('.deck-content').textContent,/Owner power unavailable/);
+assert.doesNotMatch(d.querySelector('.deck-content').textContent,/2 W shortfall/);assert.equal(localReads,0);
 console.log('Shared Deck content: explicit objects and series render; relative subjects, templates, local ledger/telemetry and unknown scopes do not substitute the viewer.');w.close();

@@ -12,8 +12,10 @@
    track.setAttribute('aria-hidden','true');fill.style.width=(value/maximum*100)+'%';track.append(fill);
    row.append(node('span',label),track,node('strong',power(value)));section.append(row);
   }
+  host.append(section);
+  if(!['own_mw','shared_mw','rented_mw'].some(key=>Object.hasOwn(data,key)))return;
   const sources=node('p',null,'balance-sources');
   for(const [label,value] of [['Own',data.own_mw],['Received',data.shared_mw],['Rented',data.rented_mw]])sources.append(node('span',label+' '+power(value)));
-  section.append(sources);host.append(section);
+  section.append(sources);
  };
 })();
