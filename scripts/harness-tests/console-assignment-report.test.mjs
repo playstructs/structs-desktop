@@ -6,4 +6,15 @@ const update=w.ConsoleAssignmentReport({host:d.querySelector('main'),node,button
 const filter=d.querySelector('select');filter.value='Unconfirmed';filter.dispatchEvent(new w.Event('change'));assert.equal(d.querySelectorAll('li').length,1);assert.match(d.querySelector('li').textContent,/req-3000/);
 rows[0].state='Unconfirmed';update({rows});assert.equal(filter.value,'Unconfirmed');assert.equal(d.querySelectorAll('li').length,2);
 const search=d.querySelector('input');search.value='req-3000';search.dispatchEvent(new w.Event('input'));assert.equal(d.querySelectorAll('li').length,1);assert.match(d.querySelector('li').textContent,/No acknowledgement/);
-filter.value='All';search.value='';search.dispatchEvent(new w.Event('input'));d.querySelector('.pagination').lastChild.click();assert.match(d.querySelector('li').textContent,/Pilot 50/);dom.window.close();console.log('Assignment reports: 3024 outcomes, bounded rendering, failure/request search and filter retention passed.');
+filter.value='All';search.value='';search.dispatchEvent(new w.Event('input'));d.querySelector('.pagination').lastChild.click();assert.match(d.querySelector('li').textContent,/Pilot 50/);const href=d.querySelector('li a');
+assert.equal(href,null);
+filter.value='Unconfirmed';filter.dispatchEvent(new w.Event('change'));
+const trace=d.querySelectorAll('li a')[1].getAttribute('href');assert.equal(trace,'#lab/lookup/request/1-3000/req-3000');
+w.location.hash=trace;for(const file of ['execution','lab-lookup'])w.eval(fs.readFileSync('frontend/console/'+file+'.js','utf8'));
+let subject;
+const lines=[{id:'group',lines:[{id:'x',words:'Exact error',more:{request_id:'req-3000'}},{id:'y',words:'Different attempt',more:{request_id:'req-30001'}}]}];
+w.ConsoleLabLookup({host:d.querySelector('main'),node,button,current:()=>true,services:{objectActivity:async value=>{subject=value;return {lines};}}});
+await new Promise(resolve=>setTimeout(resolve,0));
+assert.equal(subject.id,'1-3000');assert.equal(subject.kind,'player');assert.match(d.body.textContent,/Exact error/);assert.doesNotMatch(d.body.textContent,/Different attempt/);
+lines.length=0;[...d.querySelectorAll('button')].find(b=>b.textContent==='Refresh trace').click();
+await new Promise(resolve=>setTimeout(resolve,0));assert.match(d.body.textContent,/No matching request/);dom.window.close();console.log('Assignment reports: 3024 outcomes, bounded rendering, failure/request search and filter retention passed.');

@@ -26,6 +26,28 @@ if(['3','6','11'].includes(id.split('-')[0])){window.ConsoleEnergyRecord({host:d
    try{const data=await services.playerSearch(query);if(!current()||token!==serial)return;if(!Array.isArray(data?.results))throw Error('Search results unavailable.');status.textContent=data.results.length+' players returned';for(const player of data.results){const row=node('div',null,'member-row'),identity=node('div');identity.append(node('strong',player.username||player.player_id),node('small',player.player_id+' · '+(player.guild_id||'Guild unknown')));row.append(identity,button('Inspect',()=>inspect(player.player_id)));results.append(row);}if(!data.results.length)results.append(node('p','No players returned. Name search may be limited by the available guild index.'));}catch(error){if(current()&&token===serial)status.textContent='Lookup failed. '+(error.message||error);}
   };
   const parts=location.hash.split('/');
+  if(parts[2]==='request'){
+   let requestId;
+   try{requestId=decodeURIComponent(parts[4]||'');}catch{}
+   const player=parts[3];
+   if(parts.length!==5||!/^1-\d{1,9}$/.test(player)||!requestId){status.textContent='Invalid assignment request link.';return;}
+   input.value=player;
+   const token=++detailSerial,reading=node('section');
+   const profile=node('a','Open player record');profile.href='#lab/lookup/object/'+player;
+   const retry=button('Refresh trace',read),actions=node('div',null,'actions');actions.append(retry,profile);
+   detail.append(node('h2','Assignment request'),node('p','Player '+player),node('p','Request '+requestId),actions,reading);
+   async function read(){
+    retry.disabled=true;reading.textContent='Reading player activity…';
+    try{
+     const data=await services.objectActivity({kind:'player',id:player});
+     if(!current()||token!==detailSerial)return;
+     if(!Array.isArray(data?.lines)||data.error)throw Error(data?.error||'Activity unavailable.');
+     reading.replaceChildren();window.ConsoleExecutionList({node,body:reading,lines:data.lines,requestId});
+    }catch(error){if(current()&&token===detailSerial)reading.textContent='Trace unavailable. '+(error.message||error);}
+    finally{if(current()&&token===detailSerial)retry.disabled=false;}
+   }
+   read();return;
+  }
   if(parts[0]==='#lab'&&parts[1]==='lookup'&&['object','find'].includes(parts[2])){
    try{input.value=decodeURIComponent(parts.slice(3).join('/'));if(input.value)form.requestSubmit();}catch(error){status.textContent='Invalid lookup link.';}
   }

@@ -1827,6 +1827,10 @@ fn profile_request_line(payload: &Value, words: String) -> feed::FeedLine {
     let mut line = config_line(words, "behaviours").naming_ids();
     if let Some(id) = payload.get("request_id").and_then(Value::as_str)
         .filter(|id| !id.is_empty() && id.len() <= 128 && !id.chars().any(char::is_control)) {
+        if let Some(player) = payload.get("player").and_then(Value::as_str)
+            .and_then(feed::Ref::of_id).filter(|r| r.kind == "player") {
+            line = line.naming(player);
+        }
         line.more = Some(json!({ "request_id": id, "action": payload.get("action"),
             "player": payload.get("player"), "profile": payload.get("id"), "weight": payload.get("weight") }));
     }
@@ -2871,6 +2875,7 @@ mod inventory_tests {
     fn profile_audit_links_exact_request_without_copying_arbitrary_payload() {
         let line = profile_request_line(&json!({"request_id":"armada-test-1", "action":"assign",
             "player":"1-42", "id":"raider", "private":"omit"}), "assigned".into());
+        assert!(line.refs.iter().any(|r| r.kind == "player" && r.id == "1-42"));
         let more = line.more.unwrap();
         assert_eq!(more["request_id"], "armada-test-1");
         assert_eq!(more["player"], "1-42");
