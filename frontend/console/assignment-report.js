@@ -50,6 +50,9 @@
   }
   rosterFilter.append(rosterChoice);rosterFilter.hidden=true;
   rosterChoice.onchange=()=>{interacted=true;page=0;draw();};
+  const errorFilter=node('label','Reported error '),errorChoice=node('select');
+  errorFilter.append(errorChoice);errorFilter.hidden=true;
+  errorChoice.onchange=()=>{interacted=true;page=0;draw();};
   let matchingIds=[];
   const copyStatus=node('span');copyStatus.setAttribute('role','status');
   const manual=node('textarea');manual.readOnly=true;manual.hidden=true;
@@ -67,7 +70,7 @@
       copyStatus.textContent='Copy the selected IDs.';
     }
   });
-  filters.append(search,rosterFilter,copy,copyStatus,manual);range.setAttribute('role','status');
+  filters.append(search,errorFilter,rosterFilter,copy,copyStatus,manual);range.setAttribute('role','status');
   function resultItem(row){
    const item=node('li');
    item.append(node('strong',row.name+' · '+row.id+' — '+row.state));
@@ -89,13 +92,20 @@
      const actions=node('div',null,'actions');actions.append(trace);item.append(actions);
     }
    }
+   if(row.state==='Unconfirmed'&&!row.requestId&&/^1-\d{1,9}$/.test(row.id)){
+    const activity=node('a','View player activity');
+    activity.href='#armada/trace/'+row.id;
+    item.append(node('small','No request ID recorded.'),activity);
+   }
    return item;
   }
   function draw(){
    for(const [key,control] of outcomes)control.setAttribute('aria-pressed',String(key===outcome));
    rosterFilter.hidden=!observed||!['All','Unconfirmed'].includes(outcome);
+   errorFilter.hidden=errorChoice.options.length<3||!['All','Unconfirmed'].includes(outcome);
    const q=search.value.trim().toLowerCase();
    const matches=rows.filter(row=>{
+     if(!errorFilter.hidden&&errorChoice.value&&(row.state!=='Unconfirmed'||row.error!==errorChoice.value))return false;
      if(outcome!=='All'&&row.state!==outcome)return false;
      if(!rosterFilter.hidden&&rosterChoice.value!=='all'){
        if(!observed.has(row.id))return false;
@@ -115,6 +125,14 @@
   return value=>{
    if(report!==value){readSerial++;observed=null;rosterChoice.value='all';reading.textContent='';compare.disabled=false;}
    report=value;rows=report.rows;const counts=rows.reduce((a,r)=>(a[r.state]=(a[r.state]||0)+1,a),{});remaining.hidden=!(reviewRemaining && report.finished && report.id && counts['Not attempted']);
+   const previousError=errorChoice.value;
+   const errors=new Map();
+   for(const row of rows)if(row.state==='Unconfirmed'&&row.error)errors.set(row.error,(errors.get(row.error)||0)+1);
+   const allErrors=node('option','All errors');allErrors.value='';errorChoice.replaceChildren(allErrors);
+   for(const [error,count] of [...errors].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0]))){
+     const option=node('option',count+' · '+error);option.value=error;errorChoice.append(option);
+   }
+   if(errors.has(previousError))errorChoice.value=previousError;
    compare.hidden=!(report.finished&&report.operator&&report.target&&counts.Unconfirmed&&services?.armada&&current);
    remaining.textContent='Review '+(counts['Not attempted']||0)+' unattempted assignments';
    if(report.finished&&!interacted)outcome=counts.Unconfirmed?'Unconfirmed':counts['Not attempted']?'Not attempted':'All';

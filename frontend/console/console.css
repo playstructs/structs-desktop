@@ -602,3 +602,6 @@ input[aria-label="Search transaction attempts"]{width:min(32ch,100%)}
   .guild-layout:not(.show-guild-controls)>.guild-control-rail{display:none}
   .guild-header{flex-wrap:wrap;gap:10px}
 }
+
+.assignment-report .filters label{min-width:0;max-width:100%}
+.assignment-report .filters select{max-width:100%;min-width:0;text-overflow:ellipsis}

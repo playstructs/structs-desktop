@@ -37,7 +37,7 @@ await check.onclick();
 assert.equal(reads,1);assert.match(lookupHost.textContent,/1 on guard · 1 on another Behaviour · 2 unavailable/);
 assert.deepEqual([...lookupHost.querySelectorAll('li p')].map(n=>n.textContent),['Roster Behaviour · guard','Roster Behaviour · mine','Roster Behaviour · Unavailable','Roster Behaviour · Unavailable']);
 assert.ok(batch.rows.every(r=>r.state==='Unconfirmed'));
-const rosterChoice=lookupHost.querySelector('select');
+const rosterChoice=[...lookupHost.querySelectorAll('label')].find(label=>label.textContent.startsWith('Roster comparison')).control;
 const filterBy=value=>{rosterChoice.value=value;rosterChoice.dispatchEvent(new w.Event('change'));};
 assert.equal(rosterChoice.parentElement.hidden,false);
 filterBy('other');assert.equal(lookupHost.querySelectorAll('li').length,1);
@@ -59,6 +59,15 @@ const largeHost=node('section');d.body.append(largeHost);
 w.ConsoleAssignmentReport({host:largeHost,node,button})({finished:true,rows:rows.map(r=>({...r,state:'Confirmed'}))});
 await [...largeHost.querySelectorAll('button')].find(b=>b.textContent==='Copy matching IDs').onclick();
 assert.equal(largeHost.querySelector('textarea').value,rows.map(r=>r.id).join(' '));
+const failuresHost=node('section');d.body.append(failuresHost);
+w.ConsoleAssignmentReport({host:failuresHost,node,button})({finished:true,rows:[
+  {...rows[0],error:'No acknowledgement'}, {...rows[3000],requestId:null,error:'Roster unavailable'}
+]});
+const errors=[...failuresHost.querySelectorAll('label')].find(label=>label.textContent.startsWith('Reported error')).control;
+errors.value='Roster unavailable';errors.dispatchEvent(new w.Event('change'));
+assert.equal(failuresHost.querySelectorAll('li').length,1);
+assert.equal(failuresHost.querySelector('li a').hash,'#armada/trace/1-3000');
+failuresHost.remove();
 largeHost.remove();
 account='1-10';await check.onclick();assert.equal(rosterChoice.parentElement.hidden,true);assert.match(lookupHost.textContent,/active account differs/);
 assert.equal(lookupHost.querySelectorAll('li p').length,0);lookupHost.remove();
