@@ -1601,5 +1601,21 @@
       "Read-only public endpoint calls; no account actions or transactions.",
       "This verifies endpoint response shape, not the full native overview or signing workflow."
     ]
+  },
+  "saved_guild_settings_shortcuts": {
+    "status": "Implemented; native desktop acceptance pending",
+    "implemented": [
+      "Saved local guildset sections open the new Guild settings editor.",
+      "Exact saved guild is retained; blank follows current guild. Malformed IDs and mismatched responses are refused.",
+      "Deck editor supports adding and configuring Guild settings shortcuts.",
+      "Shared-owner sections do not substitute the local account."
+    ],
+    "validation": [
+      "Focused saved Guild shortcut and Deck editor tests passed."
+    ],
+    "remaining": [
+      "Installed desktop acceptance.",
+      "Other legacy administration sections still need individual parity review."
+    ]
   }
 }
