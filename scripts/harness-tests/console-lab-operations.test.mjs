@@ -4,7 +4,15 @@ services.transactionHistory=async limit=>{limits.push(limit);return {history:Arr
 d.querySelector('header button').click();await tick();
 assert.equal(d.querySelector('select').value,'failed');assert.equal(d.querySelectorAll('tbody tr').length,0);
 const search=d.querySelector('input');search.value='1-9';search.dispatchEvent(new w.Event('input'));
-[...d.querySelectorAll('button')].find(b=>b.textContent==='Search latest 200 attempts').click();await tick();
+const expand=[...d.querySelectorAll('button')].find(b=>b.textContent==='Search latest 200 attempts');
+expand.focus();
+const readHistory=services.transactionHistory;
+services.transactionHistory=async()=>{throw Error('Read interrupted');};
+expand.click();await tick();
+assert.equal(d.activeElement,expand);assert.equal(d.querySelector('input'),search);
+assert.match(d.body.textContent,/0 of 50 loaded attempts/);assert.match(d.body.textContent,/Read interrupted/);
+services.transactionHistory=readHistory;expand.click();await tick();
+assert.equal(d.activeElement,search);assert.equal(d.querySelector('input'),search);
 assert.deepEqual(limits,[50,200]);assert.equal(d.querySelector('input').value,'1-9');assert.equal(d.querySelectorAll('tbody tr').length,1);
 d.querySelector('header button').click();await tick();assert.equal(limits.at(-1),200);assert.equal(d.querySelector('select').value,'failed');
 services.transactionHistory=async()=>({history_error:'Database unavailable'});

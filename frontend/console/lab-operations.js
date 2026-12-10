@@ -48,7 +48,7 @@
   }
   async function readTransactions(token){
    try{
-    const data=await services.transactionHistory(attemptLimit);
+    let data=await services.transactionHistory(attemptLimit);
     if(!current()||token!==serial)return;
     if(data?.history_error||!Array.isArray(data?.history))throw Error(data?.history_error||'Attempt history was not returned.');
     transactions.replaceChildren(node('h2','Transaction attempts'));
@@ -56,15 +56,33 @@
     search.type='search';search.placeholder='Player ID, action, hash or error';search.value=attemptQuery;
     search.setAttribute('aria-label','Search transaction attempts');outcome.setAttribute('aria-label','Transaction outcome');
     const all=node('option','All outcomes');all.value='';outcome.append(all);
-    const values=new Set(data.history.map(r=>r.outcome).filter(Boolean));
-    if(attemptOutcome)values.add(attemptOutcome);
-    for(const value of [...values].sort()){const option=node('option',value);option.value=value;outcome.append(option);}
-    outcome.value=attemptOutcome;controls.append(search,outcome);
+    function updateOutcomes(){
+      const values=new Set(data.history.map(r=>r.outcome).filter(Boolean));
+      if(attemptOutcome)values.add(attemptOutcome);
+      outcome.replaceChildren(all);
+      for(const value of [...values].sort()){const option=node('option',value);option.value=value;outcome.append(option);}
+      outcome.value=attemptOutcome;
+    }
+    updateOutcomes();controls.append(search,outcome);
     if(attemptLimit===50 && data.history.length>=50){
-      const expand=button('Search latest 200 attempts',()=>{
-        expand.disabled=true;expand.textContent='Reading attempts…';attemptLimit=200;readTransactions(token);
+      const status=node('span');status.setAttribute('role','status');
+      const expand=button('Search latest 200 attempts',async()=>{
+        if(expand.getAttribute('aria-disabled')==='true')return;
+        expand.setAttribute('aria-disabled','true');status.textContent='Reading attempts…';
+        try{
+          const more=await services.transactionHistory(200);
+          if(!current()||token!==serial)return;
+          if(more?.history_error||!Array.isArray(more?.history))throw Error(more?.history_error||'Attempt history was not returned.');
+          attemptLimit=200;data=more;updateOutcomes();draw();
+          if(document.activeElement===expand)search.focus();
+          expand.remove();status.remove();
+        }catch(error){
+          if(!current()||token!==serial)return;
+          expand.removeAttribute('aria-disabled');
+          status.textContent='Could not load more attempts. '+(error.message||error);
+        }
       });
-      controls.append(expand);
+      controls.append(expand,status);
     }
     transactions.append(controls,results);
     function draw(){
