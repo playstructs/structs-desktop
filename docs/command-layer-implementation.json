@@ -1229,5 +1229,22 @@
     "remaining": [
       "Installed native coverage contract not exercised."
     ]
+  },
+  "unified_lab_player_inspection": {
+    "status": "Implemented; installed runtime acceptance pending",
+    "implemented": [
+      "Lab routes players directly to the new overview, eliminating duplicate summary content and a redundant summary read.",
+      "Activity tracing and battle controls retained alongside expandable inventory, history and source data.",
+      "Fixed Lab transfer handoff passing an element instead of the facts-rendering function.",
+      "Activity reads now ignore superseded requests as well as switched objects.",
+      "Removed repetitive lookup help copy and compacted relationship refresh controls."
+    ],
+    "validation": [
+      "Focused lookup, player overview and relationship tests passed.",
+      "Actual Lab route rendered with fixture native responses at 1440px and 720px, no horizontal overflow; desktop inspected."
+    ],
+    "remaining": [
+      "Installed app end-to-end player session not exercised."
+    ]
   }
 }

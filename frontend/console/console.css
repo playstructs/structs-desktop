@@ -217,3 +217,5 @@ nav a{background:transparent;color:inherit;margin-bottom:6px}nav a[aria-current=
 .player-history .object-facts{grid-template-columns:minmax(150px,260px) minmax(0,1fr)}.player-history pre{max-height:360px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
 
 .player-struct-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:12px;list-style:none;padding:0}
+
+.relationship-heading{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-top:16px}.relationship-heading h4{margin:0}
