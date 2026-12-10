@@ -460,10 +460,18 @@ fn tally(js: &[&Journey], ready: &dyn Fn(i32) -> bool) -> serde_json::Map<String
     o.insert("activated".into(), json!(n(&|j| j.activated)));
     o.insert("ledger_unread".into(), json!(n(&|j| j.ledger_unread)));
     o.insert("activity_unread".into(), json!(n(&|j| j.activity_unread)));
-    o.insert("days_to_activate".into(), median(js.iter().filter_map(|j| j.days_to_activate).collect()));
-    for (i, k) in ["days_to_mine", "days_to_refine", "days_to_raid"].iter().enumerate() {
-        o.insert((*k).into(), median(js.iter().filter_map(|j| j.days_to[i]).collect()));
+    let mut timed = serde_json::Map::new();
+    let delays = [
+        ("days_to_mine", js.iter().filter_map(|j| j.days_to[0]).collect::<Vec<_>>()),
+        ("days_to_refine", js.iter().filter_map(|j| j.days_to[1]).collect()),
+        ("days_to_raid", js.iter().filter_map(|j| j.days_to[2]).collect()),
+        ("days_to_activate", js.iter().filter_map(|j| j.days_to_activate).collect()),
+    ];
+    for (key, samples) in delays {
+        timed.insert(key.into(), json!(samples.len()));
+        o.insert(key.into(), median(samples));
     }
+    o.insert("timed".into(), Value::Object(timed));
     o.insert("playing".into(), json!(n(&|j| j.playing)));
     for (i, w) in RETAINED_WEEKS.iter().enumerate() {
         o.insert(format!("retained_w{w}"), if ready(*w) { json!(n(&|j| j.retained[i])) } else { Value::Null });
@@ -892,6 +900,7 @@ mod tests {
         assert_eq!(old["tracked"], 1);
         assert_eq!(old["days_to_activate"].as_f64(), Some(20.0), "activation has no deadline; its delay is reported");
         assert_eq!((old["days_to_refine"].as_f64(), old["days_to_raid"].as_f64(), old["days_to_mine"].as_f64()), (Some(2.0), Some(20.0), None), "first moves are timed from joining");
+        assert_eq!(old["timed"], json!({"days_to_mine": 0, "days_to_refine": 1, "days_to_raid": 1, "days_to_activate": 1}));
         assert_eq!(old["retained_w3"], 1, "every week is kept: a's raid on day 20 is week 3");
         assert_eq!((old["retained_w1"].as_u64(), old["retained_w2"].as_u64()), (Some(1), Some(1)), "a's attack on day 8 counts as play, b's lastAction does not");
         assert!(old["retained_w8"].is_null(), "week 8 has not happened for anyone in it");

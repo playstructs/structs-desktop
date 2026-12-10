@@ -519,7 +519,7 @@
          return source+' '+(Number.isSafeInteger(value)&&value>=0?number(value):'unavailable');
        });
        if(cohort.ledger_unread!==0||cohort.activity_unread!==0)activation.append(node('p','Unread records · '+unread.join(' · '),'muted'));
-       if(window.ConsoleGrowthActivation)window.ConsoleGrowthActivation({host:activation,node,cohort});
+       if(window.ConsoleGrowthActivation)window.ConsoleGrowthActivation({host:activation,node,cohort,weeks:Array.isArray(segment.pirate_cohorts.weeks)?segment.pirate_cohorts.weeks:[]});
      }else activation.append(node('p','Join-cohort counts unavailable.'));
      renderRetention(retention,node,segment,updateRetentionStage);
      renderInactivePlayers(retention,node,segment.left);

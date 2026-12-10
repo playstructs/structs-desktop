@@ -942,6 +942,11 @@
     ],
     "preview": "/tmp/structs-infuse-held-1440.png"
   },
+  "lab_activation_milestones": {
+    "implemented": "Lab Growth shows median time from joining to mining, refining, raiding and full activation, alongside the milestone counts. The leader can inspect the selected join window or a specific UTC join week. Partial timestamp coverage shows the number of players timed.",
+    "verified": "The native cohort test and the focused Activation, comparison and Retention interface tests passed. In the full Console with a fixture service, the weekly milestone table fit at 1440 and 500 CSS pixels without horizontal scrolling.",
+    "remaining": "Verify the new readings against a signed release containing the timestamp counts."
+  },
   "lab_agent_activity": {
     "date": "2026-12-10",
     "changes": [

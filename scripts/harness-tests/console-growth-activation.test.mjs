@@ -1,5 +1,5 @@
 import {JSDOM} from 'jsdom';import fs from 'node:fs';import assert from 'node:assert/strict';const dom=new JSDOM('<main></main>',{runScripts:'outside-only',url:'https://console.test/#lab'}),w=dom.window,d=w.document;for(const f of ['growth-activation','lab'])w.eval(fs.readFileSync('frontend/console/'+f+'.js','utf8'));const node=(tag,text,cls)=>{const n=d.createElement(tag);if(text!=null)n.textContent=text;if(cls)n.className=cls;return n;},button=(text,fn)=>{const n=node('button',text);n.onclick=fn;return n;},host=d.querySelector('main'),tick=()=>new Promise(r=>setTimeout(r,0));const cohort={days:7,joined:100,acted:90,mined:80,refined:60,raided:40,activated:30,ledger_unread:0,activity_unread:0,days_to_activate:0};
-w.ConsoleGrowthActivation({host,node,cohort});assert.equal(host.querySelectorAll('meter').length,5);assert.match(host.textContent,/0 days among activated/);assert.match(host.textContent,/Refined, no raid recorded30/);assert.match(host.textContent,/Raided, no refinement recorded10/);assert.match(host.textContent,/Neither milestone recorded30/);
+w.ConsoleGrowthActivation({host,node,cohort});assert.equal(host.querySelectorAll('meter').length,5);assert.equal(host.querySelector('tbody tr:last-child td:last-child').textContent,'0 min');assert.match(host.textContent,/Refined, no raid recorded30/);assert.match(host.textContent,/Raided, no refinement recorded10/);assert.match(host.textContent,/Neither milestone recorded30/);
 host.replaceChildren();w.ConsoleGrowthActivation({host,node,cohort:{...cohort,ledger_unread:2}});assert.doesNotMatch(host.textContent,/Where activation is incomplete/);assert.match(host.textContent,/Resolve unread/);host.replaceChildren();w.ConsoleGrowthActivation({host,node,cohort:{...cohort,refined:20}});assert.doesNotMatch(host.textContent,/Where activation is incomplete/);
 host.replaceChildren();w.ConsoleGrowthActivation({host,node,cohort:{...cohort,refined:70}});
 assert.match(host.textContent,/70 of 100 joiners/);
@@ -9,5 +9,15 @@ assert.deepEqual([...host.querySelectorAll('.activation-groups li')].map(row=>ro
 host.replaceChildren();w.ConsoleGrowthActivation({host,node,cohort:{...cohort,refined:100,raided:100,activated:100}});
 assert.match(host.textContent,/All 100 joiners reached both milestones/);
 assert.equal(host.querySelector('.activation-groups'),null);
+const week={...cohort,week:'2026-11-09',exact:false,joined:10,mined:8,refined:6,raided:3,activated:0,
+ days_to_mine:0.0001,days_to_refine:0.125,days_to_raid:1.25,days_to_activate:0,timed:{days_to_refine:4}};
+host.replaceChildren();w.ConsoleGrowthActivation({host,node,cohort,weeks:[week]});
+const scope=host.querySelector('select');
+assert.match(scope.options[1].textContent,/2026-11-09.*approximate/);
+scope.value=week.week;scope.dispatchEvent(new w.Event('change'));
+assert.deepEqual([...host.querySelectorAll('tbody tr')].map(row=>row.lastChild.textContent),['Not tracked','<1 min','3 h4 of 6 timed','1.3 d','—']);
+assert.equal(host.querySelector('meter').max,10);
+scope.value='';scope.dispatchEvent(new w.Event('change'));
+assert.equal(host.querySelector('meter').max,100);
 const services={growthTelemetry:async()=>({segments:[{label:'Players',pirate_cohorts:{windows:[cohort,{...cohort,days:30,joined:200,from:'2026-11-09'}],weeks:[]}}]})};w.ConsoleGrowth({host,services,node,button,current:()=>true});await tick();const period=host.querySelector('[aria-label="Join cohort window"]');assert.equal(period.value,'7');period.value='30';host.querySelector('form').dispatchEvent(new w.Event('submit',{cancelable:true}));await tick();assert.match(host.textContent,/Joined in the last 30 days/);assert.match(host.textContent,/Join dates from 2026-11-09/);assert.equal(host.querySelector('meter').max,200);assert.match(host.querySelector('.lab-stages li:nth-child(4)').textContent,/Referral attribution not recorded/);assert.match(host.querySelector('.lab-stages li:nth-child(5)').textContent,/Payment attribution not recorded/);
 console.log('Growth activation: shared cohort denominators, independent milestones, zero timing, mutually exclusive incomplete groups, read-gap suppression and period selection passed.');dom.window.close();

@@ -1,11 +1,63 @@
 (function(){
  'use strict';
- window.ConsoleGrowthActivation=({host,node,cohort})=>{
+ function medianDelay(days){
+  if(!Number.isFinite(days)||days<0)return 'Unavailable';
+  if(days===0)return '0 min';
+  if(days*1440<1)return '<1 min';
+  const [value,unit]=days<1/24?[days*1440,'min']:days<1?[days*24,'h']:[days,'d'];
+  return value.toLocaleString(undefined,{maximumFractionDigits:1})+' '+unit;
+ }
+ window.ConsoleGrowthActivation=({host,node,cohort,weeks=[]})=>{
+  host.append(node('h3','Activation milestones'));
+  const results=node('div');
+  const dated=weeks.filter(w=>/^\d{4}-\d{2}-\d{2}$/.test(w?.week)).slice().sort((a,b)=>b.week.localeCompare(a.week));
+  if(dated.length){
+   const label=node('label','Milestone cohort '),select=node('select');
+   const current=node('option','Selected join window');current.value='';select.append(current);
+   for(const week of dated){
+    const option=node('option','Week of '+week.week+(week.exact===false?' (approximate)':''));
+    option.value=week.week;select.append(option);
+   }
+   select.onchange=()=>renderMilestones(results,node,dated.find(w=>w.week===select.value)||cohort);
+   label.append(select);host.append(label);
+  }
+  host.append(results);renderMilestones(results,node,cohort);
+ };
+ function renderMilestones(host,node,cohort){
   const total=cohort.joined,valid=n=>Number.isSafeInteger(n)&&n>=0&&Number.isSafeInteger(total)&&total>=0&&n<=total;
-  host.append(node('h3','Activation milestones'),node('p','Activation requires both refining Alpha and initiating a raid. Each count uses the same join cohort; milestones can happen in either order.','muted'));
-  const table=node('table'),head=node('thead'),tr=node('tr'),body=node('tbody');['Milestone','Players','Share of joiners'].forEach(label=>{const th=node('th',label);th.scope='col';tr.append(th);});head.append(tr);
-  for(const [label,key] of [['Took an action','acted'],['Mined ore','mined'],['Refined Alpha','refined'],['Initiated a raid','raided'],['Activated: refined and raided','activated']]){const row=node('tr'),value=cohort[key],share=node('td');row.append(node('td',label),node('td',valid(value)?value.toLocaleString():'Unavailable'));if(valid(value)&&total>0){share.append(node('span',Math.round(value/total*100)+'%'));const meter=node('meter');meter.min=0;meter.max=total;meter.value=value;meter.setAttribute('aria-label',label+' share of joiners');share.append(meter);}else share.textContent=total===0?'No joiners':'Unavailable';row.append(share);body.append(row);}table.append(head,body);const scroll=node('div',null,'table-scroll');scroll.tabIndex=0;scroll.setAttribute('role','region');scroll.setAttribute('aria-label','Activation milestones');scroll.append(table);host.append(scroll);
-  const delay=cohort.days_to_activate;host.append(node('p','Median time to activation: '+(typeof delay==='number'&&Number.isFinite(delay)&&delay>=0?delay.toLocaleString(undefined,{maximumFractionDigits:1})+' days among activated players with recorded timing.':'Unavailable.')));
+  const size=valid(total)?total.toLocaleString()+' joiner'+(total===1?'':'s'):'Joiner count unavailable';
+  host.replaceChildren(node('p',size+' · Activation requires both refining Alpha and initiating a raid, in either order.'));
+  const table=node('table',null,'activation-milestones'),head=node('thead'),tr=node('tr'),body=node('tbody');
+  for(const label of ['Milestone','Players','Share of joiners','Median from joining']){
+   const th=node('th',label);th.scope='col';tr.append(th);
+  }
+  head.append(tr);
+  const milestones=[
+   ['Took an action','acted'],['Mined ore','mined','days_to_mine'],
+   ['Refined Alpha','refined','days_to_refine'],['Initiated a raid','raided','days_to_raid'],
+   ['Activated: refined and raided','activated','days_to_activate']
+  ];
+  for(const [label,key,timing] of milestones){
+   const row=node('tr'),value=cohort[key],share=node('td'),name=node('th',label);
+   name.scope='row';row.append(name,node('td',valid(value)?value.toLocaleString():'Unavailable'));
+   if(valid(value)&&total>0){
+    share.append(node('span',Math.round(value/total*100)+'%'));
+    const meter=node('meter');meter.min=0;meter.max=total;meter.value=value;
+    meter.setAttribute('aria-label',label+' share of joiners');share.append(meter);
+   }else share.textContent=total===0?'No joiners':'Unavailable';
+   let delay='Unavailable';
+   if(!timing)delay='Not tracked';
+   else if(valid(value))delay=value===0?'—':medianDelay(cohort[timing]);
+   const timingCell=node('td',delay),timed=cohort.timed?.[timing];
+   if(timing&&valid(value)&&Number.isSafeInteger(timed)&&timed>=0&&timed<value){
+    if(!timed)timingCell.textContent='Unavailable';
+    timingCell.append(node('small',timed.toLocaleString()+' of '+value.toLocaleString()+' timed'));
+   }
+   row.append(share,timingCell);body.append(row);
+  }
+  table.append(head,body);const scroll=node('div',null,'table-scroll');
+  scroll.tabIndex=0;scroll.setAttribute('role','region');scroll.setAttribute('aria-label','Activation milestones');
+  scroll.append(table);host.append(scroll,node('p','Median times use players with a recorded first milestone time.','muted'));
   const known=cohort.ledger_unread===0&&cohort.activity_unread===0;
   if(!known){host.append(node('p','Resolve unread ledger or activity data before interpreting missing milestones as drop-off.','muted'));return;}
   const refined=cohort.refined,raided=cohort.raided,activated=cohort.activated;
@@ -30,5 +82,5 @@
     row.append(value);groups.append(row);
   }
   host.append(groups,node('p','Percentages are among joiners with incomplete activation. New joiners have had less time to play.','muted'));
- };
+ }
 })();
