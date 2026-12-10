@@ -1,6 +1,6 @@
 (function(){
   'use strict';
-  const inFlight=new Map();
+  const inFlight=new Map(),sentByConversation=new Map();
   const draftKey=(network,room,threadRoot)=>'structs.console.draft.'+JSON.stringify([network.guild_id,network.user_id,room.room_id,...(threadRoot?[threadRoot]:[])]);
   function directoryLabel(draft){
     if(!draft || draft.state==='sent')return '';
@@ -46,11 +46,13 @@
     host.className='comms-composer';
     if(room.encrypted || room.replaced_by || room.superseded || !room.joined || !network.user_id){host.append(node('p','Sending is unavailable in this conversation.'));return null;}
     const key=draftKey(network,room,threadRoot);let draft={body:'',reply:null,state:'draft'},storageError=false;
+    const recallState={sent:sentByConversation.get(key)||[],sentAt:-1};
+    const keyboard=window.ChatComplete?.({S:recallState});
     try{const saved=JSON.parse(localStorage.getItem(key) || 'null');if(saved && typeof saved.body==='string')draft=saved;}catch(e){storageError=true;}
     const quote=node('div',null,'comms-reply-preview'),bar=node('div',null,'comms-entry-bar'),input=node('textarea'),status=node('p');
     const target=(threadRoot?'Reply in thread · ':'Message ')+(room.name || room.room_id);
     input.rows=2;if(threadRoot)input.maxLength=2000;
-    input.value=draft.body;input.placeholder=target;input.setAttribute('aria-label',target);input.title='Enter to send · Shift+Enter for a new line';
+    input.value=draft.body;input.placeholder=target;input.setAttribute('aria-label',target);input.title='Enter to send · Shift+Enter for a new line · ↑/↓ to recall sent messages';
     status.setAttribute('role','status');
     if(window.ConsolePortrait){
       const profile=network.profile?.user_id===network.user_id ? network.profile : null;
@@ -102,6 +104,11 @@
       try{
         const result=await services.commsSend({guildId:network.guild_id,userId:network.user_id,roomId:room.room_id,body:draft.body,reply:draft.reply,threadRoot});
         draft.state='sent';draft.eventId=result.event_id;
+        if(keyboard){
+          recallState.sent=sentByConversation.get(key)||recallState.sent;
+          keyboard.rememberSent(draft.body);
+          sentByConversation.set(key,recallState.sent);
+        }
       }catch(e){draft.state=e.beforeSubmission?'draft':'unconfirmed';draft.error=String(e.message || e);}
       persist();inFlight.delete(key);request.settle(draft);
     });
@@ -111,8 +118,18 @@
     send.replaceChildren(arrow);sendWell.append(send);bar.append(sendWell);
     const recover=button('I checked the conversation — keep editing',()=>{if(inFlight.has(key))return;draft.state='draft';persist();status.textContent='Draft retained. Sending again may duplicate a message that already arrived.';paint();});
     host.append(recover);
-    input.oninput=()=>{draft.body=input.value;persist();paint();};input.onkeydown=e=>{
+    input.oninput=()=>{recallState.sentAt=-1;draft.body=input.value;persist();paint();};input.onkeydown=e=>{
       if(e.isComposing || e.keyCode===229)return;
+      if(recallState.sentAt===-1)recallState.sent=sentByConversation.get(key)||recallState.sent;
+      if(keyboard && draft.state==='draft' && recallState.sent.length && input.selectionStart===input.selectionEnd &&
+         !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey){
+        const older=e.key==='ArrowUp' && (input.selectionStart===0 || (recallState.sentAt>=0 && input.selectionStart===input.value.length));
+        const newer=e.key==='ArrowDown' && recallState.sentAt>=0 && input.selectionStart===input.value.length;
+        if(older||newer){
+          e.preventDefault();keyboard.recall(input,older?-1:1);
+          draft.body=input.value;persist();paint();return;
+        }
+      }
       if(e.key==='Escape' && draft.reply && draft.state==='draft'){e.preventDefault();e.stopPropagation();cancelReply();return;}
       if(e.key!=='Enter' || e.shiftKey)return;
       e.preventDefault();send.click();
