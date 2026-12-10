@@ -1,10 +1,16 @@
 import {JSDOM} from 'jsdom';
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
-const dom=new JSDOM('<main></main>',{runScripts:'outside-only'}),w=dom.window,d=w.document;const node=(t,text,c)=>{const n=d.createElement(t);if(text!=null)n.textContent=text;if(c)n.className=c;return n;};const button=(text,fn)=>{const n=node('button',text);n.onclick=fn;return n;};for(const f of ['message','comms','conversation-search'])w.eval(fs.readFileSync('frontend/console/'+f+'.js','utf8'));let calls=[],release;
+const dom=new JSDOM('<main></main>',{runScripts:'outside-only'}),w=dom.window,d=w.document;const node=(t,text,c)=>{const n=d.createElement(t);if(text!=null)n.textContent=text;if(c)n.className=c;return n;};const button=(text,fn)=>{const n=node('button',text);n.onclick=fn;return n;};for(const f of ['message','comms','conversation-search'])w.eval(fs.readFileSync('frontend/console/'+f+'.js','utf8'));let calls=[],release,contextReads=0;
 const messageChanges=new Map();
-w.ConsoleConversationSearch({node,button,messageChanges,host:d.querySelector('main'),network:{guild_id:'g'},room:{room_id:'r'},current:()=>true,services:{commsSearch:async(...args)=>{calls.push(args);if(args[2]==='old')return new Promise(r=>release=r);return {query:args[2],hits:[{room_id:'r',message:{event_id:'$hit/1',body:'Power ready'}},{room_id:'wrong',message:{event_id:'other',body:'Wrong room'}}],next_batch:args[3]?null:'next'};},commsContext:async(g,r,id)=>({room_id:r,event_id:id,messages:[{event_id:id,body:'Matched context'}]})}});
+w.ConsoleConversationSearch({node,button,messageChanges,host:d.querySelector('main'),network:{guild_id:'g'},room:{room_id:'r'},current:()=>true,services:{commsSearch:async(...args)=>{calls.push(args);if(args[2]==='old')return new Promise(r=>release=r);return {query:args[2],hits:[{room_id:'r',message:{event_id:'$hit/1',body:'Power ready'}},{room_id:'wrong',message:{event_id:'other',body:'Wrong room'}}],next_batch:args[3]?null:'next'};},commsContext:async(g,r,id)=>{contextReads++;return {room_id:r,event_id:id,messages:[{event_id:id,body:'Matched context'}]};}}});
 const form=d.querySelector('form'),input=d.querySelector('input'),search=q=>{input.value=q;form.dispatchEvent(new w.Event('submit',{cancelable:true}));};search('old');search('power');await new Promise(r=>setTimeout(r,0));release({query:'old',hits:[{room_id:'r',message:{event_id:'stale',body:'Stale'}}]});await new Promise(r=>setTimeout(r,0));assert.doesNotMatch(d.body.textContent,/Stale|Wrong room/);const find=t=>[...d.querySelectorAll('button')].find(b=>b.textContent===t);find('Load more results').click();await new Promise(r=>setTimeout(r,0));assert.deepEqual(calls.at(-1),['g','r','power','next']);assert.equal(d.querySelectorAll('main>ol>li').length,1);find('Surrounding conversation').click();await new Promise(r=>setTimeout(r,0));assert.match(d.querySelector('.search-match').textContent,/Matched context/);
+find('Back to search result').click();
+const disclosure=find('Surrounding conversation');
+assert.equal(d.activeElement,disclosure);assert.equal(disclosure.getAttribute('aria-expanded'),'false');
+assert.equal(d.querySelector('.search-match').closest('section').hidden,true);
+disclosure.click();assert.equal(disclosure.getAttribute('aria-expanded'),'true');
+assert.equal(contextReads,1);assert.equal(input.value,'power');assert.equal(calls.length,3);
 const jump=d.querySelector('main>ol>li>a');
 assert.equal(jump.textContent,'Open in conversation');
 assert.equal(jump.getAttribute('href'),'#comms/g/r/event/%24hit%2F1');

@@ -18,7 +18,41 @@
         };
         row.append(jump);
       }
-      const open=button('Surrounding conversation',async()=>{if(pending || loaded)return;pending=true;open.disabled=true;context.replaceChildren(node('p','Reading surrounding messages…'));try{const data=await services.commsContext(network.guild_id,room.room_id,hit.message.event_id);if(!current() || serial!==generation)return;if(data?.room_id!==room.room_id || data.event_id!==hit.message.event_id || !Array.isArray(data.messages) || !data.messages.some(m=>m.event_id===hit.message.event_id))throw Error('Surrounding conversation did not include this message.');const list=node('ol',null,'comms-messages');data.messages.slice().sort((a,b)=>a.ts-b.ts).forEach(m=>{const item=window.ConsoleMessage({...ctx,message:m,current:()=>current() && serial===generation});if(m.event_id===hit.message.event_id)item.classList.add('search-match');list.append(item);});context.replaceChildren(list);loaded=true;open.textContent='Surrounding conversation loaded';}catch(e){if(current() && serial===generation)context.replaceChildren(node('p',String(e.message || e)));}finally{pending=false;if(current() && serial===generation)open.disabled=loaded;}});row.append(open,context);results.append(row);
+      context.hidden=true;
+      function expand(show){
+        context.hidden=!show;
+        open.setAttribute('aria-expanded',String(show));
+        open.textContent=show?'Hide surrounding conversation':'Surrounding conversation';
+      }
+      const open=button('Surrounding conversation',async()=>{
+        if(loaded||pending){expand(context.hidden);return;}
+        pending=true;
+        expand(true);
+        const reading=node('p','Reading surrounding messages…');
+        reading.setAttribute('role','status');context.replaceChildren(reading);
+        try{
+          const data=await services.commsContext(network.guild_id,room.room_id,hit.message.event_id);
+          if(!current()||serial!==generation)return;
+          if(data?.room_id!==room.room_id||data.event_id!==hit.message.event_id||
+             !Array.isArray(data.messages)||!data.messages.some(m=>m.event_id===hit.message.event_id))
+            throw Error('Surrounding conversation did not include this message.');
+          const list=node('ol',null,'comms-messages');
+          for(const message of data.messages.slice().sort((a,b)=>a.ts-b.ts)){
+            const item=window.ConsoleMessage({...ctx,message,current:()=>current()&&serial===generation});
+            if(message.event_id===hit.message.event_id)item.classList.add('search-match');
+            list.append(item);
+          }
+          const back=button('Back to search result',()=>{expand(false);open.focus();});
+          context.replaceChildren(list,back);loaded=true;
+        }catch(error){
+          if(current()&&serial===generation){
+            reading.textContent=String(error.message||error);
+            open.textContent='Retry surrounding conversation';
+          }
+        }finally{pending=false;}
+      });
+      open.setAttribute('aria-expanded','false');
+      row.append(open,context);results.append(row);
     });next=page.next_batch || null;if(next)cursors.add(next);status.textContent=seen.size+(seen.size===1?' result loaded for “':' results loaded for “')+captured+'”.';more.hidden=!next;
    }catch(e){if(current() && serial===generation)status.textContent=String(e.message || e);}
    finally{if(current() && serial===generation){busy=false;more.disabled=false;}}
