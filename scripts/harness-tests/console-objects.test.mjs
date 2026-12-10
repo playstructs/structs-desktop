@@ -3,4 +3,23 @@ import fs from 'node:fs';
 import assert from 'node:assert/strict';
 const dom=new JSDOM('<main></main>',{runScripts:'outside-only'}),w=dom.window,d=w.document;const node=(t,text,c)=>{const n=d.createElement(t);if(text!=null)n.textContent=text;if(c)n.className=c;return n;};const button=(text,fn)=>{const n=node('button',text);n.onclick=fn;return n;};for(const f of ['execution','object-summary'])w.eval(fs.readFileSync('frontend/console/'+f+'.js','utf8'));let reads=[],subjects=[];
 const card=w.ConsoleObjectSummary({node,button,current:()=>true,ping:{kind:'need_power',subject:{kind:'substation',id:'4-7'},refs:[{kind:'substation',id:'4-7'},{kind:'player',id:'4-7'}],note:'<img> North Ring'},services:{objectSummaries:async ids=>{reads.push(ids);return {refs:[{id:'4-7',title:'North Ring',rows:[{label:'Power',value:'4 MW'}]}]};},objectActivity:async s=>{subjects.push(s);return {lines:[{id:'activity',words:'Allocation changed',t_ms:1}]};}}});d.querySelector('main').append(card);assert.equal(d.querySelector('img'),null);assert.equal(d.querySelectorAll('.object-entry').length,1);d.querySelector('button').click();await new Promise(r=>setTimeout(r,0));assert.deepEqual(Array.from(reads[0]),['4-7']);assert.match(card.textContent,/Power4 MW/);const detail=d.querySelector('details');detail.open=true;detail.dispatchEvent(new w.Event('toggle'));await new Promise(r=>setTimeout(r,0));assert.equal(subjects[0].id,'4-7');assert.equal(subjects[0].kind,'substation');assert.match(card.textContent,/Allocation changed/);
+let target;
+w.ConsoleSubstations=ctx=>{target=ctx;};
+const mixed=w.ConsoleObjectSummary({node,button,current:()=>true,inspect:()=>{},facts:()=>{},ping:{
+  subject:{kind:'agreement',id:'11-8'},refs:[{kind:'substation',id:'4-7'},{kind:'guild',id:'0-9'},{kind:'reactor',id:'3-6'}]
+},services:{
+  accountContext:async()=>({player_id:'1-271'}),
+  objectSummaries:async ids=>{assert.deepEqual(Array.from(ids),['4-7','0-9']);throw Error('Summary offline');},
+  objectRecords:async ids=>{assert.deepEqual(Array.from(ids),['11-8','3-6']);return {records:[
+    {id:'11-8',height:42,record:{Agreement:{id:'11-8',capacity:'0',providerId:'10-2'}}},
+    {id:'3-6',record:{Reactor:{id:'3-60',owner:'Wrong reactor'}}}
+  ]};}
+}});
+d.body.append(mixed);
+const find=label=>[...mixed.querySelectorAll('button')].find(b=>b.textContent===label);
+await find('Read current state').onclick();
+assert.match(mixed.textContent,/Block 42/);assert.match(mixed.textContent,/Capacity \(mW\)0/);
+assert.doesNotMatch(mixed.textContent,/Wrong reactor/);
+assert.equal(mixed.querySelector('a[href="#guild/0-9"]').textContent,'Open guild');
+await find('Substation controls').onclick();assert.equal(target.selectedStation,'4-7');assert.equal(target.player,'1-271');
 console.log('Objects: exact typed references, deduplication, safe text, native facts and scoped activity passed.');dom.window.close();
