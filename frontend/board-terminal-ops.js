@@ -3319,7 +3319,7 @@
       var run = function (label, steps) {
         st.busy = true; st.note = label + '…';
         noteEl && (noteEl.textContent = st.note);
-        return steps().then(function () { st.view = 'main'; st.note = label + ' · done'; })
+        return steps().then(function (result) { st.view = 'main'; st.note = result && result.note || label + ' · done'; })
           .catch(function (e) { st.note = label + ' · ' + e; })
           .then(function () { st.busy = false; return redraw(true); });
       };

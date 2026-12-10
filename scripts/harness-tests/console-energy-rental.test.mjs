@@ -20,6 +20,14 @@ mount();d.querySelector('input').value=999;d.querySelector('form').dispatchEvent
 d.querySelector('input').value='1 W';click('Review rental');await tick();click('Edit');assert.equal(d.querySelector('input').value,'1 W');click('Review rental');await tick();assert.match(host.textContent,/20,000 ualpha/);assert.match(host.textContent,/4-1/);click('Rent and connect');click('Rent and connect');await tick();assert.equal(writes,1);assert.match(host.textContent,/not connected yet/);click('Check agreements for 10-1');await tick();assert.ok(host.querySelector('a[href="#lab/lookup/object/6-8"]'));assert.equal(host.querySelector('a[href="#lab/lookup/object/11-2"]'),null);assert.equal(writes,1);mount();assert.match(host.textContent,/previous rental needs checking/);click('I checked agreements — start a new review');click('Review rental');await tick();result={ok:true,connected:true,agreement_id:'11-3',allocation_id:'6-9',substation_id:'4-1'};click('Rent and connect');await tick();assert.equal(w.localStorage.length,0);assert.match(host.textContent,/Rental connected/);
 for(const id of ['11-3','6-9','4-1'])assert.ok(host.querySelector('a[href="#lab/lookup/object/'+id+'"]'));
 assert.equal([...host.querySelectorAll('button')].some(b=>b.textContent==='Rent and connect'),false);
+result={ok:true,connected:null,agreement_id:'11-4',allocation_id:'6-10',substation_id:'4-1',note:'Agreement opened. Could not confirm the allocation connection: timed out'};
+mount();click('Review rental');await tick();click('Rent and connect');await tick();
+function checkReceipt(){
+  assert.match(host.textContent,/Could not confirm the allocation connection: timed out/);
+  for(const id of ['11-4','6-10','4-1'])assert.ok(host.querySelector('a[href="#lab/lookup/object/'+id+'"]'));
+}
+checkReceipt();mount();checkReceipt();assert.equal(writes,3);
+click('I checked agreements — start a new review');
 const readEnergy=services.energy;let resolveDestination;
 services.energy=()=>new Promise(resolve=>resolveDestination=resolve);
 mount();click('Review rental');

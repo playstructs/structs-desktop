@@ -782,12 +782,17 @@ pub async fn mcp_energy_rent_impl(app: tauri::AppHandle, provider_id: String, ca
     invalidate();
     let Some(agreement) = found else {
         return Ok(json!({ "ok": true, "opened": opened, "connected": false,
-            "note": "the agreement opened; its allocation has not appeared yet to connect — the card will show it" }));
+            "note": "Agreement opened. Its allocation has not appeared yet." }));
     };
     let allocation = agreement.get("allocationId").and_then(|v| v.as_str()).unwrap_or("").to_string();
-    crate::mcp::tools::board_pages::mcp_allocation_connect_impl(app.clone(), allocation.clone(), my_sub.clone()).await?;
+    let connection = crate::mcp::tools::board_pages::mcp_allocation_connect_impl(app, allocation.clone(), my_sub.clone()).await;
     invalidate();
-    Ok(json!({ "ok": true, "agreement_id": id_of(&agreement), "allocation_id": allocation, "substation_id": my_sub, "connected": true }))
+    let mut receipt = json!({ "ok": true, "agreement_id": id_of(&agreement), "allocation_id": allocation, "substation_id": my_sub, "connected": true });
+    if let Err(error) = connection {
+        receipt["connected"] = Value::Null;
+        receipt["note"] = json!(format!("Agreement opened. Could not confirm the allocation connection: {error}"));
+    }
+    Ok(receipt)
 }
 
 // ── Sell: allocation → own substation → provider ────────────────────────────

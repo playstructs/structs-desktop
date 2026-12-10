@@ -2600,7 +2600,7 @@ async fn run_step(app: &tauri::AppHandle, client: &CosmosClient, ctx: &mut Ctx, 
         }
         Op::RentConnect => {
             if ctx.rent.as_ref().and_then(|v| v.get("connected")).and_then(|c| c.as_bool()) != Some(true) {
-                return Err("the agreement opened; its allocation has not appeared yet to connect".into());
+                return Err(ctx.rent.as_ref().and_then(|v| v["note"].as_str()).unwrap_or("Allocation connection unconfirmed").into());
             }
         }
         Op::Approve { player, substation } => {
