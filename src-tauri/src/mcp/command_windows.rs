@@ -218,6 +218,14 @@ pub(crate) fn console_route(route: &str) -> Result<&str, String> {
             }
         }
     }
+    if let Some(rest) = route.strip_prefix("lab/lookup/request/1-") {
+        if let Some((player, request)) = rest.split_once('/') {
+            if !player.is_empty() && player.len() <= 9 && player.bytes().all(|b| b.is_ascii_digit())
+                && encoded_matrix_segment(request, 128) {
+                return Ok(route);
+            }
+        }
+    }
     if let Some(id) = route.strip_prefix("lab/lookup/object/") {
         if let Some((kind, number)) = id.split_once('-') {
             if id.len() <= 64 && ["0", "1", "2", "3", "4", "5", "6", "9", "10", "11"].contains(&kind)
@@ -574,6 +582,16 @@ pub fn desktop_account_open(app: tauri::AppHandle, window: tauri::WebviewWindow,
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn request_trace_routes_require_a_player_and_one_request() {
+        for route in ["lab/lookup/request/1-42/abc-123", "lab/lookup/request/1-42/tx%2Fjob%3A42"] {
+            assert_eq!(console_route(route), Ok(route));
+        }
+        for route in ["lab/lookup/request/4-42/job", "lab/lookup/request/1-42/", "lab/lookup/request/1-42/tx/job", "lab/lookup/request/1-42/%0A"] {
+            assert!(console_route(route).is_err());
+        }
+    }
 
     #[test]
     fn closing_the_palette_never_raises_the_game_over_a_window_a_pick_opened() {

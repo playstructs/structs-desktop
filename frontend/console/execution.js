@@ -52,6 +52,10 @@
           if(traceRequest&&typeof id==='string'&&id.length<=128){
             const open=node('button','Trace request '+id,'text-button');open.type='button';
             open.onclick=()=>openRequest(id);li.append(open);
+          }else if(requestId===null&&typeof id==='string'&&id.length<=128&&/^1-\d{1,9}$/.test(r.more.player)){
+            const link=node('a','Trace request '+id);
+            link.href='#lab/lookup/request/'+r.more.player+'/'+encodeURIComponent(id);
+            li.append(link);
           }else li.append(node('p','Request '+id));
         }
         const refs=[r.subject,...(Array.isArray(r.refs)?r.refs:[])].filter(Boolean);if(refs.length){const links=node('div',null,'actions execution-references'),codes={guild:'0',player:'1',replicant:'1',planet:'2',raid:'2',reactor:'3',substation:'4',station:'4',struct:'5',allocation:'6',fleet:'9',provider:'10',agreement:'11'},unique=new Set();for(const ref of refs){const text=[ref.kind,ref.id].filter(Boolean).join(' ');if(unique.has(text))continue;unique.add(text);if(codes[ref.kind]&&new RegExp('^'+codes[ref.kind]+'-\\d{1,9}$').test(ref.id)){const link=node('a','Inspect '+text);link.href='#lab/lookup/object/'+encodeURIComponent(ref.id);links.append(link);}else links.append(node('small',text));}li.append(links);}

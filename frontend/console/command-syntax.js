@@ -27,6 +27,8 @@
     const label='Open Guild '+(guild[1]||'members')+' '+guild[2];
     return guildViews(guild[2]).find(d=>d.label.toLowerCase()===label.toLowerCase())||null;
   }
+  const request=/^trace\s+request\s+([!-~]{1,128})\s+for\s+(?:player|replicant)\s+(1-\d{1,9})$/i.exec(value);
+  if(request)return {label:'Trace request '+request[1]+' for player '+request[2],description:'Lab · Recorded activity for this player and request',hash:'#lab/lookup/request/'+request[2]+'/'+encodeURIComponent(request[1])};
   const trace=/^trace\s+(?:player|replicant)\s+(1-\d{1,9})$/i.exec(value);
   if(trace)return {label:'Trace player '+trace[1],description:'Recorded activity by severity, actor or request',hash:'#armada/trace/'+trace[1]};
   const stationAction=/^(open affected replicants at|review power contribution to) (4-\d{1,9})$/i.exec(value.replace(/\s+/g,' '));
@@ -56,7 +58,7 @@
   const prefix=match[2].split('-')[0],kind=match[1]?.toLowerCase();if(kind&&kinds[kind]!==prefix)return null;
   return {label:'Inspect '+(kind==='replicant'?'Replicant':names[prefix])+' '+match[2],description:'Object details and recorded activity',hash:'#lab/lookup/object/'+match[2]};
  }
- function claims(text){return /^(?:open|inspect|watch\s+planet|follow\s+fleet|trace\s+(?:player|replicant)|find\s+player|review\s+power\s+contribution)(?:\s|$)/i.test(String(text||'').trim());}
+ function claims(text){return /^(?:open|inspect|watch\s+planet|follow\s+fleet|trace\s+(?:player|replicant|request)|find\s+player|review\s+power\s+contribution)(?:\s|$)/i.test(String(text||'').trim());}
  function hint(text){
   const value=String(text||'').trim();
   if(/^inspect\s+behaviour(?:\s|$)/i.test(value))return 'Inspect Behaviour followed by its profile ID';
@@ -64,6 +66,7 @@
   if(/^inspect(?:\s|$)/i.test(value))return 'Inspect planet 2-4410 · Inspect Replicant 1-9';
   if(/^watch(?:\s|$)/i.test(value))return 'Watch planet followed by a planet ID, such as 2-4410';
   if(/^follow(?:\s|$)/i.test(value))return 'Follow fleet followed by a fleet ID, such as 9-2';
+  if(/^trace\s+request(?:\s|$)/i.test(value))return 'Trace request <request ID> for player <player ID>';
   if(/^trace(?:\s|$)/i.test(value))return 'Trace player followed by a player ID';
   if(/^find(?:\s|$)/i.test(value))return 'Find player followed by a name or address';
   if(/^open\s+(planet|fleet)\s+map(?:\s|$)/i.test(value))return /^open\s+planet/i.test(value)?'Open planet map 2-4410':'Open fleet map 9-2';

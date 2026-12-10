@@ -30,11 +30,13 @@ if(['3','6','11'].includes(id.split('-')[0])){window.ConsoleEnergyRecord({host:d
    let requestId;
    try{requestId=decodeURIComponent(parts[4]||'');}catch{}
    const player=parts[3];
-   if(parts.length!==5||!/^1-\d{1,9}$/.test(player)||!requestId){status.textContent='Invalid assignment request link.';return;}
+   if(parts.length!==5||!/^1-\d{1,9}$/.test(player)||!requestId){status.textContent='Invalid request trace link.';return;}
    input.value=player;
    const token=++detailSerial,trace=node('section');
    const profile=node('a','Open player record');profile.href='#lab/lookup/object/'+player;
-   detail.append(node('h2','Assignment request'),node('p','Player '+player),node('p','Request '+requestId),profile,trace);
+   const activity=node('a','View player activity');activity.href='#armada/trace/'+player;
+   const actions=node('div',null,'actions');actions.append(profile,activity);
+   detail.append(node('h2','Request trace'),node('p','Player '+player),node('p','Request '+requestId),actions,trace);
    window.ConsoleRequestTrace({host:trace,node,button,services,player,requestId,current:()=>current()&&token===detailSerial});return;
   }
   if(parts[0]==='#lab'&&parts[1]==='lookup'&&['object','find'].includes(parts[2])){

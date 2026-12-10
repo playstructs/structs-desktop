@@ -4,6 +4,11 @@ import assert from 'node:assert/strict';
 const dom=new JSDOM('<main></main>',{runScripts:'outside-only',url:'https://console.test/'}),w=dom.window,d=w.document;
 for(const file of ['destinations','command-syntax','lab-lookup'])w.eval(fs.readFileSync('frontend/console/'+file+'.js','utf8'));
 const syntax=w.ConsoleCommandSyntax;
+const requestCommand=syntax.parse('Trace request tx/job:42 for Replicant 1-42');
+assert.equal(requestCommand.hash,'#lab/lookup/request/1-42/tx%2Fjob%3A42');
+assert.equal(syntax.suggestions(requestCommand.label)[0].hash,requestCommand.hash);
+assert.equal(syntax.claims('Trace request'),true);assert.match(syntax.hint('Trace request'),/for player/);
+assert.equal(syntax.parse('Trace request tx-42 for player 2-42'),null);
 for(const stage of ['Acquisition','Activation','Retention']){
  const route='#lab/growth/'+stage.toLowerCase();
  assert.equal(syntax.parse('Open '+stage).hash,route);
