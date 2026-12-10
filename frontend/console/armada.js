@@ -51,18 +51,27 @@
     window.ConsoleBehaviourInspection({services,inspect,node,button,facts,profileId,operator,showCohort});
   }
   function capacity() {window.ConsoleReplication({services,inspect,node,button,facts,operator:state.identity});}
-  function batchReport() {inspect('Last assignment',body=>{const report=state.lastReport;if(!report){body.append(node('p','No assignment report available.'));return;}body.append(node('p','Saved on this device. These are request outcomes; refresh Armada for current assignments.'));window.ConsoleAssignmentReport({host:body,node,button})(report);});}
+  function batchReport() {inspect('Last assignment',body=>{const report=state.lastReport;if(!report){body.append(node('p','No assignment report available.'));return;}body.append(node('p','Saved on this device. These are request outcomes; refresh Armada for current assignments.'));window.ConsoleAssignmentReport({host:body,node,button,reviewRemaining})(report);});}
   function review() {
     if(state.assigning)return;
     const ids=[...state.selected],target=state.target;if(!ids.length || !target)return;
     const byId=new Map(state.rows.map(r=>[r.player_id,r]));const plan={operator:state.identity,target,rows:ids.map(id=>{const r=byId.get(id);return {id,name:r?.name || id,pfp_attrs:r?.pfp_attrs,before:behaviour(r || {})};})};
+    reviewPlan(plan);
+  }
+  function reviewRemaining(report){
+    if(state.assigning || !report.finished || report.operator!==state.identity)return;
+    const rows=report.rows.filter(r=>r.state==='Not attempted');
+    if(rows.length)reviewPlan({previousReport:report.id,operator:report.operator,target:report.target,rows});
+  }
+  function reviewPlan(plan){
+    const ids=plan.rows.map(r=>r.id),target=plan.target;
     inspect('Assign '+name(target),async(body,current)=>{
       facts(body,[['Selected Replicants',ids.length],['Acting account',plan.operator],['Replication weights','Unchanged']]);
       const layout=node('div',null,'assignment-layout'),changes=node('section'),effects=node('section');layout.append(changes,effects);body.append(layout);
       changes.append(node('h3','Assignments'));
       const find=node('input');find.type='search';find.placeholder='Find selected player';find.setAttribute('aria-label','Find selected player');changes.append(find);
       const scroller=node('div',null,'assignment-targets'),table=node('table'),head=node('thead'),row=node('tr');
-      ['Replicant','Current','Proposed'].forEach(text=>{const th=node('th',text);th.scope='col';row.append(th);});head.append(row);const tbody=node('tbody');table.append(head,tbody);scroller.append(table);changes.append(scroller);
+      ['Replicant',plan.previousReport?'At original review':'Current','Proposed'].forEach(text=>{const th=node('th',text);th.scope='col';row.append(th);});head.append(row);const tbody=node('tbody');table.append(head,tbody);scroller.append(table);changes.append(scroller);
       let targetPage=0;const targetRange=node('p'),targetPager=node('div',null,'pagination');targetRange.setAttribute('role','status');changes.append(targetRange,targetPager);
       const drawTargets=()=>{tbody.replaceChildren();const q=find.value.toLowerCase().trim(),rows=plan.rows.filter(r=>(r.name+' '+r.id).toLowerCase().includes(q)),pages=Math.max(1,Math.ceil(rows.length/50));targetPage=Math.min(targetPage,pages-1);rows.slice(targetPage*50,(targetPage+1)*50).forEach(r=>{const tr=node('tr'),who=node('td');if(window.ConsolePortrait)who.append(window.ConsolePortrait(node,r.pfp_attrs));who.append(node('span',r.name),node('small',r.id));tr.append(who,node('td',name(r.before)),node('td',name(target)));tbody.append(tr);});targetRange.textContent=(rows.length?'Showing '+(targetPage*50+1)+'–'+Math.min((targetPage+1)*50,rows.length)+' of '+rows.length:'No matching players')+' · '+plan.rows.length+' total selected';targetPager.replaceChildren();const prev=button('Previous players',()=>{targetPage--;scroller.scrollTop=0;drawTargets();targetPager.firstChild.focus();}),next=button('Next players',()=>{targetPage++;scroller.scrollTop=0;drawTargets();targetPager.lastChild.focus();});prev.disabled=targetPage===0;next.disabled=targetPage===pages-1;targetPager.append(prev,node('span','Page '+(targetPage+1)+' of '+pages),next);};find.oninput=()=>{targetPage=0;drawTargets();};drawTargets();
       effects.append(node('h3','Estimated effects'));const note=node('p','Reading assignment effects…');note.setAttribute('role','status');effects.append(note);
@@ -88,12 +97,12 @@
       function paintReport(report) {
         if(report.operator===state.identity)state.lastReport=report;
         if(!current())return;
-        if(!reportRenderer)reportRenderer=window.ConsoleAssignmentReport({host:result,node,button});
+        if(!reportRenderer)reportRenderer=window.ConsoleAssignmentReport({host:result,node,button,reviewRemaining});
         reportRenderer(report);
       }
       async function submit() {
         if(attempted || apply.disabled)return;attempted=true;state.assigning=true;apply.disabled=true;retry.disabled=true;note.textContent='Submitting reviewed assignments…';
-        try {const report=await services.assign(plan,paintReport);if(!current())return;paintReport(report);note.textContent=report.rows.every(r=>r.state==='Confirmed')?'Assignments acknowledged. Refresh Armada to read current state.':'Stopped after an unconfirmed response. Inspect the affected players before another assignment.';}
+        try {const report=await services.assign(plan,paintReport);if(!current())return;paintReport(report);note.textContent=report.rows.some(r=>r.state==='Not attempted')?'Batch stopped. Review the remaining assignments or trace an unconfirmed request.':report.rows.every(r=>r.state==='Confirmed')?'Assignments acknowledged. Refresh Armada to read current state.':'All assignments attempted. Trace unconfirmed requests in the results.';}
         catch(e){if(current())note.textContent='Assignment could not finish. '+String(e.message || e);}
         finally {state.assigning=false;render();}
       }

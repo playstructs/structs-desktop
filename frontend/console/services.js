@@ -413,12 +413,28 @@
       if (!current.profiles.some(p=>p.id===plan.target)) throw new Error('Behaviour is no longer available. Reopen the review.');
       const roster=new Map(current.rows.filter(r=>r.role!=='founder').map(r=>[r.player_id,r]));
       if (plan.rows.some(r=>!roster.has(r.id) || (roster.get(r.id).profile || roster.get(r.id).behaviour || roster.get(r.id).role)!==r.before)) throw new Error('Selected assignments changed. Refresh Armada and review again.');
-      const report={id:crypto.randomUUID(),operator:plan.operator,target:plan.target,at:Date.now(),rows:plan.rows.map(r=>({...r,state:'Not attempted'}))};
-      const save=()=>{localStorage.setItem('structs.console.assignment.'+plan.operator,JSON.stringify(report));changed(report);};
+      const key='structs.console.assignment.'+plan.operator;
+      let report={operator:plan.operator,target:plan.target,at:Date.now(),rows:plan.rows.map(r=>({...r,state:'Not attempted'}))};
+      if(plan.previousReport){
+        const saved=JSON.parse(localStorage.getItem(key)||'null');
+        if(saved?.id!==plan.previousReport || !saved.finished || saved.target!==plan.target || saved.operator!==plan.operator)throw Error('Assignment report changed. Reopen the latest results.');
+        const remaining=saved.rows.filter(r=>r.state==='Not attempted');
+        if(remaining.length!==plan.rows.length || remaining.some((r,i)=>r.id!==plan.rows[i].id || r.before!==plan.rows[i].before))throw Error('Remaining assignments changed. Reopen the report.');
+        report=saved;
+      }
+      report.id=crypto.randomUUID();
+      report.finished=false;
+      const pending=report.rows.filter(r=>r.state==='Not attempted');
+      const save=()=>{localStorage.setItem(key,JSON.stringify(report));changed(report);};
       save();
-      for(let offset=0;offset<report.rows.length;offset+=24) {
-        if(offset){const observed=await read('mcp_roster',{refreshIfOlderMs:0});if(observed?.rows?.find(r=>r.role==='primary')?.player_id!==plan.operator)throw new Error('Account changed; remaining assignments were not attempted.');}
-        const chunk=report.rows.slice(offset,offset+24);
+      for(let offset=0;offset<pending.length;offset+=24) {
+        if(offset){
+          try{
+            const observed=await read('mcp_roster',{refreshIfOlderMs:0});
+            if(observed?.rows?.find(r=>r.role==='primary')?.player_id!==plan.operator)throw new Error('Account changed; remaining assignments were not attempted.');
+          }catch(error){report.finished=true;save();throw error;}
+        }
+        const chunk=pending.slice(offset,offset+24);
         chunk.forEach(r=>{r.requestId=crypto.randomUUID();r.state='Unconfirmed';});save();
         await Promise.all(chunk.map(async r=>{
           try {const response=await read('mcp_config_set',{domain:'profile',payload:{action:'assign',id:plan.target,player:r.id,request_id:r.requestId}});
@@ -426,6 +442,7 @@
             r.state='Confirmed';r.activity=response.activity || null;
           } catch(e) {r.error=String(e.message || e);}
         }));
+        report.finished=offset+24>=pending.length || chunk.some(r=>r.state==='Unconfirmed');
         save();
         if(chunk.some(r=>r.state==='Unconfirmed')) break;
       }
