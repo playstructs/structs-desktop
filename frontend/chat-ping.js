@@ -76,7 +76,8 @@
   }
 
   // ── Names and the live words a ref reads ──────────────────────────────────
-  var LIVE = {};          // id → { card, at }
+  var LIVE = {};          // Last successful reading and most recent attempt, per object.
+  var pendingReads = new Map();
   var LIVE_MS = 30000;
   function titleOf(card, id) {
     var t = str(card && card.title).trim();
@@ -110,16 +111,33 @@
     }
   }
   function fetchLive(ids, force) {
-    ids = (ids || []).filter(function (id) { return ID_RE.test(str(id)); });
-    var now = Date.now();
-    var want = ids.filter(function (id) { return force || !LIVE[id] || now - LIVE[id].at >= LIVE_MS; });
-    if (!want.length) return Promise.resolve(false);
-    return read('matrix_refs', { ids: want }).then(function (res) {
-      var at = Date.now();
-      ((res && res.refs) || []).forEach(function (c) { if (c && c.id) LIVE[c.id] = { card: c, at: at }; });
-      want.forEach(function (id) { if (!LIVE[id]) LIVE[id] = { card: null, at: at }; else LIVE[id].at = at; });
-      return true;
+    var unique = Array.from(new Set((ids || []).filter(function (id) { return ID_RE.test(str(id)); })));
+    var now = Date.now(), pending = pendingReads, waits = new Set(), want = [];
+    unique.forEach(function (id) {
+      if (pending.has(id)) waits.add(pending.get(id));
+      else if (force || !LIVE[id] || now - LIVE[id].checked >= LIVE_MS) want.push(id);
     });
+    // matrix_refs resolves at most eight IDs per call. Read successive batches
+    // in order so a long room history cannot flood the bridge on refresh.
+    var tail = Promise.resolve();
+    while (want.length) {
+      let batch = want.splice(0, 8);
+      tail = tail.then(function () { return read('matrix_refs', { ids: batch }); }).then(function (res) {
+        if (pending !== pendingReads) return;
+        var checked = Date.now(), cards = new Map();
+        if (Array.isArray(res && res.refs)) res.refs.forEach(function (card) {
+          if (card && !card.error) cards.set(card.id, card);
+        });
+        batch.forEach(function (id) {
+          var card = cards.get(id), previous = LIVE[id];
+          LIVE[id] = { card: card || (previous && previous.card), at: card ? checked : previous && previous.at,
+            checked: checked, unavailable: !card };
+        });
+      }).finally(function () { batch.forEach(function (id) { pending.delete(id); }); });
+      batch.forEach(function (id) { pending.set(id, tail); });
+      waits.add(tail);
+    }
+    return Promise.all(Array.from(waits)).then(function () { return waits.size > 0; });
   }
   function nameOf(ref) {
     var c = LIVE[ref.id] && LIVE[ref.id].card;
@@ -782,9 +800,15 @@
     var head = box.appendChild(el('div', 'chat-ping-head'));
     head.appendChild(el('span', 'sui-text-label-block chat-ping-kind', labelOf(p.kind)));
     var stamp = head.appendChild(el('span', 'sui-text-hint chat-ping-age'));
-    var at = 0;
-    ids.forEach(function (id) { if (LIVE[id]) at = Math.max(at, LIVE[id].at); });
-    stamp.textContent = hhmm(m.ts) + SEP + 'live' + SEP + (at ? age(Date.now() - at) : 'reading');
+    var readings = ids.map(function (id) { return LIVE[id]; });
+    var unavailable = readings.filter(function (r) { return r && r.unavailable; }).length;
+    var label = 'Reading objects…';
+    if (unavailable) label = unavailable === ids.length ? 'Reading unavailable' : unavailable + ' unavailable';
+    else if (readings.length && readings.every(function (r) { return r && r.card; })) {
+      var oldest = Math.min.apply(null, readings.map(function (r) { return r.at; }));
+      label = 'live' + SEP + age(Date.now() - oldest);
+    }
+    stamp.textContent = hhmm(m.ts) + SEP + label;
     // ⋯: Open each ref's Dossier; Remove for everyone (the poster only).
     var more = head.appendChild(el('a', 'chat-ping-more'));
     more.href = 'javascript:void(0)';
@@ -818,7 +842,11 @@
     var rows = box.appendChild(el('div', 'chat-refs chat-ping-refs'));
     refs.forEach(function (r) {
       var c = LIVE[r.id] && LIVE[r.id].card;
-      if (c && ctx.refUnfurl) { rows.appendChild(ctx.refUnfurl(c, key + '|' + r.id)); return; }
+      if (c && ctx.refUnfurl) {
+        rows.appendChild(ctx.refUnfurl(c, key + '|' + r.id));
+        if (LIVE[r.id].unavailable) rows.appendChild(el('div', 'sui-text-hint', 'Last read at ' + hhmm(LIVE[r.id].at)));
+        return;
+      }
       // Until the read lands (or when the chain has nothing): the ref, plainly.
       var line = rows.appendChild(el('div', 'chat-ping-ref sui-text-hint'));
       line.appendChild(named(r, 'chat-ping-id'));
@@ -908,6 +936,6 @@
     warm: warm,
     acting: acting,
     _live: LIVE,
-    _reset: function () { for (var k in LIVE) delete LIVE[k]; guildRoom = null; warmP = null; cardCtxs = []; if (timer) { clearInterval(timer); timer = null; } },
+    _reset: function () { pendingReads = new Map(); for (var k in LIVE) delete LIVE[k]; guildRoom = null; warmP = null; cardCtxs = []; if (timer) { clearInterval(timer); timer = null; } },
   };
 })(typeof window !== 'undefined' ? window : this);

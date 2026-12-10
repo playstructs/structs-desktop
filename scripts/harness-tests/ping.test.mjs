@@ -277,6 +277,17 @@ function pingMsg(id, over) {
   w.StructsPing.refresh();
   const moved = await until(() => rowText() !== t0 && /1\.19MW/.test(rowText()) && rowText());
   check('the card stays live: its ref re-reads and the row follows the chain', !!moved, rowText());
+  const lastSuccess = w.StructsPing._live['4-4'].at;
+  bridge.invoke = (cmd, args) => cmd === 'matrix_refs' ? Promise.resolve({refs: []}) : originalInvoke(cmd, args);
+  w.StructsPing.refresh();
+  check('a missing refresh preserves and dates the last successful reading',
+    await until(() => /Reading unavailable/.test(words(d.querySelector('.chat-ping-age'))) &&
+      /Last read at/.test(words(d.querySelector('.chat-ping-refs')))) &&
+      w.StructsPing._live['4-4'].at === lastSuccess && /1\.19MW/.test(rowText()));
+  bridge.invoke = originalInvoke;
+  w.StructsPing.refresh();
+  check('a successful refresh clears the unavailable state', await until(() =>
+    /live/.test(words(d.querySelector('.chat-ping-age'))) && !/Last read at/.test(words(d.querySelector('.chat-ping-refs')))));
   check('…a reader who cannot Feed is never offered Feed on the row', ![...d.querySelectorAll('.chat-ping .chat-ref[data-id="4-4"] .pc-act')].some((b) => /Feed/.test(b.title)));
 
   // The ref's ⋯ is the subject's verbs for the viewer; Ping ▸ opens the Ticket here.
@@ -423,6 +434,27 @@ function pingMsg(id, over) {
   await until(() => tk && /12 members/.test(words(tk.querySelector('.pg-room'))));
   check('…Post in on this room', !!tk && words(tk.querySelector('.pg-room')) === 'SN.Corporation · 12 members ▾', tk && words(tk.querySelector('.pg-room')));
   check('no page errors (composer Ping ▸)', (w.__HARNESS_ERRORS__ || []).length === 0, (w.__HARNESS_ERRORS__ || []).join('; '));
+  w.close();
+}
+
+{
+  const dom = new JSDOM('<main></main>', {runScripts: 'outside-only'});
+  const w = dom.window, calls = [];
+  w.__TAURI__ = {core: {invoke: async (cmd, {ids}) => {
+    calls.push(Array.from(ids));
+    return {refs: ids.slice(0, 8).map(id => ({id, kind: 'substation'}))};
+  }}};
+  w.eval(readFileSync(resolve(repo, 'frontend/chat-ping.js'), 'utf8'));
+  for (let group = 0; group < 3; group++) {
+    const refs = Array.from({length: 4}, (_, i) => ({id: '4-' + (group * 3 + i), kind: 'substation'}));
+    w.document.body.append(w.StructsPing.card({event_id: String(group), ping: {kind: 'status', refs}}));
+  }
+  await tick();
+  calls.length = 0;
+  w.StructsPing.refresh(); await tick();
+  check('ten distinct objects refresh in two native-sized batches despite overlapping messages',
+    calls.map(ids => ids.length).join(',') === '8,2' && new Set(calls.flat()).size === 10 &&
+    calls.flat().every(id => w.StructsPing._live[id]?.card?.id === id));
   w.close();
 }
 
