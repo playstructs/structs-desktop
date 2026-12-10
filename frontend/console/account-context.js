@@ -5,15 +5,18 @@
   const control=button('Reading account…',open,'account-control');host.replaceChildren(control);
   const mark=document.querySelector('#active-guild-mark');
   let markGuild=null, markVersion=0, nextMarkRead=0;
+  function clearMark(){
+    mark.hidden=true;
+    mark.replaceChildren();
+    for(const attribute of ['href','title','aria-label'])mark.removeAttribute(attribute);
+  }
   function updateMark(guildId){
     if(!mark || !services.activeGuildMark)return;
     if(markGuild!==guildId){
       markVersion++;
       markGuild=guildId;
       nextMarkRead=0;
-      mark.hidden=true;
-      mark.replaceChildren();
-      mark.removeAttribute('href');
+      clearMark();
     }
     if(!guildId || Date.now()<nextMarkRead)return;
     nextMarkRead=Date.now()+60000;
@@ -21,20 +24,23 @@
     services.activeGuildMark().then(result=>{
       if(disposed || version!==markVersion)return;
       if(result?.guild_id!==guildId || !result.image?.startsWith('data:image/')){
-        mark.hidden=true;
+        clearMark();
         return;
       }
-      if(mark.firstElementChild?.getAttribute('src')===result.image && !mark.hidden)return;
+      const title=result.name || guildId;
+      function label(){
+        mark.href='#guild/'+guildId;mark.title=title;
+        mark.setAttribute('aria-label','Open '+title);
+      }
+      if(mark.firstElementChild?.getAttribute('src')===result.image && !mark.hidden){label();return;}
       const image=node('img');
       image.alt='';
-      image.onload=()=>{if(!disposed && version===markVersion)mark.hidden=false;};
-      image.onerror=()=>{if(version===markVersion)mark.hidden=true;};
-      mark.href='#guild/'+guildId;
-      mark.setAttribute('aria-label','Open '+(result.name || guildId));
-      mark.title=result.name || guildId;
-      mark.replaceChildren(image);
+      image.onload=()=>{
+        if(disposed || version!==markVersion)return;
+        mark.replaceChildren(image);label();mark.hidden=false;
+      };
       image.src=result.image;
-    }).catch(()=>{if(version===markVersion)mark.hidden=true;});
+    }).catch(()=>{}); // A failed refresh can keep the last loaded mark for this guild.
   }
   function paint(){control.replaceChildren(node('strong',account?.player_id?(account.name||account.player_id):'No active player'));if(account?.player_id)control.append(node('small',account.player_id));control.setAttribute('aria-label','Account · '+control.textContent);}
   async function refresh(){const request=++serial;try{const next=await services.accountContext();if(disposed||request!==serial)return;if(!next||typeof next!=='object'||!Object.hasOwn(next,'player_id'))throw Error('Account context unavailable.');const changed=known&&(account?.player_id!==next.player_id||account?.guild_id!==next.guild_id);account=next;known=true;updateMark(account.player_id ? account.guild_id : null);paint();if(changed)onChange();}catch(error){if(!disposed&&request===serial){updateMark(null);control.textContent='Account unavailable';control.setAttribute('aria-label','Account unavailable · Retry');}}}
