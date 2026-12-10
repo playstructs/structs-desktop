@@ -685,7 +685,6 @@ fn resolved_mentions(body: &str, mentions: Option<Vec<Value>>) -> Vec<(String, S
 /// The match is bounded on the right so a name is not found inside a longer
 /// one, and case-insensitive because nobody types a display name exactly.
 fn mentions_from_directory(body: &str) -> Vec<(String, String)> {
-    let lower = body.to_lowercase();
     // The Matrix id is BUILT, not looked up: a player id is the localpart and
     // the guild's homeserver is the host, which is the whole reason any player
     // in the galaxy is addressable (see directory::server_name_for_guild).
@@ -698,11 +697,7 @@ fn mentions_from_directory(body: &str) -> Vec<(String, String)> {
 
     let mut out: Vec<(String, String)> = Vec::new();
     for (name, player_id, guild_id) in people {
-        let needle = format!("@{}", name.to_lowercase());
-        let Some(at) = lower.find(&needle) else { continue };
-        // Bounded on the right: a name must not be found inside a longer one.
-        let after = lower[at + needle.len()..].chars().next();
-        if after.is_some_and(|c| c.is_ascii_alphanumeric() || "_.-".contains(c)) {
+        if !body.match_indices('@').any(|(at, _)| client::mention_end(body, at, &name).is_some()) {
             continue;
         }
         let Some(server) = directory::server_name_for_guild(&guild_id) else { continue };

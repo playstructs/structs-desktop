@@ -4163,43 +4163,58 @@ fn html_escape(s: &str) -> String {
     out
 }
 
-/// Turn `@Name` runs into matrix.to pills, given the users they resolve to.
-///
-/// Both halves are required by the spec and by other clients: `m.mentions`
-/// is what actually notifies someone, and the `formatted_body` pill is what
-/// Element renders. Sending neither — which is what this client did until now
-/// — means a message addressed to somebody never reaches them as a mention.
-fn formatted_with_pills(body: &str, mentions: &[(String, String)]) -> Option<String> {
-    if mentions.is_empty() {
+/// Return the end of a complete display-name mention at this byte offset.
+pub(super) fn mention_end(body: &str, at: usize, name: &str) -> Option<usize> {
+    let word = |c: char| c.is_alphanumeric() || c == '_' || c == '-';
+    if name.is_empty() || body[..at].chars().next_back().is_some_and(|c| word(c) || c == '.' || c == '@') {
         return None;
     }
-    let mut html = html_escape(body);
-    let mut changed = false;
-    for (name, user_id) in mentions {
-        let needle = html_escape(&format!("@{}", name));
-        if !html.contains(&needle) {
-            continue;
-        }
-        let pill = format!(
-            "<a href=\"https://matrix.to/#/{}\">{}</a>",
-            html_escape(user_id),
-            html_escape(name)
-        );
-        html = html.replace(&needle, &pill);
-        changed = true;
+    let tail = &body[at + 1..];
+    let end = tail.char_indices().nth(name.chars().count()).map_or(tail.len(), |(i, _)| i);
+    if tail[..end].to_lowercase() != name.to_lowercase() {
+        return None;
     }
-    if changed { Some(html) } else { None }
+    let mut after = tail[end..].chars();
+    let next = after.next();
+    if next.is_some_and(word) || (next == Some('.') && after.next().is_some_and(word)) {
+        return None;
+    }
+    Some(at + 1 + end)
 }
 
+/// Build notification recipients and rich text from the same matched spans.
 fn add_mentions(payload: &mut Value, body: &str, mentions: &[(String, String)]) {
-    if !mentions.is_empty() {
-        let ids: Vec<String> = mentions.iter().map(|(_, id)| id.clone()).collect();
-        payload["m.mentions"] = json!({ "user_ids": ids });
-        if let Some(html) = formatted_with_pills(body, mentions) {
-            payload["format"] = json!("org.matrix.custom.html");
-            payload["formatted_body"] = json!(html);
+    if mentions.is_empty() { return; }
+    let mut html = String::new();
+    let mut ids = Vec::new();
+    let mut start = 0;
+    for (at, _) in body.match_indices('@') {
+        if at < start { continue; }
+        let mut longest = at;
+        let mut recipient = None;
+        for (name, id) in mentions {
+            if let Some(end) = mention_end(body, at, name) {
+                if end > longest {
+                    longest = end;
+                    recipient = Some(id);
+                } else if end == longest && recipient != Some(id) {
+                    recipient = None;
+                }
+            }
         }
+        let Some(id) = recipient else { continue };
+        let end = longest;
+        html.push_str(&html_escape(&body[start..at]));
+        html.push_str(&format!("<a href=\"https://matrix.to/#/{}\">{}</a>",
+            html_escape(id), html_escape(&body[at + 1..end])));
+        if !ids.contains(&id) { ids.push(id); }
+        start = end;
     }
+    if ids.is_empty() { return; }
+    html.push_str(&html_escape(&body[start..]));
+    payload["m.mentions"] = json!({ "user_ids": ids });
+    payload["format"] = json!("org.matrix.custom.html");
+    payload["formatted_body"] = json!(html.replace('\n', "<br>"));
 }
 
 pub async fn send(
@@ -4232,6 +4247,30 @@ pub struct Reply<'a> {
     pub body: &'a str,
 }
 
+fn message_payload(body: &str, msgtype: &str, mentions: &[(String, String)], reply: Option<&Reply<'_>>) -> Value {
+    // The fallback goes in the BODY, because a client with no reply rendering
+    // shows the body and nothing else — without it, "yes, do it" arrives over
+    // there with no indication of what it answers.
+    let fallback_body = match reply {
+        Some(r) => {
+            // First line names who is being quoted, the rest are plain `> `
+            // lines, then one blank line. That exact shape is what other
+            // clients strip back off — see `strip_reply_fallback`.
+            let mut lines = r.body.lines();
+            let mut quote = vec![format!("> <{}> {}", r.sender, lines.next().unwrap_or(""))];
+            quote.extend(lines.map(|l| format!("> {}", l)));
+            format!("{}\n\n{}", quote.join("\n"), body)
+        }
+        None => body.to_string(),
+    };
+    let mut payload = json!({ "msgtype": msgtype, "body": fallback_body });
+    if let Some(r) = reply {
+        payload["m.relates_to"] = json!({ "m.in_reply_to": { "event_id": r.event_id } });
+    }
+    add_mentions(&mut payload, body, mentions);
+    payload
+}
+
 pub async fn send_full(
     session: &Session,
     room_id: &str,
@@ -4251,28 +4290,7 @@ pub async fn send_full(
         urlseg(room_id),
         urlseg(&txn)
     );
-    // The fallback goes in the BODY, because a client with no reply rendering
-    // shows the body and nothing else — without it, "yes, do it" arrives over
-    // there with no indication of what it answers.
-    let body = match reply.as_ref() {
-        Some(r) => {
-            // First line names who is being quoted, the rest are plain `> `
-            // lines, then one blank line. That exact shape is what other
-            // clients strip back off — see `strip_reply_fallback`.
-            let mut lines = r.body.lines();
-            let mut quote = vec![format!("> <{}> {}", r.sender, lines.next().unwrap_or(""))];
-            quote.extend(lines.map(|l| format!("> {}", l)));
-            format!("{}\n\n{}", quote.join("\n"), body)
-        }
-        None => body.to_string(),
-    };
-    let body = body.as_str();
-
-    let mut payload = json!({ "msgtype": msgtype, "body": body });
-    if let Some(r) = reply.as_ref() {
-        payload["m.relates_to"] = json!({ "m.in_reply_to": { "event_id": r.event_id } });
-    }
-    add_mentions(&mut payload, body, mentions);
+    let payload = message_payload(body, msgtype, mentions, reply.as_ref());
     let v = authed_send(session, move |c, s| {
         c.put(&url).bearer_auth(&s.access_token).json(&payload)
     })
@@ -5884,6 +5902,23 @@ pub async fn profile(session: &Session) -> Result<Value, String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn reply_mentions_only_link_complete_names_in_authored_text() {
+        let reply = Reply { event_id: "$old", sender: "@old:x", body: "@Vale hold" };
+        let names = vec![("Vale".into(), "@vale:x".into()), ("Va".into(), "@va:x".into())];
+        let payload = message_payload("ops@Vale.test @Valerian\n@VALE. @Vale", "m.text", &names, Some(&reply));
+        assert!(payload["body"].as_str().unwrap().starts_with("> <@old:x> @Vale hold\n\n"));
+        assert_eq!(payload["m.relates_to"]["m.in_reply_to"]["event_id"], "$old");
+        assert_eq!(payload["m.mentions"]["user_ids"], json!(["@vale:x"]));
+        let html = payload["formatted_body"].as_str().unwrap();
+        assert!(html.starts_with("ops@Vale.test @Valerian<br>"));
+        assert_eq!(html.matches("matrix.to/#/@vale:x").count(), 2);
+        assert!(html.contains(">VALE</a>."));
+        let mut ambiguous = json!({"body":"@Vale"});
+        add_mentions(&mut ambiguous, "@Vale", &[("Vale".into(), "@one:x".into()), ("Vale".into(), "@two:x".into())]);
+        assert!(ambiguous.get("m.mentions").is_none());
+    }
+
     #[test]
     fn search_pagination_uses_the_room_event_cursor() {
         let value = json!({"search_categories":{"room_events":{
