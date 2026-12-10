@@ -81,5 +81,15 @@ assert.equal(sold.value,'0');assert.equal(sold.closest('nav').nextSibling.queryS
 search().value='11-211';search().dispatchEvent(new w.Event('input'));
 assert.ok(rented.closest('nav').hidden);assert.equal(rented.closest('nav').nextSibling.querySelectorAll('tbody tr').length,1);
 search().value='';search().dispatchEvent(new w.Event('input'));assert.equal(rented.value,'0');
+services.energyMarket=async()=>({providers:Array.from({length:102},(_,i)=>offer('10-'+i,5000,102-i))});
+mount('compare');await tick();
+const offerPage=d.querySelector('[aria-label="Published offers page"]'),offerTable=()=>offerPage.closest('nav').nextElementSibling.querySelector('table');
+assert.equal(offerPage.options.length,5);
+offerPage.value='4';offerPage.dispatchEvent(new w.Event('change'));
+assert.equal(offerTable().tBodies[0].rows.length,2);
+const [cap,days]=d.querySelectorAll('details form input');cap.value='2 W';days.value='6';
+cap.form.dispatchEvent(new w.Event('submit',{cancelable:true}));
+assert.equal(offerPage.value,'0');assert.equal(offerTable().tBodies[0].rows.length,25);
+assert.equal(offerTable().tBodies[0].rows[0].querySelector('strong').textContent,'10-101');
 services.energyMarket=()=>new Promise(r=>resolve=r);mount();host.replaceChildren(node('p','Another view'));resolve({providers:[]});await tick();assert.equal(host.textContent,'Another view');
 console.log('Energy market: native units, unpriced terms, access, filtering, independent failures and detached-view isolation passed.');dom.window.close();
