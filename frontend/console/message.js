@@ -22,8 +22,8 @@
   window.ConsoleReplyQuote=({node,message,network,room})=>{
     const quote=node('blockquote');
     const excerpt=[message.reply_sender,message.reply_excerpt].filter(Boolean).join(' · ');
-    const href=window.ConsoleCommsLink?.(network.guild_id,room.room_id,message.reply_to);
-    if(href && href!==window.ConsoleCommsLink(network.guild_id,room.room_id)){
+    const href=window.ConsoleMessageLink?.(network.guild_id,room.room_id,message.reply_to);
+    if(href){
       const link=node('a',excerpt||'View original message');
       link.href=href;link.title='View original message';
       link.setAttribute('aria-label',excerpt?'View original message · '+excerpt:'View original message');

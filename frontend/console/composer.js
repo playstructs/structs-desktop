@@ -76,7 +76,21 @@
       quote.replaceChildren();quote.hidden=!draft.reply;
       if(draft.reply){
         const excerpt=node('blockquote');
-        excerpt.append(node('strong','Reply to '+(draft.reply.sender_name||draft.reply.sender)),node('span',draft.reply.body));
+        const sender=draft.reply.sender_name||draft.reply.sender;
+        const heading=node('strong'),href=window.ConsoleMessageLink?.(network.guild_id,room.room_id,draft.reply.event_id);
+        if(href){
+          const original=node('a','Reply to '+sender);original.href=href;
+          original.setAttribute('aria-label','View original message from '+sender);
+          original.onclick=event=>{
+            if(!persist()){event.preventDefault();return;}
+            if(original.hash===location.hash){
+              const target=[...(host.closest('.conversation')?.querySelectorAll('[data-event-id]')||[])].find(row=>row.dataset.eventId===draft.reply.event_id);
+              if(target){event.preventDefault();target.tabIndex=-1;target.focus();target.scrollIntoView?.({block:'center'});}
+            }
+          };
+          heading.append(original);
+        }else heading.textContent='Reply to '+sender;
+        excerpt.append(heading,node('span',draft.reply.body));
         quote.append(excerpt,button('Cancel reply',cancelReply,'text-button'));
       }
       input.disabled=draft.state!=='draft';send.disabled=draft.state!=='draft' || !input.value.trim();recover.hidden=!['pending','unconfirmed'].includes(draft.state);recover.disabled=inFlight.has(key);

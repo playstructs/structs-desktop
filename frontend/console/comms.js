@@ -3,6 +3,10 @@
   'use strict';
   const roomHash=(guild,room,event)=>'#comms/'+encodeURIComponent(guild)+(room?'/'+encodeURIComponent(room):'')+((room && /^\$[!-~]{1,254}$/.test(event))?'/event/'+encodeURIComponent(event):'');
   window.ConsoleCommsLink=roomHash;
+  window.ConsoleMessageLink=(guild,room,event)=>{
+    const href=roomHash(guild,room,event);
+    return href!==roomHash(guild,room)?href:null;
+  };
   function requestedRoom(){const hash=location.hash;if(!hash||hash==='#comms')return {};if(!hash.startsWith('#comms/'))return {};const parts=hash.slice(7).split('/');if((parts.length>2 && (parts.length!==4||parts[2]!=='event'))||parts.some(p=>!p))throw Error('Invalid conversation link.');let values;try{values=parts.map(decodeURIComponent);}catch(error){throw Error('Invalid conversation link.');}if(values.some(v=>v.length>1024||/[\x00-\x1f\x7f]/.test(v)))throw Error('Invalid conversation link.');if(values[3]&&!/^\$[!-~]{1,254}$/.test(values[3]))throw Error('Invalid message link.');return {guild:values[0],room:values[1],event:values[3]};}
 
   window.ConsoleComms=async({host,services,node,button,inspect,facts,current})=>{
