@@ -1524,7 +1524,7 @@
       "Browser fixture captured at 1440px and 720px without horizontal overflow; desktop rank-sale editor visually inspected."
     ],
     "remaining": [
-      "Owner/reactor/logo changes and chain rank permissions require separate controls.",
+      "Owner/reactor/logo changes require separate controls.",
       "Live native permission/refusal and signing acceptance."
     ]
   },
@@ -1542,6 +1542,24 @@
     ],
     "remaining": [
       "Live native fee permission/refusal and signing acceptance."
+    ]
+  },
+  "guild_chain_rank_permissions": {
+    "status": "Implemented; visual and native acceptance pending",
+    "implemented": [
+      "Dedicated chain rank-permission inspector lists returned guild rules and distinguishes stale Admin entries.",
+      "Set or remove one operational permission threshold on an exact object, with native preview before confirmation.",
+      "Admin is excluded from rank permission choices; direct grants remain in member controls.",
+      "Preview must match guild, action and selected object; edited forms invalidate prior review."
+    ],
+    "validation": [
+      "Focused chain-permission test passed for returned rules, Admin distinction, threshold/removal arguments and wrong-object refusal.",
+      "Guild settings and membership review regression tests passed."
+    ],
+    "remaining": [
+      "Visual desktop acceptance.",
+      "Native permission read coverage is not yet explicit; empty results carry a partial-read caveat.",
+      "Live native preview/refusal and signing acceptance."
     ]
   }
 }
