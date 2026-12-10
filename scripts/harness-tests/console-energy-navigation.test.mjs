@@ -13,4 +13,15 @@ for(const [stage,filter] of [['extraction','mine'],['refining','refine']]){
   click('Refresh');await tick();assert.equal(d.querySelector('[aria-label="Production filter"]').value,filter);
   click('Overview');await tick();
 }
+services.energy=async()=>{throw Error('Disconnected');};
+services.energyAgreements=async()=>assert.fail('An account is required for agreements');
+w.location.hash='#energy/market/sell';mount();await tick();
+assert.match(d.body.textContent,/Published offers/);
+assert.match(d.body.textContent,/Select an account to read agreements/);
+assert.doesNotMatch(d.body.textContent,/Sell power|Could not open this view/);
+services.energy=async()=>({player_id:'1-2'});
+services.energyAgreements=async player=>({player,bought:[],sold:[]});
+w.location.hash='#energy/market';
+click('Refresh');await tick();assert.match(d.body.textContent,/Account 1-2/);
+assert.match(d.body.textContent,/No agreements returned/);
 console.log('Energy navigation: explicit views, refresh stays in view, production search survives reread and overview return passed.');dom.window.close();
