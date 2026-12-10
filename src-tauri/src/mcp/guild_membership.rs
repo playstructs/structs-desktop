@@ -544,12 +544,12 @@ async fn walk(client: &CosmosClient, path: &str, key: &str) -> Vec<Value> {
 
 /// Every pending application on chain (a small store: resolved rows vanish).
 pub async fn pending(client: &CosmosClient) -> Vec<App> {
-    walk(client, "/structs/guild_membership_application", "GuildMembershipApplication")
-        .await
-        .iter()
-        .map(App::from_lcd)
-        .filter(|a| a.status == "proposed")
-        .collect()
+    pending_with_coverage(client).await.0
+}
+
+async fn pending_with_coverage(client: &CosmosClient) -> (Vec<App>, Option<String>) {
+    let (rows, error) = walk_with_coverage(client, "/structs/guild_membership_application", "GuildMembershipApplication").await;
+    (rows.iter().map(App::from_lcd).filter(|a| a.status == "proposed").collect(), error)
 }
 
 // ── Requests per guild we answer for (A7 reads + C4) ───────────────────────
@@ -828,7 +828,8 @@ pub async fn board(guild_id: Option<String>) -> Result<Value, String> {
     let (st, g) = standing(&client, &gid).await?;
     let policy = Policy::from_guild(&g);
     let sub = sub_power(&client, &policy.entry_substation).await;
-    let apps: Vec<App> = pending(&client).await.into_iter().filter(|a| a.guild == gid).collect();
+    let (pending, applications_error) = pending_with_coverage(&client).await;
+    let apps: Vec<App> = pending.into_iter().filter(|a| a.guild == gid).collect();
     let height = crate::mcp::perception::with_snapshot(|s| s.height).unwrap_or(0);
     let (hist, hist_err) = match history(&client, &format!("/api/guild-membership-application/guild/{gid}")).await {
         Ok(rows) => (history_rows(&rows), Value::Null),
@@ -865,6 +866,7 @@ pub async fn board(guild_id: Option<String>) -> Result<Value, String> {
         "policy": policy.json(),
         "me": st.json(&policy),
         "power": sub.as_ref().map(|s| guild_impact(s, 1)),
+        "application_coverage": { "complete": applications_error.is_none(), "error": applications_error },
         "requests": requests,
         "invites": invites,
         "history": resolved,
@@ -913,8 +915,8 @@ pub async fn inbox() -> Result<Value, String> {
     let client = CosmosClient::new();
     let (me, _) = identity()?;
     let own_guild = crate::game_state::GAME_STATE.read().ok().and_then(|g| g.guild_id.clone()).unwrap_or_default();
-    let (applications, applications_error) = walk_with_coverage(&client, "/structs/guild_membership_application", "GuildMembershipApplication").await;
-    let mine: Vec<App> = applications.iter().map(App::from_lcd).filter(|a| a.status == "proposed" && a.player == me).collect();
+    let (applications, applications_error) = pending_with_coverage(&client).await;
+    let mine: Vec<App> = applications.into_iter().filter(|a| a.player == me).collect();
     let (draw, now_share) = draw_of(&client, &me).await;
     let (hist, hist_err) = match history(&client, &format!("/api/guild-membership-application/player/{me}")).await {
         Ok(rows) => (history_rows(&rows), Value::Null),
