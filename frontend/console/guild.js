@@ -117,13 +117,15 @@
      const stations=new Map();
      for(const member of rows){
        if(!/^4-\d{1,9}$/.test(member.substation_id))continue;
-       stations.set(member.substation_id,(stations.get(member.substation_id)||0)+1);
+       if(!stations.has(member.substation_id))stations.set(member.substation_id,[]);
+       stations.get(member.substation_id).push(member);
      }
      if(!stations.size)return;
      const section=node('section',null,'guild-power-stations');
      section.append(node('h3','Affected stations'));
      const list=node('ul');
-     for(const [id,count] of [...stations].sort((a,b)=>b[1]-a[1])){
+     for(const [id,affected] of [...stations].sort((a,b)=>b[1].length-a[1].length)){
+       const count=affected.length;
        const item=node('li'),station=node('a',id);
        station.href='#lab/lookup/object/'+id;
        const label=count+' matching '+(count===1?'member':'members');
@@ -136,7 +138,14 @@
        }
        const contribution=node('a','Review contribution');contribution.href='#energy/distribution/'+id;
        contribution.setAttribute('aria-label','Review power contribution to '+id);item.append(contribution);
-       if(window.ConsoleShareReference)item.append(button('Request power',()=>window.ConsoleShareReference({id,name:'Substation',kind:'need_power',services,node,button,inspect})));
+       if(window.ConsoleShareReference)item.append(button('Request power',()=>{
+         const players=[...new Set(affected.map(member=>member.player_id))];
+         // Keep larger requests station-wide: an arbitrary four would misstate the affected group.
+         const relatedIds=players.length<=4&&players.every(player=>/^1-\d{1,9}$/.test(player))?players:[];
+         const [member]=affected;
+         if(count===1&&member.under_attack&&/^2-\d{1,9}$/.test(member.planet_id))relatedIds.push(member.planet_id);
+         window.ConsoleShareReference({id,name:'Substation',kind:'need_power',relatedIds,preferredGuild:guild.guild_id,services,node,button,inspect});
+       }));
        list.append(item);
      }
      section.append(list);results.append(section);

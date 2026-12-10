@@ -13,10 +13,13 @@ assert.equal(raidRow.querySelector('a[title="1-79"]').hash,'#lab/lookup/object/1
 assert.equal(watched,'2-102');
 d.querySelector('[aria-label="Message Member 2"]').click();assert.equal(recipient,'1-2');
 assert.equal(d.querySelector('[aria-label="Review power contribution to 4-7"]').hash,'#energy/distribution/4-7');
+[...d.querySelectorAll('.guild-power-stations button')].find(b=>b.textContent==='Request power').click();
+assert.deepEqual(Array.from(request.relatedIds),['1-2','2-102']);
+assert.equal(request.preferredGuild,'0-1');
 attacked.click();
 const stations=d.querySelector('.guild-power-stations');assert.equal(stations.querySelectorAll('li').length,2);
 assert.equal(stations.querySelector('a').hash,'#lab/lookup/object/4-7');assert.match(stations.textContent,/19 matching members/);
-[...stations.querySelectorAll('button')].find(b=>b.textContent==='Request power').click();assert.equal(request.kind,'need_power');assert.equal(request.id,'4-7');
+[...stations.querySelectorAll('button')].find(b=>b.textContent==='Request power').click();assert.equal(request.kind,'need_power');assert.equal(request.id,'4-7');assert.equal(request.relatedIds.length,0);
 stations.querySelector('[aria-label="Show 19 matching members at 4-7"]').click();
 assert.equal(d.querySelectorAll('tbody tr').length,19);
 assert.ok([...d.querySelectorAll('tbody tr')].every(row=>row.cells[2].textContent==='4-7'));

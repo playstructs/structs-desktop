@@ -16,8 +16,8 @@ window.ConsoleObjectMessage = function ({node,button,services,inspect,network,ro
     const idLabel=field(kind.value==='status'?'Object IDs (up to four)':'Object ID',ids);
     const related=node('input'),relatedField=field('Related object IDs (optional, up to four)',related);
     if(Array.isArray(relatedIds))related.value=relatedIds.join(' ');
-    relatedField.hidden=kind.value!=='raid_warning';
-    kind.onchange=()=>{relatedField.hidden=kind.value!=='raid_warning';idLabel.firstChild.textContent=kind.value==='status'?'Object IDs (up to four)':'Object ID';};
+    relatedField.hidden=kind.value==='status';
+    kind.onchange=()=>{relatedField.hidden=kind.value==='status';idLabel.firstChild.textContent=kind.value==='status'?'Object IDs (up to four)':'Object ID';};
     const status=node('p');status.setAttribute('role','status');
     const review=button('Review message',()=>{});review.type='submit';
     form.append(field('Message type',kind),idLabel,relatedField,field('Note (optional)',note),review);
@@ -29,7 +29,7 @@ window.ConsoleObjectMessage = function ({node,button,services,inspect,network,ro
       if(!tokens.length || tokens.length>(selected==='status'?4:1)){
         status.textContent=selected==='status'?'Enter one to four object IDs.':'Enter one object ID.';return;
       }
-      const extra=selected==='raid_warning'?[...new Set(related.value.trim().split(/[\s,]+/).filter(id=>id&&!tokens.includes(id)))]:[];
+      const extra=selected!=='status'?[...new Set(related.value.trim().split(/[\s,]+/).filter(id=>id&&!tokens.includes(id)))]:[];
       if(extra.length>4){status.textContent='Enter up to four related object IDs.';return;}
       const refs=[];
       for(const id of [...tokens,...extra]){
