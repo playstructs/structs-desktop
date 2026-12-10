@@ -562,6 +562,7 @@
     },
     objectRecords:ids=>read('mcp_object_records',{ids}),
     objectSummaries: ids => read('matrix_refs',{ids}),
+    assignmentTrace: (player,requestId) => read('mcp_assignment_trace',{player,request_id:requestId}),
     objectActivity: subject => read('mcp_feed_lines',{subject,limit:100}),
     async watchComms(handler){
       const event=window.__TAURI__?.event;if(!event?.listen)throw Error('Desktop event connection unavailable.');

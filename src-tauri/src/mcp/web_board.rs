@@ -1400,6 +1400,10 @@ async fn board_invoke(
             count("limit"),
             s("scope"),
         )),
+        "mcp_assignment_trace" => match (s("player"), s("request_id")) {
+            (Some(player), Some(request)) => from_result(feed::mcp_assignment_trace(player, request)),
+            _ => err_json("Player and request ID required".into()),
+        },
         "mcp_feed_mark_seen" => ok_json(feed::mcp_feed_mark_seen(num("at_ms"))),
         "mcp_feed_open" => match s("id") {
             Some(id) => from_result(feed::mcp_feed_open(id)),
@@ -1854,7 +1858,7 @@ mod route_tests {
         "crew_list", "crew_stop", "crew_settle", "crew_reward_edit",
         "mcp_raid_view_watch", "mcp_raid_view_unwatch",
         "sound_config_get", "sound_config_set", "sound_mount_set", "sound_trace_set", "sound_trace", "sound_bytes",
-        "mcp_feed_lines", "mcp_feed_mark_seen", "mcp_feed_open", "mcp_needs_you",
+        "mcp_feed_lines", "mcp_assignment_trace", "mcp_feed_mark_seen", "mcp_feed_open", "mcp_needs_you",
         "mcp_orders_status", "mcp_orders_hold", "mcp_orders_resume", "mcp_signer_pause",
         "mcp_orders_history", "mcp_orders_revert", "mcp_orders_redo",
         "mcp_armada_structs", "mcp_behaviour_preview",

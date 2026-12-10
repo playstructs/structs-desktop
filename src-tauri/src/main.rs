@@ -442,6 +442,7 @@ fn main() {
             mcp::tools::mass_action::mcp_mass_action,
             mcp::tools::map::mcp_render_map,
             mcp::feed::mcp_feed_lines,
+            mcp::feed::mcp_assignment_trace,
             mcp::feed::mcp_feed_mark_seen,
             mcp::feed::mcp_feed_open,
             mcp::needs_you::mcp_needs_you,

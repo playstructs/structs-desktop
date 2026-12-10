@@ -2107,6 +2107,30 @@ pub fn mcp_feed_lines(
     out
 }
 
+fn request_records(lines: &[FeedLine], player: &str, request: &str, out: &mut Vec<FeedLine>) {
+    for line in lines {
+        if let Some(more) = &line.more {
+            if more["request_id"].as_str() == Some(request) && more["player"].as_str() == Some(player) {
+                let mut record = line.clone();
+                record.lines.clear();
+                out.push(record);
+            }
+        }
+        request_records(&line.lines, player, request, out);
+    }
+}
+
+#[tauri::command(async, rename_all = "snake_case")]
+pub fn mcp_assignment_trace(player: String, request_id: String) -> Result<Value, String> {
+    if Ref::of_id(&player).is_none_or(|r| r.kind != "player")
+        || request_id.is_empty() || request_id.len() > 128 || request_id.chars().any(char::is_control) {
+        return Err("Invalid assignment request".into());
+    }
+    let mut records = Vec::new();
+    request_records(store().all(), &player, &request_id, &mut records);
+    Ok(json!({ "lines": records }))
+}
+
 /// `mcp_feed_mark_seen({at_ms})` → `{left_at_ms}`: the mark Since you left
 /// counts from.
 #[tauri::command(async, rename_all = "snake_case")]
@@ -2129,6 +2153,23 @@ pub fn mcp_feed_open(id: String) -> Result<FeedLine, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn assignment_trace_searches_old_and_nested_records_for_the_exact_player() {
+        let mut old = FeedLine::new(Actor::You, "old assignment");
+        old.more = Some(json!({"player":"1-7","request_id":"attempt"}));
+        let mut fold = FeedLine::new(Actor::You, "group");
+        fold.lines.push(old.clone());
+        let mut other = old.clone();
+        other.more = Some(json!({"player":"1-8","request_id":"attempt"}));
+        let mut lines = vec![fold, other];
+        old.more = Some(json!({"player":"1-7","request_id":"attempt-2"}));
+        lines.extend(std::iter::repeat(old).take(200));
+        let mut hits = Vec::new();
+        request_records(&lines, "1-7", "attempt", &mut hits);
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].words, "old assignment");
+    }
 
     #[test]
     fn attribution_follows_the_context_and_the_scope() {

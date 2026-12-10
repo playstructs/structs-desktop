@@ -13,11 +13,11 @@ const trace=d.querySelectorAll('li a')[1].getAttribute('href');assert.equal(trac
 w.location.hash=trace;for(const file of ['execution','lab-lookup'])w.eval(fs.readFileSync('frontend/console/'+file+'.js','utf8'));
 let subject;
 const lines=[{id:'group',lines:[{id:'x',words:'Exact error',more:{request_id:'req-3000'}},{id:'y',words:'Different attempt',more:{request_id:'req-30001'}}]}];
-w.ConsoleLabLookup({host:d.querySelector('main'),node,button,current:()=>true,services:{objectActivity:async value=>{subject=value;return {lines};}}});
+w.ConsoleLabLookup({host:d.querySelector('main'),node,button,current:()=>true,services:{assignmentTrace:async (player,request)=>{subject={kind:'player',id:player};assert.equal(request,'req-3000');return {lines};}}});
 await new Promise(resolve=>setTimeout(resolve,0));
 assert.equal(subject.id,'1-3000');assert.equal(subject.kind,'player');assert.match(d.body.textContent,/Exact error/);assert.doesNotMatch(d.body.textContent,/Different attempt/);
 const reportHost=node('section');d.body.append(reportHost);
-const inline=w.ConsoleAssignmentReport({host:reportHost,node,button,current:()=>true,services:{objectActivity:async({id})=>{assert.equal(id,'1-3000');return {lines};}}});
+const inline=w.ConsoleAssignmentReport({host:reportHost,node,button,current:()=>true,services:{assignmentTrace:async(id)=>{assert.equal(id,'1-3000');return {lines};}}});
 inline({finished:true,rows:[rows[3000]]});
 const disclosure=reportHost.querySelector('details');disclosure.open=true;
 await new Promise(resolve=>setTimeout(resolve,10));
