@@ -2,8 +2,8 @@
  'use strict';
  window.ConsoleGuildMembership=({guild,services,node,button,inspect,facts})=>inspect('Invitations and applications',(body,current)=>{
   let serial=0,query='',draftPlayer='',draftStation='',inviteOpen=false;const status=node('p'),content=node('section');status.setAttribute('role','status');body.append(button('Refresh membership',load),status,content);
-  function review(action,player,substation){const token=++serial;status.textContent='';window.ConsoleGuildReview({body:content,current:()=>current()&&token===serial,guild,services,node,button,facts,action,args:{player,...(substation?{substation}:{})},back:load});}
-  async function load(){const token=++serial;content.replaceChildren();status.textContent='Reading membership…';try{const data=await services.guildMembership(guild.guild_id);if(!current()||token!==serial)return;if(data?.guild_id!==guild.guild_id||!Array.isArray(data.requests)||!Array.isArray(data.invites))throw Error('Membership response could not be verified.');status.textContent='';
+  function review(action,player,substation){const token=++serial;status.textContent='';window.ConsoleGuildReview({body:content,current:()=>current()&&token===serial,guild,services,node,button,facts,action,args:{player,...(substation?{substation}:{})},back:()=>load(true),returnLabel:'Return to membership queue'});}
+  async function load(restoreFocus=false){const token=++serial;content.replaceChildren();status.textContent='Reading membership…';try{const data=await services.guildMembership(guild.guild_id);if(!current()||token!==serial)return;if(data?.guild_id!==guild.guild_id||!Array.isArray(data.requests)||!Array.isArray(data.invites))throw Error('Membership response could not be verified.');status.textContent='';
    const form=node('form',null,'rental-form'),who=node('label','Player ID'),input=node('input'),station=node('label','Destination substation (optional)'),sub=node('input');input.required=true;input.placeholder='1-42';sub.placeholder= guild.entry_substation_id||'Guild entry station';who.append(input);station.append(sub);const invite=button('Review invitation',()=>{});invite.type='submit';input.value=draftPlayer;sub.value=draftStation;
    input.oninput=()=>{draftPlayer=input.value;};sub.oninput=()=>{draftStation=sub.value;};
    form.append(who,station,invite);form.onsubmit=e=>{e.preventDefault();review('invite',input.value.trim(),sub.value.trim());};const compose=node('details'),summary=node('summary','Invite a player');
@@ -40,6 +40,7 @@
     }
    }
    search.oninput=filter;filter();
+   if(restoreFocus===true)(search.isConnected?search:summary).focus();
    window.ConsoleMembershipHistory({host:content,node,data,guild:guild.guild_id});
   }catch(error){if(current()&&token===serial)status.textContent='Membership unavailable. '+(error.message||error);}}
   load();

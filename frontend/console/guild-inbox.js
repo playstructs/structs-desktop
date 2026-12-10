@@ -11,7 +11,7 @@
     for(const row of data[key]){const item=node('section',null,'guild-inbox-row'),valid=/^0-\d{1,9}$/.test(row.guild_id),name=node(valid?'a':'strong',row.guild_name||row.guild_id||'Unknown guild');if(valid){name.href='#guild/'+row.guild_id;name.onclick=()=>host.closest('dialog')?.close();}item.append(name,node('small',row.guild_id+(row.proposer?' · Invited by '+row.proposer:''),'muted'),node('p','Power share '+window.ConsolePower(row.impact?.share_now_mw)+' → '+window.ConsolePower(row.impact?.share_after_mw)+' after joining.','guild-inbox-power'));if(row.impact?.online_after===false)item.append(node('p','Insufficient power after joining.','energy-warning'));
      const actions=node('div',null,'actions');for(const [action,label] of key==='invites'?[['accept_invite','Review acceptance'],['decline_invite','Review decline']]:[['request_revoke','Review withdrawal']]){const open=button(label,()=>{
       if(!current()||turn!==generation)return;
-      const reviewTurn=++generation;window.ConsoleGuildReview({body:host,current:()=>current()&&reviewTurn===generation,guild:{guild_id:row.guild_id,me:{player_id:data.player_id}},services,node,button,facts,action,args:{},back:load});
+      const reviewTurn=++generation;window.ConsoleGuildReview({body:host,current:()=>current()&&reviewTurn===generation,guild:{guild_id:row.guild_id,me:{player_id:data.player_id}},services,node,button,facts,action,args:{},back:load,returnLabel:'Return to membership inbox'});
      });open.disabled=!valid;actions.append(open);}item.append(actions);host.append(item);}
    }
    window.ConsoleMembershipHistory({host:host,node,data,player:data.player_id});

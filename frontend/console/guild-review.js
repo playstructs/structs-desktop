@@ -27,7 +27,7 @@
   }
   details.append(list);
  };
- window.ConsoleGuildReview=async({body,current,guild,services,node,button,facts,action,args,back,before})=>{
+ window.ConsoleGuildReview=async({body,current,guild,services,node,button,facts,action,args,back,before,returnLabel})=>{
   const settings={pfp:'picture reference change',primary_reactor:'primary reactor change',owner:'ownership transfer',rank_permission:'rank permission change',rank_permission_revoke:'rank permission removal',convert_in_fee:'token conversion in fee change',convert_out_fee:'token conversion out fee change',entry_rank:'entry rank change',entry_substation:'entry station change',join_minimum:'minimum infusion change',bypass_request:'request waiver change',bypass_invite:'invitation waiver change',name:'guild name change',endpoint:'endpoint change',rank_sale:'rank sale change'};const ownActions=['request','request_revoke','accept_invite','decline_invite','join'];const labels={...settings,request:'membership request',request_revoke:'request withdrawal',accept_invite:'invitation acceptance',decline_invite:'invitation decline',join:'guild membership',approve:'admission',deny:'denial',invite:'invitation',invite_revoke:'withdrawal',set_rank:'rank change',kick:'member removal',grant_admin:'administrator grant',revoke_admin:'administrator removal'};
   body.replaceChildren();const status=node('p','Reading action preview…');status.setAttribute('role','status');body.append(status);
   try{const captured=JSON.parse(JSON.stringify(args)),preview=await services.guildPreview(guild.guild_id,action,captured);if(!current())return;if(!labels[action]||preview?.guild_id!==guild.guild_id||preview.action!==action||(ownActions.includes(action)?preview.payload?.playerId!==guild.me?.player_id||preview.payload?.guildId!==guild.guild_id:settings[action]?preview.payload?.guildId!==guild.guild_id||(action==='owner'?preview.target!==captured.player||preview.payload?.owner!==captured.player:preview.target!=null):preview.target!==captured.player))throw Error('Preview does not match this action.');if(action==='pfp'&&preview.payload?.pfp!==captured.pfp)throw Error('Preview does not match the picture reference.');if(action==='primary_reactor'&&preview.payload?.reactorId!==captured.reactor)throw Error('Preview does not match the selected reactor.');if(['rank_permission','rank_permission_revoke'].includes(action)&&preview.payload?.objectId!==captured.object)throw Error('Preview does not match the selected object.');status.textContent='';body.append(node('h3',preview.summary||labels[action]));facts(body,[['Guild',guild.guild_id],[settings[action]?'Operator':'Player',ownActions.includes(action)||settings[action]?guild.me?.player_id:captured.player],['Change',labels[action]]]);
@@ -65,18 +65,29 @@
     };
    }
    for(const text of [...(preview.problems||[]),...(preview.warnings||[])])body.append(node('p',text,'energy-warning'));
-   const controls=node('div',null,'actions'),cancel=button('Back',back),apply=button('Confirm '+labels[action],async()=>{if(apply.disabled||!current())return;apply.disabled=true;cancel.disabled=true;status.textContent='Submitting guild change…';try{const result=await services.guildApply({guildId:guild.guild_id,operator:guild.me?.player_id,action,args:captured,preview,before},current);if(current())status.textContent='Submitted. '+(result.tx&&result.tx!=='(pending)'?'Transaction '+result.tx:'Transaction confirmation pending.')+' Refresh Guild to read the outcome.';}catch(error){
+   function returnToList(){
+    if(!returnLabel)return;
+    const open=button(returnLabel,()=>{if(current()){open.disabled=true;back();}});
+    controls.replaceChildren(open);open.focus();
+   }
+   const controls=node('div',null,'actions'),cancel=button('Back',back),apply=button('Confirm '+labels[action],async()=>{if(apply.disabled||!current())return;apply.disabled=true;cancel.disabled=true;status.textContent='Submitting guild change…';try{const result=await services.guildApply({guildId:guild.guild_id,operator:guild.me?.player_id,action,args:captured,preview,before},current);if(current()){
+      status.textContent='Submitted. '+(result.tx&&result.tx!=='(pending)'?'Transaction '+result.tx:'Transaction confirmation pending.')+(returnLabel?'':' Refresh Guild to read the outcome.');
+      returnToList();
+     }}catch(error){
      if(!current())return;
      if(error.beforeSubmission){
       status.textContent='Not submitted. '+(error.message||error);
       cancel.disabled=false;controls.replaceChildren(cancel);
       if(error.previewChanged){
        const refresh=button('Read updated preview',()=>{
-        if(current())window.ConsoleGuildReview({body,current,guild,services,node,button,facts,action,args:captured,back,before});
+        if(current())window.ConsoleGuildReview({body,current,guild,services,node,button,facts,action,args:captured,back,before,returnLabel});
        });
        controls.append(refresh);refresh.focus();
       }
-     }else status.textContent='Outcome needs checking. '+(error.message||error)+' Refresh Guild before another submission.';
+     }else{
+      status.textContent='Outcome needs checking. '+(error.message||error)+' Refresh Guild before another submission.';
+      returnToList();
+     }
     }});apply.disabled=preview.ok!==true;controls.append(cancel,apply);body.append(controls);
   }catch(error){if(current()){status.textContent=error.message||String(error);body.append(button('Back',back));}}
  };
