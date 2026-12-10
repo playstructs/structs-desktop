@@ -31,7 +31,7 @@ pub enum ConfigSource {
     User,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GuildConfig {
     /// On-chain guild id, e.g. "0-5". Empty on legacy entries until backfilled.
     #[serde(default)]
@@ -576,6 +576,40 @@ pub fn delete_guild_config(key: String) -> Result<(), String> {
     })
     .map(|_| ())
     .map_err(|e| e.to_string())
+}
+
+/// Compare the reviewed entry under the same lock used by discovery and switching.
+pub fn change_connection(before: Option<GuildConfig>, mut after: Option<GuildConfig>) -> Result<(), String> {
+    if before.is_none() && after.is_none() { return Err("No connection change supplied".into()); }
+    let key = before.as_ref().or(after.as_ref()).unwrap().guild_id.clone();
+    if !key.strip_prefix("0-").is_some_and(|id| !id.is_empty() && id.len() <= 9 && id.bytes().all(|b| b.is_ascii_digit())) { return Err("Use a guild ID such as 0-5".into()); }
+    if let Some(config) = after.as_mut() {
+        if config.guild_id != key || config.name.trim().is_empty() || config.name.chars().count() > 100 { return Err("Guild ID and name are required".into()); }
+        if config.is_active != before.as_ref().is_some_and(|c| c.is_active) { return Err("Use the connection switch to change the active guild".into()); }
+        for (field, value, websocket) in [("Guild API", Some(config.guild_api.as_str()), false), ("Chain LCD", Some(config.reactor_api.as_str()), false), ("Chain websocket", Some(config.client_ws.as_str()), true), ("GRASS websocket", Some(config.grass_nats_ws.as_str()), true), ("Matrix homeserver", config.matrix_url.as_deref(), false)] {
+            if let Some(value) = value {
+                let url = reqwest::Url::parse(value).map_err(|_| format!("Invalid {field} URL"))?;
+                if url.host_str().is_none() || !url.username().is_empty() || url.password().is_some() || !(if websocket { ["ws", "wss"].contains(&url.scheme()) } else { ["http", "https"].contains(&url.scheme()) }) { return Err(format!("Unsupported {field} URL")); }
+            }
+        }
+        config.guild_api = config.guild_api.trim_end_matches('/').into();
+        config.source = ConfigSource::User;
+    }
+    let mut refusal = None;
+    update_configs(|configs| {
+        let found = configs.iter().position(|c| c.guild_id == key);
+        if found.map(|i| &configs[i]) != before.as_ref() { refusal = Some("Connection changed. Reload and review again."); return false; }
+        if after.is_none() && found.is_some_and(|i| configs[i].is_active) { refusal = Some("Switch to another connection before removing the active one."); return false; }
+        match (found, after) { (Some(i), Some(config)) => configs[i] = config, (Some(i), None) => { configs.remove(i); }, (None, Some(config)) => configs.push(config), _ => return false }
+        true
+    }).map_err(|e| e.to_string())?;
+    if let Some(error) = refusal { return Err(error.into()); }
+    Ok(())
+}
+#[tauri::command(async)]
+pub fn console_guild_connection(window: tauri::WebviewWindow, before: Option<GuildConfig>, after: Option<GuildConfig>) -> Result<(), String> {
+    crate::mcp::tools::board_pages::require_trusted(&window)?;
+    change_connection(before, after)
 }
 
 #[cfg(test)]

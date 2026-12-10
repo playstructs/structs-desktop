@@ -123,6 +123,7 @@ fn main() {
             guild_config::get_active_guild_config,
             guild_config::get_guild_configs,
             guild_config::set_guild_config,
+            guild_config::console_guild_connection,
             guild_config::set_active_guild,
             guild_config::delete_guild_config,
             guild_directory::refresh_guild_directory,

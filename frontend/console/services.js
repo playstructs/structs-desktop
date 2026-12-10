@@ -15,11 +15,21 @@
     restoreDesktopWindow:(name,expectedRevision,label,preview)=>read('console_layout_restore',{name,expectedRevision,label,preview}),
     openWorkspaceWindow:route=>read('open_console_workspace',{route}),
     guildConnections:()=>read('get_guild_configs'),
+    async changeGuildConnection(before,after,current){
+      if(!current())throw Error('Connection editor closed.');
+      await read('console_guild_connection',{before,after});
+      const id=(before||after).guild_id;
+      try{const observed=(await this.guildConnections()).find(c=>c.guild_id===id);
+        if(!after){if(observed)throw Error('Connection is still present.');return null;}
+        if(!observed||['guild_id','name','guild_tag','guild_api','reactor_api','client_ws','grass_nats_ws','matrix_url'].some(k=>(observed[k]||null)!==(after[k]||null)))throw Error('Saved connection differs.');
+        return observed;
+      }catch(error){throw Error('Change acknowledged; reload to verify connections. '+String(error.message||error));}
+    },
     discoverGuildConnections:()=>read('refresh_guild_directory'),
     checkGuildEndpoint:(guild,endpoint)=>read('terminal_found_check_endpoint',{guildId:guild,endpoint}),
     async saveGuildConnection(before,draft,current){
       const keys=['guild_api','reactor_api','client_ws','grass_nats_ws','matrix_url'];for(const key of keys){const value=draft[key];if(key==='matrix_url'&&!value)continue;let url;try{url=new URL(value);}catch{throw Error('Enter a valid URL for '+key); }if(url.username||url.password||!(['client_ws','grass_nats_ws'].includes(key)?['ws:','wss:']:['http:','https:']).includes(url.protocol))throw Error('Unsupported URL for '+key);}
-      const all=await this.guildConnections(),fresh=all.find(c=>c.guild_id===before.guild_id);if(!fresh||JSON.stringify(fresh)!==JSON.stringify(before))throw Error('Connection changed. Reload before saving.');if(!current())throw Error('Connection editor closed.');const config={...fresh};for(const key of keys)config[key]=draft[key]||null;config.guild_api=config.guild_api.replace(/\/+$/,'');await read('set_guild_config',{config});
+      const all=await this.guildConnections(),fresh=all.find(c=>c.guild_id===before.guild_id);if(!fresh||JSON.stringify(fresh)!==JSON.stringify(before))throw Error('Connection changed. Reload before saving.');if(!current())throw Error('Connection editor closed.');const config={...fresh};for(const key of keys)config[key]=draft[key]||null;config.guild_api=config.guild_api.replace(/\/+$/,'');await read('console_guild_connection',{before:fresh,after:config});
       try{const observed=(await this.guildConnections()).find(c=>c.guild_id===before.guild_id);if(!observed||keys.some(k=>(observed[k]||null)!==(config[k]||null)))throw Error('Saved endpoints differ.');return observed;}catch(error){throw Error('Save acknowledged; reload to verify connections. '+String(error.message||error));}
     },
     useGuildConnection:guild=>read('apply_guild_switch',{guildId:guild}),

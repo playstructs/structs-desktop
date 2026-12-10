@@ -901,5 +901,27 @@
       "Browser harness verification; account-switch and recent-command UI have not yet been exercised inside the installed game WebKit frame.",
       "Legacy object recents remain a separate existing feature; this change covers new Console navigation commands."
     ]
+  },
+  "guild_connection_management": {
+    "date": "2026-12-09",
+    "changes": [
+      "New Guild Services connection manager lists saved entries and provides reviewed add/edit/remove/restore and desktop connection switching.",
+      "Removal retains one per-operator local recovery copy; restore adds the copy as inactive and manually managed. Existing entries cannot be overwritten by restore.",
+      "Rust console_guild_connection validates URLs and guild identity, compares the reviewed entry under the configuration lock, preserves active status on edits and refuses removal of the active connection.",
+      "Existing Console local-connection editor now uses the same checked native write; authenticated browser dispatcher supports it."
+    ],
+    "verification": [
+      "cargo check passed.",
+      "Focused connection-manager test passed for inactive creation, reviewed removal and recovery restoration.",
+      "Guild Services adapter/publication tests passed; browser command dispatch presence audit passed (166 commands).",
+      "Chromium manager list preview inspected at 1440 pixels; 1440 and 720 pixel widths have no document overflow."
+    ],
+    "limits": [
+      "No live connection configuration changed or game connection switched.",
+      "Rust compare-and-write and active-removal refusals compiled but still require native runtime acceptance.",
+      "Legacy entries without guild IDs are shown but cannot be edited/removed in this manager.",
+      "Connection removal does not suppress future discovery; the UI states this."
+    ],
+    "preview": "/tmp/structs-connection-manager-1440.png"
   }
 }

@@ -545,6 +545,11 @@ async fn board_invoke(
             Ok(config) => from_result(crate::guild_config::set_guild_config(config)),
             Err(e) => err_json(e.to_string()),
         },
+        "console_guild_connection" => {
+            let before = serde_json::from_value::<Option<crate::guild_config::GuildConfig>>(body.get("before").cloned().unwrap_or(Value::Null));
+            let after = serde_json::from_value::<Option<crate::guild_config::GuildConfig>>(body.get("after").cloned().unwrap_or(Value::Null));
+            match (before, after) { (Ok(before), Ok(after)) => from_result(crate::guild_config::change_connection(before, after)), _ => err_json("Invalid connection document".into()) }
+        },
         "refresh_guild_directory" => from_result(crate::guild_directory::refresh_guild_directory().await),
         "mcp_raid_view_watch" | "mcp_raid_view_unwatch" => match s("label") {
             Some(label) => from_result(crate::mcp::web_spectator::watch(&st.app, s("planetId"), s("fleetId"), label, command == "mcp_raid_view_watch")),
