@@ -1,7 +1,7 @@
 (function(){
  'use strict';
  window.ConsoleMembers=({node,button,services,host,network,room,current})=>{
-  host.append(node('h3','Room members'));const tools=node('div',null,'actions'),search=node('input'),mode=node('select'),status=node('p'),list=node('div'),review=node('section',null,'member-review');search.type='search';search.placeholder='Name, player ID or Matrix ID';search.setAttribute('aria-label','Find member');[['join','Members'],['ban','Banned members']].forEach(([id,label])=>{const o=node('option',label);o.value=id;mode.append(o);});mode.setAttribute('aria-label','Membership list');status.setAttribute('role','status');tools.append(search,mode,button('Refresh members',load),button('Invite member',()=>manage(null,'invite')));let serial=0,rows=null,page=0;
+  host.append(node('h3','Room members'));const tools=node('div',null,'actions'),search=node('input'),mode=node('select'),status=node('p'),list=node('div'),review=node('section',null,'member-review');search.type='search';search.placeholder='Name, guild tag, player or Matrix ID';search.setAttribute('aria-label','Find member');[['join','Members'],['ban','Banned members']].forEach(([id,label])=>{const o=node('option',label);o.value=id;mode.append(o);});mode.setAttribute('aria-label','Membership list');status.setAttribute('role','status');tools.append(search,mode,button('Refresh members',load),button('Invite member',()=>manage(null,'invite')));let serial=0,rows=null,page=0;
   const size=25,pager=node('nav',null,'pagination');
   pager.setAttribute('aria-label','Member list pages');
   function move(delta,control){
@@ -15,7 +15,7 @@
     list.replaceChildren();
     if(!rows)return;
     const q=search.value.trim().toLowerCase();
-    const matches=rows.filter(m=>[m.name,m.user_id,m.player_id].some(value=>value?.toLowerCase().includes(q)));
+    const matches=rows.filter(m=>[m.name,m.user_id,m.player_id,m.tag&&'['+m.tag+']'].some(value=>value?.toLowerCase().includes(q)));
     page=Math.min(page,Math.max(0,Math.ceil(matches.length/size)-1));
     const start=page*size,end=Math.min(start+size,matches.length);
     pager.hidden=matches.length<=size;
@@ -23,18 +23,23 @@
     const noun=mode.value==='ban'?'banned member':'member';
     status.textContent=matches.length?(start+1)+'–'+end+' of '+matches.length+' '+noun+(matches.length===1?'':'s')+(q?' matching':'')+'.':'';
     for(const m of matches.slice(start,end)){
-      const row=node('div',null,'member-row'),who=node('div');
-      who.append(node('strong',m.name||m.user_id),node('small',m.user_id));
+      const row=node('div',null,'member-row'),who=node('div',null,'room-member-identity'),text=node('div');
       const player=/^1-\d{1,9}$/.test(m.player_id);
+      if(player&&m.pfp_attrs&&window.ConsolePortrait)who.append(window.ConsolePortrait(node,m.pfp_attrs));
+      if(m.tag)text.append(node('span','['+m.tag+'] ','room-member-tag'));
+      text.append(node('strong',m.name||m.user_id));
+      if(m.name&&m.name!==m.user_id)text.append(node('small',m.user_id));
       if(player){
         const profile=node('a',m.player_id);profile.href='#lab/lookup/object/'+m.player_id;
-        profile.setAttribute('aria-label','Inspect player '+m.player_id);who.append(profile);
+        profile.setAttribute('aria-label','Inspect player '+m.player_id);text.append(profile);
       }
-      row.append(who);
+      who.append(text);
+      const actions=node('div',null,'room-member-actions');
       if(mode.value==='join'&&m.user_id!==network.user_id&&player&&window.ConsolePlayerChallenge)
-        row.append(window.ConsolePlayerChallenge({player:m.player_id,services,node,button,current}));
-      row.append(button('Room role',()=>window.ConsoleRoles({node,button,services,host:review,network,room,member:m,current})));
-      if(m.user_id!==network.user_id)row.append(button(mode.value==='ban'?'Unban':'Manage',()=>manage(m,mode.value==='ban'?'unban':'kick')));
+        actions.append(window.ConsolePlayerChallenge({player:m.player_id,services,node,button,current}));
+      actions.append(button('Room role',()=>window.ConsoleRoles({node,button,services,host:review,network,room,member:m,current})));
+      if(m.user_id!==network.user_id)actions.append(button(mode.value==='ban'?'Unban':'Manage',()=>manage(m,mode.value==='ban'?'unban':'kick')));
+      row.append(who,actions);
       list.append(row);
     }
     if(!matches.length)list.append(node('p',rows.length?'No members match.':'No members returned.'));

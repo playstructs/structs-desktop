@@ -605,3 +605,9 @@ input[aria-label="Search transaction attempts"]{width:min(32ch,100%)}
 
 .assignment-report .filters label{min-width:0;max-width:100%}
 .assignment-report .filters select{max-width:100%;min-width:0;text-overflow:ellipsis}
+
+.member-row>.room-member-identity{display:flex;align-items:center;gap:10px;flex:1 1 180px}
+.room-member-identity>div{min-width:0;overflow-wrap:anywhere}
+.room-member-identity .console-portrait{image-rendering:pixelated}
+.room-member-tag{color:#86cdbc}
+.member-row>.room-member-actions{display:flex;flex:0 1 auto;gap:6px;flex-wrap:wrap;max-width:100%}
