@@ -20,6 +20,12 @@ services.energyAgreements=async player=>({player,height:20,bought:[],sold:[],sal
 mount();await tick();
 assert.match(host.textContent,/Sold capacitySome provider owners are unavailable/);
 assert.doesNotMatch(host.textContent,/Sold capacityNo agreements/);
+services.energyAgreements=async player=>({player,height:20,bought:[],purchases_complete:false,unresolved_consumers:2,sold:[{id:'11-8',active:true,end_block:24,capacity:2000}],sales_complete:false,unresolved_providers:1});
+mount();await tick();
+assert.match(host.textContent,/Could not identify the consumer for 2 agreements/);
+assert.match(host.textContent,/Could not identify the provider owner for 1 agreement/);
+assert.doesNotMatch(host.textContent,/No agreements returned/);
+assert.match(host.textContent,/Next known expiry · in 4 blocks/);
 const offer=(id,max,rate)=>({id,title:id,policy:'openMarket',provider:{capacity_min:1,capacity_max:max,duration_min:5,duration_max:10,rate_amount:rate,rate_denom:'ualpha'}});
 services.energyMarket=async()=>({providers:[offer('10-2',5000,2),offer('10-3',10000,1),offer('10-4',200,1),offer('10-5',5000,null),{...offer('10-6',5000,0),provider:{...offer('10-6',5000,0).provider,rate_denom:'zcoin'}}]});
 mount('compare');await tick();assert.ok(d.querySelector('details').open);assert.equal(d.activeElement,d.querySelector('details input'));

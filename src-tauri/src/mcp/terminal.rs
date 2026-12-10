@@ -1138,6 +1138,10 @@ pub async fn terminal_agreements(player: String) -> Result<Value, String> {
     };
     let height = crate::mcp::perception::with_snapshot(|s| s.height).unwrap_or(0);
     let market = terminal_market().await.unwrap_or(Value::Null);
+    Ok(agreement_portfolio(&player, height, all.as_array().ok_or("Agreement list unavailable")?, &market))
+}
+
+fn agreement_portfolio(player: &str, height: u64, agreements: &[Value], market: &Value) -> Value {
     let providers: std::collections::HashMap<_, _> = market["providers"]
         .as_array().into_iter().flatten()
         .filter_map(|provider| Some((provider["id"].as_str()?, provider)))
@@ -1145,15 +1149,17 @@ pub async fn terminal_agreements(player: String) -> Result<Value, String> {
     let num = |v: Option<&Value>| v.and_then(|x| x.as_str().and_then(|s| s.parse::<f64>().ok()).or_else(|| x.as_f64())).unwrap_or(0.0);
     let mut bought = Vec::new();
     let mut sold = Vec::new();
-    let mut sales_complete = market["providers"].is_array();
-    for a in all.as_array().map(|v| v.as_slice()).unwrap_or(&[]) {
+    let mut missing_consumers = 0usize;
+    let mut missing_providers = 0usize;
+    for a in agreements {
         let owner = a.get("owner").and_then(|v| v.as_str()).unwrap_or("");
         let provider_id = a.get("providerId").and_then(|v| v.as_str()).unwrap_or("");
         let prov = providers.get(provider_id).copied();
         let prov_owner = prov.as_ref().and_then(|p| p.get("owner")).and_then(|o| o.get("id")).and_then(|v| v.as_str()).unwrap_or("").to_string();
         let mine = owner == player;
         let sold_by_me = !prov_owner.is_empty() && prov_owner == player;
-        if !mine && prov_owner.is_empty() { sales_complete = false; }
+        if owner.is_empty() { missing_consumers += 1; }
+        if !mine && prov_owner.is_empty() { missing_providers += 1; }
         if !mine && !sold_by_me {
             continue;
         }
@@ -1176,13 +1182,15 @@ pub async fn terminal_agreements(player: String) -> Result<Value, String> {
     }
     let sum = |v: &Vec<Value>, k: &str| v.iter().filter(|r| r["active"] == true).map(|r| r[k].as_f64().unwrap_or(0.0)).sum::<f64>();
     let first_expiry = bought.iter().chain(sold.iter()).filter(|r| r["active"] == true).map(|r| r["end_block"].as_u64().unwrap_or(0)).filter(|e| *e > 0).min();
-    Ok(json!({
+    json!({
         "player": player, "height": height,
-        "bought": bought, "sold": sold, "sales_complete": sales_complete,
+        "bought": bought, "sold": sold,
+        "purchases_complete": missing_consumers == 0, "unresolved_consumers": missing_consumers,
+        "sales_complete": missing_providers == 0, "unresolved_providers": missing_providers,
         "supply_w": sum(&bought, "capacity"), "obligation_w": sum(&sold, "capacity"),
         "spend_per_block": sum(&bought, "per_block"), "income_per_block": sum(&sold, "per_block"),
         "first_expiry_block": first_expiry,
-    }))
+    })
 }
 
 // ── Guild banks: the token ratio, now and over time ─────────────────────────
@@ -2754,6 +2762,26 @@ mod same_card_tests {
 }
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn agreement_portfolio_distinguishes_unattributed_rows_from_empty_sides() {
+        let rows = vec![
+            serde_json::json!({"id":"11-1","owner":"1-1","providerId":"10-9"}),
+            serde_json::json!({"id":"11-2","providerId":"10-1"}),
+            serde_json::json!({"id":"11-3","owner":"1-2","providerId":"10-9"}),
+        ];
+        let market = serde_json::json!({"providers":[{"id":"10-1","owner":{"id":"1-1"}}]});
+        let report = super::agreement_portfolio("1-1", 100, &rows, &market);
+        assert_eq!(report["bought"][0]["id"], "11-1");
+        assert_eq!(report["sold"][0]["id"], "11-2");
+        assert_eq!(report["unresolved_consumers"], 1);
+        assert_eq!(report["unresolved_providers"], 1);
+        assert_eq!(report["purchases_complete"], false);
+        assert_eq!(report["sales_complete"], false);
+        let empty = super::agreement_portfolio("1-1", 100, &[], &serde_json::Value::Null);
+        assert_eq!(empty["purchases_complete"], true);
+        assert_eq!(empty["sales_complete"], true);
+    }
+
 
     /* ── deploy: only ambits the hull may enter, only slots that are free ──
      *

@@ -114,8 +114,16 @@
    }
    for(const [key,title] of [['bought','Rented supply'],['sold','Sold capacity']]){
      agreements.append(node('h4',title));
-     const partial=key==='sold' && data.sales_complete===false;
-     if(partial)agreements.append(node('p','Some provider owners are unavailable. Sales from those providers may be missing.'));
+     const purchases=key==='bought';
+     const partial=(purchases?data.purchases_complete:data.sales_complete)===false;
+     if(partial){
+       const unresolved=purchases?data.unresolved_consumers:data.unresolved_providers;
+       const count=Number.isSafeInteger(unresolved)&&unresolved>0?unresolved.toLocaleString()+' '+(unresolved===1?'agreement':'agreements'):null;
+       const reason=purchases?'the consumer':'the provider owner';
+       const text=count?'Could not identify '+reason+' for '+count+'.':
+         purchases?'Some agreement consumers are unavailable.':'Some provider owners are unavailable.';
+       agreements.append(node('p',text+' '+(purchases?'Rented supply':'Sold capacity')+' may be incomplete.'));
+     }
      if(!data[key].length){if(!partial)agreements.append(node('p','No agreements returned.'));continue;}
      const height=data.height;
      const active=data[key].filter(a=>a.active===true && Number.isSafeInteger(height) && height>0 &&
@@ -131,7 +139,7 @@
        const summary=node('p');
        const amount=Number.isSafeInteger(capacity)?power(capacity):'Capacity unavailable';
        const when=left===0?'at the observed block':'in '+left.toLocaleString()+(left===1?' block':' blocks');
-       summary.append(node('strong','Next expiry · '+when),document.createTextNode(' · '+amount+' across '+
+       summary.append(node('strong',(partial?'Next known expiry':'Next expiry')+' · '+when),document.createTextNode(' · '+amount+' across '+
          expiring.length.toLocaleString()+(expiring.length===1?' agreement':' agreements')+' at block '+first.toLocaleString()+'.'));
        agreements.append(summary);
        if(key==='bought' && Number.isSafeInteger(capacity) && capacity>0){
