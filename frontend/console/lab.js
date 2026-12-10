@@ -190,8 +190,21 @@
    scroll.setAttribute('aria-label',(segment.label||'Segment')+' retention cohorts');
    const table=node('table',null,'retention-cohorts'),head=node('thead'),header=node('tr'),body=node('tbody');
    const periods=[1,2,3,4,5,6,7,8];
+   const periodFilter=node('label','Return window '),period=node('select');
+   for(const n of [0,...periods]){
+     const option=node('option',n?'Week '+n+' · days '+((n-1)*7)+'–'+(n*7-1):'All eight weeks');
+     option.value=String(n);period.append(option);
+   }
+   periodFilter.append(period);section.append(periodFilter);
+   period.onchange=()=>{
+     const selected=Number(period.value);
+     for(const cell of table.querySelectorAll('[data-return-week]'))
+       cell.hidden=selected!==0 && Number(cell.dataset.returnWeek)!==selected;
+   };
    for(const label of ['Join week (UTC)','Joiners','Activated',...periods.map(n=>'Week '+n),'Unread records']){
-     const th=node('th',label);th.scope='col';header.append(th);
+     const th=node('th',label);th.scope='col';
+     if(label.startsWith('Week '))th.dataset.returnWeek=label.slice(5);
+     header.append(th);
    }
    head.append(header);
    const count=n=>Number.isSafeInteger(n)&&n>=0;
@@ -204,6 +217,7 @@
      row.append(node('td',activated?week.activated.toLocaleString()+' / '+week.joined.toLocaleString():'Unavailable'));
      for(const n of periods){
        const value=week['retained_w'+n],cell=node('td');
+       cell.dataset.returnWeek=String(n);
        if(value===null)cell.textContent='Not yet';
        else if(!count(value)||!count(week.joined)||value>week.joined)cell.textContent='Unavailable';
        else if(week.joined===0)cell.textContent='No joiners';
