@@ -950,6 +950,24 @@ async fn denom_fx() -> std::collections::HashMap<String, f64> {
 }
 
 
+async fn market_records(kind: &str, field: &str) -> Result<Vec<Value>, String> {
+    let client = crate::mcp::cosmos_client::CosmosClient::new();
+    let mut records = Vec::new();
+    let mut cursor: Option<String> = None;
+    let mut seen = std::collections::HashSet::new();
+    loop {
+        let page = client.list_entities(kind, cursor.as_deref(), Some(200)).await?;
+        let rows = page.get(field).and_then(Value::as_array).ok_or_else(|| format!("{field} list missing from chain response"))?;
+        records.extend(rows.iter().cloned());
+        match page.pointer("/pagination/next_key") {
+            None | Some(Value::Null) => return Ok(records),
+            Some(Value::String(next)) if next.is_empty() => return Ok(records),
+            Some(Value::String(next)) if seen.insert(next.clone()) => cursor = Some(next.clone()),
+            _ => return Err(format!("Could not finish reading the {kind} list")),
+        }
+    }
+}
+
 /// Every provider on the chain as the provider card draws it, cached for a
 /// minute. Read from the LCD's provider store in pages, through the same
 /// `provider_card` Comms uses for a provider it names, so the market board
@@ -965,34 +983,11 @@ pub async fn terminal_market() -> Result<Value, String> {
             return Ok(c.1.clone());
         }
     }
-    let client = crate::mcp::cosmos_client::CosmosClient::new();
+    let records = market_records("provider", "Provider").await?;
     let mut providers: Vec<Value> = Vec::new();
-    let mut key: Option<String> = None;
-    let mut pages = 0;
-    loop {
-        let page = client.list_entities("provider", key.as_deref(), Some(200)).await?;
-        let rows = page
-            .get("Provider")
-            .and_then(|v| v.as_array())
-            .cloned()
-            .unwrap_or_default();
-        for p in rows {
-            let id = p.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
-            if id.is_empty() {
-                continue;
-            }
-            providers.push(crate::matrix::refs::provider_card(&id, &json!({ "Provider": p })));
-        }
-        key = page
-            .get("pagination")
-            .and_then(|p| p.get("next_key"))
-            .and_then(|k| k.as_str())
-            .filter(|k| !k.is_empty())
-            .map(|k| k.to_string());
-        pages += 1;
-        if key.is_none() || pages >= 20 {
-            break;
-        }
+    for p in records {
+        let id = p.get("id").and_then(Value::as_str).ok_or("Provider ID missing from market response")?;
+        providers.push(crate::matrix::refs::provider_card(id, &json!({ "Provider": p })));
     }
     /* ── One price, so the board can be read down ─────────────────────────
      *
@@ -1119,42 +1114,29 @@ pub async fn terminal_agreements(player: String) -> Result<Value, String> {
     let all = match all {
         Some(v) => v,
         None => {
-            let client = crate::mcp::cosmos_client::CosmosClient::new();
-            let mut rows: Vec<Value> = Vec::new();
-            let mut key: Option<String> = None;
-            let mut pages = 0;
-            loop {
-                let page = client.list_entities("agreement", key.as_deref(), Some(200)).await?;
-                if let Some(a) = page.get("Agreement").and_then(|v| v.as_array()) {
-                    rows.extend(a.iter().cloned());
-                }
-                key = page.get("pagination").and_then(|p| p.get("next_key")).and_then(|k| k.as_str()).filter(|k| !k.is_empty()).map(String::from);
-                pages += 1;
-                if key.is_none() || pages >= 20 {
-                    break;
-                }
-            }
-            let v = Value::Array(rows);
+            let v = Value::Array(market_records("agreement", "Agreement").await?);
             *lock(&CACHE) = (now, v.clone());
             v
         }
     };
     let height = crate::mcp::perception::with_snapshot(|s| s.height).unwrap_or(0);
     let market = terminal_market().await.unwrap_or(Value::Null);
-    let providers = market.get("providers").and_then(|v| v.as_array()).cloned().unwrap_or_default();
-    let provider_owner = |pid: &str| -> Option<Value> {
-        providers.iter().find(|p| p.get("id").and_then(|v| v.as_str()) == Some(pid)).cloned()
-    };
+    let providers: std::collections::HashMap<_, _> = market["providers"]
+        .as_array().into_iter().flatten()
+        .filter_map(|provider| Some((provider["id"].as_str()?, provider)))
+        .collect();
     let num = |v: Option<&Value>| v.and_then(|x| x.as_str().and_then(|s| s.parse::<f64>().ok()).or_else(|| x.as_f64())).unwrap_or(0.0);
     let mut bought = Vec::new();
     let mut sold = Vec::new();
+    let mut sales_complete = market["providers"].is_array();
     for a in all.as_array().map(|v| v.as_slice()).unwrap_or(&[]) {
         let owner = a.get("owner").and_then(|v| v.as_str()).unwrap_or("");
         let provider_id = a.get("providerId").and_then(|v| v.as_str()).unwrap_or("");
-        let prov = provider_owner(provider_id);
+        let prov = providers.get(provider_id).copied();
         let prov_owner = prov.as_ref().and_then(|p| p.get("owner")).and_then(|o| o.get("id")).and_then(|v| v.as_str()).unwrap_or("").to_string();
         let mine = owner == player;
         let sold_by_me = !prov_owner.is_empty() && prov_owner == player;
+        if !mine && prov_owner.is_empty() { sales_complete = false; }
         if !mine && !sold_by_me {
             continue;
         }
@@ -1179,7 +1161,7 @@ pub async fn terminal_agreements(player: String) -> Result<Value, String> {
     let first_expiry = bought.iter().chain(sold.iter()).filter(|r| r["active"] == true).map(|r| r["end_block"].as_u64().unwrap_or(0)).filter(|e| *e > 0).min();
     Ok(json!({
         "player": player, "height": height,
-        "bought": bought, "sold": sold,
+        "bought": bought, "sold": sold, "sales_complete": sales_complete,
         "supply_w": sum(&bought, "capacity"), "obligation_w": sum(&sold, "capacity"),
         "spend_per_block": sum(&bought, "per_block"), "income_per_block": sum(&sold, "per_block"),
         "first_expiry_block": first_expiry,

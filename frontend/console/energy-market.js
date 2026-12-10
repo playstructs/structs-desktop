@@ -74,7 +74,9 @@
    }
    for(const [key,title] of [['bought','Rented supply'],['sold','Sold capacity']]){
      agreements.append(node('h4',title));
-     if(!data[key].length){agreements.append(node('p','No agreements returned.'));continue;}
+     const partial=key==='sold' && data.sales_complete===false;
+     if(partial)agreements.append(node('p','Some provider owners are unavailable. Sales from those providers may be missing.'));
+     if(!data[key].length){if(!partial)agreements.append(node('p','No agreements returned.'));continue;}
      const rows=data[key].map(a=>{
        const state=!data.height?'Unknown':a.active?'Active':Number(a.start_block)>data.height?'Scheduled':'Ended';
        return [recordLink(a.id,11,'agreement'),recordLink(a.counterparty,1,'player'),power(a.capacity),state,number(a.end_block),
