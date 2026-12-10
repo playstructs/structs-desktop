@@ -246,3 +246,43 @@ nav a{background:transparent;color:inherit;margin-bottom:6px}nav a[aria-current=
 .guild-comparison-form{display:flex;align-items:end;flex-wrap:wrap;gap:12px}.guild-comparison-form label{display:flex;flex-direction:column;gap:6px}.guild-comparison-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}.guild-comparison-actions button{margin:0 8px 8px 0}
 
 .raid-review-form{display:flex;align-items:end;gap:12px;flex-wrap:wrap}.raid-review-form label{display:flex;flex:1;min-width:220px;flex-direction:column;gap:6px}
+
+/* Comms is a viewport workspace: history scrolls while writing stays available. */
+.shell:has(>#workspace.comms-workspace){height:calc(100dvh - 66px);min-height:0;overflow:hidden}
+.shell:has(>#workspace.comms-workspace)>nav{overflow:auto}
+#workspace.comms-workspace{display:flex;flex-direction:column;min-height:0;overflow:hidden;padding-bottom:16px}
+.comms-workspace>.workspace-header{flex:none;margin-bottom:16px;padding-bottom:12px}
+.comms-workspace>p:empty{display:none}
+.comms-workspace>.comms-layout{flex:1;min-height:0;gap:24px}
+.comms-workspace .comms-layout>aside{min-height:0;overflow:auto}
+.comms-workspace .conversation{display:flex;flex-direction:column;min-height:0;max-width:none;overflow:hidden}
+.comms-workspace .conversation>h2{margin-bottom:6px;flex:none}
+.comms-workspace .conversation>p{flex:none;margin-bottom:8px;max-height:4.5em;overflow:auto}
+.comms-workspace .conversation>.actions{flex:none;margin-bottom:8px;gap:6px}
+.comms-workspace .conversation-split{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr);overflow:hidden}
+.comms-workspace .conversation-split:has(.thread-pane:not([hidden])){grid-template-columns:minmax(0,1fr) minmax(280px,.85fr)}
+.conversation-channel{display:flex;flex-direction:column;min-height:0;overflow:hidden}
+.conversation-scroll{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;overflow-anchor:none;padding:0 16px 0 2px;scrollbar-gutter:stable}
+.conversation-scroll>.comms-messages{margin:0}
+.conversation-latest{align-self:center;flex:none;margin:6px 0;padding:6px 14px;min-height:32px}
+.comms-workspace .comms-composer{flex:none;margin-top:8px;padding-top:12px;max-height:45%;overflow:auto}
+.comms-workspace .comms-composer textarea{min-height:64px;height:72px;max-height:180px;padding:10px;resize:vertical}
+.comms-workspace .comms-composer label{gap:6px}
+.comms-workspace .comms-composer .actions{margin:8px 0 0}
+.comms-workspace .comms-composer p{margin:6px 0 0}
+.comms-workspace .comms-composer p:empty{display:none}
+.comms-workspace .thread-pane:not([hidden]){display:flex;flex-direction:column;min-height:0;overflow:hidden}
+.comms-workspace .thread-pane .comms-messages{flex:1;min-height:0;max-height:none;overflow:auto}
+.comms-workspace .thread-root{max-height:100px;overflow:auto;flex:none}
+.comms-workspace .thread-pane>header{flex:none}
+.comms-workspace .thread-pane>.actions{margin-bottom:4px;flex:none}
+@media(max-width:1200px){.comms-workspace .conversation-split:has(.thread-pane:not([hidden])){grid-template-columns:minmax(0,1fr)}.comms-workspace .conversation-split:has(.thread-pane:not([hidden]))>.conversation-channel{display:none}.comms-workspace .thread-pane{border:0;padding:0}}
+@media(max-width:900px){.comms-workspace>.comms-layout{grid-template-rows:auto minmax(0,1fr);gap:12px}.comms-workspace .comms-layout>aside{max-height:150px}.comms-workspace>.workspace-header p{display:none}.comms-workspace>.workspace-header{margin-bottom:8px;padding-bottom:8px}}
+.conversation-scroll>.comms-messages>li[data-event-id]{padding:12px 0;border-bottom:1px solid #303e49}
+.conversation-scroll .message-identity{align-items:center;gap:10px}
+.conversation-scroll .message-identity strong{color:#d4e5e4}
+.conversation-scroll .message-identity time{color:#9aafb4}
+.conversation-scroll>.comms-messages>li>button{background:transparent;border:0;color:#a7c0c6;padding:3px 6px;min-height:28px;margin:0 6px 0 0}
+.conversation-scroll>.comms-messages>li>button:is(:hover,:focus-visible){color:#66e1ca;text-decoration:underline}
+.conversation-scroll .message-reactions>p:empty{display:none}
+.conversation-scroll .message-reactions:has(>.reaction-chips:empty):has(>details[hidden]):has(>p:empty){display:none}

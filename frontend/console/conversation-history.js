@@ -7,10 +7,10 @@
    try{const result=await services.commsHistory(network.guild_id,room.room_id);if(!current())return;if(!Array.isArray(result?.messages)||typeof result.more!=='boolean')throw Error('History page was not returned.');
     const known=new Set(timeline.messages.map(m=>m.event_id).filter(Boolean)),added=[];for(const m of result.messages){if(!m?.event_id||known.has(m.event_id))continue;known.add(m.event_id);timeline.messages.push(m);added.push(m);}more=result.more;
     if(isRecent()){
-     const anchor=[...messages.children].find(row=>row.getBoundingClientRect().bottom>0),top=anchor?.getBoundingClientRect().top;
+     const scroller=messages.closest('.conversation-scroll'),edge=scroller?.getBoundingClientRect().top||0,anchor=[...messages.children].find(row=>row.getBoundingClientRect().bottom>edge),top=anchor?.getBoundingClientRect().top;
      if(added.length)messages.querySelectorAll(':scope>li:not([data-event-id])').forEach(n=>n.remove());
      added.sort((a,b)=>(a.ts||0)-(b.ts||0)).forEach(m=>{const row=render(m),after=[...messages.children].find(n=>(n.messageState?.ts||0)>(m.ts||0));messages.insertBefore(row,after||null);});
-     if(anchor?.isConnected&&Number.isFinite(top)){const shift=anchor.getBoundingClientRect().top-top;if(shift)window.scrollBy(0,shift);}
+     if(anchor?.isConnected&&Number.isFinite(top)){const shift=anchor.getBoundingClientRect().top-top;if(shift){if(scroller)scroller.scrollTop+=shift;else window.scrollBy(0,shift);}}
     }
     status.textContent=added.length+' older messages loaded.'+(more?'':' Beginning of available history.');load.textContent=more?'Load older messages':'Beginning of history';
    }catch(error){if(current()){status.textContent='Could not read older messages. '+String(error.message||error);load.textContent='Retry older messages';}}
