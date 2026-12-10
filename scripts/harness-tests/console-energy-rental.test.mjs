@@ -9,6 +9,13 @@ let writes=0,result={ok:true,connected:false,agreement_id:'11-1'};
 const offer={id:'10-1',policy:'openMarket',provider:{capacity_min:1000,capacity_max:2000,duration_min:10,duration_max:20,rate_amount:2,rate_denom:'ualpha'}};
 const services={energyAgreements:async player=>({player,bought:[{provider_id:'10-1',id:'11-1',allocation_id:'6-8',capacity:1000},{provider_id:'10-2',id:'11-2'}]}),energy:async()=>({player_id:'1-1',substation:{id:'4-1'}}),rentEnergy:async plan=>{writes++;assert.equal(plan.capacity,1000);assert.equal(plan.substation,'4-1');return result;}};
 function mount(){w.ConsoleEnergyRental({offer,player:'1-1',services,node,button,inspect:(title,render)=>{host.replaceChildren();render(host,()=>true);}});}
+for(const invalid of ['', ' ', false]){
+  offer.provider.rate_amount=invalid;mount();click('Review rental');await tick();
+  assert.match(host.textContent,/quoted rate cannot be verified/);
+  assert.doesNotMatch(host.textContent,/Rent and connect/);
+}
+offer.provider.rate_amount=0;mount();click('Review rental');await tick();assert.match(host.textContent,/0 ualpha/);
+offer.provider.rate_amount=2;
 mount();d.querySelector('input').value=999;d.querySelector('form').dispatchEvent(new w.Event('submit',{cancelable:true}));await tick();assert.match(host.textContent,/within the published/);assert.equal(writes,0);
 d.querySelector('input').value='1 W';click('Review rental');await tick();click('Edit');assert.equal(d.querySelector('input').value,'1 W');click('Review rental');await tick();assert.match(host.textContent,/20,000 ualpha/);assert.match(host.textContent,/4-1/);click('Rent and connect');click('Rent and connect');await tick();assert.equal(writes,1);assert.match(host.textContent,/not connected yet/);click('Check agreements for 10-1');await tick();assert.ok(host.querySelector('a[href="#lab/lookup/object/6-8"]'));assert.equal(host.querySelector('a[href="#lab/lookup/object/11-2"]'),null);assert.equal(writes,1);mount();assert.match(host.textContent,/previous rental needs checking/);click('I checked agreements — start a new review');click('Review rental');await tick();result={ok:true,connected:true,substation_id:'4-1'};click('Rent and connect');await tick();assert.equal(w.localStorage.length,0);assert.match(host.textContent,/Rental connected/);
 let account='1-2',terms={...offer.provider},calls=[];

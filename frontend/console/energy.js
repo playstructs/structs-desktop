@@ -3,6 +3,12 @@
  'use strict';
  function power(raw){if(raw==null || raw==='' || !Number.isFinite(Number(raw)))return 'Unavailable';const n=Number(raw),abs=Math.abs(n),unit=abs>=1e9?['MW',1e9]:abs>=1e6?['kW',1e6]:abs>=1000?['W',1000]:['mW',1];return (n/unit[1]).toLocaleString(undefined,{maximumFractionDigits:3})+' '+unit[0];}
  window.ConsolePower=power;
+ window.ConsoleEnergyQuotedRate=function(provider){
+     const raw=provider.rate_amount,rate=Number(raw);
+     if(typeof provider.rate_denom!=='string'||!provider.rate_denom.trim())return null;
+     if(typeof raw!=='number' && !(typeof raw==='string' && /^\d+$/.test(raw)))return null;
+     return Number.isSafeInteger(rate)&&rate>=0?rate:null;
+   };
  window.ConsoleEnergy=({host,services,node,button,inspect,facts,current,embedded=false})=>{
   host.replaceChildren();const header=node('header',null,'workspace-header'),intro=node('div');intro.append(node(embedded?'h3':'h1','Energy'),node('p','Supply, demand and distribution','muted'));header.append(intro,button('Refresh',()=>show(view)));host.append(header);let view='overview',player=null;const navigation=node('nav',null,'energy-navigation');navigation.setAttribute('aria-label','Energy views');if(!embedded)host.append(navigation);const views=new Map();[['overview','Overview'],['production','Production'],['infusions','Infusions'],['market','Market & agreements']].forEach(([id,label])=>{const control=node('a',label);control.href=id==='overview'?'#energy':'#energy/'+id;views.set(id,control);navigation.append(control);});
   const layout=node('div',null,'armada-layout'),main=node('section'),rail=node('aside',null,'control-rail');layout.append(main,rail);host.append(layout);let generation=0;

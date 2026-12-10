@@ -3,14 +3,14 @@
  'use strict';
  window.ConsoleEnergyMarket=({host,services,node,button,inspect,facts,current,player})=>{
   const root=node('section',null,'energy-market');host.replaceChildren(root);
-  const visible=()=>current() && host.contains(root),power=window.ConsolePower;
+  const visible=()=>current() && host.contains(root),power=window.ConsolePower,quotedRate=window.ConsoleEnergyQuotedRate;
   const number=v=>v==null || v==='' || !Number.isFinite(Number(v))?'Unavailable':Number(v).toLocaleString(undefined,{maximumFractionDigits:6});
   const market=node('section'),agreements=node('section');root.append(node('h2','Offers and agreements'),node('p','Published limits describe the provider’s terms; they do not confirm remaining capacity. Reads may be cached for up to one minute.','muted'),market,agreements);
   if(player){const controls=node('div',null,'actions');controls.append(button('Sell power',()=>window.ConsoleEnergySell({services,node,button,inspect,facts,player})),button('Manage providers',()=>window.ConsoleEnergyProviders({services,node,button,inspect,facts,player})));root.insertBefore(controls,market);}
   function table(parent,labels,rows){const scroll=node('div',null,'table-scroll');scroll.tabIndex=0;scroll.setAttribute('role','region');scroll.setAttribute('aria-label',labels[0]+' table');const t=node('table'),head=node('thead'),hr=node('tr'),body=node('tbody');labels.forEach(label=>{const th=node('th',label);th.scope='col';hr.append(th);});head.append(hr);rows.forEach(cells=>{const tr=node('tr');cells.forEach(content=>{const td=node('td');if(content?.nodeType)td.append(content);else td.textContent=content;tr.append(td);});body.append(tr);});t.append(head,body);scroll.append(t);parent.append(scroll);}
-  function terms(offer){const p=offer.provider||{};inspect(offer.title||offer.id,(body)=>{
+  function terms(offer){const p=offer.provider||{},rate=quotedRate(p);inspect(offer.title||offer.id,(body)=>{
    body.append(node('p','Published provider terms. Availability and eligibility must be checked when arranging a rental.'));
-   const list=node('dl',null,'object-facts');[['Provider',offer.id],['Owner',offer.owner?.id||'Unavailable'],['Access',offer.policy||'Unavailable'],['Capacity range',power(p.capacity_min)+' – '+power(p.capacity_max)],['Duration',number(p.duration_min)+' – '+number(p.duration_max)+' blocks'],['Quoted rate',number(p.rate_amount)+' '+(p.rate_denom||'unknown denomination')+' / mW / block'],['Comparable price',number(p.alpha_per_kw_day)+' Alpha / kW / day'],['Conversion source',p.fx_source||'Unavailable']].forEach(([label,value])=>list.append(node('dt',label),node('dd',value)));body.append(list);if(offer.policy==='openMarket' && player)body.append(button('Arrange rental',()=>window.ConsoleEnergyRental({offer,player,services,node,button,inspect})));
+   const list=node('dl',null,'object-facts');[['Provider',offer.id],['Owner',offer.owner?.id||'Unavailable'],['Access',offer.policy||'Unavailable'],['Capacity range',power(p.capacity_min)+' – '+power(p.capacity_max)],['Duration',number(p.duration_min)+' – '+number(p.duration_max)+' blocks'],['Quoted rate',rate===null?'Unavailable':rate.toLocaleString()+' '+p.rate_denom+' / mW / block'],['Comparable price',number(p.alpha_per_kw_day)+' Alpha / kW / day'],['Conversion source',p.fx_source||'Unavailable']].forEach(([label,value])=>list.append(node('dt',label),node('dd',value)));body.append(list);if(rate!==null && offer.policy==='openMarket' && player)body.append(button('Arrange rental',()=>window.ConsoleEnergyRental({offer,player,services,node,button,inspect})));
   });}
   let marketRead=0,agreementRead=0,query='',policy='all',request=null;
   async function readMarket(){const token=++marketRead;market.replaceChildren(node('h3','Published offers'),node('p','Reading offers…'));try{const data=await services.energyMarket();if(!visible()||token!==marketRead)return;if(!Array.isArray(data?.providers))throw Error('No provider list returned.');market.replaceChildren(node('h3','Published offers'));
@@ -35,12 +35,6 @@
    };
    function within(value,min,max){
      return min!=null && max!=null && min!=='' && max!=='' && Number.isSafeInteger(Number(min)) && Number.isSafeInteger(Number(max)) && Number(min)<=value && value<=Number(max);
-   }
-   function quotedRate(provider){
-     const raw=provider.rate_amount,rate=Number(raw);
-     if(typeof provider.rate_denom!=='string'||!provider.rate_denom.trim())return null;
-     if(typeof raw!=='number' && !(typeof raw==='string' && /^\d+$/.test(raw)))return null;
-     return Number.isSafeInteger(rate)&&rate>=0?rate:null;
    }
    function draw(){
      results.replaceChildren();clear.hidden=!request;

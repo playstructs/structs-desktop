@@ -42,9 +42,9 @@
   if(pending()){recovery(pending());return;}
   if(!player || offer.policy!=='openMarket'){form.hidden=true;status.textContent='An account and an open-market provider are required for this rental flow.';return;}
   form.onsubmit=async event=>{event.preventDefault();if(busy)return;
-   const c=window.StructsUnits.parsePowerExact(capacity.value),d=Number(duration.value),rate=Number(p.rate_amount);
+   const c=window.StructsUnits.parsePowerExact(capacity.value),d=Number(duration.value),rate=window.ConsoleEnergyQuotedRate(p);
    if(!Number.isSafeInteger(c)||!Number.isSafeInteger(d)||c<1||d<1||c<Number(p.capacity_min)||c>Number(p.capacity_max)||d<Number(p.duration_min)||d>Number(p.duration_max)){status.textContent='Enter power in whole milliwatts and a whole number of blocks within the published limits.';return;}
-   if(p.rate_amount==null||!Number.isSafeInteger(rate)||rate<0||!p.rate_denom){status.textContent='The quoted rate cannot be verified. Refresh offers.';return;}
+   if(rate===null){status.textContent='The quoted rate cannot be verified. Refresh offers.';return;}
    busy=true;review.disabled=true;status.textContent='Reading account and destination…';
    try{const energy=await services.energy();if(!current())return;if(energy?.player_id!==player)throw Error('Account changed. Reopen Energy.');if(!energy.substation?.id)throw Error('Connect to a substation before renting power.');
     const plan={player,provider:offer.id,capacity:c,duration:d,substation:energy.substation.id,terms:{...p},policy:offer.policy};
