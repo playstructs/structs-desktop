@@ -276,30 +276,25 @@ pub fn appliance_label(kind: &str) -> Result<String, String> {
     Ok(format!("{APPLIANCE_PREFIX}{kind}"))
 }
 
-/// `mcp_appliance_window({kind})` → `{label, opened}`: open the appliance
-/// window (`command.html?view=appliance&kind=…`), or raise the one already
-/// open. Callable from `main` (the HUD chips) and from any board window.
+/// Compatibility entry point for HUD and companion shortcuts. New launches
+/// use the unified Console; existing legacy windows are left alone.
+pub fn appliance_console_route(kind: &str) -> Result<&'static str, String> {
+    match kind.trim().to_ascii_lowercase().as_str() {
+        "power" => Ok("energy"),
+        "replicate" => Ok("armada/replication"),
+        "cluster" => Ok("cluster"),
+        _ => Err(format!("'{kind}' is not an appliance")),
+    }
+}
+
 #[tauri::command(async, rename_all = "snake_case")]
 pub fn mcp_appliance_window(app: tauri::AppHandle, kind: String) -> Result<Value, String> {
-    let label = appliance_label(&kind)?;
-    let kind = label.trim_start_matches(APPLIANCE_PREFIX).to_string();
-    if let Some(w) = app.get_webview_window(&label) {
-        let _ = w.unminimize();
-        let _ = w.show();
-        let _ = w.set_focus();
-        return Ok(json!({ "label": label, "opened": false }));
-    }
-    let mut c = kind.chars();
-    let title = c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default();
-    let url = format!("command.html?view=appliance&kind={kind}");
-    let w = WebviewWindowBuilder::new(&app, &label, WebviewUrl::App(url.into()))
-        .title(&title)
-        .inner_size(460.0, 760.0)
-        .min_inner_size(360.0, 420.0)
-        .build()
-        .map_err(|e| e.to_string())?;
-    let _ = w.set_focus();
-    Ok(json!({ "label": label, "opened": true }))
+    let route = appliance_console_route(&kind)?;
+    let root = route.split('/').next().ok_or("Workspace required")?;
+    let label = format!("console-{root}");
+    let opened = app.get_webview_window(&label).is_none();
+    open_console_workspace(app, route.to_string())?;
+    Ok(json!({ "label": label, "opened": opened }))
 }
 
 /// The overlay window's half of open/close: Escape (keyup — WKWebView drops
@@ -465,6 +460,15 @@ mod tests {
         assert!(give_focus_back(true));
         // A pick opened a window, which took focus first: leave it in front.
         assert!(!give_focus_back(false));
+    }
+
+    #[test]
+    fn appliance_shortcuts_target_unified_workspaces() {
+        for (kind, expected) in [("power", "energy"), (" Replicate ", "armada/replication"), ("cluster", "cluster")] {
+            assert_eq!(appliance_console_route(kind).unwrap(), expected);
+            assert!(console_route(expected).is_ok());
+        }
+        assert!(appliance_console_route("unknown").is_err());
     }
 
     #[test]

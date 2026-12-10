@@ -1813,7 +1813,7 @@
     ]
   },
   "release_preflight_0_2_19": {
-    "status": "Prepared locally at 98797cc; push blocked by GitHub authentication",
+    "status": "Remote release building at 98797cc after user pushed tag",
     "validation": [
       "184 Console test files run: 179 initially passed, five failures investigated and all five pass after fixes.",
       "Fixed missing terminal_achievements browser dispatcher route.",
@@ -1821,9 +1821,10 @@
       "cargo check passed after browser dispatcher fix."
     ],
     "remaining": [
-      "HTTPS push failed for unavailable credentials; SSH authentication also failed. Remote main remains at 5c2c317 and no remote v0.2.19 was observed.",
-      "Local main and v0.2.19 remain at 98797cc. Later work continues on codex/command-layer-implementation without moving the prepared tag.",
-      "Push authenticated release and perform signed native acceptance; full goal remains incomplete."
+      "Follow https://github.com/playstructs/structs-desktop/actions/runs/48454756038 through remote build/signing and publication.",
+      "Remote main still observed at 5c2c317; this session still cannot authenticate its push. Local main remains at 98797cc.",
+      "Later work continues on codex/command-layer-implementation and is not included in v0.2.19.",
+      "Perform signed native acceptance; full goal remains incomplete."
     ]
   },
   "guild_control_destinations": {
@@ -1839,6 +1840,20 @@
     ],
     "remaining": [
       "Signed remote build acceptance."
+    ]
+  },
+  "companion_appliance_console_routing": {
+    "status": "Implemented after v0.2.19; signed acceptance pending",
+    "implemented": [
+      "Existing Power, Replicate and Cluster native shortcut entry points now open dedicated Energy, Armada replication and Cluster Console windows.",
+      "Legacy windows already open are left intact; unknown appliance kinds are rejected."
+    ],
+    "validation": [
+      "Focused native appliance_shortcuts_target_unified_workspaces test passed with registered Console route validation."
+    ],
+    "remaining": [
+      "Companion/HUD signed-runtime launch acceptance.",
+      "Repeated same-route control reopening behavior needs review."
     ]
   }
 }
