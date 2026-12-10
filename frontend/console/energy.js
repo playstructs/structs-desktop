@@ -10,6 +10,7 @@
   const armada=node('a','Open Armada');armada.href='#armada';const comms=node('a','Open Comms');comms.href='#comms';rail.append(armada,node('br'),comms);
   rail.append(node('h2','Replication'),button('Limits and Behaviour mix',()=>window.ConsoleReplication({services,inspect,node,button,facts,operator:player})));
   rail.append(node('h2','Distribution'),button('Direct power',()=>window.ConsoleDistribution({services,node,button,inspect,player})));
+  rail.append(button('Manage substations',()=>window.ConsoleSubstations({services,node,button,inspect,facts,player})));
   rail.append(node('h2','Transfers'),button('Send Alpha or tokens',()=>window.ConsoleTransfers({services,node,button,inspect,facts,operator:player})));
   let activeView=null;
   async function show(next){

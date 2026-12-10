@@ -1789,5 +1789,22 @@
       "Visual/native acceptance from saved provider shortcut.",
       "Substation list and per-connection cap controls remain to be implemented."
     ]
+  },
+  "energy_substation_controls": {
+    "status": "Implemented; visual and native acceptance pending",
+    "implemented": [
+      "Energy distribution rail opens a new substation manager with exact station selection and current sharing facts.",
+      "Cap uses whole mW strings, including zero for unlimited, and a separate native impact review.",
+      "Review shows affected player IDs and explicit unavailable impact coverage.",
+      "Submission rechecks operator and native impact, including shares, connected count, warnings and affected players."
+    ],
+    "validation": [
+      "Focused substation test passed: review before write, changed-impact refusal, unlimited cap and closed-review suppression. No live cap changed."
+    ],
+    "remaining": [
+      "Visual review and draft-preserving Back behavior.",
+      "Saved substation/substations sections and Command-K entry points.",
+      "Signed remote build acceptance through main, next-version tag and push; this machine cannot produce signed builds."
+    ]
   }
 }

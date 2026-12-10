@@ -615,6 +615,15 @@
       const result=await read('mcp_energy_sell',{powerMw:plan.powerMw,rate:plan.rate,maxDays:plan.maxDays});
       if(result?.ok!==true)throw Error('Native selling acknowledgement unavailable.');return result;
     },
+    energySubstations:()=>read('terminal_substations'),
+    previewSubstation:plan=>read('terminal_substation_preview',{substationId:plan.station,action:'connection_max',args:{value:plan.value}}),
+    async changeSubstation(plan,current){
+      const account=await this.accountContext();if(account?.player_id!==plan.player)throw Error('Account changed.');
+      const fresh=await this.previewSubstation(plan);
+      if(fresh?.ok!==true||fresh.substation_id!==plan.station||fresh.signed_as?.player_id!==plan.player||['action','payload','warnings','share_mw','share_after_mw','connection_count','connection_max_mw','knocked_offline','offline_checked','signed_as'].some(k=>JSON.stringify(fresh[k])!==JSON.stringify(plan.preview[k])))throw Error('Substation impact changed. Review again.');
+      if(!current())throw Error('Substation review closed.');
+      const result=await read('terminal_substation_action',{substationId:plan.station,action:'connection_max',args:{value:plan.value}});if(result?.ok!==true)throw Error('Native acknowledgement unavailable.');return result;
+    },
     energyProviders:()=>read('terminal_providers'),
     previewProvider:plan=>read('terminal_provider_preview',{providerId:plan.provider,action:plan.action,args:plan.args}),
     async changeProvider(plan,current){
