@@ -115,16 +115,20 @@
     else if(draft.state!=='draft')status.textContent='Previous send is unconfirmed. Check the conversation before another attempt.';
     else if(storageError)status.textContent='Saved draft could not be read.';
     if(!threadRoot && window.ConsoleReferenceDraft){
-      const pending=node('section');host.prepend(pending);
+      const pending=node('details',null,'comms-staged-objects'),summary=node('summary'),objects=node('div');
+      pending.append(summary,objects);host.prepend(pending);
       function references(){
-        pending.replaceChildren();
+        objects.replaceChildren();
         try{
-          for(const {id,kind} of window.ConsoleReferenceDraft.entries(network,room)){
+          const staged=window.ConsoleReferenceDraft.entries(network,room);
+          pending.hidden=!staged.length;
+          summary.textContent=staged.length===1?'Staged object · '+staged[0].id:staged.length+' staged objects';
+          for(const {id,kind} of staged){
             const row=node('div',null,'actions');
             row.append(node('span',id));
             function clear(){
               window.ConsoleReferenceDraft.remove(network,room,id);
-              if(current())references();
+              if(current()){references();(pending.hidden?input:summary).focus();}
             }
             if(inspect && window.ConsoleObjectMessage){
               row.append(button(kind==='need_power'?'Review power request':'Prepare object message',()=>{
@@ -142,9 +146,12 @@
             }),button('Dismiss reference',()=>{
               try{clear();}catch(error){status.textContent=String(error.message||error);}
             }));
-            pending.append(row);
+            objects.append(row);
           }
-        }catch(error){pending.append(node('p',String(error.message||error)));}
+        }catch(error){
+          pending.hidden=false;summary.textContent='Staged objects unavailable';
+          objects.append(node('p',String(error.message||error)));
+        }
       }
       references();
     }

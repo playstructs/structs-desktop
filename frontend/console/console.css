@@ -540,3 +540,7 @@ input[aria-label="Search transaction attempts"]{width:min(32ch,100%)}
   .comms-workspace .conversation-scroll,.comms-workspace .thread-pane .comms-messages{flex:none;height:36dvh;overflow:auto}
   .comms-workspace .comms-composer{max-height:none;overflow:visible}
 }
+
+.comms-staged-objects:not([hidden]){margin-bottom:6px}
+.comms-staged-objects summary{cursor:pointer}
+.comms-staged-objects>div{max-height:14vh;overflow:auto}

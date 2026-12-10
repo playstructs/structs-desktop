@@ -1,6 +1,6 @@
 import {JSDOM} from 'jsdom';import fs from 'node:fs';import assert from 'node:assert/strict';
 const dom=new JSDOM('<dialog><main></main></dialog>',{url:'https://console.test',runScripts:'outside-only'}),w=dom.window,d=w.document;for(const file of ['share-reference','composer'])w.eval(fs.readFileSync('frontend/console/'+file+'.js','utf8'));
-const node=(tag,text)=>{const n=d.createElement(tag);if(text!=null)n.textContent=text;return n;},button=(text,fn)=>{const n=node('button',text);n.type='button';n.onclick=fn;return n;},host=d.querySelector('main'),tick=()=>new Promise(r=>setTimeout(r,0));d.querySelector('dialog').close=()=>{};
+const node=(tag,text,cls)=>{const n=d.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=text;return n;},button=(text,fn)=>{const n=node('button',text);n.type='button';n.onclick=fn;return n;},host=d.querySelector('main'),tick=()=>new Promise(r=>setTimeout(r,0));d.querySelector('dialog').close=()=>{};
 const network={guild_id:'0-1',user_id:'@captain:one',logged_in:true},room={room_id:'!defence:one',name:'Defence',joined:true};let identity=network,sends=0;
 const services={commsStatus:async()=>({networks:[identity]}),commsRooms:async()=>({rooms:[room,{room_id:'!secret',joined:true,encrypted:true},{room_id:'!invite',joined:false}]}),commsSend:async()=>{sends++;return {event_id:'$sent'};}};
 const key='structs.console.draft.'+JSON.stringify([network.guild_id,network.user_id,room.room_id]),original={body:'Hold position',reply:{sender:'Commander',body:'Defend',event_id:'$reply'},state:'draft'};w.localStorage.setItem(key,JSON.stringify(original));
@@ -16,6 +16,9 @@ host.replaceChildren();w.localStorage.setItem(key,JSON.stringify(original));
 w.ConsoleComposer({host,services,node,button,network,room,current:()=>true,inspect:(_,render)=>render(sheet,()=>true)});
 let posted=[];
 services.postObjectMessage=async plan=>{posted.push(plan);};
+const staged=host.querySelector('.comms-staged-objects');
+assert.equal(staged.open,false);assert.equal(staged.querySelector('summary').textContent,'Staged object · 6-21');
+staged.open=true;
 click('Prepare object message');
 assert.equal(sheet.querySelector('input').value,'6-21');assert.equal(sheet.querySelector('select').value,'status');
 const review=()=>sheet.querySelector('form').dispatchEvent(new w.Event('submit',{cancelable:true}));
@@ -23,6 +26,7 @@ review();assert.equal(posted.length,0);assert.equal(w.ConsoleReferenceDraft.read
 [...sheet.querySelectorAll('button')].find(b=>b.textContent==='Post to Defence').click();
 await tick();assert.equal(posted.length,1);assert.equal(posted[0].ping.refs[0].id,'6-21');
 assert.equal(posted[0].room.room_id,room.room_id);assert.equal(w.ConsoleReferenceDraft.read(network,room).length,0);
+assert.equal(staged.hidden,true);
 assert.equal(w.localStorage.getItem(key),JSON.stringify(original));
 await share('4-7','need_power');click('Prepare draft');await tick();
 host.replaceChildren();w.ConsoleComposer({host,services,node,button,network,room,current:()=>true,inspect:(_,render)=>render(sheet,()=>true)});
