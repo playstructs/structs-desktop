@@ -17,7 +17,9 @@
  function stationCommands(id){
   return [
    {label:'Open affected Replicants at '+id,description:'Armada · Station power readings',hash:'#armada/station/'+id+'/affected'},
-   {label:'Review power contribution to '+id,description:'Energy · Review your contribution to this station',hash:'#energy/distribution/'+id}
+   {label:'Review power contribution to '+id,description:'Energy · Review your contribution to this station',hash:'#energy/distribution/'+id},
+   {label:'Open substation controls for '+id,description:'Energy · Review the per-player power cap',hash:'#energy/substations/'+id},
+   {label:'Open provider agreements at '+id,description:'Energy · Your providers and guild providers at this station',hash:'#energy/providers/'+id}
   ];
  }
  function parse(text,charts=[]){
@@ -33,8 +35,12 @@
   if(message)return {label:'Message player '+message[1],description:'Comms · Choose an account for a direct conversation',hash:'#comms/player/'+message[1]};
   const trace=/^trace\s+(?:player|replicant)\s+(1-\d{1,9})$/i.exec(value);
   if(trace)return {label:'Trace player '+trace[1],description:'Recorded activity by severity, actor or request',hash:'#armada/trace/'+trace[1]};
-  const stationAction=/^(open affected replicants at|review power contribution to) (4-\d{1,9})$/i.exec(value.replace(/\s+/g,' '));
-  if(stationAction)return stationCommands(stationAction[2])[stationAction[1].toLowerCase().startsWith('open')?0:1];
+  const commandText=value.replace(/\s+/g,' ').toLowerCase();
+  const stationId=/(?:^| )(4-\d{1,9})$/.exec(commandText);
+  if(stationId){
+    const action=stationCommands(stationId[1]).find(command=>command.label.toLowerCase()===commandText);
+    if(action)return action;
+  }
   const watch=/^(watch\s+planet|follow\s+fleet)\s+((?:2|9)-\d{1,9})$/i.exec(value);
   if(watch){
     const planet=/^watch/i.test(watch[1]),kind=planet?'planet':'fleet',id=watch[2];
@@ -80,6 +86,8 @@
   if(/^trace(?:\s|$)/i.test(value))return 'Trace player followed by a player ID';
   if(/^find(?:\s|$)/i.test(value))return 'Find player followed by a name or address';
   if(/^open\s+(planet|fleet)\s+map(?:\s|$)/i.test(value))return /^open\s+planet/i.test(value)?'Open planet map 2-4410':'Open fleet map 9-2';
+  if(/^open\s+substation controls for(?:\s|$)/i.test(value))return 'Open substation controls for 4-7';
+  if(/^open\s+provider agreements(?:\s|$)/i.test(value))return 'Open provider agreements at 4-7';
   if(/^open\s+affected(?:\s|$)/i.test(value))return 'Open affected Replicants at 4-7';
   if(/^review\s+power(?:\s|$)/i.test(value))return 'Review power contribution to 4-7';
   if(/^open\s+chart(?:\s|$)/i.test(value))return 'Open chart followed by its saved name';

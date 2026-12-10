@@ -181,14 +181,15 @@
    }else main.append(node('p','Station observations unavailable. Refresh to retry.'));
   }
   const stationRoute=location.hash;
-  const contribution=/^#energy\/distribution\/(4-\d{1,9})$/.exec(stationRoute);
-  if(!embedded&&(contribution||stationRoute==='#energy/substations')){
+  const scoped=/^#energy\/(distribution|substations|providers)\/(4-\d{1,9})$/.exec(stationRoute);
+  if(!embedded&&(scoped||stationRoute==='#energy/substations')){
     services.accountContext().then(account=>{
       if(!current()||location.hash!==stationRoute)return;
       if(!/^1-\d{1,9}$/.test(account?.player_id||''))throw Error('Account unavailable.');
       const controls={services,node,button,inspect,facts,player:account.player_id};
-      if(contribution)window.ConsoleDistribution({...controls,destination:contribution[1]});
-      else window.ConsoleSubstations(controls);
+      if(scoped?.[1]==='distribution')window.ConsoleDistribution({...controls,destination:scoped[2]});
+      else if(scoped?.[1]==='providers')window.ConsoleEnergyProviders({...controls,station:scoped[2]});
+      else window.ConsoleSubstations({...controls,selectedStation:scoped?.[2]});
     }).catch(error=>{
       if(current()&&location.hash===stationRoute)inspect('Station power',body=>body.append(node('p','Could not open station controls. '+String(error.message||error))));
     });

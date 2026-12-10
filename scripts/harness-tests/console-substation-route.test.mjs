@@ -5,4 +5,10 @@ w.ConsoleDistribution=ctx=>{opened=[ctx.player,ctx.destination];};
 mount();await tick();assert.deepEqual(opened,['1-9','4-12']);
 opened=null;services.accountContext=()=>new Promise(r=>resolve=r);mount();
 w.location.hash='#energy/production';resolve({player_id:'1-9'});await tick();assert.equal(opened,null);
+services.accountContext=async()=>({player_id:'1-9'});
+w.ConsoleSubstations=ctx=>{opened=[ctx.player,ctx.selectedStation];};
+w.ConsoleEnergyProviders=ctx=>{opened=[ctx.player,ctx.station];};
+for(const path of ['substations','providers']){
+ opened=null;w.location.hash='#energy/'+path+'/4-37';mount();await tick();assert.deepEqual(opened,['1-9','4-37']);
+}
 dom.window.close();console.log('Substation route: independent account resolution and stale navigation suppression passed.');
