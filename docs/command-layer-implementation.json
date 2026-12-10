@@ -1846,14 +1846,15 @@
     "status": "Implemented after v0.2.19; signed acceptance pending",
     "implemented": [
       "Existing Power, Replicate and Cluster native shortcut entry points now open dedicated Energy, Armada replication and Cluster Console windows.",
-      "Legacy windows already open are left intact; unknown appliance kinds are rejected."
+      "Legacy windows already open are left intact; unknown appliance kinds are rejected.",
+      "Explicit opens to an already-selected route now dispatch navigation in dedicated Console windows, reopening dismissed route controls."
     ],
     "validation": [
-      "Focused native appliance_shortcuts_target_unified_workspaces test passed with registered Console route validation."
+      "Focused native appliance_shortcuts_target_unified_workspaces test passed with registered Console route validation.",
+      "Navigation test confirms repeated same-route events reopen Guild settings; cargo check passed."
     ],
     "remaining": [
-      "Companion/HUD signed-runtime launch acceptance.",
-      "Repeated same-route control reopening behavior needs review."
+      "Companion/HUD signed-runtime launch acceptance."
     ]
   }
 }

@@ -21,5 +21,6 @@ w.history.forward();await tick();await tick();assert.equal(w.location.hash,'#ene
 w.location.hash='#guild';await tick();await follow('Defence');assert.equal(w.location.hash,'#guild/defence');assert.match(d.body.textContent,/Defence fixture/);await follow('Members');assert.equal(w.location.hash,'#guild');
 w.location.hash='#lab/network';await tick();await follow('Data lookup');assert.equal(w.location.hash,'#lab/lookup');assert.equal(cleanups,1);assert.match(d.body.textContent,/Lookup fixture/);
 w.ConsoleServices.notificationRoutes=async()=>({rows:[],cues:[],permission:true});w.location.hash='#settings';await tick();assert.equal(d.title,'Structs · Settings');assert.equal(d.querySelector('nav [aria-current=page]').hash,'#settings');assert.match(d.querySelector('#workspace').textContent,/0 events/);
+let settingsOpens=0;w.ConsoleGuildSettings=()=>settingsOpens++;w.location.hash='#guild/settings';await tick();assert.equal(settingsOpens,1);w.dispatchEvent(new w.HashChangeEvent('hashchange'));await tick();assert.equal(settingsOpens,2);
 console.log('Workspace navigation: real links, back/forward, selected destination, stale reads and Lab subscription cleanup passed.');
 dom.window.close();

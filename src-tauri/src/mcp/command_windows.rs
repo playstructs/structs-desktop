@@ -82,9 +82,9 @@ pub(crate) fn open_console_at(app: tauri::AppHandle, label: &str, route: Option<
     if let Some(window) = app.get_webview_window(label) {
         if let Some(route) = route {
             let hash = serde_json::to_string(&format!("#{route}")).map_err(|e| e.to_string())?;
-            let script=if label==CONSOLE_LABEL {
-                format!("if(location.hash === {hash}) window.dispatchEvent(new HashChangeEvent('hashchange')); else location.hash = {hash};")
-            } else {format!("if(location.hash !== {hash}) location.hash = {hash};")};
+            // An explicit open request must also reopen a dismissed route control
+            // (Replication, settings, transfers) in a dedicated workspace window.
+            let script=format!("if(location.hash === {hash}) window.dispatchEvent(new HashChangeEvent('hashchange')); else location.hash = {hash};");
             window.eval(&script).map_err(|e| e.to_string())?;
         }
         window.unminimize().map_err(|e| e.to_string())?;
