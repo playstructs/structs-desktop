@@ -12,6 +12,9 @@ for(const [id,arg] of [['2-8','planetId'],['9-8','fleetId']]){
   show(id);await host.querySelector('button').onclick();
   assert.deepEqual(JSON.parse(JSON.stringify(calls.at(-1))),['mcp_raid_view_open',{[arg]:id}]);
 }
+for(const room of [{name:'#planet-2-8:test'}, {canonical_alias:'#fleet-2-8:test'}, {canonical_alias:'#planet-2-8:test',superseded:true}, {canonical_alias:'#planet-2-8:server/extra'}]){
+  assert.equal(w.StructsRoomMapId(room),null);
+}
 show('2-8/9');assert.equal(host.childElementCount,0);
 w.__BOARD_WEB__=true;show('2-8');assert.equal(host.querySelector('a').hash,'#spectator/planet/2-8');
 assert.equal(calls.length,2);dom.window.close();

@@ -1,13 +1,18 @@
 (function(){
  'use strict';
- window.ConsoleMapAction=({host,id,label,node,button,services})=>{
+ window.StructsRoomMapId=room=>{
+   if(!room || room.superseded || room.replaced_by)return null;
+   const match=/^#(?:planet-(2-\d{1,9})|fleet-(9-\d{1,9})):[^\s/#?]+$/.exec(room.canonical_alias||'');
+   return match?(match[1]||match[2]):null;
+ };
+ window.ConsoleMapAction=({host,id,label,node,button,services,workspacePath=''})=>{
    if(!/^(2|9)-[0-9]{1,9}$/.test(id))return;
    const planet=id.startsWith('2-');
    if(window.__BOARD_WEB__){
      const route='#spectator/'+(planet?'planet/':'fleet/')+id;
      if(location.hash===route)return;
      const link=node('a',label||(planet?'Watch planet':'Follow fleet'));
-     link.href=route;host.append(link);return;
+     link.href=workspacePath+route;host.append(link);return;
    }
    const status=node('span');status.setAttribute('role','status');
    const open=button(label||(planet?'Open planet map':'Open fleet map'),async()=>{

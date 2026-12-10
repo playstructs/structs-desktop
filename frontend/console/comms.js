@@ -166,7 +166,16 @@
                 if(added.length){const following=atLatest();messages.querySelectorAll(':scope>li:not([data-event-id])').forEach(n=>n.remove());added.sort((a,b)=>a.ts-b.ts).forEach(m=>{const row=window.ConsoleMessage({...context,message:m}),after=[...messages.children].find(n=>(n.messageState?.ts || 0)>(m.ts || 0));messages.insertBefore(row,after || null);});window.ConsoleGroupConversation?.(messages);progress.textContent=added.length+(added.length===1?' new message received.':' new messages received.');if(following)showLatest();else{latest.textContent='New messages · Jump to latest';latest.hidden=false;}}
                 return true;
               };
-              const roomActions=node('div',null,'room-controls');const roomControls=window.ConsoleRoomControls?.({host:roomActions,services,node,button,network:net,room:timeline.room||room,current:context.current,latestEvent:()=>timeline.messages.filter(m=>typeof m.event_id==='string'&&m.event_id.startsWith('$')&&!m.pending).sort((a,b)=>(b.ts||0)-(a.ts||0))[0]?.event_id,onRooms:rooms=>receiveRooms?.(rooms),onMuted:muted=>{const entry=joined.find(r=>r.room_id===room.room_id);if(entry)entry.muted=muted;draw();}});receiveRoom=next=>{if(context.current()){roomControls?.update(next);mentions.dataset.highlight=String(!!next?.mention);}};const roomOptions=node('details',null,'room-options');roomOptions.append(node('summary','Room options'),roomActions);
+              const roomActions=node('div',null,'room-controls');const roomControls=window.ConsoleRoomControls?.({host:roomActions,services,node,button,network:net,room:timeline.room||room,current:context.current,latestEvent:()=>timeline.messages.filter(m=>typeof m.event_id==='string'&&m.event_id.startsWith('$')&&!m.pending).sort((a,b)=>(b.ts||0)-(a.ts||0))[0]?.event_id,onRooms:rooms=>receiveRooms?.(rooms),onMuted:muted=>{const entry=joined.find(r=>r.room_id===room.room_id);if(entry)entry.muted=muted;draw();}});receiveRoom=next=>{if(context.current()){roomControls?.update(next);syncMap(next);mentions.dataset.highlight=String(!!next?.mention);}};const roomOptions=node('details',null,'room-options');roomOptions.append(node('summary','Room options'),roomActions);
+              const mapControls=node('span');let mappedId;
+              function syncMap(roomState){
+                const id=window.StructsRoomMapId?.(roomState);
+                if(mappedId===id)return;
+                mappedId=id;mapControls.replaceChildren();
+                if(id)window.ConsoleMapAction({host:mapControls,id,node,button,services});
+                if(id)roomActions.prepend(mapControls);else mapControls.remove();
+              }
+              syncMap(timeline.room||room);
               if(composer && inspect && window.ConsoleObjectMessage){
                 roomActions.prepend(button('Share game objects',()=>window.ConsoleObjectMessage({...context,current:context.current})));
               }

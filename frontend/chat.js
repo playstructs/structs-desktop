@@ -1403,10 +1403,6 @@
   // a landed ping draws as its live card; ACTING AS is this window's one
   // identity control and the band offers what Command switched to; ⌘K is the
   // Command palette with rooms first (chat-palette.js).
-  function roomObjectOf(room) {
-    var m = /^#(?:planet|fleet)-(\d{1,2}-\d{1,9}):/.exec(String((room && room.canonical_alias) || ''));
-    return m ? m[1] : null;
-  }
   function myIdent() {
     var m = /^@(\d{1,2}-\d{1,9}):/.exec((S.profile && S.profile.user_id) || '');
     var id = m ? m[1] : (AS_PLAYER || null);
@@ -1442,7 +1438,7 @@
     return P.open({
       host: box, from: 'comms', subject: subject && subject.id ? subject : null, kind: kind || null,
       room: S.roomId, roomLabel: room.name || S.roomId, roomAudience: room.members ? room.members + ' members' : '',
-      roomObject: roomObjectOf(room), guildId: S.guildId, as: myIdent(),
+      roomObject: window.StructsRoomMapId(room), guildId: S.guildId, as: myIdent(),
       onClose: function (why) { if (why !== 'result' && box.parentNode) box.parentNode.removeChild(box); },
     }).catch(function (e) { if (box.parentNode) box.parentNode.removeChild(box); showError(String(e)); });
   }

@@ -13,6 +13,7 @@ function boot(state = {}, fixtures = {}) {
   const calls = [];
   const el = (tag, cls, text) => { const n = w.document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
   w.StructsChatRow = { composer: (o) => { const node = el('div', 'wrap'); const panel = el('div', 'panel'); node.appendChild(panel); const input = el('input'); input.id = o.inputId; const send = el('a', 'send'); const portrait = el('div', 'portrait'); panel.appendChild(input); panel.appendChild(send); panel.appendChild(portrait); return { node, input, send, portrait }; } };
+  w.eval(fs.readFileSync(new URL('../../frontend/console/map-action.js', import.meta.url),'utf8'));
   w.eval(src);
   const S = Object.assign({ guildId: '0-1', roomId: '!r:x', view: 'room', room: { name: 'Galaxy Net' }, messages: [], typing: [], lastRead: {}, profile: { pfp_attrs: null, avatar_published: true } }, state);
   const ctx = {
@@ -50,6 +51,14 @@ function boot(state = {}, fixtures = {}) {
   assert.ok(calls.some((c) => c[0] === 'go' && c[1] === 'members'));
   assert.ok(calls.some((c) => c[0] === 'setMuted' && c[1] === false), 'a silenced room is offered its voice back');
   assert.ok(calls.some((c) => c[0] === 'openSearch' && c[1] === true));
+}
+
+for (const [alias,arg,id] of [['#planet-2-17:s','planetId','2-17'],['#fleet-9-8:s','fleetId','9-8']]) {
+  const { rm, calls } = boot({ room: { canonical_alias: alias } });
+  const page = rm.renderRoom();
+  const map = [...page.querySelectorAll('#chat-room-options button')].find(b=>b.textContent.includes('map'));
+  assert.ok(map);map.click();await tick();
+  assert.equal(calls.find(([cmd])=>cmd==='mcp_raid_view_open')[1][arg],id);
 }
 
 // 2. Notices: an upgraded room says where the conversation went; encryption is said once at the top.
