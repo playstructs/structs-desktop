@@ -2,6 +2,40 @@
  'use strict';
  window.ConsoleLab=ctx=>{const {host,node,button,current}=ctx;host.replaceChildren();const nav=node('nav',null,'energy-navigation'),body=node('div'),heading=node('div');nav.setAttribute('aria-label','Lab views');const simulatorStatus=node('p');simulatorStatus.setAttribute('role','status');const simulatorButton=button('Open Simulator',async()=>{if(!current()||simulatorButton.disabled)return;simulatorButton.disabled=true;try{await ctx.services.openSimulator();}catch(error){if(current())simulatorStatus.textContent='Simulator unavailable. '+String(error.message||error);}finally{if(current())simulatorButton.disabled=false;}});if(window.__BOARD_WEB__){simulatorButton.disabled=true;simulatorButton.textContent='Simulator · desktop only';}nav.append(simulatorButton);host.append(simulatorStatus);host.append(heading,nav,body);host.consoleCleanup=()=>body.consoleCleanup?.();let generation=0;const tabs={};for(const [id,label] of [['growth','Growth · AARRR'],['charts','Recorded charts'],['operations','Operations'],['lookup','Data lookup'],['network','Network'],['sound','Sound'],['trace','Sound trace']]){tabs[id]=node('a',label);tabs[id].href=id==='growth'?'#lab':'#lab/'+id;nav.append(tabs[id]);}function show(view){body.consoleCleanup?.();body.consoleCleanup=null;const token=++generation;Object.entries(tabs).forEach(([id,b])=>b.setAttribute('aria-current',id===view?'page':'false'));(view==='growth'?window.ConsoleGrowth:view==='charts'?window.ConsoleLabCharts:view==='lookup'?window.ConsoleLabLookup:view==='network'?window.ConsoleLabNetwork:view==='sound'?window.ConsoleLabSound:view==='trace'?window.ConsoleSoundTrace:window.ConsoleLabOperations)({...ctx,host:body,current:()=>current()&&generation===token});const viewHeader=body.querySelector(':scope > .workspace-header');heading.replaceChildren(...(viewHeader?[viewHeader]:[]));}show(Object.hasOwn(tabs,location.hash.split('/')[1])?location.hash.split('/')[1]:'growth');};
 
+ function renderAcquisition(section,node,segment,windowDays){
+   const panel=node('section',null,'growth-acquisition');
+   panel.append(node('h3','Acquisition · signup sessions'));
+   section.append(panel);
+   const server=segment.pirate_server;
+   if(!server){
+     panel.append(node('p','Signup session counts are unavailable for this segment.','muted'));
+     return;
+   }
+   const count=n=>Number.isSafeInteger(n)&&n>=0;
+   const hasReading=row=>row && (count(row.started)||count(row.signed_up));
+   const all=windowDays==='all';
+   let reading=all?server.all:server.windows?.find(w=>String(w.days)===windowDays);
+   let scope=all?'All recorded sessions for this signup version':
+     windowDays==='1'?'Last day':'Last '+windowDays+' days';
+   if(!hasReading(reading)){
+     const prior=server.prior;
+     if(all||!prior?.day||!hasReading(prior)){
+       panel.append(node('p',scope+' · No reading available.','muted'));return;
+     }
+     panel.append(node('p',scope+' · Full window unavailable.'));
+     reading=prior;scope='Change since '+prior.day;
+   }
+   panel.append(node('p',scope+(server.version?' · '+server.version:''),'muted'));
+   const totals=node('dl',null,'energy-readings');
+   for(const [label,value] of [['Signup starts',reading.started],['Completed signups',reading.signed_up]]){
+     const pair=node('div');
+     pair.append(node('dt',label),node('dd',count(value)?value.toLocaleString():'Unavailable'));
+     totals.append(pair);
+   }
+   panel.append(totals);
+   if(segment.shared_server)panel.append(node('p','This server records signups across '+segment.shared_server.guilds+' guilds. Individual guild totals are unavailable.'));
+   panel.append(node('p','Starts and completions count events in this period. A session can start in one period and finish in another.','muted'));
+ }
  function renderRetention(section,node,segment){
    const cohorts=segment.pirate_cohorts;
    section.append(node('h3','Retention by join week'));
@@ -104,7 +138,7 @@
    const stages=node('ol',null,'lab-stages');[['Acquisition','Players joining'],['Activation','Refined Alpha and initiated a raid'],['Retention','Gameplay in each week after joining'],['Referral','Attribution not recorded'],['Revenue','Payment attribution not recorded']].forEach(([label,description])=>{const li=node('li');li.append(node('strong',label),node('p',description));stages.append(li);});results.append(stages,node('p','Alpha production and energy transfers are gameplay activity, not revenue. Referral and revenue remain unmeasured in this data source.','muted'));
    if(!data.segments.length)results.append(node('p','No segments returned for these filters.'));
    const detail=node('div');
-   function show(segment){const section=node('section',null,'lab-segment');section.append(node('h2',segment.label||segment.key||'Players'));const windows=segment.pirate_cohorts?.windows,cohort=windows?.find(w=>String(w.days)===windowDays);section.append(node('h3',windowDays==='all'?'All recorded joiners':windowDays==='1'?'Joined in the last day':'Joined in the last '+windowDays+' days'));if(cohort?.from)section.append(node('p','Join dates from '+cohort.from,'muted'));if(cohort){const counts=node('dl',null,'energy-readings');[['Joined',cohort.joined],['Activated',cohort.activated],['Ledgers unread',cohort.ledger_unread]].forEach(([label,value])=>{const pair=node('div');pair.append(node('dt',label),node('dd',number(value)));counts.append(pair);});section.append(counts,node('p','Activation: '+rate(cohort.activated,cohort.joined)+'. Counts refer to the same join cohort; activation may occur at any time after joining.'));if(window.ConsoleGrowthActivation)window.ConsoleGrowthActivation({host:section,node,cohort});}else section.append(node('p','Join-cohort counts unavailable.'));
+   function show(segment){const section=node('section',null,'lab-segment');section.append(node('h2',segment.label||segment.key||'Players'));renderAcquisition(section,node,segment,windowDays);const windows=segment.pirate_cohorts?.windows,cohort=windows?.find(w=>String(w.days)===windowDays);section.append(node('h3',windowDays==='all'?'All recorded joiners':windowDays==='1'?'Joined in the last day':'Joined in the last '+windowDays+' days'));if(cohort?.from)section.append(node('p','Join dates from '+cohort.from,'muted'));if(cohort){const counts=node('dl',null,'energy-readings');[['Joined',cohort.joined],['Activated',cohort.activated],['Ledgers unread',cohort.ledger_unread]].forEach(([label,value])=>{const pair=node('div');pair.append(node('dt',label),node('dd',number(value)));counts.append(pair);});section.append(counts,node('p','Activation: '+rate(cohort.activated,cohort.joined)+'. Counts refer to the same join cohort; activation may occur at any time after joining.'));if(window.ConsoleGrowthActivation)window.ConsoleGrowthActivation({host:section,node,cohort});}else section.append(node('p','Join-cohort counts unavailable.'));
     renderRetention(section,node,segment);
     detail.replaceChildren(section);
    }

@@ -385,3 +385,6 @@ nav a{background:transparent;color:inherit;margin-bottom:6px}nav a[aria-current=
 .growth-comparison tbody tr:has([aria-pressed=true]){background:#23363c;box-shadow:inset 3px 0 #43cdb6}
 .growth-comparison th button{color:inherit;text-align:left;font:inherit;font-size:14px}
 .growth-comparison small{display:block;margin:0}
+.growth-acquisition{margin:18px 0 26px;padding:0 0 10px;border-bottom:1px solid #394958}
+.growth-acquisition .energy-readings{margin:10px 0}
+.growth-acquisition p{margin-bottom:8px}

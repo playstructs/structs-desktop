@@ -1,0 +1,18 @@
+import {JSDOM} from 'jsdom';
+import fs from 'node:fs';
+import assert from 'node:assert/strict';
+const dom=new JSDOM('<main></main>',{runScripts:'outside-only'}),w=dom.window,d=w.document;
+w.eval(fs.readFileSync('frontend/console/lab.js','utf8'));
+const node=(tag,text,cls)=>Object.assign(d.createElement(tag),{textContent:text??'',className:cls||''});
+const button=(label,fn)=>Object.assign(node('button',label),{onclick:fn});
+const server={version:'tutorial-5',all:{started:100,signed_up:52},windows:[
+  {days:7,started:0,signed_up:2},{days:30,started:null,signed_up:null}
+],prior:{day:'2026-12-07',started:4,signed_up:3}};
+w.ConsoleGrowth({host:d.querySelector('main'),node,button,current:()=>true,services:{growthTelemetry:async()=>({segments:[{pirate_server:server,shared_server:{guilds:3}}]})}});
+const tick=()=>new Promise(resolve=>setTimeout(resolve,0));
+const panel=()=>d.querySelector('.growth-acquisition').textContent;
+await tick();assert.match(panel(),/Last 7 days/);assert.match(panel(),/Signup starts0Completed signups2/);assert.match(panel(),/across 3 guilds/);
+async function period(value){d.querySelector('[aria-label="Join cohort window"]').value=value;d.querySelector('form').dispatchEvent(new w.Event('submit',{cancelable:true}));await tick();}
+await period('30');assert.match(panel(),/Full window unavailable/);assert.match(panel(),/Change since 2026-12-07/);assert.match(panel(),/Signup starts4Completed signups3/);
+await period('all');assert.match(panel(),/All recorded sessions/);assert.match(panel(),/Signup starts100Completed signups52/);
+dom.window.close();console.log('Signup readings: exact and partial windows, shared servers and independent zero counts passed.');
