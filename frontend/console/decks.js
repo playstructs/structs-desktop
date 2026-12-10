@@ -60,7 +60,7 @@
                 const id=p.id;
                 if((card.type==='guild'&&!id)||(id!==undefined&&id!==''&&!/^0-\d{1,9}$/.test(id))){body.append(node('p','Set an exact guild ID for this section.'));return;}
                 const sectionNode=(tag,text,cls)=>node(/^h[1-4]$/.test(tag)?'h'+(Number(tag.slice(1))+2):tag,text,cls);
-                return window.ConsoleGuild({...common,node:sectionNode,routeHash:id?'#guild/'+id:'#guild'});
+                return window.ConsoleGuild({...common,node:sectionNode,embedded:true,routeHash:id?'#guild/'+id:'#guild'});
               }
               if(!deck.seat && plain && card.type==='guildinbox')return window.ConsoleGuild(common);
               if(!deck.seat && (plain && card.type==='market' || card.type==='book' && keys.length===1 && p.id==='primary')){
