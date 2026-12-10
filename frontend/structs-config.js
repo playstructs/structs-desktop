@@ -4508,10 +4508,11 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
       var rect = host.getBoundingClientRect();
       document.querySelectorAll('.status-bar-panel-top-left, .status-bar-panel-top-right').forEach(function (corner) {
         var r = corner.getBoundingClientRect();
-        if (!r.width || !r.height || r.top >= rect.bottom || r.bottom <= rect.top) return;
+        if (!r.width || !r.height) return;
+        bottom = Math.max(bottom, r.bottom);
+        if (r.top >= rect.bottom || r.bottom <= rect.top) return;
         if (corner.classList.contains('status-bar-panel-top-left')) left = Math.max(left, r.right);
         else right = Math.min(right, r.left);
-        bottom = Math.max(bottom, r.bottom);
       });
       if (!bottom || (rect.left >= left && rect.right <= right)) return;
       // The resource panels can have different widths. Use the actual free span.
@@ -4530,6 +4531,9 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
         powerIcon.style.display = '';
       }
       style(Math.ceil(bottom) + 2 * k);
+      // The game panels use negative margins to sit flush with the screen edge.
+      // On a separate row that margin would pull our border over the row above.
+      host.style.margin = '0';
     }
     function ensure() {
       if (host && host.isConnected) return nav;
