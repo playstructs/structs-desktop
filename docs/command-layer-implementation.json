@@ -1711,16 +1711,18 @@
       "Guild header opens the inbox even before the Guild overview resolves; saved guildinbox sections render it directly.",
       "Deck editor offers Your guild invitations.",
       "Empty lists say no entries returned; snapshot source coverage is not assumed complete.",
-      "Compact invitation rows show guild identity, proposer and before/after power; guild links dismiss the inspector before navigation."
+      "Compact invitation rows show guild identity, proposer and before/after power; guild links dismiss the inspector before navigation.",
+      "Native inbox reports application_coverage.complete/error; partial rows remain visible with a warning. Empty states distinguish complete reads from missing or failed coverage."
     ],
     "validation": [
       "Focused inbox test passed for cross-guild targets, reported power warning, review-only entry points and stale confirmation guard.",
       "Saved Guild and Deck editor tests passed.",
-      "Populated example inbox visually reviewed at 1440px and 720px without page overflow; exact-guild acceptance review visually inspected. Scenario names are fixtures, not live guild claims."
+      "Populated example inbox visually reviewed at 1440px and 720px without page overflow; exact-guild acceptance review visually inspected. Scenario names are fixtures, not live guild claims.",
+      "cargo check passed; focused inbox tests cover confirmed empty, failed coverage and older responses without coverage."
     ],
     "remaining": [
       "Live native read and submission acceptance.",
-      "Native pending application reads currently suppress source errors; explicit coverage reporting remains needed."
+      "Runtime acceptance of native source failure and pagination coverage; other legacy consumers still receive the compatibility row-only read."
     ]
   }
 }

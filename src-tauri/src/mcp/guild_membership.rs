@@ -512,24 +512,34 @@ fn identity() -> Result<(String, String), String> {
     Ok((pid, addr))
 }
 
-async fn walk(client: &CosmosClient, path: &str, key: &str) -> Vec<Value> {
+async fn walk_with_coverage(client: &CosmosClient, path: &str, key: &str) -> (Vec<Value>, Option<String>) {
     let mut rows = Vec::new();
     let mut next: Option<String> = None;
+    let mut seen = std::collections::HashSet::new();
     for _ in 0..20 {
         let url = match &next {
             Some(k) => format!("{path}?pagination.limit=1000&pagination.key={}", crate::mcp::cosmos_client::encode_pagination_key(k)),
             None => format!("{path}?pagination.limit=1000"),
         };
-        let Ok(page) = client.lcd_get(&url).await else { break };
-        if let Some(Value::Array(a)) = page.get(key) {
-            rows.extend(a.iter().cloned());
-        }
-        next = page.pointer("/pagination/next_key").and_then(|k| k.as_str()).filter(|k| !k.is_empty()).map(String::from);
-        if next.is_none() {
-            break;
+        let page = match client.lcd_get(&url).await {
+            Ok(page) => page,
+            Err(error) => return (rows, Some(error)),
+        };
+        let Some(values) = page.get(key).and_then(Value::as_array) else {
+            return (rows, Some(format!("Application response omitted {key}")));
+        };
+        rows.extend(values.iter().cloned());
+        next = page.pointer("/pagination/next_key").and_then(Value::as_str).filter(|k| !k.is_empty()).map(String::from);
+        let Some(key) = &next else { return (rows, None); };
+        if !seen.insert(key.clone()) {
+            return (rows, Some("Application pagination repeated a cursor".into()));
         }
     }
-    rows
+    (rows, Some("Application pagination exceeded 20 pages".into()))
+}
+
+async fn walk(client: &CosmosClient, path: &str, key: &str) -> Vec<Value> {
+    walk_with_coverage(client, path, key).await.0
 }
 
 /// Every pending application on chain (a small store: resolved rows vanish).
@@ -903,7 +913,8 @@ pub async fn inbox() -> Result<Value, String> {
     let client = CosmosClient::new();
     let (me, _) = identity()?;
     let own_guild = crate::game_state::GAME_STATE.read().ok().and_then(|g| g.guild_id.clone()).unwrap_or_default();
-    let mine: Vec<App> = pending(&client).await.into_iter().filter(|a| a.player == me).collect();
+    let (applications, applications_error) = walk_with_coverage(&client, "/structs/guild_membership_application", "GuildMembershipApplication").await;
+    let mine: Vec<App> = applications.iter().map(App::from_lcd).filter(|a| a.status == "proposed" && a.player == me).collect();
     let (draw, now_share) = draw_of(&client, &me).await;
     let (hist, hist_err) = match history(&client, &format!("/api/guild-membership-application/player/{me}")).await {
         Ok(rows) => (history_rows(&rows), Value::Null),
@@ -926,6 +937,7 @@ pub async fn inbox() -> Result<Value, String> {
         }));
     }
     Ok(json!({
+        "application_coverage": { "complete": applications_error.is_none(), "error": applications_error },
         "player_id": me,
         "guild_id": own_guild,
         "invites": rows.iter().filter(|r| r["join_type"] == "invite").cloned().collect::<Vec<_>>(),
