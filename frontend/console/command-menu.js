@@ -1,10 +1,10 @@
 (function(){
  'use strict';
  window.ConsoleCommandMenu=({node,button,commands,resolve,loadCatalog})=>{
-  const dialog=node('dialog',null,'command-menu');dialog.setAttribute('aria-label','Commands');const header=node('header'),title=node('h2','Commands'),close=button('Close',()=>dialog.close());header.append(title,close);const input=node('input'),results=node('div'),status=node('p');input.type='search';input.placeholder='Open workspace, Inspect object, Find player…';input.setAttribute('aria-label','Search commands');results.id='console-command-results';results.setAttribute('role','listbox');input.setAttribute('role','combobox');input.setAttribute('aria-controls',results.id);input.setAttribute('aria-autocomplete','list');status.setAttribute('role','status');dialog.append(header,input,results,status);document.body.append(dialog);let matching=[],selected=0,previous=null,busy=false,extra=[],recent=[],scope=null,catalogSerial=0,browseAll=false,catalogNote='';const clear=button('Clear recent commands',()=>{recent=[];try{if(scope)localStorage.removeItem('structs.console.commands.'+scope);}catch{}draw();});header.append(clear);
+  const dialog=node('dialog',null,'command-menu');dialog.setAttribute('aria-label','Commands');const header=node('header'),title=node('h2','Commands'),close=button('Close',()=>dialog.close());header.append(title,close);const input=node('input'),results=node('div'),status=node('p');input.type='search';input.placeholder='Open workspace, Inspect object, Find player…';input.setAttribute('aria-label','Search commands');results.id='console-command-results';results.setAttribute('role','listbox');input.setAttribute('role','combobox');input.setAttribute('aria-controls',results.id);input.setAttribute('aria-autocomplete','list');status.setAttribute('role','status');dialog.append(header,input,results,status);document.body.append(dialog);let matching=[],selected=0,keyboardChoice=null,previous=null,busy=false,extra=[],recent=[],scope=null,catalogSerial=0,browseAll=false,catalogNote='';const clear=button('Clear recent commands',()=>{recent=[];try{if(scope)localStorage.removeItem('structs.console.commands.'+scope);}catch{}draw();});header.append(clear);
   const workspaces=['#armada','#energy','#guild','#comms','#lab','#decks','#cluster','#spectator','#settings'];
   const browse=button('Browse all commands',()=>{
-    browseAll=!browseAll;selected=0;draw();input.focus();results.scrollTop=0;
+    browseAll=!browseAll;keyboardChoice=null;selected=0;draw();input.focus();results.scrollTop=0;
   });
   dialog.insertBefore(browse,status);
   function draw(){const q=input.value.trim().toLowerCase();const base=resolve?resolve(input.value):commands.filter(c=>[c.label,c.description,...(c.keywords||[])].join(' ').toLowerCase().includes(q));const found=extra.filter(c=>!q||[c.label,c.description,...(c.keywords||[])].join(' ').toLowerCase().includes(q));matching=[...base.map(c=>found.find(f=>f.label===c.label)||c),...found].filter((c,i,all)=>all.findIndex(v=>v.label===c.label)===i);browse.hidden=true;
@@ -20,10 +20,26 @@
       const options=browseAll||browse.hidden?matching:roots;
       matching=[...pinned,...options.filter(c=>!pinned.some(r=>r.label===c.label))];
     }
+    if(keyboardChoice){
+      const index=matching.findIndex(command=>command.label===keyboardChoice);
+      if(index>=0)selected=index;else keyboardChoice=null;
+    }
     clear.hidden=!recent.length;selected=Math.min(selected,Math.max(0,matching.length-1));results.replaceChildren();matching.forEach((command,i)=>{const option=button('',()=>run(command));option.id='console-command-'+i;option.setAttribute('role','option');option.setAttribute('aria-selected',String(i===selected));option.tabIndex=-1;option.append(node('strong',command.label),node('small',command.description));results.append(option);});input.setAttribute('aria-expanded','true');if(matching.length)input.setAttribute('aria-activedescendant','console-command-'+selected);else input.removeAttribute('aria-activedescendant');status.textContent=matching.length?matching.length+(matching.length===1?' command':' commands')+catalogNote:(window.ConsoleCommandSyntax?.hint(input.value)||'No matching commands.');}
   async function run(command){if(busy)return;busy=true;try{await command.run(()=>dialog.open);if(scope){recent=[command.label,...recent.filter(label=>label!==command.label)].slice(0,12);try{localStorage.setItem('structs.console.commands.'+scope,JSON.stringify(recent));}catch{}}dialog.close();}catch(error){status.textContent=error.message||String(error);}finally{busy=false;}}
-  function open(){if(dialog.open){input.focus();return;}previous=document.activeElement;input.value='';selected=0;browseAll=false;extra=[];recent=[];scope=null;catalogNote=loadCatalog?' · reading saved charts…':'';draw();dialog.showModal();input.focus();if(loadCatalog){const turn=++catalogSerial;Promise.resolve().then(loadCatalog).then(data=>{if(!dialog.open||turn!==catalogSerial)return;extra=data.commands||[];scope=data.scope||null;try{const values=scope?JSON.parse(localStorage.getItem('structs.console.commands.'+scope)||'[]'):[];recent=Array.isArray(values)?values.filter(v=>typeof v==='string'&&v.length<=180).slice(0,12):[];}catch{}catalogNote=data.note?' · '+data.note:'';draw();}).catch(()=>{if(dialog.open&&turn===catalogSerial){catalogNote=' · saved charts unavailable';draw();}});}}
-  input.oninput=()=>{selected=0;browseAll=false;draw();results.scrollTop=0;};input.onkeydown=event=>{if(event.key==='ArrowDown'||event.key==='ArrowUp'){event.preventDefault();if(matching.length)selected=(selected+(event.key==='ArrowDown'?1:-1)+matching.length)%matching.length;draw();document.getElementById('console-command-'+selected)?.scrollIntoView?.({block:'nearest'});}else if(event.key==='Enter'){event.preventDefault();if(matching[selected])run(matching[selected]);}};
+  function open(){if(dialog.open){input.focus();return;}previous=document.activeElement;input.value='';keyboardChoice=null;selected=0;browseAll=false;extra=[];recent=[];scope=null;catalogNote=loadCatalog?' · reading saved charts…':'';draw();dialog.showModal();input.focus();if(loadCatalog){const turn=++catalogSerial;Promise.resolve().then(loadCatalog).then(data=>{if(!dialog.open||turn!==catalogSerial)return;extra=data.commands||[];scope=data.scope||null;try{const values=scope?JSON.parse(localStorage.getItem('structs.console.commands.'+scope)||'[]'):[];recent=Array.isArray(values)?values.filter(v=>typeof v==='string'&&v.length<=180).slice(0,12):[];}catch{}catalogNote=data.note?' · '+data.note:'';draw();if(keyboardChoice)results.children[selected]?.scrollIntoView?.({block:'nearest'});}).catch(()=>{if(dialog.open&&turn===catalogSerial){catalogNote=' · saved charts unavailable';draw();}});}}
+  input.oninput=()=>{keyboardChoice=null;selected=0;browseAll=false;draw();results.scrollTop=0;};input.onkeydown=event=>{
+    if(event.isComposing)return;
+    if(event.key==='ArrowDown'||event.key==='ArrowUp'){
+      event.preventDefault();if(!matching.length)return;
+      results.children[selected]?.setAttribute('aria-selected','false');
+      selected=(selected+(event.key==='ArrowDown'?1:-1)+matching.length)%matching.length;
+      keyboardChoice=matching[selected].label;
+      const option=results.children[selected];option.setAttribute('aria-selected','true');
+      input.setAttribute('aria-activedescendant',option.id);option.scrollIntoView?.({block:'nearest'});
+    }else if(event.key==='Enter'){
+      event.preventDefault();if(matching[selected])run(matching[selected]);
+    }
+  };
   dialog.addEventListener('close',()=>{++catalogSerial;input.setAttribute('aria-expanded','false');if(previous?.isConnected&&!document.querySelector('dialog[open]'))previous.focus();});document.addEventListener('keydown',event=>{if((event.metaKey||event.ctrlKey)&&event.key.toLowerCase()==='k'){event.preventDefault();open();}});return {open};
  };
 })();
