@@ -43,14 +43,35 @@
       if(index>=0)selected=index;else keyboardChoice=null;
     }
     clear.hidden=!recent.length;selected=Math.min(selected,Math.max(0,matching.length-1));results.replaceChildren();matching.forEach((command,i)=>{const option=button('',()=>run(command));option.id='console-command-'+i;option.setAttribute('role','option');option.setAttribute('aria-selected',String(i===selected));option.tabIndex=-1;option.append(node('strong',command.label),node('small',command.description));results.append(option);});input.setAttribute('aria-expanded','true');if(matching.length)input.setAttribute('aria-activedescendant','console-command-'+selected);else input.removeAttribute('aria-activedescendant');status.textContent=matching.length?matching.length+(matching.length===1?' command':' commands')+catalogNote:(chartQuery&&loadCatalog?(catalogNote?catalogNote.replace(/^ · /,''):'No matching saved charts.'):(window.ConsoleCommandSyntax?.hint(input.value)||'No matching commands.'));}
-  async function run(command){if(busy)return;busy=true;try{await command.run(()=>dialog.open);if(scope){recent=[key(command),...recent.filter(label=>label!==key(command))].slice(0,12);try{localStorage.setItem('structs.console.commands.'+scope,JSON.stringify(recent));}catch{}}dialog.close();}catch(error){status.textContent=error.message||String(error);}finally{busy=false;}}
-  function open(){if(dialog.open){input.focus();return;}previous=document.activeElement;input.value='';keyboardChoice=null;selected=0;browseAll=false;extra=[];recent=[];scope=null;catalogNote=loadCatalog?' · reading saved commands…':'';draw();dialog.showModal();input.focus();if(loadCatalog){const turn=++catalogSerial;Promise.resolve().then(loadCatalog).then(data=>{if(!dialog.open||turn!==catalogSerial)return;extra=data.commands||[];scope=data.scope||null;try{const values=scope?JSON.parse(localStorage.getItem('structs.console.commands.'+scope)||'[]'):[];recent=Array.isArray(values)?values.filter(v=>typeof v==='string'&&v.length<=180).slice(0,12):[];}catch{}catalogNote=data.note?' · '+data.note:'';draw();if(keyboardChoice)results.children[selected]?.scrollIntoView?.({block:'nearest'});}).catch(()=>{if(dialog.open&&turn===catalogSerial){catalogNote=' · saved commands unavailable';draw();}});}}
+  async function run(command){
+    if(busy)return;
+    const turn=catalogSerial,active=()=>dialog.open&&turn===catalogSerial;
+    busy=true;
+    try{
+      await command.run(active);
+      if(!active())return;
+      if(scope){
+        recent=[key(command),...recent.filter(label=>label!==key(command))].slice(0,12);
+        try{localStorage.setItem('structs.console.commands.'+scope,JSON.stringify(recent));}catch{}
+      }
+      dialog.close();
+    }catch(error){if(active())status.textContent=error.message||String(error);}
+    finally{if(turn===catalogSerial)busy=false;}
+  }
+  function open(){if(dialog.open){input.focus();return;}previous=document.activeElement;busy=false;input.value='';keyboardChoice=null;selected=0;browseAll=false;extra=[];recent=[];scope=null;catalogNote=loadCatalog?' · reading saved commands…':'';draw();dialog.showModal();input.focus();if(loadCatalog){const turn=++catalogSerial;Promise.resolve().then(loadCatalog).then(data=>{if(!dialog.open||turn!==catalogSerial)return;extra=data.commands||[];scope=data.scope||null;try{const values=scope?JSON.parse(localStorage.getItem('structs.console.commands.'+scope)||'[]'):[];recent=Array.isArray(values)?values.filter(v=>typeof v==='string'&&v.length<=180).slice(0,12):[];}catch{}catalogNote=data.note?' · '+data.note:'';draw();if(keyboardChoice)results.children[selected]?.scrollIntoView?.({block:'nearest'});}).catch(()=>{if(dialog.open&&turn===catalogSerial){catalogNote=' · saved commands unavailable';draw();}});}}
   input.oninput=()=>{keyboardChoice=null;selected=0;browseAll=false;draw();results.scrollTop=0;};input.onkeydown=event=>{
     if(event.isComposing)return;
-    if(event.key==='ArrowDown'||event.key==='ArrowUp'){
+    if(['ArrowDown','ArrowUp','PageDown','PageUp'].includes(event.key)){
       event.preventDefault();if(!matching.length)return;
       results.children[selected]?.setAttribute('aria-selected','false');
-      selected=(selected+(event.key==='ArrowDown'?1:-1)+matching.length)%matching.length;
+      const forward=event.key==='ArrowDown'||event.key==='PageDown',step=forward?1:-1;
+      if(event.key.startsWith('Page')){
+        const start=results.children[selected].offsetTop;
+        while(selected+step>=0&&selected+step<matching.length){
+          selected+=step;
+          if(Math.abs(results.children[selected].offsetTop-start)>=results.clientHeight)break;
+        }
+      }else selected=(selected+step+matching.length)%matching.length;
       keyboardChoice=key(matching[selected]);
       const option=results.children[selected];option.setAttribute('aria-selected','true');
       input.setAttribute('aria-activedescendant',option.id);option.scrollIntoView?.({block:'nearest'});
