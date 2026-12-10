@@ -7,6 +7,8 @@
  const orders={harvest:'Harvest',build:'Build',infuse:'Infuse',sweep:'Sweep',replicate:'Replicate',cluster_work:'Cluster work',cluster_sign:'Cluster sign',defend:'Defend',response:'Response',raid:'Raid',patrol:'Patrol',rebuild_losses:'Rebuild losses',delegation:'Delegation',damage_control:'Damage control'};
  function parse(text,charts=[]){
   const value=String(text||'').trim(),key=value.replace(/^open\s+/i,'').replace(/\s+/g,' ').toLowerCase();
+  const behaviour=/^inspect\s+behaviour\s+([A-Za-z0-9_-]{1,64})$/i.exec(value);
+  if(behaviour)return {label:'Inspect Behaviour '+behaviour[1],description:'Builds, activity rules and defence',hash:'#armada/behaviour/'+behaviour[1]};
   const order=/^inspect\s+order\s+(.+)$/i.exec(value);if(order){const key=order[1].trim().replace(/\s+/g,' ').toLowerCase(),entry=Object.entries(orders).find(([id,name])=>key===id||key===name.toLowerCase());return entry?{label:'Inspect Order '+entry[1],description:'Settings, limits and activity',hash:'#armada/orders/'+entry[0]}:null;}
   const chart=/^open\s+chart\s+(.+)$/i.exec(value);if(chart){const query=chart[1].trim(),saved=charts.find(c=>String(c.name||'').toLowerCase()===query.toLowerCase())||charts.find(c=>c.word&&String(c.word).toLowerCase()===query.toLowerCase()),name=saved?String(saved.name):query;if(name.length>40||! /^[\p{L}\p{N} _-]+$/u.test(name))return null;return {label:'Open chart '+name,description:'Saved chart',hash:'#lab/charts/saved/'+encodeURIComponent(name)};}
   const destination=(window.ConsoleDestinations||[]).find(d=>d.label.toLowerCase()===(aliases[key]||key));
@@ -21,6 +23,7 @@
  function claims(text){return /^(?:open|inspect|find\s+player)(?:\s|$)/i.test(String(text||'').trim());}
  function hint(text){
   const value=String(text||'').trim();
+  if(/^inspect\s+behaviour(?:\s|$)/i.test(value))return 'Inspect Behaviour followed by its profile ID';
   if(/^inspect\s+order(?:\s|$)/i.test(value))return 'Inspect Order Raid · Inspect Order Cluster work';
   if(/^inspect(?:\s|$)/i.test(value))return 'Inspect planet 2-4410 · Inspect Replicant 1-9';
   if(/^find(?:\s|$)/i.test(value))return 'Find player followed by a name or address';

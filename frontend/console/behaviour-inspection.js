@@ -12,6 +12,7 @@ window.ConsoleBehaviourInspection = function (context) {
       const title = node('h3', profile.label || profile.id);
       body.replaceChildren(title);
       facts(body, [
+        ['Profile ID', profile.id],
         ['Behaviour', profile.builtin ? 'Built in' : 'Custom'],
         ['Explicit assignments', data.assigned ? (Object.hasOwn(data.assigned, profileId) ? data.assigned[profileId] : 0) : null],
         ['Temperament', profile.temperament_label],

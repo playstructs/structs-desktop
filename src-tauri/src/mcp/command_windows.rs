@@ -149,6 +149,11 @@ fn recover_console_placement(window: &tauri::WebviewWindow) {
 }
 
 pub(crate) fn console_route(route: &str) -> Result<&str, String> {
+    if let Some(id) = route.strip_prefix("armada/behaviour/") {
+        if !id.is_empty() && id.len() <= 64 && id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_')) {
+            return Ok(route);
+        }
+    }
     if let Some(id) = route.strip_prefix("armada/orders/") {
         if super::order_book::def(id).is_some() { return Ok(route); }
     }
@@ -243,8 +248,15 @@ fn dossier_name(kind: &str, id: &str, given: Option<String>) -> String {
     }
 }
 
-/// Guild and Order launches use their replacement workspace at the exact object.
+/// Route supported dossier launches to their replacement workspace.
 fn console_dossier_route(kind: &str, id: &str) -> Result<Option<String>, String> {
+    if kind == "behaviour" {
+        let identity = id.trim();
+        let profile = identity.strip_prefix("bh-").unwrap_or(identity);
+        let route = format!("armada/behaviour/{profile}");
+        console_route(&route)?;
+        return Ok(Some(route));
+    }
     if kind == "order" {
         let key = id.trim().to_ascii_lowercase();
         let key = key.strip_prefix("auto_").unwrap_or(&key);
@@ -268,7 +280,7 @@ pub fn mcp_dossier_window(app: tauri::AppHandle, kind: String, id: String, name:
     let kind = kind.trim().to_ascii_lowercase();
     let label = dossier_label(&kind, &id)?;
     if let Some(route) = console_dossier_route(&kind, &id)? {
-        let label = if kind == "order" { "console-armada" } else { "console-guild" };
+        let label = if kind == "guild" { "console-guild" } else { "console-armada" };
         let opened = app.get_webview_window(label).is_none();
         open_console_workspace(app, route)?;
         return Ok(json!({"label":label,"opened":opened}));
@@ -518,6 +530,16 @@ mod tests {
         assert!(console_dossier_route("guild", "0-12/defence").is_err());
         assert_eq!(console_dossier_route("planet", "2-12").unwrap(), None);
         for view in ["diplomacy", "targets", "conversations"] { assert!(console_route(&format!("guild/0-12/{view}")).is_ok()); assert!(console_route(&format!("guild/{view}")).is_ok()); }
+    }
+
+    #[test]
+    fn behaviour_popouts_preserve_profile_identity() {
+        for id in ["Night-Guard_2", "bh-Night-Guard_2"] {
+            assert_eq!(console_dossier_route("behaviour", id).unwrap().as_deref(), Some("armada/behaviour/Night-Guard_2"));
+        }
+        assert!(console_dossier_route("behaviour", "bh-").is_err());
+        assert!(console_dossier_route("behaviour", "bh-worker/missing").is_err());
+        assert!(console_route(&format!("armada/behaviour/{}", "a".repeat(65))).is_err());
     }
 
     #[test]

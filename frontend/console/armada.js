@@ -127,6 +127,25 @@
     const settings=location.hash.split('/')[0]==='#settings',spectator=location.hash.split('/')[0]==='#spectator',cluster=location.hash.split('/')[0]==='#cluster',decks=location.hash.split('/')[0]==='#decks',lab=location.hash.split('/')[0]==='#lab',guild=location.hash.split('/')[0]==='#guild',comms=location.hash.split('/')[0]==='#comms',energy=location.hash.split('/')[0]==='#energy',destination=settings?'#settings':spectator?'#spectator':cluster?'#cluster':decks?'#decks':lab?'#lab':guild?'#guild':energy?'#energy':comms?'#comms':'#armada';
     document.querySelectorAll('nav a').forEach(a=>{if(a.hash===destination)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');});
     document.title='Structs · '+(settings?'Settings':spectator?'Spectator':cluster?'Cluster':decks?'Decks':lab?'Lab':guild?'Guild':energy?'Energy':comms?'Comms':'Armada');document.querySelector('#connection').textContent='';
+    if(location.hash.startsWith('#armada/behaviour/')){
+      const match=/^#armada\/behaviour\/([A-Za-z0-9_-]{1,64})$/.exec(location.hash);
+      host.replaceChildren(node('h1','Armada'));
+      const back=node('a','Open Armada roster');
+      back.href='#armada';
+      if(!match){host.append(node('p','Invalid Behaviour link.'),back);return;}
+      const generation=state.generation;
+      let request=0;
+      const open=async()=>{
+        const token=++request;
+        let operator=null;
+        try{operator=(await services.accountContext())?.player_id;}catch{/* Inspection also supports read-only access. */}
+        if(generation!==state.generation || token!==request)return;
+        window.ConsoleBehaviourInspection({services,inspect,node,button,facts,profileId:match[1],operator});
+      };
+      host.append(node('p',match[1]),button('Inspect Behaviour',open),back);
+      open();
+      return;
+    }
     if(location.hash.startsWith('#armada/raid/')){const match=location.hash.match(/^#armada\/raid\/(2-\d{1,9})\/(1-\d{1,9})\/(0|10|20|40)$/);host.replaceChildren(node('h1','Armada'));if(!match){host.append(node('p','Invalid raid review link.'));return;}const open=()=>window.ConsoleRaidReview({planet:match[1],initialRaider:match[2],simulatedWait:Number(match[3]),services,node,button,inspect});const back=node('a','Open Armada roster');back.href='#armada';host.append(node('p','Raid review · '+match[1]+' · Lead '+match[2]),button('Open raid review',open),back);open();return;}
     if(settings){const generation=state.generation;window.ConsoleSettings({host,services,node,button,current:()=>state.generation===generation&&location.hash.split('/')[0]==='#settings'});}else if(spectator){const generation=state.generation;window.ConsoleSpectator({host,services,node,button,inspect,facts,current:()=>state.generation===generation && location.hash.split('/')[0]==='#spectator'});}else if(cluster){const generation=state.generation;window.ConsoleCluster({host,services,node,button,inspect,facts,current:()=>state.generation===generation && location.hash.split('/')[0]==='#cluster'});}else if(decks){const generation=state.generation;window.ConsoleDecks({host,services,node,button,inspect,facts,current:()=>state.generation===generation && location.hash.split('/')[0]==='#decks'});}else if(lab){const generation=state.generation;window.ConsoleLab({host,services,node,button,inspect,facts,current:()=>state.generation===generation && location.hash.split('/')[0]==='#lab'});}else if(guild){const generation=state.generation;window.ConsoleGuild({host,services,node,button,inspect,facts,current:()=>state.generation===generation && location.hash.split('/')[0]==='#guild'});}else if(energy){const generation=state.generation;window.ConsoleEnergy({host,services,node,button,inspect,facts,current:()=>state.generation===generation && location.hash.split('/')[0]==='#energy'});}else if(comms){const generation=state.generation;window.ConsoleComms({host,services,node,button,inspect,facts,current:()=>state.generation===generation && location.hash.split('/')[0]==='#comms'});}else load();
     if(restoreViewFocus)host.querySelector('.energy-navigation a[aria-current=page]')?.focus();
