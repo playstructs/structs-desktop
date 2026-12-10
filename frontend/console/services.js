@@ -871,6 +871,7 @@
       if(result?.ok!==true)throw Error('Guild action acknowledgement unavailable.');return result;
     },
     production: () => read('mcp_roster',{refreshIfOlderMs:0}),
+    powerMargins:()=>read('mcp_energy'),
     energy: () => read('terminal_energy',{fresh:true}),
     async distributeEnergy(plan){
       const energy=await this.energy();

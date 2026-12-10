@@ -461,3 +461,5 @@ nav a{background:transparent;color:inherit;margin-bottom:6px}nav a[aria-current=
 .deck-war-orders{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:24px}
 .deck-war-orders h4{margin:12px 0}
 .deck-defence-incidents details>summary{cursor:pointer;font-variant-numeric:tabular-nums}
+.deck-attention{list-style:none;padding:0}
+.deck-attention li{display:flex;align-items:baseline;justify-content:space-between;gap:8px 20px;flex-wrap:wrap}
