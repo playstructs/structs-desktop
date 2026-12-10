@@ -36,6 +36,30 @@ function boot(target, fixtures = {}) {
 }
 const planet = { id: '2-15361', kind: 'planet' };
 
+// Object mentions use the shared row renderer on both desktop and browser maps.
+{
+  const { rc, w, calls } = boot(planet, {open_console_window: new Error('Window unavailable')});
+  w.eval(fs.readFileSync(new URL('../../frontend/chatrow.js', import.meta.url), 'utf8'));
+  rc.chatState.connected = true;
+  rc.chatState.rows = [{message:{body:'2-32 9-45 1-8 11-4 7-1', sender_name:'Scout'}}];
+  rc.renderChat();
+  const links = () => Array.from(w.document.querySelectorAll('#rv-chat-body a.cm-id'));
+  assert.deepEqual(links().map(a=>a.textContent), ['2-32','9-45','1-8','11-4']);
+  links().forEach(a=>a.click());
+  await tick();
+  assert.deepEqual(JSON.parse(JSON.stringify(calls)), [
+    ['mcp_raid_view_open',{planetId:'2-32'}], ['mcp_raid_view_open',{fleetId:'9-45'}],
+    ['open_console_window',{route:'lab/lookup/object/1-8'}], ['open_console_window',{route:'lab/lookup/object/11-4'}]
+  ]);
+  assert.match(w.document.querySelector('#rv-chat-body [role=status]').textContent,/Window unavailable/);
+  w.__BOARD_WEB__ = true;
+  rc.renderChat();
+  assert.deepEqual(links().map(a=>a.getAttribute('href')), ['console/index.html#spectator/planet/2-32',
+    'console/index.html#spectator/fleet/9-45','console/index.html#lab/lookup/object/1-8','console/index.html#lab/lookup/object/11-4']);
+  assert.ok(links().every(a=>a.target==='_blank'));
+  w.close();
+}
+
 // 1. Naming this object, not one whose id merely starts the same way.
 {
   const { rc } = boot(planet);

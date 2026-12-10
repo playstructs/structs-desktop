@@ -364,16 +364,17 @@
   /* A LINK, and nothing more. The chip — icon, border, badge — was decoration
    * on top of the one thing that matters, which is that the id can be
    * opened. It dresses like every other link in the game. */
-  function idChip(id, onOpen) {
-    var link = el(onOpen ? 'a' : 'span', 'cm-id', id);
-    if (onOpen) {
-      link.href = 'javascript:void(0)';
+  function idChip(id, onOpen, href) {
+    var link = el(onOpen || href ? 'a' : 'span', 'cm-id', id);
+    if (onOpen || href) {
+      link.href = href || 'javascript:void(0)';
       link.title = 'Open ' + id;
-      link.addEventListener('click', function (e) { e.stopPropagation(); onOpen(id); });
+      if (onOpen) link.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); onOpen(id); });
+      else { link.target = '_blank'; link.rel = 'noopener'; }
     }
     return link;
   }
-  function idChips(text, onOpen) {
+  function idChips(text, onOpen, hrefFor) {
     var frag = document.createDocumentFragment();
     var src = String(text || '');
     var at = 0, m;
@@ -386,7 +387,8 @@
       var after = src.charAt(m.index + m[0].length);
       if (/[0-9A-Za-z_-]/.test(before) || /[0-9-]/.test(after)) continue;
       if (m.index > at) frag.appendChild(document.createTextNode(src.slice(at, m.index)));
-      frag.appendChild(idChip(m[1], onOpen));
+      var href = hrefFor && hrefFor(m[1]);
+      frag.appendChild(idChip(m[1], hrefFor && !href ? null : onOpen, href));
       at = m.index + m[0].length;
     }
     if (at < src.length) frag.appendChild(document.createTextNode(src.slice(at)));

@@ -452,15 +452,28 @@
          * a reply's quote line and drew reactions as unstyled spans — both of
          * which chatrow.js knows how to draw, and now does for all three
          * windows. Read-only: the rail carries no reply or react controls. */
-        /* Ids are links here too — the same link the Terminal draws. In this
-         * window a planet or a fleet opens as a raid view; a player or a guild
-         * has nowhere to open from a rail, and the link does nothing. */
         var b = R.body(m, { fill: function (n, text) {
-          n.appendChild(R.idChips(text, function (id) {
-            var k = Number(String(id).split('-')[0]);
-            if (k !== 2 && k !== 9) return;
-            window.__TAURI__.core.invoke('mcp_raid_view_open', k === 2 ? { planetId: id } : { fleetId: id })
-              .catch(function () { /* a rail that cannot open one says nothing */ });
+          var feedback;
+          function openObject(id) {
+            var planet = id.indexOf('2-') === 0, fleet = id.indexOf('9-') === 0;
+            var request = planet || fleet
+              ? window.__TAURI__.core.invoke('mcp_raid_view_open', planet ? { planetId: id } : { fleetId: id })
+              : window.__TAURI__.core.invoke('open_console_window', { route: 'lab/lookup/object/' + id });
+            if (feedback) feedback.textContent = '';
+            request.catch(function (error) {
+              if (!feedback) {
+                feedback = el('span', 'sui-text-warning');
+                feedback.setAttribute('role', 'status');
+                n.after(feedback);
+              }
+              feedback.textContent = 'Could not open ' + id + '. ' + String(error.message || error);
+            });
+          }
+          n.appendChild(R.idChips(text, window.__BOARD_WEB__ ? null : openObject, function (id) {
+            if (!/^(?:[0-6]|9|10|11)-/.test(id)) return null;
+            var route = id.indexOf('2-') === 0 ? 'spectator/planet/' :
+              id.indexOf('9-') === 0 ? 'spectator/fleet/' : 'lab/lookup/object/';
+            return 'console/index.html#' + route + id;
           }));
         } });
         if (b) node.appendChild(b);
