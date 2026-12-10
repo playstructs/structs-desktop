@@ -942,6 +942,11 @@
     ],
     "preview": "/tmp/structs-infuse-held-1440.png"
   },
+  "shared_deck_orders": {
+    "implemented": "Open the owner’s Orders in a saved or temporary shared Deck. Read running, holding and blocked counts, review Stand down or Hold all, and select individual Orders to resume. The owner checks which Deck code placed the current hold. Owner-relative player profiles, service records and hull tallies use the named owner.",
+    "verified": "Four focused Deck interface checks and 21 native Order and shared-seat tests passed. WebKit at 490×660 and 1440×900 confirmed a one-Order selection, the receipt and the remaining held Order.",
+    "remaining": "Confirm the hold and partial resume between two authorized test identities through Matrix in a signed candidate."
+  },
   "single_replicant_signup": {
     "implemented": "Replication, local Armada Decks and Command-K open Create one Replicant. Manual signup previews the callsign, role, guild, acting account and resolved wallet index. It creates one guild membership. A pending or interrupted signup can be looked up again by index. When a registered address still has no player ID, the lookup checks the chain and saves the resolved ID. A confirmed player ID opens the player overview and its separate first-planet controls.",
     "verified": "Focused signup fixtures covered explicit and next-free indices, a taken index, the reviewed request, delayed player IDs, a missing acknowledgement and reopening. A WebKit route check reviewed index 7438 and opened the exact player link at 490×660 and 1440×900. The packaged game bridge was exercised with test identities across an account switch.",

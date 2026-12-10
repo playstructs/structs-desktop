@@ -23,4 +23,24 @@ assert.equal(d.querySelector('.deck-content .balance-sources'),null);
 fail=true;[...d.querySelectorAll('button')].find(b=>b.textContent==='Refresh owner status').click();await tick();
 assert.match(d.querySelector('.deck-content').textContent,/Owner power unavailable/);
 assert.doesNotMatch(d.querySelector('.deck-content').textContent,/2 W shortfall/);assert.equal(localReads,0);
-console.log('Shared Deck content: explicit objects and series render; relative subjects, templates, local ledger/telemetry and unknown scopes do not substitute the viewer.');w.close();
+const select=text=>[...d.querySelectorAll('.deck-sections button')].find(b=>b.textContent===text).click();
+const seen=[];
+w.ConsolePlayerOverview=({player,shared})=>seen.push([player,shared]);
+w.ConsoleServiceRecord=({player,mode})=>seen.push([player,mode]);
+sharedEnergy.cards=[
+  {id:'o',type:'page',params:{page:'config:loops'}},
+  {id:'p',type:'player',title:'Owner',params:{id:'primary'}},
+  {id:'t',type:'tally',title:'Named pilot',params:{id:'1-88'}},
+  {id:'e',type:'energy'}
+];
+reads=0;fail=false;
+w.ConsoleDecks({host:d.querySelector('main'),services:{decks:async()=>({names:['Watch']}),
+  deck:async()=>sharedEnergy,deckSeat:async()=>{reads++;return {status:{owner:'1-99',orders:{holding:4}}};}},
+  node,button,facts:()=>{},current:()=>true});
+await tick();await tick();
+const root=d.querySelector('.deck-content .deck-seat');assert.ok(root);assert.match(root.textContent,/Holding4/);
+select('Owner');assert.equal(d.querySelector('.deck-content .deck-seat'),null);
+select('Named pilot');select('Energy');select('Orders');
+assert.deepEqual(seen,[['1-99',true],['1-88','tally']]);
+assert.equal(d.querySelector('.deck-content .deck-seat'),root);assert.equal(reads,1);
+console.log('Shared Deck sections preserve exact owner and named targets, reuse the Order status and keep local readings isolated.');w.close();

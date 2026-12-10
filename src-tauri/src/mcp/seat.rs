@@ -114,7 +114,7 @@ impl Share {
             "can_hold": self.can_hold, "room_id": self.room_id, "room_label": self.room_label,
             "grantee": self.grantee, "grantee_name": self.grantee_name, "stored": self.stored,
             "created_ms": self.created_ms, "revoked_ms": self.revoked_ms,
-            "held": self.held.iter().filter(|id| order_book::is_held(id)).collect::<Vec<_>>(),
+            "held": self.held.iter().filter(|id| order_book::is_held_by_seat(id, &self.code)).collect::<Vec<_>>(),
         })
     }
 }
@@ -144,8 +144,19 @@ fn store() -> std::sync::MutexGuard<'static, SeatFile> {
     STORE.lock().unwrap_or_else(|p| p.into_inner())
 }
 
+// Older holds stored a display name and the share stored its Order IDs.
+// Recover a code only when those records identify a single share.
+fn restore_old_holds() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        let recorded = store().shares.clone();
+        order_book::restore_seat_codes(&recorded);
+    });
+}
+
 /// Every share this player made, newest first.
 pub fn shares() -> Vec<Share> {
+    restore_old_holds();
     let mut v = store().shares.clone();
     v.sort_by(|a, b| b.created_ms.partial_cmp(&a.created_ms).unwrap_or(std::cmp::Ordering::Equal));
     v
@@ -306,7 +317,7 @@ pub fn status_of(rows: &[order_book::OrderRow], share: &Share) -> Value {
             }
         }
     }
-    let held: Vec<&String> = share.held.iter().filter(|id| rows.iter().any(|r| r.id == id.as_str() && r.hold.is_some())).collect();
+    let held: Vec<&String> = share.held.iter().filter(|id| rows.iter().any(|r| r.id == id.as_str() && r.hold.as_ref().and_then(|h| h.seat_code.as_deref()) == Some(share.code.as_str()))).collect();
     json!({
         "owner": share.owner, "name": share.owner_name, "seat": share.seat_words(),
         "can_hold": share.can_hold && share.live(),
@@ -381,6 +392,7 @@ pub fn receive(me: &str, me_mxid: &str, ev: &Incoming) -> Option<Value> {
 
 /// The enforcement half of [`receive`], given a verdict.
 pub fn enforce(verdict: Verdict, nonce: &str, now: f64) -> Option<Value> {
+    if matches!(verdict, Verdict::Status { .. } | Verdict::Hold { .. } | Verdict::Resume { .. }) { restore_old_holds(); }
     match verdict {
         Verdict::Ignore(why) => {
             if why != "seen" && why != "own echo" && why != "not a seat frame" && why != "an answer, not an ask" {
@@ -407,7 +419,7 @@ pub fn enforce(verdict: Verdict, nonce: &str, now: f64) -> Option<Value> {
         }
         Verdict::Hold { code, scope } => {
             let s = share(&code)?;
-            let voice = Voice { who: s.grantee_name.clone(), who_id: s.grantee.clone(), tail: s.seat_words() };
+            let voice = Voice { seat_code: code.clone(), who: s.grantee_name.clone(), who_id: s.grantee.clone(), tail: s.seat_words() };
             let r = order_book::hold_voiced(&scope, Actor::Guild, Some(&voice));
             let newly: Vec<String> = r["newly"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
             let s = {
@@ -418,7 +430,7 @@ pub fn enforce(verdict: Verdict, nonce: &str, now: f64) -> Option<Value> {
                         x.held.push(id);
                     }
                 }
-                x.held.retain(|id| order_book::is_held(id));
+                x.held.retain(|id| order_book::is_held_by_seat(id, &code));
                 x.recent.retain(|t| now - *t < 60_000.0);
                 x.recent.push(now);
                 let out = x.clone();
@@ -427,18 +439,18 @@ pub fn enforce(verdict: Verdict, nonce: &str, now: f64) -> Option<Value> {
             };
             let result = json!({
                 "scope": match scope { HoldScope::StandDown => "stand_down", HoldScope::All => "all", HoldScope::Ids(_) => "ids" },
-                "held": r["held"], "resume_n": s.held.len(), "dropped_writes": r["dropped_writes"], "line": r["line"],
+                "held": r["held"], "newly": r["newly"], "resume_n": s.held.len(), "dropped_writes": r["dropped_writes"], "line": r["line"],
             });
             Some(ack_frame(&code, nonce, true, None, result, status_now(&s)))
         }
         Verdict::Resume { code, ids } => {
             let s = share(&code)?;
-            let voice = Voice { who: s.grantee_name.clone(), who_id: s.grantee.clone(), tail: s.seat_words() };
+            let voice = Voice { seat_code: code.clone(), who: s.grantee_name.clone(), who_id: s.grantee.clone(), tail: s.seat_words() };
             let r = order_book::resume_voiced(Some(ids), Actor::Guild, Some(&voice));
             let s = {
                 let mut f = store();
                 let Some(x) = f.shares.iter_mut().find(|x| x.code == code) else { return None };
-                x.held.retain(|id| order_book::is_held(id));
+                x.held.retain(|id| order_book::is_held_by_seat(id, &code));
                 x.recent.retain(|t| now - *t < 60_000.0);
                 x.recent.push(now);
                 let out = x.clone();
@@ -664,13 +676,25 @@ mod tests {
         let got = rx.blocking_recv().expect("delivered");
         assert_eq!(got["result"]["resume_n"], 6);
 
-        // ── Resume 6 from the seat: GUILD resumed, and only the seat's own.
+        // Resume just Raid. A subsequent local hold belongs to the owner,
+        // even if an older status still listed Raid under this code.
+        order_book::resume(Some(vec!["raid".into()]), Actor::You);
+        order_book::hold(&HoldScope::Ids(vec!["raid".into()]), Actor::You);
+        let partial = ev(ORRIN_MX, DM, "$partial", now_millis(),
+            resume_frame(CODE, VESK, Some(&["raid".into(), "response".into()]), "n8"));
+        let ack = receive(VESK, VESK_MX, &partial).expect("answered");
+        assert_eq!(ack["result"]["resumed"], json!(["response"]));
+        assert!(order_book::is_held("raid"));
+        assert_eq!(ack["status"]["held_by_seat"].as_array().unwrap().len(), 4);
+
+        // Resume the remaining holds placed through this code.
         let r = ev(ORRIN_MX, DM, "$rs1", now_millis(), resume_frame(CODE, VESK, None, "n9"));
         let ack = receive(VESK, VESK_MX, &r).expect("answered");
         assert_eq!(ack["ok"], true, "{ack}");
-        assert_eq!(ack["result"]["resumed"].as_array().unwrap().len(), 6);
-        assert_eq!(ack["result"]["line"]["words"], "Orrin resumed 6 Orders \u{b7} Vesk\u{2019}s seat");
-        assert!(order_book::held_ids().is_empty());
+        assert_eq!(ack["result"]["resumed"].as_array().unwrap().len(), 4);
+        assert_eq!(ack["result"]["line"]["words"], "Orrin resumed 4 Orders \u{b7} Vesk\u{2019}s seat");
+        assert_eq!(order_book::held_ids(), vec!["raid"]);
+        order_book::resume(Some(vec!["raid".into()]), Actor::You);
 
         // ── ▲ Revoke code: the next hold is refused, and answered as such.
         revoke(CODE);

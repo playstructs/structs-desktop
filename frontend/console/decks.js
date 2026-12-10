@@ -80,8 +80,9 @@
               const objectTargets=String(card.type==='inspector'?p.id||'':p.ids||'').trim().split(/[\s,]+/).filter(Boolean);
               const namedObjects=objectTargets.length>0&&objectTargets.every(id=>/^(?:0|1|2|3|4|5|6|9|10|11)-\d{1,9}$/.test(id));
               if((!deck.seat||namedObjects) && ((card.type==='inspector'&&keys.every(k=>k==='id'))||(card.type==='watchlist'&&keys.every(k=>k==='ids'))))return window.ConsoleDeckObjects({...common,card});
-              const namedPlayer=typeof p.id==='string'&&/^1-\d{1,9}$/.test(p.id);
-              if((!deck.seat||namedPlayer) && ['record','tally'].includes(card.type) && keys.every(k=>k==='id'||k===(card.type==='record'?'family':'columns')))return window.ConsoleServiceRecord({...common,player:p.id,family:card.type==='record'?p.family||'':'',columns:card.type==='tally'?p.columns||'':'',mode:card.type==='tally'?'tally':'record'});
+              const playerId=deck.seat && (p.id===undefined||p.id===''||p.id==='primary')?deck.seat.owner:p.id;
+              const namedPlayer=typeof playerId==='string'&&/^1-\d{1,9}$/.test(playerId);
+              if((!deck.seat||namedPlayer) && ['record','tally'].includes(card.type) && keys.every(k=>k==='id'||k===(card.type==='record'?'family':'columns')))return window.ConsoleServiceRecord({...common,player:playerId,family:card.type==='record'?p.family||'':'',columns:card.type==='tally'?p.columns||'':'',mode:card.type==='tally'?'tally':'record'});
               if(!deck.seat && card.type==='crewpay' && keys.every(k=>k==='room') && typeof (p.room??'')==='string')return window.ConsoleDeckBounties({...common,card});
               if(!deck.seat && plain && ['pow','solve'].includes(card.type))return window.ConsoleDeckProofs({...common,card});
               if(!deck.seat && plain && card.type==='next')return window.ConsoleDeckAttention({...common,card});
@@ -125,10 +126,13 @@
                 body.append(node('p',guildId?'Guild '+guildId:administrators?'Your current guild. Review direct grants and administrator access.':settings?'Your current guild. Review policy and token settings before submitting changes.':'Your current guild. Choose a target rank and review its price before purchasing.'));
                 const status=node('p');status.setAttribute('role','status');const open=button(administrators?'Open administrators':settings?'Open guild settings':'Open rank purchase',async()=>{if(!scoped()||open.disabled)return;open.disabled=true;status.textContent='Reading guild…';try{const guild=await services.guildOverview(guildId||null);if(!scoped())return;if(!/^0-\d{1,9}$/.test(guild?.guild_id)||!guild.me?.player_id||(guildId&&guild.guild_id!==guildId))throw Error('Guild or account did not match.');status.replaceChildren();if(administrators){const workspace=node('a','Open guild workspace');workspace.href='#guild/'+guild.guild_id;status.append(workspace);}window[administrators?'ConsoleGuildAdministrators':settings?'ConsoleGuildSettings':'ConsoleGuildRank']({...common,guild});}catch(error){if(scoped())status.textContent=(title+' unavailable. ')+String(error.message||error);}finally{if(scoped())open.disabled=false;}});body.append(open,status);return;
               }
-              if((!deck.seat||namedPlayer) && card.type==='player' && keys.every(k=>k==='id'))return window.ConsolePlayerOverview({...common,player:p.id,shared:!!deck.seat});
+              if((!deck.seat||namedPlayer) && card.type==='player' && keys.every(k=>k==='id'))return window.ConsolePlayerOverview({...common,player:playerId,shared:!!deck.seat});
               const workspaceComponent={crew:'ConsoleCluster',health:'ConsoleLabNetwork',sounds:'ConsoleLabSound'}[card.type];
               if(!deck.seat && plain && workspaceComponent){const sectionNode=(tag,text,cls)=>node(/^h[1-4]$/.test(tag)?'h'+(Number(tag.slice(1))+2):tag,text,cls);return window[workspaceComponent]({...common,node:sectionNode});}
               if(!deck.seat && card.type==='wallet' && keys.every(k=>k==='id'))return window.ConsoleDeckWallet({...common,card});
+              if(deck.seat && ownerView && card.type==='page' && keys.length===1 && p.page==='config:loops'){
+                ownerView.showOrders(body);return;
+              }
               if(deck.seat && ownerView && plain && card.type==='energy'){
                 const panel=node('section');body.append(panel);ownerView.showPower(panel);return;
               }

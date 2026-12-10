@@ -192,6 +192,9 @@ const HOLDS_FILE: &str = "order_holds.json";
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Hold {
+    /// The specific Deck grant that placed this hold.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seat_code: Option<String>,
     pub at_ms: f64,
     /// YOU or AGENT.
     pub by: String,
@@ -240,6 +243,25 @@ fn save(h: &HoldFile) {
 
 pub fn is_held(id: &str) -> bool {
     holds().held.contains_key(id)
+}
+
+pub fn is_held_by_seat(id: &str, code: &str) -> bool {
+    holds().held.get(id).and_then(|h| h.seat_code.as_deref()) == Some(code)
+}
+
+pub(crate) fn restore_seat_codes(shares: &[crate::mcp::seat::Share]) {
+    let mut file = holds();
+    let mut changed = false;
+    for (id, hold) in &mut file.held {
+        if hold.seat_code.is_some() || !matches!(hold.scope.as_str(), "stand_down" | "all") ||
+            matches!(hold.by.as_str(), "YOU" | "AGENT" | "ORDER" | "GUILD" | "THEM" | "REGISTRY") { continue; }
+        let mut matches = shares.iter().filter(|s| s.seat == "owner" && s.can_hold &&
+            s.grantee_name == hold.by && s.created_ms <= hold.at_ms && s.held.contains(id));
+        if let Some(s) = matches.next() {
+            if matches.next().is_none() { hold.seat_code = Some(s.code.clone()); changed = true; }
+        }
+    }
+    if changed { save(&file); }
 }
 
 pub fn held_ids() -> Vec<String> {
@@ -590,6 +612,7 @@ pub fn hold(scope: &HoldScope, by: Actor) -> Value {
 /// `who_id` their player id (the line's subject), `tail` what follows.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Voice {
+    pub seat_code: String,
     pub who: String,
     pub who_id: String,
     pub tail: String,
@@ -628,7 +651,7 @@ pub fn hold_voiced(scope: &HoldScope, by: Actor, voice: Option<&Voice>) -> Value
             }
             let was_on = switch_on(id);
             let stash = set_switch(id, false, None);
-            h.held.insert(id.clone(), Hold { at_ms: now, by: by_word.clone(), scope: scope.key().into(), was_on, stash });
+            h.held.insert(id.clone(), Hold { seat_code: voice.map(|v| v.seat_code.clone()), at_ms: now, by: by_word.clone(), scope: scope.key().into(), was_on, stash });
             newly.push(id.clone());
         }
         save(&h);
@@ -713,6 +736,9 @@ pub fn resume_voiced(ids: Option<Vec<String>>, by: Actor, voice: Option<&Voice>)
         for id in ORDERS.iter().map(|o| o.id) {
             if !want.iter().any(|w| w == id) {
                 continue;
+            }
+            if let Some(v) = voice {
+                if h.held.get(id).and_then(|hold| hold.seat_code.as_ref()) != Some(&v.seat_code) { continue; }
             }
             if let Some(hold) = h.held.remove(id) {
                 if hold.was_on {
@@ -809,6 +835,8 @@ pub struct SetBy {
 
 #[derive(Clone, Debug, Serialize, PartialEq)]
 pub struct HoldView {
+    #[serde(skip)]
+    pub seat_code: Option<String>,
     pub at_ms: f64,
     pub by: String,
     pub scope: String,
@@ -941,7 +969,7 @@ pub fn row_of(d: &'static OrderDef, i: &RowInputs) -> OrderRow {
         autonomy: i.autonomy.clone(),
         spends_charge: d.spends_charge,
         on: i.on,
-        hold: i.hold.as_ref().map(|h| HoldView { at_ms: h.at_ms, by: h.by.clone(), scope: h.scope.clone(), was_on: h.was_on }),
+        hold: i.hold.as_ref().map(|h| HoldView { seat_code: h.seat_code.clone(), at_ms: h.at_ms, by: h.by.clone(), scope: h.scope.clone(), was_on: h.was_on }),
     }
 }
 
@@ -1349,7 +1377,7 @@ mod tests {
         assert_eq!(by_name("keep_powered").map(|d| d.id), Some("infuse"));
         assert!(def("keep_powered").is_none());
         let mut f = HoldFile::default();
-        f.held.insert("keep_powered".into(), Hold { at_ms: 5.0, by: "YOU".into(), scope: "ids".into(), was_on: true, stash: None });
+        f.held.insert("keep_powered".into(), Hold { seat_code: None, at_ms: 5.0, by: "YOU".into(), scope: "ids".into(), was_on: true, stash: None });
         let m = migrate_holds(f);
         assert_eq!(m.held.keys().collect::<Vec<_>>(), ["infuse"]);
         assert!(m.held["infuse"].was_on && m.held["infuse"].at_ms == 5.0);
@@ -1372,7 +1400,7 @@ mod tests {
                 }
                 if d.id == "patrol" {
                     i.on = false;
-                    i.hold = Some(Hold { at_ms: 1.0, by: "YOU".into(), scope: "ids".into(), was_on: true, stash: Some(json!(["0-9"])) });
+                    i.hold = Some(Hold { seat_code: None, at_ms: 1.0, by: "YOU".into(), scope: "ids".into(), was_on: true, stash: Some(json!(["0-9"])) });
                 }
                 row_of(d, &i)
             })
@@ -1443,7 +1471,7 @@ mod tests {
         assert!(!stash_patrol_guild("0-1", true), "not held: the caller writes the hunt list");
         assert_eq!(patrol_stash(), None);
         // Held with an empty hunt list: nothing to restore yet.
-        holds().held.insert("patrol".into(), Hold { at_ms: 1.0, by: "YOU".into(), scope: "ids".into(), was_on: false, stash: None });
+        holds().held.insert("patrol".into(), Hold { seat_code: None, at_ms: 1.0, by: "YOU".into(), scope: "ids".into(), was_on: false, stash: None });
         assert_eq!(patrol_stash(), Some(vec![]));
         assert!(stash_patrol_guild("0-1", true));
         assert!(stash_patrol_guild("0-11", true));
@@ -1466,7 +1494,7 @@ mod tests {
         // stash (first), never the live hunt list; leaving Rival takes it out.
         use crate::mcp::auto_raid::{hunt_first, stop_hunting, HuntWrite};
         let _l = test_lock();
-        holds().held.insert("patrol".into(), Hold { at_ms: 1.0, by: "YOU".into(), scope: "ids".into(), was_on: true, stash: Some(json!(["0-9"])) });
+        holds().held.insert("patrol".into(), Hold { seat_code: None, at_ms: 1.0, by: "YOU".into(), scope: "ids".into(), was_on: true, stash: Some(json!(["0-9"])) });
         assert_eq!(hunt_first("0-8"), HuntWrite::Held);
         assert_eq!(patrol_stash(), Some(vec!["0-8".to_string(), "0-9".to_string()]), "a Rival leads the restored list");
         assert_eq!(stop_hunting("0-8"), HuntWrite::Held);

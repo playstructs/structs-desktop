@@ -459,9 +459,10 @@
       const record=await this.importDeck(seat.code);if(record.seat?.kind!=='owner' || record.seat.owner!==seat.owner)throw Error('The shared owner changed. Reopen the code.');
       const reply=await read('mcp_seat_status',{code:seat.code});if(reply?.ok!==true || reply.status?.owner!==seat.owner)throw Error(reply?.why || 'Owner status could not be verified.');return reply;
     },
-    async deckSeatAction(seat,scope,ids) {
+    async deckSeatAction(seat,scope,ids,current=()=>true) {
       const observed=await this.deckSeat(seat);if(observed.status.can_hold!==true)throw Error('This code no longer grants Order controls.');
-      if(scope==='resume' && (!Array.isArray(ids) || ids.some(id=>!observed.status.held_by_seat?.includes(id))))throw Error('Held Orders changed. Refresh the review.');
+      if(scope==='resume' && (!Array.isArray(ids) || !ids.length || ids.some(id=>!observed.status.held_by_seat?.includes(id))))throw Error('Held Orders changed. Refresh the review.');
+      if(!current())throw Error('The shared Deck review closed.');
       const reply=await read('mcp_seat_hold',{code:seat.code,owner:seat.owner,scope,...(ids?{ids}:{})});
       if(reply?.ok!==true || reply.status?.owner!==seat.owner)throw Error(reply?.why || 'Owner acknowledgement unavailable.');return reply;
     },
