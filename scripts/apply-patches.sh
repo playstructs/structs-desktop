@@ -453,7 +453,7 @@ cat >> "$BUILD_DIR/js/index.js" <<'VP_EOF'
 
 // [structs-universe patch] Virtual-players façade (multi-account off one mnemonic).
 try {
-  const __vpAccounts = {}; // index -> {index, address, pubkey, player_id?}
+  let __vpAccounts = {}; // index -> {index, address, pubkey, player_id?}
   // `var`, not `const`: these façades are separate appended `try {}` blocks in
   // one module, and a `const` here is block-scoped — invisible to the Comms
   // façade below, which needs the same derivation to sign in as a roster
@@ -469,11 +469,20 @@ try {
   // derivation is evicted so the next call retries. Keys were already
   // resident in `gameState.mnemonic`; this holds nothing new in memory.
   var __vpWallets = new Map(); // index -> Promise<DirectSecp256k1HdWallet>
+  var __vpWalletOwner;
+  var __vpSyncWallets = () => {
+    if (__vpWalletOwner !== gameState.mnemonic) {
+      __vpWalletOwner = gameState.mnemonic;
+      __vpWallets.clear();
+      __vpAccounts = {};
+    }
+  };
   var __vpWallet = (index) => {
+    __vpSyncWallets();
     let p = __vpWallets.get(index);
     if (!p) {
       p = walletManager.createWalletForIndex(gameState.mnemonic, index);
-      p.catch(() => { __vpWallets.delete(index); });
+      p.catch(() => { if (__vpWallets.get(index) === p) __vpWallets.delete(index); });
       __vpWallets.set(index, p);
     }
     return p;
@@ -485,9 +494,10 @@ try {
   };
   window.__STRUCTS_VPLAYERS__ = {
     async deriveAccount(index) {
+      const owner = gameState.mnemonic;
       const a = await __vpDerive(index);
       const info = { index, address: a.address, pubkey: walletManager.bytesToHex(a.pubkey) };
-      __vpAccounts[index] = info;
+      if (owner === gameState.mnemonic) __vpAccounts[index] = info;
       return info;
     },
     // Derive index N → sign the guild-join proxy message → POST /auth/signup →
@@ -496,7 +506,14 @@ try {
     // guild's API (a guild API only serves its own guild), so a mismatch is an
     // error, not a redirect — switch the active guild first for cross-guild
     // signup. Without it the join would land wherever that API points.
-    async signup(index, name, requestedGuildId) {
+    async signup(index, name, requestedGuildId, expectedOwner) {
+      const owner = gameState.mnemonic;
+      const checkAccount = () => {
+        if (owner !== gameState.mnemonic || (expectedOwner && gameState.keyPlayers?.player?.id !== expectedOwner)) {
+          throw new Error('Active account changed. Reopen the signup.');
+        }
+      };
+      checkAccount();
       if (!requestedGuildId) throw new Error('signup needs the guild to join');
       const a = await __vpDerive(index);
       const address = a.address;
@@ -508,6 +525,8 @@ try {
       }
       const message = guildAPI.buildGuildMembershipJoinProxyMessage(guildId, address, 0);
       const signature = await walletManager.createSignatureForProxyMessage(message, a.privkey);
+      checkAccount();
+      if (gameState.thisGuild?.id !== requestedGuildId) throw new Error('Active guild changed. Reopen the signup.');
       const resp = await guildAPI.signup({
         primary_address: address, signature, pubkey: pubkeyHex, guild_id: guildId, username: name,
       });
@@ -532,7 +551,7 @@ try {
         } catch (e) { /* keep polling */ }
         await new Promise((r) => setTimeout(r, 8000));
       }
-      __vpAccounts[index] = { index, address, pubkey: pubkeyHex, player_id: playerId };
+      if (owner === gameState.mnemonic) __vpAccounts[index] = { index, address, pubkey: pubkeyHex, player_id: playerId };
       return { index, address, pubkey: pubkeyHex, player_id: playerId };
     },
     // Sign+broadcast a msg AS virtual player `index` (its own address = creator).
@@ -550,7 +569,7 @@ try {
       const items = (msgs || []).map(function (m) { return { typeUrl: m.type_url || m.typeUrl, payload: m.payload }; });
       return await signingClientManager.signAndBroadcastManyAs(wallet, address, items, mode || 'sync');
     },
-    list() { return Object.values(__vpAccounts); },
+    list() { __vpSyncWallets(); return Object.values(__vpAccounts); },
     // Prepare the OFF-SCREEN preview map for a planet, mirroring the webapp's
     // own PreviewViewModel.render(): fetch planet + owner player + structs +
     // fleet, configure the map, and set the preview struct list (structs are

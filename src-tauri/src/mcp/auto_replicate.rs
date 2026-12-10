@@ -629,11 +629,8 @@ async fn round(app: &tauri::AppHandle, cfg: &AutoReplicateConfig, run: &std::syn
 
     // Explicit index pre-allocation, as the mass launch: concurrent signups
     // racing `next_free_index` was a real incident.
-    let base = REGISTRY
-        .read()
-        .map(|r| r.players.iter().map(|p| p.index).max().unwrap_or(0) + 1)
-        .unwrap_or(1);
-    let jobs: Vec<(u32, String)> = picks.into_iter().enumerate().map(|(i, snap)| (base + i as u32, snap)).collect();
+    let indices = REGISTRY.read().unwrap_or_else(|e| e.into_inner()).launch_indices(picks.len());
+    let jobs: Vec<(u32, String)> = indices.into_iter().zip(picks).collect();
 
     if cfg.dry_run {
         let names: Vec<String> = jobs.iter().map(|(i, s)| format!("{} ({s})", crate::mcp::callsign::name_for(*i))).collect();

@@ -121,6 +121,10 @@
     const note=node('p');note.setAttribute('role','status');
     const capacity=node('section',null,'replication-capacity'),editor=node('section');
     body.append(note,capacity,editor);
+    if(operator&&services.replicantSignup){
+      const create=button('Create one Replicant',()=>window.ConsoleReplicantSignup({services,inspect,node,button,facts,operator}));
+      body.append(create);
+    }
     let newest=null,paintQueue=null,queueRead=0;
     const stop=Promise.resolve(services.watchReplication?.(reading=>{
       if(!current()||!Number.isSafeInteger(reading?.queue_reading)||

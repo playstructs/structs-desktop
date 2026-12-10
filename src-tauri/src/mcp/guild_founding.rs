@@ -1695,13 +1695,17 @@ async fn run_founder_step(app: &tauri::AppHandle, client: &CosmosClient, st: &mu
             if st.founder_index > 0 {
                 let row = REGISTRY.read().ok().and_then(|r| r.players.iter().find(|p| p.index == st.founder_index).cloned());
                 if let Some(v) = row {
-                    if let Some(p) = v.player_id.filter(|p| !p.is_empty()) {
+                    if v.role != VPlayerRole::Founder {
+                        // A different birth took this slot before the founder signed up.
+                        st.founder_index = 0;
+                    } else if let Some(p) = v.player_id.filter(|p| !p.is_empty()) {
                         st.founder_player = p;
                         st.founder_address = v.address;
                         label_founder(st)?;
                         return Ok(String::new());
+                    } else {
+                        return Err("the founder signed up but has no player id yet; resume in a minute".into());
                     }
-                    return Err("the founder signed up but has no player id yet; resume in a minute".into());
                 }
             }
             let index = if st.founder_index > 0 { st.founder_index } else { REGISTRY.read().map(|r| r.next_free_index()).map_err(|e| e.to_string())? };

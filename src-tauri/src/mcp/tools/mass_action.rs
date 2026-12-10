@@ -429,11 +429,7 @@ async fn launch_players(app: tauri::AppHandle, request: MassActionRequest) -> Re
 
     // EXPLICIT index pre-allocation: batch creates racing next_free_index was a
     // real incident (duplicate index collisions across concurrent signups).
-    let indices: Vec<u32> = {
-        let reg = REGISTRY.read().unwrap_or_else(|e| e.into_inner());
-        let base = reg.players.iter().map(|p| p.index).max().unwrap_or(0) + 1;
-        (base..base + count as u32).collect()
-    };
+    let indices = REGISTRY.read().unwrap_or_else(|e| e.into_inner()).launch_indices(count as usize);
 
     let job_id = format!("launch-{}", now_millis() as u64);
     let total = indices.len();

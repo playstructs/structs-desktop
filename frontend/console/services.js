@@ -579,6 +579,7 @@
     watchReplication(handler){
       return window.__TAURI__?.event?.listen?.('replication',event=>handler(event.payload));
     },
+    replicantSignup:request=>read('console_replicant_signup',{request}),
     queueBirths: request => read('mcp_queue_replication',{request}),
     async saveReplicationLimits(operator,expected,limits,current){
       if(!operator||!current())throw Error('Reopen replication controls for the acting player.');

@@ -1327,6 +1327,10 @@ async fn board_invoke(
             Some(player) => from_result(crate::mcp::terminal::terminal_fleet_where_impl(player)),
             None => err_json("player required".into()),
         },
+        "console_replicant_signup" => match serde_json::from_value(body["request"].clone()) {
+            Ok(request) => from_result(crate::mcp::tools::players::signup::signup_impl(&st.app, request).await),
+            Err(e) => err_json(format!("Invalid signup request: {e}")),
+        },
         "terminal_player_explore" => match s("player") {
             Some(player) => from_result(crate::mcp::terminal::terminal_player_explore_impl(&st.app, player).await),
             None => err_json("player required".into()),
@@ -1868,7 +1872,7 @@ mod route_tests {
     /// and writes the Command panels lean on.
     const COMMAND_ROUTED: &[&str] = &[
         "terminal_achievements", "terminal_tx_receipt",
-        "terminal_fleet_move", "terminal_fleet_where", "terminal_player_explore",
+        "terminal_fleet_move", "terminal_fleet_where", "terminal_player_explore", "console_replicant_signup",
         "matrix_connect", "matrix_disconnect",
         "crew_list", "crew_stop", "crew_settle", "crew_reward_edit",
         "mcp_raid_view_watch", "mcp_raid_view_unwatch",

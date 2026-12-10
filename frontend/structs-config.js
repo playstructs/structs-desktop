@@ -1864,7 +1864,7 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
         var data;
         switch (op) {
           case 'derive': data = await vp.deriveAccount(args.index); break;
-          case 'signup': data = await vp.signup(args.index, args.name, args.guild_id); break;
+          case 'signup': data = await vp.signup(args.index, args.name, args.guild_id, args.owner); break;
           case 'sign':   data = await vp.signAndBroadcast(args.index, args.type_url, args.payload, args.mode); break;
           // Several msgs in ONE tx ([{type_url, payload}]); a façade without it refuses.
           case 'sign_many':

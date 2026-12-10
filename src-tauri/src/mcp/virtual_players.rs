@@ -175,8 +175,8 @@ fn entries_match_loaded_key(players: &[VirtualPlayer]) -> Option<bool> {
 /// the game window's sign-in changes, so switching accounts never leaves the
 /// previous account's virtual players on the roster.
 pub fn rescope_to_current() {
-    let fresh = VirtualPlayerStore::load();
     let mut reg = REGISTRY.write().unwrap_or_else(|e| e.into_inner());
+    let fresh = VirtualPlayerStore::load();
     if reg.owner != fresh.owner || reg.players.len() != fresh.players.len() {
         eprintln!(
             "[Structs VPlayers] registry scoped to {} ({} virtual players)",
@@ -302,13 +302,20 @@ impl VirtualPlayerStore {
 
     /// Lowest unused HD index >= 1 (0 is the primary player).
     pub fn next_free_index(&self) -> u32 {
-        let mut i = 1u32;
-        loop {
-            if !self.players.iter().any(|p| p.index == i) {
-                return i;
-            }
-            i += 1;
+        let occupied = self.players.iter().map(|p| p.index).collect();
+        available_index(&occupied, None).expect("registry fits in wallet index space")
+    }
+
+    /// Prefer appending a round after the highest slot. A manually chosen
+    /// high slot can leave too little tail space even with most slots free.
+    pub fn launch_indices(&self, count: usize) -> Vec<u32> {
+        let last = self.players.iter().map(|p| p.index).max().unwrap_or(0);
+        let max = i32::MAX as u32;
+        if count <= max.saturating_sub(last) as usize {
+            return (1..=count as u32).map(|i| last + i).collect();
         }
+        let used: std::collections::HashSet<_> = self.players.iter().map(|p| p.index).collect();
+        (1..=max).filter(|i| !used.contains(i)).take(count).collect()
     }
 
     pub fn find(&self, key: &str) -> Option<&VirtualPlayer> {
@@ -585,6 +592,9 @@ mod tests {
         s.players.push(VirtualPlayer { profile: None, index: 1, address: "a".into(), player_id: None, name: "x".into(), created_at: 0.0, role: VPlayerRole::Bait, auto_name: true, label: None });
         s.players.push(VirtualPlayer { profile: None, index: 3, address: "c".into(), player_id: None, name: "z".into(), created_at: 0.0, role: VPlayerRole::Bait, auto_name: true, label: None });
         assert_eq!(s.next_free_index(), 2);
+        assert_eq!(s.launch_indices(2), [4, 5]);
+        s.players[1].index = i32::MAX as u32;
+        assert_eq!(s.launch_indices(2), [2, 3]);
     }
 
     #[test]
@@ -655,15 +665,63 @@ pub fn signup_guild(requested: Option<String>) -> Result<String, String> {
         .ok_or_else(|| "primary's guild not synced yet; signup refused until it is".to_string())
 }
 
-/// Birth one virtual player: derive HD `index` → guild signup through the
-/// webview façade (keys never leave JS; ~180 s budget) → registry row →
-/// grant the primary full control → bootstrap explore → role portrait.
-///
-/// The mass launch and `auto_replicate` both come through here so the steps
-/// cannot drift apart. `profile` is the behavioural snapshot the row is born
-/// with (`None` = the built-in named by `role`). Everything after the registry
-/// write is best-effort and reported, not fatal: a signup that landed is a
-/// player we own, whatever happened to its first transactions.
+// Multiple windows and the automatic replication worker can choose the same
+// free slot before either signup returns. Hold the slot through registration.
+static SIGNUPS: std::sync::LazyLock<std::sync::Mutex<std::collections::BTreeSet<(String, u32)>>> =
+    std::sync::LazyLock::new(Default::default);
+
+struct SignupSlot(String, u32);
+
+impl Drop for SignupSlot {
+    fn drop(&mut self) {
+        SIGNUPS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&(self.0.clone(), self.1));
+    }
+}
+
+fn available_index(
+    used: &std::collections::BTreeSet<u32>,
+    requested: Option<u32>,
+) -> Result<u32, String> {
+    match requested {
+        Some(i) if i == 0 || i > i32::MAX as u32 => {
+            Err("Choose an HD index from 1 to 2147483647.".into())
+        }
+        Some(i) if used.contains(&i) => Err(format!("HD index {i} is already in use.")),
+        Some(i) => Ok(i),
+        None => (1..=i32::MAX as u32)
+            .find(|i| !used.contains(i))
+            .ok_or_else(|| "No available HD index.".into()),
+    }
+}
+
+pub(crate) fn signup_index(owner: &str, requested: Option<u32>) -> Result<u32, String> {
+    let pending = SIGNUPS.lock().unwrap_or_else(|e| e.into_inner());
+    let reg = REGISTRY.read().map_err(|_| "Roster unavailable.")?;
+    if reg.owner.as_deref() != Some(owner) {
+        return Err("Active roster changed.".into());
+    }
+    if let Some(why) = reg.write_refused() {
+        return Err(format!("Player registry cannot be saved: {why}"));
+    }
+    if !under_cap(reg.players.len() + pending.iter().filter(|(id, _)| id == owner).count()) {
+        return Err("Virtual-player cap reached.".into());
+    }
+    let occupied = reg
+        .players
+        .iter()
+        .map(|p| p.index)
+        .chain(
+            pending
+                .iter()
+                .filter_map(|(id, i)| (id == owner).then_some(*i)),
+        )
+        .collect();
+    available_index(&occupied, requested)
+}
+
 pub async fn spawn_one(
     app: &tauri::AppHandle,
     index: u32,
@@ -673,85 +731,205 @@ pub async fn spawn_one(
     profile: Option<String>,
     guild_id: Option<String>,
 ) -> Result<Spawned, String> {
-    use crate::mcp::telemetry::{tlog, Sev};
-    use serde_json::json;
-
+    let owner = current_owner().ok_or("No active player.")?;
     let guild_id = signup_guild(guild_id)?;
-    if let Some(why) = REGISTRY.read().unwrap_or_else(|e| e.into_inner()).write_refused() {
-        return Err(format!("no player was created: the registry cannot be saved ({why})"));
-    }
-    let data = crate::mcp::vplayer_bridge::call(
-        app,
-        "signup",
-        json!({ "index": index, "name": name, "guild_id": guild_id }),
-        180,
-    )
-    .await?;
-    let address = data.get("address").and_then(|v| v.as_str()).unwrap_or("").to_string();
-    let player_id = data.get("player_id").and_then(|v| v.as_str()).map(String::from);
-    if address.is_empty() {
-        return Err(format!("signup returned no address: {data}"));
-    }
-    {
-        let mut reg = REGISTRY.write().unwrap_or_else(|e| e.into_inner());
-        reg.players.push(VirtualPlayer {
-            index,
-            address: address.clone(),
-            player_id: player_id.clone(),
-            name: name.clone(),
-            created_at: crate::hasher::types::now_millis(),
-            role,
-            profile,
-            auto_name,
-            label: None,
-        });
-        let _ = reg.save();
-    }
-    let mut explored = false;
-    if let Some(pid) = player_id.as_deref() {
-        // Started before the explore rather than after: an explore that fails
-        // must not leave the player unreachable from the primary key.
-        crate::mcp::delegation::grant_on_create(app, index, pid);
-        // A founder holds a guild, not a planet: unexplored, no loop has
-        // anything of it to mine, build, defend or sweep.
-        let explore = role != VPlayerRole::Founder;
-        match if !explore { Err("founder: no planet".to_string()) } else { crate::mcp::tx_retry::sign_with_retry(
-            app,
-            index,
-            "/structs.structs.MsgPlanetExplore",
-            json!({ "playerId": pid }),
-            &format!("launch:{pid}"),
-        )
-        .await }
-        {
-            Ok(_) => {
-                invalidate_owned(pid);
-                explored = true;
-            }
-            Err(_) if !explore => {}
-            Err(e) => tlog("launch", Sev::Warn, format!("{name} created but explore failed: {e}")),
-        }
-        // Its role-themed portrait, so it lands in the roster already looking
-        // like its squad. Ledgered so the attempt reaches the Tx page.
-        let attrs = crate::mcp::pfp::role_pfp_attrs(role.as_str(), index);
-        let _ = crate::mcp::tx_retry::sign_with_retry(
-            app,
-            index,
-            "/structs.structs.MsgPlayerUpdatePfpClientRenderAttributes",
-            json!({ "playerId": pid, "pfpClientRenderAttributes": attrs }),
-            &format!("pfp:{pid}"),
-        )
-        .await;
-    } else {
-        tlog("launch", Sev::Warn, format!("{name} created; player id pending — the backfill adopts it"));
-    }
-    Ok(Spawned { index, name, address, player_id, explored })
+    let signup = Signup {
+        owner,
+        guild_id,
+        index,
+        name,
+        auto_name,
+        role,
+        profile,
+    };
+    signup.register(app, role != VPlayerRole::Founder).await
 }
 
+#[derive(Clone, Serialize)]
+pub(crate) struct Signup {
+    pub owner: String,
+    pub guild_id: String,
+    pub index: u32,
+    pub name: String,
+    pub auto_name: bool,
+    pub role: VPlayerRole,
+    pub profile: Option<String>,
+}
+
+impl Signup {
+    pub(crate) async fn register(
+        self,
+        app: &tauri::AppHandle,
+        explore: bool,
+    ) -> Result<Spawned, String> {
+        use crate::mcp::telemetry::{tlog, Sev};
+        use serde_json::json;
+
+        let Self {
+            owner,
+            guild_id,
+            index,
+            name,
+            auto_name,
+            role,
+            profile,
+        } = self;
+        if current_owner().as_deref() != Some(&owner) {
+            return Err("Active account changed.".into());
+        }
+        let _slot = {
+            let mut pending = SIGNUPS.lock().unwrap_or_else(|e| e.into_inner());
+            let reg = REGISTRY.read().map_err(|_| "Roster unavailable.")?;
+            if reg.owner.as_ref() != Some(&owner) {
+                return Err("Active roster changed.".into());
+            }
+            if let Some(why) = reg.write_refused() {
+                return Err(format!("Player registry cannot be saved: {why}"));
+            }
+            if !under_cap(reg.players.len() + pending.iter().filter(|(id, _)| id == &owner).count()) {
+                return Err("Virtual-player cap reached.".into());
+            }
+            if index == 0
+                || index > i32::MAX as u32
+                || reg.players.iter().any(|p| p.index == index)
+                || !pending.insert((owner.clone(), index))
+            {
+                return Err(format!(
+                    "HD index {index} is unavailable. Review the signup again."
+                ));
+            }
+            SignupSlot(owner.clone(), index)
+        };
+        let data = crate::mcp::vplayer_bridge::call(
+            app,
+            "signup",
+            json!({ "index": index, "name": name, "guild_id": guild_id, "owner": owner }),
+            180,
+        )
+        .await?;
+        let address = data
+            .get("address")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
+        let player_id = data
+            .get("player_id")
+            .and_then(|v| v.as_str())
+            .filter(|v| !v.is_empty())
+            .map(String::from);
+        if address.is_empty() {
+            return Err(format!("signup returned no address: {data}"));
+        }
+        {
+            let mut active = REGISTRY.write().unwrap_or_else(|e| e.into_inner());
+            // Signup can finish after a game-account switch. Record it in the
+            // originating account’s registry even when it is no longer mounted.
+            let mut original;
+            let reg = if active.owner.as_ref() == Some(&owner) {
+                &mut *active
+            } else {
+                original = VirtualPlayerStore::load_for(Some(&owner));
+                &mut original
+            };
+            if player_id.as_ref() == Some(&owner)
+                || reg
+                    .players
+                    .iter()
+                    .any(|p| p.index == index || p.address == address)
+            {
+                return Err(format!(
+                    "The identity returned for HD index {index} already exists. Check the roster."
+                ));
+            }
+            reg.players.push(VirtualPlayer {
+                index,
+                address: address.clone(),
+                player_id: player_id.clone(),
+                name: name.clone(),
+                created_at: crate::hasher::types::now_millis(),
+                role,
+                profile,
+                auto_name,
+                label: None,
+            });
+            reg.save().map_err(|e| {
+                format!("Signup returned address {address}, but the roster could not be saved: {e}")
+            })?;
+        }
+        let mut explored = false;
+        if let Some(pid) = player_id
+            .as_deref()
+            .filter(|_| current_owner().as_ref() == Some(&owner))
+        {
+            // Started before the explore rather than after: an explore that fails
+            // must not leave the player unreachable from the primary key.
+            crate::mcp::delegation::grant_on_create(app, index, pid);
+            // A founder holds a guild, not a planet: unexplored, no loop has
+            // anything of it to mine, build, defend or sweep.
+            if explore {
+                match crate::mcp::tx_retry::sign_with_retry(
+                    app,
+                    index,
+                    "/structs.structs.MsgPlanetExplore",
+                    json!({ "playerId": pid }),
+                    &format!("launch:{pid}"),
+                )
+                .await
+                {
+                    Ok(_) => {
+                        invalidate_owned(pid);
+                        explored = true;
+                    }
+                    Err(e) => tlog(
+                        "launch",
+                        Sev::Warn,
+                        format!("{name} created but explore failed: {e}"),
+                    ),
+                }
+            }
+            // Its role-themed portrait, so it lands in the roster already looking
+            // like its squad. Ledgered so the attempt reaches the Tx page.
+            let attrs = crate::mcp::pfp::role_pfp_attrs(role.as_str(), index);
+            if current_owner().as_ref() == Some(&owner) {
+                let _ = crate::mcp::tx_retry::sign_with_retry(
+                    app,
+                    index,
+                    "/structs.structs.MsgPlayerUpdatePfpClientRenderAttributes",
+                    json!({ "playerId": pid, "pfpClientRenderAttributes": attrs }),
+                    &format!("pfp:{pid}"),
+                )
+                .await;
+            }
+        } else if player_id.is_none() {
+            tlog(
+                "launch",
+                Sev::Warn,
+                format!("{name} created; player id pending — the backfill adopts it"),
+            );
+        }
+        Ok(Spawned {
+            index,
+            name,
+            address,
+            player_id,
+            explored,
+        })
+    }
+}
 
 #[cfg(test)]
 mod scope_tests {
     use super::*;
+
+    #[test]
+    fn signup_index_accepts_only_free_normal_children() {
+        let occupied = [1, 2, 5].into_iter().collect();
+        assert_eq!(available_index(&occupied, None), Ok(3));
+        assert_eq!(available_index(&occupied, Some(9)), Ok(9));
+        for n in [0, 2, 5, 1 << 31, u32::MAX] {
+            assert!(available_index(&occupied, Some(n)).is_err());
+        }
+    }
 
     #[test]
     fn registry_file_is_named_per_account() {

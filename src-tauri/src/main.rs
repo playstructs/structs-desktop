@@ -429,6 +429,7 @@ fn main() {
             mcp::tools::action::mcp_action,
             mcp::tools::players::mcp_struct_act,
             mcp::tools::players::mcp_players,
+            mcp::tools::players::signup::console_replicant_signup,
             mcp::raid_view::mcp_raid_view_watch,
             mcp::raid_view::mcp_raid_view_unwatch,
             mcp::raid_view::mcp_raid_state,

@@ -10,8 +10,8 @@ use std::sync::Arc;
 use crate::hasher;
 use crate::hasher::types::{TaskParams, TaskRegistry};
 use crate::mcp::cosmos_client::CosmosClient;
-use crate::mcp::vplayer_bridge;
-use crate::mcp::virtual_players::{VPlayerRole, VirtualPlayer, MAX_VIRTUAL_PLAYERS, REGISTRY};
+pub mod signup;
+use crate::mcp::virtual_players::{VPlayerRole, MAX_VIRTUAL_PLAYERS, REGISTRY};
 
 #[derive(Debug, Deserialize)]
 pub struct PlayerParams {
@@ -1457,159 +1457,27 @@ pub async fn execute(
                     "Error: founders are made by structs_action found_guild {founder:\"new\", label, ...}, which funds and labels them; create makes fleet players only.".to_string(),
                 )];
             }
-            // An explicit name is the operator's, and the rename heal must never
-            // touch it; without one we mint a name from the HD index below.
-            let explicit_name = params.name.as_deref().map(str::trim).filter(|n| !n.is_empty());
-
-            // Pick the index + enforce the hard count cap (0 = unlimited), under a
-            // short read lock. The guild-power soft gate below is the real limit.
-            let index = {
-                let reg = REGISTRY.read().unwrap();
-                if !crate::mcp::virtual_players::under_cap(reg.players.len()) {
-                    return vec![Content::text(format!(
-                        "BLOCKED: virtual-player cap reached ({}). Remove one before creating more.",
-                        MAX_VIRTUAL_PLAYERS
-                    ))];
-                }
-                match params.index {
-                    Some(i) if i == 0 => {
-                        return vec![Content::text(
-                            "Error: index 0 is the primary player; virtual players use index >= 1.".to_string(),
-                        )]
-                    }
-                    Some(i) if reg.players.iter().any(|p| p.index == i) => {
-                        return vec![Content::text(format!("Error: HD index {} already in use.", i))]
-                    }
-                    Some(i) => i,
-                    None => reg.next_free_index(),
-                }
+            let account = match crate::mcp::command_windows::account_context() {
+                Ok(v) => v,
+                Err(e) => return vec![Content::text(format!("Error: {e}"))],
             };
-
-            // Name resolution has to follow index selection, since a generated
-            // name IS a function of the index.
-            let auto_name = explicit_name.is_none();
-            let name_owned = match explicit_name {
-                Some(n) => n.to_string(),
-                None => crate::mcp::callsign::name_for(index),
-            };
-            let name = name_owned.as_str();
-
-            // Soft power gate: the entry substation pool is shared, and every new
-            // connection dilutes each player's share (connectionCapacity ==
-            // capacity / connectionCount). Block if we can't sustain another at
-            // the minimum draw — separate from the hard MAX cap above.
+            let Some(owner) = account["player_id"].as_str() else { return vec![Content::text("Error: no active player.")]; };
             let gid = match crate::mcp::virtual_players::signup_guild(params.guild_id.clone()) {
                 Ok(g) => g,
-                Err(e) => return vec![Content::text(format!("BLOCKED: {e}."))],
+                Err(e) => return vec![Content::text(format!("BLOCKED: {e}"))],
             };
-            if let Some(why) = REGISTRY.read().unwrap_or_else(|e| e.into_inner()).write_refused() {
-                return vec![Content::text(format!("BLOCKED: the player registry cannot be saved ({why})."))];
-            }
-            {
-                let gp = match crate::mcp::guild_power::resolve_guild_power(client, &gid).await {
-                    Ok(gp) => gp,
-                    Err(e) => return vec![Content::text(format!("BLOCKED: guild power could not be read, so this was not created: {e}."))],
-                };
-                if gp.sub_capacity > 0.0
-                    && gp.share_if_one_more < crate::mcp::guild_power::MIN_PLAYER_DRAW_MW
-                {
-                    return vec![Content::text(format!(
-                        "BLOCKED: guild substation {} can't power another player. \
-                         capacity {} / {} connections → {} each if one more joins, \
-                         below the ~{} minimum draw. Free capacity or grow the reactor first.",
-                        gp.substation_id,
-                        crate::mcp::tools::format::format_power(gp.sub_capacity),
-                        gp.sub_connection_count,
-                        crate::mcp::tools::format::format_power(gp.share_if_one_more),
-                        crate::mcp::tools::format::format_power(crate::mcp::guild_power::MIN_PLAYER_DRAW_MW),
-                    ))];
-                }
-            }
-
-            // Façade does the whole flow: derive index N → sign guild-join →
-            // POST /auth/signup → poll the address for its player id. ~180s budget.
-            let result = vplayer_bridge::call(
-                app_handle,
-                "signup",
-                json!({ "index": index, "name": name, "guild_id": gid }),
-                180,
-            )
-            .await;
-
-            match result {
-                Ok(data) => {
-                    let address = data.get("address").and_then(|v| v.as_str()).unwrap_or("").to_string();
-                    let player_id = data
-                        .get("player_id")
-                        .and_then(|v| v.as_str())
-                        .map(|s| s.to_string());
-                    if address.is_empty() {
-                        return vec![Content::text(format!(
-                            "Signup returned no address. Raw: {}",
-                            data
-                        ))];
-                    }
-                    {
-                        let mut reg = REGISTRY.write().unwrap();
-                        reg.players.push(VirtualPlayer {
-                            // New players inherit their role's built-in profile.
-                            profile: None,
-                            index,
-                            address: address.clone(),
-                            player_id: player_id.clone(),
-                            name: name.to_string(),
-                            created_at: now_ms(),
-                            role: params
-                                .role
-                                .as_deref()
-                                .and_then(VPlayerRole::parse)
-                                .unwrap_or_default(),
-                            auto_name,
-                            label: None,
-                        });
-                        let _ = reg.save();
-                    }
-                    // Hand the primary full permissions on the new player, so it
-                    // is operable from the primary key alone and not only by
-                    // this app re-deriving its HD index. Best-effort — the
-                    // delegation backfill loop catches anything that misses,
-                    // including a signup whose player id is still pending.
-                    if let Some(pid) = player_id.as_deref() {
-                        crate::mcp::delegation::grant_on_create(app_handle, index, pid);
-                    }
-                    // Give the new player its role-themed portrait so it lands
-                    // in the roster already looking like its squad. Best-effort:
-                    // needs the on-chain id (skip if signup is still pending —
-                    // the backfill sweeps it up later), and a failure here must
-                    // not fail the create.
-                    if let Some(pid) = player_id.as_deref() {
-                        let role = params
-                            .role
-                            .as_deref()
-                            .and_then(VPlayerRole::parse)
-                            .unwrap_or_default();
-                        let attrs = crate::mcp::pfp::role_pfp_attrs(role.as_str(), index);
-                        // Ledgered so the attempt reaches the Tx page and the
-                        // failure ledger; still best-effort for the create.
-                        let _ = crate::mcp::tx_retry::sign_with_retry(
-                            app_handle,
-                            index,
-                            "/structs.structs.MsgPlayerUpdatePfpClientRenderAttributes",
-                            json!({ "playerId": pid, "pfpClientRenderAttributes": attrs }),
-                            &format!("pfp:{pid}"),
-                        )
-                        .await;
-                    }
-                    vec![Content::text(format!(
-                        "Virtual player '{}' created at HD index {}.\nAddress: {}\nPlayer id: {}\n{}",
-                        name,
-                        index,
-                        address,
-                        player_id.as_deref().unwrap_or("(pending — chain hasn't assigned an id yet; re-run list shortly)"),
-                        "It plays from its own address off the same mnemonic — keys never leave the app."
-                    ))]
-                }
-                Err(e) => vec![Content::text(format!("Virtual player create failed: {}", e))],
+            let role = params.role.as_deref().and_then(VPlayerRole::parse).unwrap_or_default();
+            let signup = match signup::prepare(client, owner.to_string(), gid, role, params.index, params.name.as_deref()).await {
+                Ok(plan) => plan,
+                Err(e) => return vec![Content::text(format!("BLOCKED: {e}"))],
+            };
+            match signup.register(app_handle, false).await {
+                Ok(p) => vec![Content::text(format!(
+                    "Virtual player '{}' created at HD index {}.\nAddress: {}\nPlayer id: {}\n{}",
+                    p.name, p.index, p.address, p.player_id.as_deref().unwrap_or("(pending — chain hasn't assigned an id yet; re-run list shortly)"),
+                    "It plays from its own address off the same mnemonic — keys never leave the app."
+                ))],
+                Err(e) => vec![Content::text(format!("Error: virtual player create failed: {e}"))],
             }
         }
 

@@ -942,6 +942,11 @@
     ],
     "preview": "/tmp/structs-infuse-held-1440.png"
   },
+  "single_replicant_signup": {
+    "implemented": "Replication, local Armada Decks and Command-K open Create one Replicant. Manual signup previews the callsign, role, guild, acting account and resolved wallet index. It creates one guild membership. A pending or interrupted signup can be looked up again by index. When a registered address still has no player ID, the lookup checks the chain and saves the resolved ID. A confirmed player ID opens the player overview and its separate first-planet controls.",
+    "verified": "Focused signup fixtures covered explicit and next-free indices, a taken index, the reviewed request, delayed player IDs, a missing acknowledgement and reopening. A WebKit route check reviewed index 7438 and opened the exact player link at 490×660 and 1440×900. The packaged game bridge was exercised with test identities across an account switch.",
+    "remaining": "Verify a secondary Replicant signup and its player-profile handoff in a signed candidate. No live testnet signup was submitted during implementation."
+  },
   "immediate_armada_sweep": {
     "implemented": "Armada reviews a one-time sweep for its selection or all eligible Replicants. The local Armada Deck and Command-K open the full-Armada review. Operators can adjust the reserve, minimum transfer and charge for this sweep, inspect each source and submit its displayed amount to the named vault. Receipts distinguish skipped and failed players and link to their attempts.",
     "verified": "Focused native and UI checks covered exact plan echo, a changed recipient, stale sources and an early job completion. A 320-source WebKit fixture rendered the review and result at 490×660 and 1440×900.",
@@ -955,7 +960,7 @@
   "deck_armada_roster": {
     "implemented": "Saved Armada sections read the configured role and resource sort. The paged roster shows holdings, charge, read gaps and player lookup. Its full-roster link restores the operator, role and ordering, independently of Behaviour. The primary-only view opens that player's lookup. Named Armada views support these filters.",
     "verified": "A 320-player fixture retained the first raider, ordered by oldest read, across the Deck-to-Armada handoff in WebKit at 490×660 and 1440×900. Focused tests covered paging, partial balances, account changes, shared-seat isolation, saved views, the operator starter and native route validation.",
-    "remaining": "Verify in a signed build. The Replication queue and Sweep Order are linked. Player creation at an explicit HD index still needs parity review. The immediate Armada sweep has a dedicated review. Individual Explore is implemented in the player overview."
+    "remaining": "Verify the local Armada Deck in a signed build, including single Replicant signup, first exploration and an immediate Alpha sweep."
   },
   "protected_and_priority_targets": {
     "implemented": "Saved Protected sections and the Raid Order expose protected players, allied and partner guilds, and weighted priority guilds. Changes to protection and priority use the reviewed value under the native combat-list write lock. Guild standing opens in the exact guild’s Diplomacy view.",
