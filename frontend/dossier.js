@@ -872,7 +872,7 @@
       var den = str(rate.denom || '');
       var rateWords = rate.amount != null ? str(rate.amount) + ' ' + (den === 'ualpha' || den === 'alpha' || den === '' ? 'α' : den) + '/kW·block' : null;
       var maxMw = mine ? num(mine.capacity_max) : num(pv.capacity_max);
-      var sold = mine ? num(mine.sold_mw) || 0 : 0;
+      var sold = mine && mine.sold_mw != null ? num(mine.sold_mw) : null;
       var agr = (mine && mine.agreements) || [];
       var ends = agr.length ? agr.reduce(function (m, a) { return Math.min(m, num(a.blocks_left) || Infinity); }, Infinity) : null;
       var access = str((mine && mine.access) || ref.policy || '');
@@ -882,8 +882,8 @@
         kind: 'provider', id: id, title: 'Provider', sep: ' ', art: { src: IC + 'icon-energy.png' },
         sub: joinParts([owner ? personRef(owner, ref.owner && ref.owner.name) : null, sub ? ['on ', { ref: { kind: 'substation', id: sub } }] : null]),
         pill: role === 'you' ? { cls: 'fill-you', t: 'You' } : null,
-        vitals: [rateWords ? chip([{ val: rateWords }]) : null, maxMw != null ? chip([{ val: kw(Math.max(0, maxMw - sold)) }, ' free']) : null, who ? chip([who]) : null].filter(Boolean),
-        verbs: { role: role, state: { agreements: agr.length, agreementEnds: ends != null && isFinite(ends) ? inTime(ends) : '' } },
+        vitals: [rateWords ? chip([{ val: rateWords }]) : null, maxMw != null && sold != null ? chip([{ val: kw(Math.max(0, maxMw - sold)) }, ' free']) : null, who ? chip([who]) : null].filter(Boolean),
+        verbs: { role: role, state: { agreements: mine && Array.isArray(mine.agreements) ? agr.length : null, agreementEnds: ends != null && isFinite(ends) ? inTime(ends) : '' } },
         targets: { section: ['power', 'market'], room: owner },
         tabs: {
           overview: function (p, nav) {
@@ -893,7 +893,8 @@
           activity: activityNotRead,
           power: function (p, nav) {
             p.appendChild(kv([['Capacity', mine ? kw(mine.capacity_min) + '–' + kw(mine.capacity_max) : (pv.capacity_min_text ? str(pv.capacity_min_text) + '–' + str(pv.capacity_max_text) : null)],
-              ['Sold', mine ? kw(sold) : null]]));
+              ['Sold', sold != null ? kw(sold) : null]]));
+            if (mine && mine.agreements_error) p.appendChild(state('Agreements unavailable'));
             agr.forEach(function (a) {
               p.appendChild(row({ t: [{ ref: { kind: 'agreement', id: a.id }, t: ['Agreement ', { id: a.id }] }], s2: joinParts([personRef(a.owner), 'ends in ' + inTime(a.blocks_left)]),
                 chips: [chip([{ val: kw(a.capacity_mw) }])] }, nav));

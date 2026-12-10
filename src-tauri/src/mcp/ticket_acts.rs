@@ -347,6 +347,7 @@ pub struct SellFacts {
     pub orphan_alloc: Option<(String, u64)>,
     /// Open agreements on our provider: (agreement id, end block).
     pub agreements: Vec<(String, u64)>,
+    pub agreements_error: Option<String>,
 }
 
 /// What a Sell signs, from what is already on chain. `mw` is what this sale
@@ -438,6 +439,7 @@ pub fn withdraw_steps(f: &SellFacts, height: u64) -> Result<Vec<Step>, String> {
     if f.provider.is_none() {
         return Err("nothing on offer".into());
     }
+    if let Some(error) = &f.agreements_error { return Err(error.clone()); }
     let live: Vec<&(String, u64)> = f.agreements.iter().filter(|(_, end)| *end > height).collect();
     if let Some(last) = live.iter().map(|(_, e)| *e).max() {
         return Err(format!(
@@ -975,12 +977,10 @@ pub async fn sell_facts(client: &CosmosClient, pid: &str, guild: &str) -> Result
         }
         facts.feeding = find_alloc(&allocations, client, pid, pid, &sub).await;
         let height = tip();
-        if let Ok(v) = client.lcd_get(&format!("/structs/agreement_by_provider/{id}?pagination.limit=1000")).await {
-            facts.agreements = v
-                .get("Agreement")
-                .and_then(|a| a.as_array())
-                .map(|a| a.iter().map(|r| (str_of(r, "id"), num(r.get("endBlock")) as u64)).filter(|(_, e)| *e > height).collect())
-                .unwrap_or_default();
+        match client.lcd_rows(&format!("/structs/agreement_by_provider/{id}"), "Agreement").await {
+            Ok(rows) => facts.agreements = rows.iter().map(|r| (str_of(r, "id"), num(r.get("endBlock")) as u64))
+                .filter(|(_, end)| *end > height).collect(),
+            Err(e) => facts.agreements_error = Some(format!("Could not read agreements for {id}: {e}")),
         }
         facts.provider = Some(ProviderFact { id, substation: sub, access, rank_granted: rank });
         return Ok(facts);
@@ -3121,6 +3121,9 @@ mod tests {
         let st = withdraw_steps(&f, 100).unwrap();
         assert_eq!(signs_words(&st), "allocation delete 1 · 1 signature");
         assert_eq!(st[0].op, Op::AllocDelete { id: "6-900".into() });
+        f.agreements_error = Some("Agreements unavailable".into());
+        assert_eq!(withdraw_steps(&f, 100).unwrap_err(), "Agreements unavailable");
+        f.agreements_error = None;
         f.agreements = vec![("11-82".into(), 2_591_949)];
         assert_eq!(withdraw_steps(&f, 2_591_349).unwrap_err(), "rented by 1 buyer · until block 2,591,949");
         assert!(withdraw_steps(&f, 2_591_950).is_ok(), "an ended agreement no longer holds it");

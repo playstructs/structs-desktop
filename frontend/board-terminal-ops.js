@@ -4417,7 +4417,7 @@
           host.appendChild(tiles([
             ['sells to', POLICY[pr.access] || pr.access, null, pr.access === 'closedMarket' ? 'muted' : null],
             ['rate', H.denomQty(Number((pr.rate || {}).amount) || 0, (pr.rate || {}).denom) + ' / mW·block'],
-            ['sold', H.fmtNum(pr.sold_mw || 0) + ' mW · ' + (pr.agreements || []).length + ' buyers', null, pr.sold_mw ? 'live' : 'muted'],
+            ['sold', Array.isArray(pr.agreements) ? H.fmtNum(pr.sold_mw || 0) + ' mW · ' + pr.agreements.length + ' buyers' : 'Agreements unavailable', null, pr.sold_mw ? 'live' : 'muted'],
             ['earnings', coinsText(pr.earnings), null, (pr.earnings || []).length ? 'ok' : 'muted'],
             ['collateral', coinsText(pr.collateral), null, 'muted'],
           ]));
@@ -4465,7 +4465,7 @@
         },
         facts: function (r) {
           pv = r;
-          return [['change', r.summary, null, 'live'], ['earnings now', coinsText(r.earnings), null, 'muted'], ['open contracts', String(r.open_agreements || 0), null, 'muted']];
+          return [['change', r.summary, null, 'live'], ['earnings now', coinsText(r.earnings), null, 'muted'], ['open contracts', r.open_agreements == null ? 'Unavailable' : String(r.open_agreements), null, 'muted']];
         },
         confirm: function (v) {
           return pv ? { title: pv.summary + '?', cta: (v.action === 'delete' ? 'Delete' : 'Sign'), rows: [['Provider', pv.provider_id], ['Message', pv.message]] } : null;

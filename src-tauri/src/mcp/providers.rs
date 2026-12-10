@@ -191,13 +191,8 @@ pub async fn list_as(signer: &Signer) -> Result<Value, String> {
         }
         let id = p.get("id").and_then(|i| i.as_str()).unwrap_or("").to_string();
         let rate = p.pointer("/rate/amount").map(|v| num(Some(v))).unwrap_or(0.0);
-        let agreements = client
-            .lcd_get(&format!("/structs/agreement_by_provider/{id}?pagination.limit=1000"))
-            .await
-            .ok()
-            .and_then(|v| v.get("Agreement").and_then(|a| a.as_array()).cloned())
-            .unwrap_or_default();
-        let (buyers, per_block, sold) = summarise_agreements(&agreements, height, rate);
+        let agreements = client.lcd_rows(&format!("/structs/agreement_by_provider/{id}"), "Agreement").await;
+        let totals = agreements.as_ref().ok().map(|rows| summarise_agreements(rows, height, rate));
         let substation = p.get("substationId").and_then(|s| s.as_str()).unwrap_or("").to_string();
         let sub = client.query_entity("substation", &substation).await.ok();
         out.push(json!({
@@ -216,9 +211,10 @@ pub async fn list_as(signer: &Signer) -> Result<Value, String> {
             "consumer_penalty": p.get("consumerCancellationPenalty"),
             "earnings": pool(&client, &id, "earnings").await,
             "collateral": pool(&client, &id, "collateral").await,
-            "agreements": buyers,
-            "sold_mw": sold,
-            "income_per_block": per_block,
+            "agreements": totals.as_ref().map(|(buyers, _, _)| buyers),
+            "sold_mw": totals.as_ref().map(|(_, _, sold)| sold),
+            "income_per_block": totals.as_ref().map(|(_, income, _)| income),
+            "agreements_error": agreements.as_ref().err(),
         }));
     }
     Ok(json!({ "ok": true, "owner": me, "height": height, "providers": out }))
@@ -246,17 +242,20 @@ pub async fn preview_as(signer: &Signer, provider_id: &str, action: &str, args: 
     }
     let earnings = pool(&client, provider_id, "earnings").await;
     let collateral = pool(&client, provider_id, "collateral").await;
-    let open = client
-        .lcd_get(&format!("/structs/agreement_by_provider/{provider_id}?pagination.limit=1000"))
-        .await
-        .ok()
-        .and_then(|v| v.get("Agreement").and_then(|a| a.as_array()).map(|a| a.len()))
-        .unwrap_or(0);
-    if action == "delete" && open > 0 {
-        warnings.push(format!("{open} open contract(s) close now, at your cancellation penalty ({})",
-            p.get("providerCancellationPenalty").and_then(|v| v.as_str()).unwrap_or("0")));
+    let open = match client.lcd_rows(&format!("/structs/agreement_by_provider/{provider_id}"), "Agreement").await {
+        Ok(rows) => Some(rows.len()),
+        Err(e) => {
+            warnings.push(format!("Open agreement count unavailable: {e}"));
+            None
+        }
+    };
+    if action == "delete" {
+        if let Some(count) = open.filter(|count| *count > 0) {
+            warnings.push(format!("{count} open contract(s) close now, at your cancellation penalty ({})",
+                p.get("providerCancellationPenalty").and_then(|v| v.as_str()).unwrap_or("0")));
+        }
     }
-    if action == "access" && open > 0 {
+    if action == "access" && open.is_some_and(|count| count > 0) {
         warnings.push("open contracts keep running; the policy decides only who may open new ones".into());
     }
     Ok(json!({

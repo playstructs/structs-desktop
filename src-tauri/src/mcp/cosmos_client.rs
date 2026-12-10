@@ -462,6 +462,28 @@ impl CosmosClient {
         get_json(&format!("{}{}", base.trim_end_matches('/'), path)).await
     }
 
+    /// Read a paginated LCD collection without treating a missing or repeated page as empty.
+    pub async fn lcd_rows(&self, path: &str, field: &str) -> Result<Vec<Value>, String> {
+        let first = format!("{path}?pagination.limit=200");
+        let mut url = first.clone();
+        let mut rows = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        loop {
+            let page = self.lcd_get(&url).await?;
+            let records = page.get(field).and_then(Value::as_array)
+                .ok_or_else(|| format!("{field} list missing from chain response"))?;
+            rows.extend(records.iter().cloned());
+            match page.pointer("/pagination/next_key") {
+                None | Some(Value::Null) => return Ok(rows),
+                Some(Value::String(key)) if key.is_empty() => return Ok(rows),
+                Some(Value::String(key)) if seen.insert(key.clone()) => {
+                    url = format!("{first}&pagination.key={}", encode_pagination_key(key));
+                }
+                _ => return Err(format!("Invalid or repeated {field} page cursor")),
+            }
+        }
+    }
+
     /// Bulk LCD GET for whole-store page walks (`mcp::perception`). Returns
     /// the body plus the chain height and server wall-clock the page was
     /// served at (`grpc-metadata-x-cosmos-block-height`, `x-server-time`), so
@@ -730,6 +752,40 @@ const LCD_MAX_PAGES_PER_WALK: usize = 200;
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[tokio::test]
+    async fn lcd_rows_reads_each_page_and_rejects_a_missing_collection() {
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+        use tokio::net::TcpListener;
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            for (suffix, page) in [
+                ("", json!({"Agreement":[{"id":"11-1"}],"pagination":{"next_key":"+/="}})),
+                ("&pagination.key=%2B%2F%3D", json!({"Agreement":[{"id":"11-2"}],"pagination":{"next_key":null}})),
+                ("", json!({"pagination":{"next_key":null}})),
+            ] {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let mut reader = BufReader::new(&mut stream);
+                let mut line = String::new();
+                reader.read_line(&mut line).await.unwrap();
+                assert_eq!(line.trim(), format!("GET /structs/agreement_by_provider/10-1?pagination.limit=200{suffix} HTTP/1.1"));
+                loop {
+                    line.clear();
+                    if reader.read_line(&mut line).await.unwrap() == 0 || line.trim().is_empty() { break; }
+                }
+                let body = page.to_string();
+                let response = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+                stream.write_all(response.as_bytes()).await.unwrap();
+            }
+        });
+        let mut client = CosmosClient::new();
+        client.reactor_api = Arc::new(RwLock::new(base));
+        let path = "/structs/agreement_by_provider/10-1";
+        assert_eq!(client.lcd_rows(path, "Agreement").await.unwrap(), vec![json!({"id":"11-1"}),json!({"id":"11-2"})]);
+        assert!(client.lcd_rows(path, "Agreement").await.unwrap_err().contains("list missing"));
+        server.await.unwrap();
+    }
 
     /// The chain's "no such object" is a 500. It is an answer, not a fault.
     #[test]

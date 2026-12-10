@@ -12,22 +12,49 @@
    if(!providers.length){body.append(node('p',station?'No owned or guild providers returned for this substation.':'No owned or guild providers returned.'));return;}
    const select=node('select');select.setAttribute('aria-label','Provider');providers.forEach(p=>{const o=node('option',p.id+(p.guild_owned?' · Guild':' · Yours'));o.value=p.id;select.append(o);});if(providers.some(p=>p.id===selected))select.value=selected;toolbar.append(select);const content=node('section');body.append(content);
    function draw(){selected=select.value;const provider=providers.find(p=>p.id===select.value);content.replaceChildren();facts(content,[['Owner',provider.owner],['Substation',provider.substation_id],['Earnings',money(provider.earnings)],['Collateral',money(provider.collateral)],['Capacity range',amount(provider.capacity_min)+ ' – '+amount(provider.capacity_max)+ ' mW'],['Duration range',amount(provider.duration_min)+ ' – '+amount(provider.duration_max)+ ' blocks'],['Access',({openMarket:'Open market',guildMarket:'Granted access',closedMarket:'Closed to new agreements'})[provider.access]||provider.access]]);
-    const contracts=node('details'),records=provider.agreements;
+    const contracts=node('details',null,'provider-agreements'),records=provider.agreements;
     contracts.open=!!station;
     contracts.append(node('summary',Array.isArray(records)?'Agreements · '+records.length:'Agreements unavailable'));
     if(Array.isArray(records)&&records.length){
-      const list=node('ul');
-      for(const agreement of records){
-        const item=node('li');
-        if(/^11-\d{1,9}$/.test(agreement.id)){
-          const link=node('a',agreement.id);link.href='#lab/lookup/object/'+agreement.id;item.append(link);
-        }else item.append(node('span','Agreement ID unavailable'));
-        item.append(node('span',' · '+(agreement.owner||'Consumer unavailable')+' · '+amount(agreement.capacity_mw)+' mW · Ends at block '+amount(agreement.end_block)));
-        list.append(item);
+      const height=Number.isSafeInteger(data.height)&&data.height>0?data.height:null;
+      const endBlock=a=>Number.isSafeInteger(a.end_block)&&a.end_block>0?a.end_block:Infinity;
+      const ended=a=>height!==null&&endBlock(a)<height;
+      const ordered=records.slice().sort((a,b)=>Number(ended(a))-Number(ended(b))||endBlock(a)-endBlock(b));
+      const search=node('input');search.type='search';search.placeholder='Agreement or consumer ID';
+      search.setAttribute('aria-label','Find provider agreements');
+      if(records.length>1)contracts.append(search);
+      const scroll=node('div',null,'table-scroll');scroll.tabIndex=0;scroll.setAttribute('role','region');
+      scroll.setAttribute('aria-label','Provider agreements by end block');
+      const table=node('table'),head=table.createTHead().insertRow(),rows=table.createTBody();
+      for(const label of ['Agreement','Consumer','Capacity','End block']){
+        const th=node('th',label);th.scope='col';head.append(th);
       }
-      contracts.append(list);
+      const empty=node('p','No matching agreements.');scroll.append(table);contracts.append(scroll,empty);
+      function drawContracts(){
+        const query=search.value.trim().toLowerCase();rows.replaceChildren();
+        for(const a of ordered){
+          if(query&&![a.id,a.owner].some(id=>String(id||'').toLowerCase().includes(query)))continue;
+          const row=rows.insertRow(),agreement=row.insertCell(),consumer=row.insertCell();
+          for(const [cell,id,valid] of [[agreement,a.id,/^11-\d{1,9}$/],[consumer,a.owner,/^1-\d{1,9}$/]]){
+            if(valid.test(id)){
+              const link=node('a',id);link.href='#lab/lookup/object/'+id;
+              link.onclick=()=>body.closest('dialog')?.close();cell.append(link);
+            }else cell.textContent=id||'Unavailable';
+          }
+          row.insertCell().textContent=a.capacity_mw==null?'Unavailable':amount(a.capacity_mw)+' mW';
+          const expiry=row.insertCell();expiry.textContent=endBlock(a)===Infinity?'Unavailable':amount(a.end_block);
+          if(height!==null&&endBlock(a)!==Infinity){
+            const left=a.end_block-height;
+            expiry.append(node('small',left<0?'Ended':left===0?'At observed block':amount(left)+(left===1?' block left':' blocks left')));
+          }
+        }
+        empty.hidden=!!rows.rows.length;scroll.hidden=!rows.rows.length;
+      }
+      search.oninput=drawContracts;drawContracts();
+    }else if(!Array.isArray(records)){
+      contracts.append(node('p','Refresh providers to check these agreements again.'));
     }
-    content.append(contracts);
+    if(station)content.prepend(contracts);else content.append(contracts);
     const activity=node('section');let activityRequest=0;const trace=button('Recorded provider activity',async()=>{const token=++activityRequest;trace.disabled=true;activity.replaceChildren(node('p','Reading provider activity…'));try{const result=await services.objectActivity({kind:'provider',id:provider.id});if(!current()||!content.contains(activity)||token!==activityRequest)return;if(result?.error||!Array.isArray(result?.lines))throw Error(result?.error||'No activity response.');activity.replaceChildren(node('h3','Recorded activity'));window.ConsoleExecutionList({node,body:activity,lines:result.lines});}catch(error){if(current()&&content.contains(activity)&&token===activityRequest)activity.replaceChildren(node('p','Activity unavailable. '+String(error.message||error)));}finally{if(current()&&content.contains(activity)&&token===activityRequest)trace.disabled=false;}});const historyActions=node('div',null,'actions');historyActions.append(trace);content.append(historyActions,activity);
     if(provider.substation_closing)content.append(node('p','The provider’s substation is closing.'));
     const form=node('form',null,'rental-form'),action=node('select'),value=node('input'),policy=node('select'),field=node('label');action.setAttribute('aria-label','Provider action');Object.entries(actions).forEach(([key,title])=>{const o=node('option',title);o.value=key;action.append(o);});value.type='text';value.inputMode='numeric';value.setAttribute('aria-label','New contract limit');policy.setAttribute('aria-label','New access policy');[['open','Open market'],['guild','Granted access'],['closed','Closed to new agreements']].forEach(([key,title])=>{const o=node('option',title);o.value=key;policy.append(o);});const preview=node('section'),submit=button('Review action',()=>{});submit.type='submit';form.append(action,field,submit);content.append(form,preview);let serial=0,busy=false;

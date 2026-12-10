@@ -631,3 +631,10 @@ input[aria-label="Search transaction attempts"]{width:min(32ch,100%)}
 .activation-groups li>span:last-child{white-space:nowrap;font-variant-numeric:tabular-nums}
 
 .comms-workspace>.object-conversation-lookup{overflow:auto;overflow-wrap:anywhere}
+
+.provider-agreements input{margin-block:8px;max-width:100%}
+.provider-agreements .table-scroll{max-height:40dvh}
+.provider-agreements table{min-width:0;width:100%}
+.provider-agreements :is(th,td){padding:8px}
+.provider-agreements th{position:sticky;top:0;background:#1a2029}
+.provider-agreements td small{display:block;white-space:nowrap}

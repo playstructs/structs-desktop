@@ -952,20 +952,7 @@ async fn denom_fx() -> std::collections::HashMap<String, f64> {
 
 async fn market_records(kind: &str, field: &str) -> Result<Vec<Value>, String> {
     let client = crate::mcp::cosmos_client::CosmosClient::new();
-    let mut records = Vec::new();
-    let mut cursor: Option<String> = None;
-    let mut seen = std::collections::HashSet::new();
-    loop {
-        let page = client.list_entities(kind, cursor.as_deref(), Some(200)).await?;
-        let rows = page.get(field).and_then(Value::as_array).ok_or_else(|| format!("{field} list missing from chain response"))?;
-        records.extend(rows.iter().cloned());
-        match page.pointer("/pagination/next_key") {
-            None | Some(Value::Null) => return Ok(records),
-            Some(Value::String(next)) if next.is_empty() => return Ok(records),
-            Some(Value::String(next)) if seen.insert(next.clone()) => cursor = Some(next.clone()),
-            _ => return Err(format!("Could not finish reading the {kind} list")),
-        }
-    }
+    client.lcd_rows(&format!("/structs/{kind}"), field).await
 }
 
 /// Every provider on the chain as the provider card draws it, cached for a
