@@ -3,6 +3,14 @@
  'use strict';
  function power(raw){if(raw==null || raw==='' || !Number.isFinite(Number(raw)))return 'Unavailable';const n=Number(raw),abs=Math.abs(n),unit=abs>=1e9?['MW',1e9]:abs>=1e6?['kW',1e6]:abs>=1000?['W',1000]:['mW',1];return (n/unit[1]).toLocaleString(undefined,{maximumFractionDigits:3})+' '+unit[0];}
  window.ConsolePower=power;
+ function shortfall(account){
+   if(!account?.player_id)return null;
+   const supply=account.supply_mw,draw=account.draw_mw,headroom=account.headroom_mw;
+   const balance=Number.isSafeInteger(supply)&&supply>=0&&Number.isSafeInteger(draw)&&draw>=0?supply-draw:null;
+   if(balance!==null && headroom!=null && headroom!==balance)return null;
+   const reading=balance??headroom;
+   return Number.isSafeInteger(reading)?Math.max(0,-reading):null;
+ }
  window.ConsoleEnergyQuotedRate=function(provider){
      const raw=provider.rate_amount,rate=Number(raw);
      if(typeof provider.rate_denom!=='string'||!provider.rate_denom.trim())return null;
@@ -33,7 +41,7 @@
     if(!player&&next!=='market')throw Error('Account unavailable.');
     intro.querySelector('p').textContent=player?'Account '+player:'Public market';
     const component=view==='production'?window.ConsoleProduction:view==='infusions'?window.ConsoleInfusions:window.ConsoleEnergyMarket;
-    activeView=component({host:main,services,node,button,inspect,facts,current:()=>current()&&request===generation,player,marketSection:!embedded&&view==='market'?location.hash.split('/')[2]:null,initialFilter:!embedded&&location.hash==='#energy/production/extraction'?'mine':!embedded&&location.hash==='#energy/production/refining'?'refine':'all'});
+    activeView=component({host:main,services,node,button,inspect,facts,current:()=>current()&&request===generation,player,shortfallMw:shortfall(account),marketSection:!embedded&&view==='market'?location.hash.split('/')[2]:null,initialFilter:!embedded&&location.hash==='#energy/production/extraction'?'mine':!embedded&&location.hash==='#energy/production/refining'?'refine':'all'});
     if(player&&!embedded&&view==='market'){const action=location.hash.split('/')[2];if(action==='sell')window.ConsoleEnergySell({services,node,button,inspect,facts,player});else if(action==='providers')window.ConsoleEnergyProviders({services,node,button,inspect,facts,player});}
    }catch(error){if(current()&&request===generation){activeView=null;main.replaceChildren(node('p','Could not open this view. '+(error.message||error)),button('Retry',()=>show(view)));}}
   }
@@ -43,6 +51,10 @@
     const d=energy.value;player=d.player_id;intro.querySelector('p').textContent='Account '+(d.player_id || 'unavailable')+' · Read '+new Date().toLocaleTimeString();
     if(Number.isFinite(d.headroom_mw) && d.headroom_mw<0 && !(window.ConsoleEnergyBalance && Number.isFinite(d.supply_mw) && d.supply_mw>=0 && Number.isFinite(d.draw_mw) && d.draw_mw>=0 && d.supply_mw-d.draw_mw===d.headroom_mw)){const alert=node('section',null,'energy-warning');alert.append(node('h2','Demand exceeds supply'),node('p','Current shortfall: '+power(-d.headroom_mw)+'. Review distribution before adding Replicants.'));main.append(alert);}
     window.ConsoleEnergyBalance?.({host:main,data:d,node,power});
+    if(shortfall(d)>0){
+      const compare=node('a','Compare supply for this shortfall');
+      compare.href='#energy/market/shortfall';main.append(compare);
+    }
     main.append(node('h2','Energy lifecycle'));
     const stages=node('ol',null,'energy-stages');
     const wallet=d.wallet_g==null || !Number.isFinite(Number(d.wallet_g))?'Balance unavailable':Number(d.wallet_g).toLocaleString()+' g Alpha in wallet';

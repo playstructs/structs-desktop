@@ -1,7 +1,7 @@
 /* Market terms and actual agreements share a workspace, not a card renderer. */
 (function(){
  'use strict';
- window.ConsoleEnergyMarket=({host,services,node,button,inspect,facts,current,player,marketSection})=>{
+ window.ConsoleEnergyMarket=({host,services,node,button,inspect,facts,current,player,marketSection,shortfallMw})=>{
   const root=node('section',null,'energy-market');host.replaceChildren(root);
   const visible=()=>current() && host.contains(root),power=window.ConsolePower,quotedRate=window.ConsoleEnergyQuotedRate;
   const number=v=>v==null || v==='' || !Number.isFinite(Number(v))?'Unavailable':Number(v).toLocaleString(undefined,{maximumFractionDigits:6});
@@ -33,6 +33,16 @@
      compare.open=true;feedback.textContent='Choose a duration to compare offers for this capacity.';draw();duration.focus();
    };
    fillReplacement();
+   if(marketSection==='shortfall'){
+     marketSection=null;compare.open=true;
+     if(Number.isSafeInteger(shortfallMw)&&shortfallMw>0){
+       replacementCapacity=shortfallMw;fillReplacement();
+       feedback.textContent='Observed account shortfall · '+power(shortfallMw)+'. Choose a duration.';
+     }else{
+       feedback.textContent=shortfallMw===0?'This account currently has no observed shortfall.':'Current shortfall unavailable. Enter a capacity to compare offers.';
+       capacity.focus();
+     }
+   }
    if(marketSection==='compare'){marketSection=null;compare.open=true;capacity.focus();}
    form.onsubmit=e=>{
      e.preventDefault();const mw=window.StructsUnits.parsePowerExact(capacity.value),blocks=Number(duration.value);
