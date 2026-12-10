@@ -1456,6 +1456,11 @@
   function invokeAct(player, action, args, label, lock) {
     var T = window.__TAURI__;
     if (!T || !T.core) return Promise.resolve();
+    if (!state.controlled[player]) {
+      var unavailable = 'Player ' + player + ' is no longer in your roster.';
+      note(unavailable, 'sui-mod-warning', { act: true, stays: true });
+      return Promise.reject(new Error(unavailable));
+    }
     note(label + '…', 'sui-mod-secondary', { act: true, hold: true });
     lock = lock || {};
     state.executing = {
@@ -2306,6 +2311,13 @@
     // The lock: while THIS side's player has an action on its way, the bar
     // shows Executing and nothing else (showActionBarFor's first branch).
     var sidePlayer = s ? s.owner : tileActor(sel.tile);
+    if (sidePlayer && state.controlled[sidePlayer]) {
+      var identity = el('div', 'rv-action-identity', 'Acting as ' + sidePlayer);
+      var snapshot = state.snapshot || {};
+      var name = sidePlayer === snapshot.owner ? snapshot.owner_name : snapshot.raider_id === sidePlayer ? snapshot.raider_name : null;
+      if (name) identity.title = name + ' · ' + sidePlayer;
+      chunk.appendChild(identity);
+    }
     if (sidePlayer && isLocked(sidePlayer)) {
       executingChunk(chunk);
       return;
@@ -4178,16 +4190,20 @@
     preloadBursts();
     // Who this install can sign for is the roster: the primary and every
     // virtual player with an on-chain id. The cache answers at once.
+    var rosterRead = 0;
     var loadRoster = function () {
+      var generation = ++rosterRead;
       return T.core.invoke('mcp_roster', {}).then(function (snap) {
-        ((snap && snap.rows) || []).forEach(function (r) {
+        if (generation !== rosterRead || !Array.isArray(snap && snap.rows)) return;
+        var controlled = Object.create(null), info = Object.create(null);
+        snap.rows.forEach(function (r) {
           if (!r || !r.player_id) return;
-          state.controlled[r.player_id] = true;
+          controlled[r.player_id] = true;
           // Charge and the overload verdict, for the bar's gates:
           // `Player.isOverloaded()` is total load over total capacity.
           var load = Number(r.load || 0) + Number(r.structs_load || 0);
           var cap = Number(r.capacity || 0) + Number(r.connection_capacity || 0);
-          state.controlledInfo[r.player_id] = {
+          info[r.player_id] = {
             charge: r.charge != null ? Number(r.charge) : null,
             // Only when the roster carries BOTH halves of the game's sum. A
             // row without the substation share (`connection_capacity`)
@@ -4198,8 +4214,11 @@
             overloaded: r.connection_capacity != null ? load > cap : false,
           };
         });
+        state.controlled = controlled;
+        state.controlledInfo = info;
+        if (state.pending && !controls(state.pending.struct)) cancelPending();
         refreshBar();
-      }).catch(function () { /* no roster: bars stay readouts */ });
+      }).catch(function () { /* keep the last observed roster */ });
     };
     loadRoster();
     // Charge accrues per block; the roster's copy is refreshed so a bar that

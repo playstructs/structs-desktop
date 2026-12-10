@@ -49,6 +49,7 @@ async function until(fn, ms = 5000) {
     await new Promise((r) => setTimeout(r, 50)); }
 }
 
+let refreshRoster;
 const dom = await JSDOM.fromFile(harness, {
   url: pathToFileURL(harness).href + '?planet=2-1&label=raid-harness',
   runScripts: 'dangerously', resources: 'usable', pretendToBeVisual: true,
@@ -56,6 +57,11 @@ const dom = await JSDOM.fromFile(harness, {
   // canvas, and the viewer already tolerates lottie being absent. A minimal
   // stub keeps the vendor lib from spraying errors over the test output.
   beforeParse(window) {
+    const setInterval = window.setInterval.bind(window);
+    window.setInterval = (fn, delay, ...args) => {
+      if (delay === 60000 && fn.name === 'loadRoster') refreshRoster = fn;
+      return setInterval(fn, delay, ...args);
+    };
     window.HTMLCanvasElement.prototype.getContext = () => ({
       fillStyle: null, fillRect() {}, drawImage() {}, getImageData: () => ({ data: [] }),
       clearRect() {}, canvas: { width: 0, height: 0 },
@@ -1223,6 +1229,7 @@ check('pipRequestHide forgets the struct immediately (no stale re-show)', RV._pi
     RV.chargeSufficient(5, 3) && !RV.chargeSufficient(2, 3) && !RV.chargeSufficient(0, 1) && RV.chargeSufficient(100, 8) && RV.chargeLevelOf(4) === 4);
 
   sel('5-1'); // our Tank, online, owner 1-9 (charge 5)
+  check('the selected action bar identifies its signing player', chunk.querySelector('.rv-action-identity')?.textContent === 'Acting as 1-9');
   const fire = chunk.querySelector('a.sui-panel-btn[data-action="attack:primary"]');
   check('an owned, online, charged struct gets a LIVE weapon button in the game\'s default style', !!fire && fire.classList.contains('sui-mod-default') && !fire.classList.contains('sui-mod-disabled'));
   const sw = chunk.querySelector('a.rv-switch[data-action="deactivate"] img');
@@ -1463,11 +1470,29 @@ check('pipRequestHide forgets the struct immediately (no stale re-show)', RV._pi
   flush();
   const enemyTile = RV._tileAnchors()['fleet|attacker|land|1'];
   enemyTile.dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+  check('an uncontrolled tile has no signing identity', !atk.querySelector('.rv-action-identity'));
   check('an empty slot on the raider\'s side offers no deploy door — we do not control the raider', !atk.querySelector('a[data-action="deploy_menu"]'));
   fresh(); sel('5-1');
   chunk.querySelector('a.sui-panel-btn[data-action="attack:primary"]').click();
   d.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
   check('Escape cancels a pending action', !S.pending);
+  const originalInvoke = w.__TAURI__.core.invoke;
+  const staleSwitch = chunk.querySelector('a.rv-switch[data-action="deactivate"]');
+  const countBefore = calls().length;
+  let releaseOlder;
+  w.__TAURI__.core.invoke = (cmd,args) => cmd === 'mcp_roster'
+    ? new Promise(resolve => { releaseOlder = resolve; }) : originalInvoke(cmd,args);
+  const older = refreshRoster();
+  w.__TAURI__.core.invoke = (cmd,args) => cmd === 'mcp_roster'
+    ? Promise.resolve({rows:[]}) : originalInvoke(cmd,args);
+  await refreshRoster();
+  releaseOlder({rows:[{player_id:'1-9'}]}); await older;
+  staleSwitch.click(); await Promise.resolve();
+  check('a roster removal clears the acting label and prevents a stale switch from submitting',
+    !chunk.querySelector('.rv-action-identity') && !S.controlled['1-9'] && calls().length === countBefore);
+  w.__TAURI__.core.invoke = originalInvoke;
+  await refreshRoster();
+
 
   console.log('\n— receipts and frames release the lock');
   check('the façade\'s prose for "no tx went out" reads as a refusal, its one success shape does not',
