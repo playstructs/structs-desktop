@@ -985,5 +985,25 @@
       "Account-context and freshness fields need the updated native build."
     ],
     "preview": "/tmp/structs-live-armada-1440.png"
+  },
+  "large_assignment_review": {
+    "date": "2026-12-09",
+    "changes": [
+      "Assignment review paginates 50 players with search and explicit full-selection count; pagination does not change submitted IDs.",
+      "Selection-plan construction uses an ID lookup map rather than searching the entire roster for each selected player.",
+      "Shared assignment-results renderer bounds results to 50 rows, filters by outcome and searches player, request ID and error text. Active filters survive progress updates and apply to saved reports.",
+      "Progress announcements are limited to totals rather than reannouncing every result row."
+    ],
+    "verification": [
+      "Focused Armada test verifies page navigation and search while all 412 selected IDs still reach preview and mocked submission.",
+      "3024-outcome report test verifies bounded rows, failure/request search and filter retention.",
+      "Captured live 3024-player roster review rendered 50 target rows; synchronous review construction measured 6.5 ms in one Chromium run.",
+      "1440-pixel review inspected; captures at 1440 and 720 pixels show no document overflow."
+    ],
+    "limits": [
+      "No live assignments submitted. Estimated-effects call deliberately unavailable in captured-data review; apply remains disabled.",
+      "Single timing observation does not include server preview latency and is not a benchmark."
+    ],
+    "preview": "/tmp/structs-live-armada-review-1440.png"
   }
 }

@@ -24,11 +24,11 @@
   function activity(r) {window.ConsoleTrace({services,inspect,node,button,facts,player:r});}
   function orders() {window.ConsoleOrders({services,inspect,node,button,facts,operator:state.identity});}
   function capacity() {window.ConsoleReplication({services,inspect,node,button,facts,operator:state.identity});}
-  function batchReport() {inspect('Last assignment',body=>{const report=state.lastReport;if(!report){body.append(node('p','No assignment report available.'));return;}body.append(node('p','Saved on this device. These are request outcomes; refresh Armada for current assignments.'));const list=node('ol',null,'activity');report.rows.forEach(r=>{const li=node('li');li.append(node('strong',r.name+' · '+r.id+' — '+r.state));if(r.error)li.append(node('p',r.error));if(r.requestId)li.append(node('small','Request '+r.requestId));list.append(li);});body.append(list);});}
+  function batchReport() {inspect('Last assignment',body=>{const report=state.lastReport;if(!report){body.append(node('p','No assignment report available.'));return;}body.append(node('p','Saved on this device. These are request outcomes; refresh Armada for current assignments.'));window.ConsoleAssignmentReport({host:body,node,button})(report);});}
   function review() {
     if(state.assigning)return;
     const ids=[...state.selected],target=state.target;if(!ids.length || !target)return;
-    const plan={operator:state.identity,target,rows:ids.map(id=>{const r=state.rows.find(r=>r.player_id===id);return {id,name:r?.name || id,pfp_attrs:r?.pfp_attrs,before:behaviour(r || {})};})};
+    const byId=new Map(state.rows.map(r=>[r.player_id,r]));const plan={operator:state.identity,target,rows:ids.map(id=>{const r=byId.get(id);return {id,name:r?.name || id,pfp_attrs:r?.pfp_attrs,before:behaviour(r || {})};})};
     inspect('Assign '+name(target),async(body,current)=>{
       facts(body,[['Selected Replicants',ids.length],['Acting account',plan.operator],['Replication weights','Unchanged']]);
       const layout=node('div',null,'assignment-layout'),changes=node('section'),effects=node('section');layout.append(changes,effects);body.append(layout);
@@ -36,12 +36,13 @@
       const find=node('input');find.type='search';find.placeholder='Find selected player';find.setAttribute('aria-label','Find selected player');changes.append(find);
       const scroller=node('div',null,'assignment-targets'),table=node('table'),head=node('thead'),row=node('tr');
       ['Replicant','Current','Proposed'].forEach(text=>{const th=node('th',text);th.scope='col';row.append(th);});head.append(row);const tbody=node('tbody');table.append(head,tbody);scroller.append(table);changes.append(scroller);
-      const drawTargets=()=>{tbody.replaceChildren();const q=find.value.toLowerCase();plan.rows.filter(r=>(r.name+' '+r.id).toLowerCase().includes(q)).forEach(r=>{const tr=node('tr'),who=node('td');if(window.ConsolePortrait)who.append(window.ConsolePortrait(node,r.pfp_attrs));who.append(node('span',r.name),node('small',r.id));tr.append(who,node('td',name(r.before)),node('td',name(target)));tbody.append(tr);});};find.oninput=drawTargets;drawTargets();
+      let targetPage=0;const targetRange=node('p'),targetPager=node('div',null,'pagination');targetRange.setAttribute('role','status');changes.append(targetRange,targetPager);
+      const drawTargets=()=>{tbody.replaceChildren();const q=find.value.toLowerCase().trim(),rows=plan.rows.filter(r=>(r.name+' '+r.id).toLowerCase().includes(q)),pages=Math.max(1,Math.ceil(rows.length/50));targetPage=Math.min(targetPage,pages-1);rows.slice(targetPage*50,(targetPage+1)*50).forEach(r=>{const tr=node('tr'),who=node('td');if(window.ConsolePortrait)who.append(window.ConsolePortrait(node,r.pfp_attrs));who.append(node('span',r.name),node('small',r.id));tr.append(who,node('td',name(r.before)),node('td',name(target)));tbody.append(tr);});targetRange.textContent=(rows.length?'Showing '+(targetPage*50+1)+'–'+Math.min((targetPage+1)*50,rows.length)+' of '+rows.length:'No matching players')+' · '+plan.rows.length+' total selected';targetPager.replaceChildren();const prev=button('Previous players',()=>{targetPage--;scroller.scrollTop=0;drawTargets();targetPager.firstChild.focus();}),next=button('Next players',()=>{targetPage++;scroller.scrollTop=0;drawTargets();targetPager.lastChild.focus();});prev.disabled=targetPage===0;next.disabled=targetPage===pages-1;targetPager.append(prev,node('span','Page '+(targetPage+1)+' of '+pages),next);};find.oninput=()=>{targetPage=0;drawTargets();};drawTargets();
       effects.append(node('h3','Estimated effects'));const note=node('p','Reading assignment effects…');note.setAttribute('role','status');effects.append(note);
       const estimates=node('div');effects.append(estimates);
       const actions=node('div',null,'actions'),apply=button('Assign '+ids.length+' Replicants',submit,'primary'),retry=button('Refresh preview',preview);
       apply.disabled=true;actions.append(apply,retry);body.append(actions);
-      const result=node('section',null,'assignment-result');result.setAttribute('aria-live','polite');body.append(result);
+      const result=node('section',null,'assignment-result');body.append(result);
       let previewSerial=0,attempted=false;
       async function preview() {
         const serial=++previewSerial;apply.disabled=true;retry.disabled=true;estimates.replaceChildren();note.textContent='Reading assignment effects…';
@@ -56,12 +57,12 @@
         }catch(e){if(current() && serial===previewSerial)note.textContent='Preview unavailable. '+String(e.message || e);}
         finally {if(current() && serial===previewSerial)retry.disabled=attempted;}
       }
+      let reportRenderer;
       function paintReport(report) {
         if(report.operator===state.identity)state.lastReport=report;
-        if(!current())return;result.replaceChildren(node('h3','Assignment results'));
-        const totals=report.rows.reduce((acc,r)=>(acc[r.state]=(acc[r.state] || 0)+1,acc),{});
-        result.append(node('p',(totals.Confirmed || 0)+' confirmed · '+(totals.Unconfirmed || 0)+' unconfirmed · '+(totals['Not attempted'] || 0)+' not attempted'));
-        const list=node('ol',null,'activity');report.rows.forEach(r=>{const item=node('li');item.append(node('strong',r.name+' · '+r.id+' — '+r.state));if(r.error)item.append(node('p',r.error));if(r.requestId)item.append(node('small','Request '+r.requestId));list.append(item);});result.append(list);
+        if(!current())return;
+        if(!reportRenderer)reportRenderer=window.ConsoleAssignmentReport({host:result,node,button});
+        reportRenderer(report);
       }
       async function submit() {
         if(attempted || apply.disabled)return;attempted=true;state.assigning=true;apply.disabled=true;retry.disabled=true;note.textContent='Submitting reviewed assignments…';
