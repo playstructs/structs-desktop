@@ -22,6 +22,7 @@
      catch(error){if(current()&&turn===serial)status.textContent='Transfers unavailable. '+String(error.message||error);}
      finally{if(current()&&turn===serial)send.disabled=false;}
     });links.append(send);host.append(status);}
+    if(inspect&&window.ConsoleShareReference)links.append(button('Share in Comms',()=>{if(current()&&turn===serial)window.ConsoleShareReference({id:player,name:p.name,services,node,button,inspect});}));
     host.append(links);
     if(window.ConsolePlayerStanding){const relationships=node('section');host.append(relationships);window.ConsolePlayerStanding({host:relationships,player,guild:p.guildId,services,node,button,current:()=>current()&&turn===serial});}
     const columns=node('div',null,'player-overview-columns');

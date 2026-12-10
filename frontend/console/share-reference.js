@@ -1,0 +1,20 @@
+/* Stage object references separately from message drafts; never send here. */
+(function(){
+ 'use strict';
+ const valid=id=>/^(?:0|1|2|3|4|5|6|9|10|11)-\d{1,9}$/.test(id);
+ const key=(network,room)=>'structs.console.references.'+JSON.stringify([network.guild_id,network.user_id,room.room_id]);
+ function read(network,room){const value=JSON.parse(sessionStorage.getItem(key(network,room))||'[]');if(!Array.isArray(value)||value.some(id=>typeof id!=='string'||!valid(id)))throw Error('Staged references could not be read.');return value;}
+ window.ConsoleReferenceDraft={read,remove(network,room,id){sessionStorage.setItem(key(network,room),JSON.stringify(read(network,room).filter(v=>v!==id)));}};
+ window.ConsoleShareReference=({id,name,services,node,button,inspect})=>inspect('Share in Comms',async(body,current)=>{
+  let serial=0,networks=[],rooms=[],choosing=false,limit=50;const status=node('p'),networkLabel=node('label','Comms account'),networkSelect=node('select'),searchLabel=node('label','Find a conversation'),search=node('input'),list=node('div');search.type='search';networkLabel.append(networkSelect);searchLabel.append(search);status.setAttribute('role','status');const controls=node('div',null,'record-filters');controls.append(networkLabel,searchLabel);body.append(node('p',(name?name+' · ':'')+id),node('p','Choose a conversation, then add the reference to its message draft. Nothing is sent yet.'),controls,status,list);
+  async function choose(room){if(choosing||!current())return;choosing=true;const token=serial,network=networks.find(n=>n.guild_id===networkSelect.value);if(!network){choosing=false;return;}list.querySelectorAll('button').forEach(b=>b.disabled=true);status.textContent='Checking Comms account…';try{
+    const fresh=await services.commsStatus();if(!current()||token!==serial)return;const active=fresh?.networks?.find(n=>n.guild_id===network.guild_id);if(!active?.logged_in||active.user_id!==network.user_id)throw Error('Comms account changed. Reopen sharing.');
+    const ids=read(network,room);if(!ids.includes(id))ids.push(id);sessionStorage.setItem(key(network,room),JSON.stringify(ids));body.closest('dialog')?.close();location.hash='#comms/'+encodeURIComponent(network.guild_id)+'/'+encodeURIComponent(room.room_id);
+   }catch(error){if(current()&&token===serial){status.textContent=String(error.message||error);draw();}}finally{choosing=false;}
+  }
+  function draw(){list.replaceChildren();const q=search.value.trim().toLowerCase();const matches=rooms.filter(r=>((r.name||'')+' '+r.room_id).toLowerCase().includes(q));for(const room of matches.slice(0,limit)){const row=node('div',null,'member-row');row.append(node('span',room.name||room.room_id),button('Prepare draft',()=>choose(room)));list.append(row);}if(matches.length>limit)list.append(button('Show more conversations',()=>{limit+=50;draw();}));if(!list.children.length)list.append(node('p','No matching writable conversations.'));}
+  async function load(){const token=++serial;rooms=[];limit=50;list.replaceChildren();status.textContent='Reading conversations…';try{const result=await services.commsRooms(networkSelect.value);if(!current()||token!==serial)return;if(!Array.isArray(result?.rooms))throw Error('Conversation list unavailable.');rooms=result.rooms.filter(r=>r.joined&&!r.encrypted&&!r.replaced_by);status.textContent='';draw();}catch(error){if(current()&&token===serial)status.textContent=String(error.message||error);}}
+  search.oninput=()=>{limit=50;draw();};networkSelect.onchange=load;
+  try{if(!valid(id))throw Error('An exact object ID is required.');const state=await services.commsStatus();if(!current())return;networks=state?.networks?.filter(n=>n.logged_in&&n.user_id)||[];if(!networks.length)throw Error('No connected Comms account is available.');for(const network of networks){const option=node('option',(network.guild_name||network.guild_id)+' · '+network.user_id);option.value=network.guild_id;networkSelect.append(option);}if(networks.some(n=>n.guild_id===state.selected))networkSelect.value=state.selected;await load();}catch(error){if(current())status.textContent=String(error.message||error);}
+ });
+})();

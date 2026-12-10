@@ -1179,5 +1179,22 @@
       "Installed app relationship reads not exercised.",
       "No combat list edits or targeting changes in this implementation."
     ]
+  },
+  "player_comms_reference_drafts": {
+    "status": "Implemented; installed runtime acceptance pending",
+    "implemented": [
+      "Player overview can select a connected Comms identity and writable conversation to stage its exact object ID.",
+      "References are staged separately in window session storage, then explicitly inserted into the existing room composer. No automatic send, draft replacement or reply clearing.",
+      "Pending/unconfirmed message drafts cannot be modified by reference insertion; staged references remain available.",
+      "Conversation search and incremental 50-room display support larger room lists."
+    ],
+    "validation": [
+      "Focused reference-sharing and composer tests passed: exact destination, identity recheck, draft/reply preservation and no automatic sends.",
+      "Existing player overview test passed."
+    ],
+    "remaining": [
+      "Installed Matrix interaction not exercised; no message sent during this change.",
+      "Staged references last for the current window session; inserted message drafts use existing persistent storage."
+    ]
   }
 }
