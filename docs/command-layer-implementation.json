@@ -1260,5 +1260,23 @@
     "remaining": [
       "Installed Matrix presence read not exercised."
     ]
+  },
+  "live_player_profile_review": {
+    "status": "Live native profile captured and rendered in new Console; full installed UI acceptance remains pending",
+    "evidence": [
+      "Authenticated MCP raw player query for non-primary player 1-271 confirmed chain entity ID, portrait fields and resource units.",
+      "Temporarily enabled browser bridge, read mcp_player_profile and mcp_player_detail for 1-271, then confirmed bridge restored to disabled.",
+      "Full captured profile rendered at 1440px and 720px without horizontal overflow; desktop visually inspected.",
+      "Focused overview test covers exact shortfall arithmetic, incomplete capacity and matching guild identity."
+    ],
+    "implemented": [
+      "Recorded energy shortfall made visible above player actions, using exact arithmetic without inferring chain execution state.",
+      "Matching returned guild name/tag used in the guild link."
+    ],
+    "limitations": [
+      "Installed build returns 25 Struct IDs but lacks the new structs_available coverage field; inventory acceptance needs updated native build.",
+      "Relationships and other readers were not captured for this preview and remain explicitly unavailable in the isolated renderer.",
+      "No game transactions or primary-account exploration performed."
+    ]
   }
 }

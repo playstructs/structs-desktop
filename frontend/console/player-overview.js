@@ -15,7 +15,7 @@
     if(window.ConsolePortrait)header.append(window.ConsolePortrait(node,p.pfpClientRenderAttributes));
     identity.append(node('h3',p.name||player),node('p',player,'muted'));header.append(identity,button('Refresh profile',load));host.replaceChildren(header);
     const links=node('div',null,'player-overview-links');
-    for(const [label,id,pattern,route] of [['Guild',p.guildId,/^0-\d+$/,'#lab/lookup/object/'],['Watch planet',p.planetId,/^2-\d+$/,'#spectator/planet/'],['Follow fleet',p.fleetId,/^9-\d+$/,'#spectator/fleet/']])if(pattern.test(id||'')){const a=node('a',label+' · '+id);a.href=route+encodeURIComponent(id);links.append(a);}
+    for(const [label,id,pattern,route] of [['Guild',p.guildId,/^0-\d+$/,'#lab/lookup/object/'],['Watch planet',p.planetId,/^2-\d+$/,'#spectator/planet/'],['Follow fleet',p.fleetId,/^9-\d+$/,'#spectator/fleet/']])if(pattern.test(id||'')){const guild=data.guild,guildLabel=label==='Guild'&&(guild?.id===id||guild?.guild_id===id)&&guild.name?((guild.tag?'['+guild.tag+'] ':'')+guild.name):label;const a=node('a',guildLabel+' · '+id);a.href=route+encodeURIComponent(id);links.append(a);}
     if(inspect&&facts&&window.ConsoleTransfers){const status=node('p');status.setAttribute('role','status');const send=button('Send to this player',async()=>{
      if(!current()||turn!==serial||send.disabled)return;send.disabled=true;status.textContent='Reading account…';
      try{const account=await services.accountContext();if(!current()||turn!==serial)return;if(!/^1-\d{1,9}$/.test(account?.player_id||''))throw Error('Account unavailable.');status.textContent='';window.ConsoleTransfers({services,node,button,inspect,facts,operator:account.player_id,recipientId:player});}
@@ -28,10 +28,11 @@
     if(window.ConsolePlayerStanding){const relationships=node('section');host.append(relationships);window.ConsolePlayerStanding({host:relationships,player,guild:p.guildId,services,node,button,current:()=>current()&&turn===serial});}
     const columns=node('div',null,'player-overview-columns');
     const section=(title,rows)=>{const area=node('section'),list=node('dl',null,'object-facts');area.append(node('h4',title),list);for(const [label,value] of rows)list.append(node('dt',label),node('dd',value));columns.append(area);};
-    const grid=entity.gridAttributes||{};
+    const grid=entity.gridAttributes||{},energyLoad=sum(grid.load,grid.structsLoad),capacity=sum(grid.capacity,grid.connectionCapacity);
+    if(energyLoad!==null&&capacity!==null&&BigInt(energyLoad)>BigInt(capacity)){const gap=node('p','Energy shortfall · '+exact((BigInt(energyLoad)-BigInt(capacity)).toString())+' mW · recorded load exceeds capacity','roster-exception');header.after(gap);}
     section('Current resources',[
      ['Alpha',exact(entity.playerInventory?.rocks?.amount,6)],['Ore held',exact(grid.ore)],
-     ['Energy load (mW)',exact(sum(grid.load,grid.structsLoad))],['Energy capacity (mW)',exact(sum(grid.capacity,grid.connectionCapacity))]
+     ['Energy load (mW)',exact(energyLoad)],['Energy capacity (mW)',exact(capacity)]
     ]);
     section('Lifetime record',[
      ['Ore mined',exact(data.ore_stats?.mined)],['Ore seized',exact(data.ore_stats?.seized)],
