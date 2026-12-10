@@ -1,0 +1,13 @@
+import {JSDOM} from 'jsdom';import fs from 'node:fs';import assert from 'node:assert/strict';
+const dom=new JSDOM('<main></main>',{runScripts:'outside-only'}),w=dom.window,d=w.document;
+for(const file of ['transfers','player-overview'])w.eval(fs.readFileSync('frontend/console/'+file+'.js','utf8'));
+const node=(tag,text,cls)=>{const n=d.createElement(tag);if(text!=null)n.textContent=text;if(cls)n.className=cls;return n;},button=(text,fn)=>{const n=node('button',text);n.onclick=fn;return n;};
+let active=true,calls=[],resolve;
+let data={player_id:'1-271',entity:{Player:{id:'1-271',name:'<img src=x>',guildId:'0-5',planetId:'2-55',fleetId:'9-271'},playerInventory:{rocks:{amount:'1234567'}},gridAttributes:{ore:0,load:'9007199254740993123',structsLoad:'7',capacity:12}},ore_stats:{mined:'9007199254740993123',seized:null},planets_completed:{count:0},activity:{attacks_taken:3}};
+const host=d.querySelector('main'),tick=()=>new Promise(r=>setTimeout(r,0));
+const mount=()=>w.ConsolePlayerOverview({host,player:'1-271',node,button,current:()=>active,services:{playerProfile:async id=>{calls.push(id);return data;}}});
+mount();await tick();assert.deepEqual(calls,['1-271']);assert.equal(host.querySelector('img'),null);assert.match(host.textContent,/1\.234567/);assert.match(host.textContent,/9,007,199,254,740,993,130/);assert.match(host.textContent,/9,007,199,254,740,993,123/);
+const facts=Object.fromEntries([...host.querySelectorAll('dt')].map(n=>[n.textContent,n.nextElementSibling.textContent]));assert.equal(facts['Ore held'],'0');assert.equal(facts['Energy capacity (mW)'],'Unavailable');assert.equal(facts['Ore seized'],'Unavailable');assert.equal(facts['Planets completed'],'0');assert.equal(facts['Attacks made'],'Unavailable');assert.equal(facts['Attacks taken'],'3');assert.equal(host.querySelectorAll('a')[1].hash,'#spectator/planet/2-55');
+data={...data,entity:{...data.entity,Player:{id:'1-999'}}};mount();await tick();assert.match(host.textContent,/did not match/);assert.equal(host.querySelectorAll('a').length,0);
+w.ConsolePlayerOverview({host,player:'1-271',node,button,current:()=>active,services:{playerProfile:()=>new Promise(r=>resolve=r)}});active=false;host.textContent='New workspace';resolve(data);await tick();assert.equal(host.textContent,'New workspace');
+dom.window.close();console.log('Player overview: exact identity, exact large values, zero/missing distinction, scoped links and stale read suppression passed.');

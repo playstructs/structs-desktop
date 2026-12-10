@@ -201,3 +201,7 @@ nav a{background:transparent;color:inherit;margin-bottom:6px}nav a[aria-current=
 .workspace-window-status{padding:12px 24px;margin:0;background:#133546;border-bottom:1px solid #5d7e90}.shell-header{height:auto;min-height:66px;flex-wrap:wrap;padding-block:10px}.shell-header button{white-space:nowrap}
 .window-layouts>div>section{margin-block:28px}.window-layouts form{margin-top:16px;align-items:end}.window-layouts label{display:grid;gap:6px}.window-layouts section>button{margin:0 8px 12px 0}.window-layouts li{margin:12px 0}.window-layouts li button{margin-left:12px}.window-layouts table{min-width:650px}
 .account-recovery>section:not(:empty){margin-top:16px}
+
+.player-overview-heading{display:flex;align-items:center;gap:16px;margin-top:24px}.player-overview-heading h3,.player-overview-heading p{margin:0}.player-overview-heading button{margin-left:auto}.player-overview-columns{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:24px;border-top:1px solid #394958;margin-top:20px}.player-overview-columns .object-facts{grid-template-columns:minmax(0,1fr) auto}.player-overview-columns dd{font-variant-numeric:tabular-nums}@media(max-width:720px){.player-overview-heading{flex-wrap:wrap}.player-overview-heading button{margin-left:0}}
+
+.player-overview-links{display:flex;flex-wrap:wrap;gap:12px;margin-top:12px}

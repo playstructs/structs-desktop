@@ -1,0 +1,39 @@
+/* Read-only player dossier; no roster fallback or implicit primary account. */
+(function(){
+ 'use strict';
+ window.ConsolePlayerOverview=({host,player,services,node,button,current})=>{
+  let serial=0;
+  const exact=(value,exponent=0)=>window.ConsoleTransferDisplayUnits(value,exponent)??'Unavailable';
+  const sum=(a,b)=>{if(![a,b].every(v=>typeof v==='string'?/^\d+$/.test(v):Number.isSafeInteger(v)&&v>=0))return null;return (BigInt(a)+BigInt(b)).toString();};
+  async function load(){const turn=++serial;host.replaceChildren(node('p','Reading player profile…'));
+   try{
+    if(!/^1-\d{1,9}$/.test(player))throw Error('An exact player ID is required.');
+    const data=await services.playerProfile(player);if(!current()||turn!==serial)return;
+    const entity=data?.entity,p=entity?.Player;
+    if(data?.player_id!==player||!p||p.id!==player)throw Error('Profile did not match the requested player.');
+    const header=node('header',null,'player-overview-heading'),identity=node('div');
+    if(window.ConsolePortrait)header.append(window.ConsolePortrait(node,p.pfpClientRenderAttributes));
+    identity.append(node('h3',p.name||player),node('p',player,'muted'));header.append(identity,button('Refresh profile',load));host.replaceChildren(header);
+    const links=node('div',null,'player-overview-links');
+    for(const [label,id,pattern,route] of [['Guild',p.guildId,/^0-\d+$/,'#lab/lookup/object/'],['Watch planet',p.planetId,/^2-\d+$/,'#spectator/planet/'],['Follow fleet',p.fleetId,/^9-\d+$/,'#spectator/fleet/']])if(pattern.test(id||'')){const a=node('a',label+' · '+id);a.href=route+encodeURIComponent(id);links.append(a);}
+    host.append(links);
+    const columns=node('div',null,'player-overview-columns');
+    const section=(title,rows)=>{const area=node('section'),list=node('dl',null,'object-facts');area.append(node('h4',title),list);for(const [label,value] of rows)list.append(node('dt',label),node('dd',value));columns.append(area);};
+    const grid=entity.gridAttributes||{};
+    section('Current resources',[
+     ['Alpha',exact(entity.playerInventory?.rocks?.amount,6)],['Ore held',exact(grid.ore)],
+     ['Energy load (mW)',exact(sum(grid.load,grid.structsLoad))],['Energy capacity (mW)',exact(sum(grid.capacity,grid.connectionCapacity))]
+    ]);
+    section('Lifetime record',[
+     ['Ore mined',exact(data.ore_stats?.mined)],['Ore seized',exact(data.ore_stats?.seized)],
+     ['Planets completed',exact(data.planets_completed?.count)],['Raids launched',exact(data.raids_launched?.count)]
+    ]);
+    section('Last 30 days',[
+     ['Attacks made',exact(data.activity?.attacks_made)],['Attacks taken',exact(data.activity?.attacks_taken)]
+    ]);
+    host.append(columns,node('p','Read '+new Date().toLocaleTimeString()+'. Unavailable values are not zero; historical coverage depends on the guild index.','muted'));
+   }catch(error){if(current()&&turn===serial)host.replaceChildren(node('p','Player profile unavailable. '+String(error.message||error)),button('Retry profile',load));}
+  }
+  load();
+ };
+})();

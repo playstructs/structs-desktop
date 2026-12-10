@@ -618,6 +618,7 @@
       return read('mcp_energy_rent',{providerId:plan.provider,capacity:plan.capacity,duration:plan.duration});
     },
     playerSearch: query => read('mcp_player_search',{query}),
+    playerProfile: player => read('mcp_player_profile',{player}),
     playerDetail: player => read('mcp_player_detail',{player}),
     soundConfig: () => read('sound_config_get'),
     soundTraceSet: enabled => read('sound_trace_set',{enabled}),
