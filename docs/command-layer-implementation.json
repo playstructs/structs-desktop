@@ -1687,5 +1687,31 @@
       "Native end-to-end shortcut acceptance.",
       "Shared-owner administration requires an explicit supported account context."
     ]
+  },
+  "saved_guild_member_shortcuts": {
+    "status": "Implemented; native acceptance pending",
+    "implemented": [
+      "Local guildmember sections render the new embedded Guild roster with exact or current guild context.",
+      "Member inspection exposes rank, removal and administrator controls; Guild controls expose invitations and applications.",
+      "Deck editor offers Manage guild members."
+    ],
+    "validation": [
+      "Focused saved Guild test passed for explicit and current guild member-management sections and embedded controls.",
+      "Deck editor test passed."
+    ],
+    "remaining": [
+      "Native end-to-end member-management shortcut acceptance."
+    ]
+  },
+  "personal_guild_inbox_parity": {
+    "status": "Missing dedicated personal inbox",
+    "evidence": [
+      "Legacy guildinbox calls terminal_guild_inbox and lists invitations and requests across guilds.",
+      "Current Console saved guildinbox opens the generic Guild workspace, which does not expose the full personal cross-guild inbox."
+    ],
+    "remaining": [
+      "Implement a personal inbox using the existing native read and exact-guild membership review controls.",
+      "Route saved guildinbox to that inbox and verify accept, decline and request withdrawal entry points."
+    ]
   }
 }
