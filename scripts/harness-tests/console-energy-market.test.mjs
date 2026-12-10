@@ -67,5 +67,17 @@ const [requested,term]=d.querySelectorAll('details form input');assert.equal(req
 assert.equal(term.value,'');assert.equal(d.activeElement,term);
 term.value='6';term.form.dispatchEvent(new w.Event('submit',{cancelable:true}));
 assert.match(d.querySelector('table').textContent,/18,000 ualpha/);
+const deals=count=>Array.from({length:count},(_,i)=>({id:'11-'+(i+1),capacity:1000,active:true,end_block:100+i}));
+services.energyAgreements=async player=>({player,height:100,bought:deals(211),sold:deals(63)});
+mount();await tick();
+const rented=d.querySelector('[aria-label="Rented supply page"]'),sold=d.querySelector('[aria-label="Sold capacity page"]');
+assert.equal(rented.options.length,9);assert.equal(sold.options.length,3);
+rented.value='8';rented.dispatchEvent(new w.Event('change'));
+assert.equal(rented.selectedOptions[0].textContent,'201–211 of 211');
+assert.equal(rented.closest('nav').nextSibling.querySelectorAll('tbody tr').length,11);
+assert.equal(sold.value,'0');assert.equal(sold.closest('nav').nextSibling.querySelectorAll('tbody tr').length,25);
+search().value='11-211';search().dispatchEvent(new w.Event('input'));
+assert.ok(rented.closest('nav').hidden);assert.equal(rented.closest('nav').nextSibling.querySelectorAll('tbody tr').length,1);
+search().value='';search().dispatchEvent(new w.Event('input'));assert.equal(rented.value,'0');
 services.energyMarket=()=>new Promise(r=>resolve=r);mount();host.replaceChildren(node('p','Another view'));resolve({providers:[]});await tick();assert.equal(host.textContent,'Another view');
 console.log('Energy market: native units, unpriced terms, access, filtering, independent failures and detached-view isolation passed.');dom.window.close();
