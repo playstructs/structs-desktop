@@ -328,7 +328,8 @@ nav a{background:transparent;color:inherit;margin-bottom:6px}nav a[aria-current=
 }
 .comms-workspace .conversation-channel>.comms-composer textarea{background:#131f26;border-color:#536869;height:64px}
 .comms-workspace .comms-composer button.primary:not(:disabled):active{transform:translate(1px,2px);box-shadow:none}
-@media(min-width:1100px){
+.conversation-channel{container:channel / inline-size}
+@container channel (min-width:640px){
   .conversation-channel>.comms-composer:has(textarea){display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:0 12px}
   .conversation-channel>.comms-composer>:not(label):not(.actions){grid-column:1/-1}
   .conversation-channel>.comms-composer>.actions{margin-bottom:2px}
