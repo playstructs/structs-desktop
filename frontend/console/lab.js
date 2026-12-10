@@ -524,7 +524,9 @@
      renderRetention(retention,node,segment,updateRetentionStage);
      renderInactivePlayers(retention,node,segment.left);
      renderActivePlayers(retention,node,segment);
-     detail.replaceChildren(acquisition,activation,retention);
+     const trend=node('section');
+     window.ConsoleGrowthTrend?.({host:trend,node,segment,generatedMs:data.generated_ms});
+     detail.replaceChildren(trend,acquisition,activation,retention);
      if(requestedStage){
        focusStage({acquisition,activation,retention}[requestedStage]);
        requestedStage=null;

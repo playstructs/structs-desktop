@@ -748,3 +748,27 @@ input[aria-label="Search transaction attempts"]{width:min(32ch,100%)}
 .extension-terms dt{font-size:14px}.extension-terms dd{margin:4px 0 0;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .extension-terms dt+dd{font-size:1.5rem;font-weight:600;line-height:1.2}.extension-terms dd.muted{font-size:13px}
 .extension-terms img{width:20px;height:20px;image-rendering:pixelated;vertical-align:baseline;margin-inline-end:6px}
+
+.growth-trend { margin: 24px 0 32px; padding-block: 16px; border-block: 1px solid #394958; display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: baseline; column-gap: 12px; }
+.growth-trend > :not(h3,.growth-trend-heading) { grid-column: 1 / -1; }
+.growth-trend h3 { margin: 0; }
+.growth-trend-heading { justify-self: end; display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; }
+.growth-trend-heading input[type=checkbox] { width: 16px; min-height: 0; height: 16px; vertical-align: middle; }
+@container (max-width: 540px) { .growth-trend .growth-trend-heading { grid-column: 1 / -1; justify-self: start; margin-top: 6px; } }
+.growth-trend > .muted { margin: 8px 0 0; }
+.growth-trend-measure,.growth-trend-dates { display: flex; justify-content: space-between; align-items: baseline; }
+.growth-trend-measure { justify-content: flex-start; flex-wrap: wrap; gap: 2px 12px; margin: 16px 0 4px; }
+.growth-trend-measure span,.growth-trend-measure small { color: #a7c0c6; }
+.growth-trend-measure small { margin-inline-start: auto; }
+.growth-trend-measure button { padding: 2px 0; min-height: 28px; }
+.growth-trend-lane { display: flex; height: 64px; background: #151d26; border-bottom: 1px solid #5d7e90; cursor: crosshair; }
+.growth-trend-lane > span { flex: 1 1 0; min-width: 0; display: flex; justify-content: center; align-items: flex-end; }
+.growth-trend-lane i { display: block; width: 75%; min-height: 1px; background: #54c7b7; }
+.growth-trend-lane[data-measure=activations] i { background: #ada7dc; }
+.growth-trend-lane i.zero { visibility: hidden; }
+.growth-trend-lane i.missing { align-self: center; width: 50%; background: transparent; border-bottom: 2px dotted #85969e; }
+.growth-trend-lane [data-current] { outline: 1px solid #f4c16a; outline-offset: -1px; }
+.growth-trend-dates { margin-top: 4px; color: #a7c0c6; font-size: 12px; }
+.growth-trend input[type=range] { width: 100%; margin: 0; padding: 0; min-height: 30px; accent-color: #f4c16a; }
+.growth-trend-readout { margin: 2px 0 10px; font-variant-numeric: tabular-nums; }
+.growth-trend details table { width: 100%; margin-top: 8px; min-width: 0; }

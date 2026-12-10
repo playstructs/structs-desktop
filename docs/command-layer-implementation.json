@@ -942,6 +942,11 @@
     ],
     "preview": "/tmp/structs-infuse-held-1440.png"
   },
+  "lab_daily_growth": {
+    "implemented": "Growth compares daily joins and first activations for the selected segment over 7, 30 or 60 UTC days. Each series has a labelled scale, with a shared-scale option. Peak controls, pointer and keyboard inspection, and the readings table use the same dates and values. The chart marks incomplete days and gaps.",
+    "verified": "Four focused Growth harnesses passed. The native pirate series was run read-only over the local player cache with Replicants and test accounts excluded. Its 60-day aggregate contained 188 joins and 10 first activations. At 1440×900 and 490×660, WebKit verified that selecting the activation peak showed 10 joins and 3 first activations on November 25, 2026. The inspected November 12 counts matched the readings table.",
+    "remaining": "Verify the new chart via the signed Lab window with its native segment filters."
+  },
   "order_subject_attempt_history": {
     "implemented": "A transaction attempt links to the exact Order and subject, including Structs recorded for proof completions. The scope persists when switching between issues and all outcomes. The native history query applies both filters before its result limit. Both command palettes accept Trace Order Raid for 5-17.",
     "verified": "Two focused Rust tests and three interface harnesses passed. Fixture-backed WebKit at 1440×900 and 490×660 followed a Raid issue into the Struct’s history, showed a timeout and a subsequent success, and toggled the outcome scope while retaining the subject.",
