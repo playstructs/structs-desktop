@@ -417,6 +417,7 @@ nav a{background:transparent;color:inherit;margin-bottom:6px}nav a[aria-current=
 .shell-marks a[hidden]{display:none}
 .shell-marks .brand img{width:36px;height:36px;object-fit:contain;image-rendering:pixelated}
 #active-guild-mark img{display:block;max-width:80px;max-height:36px;object-fit:contain}
+#active-guild-mark span{max-width:min(24vw,18ch);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .object-message-form{display:grid;gap:16px}
 .object-message-form label{display:grid;gap:4px}
 .object-message-form textarea{background:#131f26;color:inherit;padding:10px;font:inherit}

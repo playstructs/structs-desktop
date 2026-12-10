@@ -552,9 +552,11 @@ pub(crate) async fn guild_mark(guild_id: Option<String>) -> Result<Value, String
     let client = crate::mcp::cosmos_client::CosmosClient::new();
     crate::mcp::game_stats::ensure_guilds(&client).await;
     let Some(guild) = crate::mcp::game_stats::guild_summary(&id) else { return Ok(Value::Null); };
-    let Some(url) = guild["logo"].as_str() else { return Ok(Value::Null); };
-    let image = crate::remote_image::remote_image(url.to_owned()).await?;
-    Ok(json!({"guild_id": id, "name": guild["name"], "image": image["data_url"]}))
+    let image = match guild["logo"].as_str().map(str::trim).filter(|url| !url.is_empty()) {
+        Some(url) => crate::remote_image::remote_image(url.to_owned()).await?["data_url"].clone(),
+        None => Value::Null,
+    };
+    Ok(json!({"guild_id": id, "name": guild["name"], "image": image}))
 }
 
 /// Shared read for the authenticated browser and trusted native window.

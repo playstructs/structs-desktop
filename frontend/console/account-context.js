@@ -17,27 +17,28 @@
       mark.href='#guild/'+guildId;mark.title=title;
       mark.setAttribute('aria-label','Open '+title);
     }
-    function showIdentifier(){
-      const title='Guild '+guildId;
-      mark.textContent=title;label(title);mark.hidden=false;
+    function showName(title='Guild '+guildId){
+      mark.replaceChildren(node('span',title));label(title);mark.hidden=false;
     }
     if(markGuild!==guildId){
       markVersion++;
       markGuild=guildId;
       nextMarkRead=0;
       clearMark();
-      if(guildId)showIdentifier();
+      if(guildId)showName();
     }
-    if(!guildId || !services.activeGuildMark || Date.now()<nextMarkRead)return;
+    if(!guildId || !services.guildMark || Date.now()<nextMarkRead)return;
     nextMarkRead=Date.now()+60000;
     const version=++markVersion;
-    services.activeGuildMark().then(result=>{
+    services.guildMark(guildId).then(result=>{
       if(disposed || version!==markVersion)return;
-      if(result?.guild_id!==guildId || !result.image?.startsWith('data:image/')){
-        showIdentifier();
+      if(result?.guild_id!==guildId){
+        showName();
         return;
       }
       const title=result.name || 'Guild '+guildId;
+      if(!result.image?.startsWith('data:image/')){showName(title);return;}
+      if(!mark.querySelector('img'))showName(title);
       if(mark.firstElementChild?.getAttribute('src')===result.image && !mark.hidden){label(title);return;}
       const image=node('img');
       image.alt='';
