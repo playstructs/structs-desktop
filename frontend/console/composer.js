@@ -169,6 +169,14 @@
       }
       references();
     }
-    paint();return {reply:m=>{if(draft.state!=='draft')return;draft.reply={event_id:m.event_id,sender:m.sender,sender_name:m.sender_name,body:m.body};persist();paint();input.focus();}};
+    function updateReply(id,change){
+      const reply=draft.reply;
+      if(!current()||!reply||reply.event_id!==id||reply.redacted)return;
+      if(change.redacted){reply.redacted=true;reply.body='Message removed.';}
+      else if(change.edited&&typeof change.body==='string')reply.body=change.body;
+      else return;
+      persist();paint();
+    }
+    paint();return {updateReply,reply:m=>{if(draft.state!=='draft')return;draft.reply={event_id:m.event_id,sender:m.sender,sender_name:m.sender_name,body:m.body};persist();paint();input.focus();}};
   };
 })();
