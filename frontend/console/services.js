@@ -645,11 +645,12 @@
       if(result?.ok!==true || result.room_id!==plan.roomId || result.user_id!==plan.userId)throw Error('Role acknowledgement unavailable.');return result;
     },
     commsMembers: (guildId,roomId,banned=false) => read(banned?'matrix_banned_members':'matrix_members',{guildId,roomId}),
-    async commsMembership(plan){
+    async commsMembership(plan,current=()=>true){
       if(!['kick','ban','unban','invite'].includes(plan.action))throw Error('Unknown membership action.');
       const state=await this.commsStatus(),net=state?.networks?.find(n=>n.guild_id===plan.guildId);
       if(!net?.logged_in || net.user_id!==plan.actor)throw Error('Comms account changed. Refresh members.');
-      const result=await read('matrix_membership',{guildId:plan.guildId,roomId:plan.roomId,userId:plan.userId,action:plan.action,reason:plan.reason || null});
+      if(!current())throw Error('Membership review closed.');
+      const result=await read('matrix_membership',{guildId:plan.guildId,roomId:plan.roomId,userId:plan.userId,action:plan.action,reason:plan.reason || null,expectedActor:plan.actor});
       if(result?.ok!==true || result.room_id!==plan.roomId || result.user_id!==plan.userId || result.action!==plan.action)throw Error('Guild action acknowledgement unavailable.');return result;
     },
     commsPinned: (guildId,roomId) => read('matrix_pinned',{guildId,roomId}),

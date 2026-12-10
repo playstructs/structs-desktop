@@ -852,7 +852,7 @@ async fn board_invoke(
             _ => err_json("Room role review is required".into()),
         },
         "matrix_membership" => match (s("guildId"), s("roomId"), s("userId"), s("action")) {
-            (Some(g), Some(r), Some(u), Some(a)) => from_result(crate::matrix::matrix_membership(g, r, u, a, s("reason")).await),
+            (Some(g), Some(r), Some(u), Some(a)) => from_result(crate::matrix::matrix_membership(g, r, u, a, s("reason"), s("expectedActor")).await),
             _ => err_json("guildId + roomId + userId + action required".into()),
         },
         "matrix_timeline" => match (s("guildId"), s("roomId")) {

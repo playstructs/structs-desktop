@@ -2368,11 +2368,28 @@ pub async fn matrix_membership(
     user_id: String,
     action: String,
     reason: Option<String>,
+    expected_actor: Option<String>,
 ) -> Result<Value, String> {
     if !user_id.starts_with('@') || !user_id.contains(':') || user_id.chars().any(char::is_whitespace) {
         return Err("Use an exact Matrix member ID (@user:server)".into());
     }
     let session = session_for(&guild_id)?;
+    if let Some(actor) = expected_actor {
+        if session.user_id != actor {
+            return Err("Comms account changed. Refresh members.".into());
+        }
+        let expected = match action.as_str() {
+            "kick" | "ban" => Some("join"),
+            "unban" => Some("ban"),
+            _ => None,
+        };
+        if let Some(expected) = expected {
+            let member = client::get_state(&session, &room_id, "m.room.member", &user_id).await?;
+            if member["membership"].as_str() != Some(expected) {
+                return Err("Membership changed. Refresh the member list and review again.".into());
+            }
+        }
+    }
     client::membership(&session, &room_id, &action, &user_id, reason.as_deref()).await?;
     Ok(json!({ "ok": true, "room_id": room_id, "user_id": user_id, "action": action }))
 }
