@@ -5,10 +5,11 @@ import {randomUUID} from 'node:crypto';
 const dom=new JSDOM('',{url:'https://console.test',runScripts:'outside-only'}),w=dom.window;
 Object.defineProperty(w.crypto,'randomUUID',{value:randomUUID});
 let actor='1-1',writes=[];
+const profiles=[{id:'industry',capabilities:{raids:false}},{id:'raider',capabilities:{raids:true}}];
 const rows=Array.from({length:30},(_,i)=>({player_id:'1-'+(i+100),role:'raider',profile:'raider'}));
 w.__TAURI__={core:{invoke:async(cmd,args)=>{
  if(cmd==='mcp_roster')return {rows:[{player_id:actor,role:'primary'},...rows],read_at_ms:1000,refreshed_at_ms:900,native_stream_current:true,perception:{age_s:2800,refresh_every_s:3600}};
- if(cmd==='mcp_profiles_get')return {profiles:[{id:'industry'}]};
+ if(cmd==='mcp_profiles_get')return {profiles};
  if(cmd==='mcp_config_set'){
   const saved=JSON.parse(w.localStorage.getItem('structs.console.assignment.1-1'));
   assert.equal(saved.rows.find(r=>r.id===args.payload.player).state,'Unconfirmed');
@@ -16,9 +17,16 @@ w.__TAURI__={core:{invoke:async(cmd,args)=>{
  }
  throw Error(cmd);
 }}};
+w.eval(fs.readFileSync('frontend/console/assignment-rules.js','utf8'));
 w.eval(fs.readFileSync('frontend/console/services.js','utf8'));
 const freshness=(await w.ConsoleServices.armada()).freshness;assert.equal(freshness.readAt,1000);assert.equal(freshness.streamCurrent,true);assert.equal(freshness.perception.age_s,2800);
 const plan={operator:'1-1',target:'industry',rows:rows.map(r=>({id:r.player_id,before:'raider',name:r.player_id}))};
+const changes=w.ConsoleAssignmentRules(plan.rows,plan.target,profiles);
+assert.deepEqual(Array.from(changes.groups,g=>[g.label,g.count]),[['Disable raids',30],['Some rules unavailable',30]]);
+profiles[0].capabilities.raids=true;
+await assert.rejects(()=>w.ConsoleServices.assign({...plan,ruleSnapshot:changes.snapshot},()=>{}),/rules changed/);
+assert.equal(writes.length,0);
+profiles[0].capabilities.raids=false;
 actor='1-2';await assert.rejects(()=>w.ConsoleServices.assign(plan,()=>{}),/Account changed/);assert.equal(writes.length,0);
 actor='1-1';rows[0].profile='changed';await assert.rejects(()=>w.ConsoleServices.assign(plan,()=>{}),/assignments changed/);assert.equal(writes.length,0);rows[0].profile='raider';
 rows.push({player_id:'1-9999',role:'founder'});await assert.rejects(()=>w.ConsoleServices.assign({...plan,rows:[{id:'1-9999',before:'founder'}]},()=>{}),/Selected assignments changed/);assert.equal(writes.length,0);

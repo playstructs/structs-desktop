@@ -942,6 +942,11 @@
     ],
     "preview": "/tmp/structs-infuse-held-1440.png"
   },
+  "armada_assignment_rule_changes": {
+    "implemented": "The assignment review compares the five activity rules for the selected Replicants, counts each change and filters the reviewed players by that change. The full batch count stays on the submit action while filtering. A fresh profile read checks the reviewed activity rules before submission.",
+    "verified": "Two focused interface harnesses passed. At 1440×900 and 490×660 in WebKit, a 412-player review identified 212 losing automatic defence, showed their current and proposed Behaviours and kept the full-batch action visible.",
+    "remaining": "Check the review with native profiles in the signed candidate."
+  },
   "historical_comms_paging": {
     "implemented": "A linked room message and an inline search result both support reading earlier and later messages. Paging preserves the matching event and displays embedded game objects with their usual actions. Standalone search opens the same event in Comms.",
     "verified": "Five interface harnesses and the focused native Matrix context test passed. Fixture-backed WebKit at 1440×900 and 490×660 paged both ways, returned focus to the match, displayed a working substation link and returned to the recent conversation.",

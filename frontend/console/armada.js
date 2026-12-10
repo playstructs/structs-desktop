@@ -140,12 +140,34 @@
   function reviewPlan(plan,outsideIds=new Set()){
     const ids=plan.rows.map(r=>r.id),target=plan.target;
     inspect('Assign '+name(target),async(body,current)=>{
-      facts(body,[['Selected Replicants',ids.length],['Acting account',plan.operator],['Replication weights','Unchanged']]);
+      const scope=node('dl',null,'assignment-scope');
+      for(const [term,value] of [['Selected Replicants',ids.length],['Acting account',plan.operator],['Replication weights','Unchanged']]){
+        const field=node('div');field.append(node('dt',term),node('dd',value));scope.append(field);
+      }
+      body.append(scope);
       const layout=node('div',null,'assignment-layout'),changes=node('section'),effects=node('section');layout.append(changes,effects);body.append(layout);
       changes.append(node('h3','Assignments'));
       const already=plan.rows.filter(row=>row.before===target).length;
       const comparison=plan.previousReport?'At original review':'At review';
       changes.append(node('p',comparison+' · '+(ids.length-already).toLocaleString()+' changing Behaviour · '+already.toLocaleString()+' already on '+name(target)));
+      const rules=window.ConsoleAssignmentRules(plan.rows,target,state.profiles);
+      plan.ruleSnapshot=rules.snapshot;
+      const rulePanel=node('section',null,'assignment-rules'),ruleControls=[];
+      let selectedRule=null;
+      rulePanel.append(node('h3','Activity rule changes'));
+      for(const group of rules.groups){
+        const control=button(group.label+' · '+group.count,()=>{
+          selectedRule=selectedRule===group?null:group;
+          for(const [rule,btn] of ruleControls)btn.setAttribute('aria-pressed',String(rule===selectedRule));
+          targetPage=0;scroller.scrollTop=0;drawTargets();
+        });
+        control.setAttribute('aria-pressed','false');
+        control.title='Filter selected players by this rule change';
+        ruleControls.push([group,control]);rulePanel.append(control);
+      }
+      if(!rules.groups.length)rulePanel.append(node('p','Selected players keep their activity rules.'));
+      else rulePanel.append(node('p','Select a change to see the players it affects.','muted'));
+      changes.append(rulePanel);
       const outside=node('input');outside.type='checkbox';
       if(outsideIds.size){
         const filter=node('label');filter.append(outside,document.createTextNode(' Show only the '+outsideIds.size.toLocaleString()+' selected outside the roster filters'));
@@ -155,11 +177,41 @@
       const scroller=node('div',null,'assignment-targets'),table=node('table'),head=node('thead'),row=node('tr');
       ['Replicant',plan.previousReport?'At original review':'Current','Proposed'].forEach(text=>{const th=node('th',text);th.scope='col';row.append(th);});head.append(row);const tbody=node('tbody');table.append(head,tbody);scroller.append(table);changes.append(scroller);
       let targetPage=0;const targetRange=node('p'),targetPager=node('div',null,'pagination');targetRange.setAttribute('role','status');changes.append(targetRange,targetPager);
-      const drawTargets=()=>{tbody.replaceChildren();const q=find.value.toLowerCase().trim(),rows=plan.rows.filter(r=>(!outside.checked||outsideIds.has(r.id))&&(r.name+' '+r.id).toLowerCase().includes(q)),pages=Math.max(1,Math.ceil(rows.length/50));targetPage=Math.min(targetPage,pages-1);rows.slice(targetPage*50,(targetPage+1)*50).forEach(r=>{const tr=node('tr'),who=node('td');if(window.ConsolePortrait)who.append(window.ConsolePortrait(node,r.pfp_attrs));who.append(node('span',r.name),node('small',r.id));tr.append(who,node('td',name(r.before)),node('td',name(target)));tbody.append(tr);});targetRange.textContent=(rows.length?'Showing '+(targetPage*50+1)+'–'+Math.min((targetPage+1)*50,rows.length)+' of '+rows.length:'No matching players')+' · '+plan.rows.length+' total selected';targetPager.replaceChildren();const prev=button('Previous players',()=>{targetPage--;scroller.scrollTop=0;drawTargets();targetPager.firstChild.focus();}),next=button('Next players',()=>{targetPage++;scroller.scrollTop=0;drawTargets();targetPager.lastChild.focus();});prev.disabled=targetPage===0;next.disabled=targetPage===pages-1;targetPager.append(prev,node('span','Page '+(targetPage+1)+' of '+pages),next);};find.oninput=outside.onchange=()=>{targetPage=0;drawTargets();};drawTargets();
+      function drawTargets(){
+        const query=find.value.toLowerCase().trim();
+        const rows=plan.rows.filter(row=>
+          (!selectedRule||selectedRule.sources.has(row.before))&&
+          (!outside.checked||outsideIds.has(row.id))&&
+          (row.name+' '+row.id).toLowerCase().includes(query)
+        );
+        const pages=Math.max(1,Math.ceil(rows.length/50));
+        targetPage=Math.min(targetPage,pages-1);
+        const start=targetPage*50,end=Math.min(start+50,rows.length);
+        tbody.replaceChildren();
+        for(const entry of rows.slice(start,end)){
+          const tr=node('tr'),who=node('td');
+          if(window.ConsolePortrait)who.append(window.ConsolePortrait(node,entry.pfp_attrs));
+          who.append(node('span',entry.name),node('small',entry.id));
+          tr.append(who,node('td',name(entry.before)),node('td',name(target)));tbody.append(tr);
+        }
+        const range=rows.length?'Showing '+(start+1)+'–'+end+' of '+rows.length:'No matching players';
+        targetRange.textContent=range+' · '+plan.rows.length+' total selected';
+        prev.disabled=targetPage===0;next.disabled=targetPage===pages-1;
+        pageLabel.textContent='Page '+(targetPage+1)+' of '+pages;
+        apply.textContent='Assign '+(rows.length<ids.length?'all ':'')+ids.length+' Replicants';
+      }
+      function changeTargetPage(offset){
+        targetPage+=offset;scroller.scrollTop=0;drawTargets();
+        const control=offset>0?next:prev;
+        if(control.disabled)(offset>0?prev:next).focus();
+      }
+      const prev=button('Previous players',()=>changeTargetPage(-1)),next=button('Next players',()=>changeTargetPage(1));
+      const pageLabel=node('span');targetPager.append(prev,pageLabel,next);
+      find.oninput=outside.onchange=()=>{targetPage=0;scroller.scrollTop=0;drawTargets();};
       effects.append(node('h3','Estimated effects'));const note=node('p','Reading assignment effects…');note.setAttribute('role','status');effects.append(note);
       const estimates=node('div');effects.append(estimates);
-      const actions=node('div',null,'actions'),apply=button('Assign '+ids.length+' Replicants',submit,'primary'),retry=button('Refresh preview',preview);
-      apply.disabled=true;actions.append(apply,retry);body.append(actions);
+      const actions=node('div',null,'actions assignment-actions'),apply=button('',submit,'primary'),retry=button('Refresh preview',preview);
+      apply.disabled=true;actions.append(apply,retry);body.append(actions);drawTargets();
       const result=node('section',null,'assignment-result');body.append(result);
       let previewSerial=0,attempted=false;
       async function preview() {
@@ -183,7 +235,7 @@
         reportRenderer(report);
       }
       async function submit() {
-        if(attempted || apply.disabled)return;attempted=true;state.assigning=true;apply.disabled=true;retry.disabled=true;note.textContent='Submitting reviewed assignments…';
+        if(attempted || apply.disabled)return;attempted=true;actions.classList.remove('assignment-actions');state.assigning=true;apply.disabled=true;retry.disabled=true;note.textContent='Submitting reviewed assignments…';
         try {const report=await services.assign(plan,paintReport);if(!current())return;paintReport(report);note.textContent=report.rows.some(r=>r.state==='Not attempted')?'Batch stopped. Review the remaining assignments or trace an unconfirmed request.':report.rows.every(r=>r.state==='Confirmed')?'Assignments acknowledged. Refresh Armada to read current state.':'All assignments attempted. Trace unconfirmed requests in the results.';}
         catch(e){if(current())note.textContent='Assignment could not finish. '+String(e.message || e);}
         finally {state.assigning=false;render();}

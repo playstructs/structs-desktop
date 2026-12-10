@@ -12,6 +12,10 @@
     const current=await services.armada(true);
     if (!plan.operator || current.primary?.player_id!==plan.operator) throw new Error('Account changed. Reopen the review.');
     if (!current.profiles.some(p=>p.id===plan.target)) throw new Error('Behaviour is no longer available. Reopen the review.');
+    if(plan.ruleSnapshot){
+      const latest=window.ConsoleAssignmentRules(plan.rows,plan.target,current.profiles).snapshot;
+      if(JSON.stringify(latest)!==JSON.stringify(plan.ruleSnapshot))throw Error('Behaviour rules changed. Refresh Armada and review the assignments again.');
+    }
     const roster=new Map(current.rows.filter(r=>r.role!=='founder').map(r=>[r.player_id,r]));
     if (plan.rows.some(r=>!roster.has(r.id) || (roster.get(r.id).profile || roster.get(r.id).behaviour || roster.get(r.id).role)!==r.before)) throw new Error('Selected assignments changed. Refresh Armada and review again.');
     const key='structs.console.assignment.'+plan.operator;
