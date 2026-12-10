@@ -50,6 +50,14 @@
     input.rows=2;if(threadRoot)input.maxLength=2000;
     input.value=draft.body;input.placeholder=target;input.setAttribute('aria-label',target);input.title='Enter to send · Shift+Enter for a new line';
     status.setAttribute('role','status');
+    if(window.ConsolePortrait){
+      const profile=network.profile?.user_id===network.user_id ? network.profile : null;
+      const speaker=node('span',null,'comms-entry-speaker');
+      speaker.title='Speaking as '+(profile?.display_name ? profile.display_name+' · ' : '')+network.user_id;
+      speaker.setAttribute('role','img');speaker.setAttribute('aria-label',speaker.title);
+      speaker.append(window.ConsolePortrait(node,profile?.pfp_attrs));
+      bar.append(speaker);
+    }
     bar.append(input);host.append(quote,bar,status);
     let lastLabel=directoryLabel(draft);
     function persist(){try{

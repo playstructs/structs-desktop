@@ -83,7 +83,9 @@
         const option=node('option',label);option.value=value;scope.append(option);
       }
       rooms.append(find,scope,list);
-      async function loadRooms(){const serial=++networkSerial;++roomSerial;list.replaceChildren();conversation.replaceChildren();find.value='';scope.value='all';const net=state.networks.find(n=>n.guild_id===network.value);activeGuild=net.guild_id;activeUser=net.user_id;activeRoom=null;reloadRoom=null;receiveTimeline=null;receiveRooms=null;refreshDrafts=null;updates.hidden=true;
+      async function loadRooms(){const serial=++networkSerial;++roomSerial;list.replaceChildren();conversation.replaceChildren();find.value='';scope.value='all';const selectedNetwork=state.networks.find(n=>n.guild_id===network.value);
+        const profile=state.selected===selectedNetwork.guild_id && state.profile?.user_id===selectedNetwork.user_id ? state.profile : null;
+        const net={...selectedNetwork,profile};activeGuild=net.guild_id;activeUser=net.user_id;activeRoom=null;reloadRoom=null;receiveTimeline=null;receiveRooms=null;refreshDrafts=null;updates.hidden=true;
         if(!net.logged_in){if(channels.getClientRects().length)setDirectory(true);status.textContent=(net.reason || 'Comms is not connected.')+' Open Connection to sign in or review recovery.';return;}
         status.textContent='Reading channels…';
         try{const result=await services.commsRooms(net.guild_id);if(!current() || serial!==networkSerial)return;if(!Array.isArray(result?.rooms))throw Error('Channels were not returned.');let joined=result.rooms.filter(r=>r.joined && !r.superseded);status.textContent='';

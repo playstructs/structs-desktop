@@ -331,6 +331,9 @@ nav a{background:transparent;color:inherit;margin-bottom:6px}nav a[aria-current=
   background-position:left center,right center;background-size:6px 100%;background-repeat:no-repeat;
   border-block:4px solid #273744;image-rendering:pixelated
 }
+.comms-entry-bar:has(.comms-entry-speaker){grid-template-columns:auto minmax(0,1fr) 44px}
+.comms-entry-speaker{display:grid;place-items:center;background:#151c24;border:5px solid #334754;border-image:url('../img/sui/screen/screen-frame-default.png') 4 4 5 4 / 5px}
+.comms-entry-speaker .console-portrait{width:40px;height:40px;outline:0}
 .comms-workspace .comms-entry-bar textarea{
   height:64px;background:#222034;border:2px solid #111a21;box-shadow:0 0 0 2px #485f70;
   padding:8px;min-width:0;border-radius:0
