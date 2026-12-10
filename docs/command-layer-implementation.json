@@ -1209,7 +1209,6 @@
       "Focused player history, overview, Deck routing/editor and Lab lookup tests passed."
     ],
     "remaining": [
-      "Comms presence is not yet shown in the new overview.",
       "Guild Tearsheet sections not migrated by this player-only change.",
       "Installed app acceptance not performed."
     ]
@@ -1245,6 +1244,21 @@
     ],
     "remaining": [
       "Installed app end-to-end player session not exercised."
+    ]
+  },
+  "player_comms_presence": {
+    "status": "Implemented; installed runtime acceptance pending",
+    "implemented": [
+      "Expandable presence read scoped to an explicitly displayed connected Comms identity.",
+      "Reported online, idle and offline remain distinct from unknown presence and unavailable service.",
+      "Read-time identity/server recheck rejects switched Comms accounts; stale player views ignore results.",
+      "Cached-report wording avoids implying a live heartbeat; no automatic polling."
+    ],
+    "validation": [
+      "Focused presence and overview tests passed, including network selection, unknown/offline distinction, escaped status and identity changes."
+    ],
+    "remaining": [
+      "Installed Matrix presence read not exercised."
     ]
   }
 }

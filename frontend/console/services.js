@@ -539,6 +539,7 @@
       if(result?.joined!==true||typeof result.room_id!=='string'||!result.room_id.startsWith('!')||fresh.room_id&&result.room_id!==fresh.room_id)throw Error('Conversation membership could not be confirmed.');return result;
     },
     commsStatus: () => read('matrix_status'),
+    commsPresence: guildId => read('matrix_presence',{guildId}),
     commsRooms: guildId => read('matrix_rooms',{guildId}),
     async commsConnectionChange({network,operator,action}){
       if(!['connect','disconnect'].includes(action))throw Error('Unknown connection action.');
