@@ -1432,5 +1432,21 @@
       "Native desktop acceptance of token shortcut and chart selector.",
       "Chart supply history uses app samples; reconstructed ledger history remains in the separate token movement table."
     ]
+  },
+  "treasury_exact_display": {
+    "status": "Implemented and focused tests passed",
+    "implemented": [
+      "Treasury balance, collateral, supply and movement formatting uses BigInt arithmetic for exact string and safe integer inputs.",
+      "Signed burned-token changes preserve micro-unit precision.",
+      "Empty, malformed, fractional base-unit and unsafe numeric readings remain unavailable instead of silently rounding or becoming zero."
+    ],
+    "validation": [
+      "Focused amount test covers values above JavaScript safe integer range, negative micro-unit burns, zero and invalid readings.",
+      "Existing Treasury action and history tests passed."
+    ],
+    "limits": [
+      "This preserves precision supplied by native readers; it cannot recover precision already lost in numeric backend responses.",
+      "Chart sampling remains approximate numeric data and is separate from exact balance formatting."
+    ]
   }
 }
