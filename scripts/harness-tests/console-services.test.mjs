@@ -44,4 +44,20 @@ assert.equal(w.ConsoleServices.assignmentHistory('1-2').length,0);
 for(let i=0;i<10;i++)await w.ConsoleServices.assign(nextPlan,()=>{});
 history=w.ConsoleServices.assignmentHistory(plan.operator);
 assert.equal(history.length,9);assert.equal(new Set(history.map(r=>r.id)).size,9);
+// Without Web Locks, overlapping submits within one window still share a guard.
+let release,entered;
+const gate=new Promise(resolve=>{release=resolve;});
+const started=new Promise(resolve=>{entered=resolve;});
+const invoke=w.__TAURI__.core.invoke;
+w.__TAURI__.core.invoke=async(cmd,args)=>{
+ if(cmd==='mcp_config_set'){entered();await gate;}
+ return invoke(cmd,args);
+};
+const pending=w.ConsoleServices.assign(nextPlan,()=>{});
+await started;
+const beforeOverlap=w.localStorage.getItem('structs.console.assignment.1-1');
+await assert.rejects(w.ConsoleServices.assign(nextPlan,()=>{}),/batch is running/);
+assert.equal(w.localStorage.getItem('structs.console.assignment.1-1'),beforeOverlap);
+release();assert.equal((await pending).rows[0].state,'Confirmed');
+assert.equal((await w.ConsoleServices.assign(nextPlan,()=>{})).rows[0].state,'Confirmed');
 console.log('Assignment adapter: account/changed-plan checks, write-ahead records and stop on unknown response passed.');dom.window.close();
