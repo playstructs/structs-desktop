@@ -41,6 +41,29 @@
    if(action==='grant_admin'||action==='revoke_admin')body.append(node('p','This changes the player’s direct administrator permission on the guild. Rank-based permissions and Comms roles are separate.'));
    if(preview.impact?.substation)facts(body,[['Destination',preview.impact.substation],['Connections now',preview.impact.connections],['Member share now',window.ConsolePower(preview.impact.share_now_mw)],['Member share after admission',window.ConsolePower(preview.impact.share_after_mw)]]);
    if(ownActions.includes(action)&&preview.impact)facts(body,[['Destination',preview.impact.substation_after],['Your power share now',window.ConsolePower(preview.impact.share_now_mw)],['Your power share after',window.ConsolePower(preview.impact.share_after_mw)]]);
+   const station=preview.impact?.substation||preview.impact?.substation_after;
+   if(/^4-\d{1,9}$/.test(station)){
+    const details=node('details'),reading=node('section'),summary=node('summary','Inspect substation '+station);
+    const lookup=node('a','Open substation in Lab');lookup.href='#lab/lookup/object/'+station;
+    lookup.onclick=()=>body.closest('dialog')?.close();details.append(summary,reading,lookup);body.append(details);
+    let loaded=false;
+    details.ontoggle=async()=>{
+     if(!details.open||loaded||!current())return;
+     loaded=true;reading.replaceChildren(node('p','Reading substation…'));
+     try{
+      const result=await services.objectSummaries([station]);
+      if(!current()||!body.contains(details))return;
+      const record=result?.refs?.find(ref=>ref.id===station&&!ref.error);
+      if(!record)throw Error('No current record returned.');
+      reading.replaceChildren(node('strong',record.title||station));
+      if(record.subtitle)reading.append(node('p',record.subtitle));
+      if(Array.isArray(record.rows))facts(reading,record.rows.filter(row=>row?.label).map(row=>[row.label,row.value]));
+     }catch(error){
+      if(!current()||!body.contains(details))return;
+      loaded=false;reading.replaceChildren(node('p','Substation reading unavailable. '+String(error.message||error)+' Close and reopen to retry.'));
+     }
+    };
+   }
    for(const text of [...(preview.problems||[]),...(preview.warnings||[])])body.append(node('p',text,'energy-warning'));
    const controls=node('div',null,'actions'),cancel=button('Back',back),apply=button('Confirm '+labels[action],async()=>{if(apply.disabled||!current())return;apply.disabled=true;cancel.disabled=true;status.textContent='Submitting guild change…';try{const result=await services.guildApply({guildId:guild.guild_id,operator:guild.me?.player_id,action,args:captured,preview,before},current);if(current())status.textContent='Submitted. '+(result.tx&&result.tx!=='(pending)'?'Transaction '+result.tx:'Transaction confirmation pending.')+' Refresh Guild to read the outcome.';}catch(error){if(current())status.textContent='Outcome needs checking. '+(error.message||error)+' Refresh Guild before another submission.';}});apply.disabled=preview.ok!==true;controls.append(cancel,apply);body.append(controls);
   }catch(error){if(current()){status.textContent=error.message||String(error);body.append(button('Back',back));}}
