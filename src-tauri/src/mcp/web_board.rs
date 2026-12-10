@@ -1308,6 +1308,10 @@ async fn board_invoke(
             (Some(d), Some(a), Some(m)) => from_result(crate::mcp::terminal::terminal_guild_bank_redeem(st.app.clone(), d, a, m, s("player")).await),
             _ => err_json("denom + amount + minAmountAlpha required".into()),
         },
+        "terminal_achievements" => match s("player") {
+            Some(player) => from_result(crate::mcp::achievements::terminal_achievements(player).await),
+            None => err_json("player required".into()),
+        },
         "terminal_fleet_where" => match s("player") {
             Some(player) => from_result(crate::mcp::terminal::terminal_fleet_where_impl(player)),
             None => err_json("player required".into()),
@@ -1839,6 +1843,7 @@ mod route_tests {
     /// The Structs Command commands this file routes, plus the older reads
     /// and writes the Command panels lean on.
     const COMMAND_ROUTED: &[&str] = &[
+        "terminal_achievements",
         "terminal_fleet_move", "terminal_fleet_where",
         "matrix_connect", "matrix_disconnect",
         "crew_list", "crew_stop", "crew_settle",
@@ -1888,7 +1893,7 @@ mod route_tests {
         "matrix_open_as", "matrix_open_transfer", "matrix_share",
         "matrix_work_offer", "matrix_work_params", "mcp_action", "mcp_players",
         "mirror_card_query", "open_stream_window",
-        "stop_hash_task", "terminal_achievements", "terminal_build_slots",
+        "stop_hash_task", "terminal_build_slots",
         "terminal_card_get", "terminal_card_install", "terminal_card_list", "terminal_card_remove",
         "terminal_deploy_slots",
         "terminal_player_explore", "terminal_struct_types",

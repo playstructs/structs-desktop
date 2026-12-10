@@ -1811,5 +1811,18 @@
     "remaining": [
       "Signed remote build acceptance through main, next-version tag and push; this machine cannot produce signed builds."
     ]
+  },
+  "release_preflight_0_2_19": {
+    "status": "Preflight passed; prepared for remote release",
+    "validation": [
+      "184 Console test files run: 179 initially passed, five failures investigated and all five pass after fixes.",
+      "Fixed missing terminal_achievements browser dispatcher route.",
+      "Updated stale test assumptions for link navigation, explicit Refresh selection and realistic Comms URL origins.",
+      "cargo check passed after browser dispatcher fix."
+    ],
+    "remaining": [
+      "Fast-forward main and push next version tag for remote signing, then follow release result.",
+      "Full goal remains incomplete; signed native acceptance is still required."
+    ]
   }
 }
