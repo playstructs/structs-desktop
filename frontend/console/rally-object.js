@@ -21,12 +21,22 @@
   }
   return details;
  };
+ // Matrix includes a plain-text fallback for clients that cannot render a rally.
+ window.ConsoleHasRallyFallback=message=>{
+  const frame=message.ping;
+  if(frame?.kind!=='rally'||!/^2-\d{1,9}$/.test(frame.raid?.planet||''))return false;
+  const planets=[frame.raid.planet,frame.home].filter(Boolean).join(', ');
+  return message.body===['Rally',planets,frame.note].filter(Boolean).join(' · ');
+ };
  window.ConsoleRallyObject=({node,button,services,inspect,facts,message,network,current})=>{
   const frame=message.ping,host=node('section',null,'shared-object rally-object'),raid=frame?.raid||{};
-  host.append(node('h4','Defence rally'));
-  if(!/^2-\d{1,9}$/.test(raid.planet||'')){host.append(node('p','Rally details unavailable.'));return host;}
-  host.append(window.ConsoleRallyDetails(node,frame));
+  if(!/^2-\d{1,9}$/.test(raid.planet||'')){host.append(node('h4','Defence rally'),node('p','Rally details unavailable.'));return host;}
+  host.append(node('h4','Defend planet '+raid.planet));
   const asks={raid:'Raid the attacker’s home',contribute:'Contribute work',watch:'Watch the raid',defend:'Defend planet'};host.append(node('p',(Array.isArray(frame.asks)?frame.asks:[]).map(key=>asks[key]||'Unknown request').join(' · ')||'No requested help recorded.'));
+  if(typeof frame.note==='string'&&frame.note&&(window.ConsoleHasRallyFallback(message)||!message.body?.includes(frame.note))){
+   host.append(window.ConsoleMessageText?window.ConsoleMessageText({node,services,text:frame.note,current}):node('p',frame.note));
+  }
+  const details=node('details');details.append(node('summary','Rally details'),window.ConsoleRallyDetails(node,frame));host.append(details);
   const actions=node('div',null,'actions');const guildId=network?.guild_id;
   const hasGuild=/^0-\d{1,9}$/.test(guildId||'');
   const exact=hasGuild && typeof message.event_id==='string' && /^\$[!-~]{1,254}$/.test(message.event_id);

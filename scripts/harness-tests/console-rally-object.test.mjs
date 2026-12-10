@@ -6,6 +6,18 @@ let opened=0,exists=true,resolve;w.ConsoleRallyResponse=ctx=>{assert.equal(ctx.r
 const services={guildOverview:async()=>({guild_id:'0-1',me:{player_id:'1-1'}}),guildCommand:async()=>({guild:'0-1',me:{player:'1-1'},rallies:exists?[{event_id:'$rally'}]:[]})};
 const mount=(guild='0-1',planet='2-1')=>{const root=w.ConsoleRallyObject({node,button,services,inspect:()=>{},facts:()=>{},current:()=>true,message:{event_id:'$rally',ping:{kind:'rally',raid:{planet,member:'1-2'},asks:['watch'],note:'<script>'}},network:{guild_id:guild}});d.querySelector('main').replaceChildren(root);return root;};
 let root=mount();assert.match(root.textContent,/Watch the raid/);assert.equal(root.querySelector('a').hash,'#lab/lookup/object/2-1');root.querySelector('button').click();await tick();assert.equal(opened,1);
+w.eval(fs.readFileSync('frontend/console/message.js','utf8'));
+const ping={kind:'rally',raid:{planet:'2-7',member:'1-9'},home:'2-31',asks:['watch'],note:'Hold the east approach.'};
+const render=body=>w.ConsoleMessage({node,button,services,network:{guild_id:'0-1'},room:{},current:()=>true,message:{event_id:'$note',sender:'Vesk',ping,body}});
+const canonical=render('Rally · 2-7, 2-31 · Hold the east approach.');
+assert.equal(canonical.querySelector('h4').textContent,'Defend planet 2-7');
+assert.equal(canonical.textContent.split(ping.note).length,2);
+assert.doesNotMatch(canonical.textContent,/Rally · 2-7/);
+assert.equal(canonical.querySelector('details').open,false);
+assert.equal(canonical.querySelector('details a').hash,'#lab/lookup/object/2-7');
+const custom=render('Second shift arrives in five blocks.');
+assert.match(custom.textContent,/Second shift arrives/);assert.match(custom.textContent,/Hold the east approach/);
+assert.equal(render('From Vesk: '+ping.note).textContent.split(ping.note).length,2);
 exists=false;root=mount();root.querySelector('button').click();await tick();assert.equal(opened,1);assert.match(root.textContent,/not an active guild-room rally/);
 root=mount('0-other');root.querySelector('button').click();await tick();assert.equal(opened,1);assert.match(root.textContent,/current guild account/);
 root=mount('0-1','2-1/../../');assert.equal(root.querySelector('button'),null);
