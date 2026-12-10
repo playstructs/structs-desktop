@@ -198,6 +198,15 @@ pub(crate) fn console_route(route: &str) -> Result<&str, String> {
             }
         }
     }
+    if let Some(path) = route.strip_prefix("armada/roster/") {
+        let parts: Vec<_> = path.split('/').collect();
+        if let [operator, "all" | "productive" | "raider" | "bait", "alpha" | "ore" | "charge" | "stale"] = parts.as_slice() {
+            if operator.strip_prefix("1-").is_some_and(|id| !id.is_empty() && id.len() <= 9 && id.bytes().all(|b| b.is_ascii_digit())) {
+                return Ok(route);
+            }
+        }
+        return Err("Invalid Armada roster view".into());
+    }
     let object_number = route.strip_prefix("armada/station/4-").and_then(|rest| rest.strip_suffix("/affected"))
         .or_else(|| route.strip_prefix("energy/distribution/4-"))
         .or_else(|| route.strip_prefix("energy/substations/4-"))
@@ -610,6 +619,13 @@ pub fn desktop_account_open(app: tauri::AppHandle, window: tauri::WebviewWindow,
 mod tests {
     use super::*;
 
+    #[test]
+    fn saved_armada_roster_requires_an_operator_role_and_metric() {
+        assert!(console_route("armada/roster/1-27/raider/stale").is_ok());
+        for route in ["armada/roster/2-27/raider/charge","armada/roster/1-27/primary/alpha","armada/roster/1-27/raider/unknown"] {
+            assert!(console_route(route).is_err());
+        }
+    }
     #[test]
     fn growth_view_routes_restore_only_valid_readings() {
         let prefix = "lab/growth/view/0-17/interface/everyone/30/8/gap/";

@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   const services=window.ConsoleServices, host=document.querySelector('#workspace');
-  const state={rows:[],profiles:[],selected:new Set(),query:'',cohort:'',status:'',powerFilter:'',onlySelected:false,page:0,size:20,sort:'id',target:'',generation:0};
+  const state={rows:[],profiles:[],selected:new Set(),query:'',cohort:'',role:'',status:'',powerFilter:'',onlySelected:false,page:0,size:20,sort:'id',target:'',generation:0};
   const dialog=document.querySelector('#inspector'), detail=document.querySelector('#inspector-body');
   let detailGeneration=0, returnFocus=null, pendingRosterView=null;
   function node(tag, text, cls) { const n=document.createElement(tag);if(text!=null)n.textContent=text;if(cls)n.className=cls;return n; }
@@ -56,7 +56,11 @@
       const amount=shortfall(id);
       return state.powerFilter==='confirmed'?amount>0:amount===null;
     }
-    const rows=state.rows.filter(r=>search(r) && matchesPower(r.player_id) && (!state.cohort || behaviour(r)===state.cohort) && matchesStatus(r) && (!state.onlySelected || state.selected.has(r.player_id))).sort((a,b)=>{
+    const rows=state.rows.filter(r=>search(r) && (!state.role||r.role===state.role) && matchesPower(r.player_id) && (!state.cohort || behaviour(r)===state.cohort) && matchesStatus(r) && (!state.onlySelected || state.selected.has(r.player_id))).sort((a,b)=>{
+      if(Object.hasOwn(window.ConsoleRosterMetrics?.sorts||{},state.sort)){
+        const difference=window.ConsoleRosterMetrics.compare(a,b,state.sort);
+        if(difference)return difference;
+      }
       if(state.sort==='shortfall'){
         const difference=(shortfall(b.player_id)??-1)-(shortfall(a.player_id)??-1);
         if(difference)return difference;
@@ -227,7 +231,9 @@
     }
     main.append(filters);
     const options=node('details',null,'roster-options');options.append(node('summary','Display options'));main.append(options);
-    const display=node('div',null,'actions roster-display');display.append(label('Sort by',select([...(state.station?[['shortfall','Largest power shortfall']]:[]),['id','Player ID'],['name','Name'],['behaviour','Behaviour'],['state','State']],state.sort,v=>{state.sort=v;state.page=0;paintRows();})),label('Rows per page',select([['20','20'],['50','50'],['100','100']],String(state.size),v=>{state.size=Number(v);state.page=0;paintRows();})));options.append(display);window.ConsoleArmadaViews?.({host:main,node,button,operator:state.identity,station:state.station,snapshot:()=>state,onApply:(view,ids)=>{
+    if(state.role||Object.hasOwn(window.ConsoleRosterMetrics?.sorts||{},state.sort))options.open=true;
+    const display=node('div',null,'actions roster-display');const roleChoices=[['','All roles'],...['productive','raider','bait'].map(r=>[r,r[0].toUpperCase()+r.slice(1)])];
+    display.append(label('Roster role',select(roleChoices,state.role,v=>{state.role=v;state.page=0;paintRows();})),label('Sort by',select([...(state.station?[['shortfall','Largest power shortfall']]:[]),['id','Player ID'],['name','Name'],['behaviour','Behaviour'],['state','State'],...Object.entries(window.ConsoleRosterMetrics?.sorts||{})],state.sort,v=>{state.sort=v;state.page=0;paintRows();})),label('Rows per page',select([['20','20'],['50','50'],['100','100']],String(state.size),v=>{state.size=Number(v);state.page=0;paintRows();})));options.append(display);window.ConsoleArmadaViews?.({host:main,node,button,operator:state.identity,station:state.station,snapshot:()=>state,onApply:(view,ids)=>{
       const destination=ids?'#armada/production/'+state.identity+'/'+ids.join(','):'#armada';
       if(!state.station&&(ids||state.production)&&location.hash!==destination){
         pendingRosterView={destination,operator:state.identity,view};location.hash=destination;return;
@@ -378,7 +384,12 @@
           window.ConsolePlayerOverview({host:body,player:r.player_id,services,node,button,current,inspect,facts});
         }),'text-button');
         profile.setAttribute('aria-label','Inspect '+(r.name?r.name+' · ':'')+r.player_id);
-        who.append(profile,node('small',r.player_id));const observed=status(r),stateCell=node('td',observed);if(needsAttention(observed))stateCell.className='roster-exception';if (r.err) {
+        who.append(profile,node('small',r.player_id));
+        if(Object.hasOwn(window.ConsoleRosterMetrics?.sorts||{},state.sort)){
+          const metric={alpha:'Alpha',ore:'Ore',charge:'Charge',stale:'Last read'}[state.sort];
+          who.append(node('small',metric+' · '+window.ConsoleRosterMetrics.reading(r,state.sort)));
+        }
+        const observed=status(r),stateCell=node('td',observed);if(needsAttention(observed))stateCell.className='roster-exception';if (r.err) {
           stateCell.replaceChildren(button(observed, () => inspect('Roster read failure', body => {
             const stamp = Number(r.fetched_at_ms);
             facts(body, [['Replicant', r.name || r.player_id], ['Player ID', r.player_id],
@@ -416,6 +427,13 @@
     ]);
     if(generation!==state.generation)return;
     const identity=d.primary && d.primary.player_id;
+    const presetPath=location.hash.startsWith('#armada/roster/')?location.hash:null;
+    const preset=presetPath&&/^#armada\/roster\/(1-\d{1,9})\/(all|productive|raider|bait)\/(alpha|ore|charge|stale)$/.exec(presetPath);
+    if(presetPath&&(!preset||preset[1]!==identity)){
+      document.querySelector('#connection').textContent='';
+      const back=node('a','Open full Armada');back.href='#armada';
+      host.replaceChildren(node('h1','Armada'),node('p','This saved roster view is unavailable for the active account.'),back);return;
+    }
     const productionRoute=location.hash.startsWith('#armada/production/')?location.hash:null;
     let production=null;
     if(productionRoute){
@@ -438,19 +456,23 @@
       stationMembers=new Map(readings.filter(cell=>cell.dark===true&&/^1-\d{1,9}$/.test(cell.id)).map(cell=>[cell.id,cell]));
     }
     state.stationMembers=stationMembers;state.stationName=distribution?.substations?.find(s=>s.id===station)?.name;
-    if((state.station||null)!==station||(state.productionRoute||null)!==productionRoute){
+    if((state.station||null)!==station||(state.productionRoute||null)!==productionRoute||(state.presetPath||null)!==presetPath){
       state.sort=station?'shortfall':'id';
-      state.selected.clear();Object.assign(state,{station,query:'',cohort:'',status:'',powerFilter:'',onlySelected:false,page:0});
+      state.selected.clear();Object.assign(state,{station,query:'',cohort:'',role:'',status:'',powerFilter:'',onlySelected:false,page:0});
     }
     state.production=production;state.productionRoute=productionRoute;
-    if(state.identity!==identity){if(dialog.open)dialog.close();state.target='';state.selected.clear();state.query='';state.page=0;state.cohort='';state.status='';state.powerFilter='';state.onlySelected=false;state.sort=station?'shortfall':'id';state.size=20;}state.identity=identity;
+    if(state.identity!==identity){if(dialog.open)dialog.close();state.target='';state.selected.clear();state.query='';state.page=0;state.cohort='';state.role='';state.status='';state.powerFilter='';state.onlySelected=false;state.sort=station?'shortfall':'id';state.size=20;}state.identity=identity;
+    if(preset&&(!state.presetPath||state.presetPath!==presetPath)){
+      state.role=preset[2]==='all'?'':preset[2];state.sort=preset[3];
+    }
+    state.presetPath=presetPath;
     if(cohort){
       if(!identity || identity!==cohort.operator){
         document.querySelector('#connection').textContent='';
         host.replaceChildren(node('h1','Armada'),node('p','Active player changed. Reopen the Behaviour from the current roster.'),button('Open Armada roster',()=>load()));
         return;
       }
-      Object.assign(state,{cohort:cohort.profileId,query:'',status:'',onlySelected:false,page:0});
+      Object.assign(state,{cohort:cohort.profileId,role:'',query:'',status:'',onlySelected:false,page:0});
     }
     if(pendingRosterView){
       if(pendingRosterView.destination===location.hash&&pendingRosterView.operator===identity)
@@ -467,6 +489,7 @@
     if(!window.ConsoleAccountContext)document.querySelector('#identity').textContent=d.primary?(d.primary.name || identity)+' · '+identity:'Account not returned';document.querySelector('#connection').textContent='';render(removedSelection);if(/^#armada\/orders(?:\/[a-z_]+)?$/.test(location.hash)&&identity)orders(location.hash.split('/')[2]||null);else if(/^#armada\/replication(?:\/queue)?$/.test(location.hash)&&identity)capacity();else if(location.hash==='#armada/appearance'&&identity)window.ConsoleAppearance({services,inspect,node,button,facts,operator:identity});
   }catch(e){if(generation!==state.generation)return;document.querySelector('#connection').textContent='Armada unavailable';host.replaceChildren(node('h1','Armada'),node('p',String(e.message || e)),button('Retry',()=>load(request)));}}
   function route(){
+    if(location.hash.startsWith('#armada/roster/'))state.presetPath=null;
     if(pendingRosterView?.destination!==location.hash)pendingRosterView=null;
     const restoreViewFocus=!!document.activeElement?.matches('.energy-navigation a');
     host.consoleCleanup?.();

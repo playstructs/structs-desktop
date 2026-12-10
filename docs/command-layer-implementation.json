@@ -942,6 +942,11 @@
     ],
     "preview": "/tmp/structs-infuse-held-1440.png"
   },
+  "deck_armada_roster": {
+    "implemented": "Saved Armada sections read the configured role and resource sort. The paged roster shows holdings, charge, read gaps and player lookup. Its full-roster link restores the operator, role and ordering, independently of Behaviour. The primary-only view opens that player's lookup. Named Armada views support these filters.",
+    "verified": "A 320-player fixture retained the first raider, ordered by oldest read, across the Deck-to-Armada handoff in WebKit at 490×660 and 1440×900. Focused tests covered paging, partial balances, account changes, shared-seat isolation, saved views, the operator starter and native route validation.",
+    "remaining": "Verify in a signed build. The Replication queue and Sweep Order are linked. The legacy immediate Alpha sweep, explicit HD-index player creation and individual Explore action still require parity review."
+  },
   "protected_and_priority_targets": {
     "implemented": "Saved Protected sections and the Raid Order expose protected players, allied and partner guilds, and weighted priority guilds. Changes to protection and priority use the reviewed value under the native combat-list write lock. Guild standing opens in the exact guild’s Diplomacy view.",
     "verified": "The focused native target-change test and the Protected, Raid settings and Deck starter interface tests passed. WebKit at 490×660 and 1440×900 showed the before/after weight alongside the partner exclusion without horizontal overflow.",

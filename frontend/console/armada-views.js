@@ -1,14 +1,14 @@
 (function(){
  'use strict';
- const sorts=['name','id','behaviour','state'];
-  const valid=(v,station)=>v&&(v.productionIds==null||(!station&&Array.isArray(v.productionIds)&&v.productionIds.length>0&&v.productionIds.every(id=>typeof id==='string'&&/^1-\d{1,9}$/.test(id))))&&typeof v.name==='string'&&v.name.length>0&&v.name.length<=60&&typeof v.query==='string'&&['cohort','status'].every(k=>typeof v[k]==='string'&&v[k].length<=200)&&(v.powerFilter==null||['','confirmed','incomplete'].includes(v.powerFilter))&&(sorts.includes(v.sort)||(station&&v.sort==='shortfall'))&&[20,50,100].includes(v.size);
+ const sorts=['name','id','behaviour','state','alpha','ore','charge','stale'];
+  const valid=(v,station)=>v&&(v.role==null||['','productive','raider','bait'].includes(v.role))&&(v.productionIds==null||(!station&&Array.isArray(v.productionIds)&&v.productionIds.length>0&&v.productionIds.every(id=>typeof id==='string'&&/^1-\d{1,9}$/.test(id))))&&typeof v.name==='string'&&v.name.length>0&&v.name.length<=60&&typeof v.query==='string'&&['cohort','status'].every(k=>typeof v[k]==='string'&&v[k].length<=200)&&(v.powerFilter==null||['','confirmed','incomplete'].includes(v.powerFilter))&&(sorts.includes(v.sort)||(station&&v.sort==='shortfall'))&&[20,50,100].includes(v.size);
  const storageKey=(operator,station)=>'structs.console.armada.views.'+operator+(station?'.station.'+station:'');
  function read(operator,station){
   const views=JSON.parse(localStorage.getItem(storageKey(operator,station))||'[]');
   if(!Array.isArray(views)||views.length>50||!views.every(v=>valid(v,station)))throw Error('Saved view data is invalid.');
   return views;
  }
- const settings=(v,station)=>({query:v.query,cohort:v.cohort,status:v.status,sort:v.sort,size:v.size,...(station?{powerFilter:v.powerFilter||''}:{})});
+ const settings=(v,station)=>({query:v.query,cohort:v.cohort,role:v.role||'',status:v.status,sort:v.sort,size:v.size,...(station?{powerFilter:v.powerFilter||''}:{})});
  window.ConsoleRosterViewCatalog=operator=>{
   const base=storageKey(operator),stations=[null];
   for(let i=0;i<localStorage.length;i++){
@@ -31,7 +31,7 @@
   function write(next){try{localStorage.setItem(key,JSON.stringify(next));views=next;return true;}catch(e){status.textContent='Could not save views. '+String(e.message||e);return false;}}
   function draw(){const selected=select.value;select.replaceChildren();const none=node('option','Choose a saved view');none.value='';select.append(none);views.forEach(v=>{const o=node('option',v.name);o.value=v.name;select.append(o);});select.value=views.some(v=>v.name===selected)?selected:'';remove.disabled=!select.value;}
   const apply=button('Apply view',()=>{const v=views.find(v=>v.name===select.value);if(v)onApply(settings(v,station),v.productionIds||null);});
-  const save=button('Save view',()=>{const title=name.value.trim();if(!title){status.textContent='Enter a view name.';name.focus();return;}const s=snapshot(),v={name:title,...(s.production?{productionIds:[...s.production]}:{}),query:s.query,cohort:s.cohort,status:s.status,sort:s.sort,size:s.size,...(station?{powerFilter:s.powerFilter||''}:{})};if(!valid(v,station)){status.textContent='View settings are invalid.';return;}const exists=views.some(x=>x.name===title);if(!exists&&views.length>=50){status.textContent='Remove a saved view before adding another (50 maximum).';return;}const next=exists?views.map(x=>x.name===title?v:x):[...views,v];if(write(next)){draw();select.value=title;remove.disabled=false;status.textContent=exists?'View updated.':'View saved on this device.';}});
+  const save=button('Save view',()=>{const title=name.value.trim();if(!title){status.textContent='Enter a view name.';name.focus();return;}const s=snapshot(),v={name:title,...(s.production?{productionIds:[...s.production]}:{}),query:s.query,cohort:s.cohort,...(s.role?{role:s.role}:{}),status:s.status,sort:s.sort,size:s.size,...(station?{powerFilter:s.powerFilter||''}:{})};if(!valid(v,station)){status.textContent='View settings are invalid.';return;}const exists=views.some(x=>x.name===title);if(!exists&&views.length>=50){status.textContent='Remove a saved view before adding another (50 maximum).';return;}const next=exists?views.map(x=>x.name===title?v:x):[...views,v];if(write(next)){draw();select.value=title;remove.disabled=false;status.textContent=exists?'View updated.':'View saved on this device.';}});
   const remove=button('Remove view',()=>{const title=select.value;if(!title)return;if(write(views.filter(v=>v.name!==title))){name.value='';draw();status.textContent='View removed.';}});select.onchange=()=>{name.value=select.value;remove.disabled=!select.value;};controls.append(select,apply,name,save,remove);root.append(controls,node('p',(station?'Saved for this station and account.':'Saved per account on this device.')+' Switching groups clears the current selection.','muted'),status);draw();
  };
 })();

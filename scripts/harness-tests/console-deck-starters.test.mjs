@@ -26,6 +26,6 @@ for(const role of titles){
 click('New deck');click('Start with a blank deck');assert.equal(d.querySelector('form label input').value,'');
 click('New deck');d.querySelectorAll('.deck-starters button')[2].click();
 d.querySelector('form label input').value='Night operator';click('Save deck');await tick();
-assert.match(d.querySelector('.deck-content').textContent,/No Replicant Behaviours/);assert.equal(writes,1);assert.equal(saved.title,'Night operator');assert.equal(new Set(saved.cards.map(c=>c.id)).size,4);
+assert.match(d.querySelector('.deck-content').textContent,/No Replicant Behaviours/);assert.equal(writes,1);assert.equal(saved.title,'Night operator');assert.equal(new Set(saved.cards.map(c=>c.id)).size,5);
 assert.deepEqual(saved.cards.filter(c=>c.type==='page').map(c=>c.params.page),['config:profiles','config:loops','config:appearance']);
 dom.window.close();console.log('Deck starters: five role previews, blank draft, editable names, independent section IDs and explicit save passed.');

@@ -1,11 +1,11 @@
 /* Local layout drafts; existing section parameters remain intact. */
 (function(){
  'use strict';
- const catalogue=[['Protected and priority targets','vetoes',{}],['Rivals','grudges',{}],['Substation controls','substation',{id:''}],['Substations','substations',{}],['Provider controls','provider',{id:''}],['Cluster bounties','crewpay',{}],['Proof queue','pow',{}],['Solve performance','solve',{}],['Needs you','next',{}],['War orders','posture',{}],['Defence incidents','incidents',{}],['Raid targets','targets',{}],['Raid observations','raids',{}],['Planet activity','log',{id:''}],['Planet view','planet',{id:''}],['Planet or fleet view','map',{id:''}],['Fleet movement','fleet',{id:'primary'}],['Your guild invitations','guildinbox',{}],['Energy','energy',{}],['Market & agreements','market',{}],['Guild','members',{id:''}],['Transactions','queue',{}],['Replication','replication',{}],['Orders','page',{page:'config:loops'}],['Behaviours','page',{page:'config:profiles'}],['Replicant appearance','page',{page:'config:appearance'}],['Object inspector','inspector',{id:''}],['Watchlist','watchlist',{ids:''}],['Player wallet','wallet',{id:'primary'}],['Cluster','crew',{}],['Network health','health',{}],['Sound controls','sounds',{}],['Energy providers','providers',{}],['Service record','record',{id:'',family:''}],['Hull tally','tally',{id:'',columns:''}],['Send Alpha or tokens','deliver',{to:''}],['Player overview','player',{id:''}],['Buy guild rank','rank',{id:''}],['Watch guild','guild',{id:''}],['Guild token','gt',{id:''}],['Guild settings','guildset',{id:''}],['Guild administrators','guildadmin',{id:''}],['Manage guild members','guildmember',{id:''}]];
+ const catalogue=[['Armada roster','armada',{}],['Protected and priority targets','vetoes',{}],['Rivals','grudges',{}],['Substation controls','substation',{id:''}],['Substations','substations',{}],['Provider controls','provider',{id:''}],['Cluster bounties','crewpay',{}],['Proof queue','pow',{}],['Solve performance','solve',{}],['Needs you','next',{}],['War orders','posture',{}],['Defence incidents','incidents',{}],['Raid targets','targets',{}],['Raid observations','raids',{}],['Planet activity','log',{id:''}],['Planet view','planet',{id:''}],['Planet or fleet view','map',{id:''}],['Fleet movement','fleet',{id:'primary'}],['Your guild invitations','guildinbox',{}],['Energy','energy',{}],['Market & agreements','market',{}],['Guild','members',{id:''}],['Transactions','queue',{}],['Replication','replication',{}],['Orders','page',{page:'config:loops'}],['Behaviours','page',{page:'config:profiles'}],['Replicant appearance','page',{page:'config:appearance'}],['Object inspector','inspector',{id:''}],['Watchlist','watchlist',{ids:''}],['Player wallet','wallet',{id:'primary'}],['Cluster','crew',{}],['Network health','health',{}],['Sound controls','sounds',{}],['Energy providers','providers',{}],['Service record','record',{id:'',family:''}],['Hull tally','tally',{id:'',columns:''}],['Send Alpha or tokens','deliver',{to:''}],['Player overview','player',{id:''}],['Buy guild rank','rank',{id:''}],['Watch guild','guild',{id:''}],['Guild token','gt',{id:''}],['Guild settings','guildset',{id:''}],['Guild administrators','guildadmin',{id:''}],['Manage guild members','guildmember',{id:''}]];
  const starters=[
   ['Power trader',['Energy','Market & agreements','Energy providers','Transactions']],
   ['Guild officer',['Needs you','Guild','Your guild invitations','Substations']],
-  ['Replicant operator',['Behaviours','Replication','Orders','Replicant appearance']],
+  ['Replicant operator',['Behaviours','Armada roster','Replication','Orders','Replicant appearance']],
   ['Hasher',['Proof queue','Cluster','Cluster bounties','Solve performance']],
   ['Raid leader',['Raid targets','Raid observations','War orders','Defence incidents','Rivals','Protected and priority targets']]
  ];
@@ -61,6 +61,16 @@
       if(!choices.some(([value])=>value===saved))choices.push([saved,'Saved: '+saved]);
       for(const [value,text] of choices){const option=node('option',text);option.value=value;scope.append(option);}
       scope.value=saved;scope.onchange=()=>{card.params={...card.params,[key]:scope.value};};label.append(scope);li.append(label);
+    }
+    if(card.type==='armada'&&window.ConsoleRosterMetrics){
+      for(const [key,caption,choices,initial] of [['role','Roster role',window.ConsoleRosterMetrics.roles,'all'],['sort','Sort by',window.ConsoleRosterMetrics.sorts,'alpha']]){
+       const label=node('label',caption),select=node('select');
+       const value=card.params?.[key]||initial;
+       for(const [id,text] of Object.entries(choices)){const option=node('option',text);option.value=id;select.append(option);}
+       if(!Object.hasOwn(choices,value)){const option=node('option',value+' (unavailable)');option.value=value;select.append(option);}
+       select.value=value;select.onchange=()=>{card.params={...card.params,[key]:key==='role'&&select.value==='all'?'':select.value};};
+       label.append(select);li.append(label);
+      }
     }
     if(card.type==='substation'){const label=node('label','Substation ID (optional)'),input=node('input');input.pattern='4-[0-9]{1,9}';input.placeholder='4-12';input.value=card.params?.id||'';input.oninput=()=>{card.params={...card.params,id:input.value};};label.append(input);li.append(label);}
     if(card.type==='provider'){const label=node('label','Provider ID (optional)'),input=node('input');input.pattern='10-[0-9]{1,9}';input.placeholder='10-5';input.value=card.params?.id||'';input.oninput=()=>{card.params={...card.params,id:input.value};};label.append(input);li.append(label);}

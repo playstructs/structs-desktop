@@ -716,3 +716,11 @@ input[aria-label="Search transaction attempts"]{width:min(32ch,100%)}
 .raid-target-rules form label{display:grid;gap:4px}
 .raid-target-rules>section:not(:empty){padding:12px 0;border-block:1px solid #5d7e90}
 .raid-target-rules>section button{margin:3px 6px 3px 0}
+
+.deck-armada{container-type:inline-size}
+.deck-armada table{min-width:0;font-variant-numeric:tabular-nums}
+.deck-armada tbody th{background:transparent;text-transform:none;letter-spacing:normal;border-bottom:1px solid #5d7e90;font:inherit}
+.deck-armada small{display:block;color:#a7c0c6}
+.deck-armada .energy-readings{margin:10px 0}
+.deck-armada td{white-space:nowrap}
+@container(max-width:540px){.deck-armada :is(th,td){padding:7px 4px}.deck-armada tbody th{overflow-wrap:anywhere}}
