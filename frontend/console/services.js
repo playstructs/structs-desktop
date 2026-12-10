@@ -544,6 +544,13 @@
       return report;
     },
     capacity: () => read('terminal_replication'),
+    async saveReplicationLimits(operator,expected,limits,current){
+      if(!operator||!current())throw Error('Reopen replication controls for the acting player.');
+      const result=await read('mcp_config_set',{domain:'replication_limits',payload:{operator,expected,limits}});
+      if(result?.ok!==true||Object.keys(limits).some(key=>result.limits?.[key]!==limits[key])){
+        throw Error('Save unconfirmed. Read current limits before trying again.');
+      }
+    },
     async changeOrder(plan) {
       if(orderMutation)throw new Error('Another Order change is still pending.');
       if(!['hold','resume'].includes(plan.action) || !plan.order?.id)throw new Error('Invalid Order action.');

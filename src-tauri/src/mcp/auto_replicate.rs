@@ -117,9 +117,47 @@ pub fn get() -> AutoReplicateConfig {
 }
 pub fn set(cfg: AutoReplicateConfig) {
     if let Ok(mut c) = CONFIG.write() {
-        *c = cfg.clone();
+        *c = cfg;
+        crate::mcp::config_store::save_config(FILENAME, &*c);
     }
-    crate::mcp::config_store::save_config(FILENAME, &cfg);
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReplicationLimits {
+    ceiling: usize,
+    max_per_round: usize,
+    interval_secs: u64,
+    min_share_mw: f64,
+}
+
+impl ReplicationLimits {
+    fn from_config(cfg: &AutoReplicateConfig) -> Self {
+        Self { ceiling: cfg.ceiling, max_per_round: cfg.max_per_round, interval_secs: cfg.interval_secs, min_share_mw: cfg.min_share_mw }
+    }
+
+    fn apply(&self, expected: &Self, cfg: &mut AutoReplicateConfig) -> Result<(), String> {
+        if &Self::from_config(cfg) != expected {
+            return Err("Replication limits changed. Refresh capacity and review again.".into());
+        }
+        if !self.min_share_mw.is_finite() || self.min_share_mw < 0.0 {
+            return Err("Minimum power share must be a nonnegative amount.".into());
+        }
+        cfg.ceiling = self.ceiling;
+        cfg.max_per_round = self.max_per_round;
+        cfg.interval_secs = self.interval_secs;
+        cfg.min_share_mw = self.min_share_mw;
+        Ok(())
+    }
+}
+
+pub fn set_limits(expected: &ReplicationLimits, limits: &ReplicationLimits) -> Result<(), String> {
+    let mut cfg = CONFIG.write().map_err(|_| "Replication settings unavailable")?;
+    let mut next = cfg.clone();
+    limits.apply(expected, &mut next)?;
+    crate::mcp::config_store::try_save_config(FILENAME, &next)?;
+    *cfg = next;
+    Ok(())
 }
 
 // ── The queue ────────────────────────────────────────────────────────────────
@@ -365,10 +403,10 @@ pub fn set_weight(id: &str, weight: f64) -> Result<String, String> {
         return Err(format!("replication weight {weight} is outside 0..100"));
     }
     let builtin = crate::mcp::profile::BUILTIN.iter().any(|b| b.id == id);
-    let mut cfg = get();
     if builtin {
+        let mut cfg = CONFIG.write().map_err(|_| "Replication settings unavailable")?;
         cfg.weights.insert(id.to_string(), weight);
-        set(cfg);
+        crate::mcp::config_store::save_config(FILENAME, &*cfg);
     } else {
         let mut p = crate::mcp::profile::find(id);
         if p.id != id {
@@ -376,8 +414,9 @@ pub fn set_weight(id: &str, weight: f64) -> Result<String, String> {
         }
         p.replication_weight = weight;
         crate::mcp::profile::set(p)?;
+        let mut cfg = CONFIG.write().map_err(|_| "Replication settings unavailable")?;
         if cfg.weights.remove(id).is_some() {
-            set(cfg);
+            crate::mcp::config_store::save_config(FILENAME, &*cfg);
         }
     }
     Ok(format!("snapshot '{id}' → replication weight {weight}"))
@@ -409,19 +448,19 @@ static POWER: LazyLock<Mutex<(f64, Option<crate::mcp::guild_power::GuildPower>)>
 
 async fn guild_power(fresh: bool) -> Option<crate::mcp::guild_power::GuildPower> {
     let now = now_millis();
-    if !fresh {
-        let c = POWER.lock().unwrap_or_else(|p| p.into_inner());
-        if let Some(gp) = &c.1 {
-            if now - c.0 < POWER_TTL_MS {
-                return Some(gp.clone());
-            }
-        }
-    }
     let guild_id = crate::game_state::GAME_STATE
         .read()
         .ok()
         .and_then(|g| g.guild_id.clone())
         .filter(|s| !s.is_empty())?;
+    if !fresh {
+        let c = POWER.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some(gp) = &c.1 {
+            if gp.guild_id == guild_id && now - c.0 < POWER_TTL_MS {
+                return Some(gp.clone());
+            }
+        }
+    }
     let client = crate::mcp::cosmos_client::CosmosClient::new();
     match crate::mcp::guild_power::resolve_guild_power(&client, &guild_id).await {
         Ok(gp) => {
@@ -441,6 +480,8 @@ fn signals(gp: Option<&crate::mcp::guild_power::GuildPower>, cfg: &AutoReplicate
             // No entry substation resolved: the create gate treats this as
             // "nothing to dilute" and lets one through; so do we, one at a time.
             1
+        } else if g.sub_connection_max > 0.0 && g.sub_connection_max < cfg.min_share_mw {
+            0
         } else {
             let available = g.available();
             crate::mcp::guild_power::derive_headroom(available, g.sub_connection_count, cfg.min_share_mw).1
@@ -680,9 +721,11 @@ pub async fn terminal_replication(app: tauri::AppHandle) -> Result<Value, String
                     };
                     json!({
                         "connection_capacity_mw": g.sub_connection_capacity,
+                        "substation_id": g.substation_id,
+                        "connection_max_mw": g.sub_connection_max,
                         "connection_count": g.sub_connection_count,
                         "queue": queue,
-                        "after_queue_mw": if queue > 0 { Some(after) } else { None },
+                        "after_queue_mw": if queue > 0 { Some(crate::mcp::guild_power::cap_share(after, g.sub_connection_max)) } else { None },
                         "min_share_mw": cfg.min_share_mw,
                         "supportable_more": sig.energy_room,
                     })
@@ -998,6 +1041,36 @@ mod tests {
         assert_eq!(role_for_snapshot(&crate::mcp::profile::find("raider")), VPlayerRole::Raider);
         assert_eq!(role_for_snapshot(&crate::mcp::profile::find("productive")), VPlayerRole::Productive);
         assert_eq!(role_for_snapshot(&crate::mcp::profile::find("bait")), VPlayerRole::Bait);
+    }
+
+    #[test]
+    fn a_per_connection_cap_below_the_replication_floor_leaves_no_energy_room() {
+        let cfg = AutoReplicateConfig { min_share_mw: 4_000_000.0, ..Default::default() };
+        let mut sub = crate::mcp::guild_power::GuildPower {
+            sub_capacity: 100_000_000.0, sub_connection_count: 1, sub_connection_max: 3_999_999.0,
+            ..Default::default()
+        };
+        assert_eq!(signals(Some(&sub), &cfg).energy_room, Some(0));
+        sub.sub_connection_max = cfg.min_share_mw;
+        assert!(signals(Some(&sub), &cfg).energy_room.unwrap() > 0);
+    }
+
+    #[test]
+    fn replication_limits_preserve_other_controls_and_refuse_stale_reviews() {
+        let mut cfg = AutoReplicateConfig::default();
+        let expected = ReplicationLimits::from_config(&cfg);
+        cfg.weights.insert("scout".into(), 3.0);
+        cfg.enabled = true;
+        let changed = ReplicationLimits { ceiling: 250, max_per_round: 3, interval_secs: 90, min_share_mw: 2500.5 };
+        changed.apply(&expected, &mut cfg).unwrap();
+        assert_eq!(ReplicationLimits::from_config(&cfg), changed);
+        assert_eq!(cfg.weights["scout"], 3.0);
+        assert!(cfg.enabled);
+        assert!(expected.apply(&expected, &mut cfg).is_err());
+        assert_eq!(ReplicationLimits::from_config(&cfg), changed);
+        let invalid = ReplicationLimits { min_share_mw: -1.0, ..expected.clone() };
+        assert!(invalid.apply(&changed, &mut cfg).is_err());
+        assert_eq!(ReplicationLimits::from_config(&cfg), changed);
     }
 
     #[test]

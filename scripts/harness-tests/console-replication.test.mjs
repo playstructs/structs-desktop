@@ -27,4 +27,45 @@ const inputs=[...d.querySelectorAll('input')];assert.match(d.body.textContent,/2
 inputs[0].value='101';inputs[0].dispatchEvent(new w.Event('input'));assert.equal(d.querySelector('form button').disabled,true);
 inputs[0].value='3';inputs[0].dispatchEvent(new w.Event('input'));d.querySelector('form').dispatchEvent(new w.Event('submit',{cancelable:true}));
 const save=[...d.querySelectorAll('button')].find(b=>b.textContent==='Save mix');save.click();save.click();await new Promise(r=>setTimeout(r,0));assert.equal(saved.rows.length,1);assert.equal(saved.rows[0].weight,3);assert.equal(saved.before[0].weight,1);assert.match(d.body.textContent,/Weights acknowledged/);
+// The Replicate Order editor writes the four reviewed limits together.
+const snapshot={room_now:2,replicants:3038,queue:7,room_reason:'energy',
+ energy:{substation_id:'4-7',connection_capacity_mw:2000000,after_queue_mw:1900000,connection_max_mw:2000000},
+ config:{ceiling:3040,max_per_round:5,interval_secs:300,min_share_mw:4000000,enabled:true,weights:{a:3}}};
+const initial={ceiling:3040,max_per_round:5,interval_secs:300,min_share_mw:4000000};
+const main=d.querySelector('main');main.replaceChildren();
+const byText=text=>[...main.querySelectorAll('button')].find(b=>b.textContent===text);
+const tick=()=>new Promise(resolve=>setTimeout(resolve,0));
+let failSave=false,readFails=false,limitWrites=[];
+w.__TAURI__.core.invoke=async(cmd,args)=>{
+ if(cmd==='terminal_replication'){if(readFails)throw Error('Device unavailable');return snapshot;}
+ if(cmd==='mcp_profiles_get')return {profiles};
+ if(cmd==='mcp_config_set'){
+  assert.equal(args.domain,'replication_limits');limitWrites.push(JSON.parse(JSON.stringify(args.payload)));
+  if(failSave)throw Error('Replication limits changed.');
+  Object.assign(snapshot.config,args.payload.limits);
+  return {ok:true,limits:args.payload.limits};
+ }
+ throw Error(cmd);
+};
+await w.ConsoleReplication({node,button,operator:'1-1',facts:(parent,entries)=>entries.forEach(([key,v])=>parent.append(node('p',key+' '+v))),
+ inspect:(_,render)=>render(main,()=>true),services:w.ConsoleServices});
+assert.equal(main.querySelector('.replication-readings dd').textContent,'3038');
+assert.equal(main.querySelector('.replication-capacity a').hash,'#energy/substations/4-7');
+byText('Edit replication limits').click();
+const changeCeiling=value=>{
+ const field=main.querySelector('.order-settings input');field.value=value;field.dispatchEvent(new w.Event('input',{bubbles:true}));
+};
+changeCeiling('2.5');assert.equal(byText('Review limits').disabled,true);
+changeCeiling('3000');byText('Review limits').click();
+assert.match(main.textContent,/3040 → 3000/);assert.match(main.textContent,/already has 3038 Replicants/);
+byText('Edit limits').click();assert.equal(main.querySelector('.order-settings input').value,'3000');
+changeCeiling('0');byText('Review limits').click();assert.match(main.textContent,/3040 → Unlimited/);
+const confirm=byText('Save limits');confirm.click();confirm.click();await tick();
+assert.deepEqual(limitWrites,[{operator:'1-1',expected:initial,limits:{...initial,ceiling:0}}]);
+assert.match(main.textContent,/Replication limits saved/);assert.match(main.querySelector('.replication-capacity').textContent,/Roster ceiling Unlimited/);
+byText('Edit replication limits').click();changeCeiling('5000');byText('Review limits').click();
+failSave=true;byText('Save limits').click();await tick();assert.equal(byText('Save limits'),undefined);
+readFails=true;byText('Read current limits').click();await tick();assert.match(main.textContent,/Device unavailable/);
+readFails=false;byText('Retry capacity').click();await tick();assert.match(main.textContent,/Roster ceiling Unlimited/);
+assert.equal(limitWrites.length,2);
 console.log('Replication: proportions, invalid inputs, captured review, actor/stale checks, journal and partial failure passed.');dom.window.close();

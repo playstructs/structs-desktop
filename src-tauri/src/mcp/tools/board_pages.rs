@@ -2024,6 +2024,19 @@ async fn config_set_domain(
     payload: Value,
 ) -> Result<Value, String> {
     match domain.as_str() {
+        "replication_limits" => {
+            use crate::mcp::auto_replicate::{set_limits, ReplicationLimits};
+            let operator = payload["operator"].as_str().filter(|s| !s.is_empty()).ok_or("Acting player required")?;
+            let expected: ReplicationLimits = serde_json::from_value(payload["expected"].clone()).map_err(|e| e.to_string())?;
+            let limits: ReplicationLimits = serde_json::from_value(payload["limits"].clone()).map_err(|e| e.to_string())?;
+            {
+                let account = crate::game_state::GAME_STATE.read().map_err(|_| "Account unavailable")?;
+                if account.player_id.as_deref() != Some(operator) { return Err("Account changed. Reopen replication.".into()); }
+                set_limits(&expected, &limits)?;
+            }
+            feed::report(config_line("updated Replicate Order limits".into(), "orders"));
+            Ok(json!({"ok":true, "limits":limits}))
+        }
         "order_limit" => {
             let id = payload.get("order").and_then(Value::as_str).ok_or("Order required")?;
             let key = crate::mcp::order_book::def(id).and_then(|d| d.mandate_key).ok_or("Order has no transaction limit")?;
