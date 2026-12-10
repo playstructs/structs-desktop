@@ -6,15 +6,14 @@
  window.ConsoleEnergy=({host,services,node,button,inspect,facts,current,embedded=false})=>{
   host.replaceChildren();const header=node('header',null,'workspace-header'),intro=node('div');intro.append(node(embedded?'h3':'h1','Energy'),node('p','Supply, demand and distribution','muted'));header.append(intro,button('Refresh',()=>show(view)));host.append(header);let view='overview',player=null;const navigation=node('nav',null,'energy-navigation');navigation.setAttribute('aria-label','Energy views');if(!embedded)host.append(navigation);const views=new Map();[['overview','Overview'],['production','Production'],['infusions','Infusions'],['market','Market & agreements']].forEach(([id,label])=>{const control=node('a',label);control.href=id==='overview'?'#energy':'#energy/'+id;views.set(id,control);navigation.append(control);});
   const layout=node('div',null,'armada-layout'),main=node('section'),rail=node('aside',null,'control-rail');layout.append(main,rail);host.append(layout);let generation=0;
-  rail.append(node('h2','Coordination'),node('p','Review replication against available power and keep the room informed.'));
-  const armada=node('a','Open Armada');armada.href='#armada';const comms=node('a','Open Comms');comms.href='#comms';rail.append(armada,node('br'),comms);
+  const stationAlerts=node('section',null,'station-alerts');stationAlerts.hidden=true;rail.append(stationAlerts);
   rail.append(node('h2','Replication'),button('Limits and Behaviour mix',()=>window.ConsoleReplication({services,inspect,node,button,facts,operator:player})));
   rail.append(node('h2','Distribution'),button('Direct power',()=>window.ConsoleDistribution({services,node,button,inspect,player})));
   rail.append(button('Manage substations',()=>window.ConsoleSubstations({services,node,button,inspect,facts,player})));
   rail.append(node('h2','Transfers'),button('Send Alpha or tokens',()=>window.ConsoleTransfers({services,node,button,inspect,facts,operator:player})));
   let activeView=null,stationQuery='',onlyAffected=false;
   async function show(next){
-   const same=next===view;view=next;views.forEach((control,id)=>control.setAttribute('aria-current',id===view?'page':'false'));
+   stationAlerts.hidden=true;const same=next===view;view=next;views.forEach((control,id)=>control.setAttribute('aria-current',id===view?'page':'false'));
    if(view==='overview'){activeView=null;return load();}
    if(same&&activeView){activeView.refresh();return;}
    activeView=null;const request=++generation;main.replaceChildren(node('p','Reading account…'));
@@ -28,7 +27,7 @@
   async function load(){const request=++generation;main.replaceChildren(node('p','Reading energy…'));const [energy,stations]=await Promise.allSettled([services.energy(),services.stations()]);if(!current() || request!==generation)return;main.replaceChildren();
    if(energy.status==='fulfilled' && energy.value && typeof energy.value==='object'){
     const d=energy.value;player=d.player_id;intro.querySelector('p').textContent='Account '+(d.player_id || 'unavailable')+' · Read '+new Date().toLocaleTimeString();
-    if(Number.isFinite(d.headroom_mw) && d.headroom_mw<0){const alert=node('section',null,'energy-warning');alert.append(node('h2','Demand exceeds supply'),node('p','Current shortfall: '+power(-d.headroom_mw)+'. Review distribution before adding Replicants.'));main.append(alert);}
+    if(Number.isFinite(d.headroom_mw) && d.headroom_mw<0 && !(window.ConsoleEnergyBalance && Number.isFinite(d.supply_mw) && d.supply_mw>=0 && Number.isFinite(d.draw_mw) && d.draw_mw>=0 && d.supply_mw-d.draw_mw===d.headroom_mw)){const alert=node('section',null,'energy-warning');alert.append(node('h2','Demand exceeds supply'),node('p','Current shortfall: '+power(-d.headroom_mw)+'. Review distribution before adding Replicants.'));main.append(alert);}
     window.ConsoleEnergyBalance?.({host:main,data:d,node,power});
     main.append(node('h2','Energy lifecycle'));
     const stages=node('ol',null,'energy-stages');
@@ -44,9 +43,9 @@
       link.href=href;link.append(icon,node('strong',title),node('span',reading));stage.append(link);stages.append(stage);
     }
     main.append(stages);
-    const observations=node('dl',null,'energy-readings');[['Own generation',d.own_mw],['Received share',d.shared_mw],['Rented',d.rented_mw],['Total supply',d.supply_mw],['Total draw',d.draw_mw],['Headroom',d.headroom_mw]].forEach(([title,value])=>{const group=node('div');group.append(node('dt',title),node('dd',power(value)));observations.append(group);});if(!Number.isFinite(d.supply_mw)||!Number.isFinite(d.draw_mw)||d.supply_mw<0||d.draw_mw<0)main.append(observations);main.append(node('p','Allocated out: '+power(d.load_mw)+' · Included in total draw.','muted'));
+    const observations=node('dl',null,'energy-readings');[['Own generation',d.own_mw],['Received share',d.shared_mw],['Rented',d.rented_mw],['Total supply',d.supply_mw],['Total draw',d.draw_mw],['Headroom',d.headroom_mw]].forEach(([title,value])=>{const group=node('div');group.append(node('dt',title),node('dd',power(value)));observations.append(group);});if(!Number.isFinite(d.supply_mw)||!Number.isFinite(d.draw_mw)||d.supply_mw<0||d.draw_mw<0)main.append(observations);
    }else{player=null;main.append(node('p','Account energy unavailable. '+(energy.reason?.message || energy.reason || 'No observation returned.')));}
-   main.append(node('h2','Station distribution'),node('p','Connections observed across your Armada.','muted'));
+   main.append(node('h2','Station distribution'));
    if(stations.status==='fulfilled' && Array.isArray(stations.value?.substations)){
     const affected=new Map();
     for(const member of stations.value.cells||[]){
@@ -78,13 +77,29 @@
       cell.append(detail);
     }
     const controls=node('div',null,'actions'),search=node('input'),filter=node('input'),label=node('label');
-    search.type='search';search.placeholder='Find station by name or ID';search.setAttribute('aria-label','Find station by name or ID');search.value=stationQuery;
+    search.type='search';search.placeholder='Station name or ID';search.setAttribute('aria-label','Find station by name or ID');search.value=stationQuery;
     filter.type='checkbox';filter.checked=onlyAffected;label.append(filter,node('span','Affected stations only'));
     controls.append(search,label);main.append(controls);
     const stationCount=s=>Math.max(Number.isInteger(s.dark)?s.dark:0,affected.get(s.id)?.length||0);
     const ordered=stations.value.substations.slice().sort((a,b)=>stationCount(b)-stationCount(a));
+    stationAlerts.replaceChildren();
+    const flagged=ordered.filter(s=>stationCount(s)>0 && /^4-\d{1,9}$/.test(s.id));
+    if(flagged.length){
+      stationAlerts.hidden=false;
+      stationAlerts.append(node('h2','Stations needing power'));
+      const list=node('ul');
+      for(const station of flagged.slice(0,3)){
+        const item=node('li'),link=node('a',station.name||station.id);
+        link.href='#armada/station/'+station.id+'/affected';
+        item.append(link,node('span',stationCount(station)+' affected'));list.append(item);
+      }
+      stationAlerts.append(list);
+      if(flagged.length>3)stationAlerts.append(button('Show all '+flagged.length+' affected stations',()=>{
+        search.value='';filter.checked=true;filterRows();search.focus();
+      }));
+    }
     const stationRows=[];
-    const scroll=node('div',null,'table-scroll');scroll.tabIndex=0;scroll.setAttribute('role','region');scroll.setAttribute('aria-label','Station distribution');const table=node('table'),head=node('thead'),tr=node('tr');['Station','Supply','Connections','Member share','Affected in Armada',''].forEach(t=>{const th=node('th',t);th.scope='col';tr.append(th);});head.append(tr);const body=node('tbody');table.append(head,body);ordered.forEach(s=>{const row=node('tr'),who=node('td');who.append(node('strong',s.name || s.id),node('small',s.id));row.append(who,node('td',power(s.capacity_mw)),node('td',s.connections??'Unavailable'),node('td',power(s.share_mw)));const impact=node('td');stationImpact(impact,s);row.append(impact);const action=node('td');
+    const scroll=node('div',null,'table-scroll');scroll.tabIndex=0;scroll.setAttribute('role','region');scroll.setAttribute('aria-label','Station distribution');const table=node('table'),head=node('thead'),tr=node('tr');['Station','Supply','Connections','Member share','Affected in Armada',''].forEach(t=>{const th=node('th',t);th.scope='col';tr.append(th);});head.append(tr);const body=node('tbody');table.append(head,body);ordered.forEach(s=>{const row=node('tr'),who=node('td');who.append(node('strong',s.name || s.id),node('small',s.id));row.append(who,node('td',power(s.capacity_mw)),node('td',s.connections??'Unavailable'),node('td',power(s.share_mw)));const impact=node('td');stationImpact(impact,s);row.append(impact);const action=node('td',null,'station-row-actions');
     if(stationCount(s)>0&&window.ConsoleShareReference)action.append(button('Request power in Comms',()=>window.ConsoleShareReference({id:s.id,name:s.name,kind:'need_power',services,node,button,inspect})));
     if(player&&destinations.has(s.id))action.append(button('Direct power',()=>window.ConsoleDistribution({services,node,button,inspect,player,destination:s.id})));
     if(s.id)action.append(button('Inspect',()=>inspectStation(s)));row.append(action);body.append(row);stationRows.push({row,station:s});});

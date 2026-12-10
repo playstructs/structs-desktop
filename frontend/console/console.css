@@ -493,3 +493,11 @@ nav a{background:transparent;color:inherit;margin-bottom:6px}nav a[aria-current=
 .energy-stages a img{width:24px;height:24px;object-fit:contain;image-rendering:pixelated}
 .energy-stages a strong{margin:0}
 .energy-stages a span{grid-column:1/-1;font-size:14px;color:#c5d7d9}
+
+.station-alerts{border-inline-start:3px solid #e7b770;padding:0 0 0 12px;margin-bottom:24px}
+.station-alerts h2{margin:0 0 6px}
+.station-alerts ul{padding:0;margin:0;list-style:none}
+.station-alerts li{display:flex;align-items:baseline;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid #394958}
+.station-alerts li span{white-space:nowrap;color:#e9c891;font-variant-numeric:tabular-nums}
+.station-row-actions button{display:block;border:0;background:transparent;min-height:28px;padding:3px 4px;text-align:start;color:#83daca}
+.station-row-actions button:is(:hover,:focus-visible){text-decoration:underline}
