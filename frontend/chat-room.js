@@ -133,20 +133,7 @@
       });
 
       var mapId = window.StructsRoomMapId && window.StructsRoomMapId(S.room);
-      if (mapId) {
-        window.ConsoleMapAction({
-          host: options, id: mapId, workspacePath: 'console/index.html',
-          node: function (tag, text) { return el(tag, tag === 'a' ? 'sui-nav-btn' : '', text); },
-          button: function (text, onClick) {
-            var control = el('button', 'sui-nav-btn', text);
-            control.type = 'button'; control.addEventListener('click', onClick);
-            return control;
-          },
-          services: { openMap: function (id) {
-            return invoke('mcp_raid_view_open', id.startsWith('2-') ? { planetId: id } : { fleetId: id });
-          } }
-        });
-      }
+      if (mapId) window.StructsChatMapAction(options, mapId, invoke);
 
       // A DM is with one player, and a battle is the other thing you do with
       // them: the simulator, opened addressed to them. First, because no other

@@ -668,6 +668,12 @@
     { key: ':contributing:', word: 'Contributing', art: 'img/journal/extractor-icon.png', button: true },
     { key: ':cant:', word: 'Can\u2019t', art: 'img/sui/icon/icon-energy-deactivated.png', button: true },
   ];
+  function mapAction(box, ref) {
+    if (!root.StructsChatMapAction || !ref) return;
+    var planet = (ref.kind === 'raid' || ref.kind === 'planet') && /^2-\d{1,9}$/.test(ref.id);
+    var fleet = ref.kind === 'fleet' && /^9-\d{1,9}$/.test(ref.id);
+    if (planet || fleet) root.StructsChatMapAction(box.appendChild(el('div', 'chat-ping-actions')), ref.id, invoke);
+  }
   function rallyCard(m, ctx) {
     var p = m.ping;
     var refs = [{ kind: 'planet', id: str(p.raid && p.raid.planet) }];
@@ -680,6 +686,7 @@
     if (k) k.textContent = 'Rally';
     var asks = (p.asks || []).map(function (a) { return a === 'raid' ? 'Raid ' + str(p.home) + ' (a claim)' : a === 'contribute' ? 'Contribute' : 'Watch'; });
     if (asks.length) box.appendChild(el('div', 'chat-ping-asks sui-text-hint', 'asks: ' + asks.join(SEP)));
+    mapAction(box, refs[0]);
     var grp = box.appendChild(el('div', 'chat-ping-answers'));
     grp.setAttribute('role', 'group');
     grp.setAttribute('aria-label', 'Answers');
@@ -817,6 +824,7 @@
       line.appendChild(named(r, 'chat-ping-id'));
     });
     if (p.note) box.appendChild(el('div', 'chat-ping-note', p.note));
+    if (p.kind === 'raid_warning') mapAction(box, p.subject);
     if (p.kind === 'need_power' && p.subject && p.subject.kind === 'substation' &&
         /^4-\d{1,9}$/.test(p.subject.id) && root.__TAURI__ && root.__TAURI__.core && root.__TAURI__.core.invoke) {
       var roster = btn('sui-screen-btn sui-mod-secondary', '');

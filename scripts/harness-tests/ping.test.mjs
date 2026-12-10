@@ -320,6 +320,20 @@ function pingMsg(id, over) {
   w.Chat.onTimeline({ guild_id: w.Chat._state.guildId, room_id: ROOM, messages: [pingMsg('$mine', { self: true, sender: '@1-194:matrix.beta.playstructs.com', sender_name: 'Marklifer', player_id: '1-194', ping: { v: 1, kind: 'raid_warning', subject: { kind: 'planet', id: '2-15361' }, refs: [], note: '' } })] });
   const mine = await until(() => d.querySelector('.chat-ping[data-ping="raid_warning"]'));
   check('Raid warning lands as its card', !!mine && words(mine.querySelector('.chat-ping-kind')) === 'Raid warning');
+  let watched;
+  bridge.invoke = (command, args) => {
+    if (command !== 'mcp_raid_view_open') return originalInvoke(command, args);
+    watched = args; return Promise.resolve();
+  };
+  mine.querySelector('.chat-ping-actions button').click();
+  await tick();
+  check('the warning opens the map of the reported planet', watched?.planetId === '2-15361' && !watched.fleetId);
+  const rally = w.StructsPing.card(pingMsg('$rally-map', {ping:{
+    kind:'rally', raid:{planet:'2-50'}, home:'2-90', asks:['watch']
+  }}), {roomId:ROOM});
+  watched = null; rally.querySelector('.chat-ping-actions button').click(); await tick();
+  check('a rally opens the planet under attack when an attacker home is also listed', watched?.planetId === '2-50');
+  bridge.invoke = originalInvoke;
   mine.querySelector('.chat-ping-more').dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
   const rm = [...mine.querySelectorAll('.chat-ref-menu-item')].find((a) => words(a) === 'Remove for everyone');
   check('…its ⋯: Open the subject, then Remove for everyone (the poster only)', !!rm && /^Open .*2-15361$/.test(words(mine.querySelector('.chat-ref-menu-item'))));

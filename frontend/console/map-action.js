@@ -5,6 +5,23 @@
    const match=/^#(?:planet-(2-\d{1,9})|fleet-(9-\d{1,9})):[^\s/#?]+$/.exec(room.canonical_alias||'');
    return match?(match[1]||match[2]):null;
  };
+ window.StructsChatMapAction=(host,id,invoke)=>{
+   const node=(tag,text)=>{
+     const element=document.createElement(tag);
+     if(text!=null)element.textContent=text;
+     if(tag==='a'||tag==='button')element.className='sui-nav-btn';
+     return element;
+   };
+   window.ConsoleMapAction({host,id,node,workspacePath:'console/index.html',
+     button:(text,click)=>{
+       const control=node('button',text);
+       control.type='button';control.onclick=click;
+       return control;
+     },
+     services:{openMap:target=>invoke('mcp_raid_view_open',
+       target.startsWith('2-')?{planetId:target}:{fleetId:target})}
+   });
+ };
  window.ConsoleMapAction=({host,id,label,node,button,services,workspacePath=''})=>{
    if(!/^(2|9)-[0-9]{1,9}$/.test(id))return;
    const planet=id.startsWith('2-');
