@@ -42,7 +42,7 @@
     return {rows,missing};
   }
   function inspect(title, render) {
-    returnFocus=document.activeElement;const generation=++detailGeneration;
+    if(!dialog.open)returnFocus=document.activeElement;const generation=++detailGeneration;
     detail.consoleCleanup?.();detail.consoleCleanup=null;document.querySelector('#inspector-title').textContent=title;detail.replaceChildren();const opening=!dialog.open;dialog.showModal();if(opening)window.ConsoleMotion?.panel(dialog);
     render(detail,()=>generation===detailGeneration && dialog.open);
   }
@@ -210,7 +210,11 @@
       all.textContent='Select all '+rows.length+' matching';all.disabled=!rows.length;clear.disabled=!state.selected.size;reviewButton.textContent='Review '+state.selected.size+' selected';reviewButton.disabled=!!state.assigning || !state.selected.size || !state.target;
       const pages=Math.max(1,Math.ceil(rows.length/state.size));state.page=Math.min(state.page,pages-1);tbody.replaceChildren();
       rows.slice(state.page*state.size,(state.page+1)*state.size).forEach(r=>{const tr=node('tr'),cell=node('td'),check=node('input');check.type='checkbox';check.checked=state.selected.has(r.player_id);check.setAttribute('aria-label','Select '+(r.name || r.player_id));check.onchange=()=>{check.checked?state.selected.add(r.player_id):state.selected.delete(r.player_id);paintRows(check.checked?new Set([r.player_id]):new Set());const next=[...tbody.querySelectorAll('input')].find(n=>n.dataset.id===r.player_id);if(next)next.focus();};check.dataset.id=r.player_id;cell.append(check);tr.append(cell);
-        tr.classList.toggle('is-selected',check.checked);const who=node('td',null,'replicant-identity');if(window.ConsolePortrait)who.append(window.ConsolePortrait(node,r.pfp_attrs));who.append(node('span',r.name || r.player_id),node('small',r.player_id));const observed=status(r),stateCell=node('td',observed);if(['blocked','offline','unavailable'].includes(observed.toLowerCase()))stateCell.className='roster-exception';const cohort=node('td');if(behaviour(r))cohort.append(button(name(behaviour(r)),()=>inspectBehaviour(behaviour(r)),'text-button'));else cohort.textContent='Not recorded';tr.append(who,cohort,stateCell);
+        tr.classList.toggle('is-selected',check.checked);const who=node('td',null,'replicant-identity');if(window.ConsolePortrait)who.append(window.ConsolePortrait(node,r.pfp_attrs));const profile=button(r.name || r.player_id,()=>inspect('Player '+r.player_id,(body,current)=>{
+          window.ConsolePlayerOverview({host:body,player:r.player_id,services,node,button,current,inspect,facts});
+        }),'text-button');
+        profile.setAttribute('aria-label','Inspect '+(r.name?r.name+' · ':'')+r.player_id);
+        who.append(profile,node('small',r.player_id));const observed=status(r),stateCell=node('td',observed);if(['blocked','offline','unavailable'].includes(observed.toLowerCase()))stateCell.className='roster-exception';const cohort=node('td');if(behaviour(r))cohort.append(button(name(behaviour(r)),()=>inspectBehaviour(behaviour(r)),'text-button'));else cohort.textContent='Not recorded';tr.append(who,cohort,stateCell);
         if(state.station){
           const amount=shortfall(r.player_id);
           tr.append(node('td',amount===null?'Reading incomplete':window.ConsolePower(amount),'roster-power'));
