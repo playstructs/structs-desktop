@@ -107,7 +107,8 @@
     });
     send.className='primary';send.title='Send message';send.setAttribute('aria-label','Send message');
     const arrow=node('span','\ue904');arrow.setAttribute('aria-hidden','true');
-    send.replaceChildren(arrow);bar.append(send);
+    const sendWell=node('div',null,'comms-send-well');
+    send.replaceChildren(arrow);sendWell.append(send);bar.append(sendWell);
     const recover=button('I checked the conversation — keep editing',()=>{if(inFlight.has(key))return;draft.state='draft';persist();status.textContent='Draft retained. Sending again may duplicate a message that already arrived.';paint();});
     host.append(recover);
     input.oninput=()=>{draft.body=input.value;persist();paint();};input.onkeydown=e=>{

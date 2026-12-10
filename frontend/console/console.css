@@ -325,19 +325,27 @@ nav a{background:transparent;color:inherit;margin-bottom:6px}nav a[aria-current=
 @font-face{font-family:ConsoleStructicons;src:url('../fonts/Structicons.woff') format('woff');font-display:block}
 .comms-workspace .comms-composer{padding-top:0;border:0}
 .comms-entry-bar{
-  display:grid;grid-template-columns:minmax(0,1fr) 44px;align-items:center;gap:8px;
-  padding:6px 8px;background-color:#5d7e90;
-  background-image:url('../img/sui/panel/panel-edge-left-default.png'),url('../img/sui/panel/panel-edge-right-default.png');
-  background-position:left center,right center;background-size:6px 100%;background-repeat:no-repeat;
-  border-block:4px solid #273744;image-rendering:pixelated
+  position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;
+  gap:4px;margin-inline:6px;padding:2px 0;
+  background:#5d7e90;border:solid transparent;border-width:6px 0 8px;
+  border-image:url('../img/sui/panel/panel-edge-top-bottom-default.png') 6 0 8 0 / 6px 0 8px 0;
+  image-rendering:pixelated
 }
-.comms-entry-bar:has(.comms-entry-speaker){grid-template-columns:auto minmax(0,1fr) 44px}
-.comms-entry-speaker{display:grid;place-items:center;background:#151c24;border:5px solid #334754;border-image:url('../img/sui/screen/screen-frame-default.png') 4 4 5 4 / 5px}
+.comms-entry-bar::before,.comms-entry-bar::after{
+  content:'';position:absolute;top:-6px;bottom:-8px;width:6px;pointer-events:none
+}
+.comms-entry-bar::before{right:100%;border-image:url('../img/sui/panel/panel-edge-left-default.png') 6 0 12 6 / 6px 0 12px 6px}
+.comms-entry-bar::after{left:100%;border-image:url('../img/sui/panel/panel-edge-right-default.png') 6 6 12 0 / 6px 6px 12px 0}
+.comms-entry-bar:has(.comms-entry-speaker){grid-template-columns:auto minmax(0,1fr) auto}
+.comms-entry-speaker{display:grid;place-items:center;background:#151c24;border:solid transparent;border-width:4px 4px 5px;border-image:url('../img/sui/screen/screen-frame-default.png') 4 4 5 4}
 .comms-entry-speaker .console-portrait{width:40px;height:40px;outline:0}
 .comms-workspace .comms-entry-bar textarea{
-  height:64px;background:#222034;border:2px solid #111a21;box-shadow:0 0 0 2px #485f70;
+  height:64px;background:#222034;border:solid transparent;border-width:4px 4px 5px;
+  border-image:url('../img/sui/screen/screen-frame-default.png') 4 4 5 4;
   padding:8px;min-width:0;border-radius:0
 }
+.comms-entry-bar textarea::placeholder{color:#9ca7b8;opacity:1}
+.comms-send-well{align-self:stretch;display:grid;align-items:center;padding-left:8px;background:url('../img/sui/panel/panel-btn-group-sliver-default.png') left center no-repeat}
 .comms-entry-bar button.primary{
   width:44px;height:48px;padding:0 0 5px;border:0;box-shadow:none;color:#253d4b;
   background:transparent url('../img/sui/panel/panel-btn-default.png') center/contain no-repeat;
