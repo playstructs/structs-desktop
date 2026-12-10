@@ -1910,22 +1910,23 @@
       "mcp_ticket_sign raid"
     ],
     "remaining": [
-      "Visual and signed-runtime acceptance of bulk review and active-raid return.",
-      "Native signed-runtime acceptance using a non-primary player; no raid/return writes attempted."
+      "Signed-runtime acceptance of bulk review and active-raid return using a non-primary player; no raid/return writes attempted."
     ],
     "implemented": [
       "Simulator opens the dedicated Armada raid-review route with exact planet, lead player and simulated wait.",
       "Raid review preselects only an owned lead and explains hypothetical waiting; preview and submission remain explicit.",
       "Legacy structs.sim.raid.use storage writes removed from the new Simulator.",
       "Spectator offers return review for observed attacking fleets; the review rechecks the native expedition and account before the existing raid_call_off sign command.",
-      "Guild target selection persists across pages and opens paged bulk assignments/review. Existing raid_bulk preview/sign handles execution; results distinguish confirmed fleets, the stopping target, unattempted targets and unknown outcomes."
+      "Guild target selection persists across pages and opens paged bulk assignments/review. Existing raid_bulk preview/sign handles execution; results distinguish confirmed fleets, the stopping target, unattempted targets and unknown outcomes.",
+      "Batch assignments collapse into a focused review; Edit assignments preserves drafts and restores focus. Small result sets omit disabled pagination controls."
     ],
     "validation": [
       "console-simulator-raid, console-raid-route, console-raid-review and console-navigation focused checks passed.",
       "Simulator handoff review rendered at 1440/720 pixels without overflow; narrow view visually inspected.",
       "Native simulator_lineups_open_exact_raid_reviews test passed (1 test).",
       "console-raid-return and console-spectator focused checks passed: exact fleet/planet, explicit submit, duplicate suppression, changed target/account, native refusal and uncertain result.",
-      "console-raid-batch and updated console-guild-targets tests passed: exact pairs, explicit submission, partial stop results, changed fleet refusal and cross-page selection."
+      "console-raid-batch and updated console-guild-targets tests passed: exact pairs, explicit submission, partial stop results, changed fleet refusal and cross-page selection.",
+      "Bulk preview and partial-failure results, plus fleet return, rendered at 1440/720 pixels; visually checked without horizontal overflow. Edit/review draft preservation test passed."
     ]
   },
   "installed_release_acceptance_0_2_19": {
