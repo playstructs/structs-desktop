@@ -511,3 +511,5 @@ nav a{background:transparent;color:inherit;margin-bottom:6px}nav a[aria-current=
 .operation-exception{color:#ffb3a9;font-weight:650}
 .attempt-player small{display:block;color:#a7c0c6}
 input[aria-label="Search transaction attempts"]{width:min(32ch,100%)}
+
+.comms-messages>li.linked-message{outline:2px solid #43cdb6;outline-offset:-2px}

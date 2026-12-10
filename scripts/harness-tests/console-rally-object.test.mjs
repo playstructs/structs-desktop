@@ -1,5 +1,5 @@
 import {JSDOM} from 'jsdom';import fs from 'node:fs';import assert from 'node:assert/strict';
-const dom=new JSDOM('<main></main>',{runScripts:'outside-only'}),w=dom.window,d=w.document;
+const dom=new JSDOM('<main></main>',{runScripts:'outside-only'}),w=dom.window,d=w.document;w.eval(fs.readFileSync('frontend/console/comms.js','utf8'));
 w.eval(fs.readFileSync('frontend/console/rally-object.js','utf8'));
 const node=(tag,text,cls)=>{const e=d.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e;},button=(text,fn,cls)=>{const e=node('button',text,cls);e.onclick=fn;return e;},tick=()=>new Promise(r=>setTimeout(r,0));
 let opened=0,exists=true,resolve;w.ConsoleRallyResponse=ctx=>{assert.equal(ctx.rally.event_id,'$rally');opened++;};
@@ -27,7 +27,7 @@ const visit=async routeHash=>{w.ConsoleGuild({host:d.querySelector('main'),servi
 await visit(link.hash);
 assert.match(d.body.textContent,/Archived response/);assert.match(d.body.textContent,/Closed/);
 assert.doesNotMatch(d.body.textContent,/New response|Respond or manage claim/);
-assert.equal([...d.querySelectorAll('a')].find(a=>a.textContent==='Open rally conversation').hash,'#comms/0-17/'+encodeURIComponent(roomId));
+assert.equal([...d.querySelectorAll('a')].find(a=>a.textContent==='Open rally message').hash,'#comms/0-17/'+encodeURIComponent(roomId)+'/event/'+encodeURIComponent(eventId));
 rallies=rallies.slice(1);await visit(link.hash);
 assert.match(d.body.textContent,/This rally is unavailable/);assert.doesNotMatch(d.body.textContent,/New response/);
 assert.equal([...d.querySelectorAll('a')].find(a=>a.textContent==='Browse guild rallies').hash,'#guild/0-17/defence');

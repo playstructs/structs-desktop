@@ -148,7 +148,38 @@ fn recover_console_placement(window: &tauri::WebviewWindow) {
     }
 }
 
+// Validate the printable, canonical encodeURIComponent segments used by Matrix links.
+fn encoded_matrix_segment(segment: &str, max_len: usize) -> bool {
+    let literal = |b: u8| b.is_ascii_alphanumeric() || b"-_.!~*'()".contains(&b);
+    let mut bytes = segment.as_bytes();
+    let mut len = 0;
+    while let Some((&first, rest)) = bytes.split_first() {
+        if first == b'%' && rest.len() >= 2 {
+            let mut value = [0u8];
+            if rest[..2].iter().any(u8::is_ascii_lowercase) || hex::decode_to_slice(&rest[..2], &mut value).is_err()
+                || !value[0].is_ascii_graphic() || literal(value[0]) { return false; }
+            bytes = &rest[2..];
+        } else if literal(first) {
+            bytes = rest;
+        } else { return false; }
+        len += 1;
+        if len > max_len { return false; }
+    }
+    len > 0
+}
+
 pub(crate) fn console_route(route: &str) -> Result<&str, String> {
+    if let Some(path) = route.strip_prefix("comms/") {
+        let parts: Vec<_> = path.split('/').collect();
+        let valid = match parts.as_slice() {
+            [guild] => encoded_matrix_segment(guild, 1024),
+            [guild, room] => encoded_matrix_segment(guild, 1024) && encoded_matrix_segment(room, 1024),
+            [guild, room, "event", event] => encoded_matrix_segment(guild, 1024) && encoded_matrix_segment(room, 1024)
+                && event.strip_prefix("%24").is_some_and(|id| encoded_matrix_segment(id, 254)),
+            _ => false,
+        };
+        if valid { return Ok(route); }
+    }
     if let Some(number) = route.strip_prefix("armada/station/4-").and_then(|rest| rest.strip_suffix("/affected")) {
         if !number.is_empty() && number.len() <= 9 && number.bytes().all(|b| b.is_ascii_digit()) {
             return Ok(route);
@@ -173,23 +204,7 @@ pub(crate) fn console_route(route: &str) -> Result<&str, String> {
         if !number.is_empty() && number.len() <= 9 && number.bytes().all(|b| b.is_ascii_digit()) {
             if ["members", "defence", "treasury", "services", "administrators", "permissions", "settings", "diplomacy", "targets", "conversations"].contains(&view) { return Ok(route); }
             if let Some(id) = view.strip_prefix("defence/rally/%24") {
-                // A single encodeURIComponent path segment, with a printable Matrix event ID.
-                let literal = |b: u8| b.is_ascii_alphanumeric() || b"-_.!~*'()".contains(&b);
-                let mut bytes = id.as_bytes();
-                let mut len = 0;
-                while let Some((&first, rest)) = bytes.split_first() {
-                    if first == b'%' && rest.len() >= 2 {
-                        let mut value = [0u8];
-                        if rest[..2].iter().any(u8::is_ascii_lowercase) || hex::decode_to_slice(&rest[..2], &mut value).is_err()
-                            || !value[0].is_ascii_graphic() || literal(value[0]) { break; }
-                        bytes = &rest[2..];
-                    } else if literal(first) {
-                        bytes = rest;
-                    } else { break; }
-                    len += 1;
-                    if len > 254 { break; }
-                }
-                if bytes.is_empty() && (1..=254).contains(&len) { return Ok(route); }
+                if encoded_matrix_segment(id, 254) { return Ok(route); }
             }
         }
     }
@@ -568,6 +583,16 @@ mod tests {
             assert!(console_route(expected).is_ok());
         }
         assert!(appliance_console_route("unknown").is_err());
+    }
+
+    #[test]
+    fn comms_popout_preserves_room_and_message() {
+        for path in ["comms/0-1", "comms/0-1/!ops%3As", "comms/0-1%231-8/!ops%3As/event/%24raid%2Fa%3Ab"] {
+            assert_eq!(console_route(path), Ok(path));
+        }
+        for path in ["comms//!ops", "comms/0-1/", "comms/0-1/!ops/event/%24", "comms/0-1/!ops/event/%24bad%00", "comms/0-1/!ops/event/%24a/b"] {
+            assert!(console_route(path).is_err());
+        }
     }
 
     #[test]
