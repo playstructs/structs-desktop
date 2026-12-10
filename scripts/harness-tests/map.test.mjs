@@ -149,7 +149,7 @@ function apply(w, snap) {
   d.body.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Enter', metaKey: true, bubbles: true }));
   await sleep(50);
   const shot = w.__HARNESS_CALLS__.filter((c) => c.cmd === 'mcp_struct_act').pop();
-  check('⌘↵ signs the filled lever: one shot', shot && shot.args.action === 'attack' && shot.args.player === '1-4219'
+  check('⌘↵ signs the filled lever: one shot', shot && shot.args.action === 'attack' && shot.args.player === '1-4219' && shot.args.exactPlayer === true
     && shot.args.args.attacker_id === '5-40212' && shot.args.args.target_id === '5-33138', JSON.stringify(shot && shot.args));
 
   // No invented numbers: without prices there is no Net and no lever.

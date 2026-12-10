@@ -1121,7 +1121,7 @@ async fn board_invoke(
         // the act path signs only for players this install holds keys for.
         "mcp_struct_act" => match (s("player"), s("action")) {
             (Some(p), Some(a)) => from_result(
-                crate::mcp::tools::players::struct_act_impl(&st.app, &st.registry, p, a, body.get("args").cloned().unwrap_or(Value::Null)).await,
+                crate::mcp::tools::players::struct_act_impl(&st.app, &st.registry, p, a, body.get("args").cloned().unwrap_or(Value::Null), body.get("exactPlayer").and_then(Value::as_bool).unwrap_or(false)).await,
             ),
             _ => err_json("player + action required".into()),
         },

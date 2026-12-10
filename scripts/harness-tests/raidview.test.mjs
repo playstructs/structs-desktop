@@ -1229,7 +1229,9 @@ check('pipRequestHide forgets the struct immediately (no stale re-show)', RV._pi
     RV.chargeSufficient(5, 3) && !RV.chargeSufficient(2, 3) && !RV.chargeSufficient(0, 1) && RV.chargeSufficient(100, 8) && RV.chargeLevelOf(4) === 4);
 
   sel('5-1'); // our Tank, online, owner 1-9 (charge 5)
-  check('the selected action bar identifies its signing player', chunk.querySelector('.rv-action-identity')?.textContent === 'Acting as 1-9');
+  check('the selected action bar identifies its signing player', chunk.querySelector('.rv-action-identity strong')?.textContent === '1-9'
+    && chunk.querySelector('.rv-action-name')?.textContent === 'Harness'
+    && chunk.querySelector('.rv-action-identity')?.textContent.endsWith('Primary'));
   const fire = chunk.querySelector('a.sui-panel-btn[data-action="attack:primary"]');
   check('an owned, online, charged struct gets a LIVE weapon button in the game\'s default style', !!fire && fire.classList.contains('sui-mod-default') && !fire.classList.contains('sui-mod-disabled'));
   const sw = chunk.querySelector('a.rv-switch[data-action="deactivate"] img');

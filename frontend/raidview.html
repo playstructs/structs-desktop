@@ -355,6 +355,9 @@
       padding: 2px 6px; font: 12px/1.3 system-ui, sans-serif;
       font-variant-numeric: tabular-nums;
     }
+    .rv-action-identity { display: flex; align-items: baseline; gap: 0.35em; max-width: min(90vw, 30em); }
+    .rv-action-identity > :not(.rv-action-name) { flex-shrink: 0; }
+    .rv-action-name { overflow: hidden; text-overflow: ellipsis; }
     #rv-atk-chunk .rv-action-identity { left: auto; right: 0; }
     #rv-chat-entry .sui-panel-chunk.sui-mod-grow { min-width: 0; }
     /* The portrait is SUI's own size.

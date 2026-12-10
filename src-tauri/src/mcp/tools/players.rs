@@ -133,14 +133,16 @@ pub async fn mcp_struct_act(
     player: String,
     action: String,
     args: Option<Value>,
+    exact_player: Option<bool>,
 ) -> Result<String, String> {
     let label = window.label();
     if !crate::mcp::web_board::is_board_window(label) && !label.starts_with("raid-") {
         return Err(format!("command restricted to board and raid windows (called from '{label}')"));
     }
     // Signed from a window: YOU on the feed (mcp/feed.rs).
+    let exact = label.starts_with("raid-") || exact_player.unwrap_or(false);
     let label = label.to_string();
-    crate::mcp::feed::as_window(&label, struct_act_impl(&app, &registry, player, action, args.unwrap_or(Value::Null))).await
+    crate::mcp::feed::as_window(&label, struct_act_impl(&app, &registry, player, action, args.unwrap_or(Value::Null), exact)).await
 }
 
 pub async fn struct_act_impl(
@@ -149,6 +151,7 @@ pub async fn struct_act_impl(
     player: String,
     action: String,
     args: Value,
+    exact_player: bool,
 ) -> Result<String, String> {
     const ALLOWED: &[&str] = &[
         "activate", "deactivate", "attack", "defend", "defense_clear", "deploy",
@@ -162,16 +165,22 @@ pub async fn struct_act_impl(
     }
     // The object picks the signer (`signer_for`, r24 A2): the acting
     // struct's owner, or for a build the player whose planet it is. The
-    // window's `player` is only the fallback while the owner can't be read.
+    // map commits to its displayed player. When ownership is unreadable the explicit player stays the signer.
     // "primary" and the primary's own id both mean HD index 0.
     let primary = crate::game_state::GAME_STATE.read().ok().and_then(|g| g.player_id.clone());
     let object = acting_object(&action, &args).unwrap_or_else(|| player_id_of(&player, primary.as_deref()));
-    let player = match crate::mcp::signer::signer_for(&action, &object).await {
-        Ok(crate::mcp::signer::Resolution::Held(s)) => s.player_id().to_string(),
+    let resolved = match crate::mcp::signer::signer_for(&action, &object).await {
+        Ok(ref used @ crate::mcp::signer::Resolution::Held(ref signer)) => {
+            if exact_player {
+                let expected = serde_json::json!({ "id": player });
+                crate::mcp::signer::check_signs_as(Some(&expected), used)?;
+            }
+            signer.player_id().to_string()
+        }
         Ok(none) => return Err(format!("Error: {action} not sent · {}", none.needs_words().unwrap_or_default())),
         Err(_) => player,
     };
-    let key = if primary.as_deref() == Some(player.as_str()) { "primary".to_string() } else { player };
+    let key = if primary.as_deref() == Some(resolved.as_str()) { "primary".to_string() } else { resolved };
     let client = CosmosClient::new();
     let out = execute(
         app,

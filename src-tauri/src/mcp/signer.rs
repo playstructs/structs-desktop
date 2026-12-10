@@ -760,6 +760,9 @@ mod tests {
         let held = roster();
         let founder = pick(&need_of("approve"), &chain("0-18", "1-5124", Some("0-18"), Some("1-5124")), &held, &[]);
         let primary = pick(&need_of("activate"), &chain("5-1", "1-195", None, None), &held, &[]);
+        let map_player = json!({"id":"1-5124"});
+        assert!(check_signs_as(Some(&map_player), &founder).is_ok());
+        assert!(check_signs_as(Some(&map_player), &primary).is_err());
         let pv = founder.signer().unwrap().json();
         assert!(check_signs_as(Some(&pv), &founder).is_ok());
         let e = check_signs_as(Some(&pv), &primary).unwrap_err();

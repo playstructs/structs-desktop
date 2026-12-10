@@ -1469,7 +1469,7 @@
     };
     var mine = state.executing;
     refreshBar();
-    return T.core.invoke('mcp_struct_act', { player: player, action: action, args: args }).then(function (r) {
+    return T.core.invoke('mcp_struct_act', { player: player, exactPlayer: true, action: action, args: args }).then(function (r) {
       var text = String(r || 'sent');
       // The façade answers in prose, and older builds answered a refusal
       // ("[vplayer 1] build failed: … cannot handle new load") as a success.
@@ -2312,10 +2312,17 @@
     // shows Executing and nothing else (showActionBarFor's first branch).
     var sidePlayer = s ? s.owner : tileActor(sel.tile);
     if (sidePlayer && state.controlled[sidePlayer]) {
-      var identity = el('div', 'rv-action-identity', 'Acting as ' + sidePlayer);
+      var info = state.controlledInfo[sidePlayer] || {};
       var snapshot = state.snapshot || {};
-      var name = sidePlayer === snapshot.owner ? snapshot.owner_name : snapshot.raider_id === sidePlayer ? snapshot.raider_name : null;
-      if (name) identity.title = name + ' · ' + sidePlayer;
+      var name = info.name || (sidePlayer === snapshot.owner ? snapshot.owner_name : snapshot.raider_id === sidePlayer ? snapshot.raider_name : null);
+      var identity = el('div', 'rv-action-identity');
+      identity.appendChild(el('span', null, 'Acting as'));
+      if (name && name !== sidePlayer) identity.appendChild(el('span', 'rv-action-name', name));
+      identity.appendChild(el('strong', null, sidePlayer));
+      if (info.role === 'primary') identity.appendChild(el('span', null, 'Primary'));
+      identity.title = [name, sidePlayer, info.role === 'primary' ? 'Primary account' : ''].filter(Boolean).join(' · ');
+      identity.setAttribute('role', 'group');
+      identity.setAttribute('aria-label', 'Acting as ' + identity.title);
       chunk.appendChild(identity);
     }
     if (sidePlayer && isLocked(sidePlayer)) {
@@ -4204,6 +4211,7 @@
           var load = Number(r.load || 0) + Number(r.structs_load || 0);
           var cap = Number(r.capacity || 0) + Number(r.connection_capacity || 0);
           info[r.player_id] = {
+            name: r.name, role: r.role,
             charge: r.charge != null ? Number(r.charge) : null,
             // Only when the roster carries BOTH halves of the game's sum. A
             // row without the substation share (`connection_capacity`)
