@@ -2430,10 +2430,8 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
       html += '<a href="javascript:void(0)" id="debug-download-logs" class="sui-screen-btn sui-mod-secondary">Download logs</a>';
       html += '<a href="javascript:void(0)" id="debug-download-key" class="sui-screen-btn sui-mod-destructive"><i class="sui-icon-md icon-alert"></i><span>Download account key</span></a>';
       html += '<a href="javascript:void(0)" id="debug-gamestats" class="sui-screen-btn sui-mod-secondary">Game Stats</a>';
-      // The Terminal: one customizable page of cards — markets, stats, the
-      // team, comms, the map — that pops out into windows which come back
-      // on relaunch. Same direct-invoke door as Game Stats.
-      html += '<a href="javascript:void(0)" id="debug-terminal" class="sui-screen-btn sui-mod-secondary">Terminal</a>';
+      // Saved workspaces open in the replacement Decks interface.
+      html += '<a href="javascript:void(0)" id="debug-terminal" class="sui-screen-btn sui-mod-secondary">Decks</a>';
       // The unread count rides INSIDE the Comms button: it is a fact about
       // what is behind that door, and anywhere else it would need a label to
       // say which door it belonged to.
@@ -2677,7 +2675,7 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
         var terminalEl = document.getElementById('debug-terminal');
         if (terminalEl) {
           terminalEl.addEventListener('click', function() {
-            window.__TAURI__.core.invoke('open_terminal_window').catch(function(e) {
+            window.__TAURI__.core.invoke('open_console_window', { route: 'decks' }).catch(function(e) {
               flashBtn(terminalEl, 'Could not open: ' + e);
             });
           });
@@ -2697,7 +2695,7 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
             teamOpsEl.style.color = 'var(--text-hint)';
           });
           teamOpsEl.addEventListener('click', function() {
-            window.__TAURI__.core.invoke('open_board_window').catch(function(e) {
+            window.__TAURI__.core.invoke('open_console_window', { route: 'armada' }).catch(function(e) {
               // Say so in place rather than failing silently — there is no
               // other affordance here to retry from.
               teamOpsEl.title = 'Could not open Command: ' + e;
@@ -4441,12 +4439,11 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
     var HOST_ID = 'structs-hud-strip';
     var NB = ' ';
     var S = { replicants: null, replicate: null, used: null, cluster: 'in sync', needs: 0, status: null };
-    var host = null, nav = null;
+    var host = null, nav = null, launchError = '';
 
     function ask(cmd, args) {
       try { return Promise.resolve(TAURI.core.invoke(cmd, args || {})); } catch (err) { return Promise.reject(err); }
     }
-    function missing(err) { return /not found|unknown command|no such command|no fixture/i.test(String((err && err.message) || err)); }
 
     /* The chips at this moment: a function of the state, nothing else (§3a one story). */
     function chips(m) {
@@ -4456,7 +4453,7 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
       if (st && st.verdict === 'stopped') {
         var why = String(st.words || '');
         out.push({ key: 'system', k: 'System', v: 'stopped' + (why ? ' · ' + why : ''), cls: 'warn',
-          label: 'System stopped' + (why ? ', ' + why : '') + ', open System Health' });
+          label: 'System stopped' + (why ? ', ' + why : '') + ', open Network diagnostics' });
       }
       var rep = m.replicants == null ? '—' : Number(m.replicants).toLocaleString('en-US');
       // P6-S: a chip's state shows only while its routing row (B14:3) has HUD on.
@@ -4569,24 +4566,26 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
       k.appendChild(kbd);
       if (Number(S.needs) > 0) { var b = document.createElement('span'); b.className = 'sui-badge sui-mod-solid'; b.textContent = String(S.needs); k.appendChild(b); }
       n.appendChild(k);
+      if (launchError) { var error = document.createElement('span'); error.className = 'sui-text-warning'; error.setAttribute('role', 'alert'); error.textContent = launchError; n.appendChild(error); }
       place();                             // measured with its items in it
       if (hadKey) { var again = n.querySelector('[data-chip="' + hadKey + '"]'); if (again) again.focus(); }
     }
 
-    // A chip opens its appliance (DESIGN §6): the app's appliance window, else
-    // the card window it stood in for (an older build).
-    var LEGACY = { power: 'energy', replicate: 'replication', cluster: 'crew' };
+    // Keep the game's SUI strip; its controls now enter the replacement workspaces.
+    var CONSOLE_ROUTES = { power: 'energy', replicate: 'armada', cluster: 'cluster', system: 'lab/network' };
     function press(key) {
       if (key === 'palette') {
         // ⌘K's own handler (the block above) answers the same keystroke.
         window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: true, bubbles: true, cancelable: true }));
         return;
       }
-      if (key === 'system') { ask('open_board_window', { section: 'system/health' }).catch(function () {}); return; }
-      ask('mcp_appliance_window', { kind: key }).catch(function (err) {
-        if (!missing(err)) return null;
-        return ask('open_terminal_card_new', { kind: LEGACY[key] || key, params: {} });
-      }).catch(function () {});
+      var route = CONSOLE_ROUTES[key];
+      if (!route) return;
+      launchError = '';
+      ask('open_console_window', { route: route }).then(function () { launchError = ''; paint(); }).catch(function () {
+        launchError = 'Could not open ' + ({power:'Energy',replicate:'Armada',cluster:'Cluster',system:'Network'}[key]) + '. Select it to retry.';
+        paint();
+      });
     }
 
     // F6 focuses the strip; F6 from the strip gives the keyboard back to the game.

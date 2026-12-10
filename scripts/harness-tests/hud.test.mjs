@@ -58,7 +58,7 @@ async function boot(at, opts = {}) {
   w.__TAURI__ = { core: { invoke: (cmd, args) => {
     calls.push({ cmd, args });
     const W = world(state.at);
-    if (cmd === 'mcp_appliance_window' && opts.noWindow) return Promise.reject('Command mcp_appliance_window not found');
+    if (cmd === 'open_console_window' && opts.noWindow) return Promise.reject('Command open_console_window not found');
     if (cmd === 'mcp_status' && opts.status) return Promise.resolve(JSON.parse(JSON.stringify(opts.status)));
     if (cmd in W) return Promise.resolve(JSON.parse(JSON.stringify(W[cmd])));
     return Promise.resolve({ ok: true });
@@ -139,14 +139,14 @@ check('three chips then the keycap: `REPLICANTS 412 · blocked by power` (amber)
 check('the Replicants chip is named `Replicants 412, Replicate blocked by power`', n.querySelector('[data-chip="replicate"]').getAttribute('aria-label') === 'Replicants 412, Replicate blocked by power');
 check('the keycap is named `Command palette, 4 need you`, its badge (a SUI badge) 4', keycap(n).getAttribute('aria-label') === 'Command palette, 4 need you' && words(keycap(n).querySelector('.sui-badge.sui-mod-solid')) === '4');
 check('the reads are the HUD\'s polls (the board family\'s events never reach the game)', ['terminal_replication', 'mcp_orders_status', 'terminal_energy', 'mcp_needs_you'].every((c) => t.calls.some((x) => x.cmd === c)));
-// A chip opens its appliance; the keycap opens ⌘K; F6 focuses the strip.
+// Chips open replacement workspaces; the keycap opens Cmd-K; F6 focuses the strip.
 n.querySelector('[data-chip="power"]').click();
 await tick();
-check('the Power chip opens the Power appliance window (mcp_appliance_window {kind:power})', t.calls.some((c) => c.cmd === 'mcp_appliance_window' && c.args.kind === 'power'));
+check('Power opens the new Energy workspace', t.calls.some((c) => c.cmd === 'open_console_window' && c.args.route === 'energy'));
 n.querySelector('[data-chip="replicate"]').click();
 n.querySelector('[data-chip="cluster"]').click();
 await tick();
-check('…Replicants → replicate, Cluster → cluster', ['replicate', 'cluster'].every((k) => t.calls.some((c) => c.cmd === 'mcp_appliance_window' && c.args.kind === k)));
+check('Replicants and Cluster open their new workspaces', ['armada', 'cluster'].every((route) => t.calls.some((c) => c.cmd === 'open_console_window' && c.args.route === route)));
 keycap(n).click();
 check('the keycap opens ⌘K empty (the ⌘K keystroke the palette block answers)', t.state.keys.length === 1);
 t.w.dispatchEvent(new t.w.KeyboardEvent('keydown', { key: 'F6', bubbles: true, cancelable: true }));
@@ -156,12 +156,12 @@ check('F6 from the strip gives the keyboard back to the game', !n.contains(t.d.a
 const S = t.w.StructsHUD;
 check('StructsHUD.chips is a pure function of the state', S && S.chips({ replicants: 412, replicate: { state: 'blocked', blocked_by: 'power' }, used: 92, cluster: 'in sync', raid: null }).map((c) => c.cls + ':' + c.v).join(',') === 'warn:412 · blocked by power,warn:92%,:in sync');
 
-// An older build: no appliance window yet → the card window it stood in for.
+// A missing Console route is reported instead of silently opening a legacy card.
 t = await boot(2591340, { noWindow: true });
 await until(() => strip(t.d));
 strip(t.d).querySelector('[data-chip="replicate"]').click();
 await tick(50);
-check('without mcp_appliance_window a chip opens the card it stood in for (replication)', t.calls.some((c) => c.cmd === 'open_terminal_card_new' && c.args.kind === 'replication'));
+check('failed launch exposes a retry message without opening a legacy card', /Could not open Armada/.test(strip(t.d).querySelector('[role=alert]')?.textContent||'') && !t.calls.some(c=>['open_terminal_card_new','mcp_appliance_window'].includes(c.cmd)));
 
 // ── The story: each chip goes calm on its block ──
 console.log('— §3a one story: calm on the story\'s blocks');
@@ -204,12 +204,12 @@ console.log('— the verdict on the HUD: Stopped only');
   const sys = strip(v.d).querySelector('[data-chip="system"]');
   check('Stopped leads, amber: `System stopped · signer link`', chips(v.d)[0] === 'warn:System stopped · signer link', chips(v.d).join(' | '));
   check('…with the game\'s attention icon', !!sys.querySelector('i.sui-icon.sui-icon-md.sui-icon-attention'));
-  check('…named `System stopped, signer link, open System Health`', sys.getAttribute('aria-label') === 'System stopped, signer link, open System Health', sys.getAttribute('aria-label'));
+  check('…named `System stopped, signer link, open Network diagnostics`', sys.getAttribute('aria-label') === 'System stopped, signer link, open Network diagnostics', sys.getAttribute('aria-label'));
   v.w.dispatchEvent(new v.w.KeyboardEvent('keydown', { key: 'F6', bubbles: true, cancelable: true }));
   check('…and is F6\'s first stop', v.d.activeElement === sys);
   sys.click();
   await tick();
-  check('…opening System / Health', v.calls.some((c2) => c2.cmd === 'open_board_window' && c2.args.section === 'system/health'));
+  check('…opening Network diagnostics', v.calls.some((c2) => c2.cmd === 'open_console_window' && c2.args.route === 'lab/network'));
   check('the pure chips() agrees', v.w.StructsHUD.chips({ replicants: 1, used: 10, cluster: 'in sync', status: verdict('stopped', 'clock') })[0].v === 'stopped · clock'
     && v.w.StructsHUD.chips({ replicants: 1, used: 10, cluster: 'in sync', status: verdict('degraded', 'relay 2') }).every((c2) => c2.key !== 'system'));
 }

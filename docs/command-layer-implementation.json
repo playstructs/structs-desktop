@@ -941,5 +941,23 @@
       "Native held-configuration refusal has compilation evidence, not runtime acceptance."
     ],
     "preview": "/tmp/structs-infuse-held-1440.png"
+  },
+  "game_hud_console_navigation": {
+    "date": "2026-12-09",
+    "changes": [
+      "Existing SUI HUD controls launch the new Energy, Armada, Cluster and Lab Network workspaces via open_console_window.",
+      "HUD failures show a retry message; they no longer fall back to legacy appliance/card windows.",
+      "Debug-menu Command handler opens Armada. Terminal button is renamed Decks and opens the replacement Decks workspace.",
+      "Cmd-K, SUI classes/icons, game readings and keyboard strip controls remain in place."
+    ],
+    "verification": [
+      "HUD focused suite passed for workspace dispatch, failure reporting, existing status readings, keyboard navigation and palette interactions.",
+      "git diff --check passed."
+    ],
+    "limits": [
+      "These changes have not been exercised in the installed game window.",
+      "Only the identified game HUD and debug-menu entries changed; legacy object windows, app startup and other entry points still need migration review.",
+      "Debug-menu handler changes are source-inspected; the HUD suite exercises the HUD paths."
+    ]
   }
 }
