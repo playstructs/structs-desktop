@@ -289,7 +289,7 @@
     const clear=button('Clear selection',()=>{state.selected.clear();paintRows();(state.onlySelected?only:find).focus();});
     const reviewButton=button('Review selected',review,'primary');
     const jumpToDraft=button('Behaviour assignment',()=>target.focus(),'armada-draft-jump');
-    actions.append(all,trim,clear,jumpToDraft);main.append(actions);
+    actions.append(all,trim,clear,reviewButton,jumpToDraft);main.append(actions);
     const scroll=node('div',null,'table-scroll roster-scroll');scroll.tabIndex=0;scroll.setAttribute('role','region');scroll.setAttribute('aria-label','Replicant roster');const table=node('table'),head=node('thead'),hr=node('tr');['Select','Replicant','Cohort / Behaviour','State',...(state.station?['Power shortfall']:[]),'Actions'].forEach(t=>{const th=node('th',t);th.scope='col';hr.append(th);});head.append(hr);const tbody=node('tbody');table.append(head,tbody);scroll.append(table);main.append(scroll);
     const pageCheck=node('input');
     pageCheck.type='checkbox';
@@ -342,7 +342,7 @@
     const inspectTarget=button('Inspect Behaviour',()=>inspectBehaviour(state.target),'text-button');
     const editTarget=button('Edit Behaviour',()=>window.ConsoleBehaviourEditor({services,inspect,node,button,facts,profileId:state.target,operator:state.identity}),'text-button');
     draftActions.append(inspectTarget,editTarget);
-    draft.append(node('h2','Behaviour assignment'),label('Assign Behaviour',target),reviewButton,draftActions);
+    draft.append(node('h2','Behaviour assignment'),label('Assign Behaviour',target),draftActions);
     if(state.lastReport)draft.append(button('Assignment history',batchReport,'text-button'));
     rail.append(draft);
     const operations=node('section',null,'armada-operations');

@@ -487,7 +487,7 @@ nav a{background:transparent;color:inherit;margin-bottom:6px}nav a[aria-current=
 .armada-draft h2,.armada-operations h2{margin:0 0 14px}
 .armada-draft label{display:grid;gap:4px}
 .armada-draft select{margin:0}
-.armada-draft .primary{width:100%;margin:10px 0 14px}
+.armada-draft .armada-tools{margin-top:12px}
 .armada-tools{display:flex;flex-wrap:wrap;gap:8px 16px}
 .armada-draft>.text-button{margin-top:12px}
 .armada-operations{margin-top:24px}
