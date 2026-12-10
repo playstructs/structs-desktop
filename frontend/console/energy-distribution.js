@@ -1,16 +1,21 @@
 (function(){
  'use strict';
- window.ConsoleDistribution=({services,node,button,inspect,player})=>inspect('Distribute power',(body,current)=>{
+ window.ConsoleDistribution=({services,node,button,inspect,player,destination})=>inspect('Distribute power',(body,current)=>{
   const status=node('p','Reading destinations…');status.setAttribute('role','status');body.append(status);
   const power=window.ConsolePower,key='structs.console.distribution.'+player;
   async function load(){try{
    const energy=await services.energy();if(!current())return;if(!player||energy.player_id!==player)throw Error('Account changed. Reopen Energy.');
-   const pending=localStorage.getItem(key);if(pending){status.textContent='A previous distribution change needs checking. Inspect the destination allocation before submitting another change.';body.append(button('I checked the allocation — continue',()=>{localStorage.removeItem(key);window.ConsoleDistribution({services,node,button,inspect,player});}));return;}
+   const pending=localStorage.getItem(key);if(pending){status.textContent='A previous distribution change needs checking. Inspect the destination allocation before submitting another change.';body.append(button('I checked the allocation — continue',()=>{localStorage.removeItem(key);window.ConsoleDistribution({services,node,button,inspect,player,destination});}));return;}
    status.textContent='';body.append(node('p','Add your own generated power to a station, or stop your existing contribution. Shared power is divided among its connections.'));
    const source=node('dl',null,'object-facts');[['Source account',player],['Own generation',power(energy.own_mw)],['Already allocated out',power(energy.load_mw)],['Current headroom',power(energy.headroom_mw)]].forEach(([label,value])=>source.append(node('dt',label),node('dd',value)));body.append(source);
    if(!Array.isArray(energy.destinations)||!energy.destinations.length){status.textContent='No distribution destinations were returned. Refresh Energy to retry.';return;}
    const form=node('form',null,'rental-form'),destLabel=node('label','Destination'),select=node('select'),amountLabel=node('label','Additional power (mW)'),amount=node('input'),summary=node('p'),actions=node('div',null,'actions');amount.type='number';amount.min='1';amount.step='1';amount.required=true;
-   energy.destinations.forEach(dest=>{const option=node('option',({guild:'Guild station',mine:'Your connected station',crew:'Armada station'})[dest.key]||'Station');option.value=dest.id;option.textContent+=' · '+dest.id;select.append(option);});destLabel.append(select);amountLabel.append(amount);const review=button('Review addition',()=>{});review.type='submit';const stop=button('Stop contribution',()=>reviewChange(true));stop.type='button';actions.append(review,stop);form.append(destLabel,summary,amountLabel,actions);body.append(form);
+   energy.destinations.forEach(dest=>{const option=node('option',({guild:'Guild station',mine:'Your connected station',crew:'Armada station'})[dest.key]||'Station');option.value=dest.id;option.textContent+=' · '+dest.id;select.append(option);});
+   if(destination){
+     if(!energy.destinations.some(dest=>dest.id===destination)){status.textContent='Station '+destination+' is no longer a distribution destination.';return;}
+     select.value=destination;
+   }
+   destLabel.append(select);amountLabel.append(amount);const review=button('Review addition',()=>{});review.type='submit';const stop=button('Stop contribution',()=>reviewChange(true));stop.type='button';actions.append(review,stop);form.append(destLabel,summary,amountLabel,actions);body.append(form);
    const selected=()=>energy.destinations.find(d=>d.id===select.value);
    function describe(){const dest=selected();summary.textContent='Connections: '+(dest.connections??'Unavailable')+' · Recorded contribution: '+(dest.sharing?power(dest.sharing.power_mw):'Not returned')+'.';stop.hidden=!dest.sharing?.allocation_id;}
    select.onchange=describe;describe();form.onsubmit=e=>{e.preventDefault();reviewChange(false);};

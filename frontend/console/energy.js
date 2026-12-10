@@ -35,7 +35,33 @@
    }else{player=null;main.append(node('p','Account energy unavailable. '+(energy.reason?.message || energy.reason || 'No observation returned.')));}
    main.append(node('h2','Station distribution'),node('p','Connections observed across your Armada.','muted'));
    if(stations.status==='fulfilled' && Array.isArray(stations.value?.substations)){
-    const scroll=node('div',null,'table-scroll');scroll.tabIndex=0;scroll.setAttribute('role','region');scroll.setAttribute('aria-label','Station distribution');const table=node('table'),head=node('thead'),tr=node('tr');['Station','Supply','Connections','Member share',''].forEach(t=>{const th=node('th',t);th.scope='col';tr.append(th);});head.append(tr);const body=node('tbody');table.append(head,body);stations.value.substations.forEach(s=>{const row=node('tr'),who=node('td');who.append(node('strong',s.name || s.id),node('small',s.id));row.append(who,node('td',power(s.capacity_mw)),node('td',s.connections??'Unavailable'),node('td',power(s.share_mw)));const action=node('td');if(s.id)action.append(button('Inspect',()=>inspectStation(s)));row.append(action);body.append(row);});if(!stations.value.substations.length){const row=node('tr'),cell=node('td','No stations returned for this scope.');cell.colSpan=5;row.append(cell);body.append(row);}scroll.append(table);main.append(scroll);
+    const affected=new Map();
+    for(const member of stations.value.cells||[]){
+      if(!member.dark||!member.substation)continue;
+      if(!affected.has(member.substation))affected.set(member.substation,[]);
+      affected.get(member.substation).push(member);
+    }
+    const destinations=new Set((energy.value?.destinations||[]).map(dest=>dest.id));
+    function stationImpact(cell,station){
+      const members=affected.get(station.id)||[];
+      if(!members.length){cell.textContent=Number.isInteger(station.dark)?String(station.dark):'Unavailable';return;}
+      const detail=node('details'),list=node('ul');
+      detail.append(node('summary',members.length+' flagged'));
+      members.sort((a,b)=>a.headroom_mw-b.headroom_mw);
+      for(const member of members){
+        const item=node('li'),link=node('a',member.name||member.id);
+        if(/^1-\d{1,9}$/.test(member.id))link.href='#lab/lookup/object/'+member.id;
+        item.append(link);
+        if(Number.isFinite(member.share_mw)&&Number.isFinite(member.headroom_mw)&&member.headroom_mw<0)
+          item.append(node('span',' · '+power(-member.headroom_mw)+' short'));
+        else item.append(node('span',' · Reading incomplete'));
+        list.append(item);
+      }
+      detail.append(list);cell.append(detail);
+    }
+    const scroll=node('div',null,'table-scroll');scroll.tabIndex=0;scroll.setAttribute('role','region');scroll.setAttribute('aria-label','Station distribution');const table=node('table'),head=node('thead'),tr=node('tr');['Station','Supply','Connections','Member share','Affected in Armada',''].forEach(t=>{const th=node('th',t);th.scope='col';tr.append(th);});head.append(tr);const body=node('tbody');table.append(head,body);stations.value.substations.forEach(s=>{const row=node('tr'),who=node('td');who.append(node('strong',s.name || s.id),node('small',s.id));row.append(who,node('td',power(s.capacity_mw)),node('td',s.connections??'Unavailable'),node('td',power(s.share_mw)));const impact=node('td');stationImpact(impact,s);row.append(impact);const action=node('td');
+    if(player&&destinations.has(s.id))action.append(button('Direct power',()=>window.ConsoleDistribution({services,node,button,inspect,player,destination:s.id})));
+    if(s.id)action.append(button('Inspect',()=>inspectStation(s)));row.append(action);body.append(row);});if(!stations.value.substations.length){const row=node('tr'),cell=node('td','No stations returned for this scope.');cell.colSpan=6;row.append(cell);body.append(row);}scroll.append(table);main.append(scroll);
    }else main.append(node('p','Station observations unavailable. Refresh to retry.'));
   }
   if(!embedded&&location.hash==='#energy/substations')services.accountContext().then(account=>{if(current()){if(!/^1-\d{1,9}$/.test(account?.player_id||''))throw Error('Account unavailable.');window.ConsoleSubstations({services,node,button,inspect,facts,player:account.player_id});}}).catch(error=>{if(current())main.append(node('p','Substation controls unavailable. '+String(error.message||error)));});
