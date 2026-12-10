@@ -12,6 +12,15 @@
   function behaviour(r) {return r.profile || r.behaviour || r.role || '';}
   function name(id) {const p=state.profiles.find(p=>p.id===id);return p ? (p.builtin ? String(p.label || p.id).split(' — ')[0] : p.label || p.id) : id || 'Not recorded';}
   function status(r) {if(r.err)return 'Unavailable';if(r.offline===true || r.online===false)return 'Offline';return r.doing || (r.mine_eta_s!=null?'Mining':r.refine_eta_s!=null?'Refining':r.planet_id?'Idle':'Unexplored');}
+  const attentionFilter = ':attention';
+  function needsAttention(observed) {
+    return ['blocked', 'offline', 'unavailable'].includes(observed.toLowerCase());
+  }
+  function matchesStatus(row) {
+    if (!state.status) return true;
+    const observed = status(row);
+    return state.status === attentionFilter ? needsAttention(observed) : observed === state.status;
+  }
   function shortfall(id){
     const reading=state.stationMembers?.get(id);
     if(!Number.isFinite(reading?.share_mw) || !Number.isFinite(reading.headroom_mw))return null;
@@ -38,7 +47,7 @@
       const amount=shortfall(id);
       return state.powerFilter==='confirmed'?amount>0:amount===null;
     }
-    const rows=state.rows.filter(r=>search(r) && matchesPower(r.player_id) && (!state.cohort || behaviour(r)===state.cohort) && (!state.status || status(r)===state.status) && (!state.onlySelected || state.selected.has(r.player_id))).sort((a,b)=>{
+    const rows=state.rows.filter(r=>search(r) && matchesPower(r.player_id) && (!state.cohort || behaviour(r)===state.cohort) && matchesStatus(r) && (!state.onlySelected || state.selected.has(r.player_id))).sort((a,b)=>{
       if(state.sort==='shortfall'){
         const difference=(shortfall(b.player_id)??-1)-(shortfall(a.player_id)??-1);
         if(difference)return difference;
@@ -189,7 +198,15 @@
     const cohortSizes=new Map();
     for(const row of state.rows){const id=behaviour(row);cohortSizes.set(id,(cohortSizes.get(id)||0)+1);}
     filters.append(label('Cohort',select([['','All'],...state.profiles.map(p=>[p.id,name(p.id)+' · '+(cohortSizes.get(p.id)||0)]),...(state.cohort&&!state.profiles.some(p=>p.id===state.cohort)?[[state.cohort,state.cohort+' (unavailable)']]:[])],state.cohort,v=>{state.cohort=v;state.page=0;paintRows();})));
-    filters.append(label('State',select([['','All'],...[...new Set([...state.rows.map(status),...(state.status?[state.status]:[])])].sort().map(s=>[s,s])],state.status,v=>{state.status=v;state.page=0;paintRows();})));if(state.station){
+    const observedStates = new Set(state.rows.map(status));
+    if (state.status && state.status !== attentionFilter) observedStates.add(state.status);
+    const stateOptions = [['', 'All'], [attentionFilter, 'Needs attention'], ...[...observedStates].sort().map(s => [s, s])];
+    filters.append(label('State', select(stateOptions, state.status, value => {
+      state.status = value;
+      state.page = 0;
+      paintRows();
+    })));
+    if(state.station){
       const powerFilter=select([['','All flagged'],['confirmed','Confirmed shortfall'],['incomplete','Incomplete reading']],state.powerFilter,value=>{
         state.powerFilter=value;state.page=0;paintRows();
       });
@@ -278,7 +295,7 @@
           window.ConsolePlayerOverview({host:body,player:r.player_id,services,node,button,current,inspect,facts});
         }),'text-button');
         profile.setAttribute('aria-label','Inspect '+(r.name?r.name+' · ':'')+r.player_id);
-        who.append(profile,node('small',r.player_id));const observed=status(r),stateCell=node('td',observed);if(['blocked','offline','unavailable'].includes(observed.toLowerCase()))stateCell.className='roster-exception';const cohort=node('td');if(behaviour(r))cohort.append(button(name(behaviour(r)),()=>inspectBehaviour(behaviour(r)),'text-button'));else cohort.textContent='Not recorded';tr.append(who,cohort,stateCell);
+        who.append(profile,node('small',r.player_id));const observed=status(r),stateCell=node('td',observed);if(needsAttention(observed))stateCell.className='roster-exception';const cohort=node('td');if(behaviour(r))cohort.append(button(name(behaviour(r)),()=>inspectBehaviour(behaviour(r)),'text-button'));else cohort.textContent='Not recorded';tr.append(who,cohort,stateCell);
         if(state.station){
           const amount=shortfall(r.player_id);
           tr.append(node('td',amount===null?'Reading incomplete':window.ConsolePower(amount),'roster-power'));
