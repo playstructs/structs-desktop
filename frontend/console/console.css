@@ -229,3 +229,5 @@ nav a{background:transparent;color:inherit;margin-bottom:6px}nav a[aria-current=
 
 .chain-rank-rules li>button{margin:4px 0 4px 12px}
 .guild-settings-form[hidden],.guild-settings-form label[hidden]{display:none}
+.guild-grant-create{margin:20px 0;padding:12px 0;border-block:1px solid #5d7e90}
+.guild-grants-search{width:100%;margin-bottom:12px}

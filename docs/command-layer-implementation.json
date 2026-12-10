@@ -1654,19 +1654,21 @@
     ]
   },
   "guild_direct_grants_view": {
-    "status": "Implemented; visual and native acceptance pending",
+    "status": "Implemented and visually reviewed; native submission acceptance pending",
     "implemented": [
       "New administrators and grants inspector lists direct grants with search and 25-row paging.",
       "Owner authority is distinguished from direct administrator permission; owner row has no administrator removal action.",
       "Grant and revoke actions use existing exact-player native previews and confirmation.",
-      "Missing coverage is unavailable, including administrator status in member controls."
+      "Missing coverage is unavailable, including administrator status in member controls.",
+      "Expandable permission lists keep populated rows compact; grant form appears above the searchable list."
     ],
     "validation": [
       "Focused direct-grant test passed for paging, search, owner row, grant/removal targets and unknown coverage.",
-      "Existing member-control tests passed."
+      "Existing member-control tests passed.",
+      "Captured testnet grants rendered in a fixture at 1440px and 720px, visually reviewed without page overflow. No live grant changes."
     ],
     "remaining": [
-      "Desktop visual review and live native permission/signing acceptance.",
+      "Live native permission/signing acceptance.",
       "Saved legacy guildadmin section migration remains pending."
     ]
   }
