@@ -12,7 +12,7 @@
   if(indexed)method.append(node('p','Index: 100 at each series’ first non-zero reading. Original values remain available in the readings table.','muted'));
   if(log)method.append(node('p','Logarithmic scale: zero and negative values are omitted from the plot, but remain in the readings table. Bars and areas start at the lowest axis value.','muted'));
   for(const series of data.series){
-   const unit=unitName(series.unit),section=node('section',null,'metric-plot');section.append(node('h3',(series.label||series.metric)+' · '+(series.subject||series.source)));grid.append(section);
+   const unit=series.source==='bank'&&series.metric==='supply'?'base token units':unitName(series.unit),section=node('section',null,'metric-plot');section.append(node('h3',(series.label||series.metric)+' · '+(series.subject||series.source)));grid.append(section);
    if(series.error){section.append(node('p','Series unavailable. '+series.error));continue;}
    const raw=Array.isArray(series.values)?series.values:[],base=indexed?raw.find(v=>valid(v)&&v!==0):null,values=raw.map(v=>valid(v)?indexed?(base==null?null:v/base*100):v:null),drawable=v=>valid(v)&&(!log||v>0),known=values.filter(drawable),selected=node('p');
    inspectors.push(()=>{const i=Number(cursor.value);selected.textContent=fmt(raw[i])+(unit?' '+unit:'')+(indexed?' · Index '+fmt(values[i]):'')+(valid(values[i])&&!drawable(values[i])?' · Outside logarithmic scale':'');});section.append(selected);

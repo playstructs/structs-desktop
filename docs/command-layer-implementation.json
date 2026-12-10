@@ -1412,5 +1412,22 @@
       "Native desktop visual acceptance of embedded Guild layout.",
       "Guild token and administration legacy section families need separate parity review."
     ]
+  },
+  "guild_token_workspace": {
+    "status": "Implemented; visual and native acceptance pending",
+    "implemented": [
+      "Local saved gt sections open embedded Guild Treasury for their exact guild; Deck editor can add Guild token sections.",
+      "Treasury chart selector supports vault/ratio, token supply and collateral using existing native chart readers.",
+      "Supply chart identifies readings as base token units.",
+      "Existing mint, fund, redeem and treasury transfer controls are reused as new Console interfaces."
+    ],
+    "validation": [
+      "Focused treasury history, treasury actions, saved Guild and Deck editor tests passed.",
+      "Chart test verifies exact guild subject, selected history window, supply/collateral selection and supply unit label."
+    ],
+    "remaining": [
+      "Visual and native desktop acceptance of token shortcut and chart selector.",
+      "Chart supply history uses app samples; reconstructed ledger history remains in the separate token movement table."
+    ]
   }
 }
