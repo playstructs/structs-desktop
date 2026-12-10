@@ -425,6 +425,7 @@
       wrap.appendChild(panel);
 
       input.addEventListener('keydown', function (e) {
+        if (e.isComposing || e.keyCode === 229) return;
         if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(); return; }
         // Escape drops the reply first. Only once there is none does Escape
         // mean "leave the room" — the usual innermost-thing-first rule.

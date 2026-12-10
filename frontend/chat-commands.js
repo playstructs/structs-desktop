@@ -49,6 +49,7 @@
         run: function () { openSearch(S.view === 'room'); } },
       { keys: 'Tab', help: 'Complete a name, an id or a command' },
       { keys: 'Up / Down', help: 'Walk back through what you have sent' },
+      { keys: 'Shift+Enter', help: 'Add a new line to a message' },
       { keys: 'Enter', help: 'Send — or open the top match when filtering' },
       { keys: 'Escape', help: 'Back out one step: reply, edit, filter, then room' },
     ];

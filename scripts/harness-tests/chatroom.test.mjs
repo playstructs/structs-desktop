@@ -97,6 +97,10 @@ function boot(state = {}, fixtures = {}) {
   assert.ok(input, 'the composer is mounted outside the page');
   input.value = 'hi'; input.dispatchEvent(new w.Event('input'));
   assert.ok(calls.some((c) => c[0] === 'noteTyping' && c[1] === 'hi'));
+  for(const modifiers of [{shiftKey:true},{isComposing:true},{keyCode:229}]){
+    input.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Enter',...modifiers}));
+    assert.ok(!calls.some(c=>c[0]==='submit'));
+  }
   input.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Enter' }));
   assert.ok(calls.some((c) => c[0] === 'submit'));
   input.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Tab', shiftKey: true }));

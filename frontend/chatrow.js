@@ -212,6 +212,7 @@
     input.rows = 2;
     if (opts.inputId) { input.id = opts.inputId; input.name = opts.inputId; }
     input.placeholder = opts.placeholder || 'Message';
+    input.title = 'Enter to send · Shift+Enter for a new line';
     input.autocomplete = 'off';
     input.maxLength = opts.maxLength || 4000;
     field.appendChild(input);

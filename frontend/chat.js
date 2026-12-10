@@ -1287,6 +1287,7 @@
       });
     }
     document.addEventListener('keydown', function (e) {
+      if (e.isComposing || e.keyCode === 229) return;
       // The window-wide keys come from SHORTCUTS, which is the same table
       // /help prints. A shortcut nobody can find is a shortcut nobody uses,
       // and two lists — one that works and one that describes — drift.

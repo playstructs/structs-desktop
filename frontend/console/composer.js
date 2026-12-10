@@ -48,7 +48,7 @@
     const quote=node('div'),bar=node('div',null,'comms-entry-bar'),input=node('textarea'),status=node('p');
     const target=(threadRoot?'Reply in thread · ':'Message ')+(room.name || room.room_id);
     input.rows=2;if(threadRoot)input.maxLength=2000;
-    input.value=draft.body;input.placeholder=target;input.setAttribute('aria-label',target);
+    input.value=draft.body;input.placeholder=target;input.setAttribute('aria-label',target);input.title='Enter to send · Shift+Enter for a new line';
     status.setAttribute('role','status');
     bar.append(input);host.append(quote,bar,status);
     let lastLabel=directoryLabel(draft);
@@ -76,7 +76,10 @@
     send.replaceChildren(arrow);bar.append(send);
     const recover=button('I checked the conversation — keep editing',()=>{if(inFlight.has(key))return;draft.state='draft';persist();status.textContent='Draft retained. Sending again may duplicate a message that already arrived.';paint();});
     host.append(recover);
-    input.oninput=()=>{draft.body=input.value;persist();paint();};input.onkeydown=e=>{if((e.ctrlKey || e.metaKey) && e.key==='Enter'){e.preventDefault();send.click();}};
+    input.oninput=()=>{draft.body=input.value;persist();paint();};input.onkeydown=e=>{
+      if(e.isComposing || e.keyCode===229 || e.key!=='Enter' || e.shiftKey)return;
+      e.preventDefault();send.click();
+    };
     function showOutcome(outcome){
       if(!current())return;
       draft=outcome;
