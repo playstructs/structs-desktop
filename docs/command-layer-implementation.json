@@ -923,5 +923,23 @@
       "Connection removal does not suppress future discovery; the UI states this."
     ],
     "preview": "/tmp/structs-connection-manager-1440.png"
+  },
+  "infuse_held_configuration": {
+    "date": "2026-12-09",
+    "changes": [
+      "Energy reads Infuse Order state alongside its configuration; held Orders show a disabled enable toggle and a link to Armada Orders.",
+      "Reserve, target capacity and scan interval remain editable while held. Review wording explicitly says saving keeps the Order held.",
+      "Adapter rechecks current Order state before saving and refuses submission from a closed inspector. Rust configuration command also rejects enabled-state changes while Infuse is held."
+    ],
+    "verification": [
+      "Focused automatic-infusion test passed including held toggle refusal, held reserve update and closed-inspector refusal.",
+      "cargo check passed.",
+      "Held Infuse inspector visually inspected at 1440 pixels; 1440 and 720 pixel captures have no document overflow."
+    ],
+    "limits": [
+      "No live Infuse settings or Orders changed.",
+      "Native held-configuration refusal has compilation evidence, not runtime acceptance."
+    ],
+    "preview": "/tmp/structs-infuse-held-1440.png"
   }
 }

@@ -223,11 +223,12 @@
     exportAccountKey:playerId=>read('desktop_account_export',{playerId}),
     infusions:()=>read('mcp_infusions'),
     autoInfusion:async()=>{const data=await read('mcp_config_bundle');return data?.loops?.infuse;},
-    async saveAutoInfusion(operator,original,proposed){
+    async saveAutoInfusion(operator,original,proposed,current=()=>true){
       const keys=['enabled','keep_grams','interval_secs','target_builds','keep_powered_migrated'];
       if(typeof proposed.enabled!=='boolean'||!Number.isSafeInteger(proposed.keep_grams)||proposed.keep_grams<0||!Number.isSafeInteger(proposed.interval_secs)||proposed.interval_secs<60||!Number.isInteger(proposed.target_builds)||proposed.target_builds<0||proposed.target_builds>4294967295||proposed.keep_powered_migrated!==original.keep_powered_migrated)throw Error('Invalid infusion settings.');
       const account=await this.accountContext();if(!operator||account?.player_id!==operator)throw Error('Account changed.');
       const fresh=await this.autoInfusion();if(!fresh||keys.some(k=>fresh[k]!==original[k]))throw Error('Infuse settings changed in another window.');
+      const order=(await this.orders())?.orders?.find(o=>o.id==='infuse');if(!order)throw Error('Infuse Order state unavailable.');if(order.hold&&fresh.enabled!==proposed.enabled)throw Error('Resume the held Infuse Order before changing its enabled setting.');if(!current())throw Error('Infuse settings closed.');
       const config={...fresh,enabled:proposed.enabled,keep_grams:proposed.keep_grams,interval_secs:proposed.interval_secs,target_builds:proposed.target_builds};
       const result=await read('mcp_config_set',{domain:'loop',payload:{loop:'infuse',config}});
       if(result?.ok!==true||keys.some(k=>result.loops?.infuse?.[k]!==config[k]))throw Error('Saved settings could not be confirmed.');

@@ -2158,6 +2158,9 @@ async fn config_set_domain(
                 "infuse" => {
                     let c: auto_infuse::AutoInfuseConfig =
                         serde_json::from_value(cfg).map_err(|e| e.to_string())?;
+                    if c.enabled != auto_infuse::get().enabled && crate::mcp::order_book::is_held("infuse") {
+                        return Err("Resume the held Infuse Order before changing its enabled setting.".into());
+                    }
                     let s = format!("auto_infuse → {}", if c.enabled { "ON" } else { "off" });
                     auto_infuse::set(c);
                     s
