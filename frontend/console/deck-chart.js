@@ -1,8 +1,8 @@
 (function(){
  'use strict';
- window.ConsoleDeckChart=({host,services,node,button,current,card,shared=false})=>{
+ window.ConsoleDeckChart=({host,services,node,button,current,card,shared=false,compact=false})=>{
   const params=card.params||{},status=node('p'),plot=node('section',null,'deck-chart-plots'),controls=node('div',null,'actions');const heading=node('header',null,'deck-chart-heading');heading.append(node('h3',card.title||params.name||'Recorded chart'));host.replaceChildren(heading,controls,status,plot);status.setAttribute('role','status');let serial=0,series,seconds,lastData=null;
-  const link=node('a','Open Recorded charts');link.href='#lab/charts';heading.append(link);
+  const link=node('a','Open Recorded charts');link.href='#lab/charts';if(compact){const options=node('details',null,'chart-display-options');options.append(node('summary','Chart display'),controls,link);heading.replaceChildren(options);}else heading.append(link);
   if(shared){const provenance=node('p','Read for the named series using this app’s data sources. The owner’s private chart history is not shared.','muted');host.insertBefore(provenance,controls);if(!window.ConsoleChartDefinition.isExplicit(params)){status.textContent='Shared charts need explicit series and subjects.';return;}}
   let display;try{display=window.ConsoleChartDefinition.describe(params);}catch(e){status.textContent=String(e.message||e);return;}
   const settings=window.ConsoleChartControls({host:controls,node,value:display,onChange:()=>{plot.replaceChildren();if(lastData)window.ConsoleMetricPlots({host:plot,node,data:lastData,display:settings.get()});}});

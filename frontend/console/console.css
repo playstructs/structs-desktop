@@ -222,3 +222,5 @@ nav a{background:transparent;color:inherit;margin-bottom:6px}nav a[aria-current=
 
 .guild-rank-form{display:flex;align-items:end;flex-wrap:wrap;gap:16px;margin:24px 0}.guild-rank-form label{display:grid;gap:8px}.guild-rank-form input{width:160px;max-width:100%}#inspector-body .guild-rank-form~section details{margin:16px 0}#inspector-body .guild-rank-form~section>button{margin-top:16px}
 .guild-embedded>section{min-width:0}.guild-embedded-controls{margin:0 0 24px;border-bottom:1px solid #394958;padding-bottom:16px}.guild-embedded-controls>summary{cursor:pointer;color:#43cdb6}.guild-embedded-controls>.control-rail{border-left:0;padding:20px 0 0;max-width:620px}.guild-embedded-controls .control-rail>button{margin:0 8px 12px 0}.deck-content .guild-embedded input[type=search]{width:min(100%,360px)}
+
+.chart-display-options>summary{cursor:pointer;padding:10px 0}.chart-display-options .actions{margin-top:12px}.chart-display-options>a{display:inline-block;margin-bottom:12px}

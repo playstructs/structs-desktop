@@ -1414,19 +1414,22 @@
     ]
   },
   "guild_token_workspace": {
-    "status": "Implemented; visual and native acceptance pending",
+    "status": "Implemented and browser fixture visually reviewed; native acceptance pending",
     "implemented": [
       "Local saved gt sections open embedded Guild Treasury for their exact guild; Deck editor can add Guild token sections.",
       "Treasury chart selector supports vault/ratio, token supply and collateral using existing native chart readers.",
       "Supply chart identifies readings as base token units.",
-      "Existing mint, fund, redeem and treasury transfer controls are reused as new Console interfaces."
+      "Existing mint, fund, redeem and treasury transfer controls are reused as new Console interfaces.",
+      "Treasury chart display settings are expandable; metric, history window and refresh stay directly accessible."
     ],
     "validation": [
       "Focused treasury history, treasury actions, saved Guild and Deck editor tests passed.",
-      "Chart test verifies exact guild subject, selected history window, supply/collateral selection and supply unit label."
+      "Chart test verifies exact guild subject, selected history window, supply/collateral selection and supply unit label.",
+      "1440px and 720px fixture captures had no page overflow; desktop graph, supply units, token movements and narrow layout visually inspected.",
+      "Focused Treasury history and shared chart renderer tests passed after compact display settings change."
     ],
     "remaining": [
-      "Visual and native desktop acceptance of token shortcut and chart selector.",
+      "Native desktop acceptance of token shortcut and chart selector.",
       "Chart supply history uses app samples; reconstructed ledger history remains in the separate token movement table."
     ]
   }
