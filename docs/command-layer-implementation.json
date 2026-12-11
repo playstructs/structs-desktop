@@ -1008,6 +1008,11 @@
     "verified": "24 native bounty tests and the bounty and settlement interface harnesses passed. Fixture-backed WebKit at 1440×900 and 490×660 checked a successful chain receipt while the local payment remained open, then reread the paid entry and refreshed the outstanding list. Separate checks covered wrong-room credits, mismatched hashes, a removed payment and an interrupted lookup.",
     "remaining": "Observe an actual pending transfer through the signed app and verify its eventual readback."
   },
+  "armada_resource_filters": {
+    "implemented": "Inclusive minimum and maximum readings for Alpha, held ore and charge combine with the existing roster filters. The roster shows a column for each filtered reading. Matching players across pages can be selected for Behaviour assignment or reviewed for a sweep. Saved roster views and their Commands entries restore the ranges.",
+    "verified": "The Armada and saved-view harnesses passed. The Dec 11 04:24 UTC cached roster from v0.2.26 contained 3,024 Replicants. With Alpha at least 2, held ore between 2 and 10 g and charge at least 20,000, the candidate sent the exact 661 matching IDs to a fixture sweep preview on desktop and compact WebKit. No transfer was submitted.",
+    "remaining": "Verify the resource-filter controls and native sweep preview together in a signed build."
+  },
   "armada_outside_selection": {
     "implemented": "The roster opens a searchable list of selected Replicants outside its active filters. Operators can mark individual players across pages or paste player, fleet and planet IDs to mark all search matches. Applying removes the marked IDs from the local selection. Closing discards pending changes.",
     "verified": "Focused Armada and assignment report harnesses passed. A 3,024-player WebKit fixture at 1440×900 and 490×660 removed two outside selections on different pages. The Behaviour preview received all 3,022 remaining IDs, including the visible player. The confirm and paging controls stayed visible while the names scrolled.",

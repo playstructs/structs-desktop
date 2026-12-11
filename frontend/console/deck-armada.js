@@ -20,7 +20,7 @@
   if(sort==='ore')return window.StructsUnits.fmtOre(n);
   return String(n);
  }
- window.ConsoleRosterMetrics={sorts,roles,compare,reading};
+ window.ConsoleRosterMetrics={sorts,roles,compare,reading,value};
  window.ConsoleDeckArmada=({host,card,node,button,services,current})=>{
   const root=node('section',null,'deck-armada'),params=card.params||{},role=params.role||'all',sort=params.sort||'alpha';
   const heading=node('h3',card.title||'Armada');root.append(heading);host.append(root);
