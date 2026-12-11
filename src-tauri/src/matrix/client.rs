@@ -2724,29 +2724,19 @@ fn is_mention(body: &str, names: &[String]) -> bool {
 /// Never more than one notification per room per this long. A room that is
 /// mid-argument would otherwise produce a notification per line.
 const NOTIFY_COOLDOWN_SECS: u64 = 45;
-static NOTIFIED_AT: std::sync::LazyLock<RwLock<HashMap<String, u64>>> =
+static NOTIFIED_AT: std::sync::LazyLock<RwLock<HashMap<(String, String), u64>>> =
     std::sync::LazyLock::new(|| RwLock::new(HashMap::new()));
 
-fn claim_notify_slot(room_id: &str) -> bool {
+fn claim_notify_slot(guild_id: &str, room_id: &str) -> bool {
     let now = auth::now_secs();
     let mut map = NOTIFIED_AT.write().unwrap();
-    match map.get(room_id) {
+    let key = (guild_id.to_owned(), room_id.to_owned());
+    match map.get(&key) {
         Some(at) if now.saturating_sub(*at) < NOTIFY_COOLDOWN_SECS => false,
         _ => {
-            map.insert(room_id.to_string(), now);
+            map.insert(key, now);
             true
         }
-    }
-}
-
-/// True when nobody is looking at the Comms window — closed, minimised, or
-/// simply behind something else. Notifying someone about a message they are
-/// already reading is the fastest way to get notifications turned off.
-fn window_is_watched(app: &tauri::AppHandle) -> bool {
-    use tauri::Manager;
-    match app.get_webview_window("chat") {
-        Some(w) => w.is_focused().unwrap_or(false) && w.is_visible().unwrap_or(false),
-        None => false,
     }
 }
 
@@ -2761,9 +2751,6 @@ fn maybe_notify(
     // The first sync of a session: history replayed, not news arriving.
     replayed: bool,
 ) {
-    if window_is_watched(app) {
-        return;
-    }
     // Of what is replayed, only a room with something unread has anything to
     // say — every launch used to announce each DM's last message again.
     if replayed && STATE.read().unwrap().get(guild_id).and_then(|gs| gs.rooms.get(room_id)).is_none_or(|r| r.unread == 0) {
@@ -2807,6 +2794,9 @@ fn maybe_notify(
             && (is_dm || m.mentions_me)
     });
     let Some(m) = hit else { return };
+    if super::conversation_is_watched(app, guild_id, room_id) {
+        return;
+    }
     // A DM and a mention are different interruptions — someone opening a
     // conversation with you, versus your name coming up in a room you are
     // already in — so they are separately switchable. Checked BEFORE the rate
@@ -2824,7 +2814,7 @@ fn maybe_notify(
     let words = if is_dm { format!("Direct · {}", m.sender_name) } else { format!("Mention · {room_name}") };
     let cause = serde_json::json!([guild_id, room_id, m.event_id]).to_string();
     crate::notifications::fire("mention_direct", &cause, &words, target.as_deref(), false);
-    if !crate::notifications::is_on(channel) || !claim_notify_slot(room_id) {
+    if !crate::notifications::is_on(channel) || !claim_notify_slot(guild_id, room_id) {
         return;
     }
     // A DM is already titled by the person, so repeating their name in the
@@ -7928,8 +7918,9 @@ mod tests {
     #[test]
     fn a_room_is_notified_about_at_most_once_per_cooldown() {
         let room = "!cooldown-test:example.com";
-        assert!(claim_notify_slot(room), "first notification should go out");
-        assert!(!claim_notify_slot(room), "a second within the cooldown must not");
+        assert!(claim_notify_slot("0-1", room), "first notification should go out");
+        assert!(claim_notify_slot("0-1#1-9", room), "another receiving identity has its own cooldown");
+        assert!(!claim_notify_slot("0-1", room), "a second within the cooldown must not");
     }
 
     #[test]

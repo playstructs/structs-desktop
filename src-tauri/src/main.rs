@@ -61,6 +61,11 @@ fn main() {
         }
     }));
     builder
+        .on_window_event(|window, event| {
+            if matches!(event, tauri::WindowEvent::Destroyed) {
+                matrix::forget_viewed_room(window.label());
+            }
+        })
         // structs:// links (deeplink.rs; the grammar is structs-app's links.js).
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_opener::init())
@@ -290,6 +295,7 @@ fn main() {
             matrix::matrix_banned_members,
             matrix::matrix_membership,
             matrix::matrix_mark_read,
+            matrix::matrix_viewed_room,
             matrix::matrix_send,
             matrix::matrix_join,
             matrix::matrix_leave,

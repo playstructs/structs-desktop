@@ -5398,9 +5398,9 @@ python3 - "$CSRC" "$COUT" <<'EOF'
 import sys
 src, out = sys.argv[1], sys.argv[2]
 html = open(src).read()
-anchor = '<script src="chat.js"></script>'
-assert anchor in html, 'chat.html changed: chat.js tag not found'
-html = html.replace(anchor, '<script src="_fixtures_chat.js"></script>\n<script src="chat.js"></script>', 1)
+anchor = '<script src="chat-attention.js"></script>'
+assert anchor in html, 'chat.html changed: chat-attention.js tag not found'
+html = html.replace(anchor, '<script src="_fixtures_chat.js"></script>\n' + anchor, 1)
 open(out, 'w').write(html)
 EOF
 

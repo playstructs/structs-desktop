@@ -2676,6 +2676,43 @@ pub fn close_chat_window(window: tauri::WebviewWindow) -> Result<(), String> {
     window.close().map_err(|e| e.to_string())
 }
 
+// The same Matrix room may be open for several local players or in multiple
+// windows. A read receipt is persistent; this short-lived view state is local.
+type ViewedRooms = std::collections::HashMap<String, (String, String)>;
+static VIEWED_ROOMS: std::sync::LazyLock<std::sync::RwLock<ViewedRooms>> =
+    std::sync::LazyLock::new(Default::default);
+
+pub fn forget_viewed_room(label: &str) {
+    VIEWED_ROOMS.write().unwrap().remove(label);
+}
+
+#[tauri::command]
+pub fn matrix_viewed_room(window: tauri::WebviewWindow, guild_id: Option<String>, room_id: Option<String>) -> Result<(), String> {
+    let label = window.label();
+    if !is_chat_window(label) && !crate::mcp::command_windows::is_console_label(label) {
+        return Err("Report a conversation from its own window.".into());
+    }
+    match (guild_id, room_id) {
+        (Some(guild), Some(room)) if crate::notifications::comms_target(&guild, &room, "").is_some() => {
+            VIEWED_ROOMS.write().unwrap().insert(label.to_owned(), (guild, room));
+        }
+        (None, None) => forget_viewed_room(label),
+        _ => return Err("Invalid conversation.".into()),
+    }
+    Ok(())
+}
+
+fn windows_reading(views: &ViewedRooms, guild: &str, room: &str) -> Vec<String> {
+    views.iter().filter(|(_, (g, r))| g == guild && r == room).map(|(label, _)| label.clone()).collect()
+}
+
+fn conversation_is_watched(app: &tauri::AppHandle, guild: &str, room: &str) -> bool {
+    // Release the registry lock before asking the native window manager.
+    let labels = windows_reading(&VIEWED_ROOMS.read().unwrap(), guild, room);
+    labels.iter().any(|label| app.get_webview_window(label).is_some_and(|w|
+        w.is_focused().unwrap_or(false) && w.is_visible().unwrap_or(false)))
+}
+
 fn is_chat_window(label: &str) -> bool {
     label == "chat" || label.strip_prefix("chat-1-").is_some_and(|id|
         !id.is_empty() && id.bytes().all(|c| c.is_ascii_digit())
@@ -3065,6 +3102,22 @@ pub fn boot(app: tauri::AppHandle) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn reading_a_room_is_specific_to_the_receiving_session_and_window() {
+        let mut views = super::ViewedRooms::new();
+        for (label, guild, room) in [
+            ("chat", "0-1", "!ops:g"),
+            ("console-comms", "0-1#1-9", "!ops:g"),
+            ("chat-1-9", "0-1#1-9", "!defence:g"),
+        ] {
+            views.insert(label.into(), (guild.into(), room.into()));
+        }
+        assert_eq!(super::windows_reading(&views, "0-1#1-9", "!ops:g"), ["console-comms"]);
+        views.remove("console-comms");
+        assert!(super::windows_reading(&views, "0-1#1-9", "!ops:g").is_empty());
+        assert_eq!(super::windows_reading(&views, "0-1", "!ops:g"), ["chat"]);
+    }
+
     #[test]
     fn comms_close_accepts_only_the_requesting_chat_window() {
         for label in [super::chat_window_label(None), super::chat_window_label(Some("1-27"))] {

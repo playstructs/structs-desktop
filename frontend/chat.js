@@ -768,6 +768,7 @@
     }
     var nextContext = node.querySelector('.comms-reply-context');
     if (samePage && nextContext) nextContext.scrollTop = contextTop;
+    window.StructsViewedRoom?.(S.guildId, S.roomId, node.querySelector("#chat-timeline"));
     S.renderedPage = pageKey();
     renderNav();
     if (window.CommsWorkspace) window.CommsWorkspace.render(S, Chat);
