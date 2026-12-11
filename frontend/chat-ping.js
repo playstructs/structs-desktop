@@ -694,7 +694,25 @@
     if (!root.StructsChatMapAction || !ref) return;
     var planet = (ref.kind === 'raid' || ref.kind === 'planet') && /^2-\d{1,9}$/.test(ref.id);
     var fleet = ref.kind === 'fleet' && /^9-\d{1,9}$/.test(ref.id);
-    if (planet || fleet) root.StructsChatMapAction(box.appendChild(el('div', 'chat-ping-actions')), ref.id, invoke, label);
+    if (!planet && !fleet) return;
+    var actions = box.querySelector('.chat-ping-maps') || box.appendChild(el('div', 'chat-ping-actions chat-ping-maps'));
+    root.StructsChatMapAction(actions, ref.id, invoke, label);
+    if (!planet) return;
+    var route = 'spectator/planet/' + ref.id + '/guards';
+    if (root.__BOARD_WEB__) {
+      var link = actions.appendChild(el('a', 'chat-ref-action', 'Inspect planet defences'));
+      link.href = 'console/index.html#' + route;
+    } else if (root.__TAURI__?.core?.invoke) {
+      var control = actions.appendChild(btn('chat-ref-action', 'Inspect planet defences'));
+      var feedback = actions.appendChild(el('span', 'sui-text-hint')); feedback.setAttribute('role', 'status');
+      control.onclick = async function (event) {
+        event.stopPropagation(); if (control.disabled) return;
+        control.disabled = true; feedback.textContent = '';
+        try { await invoke('open_console_window', {route:route}); }
+        catch { feedback.textContent = 'Could not open planet defences. Try again.'; }
+        finally { control.disabled = false; }
+      };
+    }
   }
   function rallyCard(m, ctx) {
     var p = m.ping;
@@ -899,7 +917,11 @@
       var line = rows.appendChild(el('div', 'chat-ping-ref sui-text-hint'));
       line.appendChild(named(r, 'chat-ping-id'));
     });
-    if (p.note) box.appendChild(el('div', 'chat-ping-note', p.note));
+    if (p.note) {
+      var note = el('div', 'chat-ping-note', p.note);
+      if (p.kind === 'raid_warning') box.insertBefore(note, rows);
+      else box.appendChild(note);
+    }
     if (p.kind === 'raid_warning') {
       mapAction(box, p.subject);
       refs.filter(function (ref) { return ref.kind === 'fleet' && ref.id !== p.subject?.id; })

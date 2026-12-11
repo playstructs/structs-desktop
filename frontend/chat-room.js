@@ -39,7 +39,7 @@
     });
 
     var thread = null;
-    function threadKey() { return JSON.stringify([S.guildId, roomSpeaker().id, S.profile && S.profile.user_id, S.roomId, S.replyTo && S.replyTo.event_id, S.replyTo && S.replyTo.thread_root]); }
+    function threadKey() { return JSON.stringify([S.guildId, roomSpeaker().id, S.profile && S.profile.user_id, S.roomId, S.replyTo && (S.replyTo.thread_root || S.replyTo.event_id)]); }
     function loadThread(page) {
       if (page.loading || thread !== page || page.key !== threadKey()) return;
       page.loading = true; page.error = null;
@@ -74,11 +74,12 @@
       if (!S.replyTo || contextHidden() || !document.documentElement.classList.contains('comms-desktop')) return null;
       if (!thread || thread.key !== threadKey()) thread = { key: threadKey(), messages: [], cursors: [], next: null, loaded: false, loading: false, error: null };
       var page = thread;
-      var root = S.messages.find(function (m) { return m.event_id === S.replyTo.event_id; }) || S.replyTo;
+      var target = S.replyTo, rootId = target.thread_root || target.event_id;
+      var root = S.messages.find(function (m) { return m.event_id === rootId || m.echo_of === rootId; }) || (target.event_id === rootId ? target : null);
       var pane = el('aside', 'comms-reply-context');
       pane.setAttribute('aria-label', 'Reply context');
       var heading = pane.appendChild(el('div', 'comms-context-heading'));
-      heading.appendChild(el('h2', null, 'Reply context'));
+      heading.appendChild(el('h2', null, target.thread_root ? 'Thread' : 'Reply context'));
       var close = heading.appendChild(el('button', null, 'Stop replying'));
       close.type = 'button';
       close.addEventListener('click', function () {
@@ -101,11 +102,17 @@
           jump.addEventListener('click', function () { ctx.jumpTo(m.event_id); });
         }
       }
-      entry(root, true);
+      if (root) entry(root, true);
+      else if (ctx.linkToMessage) ctx.linkToMessage(pane, S.roomId, {event_id:rootId}, 'Read original message');
       var merged = new Map(page.messages.map(function (m) { return [m.event_id, m]; }));
-      S.messages.forEach(function (m) { if (m.event_id) merged.set(m.event_id, m); });
+      if (target.event_id !== rootId) merged.set(target.event_id, target);
+      S.messages.forEach(function (m) {
+        var id = m.echo_of || m.event_id;
+        if (id) merged.set(id, m);
+      });
       var replies = Array.from(merged.values()).filter(function (m) {
-        return !!root.event_id && m.event_id !== root.event_id && (m.reply_to === root.event_id || m.thread_root === (root.thread_root || root.event_id));
+        return (m.echo_of || m.event_id) !== rootId &&
+          (m.thread_root === rootId || (!target.thread_root && m.reply_to === rootId));
       });
       replies.sort(function (a, b) { return (a.ts || 0) - (b.ts || 0); });
       pane.appendChild(el('h3', 'comms-context-count', replies.length + (replies.length === 1 ? ' loaded reply' : ' loaded replies')));
@@ -398,6 +405,25 @@
       who.title = address;
       chip.appendChild(el('span', 'chat-reply-text', excerpt(m.body)));
       if (document.documentElement.classList.contains('comms-desktop')) {
+        if (/^\$[!-~]{1,254}$/.test(m.event_id) && (!m.thread_root || m.thread_root === m.event_id)) {
+          var destination = el('select', 'comms-reply-destination');
+          destination.setAttribute('aria-label', 'Reply destination');
+          for (var choice of [['room', 'Room reply'], ['thread', 'Thread reply']]) {
+            var option = el('option', null, choice[1]); option.value = choice[0]; destination.appendChild(option);
+          }
+          destination.value = m.thread_root ? 'thread' : 'room';
+          destination.onchange = function () {
+            if (S.replyTo !== m) return;
+            var previous = byId('chat-input');
+            var selection = previous && [previous.selectionStart, previous.selectionEnd, previous.selectionDirection];
+            S.replyTo = Object.assign({}, m, {thread_root: destination.value === 'thread' ? m.event_id : null});
+            render();
+            var editor = byId('chat-input');
+            if (editor) { editor.focus(); if (selection) editor.setSelectionRange(...selection); }
+          };
+          chip.insertBefore(destination, who);
+          who.textContent = m.sender_name || m.sender;
+        }
         var context = chip.appendChild(el('button', 'comms-context-toggle', contextHidden() ? 'Show context' : 'Hide context'));
         context.type = 'button'; context.setAttribute('aria-expanded', String(!contextHidden()));
         context.addEventListener('click', function () {

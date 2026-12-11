@@ -256,3 +256,13 @@ html.comms-desktop, .comms-desktop .sui-theme-player {
 .comms-desktop .chat-directory-row .sui-text-hint { display:block; color:var(--text-hint); overflow-wrap:anywhere; }
 .comms-desktop .chat-directory-topic,.comms-desktop .chat-directory-more { margin-top:3px; font:400 14px/1.4 system-ui,sans-serif; overflow-wrap:anywhere; }
 .comms-desktop .chat-directory-more summary { cursor:pointer; }
+
+.comms-desktop .comms-reply-destination { flex:0 0 auto; max-width:8rem; color:var(--text-body); background:var(--surface, #133546); border:1px solid var(--border); font:inherit; }
+
+.comms-desktop .chat-ping:is([data-ping=raid_warning],[data-ping=rally]) { background:var(--surface-player-body); gap:7px; padding:8px 10px; }
+.comms-desktop .chat-ping-maps { gap:6px; }
+.comms-desktop .chat-ping-maps :is(button,a) { display:inline-flex; align-items:center; min-height:32px; padding:4px 8px; border:1px solid var(--border); background:var(--page-background); color:var(--text-body); font:500 13px/1.4 system-ui,sans-serif; text-transform:none; cursor:pointer; }
+.comms-desktop .chat-ping-maps :is(button,a):focus-visible { outline:2px solid var(--accent-primary); }
+.comms-desktop .chat-ping-maps [role=status]:empty { display:none; }
+.comms-desktop .chat-ping-maps [role=status]:not(:empty) { flex-basis:100%; }
+@media(max-width:540px){.comms-desktop .chat-reply-chip:has(.comms-reply-destination) .chat-reply-text { display:none; }}

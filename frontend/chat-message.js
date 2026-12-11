@@ -61,7 +61,7 @@
           if (source) { meta.appendChild(reactions.reactButton(msg,serverId)); return; }
           if (S.view !== 'room') return;
           meta.appendChild(reactButton(msg, serverId));
-          meta.appendChild(replyButton(msg));
+          meta.appendChild(replyButton(msg, serverId));
           // Use the observed state-event capability, including room-specific thresholds.
           if (S.room && S.room.can_pin_messages === true) {
             meta.appendChild(pinToggle(msg, isPinned(serverId), serverId));

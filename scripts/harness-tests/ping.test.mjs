@@ -364,6 +364,9 @@ function pingMsg(id, over) {
     if(command === 'mcp_raid_view_open'){watched=args;return Promise.resolve();}
     return originalInvoke(command,args);
   };
+  const inspectDefences = [...mine.querySelectorAll('button')].find(b=>b.textContent==='Inspect planet defences');
+  inspectDefences?.click();await tick();
+  check('the raid warning opens the exact defending planet',destination==='spectator/planet/2-15361/guards');
   const originalRally = [...copy.querySelectorAll('button')].find(b=>b.textContent==='Open original rally');
   originalRally?.click();await tick();
   check('the direct copy opens the original guild event under the secondary Comms account', destination==='comms/0-5%231-271/!guild%3Atest/event/%24original%2Fraid');

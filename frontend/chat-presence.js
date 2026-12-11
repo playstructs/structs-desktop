@@ -98,14 +98,15 @@
         .catch(function () {});
     }
 
-    function replyButton(m) {
+    function replyButton(m, serverId) {
       var a = el('a', 'chat-reply-btn');
       a.href = 'javascript:void(0)';
       a.title = 'Reply to ' + (m.sender_name || m.sender);
       a.appendChild(icon('icon-incoming sui-text-secondary', 'sui-icon-sm'));
       a.addEventListener('click', function (e) {
         e.stopPropagation();
-        S.replyTo = m;
+        S.editing = null;
+        S.replyTo = serverId && serverId !== m.event_id ? Object.assign({}, m, {event_id:serverId}) : m;
         S.replyContextHidden = null;
         render();
         var input = byId('chat-input');

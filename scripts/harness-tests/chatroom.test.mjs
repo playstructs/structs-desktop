@@ -220,6 +220,16 @@ for (const [alias,arg,id] of [['#planet-2-17:s','planetId','2-17'],['#fleet-9-8:
   assert.equal(S.replyContextHidden, true);
   assert.equal(rm.renderRoom().querySelector('.comms-reply-context'), null);
   assert.ok(S.replyTo, 'hiding context retains reply target');
+  const destination=page.ownerDocument.querySelector('[aria-label="Reply destination"]');
+  destination.value='thread';destination.dispatchEvent(new w.Event('change'));
+  assert.equal(S.replyTo.thread_root,'$root');
+  assert.equal(original.thread_root,undefined);
+  S.replyContextHidden=false;
+  const threaded=rm.renderRoom();
+  assert.match(threaded.querySelector('.comms-reply-context').textContent,/1 loaded reply/);
+  assert.doesNotMatch(threaded.querySelector('.comms-reply-context').textContent,/Acknowledged/);
+  const back=w.document.querySelector('[aria-label="Reply destination"]');back.value='room';back.dispatchEvent(new w.Event('change'));
+  assert.equal(S.replyTo.thread_root,null);
   pane.querySelector('button').click();
   assert.equal(S.replyTo, null);
   assert.ok(calls.some(c=>c[0]==='render'));

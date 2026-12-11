@@ -75,9 +75,11 @@ function boot(state = {}, fixtures = {}) {
 {
   const { pr, S, calls } = boot();
   const m = { sender: '@1-248:m', sender_name: 'Phoniffer', body: 'hi' };
+  S.editing={event_id:"$previous",body:"Earlier words"};
   const a = pr.replyButton(m);
   assert.equal(a.title, 'Reply to Phoniffer');
   a.click();
+  assert.equal(S.editing,null);
   assert.equal(S.replyTo, m);
   assert.ok(calls.some((c) => c[0] === 'caret'));
 }

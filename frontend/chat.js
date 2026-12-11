@@ -490,7 +490,7 @@
     workCard: function (m) { return workCard(m); }, serverIdOf: function (m) { return serverIdOf(m); },
     reactButton: function (m, id) { return reactButton(m, id); }, reactionRow: function (m) { return reactionRow(m); },
     editButton: function (m, id) { return editButton(m, id); }, deleteButton: function (m, id) { return deleteButton(m, id); },
-    replyButton: function (m) { return replyButton(m); }, pinToggle: function (m, p, id) { return pinToggle(m, p, id); },
+    replyButton: function (m, id) { return replyButton(m, id); }, pinToggle: function (m, p, id) { return pinToggle(m, p, id); },
     isPinned: function (id) { return isPinned(id); }, jumpTo: function (id) { return jumpTo(id); },
     replyWho: function (m) { return replyWho(m); },
     simNode: function (m) { return simModule.simNode(m); }, simLine: function (m) { return simModule.simLine(m); },
