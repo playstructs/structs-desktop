@@ -736,8 +736,13 @@
       if(!result?.event_id)throw new Error('Message acknowledgement unavailable.');return result;
     },
     async commsReact(plan){
-      const state=await this.commsStatus(plan.guildId),net=state?.networks?.find(n=>n.guild_id===plan.guildId);
-      if(!net?.logged_in || !plan.userId || net.user_id!==plan.userId)throw new Error('Comms account changed. Refresh before reacting.');
+      try{
+        const state=await this.commsStatus(plan.guildId),net=state?.networks?.find(n=>n.guild_id===plan.guildId);
+        if(!net?.logged_in || !plan.userId || net.user_id!==plan.userId)throw Error('Comms account changed. Refresh before reacting.');
+        if(plan.current && !plan.current())throw Error('The conversation changed. Reopen the message.');
+      }catch(error){
+        throw Object.assign(new Error(String(error?.message||error)),{beforeSubmission:true});
+      }
       const result=await read('matrix_react',{guildId:plan.guildId,roomId:plan.roomId,eventId:plan.eventId,key:plan.key,on:plan.on,expectedActor:plan.userId});
       if(result?.ok!==true || !Array.isArray(result.reactions))throw new Error('Reaction acknowledgement unavailable.');return result;
     },
