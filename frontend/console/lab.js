@@ -400,13 +400,14 @@
    scroll.append(table);section.append(scroll,players);
    if(cohorts.played_since)section.append(node('p','Latest activity reads begin on '+cohorts.played_since+' across this segment. Earlier play can come from saved activity, the ledger or raid history.','muted'));
  }
- function compareCohorts({host,node,button,segments,windowDays,selected,show,ordering,setOrdering}){
-   const title=node('h2','Compare join cohorts');
+ function compareCohorts({host,node,button,segments,compare,windowDays,selected,show,openRetention,ordering,setOrdering}){
+   const training=compare==='tutorial';
+   const title=node('h2',training?'Combat Training outcomes':'Compare join cohorts');
    const period=windowDays==='all'?'All recorded joiners':windowDays==='1'?'Joined in the last day':'Joined in the last '+windowDays+' days';
    host.append(title,node('p',period+' · Activation is measured through the latest reading.','muted'));
    const scroll=node('div',null,'table-scroll'),table=node('table'),header=node('thead'),line=node('tr'),body=node('tbody');
    scroll.tabIndex=0;scroll.setAttribute('role','region');scroll.setAttribute('aria-label','Join cohort comparison');
-   for(const label of ['Segment','Joiners','Activated','Activation rate','Without recorded activation','Median to activation','Unread records']){
+   for(const label of [training?'Training outcome':'Segment','Joiners','Activated','Activation rate','Without recorded activation','Median to activation','Unread records']){
      const th=node('th',label);th.scope='col';line.append(th);
    }
    header.append(line);
@@ -414,7 +415,14 @@
    for(const [value,label] of [['source','Reported order'],['gap','Most without recorded activation'],['rate','Lowest activation rate']]){
      const option=node('option',label);option.value=value;sort.append(option);
    }
+   if(training)host.append(node('p','Groups reflect all recorded training runs. Players with no training record may have joined before tracking began or through the API.','muted'));
    sort.value=ordering;sortLabel.append(sort);host.append(sortLabel);
+   const retentionLink=button('',openRetention,'text-button');
+   function setRetentionTarget(segment){
+     retentionLink.hidden=!segment?.pirate_cohorts?.weeks?.length;
+     retentionLink.textContent=segment?'View retention for '+(segment.label||segment.key||'players'):'View retention';
+   }
+   setRetentionTarget(selected);
    const selectors=[],ranked=[];
    const count=value=>Number.isSafeInteger(value)&&value>=0;
    segments.forEach((segment,index)=>{
@@ -424,6 +432,7 @@
      const select=button(label,()=>{
        selectors.forEach((control,i)=>control.setAttribute('aria-pressed',String(i===index)));
        show(segment);
+       setRetentionTarget(segment);
      },'text-button');
      select.setAttribute('aria-label','Show details for '+label);
      select.setAttribute('aria-pressed',String(segment===selected));
@@ -434,9 +443,16 @@
      const median=valid && activated>0 && Number.isFinite(delay) && delay>=0 ?
        delay.toLocaleString(undefined,{maximumFractionDigits:1})+' days':'—';
      const gap=valid?joined-activated:null;
+     const rateCell=node('td',valid?(joined?Math.round(activated/joined*100)+'%':'No joiners'):'Unavailable');
+     if(valid&&joined>0){
+       const meter=node('meter');
+       meter.min=0;meter.max=joined;meter.value=activated;
+       meter.setAttribute('aria-hidden','true');
+       rateCell.append(meter);
+     }
      row.append(name,node('td',count(joined)?joined.toLocaleString():'Unavailable'),
        node('td',valid?activated.toLocaleString():'Unavailable'),
-       node('td',valid?(joined?Math.round(activated/joined*100)+'%':'No joiners'):'Unavailable'),node('td',gap===null?'Unavailable':gap.toLocaleString()),node('td',median));
+       rateCell,node('td',gap===null?'Unavailable':gap.toLocaleString()),node('td',median));
      const gaps=node('td');
      for(const [source,key] of [['Ledger','ledger_unread'],['Activity','activity_unread']]){
        const value=cohort?.[key];
@@ -456,7 +472,7 @@
    }
    orderRows();
    sort.onchange=()=>{setOrdering(sort.value);orderRows();};
-   table.className='growth-comparison';table.append(header,body);scroll.append(table);host.append(scroll);
+   table.className='growth-comparison';table.append(header,body);scroll.append(table);host.append(scroll,retentionLink);
  }
  const growthHistoryPreferences={global:{},segment:{}};
  const growthView={filters:{guild:null,compare:null,replicants:false},period:'7',returnWeek:'0',ordering:'source',segment:null};
@@ -471,7 +487,38 @@
     growthHistoryPreferences[historyScope(view.filters)?'global':'segment']=history||{};
   }
   let requestedSegment=restored?.segment;
-  host.replaceChildren();let serial=0;const heading=node('header',null,'workspace-header'),intro=node('div');intro.append(node('h1','Lab'),node('p','Growth telemetry · AARRR','muted'));heading.append(intro,button('Refresh',()=>load(true)));const controls=node('form',null,'actions'),guild=node('input'),compare=node('select'),replicants=node('input'),period=node('select'),repLabel=node('label','Include Replicants ');guild.placeholder='All guilds · or enter 0-…';guild.setAttribute('aria-label','Guild filter');for(const [value,label] of [['','Combined'],['interface','Compare interfaces'],['guild','Compare guilds'],['replicant','Compare players / Replicants']]){const o=node('option',label);o.value=value;compare.append(o);}compare.setAttribute('aria-label','Comparison');replicants.type='checkbox';repLabel.append(replicants);const submit=button('Apply filters',()=>{});submit.type='submit';period.setAttribute('aria-label','Join cohort window');for(const [value,label] of [['1','Joined in last day'],['7','Joined in last 7 days'],['30','Joined in last 30 days'],['all','All recorded joiners']]){const option=node('option',label);option.value=value;period.append(option);}period.value=growthView.period;guild.value=growthView.filters.guild||'';compare.value=growthView.filters.compare||'';replicants.checked=growthView.filters.replicants;controls.append(guild,compare,period,repLabel,submit);const results=node('section');host.append(heading,controls,results);const pendingFilters=node('span','Filters have unapplied changes.','muted');
+  host.replaceChildren();
+  let serial=0;
+  const heading=node('header',null,'workspace-header'),intro=node('div');
+  intro.append(node('h1','Lab'),node('p','Growth telemetry · AARRR','muted'));
+  heading.append(intro,button('Refresh',()=>load(true)));
+  const controls=node('form',null,'actions'),guild=node('input'),compare=node('select');
+  guild.placeholder='All guilds · or enter 0-…';
+  guild.setAttribute('aria-label','Guild filter');
+  compare.setAttribute('aria-label','Comparison');
+  for(const [value,label] of [
+    ['','Combined'],['tutorial','Compare Combat Training outcomes'],['interface','Compare interfaces'],
+    ['guild','Compare guilds'],['replicant','Compare players / Replicants']
+  ]){
+    const option=node('option',label);option.value=value;compare.append(option);
+  }
+  const replicants=node('input'),repLabel=node('label','Include Replicants ');
+  replicants.type='checkbox';repLabel.append(replicants);
+  const submit=button('Apply filters',()=>{});submit.type='submit';
+  const period=node('select');
+  period.setAttribute('aria-label','Join cohort window');
+  for(const [value,label] of [
+    ['1','Joined in last day'],['7','Joined in last 7 days'],['30','Joined in last 30 days'],['all','All recorded joiners']
+  ]){
+    const option=node('option',label);option.value=value;period.append(option);
+  }
+  period.value=growthView.period;
+  guild.value=growthView.filters.guild||'';
+  compare.value=growthView.filters.compare||'';
+  replicants.checked=growthView.filters.replicants;
+  controls.append(guild,compare,period,repLabel,submit);
+  const results=node('section');host.append(heading,controls,results);
+  const pendingFilters=node('span','Filters have unapplied changes.','muted');
   pendingFilters.hidden=true;controls.append(pendingFilters);
   const feedback=node('span');feedback.setAttribute('role','status');
   const copy=button('Copy view for ⌘K',async()=>{
@@ -528,6 +575,7 @@
    if(!data.segments.length){results.append(node('p','No segments returned for these filters.'));return;}
    const section=node('section',null,'lab-segment'),overview=node('div'),comparison=node('div'),detail=node('div');
    section.append(overview,comparison,detail);results.append(section);
+   let retentionSection;
    function show(segment){
      requestedSegment=null;
      growthView.segment=segment.key??segment.label;
@@ -536,6 +584,7 @@
      overview.replaceChildren(node('h2',segment.label||segment.key||'Players'));
      const cohort=segment.pirate_cohorts?.windows?.find(w=>String(w.days)===windowDays);
      const acquisition=node('div'),activation=node('section'),retention=node('section');
+     retentionSection=retention;
      const updateRetentionStage=renderStages(overview,node,segment,cohort,windowDays,{Acquisition:acquisition,Activation:activation,Retention:retention});
      renderAcquisition(acquisition,node,segment,windowDays);
      activation.append(node('h3','Activation · '+(windowDays==='all'?'all recorded joiners':windowDays==='1'?'joined in the last day':'joined in the last '+windowDays+' days')));
@@ -561,12 +610,14 @@
        requestedStage=null;
      }
    }
-   const selected=data.segments.find(segment=>(segment.key??segment.label)===growthView.segment)||(requestedSegment?null:data.segments[0]);
-   if(data.segments.length>1)compareCohorts({host:comparison,node,button,segments:data.segments,windowDays,selected,show,ordering:growthView.ordering,setOrdering:value=>{growthView.ordering=value;}});
+   const segments=growthView.filters.compare==='tutorial'?data.segments.map(segment=>
+     ({...segment,label:window.ConsoleCommandSyntax?.trainingLabel?.(segment.key)??segment.label})):data.segments;
+   const selected=segments.find(segment=>(segment.key??segment.label)===growthView.segment)||(requestedSegment?null:segments[0]);
+   if(segments.length>1)compareCohorts({host:comparison,node,button,segments,compare:growthView.filters.compare,windowDays,selected,show,openRetention:()=>focusStage(retentionSection),ordering:growthView.ordering,setOrdering:value=>{growthView.ordering=value;}});
    if(selected)show(selected);
    else{
      overview.append(node('p','Cohort '+requestedSegment+' is unavailable in this reading.'));
-     if(data.segments.length===1)overview.append(button('View '+(data.segments[0].label||data.segments[0].key),()=>show(data.segments[0])));
+     if(segments.length===1)overview.append(button('View '+(segments[0].label||segments[0].key),()=>show(segments[0])));
    }
   }
   load(false);

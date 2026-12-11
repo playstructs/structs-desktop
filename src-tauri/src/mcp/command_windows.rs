@@ -187,7 +187,7 @@ pub(crate) fn console_route(route: &str) -> Result<&str, String> {
     }
     if let Some(path) = route.strip_prefix("lab/growth/view/") {
         let parts: Vec<_> = path.split('/').collect();
-        if let [guild, compare @ ("combined" | "interface" | "guild" | "replicant"), population @ ("players" | "everyone"),
+        if let [guild, compare @ ("combined" | "interface" | "guild" | "replicant" | "tutorial"), population @ ("players" | "everyone"),
             "1" | "7" | "30" | "all", week, "source" | "gap" | "rate", segment, history @ ..] = parts.as_slice() {
             let guild_ok = *guild == "all" || guild.strip_prefix("0-").is_some_and(|id|
                 !id.is_empty() && id.len() <= 9 && id.bytes().all(|b| b.is_ascii_digit()));
@@ -665,6 +665,8 @@ mod tests {
         assert!(console_route("lab/growth/view/all/combined/players/7/0/source/all/history/60/shared/new,dau").is_ok());
         assert!(console_route("lab/growth/view/0-1/combined/players/7/0/source/all/history/60/shared/new,dau").is_err());
         assert!(console_route("lab/growth/view/all/combined/players/7/0/source/all/history/60/shared/new,new").is_err());
+        assert!(console_route("lab/growth/view/0-17/tutorial/players/30/2/gap/skipped").is_ok());
+        assert!(console_route("lab/growth/view/all/tutorial/players/7/0/source/none/history/60/shared/dau").is_err());
         let prefix = "lab/growth/view/0-17/interface/everyone/30/8/gap/";
         for name in ["desktop", "Guild%20A", "%C3%89quipe"] {
             assert!(console_route(&format!("{prefix}{name}")).is_ok());

@@ -11,6 +11,7 @@ try {
  for(const [text,route] of [['Open Guild members 0-17 at 4-37','guild/0-17/members/station/4-37'],['Trace Order Raid for 5-17','lab/operations/order/raid/subject/5-17'],['Extend agreement 11-84','energy/market/extend/11-84'],['Trace Order Replicate','lab/operations/order/replicate'],['Open chart Ore trend','lab/charts/saved/Ore%20trend'],['Open Armada','armada'],['Open station power for 4-17','energy/station/4-17'],['Open provider agreements at 4-17','energy/providers/4-17'],['Open substation controls for 4-17','energy/substations/4-17'],['Message player 1-29','comms/player/1-29'],['Trace Replicant 1-42','armada/trace/1-42'],['Open affected Replicants at 4-17','armada/station/4-17/affected'],['Review power contribution to 4-17','energy/distribution/4-17'],['Inspect planet 2-4410','lab/lookup/object/2-4410'],['Inspect Replicant 1-9','lab/lookup/object/1-9'],['Find player Vesk','lab/lookup/find/Vesk']]) {
   assert.equal(T.parse(text)?.route,route,text);
  }
+ assert.equal(T.parse('Open Combat Training outcomes').route,'lab/growth/view/all/tutorial/players/30/0/source/finished');
  const view='lab/growth/view/all/interface/everyone/30/3/rate/Web%20client';
  const growth=w.ConsoleCommandSyntax.suggestions('Open growth view #'+view)[0];
  assert.equal(T.parse(growth.key).route,view);

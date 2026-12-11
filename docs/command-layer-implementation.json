@@ -946,6 +946,11 @@
     ],
     "preview": "/tmp/structs-infuse-held-1440.png"
   },
+  "lab_training_outcomes": {
+    "implemented": "Lab Growth compares four Combat Training outcomes within the selected population and join window. Each row opens its own AARRR reading and links to its weekly retention detail when available. The game and Console palettes can open the comparison or restore a specific group and filters.",
+    "verified": "Five focused interface checks and two native tests passed. WebKit at 1440×900 and 490×660 selected the started-without-finishing group, showed four activations among 17 joiners, and focused its weekly retention heading. The WebKit counts are fixtures.",
+    "remaining": "Verify the comparison on a signed build against a native session reading."
+  },
   "lab_retention_players": {
     "implemented": "Measured retention cells open the players from the same segment and weekly reading. The two outcomes show the first recorded play date or the individual UTC observation window. Player lookup, search, pagination, approximate join dates and known record gaps are available in context. Each player’s latest activity-read date is compared with their individual return week. Filtering distinguishes unread feeds, early reads and older windows, while earlier saved play can still count.",
     "verified": "All 18 native pirate-metric tests and three focused Lab harnesses passed. At desktop and compact sizes WebKit opened a completed 83-player cohort, paged its 64 players without recorded play, resolved a player lookup link, and inspected the first-play date for the 19 recorded returns. On the Dec 10 16:46 UTC cached reading from signed v0.2.25, the candidate’s native calculation reconciled every player list in all 44 measured cells. Desktop and compact WebKit verified that the Nov 16 join week had three recorded week-two returns among 23 joiners. Of the other 20, 16 feeds had never been read and four had last been read before the window closed.",

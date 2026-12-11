@@ -483,6 +483,10 @@ body:has(>.shell>#workspace.comms-workspace)>.shell-header{flex:none}
 .growth-comparison tbody th{background:transparent;text-transform:none}
 .growth-comparison tbody tr:has([aria-pressed=true]){background:#23363c;box-shadow:inset 3px 0 #43cdb6}
 .growth-comparison th button{color:inherit;text-align:left;font:inherit;font-size:14px}
+.growth-comparison meter{display:block;appearance:none;width:5rem;height:4px;margin-top:4px;background:#32454e;border:0}
+.growth-comparison meter::-webkit-meter-bar{background:#32454e;border:0;border-radius:0;height:4px}
+.growth-comparison meter::-webkit-meter-optimum-value{background:#66c7bd}
+.growth-comparison meter::-moz-meter-bar{background:#66c7bd}
 .growth-comparison small{display:block;margin:0}
 .growth-acquisition{margin:18px 0 26px;padding:0 0 10px;border-bottom:1px solid #394958}
 .growth-acquisition .energy-readings{margin:10px 0}

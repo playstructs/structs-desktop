@@ -23,8 +23,13 @@
    {label:'Open provider agreements at '+id,description:'Energy · Your providers and guild providers at this station',hash:'#energy/providers/'+id}
   ];
  }
+ const trainingLabels=new Map([
+   ['finished','Completed training'],['quit','Started without finishing'],
+   ['skipped','Offered without starting'],['none','No training record']
+ ]);
+ const trainingLabel=key=>trainingLabels.get(key);
  function growthRoute(hash){
-  const parts=/^#lab\/growth\/view\/(all|0-\d{1,9})\/(combined|interface|guild|replicant)\/(players|everyone)\/(1|7|30|all)\/([0-8])\/(source|gap|rate)\/([^/]{1,384})(?:\/history\/(7|30|60)\/(shared|separate)\/([a-z_,]{1,100}))?$/.exec(hash);
+  const parts=/^#lab\/growth\/view\/(all|0-\d{1,9})\/(combined|interface|guild|replicant|tutorial)\/(players|everyone)\/(1|7|30|all)\/([0-8])\/(source|gap|rate)\/([^/]{1,384})(?:\/history\/(7|30|60)\/(shared|separate)\/([a-z_,]{1,100}))?$/.exec(hash);
   if(!parts)return null;
   const [,guild,compare,population,period,returnWeek,ordering,encoded]=parts;
   let segment;
@@ -45,7 +50,10 @@
   const growth=/^open growth view (#lab\/growth\/view\/\S+)$/i.exec(value);
   if(growth){
     const view=growthRoute(growth[1]);
-    return view?{key:'Open growth view '+growth[1],label:'Open growth view · '+view.segment,description:'Lab · '+(view.period==='all'?'All recorded joiners':view.period+'-day join window'),hash:growth[1]}:null;
+    if(!view)return null;
+    const group=view.filters.compare==='tutorial'?trainingLabel(view.segment):null;
+    return {key:'Open growth view '+growth[1],label:'Open growth view · '+(group??view.segment),
+      description:'Lab · '+(view.period==='all'?'All recorded joiners':view.period+'-day join window'),hash:growth[1]};
   }
   const stationMembers=/^open guild members (0-\d{1,9}) at (4-\d{1,9})$/.exec(value.replace(/\s+/g,' ').toLowerCase());
   if(stationMembers)return {label:'Open Guild members '+stationMembers[1]+' at '+stationMembers[2],description:'Guild · Members short on power at this station',hash:'#guild/'+stationMembers[1]+'/members/station/'+stationMembers[2]};
@@ -176,5 +184,5 @@
   }
   return destinations.map(destinationCommand).concat(saved);
  }
- window.ConsoleCommandSyntax={parse,suggestions,claims,hint,growthRoute};
+ window.ConsoleCommandSyntax={parse,suggestions,claims,hint,growthRoute,trainingLabel};
 })();
