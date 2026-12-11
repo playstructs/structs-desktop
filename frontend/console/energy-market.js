@@ -351,8 +351,9 @@
      link.setAttribute('aria-label','Inspect '+label+' '+value);return link;
    }
    const draws=[];
+   const heightKnown=Number.isSafeInteger(data.height)&&data.height>0;
    function lifecycle(a){
-     if(!Number.isSafeInteger(data.height)||data.height<=0)return 'Unknown';
+     if(!heightKnown)return 'Unknown';
      if(a.active===true)return 'Active';
      if(Number.isSafeInteger(a.start_block)&&a.start_block>data.height)return 'Scheduled';
      if(a.active===false&&Number.isSafeInteger(a.end_block)&&a.end_block>0&&a.end_block<data.height)return 'Ended';
@@ -362,7 +363,7 @@
      const readings=node('dl',null,'replication-readings');
      for(const [rows,label,complete] of [[data.bought,'Rented',data.purchases_complete],[data.sold,'Sold',data.sales_complete]]){
        const active=rows.filter(a=>lifecycle(a)==='Active');
-       const known=Number.isSafeInteger(data.height)&&data.height>0&&
+       const known=heightKnown&&
          active.every(a=>Number.isSafeInteger(a.capacity)&&a.capacity>=0);
        const partial=complete===false||rows.some(a=>lifecycle(a)==='Unknown');
        const total=known?active.reduce((sum,a)=>sum+a.capacity,0):null;
@@ -391,7 +392,7 @@
      order.value=agreementOrder;
      order.onchange=()=>{agreementOrder=order.value;draws.forEach(draw=>draw(true));};
      controls.append(find,states,order);
-     if(Number.isSafeInteger(data.height)&&data.height>0){
+     if(heightKnown){
        const deadline=node('label','Expiring within (blocks) ');
        const blocks=node('input');blocks.type='number';blocks.min='0';blocks.step='1';
        blocks.dataset.agreementCommand='Filter agreements by blocks until expiry';
@@ -408,10 +409,12 @@
        };
        deadline.append(blocks);controls.append(deadline);
      }else if(expiryHorizon!==null){
-       const unavailable=node('span','Expiry window unavailable · current block unknown.');
-       controls.append(unavailable,button('Clear expiry window',()=>{
-         expiryHorizon=null;readAgreements();
-       }));
+       const unavailable=node('span','Current block unavailable.');
+       const clear=button('Clear '+expiryHorizon.toLocaleString()+'-block expiry window',()=>{
+         expiryHorizon=null;unavailable.remove();clear.remove();
+         draws.forEach(draw=>draw(true));find.focus();
+       });
+       controls.append(unavailable,clear);
      }
      agreements.append(controls);
    }
@@ -526,7 +529,10 @@
        });
        const pageRecords=paging.slice(records,reset);
        list.replaceChildren();
-       if(!records.length){list.append(node('p','No matching agreements.'));return;}
+       if(!records.length){
+         const message=expiryHorizon!==null&&!heightKnown?'Refresh agreements or clear the expiry window to review agreements.':'No matching agreements.';
+         list.append(node('p',message));return;
+       }
        if(query||agreementState||expiryOnly[key]||expiryHorizon!==null)list.append(node('p',records.length+' of '+data[key].length+' agreements','muted'));
        const rows=pageRecords.map(a=>{
          const state=lifecycle(a);
