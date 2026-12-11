@@ -1136,6 +1136,12 @@ input[aria-label="Search transaction attempts"]{width:min(32ch,100%)}
   .comms-workspace [data-short-label]::before{content:attr(data-short-label)}
 }
 
+@media(max-width:620px){
+  .comms-workspace:has(.comms-layout:not(.show-channels) .conversation-title)>.workspace-header::after{display:none}
+  .comms-workspace:has(.comms-layout:not(.show-channels) .conversation-title)>.workspace-header>div{flex:1;gap:6px}
+  .comms-workspace:has(.comms-layout:not(.show-channels) .conversation-title) .compact-room-name{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;overflow-wrap:anywhere}
+}
+
 .cohort-picker fieldset{border:0;margin:12px 0;padding:0;max-height:45vh;overflow:auto}
 .cohort-picker legend{font-weight:600;margin:0 0 6px}
 .cohort-picker fieldset label{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:12px;padding:8px;border-bottom:1px solid #394958;cursor:pointer}

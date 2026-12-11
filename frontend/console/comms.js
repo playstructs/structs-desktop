@@ -38,7 +38,7 @@
     window.addEventListener('storage',draftChanged);
     const isCurrent=current;current=()=>!disposed && isCurrent();
     let networkSerial=0,roomSerial=0,awaitingSession=false,stateSequence=-1;
-    let clearDirectory=null,sessionSnapshot=null;
+    let clearDirectory=null,sessionSnapshot=null,returnPending=true;
     host.replaceChildren();const header=node('header',null,'workspace-header'),intro=node('div');const title=node('h1'),compactRoom=node('span',null,'compact-room-name');title.append(node('span','Comms','comms-title'),compactRoom);intro.append(title);const reload=button('Refresh',()=>{++networkSerial;++roomSerial;window.ConsoleComms({host,services,node,button,inspect,facts,current:isCurrent});});header.append(intro,reload);host.append(header);
     const status=node('p');status.setAttribute('role','status');host.append(status);
     const discussion=/^#comms\/object\/((?:2|9)-\d{1,9})$/.exec(location.hash);
@@ -248,10 +248,12 @@
             if(back)conversation.append(back);
           }
           receiveRooms=next=>{if(!current() || serial!==networkSerial)return;joined=next.filter(r=>r.joined && !r.superseded);joined.forEach(readDraft);draw();conversation.querySelector('.conversation-search')?.refreshSearchRooms?.();receiveRoom?.(joined.find(r=>r.room_id===selected));if(selected && !joined.some(r=>r.room_id===selected)){++roomSerial;receiveTimeline=null;reloadRoom=null;activeRoom=null;unavailable(selected,requestedRoom().event);}};
-          async function open(room,eventId=null,showThreads=false,initialPage=null){if(!current()||serial!==networkSerial)return;messageChanges.clear();activeComposer=null;refreshMentions=null;receiveRoom=null;const turn=++roomSerial;receiveTimeline=null;activeRoom=room.room_id;reloadRoom=()=>{history.replaceState(null,'',roomHash(net.guild_id,room.room_id));return open(room);};updates.hidden=true;selected=room.room_id;draw();compactRoom.textContent=room.name||room.room_id;compactRoom.title=compactRoom.textContent;conversation.replaceChildren(node('h2',compactRoom.textContent,'conversation-title'));if(room.topic)conversation.append(node('p',room.topic,'muted'));if(room.encrypted)conversation.append(node('p','Encrypted messages cannot be read by this client.'));if(room.replaced_by)conversation.append(node('p','This room has moved to '+room.replaced_by));
+          async function open(room,eventId=null,showThreads=false,initialPage=null,restoring=null){if(!current()||serial!==networkSerial)return;messageChanges.clear();activeComposer=null;refreshMentions=null;receiveRoom=null;const turn=++roomSerial;receiveTimeline=null;activeRoom=room.room_id;reloadRoom=()=>{history.replaceState(null,'',roomHash(net.guild_id,room.room_id));return open(room);};updates.hidden=true;selected=room.room_id;draw();compactRoom.textContent=room.name||room.room_id;compactRoom.title=compactRoom.textContent;conversation.replaceChildren(node('h2',compactRoom.textContent,'conversation-title'));if(room.topic)conversation.append(node('p',room.topic,'muted'));if(room.encrypted)conversation.append(node('p','Encrypted messages cannot be read by this client.'));if(room.replaced_by)conversation.append(node('p','This room has moved to '+room.replaced_by));
+            let source=restoring||(returnPending&&window.ConsoleMessageReturn?.source(net,room));returnPending=false;
             const saved=savedSearch();
-            let restoreSearch=saved&&!history.state?.commsResult&&!eventId&&saved.origin===room.room_id?saved:null;
+            let restoreSearch=!source&&saved&&!history.state?.commsResult&&!eventId&&saved.origin===room.room_id?saved:null;
             const backToSearch=backToResults(room.room_id,eventId);
+            if(source)eventId=source.pinId||source.id;
             if(backToSearch)conversation.append(backToSearch);
             function clearSearchHistory(){
               if(history.state?.commsSearch&&!history.state.commsResult){
@@ -454,6 +456,9 @@
               };
               if(showThreads)roomOptions.open=true;
               views.append(roomOptions);const split=node('div',null,'conversation-split'),channel=node('div',null,'conversation-channel');const historyHost=node('div',null,'conversation-history');window.ConsoleConversationHistory?.({host:historyHost,onLoaded:updateMentions,messages,timeline,services,network:net,room,node,button,render:renderMessage,current:context.current,isRecent:()=>recent.getAttribute('aria-pressed')==='true'});scroll.append(historyHost,messages);channel.append(scroll,latest,composerHost);split.append(channel,threadHost);conversation.append(split);
+              split.addEventListener('click',event=>{
+                if(context.current())window.ConsoleMessageReturn?.follow(event,{network:net,room,thread:threadHost,scroll,pinned:pins.getAttribute('aria-pressed')==='true'});
+              });
               window.StructsViewedRoom?.(net.guild_id,room.room_id,scroll,recent);
               window.ConsoleFollowTranscriptResize?.(scroll,()=>context.current()&&recent.getAttribute('aria-pressed')==='true'&&!eventId);
               const wantedEvent=eventId,openingView=viewSerial;
@@ -471,7 +476,7 @@
                     throw Error('Messages were not returned for this room.');
                   timeline.firstEvent=page.messages.find(m=>m?.event_id?.startsWith('$'))?.event_id || null;
                   if(page.room&&!directoryUpdated&&!writable(page.room)&&writable(room)){
-                    return open(page.room,eventId,showThreads,page);
+                    return open(page.room,eventId,showThreads,page,source);
                   }
                   if(page.room&&!directoryUpdated){roomControls?.update(page.room);syncMap(page.room);context.room=page.room;}
                   // The opening page can arrive after live events or a history page.
@@ -520,8 +525,18 @@
               await loadPage();
               async function showLinkedEvent(){
                 const requestedEvent=eventId,request=++viewSerial;
-                const power=requested.guild===net.guild_id&&requested.room===room.room_id&&requested.event===eventId?requested.power:null;
+                const power=!source&&requested.guild===net.guild_id&&requested.room===room.room_id&&requested.event===eventId?requested.power:null;
                 let match=[...messages.children].find(row=>row.dataset.eventId===requestedEvent);
+                if(source?.pinned){
+                  try{
+                    const result=await services.commsPinned(net.guild_id,room.room_id);
+                    if(!context.current()||viewSerial!==request)return;
+                    if(result.room_id===room.room_id&&result.messages?.some(m=>m.event_id===requestedEvent)){
+                      historyHost.hidden=latest.hidden=true;recent.setAttribute('aria-pressed','false');pins.setAttribute('aria-pressed','true');
+                      paint(result.messages);match=[...messages.children].find(row=>row.dataset.eventId===requestedEvent);
+                    }
+                  }catch{if(!context.current()||viewSerial!==request)return;}
+                }
                 if(!match||power){
                   historyHost.hidden=true;recent.setAttribute('aria-pressed','false');messages.replaceChildren();
                   progress.textContent='Finding the linked message…';
@@ -541,6 +556,15 @@
                   }
                 }
                 if(match){
+                  if(source){
+                    const origin=source;source=null;
+                    progress.textContent=match.messageState?.redacted?'Message removed.':recent.getAttribute('aria-pressed')!=='true'&&pins.getAttribute('aria-pressed')!=='true'?'Showing earlier messages.':'';
+                    const message=match.messageState;
+                    if(origin.root&&message&&(message.event_id===origin.root||message.thread_root===origin.root)){
+                      match.tabIndex=-1;window.ConsoleThread({...context,host:threadHost,message,restoreSource:origin,returnFocus:match});
+                    }else window.ConsoleMessageReturn.focus(match,origin,scroll);
+                    return;
+                  }
                   match.classList.add('linked-message');match.tabIndex=-1;if(!composerHost.contains(document.activeElement))match.focus({preventScroll:true});match.scrollIntoView?.({block:'center'});
                   progress.textContent=match.messageState?.redacted?'Linked message was removed.':'Linked message';
                   if(power){

@@ -15,6 +15,11 @@
     "Keep AARRR growth telemetry primary within growth views and separate from operational diagnostics.",
     "Retain existing deep links, Decks, cards, Comms capabilities and Command-K actions during navigation migration."
   ],
+  "comms_message_return": {
+    "implemented": "Following an embedded object to another Console workspace adds a return to the originating message, pin or thread. Returning reads current Matrix content, restores the action and reading position, and reopens the earlier thread page and scoped draft when applicable. Thread roots render actionable guild plans.",
+    "verified": "WebKit followed a fixture station power request to the guild roster and back at 1440 and 490 pixels. The action regained focus at the same vertical offset and its room draft stayed visible. Focused tests exercised pins, earlier replies, thread drafts, historical message reads and a Matrix identity switch.",
+    "remaining": "Verify the cross-window-size round trip against Matrix in a signed build."
+  },
   "proof_task_tracing": {
     "implemented": "Lab Operations and Command-K open the local proof queue. Saved Proof tasks keep their type and state filters. Inspecting a proof identifies its object and target, links directly to attempts for that subject, and supports stopping the reviewed local run. Transaction results keep the saved player and outcome with native attempt and receipt inspection.",
     "verified": "Native and Console tests exercise same-object restarts, finished proofs, local and shared Decks, exact player filtering and object trace routing. Desktop and compact WebKit checks followed a fixture proof into two recorded build attempts for Struct 5-922709, from the block limit to the later accepted attempt.",

@@ -835,6 +835,7 @@
     if(!window.ConsoleAccountContext)document.querySelector('#identity').textContent=d.primary?(d.primary.name || identity)+' · '+identity:'Account not returned';document.querySelector('#connection').textContent='';render(removedSelection);if(/^#armada\/orders(?:\/[a-z_]+)?$/.test(location.hash)&&identity)orders(location.hash.split('/')[2]||null);else if(/^#armada\/replication(?:\/queue)?$/.test(location.hash)&&identity)capacity();else if(location.hash==='#armada/replication/create'&&identity)window.ConsoleReplicantSignup({services,inspect,node,button,facts,operator:identity});else if(location.hash==='#armada/sweep'&&identity)sweep();else if(location.hash==='#armada/appearance'&&identity)window.ConsoleAppearance({services,inspect,node,button,facts,operator:identity});
   }catch(e){if(generation!==state.generation)return;document.querySelector('#connection').textContent='Armada unavailable';host.replaceChildren(node('h1','Armada'),node('p',String(e.message || e)),button('Retry',()=>load(request)));}}
   function route(){
+    window.ConsoleMessageReturn?.updateBack();
     if(location.hash.startsWith('#armada/roster/'))state.presetPath=null;
     if(pendingRosterView?.destination!==location.hash)pendingRosterView=null;
     const restoreViewFocus=!!document.activeElement?.matches('.energy-navigation a');

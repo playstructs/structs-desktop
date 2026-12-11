@@ -1,10 +1,12 @@
 (function(){
   'use strict';
-  window.ConsoleThread=({node,button,services,host,network,room,message,current,inspect,facts,messageChanges,resumeDraft=false,returnFocus=null})=>{
+  window.ConsoleThread=({node,button,services,host,network,room,message,current,inspect,facts,messageChanges,resumeDraft=false,returnFocus=null,restoreSource=null})=>{
     const token={};host.threadToken=token;host.hidden=false;host.replaceChildren();
     const active=()=>current() && host.threadToken===token && !host.hidden;
     const root=message.thread_root || message.event_id;
+    host.threadRoot=root;
     const opener=returnFocus||document.activeElement;
+    host.threadOriginEvent=(typeof opener==='function'?null:opener)?.closest?.('[data-event-id]')?.dataset.eventId||message.event_id||root;
     const header=node('header'),close=button('Close thread',()=>{
       host.hidden=true;host.threadToken=null;
       const target=typeof opener==='function'?opener():opener;
@@ -21,7 +23,7 @@
     header.append(node('h3','Thread'),history,close);host.append(header);
     header.tabIndex=-1;header.focus({preventScroll:true});header.scrollIntoView?.({block:'nearest'});
     const parent=node('div',null,'thread-root');
-    host.append(parent);
+    parent.dataset.eventId=root;host.append(parent);
     const changes=new Map();
     let original=message.event_id===root?message:null;
     function powerReply(m){
@@ -34,13 +36,13 @@
       const sender=original?.sender_name||original?.sender;
       const text=recent?.body??known?.body??original?.body;
       const href=window.ConsoleMessageLink?.(network.guild_id,room.room_id,root);
-      if(original&&(original.ping||original.work||original.sim||original.kind==='image')){
+      if(original&&(original.ping||original.work||original.sim||original.guild_plan||original.kind==='image')){
         const previous=parent.querySelector('details');
         const details=node('details'),message={...original,body:text};
         const content=window.ConsoleMessageContent({node,button,services,inspect,facts,message,network,room,
           compact:true,current:()=>active()&&parent.contains(details),requestReply:powerReply(message)});
         const label=window.ConsoleIsStationPowerRequest?.(message.ping)?'Power request · '+message.ping.subject.id:
-          content.querySelector('h4')?.textContent||(message.kind==='image'?text||'Shared image':'Shared objects');
+          content.querySelector('.guild-plan-post>strong,h4')?.textContent||(message.kind==='image'?text||'Shared image':'Shared objects');
         const firstTitle=content.querySelector('h4');
         if(firstTitle?.closest('.shared-result')&&firstTitle.textContent===label)firstTitle.remove();
         const object=message.work?.object||message.sim?.name;
@@ -59,6 +61,7 @@
       }else parent.textContent=label;
     }
     paintParent();
+    if(restoreSource?.id===root&&original){window.ConsoleMessageReturn.focus(parent,restoreSource,null);restoreSource=null;}
     if(!original&&services.commsContext){
       services.commsContext(network.guild_id,room.room_id,root,network.user_id).then(result=>{
         if(!active()||(result?.actor!=null&&result.actor!==network.user_id)||result?.room_id!==room.room_id||result.event_id!==root)return;
@@ -84,12 +87,13 @@
       if(records.has(id))Object.assign(records.get(id),change);
     };
     const list=node('ol',null,'comms-messages'),status=node('p'),reading=node('div',null,'thread-reading-status'),composer=node('section');status.setAttribute('role','status');reading.append(status);host.append(list,reading,composer);
-    let next=null,loaded=false,busy=false;const records=new Map(),cursors=new Set();
+    let next=restoreSource?.cursor||null,olderPage=!!next,loaded=false,busy=false;const records=new Map(),cursors=new Set();
     list.tabIndex=0;list.setAttribute('aria-label','Thread replies');
     const atLatest=()=>list.scrollHeight-list.scrollTop-list.clientHeight<=24;
     let newReplies=0;
-    const latest=button('Latest reply',()=>{list.scrollTop=list.scrollHeight;updateLatest(true);list.focus({preventScroll:true});});
+    const latest=button('Latest reply',()=>{if(olderPage){readHistory(true);return;}list.scrollTop=list.scrollHeight;updateLatest(true);list.focus({preventScroll:true});});
     function updateLatest(following){
+      if(olderPage){latest.hidden=false;latest.textContent='Read latest replies';return;}
       if(following)newReplies=0;
       latest.hidden=following;
       latest.textContent=newReplies?newReplies+(newReplies===1?' new reply':' new replies')+' · Jump to latest':'Latest reply';
@@ -114,14 +118,14 @@
       }
       if(window.ConsoleReactions)actions.append(window.ConsoleReactions({node,button,services,message:m,network,room,current:active}));if(window.ConsoleMessageActions)actions.append(window.ConsoleMessageActions({node,button,services,message:m,network,room,current:active,onRemoved:()=>{row.replaceChildren(node('strong',m.sender_name || m.sender),node('p','Message removed.'));}}));row.append(actions);return row;}
     const rendered=new Map();
-    function insertReply(message,refreshing=false){
+    function insertReply(message,refreshing=false,cursor=null){
       const key=message.event_id,previous=rendered.get(key);
       message={...message,...messageChanges?.get(key),...changes.get(key)};
       if(previous?.messageState.redacted)message.redacted=true;
       entry?.updateReply(key,message);
       if(message.redacted)Object.assign(message,{body:'Message removed.',reactions:[]});
       if(previous&&!refreshing&&JSON.stringify(previous.messageState)===JSON.stringify(message))return;
-      const row=rowFor(message);
+      const row=rowFor(message);row.threadPageCursor=previous?previous.threadPageCursor:cursor;
       if(previous&&previous.messageState.ts===message.ts)previous.replaceWith(row);
       else{
         previous?.remove();
@@ -144,6 +148,7 @@
       if(!active())return;
       const replies=incoming.filter(m=>m?.event_id&&m.thread_root===root&&!records.has(m.event_id));
       if(!replies.length)return;
+      if(olderPage){latest.hidden=false;latest.textContent='Read latest replies';return;}
       const following=atLatest(),anchor=following?null:captureAnchor();
       let added=0;
       for(const m of replies){
@@ -156,20 +161,29 @@
       updateLatest(following);status.textContent=added+(added===1?' new thread reply.':' new thread replies.');
     };
     async function load(refreshing=false){if(busy || (!refreshing && loaded && !next))return;busy=true;pendingReactions=new Map();more.disabled=true;refresh.disabled=true;status.textContent='Reading thread…';
-      try{const page=await services.commsThread(network.guild_id,room.room_id,root,refreshing?null:next,network.user_id);if(!active())return;if(!Array.isArray(page?.messages))throw Error('Thread messages were not returned.');if(!refreshing && page.next_batch && (page.next_batch===next || cursors.has(page.next_batch)))throw Error('Thread history did not advance. Refresh the thread.');const follow=!loaded||(refreshing&&atLatest());
+      try{const cursor=refreshing?null:next;const page=await services.commsThread(network.guild_id,room.room_id,root,cursor,network.user_id);if(!active())return;if(!Array.isArray(page?.messages))throw Error('Thread messages were not returned.');if(!refreshing && page.next_batch && (page.next_batch===next || cursors.has(page.next_batch)))throw Error('Thread history did not advance. Refresh the thread.');const follow=!loaded||(refreshing&&atLatest());
         const anchor=follow?null:captureAnchor();
         if(refreshing)cursors.clear();
+        const resetPage=refreshing&&olderPage;
+        if(resetPage){olderPage=false;list.replaceChildren();records.clear();rendered.clear();restoreSource=null;}
         for(const message of page.messages){
           if(!message?.event_id)continue;
           if(pendingReactions.has(message.event_id))message.reactions=pendingReactions.get(message.event_id);
-          insertReply(message,refreshing);
+          insertReply(message,refreshing,cursor);
         }
         next=page.next_batch||null;if(next)cursors.add(next);loaded=true;
-        if(follow)list.scrollTop=list.scrollHeight;
+        if(follow||resetPage)list.scrollTop=list.scrollHeight;
         else restoreAnchor(anchor);
         updateLatest(atLatest());
-        status.textContent=records.size+(records.size===1?' reply loaded':' replies loaded')+(next?' · Older replies available.':'.');more.textContent='Load older replies';}
-      catch(e){if(active())status.textContent=String(e.message || e);}
+        status.textContent=records.size+(records.size===1?' reply loaded':' replies loaded')+(next?' · Older replies available.':'.');more.textContent='Load older replies';
+        if(restoreSource){
+          const row=restoreSource.id===root?parent:rendered.get(restoreSource.id);
+          if(row)window.ConsoleMessageReturn.focus(row,restoreSource,row===parent?null:list);
+          else status.textContent='The linked reply is no longer on this page.';
+          restoreSource=null;
+        }
+      }
+      catch(e){if(active()){status.textContent=String(e.message||e);if(olderPage)updateLatest(false);}}
       finally{busy=false;pendingReactions=null;if(active()){more.disabled=loaded && !next;refresh.disabled=false;}}
     }
     load();
