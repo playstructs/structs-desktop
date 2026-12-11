@@ -1,0 +1,7 @@
+.guild-plan-post{padding:.45rem .8rem;border-inline-start:3px solid #70d5cb;overflow-wrap:anywhere}
+.guild-plan-post>strong{display:block}
+.guild-plan-post p,.guild-plan-post details{margin:.35rem 0}
+.guild-plan-post summary{cursor:pointer}
+.guild-plan-post ol{padding-inline-start:1.5rem}
+.guild-plan-post a{color:#88ded5}
+.guild-plan-post [role=status]:not(:empty){display:block}

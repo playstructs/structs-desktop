@@ -1549,7 +1549,7 @@ pub async fn mcp_guild_command(guild: Option<String>, rally_event: Option<String
         .map(|p| {
             let reactors = crate::matrix::client::reactors_of(&key, guild_room_id(&guild).as_deref().unwrap_or(""), &p.event_id);
             let members = members_by_user(&guild, reactors.iter().flat_map(|(_, w)| w.iter()));
-            json!({ "version": p.version, "by": p.by, "by_name": crate::mcp::feed::name_of(&p.by), "at_ms": p.at_ms, "event_id": p.event_id,
+            json!({ "version": p.version, "by": p.by, "by_name": crate::mcp::feed::name_of(&p.by), "at_ms": p.at_ms, "event_id": p.event_id, "room_id": p.room_id,
                     "lines": p.lines.iter().map(|l| json!({ "loop": l.loop_word(), "words": l.words(), "line": l })).collect::<Vec<_>>(),
                     "adopt": adopt_plan(p, &md), "my_response": answers.get(&p.version), "reach": reach(&reactors, &members, None) })
         })
@@ -1726,20 +1726,41 @@ pub async fn mcp_guild_priority_set(item: Value, until_ms: Option<f64>, undo: Op
     Ok(json!({ "ok": true, "event_id": ev, "items": next, "before": items }))
 }
 
+#[derive(Deserialize, PartialEq)]
+pub struct PublicationReview {
+    guild: String,
+    player: String,
+    room_id: String,
+    user_id: String,
+    previous_event: Option<String>,
+    previous_version: u32,
+}
+
 /// Publish War plan vN (C1:4). Rank-gated (publishing).
 #[tauri::command(async)]
-pub async fn mcp_war_plan_publish(lines: Value) -> Result<Value, String> {
+pub async fn mcp_war_plan_publish(lines: Value, expected: Option<PublicationReview>) -> Result<Value, String> {
+    static PUBLISH: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let _publish = PUBLISH.lock().await;
     let (guild, s, room) = session()?;
     may_now(&guild, Right::Publish)?;
-    let version = plans_of(&guild).last().map(|p| p.version + 1).unwrap_or(1);
+    let me = primary().ok_or("no player signed in")?;
+    let previous = plans_of(&guild).pop();
+    let observed = PublicationReview {
+        guild: guild.clone(), player: me.clone(), room_id: room.clone(), user_id: s.user_id.clone(),
+        previous_event: previous.as_ref().map(|p| p.event_id.clone()),
+        previous_version: previous.as_ref().map_or(0, |p| p.version),
+    };
+    if expected.is_some_and(|review| review != observed) {
+        return Ok(json!({"ok":false, "before_submission":true, "error":"The publisher, guild conversation or latest plan changed. Review publication again."}));
+    }
+    let version = observed.previous_version + 1;
     let content = json!({ "v": 1, "version": version, "lines": lines });
     parse_plan(&content).ok_or("a War plan line is not one this app can adopt")?;
     let ev = crate::matrix::client::send_event(&s, &room, WARPLAN, content.clone()).await?;
     note_event(&crate::matrix::store::key_for(&guild, None), &room, WARPLAN, &s.user_id, &ev, now_millis(), &content);
-    let me = primary().unwrap_or_default();
     log_push(&guild, LogRow { at_ms: now_millis(), words: format!("{} published War plan v{version}", crate::mcp::feed::name_of(&me)), kind: Some("war_plan".into()), payoff: None });
     let _ = crate::mcp::feed::report(FeedLine::new(Actor::Guild, format!("{} published War plan v{version}", crate::mcp::feed::name_of(&me))).about(Ref::new("guild", &guild, None)));
-    Ok(json!({ "ok": true, "version": version, "event_id": ev }))
+    Ok(json!({ "ok": true, "version": version, "event_id": ev, "room_id": room, "guild": guild, "user_id": s.user_id }))
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

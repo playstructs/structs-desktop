@@ -67,6 +67,8 @@ pub struct Message {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[serde(default)]
     pub ping: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub guild_plan: Option<Value>,
     /// Somebody changed this after sending it. Shown, never hidden: a message
     /// that quietly becomes different text is how a conversation gets
     /// rewritten under the people reading it.
@@ -1267,7 +1269,7 @@ fn gap_marker(room_id: &str, room: &Value) -> Message {
     Message {
         event_id: format!("gap:{}:{}", room_id, token),
         thread_root: None,
-        work: None, sim: None, ping: None,
+        work: None, sim: None, ping: None, guild_plan: None,
         edited: false,
         reactions: Vec::new(),
         reply_to: None,
@@ -1492,6 +1494,7 @@ fn redact_message(gs: &mut GuildState, room_id: &str, event_id: &str) -> bool {
         if m.event_id == event_id {
             m.kind = "notice";
             m.body = "message removed".to_string();
+            m.guild_plan = None;
             m.ping = None;
             m.work = None;
             m.sim = None;
@@ -1685,8 +1688,18 @@ fn render_event(ev: &Value, gs: &GuildState, room_id: &str, me: &str) -> Option<
         sender_display(&who, ident.as_ref(), gs)
     });
 
+    // Present what the sender proposed. Guild defence verifies the publisher and
+    // the event against the recorded guild plan before offering adoption.
+    let guild_plan = if !redacted && etype == crate::mcp::guild_command::WARPLAN {
+        let (version, lines) = crate::mcp::guild_command::parse_plan(&content)?;
+        let settings: Vec<String> = lines.iter().map(|line| super::identity::sanitize_body(&line.words())).collect();
+        Some(json!({ "version": version, "settings": settings }))
+    } else { None };
+
     let (kind, body): (&'static str, String) = if redacted {
         ("notice", "message removed".to_string())
+    } else if let Some(plan) = &guild_plan {
+        ("guild_plan", format!("Guild plan {}", plan["version"]))
     } else if etype == "m.room.message" {
         let msgtype = content
             .get("msgtype")
@@ -1876,6 +1889,7 @@ fn render_event(ev: &Value, gs: &GuildState, room_id: &str, me: &str) -> Option<
         thread_root,
         work: super::work::parse_event(etype, &content),
         sim: super::sim::parse_event(etype, &content, &body),
+        guild_plan,
         ping: if etype == "m.room.message" { super::ping::parse(&content) } else { None },
         edited: false,
         reactions: Vec::new(),
@@ -6777,6 +6791,23 @@ mod tests {
     /// A frame sent as its own event type is a message with a card and a
     /// line written from the frame; a malformed one is not a message at all.
     #[test]
+    fn guild_plan_posts_render_typed_settings_and_drop_removed_content() {
+        let gs = GuildState::default();
+        let mut ev = json!({
+            "type":crate::mcp::guild_command::WARPLAN, "event_id":"$proposal", "sender":"@1-2:h",
+            "content":{"v":1,"version":4,"lines":[{"kind":"cluster_cap","cap_pct":30}]}
+        });
+        let read = |ev: &Value| render_event(ev, &gs, "!room:h", "@me:h");
+        let message = read(&ev).unwrap();
+        assert_eq!((message.kind, message.body.as_str()), ("guild_plan", "Guild plan 4"));
+        assert!(message.guild_plan.unwrap()["settings"][0].as_str().unwrap().contains("30%"));
+        ev["content"]["lines"][0]["cap_pct"] = json!(101);
+        assert!(read(&ev).is_none());
+        ev["unsigned"] = json!({"redacted_because":{}});
+        assert!(read(&ev).unwrap().guild_plan.is_none());
+    }
+
+    #[test]
     fn a_typed_work_event_is_a_message_with_its_frame() {
         let gs = GuildState::default();
         let ev = json!({
@@ -6830,7 +6861,7 @@ mod tests {
     fn a_backfill_keeps_what_arrived_during_it() {
         let msg = |id: &str, body: &str| Message {
             event_id: id.to_string(),
-            thread_root: None, work: None, sim: None, ping: None, edited: false,
+            thread_root: None, work: None, sim: None, ping: None, guild_plan: None, edited: false,
             reactions: Vec::new(), reply_to: None, reply_sender: None,
             reply_excerpt: None,
             sender: "@1-61:h".into(), sender_name: "JPEG".into(), sender_tag: None,
@@ -7197,7 +7228,7 @@ mod tests {
             reply_sender: None,
             reply_excerpt: None,
             thread_root: None,
-            work: None, sim: None, ping: None,
+            work: None, sim: None, ping: None, guild_plan: None,
             edited: false,
             mxc: None,
             width: None,

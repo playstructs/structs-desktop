@@ -1878,7 +1878,10 @@ async fn board_invoke(
             None => err_json("item required".into()),
         },
         "mcp_war_plan_publish" => match opt("lines") {
-            Some(l) => from_result(crate::mcp::guild_command::mcp_war_plan_publish(l).await),
+            Some(l) => match opt("expected").map(serde_json::from_value).transpose() {
+                Ok(review) => from_result(crate::mcp::guild_command::mcp_war_plan_publish(l, review).await),
+                Err(_) => err_json("invalid publication review".into()),
+            },
             None => err_json("lines required".into()),
         },
         "mcp_war_plan_preview" => from_result(crate::mcp::guild_command::mcp_war_plan_preview(count("version").map(|v| v as u32))),

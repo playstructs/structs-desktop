@@ -280,6 +280,9 @@ pub(crate) fn console_route(route: &str) -> Result<&str, String> {
             if let Some(station) = view.strip_prefix("members/station/4-") {
                 if !station.is_empty() && station.len() <= 9 && station.bytes().all(|b| b.is_ascii_digit()) { return Ok(route); }
             }
+            if let Some((event, reader)) = view.strip_prefix("defence/plan/%24").and_then(|rest| rest.split_once("/reader/1-")) {
+                if encoded_matrix_segment(event, 254) && !reader.is_empty() && reader.len() <= 9 && reader.bytes().all(|b| b.is_ascii_digit()) { return Ok(route); }
+            }
             if let Some(id) = view.strip_prefix("defence/rally/%24").or_else(|| view.strip_prefix("defence/plan/%24")) {
                 if encoded_matrix_segment(id, 254) { return Ok(route); }
             }
@@ -757,6 +760,8 @@ mod tests {
 
     #[test]
     fn member_plan_windows_reopen_the_exact_guild_event() {
+        assert!(console_route("guild/0-12/defence/plan/%24post%2Fa/reader/1-89").is_ok());
+        assert!(console_route("guild/0-12/defence/plan/%24post/reader/0-12").is_err());
         assert!(console_route("guild/0-12/defence/plan/%24plan%2Fa%3Ab%2B9").is_ok());
         for route in ["guild/0-12/defence/plan/%24", "guild/0-12/defence/plan/%24bad%00", "guild/0-12/defence/plan/%24plan/extra"] {
             assert!(console_route(route).is_err());

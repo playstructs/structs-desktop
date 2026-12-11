@@ -53,7 +53,9 @@ window.ConsolePowerReply=(message,editor,latest,current)=>{
 window.ConsoleMessageContent=({node,button,services,inspect,facts,message,network,room,current,requestReply,compact=false,showThreadLabel=false})=>{
   const fragment=document.createDocumentFragment();
   const context={node,button,services,inspect,facts,message,network,room,current};
-  if(!window.ConsoleHasRallyFallback?.(message)&&!window.ConsoleHasPowerRequestFallback?.(message)&&!window.ConsoleHasRaidWarningFallback?.(message)){
+  const guildPlan=message.guild_plan&&window.StructsGuildPlanPost?.({message,network:network?.guild_id});
+  if(guildPlan)fragment.append(guildPlan);
+  else if(!window.ConsoleHasRallyFallback?.(message)&&!window.ConsoleHasPowerRequestFallback?.(message)&&!window.ConsoleHasRaidWarningFallback?.(message)){
     fragment.append(window.ConsoleMessageText?window.ConsoleMessageText({node,services,text:message.body,current}):node('p',message.body,'message-body'));
   }
   if(message.kind==='image'&&window.ConsoleMessageMedia)fragment.append(window.ConsoleMessageMedia(context));

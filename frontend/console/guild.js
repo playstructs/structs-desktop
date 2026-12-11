@@ -5,8 +5,9 @@
   if(routeHash==='#guild/inbox'){host.replaceChildren();const back=node('a','Guild members');back.href='#guild';const content=node('section');host.append(back,content);window.ConsoleGuildInbox({host:content,services,node,button,inspect,facts,current});return;}
   host.replaceChildren();const route=routeHash.split('/'),scoped=route[1]&&/^0-\d{1,9}$/.test(route[1]),guildId=scoped?route[1]:null,requested=route[scoped?2:1]||'members',control=['administrators','permissions','settings','diplomacy','targets','conversations'].includes(requested)?{administrators:'ConsoleGuildAdministrators',permissions:'ConsoleGuildChainPermissions',settings:'ConsoleGuildSettings',diplomacy:'ConsoleGuildDiplomacy',targets:'ConsoleGuildTargets',conversations:'ConsoleGuildComms'}[requested]:null,requestedView=control?'members':requested;
   const stationScope=scoped&&requested==='members'&&route.length===5&&route[3]==='station'&&/^4-\d{1,9}$/.test(route[4])?route[4]:null;
+  const planReader=route.length===7&&route[3]==='plan'&&route[5]==='reader'&&/^1-\d{1,9}$/.test(route[6])?route[6]:null;
   let rallyId=null,planId=null;
-  if(scoped && requested==='defence' && route.length===5 && ['rally','plan'].includes(route[3])){
+  if(scoped && requested==='defence' && (route.length===5||planReader) && ['rally','plan'].includes(route[3])){
     try{
       const id=decodeURIComponent(route[4]);
       if(/^\$[!-~]{1,254}$/.test(id) && encodeURIComponent(id)===route[4]){if(route[3]==='plan')planId=id;else rallyId=id;}
@@ -25,7 +26,7 @@
     controlsToggle=toggle;layout.append(rail,main);
   }const navigation=node('nav',null,'energy-navigation');navigation.setAttribute('aria-label','Guild views');const tabs={};for(const [id,label] of [['members','Members'],['defence','Defence'],['treasury','Treasury'],['services','Services']]){tabs[id]=node('a',label);tabs[id].href=id==='members'?base:base+'/'+id;navigation.append(tabs[id]);}if(controlsToggle)navigation.append(controlsToggle);host.append(header,navigation,layout);
   function selected(){Object.entries(tabs).forEach(([id,b])=>b.setAttribute('aria-current',id===view?'page':'false'));}
-  function showDefence(){selected();const token=++generation;defence=window.ConsoleGuildDefence({host:main,guild:selectedGuild,rallyId,planId,services,node,button,inspect,facts,current:()=>current()&&token===generation});}
+  function showDefence(){selected();const token=++generation;defence=window.ConsoleGuildDefence({host:main,guild:selectedGuild,rallyId,planId,planReader,services,node,button,inspect,facts,current:()=>current()&&token===generation});}
   function object(kind,id){inspect(id,(body,visible)=>body.append(window.ConsoleObjectSummary({node,button,services,ping:{kind:'status',refs:[{kind,id}]},current:visible})));}
   async function load(){const expanded=new Set([...rail.querySelectorAll('.guild-control-group[open]')].map(group=>group.querySelector('summary').textContent));selected();defence=null;const request=++generation;main.replaceChildren(node('p','Reading guild…'));rail.replaceChildren();try{
    const guild=await services.guildOverview(guildId);if(!current()||request!==generation)return;if(!guild?.guild_id||guild.ok!==true||(guildId&&guild.guild_id!==guildId))throw Error('Guild details were not returned.');selectedGuild=guild;heading.textContent=guild.name||'Guild';title.querySelector('p').textContent=guild.guild_id+' · Account '+(guild.me?.player_id||'unavailable');main.replaceChildren();

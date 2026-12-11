@@ -1,6 +1,6 @@
 (function(){
  'use strict';
- window.ConsoleGuildDefence=({host,guild,rallyId,planId,services,node,button,inspect,facts,current})=>{
+ window.ConsoleGuildDefence=({host,guild,rallyId,planId,planReader,services,node,button,inspect,facts,current})=>{
   const root=node('section',null,'guild-defence');host.replaceChildren(root);let generation=0,query='',scope='open';const visible=()=>current()&&host.contains(root);
   async function load(){const token=++generation;root.replaceChildren(node('h2','Defence coordination'),node('p','Reading rallies and plans…'));try{const data=await services.guildCommand(guild.guild_id,rallyId);if(!visible()||token!==generation)return;if(data?.guild!==guild.guild_id||data.me?.player!==guild.me?.player_id||!Array.isArray(data.rallies)||!Array.isArray(data.plans))throw Error('Guild command response could not be verified.');root.replaceChildren(node('h2',rallyId?'Shared rally':'Defence coordination'));
    const list=node('div'),tools=node('div',null,'actions');
@@ -44,10 +44,16 @@
        decision.hidden=!['adopted','declined'].includes(answer);
        decision.textContent=decision.hidden?'':'Your decision · '+(answer==='adopted'?'Adopted':'Declined');
      }
-     showDecision(plan.my_response);
-     actions.append(decision,button('Review plan',()=>window.ConsoleGuildPlan({guild,plan,services,node,button,inspect,facts,onDecision:showDecision})));
+     if(!planReader||planReader===guild.me.player_id){
+       showDecision(plan.my_response);
+       actions.append(decision,button('Review plan',()=>window.ConsoleGuildPlan({guild,plan,services,node,button,inspect,facts,onDecision:showDecision})));
+     }else actions.append(node('p','Reading as '+planReader+'. Local Order settings belong to '+guild.me.player_id+'.','muted'));
      if(!standalone&&/^\$[!-~]{1,254}$/.test(plan.event_id)){
        const open=node('a','Open plan');open.href='#guild/'+guild.guild_id+'/defence/plan/'+encodeURIComponent(plan.event_id);actions.append(open);
+     }
+     if(plan.room_id===data.rally_room_id&&/^![!-~]{1,254}$/.test(plan.room_id)&&/^\$[!-~]{1,254}$/.test(plan.event_id)){
+       const source=node('a','Open plan in Comms');
+       source.href=window.ConsoleCommsLink(guild.guild_id+(planReader?'#'+planReader:''),plan.room_id,plan.event_id);actions.append(source);
      }
      detail.append(list,actions);root.append(detail);
    }

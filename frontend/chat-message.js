@@ -67,7 +67,7 @@
             meta.appendChild(pinToggle(msg, isPinned(serverId), serverId));
           }
           // Editing remains own-only; removing others requires an observed room capability.
-          if (msg.self && msg.kind !== 'notice') {
+          if (msg.self && msg.kind !== 'notice' && !msg.guild_plan) {
             meta.appendChild(editButton(msg, serverId));
           }
           if (msg.kind !== 'notice' && (msg.self || (S.room && S.room.can_redact_others === true))) {
@@ -197,6 +197,16 @@
           wrap.appendChild(pcol);
           body.classList.add('hidden', 'chat-mod-bare');
         }
+      }
+
+      if (m.guild_plan && window.StructsGuildPlanPost) {
+        const network = source?.guildId || S.guildId;
+        const post = window.StructsGuildPlanPost({message:m, network, open:route=>{
+          if ((source && !source.current()) || S.guildId !== network) throw Error('Network changed.');
+          if (window.__BOARD_WEB__) location.assign('console/index.html#'+route);
+          else return invoke('open_console_window', {route});
+        }});
+        if (post) { wrap.appendChild(post); body.classList.add('hidden', 'chat-mod-bare'); }
       }
 
       var work = source ? source.work.workCard(m) : workCard(m);

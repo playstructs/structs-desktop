@@ -1101,17 +1101,28 @@
       }
       if(plan.action==='remove'&&JSON.stringify(result.items)!==JSON.stringify(args.item.items))throw Error('Published order differs from the reviewed removal.');if(plan.action==='promote'&&(result.items[0]?.player!==plan.item.player||result.items[0]?.task!==plan.item.task))throw Error('Published priority differs from the reviewed work.');return result;
     },
-    async guildPlanPublish(plan){
+    async guildPlanPublish(plan,current=()=>true){
+      let expected;
       try{
         const account=await this.accountContext();if(account?.player_id!==plan.operator||account?.guild_id!==plan.guildId)throw Error('Account or guild changed.');
         const fresh=await this.guildCommand(plan.guildId);
         if(fresh?.guild!==plan.guildId||fresh.me?.player!==plan.operator||!fresh.me?.rights?.publish)throw Error('Publishing permission is unavailable.');
+        if(!/^![!-~]{1,254}$/.test(plan.original.rally_room_id)||!plan.original.rally_user_id||
+           fresh.rally_room_id!==plan.original.rally_room_id||fresh.rally_user_id!==plan.original.rally_user_id)
+          throw Error('The guild conversation or posting identity changed. Reopen publication.');
         const versions=data=>(data.plans||[]).map(p=>[p.version,p.event_id]);
         if(JSON.stringify(versions(fresh))!==JSON.stringify(versions(plan.original)))throw Error('Another plan was published. Review the latest version first.');
         if(!Array.isArray(plan.lines)||!plan.lines.length||plan.lines.length>16||new Set(plan.lines.map(l=>JSON.stringify(l))).size!==plan.lines.length)throw Error('Choose 1–16 distinct settings.');
         if(plan.lines.some(line=>!fresh.draft?.some(item=>JSON.stringify(item.line)===JSON.stringify(line))))throw Error('Your strategy changed. Rebuild the publication review.');
+        const previous=fresh.plans.reduce((latest,item)=>!latest||latest.version<item.version?item:latest,null);
+        expected={guild:plan.guildId,player:plan.operator,room_id:fresh.rally_room_id,user_id:fresh.rally_user_id,
+          previous_version:previous?.version??0,previous_event:previous?.event_id??null};
+        if(!current())throw Error('Publication review closed.');
       }catch(error){const refusal=new Error(String(error.message||error));refusal.beforeSubmission=true;throw refusal;}
-      const result=await read('mcp_war_plan_publish',{lines:plan.lines});
+      const result=await read('mcp_war_plan_publish',{lines:plan.lines,expected});
+      if(result?.before_submission){const error=new Error(result.error||'Review publication again.');error.beforeSubmission=true;throw error;}
+      if(result?.room_id!==expected.room_id||result?.guild!==expected.guild||result?.user_id!==expected.user_id||
+         result?.version!==expected.previous_version+1)throw Error('Publication destination or version could not be confirmed.');
       if(result?.ok!==true||!Number.isInteger(result.version)||!/^\$[!-~]{1,254}$/.test(result.event_id))throw Error('Publication acknowledgement unavailable.');return result;
     },
     needsYou:()=>read('mcp_needs_you'),
