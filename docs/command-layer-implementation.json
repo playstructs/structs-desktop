@@ -993,6 +993,11 @@
     "verified": "Four focused interface suites passed. A read from the configured testnet LCD returned planet 2-8812, player 1-271 and guild 0-1 at block 4070384 and HTTP 500 for fleet 9-1. WebKit rendered these captured responses at 1440×900 and 490×660. The fleet error and successful planet JSON remained independently inspectable.",
     "remaining": "Read a mixed batch through the native bridge in a signed build containing the new Console lookup."
   },
+  "lab_network_request_diagnostics": {
+    "implemented": "Lab Network shows each source's ranked paths beside pre-sign verification reads and LCD fallback counts. Native route rankings identify the minute observed even for an idle source. Optional polling preserves the selected source and history interval, stops when hidden or closed, and keeps a dated last reading after a refresh failure.",
+    "verified": "Seven focused native tests and two Console suites passed. WebKit at 1440×900 and 490×660 displayed all eight chain paths and the Guild API path captured from the running v0.2.26 health endpoint. Older responses correctly leave the exact minute unavailable.",
+    "remaining": "Check the route minute and polling through the signed candidate's native Network screen."
+  },
   "lab_network_health_history": {
     "implemented": "The system tray opens Console. Its health warning and the desktop companion’s stopped-work notice open Lab Network with history expanded. Players can compare one hour, eight hours, one day or seven days, move between incidents and inspect the selected interval’s worst sampled verdict, watchdog findings, proofs, worker errors and signing outcomes. Unobserved intervals remain visible.",
     "verified": "15 native companion tests passed. The chart harness covered missing verdicts, distinct incidents, interval-specific evidence, stale time-window responses and independent current-health errors. The running app supplied the device snapshot over MCP. A read-only run of the native health projection on its local telemetry yielded 145 ten-minute intervals. Chromium rendered those readings at 1440×900 and 490×660 and moved between intervals with the keyboard at both sizes.",

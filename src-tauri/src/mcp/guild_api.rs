@@ -81,9 +81,8 @@ static REQ_WINDOW: std::sync::Mutex<(u64, u64, u64)> = std::sync::Mutex::new((0,
 static GUILD_PATHS: std::sync::LazyLock<crate::mcp::cosmos_client::PathTally> =
     std::sync::LazyLock::new(crate::mcp::cosmos_client::PathTally::new);
 
-/// Top Guild API routes by count over the last full minute.
-pub fn top_paths(n: usize) -> serde_json::Value {
-    GUILD_PATHS.top(n)
+pub fn request_report() -> serde_json::Value {
+    GUILD_PATHS.report(8, request_stats())
 }
 
 fn note_request(url: &str) {

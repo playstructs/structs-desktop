@@ -1128,3 +1128,27 @@ input[aria-label="Search transaction attempts"]{width:min(32ch,100%)}
 .chain-lookup-table td{font-variant-numeric:tabular-nums}
 .chain-lookup-detail{margin-top:20px}
 .chain-lookup-detail code{overflow-wrap:anywhere}
+.network-heading .actions{align-items:center;flex-wrap:wrap;margin:0}
+.network-heading select{margin-left:4px;min-height:36px;font:inherit}
+.network-heading button[aria-disabled=true]{opacity:.65}
+.network-issues{border-inline-start:3px solid #edb060;padding-inline-start:22px}
+.network-stats .energy-readings{grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:12px 0}
+.network-stats dd{font-size:18px;margin:2px 0}
+.network-traffic table{width:100%;min-width:0;font-variant-numeric:tabular-nums}
+.network-traffic th:not(:first-child),.network-traffic td{text-align:end}
+.network-traffic tbody th{position:static;text-transform:none;letter-spacing:normal;background:transparent;font:inherit;padding:0}
+.network-traffic tbody button{width:100%;text-align:left;border:0;background:transparent}
+.network-traffic tbody button[aria-pressed=false]{text-decoration:underline;text-underline-offset:3px}
+.network-traffic tr:has([aria-pressed=true]){background:#23363c;box-shadow:inset 3px 0 #43cdb6}
+.network-read-breakdown{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:36px;margin:18px 0}
+.network-read-breakdown h4{margin:0;font-size:16px}
+.network-read-breakdown p{margin:4px 0 12px}
+.network-paths ol{list-style:none;padding:0;margin:0}
+.network-paths li,.network-verification dl{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 16px}
+.network-paths li,.network-verification dt,.network-verification dd{padding:6px 0;border-bottom:1px solid #394958}
+.network-paths code{overflow-wrap:anywhere}
+.network-paths strong,.network-verification dd{font-variant-numeric:tabular-nums;text-align:end}
+.network-verification dl,.network-verification dd{margin:0}
+.network-diagnostic-detail>details{margin-top:18px}
+.network-diagnostic-detail pre{max-height:26rem;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+@media(max-width:720px){.network-stats .energy-readings{grid-template-columns:repeat(2,minmax(0,1fr))}.network-heading{flex-wrap:wrap;gap:8px}.network-read-breakdown{grid-template-columns:1fr;gap:20px}.network-traffic td,.network-traffic thead th{padding-inline:5px}}

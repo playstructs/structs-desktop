@@ -43,14 +43,23 @@ impl PathTally {
         *g.1.entry(key).or_insert(0) += 1;
     }
 
-    /// Top routes by count over the last full minute (this minute while the
-    /// first one is still open).
-    pub(crate) fn top(&self, n: usize) -> Value {
+    /// The route ranking retains the most recent complete bucket, or the
+    /// latest observed bucket when there was no traffic the minute before.
+    /// A quiet client can therefore report routes older than its rate counters.
+    pub(crate) fn report(&self, n: usize, counts: (u64, u64, u64)) -> Value {
         let g = self.0.lock().unwrap_or_else(|e| e.into_inner());
-        let src = if g.2.is_empty() { &g.1 } else { &g.2 };
-        let mut v: Vec<(&String, &u64)> = src.iter().collect();
-        v.sort_by(|a, b| b.1.cmp(a.1).then_with(|| a.0.cmp(b.0)));
-        Value::Array(v.into_iter().take(n).map(|(k, c)| serde_json::json!({ "path": k, "count": c })).collect())
+        let (minute, src) = if g.2.is_empty() { (g.0, &g.1) } else { (g.0.saturating_sub(1), &g.2) };
+        let mut paths: Vec<_> = src.iter().collect();
+        paths.sort_by(|a, b| b.1.cmp(a.1).then_with(|| a.0.cmp(b.0)));
+        let paths: Vec<_> = paths.into_iter().take(n)
+            .map(|(path, count)| serde_json::json!({ "path": path, "count": count })).collect();
+        serde_json::json!({
+            "total": counts.0,
+            "this_minute": counts.1,
+            "last_minute": counts.2,
+            "top_paths_at_ms": (!src.is_empty()).then(|| minute * 60_000),
+            "top_paths": paths,
+        })
     }
 }
 
@@ -69,10 +78,8 @@ fn note_lcd_path(url: &str) {
     LCD_PATHS.note(url);
 }
 
-/// Top LCD routes by request count over the last full minute (falls back to
-/// this minute while the first one is still open).
-pub fn lcd_top_paths(n: usize) -> Value {
-    LCD_PATHS.top(n)
+pub fn lcd_request_report() -> Value {
+    LCD_PATHS.report(8, lcd_request_stats())
 }
 
 // ── Who reads players from the chain? ───────────────────────────────────
@@ -810,10 +817,27 @@ mod tests {
         t.note("http://crew.oh.energy/api/struct-defender/protected/5-123?page=1");
         t.note("http://crew.oh.energy/api/struct-defender/protected/5-9");
         t.note("http://crew.oh.energy/api/planet-activity/planet/2-7/event/41");
-        let top = t.top(8);
+        let report = t.report(8, (3, 3, 0));
+        let top = &report["top_paths"];
         assert_eq!(top[0]["path"], "api/struct-defender/protected/{id}");
         assert_eq!(top[0]["count"], 2);
         assert_eq!(top[1]["path"], "api/planet-activity/planet/{id}/event/{id}");
+    }
+
+    #[test]
+    fn path_report_dates_the_ranked_minute_even_when_idle() {
+        let t = PathTally::new();
+        assert!(t.report(8, (0, 0, 0))["top_paths_at_ms"].is_null());
+        let mut buckets = t.0.lock().unwrap();
+        buckets.0 = 100;
+        buckets.1.insert("current".into(), 4);
+        drop(buckets);
+        assert_eq!(t.report(8, (4, 4, 0))["top_paths_at_ms"], 6_000_000);
+        t.0.lock().unwrap().2.insert("previous".into(), 3);
+        let report = t.report(8, (7, 0, 0));
+        assert_eq!(report["top_paths_at_ms"], 5_940_000);
+        assert_eq!(report["top_paths"][0]["path"], "previous");
+        assert_eq!(report["last_minute"], 0);
     }
 
     /// Shape mirrors a live LCD page: `value` is a STRING, and the page is a
