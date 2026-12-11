@@ -99,14 +99,44 @@
   }
   const status=node('p');status.setAttribute('role','status');const entries=node('div');details.append(entries);const refresh=button('Read current state',load);details.append(refresh,status);let serial=0;
   function paint(summaries){const wasOpen=entries.querySelector('.reference-options')?.open;entries.replaceChildren();unique.forEach(ref=>{const summary=summaries?.find(s=>s.id===ref.id),entry=node('section',null,'object-entry');const title=summary?.title||ref.kind+' '+ref.id;
-    entry.append(node('strong',title));
-    if(!inline || !title.split(/\s+/).includes(ref.id))entry.append(node('small',ref.id));
+    const isPlayer=codes[ref.kind]===1;
+    if(isPlayer && inline && summary){
+      const identity=node('div',null,'reference-player'),name=node('div');
+      if(window.ConsolePortrait && summary.pfp_attrs)identity.append(window.ConsolePortrait(node,summary.pfp_attrs));
+      name.append(node('strong',title),node('small',summary.subtitle||ref.id));identity.append(name);entry.append(identity);
+    }else{
+      entry.append(node('strong',title));
+      if(!inline || !title.split(/\s+/).includes(ref.id))entry.append(node('small',ref.id));
+      if(summary?.subtitle)entry.append(node('p',summary.subtitle));
+    }
     if(inline)entry.dataset.kind=ref.kind;
-    if(summary?.subtitle)entry.append(node('p',summary.subtitle));
     if(summaries && !summary)entry.append(node('p','Current summary unavailable.'));
     if(Array.isArray(summary?.rows)){const facts=node('dl',null,'object-facts');summary.rows.forEach(r=>{if(r?.label)facts.append(node('dt',r.label),node('dd',r.value==null?'Not recorded':String(r.value)));});entry.append(facts);}
     const actions=node('div',null,'actions'),lookup=node('a','Inspect');lookup.href='#lab/lookup/object/'+encodeURIComponent(ref.id);actions.append(lookup);if(/^(?:2|9)-/.test(ref.id)){const watch=node('a',ref.id.startsWith('2-')?'Watch planet':'Follow fleet');watch.href='#spectator/'+(ref.id.startsWith('2-')?'planet/':'fleet/')+encodeURIComponent(ref.id);actions.append(watch);if(!window.__BOARD_WEB__)window.ConsoleMapAction?.({host:actions,id:ref.id,node,button,services});}if(ref.kind==='guild'){
       const guild=node('a','Open guild');guild.href='#guild/'+ref.id;actions.append(guild);
+    }
+    const liveEntry=()=>current()&&entry.isConnected;
+    const owner=summary?.owner_ref||summary?.owner;
+    const ownerId=typeof owner==='string'?owner:owner?.id;
+    const contact=isPlayer?ref.id:ownerId;
+    if(inspect&&window.ConsoleDirectMessage&&/^1-\d{1,9}$/.test(contact||'')&&contact!==network?.as_player){
+      const message=button(isPlayer?'Message player':'Message owner',()=>{
+        if(!liveEntry())return;
+        window.ConsoleDirectMessage({player:contact,name:isPlayer?title:owner?.name,services,node,button,inspect,network});
+      });
+      if(isPlayer)message.classList.add('reference-message');
+      else message.setAttribute('aria-label','Message owner '+contact);
+      actions.append(message);
+    }
+    if(isPlayer){
+      if(inspect&&facts&&window.ConsolePlayerTransferAction){
+        actions.append(window.ConsolePlayerTransferAction({node,button,services,inspect,facts,network,player:ref.id,current:liveEntry}));
+      }
+      for(const [id,pattern,kind,label] of [[summary?.planet_id,/^2-\d{1,9}$/,'planet','Watch planet'],[summary?.fleet_id,/^9-\d{1,9}$/,'fleet','Follow fleet']]){
+        if(pattern.test(id||'')){
+          const link=node('a',label+' '+id);link.href='#spectator/'+kind+'/'+id;actions.append(link);
+        }
+      }
     }
     if(inspect && ref.kind==='provider' && window.ConsoleEnergyOfferTerms){
       const feedback=node('span');feedback.setAttribute('role','status');
@@ -157,11 +187,15 @@
       catch(e){if(current() && entries.contains(entry)){requested=false;content.replaceChildren(node('p',String(e.message || e)+' Close and reopen to retry.'));}}
     };
     if(inline){
-      const primary=actions.querySelector('.offer-terms, a[href^="#spectator/"], a[href^="#guild/"]')||lookup;
+      const primary=actions.querySelector('.reference-message, .offer-terms, a[href^="#spectator/"], a[href^="#guild/"]')||lookup;
       const feedback=primary.nextElementSibling;
       const options=node('details',null,'reference-options');options.open=!!wasOpen;
       options.append(node('summary','More actions'),actions,activity,refresh);
-      const line=node('div',null,'reference-controls');line.append(primary,options);
+      const line=node('div',null,'reference-controls');line.append(primary);
+      const transfer=actions.querySelector('.player-transfer'),transferStatus=transfer?.nextElementSibling;
+      if(transfer)line.append(transfer);
+      line.append(options);
+      if(transferStatus)line.append(transferStatus);
       if(feedback?.getAttribute('role')==='status')line.append(feedback);
       entry.append(line);
       if(summary)options.append(status);else host.append(status);

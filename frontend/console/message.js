@@ -99,7 +99,7 @@ window.ConsoleMessageTools=({row,actions,node,button,services,inspect,facts,mess
     actions.append(button('Inspect player',()=>{
       if(!current()||!row.isConnected)return;
       inspect(authorName||player,(body,visible)=>window.ConsolePlayerOverview({
-        host:body,player,services,node,button,inspect,facts,current:()=>current()&&visible()
+        host:body,player,services,node,button,inspect,facts,network,current:()=>current()&&visible()
       }));
     }));
   }

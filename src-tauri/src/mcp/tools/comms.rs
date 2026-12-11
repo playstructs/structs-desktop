@@ -105,7 +105,7 @@ async fn room_id(app: &tauri::AppHandle, key: &str, session: &store::Session, ro
 }
 
 async fn dm_room(app: &tauri::AppHandle, key: &str, player: &str) -> Result<String, String> {
-    let v = crate::matrix::matrix_dm(app.clone(), key.to_string(), player.trim().to_string()).await?;
+    let v = crate::matrix::matrix_dm(app.clone(), key.to_string(), player.trim().to_string(), None).await?;
     v.get("room_id").and_then(|r| r.as_str()).map(str::to_string).ok_or_else(|| "the DM couldn't be opened".into())
 }
 

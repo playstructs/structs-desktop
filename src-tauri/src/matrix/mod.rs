@@ -761,8 +761,9 @@ pub async fn matrix_dm(
     app: tauri::AppHandle,
     guild_id: String,
     player_id: String,
+    expected_actor: Option<String>,
 ) -> Result<Value, String> {
-    let session = session_for(&guild_id)?;
+    let session = reviewed_actor_session(&guild_id, expected_actor.as_deref())?;
     let player_id = player_id.trim().trim_start_matches('#').to_string();
     if player_id.is_empty() {
         return Err("which player?".into());
@@ -777,6 +778,7 @@ pub async fn matrix_dm(
     // normal case now that the bulk roster route needs a login session.
     let their_id = directory::matrix_id_resolving(&player_id).await?;
 
+    let session = reviewed_actor_session(&guild_id, Some(&session.user_id))?;
     let room_id = client::open_dm(&guild_id, &session, &their_id).await?;
     // We were handed a PLAYER id. Keep it against the room rather than letting
     // the window re-derive who this is from `m.direct`, `m.heroes` and the
@@ -787,11 +789,7 @@ pub async fn matrix_dm(
     // room appears in a sync RESPONSE, and a DM nobody has spoken in yet never
     // does — so without this nudge the window keeps the entry it built before
     // it knew who the room was for, however long you stare at it.
-    let _ = crate::mcp::events::emit_matrix(&app, 
-        "matrix::rooms",
-        json!({ "guild_id": guild_id, "rooms": client::rooms_of(&guild_id) }),
-    );
-    let _ = crate::mcp::events::emit_matrix(&app, 
+    let _ = crate::mcp::events::emit_matrix(&app,
         "matrix::rooms",
         json!({ "guild_id": guild_id, "rooms": client::rooms_of(&guild_id) }),
     );

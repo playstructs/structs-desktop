@@ -828,7 +828,7 @@
       const state=await this.commsStatus(network.guild_id),fresh=state?.networks?.find(n=>n.guild_id===network.guild_id);
       if(!network.user_id||!fresh?.logged_in||fresh.user_id!==network.user_id)throw Error('Comms account changed.');
       if(!current())throw Error('Direct conversation review closed.');
-      const result=await read('matrix_dm',{guildId:network.guild_id,playerId:player});
+      const result=await read('matrix_dm',{guildId:network.guild_id,playerId:player,expectedActor:network.user_id});
       if(result?.player_id!==player||!/^![^\s:]+:.+$/.test(result.room_id))throw Error('Direct conversation could not be confirmed.');return result;
     },
     commsServers:()=>read('matrix_servers'),

@@ -15,6 +15,11 @@
     "Keep AARRR growth telemetry primary within growth views and separate from operational diagnostics.",
     "Retain existing deep links, Decks, cards, Comms capabilities and Command-K actions during navigation migration."
   ],
+  "comms_player_reference_actions": {
+    "implemented": "Player mentions show the recorded portrait, holdings and power, with direct-message and transfer entry points. Direct conversations use the room's Matrix account. Transfer review starts with the speaking player's wallet and the mentioned recipient. Object summaries with an identified owner offer a direct conversation with that owner.",
+    "verified": "Focused interface checks cover the exact actor and recipient, unavailable Replicant wallets, session changes and confirmed owner IDs. The native direct-message path checks the reviewed actor and the existing-room test passes. Desktop and narrow WebKit previews preserve the room draft.",
+    "remaining": "Verify the direct conversation and transfer review through a signed candidate with a secondary test identity."
+  },
   "comms_mentioned_objects": {
     "implemented": "An object ID in ordinary conversation opens its current readings and actions below the message. Players can follow a fleet, watch a planet or review a provider offer while keeping their draft. The provider view shares Energy's terms, rate history and rental review.",
     "verified": "Focused checks covered single-object reads, switching and closing references, late responses after redaction, edited messages and account-specific rental access. Desktop and narrow WebKit previews retained the room and draft using sample provider data.",

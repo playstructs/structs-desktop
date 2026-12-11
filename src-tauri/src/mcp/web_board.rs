@@ -964,7 +964,7 @@ async fn board_invoke(
             _ => err_json("guildId + roomId + body required".into()),
         },
         "matrix_dm" => match (s("guildId"), s("playerId")) {
-            (Some(g), Some(p)) => from_result(crate::matrix::matrix_dm(st.app.clone(), g, p).await),
+            (Some(g), Some(p)) => from_result(crate::matrix::matrix_dm(st.app.clone(), g, p, s("expectedActor")).await),
             _ => err_json("guildId + playerId required".into()),
         },
         "matrix_join" => match (s("guildId"), s("roomId")) {

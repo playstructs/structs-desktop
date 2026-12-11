@@ -1479,3 +1479,6 @@ li:has(> .message-command) > :is(.message-identity,.message-body) { padding-inli
 .reference-controls { display:flex; align-items:baseline; flex-wrap:wrap; gap:6px 14px; margin-top:8px; }
 .reference-controls summary { cursor:pointer; }
 .reference-options[open] { flex-basis:100%; }
+.reference-player { display:flex; align-items:center; gap:10px; margin-bottom:8px; }
+.reference-player .console-portrait { flex:none; width:40px; height:40px; }
+.reference-player small { display:block; color:#a7c0c6; }

@@ -8,6 +8,27 @@
   return (value/scale).toLocaleString('en-US')+(fraction?'.'+fraction:'');
  }
  window.ConsoleTransferUnits=baseUnits;window.ConsoleTransferDisplayUnits=displayUnits;
+ window.ConsolePlayerTransferAction=({node,button,services,inspect,facts,network,player,current,label='Send to this player'})=>{
+  const controls=document.createDocumentFragment(),status=node('span');status.setAttribute('role','status');
+  const send=button(label,async()=>{
+    if(send.disabled||!current())return;
+    send.disabled=true;status.textContent='Reading account…';
+    try{
+      const [account,state]=await Promise.all([services.accountContext(),network?services.commsStatus(network.guild_id):null]);
+      if(!current())return;
+      if(!/^1-\d{1,9}$/.test(account?.player_id||''))throw Error('Account unavailable.');
+      if(network){
+        const session=state?.networks?.find(n=>n.guild_id===network.guild_id);
+        if(!network.user_id||!session?.logged_in||session.user_id!==network.user_id||(session.as_player||null)!==(network.as_player||null))throw Error('Comms account changed. Reopen the conversation.');
+      }
+      status.textContent='';
+      window.ConsoleTransfers({services,node,button,inspect,facts,operator:account.player_id,recipientId:player,
+        sourceId:network?(network.as_player||account.player_id):undefined});
+    }catch(error){if(current())status.textContent='Transfers unavailable. '+String(error.message||error);}
+    finally{send.disabled=false;}
+  });
+  send.classList.add('player-transfer');controls.append(send,status);return controls;
+ };
  window.ConsoleTransfers=({services,node,button,inspect,facts,operator,sourceId,recipientId})=>inspect('Send Alpha or tokens',async(body,current)=>{
   const status=node('p','Reading available sources…');status.setAttribute('role','status');body.append(status);const key='structs.console.transfer.'+operator;let busy=false,serial=0,assets=[];
   try{if(recipientId!==undefined&&!/^1-\d{1,9}$/.test(recipientId))throw Error('Requested recipient must be an exact player ID.');if(!operator)throw Error('Account unavailable. Reopen Energy.');const pending=localStorage.getItem(key);if(pending){status.textContent='A previous transfer needs checking before another is submitted.';const record=JSON.parse(pending);facts(body,[['From',record.args?.guild||record.args?.from],['Asset',record.asset?.label||record.args?.denom],['Denomination',record.args?.denom],['Requested',record.at]]);const list=node('ul');for(const [i,recipient] of (record.args?.to||[]).entries()){const amount=record.asset?displayUnits(recipient.amount,record.asset.exponent):null,step=record.result?.steps?.[record.act==='guild_send'?i:0];list.append(node('li',recipient.player+' · '+(amount===null?recipient.amount+' base units':amount+' '+record.asset.label)+(step?' · '+(step.done?'Signed; check confirmation':'No signing acknowledgement'):'')));}body.append(list);if(record.result?.refusal?.words)body.append(node('p',record.result.refusal.words));const details=node('details');details.append(node('summary','Original request'),node('pre',pending));body.append(details);const activity=node('a','Open transaction activity');activity.href='#lab/operations';activity.onclick=()=>body.closest('dialog')?.close();const actions=node('div',null,'actions');actions.append(activity,button('I checked the transfer result',()=>{localStorage.removeItem(key);window.ConsoleTransfers({services,node,button,inspect,facts,operator,sourceId,recipientId});}));body.append(actions);return;}

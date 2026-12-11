@@ -1,7 +1,7 @@
 /* Exact-player dossier with explicit management entry points for owned players. */
 (function(){
  'use strict';
- window.ConsolePlayerOverview=({host,player,services,node,button,current,inspect,facts,shared=false})=>{
+ window.ConsolePlayerOverview=({host,player,services,node,button,current,inspect,facts,shared=false,network})=>{
   let serial=0;
   const exact=(value,exponent=0)=>window.ConsoleTransferDisplayUnits(value,exponent)??'Unavailable';
   const sum=(a,b)=>{if(![a,b].every(v=>typeof v==='string'?/^\d+$/.test(v):Number.isSafeInteger(v)&&v>=0))return null;return (BigInt(a)+BigInt(b)).toString();};
@@ -17,14 +17,11 @@
     identity.append(node('h3',p.name||player),node('p',player,'muted'));header.append(identity,button('Refresh profile',load));host.replaceChildren(header);
     const links=node('div',null,'player-overview-links');
     for(const [label,id,pattern,route] of [['Guild',p.guildId,/^0-\d+$/,'#lab/lookup/object/'],['Watch planet',p.planetId,/^2-\d+$/,'#spectator/planet/'],['Follow fleet',p.fleetId,/^9-\d+$/,'#spectator/fleet/']])if(pattern.test(id||'')){const guild=data.guild,guildLabel=label==='Guild'&&(guild?.id===id||guild?.guild_id===id)&&guild.name?((guild.tag?'['+guild.tag+'] ':'')+guild.name):label;const a=node('a',guildLabel+' · '+id);a.href=route+encodeURIComponent(id);links.append(a);}
-    if(!shared&&inspect&&facts&&window.ConsoleTransfers){const status=node('p');status.setAttribute('role','status');const send=button('Send to this player',async()=>{
-     if(!current()||turn!==serial||send.disabled)return;send.disabled=true;status.textContent='Reading account…';
-     try{const account=await services.accountContext();if(!current()||turn!==serial)return;if(!/^1-\d{1,9}$/.test(account?.player_id||''))throw Error('Account unavailable.');status.textContent='';window.ConsoleTransfers({services,node,button,inspect,facts,operator:account.player_id,recipientId:player});}
-     catch(error){if(current()&&turn===serial)status.textContent='Transfers unavailable. '+String(error.message||error);}
-     finally{if(current()&&turn===serial)send.disabled=false;}
-    });links.append(send);host.append(status);}
+    if(!shared&&inspect&&facts&&window.ConsolePlayerTransferAction){
+      links.append(window.ConsolePlayerTransferAction({node,button,services,inspect,facts,network,player,current:()=>current()&&turn===serial}));
+    }
     if(!shared&&inspect&&window.ConsoleShareReference)links.append(button('Share in Comms',()=>{if(current()&&turn===serial)window.ConsoleShareReference({id:player,name:p.name,services,node,button,inspect});}));
-    if(!shared&&inspect&&window.ConsoleDirectMessage)links.append(button('Message player',()=>{if(current()&&turn===serial)window.ConsoleDirectMessage({player,name:p.name,services,node,button,inspect});}));
+    if(!shared&&inspect&&window.ConsoleDirectMessage)links.append(button('Message player',()=>{if(current()&&turn===serial)window.ConsoleDirectMessage({player,name:p.name,services,node,button,inspect,network});}));
     host.append(links);
     if(!shared && (p.planetId===undefined || p.planetId==='') && services.canExplore){
      window.ConsolePlayerExplore({links,player,name:p.name,services,node,button,current:()=>current()&&turn===serial});
