@@ -3,7 +3,7 @@
   const count=n=>Number.isSafeInteger(n)&&n>=0;
   const number=n=>count(n)?n.toLocaleString():'—';
   const rate=(part,total)=>count(part)&&count(total)&&total>0&&part<=total?part/total:null;
-  const percent=n=>n.toLocaleString(undefined,{style:'percent',maximumFractionDigits:1});
+  const percent=n=>window.ConsoleGrowth.formatRate(n,1,1);
   function seconds(n){
     if(!Number.isFinite(n)||n<0)return '—';
     if(n<1)return n===0?'0 s':'<1 s';

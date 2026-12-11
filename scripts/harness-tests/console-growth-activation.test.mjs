@@ -9,6 +9,8 @@ assert.deepEqual([...host.querySelectorAll('.activation-groups li')].map(row=>ro
 host.replaceChildren();w.ConsoleGrowthActivation({host,node,cohort:{...cohort,refined:100,raided:100,activated:100}});
 assert.match(host.textContent,/All 100 joiners reached both milestones/);
 assert.equal(host.querySelector('.activation-groups'),null);
+host.replaceChildren();w.ConsoleGrowthActivation({host,node,cohort:{...cohort,joined:3000,acted:3000,mined:2999,refined:1,raided:1,activated:0}});
+assert.deepEqual([...host.querySelectorAll('.activation-milestones td span')].map(el=>el.textContent),['100%','>99%','<1%','<1%','0%']);
 const week={...cohort,week:'2026-11-09',exact:false,joined:10,mined:8,refined:6,raided:3,activated:0,
  days_to_mine:0.0001,days_to_refine:0.125,days_to_raid:1.25,days_to_activate:0,timed:{days_to_refine:4}};
 host.replaceChildren();w.ConsoleGrowthActivation({host,node,cohort,weeks:[week]});

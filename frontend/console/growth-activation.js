@@ -110,7 +110,7 @@
    if(key==='activated'&&total>0&&partition?.unresolved===total)share.textContent='Awaiting records';
    else if(valid(value)&&total>0){
     const partial=key==='activated'&&partition?.unresolved;
-    share.append(node('span',Math.round(value/total*100)+'%'+(partial?' recorded':'')));
+    share.append(node('span',window.ConsoleGrowth.formatRate(value,total)+(partial?' recorded':'')));
     const meter=node('meter');meter.min=0;meter.max=total;meter.value=value;
     meter.setAttribute('aria-label',label+' share of joiners');share.append(meter);
    }else share.textContent=total===0?'No joiners':'Unavailable';
@@ -215,7 +215,7 @@
   ];
   for(const [label,count] of readings.sort((a,b)=>b[1]-a[1])){
     const row=node('li'),value=node('span');
-    const percent=(count/remaining).toLocaleString(undefined,{style:'percent',maximumFractionDigits:1});
+    const percent=window.ConsoleGrowth.formatRate(count,remaining,1);
     row.append(node('span',label));
     value.append(node('strong',count.toLocaleString()),document.createTextNode(' · '+percent));
     row.append(value);groups.append(row);

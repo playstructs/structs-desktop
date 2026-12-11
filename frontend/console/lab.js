@@ -783,4 +783,5 @@
   }
   load(false);
  };
+ window.ConsoleGrowth.formatRate=formatRate;
 })();

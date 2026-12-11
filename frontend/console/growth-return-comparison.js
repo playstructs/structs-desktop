@@ -47,8 +47,8 @@
         const valid=measured(week,key);
         const reading=node('td');
         if(valid){
-          const total=week.joined,returned=week[key],percent=(100*returned/total).toLocaleString(undefined,{maximumFractionDigits:1});
-          const rate=node('strong',percent+'%'),numbers=node('small',returned.toLocaleString()+' / '+total.toLocaleString());
+          const total=week.joined,returned=week[key];
+          const rate=node('strong',window.ConsoleGrowth.formatRate(returned,total,1)),numbers=node('small',returned.toLocaleString()+' / '+total.toLocaleString());
           if(Array.isArray(week.players)&&window.ConsoleRetentionPlayers){
             const open=node('button',null,'text-button');open.type='button';
             open.setAttribute('aria-expanded','false');open.setAttribute('aria-label','Inspect '+group.label+' · '+returned+' of '+total+' returned');

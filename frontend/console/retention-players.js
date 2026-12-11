@@ -122,7 +122,7 @@
       for(const [key,label] of activationGroups){
         const group=players.filter(p=>p.row.week_one_activation===key);
         const played=group.filter(p=>p.played).length;
-        const percent=group.length?Math.round(100*played/group.length)+'%':'—';
+        const percent=group.length?window.ConsoleGrowth.formatRate(played,group.length):'—';
         const choice=node('button'),meter=node('meter');
         choice.type='button';choice.disabled=!group.length;choice.setAttribute('aria-pressed','false');
         choice.setAttribute('aria-label',label+' · '+played+' of '+group.length+' played in week '+period);

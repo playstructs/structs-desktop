@@ -39,12 +39,12 @@
       ]){
         const row=node('li'),bar=node('meter');
         bar.min=0;bar.max=joined;bar.value=n;bar.setAttribute('aria-hidden','true');
-        row.append(drill(label,n,group,outcome),bar,node('span',Math.round(100*n/joined)+'% of joiners'));
+        row.append(drill(label,n,group,outcome),bar,node('span',window.ConsoleGrowth.formatRate(n,joined)+' of joiners'));
         chart.append(row);
       }
       reading.append(chart);
       if(activated.length)reading.append(node('p',returned.toLocaleString()+' of '+activated.length.toLocaleString()+
-        ' activated players played again in week '+period+' ('+Math.round(100*returned/activated.length)+'%).'));
+        ' activated players played again in week '+period+' ('+window.ConsoleGrowth.formatRate(returned,activated.length)+').'));
       const missing=joined-activated.length-unknown;
       const missingReturn=activated.filter(p=>!p.played);
       const unverified=missingReturn.filter(window.ConsoleRetentionPlayers.unverifiedReturn).length;
@@ -66,7 +66,7 @@
           link.setAttribute('aria-label','Inspect '+count.toLocaleString()+(count===1?' player':' players')+' without recorded '+label.toLowerCase());
           number.append(link);
         }else number.textContent='0';
-        const percent=n=>(n/entrants).toLocaleString(undefined,{style:'percent',maximumFractionDigits:1});
+        const percent=n=>window.ConsoleGrowth.formatRate(n,entrants,1);
         let rate='No recorded activations';
         if(entrants){
           if(low===0&&high===entrants&&low!==high)rate='Unresolved';
