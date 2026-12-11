@@ -19,8 +19,14 @@
 .spectator-console #rv-foot { padding:10px 16px; gap:12px; }
 .spectator-console #rv-chat-open { padding:6px 12px; background:#133546; }
 .spectator-console .rv-scene-bar { padding:8px 16px; gap:16px; }
-.spectator-console .rv-beat a[href] { color:var(--accent-primary); text-decoration:underline; text-underline-offset:.18em; overflow-wrap:anywhere; }
-.spectator-console #rv-crowd { padding:12px 16px; }
+.spectator-console .rv-beat { display:grid; grid-template-columns:3ch minmax(0,1fr) auto; align-items:baseline; column-gap:8px; padding:4px 0; }
+.spectator-console .rv-beat :is(.b,.n) { font-variant-numeric:tabular-nums; text-align:right; }
+.spectator-console .rv-beat a[href] { font:inherit; color:var(--accent-primary); text-decoration:underline; text-underline-offset:.18em; overflow-wrap:anywhere; }
+.spectator-console #rv-crowd { padding:0 16px; max-height:35%; overflow:auto; overscroll-behavior:contain; }
+.spectator-console #rv-crowd summary { position:sticky; top:0; padding:8px 0; background:var(--page-background); cursor:pointer; font-weight:600; }
+.spectator-console #rv-crowd[open] { padding-bottom:8px; }
+.spectator-console #rv-crowd .rv-beat { scroll-margin-top:40px; }
+.spectator-console #rv-crowd .rv-crowd-bars { overflow:hidden; gap:min(2px, .25%); }
 .spectator-console :is(#rv-log,#rv-chat,#rv-foot,#rv-crowd,.rv-scene-bar) :focus-visible { outline:2px solid #f4c16a; outline-offset:3px; }
 @media(max-width:800px) {
  .spectator-console #rv-log-head { flex-wrap:wrap; }

@@ -128,6 +128,9 @@ function boot(fixtures) {
   assert.equal(linked.querySelectorAll('.rv-beat a').length, 1);
   assert.equal(linked.querySelector('a').dataset.event, '$2591356');
   assert.ok(linked.querySelector('.rv-beat span.w'), 'a beat without a destination remains plain text');
+  assert.equal(node.tagName, 'DETAILS');
+  assert.equal(node.open, false);
+  assert.equal(node.querySelector('summary').textContent, 'Raid crowd · 6 beats');
   const rows = [...node.querySelectorAll('.rv-beat')].map((li) => li.querySelector('.b').textContent + ':' + li.querySelector('.n').textContent);
   assert.deepEqual(rows, ['354:0', '356:2', '361:3', '362:4', '375:6', '376:23']);
   assert.equal(node.querySelectorAll('.rv-crowd-bar').length, 6, 'one bar per beat');

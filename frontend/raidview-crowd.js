@@ -89,12 +89,12 @@
   function render(doc, room, opts) {
     opts = opts || {};
     var m = model(room, opts.upTo);
-    var box = el(doc, 'section', 'rv-crowd');
-    box.setAttribute('aria-label', 'Crowd');
-    var head = box.appendChild(el(doc, 'p', 'rv-crowd-h sui-text-label', 'Crowd'));
-    head.setAttribute('role', 'heading');
-    head.setAttribute('aria-level', '3');
-
+    if (!m.beats.length && !(m.connected && opts.onBeats)) return null;
+    var box = el(doc, 'details', 'rv-crowd');
+    var count = m.beats.length;
+    box.appendChild(el(doc, 'summary', 'rv-crowd-h', count
+      ? 'Raid crowd' + SEP + commas(count) + (count === 1 ? ' beat' : ' beats')
+      : 'Raid crowd'));
     if (m.counted) {
       // Reactions · per block: one bar per beat, its height the beat's count.
       box.appendChild(el(doc, 'p', 'rv-crowd-s sui-text-tiny', 'Reactions' + SEP + 'per block'));
@@ -149,7 +149,6 @@
       b.setAttribute('aria-pressed', m.beatsOn ? 'true' : 'false');
       b.addEventListener('click', function () { opts.onBeats(b.getAttribute('aria-pressed') !== 'true'); });
     }
-    if (!m.beats.length && !(m.connected && opts.onBeats)) return null;
     return box;
   }
 

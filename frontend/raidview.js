@@ -4128,6 +4128,13 @@
     scene.fleetPlanet = planet || null;
     if (scene.roomPlanet !== crowdPlanet()) refreshCrowd();
   }
+  function keepChatPosition(change) {
+    var body = document.getElementById('rv-chat-body');
+    var following = body && body.clientHeight > 0 && body.scrollHeight - body.scrollTop - body.clientHeight <= 4;
+    var top = body && body.scrollTop;
+    change();
+    if (body) body.scrollTop = following ? body.scrollHeight : top;
+  }
   function renderCrowd() {
     var room = scene.room;
     var n = document.getElementById('rv-room-n');
@@ -4136,10 +4143,15 @@
     var chat = document.getElementById('rv-chat');
     var old = document.getElementById('rv-crowd');
     var focused = old && old.contains(document.activeElement) ? document.activeElement : null;
+    var expanded = old && old.open;
+    var scroll = old && old.scrollTop;
+    var focusedSummary = focused && focused.tagName === 'SUMMARY';
     var focusedEvent = focused && focused.dataset.event;
     var focusedOpt = focused && focused.classList.contains('rv-crowd-opt');
-    if (old) old.remove();
-    if (!chat || !room || !window.RaidCrowd || params.sim === '1') return;
+    if (!chat || !room || !window.RaidCrowd || params.sim === '1') {
+      if (old) keepChatPosition(function () { old.remove(); });
+      return;
+    }
     var node = window.RaidCrowd.render(document, room, {
       upTo: state.height || (state.snapshot && state.snapshot.height) || null,
       linkBeat: function (link, beat) {
@@ -4155,14 +4167,30 @@
           .catch(function (e) { note(String(e), 'sui-mod-warning'); });
       },
     });
-    if (!node) return;
+    if (!node) {
+      if (old) keepChatPosition(function () { old.remove(); });
+      return;
+    }
+    node.open = !!expanded;
     node.id = 'rv-crowd';
     var head = document.getElementById('rv-chat-head');
-    chat.insertBefore(node, head ? head.nextSibling : chat.firstChild);
-    if (focusedEvent || focusedOpt) {
-      var restore = focusedOpt ? node.querySelector('.rv-crowd-opt') :
-        Array.from(node.querySelectorAll('[data-event]')).find(function (a) { return a.dataset.event === focusedEvent; });
-      if (restore) restore.focus({ preventScroll: true });
+    keepChatPosition(function () {
+      if (old) old.replaceWith(node);
+      else chat.insertBefore(node, head ? head.nextSibling : chat.firstChild);
+    });
+    var summary = node.querySelector('summary');
+    summary.addEventListener('click', function (event) {
+      event.preventDefault();
+      keepChatPosition(function () { node.open = !node.open; });
+    });
+    if (expanded) node.scrollTop = scroll;
+    if (focusedSummary || focusedEvent || focusedOpt) {
+      var restore = summary;
+      if (focusedOpt) restore = node.querySelector('.rv-crowd-opt');
+      if (focusedEvent) restore = Array.from(node.querySelectorAll('[data-event]')).find(function (a) {
+        return a.dataset.event === focusedEvent;
+      });
+      (restore || summary).focus({ preventScroll: true });
     }
   }
   /* Read the planet room (every 30 s, sooner after a beat). */
