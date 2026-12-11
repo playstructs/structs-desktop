@@ -199,12 +199,18 @@ pub(crate) fn console_route(route: &str) -> Result<&str, String> {
             let guild_ok = *guild == "all" || guild.strip_prefix("0-").is_some_and(|id|
                 !id.is_empty() && id.len() <= 9 && id.bytes().all(|b| b.is_ascii_digit()));
             let global = *guild == "all" && *compare == "combined" && *population == "players";
+            let join_week = |day: &str| {
+                use chrono::{Datelike, NaiveDate, Weekday};
+                day.len() == 10 && NaiveDate::parse_from_str(day, "%Y-%m-%d").is_ok_and(|d|
+                    d.weekday() == Weekday::Mon && d.to_string() == day)
+            };
+            let history = match history {
+                [rest @ .., "cohort", day] if *week != "1" && join_week(day) => rest,
+                other => other,
+            };
             let history = match history {
                 [history @ .., "retention", day, period] => {
-                    use chrono::{Datelike, NaiveDate, Weekday};
-                    let monday = NaiveDate::parse_from_str(day, "%Y-%m-%d").is_ok_and(|d|
-                        d.weekday() == Weekday::Mon && d.to_string() == *day);
-                    if *compare == "combined" || !monday || day.len() != 10 || !matches!(period.as_bytes(), [b'1'..=b'8']) {
+                    if *compare == "combined" || !join_week(day) || !matches!(period.as_bytes(), [b'1'..=b'8']) {
                         return Err("Invalid retention comparison".into());
                     }
                     history
@@ -720,6 +726,12 @@ mod tests {
         assert!(console_route("lab/growth/view/all/tutorial/players/30/0/incomplete/skipped").is_ok());
         let matched = "lab/growth/view/all/tutorial/players/30/0/rate/finished/history/30/shared/new/retention/";
         assert!(console_route(&format!("{matched}2026-11-16/2")).is_ok());
+        assert!(console_route(&format!("{matched}2026-11-16/2/cohort/2026-11-09")).is_ok());
+        assert!(console_route("lab/growth/view/all/combined/players/7/0/source/all/cohort/2026-11-16").is_ok());
+        for route in ["lab/growth/view/all/combined/players/7/2/source/all/cohort/2026-11-10",
+                      "lab/growth/view/all/combined/players/7/1/source/all/cohort/2026-11-09"] {
+            assert!(console_route(route).is_err());
+        }
         for suffix in ["2026-11-17/2", "2026-02-30/2", "2026-11-16/9", "2026-11-16/0"] {
             assert!(console_route(&format!("{matched}{suffix}")).is_err());
         }

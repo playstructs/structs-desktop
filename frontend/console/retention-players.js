@@ -30,7 +30,8 @@
   }
 
   // The table and player list must describe the same dated reading and segment.
-  window.ConsoleRetentionPlayers=({host,node,week,period,segment,trigger,close,activityDays,inspectPlayer})=>{
+  function readPlayers(week,period,activityDays){
+    if(!Array.isArray(week?.players))return null;
     const start=day(week.week),seen=new Set(),players=[];
     let returned=0;
     for(const row of week.players){
@@ -43,12 +44,16 @@
       const previous=period>1?playInWeek(row,joined,period-1):null;
       seen.add(id);players.push({row,played,previous,coverage:readWindow(row,joined+7*(period-1),activityDays)});
     }
+    return players.length===week.joined&&players.length===week.players.length&&returned===week['retained_w'+period]?players:null;
+  }
+  window.ConsoleRetentionPlayers=({host,node,week,period,segment,trigger,close,activityDays,inspectPlayer,initialFilter})=>{
+    const players=readPlayers(week,period,activityDays),returned=week['retained_w'+period];
     const heading=node('h4','Week '+period+' return · Joined the week of '+week.week);
     heading.tabIndex=-1;
-    const back=node('button','Back to cohorts');back.type='button';back.onclick=()=>{close();trigger.focus();};
+    const back=node('button',initialFilter?'Back to cohort path':'Back to cohorts');back.type='button';back.onclick=()=>{close();trigger.focus();};
     host.hidden=false;host.replaceChildren(heading,back);
     heading.focus();
-    if(players.length!==week.joined||players.length!==week.players.length||returned!==week['retained_w'+period]){
+    if(!players){
       host.append(node('p','The player records do not match this cohort reading. Refresh Growth to read it again.'));return;
     }
     host.append(node('p',segment+' · '+returned.toLocaleString()+' of '+players.length.toLocaleString()+' with recorded play · Days '+((period-1)*7)+'–'+(period*7-1)+' after joining.'));
@@ -129,7 +134,11 @@
       // Closing the breakdown restores the roster without its hidden filter.
       panel.ontoggle=()=>{if(!panel.open&&activationFilter!==null){activationFilter=null;updateFilters();}};
       host.append(panel);
+      if(initialFilter&&activationGroups.has(initialFilter.activation)){
+        activationFilter=initialFilter.activation;panel.open=true;
+      }
     }
+    if(initialFilter&&Object.hasOwn(outcomeNames,initialFilter.outcome))outcome.value=initialFilter.outcome;
     function chooseCoverage(){
       const group=players.filter(matchesGroup),withPlay=group.filter(p=>p.played).length;
       const totals={all:group.length,returned:withPlay,missing:group.length-withPlay};
@@ -210,6 +219,7 @@
     outcome.onchange=updateFilters;
     prev.onclick=()=>{page--;draw();if(prev.disabled)next.focus();};
     next.onclick=()=>{page++;draw();if(next.disabled)prev.focus();};
-    host.append(filters,readCoverage,pager,scroll);chooseCoverage();draw();
+    host.append(filters,readCoverage,pager,scroll);updateFilters();
   };
+  window.ConsoleRetentionPlayers.read=readPlayers;
 })();

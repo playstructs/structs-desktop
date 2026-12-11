@@ -29,7 +29,7 @@
  ]);
  const trainingLabel=key=>trainingLabels.get(key);
  function growthRoute(hash){
-  const parts=/^#lab\/growth\/view\/(all|0-\d{1,9})\/(combined|interface|guild|replicant|tutorial)\/(players|everyone)\/(1|7|30|all)\/([0-8])\/(source|gap|rate|incomplete)\/([^/]{1,384})(?:\/history\/(7|30|60)\/(shared|separate)\/([a-z_,]{1,100}))?(?:\/retention\/(\d{4}-\d{2}-\d{2})\/([1-8]))?$/.exec(hash);
+  const parts=/^#lab\/growth\/view\/(all|0-\d{1,9})\/(combined|interface|guild|replicant|tutorial)\/(players|everyone)\/(1|7|30|all)\/([0-8])\/(source|gap|rate|incomplete)\/([^/]{1,384})(?:\/history\/(7|30|60)\/(shared|separate)\/([a-z_,]{1,100}))?(?:\/retention\/(\d{4}-\d{2}-\d{2})\/([1-8]))?(?:\/cohort\/(\d{4}-\d{2}-\d{2}))?$/.exec(hash);
   if(!parts)return null;
   const [,guild,compare,population,period,returnWeek,ordering,encoded]=parts;
   let segment;
@@ -43,10 +43,17 @@
     if(keys.length>6||new Set(keys).size!==keys.length||!keys.every(k=>allowed.includes(k)))return null;
     extra.history={range:parts[8],shared:parts[9]==='shared',keys};
   }
+  const joinWeek=value=>{
+    const date=new Date(value+'T00:00:00Z');
+    return date.getUTCDay()===1&&date.toISOString().slice(0,10)===value;
+  };
   if(parts[11]){
-    const date=new Date(parts[11]+'T00:00:00Z');
-    if(compare==='combined'||date.getUTCDay()!==1||date.toISOString().slice(0,10)!==parts[11])return null;
+    if(compare==='combined'||!joinWeek(parts[11]))return null;
     extra.retentionComparison={week:parts[11],period:parts[12]};
+  }
+  if(parts[13]){
+    if(returnWeek==='1'||!joinWeek(parts[13]))return null;
+    extra.pathWeek=parts[13];
   }
   return {filters:{guild:guild==='all'?null:guild,compare:compare==='combined'?null:compare,replicants:population==='everyone'},period,returnWeek,ordering,segment,...extra};
  }
@@ -67,6 +74,8 @@
   if(growth){
     const view=growthRoute(growth[1]);
     if(!view)return null;
+    if(view.pathWeek)return {key:'Open growth view '+growth[1],label:'From join to return · Joined '+view.pathWeek,
+      description:'Lab · '+view.segment+' · Week '+(Number(view.returnWeek)||2)+' return',hash:growth[1]};
     if(view.retentionComparison){
       const {week,period}=view.retentionComparison;
       return {key:'Open growth view '+growth[1],label:'Compare week '+period+' retention · Joined '+week,

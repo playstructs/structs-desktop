@@ -1530,3 +1530,19 @@ li:has(> .message-command) > :is(.message-identity,.message-body) { padding-inli
 .comms-member-option>span:last-child{display:grid;min-width:0}
 .comms-member-option strong,.comms-member-option small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .comms-member-option small{color:#b9cad0}
+
+.growth-cohort-path{border-block-start:1px solid #42606a;padding-block:14px;margin-block:12px}
+.growth-cohort-path h3,.growth-cohort-path p{margin:0 0 6px}
+.growth-cohort-path ol{list-style:none;margin:10px 0;padding:0;display:grid;gap:4px}
+.growth-cohort-path li{display:grid;grid-template-columns:minmax(13em,auto) minmax(4em,1fr) minmax(13em,auto);align-items:center;gap:12px}
+.growth-cohort-path li button{justify-self:start;text-align:left}
+.growth-cohort-path li span{font-variant-numeric:tabular-nums}
+.growth-cohort-path meter{appearance:none;width:100%;height:9px;background:#263b48;border:0}
+.growth-cohort-path meter::-webkit-meter-bar{background:#263b48;border:0;border-radius:0}
+.growth-cohort-path meter::-webkit-meter-optimum-value{background:#73d7bf}
+.growth-cohort-path meter::-moz-meter-bar{background:#73d7bf}
+@media(max-width:760px){
+  .growth-cohort-path li{grid-template-columns:1fr auto;gap:2px 8px}
+  .growth-cohort-path li meter{grid-column:1/-1;grid-row:auto;order:1}
+  .growth-cohort-path li span{font-size:13px;text-align:right}
+}

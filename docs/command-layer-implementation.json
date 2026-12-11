@@ -15,6 +15,11 @@
     "Keep AARRR growth telemetry primary within growth views and separate from operational diagnostics.",
     "Retain existing deep links, Decks, cards, Comms capabilities and Command-K actions during navigation migration."
   ],
+  "growth_join_to_return": {
+    "implemented": "Lab Growth follows a single join week through first-week activation and later recorded play. Every bar uses the original joiners as its denominator. Each stage, missing return and unresolved activation opens its matching roster. A copied Growth command restores the selected join week.",
+    "verified": "Focused checks reconcile individual records with cohort totals, inspect all six player groups, distinguish a missing or immature week and restore a copied date. WebKit opened the 15 activated players without a second-week return from an 83-joiner fixture at 1440×900 and 490×660.",
+    "remaining": "Review the path against native telemetry in a signed build that includes per-player first-week activation."
+  },
   "comms_member_mentions": {
     "implemented": "Typing @ in a room or thread offers joined members by name, player ID or Matrix address. Picking a duplicate name inserts the exact Matrix address. The action bar preserves the selected recipient in the draft and offers one Send control.",
     "verified": "Focused composer checks cover keyboard and pointer selection, quiet members, duplicate names, restored drafts and exact thread destinations. At 490×660 and 1440×900 WebKit kept the choices, editor and Send visible with 120 messages loaded.",

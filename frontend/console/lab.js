@@ -22,7 +22,7 @@
    if(partition?.unresolved===joined)return 'Awaiting records';
    return Math.round(activated/joined*100)+'%'+(partition?.unresolved?' recorded':'');
  }
- function renderStages(section,node,segment,cohort,days,sections){
+ function renderStages(section,node,segment,cohort,days,sections,cohortActions){
    const count=n=>Number.isSafeInteger(n)&&n>=0;
    const share=(part,total)=>count(part)&&count(total)&&total>0&&part<=total
      ?Math.round(part/total*100)+'%':'Unavailable';
@@ -56,9 +56,15 @@
      const description=node('p',caption);item.append(description);stages.append(item);
      if(name==='Retention'){retentionValue=item.querySelector('b');retentionCaption=description;}
    }
-   section.append(stages);
+   const path=node('section',null,'growth-cohort-path');
+   section.append(stages,path);
    function updateRetention(period){
-     const key='retained_w'+period,[week]=measuredReturnWeeks(weeks,period);
+     const key='retained_w'+period,mature=measuredReturnWeeks(weeks,period),week=mature[0];
+     path.replaceChildren();path.hidden=true;
+     if(period>1&&(week||growthView.pathWeek))window.ConsoleGrowthCohortPath?.({host:path,node,weeks:mature,period,
+       activityDays:segment.pirate_cohorts?.activity_window_days,selected:growthView.pathWeek,
+       select:date=>{cohortActions.close();growthView.pathWeek=date;},
+       inspect:(...args)=>cohortActions.inspect(...args)});
      if(!week){
        const pending=weeks.some(w=>count(w?.joined)&&w.joined>0&&w[key]===null);
        retentionValue.textContent=pending?'Not yet':'Unavailable';
@@ -430,12 +436,12 @@
      if(activeTrigger)activeTrigger.setAttribute('aria-expanded','false');
      activeCell=null;activeTrigger=null;players.hidden=true;players.replaceChildren();
    }
-   function inspectWeek(week,n,trigger){
+   function inspectWeek(week,n,trigger,initialFilter){
      const wasOpen=activeTrigger===trigger;closePlayers();if(wasOpen)return;
      activeCell=cellsByWeek.get(week)?.get(n);activeCell?.setAttribute('aria-expanded','true');
      activeTrigger=trigger;trigger.setAttribute('aria-expanded','true');
      window.ConsoleRetentionPlayers({host:players,node,week,period:n,segment:segment.label||segment.key||'Players',
-       trigger,close:closePlayers,activityDays:cohorts.activity_window_days,inspectPlayer});
+       trigger,close:closePlayers,activityDays:cohorts.activity_window_days,inspectPlayer,initialFilter});
    }
    periodFilter.append(period);section.append(periodFilter,comparison);
    period.value=growthView.returnWeek;
@@ -447,6 +453,7 @@
    }
    period.onchange=()=>{
      closePlayers();growthView.returnWeek=period.value;
+     if(period.value==='1')growthView.pathWeek=null;
      updateStage(Number(period.value)||2);
      applyReturnWeek();
    };
@@ -496,6 +503,7 @@
    applyReturnWeek();
    scroll.append(table);section.append(scroll,players);
    if(cohorts.played_since)section.append(node('p','Latest activity reads begin on '+cohorts.played_since+' across this segment. Earlier play can come from saved activity, the ledger or raid history.','muted'));
+   return {inspectWeek,closePlayers};
  }
  function compareCohorts({host,node,button,segments,compare,windowDays,selected,show,openRetention,ordering,setOrdering}){
    const training=compare==='tutorial';
@@ -592,7 +600,7 @@
   const historyScope=f=>!f.guild&&!f.interface&&!f.activity&&!f.replicants&&!f.compare&&!f.include_excluded;
   if(restored){
     const {history,...view}=restored;
-    Object.assign(growthView,{retentionComparison:null},view);
+    Object.assign(growthView,{retentionComparison:null,pathWeek:null},view);
     growthHistoryPreferences[historyScope(view.filters)?'global':'segment']=history||{};
   }
   let requestedSegment=restored?.segment,focusComparison=Boolean(restored?.retentionComparison);
@@ -640,6 +648,7 @@
     }
     const match=growthView.retentionComparison;
     if(match)hash+='/retention/'+match.week+'/'+match.period;
+    if(growthView.pathWeek)hash+='/cohort/'+growthView.pathWeek;
     if(!window.ConsoleCommandSyntax?.growthRoute(hash)){feedback.textContent='This view could not be copied.';return;}
     const command='Open growth view '+hash;
     try{await navigator.clipboard.writeText(command);if(current())feedback.textContent='Growth view copied. Paste it in ⌘K.';}
@@ -655,7 +664,7 @@
     e.preventDefault();
     const next=formFilters();
     pendingFilters.hidden=true;
-    if(Object.keys(next).some(key=>growthView.filters[key]!==next[key])){growthView.segment=null;growthView.retentionComparison=null;}
+    if(Object.keys(next).some(key=>growthView.filters[key]!==next[key])){growthView.segment=null;growthView.retentionComparison=null;growthView.pathWeek=null;}
     requestedSegment=null;growthView.filters=next;
     load(false);
   };
@@ -697,7 +706,9 @@
      const cohort=segment.pirate_cohorts?.windows?.find(w=>String(w.days)===windowDays);
      const acquisition=node('div'),activation=node('section'),retention=node('section');
      retentionSection=retention;
-     const updateRetentionStage=renderStages(overview,node,segment,cohort,windowDays,{Acquisition:acquisition,Activation:activation,Retention:retention});
+     let cohortRoster;
+     const updateRetentionStage=renderStages(overview,node,segment,cohort,windowDays,
+       {Acquisition:acquisition,Activation:activation,Retention:retention},{inspect:(...args)=>cohortRoster?.inspectWeek(...args),close:()=>cohortRoster?.closePlayers()});
      const combined=data.segments.length===1&&!growthView.filters.compare&&!data.filters?.compare;
      const stepRecords=segment.step_players??(combined?data.stopped:null);
      window.ConsoleGrowthTraining?.({host:overview,node,segment,idleHours:data.idle_hours,version:data.version,stepRecords,inspectPlayer});
@@ -715,7 +726,7 @@
        if(cohort.ledger_unread!==0||cohort.activity_unread!==0)activation.append(node('p','Unread records · '+unread.join(' · '),'muted'));
        if(window.ConsoleGrowthActivation)window.ConsoleGrowthActivation({host:activation,node,cohort,inspectPlayer,players:segment.pirate_cohorts.activation_players,weeks:Array.isArray(segment.pirate_cohorts.weeks)?segment.pirate_cohorts.weeks:[]});
      }else activation.append(node('p','Join-cohort counts unavailable.'));
-     renderRetention(retention,node,segment,updateRetentionStage,inspectPlayer);
+     cohortRoster=renderRetention(retention,node,segment,updateRetentionStage,inspectPlayer);
      renderInactivePlayers(retention,node,segment.left);
      renderActivePlayers(retention,node,segment);
      const trend=node('section');
