@@ -365,6 +365,21 @@ function pingMsg(id, over) {
   check('the direct copy directs responses to the guild post', !copy.querySelector('[data-answer],.chat-ping-whobtn'));
   watched = null; rally.querySelector('.chat-ping-actions button').click(); await tick();
   check('a rally opens the planet under attack when an attacker home is also listed', watched?.planetId === '2-50');
+  let tallyArgs,answersPosted=0;
+  bridge.invoke = async (command,args)=>{
+    if(command!=='mcp_rally_tally')return originalInvoke(command,args);
+    tallyArgs=args;
+    return {guild_id:args.guildId,room_id:args.roomId,event_id:args.eventId,tally:{keys:[]},
+      payoff:{event_id:args.eventId,planet:'2-50',outcome:{word:'repelled'}}};
+  };
+  const closed=w.StructsPing.card(pingMsg('$closed', {ping:{kind:'rally',raid:{planet:'2-50'},asks:['watch']}}),{
+    guildId:'0-5#1-271',roomId:'!guild:test',actor:'@1-271:test',current:()=>true,
+    reactInSource:async()=>{answersPosted++;return true;}
+  });
+  await tick();closed.querySelector('[data-answer=":contributing:"]').click();
+  check('a closed rally uses the receiving Matrix session and exposes its recorded result',
+    tallyArgs?.userId==='@1-271:test'&&tallyArgs?.guildId==='0-5#1-271'&&tallyArgs?.roomId==='!guild:test'
+    &&closed.querySelector('.chat-ping-outcome').textContent==='Rally closed · Raid repelled'&&answersPosted===0);
   bridge.invoke = originalInvoke;
   mine.querySelector('.chat-ping-more').dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
   const rm = [...mine.querySelectorAll('.chat-ref-menu-item')].find((a) => words(a) === 'Remove for everyone');

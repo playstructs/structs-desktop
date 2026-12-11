@@ -75,4 +75,27 @@ assert.equal(rows()[1].querySelector('a').hash,'#guild/0-1/defence/rally/%24rall
 assert.equal(rows()[0].querySelector('a').hash,'#spectator/planet/2-25');
 room=null;mount();await tick();assert.match(rows()[0].textContent,/Rally history unavailable/);assert.equal(rows()[0].querySelector('button'),null);
 let finish;services.guildMembers=()=>new Promise(r=>{finish=r;});mount();await tick();const old=d.querySelector('.guild-member-raids');d.querySelector('main').replaceChildren();finish({guild_id:'0-1',members:[]});await tick();assert.doesNotMatch(old.textContent,/No raids observed/);
+w.eval(fs.readFileSync('frontend/console/rally-outcome.js','utf8'));
+const archived={event_id:'$archived/rally',room_id:'!original:test',planet:'2-7',outcome:{word:'repelled',kept_ore:0,hulls_lost:null},
+ to_ms:1600000000000,answers:{defending:2,contributing:1,cant:1},named:[{key:':defending:',names:['Echo · 1-1','Echo · 1-2']},{key:':cant:',names:['private']}]};
+const older={...archived,event_id:'$old',room_id:undefined,planet:'2-8',outcome:{word:''},named:[]};
+const log=[archived,older].map(payoff=>({kind:'payoff',payoff}));
+const calls=[];
+services.guildCommand=async(guild,event)=>{calls.push(event);return {guild,me:{player:'1-1'},rallies:[],plans:[],log:event?[]:log,
+ rally_room_id:'!current:test',rally_outcome:event===archived.event_id?archived:event===older.event_id?older:null};};
+services.guildMembers=async()=>({guild_id:'0-1',members:[]});
+mount();await tick();const history=d.querySelector('.rally-history');history.open=true;await tick();await tick();
+const searchOutcomes=history.querySelector('input');
+searchOutcomes.value='Echo';searchOutcomes.dispatchEvent(new w.Event('input'));
+assert.equal(history.querySelectorAll('li').length,1);
+assert.equal(history.querySelector('li a').hash,'#guild/0-1/defence/rally/%24archived%2Frally');
+function openOutcome(event){w.ConsoleGuildDefence({host:d.querySelector('main'),guild:{guild_id:'0-1',me:{player_id:'1-1'}},rallyId:event,services,node,button,facts,current:()=>true});}
+openOutcome(archived.event_id);await tick();
+assert.equal(calls.at(-1),archived.event_id);assert.match(d.body.textContent,/Raid repelled.*Ore on planet at close0/s);
+assert.match(d.body.textContent,/Echo · 1-1, Echo · 1-2/);
+assert.doesNotMatch(d.body.textContent,/private|Hulls lost|Respond or manage claim/);
+assert.equal([...d.querySelectorAll('a')].find(a=>a.textContent==='Open original rally').hash,'#comms/0-1/!original%3Atest/event/%24archived%2Frally');
+openOutcome(older.event_id);await tick();
+assert.match(d.body.textContent,/Raid result unknown/);
+assert.doesNotMatch(d.body.textContent,/Open original rally|Ore on planet/);
 console.log('Guild defence: typed rally details, plan/priority rendering, reaction-count semantics, identity and detached-view isolation passed.');dom.window.close();

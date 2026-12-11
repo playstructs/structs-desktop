@@ -553,13 +553,27 @@ pub fn rally_on_my_raid(row: &mut NeedRow, rallies: &[RallyView], me: &str, guil
 /// the acts, Can't a count (G5 over `tally::tally`). `reactors` are Matrix
 /// ids per key; `members` maps a Matrix id to (player, name).
 pub fn rally_tally(reactors: &[(String, Vec<String>)], members: &BTreeMap<String, (String, String)>) -> crate::mcp::tally::Tally {
-    let named: Vec<(String, Vec<String>)> = reactors
+    let ids: Vec<(String, Vec<String>)> = reactors
         .iter()
         .filter(|(k, _)| k == DEFENDING || k == RAIDING || k == CONTRIBUTING || k == CANT)
-        .map(|(k, who)| (k.clone(), who.iter().filter_map(|u| members.get(u).map(|m| m.1.clone())).collect()))
+        .map(|(k, who)| (k.clone(), who.iter().filter_map(|u| members.get(u).map(|m| m.0.clone())).collect()))
         .collect();
-    let set: BTreeSet<String> = members.values().map(|m| m.1.clone()).collect();
-    crate::mcp::tally::tally(&named, &set, &ACTS)
+    let names: BTreeMap<_, _> = members.values().cloned().collect();
+    let mut result = crate::mcp::tally::tally(&ids, &names.keys().cloned().collect(), &ACTS);
+    for key in &mut result.keys {
+        let mut labels = BTreeMap::new();
+        for id in &key.names {
+            *labels.entry(names[id].as_str()).or_insert(0) += 1;
+        }
+        for id in &mut key.names {
+            let name = &names[id.as_str()];
+            if !name.is_empty() && name != id {
+                *id = if labels[name.as_str()] > 1 { format!("{name} · {id}") } else { name.clone() };
+            }
+        }
+        key.names.sort();
+    }
+    result
 }
 
 /// The rallies in a guild room's cached timeline, newest first, with their
@@ -804,6 +818,9 @@ pub fn payoff_json(r: &RallyView, o: &Outcome, tally: &crate::mcp::tally::Tally)
     let count = |k: &str| tally.keys.iter().find(|x| x.key == k).map(|x| x.count).unwrap_or(0);
     json!({
         "event_id": r.event_id,
+        "room_id": r.room_id,
+        "member": frame_s(&r.frame, "/raid/member"),
+        "attacker": frame_s(&r.frame, "/raid/attacker"),
         "planet": frame_s(&r.frame, "/raid/planet"),
         "from_ms": r.at_ms,
         "to_ms": o.at_ms,
@@ -1495,7 +1512,7 @@ fn session() -> Result<(String, crate::matrix::store::Session, String), String> 
 /// the rallies with their tallies, the Cluster priority, the War plans with
 /// what each does for you, and the guild's Log.
 #[tauri::command]
-pub async fn mcp_guild_command(guild: Option<String>) -> Result<Value, String> {
+pub async fn mcp_guild_command(guild: Option<String>, rally_event: Option<String>) -> Result<Value, String> {
     let (me, mine) = primary_guild()?;
     let guild = guild.filter(|g| !g.is_empty()).unwrap_or(mine.clone());
     if guild != mine {
@@ -1557,6 +1574,7 @@ pub async fn mcp_guild_command(guild: Option<String>) -> Result<Value, String> {
         "ladder_words": { "rally": ladder.words(Right::Rally), "direct": ladder.words(Right::Direct), "publish": ladder.words(Right::Publish) },
         "owner": owner_of(&guild),
         "rallies": rallies,
+        "rally_outcome": rally_event.as_ref().and_then(|event| b.closed.get(event)),
         "rally_room_id": room,
         "rally_user_id": crate::matrix::session_for(&key).ok().map(|session| session.user_id),
         "priority": pr,
@@ -1930,6 +1948,22 @@ mod tests {
         assert_eq!(k(CANT).count, 2);
         assert!(k(CANT).names.is_empty(), "Can't is a count, never names");
         assert_eq!(k(DEFENDING).names, ["Mirelle"]);
+    }
+
+    #[test]
+    fn rally_answers_count_players_across_aliases_and_shared_display_names() {
+        let members = BTreeMap::from([
+            ("@a:h".into(), ("1-1".into(), "Echo".into())),
+            ("@a:other".into(), ("1-1".into(), "Echo".into())),
+            ("@b:h".into(), ("1-2".into(), "Echo".into())),
+        ]);
+        let ids = vec!["@a:h".into(), "@a:other".into(), "@b:h".into()];
+        let tally = rally_tally(&[(DEFENDING.into(), ids.clone()), (CANT.into(), ids)], &members);
+        assert_eq!(tally.total, 4);
+        let defenders = tally.keys.iter().find(|k| k.key == DEFENDING).unwrap();
+        assert_eq!(defenders.count, 2);
+        assert_eq!(defenders.names, ["Echo · 1-1", "Echo · 1-2"]);
+        assert!(tally.keys.iter().find(|k| k.key == CANT).unwrap().names.is_empty());
     }
 
     #[test]

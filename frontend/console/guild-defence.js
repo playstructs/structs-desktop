@@ -2,8 +2,15 @@
  'use strict';
  window.ConsoleGuildDefence=({host,guild,rallyId,planId,services,node,button,inspect,facts,current})=>{
   const root=node('section',null,'guild-defence');host.replaceChildren(root);let generation=0,query='',scope='open';const visible=()=>current()&&host.contains(root);
-  async function load(){const token=++generation;root.replaceChildren(node('h2','Defence coordination'),node('p','Reading rallies and plans…'));try{const data=await services.guildCommand(guild.guild_id);if(!visible()||token!==generation)return;if(data?.guild!==guild.guild_id||data.me?.player!==guild.me?.player_id||!Array.isArray(data.rallies)||!Array.isArray(data.plans))throw Error('Guild command response could not be verified.');root.replaceChildren(node('h2',rallyId?'Shared rally':'Defence coordination'));
+  async function load(){const token=++generation;root.replaceChildren(node('h2','Defence coordination'),node('p','Reading rallies and plans…'));try{const data=await services.guildCommand(guild.guild_id,rallyId);if(!visible()||token!==generation)return;if(data?.guild!==guild.guild_id||data.me?.player!==guild.me?.player_id||!Array.isArray(data.rallies)||!Array.isArray(data.plans))throw Error('Guild command response could not be verified.');root.replaceChildren(node('h2',rallyId?'Shared rally':'Defence coordination'));
    const list=node('div'),tools=node('div',null,'actions');
+   const records=new Map();
+   for(const entry of Array.isArray(data.log)?data.log:[]){
+     const record=entry?.payoff;
+     if(entry?.kind==='payoff'&&/^\$[!-~]{1,254}$/.test(record?.event_id)&&/^2-\d{1,9}$/.test(record?.planet)&&!records.has(record.event_id))
+       records.set(record.event_id,record);
+   }
+   if(rallyId&&data.rally_outcome?.event_id===rallyId)records.set(rallyId,data.rally_outcome);
    function showPlan(plan,standalone){
      const detail=node(standalone?'section':'details',null,'guild-plan');
      const header=node(standalone?'header':'summary');
@@ -86,6 +93,10 @@
       return (scope==='all'||(scope==='closed')===!!r.closed) &&
         [raid.planet,raid.fleet,raid.member,raid.attacker,f.home,f.note,r.poster_name,r.poster,r.claim?.name,r.claim?.player].some(v=>String(v??'').toLowerCase().includes(term));
     });
+    if(rallyId&&!matches.length&&records.has(rallyId)){
+      const outcome=window.ConsoleRallyOutcome?.({record:records.get(rallyId),event:rallyId,guildId:data.guild,node});
+      if(outcome){root.querySelector('h2').textContent='Rally · Planet '+records.get(rallyId).planet;list.append(outcome);return;}
+    }
     if(!matches.length)list.append(node('p',data.rally_room_id===null?'Open guild Comms to check the room connection before reading rally history.':rallyId?'This rally is unavailable in this guild’s recent coordination history.':data.rallies.length?'No rallies match this view.':'No rallies found in the last 6 hours of cached guild messages.'));
     for(const rally of matches){
       const section=node('section',null,'guild-rally'),frame=rally.rally||{},raid=frame.raid||{},heading=node('header');
@@ -132,11 +143,16 @@
       })));
       context.append(more);
       section.append(actions,responses,context);
+      if(rally.closed&&records.has(rally.event_id)){
+        const outcome=window.ConsoleRallyOutcome?.({record:records.get(rally.event_id),event:rally.event_id,planet:raid.planet,guildId:data.guild,room:rally.room_id,node});
+        if(outcome)section.append(outcome);
+      }
       list.append(section);
     }
    }
    draw();
    if(rallyId)return;
+   window.ConsoleRallyHistory?.({host:root,records,guildId:data.guild,node,button});
    root.append(node('h3','Published plans'));
    if(data.me?.rights?.publish)root.append(button('Publish guild plan',()=>window.ConsoleGuildPublish({guild,services,node,button,inspect,facts})));
    if(!data.plans.length)root.append(node('p','No published plans.'));

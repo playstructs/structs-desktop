@@ -1041,7 +1041,7 @@
       historyOnly:true,limit,...(playerId?{playerId}:{}),...(orderId?{orderId,issuesOnly}:{})
     }),
     growthTelemetry: (filters,fresh=false) => read('terminal_onboarding',{filters:{...filters,retention_players:true,activation_players:true},fresh}),
-    guildCommand: guild => read('mcp_guild_command',{guild}),
+    guildCommand: (guild,rallyEvent) => read('mcp_guild_command',rallyEvent?{guild,rallyEvent}:{guild}),
     async guildPermissionsUpdate(plan){
       const keys=['rally','direct','publish'];
       try{

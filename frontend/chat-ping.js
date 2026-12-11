@@ -752,7 +752,7 @@
         node.addEventListener('click', function (e) {
           e.preventDefault(); e.stopPropagation();
           var on = node.getAttribute('aria-pressed') !== 'true';
-          if (ctx.current && !ctx.current()) return;
+          if (closed || (Object.hasOwn(ctx,'actor') && !verified) || (ctx.current && !ctx.current())) return;
           var answer=ctx.reactInSource ? ctx.reactInSource(a.key,on) : invoke('mcp_rally_answer', { eventId: m.event_id, answer: a.key, on: on });
           answer.then(function (confirmed) {
             if (confirmed===false || (ctx.current && !ctx.current())) return;
@@ -785,8 +785,28 @@
       tog.setAttribute('aria-expanded', open ? 'true' : 'false');
     });
     box.appendChild(who);
+    var outcome = box.appendChild(el('p','chat-ping-outcome'));
+    outcome.hidden = true;
+    var closed = false, verified = false;
+    var controls = grp.querySelectorAll('[role=button]');
+    if (Object.hasOwn(ctx,'actor')) controls.forEach(function(control){control.setAttribute('aria-disabled','true');});
     function fill() {
-      return read('mcp_rally_tally', { eventId: m.event_id }).then(function (t) {
+      if (Object.hasOwn(ctx,'actor') && !ctx.actor) return Promise.resolve();
+      var args = {eventId:m.event_id};
+      if (ctx.actor) Object.assign(args,{guildId:ctx.guildId,roomId:ctx.roomId,userId:ctx.actor});
+      return read('mcp_rally_tally', args).then(function (t) {
+        if (ctx.current && !ctx.current()) return;
+        if (ctx.actor && (t?.guild_id!==ctx.guildId || t?.room_id!==ctx.roomId || t?.event_id!==m.event_id)) t=null;
+        verified = Array.isArray(t?.tally?.keys);
+        if (t?.payoff?.event_id===m.event_id && t.payoff.planet===refs[0].id) {
+          closed = true;
+          var words = {repelled:'Raid repelled','attacker left':'Attacker withdrew',landed:'Raid landed',voided:'Raid voided'};
+          var word = t.payoff.outcome?.word;
+          outcome.textContent = 'Rally closed · '+(Object.hasOwn(words,word)?words[word]:'Raid result unknown');
+          outcome.hidden = false;
+        }
+        if (Object.hasOwn(ctx,'actor') || closed) controls.forEach(function(control){control.setAttribute('aria-disabled',String(closed || !verified));});
+        if (Object.hasOwn(ctx,'actor') && !closed) { outcome.hidden = verified; outcome.textContent = verified?'':'Rally responses unavailable.'; }
         var keys = (t && t.tally && t.tally.keys) || [];
         var claim = t && t.claim;
         who.textContent = '';

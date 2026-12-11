@@ -351,7 +351,7 @@ async fn guild_command(p: &CommsParams) -> Vec<Content> {
     }
     let event = p.event_id.clone().filter(|e| !e.trim().is_empty());
     match p.command.as_str() {
-        "guild" => match gc::mcp_guild_command(None).await {
+        "guild" => match gc::mcp_guild_command(None, None).await {
             Ok(v) => ok(json!({ "note": UNTRUSTED, "guild_command": v })),
             Err(e) => fail(e),
         },

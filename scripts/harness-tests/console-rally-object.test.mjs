@@ -57,6 +57,15 @@ results.room_id='!other:test';panel.querySelector('button').click();await tick()
 assert.match(panel.textContent,/Showing the last read/);assert.match(panel.textContent,/Aria, Pike/);
 results.room_id=scoped.roomId;results.tally.keys=[];results.claim=null;panel.refreshIfOpen();await tick();
 assert.match(panel.textContent,/No guild responses recorded/);assert.doesNotMatch(panel.textContent,/Aria|Vesk/);
+w.eval(fs.readFileSync('frontend/console/rally-outcome.js','utf8'));
+results.payoff={event_id:results.event_id,room_id:scoped.roomId,planet:ping.raid.planet,outcome:{word:'attacker left',taken_ore:null},
+ answers:{cant:1,raiding:0},named:[{key:':cant:',names:['private']}]};
+panel.refreshIfOpen();await tick();
+assert.match(panel.querySelector('.rally-outcome').textContent,/Attacker withdrew/);
+assert.doesNotMatch(panel.querySelector('.rally-outcome').textContent,/private|Ore taken/);
+assert.equal(panel.querySelector('.rally-outcome a:last-child').hash,w.ConsoleCommsLink(scoped.guildId,scoped.roomId,results.event_id));
+results.payoff.event_id='$other';panel.refreshIfOpen();await tick();
+assert.equal(panel.querySelector('.rally-outcome'),null);
 panel.open=false;await tick();const closedReads=reads;panel.refreshIfOpen();assert.equal(reads,closedReads);
 for(const original of ['$original',undefined]){
  const copy=w.ConsoleRallyObject({node,button,services,inspect:()=>{},facts:()=>{},current:()=>true,

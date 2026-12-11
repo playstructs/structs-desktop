@@ -1854,7 +1854,7 @@ async fn board_invoke(
             ),
             None => err_json("planet required".into()),
         },
-        "mcp_guild_command" => from_result(crate::mcp::guild_command::mcp_guild_command(s("guild")).await),
+        "mcp_guild_command" => from_result(crate::mcp::guild_command::mcp_guild_command(s("guild"), s("rallyEvent")).await),
         "mcp_rally_answer" => match (s("eventId"), s("answer")) {
             (Some(e), Some(a)) => from_result(crate::mcp::guild_command::mcp_rally_answer(e, a, flag("on")).await),
             _ => err_json("eventId and answer required".into()),

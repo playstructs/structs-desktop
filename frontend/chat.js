@@ -1489,12 +1489,14 @@
   function pingNode(m, source) {
     var P = window.StructsPing;
     if (!P || !m || !m.ping) return null;
+    const guildId=source?source.guildId:S.guildId, roomId=source?source.roomId:S.roomId;
+    const actor=source?source.actor:activeNetwork()?.user_id;
     return P.card(m, {
       refUnfurl: refUnfurl, render: function () { render(); },
-      roomId: source ? source.roomId : S.roomId, guildId: source ? source.guildId : S.guildId, openDossier: openDossierWindow,
+      roomId, guildId, actor, openDossier: openDossierWindow,
       directRoom: (source ? S.rooms.find(room=>room.room_id===source.roomId) : S.room)?.section==='direct',
-      reactInSource: source ? (key,on)=>source.reactions.react(m,key,on) : null,
-      current: source?.current,
+      reactInSource: (key,on)=>(source?source.reactions:reactions).react(m,key,on),
+      current: source?.current || (()=>S.guildId===guildId&&S.roomId===roomId&&activeNetwork()?.user_id===actor),
       rallyRoom: S.rallyDirectory && S.rallyDirectory.account===S.guildId ? S.rallyDirectory.room : null,
       showError: showError,
     });

@@ -454,6 +454,22 @@ body:has(>.shell>#workspace.comms-workspace)>.shell-header{flex:none}
 .comms-workspace .rally-object .object-facts{margin:8px 0;gap:2px 12px}
 .comms-workspace .rally-object .actions{margin:6px 0;align-items:center}
 .comms-workspace .rally-object p{margin:6px 0}
+.rally-outcome{margin:12px 0 20px;border-top:1px solid #456170;padding-top:12px}
+.rally-outcome header{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 16px}
+.rally-outcome header h3{margin:0}
+.rally-outcome header small,.rally-history li small{color:#a7c0c6}
+.rally-outcome .rally-outcome-facts{display:flex;flex-wrap:wrap;gap:10px 32px;margin:14px 0}
+.rally-outcome-facts dt{font-size:13px;color:#a7c0c6}
+.rally-outcome-facts dd{font-size:22px;font-weight:600;margin:0}
+.rally-outcome .rally-outcome-answers{display:block;max-width:36rem}
+.rally-outcome-answers>div{display:grid;grid-template-columns:7rem 1fr;gap:8px;padding:5px 0;border-top:1px solid #394958}
+.rally-outcome-answers dt{display:flex;align-items:center;gap:6px}
+.rally-outcome-answers dt img{width:16px;height:16px;object-fit:contain;image-rendering:pixelated}
+.rally-outcome-answers dd{display:flex;gap:12px;margin:0}
+.rally-outcome strong,.rally-outcome dd{font-variant-numeric:tabular-nums}
+.rally-history{margin:12px 0 24px}
+.rally-history ul{padding:0;max-width:44rem;list-style:none}
+.rally-history li{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 12px;padding:7px 0;border-bottom:1px solid #394958}
 .rally-answer-counts,.rally-claim { margin-inline-start: 10px; font: 13px/1.5 system-ui; color: #acc4cc; }
 .rally-responses[open] .rally-answer-counts,.rally-responses [hidden] { display: none; }
 .guild-rally > .rally-responses { margin: 12px 0 6px; }
