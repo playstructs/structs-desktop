@@ -1,11 +1,148 @@
 (function(){
- 'use strict';
- window.ConsoleLabSound=({host,services,node,button,inspect,current})=>{
-  host.replaceChildren();let serial=0;const header=node('header',null,'workspace-header');header.append(node('h1','Sound'),button('Sound packs',()=>window.ConsoleSoundPacks({services,node,button,inspect})),button('Refresh',load),button('Stop preview',()=>window.StructsSound?.stopAll()));const content=node('section');host.append(header,content);
-  async function load(){const token=++serial;content.replaceChildren(node('p','Reading sound settings…'));try{const config=await services.soundConfig();if(!current()||token!==serial)return;if(!config?.mounts)throw Error('Sound settings unavailable.');content.replaceChildren();const status=node('p');status.setAttribute('role','status');const form=node('form',null,'actions'),fields={};for(const [key,label] of [['master_volume','Master'],['music_volume','Music'],['sfx_volume','Effects']]){const wrap=node('label',label+' %'),input=node('input');input.type='number';input.min=0;input.max=200;input.step=1;input.required=true;input.value=Math.round(config[key]*100);fields[key]=input;wrap.append(input);form.append(wrap);}const muted=node('input');muted.type='checkbox';muted.checked=config.muted;const label=node('label','Mute ');label.append(muted);const save=button('Save mix',()=>{});save.type='submit';form.append(label,save);form.onsubmit=async e=>{e.preventDefault();if(save.disabled)return;const patch={muted:muted.checked};for(const [key,input] of Object.entries(fields)){const v=Number(input.value);if(!Number.isFinite(v)||v<0||v>200)return;patch[key]=v/100;}save.disabled=true;try{await services.soundMix(patch);if(current()&&token===serial)status.textContent='Mix saved.';}catch(error){if(current()&&token===serial)status.textContent=error.message||String(error);}finally{if(current()&&token===serial)save.disabled=false;}};content.append(node('h2','Mix'),form,status,node('h2','Sound cues'));
-   const search=node('input');search.type='search';search.placeholder='Find a sound cue';search.setAttribute('aria-label','Filter sound cues');const list=node('section');content.append(search,list);const catalogue=window.StructsSoundCatalogue?.byId||{};
-   function draw(){list.replaceChildren();const q=search.value.toLowerCase().trim(),entries=Object.entries(catalogue).filter(([id,cue])=>[id,cue.label].join(' ').toLowerCase().includes(q));list.append(node('p',entries.length+' cues'));for(const [id,cue] of entries.slice(0,60)){const row=node('div',null,'member-row'),identity=node('div'),actions=node('div',null,'actions');identity.append(node('strong',cue.label||id),node('small',id),node('small',(config.mounts[id]?.files||[]).map(f=>f.name||'Audio file').join(', ')||'No file assigned'));const preview=button('Preview',async()=>{try{await window.StructsSound?.reload();const result=await window.StructsSound?.test(id);if(current())status.textContent=result?.ok?'Preview playing.':'Preview unavailable. '+(result?.error||'No sound engine.');}catch(error){if(current())status.textContent=error.message||String(error);}}),pick=button('Add audio file',async()=>{pick.disabled=true;try{const result=await services.soundPick(id);if(current()&&token===serial){if(!result?.cancelled)load();else pick.disabled=false;}}catch(error){if(current()&&token===serial){status.textContent=error.message||String(error);pick.disabled=false;}}});if(window.__BOARD_WEB__){pick.disabled=true;pick.textContent='Add audio · desktop only';}actions.append(preview,pick,button('Files',()=>window.ConsoleSoundFiles({id,services,node,button,inspect})),button('Settings',()=>window.ConsoleSoundCue({id,services,node,button,inspect})));row.append(identity,actions);list.append(row);}if(entries.length>60)list.append(node('p','Showing the first 60 cues. Narrow the search to find another cue.'));}search.oninput=draw;draw();
-  }catch(error){if(current()&&token===serial)content.replaceChildren(node('p','Sound unavailable. '+(error.message||error)),button('Retry',load));}}
-  load();
- };
+  'use strict';
+  window.ConsoleLabSound=({host,services,node,button,inspect,current})=>{
+    const header=node('header',null,'workspace-header'),content=node('section');
+    const heading=node('h1','Sound'),status=node('p');
+    status.setAttribute('role','status');
+    let config,serial=0,drawLibrary,filter='',group='',assignment='',page=0,selected=null;
+    const pageSize=20;
+    const catalogue=window.StructsSoundCatalogue;
+    const tools=node('div',null,'actions');
+    header.append(heading,tools);
+    tools.append(button('Sound packs',()=>window.ConsoleSoundPacks({services,node,button,inspect,onChanged:refreshLibrary})),
+      button('Refresh',load),button('Stop preview',()=>window.StructsSound?.stopAll()));
+    host.replaceChildren(header,status,content);
+
+    // Refresh only the directory after an edit so the mixer keeps its unsaved values.
+    async function refreshLibrary(){
+      const turn=++serial;
+      try{
+        const fresh=await services.soundConfig();
+        if(!current()||turn!==serial)return;
+        if(!fresh?.mounts)throw Error('Sound settings unavailable.');
+        config=fresh;drawLibrary?.();
+      }catch(error){if(current()&&turn===serial)status.textContent=String(error.message||error);}
+    }
+    function mixer(){
+      const form=node('form',null,'actions sound-mixer'),fields={};
+      for(const [key,label] of [['master_volume','Master'],['music_volume','Music'],['sfx_volume','Effects']]){
+        const wrap=node('label',label+' %'),input=node('input');
+        input.type='number';input.min=0;input.max=200;input.step=1;input.required=true;
+        input.value=Math.round(config[key]*100);fields[key]=input;wrap.append(input);form.append(wrap);
+      }
+      const mute=node('label','Mute '),muted=node('input');muted.type='checkbox';muted.checked=config.muted;mute.append(muted);
+      const save=button('Save mix',()=>{});save.type='submit';form.append(mute,save);
+      form.onsubmit=async event=>{
+        event.preventDefault();if(save.disabled||!form.reportValidity())return;
+        const patch={muted:muted.checked};
+        for(const [key,input] of Object.entries(fields))patch[key]=input.valueAsNumber/100;
+        save.disabled=true;
+        try{await services.soundMix(patch);if(current()&&form.isConnected)status.textContent='Mix saved.';}
+        catch(error){if(current()&&form.isConnected)status.textContent=String(error.message||error);}
+        finally{save.disabled=false;}
+      };
+      return form;
+    }
+    function directory(){
+      const section=node('section',null,'sound-library'),filters=node('div',null,'sound-filters');
+      const search=node('input');search.type='search';search.value=filter;search.placeholder='Cue, event or file';search.setAttribute('aria-label','Filter sound cues');
+      const groups=node('select'),states=node('select');groups.setAttribute('aria-label','Cue group');states.setAttribute('aria-label','File assignment');
+      function option(select,value,label){const opt=node('option',label);opt.value=value;select.append(opt);}
+      for(const [value,label] of [['','All assignments'],['assigned','File assigned'],['unassigned','No files'],['missing','Missing files']])option(states,value,label);
+      states.value=assignment;filters.append(search,groups,states);
+      const summary=node('p',null,'muted'),columns=node('div',null,'sound-library-columns');
+      const entries=node('div',null,'sound-library-list'),detail=node('section',null,'sound-cue-detail');
+      detail.setAttribute('aria-label','Selected sound cue');
+      const pages=node('nav',null,'actions');pages.setAttribute('aria-label','Sound cue pages');
+      function turnPage(step){
+        page+=step;selected=null;draw();entries.scrollTop=0;
+        entries.querySelector('button')?.focus();
+      }
+      const prev=button('Previous',()=>turnPage(-1)),next=button('Next',()=>turnPage(1));
+      pages.append(prev,next);columns.append(entries,detail);section.append(node('h2','Sound cues'),filters,summary,columns,pages);
+
+      function showCue(cue){
+        const {id}=cue,files=config.mounts[id]?.files||[];
+        const heading=node('h3',cue.label||id);
+        heading.tabIndex=-1;
+        const title=node('header',null,'sound-cue-heading'),text=node('div');
+        const hull=cue.id.split('.').find(part=>Object.hasOwn(catalogue?.TYPES||{},part));
+        const portrait=hull&&window.ConsoleStructPortrait?.(node,{type_slug:hull});
+        if(portrait)title.append(portrait);
+        text.append(heading,node('code',id));title.append(text);detail.replaceChildren(title);
+        if(cue.when)detail.append(node('p',cue.when));
+        const fileList=node('ul');
+        files.forEach(file=>fileList.append(node('li',file.name+(file.ok===false?' · '+(file.reason||'File unavailable'):''))));
+        detail.append(files.length?fileList:node('p','No file assigned.','muted'));
+        const actions=node('div',null,'actions');
+        const preview=button('Preview',async()=>{
+          preview.disabled=true;
+          try{
+            await window.StructsSound?.reload();
+            if(!current()||!preview.isConnected)return;
+            const result=await window.StructsSound?.test(id);
+            if(current()&&preview.isConnected)status.textContent=result?.ok?'Preview playing.':'Preview unavailable. '+(result?.error||'No sound engine.');
+          }catch(error){if(current()&&preview.isConnected)status.textContent=String(error.message||error);}
+          finally{preview.disabled=false;}
+        });
+        const add=button('Add audio file',async()=>{
+          add.disabled=true;
+          try{const result=await services.soundPick(id);if(current()&&!result?.cancelled)await refreshLibrary();}
+          catch(error){if(current())status.textContent=String(error.message||error);}
+          finally{add.disabled=false;}
+        });
+        if(window.__BOARD_WEB__){add.disabled=true;add.textContent='Add audio · desktop only';}
+        const context={id,services,node,button,inspect,onChanged:refreshLibrary};
+        actions.append(preview,add,button('Files',()=>window.ConsoleSoundFiles(context)),button('Settings',()=>window.ConsoleSoundCue(context)));
+        detail.append(actions);
+      }
+      function draw(){
+        const ids=new Set([...Object.keys(catalogue?.byId||{}),...Object.keys(config.mounts)]);
+        const cues=[...ids].map(id=>({id,...(catalogue?.describe?.(id)||catalogue?.byId?.[id])}));
+        groups.replaceChildren();option(groups,'','All groups');
+        const names=new Set(cues.map(c=>c.group||'Custom'));
+        for(const name of names)option(groups,name,name);
+        if(!names.has(group))group='';groups.value=group;
+        const query=filter.trim().toLowerCase();
+        const matches=cues.filter(cue=>{
+          const files=config.mounts[cue.id]?.files||[];
+          if(group&&(cue.group||'Custom')!==group)return false;
+          if(assignment==='assigned'&&!files.length||assignment==='unassigned'&&files.length||assignment==='missing'&&!files.some(f=>f.ok===false))return false;
+          return [cue.id,cue.label,cue.when,...files.map(f=>f.name)].join(' ').toLowerCase().includes(query);
+        });
+        page=Math.max(0,Math.min(page,Math.ceil(matches.length/pageSize)-1));
+        const start=page*pageSize,visible=matches.slice(start,start+pageSize);
+        summary.textContent=matches.length?(start+1)+'–'+(start+visible.length)+' of '+matches.length+' '+(matches.length===1?'cue':'cues'):'No matching cues.';
+        entries.replaceChildren();detail.replaceChildren();detail.hidden=!visible.length;
+        pages.hidden=matches.length<=pageSize;prev.disabled=page===0;next.disabled=start+visible.length>=matches.length;
+        const active=visible.find(c=>c.id===selected)||visible[0];selected=active?.id;
+        for(const cue of visible){
+          const pick=button(cue.label||cue.id,()=>{
+            selected=cue.id;status.textContent='';
+            for(const b of entries.children)b.setAttribute('aria-pressed',String(b===pick));
+            showCue(cue);
+            if(window.matchMedia?.('(max-width:720px)').matches){
+              detail.querySelector('h3').focus({preventScroll:true});
+              detail.scrollIntoView?.({block:'nearest'});
+            }
+          });
+          pick.setAttribute('aria-pressed',String(cue===active));entries.append(pick);
+        }
+        if(active)showCue(active);
+      }
+      function apply(){filter=search.value;group=groups.value;assignment=states.value;page=0;selected=null;draw();entries.scrollTop=0;}
+      groups.onchange=states.onchange=search.oninput=apply;
+      drawLibrary=draw;draw();return section;
+    }
+    async function load(){
+      const turn=++serial;drawLibrary=null;status.textContent='Reading sound settings…';content.replaceChildren();
+      try{
+        const fresh=await services.soundConfig();
+        if(!current()||turn!==serial)return;
+        if(!fresh?.mounts)throw Error('Sound settings unavailable.');
+        config=fresh;status.textContent='';content.append(node('h2','Mix'),mixer(),directory());
+      }catch(error){if(current()&&turn===serial){status.textContent='Sound unavailable. '+String(error.message||error);content.append(button('Retry',load));}}
+    }
+    load();
+  };
 })();

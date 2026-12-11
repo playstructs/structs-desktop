@@ -404,6 +404,15 @@
   Object.freeze(MOUNTS);
 
   window.StructsSoundCatalogue = {
+    // Button-specific and imported mounts use the playback engine's one-shot defaults.
+    describe: function (id) {
+      if (Object.prototype.hasOwnProperty.call(byId, id)) return byId[id];
+      if (typeof id !== 'string' || !/^[a-z0-9._:-]{1,96}$/.test(id)) return null;
+      var button = id.indexOf('ui.press.') === 0;
+      return { id: id, label: button ? 'Button · ' + id.slice(9).replace(/_/g, ' ') : id,
+        group: button ? 'UI' : 'Custom', kind: 'oneshot',
+        defaults: { delay_ms: 0, loop: false, loop_count: 0, volume: 1, enabled: true, pick: 'random' } };
+    },
     MOUNTS: MOUNTS,
     byId: byId,
     GROUPS: GROUPS,

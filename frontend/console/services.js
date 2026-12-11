@@ -1036,6 +1036,7 @@
     playerProfile: player => read('mcp_player_profile',{player}),
     playerDetail: player => read('mcp_player_detail',{player}),
     soundConfig: () => read('sound_config_get'),
+    revealSoundConfig: () => read('sound_reveal_config'),
     soundTraceSet: enabled => read('sound_trace_set',{enabled}),
     async watchSoundTrace(handler){
       if(!window.__TAURI__?.event?.listen)throw Error('Desktop event connection unavailable.');
@@ -1043,7 +1044,12 @@
     },
     soundMix: patch => read('sound_config_set',{patch}),
     soundCue: (id,patch) => read('sound_mount_set',{id,patch}),
-    soundPick: (id,replace) => read('sound_pick_file',{id,replace:replace??null}),
+    async soundPick(id,replace){
+      const result=await read('sound_pick_file',{id,replace:replace??null});
+      if(result?.cancelled===true)return result;
+      if(result?.ok!==true||result.id!==id)throw Error('File assignment could not be confirmed. Refresh the cue before retrying.');
+      return result;
+    },
     soundPack: action => {if(!['import','export'].includes(action))throw Error('Unknown sound pack action.');return read('sound_'+action);},
     savedCharts:()=>read('terminal_charts'),
     async changeSavedChart({action,name,before,params},current){
