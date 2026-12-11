@@ -242,6 +242,13 @@
      identity.append(node('strong',member.name||member.player_id));
      const raid=member.under_attack,attacker=raid.by_name||raid.by;
      identity.append(node('small',attacker?'Attacker · '+attacker:'Attacker unknown'));
+     const observed=Number.isSafeInteger(raid.observed_ms)&&raid.observed_ms>0?new Date(raid.observed_ms):null;
+     const timestamp=observed&&Number.isFinite(observed.getTime())?observed.toISOString():null;
+     if(timestamp){
+       const time=node('time','Raid observed '+observed.toLocaleString());
+       time.dateTime=timestamp;
+       const detail=node('small');detail.append(time);identity.append(detail);
+     }
      const targets=node('div',null,'raid-map-targets');
      if(/^2-\d{1,9}$/.test(member.planet_id))window.ConsoleMapAction?.({host:targets,id:member.planet_id,label:'Defended planet '+member.planet_id,node,button,services});
      if(/^9-\d{1,9}$/.test(raid.fleet))window.ConsoleMapAction?.({host:targets,id:raid.fleet,label:'Attacking fleet '+raid.fleet,node,button,services});
@@ -257,7 +264,7 @@
            const relatedIds=[/^9-\d{1,9}$/.test(raid.fleet)&&raid.fleet,
              ...[member.player_id,raid.by].filter(id=>/^1-\d{1,9}$/.test(id))].filter(Boolean);
            window.ConsoleShareReference({id:member.planet_id,name:'Planet',kind:'raid_warning',relatedIds,
-             preferredGuild:guild.guild_id,services,node,button,inspect});
+             preferredGuild:guild.guild_id,note:timestamp?'Raid observed '+observed.toUTCString():'',services,node,button,inspect});
          },'text-button');
          share.setAttribute('aria-label','Share raid warning for '+member.planet_id);actions.append(share);
        }

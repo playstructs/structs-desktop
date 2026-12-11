@@ -1708,15 +1708,15 @@ pub async fn enriched_snapshot(
 // is the old behaviour exactly.
 
 #[derive(Clone, Debug, Default, PartialEq)]
-struct RaidState {
-    status: Option<String>,
-    fleet: Option<String>,
+pub(super) struct RaidState {
+    pub(super) status: Option<String>,
+    pub(super) fleet: Option<String>,
     /// True once a guild read has answered for this planet (an answer of
     /// "no raid" is still an answer).
     seeded: bool,
     /// When it was last learned. Anything learned before the stream last
     /// broke may have changed in the gap, and is read again.
-    at_ms: u64,
+    pub(super) at_ms: u64,
 }
 
 static RAID_STATE: LazyLock<Mutex<HashMap<String, RaidState>>> =
@@ -1773,12 +1773,16 @@ pub fn note_raid_frame(planet_id: &str, category: &str, detail: &Value) -> bool 
 
 /// What the cache holds for a planet, if anything has been learned yet.
 pub fn raid_state_cached(planet_id: &str) -> Option<(Option<String>, Option<String>)> {
+    cached_raid_observation(planet_id).map(|e| (e.status, e.fleet))
+}
+
+pub(super) fn cached_raid_observation(planet_id: &str) -> Option<RaidState> {
     RAID_STATE
         .lock()
         .unwrap()
         .get(planet_id)
         .filter(|e| e.seeded && e.at_ms >= crate::mcp::grass_native::last_break_ms())
-        .map(|e| (e.status.clone(), e.fleet.clone()))
+        .cloned()
 }
 
 /// A guild raid row as live state: `(None, None)` when it is over, or when it

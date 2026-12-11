@@ -53,6 +53,9 @@
     "remaining": "Signed desktop acceptance with a real account and assignment result remains open."
   },
   "guild_unread_raid_review": "The candidate Console using the signed v0.2.106 backend opened planet 2-111052 from page 2 of 204 in Guild 0-1’s unread roster. Spectator showed the defender and block 4093942. Returning restored page 2 with 5077 unread members, down from 5078. No active raid was available for the attacking fleet and rally thread review.",
+  "signed_release_0_2_149": {
+    "energy_treasury_return": "The signed app served its own Console and reported v0.2.149. At 1440 × 900 a 1,000 mW, 100-block comparison for provider 10-4 quoted 100,000 uguild.0-5. Opening Guild 0-5 Treasury and returning restored the provider filter, focused Terms button, requested capacity, duration and displayed quote. This was a read-only market review."
+  },
   "signed_release_0_2_106": {
     "refused_assignment_trace": "The signed board transport rejected a Behaviour assignment for 1-999999999 after the review confirmed the ID was absent from the roster. Lab opened request b612d4ad-d8c7-456b-b4d6-a8be7e640919 and displayed the matching player ID and the backend reason, no virtual player. The check created an audit record and restored the previous browser-access setting. This exercised the backend and Lab. A refusal originating from the Armada batch UI and the v0.2.161 stale-Behaviour fix still need signed acceptance.",
     "mixed_assignment_acknowledgement": "The installed Console reviewed and submitted two secondary Replicants already using the bait role default. The isolated review browser discarded the successful acknowledgement for 1-272 after submission. Armada reported one confirmed and one unconfirmed assignment. Its unconfirmed result opened Lab request 5811ce07-a8a1-4d9d-9dc9-30697554d176 for 1-272, which recorded Gillian-Lindqvist’s bait assignment. The registry showed both assignments applied. Both explicit overrides were cleared and their original null profiles and bait roles verified. This covered a lost acknowledgement, not a refused assignment.",
@@ -101,14 +104,14 @@
     ],
     "verification": "The five review sessions remain open for signed acceptance. Signed v0.2.106 observations are recorded above. Candidate desktop checks through v0.2.165 include growth refresh with a real cohort. The v0.2.166 raid-to-fleet link has focused routing coverage. The live feed contained 116 finished raids and no active raid at the latest check.",
     "release_snapshot": {
-      "checked_utc": "2026-12-11T16:16Z",
-      "installed": "v0.2.106",
+      "checked_utc": "2026-12-11T16:20Z",
+      "installed": "v0.2.149",
       "published": "v0.2.149",
       "published_release": "https://github.com/playstructs/structs-desktop/releases/tag/v0.2.149",
       "build_run": "https://github.com/playstructs/structs-desktop/actions/runs/48816479306",
-      "local_only": "v0.2.150 through v0.2.166",
+      "latest_remote_tag": "v0.2.166",
       "build_result": "All four platform builds and publication succeeded. The downloaded Apple Silicon updater archive matched the GitHub SHA-256 digest. The extracted v0.2.149 application passed strict deep codesign verification with team N7NSNF7TUY.",
-      "remote_main": "c253532 · v0.2.149"
+      "remote_main": "f19cc7f"
     }
   },
   "growth_return_coverage": {
@@ -1387,6 +1390,7 @@
     "remaining": "Check the review with native profiles in the signed candidate."
   },
   "guild_raid_observations": {
+    "observation_time": "Guild Defence shows the local date and time of each dated raid observation. A warning drafted from that row includes the observation time in GMT with the planet, fleet and known player references. Older roster responses omit the time. A two-member fixture fit at 1440 × 900 and 490 × 660 in WebKit with one dated observation and one undated observation.",
     "implemented": "Guild Defence reads member raid observations independently of rally coordination. It shows how many members have a raid reading, links to the members without one, and keeps planet defence, map and Comms warning actions available when rally history fails. Native roster responses distinguish a cached observation without an active raid from a missing observation.",
     "verified": "Four focused interface harnesses and 36 native guild-command and window-route tests passed. WebKit at 1440×900 and 490×710 showed a fixture with two raids, 35 observed members and five without readings during a coordination outage.",
     "remaining": "Check coverage, map entry and warning preparation from Guild Defence against a secondary account in a signed candidate."

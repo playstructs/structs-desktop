@@ -56,7 +56,7 @@ mount();await tick();assert.match(d.body.textContent,/Guild room unavailable/);a
 assert.doesNotMatch(d.body.textContent,/0 rallies in the last/);
 room='!guild:test';mount();await tick();assert.match(d.body.textContent,/last 6 hours of cached guild messages/);
 assert.equal([...d.querySelectorAll('a')].find(a=>a.textContent==='Open rally room').hash,'#comms/0-1/!guild%3Atest');
-const uncovered={player_id:'1-5',name:'Kestrel',planet_id:'2-25',under_attack:{by:'1-4',fleet:'9-8'}};
+const uncovered={player_id:'1-5',name:'Kestrel',planet_id:'2-25',under_attack:{by:'1-4',fleet:'9-8',observed_ms:Date.UTC(2026,11,11,16,5)}};
 const covered={player_id:'1-9',name:'Vesk',planet_id:'2-7',under_attack:{by:'1-4',fleet:'9-2'}};
 const frame=m=>({raid:{member:m.player_id,planet:m.planet_id,attacker:m.under_attack.by,fleet:m.under_attack.fleet}});
 const rally={event_id:'$rally/test',room_id:room,rally:frame(covered)};
@@ -83,6 +83,8 @@ assert.equal(rows()[1].querySelector('[aria-label="Open rally thread for Vesk"]'
 for(const route of ['#spectator/planet/2-25','#spectator/planet/2-25/guards','#spectator/fleet/9-8'])assert.ok(rows()[0].querySelector('a[href="'+route+'"]'));
 room=null;mount();await tick();assert.match(d.querySelector('.guild-member-raids').textContent,/Rally history unavailable/);assert.ok(![...rows()[0].querySelectorAll('button')].some(b=>b.textContent==='Prepare rally'));
 d.querySelector('.guild-member-raids [aria-label="Share raid warning for 2-25"]').click();
+assert.equal(warning.note,'Raid observed Fri, 11 Dec 2026 16:05:00 GMT');
+assert.equal(rows().find(row=>row.textContent.includes('Kestrel')).querySelector('time').dateTime,'2026-12-11T16:05:00.000Z');
 assert.equal(warning.preferredGuild,'0-1');assert.deepEqual([...warning.relatedIds],['9-8','1-5','1-4']);
 let failComms;
 services.guildMembers=async()=>({guild_id:'0-1',height:200,members:[uncovered,{player_id:'1-18',under_attack:null},{player_id:'1-19'}]});

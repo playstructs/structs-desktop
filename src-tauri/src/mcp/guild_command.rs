@@ -721,9 +721,10 @@ pub fn member_extra(under_attack: Option<Option<(String, String)>>, own: Option<
 /// G7 (terminal.rs `terminal_guild_members`): under attack for any member
 /// whose planet's raid is read live, and our own armada, raiders and Cluster.
 pub fn roster_extra(pid: &str, planet: Option<&str>) -> Value {
-    let reading = planet.and_then(crate::mcp::spectator::raid_state_cached);
+    let reading = planet.and_then(crate::mcp::spectator::cached_raid_observation);
+    let observed_ms = reading.as_ref().map(|r| r.at_ms);
     let observed = reading.is_some();
-    let live = reading.and_then(live_raider);
+    let live = reading.and_then(|r| live_raider((r.status, r.fleet)));
     let ua = live.as_ref().map(|(by, _)| by.clone().map(|id| { let n = crate::mcp::feed::name_of(&id); (id, n) }));
     let own = (primary().as_deref() == Some(pid)).then(|| {
         let rows = crate::mcp::roster_cache::all_rows();
@@ -745,6 +746,7 @@ pub fn roster_extra(pid: &str, planet: Option<&str>) -> Value {
             ua["home"] = json!(h);
         }
         ua["planet"] = json!(planet);
+        ua["observed_ms"] = json!(observed_ms);
     }
     v
 }
@@ -2173,7 +2175,10 @@ mod tests {
         let read = || roster_extra("1-980137245", Some(planet));
         assert!(read().get("under_attack").is_none());
         crate::mcp::spectator::note_raid_frame(planet, "raid_status", &json!({"status":"ongoing","fleet_id":"9-980137245"}));
-        assert_eq!(read()["under_attack"]["fleet"], "9-980137245");
+        let observed = crate::mcp::spectator::cached_raid_observation(planet).unwrap();
+        let row = read();
+        assert_eq!(row["under_attack"]["fleet"], "9-980137245");
+        assert_eq!(row["under_attack"]["observed_ms"], observed.at_ms);
         crate::mcp::spectator::note_raid_frame(planet, "block_raid_start", &json!({"block_start_raid":0}));
         assert_eq!(read().get("under_attack"), Some(&Value::Null));
     }
