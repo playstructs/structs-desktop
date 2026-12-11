@@ -837,6 +837,10 @@ input[aria-label="Search transaction attempts"]{width:min(32ch,100%)}
 .agent-task-list summary strong::before{content:'▸';margin-right:8px;color:#79a3ad}
 .agent-task-list [open]>summary strong::before{content:'▾'}
 .agent-task-list time{color:#99afb5;font-size:.92em;font-variant-numeric:tabular-nums}
+.agent-sequence-report{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;line-height:1.55}
+.agent-sequence-report p{padding-block:8px;margin:0}
+.agent-sequence-report p+p{border-top:1px solid #394958}
+.agent-sequence-report strong,.agent-sequence-report span{display:block}
 .agent-task-list [open]>.object-facts,.agent-task-list [open]>p,.agent-task-list [open]>.actions{margin-inline:20px}
 @media(max-width:700px){.agent-task-list summary{grid-template-columns:minmax(0,1fr) auto}.agent-task-list time{grid-column:1/-1;padding-left:18px}}
 

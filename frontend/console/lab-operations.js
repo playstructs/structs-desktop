@@ -152,7 +152,7 @@
     host.replaceChildren();const back=node('a','Operations');back.href='#lab/operations';host.append(back);
     return window.ConsoleDeckProofs({host,card:{type:'tasks',title:'Proof queue'},services,node,button,current,inspect,facts});
   }
-  if(routeHash==='#lab/operations/agents')return window.ConsoleLabAgents({host,services,node,button,current});
+  if(routeHash==='#lab/operations/agents')return window.ConsoleLabAgents({host,services,node,button,inspect,current});
   host.replaceChildren();let serial=0;const header=node('header',null,'workspace-header'),title=node('div');title.append(node('h1','Lab'),node('p','Operations · Order health and transaction attempts','muted'));header.append(title,button('Refresh',load));const work=node('section',null,'lab-worker-health'),transactions=node('section',null,'lab-attempts');host.append(header,work,transactions);
   const agents=node('a','Agent activity');agents.href='#lab/operations/agents';header.append(agents);const proofs=node('a','Proof queue');proofs.href='#lab/operations/proofs';header.append(proofs);
   if(resultsCard){

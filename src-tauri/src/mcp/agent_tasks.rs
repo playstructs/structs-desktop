@@ -152,6 +152,41 @@ pub fn cancel_task(task_id: &str) -> Result<(), McpError> {
     }
 }
 
+/// The sequence executor records its steps in the first text block. A proof
+/// follower can append another block after it. Older archives use this same format.
+fn sequence_report<'a>(tool: &str, detail: &'a DetailedTask) -> Option<&'a str> {
+    if tool != "structs_sequence" { return None; }
+    let TaskPayload::Completed { result } = &detail.payload else { return None; };
+    let first = result.get("content")?.as_array()?.first()?;
+    let text = first.get("text")?.as_str()?;
+    (text.starts_with("Sequence: ") || text.starts_with("Sequence (as virtual player ")).then_some(text)
+}
+
+fn sequence_outcome(report: &str) -> Option<(&'static str, &str)> {
+    let last = report.trim_end().lines().next_back()?;
+    if let Some(reason) = last.strip_prefix("⏸ PAUSED ") {
+        Some(("paused", reason))
+    } else if let Some(reason) = last.strip_prefix("⛔ ABORTED ") {
+        Some(("aborted", reason))
+    } else if let Some(reason) = last.strip_prefix("⛔ STOPPED ") {
+        Some(("stopped", reason))
+    } else { None }
+}
+
+pub(super) fn read_sequence_report(task_id: &str) -> Result<Value, String> {
+    let tool = ARCHIVE.lock().unwrap_or_else(|p| p.into_inner()).get(task_id)
+        .map(|entry| entry.tool.clone()).ok_or("Task unavailable.")?;
+    let detail = get_task(task_id).map_err(|_| "Task unavailable.")?;
+    let report = sequence_report(&tool, &detail).ok_or("No sequence report recorded for this task.")?;
+    Ok(serde_json::json!({"task_id": task_id, "report": report}))
+}
+
+#[tauri::command(async)]
+pub fn mcp_sequence_report(window: tauri::WebviewWindow, task_id: String) -> Result<Value, String> {
+    crate::mcp::tools::board_pages::require_trusted(&window)?;
+    read_sequence_report(&task_id)
+}
+
 /// A task's operating record for Lab. Tool replies can be large; only a
 /// failure's short explanation belongs in this listing.
 fn lab_record(entry: &Archived, detail: &DetailedTask) -> Value {
@@ -168,11 +203,15 @@ fn lab_record(entry: &Archived, detail: &DetailedTask) -> Value {
     };
     let mut objects: Vec<_> = ids_in(&entry.summary).into_iter().collect();
     objects.sort();
+    let report = sequence_report(&entry.tool, detail);
+    let outcome = report.and_then(sequence_outcome);
     serde_json::json!({
         "id": t.task_id, "summary": entry.summary, "tool": entry.tool, "status": t.status,
         "tool_error": tool_error, "reason": reason.map(|r| r.chars().take(360).collect::<String>()),
         "progress": t.status_message, "created_at": t.created_at, "updated_at": t.last_updated_at,
-        "objects": objects
+        "objects": objects, "has_sequence_report": report.is_some(),
+        "sequence_outcome": outcome.map(|(state, _)| state),
+        "sequence_reason": outcome.map(|(_, reason)| reason.chars().take(360).collect::<String>())
     })
 }
 
@@ -506,6 +545,32 @@ pub fn narrate(ex: &crate::mcp::auto_raid::Expedition) -> String {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn lab_reads_the_sequence_report_separately_from_the_task_lifecycle() {
+        let task = Task::new("trace", TaskStatus::Working, "2026-01-01T00:00:00Z", "2026-01-01T00:05:00Z");
+        let entry = Archived { task: DetailedTask::new(task.clone(), TaskPayload::Working),
+            tool: "structs_sequence".into(), summary: "3-step sequence".into() };
+        for (last, expected) in [
+            ("⏸ PAUSED at step 2 — charge wait budget (0s) exhausted.", Some("paused")),
+            ("⛔ ABORTED before step 3 — Command Ship HP 2 < 4", Some("aborted")),
+            ("⛔ STOPPED before step 1 — the task was cancelled", Some("stopped")),
+            ("✓ Sequence complete.", None),
+        ] {
+            let report = format!("Sequence (as virtual player 1-39): 3 step(s)\nStep 1: defend → assigned\n{last}\n");
+            let detail = DetailedTask::new(task.clone(), TaskPayload::Completed { result: json!({"content":[
+                {"type":"text","text": report}, {"type":"text","text":"A later proof result"}
+            ]}).as_object().unwrap().clone() });
+            let row = lab_record(&entry, &detail);
+            assert_eq!(row["status"], "completed");
+            assert_eq!(row["sequence_outcome"].as_str(), expected);
+            assert_eq!(row["has_sequence_report"], true);
+            assert!(!row.to_string().contains("defend → assigned"));
+            assert_eq!(sequence_report("structs_sequence", &detail), Some(report.as_str()));
+            assert_eq!(sequence_report("structs_action", &detail), None);
+        }
+        assert_eq!(sequence_report("structs_sequence", &entry.task), None);
+    }
 
     #[test]
     fn lab_distinguishes_a_tool_refusal_from_a_successful_completed_task() {

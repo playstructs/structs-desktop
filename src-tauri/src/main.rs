@@ -466,6 +466,7 @@ fn main() {
             mcp::tools::mass_action::mcp_latest_sweep,
             mcp::tools::map::mcp_render_map,
             mcp::agent_tasks::mcp_agent_tasks,
+            mcp::agent_tasks::mcp_sequence_report,
             mcp::feed::mcp_feed_lines,
             mcp::feed::mcp_assignment_trace,
             mcp::feed::mcp_feed_mark_seen,

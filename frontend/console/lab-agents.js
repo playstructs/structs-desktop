@@ -1,11 +1,13 @@
 (function(){
   'use strict';
   const labels={working:'Working',input_required:'Awaiting input',failed:'Failed',tool_error:'Tool error',completed:'Completed',cancelled:'Cancelled'};
+  const sequenceLabels={paused:'Sequence paused',aborted:'Sequence aborted',stopped:'Sequence stopped'};
+  const taskState=task=>task.tool_error?'tool_error':Object.hasOwn(sequenceLabels,task.sequence_outcome)?task.sequence_outcome:task.status;
   function stamp(value){
     const date=new Date(value);
     return value && Number.isFinite(date.getTime())?date.toLocaleString():'Time unavailable';
   }
-  window.ConsoleLabAgents=({host,services,node,button,current})=>{
+  window.ConsoleLabAgents=({host,services,node,button,inspect,current})=>{
     host.replaceChildren();
     const header=node('header',null,'workspace-header'),title=node('div');
     title.append(node('h1','Lab'),node('p','Agent activity','muted'));
@@ -36,7 +38,7 @@
     const search=node('input'),filter=node('select'),controls=node('div',null,'execution-filters');
     search.type='search';search.placeholder='Task, tool or object ID';search.setAttribute('aria-label','Find agent tasks');
     filter.setAttribute('aria-label','Task status');
-    for(const [value,label] of [['','All statuses'],...Object.entries(labels)]){
+    for(const [value,label] of [['','All statuses'],...Object.entries(labels),...Object.entries(sequenceLabels)]){
       const option=node('option',label);option.value=value;filter.append(option);
     }
     controls.append(search,filter);
@@ -51,10 +53,11 @@
       const opened=new Set([...list.querySelectorAll('details[open]')].map(el=>el.dataset.task));
       const focused=document.activeElement?.closest('details')?.dataset.task;
       const focusHref=document.activeElement?.getAttribute('href');
+      const reportFocused=document.activeElement?.matches('.agent-task-list button');
       const q=search.value.trim().toLowerCase();
       const rows=snapshot.tasks.filter(t=>{
-        const state=t.tool_error?'tool_error':t.status;
-        return (!filter.value||filter.value===state)&&(!q||[t.id,t.summary,t.tool,t.reason,t.progress,...(t.objects||[])].join(' ').toLowerCase().includes(q));
+        const state=taskState(t);
+        return (!filter.value||filter.value===state)&&(!q||[t.id,t.summary,t.tool,t.reason,t.sequence_reason,t.progress,...(t.objects||[])].join(' ').toLowerCase().includes(q));
       });
       list.replaceChildren();
       count.textContent=rows.length+' of '+snapshot.tasks.length+' loaded tasks'+(snapshot.total>snapshot.tasks.length?' · '+snapshot.total+' recorded':'');
@@ -63,13 +66,13 @@
         return;
       }
       for(const task of rows){
-        const state=task.tool_error?'tool_error':task.status;
-        const row=node('details'),line=node('summary'),name=node('strong',task.summary||task.tool),status=node('span',labels[state]||'Unknown status');
+        const state=taskState(task);
+        const row=node('details'),line=node('summary'),name=node('strong',task.summary||task.tool),status=node('span',sequenceLabels[state]||labels[state]||'Unknown status');
         row.dataset.task=task.id;row.open=opened.has(task.id);
-        if(['failed','tool_error'].includes(state))status.className='operation-exception';
+        if(['failed','tool_error'].includes(state)||Object.hasOwn(sequenceLabels,state))status.className='operation-exception';
         const when=node('time',stamp(task.updated_at));
         line.append(name,status,when);row.append(line);
-        const message=task.reason||(['working','input_required','failed'].includes(state)?task.progress:null);
+        const message=task.reason||task.sequence_reason||(['working','input_required','failed'].includes(state)?task.progress:null);
         if(message)line.append(node('span',message,'agent-progress'));
         const facts=node('dl',null,'object-facts');
         for(const [label,value] of [['Tool',task.tool],['Task ID',task.id],['Started',stamp(task.created_at)]]){
@@ -77,6 +80,7 @@
         }
         row.append(facts);
         const refs=node('div',null,'actions');
+        if(task.has_sequence_report)refs.append(button('Read sequence report',()=>openReport(task)));
         for(const id of task.objects||[]){
           if(!/^(?:0|1|2|3|4|5|6|9|10|11)-\d{1,9}$/.test(id))continue;
           const ref=node('a','Inspect '+id);ref.href='#lab/lookup/object/'+id;refs.append(ref);
@@ -84,12 +88,36 @@
         if(refs.childElementCount)row.append(refs);
         list.append(row);
         if(task.id===focused){
-          const target=[...refs.children].find(link=>link.getAttribute('href')===focusHref)||line;
-          target.focus({preventScroll:true});
+          const target=reportFocused?refs.querySelector('button'):focusHref?[...refs.children].find(link=>link.getAttribute('href')===focusHref):line;
+          (target||line).focus({preventScroll:true});
         }
       }
     }
     search.oninput=filter.onchange=draw;
+    function openReport(task){
+      inspect('Sequence report',async(body,shown)=>{
+        body.append(node('h3',task.summary),node('p','Task '+task.id,'muted'));
+        const status=node('p','Reading report…');status.setAttribute('role','status');body.append(status);
+        try{
+          const data=await services.sequenceReport(task.id);
+          if(!current()||!shown())return;
+          if(data?.task_id!==task.id||typeof data.report!=='string'||!data.report)throw Error('Sequence report unavailable.');
+          status.remove();
+          const transcript=node('div',null,'agent-sequence-report');
+          for(const line of data.report.split(/\r?\n/).filter(text=>text.trim())){
+            const step=/^(Step \d+: \S+)(.*)$/.exec(line);
+            if(step){
+              const entry=node('p');
+              entry.append(node('strong',step[1]),node('span',step[2].trim()));
+              transcript.append(entry);
+            }else transcript.append(node('p',line));
+          }
+          body.append(transcript);
+        }catch(error){
+          if(current()&&shown()){status.textContent=String(error.message||error);body.append(button('Retry',()=>openReport(task)));}
+        }
+      });
+    }
     function show(key){
       clearTimeout(timer);view=key;
       for(const [id,pane] of Object.entries(panes)){

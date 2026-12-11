@@ -15,6 +15,12 @@
     "Keep AARRR growth telemetry primary within growth views and separate from operational diagnostics.",
     "Retain existing deep links, Decks, cards, Comms capabilities and Command-K actions during navigation migration."
   ],
+  "agent_sequence_reports": {
+    "route": "#lab/operations/agents",
+    "implemented": "Lab distinguishes a returned task from a paused, aborted or stopped sequence. Filter by the recorded outcome and open the task's original step report on demand.",
+    "verified": "Native coverage uses the archived tool-result format. The Console harness checks task identity, retry and dismissal. WebKit fixture reviews at 1440×900 and 490×660 show a three-step sequence paused at its second step.",
+    "remaining": "Inspect a report from a recorded secondary-player sequence in a signed build containing the reader."
+  },
   "comms_speaking_guild": {
     "implemented": "The Console header shows the confirmed Comms speaker and links to that player's guild. The identity menu opens their Lab record. Leaving Comms or losing the speaking session restores the game account.",
     "verified": "WebKit at 1440×900 and 490×660 used a Replicant whose guild differed from the Matrix homeserver's guild. Focused checks covered delayed player records and logo loads, mismatched player IDs, and restoring the operator.",
