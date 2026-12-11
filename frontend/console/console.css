@@ -680,6 +680,13 @@ body:has(>.shell>#workspace.comms-workspace)>.shell-header{flex:none}
 .attempt-scope { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 16px; margin: 0 0 12px; }
 .attempt-followup-panel { border-block: 1px solid var(--line, #40565d); padding-block: .6rem; margin-block: .6rem; }
 .attempt-links { display: flex; flex-wrap: wrap; gap: .5rem 1rem; margin-block: .7rem; }
+.attempt-compare-controls:not([hidden]){display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--border,#394958)}
+.attempt-comparison{width:100%;min-width:0;table-layout:fixed;font-variant-numeric:tabular-nums;margin-bottom:16px}
+.attempt-comparison th,.attempt-comparison td{text-align:start;vertical-align:top;overflow-wrap:anywhere;padding:8px}
+.attempt-comparison th:first-child{width:24%}
+.attempt-comparison-details{margin-bottom:16px}
+.attempt-comparison-details summary{cursor:pointer;padding-block:6px}
+.attempt-followups .text-button{margin-inline-start:.6rem}
 .attempt-followups time { margin-inline-start: .6rem; }
 .attempt-lifecycle,.receipt-messages,.attempt-followups { padding-inline-start: 1.5rem; }
 .attempt-lifecycle li,.receipt-messages li,.attempt-followups li { margin-block: .4rem; }

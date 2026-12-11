@@ -7,13 +7,78 @@
   const outcomeLabel=value=>outcomeNames[value]||String(value||'Unavailable').replaceAll('_',' ');
   const actionNames={'/structs.structs.MsgStructBuildComplete':'Complete Struct build'};
   const actionLabel=action=>actionNames[action]||String(action||'Unknown action').replace(/^\/structs\.structs\.Msg/,'').replace(/([a-z])([A-Z])/g,'$1 $2');
- function createInspector({services,node,button,inspect,facts,current,orderId,subjectId,issuesOnly}) {
-  return function inspectAttempt(r,order,back){
+ let pendingComparison=null;
+ function recordedTime(ms){
+   return Number.isFinite(ms)&&ms>0?new Date(ms).toLocaleString():null;
+ }
+ function createInspector({services,node,button,inspect,facts,current,orderId,subjectId,issuesOnly,startComparison}) {
+  function compare(first,second,back){
+    const rows=[first,second];
+    inspect('Compare transaction attempts',(body,shown)=>{
+      if(back)body.append(button('Back to earlier attempt',back));
+      const scope=['player_id','action'].some(key=>first[key]&&second[key]&&first[key]!==second[key])||
+        (first.order?.id&&second.order?.id&&first.order.id!==second.order.id);
+      if(scope)body.append(node('p','These records refer to different subjects, actions or Orders.','operation-exception'));
+      const commonAction=first.action&&first.action===second.action;
+      const commonOrder=first.order?.id&&first.order.id===second.order?.id;
+      const commonSubject=first.player_id&&first.player_id===second.player_id;
+      const context=[commonOrder&&first.order.name,commonAction&&actionLabel(first.action),commonSubject&&first.player_id].filter(Boolean);
+      if(context.length)body.append(node('h3',context.join(' · ')));
+      function comparisonTable(parent,fields){
+        const table=node('table',null,'attempt-comparison'),head=node('thead'),header=node('tr'),values=node('tbody');
+        for(const title of ['Record','First attempt','Second attempt']){
+          const cell=node('th',title);cell.scope='col';header.append(cell);
+        }
+        for(const [title,get,omit] of fields){
+          if(omit)continue;
+          const pair=rows.map(get);
+          if(pair.every(value=>value==null||value==='')&&['Submission accepted','Reason','Code','Hash'].includes(title))continue;
+          const row=node('tr'),label=node('th',title);label.scope='row';row.append(label);
+          pair.forEach((value,i)=>{
+            const cell=node('td',value==null||value===''?'Not recorded':String(value));
+            if(title==='Outcome'&&failures.has(rows[i].outcome))cell.className='operation-exception';
+            row.append(cell);
+          });
+          values.append(row);
+        }
+        head.append(header);table.append(head,values);parent.append(table);return table;
+      }
+      const table=comparisonTable(body,[
+        ['Outcome',r=>r.outcome&&outcomeLabel(r.outcome)],['Reason',r=>r.translated||r.raw_error],
+        ['Subject',r=>r.player_id,commonSubject],['Order',r=>r.order?.name,commonOrder],
+        ['Action',r=>r.action&&actionLabel(r.action),commonAction],['Attempt number',r=>r.attempt],
+        ['Recorded',r=>recordedTime(r.ts_ms)],['Submission accepted',r=>recordedTime(r.accepted_at_ms)],
+        ['Submission time',r=>Number.isFinite(r.duration_ms)?r.duration_ms.toLocaleString()+' ms':null]
+      ]);
+      const detail=node('details',null,'attempt-comparison-details');detail.append(node('summary','Technical details'));
+      comparisonTable(detail,[['Code',r=>r.code],['Context',r=>r.context],['Hash',r=>r.tx_hash],['Local record',r=>r.record_id]]);
+      body.append(detail);
+      const actions=node('div',null,'actions');
+      rows.forEach((row,i)=>actions.append(button(i?'Inspect second attempt':'Inspect first attempt',()=>{
+        if(current()&&shown())inspectAttempt(row,row.order,()=>compare(first,second,back),'Back to comparison');
+      })));
+      if(window.ConsoleShareReference&&rows.every(row=>objectId.test(row.player_id))){
+        const clip=(value,max)=>value.length>max?value.slice(0,max-1)+'…':value;
+        const note=rows.map(row=>{
+          const at=recordedTime(row.ts_ms)?new Date(row.ts_ms).toISOString():'Time unavailable';
+          const action=[row.order?.name,actionLabel(row.action||row.context)].filter(Boolean).join(' / ');
+          return [at,row.player_id,clip(action,46),clip(outcomeLabel(row.outcome),30)].join(' · ');
+        }).join('\n');
+        actions.append(button('Draft outcomes in Comms',()=>{
+          if(current()&&shown())window.ConsoleShareReference({id:first.player_id,name:'Transaction outcomes',
+            relatedIds:first.player_id===second.player_id?[]:[second.player_id],note,node,button,services,inspect});
+        }));
+      }
+      body.append(actions);
+      table.setAttribute('aria-label','Transaction attempt comparison');table.tabIndex=-1;table.focus();
+    });
+  }
+  function inspectAttempt(r,order,back,backLabel='Back to earlier attempt'){
     const player=r.player_id,knownOrder=order?.name&&/^[a-z][a-z0-9_]*$/.test(order.id);
     const recorded=Number(r.ts_ms)>0?new Date(r.ts_ms):null;
     inspect('Transaction attempt',(body,shown)=>{
       const active=()=>current()&&shown();
-      if(back)body.append(button('Back to earlier attempt',back));
+      if(back)body.append(button(backLabel,back));
       const heading=node('h3',actionLabel(r.action||r.context));heading.title=r.action||'';
       heading.tabIndex=-1;body.append(heading);
       const state=node('p',outcomeLabel(r.outcome),failures.has(r.outcome)?'operation-exception':null);
@@ -89,12 +154,16 @@
             status.textContent=newer.length?(data.more?'Showing the first five for this action and subject.':''):'No later attempt for this action and subject in recorded history.';
             const list=node('ol',null,'attempt-followups');
             for(const row of newer){
-              const when=row.accepted_at_ms||row.ts_ms,seconds=Math.round((when-r.ts_ms)/1000);
+              const when=row.accepted_at_ms||row.ts_ms,seconds=Math.round(Math.abs(when-r.ts_ms)/1000);
               const elapsed=seconds<60?seconds+'s':seconds<3600?Math.round(seconds/60)+'m':Math.round(seconds/3600)+'h';
+              const relative=when<r.ts_ms?' before failure was recorded':' later';
               const item=node('li'),label='Attempt '+row.attempt+' · '+outcomeLabel(row.outcome);
-              const open=button(label,()=>inspectAttempt(row,order,()=>inspectAttempt(r,order,back)));
-              const time=node('time',elapsed+' later');time.title=new Date(when).toLocaleString();
-              item.append(open,time);list.append(item);
+              const returnToFailure=()=>inspectAttempt(r,order,back,backLabel);
+              const open=button(label,()=>inspectAttempt(row,order,returnToFailure));
+              const time=node('time',elapsed+relative);time.title=new Date(when).toLocaleString();
+              const compareLater=button('Compare',()=>compare({...r,order},row,returnToFailure),'text-button');
+              compareLater.setAttribute('aria-label','Compare this failure or skip with '+label);
+              item.append(open,time,compareLater);list.append(item);
             }
             if(newer.length)follow.append(list);
             read.remove();
@@ -106,11 +175,16 @@
       if(knownOrder&&objectId.test(player)&&(subjectId!==player||!orderId||issuesOnly))link(order.name+' attempts for '+player,orderPath(order.id,player,false));
       if(objectId.test(player))link('Inspect '+player,'#lab/lookup/object/'+player);
       if(knownOrder)link('Open '+order.name+' in Armada','#armada/orders/'+order.id);
+      if(startComparison&&r.record_id&&recorded)links.append(button('Compare with another attempt',()=>{
+        if(active())startComparison({...r,order},body);
+      }));
       if(links.childElementCount)body.append(links);
       if(/^1-\d{1,9}$/.test(player))body.append(button('Recorded player activity',()=>window.ConsoleTrace({services,node,button,inspect,player:{player_id:player}})));
       if(back)heading.focus();
     });
   }
+  inspectAttempt.compare=compare;
+  return inspectAttempt;
  }
  window.ConsoleAttempts={createInspector,actionLabel,outcomeLabel};
  window.ConsoleLabOperations=({host,services,node,button,inspect,facts,current,routeHash=location.hash,resultsCard})=>{
@@ -130,8 +204,17 @@
   const subjectRoute=/^#lab\/operations\/subject\/((?:[0-6]|9|10|11)-\d{1,9})$/.exec(routeHash);
   const orderRoute=/^#lab\/operations\/order\/([a-z][a-z0-9_]*)(?:\/subject\/((?:[0-6]|9|10|11)-\d{1,9}))?(\/issues)?$/.exec(routeHash);
   const orderId=orderRoute?.[1],subjectId=resultsCard?.params?.signer||playerRoute?.[1]||subjectRoute?.[1]||orderRoute?.[2],issuesOnly=!!orderRoute?.[3];
-  const inspectAttempt=createInspector({services,node,button,inspect,facts,current,orderId,subjectId,issuesOnly});
-  let attemptQuery='',attemptOutcome=resultsCard?.params?.outcome==='failed'?'failures':resultsCard?.params?.outcome||'',attemptLimit=subjectId||orderId?200:50;
+  const carried=!resultsCard&&pendingComparison?.route===routeHash?pendingComparison:null;
+  let firstAttempt=carried?.first||null,showFirst=null;
+  const inspectAttempt=createInspector({services,node,button,inspect,facts,current,orderId,subjectId,issuesOnly,
+    startComparison:(row,body)=>{
+      firstAttempt=row;
+      const dialog=body.closest('dialog');
+      if(dialog?.open)dialog.close();
+      showFirst?.();
+    }});
+
+  let attemptQuery=carried?.query||'',attemptOutcome=carried?.outcome||(resultsCard?.params?.outcome==='failed'?'failures':resultsCard?.params?.outcome||''),attemptLimit=subjectId||orderId?200:50;
   if(!resultsCard&&(subjectId||orderId))host.insertBefore(transactions,work);
   if(routeHash.startsWith('#lab/operations/')&&!orderRoute&&!playerRoute&&!subjectRoute){
     header.querySelector('button').remove();
@@ -235,6 +318,15 @@
       }else scope=node('p',orderName+' · Last hour · '+(issuesOnly?'Failed or skipped attempts':'All outcomes'));
       const switchView=node('a',issuesOnly?'Include successful attempts':'Show failures and skips');
       switchView.href=orderPath(orderId,subjectId,!issuesOnly);
+      switchView.onclick=event=>{
+        if(!firstAttempt||event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
+        event.preventDefault();
+        pendingComparison={route:switchView.hash,first:firstAttempt,query:attemptQuery,outcome:attemptOutcome};
+        try{
+          history.pushState(null,'',switchView.hash);
+          window.dispatchEvent(new Event('hashchange'));
+        }finally{pendingComparison=null;}
+      };
       const order=node('a','Open '+data.order_scope.name+' in Armada');
       order.href='#armada/orders/'+orderId;
       const links=node('div',null,'actions');links.append(switchView,order);
@@ -265,7 +357,15 @@
       });
       controls.append(expand,status);
     }
-    transactions.append(controls,results);
+    const comparing=node('div',null,'attempt-compare-controls'),selected=node('span');
+    selected.setAttribute('role','status');
+    const cancel=button('Cancel comparison',()=>{
+      firstAttempt=null;draw();search.focus();
+    });
+    comparing.append(selected,cancel);
+    transactions.append(controls,comparing,results);
+    showFirst=()=>{if(current()&&token===serial){draw();cancel.focus();}};
+
     function draw(){
       attemptQuery=search.value;attemptOutcome=outcome.value;
       const q=attemptQuery.trim().toLowerCase();
@@ -276,6 +376,8 @@
         if(exactSubject)return r.player_id===q;
         return [r.player_id,r.order?.name,r.action,actionLabel(r.action),r.context,r.tx_hash,r.raw_error,r.translated].join(' ').toLowerCase().includes(q);
       });
+      comparing.hidden=!firstAttempt;
+      if(firstAttempt)selected.textContent='Comparing '+actionLabel(firstAttempt.action)+' · '+(firstAttempt.player_id||'Unknown subject')+' · '+outcomeLabel(firstAttempt.outcome)+'. Choose a second attempt.';
       results.replaceChildren(node('p',rows.length+' of '+data.history.length+' loaded attempts · latest '+attemptLimit,'muted'));
       if(!subjectId&&(orderId?objectId.test(q):/^1-\d{1,9}$/.test(q))){
         const history=node('a','Open transaction history for '+q);
@@ -303,7 +405,14 @@
         const recorded=Number(r.ts_ms)>0?new Date(r.ts_ms):null;
         const open=button('Inspect',()=>inspectAttempt(r,order));
         open.setAttribute('aria-label',['Inspect',action,'for',player,'· attempt',r.attempt,recorded?.toLocaleString()].filter(v=>v!=null).join(' '));
-        return [recorded?.toLocaleTimeString()||'Unavailable',who,result,r.attempt,r.translated||r.raw_error||'No error recorded',open];
+        let control=open;
+        if(firstAttempt){
+          const same=r.record_id===firstAttempt.record_id&&r.ts_ms===firstAttempt.ts_ms;
+          control=button(same?'First attempt':'Compare',()=>inspectAttempt.compare(firstAttempt,{...r,order}));
+          control.disabled=same||!r.record_id||!recorded;
+          control.setAttribute('aria-label',same?'Selected first attempt':'Compare with '+actionLabel(action)+' for '+player+' · '+outcomeText);
+        }
+        return [recorded?.toLocaleTimeString()||'Unavailable',who,result,r.attempt,r.translated||r.raw_error||'No error recorded',control];
       }));
     }search.oninput=outcome.onchange=draw;draw();
   }catch(error){if(current()&&token===serial)transactions.replaceChildren(node('h2','Transaction attempts'),node('p','History unavailable. '+(error.message||error)));}}
