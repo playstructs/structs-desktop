@@ -12,8 +12,12 @@ window.ConsoleObjectMessage = function ({node,button,services,inspect,network,ro
     if(comparison){kind.value='status';kind.disabled=true;ids.value=[initialId,...(relatedIds||[])].join(' ');ids.readOnly=true;}
     ids.placeholder='4-7';note.rows=2;note.maxLength=280;note.value=initialNote||'';
     const field=(text,input)=>{const label=node('label',text);label.append(input);return label;};
-    const destination=room.name||room.room_id;
-    const heading=node('div',null,'object-message-destination');heading.append(node('p',(threadRoot?'Thread in ':'To ')+destination+' · Posting as '+network.user_id));
+    const address=room.canonical_alias||room.room_id;
+    const destination=room.name||address;
+    const heading=node('div',null,'object-message-destination');
+    const recipient=node('p',(threadRoot?'Thread in ':'To ')+destination);
+    if(address!==destination)recipient.append(document.createTextNode(' · '+address));
+    heading.append(recipient,node('p','Posting as '+network.user_id,'muted'));
     if(threadRoot){
       const original=node('blockquote',threadExcerpt||threadRoot);original.title=threadRoot;
       heading.append(original);
