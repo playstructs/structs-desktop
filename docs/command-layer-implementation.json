@@ -1317,7 +1317,7 @@
   "lab_batch_chain_lookup": {
     "implemented": "Lab Data lookup accepts up to eight distinct exact IDs in one chain read. Each row identifies its block and read outcome. Selecting a row reveals its raw JSON or error, with copy and object navigation on a successful read. A single ID can use the Chain records source explicitly.",
     "verified": "Four focused interface suites passed. A read from the configured testnet LCD returned planet 2-8812, player 1-271 and guild 0-1 at block 4070384 and HTTP 500 for fleet 9-1. WebKit rendered these captured responses at 1440×900 and 490×660. The fleet error and successful planet JSON remained independently inspectable.",
-    "remaining": "Read a mixed batch through the native bridge in a signed build containing the new Console lookup."
+    "signed_review": "The Console served by signed v0.2.149 read planet 2-8812, player 1-271 and guild 0-1 at block 4095716. Their individual JSON and inspection links matched their requested IDs. Fleet 9-999999999 returned chain error 1050. The candidate surfaces confirmed absence separately from a failed read. Its new label awaits signed verification."
   },
   "lab_network_request_diagnostics": {
     "implemented": "Lab Network shows each source's ranked paths beside pre-sign verification reads and LCD fallback counts. Native route rankings identify the minute observed even for an idle source. Optional polling preserves the selected source and history interval, stops when hidden or closed, and keeps a dated last reading after a refresh failure.",

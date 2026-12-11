@@ -17,6 +17,7 @@ const services={
     return {records:[
       {id:'2-11',path:'/structs/planet/2-11',height:301,record:{Planet:{id:'2-11',name:'<script>'}}},
       {id:'10-7',path:'/structs/provider/10-7',error:'Transport unavailable'},
+      {id:'9-88',absent:true,error:'codespace structs code 1050: object not found'},
       {id:'5-7',record:{Struct:{id:'5-8'}}}
     ]};
   },
@@ -43,6 +44,11 @@ assert.match(d.querySelector('.chain-lookup-detail').textContent,/No record retu
 await run('1-1 1-2 1-3 1-4 1-5 1-6 1-7 1-8 1-9');
 assert.equal(calls.length,1);
 assert.match(d.body.textContent,/one to eight/);
+await run('9-88 10-7');
+assert.equal(byText('Fleet 9-88').closest('tr').cells[2].textContent,'Not found');
+assert.equal(byText('Provider 10-7').closest('tr').cells[2].textContent,'Unavailable');
+assert.match(d.querySelector('.chain-lookup-detail p').textContent,/Fleet 9-88 was not found on chain/);
+assert.match(d.querySelector('.chain-lookup-detail details').textContent,/code 1050/);
 await run('named player');
 assert.match(d.body.textContent,/named player/);
 const mode=d.querySelector('select');

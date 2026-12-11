@@ -38,7 +38,10 @@ pub async fn mcp_object_records(ids: Vec<String>) -> Result<Value, String> {
         async move {
             match client.lcd_get_bulk(&path).await {
                 Ok((value, height, server_time)) => json!({"id":id,"path":path,"record":value,"height":if height>0 {Some(height)} else {None},"server_time":if server_time>0.0 {Some(server_time)} else {None}}),
-                Err(error) => json!({"id":id,"path":path,"error":error}),
+                Err(error) => {
+                    let absent = crate::mcp::cosmos_client::is_absent_object(&error);
+                    json!({"id":id,"path":path,"error":error,"absent":absent})
+                }
             }
         }
     })).await;

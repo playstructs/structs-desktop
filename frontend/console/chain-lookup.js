@@ -28,7 +28,14 @@
           for (const [key,b] of buttons) b.setAttribute('aria-pressed',String(key===id));
           selected.replaceChildren(node('h3',label+' '+id));
           if (entry?.path) selected.append(node('code',entry.path));
-          if (error) { selected.append(node('p',error)); return; }
+          if (error) {
+            if (entry?.absent) {
+              const details=node('details');
+              details.append(node('summary','Chain response'),node('pre',error));
+              selected.append(node('p',label+' '+id+' was not found on chain.'),details);
+            } else selected.append(node('p',error));
+            return;
+          }
           const json=JSON.stringify(record,null,2), raw=node('pre',json);
           raw.tabIndex=0; raw.setAttribute('aria-label','Chain JSON for '+id);
           const feedback=node('span'); feedback.setAttribute('role','status');
@@ -48,7 +55,7 @@
           selected.append(actions,raw);
         });
         buttons.set(id,open); cell.append(open);
-        row.append(cell,node('td',entry?.height??'—'),node('td',error?'Unavailable':'Received'));
+        row.append(cell,node('td',entry?.height??'—'),node('td',error?(entry?.absent?'Not found':'Unavailable'):'Received'));
         rows.append(row);
       }
       const region=node('div',null,'table-scroll chain-lookup-table');region.append(table);
