@@ -2,7 +2,7 @@
  'use strict';
  window.ConsoleGuildDefence=({host,guild,rallyId,planId,planReader,services,node,button,inspect,facts,current})=>{
   const frame=node('section',null,'guild-defence');host.replaceChildren(frame);
-  let generation=0,query='',scope='open',raidQuery='',raidPage=0;
+  let generation=0,query='',scope='open',raidQuery='',raidPage=0,raidCoverage='';
   const visible=()=>current()&&host.contains(frame);
   async function load(){
    const token=++generation,isCurrent=()=>visible()&&token===generation;
@@ -280,12 +280,25 @@
        find.type='search';find.placeholder='Find member, attacker, planet or fleet';find.setAttribute('aria-label',find.placeholder);
        find.value=raidQuery;
        find.oninput=()=>{raidQuery=find.value;raidPage=0;arrange();};
-       tools.append(find,previous,next,count);content.append(tools,list);
+       const coverageFilter=node('select');
+       coverageFilter.setAttribute('aria-label','Filter raids by rally coverage');
+       const all=node('option','All observed raids'),without=node('option'),withRally=node('option');
+       all.value='';without.value='without';withRally.value='with';
+       coverageFilter.append(all,without,withRally);coverageFilter.value=raidCoverage;
+       coverageFilter.onchange=()=>{raidCoverage=coverageFilter.value;raidPage=0;arrange();};
+       tools.append(find,coverageFilter,previous,next,count);content.append(tools,list);
        arrange=(keepReading=false)=>{
          const focus=document.activeElement,reading=keepReading&&raids.find(entry=>entry.item?.contains(focus));
          const term=find.value.trim().toLowerCase();
-         tools.hidden=raids.length<=5&&!find.value&&document.activeElement!==find;
-         const ordered=raids.filter(({member})=>{
+         const known=Boolean(coordination?.rally_room_id);
+         const covered=raids.filter(entry=>entry.covered).length;
+         without.textContent='No open rally recorded'+(known?' · '+(raids.length-covered):'');
+         withRally.textContent='Open rally'+(known?' · '+covered:'');
+         without.disabled=withRally.disabled=!known;
+         coverageFilter.hidden=!raidCoverage&&(!known||raids.length===1);
+         tools.hidden=coverageFilter.hidden&&raids.length<=5&&!find.value&&document.activeElement!==find;
+         const ordered=raids.filter(({member,covered})=>{
+           if(raidCoverage&&(!known||covered!==(raidCoverage==='with')))return false;
            const raid=member.under_attack;
            if(/^[129]-\d+$/.test(term))return [member.player_id,member.planet_id,raid.by,raid.fleet].includes(term);
            return !term||[member.name,member.player_id,member.planet_id,raid.by_name,raid.by,raid.fleet]
@@ -295,7 +308,7 @@
          raidPage=Math.min(Math.max(raidPage,0),Math.max(0,Math.ceil(ordered.length/5)-1));
          const start=raidPage*5,shown=ordered.slice(start,start+5);
          list.replaceChildren(...shown.map(entry=>entry.item||row(entry)));
-         count.textContent=shown.length?(start+1)+'–'+(start+shown.length)+' of '+ordered.length:'No matching raids.';
+         count.textContent=shown.length?(start+1)+'–'+(start+shown.length)+' of '+ordered.length:raidCoverage&&!known?'Select All observed raids to view raids without rally history.':'No matching raids.';
          previous.disabled=raidPage===0;next.disabled=start+5>=ordered.length;
          previous.hidden=next.hidden=ordered.length<=5;
          if(reading&&focus.isConnected)focus.focus({preventScroll:true});

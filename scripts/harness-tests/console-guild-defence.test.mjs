@@ -70,6 +70,13 @@ assert.match(d.querySelector('.guild-rally').textContent,/Defend 2-7/);
 retry=false;[...d.querySelectorAll('button')].find(b=>b.textContent==='Retry roster').click();await tick();
 const rows=()=>[...d.querySelectorAll('.member-raid-list li')];
 assert.match(rows()[0].textContent,/Kestrel/);assert.match(rows()[1].textContent,/Vesk/);
+const coverageFilter=d.querySelector('[aria-label="Filter raids by rally coverage"]');
+assert.equal(coverageFilter.options[1].textContent,'No open rally recorded · 1');
+for(const [value,member] of [['without','Kestrel'],['with','Vesk']]){
+  coverageFilter.value=value;coverageFilter.dispatchEvent(new w.Event('change'));
+  assert.equal(rows().length,1);assert.ok(rows()[0].textContent.includes(member));
+}
+coverageFilter.value='';coverageFilter.dispatchEvent(new w.Event('change'));
 let draft;w.ConsoleGuildRally=ctx=>{draft=ctx;};rows()[0].querySelector('button').click();assert.equal(draft.target,uncovered);
 assert.equal([...rows()[1].querySelectorAll('a')].find(link=>link.textContent==='Open rally').hash,'#guild/0-1/defence/rally/%24rally%2Ftest');
 assert.equal(rows()[1].querySelector('[aria-label="Open rally thread for Vesk"]').hash,'#comms/0-1/!guild%3Atest/event/%24rally%2Ftest/thread');
@@ -85,6 +92,7 @@ assert.match(d.querySelector('.guild-member-raids').textContent,/2 of 3 members 
 const guards=d.querySelector('.guild-member-raids a[href$="/guards"]');guards.focus();
 failComms(Error('Coordination offline'));await tick();
 assert.equal(d.activeElement,guards);
+assert.equal(d.querySelector('[aria-label="Filter raids by rally coverage"]').options[1].disabled,true);
 assert.equal(d.querySelector('.guild-member-raids a[href$="/raid-unread"]').hash,'#guild/0-1/members/raid-unread');
 assert.match(d.body.textContent,/Coordination offline/);
 assert.match(d.querySelector('.guild-member-raids').textContent,/Rally history unavailable/);
