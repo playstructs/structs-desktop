@@ -1108,6 +1108,11 @@
     "verified": "A read-only testnet record for 4-1 at block 4052054 rendered 5078 connections and an unlimited cap. WebKit followed a fixture Comms request to station 4-37, opened that station’s cap controls and returned to the same room at 490×660 and 1440×900. Focused interface and native checks covered the scoped roster, both palettes, partial data, cap saturation and station route validation.",
     "remaining": "Verify the same room-to-station handoff in the next signed desktop build."
   },
+  "saved_deck_agreements": {
+    "implemented": "An Agreements section follows its saved player. A shared seat resolves primary to the owner. The book summarizes active rented and sold capacity, links expiry groups and allocation traces, and opens the matching player’s past rentals. Comparing replacement offers fills the capacity that expires. Shared views expose public readings and offers. Extensions and provider controls require the acting account’s own local book.",
+    "verified": "Eight focused interface harnesses passed. macOS WebKit rendered a shared book with three fixture agreements at 1440×900 and 490×660. Both displayed the correct owner, 5 kW rented and 2 kW sold, and kept the tables within the viewport.",
+    "remaining": "Review a shared agreement book against a test player in a signed build containing this change."
+  },
   "shared_deck_orders": {
     "implemented": "Open the owner’s Orders in a saved or temporary shared Deck. Read running, holding and blocked counts, review Stand down or Hold all, and select individual Orders to resume. The owner checks which Deck code placed the current hold. Owner-relative player profiles, service records and hull tallies use the named owner.",
     "verified": "Four focused Deck interface checks and 21 native Order and shared-seat tests passed. WebKit at 490×660 and 1440×900 confirmed a one-Order selection, the receipt and the remaining held Order.",

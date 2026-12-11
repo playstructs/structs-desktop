@@ -2,15 +2,15 @@
   'use strict';
   const label=id=>id.replaceAll('_',' ').replace(/^./,c=>c.toUpperCase());
   window.ConsoleDeckSeat=({host,seat,services,node,button,inspect,facts,current})=>{
-    const owner=seat.name||seat.owner,home=node('div'),root=node('section',null,'deck-seat');
-    home.append(root);host.append(home);
+    const owner=seat.name||seat.owner,home=node('details',null,'deck-seat-controls'),root=node('section',null,'deck-seat');
+    home.append(node('summary','Owner status and Orders'),root);host.append(home);
     const active=()=>current()&&host.contains(root);
     let status=null,powerHost=null,powerMessage='',revision=0;
 
     function paintPower(){
       if(!powerHost?.isConnected)return;
       powerHost.replaceChildren(node('h3','Power · '+owner));
-      if(!status){powerHost.append(node('p',powerMessage));return;}
+      if(!status){powerHost.append(node('p',powerMessage));if(powerMessage.startsWith('Owner power unavailable'))powerHost.append(button('Retry power reading',load));return;}
       const amount=value=>{
         const n=typeof value==='string'&&/^\d+$/.test(value)?Number(value):value;
         return Number.isSafeInteger(n)&&n>=0?n:null;
@@ -113,8 +113,8 @@
     return {
       showPower(target){powerHost=target;paintPower();},
       showOrders(target){
-        target.append(root);
-        target.consoleCleanup=()=>{if(root.parentNode===target&&home.isConnected)home.append(root);target.consoleCleanup=null;};
+        home.hidden=true;target.append(root);
+        target.consoleCleanup=()=>{if(root.parentNode===target&&home.isConnected){home.append(root);home.hidden=false;}target.consoleCleanup=null;};
       }
     };
   };

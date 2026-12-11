@@ -154,10 +154,20 @@
                 return window.ConsoleGuild({...common,node:sectionNode,embedded:true,routeHash:id?'#guild/'+id+(card.type==='gt'?'/treasury':''):'#guild'});
               }
               if(!deck.seat && plain && card.type==='guildinbox')return window.ConsoleGuildInbox(common);
-              if(!deck.seat && (plain && card.type==='market' || card.type==='book' && keys.length===1 && p.id==='primary')){
-                body.append(node('p','Reading account…'));
-                try {const account=await services.energy();if(!scoped())return;if(!account?.player_id)throw Error('Account unavailable.');return window.ConsoleEnergyMarket({...common,player:account.player_id});}
-                catch(e){if(scoped())body.replaceChildren(node('p',String(e.message || e)));}return;
+              if((card.type==='market'&&plain)||(card.type==='book'&&keys.every(k=>k==='id'))){
+                const book=card.type==='book';
+                const saved=p.id??'primary';
+                const relative=saved===''||saved==='primary';
+                if(!relative&&!/^1-\d{1,9}$/.test(saved)){body.append(node('p','Set an exact player ID or primary for these agreements.'));return;}
+                body.append(node('p','Reading agreements…'));
+                try{
+                  const account=deck.seat?null:await services.accountContext().catch(()=>null);
+                  if(!scoped())return;
+                  const subject=relative?(deck.seat?deck.seat.owner:account?.player_id):saved;
+                  if(!/^1-\d{1,9}$/.test(subject||''))throw Error('Agreement owner unavailable.');
+                  const actor=!deck.seat&&account?.player_id===subject?subject:null;
+                  return window.ConsoleEnergyMarket({...common,player:actor,portfolioPlayer:subject,book});
+                }catch(e){if(scoped())body.replaceChildren(node('p',String(e.message||e)));}return;
               }
               if(!deck.seat && card.type==='page' && keys.length===1){
                 if(p.page==='config:profiles')return window.ConsoleDeckBehaviours(common);

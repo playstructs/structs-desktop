@@ -17,7 +17,7 @@
     const block=typeof height==='bigint'?height:whole(height);
     return start!==null&&end!==null&&block!==null&&block>0n&&start<=block&&block<=end;
   }
-  async function stationImpact({body,services,node,button,current,destination,mw,start,end,active,titleText,withoutLabel}){
+  async function stationImpact({body,services,node,button,current,destination,mw,start,end,active,titleText,withoutLabel,compareArmada}){
     const section=node('section',null,'supply-expiry'),title=node('h3',titleText),message=node('p','Reading station share…');
     message.setAttribute('role','status');section.append(title,message);body.append(section);
     function during(height){return height!==null&&height>0n&&start!==null&&end!==null&&start<=height&&height<=end;}
@@ -39,10 +39,10 @@
     }
     section.insertBefore(metrics,message);
     message.textContent=connections.toLocaleString()+(connections===1n?' connection':' connections')+' at block '+whole(quote.height).toLocaleString()+'. Assumes other supply, load, connections and the station cap stay fixed.';
-    await window.ConsoleContributionPlayers({host:section,services,node,button,station:destination,before,after,format:power,current,agreementPeriod:{start,end}});
+    if(compareArmada)await window.ConsoleContributionPlayers({host:section,services,node,button,station:destination,before,after,format:power,current,agreementPeriod:{start,end}});
   }
 
-  window.ConsoleAgreementSupply=({agreement,services,node,button,inspect})=>inspect('Supply from agreement '+agreement.id,(body,current)=>{
+  window.ConsoleAgreementSupply=({agreement,compareArmada=true,services,node,button,inspect})=>inspect('Supply from agreement '+agreement.id,(body,current)=>{
     function link(label,href){
       const a=node('a',label);a.href=href;a.onclick=()=>body.closest('dialog')?.close();return a;
     }
@@ -75,7 +75,7 @@
         const observed=whole(route.entry.height);
         if(observed)body.append(node('p','Allocation read at block '+observed.toLocaleString()+'.','muted'));
         if(!station)return;
-        await stationImpact({body,services,node,button,current,destination,mw,
+        await stationImpact({body,services,node,button,current,destination,mw,compareArmada,
           start:whole(deal.entity.startBlock),end,active:activeAt(deal.entity,deal.entry.height)&&activeAt(deal.entity,observed),
           titleText:'If this agreement expires',withoutLabel:'Without this allocation'});
       }catch(error){
@@ -88,7 +88,7 @@
     load();
   });
 
-  window.ConsoleExpirySupply=({agreements,endBlock,partial,side,services,node,button,inspect})=>
+  window.ConsoleExpirySupply=({agreements,endBlock,partial,side,compareArmada=true,services,node,button,inspect})=>
     inspect('Supply expiring at block '+endBlock.toLocaleString(),(body,current)=>{
       const end=whole(endBlock);
       const link=(text,route)=>{
@@ -185,7 +185,7 @@
           if(!id){content.append(node('p','No destination is connected.'));return;}
           if(!station)return;
           try{
-            await stationImpact({body:content,services,node,button,current:visible,destination:id,mw:group.mw,start:group.start,end,active:true,
+            await stationImpact({body:content,services,node,button,current:visible,destination:id,mw:group.mw,start:group.start,end,active:true,compareArmada,
               titleText:'Share per connection at expiry',withoutLabel:'Without verified allocations'});
           }catch(error){
             if(visible()){

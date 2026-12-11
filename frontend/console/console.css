@@ -991,8 +991,8 @@ input[aria-label="Search transaction attempts"]{width:min(32ch,100%)}
 .thread-root .shared-result .actions { align-items:center; margin:4px 0 }
 .thread-root .shared-result details { margin-top:4px }
 
-.rental-history { margin-block:16px }
-.rental-history summary { width:fit-content; cursor:pointer; color:#9de5da }
+.rental-history, .deck-market-offers { margin-block:16px }
+.rental-history summary, .deck-seat-controls > summary, .deck-market-offers > summary { width:fit-content; cursor:pointer; color:#9de5da }
 .rental-history p { margin:8px 0; color:#a7c0c6 }
 .rental-history tbody th { background:transparent; text-transform:none; letter-spacing:normal; font:inherit; font-weight:600 }
 .rental-history td { font-variant-numeric:tabular-nums }

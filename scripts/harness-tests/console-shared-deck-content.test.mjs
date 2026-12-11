@@ -43,4 +43,39 @@ select('Owner');assert.equal(d.querySelector('.deck-content .deck-seat'),null);
 select('Named pilot');select('Energy');select('Orders');
 assert.deepEqual(seen,[['1-99',true],['1-88','tally']]);
 assert.equal(d.querySelector('.deck-content .deck-seat'),root);assert.equal(reads,1);
-console.log('Shared Deck sections preserve exact owner and named targets, reuse the Order status and keep local readings isolated.');w.close();
+for(const file of ['energy-market','rental-history'])w.eval(fs.readFileSync('frontend/console/'+file+'.js','utf8'));
+let portfolioReads=[],historyReads=[],marketReads=0,accountReads=0,trace,wrongOwner=false;
+const portfolioCards=[
+  {id:'relative',type:'book',title:'Owner agreements',params:{}},
+  {id:'named',type:'book',title:'Named agreements',params:{id:'1-88'}},
+  {id:'invalid',type:'book',title:'Invalid target',params:{id:'2-10'}}
+];
+let activeSeat={owner:'1-99'};
+const agreementServices={decks:async()=>({names:['Energy desk']}),deck:async()=>({seat:activeSeat,cards:portfolioCards}),
+  accountContext:async()=>{accountReads++;return {player_id:'1-35'};},
+  energyMarket:async()=>{marketReads++;return {providers:[]};},
+  rentalHistory:async player=>{historyReads.push(player);return {player,height:'400',rentals:[]};},
+  energyAgreements:async player=>{portfolioReads.push(player);return {player:wrongOwner?'1-55':player,height:400,
+    bought:[{id:'11-21',allocation_id:'6-21',capacity:20000,active:true,end_block:420}],sold:[]};}};
+w.ConsoleAgreementExtension=()=>{};
+w.ConsoleAgreementSupply=args=>{trace=args;};
+const renderBook=async()=>{w.ConsoleDecks({host:d.querySelector('main'),services:agreementServices,node,button,current:()=>true});await tick();await tick();};
+const content=()=>d.querySelector('.deck-content');
+const action=text=>Array.from(content().querySelectorAll('button')).find(b=>b.textContent===text);
+await renderBook();
+assert.match(content().textContent,/Agreements · 1-99/);assert.match(content().textContent,/Rented capacity20 W/);
+assert.equal(marketReads,0);assert.equal(accountReads,0);assert.equal(action('Extend'),undefined);
+select('Named agreements');await tick();assert.deepEqual(portfolioReads,['1-99','1-88']);
+action('Trace supply').click();assert.equal(trace.compareArmada,false);
+content().querySelector('.rental-history').open=true;await tick();await tick();assert.deepEqual(historyReads,['1-88']);
+action('Compare replacement supply').click();await tick();await tick();
+assert.equal(content().querySelector('.deck-market-offers').open,true);assert.equal(marketReads,1);
+assert.equal(content().querySelector('.deck-market-offers form input').value,'20000');
+assert.equal(action('Sell power'),undefined);assert.equal(accountReads,0);
+wrongOwner=true;action('Refresh agreements').click();await tick();
+assert.match(content().textContent,/Agreements · 1-88.*could not be verified/);wrongOwner=false;
+select('Invalid target');await tick();assert.match(content().textContent,/Set an exact player ID/);assert.equal(accountReads,0);
+activeSeat=null;await renderBook();assert.ok(action('Extend'));assert.equal(portfolioReads.at(-1),'1-35');
+action('Trace supply').click();assert.equal(trace.compareArmada,true);
+select('Named agreements');await tick();assert.equal(action('Extend'),undefined);assert.equal(portfolioReads.at(-1),'1-88');
+console.log('Shared and local Decks preserve the saved player across orders, energy, agreement traces, history and replacement comparisons.');w.close();
