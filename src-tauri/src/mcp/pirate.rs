@@ -294,9 +294,31 @@ pub fn history_series(history: &[Day], now: i64) -> Value {
     fn srv<'a>(r: &'a Day, version: &Option<String>) -> Option<&'a crate::mcp::onboarding_history::ServerDay> {
         r.server.as_ref().filter(|s| Some(&s.version) == version.as_ref())
     }
+    // Consecutive complete readings with the same reporting servers are comparable.
+    // A new server, a counter reset or a missed day cannot be attributed to one day.
+    let signup_changes = |index: usize| {
+        days.iter().map(|d| {
+            let previous = srv(row(*d - 1)?, &version)?;
+            let current = srv(row(*d)?, &version)?;
+            if previous.partial || current.partial || previous.guilds.is_empty()
+                || previous.guilds.keys().ne(current.guilds.keys()) {
+                return None;
+            }
+            current.guilds.iter().try_fold(0.0, |sum, (guild, counters)| {
+                let before = previous.guilds.get(guild)?[index];
+                let after = counters[index];
+                (before >= 0.0 && after >= before && after.fract() == 0.0 && before.fract() == 0.0)
+                    .then_some(sum + after - before)
+            })
+        }).collect::<Vec<_>>()
+    };
     json!({
         "days": days.iter().map(|d| day_label(*d)).collect::<Vec<_>>(),
         "series": {
+            "signup_starts_daily": signup_changes(0),
+            "signup_completions_daily": signup_changes(1),
+            "humans": col(&|r| Some(r.humans as f64)),
+            "replicants": col(&|r| Some(r.replicants as f64)),
             "dau": col(&|r| Some(r.active_1d as f64)),
             "wau": col(&|r| Some(r.active_7d as f64)),
             "mau": col(&|r| Some(r.active_30d as f64)),
@@ -903,6 +925,28 @@ mod tests {
         let s = server_windows(&h, Some(&now), V, None, NOW);
         assert_eq!((s["windows"][0]["started"].as_f64(), s["windows"][0]["signed_up"].as_f64()), (Some(2.0), Some(1.0)));
         assert_eq!(s["all"]["started"], 312.0, "the running total still counts everyone");
+    }
+
+    #[test]
+    fn daily_signup_changes_require_comparable_adjacent_readings() {
+        let baseline = day_v(NOW - 24 * H, V, [10.0, 4.0], None);
+        let latest = day_v(NOW, V, [13.0, 5.0], None);
+        let last = |first: Day, second: Day, key: &str| {
+            history_series(&[first, second], NOW)["series"][key][SERIES_DAYS as usize - 1].as_f64()
+        };
+        assert_eq!(last(baseline.clone(), latest.clone(), "signup_starts_daily"), Some(3.0));
+        assert_eq!(last(baseline.clone(), latest.clone(), "signup_completions_daily"), Some(1.0));
+        let mut partial = baseline.clone();
+        partial.server.as_mut().unwrap().partial = true;
+        for previous in [
+            partial,
+            day_v(NOW - 48 * H, V, [10.0, 4.0], None),
+            day_v(NOW - 24 * H, "other-version", [10.0, 4.0], None),
+            day_v(NOW - 24 * H, V, [10.0, 4.0], Some([8.0, 3.0])),
+            day_v(NOW - 24 * H, V, [18.0, 4.0], None),
+        ] {
+            assert_eq!(last(previous, latest.clone(), "signup_starts_daily"), None);
+        }
     }
 
     #[test]

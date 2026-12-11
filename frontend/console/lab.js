@@ -458,19 +458,30 @@
    sort.onchange=()=>{setOrdering(sort.value);orderRows();};
    table.className='growth-comparison';table.append(header,body);scroll.append(table);host.append(scroll);
  }
+ const growthHistoryPreferences={global:{},segment:{}};
  const growthView={filters:{guild:null,compare:null,replicants:false},period:'7',returnWeek:'0',ordering:'source',segment:null};
  window.ConsoleGrowth=({host,services,node,button,current})=>{
   const copied=location.hash.startsWith('#lab/growth/view/');
   const restored=copied&&window.ConsoleCommandSyntax?.growthRoute(location.hash);
   if(copied&&!restored){const back=node('a','Open growth telemetry');back.href='#lab';host.replaceChildren(node('h1','Lab'),node('p','Invalid growth view.'),back);return;}
-  if(restored)Object.assign(growthView,restored);
+  const historyScope=f=>!f.guild&&!f.interface&&!f.activity&&!f.replicants&&!f.compare&&!f.include_excluded;
+  if(restored){
+    const {history,...view}=restored;
+    Object.assign(growthView,view);
+    growthHistoryPreferences[historyScope(view.filters)?'global':'segment']=history||{};
+  }
   let requestedSegment=restored?.segment;
   host.replaceChildren();let serial=0;const heading=node('header',null,'workspace-header'),intro=node('div');intro.append(node('h1','Lab'),node('p','Growth telemetry · AARRR','muted'));heading.append(intro,button('Refresh',()=>load(true)));const controls=node('form',null,'actions'),guild=node('input'),compare=node('select'),replicants=node('input'),period=node('select'),repLabel=node('label','Include Replicants ');guild.placeholder='All guilds · or enter 0-…';guild.setAttribute('aria-label','Guild filter');for(const [value,label] of [['','Combined'],['interface','Compare interfaces'],['guild','Compare guilds'],['replicant','Compare players / Replicants']]){const o=node('option',label);o.value=value;compare.append(o);}compare.setAttribute('aria-label','Comparison');replicants.type='checkbox';repLabel.append(replicants);const submit=button('Apply filters',()=>{});submit.type='submit';period.setAttribute('aria-label','Join cohort window');for(const [value,label] of [['1','Joined in last day'],['7','Joined in last 7 days'],['30','Joined in last 30 days'],['all','All recorded joiners']]){const option=node('option',label);option.value=value;period.append(option);}period.value=growthView.period;guild.value=growthView.filters.guild||'';compare.value=growthView.filters.compare||'';replicants.checked=growthView.filters.replicants;controls.append(guild,compare,period,repLabel,submit);const results=node('section');host.append(heading,controls,results);const pendingFilters=node('span','Filters have unapplied changes.','muted');
   pendingFilters.hidden=true;controls.append(pendingFilters);
   const feedback=node('span');feedback.setAttribute('role','status');
   const copy=button('Copy view for ⌘K',async()=>{
     const {filters,period,returnWeek,ordering,segment}=growthView;
-    const hash='#lab/growth/view/'+[filters.guild||'all',filters.compare||'combined',filters.replicants?'everyone':'players',period,returnWeek,ordering,encodeURIComponent(segment)].join('/');
+    let hash='#lab/growth/view/'+[filters.guild||'all',filters.compare||'combined',filters.replicants?'everyone':'players',period,returnWeek,ordering,encodeURIComponent(segment)].join('/');
+    const prefs=growthHistoryPreferences[historyScope(filters)?'global':'segment'];
+    if(prefs.range||prefs.keys){
+      const keys=prefs.keys||['new','activations'];
+      hash+='/history/'+(prefs.range||'30')+'/'+(prefs.shared?'shared':'separate')+'/'+(keys.join(',')||'none');
+    }
     if(!window.ConsoleCommandSyntax?.growthRoute(hash)){feedback.textContent='This view could not be copied.';return;}
     const command='Open growth view '+hash;
     try{await navigator.clipboard.writeText(command);if(current())feedback.textContent='Growth view copied. Paste it in ⌘K.';}
@@ -542,7 +553,8 @@
      renderInactivePlayers(retention,node,segment.left);
      renderActivePlayers(retention,node,segment);
      const trend=node('section');
-     window.ConsoleGrowthTrend?.({host:trend,node,segment,generatedMs:data.generated_ms});
+     const globalHistory=[growthView.filters,data.filters||{}].every(historyScope);
+     window.ConsoleGrowthTrend?.({host:trend,node,segment,generatedMs:data.generated_ms,history:data.history_series,scopeIsGlobal:globalHistory,preferences:globalHistory?growthHistoryPreferences.global:growthHistoryPreferences.segment});
      detail.replaceChildren(trend,acquisition,activation,retention);
      if(requestedStage){
        focusStage({acquisition,activation,retention}[requestedStage]);

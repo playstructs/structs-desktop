@@ -24,13 +24,21 @@
   ];
  }
  function growthRoute(hash){
-  const parts=/^#lab\/growth\/view\/(all|0-\d{1,9})\/(combined|interface|guild|replicant)\/(players|everyone)\/(1|7|30|all)\/([0-8])\/(source|gap|rate)\/([^/]{1,384})$/.exec(hash);
+  const parts=/^#lab\/growth\/view\/(all|0-\d{1,9})\/(combined|interface|guild|replicant)\/(players|everyone)\/(1|7|30|all)\/([0-8])\/(source|gap|rate)\/([^/]{1,384})(?:\/history\/(7|30|60)\/(shared|separate)\/([a-z_,]{1,100}))?$/.exec(hash);
   if(!parts)return null;
   const [,guild,compare,population,period,returnWeek,ordering,encoded]=parts;
   let segment;
   try{segment=decodeURIComponent(encoded);}catch{return null;}
   if(!segment.trim()||/[\x00-\x1f\x7f]/.test(segment)||encodeURIComponent(segment)!==encoded)return null;
-  return {filters:{guild:guild==='all'?null:guild,compare:compare==='combined'?null:compare,replicants:population==='everyone'},period,returnWeek,ordering,segment};
+  const extra={};
+  if(parts[8]){
+    const keys=parts[10]==='none'?[]:parts[10].split(',');
+    const allowed=['new','activations'];
+    if(guild==='all'&&compare==='combined'&&population==='players')allowed.push('signup_starts_daily','signup_completions_daily','dau','wau','humans','replicants');
+    if(keys.length>6||new Set(keys).size!==keys.length||!keys.every(k=>allowed.includes(k)))return null;
+    extra.history={range:parts[8],shared:parts[9]==='shared',keys};
+  }
+  return {filters:{guild:guild==='all'?null:guild,compare:compare==='combined'?null:compare,replicants:population==='everyone'},period,returnWeek,ordering,segment,...extra};
  }
  function parse(text,charts=[]){
   const value=String(text||'').trim(),key=value.replace(/^open\s+/i,'').replace(/\s+/g,' ').toLowerCase();

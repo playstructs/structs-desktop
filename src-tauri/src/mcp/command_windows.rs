@@ -187,11 +187,21 @@ pub(crate) fn console_route(route: &str) -> Result<&str, String> {
     }
     if let Some(path) = route.strip_prefix("lab/growth/view/") {
         let parts: Vec<_> = path.split('/').collect();
-        if let [guild, "combined" | "interface" | "guild" | "replicant", "players" | "everyone",
-            "1" | "7" | "30" | "all", week, "source" | "gap" | "rate", segment] = parts.as_slice() {
+        if let [guild, compare @ ("combined" | "interface" | "guild" | "replicant"), population @ ("players" | "everyone"),
+            "1" | "7" | "30" | "all", week, "source" | "gap" | "rate", segment, history @ ..] = parts.as_slice() {
             let guild_ok = *guild == "all" || guild.strip_prefix("0-").is_some_and(|id|
                 !id.is_empty() && id.len() <= 9 && id.bytes().all(|b| b.is_ascii_digit()));
-            if guild_ok && matches!(week.as_bytes(), [b'0'..=b'8']) && segment.len() <= 384
+            let global = *guild == "all" && *compare == "combined" && *population == "players";
+            let history_ok = match history {
+                [] | ["history", "7" | "30" | "60", "shared" | "separate", "none"] => true,
+                ["history", "7" | "30" | "60", "shared" | "separate", keys] => {
+                    let mut seen = std::collections::HashSet::new();
+                    keys.split(',').all(|key| seen.insert(key) && (matches!(key, "new" | "activations")
+                        || global && matches!(key, "signup_starts_daily" | "signup_completions_daily" | "dau" | "wau" | "humans" | "replicants"))) && seen.len() <= 6
+                }
+                _ => false,
+            };
+            if history_ok && guild_ok && matches!(week.as_bytes(), [b'0'..=b'8']) && segment.len() <= 384
                 && decoded_console_segment(segment, 384).and_then(|bytes| String::from_utf8(bytes).ok())
                     .is_some_and(|name| !name.trim().is_empty() && !name.bytes().any(|b| b.is_ascii_control())) {
                 return Ok(route);
@@ -652,6 +662,9 @@ mod tests {
     }
     #[test]
     fn growth_view_routes_restore_only_valid_readings() {
+        assert!(console_route("lab/growth/view/all/combined/players/7/0/source/all/history/60/shared/new,dau").is_ok());
+        assert!(console_route("lab/growth/view/0-1/combined/players/7/0/source/all/history/60/shared/new,dau").is_err());
+        assert!(console_route("lab/growth/view/all/combined/players/7/0/source/all/history/60/shared/new,new").is_err());
         let prefix = "lab/growth/view/0-17/interface/everyone/30/8/gap/";
         for name in ["desktop", "Guild%20A", "%C3%89quipe"] {
             assert!(console_route(&format!("{prefix}{name}")).is_ok());

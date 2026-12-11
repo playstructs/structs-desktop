@@ -782,6 +782,13 @@ input[aria-label="Search transaction attempts"]{width:min(32ch,100%)}
 .growth-trend-readout { margin: 2px 0 10px; font-variant-numeric: tabular-nums; }
 .growth-trend details table { width: 100%; margin-top: 8px; min-width: 0; }
 
+.growth-trend-choices { display:flex; flex-wrap:wrap; gap:6px 16px; margin:6px 0; }
+.growth-trend-choices input { min-height:0; width:16px; height:16px; vertical-align:middle; }
+.growth-trend-choices p { flex-basis:100%; margin:2px 0; }
+.growth-trend-table { max-width:100%; overflow-x:auto; }
+.growth-trend textarea { width:100%; }
+.growth-trend [hidden] { display:none; }
+
 .moderation-identity { display:flex; gap:12px; align-items:center; margin-bottom:12px; }
 .moderation-identity strong,.moderation-identity span { display:block; overflow-wrap:anywhere; }
 .member-review .moderation-remove { background:#552f34; color:#ffd8cc; border-color:#dd9386; }
