@@ -168,6 +168,8 @@
   const orderRoute=/^#lab\/operations\/order\/([a-z][a-z0-9_]*)(?:\/subject\/((?:[0-6]|9|10|11)-\d{1,9}))?(\/issues)?$/.exec(routeHash);
   const orderId=orderRoute?.[1],subjectId=resultsCard?.params?.signer||playerRoute?.[1]||subjectRoute?.[1]||orderRoute?.[2],issuesOnly=!!orderRoute?.[3];
   const carried=!resultsCard&&pendingComparison?.route===routeHash?pendingComparison:null;
+  const saved=!resultsCard&&location.hash===routeHash&&history.state?.attemptList?.route===routeHash?history.state.attemptList:null;
+  let returnLink=saved?.link;
   let firstAttempt=carried?.first||null,showFirst=null;
   const inspectAttempt=createInspector({services,node,button,inspect,facts,current,orderId,subjectId,issuesOnly,
     startComparison:(row,body)=>{
@@ -177,7 +179,12 @@
       showFirst?.();
     }});
 
-  let attemptQuery=carried?.query||'',attemptOutcome=carried?.outcome||(resultsCard?.params?.outcome==='failed'?'failures':resultsCard?.params?.outcome||''),attemptLimit=subjectId||orderId?200:50;
+  let attemptQuery=carried?.query??saved?.query??'',attemptOutcome=carried?.outcome??saved?.outcome??(resultsCard?.params?.outcome==='failed'?'failures':resultsCard?.params?.outcome||''),attemptLimit=subjectId||orderId||saved?.limit===200?200:50;
+  transactions.addEventListener('click',event=>{
+    const link=event.target.closest('a[href]');
+    if(resultsCard||!link||event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey||location.hash!==routeHash)return;
+    history.replaceState({...history.state,attemptList:{route:routeHash,query:attemptQuery,outcome:attemptOutcome,limit:attemptLimit,link:link.hash,record:link.dataset.record}},'',location.href);
+  },true);
   if(!resultsCard&&(subjectId||orderId))host.insertBefore(transactions,work);
   if(routeHash.startsWith('#lab/operations/')&&!orderRoute&&!playerRoute&&!subjectRoute){
     header.querySelector('button').remove();
@@ -361,6 +368,7 @@
         const subjectPath=knownOrder&&objectId.test(player)?orderPath(order.id,player,issuesOnly):null;
         if(subjectPath&&subjectId!==player){
           const subject=node('a',player);subject.href=subjectPath;
+          if(r.record_id)subject.dataset.record=r.record_id;
           subject.setAttribute('aria-label',order.name+(issuesOnly?' failures and skips for ':' attempts for ')+player);who.firstChild.replaceWith(subject);
         }
         const outcomeText=outcomeLabel(r.outcome);
@@ -378,6 +386,10 @@
         return [recorded?.toLocaleTimeString()||'Unavailable',who,result,r.attempt,r.translated||r.raw_error||'No error recorded',control];
       }));
     }search.oninput=outcome.onchange=draw;draw();
+    if(returnLink){
+      const original=[...transactions.querySelectorAll('a')].find(link=>link.hash===returnLink&&(!saved.record||link.dataset.record===saved.record));
+      (original||search).focus();returnLink=null;
+    }
   }catch(error){if(current()&&token===serial)transactions.replaceChildren(node('h2','Transaction attempts'),node('p','History unavailable. '+(error.message||error)));}}
   load();
  };
