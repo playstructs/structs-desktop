@@ -24,7 +24,7 @@ const detail=()=>host.querySelector('.guild-power-detail'),action=text=>[...host
 assert.equal(detail().querySelector('h2').textContent,'Substation 4-9');assert.equal(detail().querySelectorAll('li').length,12);
 action('Next').click();assert.equal(detail().querySelectorAll('li').length,10);
 action('Inspect member demand').click();assert.equal(d.activeElement.textContent,'Substation 4-8');
-assert.equal(detail().querySelector('a').hash,'#energy/distribution/4-8');
+assert.equal(detail().querySelector('a').hash,'#energy/distribution/4-8/guild/0-7');
 action('Request power in Comms').click();assert.deepEqual(Array.from(share.relatedIds),['0-7','1-3']);assert.equal(share.preferredGuild,'0-7');
 assert.equal(share.powerObservation.height,230);
 assert.deepEqual(Array.from(share.powerObservation.members,m=>[m.id,m.headroom_mw]),[['1-3',-4000]]);

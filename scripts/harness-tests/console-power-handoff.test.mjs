@@ -5,11 +5,11 @@ import assert from 'node:assert/strict';
 const guild='0-5#1-271',actor='@relay:fixture',room={room_id:'!ops:fixture',joined:true,name:'Defence'};
 const event='$power/original',station='4-7';
 const path=['comms',guild,room.room_id,'event',event,'power',station,actor].map(encodeURIComponent).join('/');
-async function open({statusActor=actor,contextActor=actor,subject=station,redacted=false}={}){
+async function open({statusActor=actor,contextActor=actor,subject=station,refs,redacted=false}={}){
   const dom=new JSDOM('<main></main>',{url:'https://console.test/#'+path,runScripts:'outside-only'});
   const w=dom.window,d=w.document,host=d.querySelector('main'),calls=[];
   const msg={event_id:event,sender:'@pilot:fixture',body:'Station needs power',ts:1,
-    ping:{kind:'need_power',subject:{kind:'substation',id:subject}}};
+    ping:{kind:'need_power',subject:{kind:'substation',id:subject},refs}};
   w.__TAURI__={core:{invoke:async(cmd,args)=>{
     calls.push({cmd,args});
     switch(cmd){
@@ -48,6 +48,12 @@ await new Promise(r=>setTimeout(r,0));
 const send=ok.calls.find(c=>c.cmd==='matrix_send')?.args;
 assert.deepEqual([send.guildId,send.roomId,send.replyTo.eventId,send.body],[guild,room.room_id,event,'Contribution confirmed']);
 ok.close();
+for(const [refs,expected] of [
+  [[{kind:'guild',id:'0-92'}],'0-92'],
+  [[{kind:'guild',id:'0-92'},{kind:'guild',id:'0-1'}],undefined]
+]){
+  const request=await open({refs});assert.equal(request.review.guild,expected);request.close();
+}
 for(const args of [{statusActor:'@other:fixture'},{contextActor:'@other:fixture'},{redacted:true},{subject:'4-8'}]){
   const result=await open(args);
   assert.equal(result.review,undefined);

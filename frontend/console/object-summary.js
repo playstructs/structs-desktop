@@ -57,6 +57,7 @@
   if(!unique.length){host.append(node('p','Object references unavailable.'));return host;}
   if(request){
     const related=unique.filter(ref=>ref.id!==ping.subject.id);
+    const guilds=related.filter(ref=>ref.kind==='guild');
     const actions=node('div',null,'actions');
     if(inspect&&window.ConsoleDistribution){
       const feedback=node('span');feedback.setAttribute('role','status');
@@ -69,7 +70,7 @@
           if(!/^1-\d{1,9}$/.test(account?.player_id||''))throw Error('Active player unavailable.');
           const player=network?.as_player||account.player_id;
           window.ConsoleDistribution({services,node,button,inspect,player,operator:account.player_id,
-            scopedSource:player!==account.player_id,destination:ping.subject.id,requestReply});
+            guild:guilds.length===1?guilds[0].id:undefined,scopedSource:player!==account.player_id,destination:ping.subject.id,requestReply});
         }catch(error){if(current()&&host.isConnected)feedback.textContent=String(error.message||error);}
         finally{direct.disabled=false;}
       };
@@ -77,7 +78,7 @@
       if(requestReply)host.reviewPowerContribution=reviewPower;
       actions.append(direct,feedback);
     }
-    for(const guild of related.filter(ref=>ref.kind==='guild')){
+    for(const guild of guilds){
       const members=node('a','Guild members at this station · '+guild.id);
       members.href='#guild/'+guild.id+'/members/station/'+ping.subject.id;actions.append(members);
     }

@@ -252,6 +252,11 @@ pub(crate) fn console_route(route: &str) -> Result<&str, String> {
         }
         return Err("Invalid Armada roster view".into());
     }
+    if let Some((station, guild)) = route.strip_prefix("energy/distribution/4-").and_then(|rest| rest.split_once("/guild/0-")) {
+        if [station, guild].iter().all(|n| !n.is_empty() && n.len() <= 9 && n.bytes().all(|b| b.is_ascii_digit())) {
+            return Ok(route);
+        }
+    }
     let object_number = route.strip_prefix("armada/station/4-").and_then(|rest| rest.strip_suffix("/affected"))
         .or_else(|| route.strip_prefix("energy/guild/0-"))
         .or_else(|| route.strip_prefix("energy/station/4-"))
@@ -697,8 +702,8 @@ mod tests {
     }
     #[test]
     fn guild_distribution_accepts_only_guild_ids() {
-        for route in ["energy/guild", "energy/guild/0-12"] { assert!(console_route(route).is_ok()); }
-        for route in ["energy/guild/4-12", "energy/guild/0-", "energy/guild/0-12/extra"] { assert!(console_route(route).is_err()); }
+        for route in ["energy/guild", "energy/guild/0-12", "energy/distribution/4-7/guild/0-12"] { assert!(console_route(route).is_ok()); }
+        for route in ["energy/guild/4-12", "energy/guild/0-", "energy/guild/0-12/extra", "energy/distribution/4-7/guild/1-12", "energy/distribution/4-7/guild/0-12/extra"] { assert!(console_route(route).is_err()); }
     }
     #[test]
     fn station_power_requires_one_substation_id() {

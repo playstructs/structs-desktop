@@ -1,12 +1,12 @@
 (function(){
  'use strict';
- window.ConsoleDistribution=({services,node,button,inspect,player,operator=player,destination,requestReply,requestStation=destination,scopedSource=false})=>inspect('Distribute power',(body,current)=>{
+ window.ConsoleDistribution=({services,node,button,inspect,player,operator=player,destination,guild,requestReply,requestStation=destination,scopedSource=false})=>inspect('Distribute power',(body,current)=>{
   const status=node('p','Reading destinations…');status.setAttribute('role','status');body.append(status);
   const power=window.ConsolePower,key='structs.console.distribution.'+player;
   function exactPower(mw){
     return mw<=BigInt(Number.MAX_SAFE_INTEGER)?power(Number(mw)):mw.toLocaleString()+' mW';
   }
-  function followStation(actions,id,allocation){
+  function followStation(actions,id,allocation,scope=guild){
     function link(label,hash){
       const a=node('a',label);a.href=hash;
       a.onclick=()=>body.closest('dialog')?.close();
@@ -14,6 +14,7 @@
     }
     link('Station power · '+id,'#energy/station/'+id);
     if(/^6-\d{1,9}$/.test(allocation))link('Inspect allocation '+allocation,'#lab/lookup/object/'+allocation);
+    if(/^0-\d{1,9}$/.test(scope))link('Guild members at this station','#guild/'+scope+'/members/station/'+id);
     link('Affected Replicants in Armada','#armada/station/'+id+'/affected');
   }
   function stationReadback(host,id,projection,onRead){
@@ -53,7 +54,7 @@
         const use=button('Use player',()=>{
           if(!list.value)return;
           window.ConsoleDistribution({services,node,button,inspect,operator,player:list.value,
-            destination:destinationNow(),requestReply,requestStation,scopedSource:true});
+            destination:destinationNow(),guild,requestReply,requestStation,scopedSource:true});
         });
         const cancel=button('Cancel',()=>{holder.replaceChildren(open);open.disabled=false;open.focus();});
         function filter(){
@@ -81,10 +82,10 @@
      try{previous=JSON.parse(pending);}catch{/* An older saved record may lack object IDs. */}
      if(previous?.player===player&&/^4-\d{1,9}$/.test(previous.destination)){
        const links=node('div',null,'actions');
-       followStation(links,previous.destination,previous.createdAllocation||previous.sharing?.allocation_id);body.append(links);
+       followStation(links,previous.destination,previous.createdAllocation||previous.sharing?.allocation_id,previous.guild||null);body.append(links);
      }
-     body.append(button('I checked the allocation — continue',()=>{localStorage.removeItem(key);window.ConsoleDistribution({services,node,button,inspect,player,operator,destination,requestReply,requestStation,scopedSource});}));return;}
-   const energy=scopedSource||operator!==player?await services.contributionSource(operator,player,destination):await services.energy();if(!current())return;if(!player||energy.player_id!==player)throw Error('Account changed. Reopen Energy.');
+     body.append(button('I checked the allocation — continue',()=>{localStorage.removeItem(key);window.ConsoleDistribution({services,node,button,inspect,player,operator,destination,guild,requestReply,requestStation,scopedSource});}));return;}
+   const energy=guild||scopedSource||operator!==player?await services.contributionSource(operator,player,destination):await services.energy();if(!current())return;if(!player||energy.player_id!==player)throw Error('Account changed. Reopen Energy.');
    status.textContent='';const setup=node('section');body.append(setup);let currentDestination=destination;
    const source=node('dl',null,'object-facts');[['Source player',energy.name&&energy.name!==player?energy.name+' · '+player:player],['Own generation',power(energy.own_mw)],['Already allocated out',power(energy.load_mw)],['Current headroom',power(energy.headroom_mw)]].forEach(([label,value])=>source.append(node('dt',label),node('dd',value)));setup.append(source);chooseSource(setup,()=>currentDestination);
    if(!Array.isArray(energy.destinations)||!energy.destinations.length){status.textContent='No distribution destinations were returned. Refresh Energy to retry.';return;}
@@ -97,7 +98,7 @@
    destLabel.append(select);amountLabel.append(amount);const review=button('Review addition',()=>{});review.type='submit';const stop=button('Stop contribution',()=>reviewChange(true));stop.type='button';actions.append(review,stop);const sizing=node('div');form.append(destLabel,summary,amountLabel,sizing,actions);body.append(form);
    const selected=()=>energy.destinations.find(d=>d.id===select.value);
    function describe(){const dest=selected();currentDestination=dest.id;summary.textContent='Connections: '+(dest.connections??'Unavailable')+' · Recorded contribution: '+(dest.sharing?power(dest.sharing.power_mw):'Not returned')+'.';stop.hidden=!dest.sharing?.allocation_id;
-     window.ConsoleContributionSize({host:sizing,services,node,button,station:dest.id,player,amount,format:exactPower,current});
+     window.ConsoleContributionSize({host:sizing,services,node,button,station:dest.id,player,guild,amount,format:exactPower,current});
    }
    select.onchange=describe;describe();form.onsubmit=e=>{e.preventDefault();reviewChange(false);};
    function reviewChange(stopping){const dest=selected(),additional=window.StructsUnits.parsePowerExact(amount.value);if(!stopping&&(!Number.isSafeInteger(additional)||additional<=0)){status.textContent='Enter positive power in whole milliwatts, for example 250 mW or 1.5 kW.';return;}
@@ -153,7 +154,7 @@
           warning.append(document.createTextNode(' '),link);impact.append(warning);
         }
         impact.append(node('p','Includes station operating loss and existing load. Assumes connections, load and cap stay fixed.','muted'));
-        window.ConsoleContributionPlayers({host:playersHost,services,node,button,station:dest.id,player,before,after,format:exactPower,current});
+        window.ConsoleContributionPlayers({host:playersHost,services,node,button,station:dest.id,player,guild,before,after,format:exactPower,current});
         if(sameStation&&base!==null){
           const incoming=energy.incoming_mw??(energy.shared_mw+energy.rented_mw);
           if(Number.isSafeInteger(incoming)&&incoming>=0){
@@ -171,11 +172,11 @@
      let result;
      try{
        if(localStorage.getItem(key))throw Error('Another change needs checking first.');
-       localStorage.setItem(key,JSON.stringify(plan));
+       localStorage.setItem(key,JSON.stringify({...plan,guild}));
        result=await services.distributeEnergy(plan);
        if(result?.ok!==true){
          if(/^6-\d{1,9}$/.test(result?.created)){
-           plan.createdAllocation=result.created;localStorage.setItem(key,JSON.stringify(plan));
+           plan.createdAllocation=result.created;localStorage.setItem(key,JSON.stringify({...plan,guild}));
          }
          throw Error(result?.error||'Acknowledgement unavailable.');
        }

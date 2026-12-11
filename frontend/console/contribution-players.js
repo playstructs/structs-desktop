@@ -1,8 +1,8 @@
 (function(){
   'use strict';
 
-  function stationBalances(snapshot,station,player,before){
-    if(snapshot?.scope!=='armada'||!Array.isArray(snapshot.cells))throw Error('Player readings unavailable.');
+  function stationBalances(snapshot,station,player,before,guild){
+    if(snapshot?.scope!==(guild?'guild:'+guild:'armada')||!Array.isArray(snapshot.cells))throw Error('Player readings unavailable.');
     const members=snapshot.cells.filter(row=>row?.substation===station&&row.id!==player);
     const counts=new Map();
     for(const {id} of members)counts.set(id,(counts.get(id)||0)+1);
@@ -18,8 +18,8 @@
     return {rows,missing:members.length-rows.length};
   }
 
-  window.ConsoleContributionSize=({host,services,node,button,station,player,amount,format,current})=>{
-    const details=node('details'),title=node('summary','Size from Armada demand');
+  window.ConsoleContributionSize=({host,services,node,button,station,player,guild,amount,format,current})=>{
+    const details=node('details'),title=node('summary',guild?'Size from guild demand · '+guild:'Size from Armada demand');
     const controls=node('div'),status=node('p');
     status.setAttribute('role','status');details.append(title,controls,status);host.replaceChildren(details);
     let version=0;
@@ -30,12 +30,12 @@
       if(!valid())return;
       status.textContent='Reading station and player balances…';
       try{
-        const [snapshot,quote]=await Promise.all([services.stations(station),services.contributionEstimate(station,0)]);
+        const [snapshot,quote]=await Promise.all([guild?services.guildDistribution(guild,station):services.stations(station),services.contributionEstimate(station,0)]);
         if(!valid())return;
         if(quote?.station!==station||!['current_mw','cap_mw','connections'].every(k=>typeof quote[k]==='string'&&/^\d+$/.test(quote[k])))throw Error('Station readings unavailable.');
         if(BigInt(quote.connections)===0n){status.textContent='No players connected at this reading.';return;}
         const before=BigInt(quote.current_mw),cap=BigInt(quote.cap_mw);
-        const {rows,missing}=stationBalances(snapshot,station,player,before);
+        const {rows,missing}=stationBalances(snapshot,station,player,before,guild);
         const short=rows.filter(row=>row.now<0n).sort((a,b)=>a.now===b.now?a.id.localeCompare(b.id):a.now<b.now?-1:1);
         const reachable=short.filter(row=>!cap||before-row.now<=cap);
         const coverage=node('p',[
@@ -44,15 +44,44 @@
           missing?missing+' readings excluded':''
         ].filter(Boolean).join(' · '));
         controls.append(coverage);
-        if(!reachable.length){status.textContent=short.length?'Review the station cap to cover these shortfalls.':rows.length?'Observed players cover their demand.':'No comparable Armada balances.';return;}
+        if(short.length>reachable.length){
+          const capLink=node('a','Review station cap');capLink.href='#energy/substations/'+station;
+          capLink.onclick=()=>host.closest('dialog')?.close();controls.append(capLink);
+        }
+        if(!reachable.length){
+          status.textContent=short.length?'The station cap limits every observed shortfall.':rows.length?'Observed players cover their demand.':guild?'No comparable guild balances.':'No comparable Armada balances.';
+          return;
+        }
         const label=node('label','Cover demand for'),select=node('select');
-        const all=node('option',short.length===reachable.length?'All observed shortfalls':'All shortfalls within the cap');all.value='all';select.append(all);
-        for(const row of reachable){const option=node('option',row.name+(row.name===row.id?'':' · '+row.id));option.value=row.id;select.append(option);}
-        const result=node('div',null,'actions');label.append(select);controls.append(label,result);
+        const all=node('option',short.length===reachable.length?'All observed shortfalls':'All shortfalls within the cap');all.value='all';
+        const result=node('div',null,'actions');label.append(select);
+        const search=node('input'),count=node('p',null,'muted');
+        if(reachable.length>50){
+          search.type='search';search.setAttribute('aria-label','Find a player with a shortfall');search.placeholder='Player name or ID';
+          controls.append(search,count);
+        }
+        controls.append(label,result);
+        function options(){
+          const term=search.value.trim().toLowerCase();
+          const matches=term?reachable.filter(row=>row.id===term||String(row.name).toLowerCase().includes(term)||row.id.includes(term)):reachable;
+          select.replaceChildren();
+          if(!term)select.append(all);
+          else if(matches.length){
+            const pick=node('option','Choose a matching player');pick.value='';select.append(pick);
+          }
+          const exact=term&&matches.find(row=>row.id===term);
+          const shown=exact?[exact,...matches.filter(row=>row!==exact).slice(0,49)]:matches.slice(0,50);
+          for(const row of shown){const option=node('option',row.name+(row.name===row.id?'':' · '+row.id));option.value=row.id;select.append(option);}
+          count.textContent=matches.length>50?'Showing 50 of '+matches.length.toLocaleString()+' players. Refine your search.':'';
+          count.hidden=!count.textContent;
+        }
+        options();
         let request=0;
         async function size(){
           const sequence=++request;
-          result.replaceChildren();status.textContent='Sizing contribution…';
+          result.replaceChildren();
+          if(!select.value){status.textContent=select.options.length?'Choose a player for the estimate.':'No matching players.';return;}
+          status.textContent='Sizing contribution…';
           const target=before-(reachable.find(row=>row.id===select.value)||reachable[0]).now;
           try{
             const sized=await services.contributionEstimate(station,0,String(target));
@@ -70,26 +99,26 @@
             use.type='button';use.title=add.toLocaleString()+' mW';result.append(use);
           }catch(error){if(valid()&&sequence===request)status.textContent='Estimate unavailable. '+String(error.message||error);}
         }
-        select.onchange=size;await size();
+        search.oninput=()=>{options();size();};select.onchange=size;await size();
       }catch(error){if(valid())status.textContent='Estimate unavailable. '+String(error.message||error);}
     };
   };
 
   // A player's headroom already includes its station share. Replace that share once.
-  window.ConsoleContributionPlayers=async({host,services,node,button,station,player,before,after,format,current,agreementPeriod,requestCoverage})=>{
+  window.ConsoleContributionPlayers=async({host,services,node,button,station,player,guild,before,after,format,current,agreementPeriod,requestCoverage})=>{
     const section=node('section',null,'contribution-players');
     const status=node('p','Reading connected players…');
     status.setAttribute('role','status');
-    section.append(node('h4','Your Armada at this station'),status);
+    section.append(node('h4',guild?'Guild '+guild+' at this station':'Your Armada at this station'),status);
     host.append(section);
     try{
-      const snapshot=await services.stations(station);
+      const snapshot=guild?await services.guildDistribution(guild,station):await services.stations(station);
       if(!current()||!section.isConnected)return;
       if(agreementPeriod&&(!Number.isSafeInteger(snapshot?.height)||snapshot.height<=0||BigInt(snapshot.height)<agreementPeriod.start||BigInt(snapshot.height)>agreementPeriod.end)){
         status.textContent='No Armada reading within the agreement period.';return;
       }
-      const {rows:balances,missing}=stationBalances(snapshot,station,player,before);
-      if(!balances.length&&!missing){status.textContent=player?'No other Armada players observed at this station.':'No Armada players observed at this station.';return;}
+      const {rows:balances,missing}=stationBalances(snapshot,station,player,before,guild);
+      if(!balances.length&&!missing){status.textContent=(player?'No other ':'No ')+(guild?'guild members':'Armada players')+' observed at this station.';return;}
       const rows=balances.map(row=>({...row,next:row.now+after-before}));
       const source=node('p',null,'muted');
       source.textContent=['Player balances'+(snapshot.height?' · Block '+snapshot.height.toLocaleString():''),
@@ -154,7 +183,7 @@
       details.append(summary,filter,table,pager);section.append(details);
       details.ontoggle=()=>{if(details.open)draw();};
     }catch(error){
-      if(current()&&section.isConnected)status.textContent='Armada comparison unavailable. '+String(error.message||error);
+      if(current()&&section.isConnected)status.textContent=(guild?'Guild':'Armada')+' comparison unavailable. '+String(error.message||error);
     }
   };
 })();

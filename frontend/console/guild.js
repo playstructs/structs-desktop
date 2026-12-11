@@ -156,7 +156,7 @@
          },'text-button');
          show.setAttribute('aria-label','Show '+label+' at '+id);item.append(station,show);
        }
-       const contribution=node('a','Review contribution');contribution.href='#energy/distribution/'+id;
+       const contribution=node('a','Review contribution');contribution.href='#energy/distribution/'+id+'/guild/'+guild.guild_id;
        contribution.setAttribute('aria-label','Review power contribution to '+id);item.append(contribution);
        if(window.ConsoleShareReference)item.append(button('Request power',()=>{
          const players=[...new Set(affected.map(member=>member.player_id))];

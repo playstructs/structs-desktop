@@ -12,7 +12,7 @@ assert.equal(raidRow.querySelector('a[title="1-79"]').hash,'#lab/lookup/object/1
 [...raidRow.querySelectorAll('button')].find(b=>b.textContent==='Watch raid').click();await tick();
 assert.equal(watched,'2-102');
 d.querySelector('[aria-label="Message Member 2"]').click();assert.equal(recipient,'1-2');
-assert.equal(d.querySelector('[aria-label="Review power contribution to 4-7"]').hash,'#energy/distribution/4-7');
+assert.equal(d.querySelector('[aria-label="Review power contribution to 4-7"]').hash,'#energy/distribution/4-7/guild/0-1');
 [...d.querySelectorAll('.guild-power-stations button')].find(b=>b.textContent==='Request power').click();
 assert.deepEqual(Array.from(request.relatedIds),['0-1','1-2','2-102']);
 assert.equal(request.preferredGuild,'0-1');

@@ -15,6 +15,12 @@
     "Keep AARRR growth telemetry primary within growth views and separate from operational diagnostics.",
     "Retain existing deep links, Decks, cards, Comms capabilities and Command-K actions during navigation migration."
   ],
+  "guild_contribution_scope": {
+    "route": "#energy/distribution/<station>/guild/<guild>",
+    "implemented": "Guild distribution, member demand, Command-K and a station power request naming one guild carry that guild into sizing and review. Compare members connected to the target station with the reviewed share, keep the signing player's own balance separate, and follow the receipt to the guild roster. Large shortfall lists support exact player search.",
+    "verified": "WebKit at 1440×900 and 490×660 used the saved guild 0-5 observation from block 4,071,200 and a fixture estimate. Both reviews reached the three short members at 4-9. Focused checks covered cross-guild refusal, exact route validation, large-list selection, scoped Matrix requests and the separate operator and signing player.",
+    "remaining": "Verify the guild contribution handoff and recorded outcome from a secondary signing player in a signed build containing this change."
+  },
   "growth_stage_loss": {
     "implemented": "Lab compares first-week activation loss among joiners with later return loss among recorded first-week activations from the same join week. Each count opens its player roster. The comparison shows rate ranges when records are incomplete and identifies the largest count and rate for fully observed, exactly dated cohorts.",
     "verified": "For an 83-player WebKit fixture, 33 of 83 missed activation and 30 of 50 activated players missed week-two return. Both desktop and compact layouts showed the differing count and rate results and returned keyboard focus from the filtered roster. Focused checks covered partial records, tied counts, empty denominators and changing join weeks.",

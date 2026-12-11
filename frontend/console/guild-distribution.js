@@ -104,7 +104,7 @@
           if(amount(group.station?.connections))observed.push(group.station.connections.toLocaleString()+' total connections');
           if(observed.length)detail.append(node('p',observed.join(' · '),'muted'));
           const actions=node('div',null,'guild-power-actions');
-          actions.append(link('Review contribution','#energy/distribution/'+group.id));
+          actions.append(link('Review contribution','#energy/distribution/'+group.id+'/guild/'+guild));
           if(group.short&&window.ConsoleShareReference){
             actions.append(button('Request power in Comms',()=>{
               if(!current())return;

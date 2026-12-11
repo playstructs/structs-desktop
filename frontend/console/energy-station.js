@@ -19,7 +19,7 @@
     const share=amount('connectionCapacity'),cap=amount('connectionCapacityMaximum');
     return {station,height:entry.height,value,share,maximum:cap,capped:cap!==null&&cap>0n&&share!==null&&share>=cap};
   };
-  window.ConsoleEnergyStation=({host,id,services,node,button,inspect,current,reopen,memberFilter})=>{
+  window.ConsoleEnergyStation=({host,id,services,node,button,inspect,current,reopen,memberFilter,guild})=>{
     host.replaceChildren();
     const link=(label,href)=>{
       const a=node('a',label);a.href=href;
@@ -35,10 +35,11 @@
     heading.append(link('Energy','#energy'),title);
     const refresh=button('Refresh readings',load);
     header.append(heading,refresh);
-    const grid=node('section'),armada=node('section');
+    const grid=node('section'),population=node('section');
+    const scope=guild?'guild:'+guild:'armada',populationName=guild?'Guild '+guild:'Your Armada';
     header.classList.add('station-power-header');
     const layout=node('div',null,'station-power-layout');
-    layout.append(grid,armada);host.append(header,layout);
+    layout.append(grid,population);host.append(header,layout);
     const playerNames=new Map();
     let generation=0,filter=memberFilter||'',query='',page=0;
     let focusMembers=!!memberFilter;
@@ -64,8 +65,8 @@
       }
       if(height)grid.append(node('p','Station record · Block '+height,'muted'));
     }
-    function drawArmada(snapshot){
-      if(snapshot?.scope!=='armada'||!Array.isArray(snapshot.cells))throw Error('No Armada reading returned.');
+    function drawMembers(snapshot){
+      if(snapshot?.scope!==scope||!Array.isArray(snapshot.cells))throw Error('No matching player readings returned.');
       const members=snapshot.cells.filter(row=>row.substation===id);
       for(const row of members)if(row.name&&row.name!==row.id)playerNames.set(row.id,row.name);
       const complete=row=>Number.isFinite(row.share_mw)&&Number.isFinite(row.headroom_mw);
@@ -73,13 +74,13 @@
       const short=members.filter(isShort).sort((a,b)=>a.headroom_mw-b.headroom_mw);
       const missing=members.filter(row=>!complete(row)).length;
       const count=short.length;
-      armada.append(node('p',members.length?count+' confirmed short on power · '+members.length+' observed'+(missing?' · '+missing+' incomplete':''):'No players in your Armada observed at this station.'));
+      population.append(node('p',members.length?count+' confirmed short on power · '+members.length+' observed'+(missing?' · '+missing+' incomplete':''):(guild?'No guild members observed at this station.':'No players in your Armada observed at this station.')));
       if(count){
-        const actions=node('div',null,'actions');actions.append(link('View all affected in Armada','#armada/station/'+id+'/affected'));
+        const actions=node('div',null,'actions');actions.append(guild?link('View guild members','#guild/'+guild+'/members/station/'+id):link('View all affected in Armada','#armada/station/'+id+'/affected'));
         if(window.ConsoleShareReference)actions.append(button('Request power in Comms',()=>window.ConsoleShareReference({
-          id,kind:'need_power',relatedIds:short.map(row=>row.id),powerObservation:{scope:'armada',height:snapshot.height,members:short},services,node,button,inspect
+          id,kind:'need_power',preferredGuild:guild,relatedIds:guild?[guild,...(short.length<=3?short.map(row=>row.id):[])]:short.map(row=>row.id),powerObservation:{scope:guild?'guild':'armada',height:snapshot.height,members:short},services,node,button,inspect
         })));
-        armada.append(actions);
+        population.append(actions);
       }
       if(members.length){
         if(!filter)filter=count?'short':missing?'incomplete':'all';
@@ -138,19 +139,19 @@
         select.onchange=()=>{filter=select.value;page=0;draw();};
         find.oninput=()=>{query=find.value;page=0;draw();};
         pager.append(previous,next);
-        armada.append(tools,range,region,pager);draw();
+        population.append(tools,range,region,pager);draw();
         if(focusMembers){focusMembers=false;select.focus();}
       }
-      if(snapshot.height)armada.append(node('p','Armada observation · Block '+snapshot.height,'muted'));
+      if(snapshot.height)population.append(node('p',(guild?'Guild':'Armada')+' observation · Block '+snapshot.height,'muted'));
     }
     async function load(){
       const turn=++generation;
       refresh.disabled=true;playerNames.clear();
       title.lastChild.textContent='Substation '+id;
       grid.replaceChildren(node('h2','Station power'));
-      armada.replaceChildren(node('h2','Your Armada'));
+      population.replaceChildren(node('h2',populationName));
       const actions=node('div',null,'actions');
-      actions.append(link('Review contribution','#energy/distribution/'+id),link('Provider agreements','#energy/providers/'+id),
+      actions.append(link('Review contribution','#energy/distribution/'+id+(guild?'/guild/'+guild:'')),link('Provider agreements','#energy/providers/'+id),
         link('Station controls','#energy/substations/'+id),link('Inspect record','#lab/lookup/object/'+id));
       async function read(section,get,draw,message){
         const status=node('p','Reading…');status.setAttribute('role','status');section.append(status);
@@ -164,7 +165,7 @@
         if(grid.querySelector('.energy-warning a'))actions.querySelector('a[href^="#energy/substations/"]').remove();
         grid.append(actions);
       });
-      await Promise.all([gridRead,read(armada,()=>services.stations(id),drawArmada,'Armada observation unavailable.')]);
+      await Promise.all([gridRead,read(population,()=>guild?services.guildDistribution(guild,id):services.stations(id),drawMembers,(guild?'Guild':'Armada')+' observation unavailable.')]);
       if(current()&&turn===generation)refresh.disabled=false;
     }
     load();return {refresh:load,nameOfPlayer:id=>playerNames.get(id)};
