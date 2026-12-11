@@ -118,7 +118,7 @@ const submit=controls().find(b=>b.textContent==='Assign all 412 Replicants');ass
 assert.equal(calls.filter(c=>c.assign).length,1);assert.equal(calls.find(c=>c.assign).assign.rows.length,412);assert.match(d.querySelector('.assignment-result').textContent,/410 confirmed/);assert.equal(d.querySelectorAll('.assignment-report li').length,1);
 assert.match(d.querySelector('.assignment-report li').textContent,/Unconfirmed/);
 d.querySelector('.assignment-outcomes button').click();assert.equal(d.querySelectorAll('.assignment-report li').length,50);
-controls().find(b=>b.textContent==='Review 1 unattempted assignments').click();await tick();
+controls().find(b=>b.textContent==='Review 1 unattempted assignment').click();await tick();
 assert.deepEqual(Array.from(calls.filter(c=>c.ids).at(-1).ids),['1-3411']);assert.equal(calls.filter(c=>c.assign).length,1);
 d.querySelector('#close-inspector').click();
 controls().find(b=>b.textContent==='Trace').click();await tick();assert.equal(calls.find(c=>c.activity).activity,'1-3000');

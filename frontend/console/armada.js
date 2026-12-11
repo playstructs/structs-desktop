@@ -116,13 +116,13 @@
           });
           panel.append(status,check);
         }
-        window.ConsoleAssignmentReport({host:panel,node,button,services,current,reviewRemaining:report===latest?reviewRemaining:null})(report);
+        window.ConsoleAssignmentReport({host:panel,node,button,services,current,behaviourName:name,reviewRemaining:report===latest?reviewRemaining:null})(report);
       }
       if(reports.length>1){
         const picker=select(reports.map((r,i)=>[String(i),(i===0?'Latest · ':'')+new Date(r.at).toLocaleString()+' · '+name(r.target)+' · '+r.rows.length+' Replicants']),'0',value=>show(reports[Number(value)]));
         body.append(label('Assignment batch',picker));
       }
-      body.append(node('p','Saved on this device. Refresh Armada to see current Behaviours.'),panel);show(latest);
+      body.append(panel);show(latest);
     });
   }
   function review() {
@@ -231,7 +231,7 @@
       function paintReport(report) {
         if(report.operator===state.identity)state.lastReport=report;
         if(!current())return;
-        if(!reportRenderer)reportRenderer=window.ConsoleAssignmentReport({host:result,node,button,services,current,reviewRemaining});
+        if(!reportRenderer)reportRenderer=window.ConsoleAssignmentReport({host:result,node,button,services,current,behaviourName:name,reviewRemaining});
         reportRenderer(report);
       }
       async function submit() {

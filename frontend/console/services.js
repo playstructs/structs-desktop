@@ -63,12 +63,13 @@
         }catch(error){report.finished=true;save();throw error;}
       }
       const chunk=pending.slice(offset,offset+24);
-      chunk.forEach(r=>{r.requestId=crypto.randomUUID();r.state='Unconfirmed';});save();
+      chunk.forEach(r=>{r.requestId=crypto.randomUUID();r.preparedAt=Date.now();r.state='Unconfirmed';});save();
       await Promise.all(chunk.map(async r=>{
         try {const response=await read('mcp_config_set',{domain:'profile',payload:{action:'assign',id:plan.target,player:r.id,request_id:r.requestId}});
           if(!response || response.ok!==true) throw new Error('Assignment acknowledgement was not returned.');
           r.state='Confirmed';r.activity=response.activity || null;
         } catch(e) {r.error=String(e.message || e);}
+        r.settledAt=Date.now();
       }));
       report.finished=offset+24>=pending.length || chunk.some(r=>r.state==='Unconfirmed');
       save();
@@ -550,6 +551,17 @@
       }catch{return [];}
     },
     profiles: () => read('mcp_profiles_get'),
+    async currentAssignments(operator){
+      const checkAccount=async()=>{
+        const account=await this.accountContext();
+        if(!operator||account?.player_id!==operator)throw Error('The active account differs from this batch.');
+      };
+      await checkAccount();
+      const registry=await this.profiles();
+      await checkAccount();
+      if(!Array.isArray(registry?.assignments))throw Error('The assignment registry was unavailable.');
+      return registry.assignments;
+    },
     async saveProfile(original, proposed, operator) {
       const current=await this.armada(true);
       if(!operator || current.primary?.player_id!==operator)throw new Error('Account changed. Reopen the editor.');

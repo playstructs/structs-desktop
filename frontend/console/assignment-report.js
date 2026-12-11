@@ -1,36 +1,44 @@
 (function(){
  'use strict';
- window.ConsoleAssignmentReport=({host,node,button,services,current,reviewRemaining})=>{
+ window.ConsoleAssignmentReport=({host,node,button,services,current,reviewRemaining,behaviourName=id=>id})=>{
   let rows=[],page=0,outcome='All',interacted=false;const size=50;
   const root=node('section',null,'assignment-report'),totals=node('div',null,'assignment-outcomes'),filters=node('div',null,'filters'),search=node('input'),range=node('p'),list=node('ol',null,'activity'),pager=node('div',null,'pagination');
   let report,observed=null,readSerial=0;
+  const title=node('h3','Assignment results'),captured=node('p',null,'muted');
   const reading=node('p',null,'muted');
   reading.setAttribute('role','status');
-  const compare=button('Check unconfirmed Behaviours',async()=>{
+  const compare=button('Check current assignments',async()=>{
     if(compare.disabled||compare.hidden||!current())return;
     const request=++readSerial,batch=report;
-    compare.disabled=true;reading.textContent='Reading Armada roster…';
+    compare.disabled=true;reading.textContent='Reading assigned Behaviours…';
     try{
-      const roster=await services.armada(true);
+      const registry=await services.currentAssignments(batch.operator);
       if(request!==readSerial||!current()||!host.contains(root))return;
-      if(roster.primary?.player_id!==batch.operator)throw Error('The active account differs from this batch.');
-      const assignments=new Map(roster.rows.map(r=>[r.player_id,r.err?null:r.profile||r.behaviour||r.role]));
+      const assignments=new Map(registry.map(entry=>[entry.player_id,entry]));
       observed=new Map();
-      let matching=0,other=0,missing=0;
-      for(const r of batch.rows){
-        if(r.state!=='Unconfirmed')continue;
-        const profile=assignments.get(r.id);
-        observed.set(r.id,profile||null);
-        if(!profile)missing++;
-        else if(profile===batch.target)matching++;
-        else other++;
+      const counts={matching:0,other:0,default:0,missing:0};
+      for(const row of batch.rows){
+        if(row.state!=='Confirmed'&&row.state!=='Unconfirmed')continue;
+        const entry=assignments.get(row.id);
+        let bucket='missing',label='Unavailable';
+        if(typeof entry?.profile==='string'&&entry.profile){
+          label=behaviourName(entry.profile);
+          bucket=entry.profile===batch.target?'matching':'other';
+        }else if(entry?.profile===null){
+          label=entry.role?'Role default ('+entry.role+')':'Role default';
+          bucket='default';
+        }
+        observed.set(row.id,{bucket,label});
+        counts[bucket]++;
       }
-      reading.textContent='Roster shows '+matching+' on '+batch.target+' · '+other+' on another Behaviour · '+missing+' unavailable.'+
-        (roster.freshness?.rosterAt?' Roster sweep '+new Date(roster.freshness.rosterAt).toLocaleString()+'.':' Roster sweep time unavailable.')+
-        (roster.freshness?.refreshing?' Refresh in progress.':'');
+      reading.textContent='Checked '+new Date().toLocaleTimeString()+' · '+counts.matching+' on '+behaviourName(batch.target)+
+        ' · '+counts.other+' on another Behaviour · '+counts.default+' using role default · '+counts.missing+' unavailable.';
       draw();
     }catch(error){
-      if(request===readSerial&&current()&&host.contains(root)){observed=null;reading.textContent='Roster comparison unavailable. '+String(error.message||error);draw();}
+      if(request===readSerial&&current()&&host.contains(root)){
+        observed=null;rosterChoice.value='all';
+        reading.textContent='Assignment comparison unavailable. '+String(error.message||error);draw();
+      }
     }finally{if(request===readSerial)compare.disabled=false;}
   });
   compare.hidden=true;
@@ -42,10 +50,10 @@
     const control=button('',()=>{interacted=true;outcome=key;page=0;draw();});
     outcomes.set(key,control);totals.append(control);
   }
-  root.append(node('h3','Assignment results'),totals,remaining,compare,reading,filters,range,list,pager);host.append(root);
+  root.append(title,captured,totals,remaining,compare,reading,filters,range,list,pager);host.append(root);
   search.type='search';search.placeholder='Player, request ID or error';search.setAttribute('aria-label','Find assignment result');
-  const rosterFilter=node('label','Roster comparison '),rosterChoice=node('select');
-  for(const [value,label] of [['all','All readings'],['matching','On target Behaviour'],['other','On another Behaviour'],['missing','Reading unavailable']]){
+  const rosterFilter=node('label','Current assignment '),rosterChoice=node('select');
+  for(const [value,label] of [['all','All readings'],['matching','On target Behaviour'],['other','On another Behaviour'],['default','Using role default'],['missing','Reading unavailable']]){
     const option=node('option',label);option.value=value;rosterChoice.append(option);
   }
   rosterFilter.append(rosterChoice);rosterFilter.hidden=true;
@@ -74,25 +82,31 @@
   function resultItem(row){
    const item=node('li');
    item.append(node('strong',row.name+' · '+row.id+' — '+row.state));
-   if(observed?.has(row.id))item.append(node('p','Roster Behaviour · '+(observed.get(row.id)||'Unavailable')));
+   if(observed?.has(row.id))item.append(node('p','Current Behaviour · '+observed.get(row.id).label));
    if(row.error)item.append(node('p',row.error));
-   if(row.requestId){
+   const attempted=row.state==='Confirmed'||row.state==='Unconfirmed';
+   if(attempted && row.requestId){
     item.append(node('small','Request '+row.requestId));
-    if(row.state==='Unconfirmed'){
-     if(report.finished && services && current){
-      const details=node('details'),body=node('section');details.append(node('summary','Request trace'),body);
-      details.ontoggle=()=>{
-       if(!details.open||body.childNodes.length||!current())return;
-       window.ConsoleRequestTrace({host:body,node,button,services,player:row.id,requestId:row.requestId,current:()=>current()&&root.contains(details)});
-      };
-      item.append(details);
+    const trace=node('a','Trace request in Lab');
+    trace.href='#lab/lookup/request/'+encodeURIComponent(row.id)+'/'+encodeURIComponent(row.requestId);
+    if(report.finished && services?.assignmentTrace && current){
+     const details=node('details'),body=node('section');
+     details.append(node('summary','Request trace'));
+     if(Number.isFinite(row.preparedAt)){
+      const localTime=ms=>new Date(ms).toLocaleString();
+      details.append(node('p','Prepared '+localTime(row.preparedAt)));
+      if(Number.isFinite(row.settledAt))details.append(node('p',(row.state==='Confirmed'?'Acknowledged ':'Error observed ')+localTime(row.settledAt)));
      }
-     const trace=node('a','Trace request in Lab');
-     trace.href='#lab/lookup/request/'+encodeURIComponent(row.id)+'/'+encodeURIComponent(row.requestId);
-     const actions=node('div',null,'actions');actions.append(trace);item.append(actions);
-    }
-   }
-   if(row.state==='Unconfirmed'&&!row.requestId&&/^1-\d{1,9}$/.test(row.id)){
+     if(row.state==='Confirmed')details.append(trace);
+     details.append(body);
+     details.ontoggle=()=>{
+      if(!details.open||body.childNodes.length||!current())return;
+      window.ConsoleRequestTrace({host:body,node,button,services,player:row.id,requestId:row.requestId,current:()=>current()&&root.contains(details)});
+     };
+     item.append(details);
+     if(row.state==='Unconfirmed')item.append(trace);
+    }else item.append(trace);
+   }else if(attempted && /^1-\d{1,9}$/.test(row.id)){
     const activity=node('a','View player activity');
     activity.href='#armada/trace/'+row.id;
     item.append(node('small','No request ID recorded.'),activity);
@@ -101,17 +115,14 @@
   }
   function draw(){
    for(const [key,control] of outcomes)control.setAttribute('aria-pressed',String(key===outcome));
-   rosterFilter.hidden=!observed||!['All','Unconfirmed'].includes(outcome);
+   rosterFilter.hidden=!observed||outcome==='Not attempted';
    errorFilter.hidden=errorChoice.options.length<3||!['All','Unconfirmed'].includes(outcome);
    const q=search.value.trim().toLowerCase();
    const matches=rows.filter(row=>{
      if(!errorFilter.hidden&&errorChoice.value&&(row.state!=='Unconfirmed'||row.error!==errorChoice.value))return false;
      if(outcome!=='All'&&row.state!==outcome)return false;
      if(!rosterFilter.hidden&&rosterChoice.value!=='all'){
-       if(!observed.has(row.id))return false;
-       const profile=observed.get(row.id);
-       const bucket=!profile?'missing':profile===report.target?'matching':'other';
-       if(bucket!==rosterChoice.value)return false;
+       if(observed.get(row.id)?.bucket!==rosterChoice.value)return false;
      }
      return [row.name,row.id,row.requestId,row.error].join(' ').toLowerCase().includes(q);
    });
@@ -124,7 +135,11 @@
   search.oninput=()=>{interacted=true;page=0;draw();};
   return value=>{
    if(report!==value){readSerial++;observed=null;rosterChoice.value='all';reading.textContent='';compare.disabled=false;}
-   report=value;rows=report.rows;const counts=rows.reduce((a,r)=>(a[r.state]=(a[r.state]||0)+1,a),{});remaining.hidden=!(reviewRemaining && report.finished && report.id && counts['Not attempted']);
+   report=value;
+   title.textContent=report.target?'Requested Behaviour · '+behaviourName(report.target):'Assignment results';
+   captured.hidden=!Number.isFinite(report.at);
+   captured.textContent=captured.hidden?'':new Date(report.at).toLocaleString()+' · '+report.rows.length+(report.rows.length===1?' Replicant':' Replicants');
+   rows=report.rows;const counts=rows.reduce((a,r)=>(a[r.state]=(a[r.state]||0)+1,a),{});remaining.hidden=!(reviewRemaining && report.finished && report.id && counts['Not attempted']);
    const previousError=errorChoice.value;
    const errors=new Map();
    for(const row of rows)if(row.state==='Unconfirmed'&&row.error)errors.set(row.error,(errors.get(row.error)||0)+1);
@@ -133,8 +148,8 @@
      const option=node('option',count+' · '+error);option.value=error;errorChoice.append(option);
    }
    if(errors.has(previousError))errorChoice.value=previousError;
-   compare.hidden=!(report.finished&&report.operator&&report.target&&counts.Unconfirmed&&services?.armada&&current);
-   remaining.textContent='Review '+(counts['Not attempted']||0)+' unattempted assignments';
+   compare.hidden=!(report.finished&&report.operator&&report.target&&(counts.Unconfirmed||counts.Confirmed)&&services?.currentAssignments&&current);
+   remaining.textContent='Review '+(counts['Not attempted']||0)+(counts['Not attempted']===1?' unattempted assignment':' unattempted assignments');
    if(report.finished&&!interacted)outcome=counts.Unconfirmed?'Unconfirmed':counts['Not attempted']?'Not attempted':'All';
    for(const [key,control] of outcomes){
      control.textContent=key==='All'?'All '+rows.length:(counts[key]||0)+' '+key.toLowerCase();

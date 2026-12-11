@@ -7,7 +7,7 @@ const choice=key=>[...d.querySelectorAll('.assignment-outcomes button')].find(c=
 rows[0].state='Unconfirmed';update({rows});assert.equal(choice('unconfirmed').getAttribute('aria-pressed'),'true');assert.equal(d.querySelectorAll('li').length,2);
 const search=d.querySelector('input');search.value='req-3000';search.dispatchEvent(new w.Event('input'));assert.equal(d.querySelectorAll('li').length,1);assert.match(d.querySelector('li').textContent,/No acknowledgement/);
 choice('all').click();search.value='';search.dispatchEvent(new w.Event('input'));d.querySelector('.pagination').lastChild.click();assert.match(d.querySelector('li').textContent,/Pilot 50/);const href=d.querySelector('li a');
-assert.equal(href,null);
+assert.equal(href.hash,'#lab/lookup/request/1-50/req-50');
 choice('unconfirmed').click();
 const trace=d.querySelectorAll('li a')[1].getAttribute('href');assert.equal(trace,'#lab/lookup/request/1-3000/req-3000');
 w.location.hash=trace;for(const file of ['execution','lab-lookup'])w.eval(fs.readFileSync('frontend/console/'+file+'.js','utf8'));
@@ -25,24 +25,34 @@ assert.match(disclosure.textContent,/Exact error/);assert.doesNotMatch(disclosur
 disclosure.open=false;assert.ok(reportHost.querySelector('li').textContent.includes('Pilot 3000'));
 const lookupHost=node('section');d.body.append(lookupHost);
 const batch={id:'batch',finished:true,operator:'1-9',target:'guard',rows:[1,2,3,4].map(i=>({id:'1-'+i,name:'Pilot '+i,state:'Unconfirmed'}))};
+batch.rows.push({id:'1-5',name:'Pilot 5',state:'Confirmed',requestId:'ack-5'},
+  {id:'1-6',name:'Pilot 6',state:'Not attempted'});
 let account='1-9',reads=0;
-const render=w.ConsoleAssignmentReport({host:lookupHost,node,button,current:()=>true,services:{armada:async fresh=>{
-  assert.equal(fresh,true);reads++;return {primary:{player_id:account},rows:[
-    {player_id:'1-1',profile:'guard'},{player_id:'1-2',profile:'mine'},{player_id:'1-3',profile:'guard',err:'offline'}
-  ]};
+const render=w.ConsoleAssignmentReport({host:lookupHost,node,button,current:()=>true,services:{currentAssignments:async operator=>{
+  reads++;if(operator!==account)throw Error('The active account differs from this batch.');return [
+    {player_id:'1-1',profile:'guard'},{player_id:'1-2',profile:'mine'},{player_id:'1-3',role:'guard',profile:null},{player_id:'1-5',role:'mine',profile:'mine'}
+  ];
 }}});
 render(batch);
-const check=[...lookupHost.querySelectorAll('button')].find(b=>b.textContent==='Check unconfirmed Behaviours');
+const check=[...lookupHost.querySelectorAll('button')].find(b=>b.textContent==='Check current assignments');
 await check.onclick();
-assert.equal(reads,1);assert.match(lookupHost.textContent,/1 on guard · 1 on another Behaviour · 2 unavailable/);
-assert.deepEqual([...lookupHost.querySelectorAll('li p')].map(n=>n.textContent),['Roster Behaviour · guard','Roster Behaviour · mine','Roster Behaviour · Unavailable','Roster Behaviour · Unavailable']);
-assert.ok(batch.rows.every(r=>r.state==='Unconfirmed'));
-const rosterChoice=[...lookupHost.querySelectorAll('label')].find(label=>label.textContent.startsWith('Roster comparison')).control;
+assert.equal(reads,1);assert.match(lookupHost.textContent,/1 on guard · 2 on another Behaviour · 1 using role default · 1 unavailable/);
+assert.deepEqual([...lookupHost.querySelectorAll('li p')].map(n=>n.textContent),['Current Behaviour · guard','Current Behaviour · mine','Current Behaviour · Role default (guard)','Current Behaviour · Unavailable']);
+assert.ok(batch.rows.slice(0,4).every(r=>r.state==='Unconfirmed'));
+const rosterChoice=[...lookupHost.querySelectorAll('label')].find(label=>label.textContent.startsWith('Current assignment')).control;
 const filterBy=value=>{rosterChoice.value=value;rosterChoice.dispatchEvent(new w.Event('change'));};
 assert.equal(rosterChoice.parentElement.hidden,false);
 filterBy('other');assert.equal(lookupHost.querySelectorAll('li').length,1);
 assert.match(lookupHost.querySelector('li').textContent,/Pilot 2/);
-filterBy('missing');assert.equal(lookupHost.querySelectorAll('li').length,2);
+filterBy('default');assert.equal(lookupHost.querySelectorAll('li').length,1);assert.match(lookupHost.querySelector('li').textContent,/Pilot 3/);
+const resultFilter=key=>[...lookupHost.querySelectorAll('.assignment-outcomes button')].find(b=>b.textContent.endsWith(' '+key));
+resultFilter('confirmed').click();filterBy('other');
+assert.match(lookupHost.querySelector('li').textContent,/Pilot 5.*Confirmed.*Current Behaviour · mine/);
+assert.equal(lookupHost.querySelector('li a').hash,'#lab/lookup/request/1-5/ack-5');
+resultFilter('not attempted').click();assert.equal(rosterChoice.parentElement.hidden,true);
+assert.equal(lookupHost.querySelector('li a'),null);
+resultFilter('unconfirmed').click();
+filterBy('missing');assert.equal(lookupHost.querySelectorAll('li').length,1);
 const findPilot=lookupHost.querySelector('input');findPilot.value='Pilot 4';findPilot.dispatchEvent(new w.Event('input'));
 assert.equal(lookupHost.querySelectorAll('li').length,1);
 assert.match(lookupHost.querySelector('li').textContent,/Pilot 4/);
@@ -53,7 +63,7 @@ await copy.onclick();assert.equal(copied,'1-4');
 w.navigator.clipboard.writeText=async()=>{throw Error('Clipboard unavailable');};
 findPilot.value='';findPilot.dispatchEvent(new w.Event('input'));
 await copy.onclick();const manual=lookupHost.querySelector('textarea');
-assert.equal(manual.hidden,false);assert.equal(manual.value,'1-3 1-4');assert.equal(d.activeElement,manual);
+assert.equal(manual.hidden,false);assert.equal(manual.value,'1-4');assert.equal(d.activeElement,manual);
 filterBy('other');assert.equal(manual.hidden,true);
 const largeHost=node('section');d.body.append(largeHost);
 w.ConsoleAssignmentReport({host:largeHost,node,button})({finished:true,rows:rows.map(r=>({...r,state:'Confirmed'}))});

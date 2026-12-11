@@ -8,8 +8,9 @@ let actor='1-1',writes=[];
 const profiles=[{id:'industry',capabilities:{raids:false}},{id:'raider',capabilities:{raids:true}}];
 const rows=Array.from({length:30},(_,i)=>({player_id:'1-'+(i+100),role:'raider',profile:'raider'}));
 w.__TAURI__={core:{invoke:async(cmd,args)=>{
+ if(cmd==='desktop_account_context')return {player_id:actor};
  if(cmd==='mcp_roster')return {rows:[{player_id:actor,role:'primary'},...rows],read_at_ms:1000,refreshed_at_ms:900,native_stream_current:true,perception:{age_s:2800,refresh_every_s:3600}};
- if(cmd==='mcp_profiles_get')return {profiles};
+ if(cmd==='mcp_profiles_get')return {profiles,assignments:[{player_id:'1-100',profile:null,role:'raider'}]};
  if(cmd==='mcp_config_set'){
   const saved=JSON.parse(w.localStorage.getItem('structs.console.assignment.1-1'));
   assert.equal(saved.rows.find(r=>r.id===args.payload.player).state,'Unconfirmed');
@@ -19,7 +20,14 @@ w.__TAURI__={core:{invoke:async(cmd,args)=>{
 }}};
 w.eval(fs.readFileSync('frontend/console/assignment-rules.js','utf8'));
 w.eval(fs.readFileSync('frontend/console/services.js','utf8'));
-const freshness=(await w.ConsoleServices.armada()).freshness;assert.equal(freshness.readAt,1000);assert.equal(freshness.streamCurrent,true);assert.equal(freshness.perception.age_s,2800);
+const assignments=await w.ConsoleServices.currentAssignments('1-1');
+const {freshness}=await w.ConsoleServices.armada();
+assert.equal(assignments[0].profile,null);
+const readProfiles=w.ConsoleServices.profiles;
+w.ConsoleServices.profiles=async()=>{actor='1-2';return readProfiles();};
+await assert.rejects(()=>w.ConsoleServices.currentAssignments('1-1'),/active account differs/);
+actor='1-1';w.ConsoleServices.profiles=readProfiles;
+assert.equal(freshness.readAt,1000);assert.equal(freshness.streamCurrent,true);assert.equal(freshness.perception.age_s,2800);
 const plan={operator:'1-1',target:'industry',rows:rows.map(r=>({id:r.player_id,before:'raider',name:r.player_id}))};
 const changes=w.ConsoleAssignmentRules(plan.rows,plan.target,profiles);
 assert.deepEqual(Array.from(changes.groups,g=>[g.label,g.count]),[['Disable raids',30],['Some rules unavailable',30]]);
@@ -35,6 +43,8 @@ assert.equal(writes.length,24);assert.equal(new Set(writes.map(r=>r.payload.requ
 assert.equal(report.rows[3].state,'Unconfirmed');assert.equal(report.rows[24].state,'Not attempted');assert.equal(report.rows[0].state,'Confirmed');
 assert.equal(JSON.parse(w.localStorage.getItem('structs.console.assignment.1-1')).rows[24].state,'Not attempted');
 assert.equal(report.finished,true);
+assert.ok(report.rows.slice(0,24).every(r=>Number.isFinite(r.preparedAt)&&r.settledAt>=r.preparedAt));
+assert.equal(report.rows[24].preparedAt,undefined);
 const resume={operator:plan.operator,target:plan.target,previousReport:report.id,rows:plan.rows.slice(24)};
 await assert.rejects(()=>w.ConsoleServices.assign({...resume,rows:[plan.rows[3],...resume.rows]},()=>{}),/Remaining assignments changed/);
 const completed=await w.ConsoleServices.assign(resume,()=>{});
