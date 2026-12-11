@@ -39,12 +39,25 @@
     }
     section.insertBefore(metrics,message);
     message.textContent=connections.toLocaleString()+(connections===1n?' connection':' connections')+' at block '+whole(quote.height).toLocaleString()+'. Assumes other supply, load, connections and the station cap stay fixed.';
+    const horizon=expiries.reduce((latest,row)=>row.end>latest?row.end:latest,0n);
+    if(inspect&&window.ConsoleShareReference){
+      const share=button('Share station estimate',()=>{
+        if(!current()||!section.isConnected)return;
+        const count=expiries.length;
+        const timing=count+(count===1?' verified agreement expires':' verified agreements expire')+' by block '+horizon.toLocaleString()+'.';
+        const change='Estimated share per connection: '+power(before)+' → '+power(after)+' with '+power(mw)+' removed.';
+        const links=count>3?' First 3 agreements linked.':'';
+        window.ConsoleShareReference({id:destination,name:'Station '+destination,kind:'status',
+          relatedIds:expiries.slice(0,3).map(row=>row.id),note:timing+' '+change+' Station read at block '+whole(quote.height).toLocaleString()+'.'+links,
+          services,node,button,inspect});
+      });
+      section.append(share);
+    }
     if(!compareArmada)return;
     function draftCoverage({compared,short,alreadyShort,worstId,deficit,height}){
       // Matrix permits four related objects. Keep one link for the player with
       // the largest projected deficit and use the others for verified terms.
       const ids=expiries.slice(0,3).map(row=>row.id);
-      const horizon=expiries.reduce((latest,row)=>row.end>latest?row.end:latest,0n);
       const terms=expiries.length+(expiries.length===1?' verified agreement expires':' verified agreements expire');
       const players='If '+terms+' by block '+horizon.toLocaleString()+', '+short+' of '+compared+
         (compared===1?' compared player':' compared players')+' would be short ('+alreadyShort+' already short).';

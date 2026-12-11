@@ -40,7 +40,13 @@ assert.match(staged.note,/1 of 1 compared player would be short \(0 already shor
 assert.match(staged.note,/70 mW for 1-8.*block 84/);
 snapshotHeight=91;trace();await tick();assert.match(body.textContent,/No Armada reading within/);
 assert.equal(requestCoverage(),undefined);
+const shareEstimate=()=>[...body.querySelectorAll('button')].find(b=>b.textContent==='Share station estimate');
+shareEstimate().click();
+assert.equal(staged.kind,'status');assert.equal(staged.id,'4-7');assert.deepEqual(Array.from(staged.relatedIds),['11-4']);
+assert.match(staged.note,/expires by block 90.*1 W → 100 mW.*10 W removed.*block 84/);
+assert.doesNotMatch(staged.note,/player|shortfall/);
 stationHeight='91';trace();await tick();assert.match(body.textContent,/comparable station reading is unavailable/);
+assert.equal(shareEstimate(),undefined);
 stationHeight='84';alloc.destinationId='';trace();await tick();assert.match(body.textContent,/Unconnected/);assert.equal(body.querySelector('section'),null);
 alloc.destinationId='1-43';trace();await tick();assert.equal(body.querySelector('a[href="#lab/lookup/object/1-43"]').textContent,'1-43');
 alloc.destinationId='4-7';records[1].height=92;trace();await tick();assert.match(body.textContent,/do not establish/);
