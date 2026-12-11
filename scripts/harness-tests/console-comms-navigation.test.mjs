@@ -1,5 +1,5 @@
 import {JSDOM} from 'jsdom';import fs from 'node:fs';import assert from 'node:assert/strict';
-const dom=new JSDOM('<main></main>',{runScripts:'outside-only',url:'https://console.test/#comms/0-1/!second%3Atest'}),w=dom.window,d=w.document;for(const name of ['map-action','comms'])w.eval(fs.readFileSync('frontend/console/'+name+'.js','utf8'));w.__BOARD_WEB__=true;
+const dom=new JSDOM('<main></main>',{runScripts:'outside-only',url:'https://console.test/#comms/0-1/!second%3Atest'}),w=dom.window,d=w.document;for(const name of ['map-action','comms','conversation-search'])w.eval(fs.readFileSync('frontend/console/'+name+'.js','utf8'));w.__BOARD_WEB__=true;
 const node=(tag,text,c)=>{const n=d.createElement(tag);if(c)n.className=c;if(text!=null)n.textContent=text;return n;},button=(text,fn)=>{const n=node('button',text);n.onclick=fn;return n;},tick=()=>new Promise(r=>setTimeout(r,10)),calls=[];
 w.ConsoleMessage=({message})=>{const row=node('li',message.body);row.dataset.eventId=message.event_id||'';row.messageState=message;return row;};
 const services={commsStatus:async()=>({selected:'0-2',networks:[{guild_id:'0-1',logged_in:true},{guild_id:'0-2',logged_in:true}]}),commsRooms:async()=>({rooms:[{room_id:'!first:test',name:'First',joined:true},{room_id:'!second:test',name:'Second',canonical_alias:'#planet-2-17:test',joined:true}]}),commsTimeline:async(guild,room)=>{calls.push([guild,room]);return {messages:[{body:room}]};}};
@@ -45,4 +45,45 @@ await tick();
 assert.match(w.location.hash,/^#comms\/0-2\//);
 assert.doesNotMatch(d.querySelector('.conversation').textContent,/Stale rally/);
 assert.notEqual(d.activeElement.dataset.eventId,eventId);
-console.log('Comms navigation: explicit network/room, Back, refresh continuity, missing-room/account isolation and invalid links passed.');dom.window.close();
+// Leave a two-page, account-wide search to inspect the other room, then return.
+let actor='@secondary:test',edited=false;
+services.commsStatus=async()=>({selected:'0-1',networks:[{guild_id:'0-1',logged_in:true,user_id:actor}]});
+const searches=[];
+services.commsSearch=async(g,r,query,cursor,expected)=>{
+  searches.push([g,r,query,cursor,expected]);
+  return {actor,query,next_batch:cursor?null:'page-2',hits:[{
+    room_id:cursor?'!second:test':'!first:test',
+    message:{event_id:cursor?'$two':'$one',body:edited?'Updated power level':'Planet power'}
+  }]};
+};
+services.commsContext=async(g,r,e)=>({room_id:r,event_id:e,actor,messages:[{event_id:e,body:'Original power request'}]});
+const named=t=>[...d.querySelectorAll('button')].find(b=>b.textContent===t);
+w.location.hash='#comms/0-1/!first%3Atest';await tick();named('Search messages').click();
+d.querySelector('.conversation-search input').value='power';
+const select=d.querySelector('.conversation-search select');select.value='account';select.dispatchEvent(new w.Event('change'));
+await tick();named('Load more results').click();await tick();
+const result=()=>d.querySelector('[data-search-result="$two"]');
+result().click();await tick();
+assert.equal(d.activeElement.dataset.eventId,'$two');
+assert.doesNotMatch(JSON.stringify(w.history.state),/power|secondary/);
+edited=true;named('Back to search results').click();await tick();await tick();
+assert.equal(d.querySelector('.conversation-search input').value,'power');
+assert.equal(d.querySelector('.conversation-search select').value,'account');
+assert.equal(d.activeElement,result());
+assert.equal(d.querySelectorAll('[data-search-result]').length,2);
+assert.match(result().parentElement.textContent,/Updated power level/);
+assert.deepEqual(searches.slice(-2),[['0-1',null,'power',null,actor],['0-1',null,'power','page-2',actor]]);
+// A result room can disappear while the player reviews the list. Its return path still works.
+const allRooms=services.commsRooms;
+services.commsRooms=async()=>({rooms:(await allRooms()).rooms.filter(r=>r.room_id==='!first:test')});
+w.history.forward();await tick();await tick();assert.match(d.querySelector('.conversation').textContent,/unavailable/);
+named('Back to search results').click();await tick();await tick();
+assert.equal(result(),null);
+assert.match(d.querySelector('.conversation-search [role=status]').textContent,/original match is no longer/);
+services.commsRooms=allRooms;
+// The browser's Forward and Back buttons also work. A different identity cannot replay the search.
+w.history.forward();await tick();await tick();assert.equal(d.activeElement.dataset.eventId,'$two');
+const beforeSwitch=searches.length;
+actor='@different:test';w.history.back();await tick();await tick();
+assert.equal(d.querySelector('.conversation-search'),null);assert.equal(searches.length,beforeSwitch);
+console.log('Comms navigation passed, including search return, updated and missing matches, browser history and account isolation.');dom.window.close();

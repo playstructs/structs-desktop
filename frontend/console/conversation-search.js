@@ -13,12 +13,12 @@
   form.append(scopeLabel,input,submit);
   status.setAttribute('role','status');
   host.classList.add('conversation-search');host.append(form,status,results);
-  let generation=0,next=null,query='',busy=false;
+  let generation=0,next=null,query='',busy=false,pages=0;
   const seen=new Set(),cursors=new Set(),changes=new Map(),previews=new Map();
   const more=button('Load more results',()=>load(false));more.hidden=true;host.append(more);
 
   function reset(){
-    ++generation;busy=false;next=null;more.hidden=true;
+    ++generation;busy=false;next=null;pages=0;more.hidden=true;
     seen.clear();cursors.clear();changes.clear();previews.clear();
     results.replaceChildren();status.textContent='';
   }
@@ -28,7 +28,7 @@
     input.setAttribute('aria-label',input.placeholder);ctx.setAccountScope?.(all);
   }
   function search(){
-    reset();query=input.value.trim();
+    ctx.onNewSearch?.();reset();query=input.value.trim();
     if(query)load();
   }
   form.onsubmit=e=>{e.preventDefault();if(form.reportValidity())search();};
@@ -52,11 +52,22 @@
     }
     excerpt.append(body.slice(offset));entry.preview.replaceChildren(excerpt);
   }
+  function bindResult(link,hit){
+    link.dataset.searchResult=hit.message.event_id;
+    link.onclick=event=>{
+      if(event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey||!current())return;
+      if(ctx.openSearchResult?.(hit.room_id,hit.message.event_id,{query,scope:scope.value,pages})){
+        event.preventDefault();
+      }else if(link.hash===location.hash&&ctx.reopenEvent&&hit.room_id===room.room_id){
+        event.preventDefault();ctx.reopenEvent(hit.message.event_id);
+      }
+    };
+  }
   function accountResult(hit,source){
     const message=hit.message,href=window.ConsoleMessageLink(network.guild_id,hit.room_id,message.event_id);
     if(!href)return;
     const row=node('li'),link=node('a',source.name||hit.room_name||hit.room_id),meta=node('div',null,'message-identity');
-    link.href=href;link.setAttribute('aria-label','Open message in '+link.textContent);
+    link.href=href;bindResult(link,hit);link.setAttribute('aria-label','Open message in '+link.textContent);
     meta.append(node('strong',message.sender_name||message.sender));
     if(Number.isFinite(message.ts))meta.append(node('time',new Date(message.ts).toLocaleString()));
     const preview=node('p',null,'message-body');
@@ -107,11 +118,7 @@
       const href=window.ConsoleMessageLink?.(network.guild_id,room.room_id,hit.message.event_id);
       if(href){
         const jump=node('a','Open in conversation');jump.href=href;
-        jump.onclick=event=>{
-          if(!event.metaKey&&!event.ctrlKey&&!event.shiftKey&&!event.altKey&&location.hash===href&&ctx.reopenEvent){
-            event.preventDefault();ctx.reopenEvent(hit.message.event_id);
-          }
-        };
+        bindResult(jump,hit);
         row.append(jump);
       }
       context.hidden=true;
@@ -151,10 +158,22 @@
       });
       open.setAttribute('aria-expanded','false');
       row.append(open,context);results.append(row);
-    });next=page.next_batch || null;if(next)cursors.add(next);report();more.hidden=!next;
+    });pages++;next=page.next_batch || null;if(next)cursors.add(next);report();more.hidden=!next;return true;
    }catch(e){if(current() && serial===generation)status.textContent=String(e.message || e);}
    finally{if(current() && serial===generation){busy=false;more.disabled=false;}}
   }
+  async function restore(saved){
+    scope.value=saved.scope;input.value=query=saved.query;setScope();
+    const serial=generation;
+    do{
+      if(!await load(pages===0)||!current()||generation!==serial)return;
+    }while(next&&pages<saved.pages);
+    const match=[...results.querySelectorAll('[data-search-result]')].find(a=>a.dataset.searchResult===saved.event);
+    if(document.activeElement!==input||input.value!==saved.query)return;
+    if(match){match.focus();match.scrollIntoView?.({block:'nearest'});}
+    else{status.textContent+=' The original match is no longer among these results.';input.focus();}
+  }
   input.focus();
+  if(ctx.restoreSearch)restore(ctx.restoreSearch);
  };
 })();

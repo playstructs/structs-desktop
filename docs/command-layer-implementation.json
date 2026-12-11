@@ -984,8 +984,8 @@
     "remaining": "Click the menu-bar warning and a stopped-work companion notice in a signed build containing these changes. The selected interval now opens its recorded attempts in place."
   },
   "comms_account_search": {
-    "implemented": "Search messages in the current conversation or across the selected Matrix account’s joined conversations. Account results show the source, sender, time and matching text. Each result opens the original message. Edits, redactions and room departures update the results.",
-    "verified": "Three focused Comms harnesses and cargo check passed. Fixture-backed WebKit checked 1440×900 and 490×660 layouts and opened an Ashfall defence message found from North Ring operations. Separately, the signed v0.2.26 Matrix search returned two planet matches across two rooms for secondary player 1-271.",
+    "implemented": "Search messages in the current conversation or across the selected Matrix account’s joined conversations. Account results show the source, sender, time and matching text. Each result opens the original message. Edits, redactions and room departures update the results. Back to search results restores the query, scope and loaded pages for the same account, rereads the messages and focuses the selected result.",
+    "verified": "Three focused Comms harnesses and cargo check passed. Fixture-backed WebKit checked 1440×900 and 490×660 layouts and opened an Ashfall defence message found from North Ring operations. Separately, the signed v0.2.26 Matrix search returned two planet matches across two rooms for secondary player 1-271. A two-page WebKit return at both sizes showed an edited message and restored keyboard focus. Navigation tests also covered a departed room, browser Forward and an account change.",
     "remaining": "Verify the new search controls against Matrix in a signed build containing this change."
   },
   "comms_read_receipts": {
