@@ -3,17 +3,17 @@
  'use strict';
  const series=(source,metrics,subject=null)=>metrics.map(metric=>({source,metric,subject}));
  const templates={
-  RATES:{seconds:604800,series:series('market',['best','median','open_capacity_mw','offers'])},
-  OFFERS:{seconds:604800,providers:true},
-  RESERVES:{seconds:604800,series:['player','planet','fleet'].map(kind=>({source:'stat',metric:'ore',subject:'{'+kind+'}'}))},
-  LOAD:{seconds:86400,series:series('stat',['capacity','load','structs_load'],'{player}')},
-  TOKEN:{seconds:2592000,series:series('bank',['ratio','collateral','supply'],'{guild}')},
-  GALAXY:{seconds:604800,series:[...series('galaxy',['capacity','load'],'substation'),...series('galaxy',['fuel'],'reactor')]},
-  DEPOSITS:{seconds:604800,series:['planet','player','fleet'].map(subject=>({source:'galaxy',metric:'ore',subject}))},
-  PULSE:{seconds:3600,series:series('chain',['chain_tx','events','proofs'])},
-  COMBAT:{seconds:3600,series:series('chain',['raids','combat','transfers'])},
-  ACTIVITY:{seconds:2592000,mode:'bars',series:series('activity',['attacks_made','attacks_taken','raids_as_raider','raids_as_target'],'{player}')},
-  TRAFFIC:{seconds:604800,mode:'bars',series:series('traffic',['struct_attack','raid_status','fleet_arrive','struct_block_build_start'])}
+  RATES:{name:'Energy market',seconds:604800,series:series('market',['best','median','open_capacity_mw','offers'])},
+  OFFERS:{name:'Provider rates',seconds:604800,providers:true},
+  RESERVES:{name:'My ore',seconds:604800,series:['player','planet','fleet'].map(kind=>({source:'stat',metric:'ore',subject:'{'+kind+'}'}))},
+  LOAD:{name:'My power',seconds:86400,series:series('stat',['capacity','load','structs_load'],'{player}')},
+  TOKEN:{name:'My guild token',seconds:2592000,series:series('bank',['ratio','collateral','supply'],'{guild}')},
+  GALAXY:{name:'Galaxy energy',seconds:604800,series:[...series('galaxy',['capacity','load'],'substation'),...series('galaxy',['fuel'],'reactor')]},
+  DEPOSITS:{name:'Galaxy ore',seconds:604800,series:['planet','player','fleet'].map(subject=>({source:'galaxy',metric:'ore',subject}))},
+  PULSE:{name:'Chain pulse',seconds:3600,series:series('chain',['chain_tx','events','proofs'])},
+  COMBAT:{name:'Combat',seconds:3600,series:series('chain',['raids','combat','transfers'])},
+  ACTIVITY:{name:'My activity',seconds:2592000,mode:'bars',series:series('activity',['attacks_made','attacks_taken','raids_as_raider','raids_as_target'],'{player}')},
+  TRAFFIC:{name:'Galaxy activity',seconds:604800,mode:'bars',series:series('traffic',['struct_attack','raid_status','fleet_arrive','struct_block_build_start'])}
  };
  function parse(params){
   const list=JSON.parse(params.series||'[]');
@@ -34,6 +34,7 @@
  };
  window.ConsoleChartDefinition={
   displayOptions,
+  listTemplates(){return Object.entries(templates).map(([key,{name}])=>({key,name}));},
   isExplicit(params){try{const {list,template}=parse(params);return !template&&list.length>0&&list.every(s=>{
    if(['market','chain','traffic'].includes(s.source))return s.subject==null||s.subject==='';
    if(s.source==='galaxy')return ['planet','player','struct','fleet','reactor','substation','guild','infusion','allocation','provider','agreement'].includes(s.subject);

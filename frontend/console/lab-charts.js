@@ -59,12 +59,63 @@
  window.ConsoleLabCharts=({host,services,node,button,current})=>{
   if(location.hash.startsWith('#lab/charts/saved/'))return window.ConsoleSavedChart({host,services,node,button,current});
   host.replaceChildren();const header=node('header',null,'workspace-header'),title=node('div');title.append(node('h1','Lab'),node('p','Recorded charts','muted'));header.append(title);host.append(header);let serial=0,requests=[];const status=node('p');status.setAttribute('role','status');host.append(status);
-  async function load(){status.textContent='Reading metric catalogue…';try{const catalog=await services.chartCatalog();if(!current())return;if(!Array.isArray(catalog?.sources)||!catalog.sources.length)throw Error('Metric catalogue unavailable.');status.textContent='';const form=node('form',null,'actions'),source=node('select'),metric=node('select'),subject=node('input'),windowChoice=node('select'),hint=node('p'),chosen=node('div',null,'actions'),plots=node('section');source.setAttribute('aria-label','Metric source');metric.setAttribute('aria-label','Metric');subject.setAttribute('aria-label','Metric subject');subject.placeholder='Object ID or scope';windowChoice.setAttribute('aria-label','Chart window');catalog.sources.forEach(s=>{const o=node('option',s.label||s.source);o.value=s.source;source.append(o);});[[3600,'Last hour'],[21600,'Last 6 hours'],[86400,'Last day'],[604800,'Last 7 days'],[2592000,'Last 30 days']].forEach(([v,t])=>{const o=node('option',t);o.value=v;windowChoice.append(o);});windowChoice.value='86400';const add=button('Add series',()=>{});add.type='submit';form.append(source,metric,subject,add);const readControls=node('div',null,'actions');readControls.append(windowChoice,button('Read chart',read));host.append(form,hint,chosen,readControls,plots);
-    let lastData=null;const display=window.ConsoleChartControls({host:readControls,node,onChange:()=>{plots.replaceChildren();if(lastData)window.ConsoleMetricPlots({host:plots,node,data:lastData,display:display.get()});}});
-    const library=node('section');host.insertBefore(library,form);window.ConsoleChartLibrary?.({host:library,services,node,button,current,snapshot:()=>({series:requests.map(r=>({...r})),window:Number(windowChoice.value),...display.get()}),onLoad:(series,seconds,settings)=>{requests=series;display.set(settings);lastData=null;++serial;if(![...windowChoice.options].some(o=>Number(o.value)===seconds)){const option=node('option',seconds+' seconds');option.value=seconds;windowChoice.append(option);}windowChoice.value=String(seconds);plots.replaceChildren();draw();status.textContent='Saved series loaded. Read chart to fetch current data.';}});
-    const definition=()=>catalog.sources.find(s=>s.source===source.value);function configure(){metric.replaceChildren();definition().metrics.forEach(m=>{const o=node('option',(m.label||m.metric)+(m.unit?' · '+unitName(m.unit):''));o.value=m.metric;metric.append(o);});subject.hidden=!definition().subject;describe();}function describe(){const s=definition(),m=s.metrics.find(m=>m.metric===metric.value);hint.textContent=s.subject?(({id:'Object ID',object_type:'Object type',guild:'Guild ID',provider:'Provider ID',player:'Player ID',scope:'Scope'})[s.subject]||s.subject)+(m?.object_types?.length?' · '+m.object_types.join(', '):''):'This source needs no subject.';}source.onchange=configure;metric.onchange=describe;configure();
-    function draw(){chosen.replaceChildren();requests.forEach((r,i)=>chosen.append(button((catalog.sources.find(s=>s.source===r.source)?.label||r.source)+' · '+(catalog.sources.find(s=>s.source===r.source)?.metrics.find(m=>m.metric===r.metric)?.label||r.metric)+(r.subject?' / '+r.subject:'')+' · Remove',()=>{requests.splice(i,1);lastData=null;++serial;plots.replaceChildren();status.textContent='Selection changed. Read chart to update.';draw();})));}
-    form.onsubmit=e=>{e.preventDefault();if(requests.length>=8){status.textContent='Compare up to eight series.';return;}const r={source:source.value,metric:metric.value,subject:definition().subject?subject.value.trim():null};if(definition().subject&&!r.subject){status.textContent='Enter the metric subject.';return;}if(requests.some(v=>JSON.stringify(v)===JSON.stringify(r))){status.textContent='That series is already selected.';return;}requests.push(r);lastData=null;++serial;plots.replaceChildren();status.textContent='';draw();};windowChoice.onchange=()=>{lastData=null;++serial;plots.replaceChildren();status.textContent='Window changed. Read chart to update.';};
+  async function load(){status.textContent='Reading metric catalogue…';try{const catalog=await services.chartCatalog();if(!current())return;if(!Array.isArray(catalog?.sources)||!catalog.sources.length)throw Error('Metric catalogue unavailable.');status.textContent='';const form=node('form',null,'actions'),source=node('select'),metric=node('select'),subject=node('input'),windowChoice=node('select'),hint=node('p'),chosen=node('div',null,'actions'),plots=node('section');source.setAttribute('aria-label','Metric source');metric.setAttribute('aria-label','Metric');subject.setAttribute('aria-label','Metric subject');subject.placeholder='Object ID or scope';windowChoice.setAttribute('aria-label','Chart window');catalog.sources.forEach(s=>{const o=node('option',s.label||s.source);o.value=s.source;source.append(o);});[[3600,'Last hour'],[21600,'Last 6 hours'],[86400,'Last day'],[604800,'Last 7 days'],[2592000,'Last 30 days']].forEach(([v,t])=>{const o=node('option',t);o.value=v;windowChoice.append(o);});windowChoice.value='86400';const add=button('Add series',()=>{});add.type='submit';form.append(source,metric,subject,add);const readControls=node('div',null,'actions lab-chart-read');readControls.append(windowChoice,button('Read chart',()=>{interruptOpening();read();}));host.append(form,hint,chosen,readControls,plots);
+    let lastData=null,templateRevision=0,opening=false;
+    const templateRow=node('div',null,'actions'),label=node('label','Built-in chart '),preset=node('select');
+    for(const {key,name} of window.ConsoleChartDefinition.listTemplates()){
+      const option=node('option',name);option.value=key;preset.append(option);
+    }
+    const useTemplate=button('Open chart',openTemplate),templateNote=node('p',null,'muted');
+    templateNote.hidden=true;templateNote.setAttribute('role','status');
+    label.append(preset);templateRow.append(label,useTemplate);host.insertBefore(templateRow,form);
+    host.insertBefore(templateNote,form);
+    function setNote(message){templateNote.textContent=message;templateNote.hidden=!message;}
+    function interruptOpening(){
+      ++templateRevision;
+      if(opening){opening=false;setNote('');}
+    }
+    function cancelTemplate(){interruptOpening();setNote('');}
+    preset.onchange=cancelTemplate;
+    form.addEventListener('input',cancelTemplate);
+    form.addEventListener('change',cancelTemplate);
+    const display=window.ConsoleChartControls({host:readControls,node,onChange:()=>{
+      interruptOpening();
+      plots.replaceChildren();
+      if(lastData)window.ConsoleMetricPlots({host:plots,node,data:lastData,display:display.get()});
+    }});
+    function loadSeries(series,seconds,settings){
+      requests=series;display.set(settings);lastData=null;++serial;
+      if(![...windowChoice.options].some(o=>Number(o.value)===seconds)){
+        const option=node('option',seconds+' seconds');option.value=seconds;windowChoice.append(option);
+      }
+      windowChoice.value=String(seconds);plots.replaceChildren();draw();
+    }
+    async function openTemplate(){
+      const token=++templateRevision,params={template:preset.value};
+      opening=true;setNote('Opening chart…');
+      try{
+        const resolved=await window.ConsoleChartDefinition.resolve(params,services);
+        if(!current()||token!==templateRevision)return;
+        opening=false;loadSeries(resolved.series,resolved.seconds,window.ConsoleChartDefinition.describe(params));
+        setNote(resolved.notes.join(' '));await read();
+      }catch(error){
+        if(current()&&token===templateRevision){opening=false;setNote('Could not open chart. '+String(error.message||error));}
+      }
+    }
+    const library=node('section'),custom=node('details'),customLabel=node('summary','Custom series');
+    const tools=node('div',null,'lab-chart-tools');
+    host.insertBefore(tools,form);
+    tools.append(library,custom);custom.append(customLabel,form,hint,chosen);
+    window.ConsoleChartLibrary?.({host:library,services,node,button,current,
+      beginLoad:()=>{interruptOpening();const revision=templateRevision;return ()=>revision===templateRevision;},
+      snapshot:()=>({series:requests.map(r=>({...r})),window:Number(windowChoice.value),...display.get()}),
+      onLoad:(series,seconds,settings)=>{
+        cancelTemplate();loadSeries(series,seconds,settings);
+        status.textContent='Saved series loaded. Read chart to fetch current data.';
+      }});
+    const definition=()=>catalog.sources.find(s=>s.source===source.value);function configure(){metric.replaceChildren();definition().metrics.forEach(m=>{const o=node('option',(m.label||m.metric)+(m.unit?' · '+unitName(m.unit):''));o.value=m.metric;metric.append(o);});subject.hidden=!definition().subject;describe();}function describe(){const s=definition(),m=s.metrics.find(m=>m.metric===metric.value);hint.textContent=s.subject?(({id:'Object ID',object_type:'Object type',guild:'Guild ID',provider:'Provider ID',player:'Player ID',scope:'Scope'})[s.subject]||s.subject)+(m?.object_types?.length?' · '+m.object_types.join(', '):''):'';hint.hidden=!hint.textContent;}source.onchange=configure;metric.onchange=describe;configure();
+    function draw(){customLabel.textContent=requests.length?'Edit series ('+requests.length+')':'Custom series';useTemplate.textContent=requests.length?'Replace current series':'Open chart';chosen.replaceChildren();requests.forEach((r,i)=>chosen.append(button((catalog.sources.find(s=>s.source===r.source)?.label||r.source)+' · '+(catalog.sources.find(s=>s.source===r.source)?.metrics.find(m=>m.metric===r.metric)?.label||r.metric)+(r.subject?' / '+r.subject:'')+' · Remove',()=>{cancelTemplate();requests.splice(i,1);lastData=null;++serial;plots.replaceChildren();status.textContent='Selection changed. Read chart to update.';draw();})));}
+    form.onsubmit=e=>{e.preventDefault();if(requests.length>=8){status.textContent='Compare up to eight series.';return;}const r={source:source.value,metric:metric.value,subject:definition().subject?subject.value.trim():null};if(definition().subject&&!r.subject){status.textContent='Enter the metric subject.';return;}if(requests.some(v=>JSON.stringify(v)===JSON.stringify(r))){status.textContent='That series is already selected.';return;}cancelTemplate();requests.push(r);lastData=null;++serial;plots.replaceChildren();status.textContent='';draw();};windowChoice.onchange=()=>{cancelTemplate();lastData=null;++serial;plots.replaceChildren();status.textContent='Window changed. Read chart to update.';};
     async function read(){if(!requests.length){status.textContent='Add a series to read its chart.';return;}const token=++serial;status.textContent='Reading recorded metrics…';try{const data=await services.chartSeries(requests.map(r=>({...r})),Number(windowChoice.value));if(!current()||token!==serial)return;if(!Array.isArray(data?.series)||data.series.length!==requests.length||data.series.some((s,i)=>s.source!==requests[i].source||s.metric!==requests[i].metric||(s.subject||null)!==(requests[i].subject||null)))throw Error('Chart response does not match the selected series.');plots.replaceChildren();lastData=data;window.ConsoleMetricPlots({host:plots,node,data,display:display.get()});status.textContent='Recorded metrics loaded.';}catch(error){if(current()&&token===serial){lastData=null;plots.replaceChildren();status.textContent='Chart unavailable. '+String(error.message||error);}}}
    }catch(error){if(current()){status.textContent=String(error.message||error);host.append(button('Retry catalogue',load));}}}load();
  };
