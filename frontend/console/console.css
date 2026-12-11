@@ -1641,3 +1641,9 @@ li:has(> .message-command) > :is(.message-identity,.message-body) { padding-inli
 .control-groups [role=status]:empty,.roster-view-tools>[role=status]:empty{display:none}
 
 @media(min-width:1001px){.armada-layout:has(.armada-draft:not([open])){grid-template-columns:minmax(0,1fr) minmax(215px,21%)}}
+
+.conversation-scroll>.comms-messages>li.room-event[data-event-id]:has(.message-identity){
+  padding:6px 0;border-bottom-color:transparent;
+}
+.room-event>.message-identity{display:flex;align-items:baseline;gap:0 .45em;min-height:26px}
+.room-event>.message-identity>.message-body{margin:0;color:#b4c6cb;font-size:inherit}

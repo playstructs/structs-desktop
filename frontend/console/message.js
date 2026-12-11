@@ -82,7 +82,7 @@ window.ConsoleMessageIdentity=({node,message})=>{
     const date=new Date(message.ts);time.dateTime=date.toISOString();
     time.textContent=time.dataset.dated=dated.format(date);time.dataset.clock=clock.format(date);time.title=date.toLocaleString();
   }
-  if(window.ConsolePortrait)identity.append(window.ConsolePortrait(node,message.pfp_attrs));
+  if(message.kind!=='event'&&window.ConsolePortrait)identity.append(window.ConsolePortrait(node,message.pfp_attrs));
   identity.append(node('strong',message.sender_name||message.sender));
   if(message.sender_tag)identity.append(node('span','['+message.sender_tag+']','message-guild-tag'));
   identity.append(time);
@@ -134,7 +134,8 @@ window.ConsoleMessage=({node,button,services,inspect,facts,message:m,network,roo
   if(change)Object.assign(m,change);
   const row=node('li');row.dataset.eventId=m.event_id||'';row.messageState=m;
   if(m.redacted){row.append(node('p','Message removed.'));return row;}
-  row.append(window.ConsoleMessageIdentity({node,message:m}));
+  const identity=window.ConsoleMessageIdentity({node,message:m});
+  row.append(identity);
   if(m.reply_to)row.append(window.ConsoleReplyQuote({node,message:m,network,room,messageChanges}));
   const editor=source=>m.thread_root&&m.thread_root!==m.event_id
     ? window.ConsoleThread({node,button,services,host:threadHost,network,room,message:m,current,inspect,facts,messageChanges,returnFocus:source||document.activeElement})
@@ -144,7 +145,11 @@ window.ConsoleMessage=({node,button,services,inspect,facts,message:m,network,roo
     return menu?.open?control:menu?.querySelector('summary');
   };
   const requestReply=composer&&window.ConsolePowerReply(m,editor,()=>messageChanges?.get(m.event_id),current);
-  row.append(window.ConsoleMessageContent({node,button,services,inspect,facts,message:m,network,room,current,requestReply,showThreadLabel:true}));
+  const content=window.ConsoleMessageContent({node,button,services,inspect,facts,message:m,network,room,current,requestReply,showThreadLabel:true});
+  if(m.kind==='event'&&!m.reply_to&&content.childElementCount===1&&content.firstElementChild.matches('.message-body')){
+    row.classList.add('room-event');
+    identity.insertBefore(content,identity.querySelector('time'));
+  }else row.append(content);
   const actions=node('div',null,'message-tools');
   if(composer&&m.event_id&&m.sender){
     const threaded=m.thread_root&&m.thread_root!==m.event_id;
