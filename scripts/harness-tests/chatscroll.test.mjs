@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 const src = fs.readFileSync(new URL('../../frontend/chat-scroll.js', import.meta.url), 'utf8');
 const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 
-function boot(state = {}, fixtures = {}) {
+function boot(state = {}, fixtures = {}, onRender = () => {}) {
   const dom = new JSDOM('<!doctype html><html><body><div id="chat-timeline"></div></body></html>', { runScripts: 'outside-only' });
   const w = dom.window;
   w.eval(src);
@@ -15,7 +15,7 @@ function boot(state = {}, fixtures = {}) {
   const ctx = {
     byId: (id) => w.document.getElementById(id),
     invoke: (cmd, args) => { calls.push([cmd, args]); const f = fixtures[cmd]; return f instanceof Error ? Promise.reject(f) : Promise.resolve(typeof f === 'function' ? f(args) : f); },
-    render: () => calls.push(['render']),
+    render: anchor => { calls.push(['render']); onRender(anchor); },
     actor: () => S.actor ?? "@pilot:x", S, Chat: {},
   };
   return { w, sc: w.ChatScroll(ctx), calls, S };
@@ -86,6 +86,25 @@ const typingCalls = (calls) => calls.filter((c) => c[0] === 'matrix_typing').map
   release({ messages: [{ body: 'stale' }], more: true });
   await tick(5);
   assert.equal(S.messages.length, 1, 'a page for a room you left is dropped');
+}
+
+// The smaller loading marker shifts the first row, but a reader may also scroll
+// intentionally before the response arrives. Only undo the marker's shift.
+for (const moves of [false, true]) {
+  let top = 65, resolvePage;
+  const anchors = [];
+  const { w, sc } = boot({}, {
+    matrix_backfill: () => new Promise(resolve => { resolvePage = resolve; }),
+  }, anchor => { anchors.push(anchor); top = 41; });
+  const log = w.document.getElementById('chat-timeline');
+  const row = log.appendChild(w.document.createElement('div'));
+  row.dataset.event = '$first';
+  row.getBoundingClientRect = () => ({ top, bottom: top + 80 });
+  const pending = sc.loadHistory();
+  if (moves) top = -15;
+  resolvePage({actor:'@pilot:x', room_id:'!r:x', messages:[], more:false});
+  await pending;
+  assert.deepEqual(anchors.map(anchor => anchor.offset), [65, moves ? -15 : 65]);
 }
 
 // A long run of overlapping pages yields control to the reader.

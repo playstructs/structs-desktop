@@ -118,9 +118,11 @@
       function currentVisit() {
         return S.guildId === guild && S.roomId === room && S.roomVisit === visit && S.historyRead === read && ctx.actor() === actor;
       }
+      var originalAnchor = firstVisibleEvent();
       S.historyError = false;
       S.loadingHistory = true;
-      render();
+      render(originalAnchor);
+      var loadingAnchor = firstVisibleEvent();
       try {
         if (!actor) throw Error('Comms account unavailable');
         const visited = new Set();
@@ -157,7 +159,12 @@
         if (currentVisit()) {
           S.loadingHistory = false;
           S.historyRead = null;
-          render();
+          var latestAnchor = firstVisibleEvent();
+          // The loading marker can be shorter than the button at the top.
+          // Restore the original offset unless the reader moved during the request.
+          var samePlace = latestAnchor && latestAnchor.event === loadingAnchor?.event &&
+            Math.abs(latestAnchor.offset - loadingAnchor.offset) < 1;
+          render(samePlace ? originalAnchor : latestAnchor);
         }
       }
     }
@@ -168,15 +175,18 @@
     var readingAnchor = null;
     function noteScrollPosition(wasHistorical) {
       wasAtBottom = atBottom();
-      readingAnchor = null;
+      readingAnchor = wasAtBottom && !wasHistorical ? null : firstVisibleEvent();
+      return readingAnchor;
+    }
+
+    function firstVisibleEvent() {
       var log = byId('chat-timeline');
-      if (!log || (wasAtBottom && !wasHistorical)) return;
+      if (!log) return;
       var edge = log.getBoundingClientRect().top;
       var first = Array.from(log.children).find(function (row) {
         return row.dataset.event && row.getBoundingClientRect().bottom > edge;
       });
-      if (first) readingAnchor = {event: first.dataset.event, offset: first.getBoundingClientRect().top - edge};
-      return readingAnchor;
+      if (first) return {event: first.dataset.event, offset: first.getBoundingClientRect().top - edge};
     }
 
     function restoreAnchor(t, anchor) {

@@ -593,7 +593,7 @@
   // on the way up.
   var scrolling = window.ChatScroll({
     actor: () => activeNetwork()?.user_id,
-    byId: byId, invoke: invoke, render: function () { render(); }, S: S, Chat: Chat,
+    byId: byId, invoke: invoke, render: render, S: S, Chat: Chat,
   });
   var noteTyping = scrolling.noteTyping, stopTyping = scrolling.stopTyping, atBottom = scrolling.atBottom;
   var scrollToEnd = scrolling.scrollToEnd, maybeLoadHistory = scrolling.maybeLoadHistory, loadHistory = scrolling.loadHistory;
@@ -732,6 +732,8 @@
     var searchAccountChanged = searchModule.syncAccount();
     var directoryFocused = document.activeElement?.id === 'chat-browse-server';
     var jumpFocused = document.activeElement?.id === 'chat-jump-latest';
+    var earlierFocused = document.activeElement?.id === 'chat-load-earlier';
+    var timelineFocused = document.activeElement?.id === 'chat-timeline';
     var newerFocused = document.activeElement?.id === 'chat-load-newer';
     var mountedInput = byId('chat-input');
     var draft = null;
@@ -818,6 +820,10 @@
     Chat.fitDraft(byId('chat-input'), false);
     keepPlace(prevTop, samePage, returnPlace);
     var jump = byId('chat-jump-latest');
+    if ((earlierFocused || timelineFocused) && samePage) {
+      var historyFocus = S.historyError && byId('chat-load-earlier') || byId('chat-timeline');
+      historyFocus?.focus({preventScroll:true});
+    }
     if (newerFocused && samePage) (byId('chat-load-newer') || jump)?.focus({preventScroll:true});
     if (jumpFocused && samePage && jump && !jump.hidden && !jump.disabled) jump.focus({preventScroll:true});
     if (samePage && pageTop && !timeline) {

@@ -324,6 +324,8 @@
 
       var scroll = el('div', 'chat-scroll');
       scroll.id = 'chat-timeline';
+      scroll.tabIndex = 0;
+      scroll.setAttribute('aria-label','Room messages');
       scroll.addEventListener('scroll', function () { Chat.updateJump(); maybeLoadHistory(); });
       // The top of the log says what is above it: more to come, or the beginning
       // of the room. Shown even when the visible log is EMPTY — a room whose
