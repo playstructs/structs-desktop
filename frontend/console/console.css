@@ -1002,11 +1002,18 @@ input[aria-label="Search transaction attempts"]{width:min(32ch,100%)}
 .return-patterns meter::-moz-meter-bar{background:#66c7bd}
 .return-patterns b{text-align:right;font-variant-numeric:tabular-nums}
 
-.member-raid-list { list-style:none; margin:0; padding:0 }
-.member-raid-list li { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px 20px; padding:10px 0; border-bottom:1px solid #394958 }
+.member-raid-list { list-style:none; margin:0; padding:0; container-type:inline-size }
+.member-raid-list li { display:grid; grid-template-columns:minmax(0,1.5fr) minmax(0,1fr); align-items:center; gap:6px 16px; padding:10px 0; border-bottom:1px solid #394958 }
 .member-raid-person { display:flex; align-items:center; gap:10px; min-width:0; overflow-wrap:anywhere }
 .member-raid-person small { display:block }
-.member-raid-list .actions { margin:0; align-items:center }
+.member-raid-list .actions { grid-column:1/-1; margin:0; align-items:center }
+.raid-map-targets { display:grid; justify-items:start; gap:4px; overflow-wrap:anywhere }
+.raid-map-targets button { padding:2px 0; min-height:24px; background:transparent; border:0; text-align:start; text-decoration:underline }
+.raid-map-targets [role=status]:empty { display:none }
+@container (min-width:700px) {
+  .member-raid-list li { grid-template-columns:minmax(0,1.2fr) minmax(9rem,.8fr) minmax(0,1.2fr) }
+  .member-raid-list .actions { grid-column:auto }
+}
 .guild-member-raids details { margin-top:8px }
 
 #inspector:has(.expiry-destinations){width:min(960px,calc(100vw - 32px))}

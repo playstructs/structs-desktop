@@ -226,7 +226,11 @@
      if(window.ConsolePortrait)person.append(window.ConsolePortrait(node,member.pfp));
      identity.append(node('strong',member.name||member.player_id));
      const raid=member.under_attack,attacker=raid.by_name||raid.by;
-     identity.append(node('small',[member.planet_id||'Planet unknown',attacker?'Attacker '+attacker:'Attacker unknown'].join(' · ')));
+     identity.append(node('small',attacker?'Attacker · '+attacker:'Attacker unknown'));
+     const targets=node('div',null,'raid-map-targets');
+     if(/^2-\d{1,9}$/.test(member.planet_id))window.ConsoleMapAction?.({host:targets,id:member.planet_id,label:'Defended planet '+member.planet_id,node,button,services});
+     if(/^9-\d{1,9}$/.test(raid.fleet))window.ConsoleMapAction?.({host:targets,id:raid.fleet,label:'Attacking fleet '+raid.fleet,node,button,services});
+     if(!targets.children.length)targets.append(node('small',member.planet_id||'Planet unknown'));
      person.append(identity);
      const actions=node('div',null,'actions'),slot=node('span');actions.append(slot);
      Object.assign(entry,{slot,item});updateActions(entry);
@@ -243,9 +247,7 @@
          share.setAttribute('aria-label','Share raid warning for '+member.planet_id);actions.append(share);
        }
      }
-     window.ConsoleMapAction?.({host:actions,id:member.planet_id,label:'Watch planet',node,button,services});
-     if(/^9-\d{1,9}$/.test(raid.fleet))window.ConsoleMapAction?.({host:actions,id:raid.fleet,label:'Follow attacking fleet '+raid.fleet,node,button,services});
-     item.append(person,actions);return item;
+     item.append(person,targets,actions);return item;
    }
    async function read(){
      status.textContent='Reading guild roster…';content.replaceChildren();raids=[];arrange=null;showRallyStatus();
