@@ -269,4 +269,10 @@ html.comms-desktop, .comms-desktop .sui-theme-player {
 .comms-desktop .chat-ping-maps :is(button,a):focus-visible { outline:2px solid var(--accent-primary); }
 .comms-desktop .chat-ping-maps [role=status]:empty { display:none; }
 .comms-desktop .chat-ping-maps [role=status]:not(:empty) { flex-basis:100%; }
-@media(max-width:540px){.comms-desktop .chat-reply-chip:has(.comms-reply-destination) .chat-reply-text { display:none; }}
+.comms-desktop #chat-composer { container-type:inline-size; }
+@container (max-width:540px) {
+  .chat-reply-chip:has(.comms-reply-destination) { flex-wrap:wrap; row-gap:0; }
+  .chat-reply-chip:has(.comms-reply-destination) .chat-reply-who { flex:1 1 0; max-width:none; }
+  .chat-reply-chip:has(.comms-reply-destination) .chat-reply-text { order:1; flex:0 0 100%; }
+  .chat-reply-chip:has(.comms-reply-destination) .chat-reply-text:empty { display:none; }
+}
