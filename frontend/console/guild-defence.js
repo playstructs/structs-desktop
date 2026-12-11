@@ -2,7 +2,16 @@
  'use strict';
  window.ConsoleGuildDefence=({host,guild,rallyId,planId,planReader,services,node,button,inspect,facts,current})=>{
   const frame=node('section',null,'guild-defence');host.replaceChildren(frame);
-  let generation=0,query='',scope='open',raidQuery='',raidPage=0,raidCoverage='';
+  const sourceRoute=location.hash,source=history.state?.guildRaidList;
+  const saved=!rallyId&&!planId&&source?.route===sourceRoute&&source.guild===guild.guild_id&&source.player===guild.me?.player_id?source:null;
+  let generation=0,query='',scope='open',raidQuery=saved?.query||'',raidPage=saved?.page||0,raidCoverage=saved?.coverage||'';
+  let returnTarget=saved?.target;
+  frame.addEventListener('click',event=>{
+    const link=event.target.closest('.member-raid-list a[href]');
+    if(!link||event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey||location.hash!==sourceRoute)return;
+    history.replaceState({...history.state,guildRaidList:{route:sourceRoute,guild:guild.guild_id,player:guild.me?.player_id,
+      query:raidQuery,page:raidPage,coverage:raidCoverage,target:link.hash}},'');
+  },true);
   const visible=()=>current()&&host.contains(frame);
   async function load(){
    const token=++generation,isCurrent=()=>visible()&&token===generation;
@@ -199,7 +208,7 @@
   }
   function memberRaids(host,isCurrent){
    const heading=node('h3','Members under attack'),status=node('p',null,'muted'),rallyStatus=node('p',null,'muted'),content=node('div');
-   status.setAttribute('role','status');host.append(heading,status,rallyStatus,content);
+   heading.tabIndex=-1;status.setAttribute('role','status');host.append(heading,status,rallyStatus,content);
    let coordination,raids=[],arrange;
    function showRallyStatus(){
      rallyStatus.hidden=!raids.length||Boolean(coordination?.rally_room_id);
@@ -272,7 +281,11 @@
          const link=node('a','View '+unread.toLocaleString()+(unread===1?' member':' members')+' without readings');
          link.href='#guild/'+guild.guild_id+'/members/raid-unread';status.append(' · ',link);
        }
-       showRallyStatus();if(!raids.length)return;
+       showRallyStatus();
+       if(!raids.length){
+         if(returnTarget&&document.activeElement===document.body)heading.focus();
+         returnTarget=null;return;
+       }
        const list=node('ul',null,'member-raid-list'),find=node('input'),tools=node('div',null,'actions');
        const count=node('span');count.setAttribute('role','status');
        const previous=button('Previous',()=>{raidPage--;arrange();(previous.disabled?next:previous).focus();});
@@ -305,13 +318,18 @@
              .some(value=>String(value||'').toLowerCase().includes(term));
          }).sort((a,b)=>Number(a.covered)-Number(b.covered));
          if(reading && ordered.includes(reading))raidPage=Math.floor(ordered.indexOf(reading)/5);
-         raidPage=Math.min(Math.max(raidPage,0),Math.max(0,Math.ceil(ordered.length/5)-1));
+         if(!raidCoverage||coordination!==undefined)raidPage=Math.min(Math.max(raidPage,0),Math.max(0,Math.ceil(ordered.length/5)-1));
          const start=raidPage*5,shown=ordered.slice(start,start+5);
          list.replaceChildren(...shown.map(entry=>entry.item||row(entry)));
          count.textContent=shown.length?(start+1)+'–'+(start+shown.length)+' of '+ordered.length:raidCoverage&&!known?'Select All observed raids to view raids without rally history.':'No matching raids.';
          previous.disabled=raidPage===0;next.disabled=start+5>=ordered.length;
          previous.hidden=next.hidden=ordered.length<=5;
          if(reading&&focus.isConnected)focus.focus({preventScroll:true});
+         if(returnTarget&&coordination!==undefined){
+           const link=[...list.querySelectorAll('a')].find(anchor=>anchor.hash===returnTarget);
+           if(document.activeElement===document.body)(link||(!tools.hidden?find:heading)).focus();
+           returnTarget=null;
+         }
        };
        arrange();
      }catch(error){
