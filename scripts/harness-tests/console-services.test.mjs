@@ -6,11 +6,12 @@ const dom=new JSDOM('',{url:'https://console.test',runScripts:'outside-only'}),w
 Object.defineProperty(w.crypto,'randomUUID',{value:randomUUID});
 let actor='1-1',writes=[];
 const profiles=[{id:'industry',capabilities:{raids:false}},{id:'raider',capabilities:{raids:true}}];
+let assignedProfile=null;
 const rows=Array.from({length:30},(_,i)=>({player_id:'1-'+(i+100),role:'raider',profile:'raider'}));
 w.__TAURI__={core:{invoke:async(cmd,args)=>{
  if(cmd==='desktop_account_context')return {player_id:actor};
  if(cmd==='mcp_roster')return {rows:[{player_id:actor,role:'primary'},...rows],read_at_ms:1000,refreshed_at_ms:900,native_stream_current:true,perception:{age_s:2800,refresh_every_s:3600}};
- if(cmd==='mcp_profiles_get')return {profiles,assignments:[{player_id:'1-100',profile:null,role:'raider'}]};
+ if(cmd==='mcp_profiles_get')return {profiles,assignments:[{player_id:'1-100',profile:assignedProfile,role:'raider'}]};
  if(cmd==='mcp_config_set'){
   const saved=JSON.parse(w.localStorage.getItem('structs.console.assignment.1-1'));
   assert.equal(saved.rows.find(r=>r.id===args.payload.player).state,'Unconfirmed');
@@ -36,7 +37,12 @@ await assert.rejects(()=>w.ConsoleServices.assign({...plan,ruleSnapshot:changes.
 assert.equal(writes.length,0);
 profiles[0].capabilities.raids=false;
 actor='1-2';await assert.rejects(()=>w.ConsoleServices.assign(plan,()=>{}),/Account changed/);assert.equal(writes.length,0);
-actor='1-1';rows[0].profile='changed';await assert.rejects(()=>w.ConsoleServices.assign(plan,()=>{}),/assignments changed/);assert.equal(writes.length,0);rows[0].profile='raider';
+actor='1-1';assignedProfile='changed';rows[0].profile='changed';await assert.rejects(()=>w.ConsoleServices.assign(plan,()=>{}),/assignments changed/);assert.equal(writes.length,0);rows[0].profile='raider';
+assignedProfile='raider';
+const reviewedSource={...plan,rows:[{...plan.rows[0],beforeExplicit:null}]};
+await assert.rejects(()=>w.ConsoleServices.assign(reviewedSource,()=>{}),/assignments changed/);
+assert.equal(writes.length,0);
+assignedProfile=null;
 rows.push({player_id:'1-9999',role:'founder'});await assert.rejects(()=>w.ConsoleServices.assign({...plan,rows:[{id:'1-9999',before:'founder'}]},()=>{}),/Selected assignments changed/);assert.equal(writes.length,0);
 const report=await w.ConsoleServices.assign(plan,()=>{});
 assert.equal(writes.length,24);assert.equal(new Set(writes.map(r=>r.payload.request_id)).size,24);

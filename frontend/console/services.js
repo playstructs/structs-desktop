@@ -17,7 +17,11 @@
       if(JSON.stringify(latest)!==JSON.stringify(plan.ruleSnapshot))throw Error('Behaviour rules changed. Refresh Armada and review the assignments again.');
     }
     const roster=new Map(current.rows.filter(r=>r.role!=='founder').map(r=>[r.player_id,r]));
-    if (plan.rows.some(r=>!roster.has(r.id) || (roster.get(r.id).profile || roster.get(r.id).behaviour || roster.get(r.id).role)!==r.before)) throw new Error('Selected assignments changed. Refresh Armada and review again.');
+    if (plan.rows.some(r=>{
+      const active=roster.get(r.id);
+      return !active||(active.profile||active.behaviour||active.role)!==r.before||
+        (Object.hasOwn(r,'beforeExplicit')&&active.assignedProfile!==r.beforeExplicit);
+    })) throw new Error('Selected assignments changed. Refresh Armada and review again.');
     const key='structs.console.assignment.'+plan.operator;
     let report={operator:plan.operator,target:plan.target,at:Date.now(),rows:plan.rows.map(r=>({...r,state:'Not attempted'}))};
     if(plan.previousReport){
@@ -513,7 +517,13 @@
         read('mcp_roster', {refreshIfOlderMs:fresh ? 0 : 120000}), read('mcp_profiles_get')
       ]);
       if (!roster || !Array.isArray(roster.rows) || !profiles || !Array.isArray(profiles.profiles)) throw new Error('Armada records were not returned.');
-      return {primary:roster.rows.find(r => r.role === 'primary'), rows:roster.rows.filter(r => r.player_id && r.role !== 'primary'), profiles:profiles.profiles.filter(p => p.id && p.id !== 'founder'), freshness:{readAt:roster.read_at_ms,rosterAt:roster.refreshed_at_ms,refreshing:roster.refreshing,perception:roster.perception,streamCurrent:roster.native_stream_current,perceptionRefreshing:roster.perception_refreshing}};
+      const registry=new Map((Array.isArray(profiles.assignments)?profiles.assignments:[]).filter(Boolean).map(entry=>[entry.player_id,entry]));
+      const rows=roster.rows.filter(row=>row.player_id&&row.role!=='primary').map(row=>{
+        const entry=registry.get(row.player_id);
+        if(!entry||(entry.profile!==null&&typeof entry.profile!=='string'))return row;
+        return {...row,assignedProfile:entry.profile,profile:entry.profile,behaviour:entry.profile||entry.role||row.role};
+      });
+      return {primary:roster.rows.find(r => r.role === 'primary'), rows, profiles:profiles.profiles.filter(p => p.id && p.id !== 'founder'), freshness:{readAt:roster.read_at_ms,rosterAt:roster.refreshed_at_ms,refreshing:roster.refreshing,perception:roster.perception,streamCurrent:roster.native_stream_current,perceptionRefreshing:roster.perception_refreshing}};
     },
     async assign(plan,changed){
       const busy=()=>new Error('An assignment batch is running for this account. Wait for it to finish, then review again.');
