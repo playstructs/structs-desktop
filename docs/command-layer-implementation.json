@@ -33,6 +33,7 @@
     "layout": "At 1440 × 900 the review dialog measured 1100 pixels wide. At 490 × 660 it measured 456 pixels wide. Its contents fit the dialog width at both sizes.",
     "scope": "The two-player selection check stopped at review. In a separate single-target submission, Armada reassigned Pip-6F780DAA (1-3279) to its existing explicit Lean factory Behaviour. The result opened Lab request 64d08410-a641-44fd-b83e-7ebc4e571a28 for that player. Lab returned one matching record naming droidsh-lean-v1. Browser access was restored after the session. That submission covered one target."
   },
+  "lab_mixer_live_review": "The candidate browser Console saved Music at 69%, retained it after reload and restored 70%. Native reads confirmed Master and Effects stayed at 100% and Mute stayed off. Tested with v0.2.77 native services.",
   "signed_lab_review_0_2_77": {
     "build": "The running /Applications/Structs.app process and its MCP server reported v0.2.77. The bundle passed strict signature verification.",
     "surface": "The signed app served the Console to a 1440 × 900 browser window. The review used the running app’s telemetry, then restored browser access to off.",
