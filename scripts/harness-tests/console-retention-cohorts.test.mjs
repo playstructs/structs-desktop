@@ -18,7 +18,7 @@ w.ConsoleGrowth({host:d.querySelector('main'),node,button,current:()=>true,servi
 ]},pirate_cohorts:{weeks,activity_window_days:30,played_since:'2026-10-01'}}]})}});
 await new Promise(resolve=>setTimeout(resolve,0));
 const table=d.querySelector('.retention-cohorts'),cells=table.tBodies[0].rows[0].cells;
-assert.match(d.querySelector('.lab-stages').children[2].textContent,/75%Recorded play 7–13 days after joining · 3 of 4 joined the week of 2026-11-02/);
+assert.match(d.querySelector('.lab-stages').children[2].textContent,/75% recordedRecorded play 7–13 days after joining · 3 of 4 joined the week of 2026-11-02/);
 assert.equal(table.tHead.rows[0].cells.length,12);
 assert.match(cells[0].textContent,/Approximate/);
 assert.equal(cells[2].textContent,'2 / 4');
@@ -69,7 +69,7 @@ assert.match(retention(),/Some play records are unread/);
 weeks.push({...week,week:'2026-11-09',retained_w2:null});
 const refresh=()=>[...d.querySelectorAll('button')].find(b=>b.textContent==='Refresh').click();
 refresh();await new Promise(resolve=>setTimeout(resolve,0));
-assert.match(retention(),/75%/);
+assert.equal(d.querySelector('.lab-stages').children[2].querySelector('b').textContent,'75% recorded');
 weeks.shift();refresh();await new Promise(resolve=>setTimeout(resolve,0));
 assert.match(retention(),/Not yet/);assert.doesNotMatch(retention(),/0%/);
 weeks.push({...week,week:'2026-10-26',retained_w2:1},{...week,week:'2026-11-16',joined:0,retained_w2:0},week);

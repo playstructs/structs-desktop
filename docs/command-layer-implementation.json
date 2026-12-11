@@ -53,6 +53,7 @@
     "remaining": "Signed desktop acceptance with a real account and assignment result remains open."
   },
   "signed_release_0_2_106": {
+    "lab_growth": "Acquisition showed 10 joiners in seven days. Activation showed 0 of 10 meeting both milestones. Retention showed three recorded returns among 23 joiners for the week of November 16, with 20 unverified. The recorded-play filter linked to three distinct player records. Referral and Revenue had no attribution recorded.",
     "guild_energy": "From Connie-Lewis’s Guild member record, substation 4-1 opened the Guild 0-1 population with a contribution review link scoped to the same guild and station.",
     "lab_network": "The installed Console chart showed one issue among 1741 attempts in the ten-minute interval starting 09:20 UTC. Build record 3605093 hit the block limit. Its later attempt 3605322 was accepted seven seconds later. The retrieved receipt confirmed success at block 4078513 with 97097 gas and zero ualpha fee. Back to earlier attempt restored record 3605093.",
     "scope": "Read-only checks in the browser Console served by the signed v0.2.106 app. The transaction issue picker and exact guild member links in newer candidates require separate signed verification."

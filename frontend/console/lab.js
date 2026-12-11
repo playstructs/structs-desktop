@@ -30,19 +30,20 @@
    return formatRate(activated,joined)+(partition?.unresolved?' recorded':'');
  }
  function returnCoverage(host,node,week,period,activityDays,inspect){
-   if(week['retained_w'+period]===week.joined)return;
+   if(week['retained_w'+period]===week.joined)return false;
    const roster=window.ConsoleRetentionPlayers;
    const players=roster?.read?.(week,period,activityDays);
    if(!players){
-     host.append(node('small','Player-level activity coverage unavailable.','return-coverage'));return;
+     host.append(node('small','Player-level activity coverage unavailable.','return-coverage'));return true;
    }
    const gaps=players.filter(roster.unverifiedReturn).length;
-   if(!gaps)return;
+   if(!gaps)return false;
    const jump=node('button','Review coverage · '+gaps.toLocaleString()+(gaps===1?' player':' players'),'text-button return-coverage');
    jump.type='button';jump.setAttribute('aria-expanded','false');
    jump.setAttribute('aria-label','Inspect '+gaps+' with no recorded play and unverified activity coverage for week '+period+' · joined '+week.week);
    jump.onclick=()=>inspect(week,period,jump,{outcome:'unverified'});
    host.append(jump);
+   return true;
  }
  function renderStages(section,node,segment,cohort,days,sections,cohortActions){
    const count=n=>Number.isSafeInteger(n)&&n>=0;
@@ -110,7 +111,8 @@
      if(week.ledger_unread>0||week.activity_unread>0)caption+=' · Some play records are unread.';
      else if(!count(week.ledger_unread)||!count(week.activity_unread))caption+=' · Record coverage unknown.';
      retentionCaption.textContent=caption;
-     returnCoverage(retentionCaption,node,week,period,segment.pirate_cohorts?.activity_window_days,cohortActions.inspect);
+     if(returnCoverage(retentionCaption,node,week,period,segment.pirate_cohorts?.activity_window_days,cohortActions.inspect))
+       retentionValue.textContent+=' recorded';
    }
    updateRetention(Number(growthView.returnWeek)||2);
    return updateRetention;
