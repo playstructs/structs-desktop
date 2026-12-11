@@ -291,7 +291,7 @@
    detail.ontoggle=()=>{if(detail.open)draw();};
    search.oninput=draw;
  }
- function compareReturnWeeks(host,node,weeks,period){
+ function compareReturnWeeks(host,node,weeks,period,inspectWeek){
    host.replaceChildren();
    const key='retained_w'+period;
    const [recent,prior]=measuredReturnWeeks(weeks,period);
@@ -303,12 +303,20 @@
    host.append(node('h4','Week '+period+' return · '+change));
    for(const w of [recent,prior]){
      const counts=w[key].toLocaleString()+' of '+w.joined.toLocaleString()+' returned';
-     host.append(node('p',w.week+' · '+format(rate(w))+'% · '+counts+(w.exact===false?' · Approximate join week':'')));
+     const line=node('p'),reading=' · '+format(rate(w))+'% · '+counts+(w.exact===false?' · Approximate join week':'');
+     if(Array.isArray(w.players)&&window.ConsoleRetentionPlayers){
+       const inspect=node('button',w.week,'text-button');inspect.type='button';
+       inspect.setAttribute('aria-label','Inspect joiners from '+w.week+' for return week '+period);
+       inspect.setAttribute('aria-expanded','false');
+       inspect.onclick=()=>inspectWeek(w,period,inspect);
+       line.append(inspect,document.createTextNode(reading));
+     }else line.textContent=w.week+reading;
+     host.append(line);
    }
    if([recent,prior].some(w=>w.ledger_unread!==0||w.activity_unread!==0))
      host.append(node('p','Record coverage is incomplete or unknown for this comparison.','muted'));
  }
- function renderRetention(section,node,segment,updateStage){
+ function renderRetention(section,node,segment,updateStage,inspectPlayer){
    const cohorts=segment.pirate_cohorts;
    section.append(node('h3','Retention by join week'));
    if(!Array.isArray(cohorts?.weeks)){
@@ -332,16 +340,26 @@
      option.value=String(n);period.append(option);
    }
    const comparison=node('div'),players=node('section',null,'retention-players');
-   players.hidden=true;let activeCell;
+   players.hidden=true;
+   const cellsByWeek=new Map();
+   let activeCell,activeTrigger;
    function closePlayers(){
      if(activeCell)activeCell.setAttribute('aria-expanded','false');
-     activeCell=null;players.hidden=true;players.replaceChildren();
+     if(activeTrigger)activeTrigger.setAttribute('aria-expanded','false');
+     activeCell=null;activeTrigger=null;players.hidden=true;players.replaceChildren();
+   }
+   function inspectWeek(week,n,trigger){
+     const wasOpen=activeTrigger===trigger;closePlayers();if(wasOpen)return;
+     activeCell=cellsByWeek.get(week)?.get(n);activeCell?.setAttribute('aria-expanded','true');
+     activeTrigger=trigger;trigger.setAttribute('aria-expanded','true');
+     window.ConsoleRetentionPlayers({host:players,node,week,period:n,segment:segment.label||segment.key||'Players',
+       trigger,close:closePlayers,activityDays:cohorts.activity_window_days,inspectPlayer});
    }
    periodFilter.append(period);section.append(periodFilter,comparison);
    period.value=growthView.returnWeek;
    function applyReturnWeek(){
      const selected=Number(period.value);
-     compareReturnWeeks(comparison,node,cohorts.weeks,selected||2);
+     compareReturnWeeks(comparison,node,cohorts.weeks,selected||2,inspectWeek);
      for(const cell of table.querySelectorAll('[data-return-week]'))
        cell.hidden=selected!==0 && Number(cell.dataset.returnWeek)!==selected;
    }
@@ -377,12 +395,9 @@
            const open=node('button',null,'text-button');
            open.type='button';open.setAttribute('aria-expanded','false');
            open.setAttribute('aria-label','Inspect week '+n+' return for '+week.week+' · '+value+' of '+week.joined);
-           open.onclick=()=>{
-             const wasOpen=activeCell===open;closePlayers();if(wasOpen)return;
-             activeCell=open;open.setAttribute('aria-expanded','true');
-             window.ConsoleRetentionPlayers({host:players,node,week,period:n,segment:segment.label||segment.key||'Players',
-               trigger:open,close:closePlayers,activityDays:cohorts.activity_window_days});
-           };
+           if(!cellsByWeek.has(week))cellsByWeek.set(week,new Map());
+           cellsByWeek.get(week).set(n,open);
+           open.onclick=()=>inspectWeek(week,n,open);
            open.append(percentage,number);cell.append(open);
          }else cell.append(percentage,number);
          cell.style.setProperty('--retention-fill',rate+'%');
@@ -476,7 +491,7 @@
  }
  const growthHistoryPreferences={global:{},segment:{}};
  const growthView={filters:{guild:null,compare:null,replicants:false},period:'7',returnWeek:'0',ordering:'source',segment:null};
- window.ConsoleGrowth=({host,services,node,button,current})=>{
+ window.ConsoleGrowth=({host,services,node,button,current,inspect,facts})=>{
   const copied=location.hash.startsWith('#lab/growth/view/');
   const restored=copied&&window.ConsoleCommandSyntax?.growthRoute(location.hash);
   if(copied&&!restored){const back=node('a','Open growth telemetry');back.href='#lab';host.replaceChildren(node('h1','Lab'),node('p','Invalid growth view.'),back);return;}
@@ -598,7 +613,12 @@
        if(cohort.ledger_unread!==0||cohort.activity_unread!==0)activation.append(node('p','Unread records · '+unread.join(' · '),'muted'));
        if(window.ConsoleGrowthActivation)window.ConsoleGrowthActivation({host:activation,node,cohort,weeks:Array.isArray(segment.pirate_cohorts.weeks)?segment.pirate_cohorts.weeks:[]});
      }else activation.append(node('p','Join-cohort counts unavailable.'));
-     renderRetention(retention,node,segment,updateRetentionStage);
+     const inspectPlayer=inspect&&window.ConsolePlayerOverview?(player,name)=>inspect(name||player,(body,visible)=>{
+       const full=node('a','Open full Lab record');full.href='#lab/lookup/object/'+player;
+       const overview=node('section');body.append(full,overview);
+       window.ConsolePlayerOverview({host:overview,player,services,node,button,inspect,facts,current:()=>current()&&visible()});
+     }):null;
+     renderRetention(retention,node,segment,updateRetentionStage,inspectPlayer);
      renderInactivePlayers(retention,node,segment.left);
      renderActivePlayers(retention,node,segment);
      const trend=node('section');

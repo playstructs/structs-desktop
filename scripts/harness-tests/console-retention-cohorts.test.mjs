@@ -72,4 +72,29 @@ weeks.reverse();refresh();await new Promise(resolve=>setTimeout(resolve,0));
 assert.match(retention(),/75%.*2026-11-02/);assert.match(d.body.textContent,/Week 2 return · Up 50 percentage points/);
 weeks.splice(weeks.findIndex(w=>w.week==='2026-10-26'),1,{...week,week:'2026-10-19',retained_w2:1});
 refresh();await new Promise(resolve=>setTimeout(resolve,0));assert.doesNotMatch(d.body.textContent,/Week 2 return · Up/);
+// Equal return rates can describe a different set of players.
+const decayed={...week,retained_w1:2,retained_w2:2,players:week.players.map((row,i)=>({
+  ...row,first_play:[{'1':'2026-11-03','2':'2026-11-10'},{'1':'2026-11-05'},{'2':'2026-11-12'},{}][i]
+}))};
+weeks.splice(0,weeks.length,{...week,week:'2026-10-26',players:undefined},decayed);refresh();await new Promise(resolve=>setTimeout(resolve,0));
+const recent=d.querySelector('[aria-label="Inspect joiners from 2026-11-02 for return week 2"]');
+recent.click();
+const details=d.querySelector('.retention-players'),matrix=details.querySelector('.return-patterns');
+assert.deepEqual([...matrix.querySelectorAll('b')].map(b=>b.textContent),['1','1','1','1']);
+const patterns=[...matrix.querySelectorAll('button')],ids=['1-41','1-42','1-43','1-44'];
+for(let i=0;i<patterns.length;i++){
+  patterns[i].click();
+  assert.equal(patterns[i].getAttribute('aria-pressed'),'true');
+  const rows=details.querySelectorAll('tbody tr');assert.equal(rows.length,1);
+  assert.equal(rows[0].querySelector('a').hash,'#lab/lookup/object/'+ids[i]);
+  assert.match(rows[0].cells[2].textContent,/Week 1 · /);
+}
+details.querySelector('.return-comparison .text-button').click();
+assert.equal(details.querySelectorAll('tbody tr').length,2);
+assert.equal(matrix.querySelector('[aria-pressed=true]'),null);
+details.querySelector('button').click();
+assert.equal(d.activeElement,recent);assert.equal(recent.getAttribute('aria-expanded'),'false');
+decayed.players[0].first_play[1]='2026-11-25';
+recent.click();assert.match(details.textContent,/Week 1 records do not match/);
+assert.equal(details.querySelector('.return-patterns'),null);assert.equal(details.querySelectorAll('tbody tr').length,2);
 dom.window.close();console.log('Eight retention columns, cohort denominators, immature windows and missing readings passed.');

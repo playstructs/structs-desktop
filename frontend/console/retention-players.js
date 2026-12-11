@@ -22,21 +22,26 @@
     return start<=read-days?'Latest read may miss early days':'Latest read spans week';
   }
 
+  // Unrecorded play and an unusable recorded date have different meanings.
+  function playInWeek(row,joined,period){
+    if(!Object.hasOwn(row.first_play,period))return false;
+    const offset=day(row.first_play[period])-joined-7*(period-1);
+    return Number.isFinite(offset)&&offset>=0&&offset<7?true:null;
+  }
+
   // The table and player list must describe the same dated reading and segment.
-  window.ConsoleRetentionPlayers=({host,node,week,period,segment,trigger,close,activityDays})=>{
+  window.ConsoleRetentionPlayers=({host,node,week,period,segment,trigger,close,activityDays,inspectPlayer})=>{
     const start=day(week.week),seen=new Set(),players=[];
     let returned=0;
     for(const row of week.players){
       const joined=day(row?.joined),id=row?.player_id,plays=row?.first_play;
       if(!Number.isFinite(start)||!Number.isFinite(joined)||joined<start||joined>=start+7||
         !/^1-\d{1,9}$/.test(id)||seen.has(id)||!plays||typeof plays!=='object'||Array.isArray(plays))break;
-      const played=Object.hasOwn(plays,period);
-      if(played){
-        const first=day(plays[period]),offset=first-joined-7*(period-1);
-        if(!Number.isFinite(offset)||offset<0||offset>=7)break;
-        returned++;
-      }
-      seen.add(id);players.push({row,played,coverage:readWindow(row,joined+7*(period-1),activityDays)});
+      const played=playInWeek(row,joined,period);
+      if(played===null)break;
+      if(played)returned++;
+      const previous=period>1?playInWeek(row,joined,period-1):null;
+      seen.add(id);players.push({row,played,previous,coverage:readWindow(row,joined+7*(period-1),activityDays)});
     }
     const heading=node('h4','Week '+period+' return · Joined the week of '+week.week);
     heading.tabIndex=-1;
@@ -48,24 +53,56 @@
     }
     host.append(node('p',segment+' · '+returned.toLocaleString()+' of '+players.length.toLocaleString()+' with recorded play · Days '+((period-1)*7)+'–'+(period*7-1)+' after joining.'));
     if(week.exact===false)host.append(node('p','Join dates for this cohort are approximate.','muted'));
-    const missingPlayers=players.filter(player=>!player.played);
-    if(Number.isInteger(activityDays)&&missingPlayers.length){
-      const spanning=missingPlayers.filter(player=>player.coverage==='Latest read spans week').length;
-      const count=missingPlayers.length.toLocaleString(),people=missingPlayers.length===1?'joiner':'joiners';
-      host.append(node('p','Activity reads span the full week for '+spanning.toLocaleString()+' of '+count+' '+people+' without recorded play.','muted'));
-    }
-    const filters=node('div',null,'filters'),label=node('label','Return record'),outcome=node('select');
+    const readCoverage=node('p',null,'muted');
+    const filters=node('div',null,'filters'),label=node('label','Week '+period+' record '),outcome=node('select');
     for(const [value,title,count] of [['missing','No recorded play',players.length-returned],['returned','Recorded play',returned],['all','All joiners',players.length]]){
       const option=node('option',title+' · '+count.toLocaleString());option.value=value;outcome.append(option);
     }
     outcome.value=returned===players.length?'returned':'missing';label.append(outcome);
     const search=node('input');search.type='search';search.placeholder='Find player or ID';search.setAttribute('aria-label','Find player in return cohort');
-    const coverageLabel=node('label','Activity feed'),coverage=node('select');
+    const coverageLabel=node('label','Week '+period+' activity feed '),coverage=node('select');
     coverageLabel.append(coverage);filters.append(label,coverageLabel,search);
+    const previousPeriod=period-1,previousTotal=week['retained_w'+previousPeriod];
+    let previousFilter=null;
+    const patterns=[];
+    let clearComparison;
+    if(previousPeriod>0&&Number.isSafeInteger(previousTotal)){
+      const comparison=node('section',null,'return-comparison');
+      comparison.append(node('h5','Recorded play in weeks '+previousPeriod+' and '+period));
+      if(players.some(p=>p.previous===null)||players.filter(p=>p.previous).length!==previousTotal){
+        comparison.append(node('p','Week '+previousPeriod+' records do not match its cohort total. Refresh Growth to compare these weeks.','muted'));
+      }else{
+        const totals=[0,0,0,0];
+        for(const p of players)totals[Number(p.previous)*2+Number(p.played)]++;
+        const caption=node('p',players.length.toLocaleString()+' joiners across both weeks','muted');
+        const chart=node('div',null,'return-patterns');
+        for(const [prior,now,label] of [[true,true,'Both weeks'],[true,false,'Week '+previousPeriod+' only'],[false,true,'Week '+period+' only'],[false,false,'Neither week']]){
+          const n=totals[Number(prior)*2+Number(now)];
+          const btn=node('button'),meter=node('meter');
+          btn.type='button';btn.disabled=n===0;btn.setAttribute('aria-pressed','false');
+          btn.setAttribute('aria-label',label+' · '+n+' of '+players.length+' joiners');
+          meter.min=0;meter.max=players.length;meter.value=n;meter.setAttribute('aria-hidden','true');
+          btn.append(node('span',label),meter,node('b',n.toLocaleString()));
+          btn.onclick=()=>{
+            if(previousFilter===prior&&outcome.value===(now?'returned':'missing'))previousFilter=null;
+            else{previousFilter=prior;outcome.value=now?'returned':'missing';}
+            coverage.value='';updateFilters();
+          };
+          patterns.push({btn,prior,now,label});chart.append(btn);
+        }
+        clearComparison=node('button','Clear week '+previousPeriod+' filter','text-button');
+        clearComparison.type='button';clearComparison.hidden=true;
+        clearComparison.onclick=()=>{previousFilter=null;updateFilters();outcome.focus();};
+        comparison.append(caption,chart,clearComparison);
+      }
+      host.append(comparison);
+    }
     function chooseCoverage(){
       const subset=players.filter(matchesOutcome);
       const counts=new Map();
       for(const player of subset)counts.set(player.coverage,(counts.get(player.coverage)||0)+1);
+      readCoverage.hidden=!Number.isSafeInteger(activityDays)||activityDays<7||!subset.length;
+      if(!readCoverage.hidden)readCoverage.textContent='Latest activity reads span all seven days of week '+period+' for '+(counts.get('Latest read spans week')||0).toLocaleString()+' of '+subset.length.toLocaleString()+' joiners in this group.';
       const previous=coverage.value;
       coverage.replaceChildren();
       for(const [key,total] of [['',subset.length],...Array.from(counts).sort(([a],[b])=>a.localeCompare(b))]){
@@ -73,8 +110,8 @@
       }
       coverage.value=counts.has(previous)?previous:'';
     }
-    function matchesOutcome({played}){
-      return outcome.value==='all'||played===(outcome.value==='returned');
+    function matchesOutcome({played,previous}){
+      return (outcome.value==='all'||played===(outcome.value==='returned'))&&(previousFilter===null||previous===previousFilter);
     }
     const scroll=node('div',null,'table-scroll'),table=node('table'),head=node('thead'),titles=node('tr'),body=node('tbody');
     for(const name of ['Player','Joined (UTC)','First play in week '+period+' (UTC)','Latest activity read','Other record gaps']){
@@ -92,25 +129,45 @@
       const missing=outcome.value==='missing';
       titles.cells[2].textContent=missing?'Play window (UTC)':'First play in week '+period+' (UTC)';
       scroll.scrollTop=0;body.replaceChildren();
-      for(const {row,played,coverage:status} of matches.slice(page*25,page*25+25)){
+      for(const {row,played,previous,coverage:status} of matches.slice(page*25,page*25+25)){
         const tr=node('tr'),who=node('td'),link=node('a',row.name||row.player_id);
-        link.href='#lab/lookup/object/'+row.player_id;who.append(link);
+        link.href='#lab/lookup/object/'+row.player_id;
+        if(inspectPlayer){
+          link.setAttribute('aria-haspopup','dialog');
+          link.onclick=event=>{
+            if(event.button||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
+            event.preventDefault();link.focus();inspectPlayer(row.player_id,row.name);
+          };
+        }
+        who.append(link);
         if(row.name&&row.name!==row.player_id)who.append(node('small',row.player_id));
         const issues=[];
         if(row.ledger_unread)issues.push('Ledger unread');else if(row.ledger_partial)issues.push('Partial ledger');
         const feed=node('td',status);
         if(Number.isFinite(day(row.last_activity_read)))feed.append(node('small',row.last_activity_read));
         if(row.raid_history_unread)issues.push('Raid history unread');
-        tr.append(who,node('td',row.joined),node('td',missing?windowDates(row.joined,period):played?row.first_play[period]:'No recorded play'),feed,node('td',issues.join(' · ')||'—'));body.append(tr);
+        const play=node('td',missing?windowDates(row.joined,period):played?row.first_play[period]:'No recorded play');
+        if(previousFilter!==null){
+          play.append(node('small','Week '+previousPeriod+' · '+(previous?row.first_play[previousPeriod]:'No recorded play')));
+          feed.append(node('small','Week '+previousPeriod+' · '+readWindow(row,day(row.joined)+7*(previousPeriod-1),activityDays)));
+        }
+        tr.append(who,node('td',row.joined),play,feed,node('td',issues.join(' · ')||'—'));body.append(tr);
       }
       range.textContent=matches.length?(page*25+1)+'–'+Math.min(matches.length,page*25+25)+' of '+matches.length:'No matching players';
+      const pattern=patterns.find(p=>p.prior===previousFilter&&p.now===(outcome.value==='returned'));
+      if(pattern)range.textContent+=' · '+pattern.label;
       prev.hidden=next.hidden=matches.length<=25;
       prev.disabled=page===0;next.disabled=(page+1)*25>=matches.length;
     }
     search.oninput=coverage.onchange=()=>{page=0;draw();};
-    outcome.onchange=()=>{chooseCoverage();page=0;draw();};
+    function updateFilters(){
+      for(const {btn,prior,now} of patterns)btn.setAttribute('aria-pressed',String(previousFilter===prior&&outcome.value===(now?'returned':'missing')));
+      if(clearComparison)clearComparison.hidden=previousFilter===null;
+      chooseCoverage();page=0;draw();
+    }
+    outcome.onchange=()=>{previousFilter=null;updateFilters();};
     prev.onclick=()=>{page--;draw();if(prev.disabled)next.focus();};
     next.onclick=()=>{page++;draw();if(next.disabled)prev.focus();};
-    host.append(filters,pager,scroll);chooseCoverage();draw();
+    host.append(filters,readCoverage,pager,scroll);chooseCoverage();draw();
   };
 })();
