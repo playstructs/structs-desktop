@@ -254,7 +254,7 @@
    }
    filter.oninput=()=>{query=filter.value;draw(true);};access.onchange=()=>{policy=access.value;draw(true);};draw();
   }catch(e){if(visible()&&token===marketRead)market.replaceChildren(node('h3','Published offers'),node('p','Offers unavailable. '+(e.message||e)),button('Retry offers',readMarket));}}
-  let agreementQuery='',agreementState='';
+  let agreementQuery='',agreementState='',agreementOrder='expiry';
   const expiryOnly={bought:false,sold:false},reviewedEnd={bought:null,sold:null};
   function expirySchedule(rows){
     const groups=new Map();
@@ -314,7 +314,14 @@
      states.value=agreementState;
      find.oninput=()=>{agreementQuery=find.value;draws.forEach(draw=>draw(true));};
      states.onchange=()=>{agreementState=states.value;draws.forEach(draw=>draw(true));};
-     controls.append(find,states);agreements.append(controls);
+     const order=node('select');
+     order.setAttribute('aria-label','Agreement order');
+     for(const [value,label] of [['expiry','Next active expiry first'],['capacity','Largest capacity first']]){
+       const option=node('option',label);option.value=value;order.append(option);
+     }
+     order.value=agreementOrder;
+     order.onchange=()=>{agreementOrder=order.value;draws.forEach(draw=>draw(true));};
+     controls.append(find,states,order);agreements.append(controls);
    }
    for(const [key,title] of [['bought','Rented supply'],['sold','Sold capacity']]){
      agreements.append(node('h4',title));
@@ -404,6 +411,13 @@
          (!agreementState||lifecycle(a)===agreementState)&&
          (!query||[a.id,a.counterparty,a.allocation_id,a.provider_id].some(id=>String(id||'').toLowerCase().includes(query))));
 
+       // Undated and inactive agreements do not compete with upcoming active expiries.
+       const nextExpiry=a=>eligible(a)?a.end_block:Infinity;
+       const capacity=a=>Number.isSafeInteger(a.capacity)&&a.capacity>=0?a.capacity:-1;
+       records.sort((a,b)=>{
+         if(agreementOrder==='capacity'&&capacity(a)!==capacity(b))return capacity(b)-capacity(a);
+         return nextExpiry(a)-nextExpiry(b)||String(a.id).localeCompare(String(b.id),undefined,{numeric:true});
+       });
        const pageRecords=paging.slice(records,reset);
        list.replaceChildren();
        if(!records.length){list.append(node('p','No matching agreements.'));return;}
