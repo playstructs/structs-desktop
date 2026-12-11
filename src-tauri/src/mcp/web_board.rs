@@ -448,6 +448,7 @@ const WEB_REFUSED: &[(&str, &str)] = &[
     ("console_layouts_read", "Desktop layouts are available in the Structs desktop app."),
     ("console_layout_save", "Save desktop layouts in the Structs desktop app."),
     ("console_layout_restore", "Restore desktop layouts in the Structs desktop app."),
+    ("matrix_open_as", "Open a Replicant’s Comms window in the desktop app."),
     ("open_chat_window", "Open Comms in this browser."),
     ("open_console_window", "Open the Console destination in this browser."),
     ("open_console_workspace", "Open a separate browser window using the Console window control."),
@@ -2007,7 +2008,7 @@ mod route_tests {
     const LEGACY_UNROUTED: &[&str] = &[
         "companion_toggle", "crew_pay_anyone", "crew_save",
         "crew_threshold_set", "log_ui_events", "matrix_agreement_open",
-        "matrix_open_as", "matrix_open_transfer", "matrix_share",
+        "matrix_open_transfer", "matrix_share",
         "matrix_work_offer", "matrix_work_params", "mcp_action", "mcp_players",
         "mirror_card_query", "open_stream_window",
         "terminal_build_slots",

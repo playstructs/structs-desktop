@@ -20,6 +20,13 @@ mountFleet(async()=>true);await tick();[...host.querySelectorAll('button')].find
 mountFleet(async()=>false);await tick();assert.ok(![...host.querySelectorAll('button')].some(b=>b.textContent==='Manage fleet'));assert.ok([...host.querySelectorAll('a')].some(a=>a.textContent.startsWith('Follow fleet')));
 mountFleet(async()=>{throw Error('offline');});await tick();assert.match(host.textContent,/owned roster could not be read/);assert.match(host.textContent,/Current resources/);
 mountFleet(()=>new Promise(r=>ownershipResolve=r));await tick();active=false;host.textContent='Another view';ownershipResolve(true);await tick();assert.equal(host.textContent,'Another view');active=true;
+let speakerCalls=0;
+const mountSpeaker=()=>w.ConsolePlayerOverview({host,player:'1-271',replicantComms:true,node,button,current:()=>true,
+  services:{playerProfile:async()=>data,openReplicantChat:async id=>{assert.equal(id,'1-271');speakerCalls++;}}});
+mountSpeaker();await tick();
+const speaker=[...host.querySelectorAll('button')].find(b=>b.textContent==='Open Comms as <img src=x> · 1-271');
+speaker.click();speaker.click();await tick();assert.equal(speakerCalls,1);
+w.__BOARD_WEB__=true;mountSpeaker();await tick();assert.doesNotMatch(host.textContent,/Open Comms as/);delete w.__BOARD_WEB__;
 let localReads=0;
 w.ConsolePlayerStanding=()=>{localReads++;};
 w.ConsolePlayerPresence=()=>{localReads++;};

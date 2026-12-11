@@ -303,6 +303,11 @@
       }))throw Error('Rule save could not be confirmed. Refresh to check the event.');
       return result;
     },
+    async openReplicantChat(player){
+      if(!/^1-\d{1,9}$/.test(player))throw Error('Select a Replicant.');
+      const result=await read('matrix_open_as',{playerId:player});
+      if(result?.player_id!==player)throw Error('The requested Comms window could not be confirmed.');
+    },
     openChatWindow:()=>read('open_chat_window'),
     openSimulator:()=>read('simulator_console_open'),
     async analyzeRaid(planet){

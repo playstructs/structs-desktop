@@ -888,7 +888,7 @@
           const target=checks.find(n=>n.dataset.id===r.player_id)||checks[Math.min(index,checks.length-1)]||only;
           target.focus();};check.dataset.id=r.player_id;cell.append(check);tr.append(cell);
         tr.classList.toggle('is-selected',check.checked);const who=node('td',null,'replicant-identity');if(window.ConsolePortrait)who.append(window.ConsolePortrait(node,r.pfp_attrs));const profile=button(r.name || r.player_id,()=>inspect('Player '+r.player_id,(body,current)=>{
-          window.ConsolePlayerOverview({host:body,player:r.player_id,services,node,button,current,inspect,facts});
+          window.ConsolePlayerOverview({host:body,player:r.player_id,replicantComms:r.player_id!==state.identity,services,node,button,current,inspect,facts});
         }),'text-button');
         profile.setAttribute('aria-label','Inspect '+(r.name?r.name+' · ':'')+r.player_id);
         who.append(profile,node('small',r.player_id));

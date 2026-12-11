@@ -1,7 +1,7 @@
 /* Exact-player dossier with explicit management entry points for owned players. */
 (function(){
  'use strict';
- window.ConsolePlayerOverview=({host,player,services,node,button,current,inspect,facts,shared=false,network})=>{
+ window.ConsolePlayerOverview=({host,player,services,node,button,current,inspect,facts,shared=false,replicantComms=false,network})=>{
   let serial=0;
   const exact=(value,exponent=0)=>window.ConsoleTransferDisplayUnits(value,exponent)??'Unavailable';
   const sum=(a,b)=>{if(![a,b].every(v=>typeof v==='string'?/^\d+$/.test(v):Number.isSafeInteger(v)&&v>=0))return null;return (BigInt(a)+BigInt(b)).toString();};
@@ -22,6 +22,18 @@
     }
     if(!shared&&inspect&&window.ConsoleShareReference)links.append(button('Share in Comms',()=>{if(current()&&turn===serial)window.ConsoleShareReference({id:player,name:p.name,services,node,button,inspect});}));
     if(!shared&&inspect&&window.ConsoleDirectMessage)links.append(button('Message player',()=>{if(current()&&turn===serial)window.ConsoleDirectMessage({player,name:p.name,services,node,button,inspect,network});}));
+    if(replicantComms&&!shared&&!window.__BOARD_WEB__){
+      const speaker=p.name&&p.name!==player?p.name+' · '+player:player;
+      const notice=node('span');notice.setAttribute('role','status');
+      const open=button('Open Comms as '+speaker,async()=>{
+        if(open.disabled||!current()||turn!==serial)return;
+        open.disabled=true;notice.textContent='';
+        try{await services.openReplicantChat(player);}
+        catch(error){if(current()&&turn===serial)notice.textContent='Comms unavailable. '+String(error.message||error);}
+        finally{if(current()&&turn===serial)open.disabled=false;}
+      });
+      links.append(open,notice);
+    }
     host.append(links);
     if(!shared && (p.planetId===undefined || p.planetId==='') && services.canExplore){
      window.ConsolePlayerExplore({links,player,name:p.name,services,node,button,current:()=>current()&&turn===serial});
