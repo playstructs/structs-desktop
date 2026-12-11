@@ -109,6 +109,8 @@ nav a{background:transparent;color:inherit;margin-bottom:6px}nav a[aria-current=
 .roster td{height:46px;padding:3px 12px}
 .roster .roster-exception{color:#ffb3a9}
 .roster tr.is-selected{background:#203c46}
+.roster tbody tr:has(input[data-id]:focus-visible){outline:2px solid #b5d4da;outline-offset:-2px}
+.roster-keys p{max-width:62ch}
 .roster tr.is-selected td:first-child{box-shadow:inset 3px 0 #43cdb6}
 .roster tbody tr:hover{background:#233540}
 .roster .pagination{margin-top:16px;flex-wrap:wrap}

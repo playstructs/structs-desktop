@@ -15,6 +15,11 @@
     "Keep AARRR growth telemetry primary within growth views and separate from operational diagnostics.",
     "Retain existing deep links, Decks, cards, Comms capabilities and Command-K actions during navigation migration."
   ],
+  "armada_roster_keyboard": {
+    "implemented": "The roster supports cross-page navigation and reversible Shift ranges in the active sort order. Space checks a Replicant, Enter inspects it, and Command or Control + A adds every match to the selection. Next idle cycles through the current filters. Find also matches the displayed activity.",
+    "verified": "A focused roster check covers reversing a range, retaining selections outside filters, exact sweep IDs, inspector return focus, idle wraparound and editable fields. Chrome keyboard input on a 2,400-player fixture checked Space, Shift across pages and Enter at 1440×900 and 490×660.",
+    "remaining": "Verify shortcut delivery and focus in the signed desktop webview."
+  },
   "armada_control_groups": {
     "implemented": "Armada and Commands open numbered control groups from the original per-player record. Recall selects the available members across pages and active filters. The operator can inspect missing IDs, rename a group, replace its members or remove it. Command or Control plus a digit recalls a slot. Adding Shift saves the selection.",
     "verified": "Focused roster and legacy Force checks cover recall, account separation, concurrent slot edits, founders, missing IDs and the exact sweep scope. WebKit on a 2,400-player fixture recalled the 127 available members on desktop and narrow screens with the selection control visible.",

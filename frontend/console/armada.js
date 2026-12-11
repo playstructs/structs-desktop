@@ -29,6 +29,7 @@
     if (row.refine_eta_s != null) return 'Refining';
     return row.planet_id ? 'Idle' : 'Unexplored';
   }
+  const rosterOrder=new Intl.Collator(undefined,{numeric:true});
   const attentionFilter = ':attention';
   function needsAttention(observed) {
     return ['blocked', 'offline', 'unavailable'].includes(observed.toLowerCase());
@@ -58,7 +59,7 @@
         }
         return found;
       }
-      return [row.name,row.player_id,name(behaviour(row)),row.planet_id,row.fleet_id].join(' ').toLowerCase().includes(q);
+      return [row.name,row.player_id,name(behaviour(row)),row.planet_id,row.fleet_id,status(row)].join(' ').toLowerCase().includes(q);
     }
     return {search,missing};
   }
@@ -93,7 +94,7 @@
         const difference=(shortfall(b.player_id)??-1)-(shortfall(a.player_id)??-1);
         if(difference)return difference;
       }
-      const value=r=>state.sort==='name'?(r.name||r.player_id):state.sort==='behaviour'?name(behaviour(r)):state.sort==='state'?status(r):r.player_id;return String(value(a)).localeCompare(String(value(b)),undefined,{numeric:true})||String(a.player_id).localeCompare(String(b.player_id),undefined,{numeric:true});});
+      const value=r=>state.sort==='name'?(r.name||r.player_id):state.sort==='behaviour'?name(behaviour(r)):state.sort==='state'?status(r):r.player_id;return rosterOrder.compare(value(a),value(b))||rosterOrder.compare(a.player_id,b.player_id);});
     return {rows,missing};
   }
   function cohortPicker(onApply){
@@ -483,7 +484,7 @@
     const subtitle=state.station?(state.stationObserved?count+' flagged · '+confirmed+' confirmed short on power'+(incomplete?' · '+incomplete+' with incomplete readings':''):'Station member readings unavailable'):state.production?'From Energy production · '+state.production.size+' requested · '+state.rows.length+' in roster':'Owned roster across stations';
     intro.append(node('h1',heading),node('p',subtitle,'muted'));sourceControls.append(button('Refresh',()=>load({fresh:true})));header.append(intro,sourceControls);host.append(header);if(state.station||state.production){const all=node('a','Show full Armada');all.href='#armada';intro.append(all);}if(state.founders?.length){const founders=button('Founder accounts · '+state.founders.length,()=>inspect('Guild founder accounts',body=>{body.append(node('p','Founder accounts hold guilds and are excluded from Replicant Behaviour assignments.'));const list=node('ul',null,'activity');for(const row of state.founders){const item=node('li'),link=node('a',(row.name||row.player_id)+' · '+row.player_id);link.href='#lab/lookup/object/'+encodeURIComponent(row.player_id);item.append(link);list.append(item);}body.append(list);}));intro.append(founders);}window.ConsoleRosterFreshness?.({host:sourceControls,info:state.freshness,rows:state.rows,node,button,inspect,facts});
     const layout=node('div',null,'armada-layout'), main=node('section',null,'roster'), rail=node('aside',null,'control-rail');rail.setAttribute('aria-label','Armada controls');layout.append(main,rail);host.append(layout);
-    const filters=node('div',null,'filters'), find=node('input');find.type='search';find.placeholder='Name, Behaviour or IDs';find.title='Paste player, planet or fleet IDs separated by spaces, commas or lines.';find.value=state.query;find.setAttribute('aria-label','Find Replicants');
+    const filters=node('div',null,'filters'), find=node('input');find.type='search';find.placeholder='Name, ID, activity';find.title='Find names, Behaviours or activities. Paste player, planet or fleet IDs separated by spaces, commas or lines.';find.value=state.query;find.setAttribute('aria-label','Find Replicants');
     find.onpaste=pasteRosterIds;
     find.oninput=()=>{state.query=find.value;state.page=0;paintRows();};filters.append(label('Find',find));
     const cohort=cohortPicker(paintRows);filters.append(label('Cohort',cohort.control));
@@ -536,6 +537,10 @@
     const groups=window.ConsoleControlGroups?.({host:tools,node,button,inspect,operator:state.identity,rows:state.rows,selected:()=>state.selected,recall:ids=>{
       state.selected=new Set(ids);state.page=0;paintRows();
     }});
+    const keyHelp=node('details',null,'roster-keys');
+    const keyText=node('p','Use ↑ and ↓ to move, Shift to extend a selection, and Space to check a Replicant. Home, End and Page Up or Down move through matching rows. Enter opens the player. Command or Control + A selects all matching. Press . for the next idle Replicant.');
+    keyText.id='roster-keyboard-help';keyHelp.append(node('summary','Keyboard shortcuts'),keyText);
+    options.append(keyHelp);
     const only=node('input');only.type='checkbox';only.checked=state.onlySelected;only.onchange=()=>{state.onlySelected=only.checked;state.page=0;paintRows();};const onlyLabel=label('',only);onlyLabel.append(document.createTextNode(' Show selected identities only'));main.append(onlyLabel);
     const summary=node('p',null,'selection-summary');summary.setAttribute('role','status');main.append(summary);
     const missingDetails=node('details'),missingTitle=node('summary'),missingList=node('p');
@@ -608,7 +613,72 @@
     pageCheck.type='checkbox';
     const pageSelection=label('Page ',pageCheck);
     hr.firstChild.replaceChildren(pageSelection);
-    let pageRows=[];
+    scroll.setAttribute('aria-describedby',keyText.id);
+    let pageRows=[],orderedRows=[],lastResult,range=null,lastIdle=null;
+    const isIdle=row=>/^idle\b/i.test(status(row));
+    function focusPlayer(index){
+      const id=orderedRows[index]?.player_id;
+      if(!id)return;
+      const pageIndex=Math.floor(index/state.size);
+      if(state.page!==pageIndex){state.page=pageIndex;paintRows(new Set(),lastResult);}
+      const checkbox=tbody.rows[index%state.size]?.querySelector('input');
+      if(checkbox?.dataset.id===id){checkbox.focus();return checkbox;}
+    }
+    function openPlayer(index){
+      const checkbox=focusPlayer(index);
+      checkbox?.closest('tr').querySelector('.replicant-identity button')?.click();
+    }
+    function nextIdle(afterId){
+      const start=orderedRows.findIndex(row=>row.player_id===afterId);
+      for(let offset=1;offset<=orderedRows.length;offset++){
+        const index=(start+offset)%orderedRows.length;
+        if(isIdle(orderedRows[index])){
+          lastIdle=orderedRows[index].player_id;openPlayer(index);return;
+        }
+      }
+    }
+    scroll.onkeydown=event=>{
+      const onRegion=event.target===scroll;
+      if(!onRegion&&!event.target.matches('tbody input[data-id]'))return;
+      if(!orderedRows.length||event.defaultPrevented||event.altKey||event.isComposing)return;
+      const id=onRegion?pageRows[0]?.player_id:event.target.dataset.id;
+      const index=orderedRows.findIndex(row=>row.player_id===id);
+      if(index<0)return;
+      const key=event.key;
+      if(event.metaKey||event.ctrlKey){
+        if(key.toLowerCase()!=='a'||event.shiftKey)return;
+        event.preventDefault();all.click();focusPlayer(index);return;
+      }
+      if(key==='Enter'||key==='.'||key===' '||key==='Spacebar'){
+        event.preventDefault();if(event.repeat)return;
+        if(key==='Enter')openPlayer(index);
+        else if(key==='.')nextIdle(onRegion?lastIdle:id);
+        else focusPlayer(index)?.click();
+        return;
+      }
+      let target;
+      switch(key){
+        case 'ArrowDown':target=index+(onRegion?0:1);break;
+        case 'ArrowUp':target=index-(onRegion?0:1);break;
+        case 'Home':target=0;break;
+        case 'End':target=orderedRows.length-1;break;
+        case 'PageDown':target=index+state.size;break;
+        case 'PageUp':target=index-state.size;break;
+        default:return;
+      }
+      event.preventDefault();target=Math.max(0,Math.min(orderedRows.length-1,target));
+      if(event.shiftKey){
+        if(!range||range.last!==index)range={anchor:index,before:new Set(state.selected)};
+        const selected=new Set(range.before),added=new Set();
+        for(let i=Math.min(range.anchor,target);i<=Math.max(range.anchor,target);i++){
+          const member=orderedRows[i].player_id;
+          selected.add(member);if(!state.selected.has(member))added.add(member);
+        }
+        state.selected=selected;range.last=target;state.page=Math.floor(target/state.size);
+        paintRows(added,lastResult);
+      }else range=null;
+      focusPlayer(target);
+    };
     pageCheck.onchange=()=>{
       const added=new Set();
       for(const {player_id:id} of pageRows){
@@ -633,6 +703,8 @@
       changePage(value-1,page);
     };
     const pageLabel=label('Page ',page);pageLabel.append(pageTotal);pager.append(prev,pageLabel,next);
+    const idleButton=button('Next idle Replicant',()=>nextIdle(lastIdle),'text-button');
+    pager.append(idleButton);
     if(state.station){
       const station=state.station,player=state.identity,stationName=state.stationName;
       const powerActions=node('section',null,'station-power-actions');
@@ -726,6 +798,7 @@
       offer(hullsButton,'Inspect hull readiness · '+group,['damage','fleet','health','Structs'],unchanged);
       offer(marginsButton,marginsButton.textContent,['energy','shortfalls','supply','Replicants'],unchanged);
       if(selected.size&&state.profiles.length)offer(target,'Choose assignment Behaviour',['cohort','batch','target'],unchanged,true);
+      offer(idleButton,'Inspect next idle Replicant',['cycle','inactive','worker','roster'],unchanged);
       if(groups)offer(groups,'Manage Armada control groups',['squad','recall','save','numbered selection']);
       if(selected.size||filtered)findCommand();
       if(hasRosterFilters())offer(resetFilters,'Clear roster filters',['reset','show all','Replicants'],unchanged);
@@ -733,9 +806,16 @@
         ['selection','filter'],unchanged);
       return {title,items};
     };
-    function paintRows(added=new Set()) {
+    function paintRows(added=new Set(),orderedResult=null) {
       groups?.clearNotice();
-      const {rows,missing}=matches();
+      if(!orderedResult)range=null;
+      lastResult=orderedResult||matches();
+      const {rows,missing}=lastResult;
+      orderedRows=rows;
+      const idleCount=rows.reduce((n,row)=>n+Number(isIdle(row)),0);
+      idleButton.disabled=!idleCount;
+      idleButton.textContent='Next idle · '+idleCount.toLocaleString();
+      idleButton.title='Inspect the next idle Replicant in this filtered roster (.)';
       resetFilters.hidden=!hasRosterFilters();
       optionsTitle.textContent=['Roster options',state.role&&roleFilter.selectedOptions[0]?.textContent,sourceNames[state.assignmentSource]].filter(Boolean).join(' · ');
       const rangeKeys=Object.keys(state.ranges);
