@@ -18,13 +18,18 @@
   function requestedRoom(){
     if(!location.hash.startsWith('#comms/'))return {};
     const parts=location.hash.slice(7).split('/');
+    const mentions=parts.length===4&&parts[2]==='mentions';
     const power=parts.length===7&&parts[2]==='event'&&parts[4]==='power';
-    if(parts.some(p=>!p)||(parts.length>2&&!(parts.length===4&&parts[2]==='event')&&!power))
+    if(parts.some(p=>!p)||(parts.length>2&&!(parts.length===4&&parts[2]==='event')&&!mentions&&!power))
       throw Error('Invalid conversation link.');
     let values;
     try{values=parts.map(decodeURIComponent);}catch{throw Error('Invalid conversation link.');}
     if(values.some(v=>v.length>1024||/[\x00-\x1f\x7f]/.test(v)))throw Error('Invalid conversation link.');
     const [guild,room,,event,,station,actor]=values;
+    if(mentions){
+      if(!/^(?:0|1|2|3|4|5|6|9|10|11)-\d{1,9}$/.test(event))throw Error('Invalid object mention link.');
+      return {guild,room,mentions:event};
+    }
     if(event&&!/^\$[!-~]{1,254}$/.test(event))throw Error('Invalid message link.');
     if(power&&(!/^4-\d{1,9}$/.test(station)||!/^@[^\s:]+:[^\s]+$/.test(actor)||actor.length>255))
       throw Error('Invalid power request link.');
@@ -211,7 +216,7 @@
             matches.sort((a,b)=>(a.home_rank??Infinity)-(b.home_rank??Infinity));
             for(const r of matches){
               const b=button('',()=>{
-                const hash=roomHash(net.guild_id,r.room_id);
+                const hash=roomHash(net.guild_id,r.room_id);requested.mentions=null;
                 if(location.hash!==hash)history.pushState(null,'',hash);
                 else if(history.state?.commsSearch)history.replaceState(null,'',hash);
                 if(layout.classList.contains('show-channels'))setDirectory(false);
@@ -252,6 +257,7 @@
             let source=restoring||(returnPending&&window.ConsoleMessageReturn?.source(net,room));returnPending=false;
             const saved=savedSearch();
             let restoreSearch=!source&&saved&&!history.state?.commsResult&&!eventId&&saved.origin===room.room_id?saved:null;
+            let initialObject=!source&&!restoreSearch&&!eventId&&requested.room===room.room_id?requested.mentions:null;
             const backToSearch=backToResults(room.room_id,eventId);
             if(source)eventId=source.pinId||source.id;
             if(backToSearch)conversation.append(backToSearch);
@@ -264,7 +270,7 @@
             function openSearchResult(destination,event,search){
               if(!net.user_id||!current()||serial!==networkSerial||turn!==roomSerial||!joined.some(r=>r.room_id===destination))return false;
               const key=rememberSearch({...search,origin:room.room_id,account:net.guild_id,actor:net.user_id,destination,event});
-              history.replaceState({...history.state,commsSearch:key,commsResult:false},'',roomHash(net.guild_id,room.room_id));
+              history.replaceState({...history.state,commsSearch:key,commsResult:false},'',requested.mentions?location.href:roomHash(net.guild_id,room.room_id));
               history.pushState({commsSearch:key,commsResult:true},'',roomHash(net.guild_id,destination,event));
               window.dispatchEvent(new Event('hashchange'));
               return true;
@@ -310,7 +316,14 @@
                 if(!restoreSearch)clearSearchHistory();
                 if(recent.getAttribute('aria-pressed')==='true')readingPosition=capturePosition();
               }
+              function leaveMentionSearch(){
+                if(!requested.mentions)return;
+                requested.mentions=null;
+                history.replaceState(null,'',roomHash(net.guild_id,room.room_id));
+                window.ConsoleMessageReturn?.updateBack();
+              }
               function showConversation(){
+                leaveMentionSearch();
                 clearSearchHistory();backToSearch?.remove();
                 threadHost.hidden=true;
                 if(eventId){eventId=null;history.replaceState(null,'',roomHash(net.guild_id,room.room_id));}
@@ -329,11 +342,11 @@
                 updateLatest(atLatest());
               }
               const recent=button('Conversation',showConversation);
-              const pins=button('Pinned messages',async()=>{leaveConversation();threadHost.hidden=true;historyHost.hidden=true;latest.hidden=true;const request=++viewSerial;searchView.setAttribute('aria-pressed','false');members.setAttribute('aria-pressed','false');composerHost.hidden=false;recent.setAttribute('aria-pressed','false');pins.setAttribute('aria-pressed','true');progress.textContent='Reading pinned messages…';messages.replaceChildren();
+              const pins=button('Pinned messages',async()=>{leaveMentionSearch();leaveConversation();threadHost.hidden=true;historyHost.hidden=true;latest.hidden=true;const request=++viewSerial;searchView.setAttribute('aria-pressed','false');members.setAttribute('aria-pressed','false');composerHost.hidden=false;recent.setAttribute('aria-pressed','false');pins.setAttribute('aria-pressed','true');progress.textContent='Reading pinned messages…';messages.replaceChildren();
                 try{const result=await services.commsPinned(net.guild_id,room.room_id);if(!context.current() || request!==viewSerial)return;if(!Array.isArray(result?.messages) || result.room_id!==room.room_id)throw Error('Pinned messages were not returned for this room.');paint(result.messages);progress.textContent=result.messages.length+(result.messages.length===1?' pinned message returned.':' pinned messages returned.');}
                 catch(e){if(context.current() && request===viewSerial)progress.textContent=String(e.message || e)+' Select Pinned messages to retry.';}
-              });recent.setAttribute('aria-pressed','true');pins.setAttribute('aria-pressed','false');const members=button('Members',()=>{leaveConversation();historyHost.hidden=true;latest.hidden=true;const request=++viewSerial;searchView.setAttribute('aria-pressed','false');recent.setAttribute('aria-pressed','false');pins.setAttribute('aria-pressed','false');members.setAttribute('aria-pressed','true');threadHost.hidden=true;composerHost.hidden=true;progress.textContent='';messages.replaceChildren();const holder=node('li');messages.append(holder);window.ConsoleMembers({node,button,services,host:holder,network:net,room,current:()=>context.current() && request===viewSerial});});const searchView=button('Search messages',()=>{leaveConversation();historyHost.hidden=true;latest.hidden=true;const request=++viewSerial;[recent,pins,members].forEach(b=>b.setAttribute('aria-pressed','false'));searchView.setAttribute('aria-pressed','true');composerHost.hidden=false;threadHost.hidden=true;progress.textContent='';messages.replaceChildren();const holder=node('li');messages.append(holder);window.ConsoleConversationSearch({...context,host:holder,joinedRoom:id=>joined.find(r=>r.room_id===id),
-                restoreSearch,openSearchResult,onNewSearch:clearSearchHistory,setAccountScope:all=>{composerHost.hidden=all;},reopenEvent:id=>open(room,id),current:()=>context.current() && request===viewSerial});restoreSearch=null;});let lastMention=null;
+              });recent.setAttribute('aria-pressed','true');pins.setAttribute('aria-pressed','false');const members=button('Members',()=>{leaveMentionSearch();leaveConversation();historyHost.hidden=true;latest.hidden=true;const request=++viewSerial;searchView.setAttribute('aria-pressed','false');recent.setAttribute('aria-pressed','false');pins.setAttribute('aria-pressed','false');members.setAttribute('aria-pressed','true');threadHost.hidden=true;composerHost.hidden=true;progress.textContent='';messages.replaceChildren();const holder=node('li');messages.append(holder);window.ConsoleMembers({node,button,services,host:holder,network:net,room,current:()=>context.current() && request===viewSerial});});const searchView=button('Search messages',()=>{leaveConversation();historyHost.hidden=true;latest.hidden=true;const request=++viewSerial;[recent,pins,members].forEach(b=>b.setAttribute('aria-pressed','false'));searchView.setAttribute('aria-pressed','true');composerHost.hidden=false;threadHost.hidden=true;progress.textContent='';messages.replaceChildren();const holder=node('li');messages.append(holder);window.ConsoleConversationSearch({...context,host:holder,joinedRoom:id=>joined.find(r=>r.room_id===id),
+                initialObject,restoreSearch,openSearchResult,onNewSearch:clearSearchHistory,setAccountScope:all=>{composerHost.hidden=all;},reopenEvent:id=>open(room,id),current:()=>context.current() && request===viewSerial});restoreSearch=null;initialObject=null;});let lastMention=null;
               const mentions=button('Jump to mention',()=>{
                 const switching=recent.getAttribute('aria-pressed')!=='true';
                 if(switching)showConversation();
@@ -526,7 +539,7 @@
                 }finally{loading=false;}
               };
               historyHost.hidden=true;
-              if(restoreSearch)searchView.click();
+              if(restoreSearch||initialObject)searchView.click();
               await loadPage();
               async function showLinkedEvent(){
                 const requestedEvent=eventId,request=++viewSerial;
@@ -603,12 +616,12 @@
             return;
           }
           const event=requested.guild===net.guild_id&&requested.room===target.room_id?requested.event:null;
-          const hash=roomHash(net.guild_id,target.room_id,event);
+          const hash=roomHash(net.guild_id,target.room_id,event)+(requested.mentions?'/mentions/'+requested.mentions:'');
           if(location.hash!==hash)history.replaceState(null,'',hash);
           await open(target,event);
         }catch(e){if(current() && serial===networkSerial)status.textContent=String(e.message || e);}
       }
-      network.onchange=()=>{requested.guild=network.value;requested.room=null;requested.power=null;history.pushState(null,'',roomHash(network.value));loadRooms();};await loadRooms();
+      network.onchange=()=>{requested.guild=network.value;requested.room=null;requested.power=null;requested.mentions=null;history.pushState(null,'',roomHash(network.value));loadRooms();};await loadRooms();
     }catch(e){if(current() && host.contains(layout))status.textContent=String(e.message || e);}
   };
 })();

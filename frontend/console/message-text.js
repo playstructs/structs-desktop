@@ -2,6 +2,7 @@
  'use strict';
  let referencePanelId=0;
  const kinds={0:'guild',1:'player',2:'planet',3:'reactor',4:'substation',5:'struct',6:'allocation',9:'fleet',10:'provider',11:'agreement'};
+ window.ConsoleMessageTokens=text=>text.matchAll(/https?:\/\/[^\s<>"']+|(?<![\p{L}\p{N}_\/-])(?:0|1|2|3|4|5|6|9|10|11)-\d{1,9}(?![\p{L}\p{N}_\/-])/giu);
  window.ConsoleMessageText=context=>{
   const {node,button,services,text,current}=context;
   const host=node('p',null,'message-body'),body=String(text??'');let at=0;
@@ -33,7 +34,7 @@
     };
     return link;
   }
-  for(const match of body.matchAll(/https?:\/\/[^\s<>"']+|(?<![\p{L}\p{N}_\/-])(?:0|1|2|3|4|5|6|9|10|11)-\d{1,9}(?![\p{L}\p{N}_\/-])/giu)){
+  for(const match of window.ConsoleMessageTokens(body)){
    if(!/^https?:/i.test(match[0])){
      host.append(document.createTextNode(body.slice(at,match.index)),objectLink(match[0]));
      at=match.index+match[0].length;continue;

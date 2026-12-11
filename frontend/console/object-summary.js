@@ -18,7 +18,7 @@
  };
  window.ConsoleHasPowerRequestFallback=message=>hasFallback(message,'Need power',stationRequest);
  window.ConsoleHasRaidWarningFallback=message=>hasFallback(message,'Raid warning',planetWarning);
- window.ConsoleObjectSummary=({node,button,services,ping,network,current,inspect,facts,requestReply,inline=false})=>{
+ window.ConsoleObjectSummary=({node,button,services,ping,network,current,inspect,facts,room,requestReply,inline=false})=>{
   const host=node('section',null,'shared-object'),labels={raid_warning:'Raid warning',need_power:'Need power',cluster_call:'Cluster call',target:'Target',status:'Status',rally:'Rally'};
   const request=stationRequest(ping);
   const refs=[ping.subject,...(Array.isArray(ping.refs)?ping.refs:[])].filter(valid);
@@ -180,6 +180,12 @@
         actions.append(manage,feedback);
       }
     }
+    if(network?.user_id && room?.room_id && window.ConsoleCommsLink){
+      const mentions=node('a','Find mentions');
+      mentions.href=window.ConsoleCommsLink(network.guild_id,room.room_id)+'/mentions/'+ref.id;
+      mentions.setAttribute('aria-label','Find mentions of '+ref.id);
+      actions.append(mentions);
+    }
     entry.append(actions);
     const activity=node('details');activity.append(node('summary','Recorded activity'));const content=node('div');activity.append(content);let requested=false;
     activity.ontoggle=async()=>{if(!activity.open || requested)return;requested=true;content.replaceChildren(node('p','Reading activity…'));
@@ -231,6 +237,6 @@
     status.textContent=missing===ids.length?'Current state unavailable. Refresh to retry.':
       'Read at '+new Date().toLocaleTimeString()+'. '+(missing?missing+' unavailable. ':'')+'Cached readings may lag current state.';
     refresh.textContent='Refresh object state';}catch(e){if(current() && request===serial)status.textContent=String(e.message || e);}finally{if(current() && request===serial)refresh.disabled=false;}}
-  if(inline)load();else paint(null);return host;
+  if(inline)host.ready=load();else paint(null);return host;
  };
 })();

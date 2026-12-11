@@ -14,6 +14,11 @@
   status.setAttribute('role','status');
   host.classList.add('conversation-search');host.append(form,status,results);
   let generation=0,next=null,query='',busy=false,pages=0;
+  const objectId=ctx.initialObject||ctx.restoreSearch?.objectId;
+  const exact=()=>Boolean(objectId&&query===objectId);
+  function objectMatches(body){
+    return [...window.ConsoleMessageTokens(String(body??''))].filter(match=>match[0]===objectId);
+  }
   const seen=new Set(),cursors=new Set(),changes=new Map(),previews=new Map();
   const more=button('Load more results',()=>load(false));more.hidden=true;host.append(more);
 
@@ -37,6 +42,10 @@
 
   function report(){
     const count=scope.value==='account'?previews.size:seen.size;
+    if(exact()){
+      status.textContent=count?(count+' exact mention'+(count===1?'':'s')+' of '+query+' loaded.'):'No exact mentions of '+query+' in the loaded results.';
+      return;
+    }
     status.textContent=count+(count===1?' result loaded for “':' results loaded for “')+query+'”.';
   }
   function paintExcerpt(entry,text,redacted){
@@ -45,18 +54,25 @@
     const body=String(text??'');
     const pattern=new RegExp(query.replace(/[.*+?^$(){}|[\]\\]/g,'\\$&'),'gi');
     const excerpt=document.createDocumentFragment();
-    let offset=0;
-    for(const match of body.matchAll(pattern)){
-      excerpt.append(body.slice(offset,match.index),node('mark',match[0]));
+    const matches=exact()?objectMatches(body):[...body.matchAll(pattern)];
+    const first=matches[0],start=body.length>280?Math.max(0,(first?.index||0)-80):0;
+    const end=body.length>280?Math.min(body.length,start+Math.max(260,(first?.[0].length||0)+160)):body.length;
+    let offset=start;
+    if(start)excerpt.append('…');
+    for(const match of matches){
+      if(match.index>=end)break;
+      excerpt.append(body.slice(offset,match.index),node('mark',body.slice(match.index,Math.min(end,match.index+match[0].length))));
       offset=match.index+match[0].length;
     }
-    excerpt.append(body.slice(offset));entry.preview.replaceChildren(excerpt);
+    excerpt.append(body.slice(offset,end));
+    if(end<body.length)excerpt.append('…');
+    entry.preview.replaceChildren(excerpt);
   }
   function bindResult(link,hit){
     link.dataset.searchResult=hit.message.event_id;
     link.onclick=event=>{
       if(event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey||!current())return;
-      if(ctx.openSearchResult?.(hit.room_id,hit.message.event_id,{query,scope:scope.value,pages})){
+      if(ctx.openSearchResult?.(hit.room_id,hit.message.event_id,{query,scope:scope.value,pages,objectId:exact()?objectId:null})){
         event.preventDefault();
       }else if(link.hash===location.hash&&ctx.reopenEvent&&hit.room_id===room.room_id){
         event.preventDefault();ctx.reopenEvent(hit.message.event_id);
@@ -68,6 +84,7 @@
     if(!href)return;
     const row=node('li'),link=node('a',source.name||hit.room_name||hit.room_id),meta=node('div',null,'message-identity');
     link.href=href;bindResult(link,hit);link.setAttribute('aria-label','Open message in '+link.textContent);
+    if(message.pfp_attrs && window.ConsolePortrait)meta.append(window.ConsolePortrait(node,message.pfp_attrs));
     meta.append(node('strong',message.sender_name||message.sender));
     if(Number.isFinite(message.ts))meta.append(node('time',new Date(message.ts).toLocaleString()));
     const preview=node('p',null,'message-body');
@@ -85,7 +102,11 @@
     const change=name==='matrix::redacted'?{redacted:true}:{body:payload.body};
     changes.set(id,change);
     const entry=previews.get(id);
-    if(entry?.room===payload.room_id)paintExcerpt(entry,change.body,change.redacted);
+    if(entry?.room===payload.room_id){
+      if(exact()&&(change.redacted||!objectMatches(change.body).length)){
+        entry.row.remove();previews.delete(id);seen.delete(id);if(!busy)report();
+      }else paintExcerpt(entry,change.body,change.redacted);
+    }
   };
   host.refreshSearchRooms=()=>{
     if(scope.value!=='account'||!query)return;
@@ -106,6 +127,10 @@
     if(page.next_batch&&(page.next_batch===cursor||cursors.has(page.next_batch)))throw Error('Search did not advance. Start the search again.');
     page.hits.forEach(hit=>{
       if(!hit.message?.event_id||seen.has(hit.message.event_id))return;
+      if(exact()){
+        const change=changes.get(hit.message.event_id);
+        if(hit.message.redacted||change?.redacted||!objectMatches(change?.body??hit.message.body).length)return;
+      }
       if(all){
         const source=ctx.joinedRoom(hit.room_id);
         if(source){accountResult(hit,source);seen.add(hit.message.event_id);}
@@ -175,5 +200,6 @@
   }
   input.focus();
   if(ctx.restoreSearch)restore(ctx.restoreSearch);
+  else if(ctx.initialObject){scope.value='account';input.value=ctx.initialObject;setScope();search();}
  };
 })();
