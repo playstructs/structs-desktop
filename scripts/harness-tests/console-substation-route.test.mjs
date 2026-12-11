@@ -42,9 +42,14 @@ assert.match(doc.body.textContent,/Unavailable station load/);assert.match(doc.b
 assert.match(doc.body.textContent,/1 confirmed short on power · 2 observed · 1 incomplete/);assert.doesNotMatch(doc.body.textContent,/Other station/);
 assert.equal(doc.querySelector('.station-member-readings a').hash,'#lab/lookup/object/1-5');
 const press=text=>[...doc.querySelectorAll('button')].find(b=>b.textContent===text).click();
-press('Request power in Comms');assert.equal(linkPlan.id,'4-37');assert.deepEqual(Array.from(linkPlan.relatedIds),['1-5']);
+const commands=()=>doc.querySelector('[data-workspace-commands]').workspaceCommands()?.items||[];
+const request=commands().find(c=>c.label==='Request power in Comms for 4-37');
+commands().find(c=>c.label==='Find a member at 4-37').run()();
+assert.equal(doc.activeElement.getAttribute('aria-label'),'Find station member');
+request.run()();assert.equal(linkPlan.id,'4-37');assert.deepEqual(Array.from(linkPlan.relatedIds),['1-5']);
 mismatch=true;press('Refresh readings');await tick();assert.match(doc.body.textContent,/No matching station record/);assert.doesNotMatch(doc.body.textContent,/Relay|Per-player cap reached/);
 mismatch=false;observation=false;press('Refresh readings');await tick();assert.match(doc.body.textContent,/Armada observation unavailable/);assert.match(doc.body.textContent,/Block 124/);
+assert.throws(()=>request.run(),/readings changed/);assert.equal(commands().length,0);
 offline=true;observation=true;press('Refresh readings');await tick();assert.match(doc.body.textContent,/Chain offline/);assert.ok(doc.querySelector('a[href="#armada/station/4-37/affected"]'));
 // Drill into an incomplete reading and page through the same station's confirmed shortages.
 browser.history.replaceState(null,'','#energy/station/4-37/members/incomplete');

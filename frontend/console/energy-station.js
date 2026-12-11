@@ -43,6 +43,22 @@
     const playerNames=new Map();
     let generation=0,filter=memberFilter||'',query='',page=0;
     let focusMembers=!!memberFilter;
+    layout.dataset.workspaceCommands='';
+    layout.workspaceCommands=()=>{
+      const title=populationName+' · Station '+id;
+      const items=[...population.querySelectorAll('[data-station-command]')].map(control=>{
+        const available=()=>current()&&layout.isConnected&&population.contains(control)&&!control.disabled;
+        return {label:control.dataset.stationCommand,description:title,contextAction:true,run:()=>{
+          if(!available())throw Error('Station readings changed. Reopen Commands.');
+          return ()=>{
+            if(!available())return;
+            control.focus();
+            if(control.tagName==='BUTTON')control.click();
+          };
+        }};
+      });
+      return items.length?{title,items}:null;
+    };
     function readings(host,items){
       const list=node('dl',null,'replication-readings');
       for(const [label,value] of items){
@@ -79,9 +95,13 @@
       if(count){
         const actions=node('div',null,'actions');if(guild)actions.append(link('View guild members','#guild/'+guild+'/members/station/'+id));
         actions.append(link(guild?'Check my Armada at this station':'View all affected in Armada','#armada/station/'+id+'/affected'));
-        if(window.ConsoleShareReference)actions.append(button('Request power in Comms',()=>window.ConsoleShareReference({
+        if(window.ConsoleShareReference){
+          const request=button('Request power in Comms',()=>window.ConsoleShareReference({
           id,kind:'need_power',preferredGuild:guild,relatedIds:guild?[guild,...(short.length<=3?short.map(row=>row.id):[])]:short.map(row=>row.id),powerObservation:{scope:guild?'guild':'armada',height:snapshot.height,members:short},services,node,button,inspect
-        })));
+          }));
+          request.dataset.stationCommand='Request power in Comms for '+id;
+          actions.append(request);
+        }
         population.append(actions);
       }
       if(members.length){
@@ -98,6 +118,8 @@
         }
         select.value=filter;find.type='search';find.placeholder='Player name or ID';
         find.setAttribute('aria-label','Find station member');find.value=query;
+        find.dataset.stationCommand='Find a member at '+id;
+        select.dataset.stationCommand='Filter station power readings';
         tools.append(select,find);
         const range=node('p');range.setAttribute('role','status');
         const region=node('div',null,'table-scroll station-member-readings'),table=node('table');

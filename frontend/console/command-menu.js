@@ -36,7 +36,12 @@
     for(const command of found)byKey.set(key(command),command);
     const contextual=(context?.items||[]).filter(c=>!q||!chartQuery&&matches(c));
     for(const command of contextual)byKey.set(key(command),command);
-    matching=[...byKey.values()];browse.hidden=true;
+    matching=[...byKey.values()];
+    if(q&&contextual.some(c=>c.contextAction)){
+      const priority=c=>c.label.toLowerCase()===q?0:c.contextAction?1:2;
+      matching.sort((a,b)=>priority(a)-priority(b));
+    }
+    browse.hidden=true;
     let groups=null;
     if(!q){
       const recentItems=recent.flatMap(label=>{
