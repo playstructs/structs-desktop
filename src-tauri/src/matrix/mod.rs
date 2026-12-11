@@ -1718,6 +1718,14 @@ pub async fn matrix_work_verify(
     })
 }
 
+fn message_action_session(guild_id: &str, expected_actor: Option<&str>) -> Result<store::Session, String> {
+    let session = session_for(guild_id)?;
+    if expected_actor.is_some_and(|actor| actor != session.user_id) {
+        return Err("Comms account changed. Review the message again.".into());
+    }
+    Ok(session)
+}
+
 /// Rewrite a message that has already been sent.
 #[tauri::command]
 pub async fn matrix_edit(
@@ -1726,8 +1734,9 @@ pub async fn matrix_edit(
     event_id: String,
     body: String,
     msgtype: Option<String>,
+    expected_actor: Option<String>,
 ) -> Result<Value, String> {
-    let session = session_for(&guild_id)?;
+    let session = message_action_session(&guild_id, expected_actor.as_deref())?;
     let kind = client::msgtype_or_text(msgtype.as_deref());
     let id = client::edit(&session, &room_id, &event_id, &body, kind).await?;
     Ok(json!({ "ok": true, "event_id": id }))
@@ -1739,9 +1748,11 @@ pub async fn matrix_redact(
     guild_id: String,
     room_id: String,
     event_id: String,
+    reason: Option<String>,
+    expected_actor: Option<String>,
 ) -> Result<Value, String> {
-    let session = session_for(&guild_id)?;
-    client::redact(&session, &room_id, &event_id).await?;
+    let session = message_action_session(&guild_id, expected_actor.as_deref())?;
+    client::redact_with_reason(&session, &room_id, &event_id, reason.as_deref()).await?;
     Ok(json!({ "ok": true }))
 }
 
@@ -1803,8 +1814,9 @@ pub async fn matrix_pin(
     room_id: String,
     event_id: String,
     pin: bool,
+    expected_actor: Option<String>,
 ) -> Result<Value, String> {
-    let session = session_for(&guild_id)?;
+    let session = message_action_session(&guild_id, expected_actor.as_deref())?;
     let pinned = client::set_pinned(&session, &room_id, &event_id, pin).await?;
     Ok(json!({ "ok": true, "pinned": pinned }))
 }

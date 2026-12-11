@@ -216,6 +216,10 @@
     // The message goes back into the composer, which is the only place in this
     // window that knows how to write one — a second editor would need its own
     // completion, its own mention matching and its own history.
+    function messageActor() {
+      var network=(S.networks || []).find(function(n){return n.guild_id===S.guildId;});
+      return network?.user_id || S.profile?.user_id;
+    }
     function editButton(m, serverId) {
       var a = el('a', 'chat-edit-btn');
       a.href = 'javascript:void(0)';
@@ -223,7 +227,7 @@
       a.appendChild(icon('icon-edit sui-text-secondary', 'sui-icon-sm'));
       a.addEventListener('click', function (e) {
         e.stopPropagation();
-        S.editing = { event_id: serverId, body: m.body, msgtype: m.kind };
+        S.editing = { event_id: serverId, body: m.body, msgtype: m.kind, actor: messageActor() };
         S.replyTo = null;                  // one intent at a time
         render();
         var input = byId('chat-input');
@@ -262,13 +266,14 @@
     Chat.cancelEdit = cancelEdit;
 
     function commitEdit(text) {
-      var target = S.editing;
+      var target = S.editing, actor = target.actor || messageActor(), guild = S.guildId, room = S.roomId;
+      if (actor !== messageActor()) { showError('Comms account changed. Reopen the message to edit it.'); return Promise.resolve(); }
       S.editing = null;
       return invoke('matrix_edit', {
-        guildId: S.guildId, roomId: S.roomId, eventId: target.event_id,
+        guildId: guild, roomId: room, eventId: target.event_id, expectedActor: actor,
         body: text, msgtype: target.msgtype === 'emote' ? 'm.emote' : null,
       })
-        .then(function () { applyEdit(target.event_id, text); })
+        .then(function () { if (S.guildId===guild && S.roomId===room && messageActor()===actor) applyEdit(target.event_id, text); })
         .catch(function (e) { showError(String(e)); });
     }
 
@@ -314,9 +319,11 @@
 
     var removals = {};
     function deleteButton(m, serverId) {
-      var guild = S.guildId, room = S.roomId;
-      var key = JSON.stringify([guild, room, serverId]);
-      var armed = S.deleteArmed === serverId;
+      var guild = S.guildId, room = S.roomId, actor = messageActor();
+      var key = JSON.stringify([guild, room, actor, serverId]);
+      var original = m.body;
+      function reviewed() { return S.deleteArmed?.key===key && S.deleteArmed.body===original; }
+      var armed = reviewed();
       var a = el('button', 'chat-delete-btn' + (armed ? ' chat-mod-armed' : ''));
       a.type = 'button';
       a.disabled = !!removals[key];
@@ -327,12 +334,13 @@
       if (armed) a.appendChild(el('span', null, 'Remove for everyone?'));
       a.addEventListener('keydown', function (e) { if (e.key === 'Escape') { e.stopPropagation(); S.deleteArmed = null; render(); } });
       a.addEventListener('mouseleave', function () {
-        if (S.deleteArmed === serverId) { S.deleteArmed = null; render(); }
+        if (reviewed()) { S.deleteArmed = null; render(); }
       });
       a.addEventListener('click', function (e) {
         e.stopPropagation();
-        if (S.guildId !== guild || S.roomId !== room || removals[key]) return;
-        if (!armed) { S.deleteArmed = serverId; render(); var confirmation = a.ownerDocument.querySelector('.chat-delete-btn.chat-mod-armed'); if (confirmation) confirmation.focus(); return; }
+        if (S.guildId !== guild || S.roomId !== room || messageActor() !== actor || m.redacted || m.body !== original || removals[key]) return;
+        if (!armed) { S.deleteArmed = {key:key,eventId:serverId,body:original}; render(); var confirmation = a.ownerDocument.querySelector('.chat-delete-btn.chat-mod-armed'); if (confirmation) confirmation.focus(); return; }
+        if (!reviewed()) return;
         S.deleteArmed = null;
         redactMessage(m, serverId);
       });
@@ -342,10 +350,10 @@
     function redactMessage(m, serverId) {
       var guild = S.guildId, room = S.roomId, event = serverId || serverIdOf(m);
       if (!event) return Promise.resolve();
-      var key = JSON.stringify([guild, room, event]);
+      var actor = messageActor(), key = JSON.stringify([guild, room, actor, event]);
       if (removals[key]) return removals[key];
       var request = invoke('matrix_redact', {
-        guildId: guild, roomId: room, eventId: event,
+        guildId: guild, roomId: room, eventId: event, expectedActor: actor,
       })
         .then(function () {
           // Sync delivers the redaction and rewrites it properly; this is so the

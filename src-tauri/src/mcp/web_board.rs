@@ -1012,7 +1012,7 @@ async fn board_invoke(
             _ => err_json("guildId + roomId + eventId + key required".into()),
         },
         "matrix_redact" => match (s("guildId"), s("roomId"), s("eventId")) {
-            (Some(g), Some(r), Some(e)) => from_result(crate::matrix::matrix_redact(g, r, e).await),
+            (Some(g), Some(r), Some(e)) => from_result(crate::matrix::matrix_redact(g, r, e, s("reason"), s("expectedActor")).await),
             _ => err_json("guildId + roomId + eventId required".into()),
         },
         "matrix_object_room" => from_result(
@@ -1023,7 +1023,7 @@ async fn board_invoke(
          * `unknown command` over the web is the same dead surface as before. */
         "matrix_edit" => match (s("guildId"), s("roomId"), s("eventId"), s("body")) {
             (Some(g), Some(r), Some(e), Some(b)) => from_result(
-                crate::matrix::matrix_edit(g, r, e, b, s("msgtype")).await,
+                crate::matrix::matrix_edit(g, r, e, b, s("msgtype"), s("expectedActor")).await,
             ),
             _ => err_json("guildId + roomId + eventId + body required".into()),
         },
@@ -1034,7 +1034,7 @@ async fn board_invoke(
         "matrix_pin" => match (s("guildId"), s("roomId"), s("eventId")) {
             (Some(g), Some(r), Some(e)) => from_result(
                 crate::matrix::matrix_pin(
-                    g, r, e, body.get("pin").and_then(|v| v.as_bool()).unwrap_or(true),
+                    g, r, e, body.get("pin").and_then(|v| v.as_bool()).unwrap_or(true), s("expectedActor"),
                 )
                 .await,
             ),

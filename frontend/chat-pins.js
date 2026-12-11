@@ -20,7 +20,11 @@
     var S = ctx.S, Chat = ctx.Chat || {};
 
     var readGeneration = 0, readError = null, writes = {};
-    function context() { return JSON.stringify([S.guildId, S.roomId, S.profile && S.profile.user_id]); }
+    function pinActor() {
+      var network=(S.networks || []).find(function(n){return n.guild_id===S.guildId;});
+      return network?.user_id || S.profile?.user_id;
+    }
+    function context() { return JSON.stringify([S.guildId, S.roomId, pinActor()]); }
 
     // The handful of things everyone in the room needs: the current target, the
     // standing rules. Collapsed to one line by default — a room with six pins
@@ -137,10 +141,10 @@
 
     function setPin(eventId, pin) {
       if (!eventId || eventId.charAt(0) !== '$') return;
-      var origin = context(), roomId = S.roomId, guildId = S.guildId;
+      var origin = context(), roomId = S.roomId, guildId = S.guildId, actor = pinActor();
       if (writes[origin]) return writes[origin];
       var pending = Promise.resolve().then(function () {
-        return invoke('matrix_pin', { guildId:guildId, roomId:roomId, eventId:eventId, pin:pin });
+        return invoke('matrix_pin', { guildId:guildId, roomId:roomId, eventId:eventId, pin:pin, expectedActor:actor });
       }).then(function (res) {
         if (origin !== context()) return;
         if (!res || !Array.isArray(res.pinned)) throw new Error('The updated pin list was not returned. Refresh the room before trying again.');

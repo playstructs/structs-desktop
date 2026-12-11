@@ -693,17 +693,18 @@
       if(!net?.logged_in || !plan.userId || net.user_id!==plan.userId)throw new Error('Comms account changed. Refresh before continuing.');
       const rooms=await this.commsRooms(plan.guildId),room=rooms?.rooms?.find(r=>r.room_id===plan.roomId);
       if(!room?.joined)throw new Error('This account is no longer in the room.');
+      if(plan.current&&!plan.current())throw Object.assign(Error('The reviewed message changed. Reopen its actions.'),{beforeSubmit:true});
       if(plan.action==='edit'){
         if(plan.sender!==net.user_id||room.encrypted||room.replaced_by||room.superseded||!plan.eventId?.startsWith('$')||
            !['text','emote'].includes(plan.kind)||!plan.body?.trim()||!plan.current())throw Error('Message is no longer available to edit.');
-        const result=await read('matrix_edit',{guildId:plan.guildId,roomId:plan.roomId,eventId:plan.eventId,body:plan.body,msgtype:plan.kind==='emote'?'m.emote':null});
+        const result=await read('matrix_edit',{guildId:plan.guildId,roomId:plan.roomId,eventId:plan.eventId,expectedActor:plan.userId,body:plan.body,msgtype:plan.kind==='emote'?'m.emote':null});
         if(result?.ok!==true||!result.event_id)throw Error('Edit acknowledgement unavailable.');
         return result;
       }
       if(plan.action==='remove' && plan.sender!==net.user_id && room.can_redact_others!==true)throw new Error('Message removal permission is unavailable.');
       if(plan.action!=='remove' && room.can_pin_messages!==true)throw new Error('Pin permission is unavailable.');
-      const args={guildId:plan.guildId,roomId:plan.roomId,eventId:plan.eventId};
-      const result=await read(plan.action==='remove'?'matrix_redact':'matrix_pin',plan.action==='remove'?args:{...args,pin:plan.action==='pin'});
+      const args={guildId:plan.guildId,roomId:plan.roomId,eventId:plan.eventId,expectedActor:plan.userId};
+      const result=await read(plan.action==='remove'?'matrix_redact':'matrix_pin',plan.action==='remove'?{...args,reason:plan.reason||null}:{...args,pin:plan.action==='pin'});
       if(result?.ok!==true)throw new Error('Message action acknowledgement unavailable.');return result;
     },
     objectRecords:ids=>read('mcp_object_records',{ids}),

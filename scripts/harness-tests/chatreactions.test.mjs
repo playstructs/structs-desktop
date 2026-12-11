@@ -83,7 +83,7 @@ function boot(fixtures) {
   S.messages.push(m);
   const b = r.deleteButton(m, '$e3');
   b.dispatchEvent(new w.Event('click'));
-  assert.equal(S.deleteArmed, '$e3', 'first click arms');
+  assert.equal(S.deleteArmed.eventId, '$e3', 'first click arms');
   assert.equal(calls.length, 0, 'nothing sent yet');
   r.deleteButton(m, '$e3').dispatchEvent(new w.Event('click'));
   await tick();
@@ -149,6 +149,17 @@ function boot(fixtures) {
 
 console.log('chatreactions: ok');
 
+// An edited message or an identity switch invalidates the first click.
+{
+  const {r,S,calls}=boot({});
+  S.profile={user_id:'@one:test'};
+  const m={event_id:'$original',body:'before'};
+  r.deleteButton(m,m.event_id).click();
+  const confirm=r.deleteButton(m,m.event_id);m.body='after';confirm.click();
+  assert.equal(calls.length,0);assert.equal(r.deleteButton(m,m.event_id).classList.contains('chat-mod-armed'),false);
+  r.deleteButton(m,m.event_id).click();const next=r.deleteButton(m,m.event_id);
+  S.profile={user_id:'@two:test'};next.click();assert.equal(calls.length,0);
+}
 // Removal keeps its target, avoids repeated submissions, and remains truthful on failure.
 {
   let resolve;

@@ -256,21 +256,21 @@ pub async fn execute(app: &tauri::AppHandle, p: CommsParams) -> Vec<Content> {
         }
         "edit" => {
             let (Some(eid), Some(body)) = (need_event(&p), p.body.clone()) else { return fail("edit needs event_id and body") };
-            match crate::matrix::matrix_edit(key.clone(), room_s.clone(), eid, body, None).await {
+            match crate::matrix::matrix_edit(key.clone(), room_s.clone(), eid, body, None, None).await {
                 Ok(v) => ok(v),
                 Err(e) => fail(e),
             }
         }
         "delete" => {
             let Some(eid) = need_event(&p) else { return fail("delete needs event_id") };
-            match crate::matrix::matrix_redact(key.clone(), room_s.clone(), eid).await {
+            match crate::matrix::matrix_redact(key.clone(), room_s.clone(), eid, None, None).await {
                 Ok(v) => ok(v),
                 Err(e) => fail(e),
             }
         }
         "pin" => {
             let Some(eid) = need_event(&p) else { return fail("pin needs event_id") };
-            match crate::matrix::matrix_pin(key.clone(), room_s.clone(), eid, p.on.unwrap_or(true)).await {
+            match crate::matrix::matrix_pin(key.clone(), room_s.clone(), eid, p.on.unwrap_or(true), None).await {
                 Ok(v) => ok(v),
                 Err(e) => fail(e),
             }

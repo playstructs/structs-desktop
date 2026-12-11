@@ -5102,6 +5102,14 @@ pub async fn edit(
 /// somebody else's only with the power level for it. Asking beats keeping a
 /// copy of those rules here.
 pub async fn redact(session: &Session, room_id: &str, event_id: &str) -> Result<(), String> {
+    redact_with_reason(session, room_id, event_id, None).await
+}
+
+pub async fn redact_with_reason(session: &Session, room_id: &str, event_id: &str, reason: Option<&str>) -> Result<(), String> {
+    let payload = match reason.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(reason) => json!({"reason":reason}),
+        None => json!({}),
+    };
     if !event_id.starts_with('$') {
         return Err("that message has not been sent yet".into());
     }
@@ -5114,7 +5122,7 @@ pub async fn redact(session: &Session, room_id: &str, event_id: &str) -> Result<
         urlseg(&txn)
     );
     authed_send(session, move |c, s| {
-        c.put(&url).bearer_auth(&s.access_token).json(&json!({}))
+        c.put(&url).bearer_auth(&s.access_token).json(&payload)
     })
     .await
     .map_err(|e| {
