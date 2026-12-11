@@ -26,6 +26,10 @@
     toggle.setAttribute('aria-expanded','false');toggle.setAttribute('aria-controls',rail.id);
     controlsToggle=toggle;layout.append(rail,main);
   }const navigation=node('nav',null,'energy-navigation');navigation.setAttribute('aria-label','Guild views');const tabs={};for(const [id,label] of [['members','Members'],['defence','Defence'],['treasury','Treasury'],['services','Services']]){tabs[id]=node('a',label);tabs[id].href=id==='members'?base:base+'/'+id;navigation.append(tabs[id]);}if(controlsToggle)navigation.append(controlsToggle);host.append(header,navigation,layout);
+  const marketSource=window.history.state?.marketOfferReturn;
+  if(!embedded && requested==='treasury' && marketSource?.destination===routeHash && /^10-\d+$/.test(marketSource.provider)){
+    headerActions.prepend(button('Back to offer '+marketSource.provider,()=>window.history.back(),'text-button'));
+  }
   function selected(){Object.entries(tabs).forEach(([id,b])=>b.setAttribute('aria-current',id===view?'page':'false'));}
   function showDefence(){selected();const token=++generation;defence=window.ConsoleGuildDefence({host:main,guild:selectedGuild,rallyId,planId,planReader,services,node,button,inspect,facts,current:()=>current()&&token===generation});}
   function object(kind,id){inspect(id,(body,visible)=>body.append(window.ConsoleObjectSummary({node,button,services,ping:{kind:'status',refs:[{kind,id}]},current:visible})));}

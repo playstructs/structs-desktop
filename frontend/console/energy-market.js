@@ -24,7 +24,7 @@
         editorRoute:route,card:{title:'Recorded asking rates',params}});
     });
   }
-  window.ConsoleEnergyOfferTerms=({offer,node,button,services,inspect,player,rentalNote})=>{
+  window.ConsoleEnergyOfferTerms=({offer,node,button,services,inspect,player,rentalNote,openTreasury,draft})=>{
     const p=offer.provider||{},rate=window.ConsoleEnergyQuotedRate(p),power=window.ConsolePower;
     inspect(offer.title||offer.id,body=>{
       const list=node('dl',null,'object-facts');
@@ -39,12 +39,16 @@
       body.append(list);
       const actions=node('div',null,'actions');
       if(rate!==null && offer.policy==='openMarket' && player){
-        actions.append(button('Arrange rental',()=>window.ConsoleEnergyRental({offer,player,services,node,button,inspect})));
+        actions.append(button('Arrange rental',()=>window.ConsoleEnergyRental({offer,player,services,node,button,inspect,draft})));
       }else if(rentalNote && offer.policy==='openMarket'){body.append(node('p',rentalNote,'muted'));}
       const guild=/^uguild\.(0-\d{1,9})$/.exec(p.rate_denom||'');
       if(guild){
         const treasury=node('a','View token backing · '+guild[1]);treasury.href='#guild/'+guild[1]+'/treasury';
-        treasury.onclick=()=>body.closest('dialog')?.close();actions.append(treasury);
+        treasury.onclick=event=>{
+          if(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
+          body.closest('dialog')?.close();
+          openTreasury?.(event,treasury.hash);
+        };actions.append(treasury);
       }
       if(/^10-\d+$/.test(offer.id))actions.append(button('Rate history',()=>showRateHistory({ids:[offer.id],node,button,services,inspect})));
       body.append(actions,node('p','Availability and eligibility are checked when arranging a rental.','muted'));
@@ -116,6 +120,31 @@
   }
   let marketRead=0,agreementRead=0,query='',policy=initialPolicy,request=null,replacementCapacity=null,fillReplacement=null;
   const rentalInputs={capacity:'',duration:'',needsComparison:false};
+  const sourceRoute=location.hash;
+  const marketRoute=!book && /^#energy\/market(?:\/(?:compare|shortfall|agreements))?$/.test(sourceRoute);
+  const saved=marketRoute && history.state?.marketOfferView;
+  const restoring=saved && saved.route===sourceRoute && saved.player===player && saved.portfolio===portfolioPlayer;
+  let focusProvider=restoring?saved.provider:null;
+  if(restoring){
+    query=saved.query;policy=saved.policy;currentPages.offers=saved.page;
+    Object.assign(rentalInputs,saved.inputs);
+    const mw=window.StructsUnits.parsePowerExact(rentalInputs.capacity),blocks=Number(rentalInputs.duration);
+    if(saved.applied && Number.isSafeInteger(mw)&&mw>0&&Number.isSafeInteger(blocks)&&blocks>0){
+      request={input:rentalInputs.capacity,capacity:mw,duration:blocks};
+    }
+    for(const id of saved.rates||[])rateProviders.add(id);
+    choosingRates=saved.choosingRates;
+    marketSection=null;
+  }
+  function visitTreasury(event,destination,provider){
+    if(!marketRoute||!visible()||location.hash!==sourceRoute)return;
+    event.preventDefault();
+    const view={route:sourceRoute,player,portfolio:portfolioPlayer,provider,query,policy,page:currentPages.offers,
+      inputs:{...rentalInputs},applied:Boolean(request),rates:[...rateProviders],choosingRates};
+    history.replaceState({...history.state,marketOfferView:view},'',location.href);
+    history.pushState({marketOfferReturn:{provider,destination}},'',destination);
+    window.dispatchEvent(new Event('hashchange'));
+  }
   async function readMarket(){const token=++marketRead;fillReplacement=null;market.replaceChildren(node('h3','Published offers'),node('p','Reading offers…'));try{const data=await services.energyMarket();if(!visible()||token!==marketRead)return;if(!Array.isArray(data?.providers))throw Error('No provider list returned.');market.replaceChildren(node('h3','Published offers'));
    const filter=node('input');filter.type='search';filter.value=query;filter.placeholder='Find provider or owner';filter.setAttribute('aria-label','Find provider or owner');const access=node('select');access.setAttribute('aria-label','Market access');[['all','All access policies'],['openMarket','Open market'],['guildMarket','Guild market'],['closedMarket','Closed market'],['nonOpen','All except open market']].forEach(([value,label])=>{const option=node('option',label);option.value=value;access.append(option);});access.value=policy;const controls=node('div',null,'actions'),results=node('div',null,'market-offer-results');controls.append(filter,access,button('Refresh offers',readMarket));market.append(controls,results);
    const compare=node('details'),form=node('form',null,'actions'),capacity=node('input'),duration=node('input'),feedback=node('span');
@@ -235,7 +264,10 @@
      if(!rows.length){results.append(node('p','No offers match this view.'));return;}
      table(results,['Provider','Capacity range',request?'Estimated upfront payment':'Alpha / kW / day','Access',''],pageRows.map(o=>{
        const p=o.provider||{},actions=node('div',null,'actions');let name=node('span');
-       name.append(node('strong',o.title||o.id),node('small',o.owner?.name||o.owner?.id||'Owner unavailable'));actions.append(button('Terms',()=>window.ConsoleEnergyOfferTerms({offer:o,node,button,services,inspect,player:canManage?player:null})));
+       name.append(node('strong',o.title||o.id),node('small',o.owner?.name||o.owner?.id||'Owner unavailable'));const terms=button('Terms',()=>window.ConsoleEnergyOfferTerms({offer:o,node,button,services,inspect,player:canManage?player:null,
+         draft:request?{capacity:request.input,duration:request.duration}:undefined,
+         openTreasury:(event,destination)=>visitTreasury(event,destination,o.id)}));
+       terms.dataset.provider=o.id;actions.append(terms);
        let price=comparablePrice(p.alpha_per_kw_day);
        if(request){
          const rate=quotedRate(p);
@@ -264,6 +296,10 @@
      }));
    }
    filter.oninput=()=>{query=filter.value;draw(true);};access.onchange=()=>{policy=access.value;draw(true);};draw();
+   if(focusProvider){
+     const previous=[...results.querySelectorAll('button[data-provider]')].find(b=>b.dataset.provider===focusProvider);
+     (previous||filter).focus();focusProvider=null;
+   }
   }catch(e){if(visible()&&token===marketRead)market.replaceChildren(node('h3','Published offers'),node('p','Offers unavailable. '+(e.message||e)),button('Retry offers',readMarket));}}
   let agreementQuery='',agreementState='',agreementOrder='expiry';
   const expiryOnly={bought:false,sold:false},reviewedEnd={bought:null,sold:null};
