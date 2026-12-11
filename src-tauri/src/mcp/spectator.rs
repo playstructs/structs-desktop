@@ -1714,6 +1714,8 @@ pub(super) struct RaidState {
     /// True once a guild read has answered for this planet (an answer of
     /// "no raid" is still an answer).
     seeded: bool,
+    // Stream receipt or request start, so a delayed read cannot replace newer state.
+    source_time: Option<std::time::Instant>,
     /// When it was last learned. Anything learned before the stream last
     /// broke may have changed in the gap, and is read again.
     pub(super) at_ms: u64,
@@ -1751,6 +1753,7 @@ pub fn note_raid_frame(planet_id: &str, category: &str, detail: &Value) -> bool 
                         e.fleet = fleet;
                     }
                 }
+                e.source_time = Some(std::time::Instant::now());
                 e.seeded = true;
                 e.at_ms = wall_ms();
             }
@@ -1762,6 +1765,7 @@ pub fn note_raid_frame(planet_id: &str, category: &str, detail: &Value) -> bool 
             if start == Some(0) {
                 e.status = None;
                 e.fleet = None;
+                e.source_time = Some(std::time::Instant::now());
                 e.seeded = true;
                 e.at_ms = wall_ms();
             }
@@ -1810,6 +1814,8 @@ async fn raid_state_for(
     }
     // First sight of this planet (or the stream is not to be trusted): one
     // guild read seeds the cache.
+    let started = std::time::Instant::now();
+    let observed_ms = wall_ms();
     let out = match client.guild.planet_raid_active_by_planet(planet_id).await {
         Ok(raid) => {
             let r = raid.as_array().and_then(|a| a.first()).unwrap_or(&raid);
@@ -1826,12 +1832,25 @@ async fn raid_state_for(
                 .unwrap_or_default();
         }
     };
-    let mut m = RAID_STATE.lock().unwrap();
-    m.insert(
-        planet_id.to_string(),
-        RaidState { status: out.0.clone(), fleet: out.1.clone(), seeded: true, at_ms: wall_ms() },
-    );
-    out
+    apply_raid_read(planet_id, started, observed_ms, out)
+}
+
+fn apply_raid_read(
+    planet_id: &str,
+    started: std::time::Instant,
+    observed_ms: u64,
+    reading: (Option<String>, Option<String>),
+) -> (Option<String>, Option<String>) {
+    let mut cache = RAID_STATE.lock().unwrap();
+    let state = cache.entry(planet_id.to_owned()).or_default();
+    if state.source_time.is_some_and(|source| source >= started) {
+        return (state.status.clone(), state.fleet.clone());
+    }
+    *state = RaidState {
+        status: reading.0.clone(), fleet: reading.1.clone(),
+        seeded: true, source_time: Some(started), at_ms: observed_ms,
+    };
+    reading
 }
 
 /// Current re-target generation for a watched location; 0 when nothing
@@ -2713,6 +2732,20 @@ mod stream_tests {
         assert!(again.is_empty(), "the cursor stops a fallback poll replaying it");
         let (rows, _) = crate::mcp::raid_view::collect_log_rows(std::slice::from_ref(&row), 0.0);
         assert_eq!(rows.len(), 1, "the same frame is a battle-log row");
+    }
+
+    #[test]
+    fn delayed_raid_read_preserves_newer_fleet_and_terminal_observations() {
+        let planet = "2-delayed-read";
+        let older = std::time::Instant::now() - std::time::Duration::from_secs(1);
+        let active = (Some("ongoing".into()), Some("9-61".into()));
+        let newer = std::time::Instant::now();
+        assert_eq!(apply_raid_read(planet, newer, wall_ms(), active.clone()), active);
+        assert_eq!(apply_raid_read(planet, older, 1, (None, None)), active);
+        note_raid_frame(planet, "raid_status", &json!({"status":"raidSuccessful"}));
+        assert_eq!(apply_raid_read(planet, newer, 1, active), (None, None));
+        assert_ne!(cached_raid_observation(planet).unwrap().at_ms, 1);
+        RAID_STATE.lock().unwrap().remove(planet);
     }
 
     #[test]
