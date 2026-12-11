@@ -41,12 +41,16 @@ for(const [i,expected] of [[0,['1-41','1-42','1-43','1-44','1-45']],[1,['1-41','
 }
 const date=path().querySelector('select');date.value=older.week;date.onchange();
 assert.match(path().textContent,/Approximate join dates/);
+const retention=()=>[...d.querySelectorAll('.lab-stages li')].find(item=>item.textContent.startsWith('Retention'));
+assert.ok(retention().textContent.includes(older.week));
+assert.match(retention().textContent,/approximate/);
 await [...host.querySelectorAll('button')].find(b=>b.textContent.startsWith('Copy view')).onclick();
 assert.match(command,/\/cohort\/2026-11-09$/);await mount(command.split(' ').at(-1));
 assert.equal(path().querySelector('select').value,older.week);
 weeks.shift();await mount(command.split(' ').at(-1));
 assert.match(path().textContent,/breakdown is unavailable/);assert.equal(path().querySelector('meter'),null);
 const latest=path().querySelector('select');latest.value='';latest.onchange();assert.equal(buttons().length,6);
+assert.ok(retention().textContent.includes(sample.week));
 // Count and rate can point to different stages in one fully observed cohort.
 segment.pirate_cohorts.activity_window_days=30;
 sample.players.forEach((p,i)=>{

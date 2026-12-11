@@ -81,13 +81,23 @@
    const path=node('section',null,'growth-cohort-path');
    section.append(stages,path);
    function updateRetention(period){
-     const key='retained_w'+period,mature=measuredReturnWeeks(weeks,period),week=mature[0];
+     const mature=measuredReturnWeeks(weeks,period);
      path.replaceChildren();path.hidden=true;
-     if(period>1&&(week||growthView.pathWeek))window.ConsoleGrowthCohortPath?.({host:path,node,weeks:mature,period,
+     if(period>1&&(mature.length||growthView.pathWeek))window.ConsoleGrowthCohortPath?.({host:path,node,weeks:mature,period,
        activityDays:segment.pirate_cohorts?.activity_window_days,selected:growthView.pathWeek,
-       select:date=>{cohortActions.close();growthView.pathWeek=date;},
+       select:date=>{cohortActions.close();growthView.pathWeek=date;showRetention(period,mature);},
        inspect:(...args)=>cohortActions.inspect(...args)});
+     showRetention(period,mature);
+   }
+   function showRetention(period,mature){
+     const key='retained_w'+period,selected=period>1&&growthView.pathWeek;
+     const week=selected?mature.find(entry=>entry.week===selected):mature[0];
      if(!week){
+       if(selected){
+         retentionValue.textContent='Unavailable';
+         retentionCaption.textContent='Week '+period+' return unavailable for joiners from '+selected+'.';
+         return;
+       }
        const pending=weeks.some(w=>count(w?.joined)&&w.joined>0&&w[key]===null);
        retentionValue.textContent=pending?'Not yet':'Unavailable';
        retentionCaption.textContent=pending?'The week '+period+' return window is still open for these joiners.':'Week '+period+' return among joiners';
