@@ -64,7 +64,7 @@
    select.onchange=describe;describe();form.onsubmit=e=>{e.preventDefault();reviewChange(false);};
    function reviewChange(stopping){const dest=selected(),additional=window.StructsUnits.parsePowerExact(amount.value);if(!stopping&&(!Number.isSafeInteger(additional)||additional<=0)){status.textContent='Enter positive power in whole milliwatts, for example 250 mW or 1.5 kW.';return;}
     const plan={player,destination:dest.id,additional:stopping?0:additional,sharing:dest.sharing||null};form.hidden=true;setup.hidden=true;status.textContent='';
-    const reviewBody=node('section'),facts=node('dl',null,'object-facts');
+    const reviewBody=node('section',null,'contribution-review'),facts=node('dl',null,'object-facts');
     const heading=node('h3',stopping?'Stop contributing to '+dest.id+'?':'Add '+power(additional)+' to '+dest.id+'?');
     heading.tabIndex=-1;reviewBody.append(heading);
     const total=stopping?'0 mW':Number.isSafeInteger(dest.sharing?.power_mw)?exactPower(BigInt(dest.sharing.power_mw)+BigInt(additional)):'Confirmed after submission';
@@ -85,7 +85,9 @@
       else balance(base);
     }
     const impact=node('section',null,'station-contribution-estimate'),observed=node('p','Reading station supply…');
-    observed.setAttribute('role','status');impact.append(node('h4','Station impact'),observed);reviewBody.append(impact);
+    observed.setAttribute('role','status');impact.append(node('h4','Station impact'),observed);
+    const columns=node('div',null,'contribution-review-columns'),own=node('section'),playersHost=node('div');
+    own.append(node('h4','Your contribution'),facts);columns.append(own,impact);reviewBody.append(columns,playersHost);
     let projection=null;
     async function estimate(){
       try{
@@ -112,6 +114,7 @@
           warning.append(document.createTextNode(' '),link);impact.append(warning);
         }
         impact.append(node('p','Includes station operating loss and existing load. Assumes connections, load and cap stay fixed.','muted'));
+        window.ConsoleContributionPlayers({host:playersHost,services,node,button,station:dest.id,player,before,after,format:exactPower,current});
         if(sameStation&&base!==null){
           const incoming=energy.shared_mw+energy.rented_mw;
           if(Number.isFinite(energy.shared_mw)&&Number.isFinite(energy.rented_mw)&&Number.isSafeInteger(incoming)){
@@ -124,7 +127,6 @@
         if(sameStation)ownBalance.textContent='Unavailable';
       }
     }
-    reviewBody.append(facts);
     const controls=node('div',null,'actions'),back=button('Edit',()=>{reviewBody.remove();form.hidden=false;setup.hidden=false;(stopping?stop:amount).focus();}),apply=button(stopping?'Stop contribution':'Add power',async()=>{
      if(apply.disabled)return;apply.disabled=true;back.disabled=true;status.textContent='Submitting distribution change…';
      let result;

@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import assert from 'node:assert/strict';
 const dom=new JSDOM('<main></main>',{runScripts:'outside-only',url:'http://console.test'}),w=dom.window,d=w.document;
 w.eval(fs.readFileSync('frontend/units.js','utf8'));
-for(const f of ['energy','energy-station','energy-distribution','services'])w.eval(fs.readFileSync(`frontend/console/${f}.js`,'utf8'));
+for(const f of ['energy','energy-station','contribution-players','energy-distribution','services'])w.eval(fs.readFileSync(`frontend/console/${f}.js`,'utf8'));
 const node=(tag,text)=>{const n=d.createElement(tag);if(text!=null)n.textContent=text;return n;},button=(label,fn)=>{const n=node('button',label);n.onclick=fn;return n;},host=d.querySelector('main'),tick=()=>new Promise(r=>setTimeout(r,0)),click=label=>[...d.querySelectorAll('button')].find(b=>b.textContent===label&&!b.closest('form[hidden]')).click();
 let plan,writes=0,failure=false;
 const snapshot={player_id:'1-1',own_mw:1000000,load_mw:200000,headroom_mw:400000,destinations:[{id:'4-7',key:'guild',connections:10,sharing:{allocation_id:'6-3',power_mw:200000}}]};
@@ -47,5 +47,30 @@ assert.match(host.textContent,/Your projected balanceUnavailable/);
 click('Edit');services.contributionEstimate=async()=>{throw Error('Missing station load');};click('Stop contribution');await tick();
 assert.match(host.textContent,/Projected share unavailable.*Missing station load/);
 assert.match(host.textContent,/Your projected balanceUnavailable/);
+// The supplier has a separate personal balance. Only other players on this station
+// whose own read agrees with the quoted share can enter the before/after counts.
+const member=(id,headroom,extra={})=>({id,name:'Pilot '+id,substation:'4-7',share_mw:200000,capacity_mw:500000,draw_mw:700000-headroom,headroom_mw:headroom,...extra});
+const cells=[member('1-1',-1000),member('1-800',-6000,{substation:'4-8'}),member('1-801',-100,{share_mw:91}),
+ member('1-802',-50,{draw_mw:null}),member('1-803',-12000),member('1-804',3000),
+ ...Array.from({length:12},(_,i)=>member('1-'+(i+40),-9000+i))];
+services.stations=async id=>{assert.equal(id,'4-7');return {scope:'armada',height:448,cells};};
+Object.assign(projection,{current_mw:'200000',projected_mw:'209000',connections:'20',cap_mw:'0'});
+services.contributionEstimate=async()=>projection;
+mount('4-7');await tick();d.querySelector('input').value='100 W';click('Review addition');await tick();
+assert.match(host.textContent,/12 would cover demand. 1 of 14 would be short/);
+assert.match(host.textContent,/Block 448 · 2 incomplete or inconsistent readings excluded/);
+const comparison=host.querySelector('details');comparison.open=true;await tick();
+assert.equal(comparison.querySelectorAll('tbody tr').length,10);
+assert.equal(comparison.querySelector('tbody td:last-child').textContent,'0 mW');
+click('Next');assert.equal(comparison.querySelectorAll('tbody tr').length,2);
+const group=comparison.querySelector('select');group.value='short';group.dispatchEvent(new w.Event('change'));
+assert.equal(comparison.querySelector('tbody a').hash,'#lab/lookup/object/1-803');
+assert.match(comparison.querySelector('tbody').textContent,/−12 W−3 W/);
+click('Edit');projection.projected_mw='190000';click('Stop contribution');await tick();
+assert.match(host.textContent,/1 would fall short. 14 of 14 would be short/);
+let late;services.stations=()=>new Promise(resolve=>{late=resolve;});
+click('Edit');click('Stop contribution');await tick();click('Edit');
+late({scope:'armada',cells});await tick();
+assert.equal(host.querySelector('details'),null);assert.equal(d.querySelector('form').hidden,false);
 let changed=false,calls=[];w.__TAURI__={core:{invoke:async(cmd,args)=>{calls.push([cmd,args]);return cmd==='terminal_energy'?{...snapshot,player_id:changed?'1-2':'1-1'}:{ok:true};}}};const nativePlan={player:'1-1',destination:'4-7',additional:100000,sharing:snapshot.destinations[0].sharing};changed=true;await assert.rejects(w.ConsoleServices.distributeEnergy(nativePlan),/Account changed/);changed=false;await assert.rejects(w.ConsoleServices.distributeEnergy({...nativePlan,sharing:{allocation_id:'6-3',power_mw:1}}),/contribution changed/);await w.ConsoleServices.distributeEnergy(nativePlan);assert.equal(calls.at(-1)[0],'mcp_energy_share');assert.equal(calls.at(-1)[1].powerMw,100000);
 console.log('Distribution: additive review, per-connection estimate, stop allocation, single submission, uncertain-outcome recovery and fresh identity/contribution checks passed.');dom.window.close();

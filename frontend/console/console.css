@@ -829,3 +829,20 @@ input[aria-label="Search transaction attempts"]{width:min(32ch,100%)}
 .retention-players .table-scroll { max-height:55vh; overflow:auto; }
 .retention-players thead th { position:sticky; top:0; }
 .retention-players td { padding-block:8px; height:auto; }
+
+.contribution-players { margin-block: 16px; padding-block-start: 10px; border-top: 1px solid #394958; }
+.contribution-players h4,.contribution-players p { margin: 4px 0; }
+.contribution-players details { margin-top: 8px; }
+.contribution-players select { max-width: 100%; margin: 8px 0; }
+.contribution-players table { width: 100%; min-width: 0; font-variant-numeric: tabular-nums; }
+.contribution-players tbody th { background: transparent; text-transform: none; letter-spacing: normal; font: inherit; overflow-wrap: anywhere; }
+.contribution-players tbody small { display: block; color: #acc4cc; }
+.contribution-players :is(td,th):not(:first-child) { text-align: right; }
+.contribution-players [hidden] { display: none; }
+
+#inspector:has(.contribution-review) { width: min(960px,calc(100vw - 32px)); }
+.contribution-review-columns { display: grid; grid-template-columns: minmax(0,2fr) minmax(0,3fr); gap: 28px; }
+.contribution-review-columns h4 { margin: 6px 0 12px; }
+@media (max-width: 800px) {
+  .contribution-review-columns { grid-template-columns: minmax(0,1fr); gap: 10px; }
+}
