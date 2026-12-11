@@ -36,5 +36,12 @@ assert.equal(calls[1][1].expected_actor,network.user_id);assert.match(main.textC
 destination='$other';
 await assert.rejects(()=>w.ConsoleServices.postObjectMessage({network,room,threadRoot,ping:{kind:'status',refs:[{id:'4-7',kind:'substation'}]},current:()=>true}),/Thread post acknowledgement/);
 assert.equal(calls.filter(([cmd])=>cmd==='matrix_ping_post').length,1);
+const estimate=w.ConsoleObjectSummary({node,button,services:w.ConsoleServices,current:()=>true,ping:{
+  kind:'status',refs:[{kind:'substation',id:'4-7'},{kind:'agreement',id:'11-4'}],note:'Estimated share falls to 100 mW.'
+}});
+assert.equal(estimate.querySelector('h4 a').hash,'#energy/station/4-7');
+assert.equal(estimate.querySelector('.request-references a').hash,'#lab/lookup/object/11-4');
+assert.equal(estimate.querySelector(':scope > p').textContent,'Estimated share falls to 100 mW.');
+assert.equal(estimate.querySelector('details').open,false);
 dom.window.close();
 console.log('Object message: exact preview, account change and one reviewed post passed.');

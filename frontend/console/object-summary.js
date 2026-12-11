@@ -40,12 +40,31 @@
     const unit=node('a',unique[0].id);unit.href='#lab/lookup/object/'+unique[0].id;
     heading.replaceChildren(document.createTextNode('Struct status · '),unit);
   }
+  const stationStatus=!inline&&ping.kind==='status'&&!ping.subject&&!ping.comparison&&unique[0]?.kind==='substation'&&
+    unique.slice(1).every(ref=>ref.kind==='agreement');
+  if(stationStatus){
+    const station=node('a','Substation '+unique[0].id);
+    station.href='#energy/station/'+unique[0].id;
+    heading.replaceChildren(station);
+  }
   if(request){
     host.classList.add('station-power-request');
     const station=node('a','Substation '+ping.subject.id);
     station.href='#energy/station/'+ping.subject.id;heading.append(station);
   }
   if(ping.note)host.append(node('p',ping.note));
+  if(stationStatus){
+    if(unique.length>1){
+      const links=node('div',null,'request-references');
+      links.append(node('span',unique.length===2?'Linked agreement':'Linked agreements'));
+      for(const agreement of unique.slice(1)){
+        const link=node('a',agreement.id);link.href='#lab/lookup/object/'+agreement.id;
+        link.setAttribute('aria-label','Inspect agreement '+agreement.id);links.append(link);
+      }
+      host.append(links);
+    }
+    details=node('details');details.append(node('summary','Object details and activity'));host.append(details);
+  }
   if(structStatus){
     const actions=node('div',null,'actions');
     window.ConsoleMapAction?.({host:actions,id:unique[0].id,label:'Show on map',node,button,services});
