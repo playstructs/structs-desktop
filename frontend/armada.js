@@ -452,9 +452,16 @@
     });
     return A.groups;
   }
-  function saveGroups() {
+  function saveGroups(n) {
     var s = store();
-    try { if (s) s.setItem(groupKey(), JSON.stringify({ v: 1, groups: A.groups })); } catch (e) { /* this browser keeps no groups */ }
+    if (!s) return;
+    try {
+      var saved = JSON.parse(s.getItem(groupKey()) || '{"v":1,"groups":{}}');
+      if (A.groups[n]) saved.groups[n] = A.groups[n];
+      else delete saved.groups[n];
+      s.setItem(groupKey(), JSON.stringify(saved));
+      loadGroups();
+    } catch (e) { /* this browser keeps no groups */ }
   }
   function members(n) {
     var g = A.groups[n];
@@ -489,7 +496,7 @@
     var prev = A.groups[n];
     A.groups[n] = { name: str(name || (prev && prev.name) || 'Group ' + n), ids: ids };
     A.active = n;
-    saveGroups();
+    saveGroups(n);
     announce('⌘' + n + ' ' + A.groups[n].name + ' saved, ' + ids.length);
     redraw();
     return true;
@@ -500,7 +507,7 @@
     if (!g) return null;
     delete A.groups[n];
     if (A.active === n) A.active = null;
-    saveGroups();
+    saveGroups(n);
     redraw();
     return g;
   }
@@ -508,7 +515,7 @@
     n = String(n);
     if (!A.groups[n] || !str(name).trim()) return false;
     A.groups[n].name = str(name).trim();
-    saveGroups();
+    saveGroups(n);
     redraw();
     return true;
   }
@@ -948,7 +955,7 @@
       act: 'drop', about: 'drop ⌘' + n + ' ' + g.name,
       words: ['Dropped ⌘' + n + ' ' + g.name],
       undo: function () {
-        A.groups[n] = g; saveGroups(); redraw();
+        A.groups[n] = g; saveGroups(n); redraw();
         return { words: ['Dropped ⌘' + n + ' ' + g.name + SEP + 'undone'], redo: function () { drop(n); return { words: ['Dropped ⌘' + n + ' ' + g.name], undo: res.undo }; } };
       },
     };

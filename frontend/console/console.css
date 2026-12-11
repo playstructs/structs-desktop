@@ -1584,3 +1584,14 @@ li:has(> .message-command) > :is(.message-identity,.message-body) { padding-inli
 }
 
 .object-message-destination blockquote { margin:.25rem 0 1rem; padding-left:.75rem; border-left:2px solid #5d7e90; color:#b9cad0; overflow-wrap:anywhere }
+
+.control-groups{display:grid;gap:12px}
+.control-groups p{margin:0}
+.control-groups label{display:grid;gap:4px}
+.control-groups details summary{cursor:pointer}
+.control-groups>.primary{justify-self:start}
+.control-groups details>label,.control-groups details>input,.control-groups .actions{margin-top:8px}
+.control-groups ul{max-height:26vh;overflow:auto;list-style:none;padding:0;margin:8px 0}
+.control-groups li{padding:4px 0;border-bottom:1px solid #394958}
+.control-groups small{color:#a7c0c6}
+.control-groups [role=status]:empty,.roster-view-tools>[role=status]:empty{display:none}

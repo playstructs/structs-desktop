@@ -533,6 +533,9 @@
       }
       Object.assign(state,view,{page:0,onlySelected:false});render();
     }});
+    const groups=window.ConsoleControlGroups?.({host:tools,node,button,inspect,operator:state.identity,rows:state.rows,selected:()=>state.selected,recall:ids=>{
+      state.selected=new Set(ids);state.page=0;paintRows();
+    }});
     const only=node('input');only.type='checkbox';only.checked=state.onlySelected;only.onchange=()=>{state.onlySelected=only.checked;state.page=0;paintRows();};const onlyLabel=label('',only);onlyLabel.append(document.createTextNode(' Show selected identities only'));main.append(onlyLabel);
     const summary=node('p',null,'selection-summary');summary.setAttribute('role','status');main.append(summary);
     const missingDetails=node('details'),missingTitle=node('summary'),missingList=node('p');
@@ -723,6 +726,7 @@
       offer(hullsButton,'Inspect hull readiness · '+group,['damage','fleet','health','Structs'],unchanged);
       offer(marginsButton,marginsButton.textContent,['energy','shortfalls','supply','Replicants'],unchanged);
       if(selected.size&&state.profiles.length)offer(target,'Choose assignment Behaviour',['cohort','batch','target'],unchanged,true);
+      if(groups)offer(groups,'Manage Armada control groups',['squad','recall','save','numbered selection']);
       if(selected.size||filtered)findCommand();
       if(hasRosterFilters())offer(resetFilters,'Clear roster filters',['reset','show all','Replicants'],unchanged);
       if(selected.size)offer(only,only.checked?'Show full filtered roster':'Show selected Replicants',
@@ -730,6 +734,7 @@
       return {title,items};
     };
     function paintRows(added=new Set()) {
+      groups?.clearNotice();
       const {rows,missing}=matches();
       resetFilters.hidden=!hasRosterFilters();
       optionsTitle.textContent=['Roster options',state.role&&roleFilter.selectedOptions[0]?.textContent,sourceNames[state.assignmentSource]].filter(Boolean).join(' · ');

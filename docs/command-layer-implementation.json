@@ -15,6 +15,11 @@
     "Keep AARRR growth telemetry primary within growth views and separate from operational diagnostics.",
     "Retain existing deep links, Decks, cards, Comms capabilities and Command-K actions during navigation migration."
   ],
+  "armada_control_groups": {
+    "implemented": "Armada and Commands open numbered control groups from the original per-player record. Recall selects the available members across pages and active filters. The operator can inspect missing IDs, rename a group, replace its members or remove it. Command or Control plus a digit recalls a slot. Adding Shift saves the selection.",
+    "verified": "Focused roster and legacy Force checks cover recall, account separation, concurrent slot edits, founders, missing IDs and the exact sweep scope. WebKit on a 2,400-player fixture recalled the 127 available members on desktop and narrow screens with the selection control visible.",
+    "remaining": "Check keyboard shortcut delivery and shared stored groups in the signed app."
+  },
   "raid_warning_map_return": {
     "implemented": "A raid warning in Comms opens a planet or fleet map with a return action for the original room, event and reading account. Reusing a map window updates the destination. A map opened inside a thread reopens that discussion at the warning. An older reply stays visible until the player chooses the latest replies, preserving their draft. View in room reveals the source in the room timeline.",
     "verified": "Focused Comms, standalone alert, map and native routing checks passed. WebKit exercised the return button through a fixture bridge and the threaded destination at 1440×900 and 490×660.",
