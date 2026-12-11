@@ -34,6 +34,7 @@ assert.match(host.textContent,/Next known expiry · in 4 blocks/);
 const offer=(id,max,rate)=>({id,title:id,policy:'openMarket',provider:{capacity_min:1,capacity_max:max,duration_min:5,duration_max:10,rate_amount:rate,rate_denom:'ualpha'}});
 const guildOffer=(id,converted)=>({...offer(id,5000,4),provider:{...offer(id,5000,4).provider,rate_denom:'uguild.0-17',rate_ualpha_per_mw_block:converted}});
 services.energyMarket=async()=>({providers:[guildOffer('10-7',0.5),guildOffer('10-8',null),offer('10-2',5000,2),offer('10-3',10000,1),offer('10-4',200,1),offer('10-5',5000,null),{...offer('10-6',5000,0),provider:{...offer('10-6',5000,0).provider,rate_denom:'zcoin'}}]});
+dom.reconfigure({url:'https://console.test/#energy/market/compare'});
 mount('compare');await tick();assert.ok(d.querySelector('details').open);assert.equal(d.activeElement,d.querySelector('details input'));
 const form=d.querySelector('details form'),[power,blocks]=form.querySelectorAll('input');
 power.value='2 W';blocks.value=10;form.dispatchEvent(new w.Event('submit',{cancelable:true}));
@@ -47,9 +48,23 @@ assert.match(offers[2].textContent,/0.02 AlphaPay 20,000 ualpha/);
 assert.match(offers[4].textContent,/Alpha conversion unavailable/);
 assert.match(offers[5].textContent,/Quote unavailable/);
 offers[1].querySelector('button').click();assert.equal(details.querySelector('a').hash,'#guild/0-17/treasury');
+assert.match(details.querySelector('.offer-quote').textContent,/2 W for 10 blocks≈ 0.01 AlphaPay 80,000 uguild.0-17/);
 let draft;w.ConsoleEnergyRental=plan=>{draft=plan.draft;};
 [...d.querySelectorAll('button')].find(b=>b.textContent==='Review rental').click();
 assert.equal(draft.capacity,'2 W');assert.equal(draft.duration,10);
+power.value='3 W';power.dispatchEvent(new w.Event('input'));
+d.querySelector('button[data-provider="10-7"]').click();
+assert.equal(details.querySelector('.offer-quote'),null);
+assert.match(form.textContent,/Compare offers again/);
+details.querySelector('a').click();
+assert.equal(w.location.hash,'#guild/0-17/treasury');
+const backToComparison=new Promise(resolve=>w.addEventListener('popstate',resolve,{once:true}));
+w.history.back();await backToComparison;
+mount('compare');await tick();
+assert.equal(d.querySelector('details form input').value,'3 W');
+assert.match(d.querySelector('details form').textContent,/Compare offers again/);
+assert.equal(d.activeElement.dataset.provider,'10-7');
+d.activeElement.click();assert.equal(details.querySelector('.offer-quote'),null);
 services.energyAgreements=async player=>({player,height:100,bought:[
   {id:'11-1',active:true,capacity:4000,end_block:121},{id:'11-2',active:true,capacity:2000,end_block:104},
   {id:'11-3',active:true,capacity:1000,end_block:104},{id:'11-4',active:false,capacity:9500,end_block:99}

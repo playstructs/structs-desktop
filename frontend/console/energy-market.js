@@ -24,9 +24,16 @@
         editorRoute:route,card:{title:'Recorded asking rates',params}});
     });
   }
-  window.ConsoleEnergyOfferTerms=({offer,node,button,services,inspect,player,rentalNote,openTreasury,draft})=>{
+  window.ConsoleEnergyOfferTerms=({offer,node,button,services,inspect,player,rentalNote,openTreasury,draft,comparison})=>{
     const p=offer.provider||{},rate=window.ConsoleEnergyQuotedRate(p),power=window.ConsolePower;
     inspect(offer.title||offer.id,body=>{
+      if(comparison){
+        const quote=node('section',null,'offer-quote');
+        quote.append(node('h3','Estimated upfront payment'),
+          node('p',power(comparison.capacity)+' for '+number(comparison.duration)+(comparison.duration===1?' block':' blocks')),
+          comparison.price.cloneNode(true));
+        body.append(quote);
+      }
       const list=node('dl',null,'object-facts');
       const fields=[
         ['Provider',offer.id],['Owner',offer.owner?.id||'Unavailable'],['Access',accessLabel(offer.policy)],
@@ -291,6 +298,7 @@
        const p=o.provider||{},actions=node('div',null,'actions');let name=node('span');
        name.append(node('strong',o.title||o.id),node('small',o.owner?.name||o.owner?.id||'Owner unavailable'));const terms=button('Terms',()=>window.ConsoleEnergyOfferTerms({offer:o,node,button,services,inspect,player:canManage?player:null,
          draft:request?{capacity:request.input,duration:request.duration}:undefined,
+         comparison:request?{capacity:request.capacity,duration:request.duration,price}:null,
          openTreasury:(event,destination)=>visitTreasury(event,destination,o.id)}));
        terms.dataset.provider=o.id;actions.append(terms);
        let price=comparablePrice(p.alpha_per_kw_day);

@@ -1647,3 +1647,5 @@ li:has(> .message-command) > :is(.message-identity,.message-body) { padding-inli
 }
 .room-event>.message-identity{display:flex;align-items:baseline;gap:0 .45em;min-height:26px}
 .room-event>.message-identity>.message-body{margin:0;color:#b4c6cb;font-size:inherit}
+
+.offer-quote>span{display:grid;gap:2px}
