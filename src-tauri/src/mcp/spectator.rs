@@ -239,6 +239,8 @@ pub struct SpectatorStruct {
 /// it exists and degrading to the enum names where it does not.
 #[derive(Debug, Clone, Serialize, Default)]
 pub struct SpectatorStructType {
+    pub type_name: String,
+    pub max_health: u64,
     /// Header text of the Action Chunk, e.g. "TANK".
     pub class_abbreviation: String,
     /// Full class name — the Cheatsheet title is "<model number> <class>".
@@ -317,6 +319,8 @@ fn parse_struct_type(v: &Value) -> SpectatorStructType {
     let s = |k: &str| str_of(b.get(k)).unwrap_or_default();
     let n = |k: &str| b.get(k).and_then(num_u64).unwrap_or(0);
     SpectatorStructType {
+        type_name: s("type"),
+        max_health: n("maxHealth"),
         class_abbreviation: {
             let abbr = s("classAbbreviation");
             if abbr.is_empty() { s("type") } else { abbr }
@@ -499,6 +503,10 @@ pub async fn generating_rate(client: &crate::mcp::cosmos_client::CosmosClient, t
 #[derive(Debug, Clone, Serialize)]
 pub struct Snapshot {
     pub planet_id: String,
+    /// False when the underlying planet lookup failed and its readings are placeholders.
+    pub planet_observed: bool,
+    /// Registered local owners represented on this map, with their cached callsigns.
+    pub local_owners: HashMap<String, String>,
     pub owner: Option<String>,
     pub planetary_shield: u64,
     /// 0 means the planet is not currently raidable.
@@ -594,6 +602,8 @@ pub async fn snapshot_planet(
         Err(e) => {
             return Snapshot {
                 planet_id: planet_id.to_string(),
+                planet_observed: false,
+                local_owners: HashMap::new(),
                 owner: None,
                 planetary_shield: 0,
                 block_start_raid: 0,
@@ -723,8 +733,28 @@ pub async fn snapshot_planet(
     type_ids.dedup();
     let struct_types = load_struct_types(client, &type_ids).await;
 
+    for unit in &mut structs {
+        if let Some(kind) = struct_types.get(&unit.type_id.to_string()) {
+            if unit.type_name.is_empty() {
+                unit.type_name.clone_from(&kind.type_name);
+                unit.type_slug = type_slug(&unit.type_name);
+            }
+            if unit.max_health == 0 {
+                unit.max_health = kind.max_health;
+            }
+        }
+    }
+    let owners: std::collections::HashSet<_> = structs.iter().map(|s| s.owner.as_str()).collect();
+    let local_owners = owners.into_iter()
+        .filter(|id| crate::mcp::virtual_players::is_team_player(id))
+        .map(|id| {
+            let name = crate::mcp::roster_cache::get_row(id).map(|r| r.name).unwrap_or_default();
+            (id.to_owned(), name)
+        }).collect();
     Snapshot {
         planet_id: planet_id.to_string(),
+        planet_observed: true,
+        local_owners,
         owner,
         planetary_shield,
         block_start_raid,

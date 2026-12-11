@@ -15,6 +15,11 @@
     "Keep AARRR growth telemetry primary within growth views and separate from operational diagnostics.",
     "Retain existing deep links, Decks, cards, Comms capabilities and Command-K actions during navigation migration."
   ],
+  "spectator_local_unit_owners": {
+    "implemented": "Filter the observed roster by a particular owner or all locally registered players, in either table or tactical view. Open the selected Struct on the native planet or fleet map. An unreadable planet reports the failure and the watch retains its last successful observation.",
+    "verified": "Read-only native lookup of secondary player 1-2380's planet 2-107244 returned 18 local Structs. The candidate desktop and narrow WebKit views filtered that observation and passed planet 2-107244 and Battleship 5-85503 to the map opener. The LCD type supplied the Battleship's name and maximum health before the game's catalogue was available.",
+    "remaining": "Exercise an eligible secondary-player action from the signed game map and verify its outcome."
+  },
   "workstreams": [
     {
       "id": "foundation",

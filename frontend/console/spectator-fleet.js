@@ -46,7 +46,10 @@
   function paint(snapshot){location.replaceChildren();facts(location,[['Fleet',fleet],['Planet',snapshot.planet_id],['Defender',snapshot.owner_name||snapshot.owner],['Observed block',snapshot.height],['Shield',snapshot.planetary_shield],['Stored ore',snapshot.stored_ore]]);const target=node('a','Watch current planet');target.dataset.fleetLocation='';target.href='#spectator/planet/'+encodeURIComponent(snapshot.planet_id);location.append(target);window.ConsoleSpectatorRoster({host:location,snapshot,mapId:fleet,services,node,button,facts,view});}
   function accept(value){
    if(!alive())return;
-   if(value?.unavailable){unavailable(value.reason);return;}
+   if(value?.unavailable){
+     if(value.planet_id&&value.planet_id!==planet)clear();
+     unavailable(value.reason);return;
+   }
    const snapshot=value?.snapshot;
    if(!snapshot?.planet_id){clear();status.textContent=value?.reason||'Fleet location unavailable.';return;}
    if(planet!==snapshot.planet_id||generation!==value.generation||!location.childElementCount){

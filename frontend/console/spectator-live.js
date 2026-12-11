@@ -7,9 +7,11 @@
     if(toggle.disabled||disposed||!current())return;
     if(stop){await end();return;}
     const token=++epoch;
-    let reading=false,queued=false,revision=0,detached=false;
+    let reading=false,queued=false,revision=0,detached=false,unavailable=false;
     const active=()=>!disposed && current() && token===epoch;
     function accept(value){
+      unavailable=Boolean(value.unavailable);
+      if(unavailable){pending=null;apply.hidden=true;status.textContent=value.reason||'Planet observation unavailable.';return;}
       generation=value.generation;
       if(needsInitial){needsInitial=false;onSnapshot(value.snapshot);status.textContent='Watching for observations.';}
       else{pending=value.snapshot;show();}
@@ -24,7 +26,7 @@
           const started=revision;
           try{
             const value=await services.raidState(planet);
-            if(active() && started===revision && value?.snapshot?.planet_id===planet)accept(value);
+            if(active() && started===revision && (value?.snapshot?.planet_id===planet||value?.unavailable&&value.planet_id===planet))accept(value);
           }catch(error){
             if(active() && started===revision)status.textContent='Latest observation unavailable. '+String(error.message || error);
           }
@@ -42,14 +44,14 @@
             ++epoch;stop=null;toggle.disabled=false;toggle.textContent='Reconnect to planet';
             status.textContent='Planet watch disconnected. '+String(value.reason||'');
           }else status.textContent='Watch disconnected. Stop and reconnect to retry.';
-        }else if(kind==='raid-snapshot' && value?.snapshot?.planet_id===planet){
+        }else if(kind==='raid-snapshot' && (value?.snapshot?.planet_id===planet||value?.unavailable&&value.planet_id===planet)){
           ++revision;queued=false;detached=false;accept(value);
         }else if(kind==='raid-delta' && !detached)pull();
         else if(kind==='raid-log' && !detached && value?.generation===generation)onLog?.(value);
       });
       if(!active()){await dispose();return;}
       stop=dispose;toggle.textContent='Stop watching';
-      if(!detached)status.textContent=pending?'Updated observation available.':'Watching for observations.';
+      if(!detached&&!unavailable)status.textContent=pending?'Updated observation available.':'Watching for observations.';
     }catch(error){if(active())status.textContent=String(error.message || error);}
     finally{if(active())toggle.disabled=false;}
   }

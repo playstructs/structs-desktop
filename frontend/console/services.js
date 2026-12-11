@@ -6,6 +6,13 @@
     if (!bridge) throw new Error('Desktop connection unavailable.');
     return bridge.invoke(command, args || {});
   }
+  function observedRaid(value){
+    const snapshot=value?.snapshot;
+    if(snapshot?.planet_observed===false||(snapshot?.planet_observed==null&&snapshot?.warning?.startsWith('planet unavailable:'))){
+      return {...value,snapshot:null,planet_id:snapshot.planet_id,unavailable:true,reason:snapshot.warning||'Planet observation unavailable.'};
+    }
+    return value;
+  }
   let orderMutation=false;
   const localAssignments=new Set();
   async function assignBatch(services,plan,changed,windowLocked=false){
@@ -390,7 +397,7 @@
         }catch(error){if(!stopped){stopped=true;unlisten();handler('raid-detached',{ended:true,reason:String(error.message||error)});await read('mcp_raid_view_unwatch',{...target,label}).catch(()=>{});}}
         finally{renewing=false;}
       }
-      try {for(const kind of ['raid-snapshot','raid-delta','raid-detached','raid-log','raid-target-moved'])stops.push(await event.listen(kind+'::'+label,e=>{if(!stopped)handler(kind,e.payload);}));
+      try {for(const kind of ['raid-snapshot','raid-delta','raid-detached','raid-log','raid-target-moved'])stops.push(await event.listen(kind+'::'+label,e=>{if(!stopped)handler(kind,kind==='raid-snapshot'?observedRaid(e.payload):e.payload);}));
         const result=await read('mcp_raid_view_watch',{...target,label});if(result?.ok!==true)throw Error('Watch acknowledgement unavailable.');
         if(web)timer=setInterval(renew,20000);
       }catch(error){stopped=true;unlisten();await read('mcp_raid_view_unwatch',{...target,label}).catch(()=>{});throw error;}
@@ -430,14 +437,14 @@
       if(!current())throw Error('Movement review closed.');
       return read('terminal_fleet_move',{player,destination});
     },
-    fleetState:fleetId=>read('mcp_raid_state',{fleetId}),
+    fleetState:fleetId=>read('mcp_raid_state',{fleetId}).then(observedRaid),
     raids:()=>read('mcp_raids'),
     openMap:(id,structId)=>{
       const target=id.startsWith('2-')?{planetId:id}:{fleetId:id};
       if(structId!=null)target.structId=structId;
       return read('mcp_raid_view_open',target);
     },
-    raidState:planetId=>read('mcp_raid_state',{planetId}),
+    raidState:planetId=>read('mcp_raid_state',{planetId}).then(observedRaid),
     raidLog:planetId=>read('mcp_raid_log',{planetId,limit:200}),
     clusterSigning:()=>read('crew_submit_config'),
     async saveClusterSigning(operator,original,proposed){
