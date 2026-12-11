@@ -543,7 +543,7 @@ async fn lookup_tx(base: &str, hash: &str) -> Result<Option<(i64, u64, String)>,
     }
 }
 
-async fn wait_for_inclusion(base: &str, hash: &str) -> Result<(i64, u64, String), String> {
+pub(super) async fn wait_for_inclusion(base: &str, hash: &str) -> Result<(i64, u64, String), String> {
     let started = now_ms();
     loop {
         tokio::time::sleep(Duration::from_millis(INCLUSION_POLL_MS)).await;

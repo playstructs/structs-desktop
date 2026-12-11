@@ -1227,6 +1227,18 @@ async fn board_invoke(
         "terminal_energy" => from_result(
             crate::mcp::energy_card::terminal_energy(body.get("fresh").and_then(|v| v.as_bool())).await,
         ),
+        "terminal_contribution_sources" => from_result(
+            crate::mcp::contribution::terminal_contribution_sources(s("operator").unwrap_or_default())
+        ),
+        "terminal_contribution_source" => from_result(
+            crate::mcp::contribution::terminal_contribution_source(
+                s("operator").unwrap_or_default(), s("player").unwrap_or_default(), s("destination"),
+            ).await
+        ),
+        "terminal_contribute_power" => match serde_json::from_value(body["plan"].clone()) {
+            Ok(plan) => from_result(crate::mcp::contribution::contribute(&st.app, plan).await),
+            Err(e) => from_result::<Value>(Err(e.to_string())),
+        },
         "mcp_energy_share" => from_result(
             crate::mcp::energy_card::mcp_energy_share_impl(
                 st.app.clone(),

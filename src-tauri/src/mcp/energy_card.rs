@@ -213,7 +213,7 @@ impl EnergyCache {
 
 static SLOW: LazyLock<Mutex<EnergyCache>> = LazyLock::new(|| Mutex::new(EnergyCache::default()));
 
-fn invalidate() {
+pub(super) fn invalidate() {
     if let Ok(mut s) = SLOW.lock() {
         s.invalidate();
     }

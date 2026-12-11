@@ -43,6 +43,7 @@ pub mod auto_sweep;
 pub mod auto_replicate;
 pub mod agreement_extension;
 pub mod energy_card;
+pub mod contribution;
 pub mod onboarding;
 pub mod orders;
 pub mod onboarding_history;

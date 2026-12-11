@@ -1,6 +1,6 @@
 (function(){
  'use strict';
- window.ConsoleDistribution=({services,node,button,inspect,player,destination,requestReply})=>inspect('Distribute power',(body,current)=>{
+ window.ConsoleDistribution=({services,node,button,inspect,player,operator=player,destination,requestReply,requestStation=destination,scopedSource=false})=>inspect('Distribute power',(body,current)=>{
   const status=node('p','Reading destinations…');status.setAttribute('role','status');body.append(status);
   const power=window.ConsolePower,key='structs.console.distribution.'+player;
   function exactPower(mw){
@@ -39,19 +39,54 @@
     });
     host.append(check,reading);
   }
+  function chooseSource(host,destinationNow){
+    if(!services.contributionSources)return;
+    const holder=node('div'),open=button('Change source',async()=>{
+      open.disabled=true;
+      try{
+        const data=await services.contributionSources(operator);
+        if(!current()||!holder.isConnected)return;
+        if(data?.operator!==operator||!Array.isArray(data.players))throw Error('Source players unavailable.');
+        const label=node('label','Find a source player'),query=node('input'),list=node('select'),info=node('p');
+        query.type='search';query.placeholder='Name or player ID';label.append(query);
+        list.setAttribute('aria-label','Source players');info.setAttribute('role','status');
+        const use=button('Use player',()=>{
+          if(!list.value)return;
+          window.ConsoleDistribution({services,node,button,inspect,operator,player:list.value,
+            destination:destinationNow(),requestReply,requestStation,scopedSource:true});
+        });
+        const cancel=button('Cancel',()=>{holder.replaceChildren(open);open.disabled=false;open.focus();});
+        function filter(){
+          const search=query.value.trim().toLowerCase();
+          const matches=data.players.filter(p=>p?.id!==player&&/^1-\d{1,9}$/.test(p?.id)&&
+            (!search||p.id.includes(search)||String(p.name||'').toLowerCase().includes(search)));
+          const exact=matches.find(p=>p.id===search);
+          const shown=exact?[exact,...matches.filter(p=>p!==exact).slice(0,49)]:matches.slice(0,50);
+          list.replaceChildren();
+          for(const p of shown){const opt=node('option',p.name&&p.name!==p.id?p.name+' · '+p.id:p.id);opt.value=p.id;list.append(opt);}
+          info.textContent=matches.length>50?'Showing 50 of '+matches.length.toLocaleString()+' players. Refine your search.':matches.length?'':'No other matching players.';
+          use.disabled=!shown.length;
+        }
+        query.oninput=filter;
+        const actions=node('div',null,'actions');actions.append(use,cancel);
+        holder.replaceChildren(label,list,info,actions);filter();query.focus();
+      }catch(error){if(current()){status.textContent=String(error.message||error);open.disabled=false;}}
+    });
+    holder.append(open);host.append(holder);
+  }
   async function load(){try{
-   const energy=await services.energy();if(!current())return;if(!player||energy.player_id!==player)throw Error('Account changed. Reopen Energy.');
    const pending=localStorage.getItem(key);if(pending){
      status.textContent='A previous distribution change needs checking.';
      let previous;
      try{previous=JSON.parse(pending);}catch{/* An older saved record may lack object IDs. */}
      if(previous?.player===player&&/^4-\d{1,9}$/.test(previous.destination)){
        const links=node('div',null,'actions');
-       followStation(links,previous.destination,previous.sharing?.allocation_id);body.append(links);
+       followStation(links,previous.destination,previous.createdAllocation||previous.sharing?.allocation_id);body.append(links);
      }
-     body.append(button('I checked the allocation — continue',()=>{localStorage.removeItem(key);window.ConsoleDistribution({services,node,button,inspect,player,destination,requestReply});}));return;}
-   status.textContent='';const setup=node('section');body.append(setup);setup.append(node('p','Contribute your generated power to a connected station.'));
-   const source=node('dl',null,'object-facts');[['Source account',player],['Own generation',power(energy.own_mw)],['Already allocated out',power(energy.load_mw)],['Current headroom',power(energy.headroom_mw)]].forEach(([label,value])=>source.append(node('dt',label),node('dd',value)));setup.append(source);
+     body.append(button('I checked the allocation — continue',()=>{localStorage.removeItem(key);window.ConsoleDistribution({services,node,button,inspect,player,operator,destination,requestReply,requestStation,scopedSource});}));return;}
+   const energy=scopedSource||operator!==player?await services.contributionSource(operator,player,destination):await services.energy();if(!current())return;if(!player||energy.player_id!==player)throw Error('Account changed. Reopen Energy.');
+   status.textContent='';const setup=node('section');body.append(setup);let currentDestination=destination;
+   const source=node('dl',null,'object-facts');[['Source player',energy.name&&energy.name!==player?energy.name+' · '+player:player],['Own generation',power(energy.own_mw)],['Already allocated out',power(energy.load_mw)],['Current headroom',power(energy.headroom_mw)]].forEach(([label,value])=>source.append(node('dt',label),node('dd',value)));setup.append(source);chooseSource(setup,()=>currentDestination);
    if(!Array.isArray(energy.destinations)||!energy.destinations.length){status.textContent='No distribution destinations were returned. Refresh Energy to retry.';return;}
    const form=node('form',null,'rental-form'),destLabel=node('label','Destination'),select=node('select'),amountLabel=node('label','Additional power (mW unless specified)'),amount=node('input'),summary=node('p'),actions=node('div',null,'actions');amount.type='text';amount.placeholder='e.g. 1.5 kW';amount.maxLength=80;amount.required=true;
    energy.destinations.forEach(dest=>{const option=node('option',({guild:'Guild station',mine:'Your connected station',crew:'Armada station'})[dest.key]||'Station');option.value=dest.id;option.textContent+=' · '+dest.id;select.append(option);});
@@ -61,18 +96,19 @@
    }
    destLabel.append(select);amountLabel.append(amount);const review=button('Review addition',()=>{});review.type='submit';const stop=button('Stop contribution',()=>reviewChange(true));stop.type='button';actions.append(review,stop);const sizing=node('div');form.append(destLabel,summary,amountLabel,sizing,actions);body.append(form);
    const selected=()=>energy.destinations.find(d=>d.id===select.value);
-   function describe(){const dest=selected();summary.textContent='Connections: '+(dest.connections??'Unavailable')+' · Recorded contribution: '+(dest.sharing?power(dest.sharing.power_mw):'Not returned')+'.';stop.hidden=!dest.sharing?.allocation_id;
+   function describe(){const dest=selected();currentDestination=dest.id;summary.textContent='Connections: '+(dest.connections??'Unavailable')+' · Recorded contribution: '+(dest.sharing?power(dest.sharing.power_mw):'Not returned')+'.';stop.hidden=!dest.sharing?.allocation_id;
      window.ConsoleContributionSize({host:sizing,services,node,button,station:dest.id,player,amount,format:exactPower,current});
    }
    select.onchange=describe;describe();form.onsubmit=e=>{e.preventDefault();reviewChange(false);};
    function reviewChange(stopping){const dest=selected(),additional=window.StructsUnits.parsePowerExact(amount.value);if(!stopping&&(!Number.isSafeInteger(additional)||additional<=0)){status.textContent='Enter positive power in whole milliwatts, for example 250 mW or 1.5 kW.';return;}
-    const plan={player,destination:dest.id,additional:stopping?0:additional,sharing:dest.sharing||null};form.hidden=true;setup.hidden=true;status.textContent='';
+    const plan={operator,player,destination:dest.id,additional:stopping?0:additional,sharing:dest.sharing||null};form.hidden=true;setup.hidden=true;status.textContent='';
     const reviewBody=node('section',null,'contribution-review'),facts=node('dl',null,'object-facts');
     const heading=node('h3',stopping?'Stop contributing to '+dest.id+'?':'Add '+power(additional)+' to '+dest.id+'?');
     heading.tabIndex=-1;reviewBody.append(heading);
     const total=stopping?'0 mW':Number.isSafeInteger(dest.sharing?.power_mw)?exactPower(BigInt(dest.sharing.power_mw)+BigInt(additional)):'Confirmed after submission';
     if(stopping)reviewBody.append(node('p','Remove allocation '+dest.sharing.allocation_id));
-    for(const [label,value] of [['Recorded contribution',dest.sharing?power(dest.sharing.power_mw):'Not returned'],['Contribution after change',total]]){
+    else if(dest.sharing?.allocation_id)facts.append(node('dt','Allocation'),node('dd',dest.sharing.allocation_id));
+    for(const [label,value] of [['Signing player',energy.name&&energy.name!==player?energy.name+' · '+player:player],['Recorded contribution',dest.sharing?power(dest.sharing.power_mw):'Not returned'],['Contribution after change',total]]){
       facts.append(node('dt',label),node('dd',value));
     }
     const change=stopping?(Number.isSafeInteger(dest.sharing?.power_mw)?-dest.sharing.power_mw:null):additional;
@@ -83,14 +119,14 @@
       ownBalance.textContent=mw<0n?exactPower(-mw)+' shortfall':mw===0n?'No spare power':exactPower(mw)+' headroom';
     }
     if(base!==null){
-      facts.append(node('dt','Your projected balance'),ownBalance);
+      facts.append(node('dt',player===operator?'Your projected balance':'Projected balance · '+player),ownBalance);
       if(sameStation)ownBalance.textContent='Waiting for station share…';
       else balance(base);
     }
     const impact=node('section',null,'station-contribution-estimate'),observed=node('p','Reading station supply…');
     observed.setAttribute('role','status');impact.append(node('h4','Station impact'),observed);
     const columns=node('div',null,'contribution-review-columns'),own=node('section'),playersHost=node('div');
-    own.append(node('h4','Your contribution'),facts);columns.append(own,impact);reviewBody.append(columns,playersHost);
+    own.append(node('h4',player===operator?'Your contribution':'Contribution'),facts);columns.append(own,impact);reviewBody.append(columns,playersHost);
     let projection=null;
     async function estimate(){
       try{
@@ -119,8 +155,8 @@
         impact.append(node('p','Includes station operating loss and existing load. Assumes connections, load and cap stay fixed.','muted'));
         window.ConsoleContributionPlayers({host:playersHost,services,node,button,station:dest.id,player,before,after,format:exactPower,current});
         if(sameStation&&base!==null){
-          const incoming=energy.shared_mw+energy.rented_mw;
-          if(Number.isFinite(energy.shared_mw)&&Number.isFinite(energy.rented_mw)&&Number.isSafeInteger(incoming)){
+          const incoming=energy.incoming_mw??(energy.shared_mw+energy.rented_mw);
+          if(Number.isSafeInteger(incoming)&&incoming>=0){
             balance(base+after-BigInt(incoming));
           }else ownBalance.textContent='Unavailable';
         }
@@ -137,13 +173,18 @@
        if(localStorage.getItem(key))throw Error('Another change needs checking first.');
        localStorage.setItem(key,JSON.stringify(plan));
        result=await services.distributeEnergy(plan);
-       if(result?.ok!==true)throw Error('Acknowledgement unavailable.');
+       if(result?.ok!==true){
+         if(/^6-\d{1,9}$/.test(result?.created)){
+           plan.createdAllocation=result.created;localStorage.setItem(key,JSON.stringify(plan));
+         }
+         throw Error(result?.error||'Acknowledgement unavailable.');
+       }
        localStorage.removeItem(key);
      }catch(error){
        if(!current())return;
        status.textContent='Outcome needs checking. '+(error.message||error);
        controls.replaceChildren();
-       followStation(controls,dest.id,plan.sharing?.allocation_id);
+       followStation(controls,dest.id,plan.createdAllocation||plan.sharing?.allocation_id);
        controls.querySelector('a').focus();
        return;
      }
@@ -161,7 +202,7 @@
      stationReadback(reviewBody,dest.id,projection,record=>{
        observedShare=record.share!==null&&record.height?' At block '+record.height+', the station recorded '+exactPower(record.share)+' per connection.':'';
      });
-     if(requestReply&&destination===dest.id){
+     if(requestReply&&requestStation===dest.id){
        const reply=button('Draft reply to power request',()=>{
          let text;
          if(stopping){
@@ -192,7 +233,7 @@
      title.focus();
     },'primary');controls.append(back,apply);reviewBody.append(controls);body.append(reviewBody);heading.focus();estimate();
    }
-  }catch(error){if(current())status.textContent=error.message||String(error);}}
+  }catch(error){if(current()){status.textContent=error.message||String(error);if(scopedSource)chooseSource(body,()=>destination);}}}
   load();
  });
 })();

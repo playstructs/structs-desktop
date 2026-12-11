@@ -1100,13 +1100,10 @@
     production: (fresh=true) => read('mcp_roster',{refreshIfOlderMs:fresh?0:120000}),
     powerMargins:()=>read('mcp_energy'),
     energy: () => read('terminal_energy',{fresh:true}),
-    async distributeEnergy(plan){
-      const energy=await this.energy();
-      if(energy?.player_id!==plan.player)throw Error('Account changed. Reopen distribution.');
-      const destination=energy.destinations?.find(d=>d.id===plan.destination);
-      if(!destination || (destination.sharing?.allocation_id||null)!==(plan.sharing?.allocation_id||null) || (destination.sharing?.power_mw??null)!==(plan.sharing?.power_mw??null))throw Error('Destination contribution changed or is unavailable. Read it again.');
-      if(!Number.isSafeInteger(plan.additional)||plan.additional<0)throw Error('Invalid power amount.');
-      return read('mcp_energy_share',{powerMw:plan.additional,destinationId:plan.destination});
+    contributionSources:operator=>read('terminal_contribution_sources',{operator}),
+    contributionSource:(operator,player,destination)=>read('terminal_contribution_source',{operator,player,destination}),
+    distributeEnergy(plan){
+      return read('terminal_contribute_power',{plan});
     },
     stations: station => read('viz_wall',{scope:'armada',group_by:'substation',...(station?{station}:{})}),
     orders: () => read('mcp_orders_status'),
