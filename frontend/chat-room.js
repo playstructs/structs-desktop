@@ -26,6 +26,27 @@
     var maybeLoadHistory = ctx.maybeLoadHistory, noteTyping = ctx.noteTyping, submit = ctx.submit, complete = ctx.complete;
     var recall = ctx.recall, resetCompletion = ctx.resetCompletion, clearCompletionHint = ctx.clearCompletionHint;
 
+    // WebKit versions used by the desktop app do not all size textareas to their content.
+    var draftSizes = new WeakMap();
+    function fitDraft(input, preservePlace = true) {
+      if (!input || !document.documentElement.classList.contains('comms-desktop')) return;
+      var width = input.clientWidth;
+      if (!width) return;
+      var previous = draftSizes.get(input);
+      if (previous && previous.width === width && previous.value === input.value) return;
+      var log = preservePlace && byId('chat-timeline');
+      var follow = log && !S.historyPaused && log.scrollHeight - log.clientHeight - log.scrollTop <= 1;
+      var writerTop = input.scrollTop;
+      input.style.height = 'auto';
+      input.style.height = (input.scrollHeight + input.offsetHeight - input.clientHeight) + 'px';
+      input.scrollTop = writerTop;
+      draftSizes.set(input, {width: width, value: input.value});
+      if (follow) log.scrollTop = log.scrollHeight;
+      if (log) Chat.updateJump?.();
+    }
+    Chat.fitDraft = fitDraft;
+    window.addEventListener('resize', function () { fitDraft(byId('chat-input')); });
+
     // Your own player id, off your Matrix id (`@1-194:server`).
     function myPlayerId() {
       var m = S.profile && S.profile.user_id && /^@(\d+-\d+):/.exec(S.profile.user_id);
@@ -500,6 +521,7 @@
       input.addEventListener('blur', endCompletion);
       input.addEventListener('input', function () {
         endCompletion();
+        fitDraft(input);
         noteTyping(input.value);
       });
       // The shared builder returns its own fit-content wrapper; this window
@@ -532,6 +554,7 @@
         if (e.key === 'Tab' && !input.value) return;
         if (e.key === 'Tab') {
           var matches = complete(input, e.shiftKey);
+          fitDraft(input);
           if (matches) e.preventDefault();
           cycling = matches > 1;
           if (!cycling) resetCompletion();
@@ -541,10 +564,10 @@
         // shell does this, and it is the fastest way to fix a typo or repeat a
         // command. Only from the ends of the line, so it never fights editing.
         if (e.key === 'ArrowUp' && input.selectionStart === 0) {
-          e.preventDefault(); recall(input, -1); return;
+          e.preventDefault(); recall(input, -1); fitDraft(input); return;
         }
         if (e.key === 'ArrowDown' && input.selectionStart === input.value.length) {
-          e.preventDefault(); recall(input, 1);
+          e.preventDefault(); recall(input, 1); fitDraft(input);
         }
       });
       send.addEventListener('click', submit);

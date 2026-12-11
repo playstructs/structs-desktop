@@ -244,6 +244,7 @@
         var input = byId('chat-input');
         if (!input) return;
         input.value = m.body || '';
+        Chat.fitDraft?.(input);
         input.focus();
         moveCaretToEnd(input);
       });
@@ -272,7 +273,7 @@
       S.editing = null;
       render();
       var input = byId('chat-input');
-      if (input) { input.value = ''; input.focus(); }
+      if (input) { input.value = ''; Chat.fitDraft?.(input); input.focus(); }
     }
     Chat.cancelEdit = cancelEdit;
 

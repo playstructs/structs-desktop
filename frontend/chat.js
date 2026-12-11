@@ -806,6 +806,7 @@
     if (directoryFocused && samePage) byId('chat-browse-server')?.focus({preventScroll:true});
     renderedComposerKey = nextComposerKey;
     saveRoomDraft();
+    Chat.fitDraft(byId('chat-input'), false);
     keepPlace(prevTop, samePage);
     var jump = byId('chat-jump-latest');
     if (jumpFocused && samePage && jump && !jump.hidden && !jump.disabled) jump.focus({preventScroll:true});

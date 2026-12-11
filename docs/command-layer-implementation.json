@@ -15,6 +15,11 @@
     "Keep AARRR growth telemetry primary within growth views and separate from operational diagnostics.",
     "Retain existing deep links, Decks, cards, Comms capabilities and Command-K actions during navigation migration."
   ],
+  "standalone_multiline_drafts": {
+    "implemented": "The standalone Comms action bar grows with a draft, including restored drafts, edits and recalled messages. Longer drafts scroll inside the writer. Readers at the latest message follow it as they type, and readers in earlier history keep their place.",
+    "verified": "In a 120-message WebKit fixture a 16-line draft grew from 64 to 145 pixels at 490×660 and to 160 pixels at 1440×900. Shortening and expanding the draft preserved the earlier reading position. Jump to latest and the single thread reply Send action passed.",
+    "remaining": "Check the growing action bar in a signed build containing this change."
+  },
   "hull_status_in_comms": {
     "implemented": "Share reading in Armada stages the exact Struct and owner in a chosen Matrix room, with the observed block, HP, state and ambit. Status review retains related objects when editing the message type. Console and standalone Comms resolve the current location when the reader opens the Struct on the map.",
     "verified": "Focused checks covered staging, explicit posting, preserved text drafts and replies, both object IDs, instance map focus, changed locations and unavailable locations. WebKit opened the reported Submersible from a fixture conversation with the reply composer visible at 1440×900 and 490×660.",

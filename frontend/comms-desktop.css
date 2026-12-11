@@ -29,7 +29,7 @@ html.comms-desktop, .comms-desktop .sui-theme-player {
 .comms-desktop #menu-page-screen-body { padding:0; min-height:0; }
 .comms-desktop #menu-page-body-content { min-width:0; }
 .comms-desktop #chat-composer-host { grid-column:2; grid-row:3; padding:8px 12px; min-width:0; }
-.comms-desktop #chat-input { font:400 14px/1.5 system-ui,sans-serif; color:var(--text-body); min-height:64px; }
+.comms-desktop #chat-input { font:400 14px/1.5 system-ui,sans-serif; color:var(--text-body); box-sizing:border-box; min-height:64px; max-height:min(22vh,160px); overflow-y:auto; }
 .comms-desktop :focus-visible { outline:3px solid #f4c16a; outline-offset:2px; }
 .comms-desktop .sui-screen-nav-item, .comms-desktop .sui-text-label,
 .comms-desktop .sui-text-label-block, .comms-desktop .sui-text-hint,
