@@ -93,5 +93,22 @@ const receiptEditor=composer.draftRequestReply(receiptMessage,receiptText);
 assert.equal(receiptEditor.value,receiptText);
 assert.equal(JSON.parse(w.localStorage.getItem(savedKey)).reply.event_id,'$need');
 assert.throws(()=>composer.draftRequestReply(receiptMessage,'Duplicate'),/existing draft/);
+for(const moveFocus of [false,true]){
+  let acknowledge;
+  context.services={commsSend:()=>new Promise(resolve=>{acknowledge=resolve;})};
+  mount();
+  const field=type('Relay ready');
+  field.focus();
+  field.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Enter'}));
+  field.blur(); // Browsers release focus when the pending send disables the textarea.
+  const elsewhere=button('Read history',()=>{});
+  d.body.append(elsewhere);
+  if(moveFocus)elsewhere.focus();
+  acknowledge({event_id:'$ack'});
+  await new Promise(resolve=>setTimeout(resolve,0));
+  assert.equal(d.activeElement,moveFocus?elsewhere:field);
+  elsewhere.remove();
+}
+
 context.room.superseded=true;mount();assert.equal(d.querySelector('textarea'),null);
 console.log('Composer: exact reply, duplicate submit guard, persisted ambiguous outcome, draft recovery, room isolation and changed-account refusal passed.');dom.window.close();

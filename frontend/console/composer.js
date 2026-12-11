@@ -194,7 +194,9 @@
       input.disabled=draft.state!=='draft';send.disabled=draft.state!=='draft' || !input.value.trim() || excess>0;recover.hidden=!['pending','unconfirmed'].includes(draft.state);recover.disabled=inFlight.has(key);
     }
     const send=button('Send message',async()=>{
-      if(!current() || inFlight.has(key) || draft.state!=='draft' || !input.value.trim() || threadExcess())return;draft.body=input.value;draft.state='pending';const request={settle:showOutcome};inFlight.set(key,request);if(!persist()){inFlight.delete(key);draft.state='draft';paint();return;}paint();status.textContent='Sending…';
+      if(!current() || inFlight.has(key) || draft.state!=='draft' || !input.value.trim() || threadExcess())return;
+      const returnToEntry=document.activeElement===input||document.activeElement===send;
+      draft.body=input.value;draft.state='pending';const request={settle:showOutcome};inFlight.set(key,request);if(!persist()){inFlight.delete(key);draft.state='draft';paint();return;}paint();status.textContent='Sending…';
       try{
         const chosen=(draft.mentions||[]).map(m=>({sender:m.user_id,sender_name:m.name}));
         memberPicker?.hide();
@@ -212,12 +214,14 @@
         }
       }catch(e){draft.state=e.beforeSubmission?'draft':'unconfirmed';draft.error=String(e.message || e);}
       persist();inFlight.delete(key);request.settle(draft);
+      if(returnToEntry&&current()&&input.isConnected&&!input.disabled&&
+         (document.activeElement===document.body||document.activeElement===send))input.focus({preventScroll:true});
     });
     send.className='primary';send.title='Send message';send.setAttribute('aria-label','Send message');
     const arrow=node('span','\ue904');arrow.setAttribute('aria-hidden','true');
     const sendWell=node('div',null,'comms-send-well');
     send.replaceChildren(arrow);sendWell.append(send);bar.append(sendWell);
-    const recover=button('I checked the conversation — keep editing',()=>{if(inFlight.has(key))return;draft.state='draft';persist();status.textContent='Draft retained. Sending again may duplicate a message that already arrived.';paint();});
+    const recover=button('I checked the conversation — keep editing',()=>{if(inFlight.has(key))return;draft.state='draft';persist();status.textContent='Draft retained. Sending again may duplicate a message that already arrived.';paint();input.focus({preventScroll:true});});
     host.append(recover);
     let cycling=false;
     function stopCompletion(){cycling=false;keyboard?.resetCompletion();}
