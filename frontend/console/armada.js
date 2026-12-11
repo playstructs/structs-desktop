@@ -364,12 +364,15 @@
       if(!rules.groups.length)rulePanel.append(node('p','Selected players keep their activity rules.'));
       else rulePanel.append(node('p','Select a change to see the players it affects.','muted'));
       changes.append(rulePanel);
-      const outside=node('input');outside.type='checkbox';
       const outsideCount=ids.filter(id=>outsideIds.has(id)).length;
-      if(outsideCount){
-        const filter=node('label');filter.append(outside,document.createTextNode(' Show only the '+outsideCount.toLocaleString()+' selected outside the roster filters'));
-        changes.append(filter);
-      }
+      const insideCount=ids.length-outsideCount;
+      const rosterScope=select([
+        ['', 'Entire selection'],
+        ['inside', insideCount.toLocaleString()+' within roster filters'],
+        ['outside', outsideCount.toLocaleString()+' outside roster filters']
+      ],'',refreshTargets);
+      if(outsideCount&&insideCount)changes.append(label('Roster scope',rosterScope));
+      else if(outsideCount)changes.append(node('p','All selected Replicants are outside the roster filters.'));
       const onlyDefaults=node('input');onlyDefaults.type='checkbox';
       if(defaults&&defaults<ids.length)changes.append(label('Show role defaults only',onlyDefaults));
       const find=node('input');find.type='search';find.placeholder='Name or player IDs';find.title='Paste player IDs separated by spaces, commas or lines.';find.onpaste=pasteRosterIds;find.setAttribute('aria-label','Find selected player');changes.append(find);
@@ -384,7 +387,7 @@
         const rows=plan.rows.filter(row=>
           (!impact.value||impact.value===outcome(row))&&
           (!selectedRule||selectedRule.sources.has(row.before))&&
-          (!outside.checked||outsideIds.has(row.id))&&
+          (!rosterScope.value||outsideIds.has(row.id)===(rosterScope.value==='outside'))&&
           (!onlyDefaults.checked||row.beforeExplicit===null)&&
           (playerIds?playerIds.has(row.id):(row.name+' '+row.id).toLowerCase().includes(query))
         );
@@ -424,7 +427,7 @@
       const prev=button('Previous players',()=>changeTargetPage(-1)),next=button('Next players',()=>changeTargetPage(1));
       const pageLabel=node('span');targetPager.append(prev,pageLabel,next);
       function refreshTargets(){targetPage=0;scroller.scrollTop=0;drawTargets();}
-      find.oninput=outside.onchange=onlyDefaults.onchange=refreshTargets;
+      find.oninput=onlyDefaults.onchange=refreshTargets;
       const effectsTitle=node('h3','Estimated effects');effects.append(effectsTitle);const note=node('p','Reading assignment effects…');note.setAttribute('role','status');effects.append(note);
       const estimates=node('div');effects.append(estimates);
       const actions=node('div',null,'actions assignment-actions'),apply=button('',submit,'primary'),retry=button('Refresh preview',preview);
@@ -437,7 +440,7 @@
       const reset=button('Show all '+ids.length.toLocaleString(),()=>{
         selectedRule=null;
         for(const [,control] of ruleControls)control.setAttribute('aria-pressed','false');
-        impact.value='';outside.checked=onlyDefaults.checked=false;find.value='';targetPage=0;
+        impact.value=rosterScope.value='';onlyDefaults.checked=false;find.value='';targetPage=0;
         scroller.scrollTop=0;drawTargets();find.focus();
       });
       apply.disabled=true;actions.append(apply,subset,reset,retry);

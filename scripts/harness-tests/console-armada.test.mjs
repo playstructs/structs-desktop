@@ -178,10 +178,14 @@ const defaults=[...d.querySelectorAll('.assignment-layout label')].find(n=>n.tex
 defaults.click();assert.equal(d.querySelectorAll('.assignment-targets tbody tr').length,1);
 assert.match(d.querySelector('.assignment-targets tbody').textContent,/NR-001.*Role default/);
 defaults.click();
-const outside=d.querySelector('.assignment-layout input[type=checkbox]');
-assert.match(outside.parentElement.textContent,/411 selected outside/);
-outside.click();assert.doesNotMatch(d.querySelector('.assignment-targets tbody').textContent,/NR-001/);
-assert.match(d.querySelector('.assignment-targets + p').textContent,/of 411 · 412 total selected/);outside.click();
+const rosterScope=[...d.querySelectorAll('.assignment-layout label')].find(n=>n.textContent.includes('Roster scope')).control;
+const changeScope=value=>{rosterScope.value=value;rosterScope.dispatchEvent(new w.Event('change'));};
+changeScope('inside');
+assert.equal(d.querySelectorAll('.assignment-targets tbody tr').length,1);
+assert.match(d.querySelector('.assignment-targets tbody').textContent,/NR-001/);
+assert.ok(controls().find(b=>b.textContent==='Assign 412 Replicants').hidden);
+changeScope('outside');assert.doesNotMatch(d.querySelector('.assignment-targets tbody').textContent,/NR-001/);
+assert.match(d.querySelector('.assignment-targets + p').textContent,/of 411 · 412 total selected/);changeScope('');
 controls().find(b=>b.textContent==='Next players').click();assert.match(d.querySelector('.assignment-targets tbody').textContent,/NR-051/);const targetFind=d.querySelector('[aria-label="Find selected player"]');targetFind.value='NR-412';targetFind.dispatchEvent(new w.Event('input'));assert.equal(d.querySelectorAll('.assignment-targets tbody tr').length,1);assert.match(d.querySelector('#inspector-body').textContent,/412 total selected/);
 // Filtering the review cannot submit a broader batch. Narrowing opens a fresh preview.
 const originalSubmit=controls().find(b=>b.textContent==='Assign 412 Replicants');
@@ -190,7 +194,7 @@ targetFind.value='1-3000, 1-3411 1-3411';targetFind.dispatchEvent(new w.Event('i
 controls().find(b=>b.textContent==='Review 2 matching Replicants').click();await tick();
 assert.deepEqual(Array.from(calls.filter(c=>c.ids).at(-1).ids),['1-3000','1-3411']);
 assert.match(d.querySelector('.assignment-scope').textContent,/Original review412 Replicants/);
-assert.match(d.querySelector('.assignment-layout').textContent,/1 selected outside the roster filters/);
+assert.match(d.querySelector('.assignment-layout').textContent,/1 outside roster filters/);
 assert.equal(d.activeElement.id,'inspector-title');
 assert.ok(!calls.some(c=>c.assign));
 controls().find(b=>b.textContent==='Review original 412').click();await tick();
