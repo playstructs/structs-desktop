@@ -15,6 +15,11 @@
     "Keep AARRR growth telemetry primary within growth views and separate from operational diagnostics.",
     "Retain existing deep links, Decks, cards, Comms capabilities and Command-K actions during navigation migration."
   ],
+  "signed_comms_composer_0_2_77": {
+    "surface": "Browser Console served by the running signed v0.2.77 app. The review opened an already-read joined Matrix room with 54 rendered history items.",
+    "observed": "At 1440 × 900 and 490 × 660, the action bar had one Send control and remained 16 pixels above the window bottom when scrolled to the oldest loaded entry. A nine-line draft kept the latest entry in view when reading live. Halfway through history, the same edit left the transcript scroll position unchanged at both widths.",
+    "scope": "A temporary browser profile isolated the draft. The review cleared the text, sent no Matrix messages and restored browser access to off. The separate native chat window requires its own acceptance."
+  },
   "signed_armada_review_0_2_77": {
     "surface": "The browser Console served by the running v0.2.77 desktop app.",
     "observed": "The roster contained 3,024 Replicants. Selecting 1-271 and 1-291 on different pages, then searching for 1-291, left one match and two selected. The summary identified one selected outside the filter. Behaviour assignment review listed exactly those two players.",
