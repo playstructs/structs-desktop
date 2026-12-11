@@ -39,6 +39,9 @@ function boot(state = {}, fixtures = {}) {
     submit: () => calls.push(['submit']), complete: (i, back) => { calls.push(['complete', back]); return fixtures.matches; },
     recall: (i, d) => calls.push(['recall', d]), resetCompletion: () => {}, clearCompletionHint: () => {},
   };
+  w.eval(fs.readFileSync(new URL('../../frontend/chat-search.js',import.meta.url),'utf8'));
+  ctx.linkToMessage=w.ChatSearch(ctx).linkToMessage;
+  ctx.jumpTo=id=>calls.push(['jumpTo',id]);
   return { w, rm: w.ChatRoom(ctx), calls, S };
 }
 
@@ -231,20 +234,32 @@ for (const [alias,arg,id] of [['#planet-2-17:s','planetId','2-17'],['#fleet-9-8:
   const {w, rm, S, calls} = boot({replyTo:root, messages:[root]}, fixtures);
   w.document.documentElement.classList.add('comms-desktop');
   function pane() { return rm.renderRoom().querySelector('.comms-reply-context'); }
-  fixtures.matrix_thread_page = {messages:[{event_id:'$r1',thread_root:'$root',body:'First reply',ts:2}],next_batch:'older'};
+  const envelope={actor:'@1-194:x',room_id:'!r:x',event_id:'$root'};
+  fixtures.matrix_thread_page = {...envelope,messages:[{event_id:'$r1',thread_root:'$root',body:'First reply',ts:2}],next_batch:'older'};
   pane().querySelector('.comms-thread-more').click();
   assert.equal(pane().querySelector('.comms-thread-more').disabled,true);
   await tick();
   assert.match(pane().textContent,/First reply/);
   assert.equal(S.messages.length,1);
-  fixtures.matrix_thread_page = {messages:[],next_batch:'older'};
+  pane().querySelector('.chat-ref-action').click();
+  assert.equal(calls.find(c=>c[0]==='open_console_window')[1].route,'comms/0-1/!r%3Ax/event/%24r1');
+  pane().querySelector('.comms-context-message button').click();
+  assert.deepEqual(calls.at(-1),['jumpTo','$root']);
+  assert.equal(calls.find(c=>c[0]==='matrix_thread_page')[1].expectedActor,'@1-194:x');
+  fixtures.matrix_thread_page={...envelope,actor:'@other:x',messages:[{event_id:'$wrong',thread_root:'$root',body:'Wrong session'}]};
+  pane().querySelector('.comms-thread-more').click();await tick();
+  assert.match(pane().textContent,/did not match this account/);
+  assert.doesNotMatch(pane().textContent,/Wrong session/);
+  assert.match(pane().textContent,/First reply/);
+
+  fixtures.matrix_thread_page = {...envelope,messages:[],next_batch:'older'};
   pane().querySelector('.comms-thread-more').click(); await tick();
   assert.match(pane().textContent,/did not advance/);
   fixtures.matrix_thread_page = new Error('Thread offline');
   pane().querySelector('.comms-thread-more').click(); await tick();
   assert.match(pane().textContent,/Thread offline/);
   assert.match(pane().textContent,/First reply/);
-  fixtures.matrix_thread_page = {messages:[{event_id:'$r1',thread_root:'$root',body:'First reply',ts:2},{event_id:'$r2',thread_root:'$root',body:'<img src=x>',ts:3}],next_batch:null};
+  fixtures.matrix_thread_page = {...envelope,messages:[{event_id:'$r1',thread_root:'$root',body:'First reply',ts:2},{event_id:'$r2',thread_root:'$root',body:'<img src=x>',ts:3}],next_batch:null};
   pane().querySelector('.comms-thread-more').click(); await tick();
   assert.match(pane().textContent,/2 loaded replies/);
   assert.equal(pane().querySelector('.comms-thread-more'),null);

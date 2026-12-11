@@ -33,14 +33,20 @@
     }
 
     var thread = null;
-    function threadKey() { return [S.guildId, S.profile && S.profile.user_id, S.roomId, S.replyTo && S.replyTo.event_id].join('|'); }
+    function threadKey() { return JSON.stringify([S.guildId, roomSpeaker().id, S.profile && S.profile.user_id, S.roomId, S.replyTo && S.replyTo.event_id, S.replyTo && S.replyTo.thread_root]); }
     function loadThread(page) {
       if (page.loading || thread !== page || page.key !== threadKey()) return;
       page.loading = true; page.error = null;
       render();
-      invoke('matrix_thread_page', { guildId: S.guildId, roomId: S.roomId, eventId: S.replyTo.thread_root || S.replyTo.event_id, from: page.next || null }).then(function (result) {
+      var actor = roomSpeaker().id, roomId = S.roomId, root = S.replyTo.thread_root || S.replyTo.event_id;
+      if (!actor) {
+        page.loading = false; page.error = 'Select a connected Comms account to read this thread.'; render(); return;
+      }
+      invoke('matrix_thread_page', { guildId: S.guildId, roomId: roomId, eventId: root, from: page.next || null, expectedActor: actor }).then(function (result) {
         if (thread !== page || page.key !== threadKey()) return;
-        if (!result || !Array.isArray(result.messages)) throw new Error('Thread response unavailable');
+        if (!result || result.actor !== actor || result.room_id !== roomId || result.event_id !== root)
+          throw new Error('Thread history did not match this account and conversation. Reopen the thread.');
+        if (!Array.isArray(result.messages)) throw new Error('Thread response unavailable');
         if (result.next_batch && (result.next_batch === page.next || page.cursors.indexOf(result.next_batch) >= 0)) throw new Error('Thread history did not advance. Try again.');
         var merged = new Map(page.messages.map(function (m) { return [m.event_id, m]; }));
         result.messages.forEach(function (m) { if (m && m.event_id) merged.set(m.event_id, m); });
@@ -81,7 +87,9 @@
           if (!isNaN(new Date(Number(m.ts)).getTime())) time.dateTime = new Date(Number(m.ts)).toISOString();
         }
         item.appendChild(el('p', null, m.redacted ? 'Message removed' : (m.body || 'Open the message to inspect its content.')));
-        if (ctx.jumpTo && m.event_id) {
+        if (ctx.linkToMessage && !S.messages.some(function (item) { return item.event_id === m.event_id; })) {
+          ctx.linkToMessage(item, S.roomId, m, 'Read in context');
+        } else if (ctx.jumpTo && m.event_id) {
           var jump = item.appendChild(el('button', null, original ? 'Show original message' : 'Show reply'));
           jump.type = 'button';
           jump.addEventListener('click', function () { ctx.jumpTo(m.event_id); });
@@ -95,13 +103,12 @@
       });
       replies.sort(function (a, b) { return (a.ts || 0) - (b.ts || 0); });
       pane.appendChild(el('h3', 'comms-context-count', replies.length + (replies.length === 1 ? ' loaded reply' : ' loaded replies')));
-      pane.appendChild(el('p', 'comms-context-note', 'Earlier replies may be outside the loaded history.'));
       if (page.error) { var error = pane.appendChild(el('p', 'comms-thread-error', page.error)); error.setAttribute('role', 'status'); }
       if (!page.loaded || page.next || page.error) {
         var more = pane.appendChild(el('button', 'comms-thread-more', page.loading ? 'Loading thread…' : (page.error ? 'Retry thread history' : (page.loaded ? 'Load older thread replies' : 'Load thread history'))));
         more.type = 'button'; more.disabled = page.loading;
         more.addEventListener('click', function () { loadThread(page); });
-      } else pane.appendChild(el('p', 'comms-context-note', 'All available thread replies loaded. Other direct replies may still be outside the room history.'));
+      }
       replies.forEach(function (m) { entry(m, false); });
       return pane;
     }

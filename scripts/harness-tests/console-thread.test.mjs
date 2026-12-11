@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 const dom=new JSDOM('<main></main>',{url:'https://console.test',runScripts:'outside-only'}),w=dom.window,d=w.document;
 const node=(t,text,c)=>{const n=d.createElement(t);if(text!=null)n.textContent=text;if(c)n.className=c;return n;};const button=(text,fn)=>{const n=node('button',text);n.onclick=fn;return n;};for(const f of ['composer','reactions','message','thread'])w.eval(fs.readFileSync('frontend/console/'+f+'.js','utf8'));
 const calls=[],sends=[],host=d.querySelector('main');let count=0;
-const ctx={node,button,host,network:{guild_id:'g',user_id:'me'},room:{room_id:'r',name:'Defence',joined:true},message:{event_id:'child',thread_root:'root'},current:()=>true,services:{commsThread:async(...args)=>{calls.push(args);count++;return {messages:[{event_id:'reply',sender:'Vesk',body:count===1?'First':'Updated',ts:1}],next_batch:count===1?'older':null};},commsSend:async plan=>{sends.push(plan);return {event_id:'sent'};}}};w.ConsoleThread(ctx);await new Promise(r=>setTimeout(r,0));assert.deepEqual(calls[0],['g','r','root',null]);[...d.querySelectorAll('button')].find(b=>b.textContent==='Load older replies').click();await new Promise(r=>setTimeout(r,0));assert.equal(calls[1][3],'older');assert.equal(d.querySelectorAll('.comms-messages li').length,1);assert.match(d.body.textContent,/Updated/);const text=d.querySelector('textarea');text.value='Ready';text.dispatchEvent(new w.Event('input'));d.querySelector('.primary').click();await new Promise(r=>setTimeout(r,0));assert.equal(sends[0].threadRoot,'root');
+const ctx={node,button,host,network:{guild_id:'g',user_id:'me'},room:{room_id:'r',name:'Defence',joined:true},message:{event_id:'child',thread_root:'root'},current:()=>true,services:{commsThread:async(...args)=>{calls.push(args);count++;return {messages:[{event_id:'reply',sender:'Vesk',body:count===1?'First':'Updated',ts:1}],next_batch:count===1?'older':null};},commsSend:async plan=>{sends.push(plan);return {event_id:'sent'};}}};w.ConsoleThread(ctx);await new Promise(r=>setTimeout(r,0));assert.deepEqual(calls[0],['g','r','root',null,'me']);[...d.querySelectorAll('button')].find(b=>b.textContent==='Load older replies').click();await new Promise(r=>setTimeout(r,0));assert.equal(calls[1][3],'older');assert.equal(d.querySelectorAll('.comms-messages li').length,1);assert.match(d.body.textContent,/Updated/);const text=d.querySelector('textarea');text.value='Ready';text.dispatchEvent(new w.Event('input'));d.querySelector('.primary').click();await new Promise(r=>setTimeout(r,0));assert.equal(sends[0].threadRoot,'root');
 const draft=d.querySelector('textarea');draft.value='Draft in progress';draft.dispatchEvent(new w.Event('input'));draft.focus();host.receiveMessages([{event_id:'live',thread_root:'root',body:'Live reply',ts:5},{event_id:'elsewhere',thread_root:'other',body:'Other thread',ts:6}]);assert.equal(d.querySelector('textarea'),draft);assert.equal(d.activeElement,draft);assert.equal(draft.value,'Draft in progress');assert.match(host.textContent,/Live reply/);assert.doesNotMatch(host.textContent,/Other thread/);
 const history=host.querySelector('.comms-messages'),latest=[...host.querySelectorAll('button')].find(b=>b.textContent==='Latest reply');
 Object.defineProperty(history,'scrollHeight',{value:800});Object.defineProperty(history,'clientHeight',{value:200});
@@ -166,3 +166,19 @@ await new Promise(r=>setTimeout(r,0));assert.equal(launch,0);assert.match(inspec
 assert.equal(host.querySelector('.thread-root').textContent,'Message removed.');
 actor='other';w.ConsoleThread(ctx);await new Promise(r=>setTimeout(r,0));assert.equal(host.querySelector('.thread-root details'),null);
 console.log('Threads: exact root, cursor pagination, deduplication, closed-pane isolation and native thread-send dispatch passed.');dom.window.close();
+
+const apiDom=new JSDOM('',{url:'https://console.test',runScripts:'outside-only'}),api=apiDom.window;
+const envelope={actor:'@1-271:test',room_id:'!ops:test',event_id:'$root',messages:[]};
+let response=envelope,bridgeRequest;
+api.__TAURI__={core:{invoke:async(name,args)=>{bridgeRequest={name,args};return response;}}};
+api.eval(fs.readFileSync('frontend/console/services.js','utf8'));
+const page=()=>api.ConsoleServices.commsThread('0-7','!ops:test','$root','older','@1-271:test');
+assert.equal(await page(),envelope);
+assert.equal(bridgeRequest.name,'matrix_thread_page');
+assert.equal(bridgeRequest.args.from,'older');
+assert.equal(bridgeRequest.args.expectedActor,'@1-271:test');
+for(const changed of [{actor:'@different:test'},{room_id:'!other:test'},{event_id:'$other'}]){
+  response={...envelope,...changed};
+  await assert.rejects(page(),/did not match/);
+}
+apiDom.window.close();

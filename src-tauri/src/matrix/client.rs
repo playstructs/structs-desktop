@@ -4937,7 +4937,7 @@ pub async fn thread_page(guild_id: &str, session: &Session, room_id: &str, root:
         messages.sort_by_key(|m| m.ts);
         messages
     };
-    Ok(json!({ "messages": messages, "next_batch": page.get("next_batch").and_then(Value::as_str) }))
+    Ok(json!({ "actor": session.user_id, "room_id": room_id, "event_id": root, "messages": messages, "next_batch": page.get("next_batch").and_then(Value::as_str) }))
 }
 
 /// One event, rendered — a thread's root when it has scrolled out of memory.
@@ -7347,6 +7347,39 @@ mod tests {
                    "only the redacted message changes");
 
         STATE.write().unwrap().remove("red");
+    }
+
+    #[tokio::test]
+    async fn thread_continuation_returns_the_requested_conversation_and_actor() {
+        use axum08::{extract::Query, http::Uri, Json, Router};
+        let server = Router::new().fallback(|uri: Uri, Query(query): Query<HashMap<String,String>>| async move {
+            assert_eq!(uri.path(), "/_matrix/client/v1/rooms/%21room/relations/%24root/m.thread");
+            assert_eq!(query["dir"], "b");
+            let (id, next) = match query.get("from").map(String::as_str) {
+                None => ("$new", Some("before/+")),
+                Some("before/+") => ("$old", None),
+                other => panic!("unexpected cursor {other:?}"),
+            };
+            Json(json!({"chunk":[{"type":"m.room.message","event_id":id,"sender":"@scout:example.com",
+                "content":{"msgtype":"m.text","body":"Standing by",
+                "m.relates_to":{"rel_type":"m.thread","event_id":"$root"}}}],"next_batch":next}))
+        });
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let task = tokio::spawn(async move { axum08::serve(listener, server).await.unwrap(); });
+        let mut session = session();
+        session.homeserver = format!("http://{address}");
+        let read = |cursor| thread_page(&session.guild_id, &session, "!room", "$root", cursor);
+        let first = read(None).await.unwrap();
+        let older = read(first["next_batch"].as_str()).await.unwrap();
+        for (page, id) in [(&first, "$new"), (&older, "$old")] {
+            assert_eq!(page["actor"], session.user_id);
+            assert_eq!(page["room_id"], "!room");
+            assert_eq!(page["event_id"], "$root");
+            assert_eq!(page["messages"][0]["event_id"], id);
+        }
+        assert!(older["next_batch"].is_null());
+        task.abort();
     }
 
     #[tokio::test]

@@ -541,6 +541,7 @@
   // (completion, commands, scroll) is a thunk; the rest are declarations or
   // module values already assigned above.
   var roomPage = window.ChatRoom({
+    linkToMessage: searchModule.linkToMessage,
     el: el, icon: icon, byId: byId, clear: clear, invoke: invoke, go: go, S: S, Chat: Chat,
     jumpTo: function (id) { return pinsModule.jumpTo(id); },
     render: function () { render(); }, pageHeader: pageHeader, noticeBlock: noticeBlock, dayKey: dayKey, dayLabel: dayLabel,

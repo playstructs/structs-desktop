@@ -155,7 +155,7 @@
       updateLatest(following);status.textContent=added+(added===1?' new thread reply.':' new thread replies.');
     };
     async function load(refreshing=false){if(busy || (!refreshing && loaded && !next))return;busy=true;pendingReactions=new Map();more.disabled=true;refresh.disabled=true;status.textContent='Reading thread…';
-      try{const page=await services.commsThread(network.guild_id,room.room_id,root,refreshing?null:next);if(!active())return;if(!Array.isArray(page?.messages))throw Error('Thread messages were not returned.');if(!refreshing && page.next_batch && (page.next_batch===next || cursors.has(page.next_batch)))throw Error('Thread history did not advance. Refresh the thread.');const follow=!loaded||(refreshing&&atLatest());
+      try{const page=await services.commsThread(network.guild_id,room.room_id,root,refreshing?null:next,network.user_id);if(!active())return;if(!Array.isArray(page?.messages))throw Error('Thread messages were not returned.');if(!refreshing && page.next_batch && (page.next_batch===next || cursors.has(page.next_batch)))throw Error('Thread history did not advance. Refresh the thread.');const follow=!loaded||(refreshing&&atLatest());
         const anchor=follow?null:captureAnchor();
         if(refreshing)cursors.clear();
         for(const message of page.messages){

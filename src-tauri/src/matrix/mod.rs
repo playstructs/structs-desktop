@@ -1840,9 +1840,13 @@ pub async fn matrix_search(
 
 /// Read one thread page without replacing the room timeline.
 #[tauri::command]
-pub async fn matrix_thread_page(guild_id: String, room_id: String, event_id: String, from: Option<String>) -> Result<Value, String> {
-    let session = session_for(&guild_id)?;
-    client::thread_page(&guild_id, &session, &room_id, &event_id, from.as_deref()).await
+pub async fn matrix_thread_page(
+    guild_id: String, room_id: String, event_id: String, from: Option<String>, expected_actor: Option<String>,
+) -> Result<Value, String> {
+    let session = reviewed_actor_session(&guild_id, expected_actor.as_deref())?;
+    let page = client::thread_page(&guild_id, &session, &room_id, &event_id, from.as_deref()).await?;
+    reviewed_actor_session(&guild_id, Some(&session.user_id))?;
+    Ok(page)
 }
 
 /// Read the surrounding conversation for one historical search result.

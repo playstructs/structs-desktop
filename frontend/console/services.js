@@ -765,7 +765,13 @@
       if(result?.ok!==true || result.room_id!==plan.roomId || result.user_id!==plan.userId || result.action!==plan.action)throw Error('Guild action acknowledgement unavailable.');return result;
     },
     commsPinned: (guildId,roomId) => read('matrix_pinned',{guildId,roomId}),
-    commsThread: (guildId,roomId,eventId,from) => read('matrix_thread_page',{guildId,roomId,eventId,from:from || null}),
+    async commsThread(guildId,roomId,eventId,from,expectedActor) {
+      if(!expectedActor)throw Error('Select a connected Comms account to read this thread.');
+      const page=await read('matrix_thread_page',{guildId,roomId,eventId,from:from||null,expectedActor});
+      if(page?.actor!==expectedActor||page.room_id!==roomId||page.event_id!==eventId)
+        throw Error('Thread history did not match this account and conversation. Reopen the thread.');
+      return page;
+    },
     commsObjectRoom:(guildId,objectId)=>read('matrix_object_room',{guildId,objectId}),
     async openObjectConversation({network,id,room},current){
       if(!/^(?:2|9)-\d{1,9}$/.test(id))throw Error('Unsupported object conversation.');
