@@ -18,7 +18,7 @@ w.ConsoleGrowth({host:d.querySelector('main'),node,button,current:()=>true,servi
 ]},pirate_cohorts:{weeks,activity_window_days:30,played_since:'2026-10-01'}}]})}});
 await new Promise(resolve=>setTimeout(resolve,0));
 const table=d.querySelector('.retention-cohorts'),cells=table.tBodies[0].rows[0].cells;
-assert.match(d.querySelector('.lab-stages').children[2].textContent,/75%Played 7–13 days after joining · 3 of 4 joined the week of 2026-11-02/);
+assert.match(d.querySelector('.lab-stages').children[2].textContent,/75%Recorded play 7–13 days after joining · 3 of 4 joined the week of 2026-11-02/);
 assert.equal(table.tHead.rows[0].cells.length,12);
 assert.match(cells[0].textContent,/Approximate/);
 assert.equal(cells[2].textContent,'2 / 4');
@@ -29,6 +29,11 @@ assert.equal(cells[10].textContent,'Unavailable');
 assert.match(cells[11].textContent,/Activity 1/);
 assert.match(d.body.textContent,/Latest activity reads begin on 2026-10-01/);
 const cell=cells[4].querySelector('button'),players=d.querySelector('.retention-players');
+const gap=d.querySelector('.lab-stages button.return-coverage');
+assert.equal(gap.textContent,'Review coverage · 1 player');
+gap.click();assert.equal(players.querySelector('select').value,'unverified');
+assert.deepEqual([...players.querySelectorAll('tbody a')].map(link=>link.hash),['#lab/lookup/object/1-44']);
+players.querySelector('button').click();assert.equal(d.activeElement,gap);assert.equal(players.hidden,true);
 cell.click();assert.equal(players.hidden,false);assert.equal(d.activeElement,players.querySelector('h4'));
 assert.match(players.textContent,/3 of 4 with recorded play/);assert.match(players.textContent,/approximate/);
 assert.equal(players.querySelector('tbody a').hash,'#lab/lookup/object/1-44');assert.match(players.querySelector('tbody').textContent,/No activity read/);
@@ -69,9 +74,12 @@ weeks.shift();refresh();await new Promise(resolve=>setTimeout(resolve,0));
 assert.match(retention(),/Not yet/);assert.doesNotMatch(retention(),/0%/);
 weeks.push({...week,week:'2026-10-26',retained_w2:1},{...week,week:'2026-11-16',joined:0,retained_w2:0},week);
 weeks.reverse();refresh();await new Promise(resolve=>setTimeout(resolve,0));
-assert.match(retention(),/75%.*2026-11-02/);assert.match(d.body.textContent,/Week 2 return · Up 50 percentage points/);
+assert.match(retention(),/75%.*2026-11-02/);assert.match(d.body.textContent,/Week 2 recorded return · Up 50 percentage points/);
+const trendGaps=[...d.querySelectorAll('p button.return-coverage')].filter(b=>!b.closest('.lab-stages'));
+assert.equal(trendGaps.length,1);trendGaps[0].click();
+assert.equal(d.querySelector('.retention-players tbody a').hash,'#lab/lookup/object/1-44');
 weeks.splice(weeks.findIndex(w=>w.week==='2026-10-26'),1,{...week,week:'2026-10-19',retained_w2:1});
-refresh();await new Promise(resolve=>setTimeout(resolve,0));assert.doesNotMatch(d.body.textContent,/Week 2 return · Up/);
+refresh();await new Promise(resolve=>setTimeout(resolve,0));assert.doesNotMatch(d.body.textContent,/Week 2 recorded return · Up/);
 // Equal return rates can describe a different set of players.
 const decayed={...week,retained_w1:2,retained_w2:2,players:week.players.map((row,i)=>({
   ...row,first_play:[{'1':'2026-11-03','2':'2026-11-10'},{'1':'2026-11-05'},{'2':'2026-11-12'},{}][i]

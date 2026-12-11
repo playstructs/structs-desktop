@@ -22,6 +22,21 @@
    if(partition?.unresolved===joined)return 'Awaiting records';
    return Math.round(activated/joined*100)+'%'+(partition?.unresolved?' recorded':'');
  }
+ function returnCoverage(host,node,week,period,activityDays,inspect){
+   if(week['retained_w'+period]===week.joined)return;
+   const roster=window.ConsoleRetentionPlayers;
+   const players=roster?.read?.(week,period,activityDays);
+   if(!players){
+     host.append(node('small','Player-level activity coverage unavailable.','return-coverage'));return;
+   }
+   const gaps=players.filter(roster.unverifiedReturn).length;
+   if(!gaps)return;
+   const jump=node('button','Review coverage · '+gaps.toLocaleString()+(gaps===1?' player':' players'),'text-button return-coverage');
+   jump.type='button';jump.setAttribute('aria-expanded','false');
+   jump.setAttribute('aria-label','Inspect '+gaps+' with no recorded play and unverified activity coverage for week '+period+' · joined '+week.week);
+   jump.onclick=()=>inspect(week,period,jump,{outcome:'unverified'});
+   host.append(jump);
+ }
  function renderStages(section,node,segment,cohort,days,sections,cohortActions){
    const count=n=>Number.isSafeInteger(n)&&n>=0;
    const share=(part,total)=>count(part)&&count(total)&&total>0&&part<=total
@@ -73,11 +88,12 @@
      }
      retentionValue.textContent=share(week[key],week.joined);
      const days=((period-1)*7)+'–'+(period*7-1);
-     let caption='Played '+days+' days after joining · '+week[key].toLocaleString()+' of '+week.joined.toLocaleString()+' joined the week of '+week.week;
+     let caption='Recorded play '+days+' days after joining · '+week[key].toLocaleString()+' of '+week.joined.toLocaleString()+' joined the week of '+week.week;
      if(week.exact===false)caption+=' (approximate)';
      if(week.ledger_unread>0||week.activity_unread>0)caption+=' · Some play records are unread.';
      else if(!count(week.ledger_unread)||!count(week.activity_unread))caption+=' · Record coverage unknown.';
      retentionCaption.textContent=caption;
+     returnCoverage(retentionCaption,node,week,period,segment.pirate_cohorts?.activity_window_days,cohortActions.inspect);
    }
    updateRetention(Number(growthView.returnWeek)||2);
    return updateRetention;
@@ -379,7 +395,7 @@
    detail.ontoggle=()=>{if(detail.open)draw();};
    search.oninput=draw;
  }
- function compareReturnWeeks(host,node,weeks,period,inspectWeek){
+ function compareReturnWeeks(host,node,weeks,period,activityDays,inspectWeek){
    host.replaceChildren();
    const key='retained_w'+period;
    const [recent,prior]=measuredReturnWeeks(weeks,period);
@@ -388,7 +404,7 @@
    const format=n=>n.toLocaleString(undefined,{maximumFractionDigits:1});
    const delta=rate(recent)-rate(prior);
    const change=delta===0?'No change':(delta>0?'Up ':'Down ')+(Math.abs(delta)<0.1?'less than 0.1':format(Math.abs(delta)))+' percentage '+(format(Math.abs(delta))==='1'?'point':'points');
-   host.append(node('h4','Week '+period+' return · '+change));
+   host.append(node('h4','Week '+period+' recorded return · '+change));
    for(const w of [recent,prior]){
      const counts=w[key].toLocaleString()+' of '+w.joined.toLocaleString()+' returned';
      const line=node('p'),reading=' · '+format(rate(w))+'% · '+counts+(w.exact===false?' · Approximate join week':'');
@@ -400,6 +416,7 @@
        line.append(inspect,document.createTextNode(reading));
      }else line.textContent=w.week+reading;
      host.append(line);
+     returnCoverage(line,node,w,period,activityDays,inspectWeek);
    }
    if([recent,prior].some(w=>w.ledger_unread!==0||w.activity_unread!==0))
      host.append(node('p','Record coverage is incomplete or unknown for this comparison.','muted'));
@@ -447,7 +464,7 @@
    period.value=growthView.returnWeek;
    function applyReturnWeek(){
      const selected=Number(period.value);
-     compareReturnWeeks(comparison,node,cohorts.weeks,selected||2,inspectWeek);
+     compareReturnWeeks(comparison,node,cohorts.weeks,selected||2,cohorts.activity_window_days,inspectWeek);
      for(const cell of table.querySelectorAll('[data-return-week]'))
        cell.hidden=selected!==0 && Number(cell.dataset.returnWeek)!==selected;
    }

@@ -47,7 +47,7 @@
         ' activated players played again in week '+period+' ('+Math.round(100*returned/activated.length)+'%).'));
       const missing=joined-activated.length-unknown;
       const missingReturn=activated.filter(p=>!p.played);
-      const unverified=missingReturn.filter(p=>p.coverage!=='Latest read spans week').length;
+      const unverified=missingReturn.filter(window.ConsoleRetentionPlayers.unverifiedReturn).length;
       const losses=node('table',null,'growth-stage-loss'),head=node('thead'),headers=node('tr'),body=node('tbody');
       const caption=node('caption','Loss between stages');
       for(const label of ['Missing milestone','Players','Loss rate']){

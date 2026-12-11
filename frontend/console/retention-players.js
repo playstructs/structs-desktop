@@ -21,6 +21,7 @@
     if(!Number.isSafeInteger(days)||days<7)return 'Read after week closed';
     return start<=read-days?'Latest read may miss early days':'Latest read spans week';
   }
+  const unverifiedReturn=player=>!player.played&&player.coverage!=='Latest read spans week';
 
   // Unrecorded play and an unusable recorded date have different meanings.
   function playInWeek(row,joined,period){
@@ -50,7 +51,7 @@
     const players=readPlayers(week,period,activityDays),returned=week['retained_w'+period];
     const heading=node('h4','Week '+period+' return · Joined the week of '+week.week);
     heading.tabIndex=-1;
-    const back=node('button',initialFilter?'Back to cohort path':'Back to cohorts');back.type='button';back.onclick=()=>{close();trigger.focus();};
+    const back=node('button',initialFilter?.outcome==='unverified'?'Back to return reading':initialFilter?'Back to cohort path':'Back to cohorts');back.type='button';back.onclick=()=>{close();trigger.focus();};
     host.hidden=false;host.replaceChildren(heading,back);
     heading.focus();
     if(!players){
@@ -60,7 +61,7 @@
     if(week.exact===false)host.append(node('p','Join dates for this cohort are approximate.','muted'));
     const readCoverage=node('p',null,'muted');
     const filters=node('div',null,'filters'),label=node('label','Week '+period+' record '),outcome=node('select');
-    const outcomeNames={missing:'No recorded play',returned:'Recorded play',all:'All joiners'};
+    const outcomeNames={missing:'No recorded play',unverified:'No recorded play · week coverage unverified',returned:'Recorded play',all:'All joiners'};
     for(const [value,title] of Object.entries(outcomeNames)){
       const option=node('option',title);option.value=value;outcome.append(option);
     }
@@ -141,7 +142,7 @@
     if(initialFilter&&Object.hasOwn(outcomeNames,initialFilter.outcome))outcome.value=initialFilter.outcome;
     function chooseCoverage(){
       const group=players.filter(matchesGroup),withPlay=group.filter(p=>p.played).length;
-      const totals={all:group.length,returned:withPlay,missing:group.length-withPlay};
+      const totals={all:group.length,returned:withPlay,missing:group.length-withPlay,unverified:group.filter(unverifiedReturn).length};
       for(const option of outcome.options)option.textContent=outcomeNames[option.value]+' · '+totals[option.value].toLocaleString();
       const subset=group.filter(matchesOutcome);
       const counts=new Map();
@@ -158,8 +159,9 @@
     function matchesGroup({row,previous}){
       return (previousFilter===null||previous===previousFilter)&&(activationFilter===null||row.week_one_activation===activationFilter);
     }
-    function matchesOutcome({played}){
-      return outcome.value==='all'||played===(outcome.value==='returned');
+    function matchesOutcome(player){
+      if(outcome.value==='unverified')return unverifiedReturn(player);
+      return outcome.value==='all'||player.played===(outcome.value==='returned');
     }
     const scroll=node('div',null,'table-scroll'),table=node('table'),head=node('thead'),titles=node('tr'),body=node('tbody');
     for(const name of ['Player','Joined (UTC)','First play in week '+period+' (UTC)','Latest activity read','Other record gaps']){
@@ -174,7 +176,7 @@
       const query=search.value.trim().toLowerCase();
       const matches=players.filter(player=>matchesGroup(player)&&matchesOutcome(player)&&(!coverage.value||player.coverage===coverage.value)&&
         (String(player.row.name||'')+' '+player.row.player_id).toLowerCase().includes(query));
-      const missing=outcome.value==='missing';
+      const missing=outcome.value==='missing'||outcome.value==='unverified';
       titles.cells[2].textContent=missing?'Play window (UTC)':'First play in week '+period+' (UTC)';
       scroll.scrollTop=0;body.replaceChildren();
       for(const {row,played,previous,coverage:status} of matches.slice(page*25,page*25+25)){
@@ -222,4 +224,5 @@
     host.append(filters,readCoverage,pager,scroll);updateFilters();
   };
   window.ConsoleRetentionPlayers.read=readPlayers;
+  window.ConsoleRetentionPlayers.unverifiedReturn=unverifiedReturn;
 })();

@@ -4,12 +4,12 @@ const week={week:'2026-11-02',joined:20,activated:4,retained_w1:10,retained_w2:0
 w.ConsoleLab({host:d.querySelector('main'),services,node,button,current:()=>true});await tick();const cells=d.querySelector('tbody tr:last-child').cells;assert.equal(cells[3].textContent,'50%10 / 20');assert.equal(cells[4].textContent,'0%0 / 20');assert.equal(cells[6].textContent,'Not yet');assert.match(d.body.textContent,/Referral/);assert.match(d.body.textContent,/Payment attribution not recorded/);assert.match(d.body.textContent,/approximate/);assert.equal(cells[3].style.getPropertyValue('--retention-fill'),'50%');
 const returnWindow=()=>[...d.querySelectorAll('label')].find(label=>label.textContent.startsWith('Return window')).control;
 const period=returnWindow();
-assert.match(d.body.textContent,/Week 2 return · Down 20 percentage points/);
+assert.match(d.body.textContent,/Week 2 recorded return · Down 20 percentage points/);
 assert.match(d.body.textContent,/2026-11-02 · 0% · 0 of 20 returned/);
 assert.match(d.body.textContent,/Record coverage is incomplete/);
 period.value='1';period.dispatchEvent(new w.Event('change'));
-assert.match(d.body.textContent,/Week 1 return · No change/);
-assert.match(d.querySelector('[aria-label="Pirate metrics"]').children[2].textContent,/50%Played 0–6 days after joining/);
+assert.match(d.body.textContent,/Week 1 recorded return · No change/);
+assert.match(d.querySelector('[aria-label="Pirate metrics"]').children[2].textContent,/50%Recorded play 0–6 days after joining/);
 period.value='4';period.dispatchEvent(new w.Event('change'));
 assert.doesNotMatch(d.body.textContent,/Week 4 return · /);
 assert.match(d.querySelector('[aria-label="Pirate metrics"]').children[2].textContent,/Not yet.*week 4/);
@@ -21,7 +21,7 @@ period.value='0';period.dispatchEvent(new w.Event('change'));assert.equal(cells[
 period.value='1';period.dispatchEvent(new w.Event('change'));
 [...d.querySelectorAll('button')].find(button=>button.textContent==='Refresh').click();await tick();
 assert.equal(returnWindow().value,'1');
-assert.match(d.body.textContent,/Week 1 return · No change/);
-assert.match(d.querySelector('[aria-label="Pirate metrics"]').children[2].textContent,/50%Played 0–6 days after joining/);
+assert.match(d.body.textContent,/Week 1 recorded return · No change/);
+assert.match(d.querySelector('[aria-label="Pirate metrics"]').children[2].textContent,/50%Recorded play 0–6 days after joining/);
 assert.deepEqual([...d.querySelectorAll('[data-return-week]:not([hidden])')].map(cell=>cell.dataset.returnWeek),['1','1','1']);
 d.querySelector('input').value='0-1';d.querySelector('form').dispatchEvent(new w.Event('submit',{cancelable:true}));await tick();assert.equal(filters.guild,'0-1');assert.equal(filters.replicants,false);console.log('Lab: cohort denominators, zero versus unavailable retention, coverage gaps, AARRR stage labels and native filter scope passed.');dom.window.close();
