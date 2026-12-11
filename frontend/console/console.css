@@ -661,6 +661,11 @@ body:has(>.shell>#workspace.comms-workspace)>.shell-header{flex:none}
 @media(max-width:600px){.deck-starters button{grid-template-columns:1fr}}
 
 .signup-dropoff{border-inline-start:3px solid #dfa55f;padding-inline-start:12px;margin:16px 0}
+.signup-drop-rate meter{display:block;width:5rem;height:.65rem;margin-inline-start:auto;appearance:none;background:#283846;border:0;border-radius:0}
+.signup-drop-rate meter::-webkit-meter-bar{background:#283846;border:0;border-radius:0;height:100%}
+.signup-drop-rate meter::-webkit-meter-optimum-value{background:#dfa55f}
+.signup-drop-rate meter::-moz-meter-bar{background:#dfa55f}
+.growth-acquisition .signup-next-step,.growth-acquisition th.signup-next-heading[scope=col]{text-align:start}
 .signup-dropoff h4{margin:0 0 4px}
 .signup-dropoff ul{list-style:none;padding:0;margin:0;font-variant-numeric:tabular-nums}
 

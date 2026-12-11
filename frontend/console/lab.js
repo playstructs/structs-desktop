@@ -118,8 +118,8 @@
    const detail=node('details'),table=node('table'),head=node('thead'),body=node('tbody');
    detail.append(node('summary','Signup steps · all time'));
    const heading=node('tr');
-   for(const label of ['Signup step','Reached','Skipped','Dropped','Drop rate']){
-     const cell=node('th',label);cell.scope='col';heading.append(cell);
+   for(const label of ['Signup step','Reached','Skipped','Dropped','Drop rate','Next step']){
+     const cell=node('th',label);cell.scope='col';if(label==='Next step')cell.className='signup-next-heading';heading.append(cell);
    }
    head.append(heading);
    const count=value=>Number.isSafeInteger(value)&&value>=0;
@@ -131,9 +131,10 @@
      const option=node('option',label);option.value=value;order.append(option);
    }
    orderLabel.append(order);detail.append(orderLabel);
-   for(const step of steps){
-     const label=String(step.key||'').replace(/^signup\./,'').split('.')
+   const stepLabel=key=>String(key||'').replace(/^signup\./,'').split('.')
        .map(part=>part.replace(/_/g,' ').replace(/^./,initial=>initial.toUpperCase()).replace(/\bfaq\b/gi,'FAQ')).join(' · ');
+   for(const step of steps){
+     const label=stepLabel(step.key);
      const row=node('tr'),name=node('th',label);
      name.scope='row';
      if(step.previous==null&&step.next==null)name.append(node('small','Optional step'));
@@ -147,7 +148,13 @@
      players?.addTo(name,step.key,label);
      const comparable=!!step.next&&rate!=='—';
      entries.push({row,count:comparable?step.dropped:null,rate:comparable?step.dropped/step.reached:null});
-     row.append(name,node('td',format(step.reached)),node('td',format(step.skipped)),node('td',format(step.dropped)),node('td',rate));
+     const dropRate=node('td',comparable?rate:'—','signup-drop-rate');
+     if(comparable){
+       const bar=node('meter');
+       bar.min=0;bar.max=step.reached;bar.value=step.dropped;
+       bar.setAttribute('aria-hidden','true');dropRate.append(bar);
+     }
+     row.append(name,node('td',format(step.reached)),node('td',format(step.skipped)),node('td',format(step.dropped)),dropRate,node('td',stepLabel(step.next)||'—','signup-next-step'));
      body.append(row);
    }
    order.onchange=()=>{
