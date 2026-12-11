@@ -19,9 +19,14 @@
     description:guild?'Energy · Size a contribution from guild member demand':'Energy · Review your contribution to this station',
     hash:'#energy/distribution/'+station+(guild?'/guild/'+guild:'')};
  }
+ function stationPower(id,guild){
+  return {label:'Open station power for '+id+(guild?' in guild '+guild:''),
+    description:guild?'Energy · Station readings and affected guild members':'Energy · Supply, cap and affected players',
+    hash:'#energy/station/'+id+(guild?'/guild/'+guild:'')};
+ }
  function stationCommands(id,guild){
   return [
-   {label:'Open station power for '+id,description:'Energy · Supply, cap and affected players',hash:'#energy/station/'+id},
+   stationPower(id,guild),
    {label:'Open affected Replicants at '+id,description:'Armada · Station power readings',hash:'#armada/station/'+id+'/affected'},
    reviewContribution(id,guild),
    {label:'Open substation controls for '+id,description:'Energy · Review the per-player power cap',hash:'#energy/substations/'+id},
@@ -90,6 +95,8 @@
     return {key:'Open growth view '+growth[1],label:'Open growth view · '+(group??view.segment),
       description:'Lab · '+(view.period==='all'?'All recorded joiners':view.period+'-day join window'),hash:growth[1]};
   }
+  const guildStation=/^station power for (4-\d{1,9}) in guild (0-\d{1,9})$/.exec(key);
+  if(guildStation)return stationPower(guildStation[1],guildStation[2]);
   const contribution=/^review power contribution to (4-\d{1,9}) for guild (0-\d{1,9})$/.exec(key);
   if(contribution)return reviewContribution(contribution[1],contribution[2]);
   const stationMembers=/^open guild members (0-\d{1,9}) at (4-\d{1,9})$/.exec(value.replace(/\s+/g,' ').toLowerCase());
@@ -251,15 +258,15 @@
   const unreadRaids=/^#guild\/(0-\d{1,9})\/members\/raid-unread$/.exec(hash);
   if(unreadRaids)return {title:'Guild '+unreadRaids[1]+' · Members without a raid reading',items:guildViews(unreadRaids[1])};
   const membersAt=/^#guild\/(0-\d{1,9})\/members\/station\/(4-\d{1,9})$/.exec(hash);
-  const reviewAt=/^#energy\/distribution\/(4-\d{1,9})\/guild\/(0-\d{1,9})$/.exec(hash);
+  const reviewAt=/^#energy\/(?:distribution|station)\/(4-\d{1,9})\/guild\/(0-\d{1,9})$/.exec(hash);
   if(membersAt||reviewAt){
     const guildId=membersAt?.[1]||reviewAt[2],stationId=membersAt?.[2]||reviewAt[1];
     const views=guildViews(guildId);
     const power=views.find(c=>c.hash==='#energy/guild/'+guildId);
     const [readings,affected,contribute]=stationCommands(stationId,guildId);
     return {title:'Guild '+guildId+' · Station '+stationId,items:[
-      readings,power,affected,reviewAt?parse('Open Guild members '+guildId+' at '+stationId):contribute,...views.filter(c=>c!==power)
-    ].filter(Boolean)};
+      readings,power,affected,contribute,parse('Open Guild members '+guildId+' at '+stationId),...views.filter(c=>c!==power)
+    ].filter(command=>command&&command.hash!==hash)};
   }
   if(distribution||['permissions','administrators','settings'].includes(guild?.[2])){
     const id=(distribution||guild)[1];

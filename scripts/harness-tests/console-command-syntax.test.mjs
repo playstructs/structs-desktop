@@ -149,7 +149,11 @@ assert.equal(syntax.contextForRoute(energyForGuild).items[0].hash,'#guild/0-5');
 assert.ok(syntax.contextForRoute('#guild/0-5/members/raid-unread').items.some(c=>c.hash==='#guild/0-5/defence'));
 const atStation=syntax.contextForRoute('#guild/0-5/members/station/4-9');
 assert.deepEqual(Array.from(atStation.items.slice(0,4),c=>c.hash),
- ['#energy/station/4-9',energyForGuild,'#armada/station/4-9/affected','#energy/distribution/4-9/guild/0-5']);
+ ['#energy/station/4-9/guild/0-5',energyForGuild,'#armada/station/4-9/affected','#energy/distribution/4-9/guild/0-5']);
+assert.equal(syntax.parse(atStation.items[0].label).hash,atStation.items[0].hash);
+const stationContext=syntax.contextForRoute(atStation.items[0].hash);
+assert.ok(stationContext.items.some(c=>c.hash==='#guild/0-5/members/station/4-9'));
+assert.ok(stationContext.items.every(c=>c.hash!==atStation.items[0].hash));
 assert.equal(syntax.parse('Review power contribution to 4-9 for guild 0-5').hash,atStation.items[3].hash);
 assert.ok(syntax.contextForRoute(atStation.items[3].hash).items.some(c=>c.hash==='#guild/0-5/members/station/4-9'));
 assert.equal(syntax.contextForRoute('#guild/0-5/members/station/1-9'),null);
