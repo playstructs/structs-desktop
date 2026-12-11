@@ -930,3 +930,11 @@ input[aria-label="Search transaction attempts"]{width:min(32ch,100%)}
 .member-raid-person small { display:block }
 .member-raid-list .actions { margin:0; align-items:center }
 .guild-member-raids details { margin-top:8px }
+
+.supply-route { display:flex; flex-wrap:wrap; gap:10px 36px; padding:12px 0; margin:0; border-block:1px solid #394958 }
+.supply-route dt { font-size:13px; color:#a7c0c6 }
+.supply-route dd { margin:2px 0 0; font-weight:600 }
+.supply-route + p { margin:5px 0 12px; font-size:12px }
+.supply-expiry > h3 { padding-left:30px; margin:12px 0 6px; background:url('../img/sui/icon/icon-energy.png') left center / 22px no-repeat; image-rendering:pixelated }
+.supply-expiry .replication-readings { margin:8px 0; column-gap:32px }
+.supply-expiry > p { margin-bottom:10px }

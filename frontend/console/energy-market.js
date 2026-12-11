@@ -247,8 +247,16 @@
            extend.setAttribute('aria-label','Extend agreement '+a.id);actions.append(agreement,extend);
            agreement=actions;
          }
+         let allocation=recordLink(a.allocation_id,6,'allocation');
+         if(state==='Active'&&allocation.nodeType&&/^11-\d{1,9}$/.test(a.id)&&window.ConsoleAgreementSupply){
+           const controls=node('div',null,'actions'),trace=button('Trace supply',()=>{
+             trace.focus();window.ConsoleAgreementSupply({agreement:a,services,node,button,inspect});
+           });
+           trace.setAttribute('aria-label','Trace supply from agreement '+a.id);
+           controls.append(allocation,trace);allocation=controls;
+         }
          return [agreement,recordLink(a.counterparty,1,'player'),power(a.capacity),state,number(a.end_block),
-           recordLink(a.allocation_id,6,'allocation'),recordLink(a.provider_id,10,'provider')];
+           allocation,recordLink(a.provider_id,10,'provider')];
        });
        table(list,['Agreement','Counterparty','Capacity','State','End block','Allocation','Provider'],rows);
      }

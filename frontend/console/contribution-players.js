@@ -76,7 +76,7 @@
   };
 
   // A player's headroom already includes its station share. Replace that share once.
-  window.ConsoleContributionPlayers=async({host,services,node,button,station,player,before,after,format,current})=>{
+  window.ConsoleContributionPlayers=async({host,services,node,button,station,player,before,after,format,current,agreementPeriod})=>{
     const section=node('section',null,'contribution-players');
     const status=node('p','Reading connected players…');
     status.setAttribute('role','status');
@@ -85,11 +85,14 @@
     try{
       const snapshot=await services.stations(station);
       if(!current()||!section.isConnected)return;
+      if(agreementPeriod&&(!Number.isSafeInteger(snapshot?.height)||snapshot.height<=0||BigInt(snapshot.height)<agreementPeriod.start||BigInt(snapshot.height)>agreementPeriod.end)){
+        status.textContent='No Armada reading within the agreement period.';return;
+      }
       const {rows:balances,missing}=stationBalances(snapshot,station,player,before);
-      if(!balances.length&&!missing){status.textContent='No other Armada players observed at this station.';return;}
+      if(!balances.length&&!missing){status.textContent=player?'No other Armada players observed at this station.':'No Armada players observed at this station.';return;}
       const rows=balances.map(row=>({...row,next:row.now+after-before}));
       const source=node('p',null,'muted');
-      source.textContent=['Player balances'+(snapshot.height?' · Block '+snapshot.height:''),
+      source.textContent=['Player balances'+(snapshot.height?' · Block '+snapshot.height.toLocaleString():''),
         missing?missing+' incomplete or inconsistent '+(missing===1?'reading':'readings')+' excluded':''].filter(Boolean).join(' · ');
       section.append(source);
       if(!rows.length){status.textContent='No player balances could be compared with this station reading.';return;}
@@ -100,6 +103,11 @@
       const changes=[...recovered,...newlyShort];
       const changeText=recovered.length?recovered.length+' would cover demand. ':newlyShort.length?newlyShort.length+' would fall short. ':'';
       status.textContent=changeText+short.length+' of '+rows.length+' would be short after the change.';
+      if(agreementPeriod){
+        const alreadyShort=short.length-newlyShort.length;
+        status.textContent=short.length+' of '+rows.length+(rows.length===1?' observed player':' observed players')+' would be short.'+
+          (alreadyShort?' Already short at the current share · '+alreadyShort+'.':rows.length===1?' Currently covers demand.':' All currently cover demand.');
+      }
       const details=node('details'),summary=node('summary','Compare player balances');
       const filter=node('select');filter.setAttribute('aria-label','Players to compare');
       const groups=[['changed','Shortfall starts or ends',changes],['short','Short after change',short],['all','All compared players',rows]];
@@ -108,7 +116,7 @@
       }
       filter.value=changes.length?'changed':short.length?'short':'all';
       const table=node('table'),head=node('thead'),titles=node('tr'),body=node('tbody');
-      table.setAttribute('aria-label','Player power balance before and after the proposed contribution');
+      table.setAttribute('aria-label',agreementPeriod?'Player power balance with and without this allocation':'Player power balance before and after the proposed contribution');
       for(const title of ['Player','Now','Projected']){const th=node('th',title);th.scope='col';titles.append(th);}
       head.append(titles);table.append(head,body);
       const pager=node('div',null,'actions'),range=node('span');
