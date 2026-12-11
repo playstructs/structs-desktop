@@ -1785,9 +1785,13 @@ pub async fn matrix_react(
     event_id: String,
     key: String,
     on: bool,
+    expected_actor: Option<String>,
 ) -> Result<Value, String> {
-    let session = session_for(&guild_id)?;
+    let session = reviewed_actor_session(&guild_id, expected_actor.as_deref())?;
     client::react(&session, &room_id, &event_id, &key, on).await?;
+    if key == crate::mcp::guild_command::CONTRIBUTING || key == crate::mcp::guild_command::CANT {
+        crate::mcp::needs_you::nudge();
+    }
     // Sync confirms it a round trip away; the window needs an answer now.
     Ok(json!({ "ok": true, "reactions": client::reactions_of(&session, &room_id, &event_id) }))
 }

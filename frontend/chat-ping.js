@@ -752,7 +752,10 @@
         node.addEventListener('click', function (e) {
           e.preventDefault(); e.stopPropagation();
           var on = node.getAttribute('aria-pressed') !== 'true';
-          invoke('mcp_rally_answer', { eventId: m.event_id, answer: a.key, on: on }).then(function () {
+          if (ctx.current && !ctx.current()) return;
+          var answer=ctx.reactInSource ? ctx.reactInSource(a.key,on) : invoke('mcp_rally_answer', { eventId: m.event_id, answer: a.key, on: on });
+          answer.then(function (confirmed) {
+            if (confirmed===false || (ctx.current && !ctx.current())) return;
             node.setAttribute('aria-pressed', on ? 'true' : 'false');
             node.className = 'sui-badge chat-reaction ' + (on ? 'sui-mod-warning' : 'sui-mod-default');
             fill();
@@ -810,7 +813,7 @@
 
   function card(m, ctx) {
     var p = m && m.ping;
-    if (p && p.kind === 'rally') return rallyCard(m, ctx);
+    if (p && p.kind === 'rally') return rallyCard(m, ctx || {});
     if (!p || !labelOf(p.kind)) return null;
     ctx = ctx || {};
     var refs = refsOfPing(p);
@@ -845,6 +848,7 @@
     });
     if (m.self && ctx.roomId) {
       items.push({ label: 'Remove for everyone', dz: true, run: function () {
+        if (ctx.current && !ctx.current()) return;
         invoke('matrix_ping_redact', { guild_id: ctx.guildId || null, room: ctx.roomId, event_id: m.event_id }).catch(function () { return null; });
       } });
     }

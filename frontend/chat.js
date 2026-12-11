@@ -461,7 +461,17 @@
   // Lives in chat-search.js. `messageNode` is a declaration (hoisted).
   var searchModule = window.ChatSearch({
     el: el, icon: icon, invoke: invoke, go: go, pageHeader: pageHeader, noticeBlock: noticeBlock,
-    unreadFor: unreadFor, messageNode: function (m, prev) { return messageNode(m, prev); }, openRoom: openRoom,
+    unreadFor: unreadFor, messageNode: function (m, prev, source) { return messageNode(m, prev, source); }, openRoom: openRoom,
+    resultControls: function(source,state) {
+      const local = {el,icon,S:state,serverIdOf,
+        render:()=>{ if(source.current())render(); },
+        showError:error=>{ if(source.current())showError(error); },
+        invoke:(cmd,args)=>source.current()?invoke(cmd,args):Promise.reject(Error('Search account or conversation changed.')),
+        jumpTo:source.jumpTo
+      };
+      const reactions = window.ChatReactions(local), sim = window.ChatSim(local);
+      return {reactions,sim,work:window.ChatWork(local)};
+    },
     render: function () { render(); }, showError: showError, S: S, Chat: Chat,
   });
   var renderSearch = searchModule.renderSearch, runSearch = searchModule.runSearch, openSearch = searchModule.openSearch;
@@ -484,7 +494,7 @@
     replyWho: function (m) { return replyWho(m); },
     simNode: function (m) { return simModule.simNode(m); }, simLine: function (m) { return simModule.simLine(m); },
     hidesBody: function (m) { return simModule.hidesBody(m); },
-    pingNode: function (m) { return pingNode(m); },   // P6-C
+    pingNode: function (m, source) { return pingNode(m, source); },   // P6-C
     S: S, Chat: Chat,
   });
   var messageNode = message.messageNode, trimUrl = message.trimUrl, refIdsIn = message.refIdsIn, spansIn = message.spansIn;
@@ -1360,16 +1370,16 @@
 
     listen('matrix::timeline', function (e) { onTimeline(e && e.payload); });
     // A live battle's status, under its invite (chat-sim.js).
-    listen('matrix::sim', function (e) { simModule.onLive(e && e.payload); });
+    listen('matrix::sim', function (e) { simModule.onLive(e && e.payload); searchModule.receiveRoomUpdate('sim',e?.payload); });
     listen('matrix::typing', function (e) { onTyping(e && e.payload); });
     // Somewhere else in the app asked for a conversation — a message icon in
     // Team Ops, a raid window, anywhere a player is listed.
     listen('matrix::show_room', function (e) { showRequestedRoom(e && e.payload); });
     // Something in the game was shared into chat.
     listen('matrix::compose', function (e) { acceptDraft(e && e.payload); });
-    listen('matrix::reactions', function (e) { onReactions(e && e.payload); });
-    listen('matrix::redacted', function (e) { onRedacted(e && e.payload); });
-    listen('matrix::edited', function (e) { onEdited(e && e.payload); });
+    listen('matrix::reactions', function (e) { onReactions(e && e.payload); searchModule.receiveRoomUpdate('reactions',e?.payload); });
+    listen('matrix::redacted', function (e) { onRedacted(e && e.payload); searchModule.receiveRoomUpdate('redacted',e?.payload); });
+    listen('matrix::edited', function (e) { onEdited(e && e.payload); searchModule.receiveRoomUpdate('edited',e?.payload); });
     listen('matrix::seen', function (e) { onSeen(e && e.payload); });
     listen('matrix::presence', function (e) { onPresence(e && e.payload); });
     listen('matrix::acting_as', function (e) { onActingAs(e && e.payload); });   // P6-C
@@ -1476,13 +1486,15 @@
     var P = window.StructsPing, T = window.Ticket;
     return !!(P && P.open && T && T.local && S.view === 'room' && S.roomId);
   };
-  function pingNode(m) {
+  function pingNode(m, source) {
     var P = window.StructsPing;
     if (!P || !m || !m.ping) return null;
     return P.card(m, {
       refUnfurl: refUnfurl, render: function () { render(); },
-      roomId: S.roomId, guildId: S.guildId, openDossier: openDossierWindow,
-      directRoom: S.room && S.room.section==='direct',
+      roomId: source ? source.roomId : S.roomId, guildId: source ? source.guildId : S.guildId, openDossier: openDossierWindow,
+      directRoom: (source ? S.rooms.find(room=>room.room_id===source.roomId) : S.room)?.section==='direct',
+      reactInSource: source ? (key,on)=>source.reactions.react(m,key,on) : null,
+      current: source?.current,
       rallyRoom: S.rallyDirectory && S.rallyDirectory.account===S.guildId ? S.rallyDirectory.room : null,
       showError: showError,
     });

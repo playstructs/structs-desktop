@@ -182,6 +182,16 @@ html.comms-desktop, .comms-desktop .sui-theme-player {
 .comms-desktop .chat-search-label, .comms-desktop .chat-notice .sui-text-paragraph { font:400 14px/1.5 system-ui,sans-serif; color:var(--text-body); text-transform:none; }
 .comms-desktop .chat-search-date { margin:0; color:var(--text-hint); font:400 12px/1.5 system-ui,sans-serif; }
 
+.comms-desktop .chat-work { box-sizing:border-box; width:fit-content; min-width:min(300px,100%); max-width:min(490px,100%); padding:12px 14px; margin-block:6px; }
+.comms-desktop .chat-work .chat-ref-head { display:flex; align-items:center; gap:8px; padding:0; }
+.comms-desktop .chat-work .chat-ref-title { font:600 15px/1.4 system-ui,sans-serif; text-transform:none; white-space:normal; }
+.comms-desktop .chat-work .chat-ref-facts { gap:3px 16px; padding:8px 0; font:14px/1.4 system-ui,sans-serif; }
+.comms-desktop .chat-work .chat-ref-key { color:var(--text-hint); }
+.comms-desktop .chat-work .chat-ref-val { font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+.comms-desktop .chat-work .chat-ref-actions { padding:0; }
+.comms-desktop .chat-work button.chat-ref-action { display:inline-flex; width:auto; height:auto; gap:8px; align-items:center; font:600 14px/1.4 system-ui,sans-serif; text-transform:none; background:var(--surface-player-body); color:var(--text-body); border:1px solid var(--border); padding:5px 10px; cursor:pointer; }
+.comms-desktop .chat-work .chat-work-verdict { margin:8px 0 0; padding:0; }
+.comms-desktop .chat-search-hit .chat-reply-quote { display:flex; justify-content:flex-start; gap:8px; align-items:baseline; width:fit-content; max-width:100%; text-align:left; }
 .comms-desktop .chat-search-result-actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-top:12px; }
 .comms-desktop .chat-search-context { margin-top:16px; padding:20px; border:1px solid var(--border); background:var(--surface-player-body); max-height:560px; overflow:auto; }
 .comms-desktop .chat-context-entry { padding:16px 12px; border-bottom:1px solid var(--border-subtle); overflow-wrap:anywhere; }

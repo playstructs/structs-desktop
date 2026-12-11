@@ -77,7 +77,7 @@
           }
           if (held && held.beaten) v.beaten = true;
           ST.views[id] = v;
-          if (S.view === 'room') render();
+          if (S.view === 'room' || S.view === 'search') render();
         })
         .catch(function () { /* the row keeps what the message said */ });
     }

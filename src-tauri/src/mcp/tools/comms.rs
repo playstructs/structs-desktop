@@ -253,7 +253,7 @@ pub async fn execute(app: &tauri::AppHandle, p: CommsParams) -> Vec<Content> {
             let (Some(eid), Some(k)) = (need_event(&p), p.key.clone().filter(|k| !k.is_empty())) else {
                 return fail("react needs event_id and key (an emoji)");
             };
-            match crate::matrix::matrix_react(key.clone(), room_s.clone(), eid, k, p.on.unwrap_or(true)).await {
+            match crate::matrix::matrix_react(key.clone(), room_s.clone(), eid, k, p.on.unwrap_or(true), Some(session.user_id.clone())).await {
                 Ok(v) => ok(v),
                 Err(e) => fail(e),
             }

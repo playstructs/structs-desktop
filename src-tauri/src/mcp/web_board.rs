@@ -1009,7 +1009,7 @@ async fn board_invoke(
         "matrix_react" => match (s("guildId"), s("roomId"), s("eventId"), s("key")) {
             (Some(g), Some(r), Some(e), Some(k)) => from_result(
                 crate::matrix::matrix_react(
-                    g, r, e, k, body.get("on").and_then(|v| v.as_bool()).unwrap_or(true),
+                    g, r, e, k, body.get("on").and_then(|v| v.as_bool()).unwrap_or(true), s("expectedActor"),
                 )
                 .await,
             ),

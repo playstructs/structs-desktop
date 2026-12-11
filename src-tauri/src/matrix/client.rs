@@ -3369,7 +3369,7 @@ pub fn start_sync(app: tauri::AppHandle, guild_id: String) {
                             let _ = crate::mcp::events::emit_matrix(&app, 
                                 "matrix::edited",
                                 json!({
-                                    "guild_id": guild_id, "room_id": room,
+                                    "actor": session.user_id, "guild_id": guild_id, "room_id": room,
                                     "event_id": event_id, "body": body,
                                 }),
                             );
@@ -3378,7 +3378,7 @@ pub fn start_sync(app: tauri::AppHandle, guild_id: String) {
                     for (room, event_id) in &d.redacted {
                         let _ = crate::mcp::events::emit_matrix(&app, 
                             "matrix::redacted",
-                            json!({ "guild_id": guild_id, "room_id": room, "event_id": event_id }),
+                            json!({ "actor": session.user_id, "guild_id": guild_id, "room_id": room, "event_id": event_id }),
                         );
                     }
                     // One message's worth each, so a reaction repaints that
@@ -3391,6 +3391,7 @@ pub fn start_sync(app: tauri::AppHandle, guild_id: String) {
                                     "guild_id": guild_id,
                                     "room_id": room,
                                     "event_id": event_id,
+                                    "actor": session.user_id,
                                     "reactions": reactions_for(gs, room, event_id, &session.user_id),
                                 })
                             })

@@ -53,7 +53,7 @@
           // being offline would otherwise make every live offer look dead.
           if (!res || !res.known) return;
           workFresh[key] = !!res.live;
-          if (S.view === 'room') render();
+          if (S.view === 'room' || S.view === 'search') render();
         })
         .catch(function () {});
     }
@@ -115,11 +115,15 @@
       }
 
       var actions = el('div', 'chat-ref-actions');
-      var help = el('a', 'sui-panel-btn sui-mod-default chat-ref-action');
-      help.href = 'javascript:void(0)';
+      var help = el('button', 'chat-ref-action');
+      help.type = 'button';
       help.appendChild(icon('icon-computer', 'sui-icon-sm'));
       help.appendChild(el('span', null, 'Help'));
-      help.addEventListener('click', function () { acceptWork(m, w, card); });
+      help.addEventListener('click', async function () {
+        if (help.disabled) return;
+        help.disabled = true;
+        try { await acceptWork(m, w, card); } finally { help.disabled = false; }
+      });
       actions.appendChild(help);
       card.appendChild(actions);
       return card;
@@ -132,7 +136,7 @@
     // number back — that is the whole of it.
     function acceptWork(m, w, card) {
       var line = card.querySelector('.chat-work-verdict');
-      if (!line) { line = el('div', 'chat-work-verdict'); card.appendChild(line); }
+      if (!line) { line = el('div', 'chat-work-verdict'); line.setAttribute('role','status'); card.appendChild(line); }
       line.className = 'chat-work-verdict';
       line.textContent = 'Working on it\u2026';
       return invoke('matrix_work_accept', {

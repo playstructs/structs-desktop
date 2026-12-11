@@ -158,15 +158,18 @@
       m.reactions = optimistic(before, key, on);
       render();
       return invoke('matrix_react', {
-        guildId: S.guildId, roomId: S.roomId, eventId: serverIdOf(m), key: key, on: on,
+        guildId: S.guildId, roomId: S.roomId, eventId: serverIdOf(m), key: key, on: on, expectedActor: messageActor(),
       })
         .then(function (res) {
-          if (res && res.reactions) applyReactions(m.event_id, res.reactions);
+          if (!Array.isArray(res?.reactions)) throw Error('Reaction was not confirmed. Refresh the conversation.');
+          applyReactions(m.event_id, res.reactions);
+          return true;
         })
         .catch(function (e) {
           m.reactions = before;                    // put it back; it did not happen
           render();
           showError(String(e));
+          return false;
         });
     }
     Chat.react = react;

@@ -23,15 +23,17 @@
     var el = ctx.el, invoke = ctx.invoke, render = ctx.render, mentionsMe = ctx.mentionsMe, startDm = ctx.startDm;
     var refCards = ctx.refCards, refCard = ctx.refCard, refUnfurl = ctx.refUnfurl, wantRefs = ctx.wantRefs, ID_RE = ctx.ID_RE, REF_KINDS = ctx.REF_KINDS;
     var loadHistory = ctx.loadHistory, retrySend = ctx.retrySend, workCard = ctx.workCard, serverIdOf = ctx.serverIdOf;
-    var reactButton = ctx.reactButton, reactionRow = ctx.reactionRow, editButton = ctx.editButton, deleteButton = ctx.deleteButton;
+    var reactButton = ctx.reactButton, editButton = ctx.editButton, deleteButton = ctx.deleteButton;
     var replyButton = ctx.replyButton, pinToggle = ctx.pinToggle, isPinned = ctx.isPinned, jumpTo = ctx.jumpTo, replyWho = ctx.replyWho;
     var S = ctx.S, Chat = ctx.Chat || {};
 
-    function messageNode(m, prev) {
+    function messageNode(m, prev, source) {
+      const simulator = source?.sim || ctx;
+      const reactions = source?.reactions || ctx;
       // A run that took first place on a challenge: the one line its thread
       // puts in the room (chat-sim.js).
-      if (m.sim && m.thread_root && ctx.simLine) {
-        var sl = ctx.simLine(m);
+      if (!m.redacted && m.sim && m.thread_root && simulator.simLine) {
+        var sl = simulator.simLine(m);
         if (sl) return sl;
       }
       /* The shared row from `chatrow.js`, plus what only a full timeline has.
@@ -55,7 +57,9 @@
           // real one — and without this, the message you most want to take back
           // is the one message with no controls at all.
           var serverId = serverIdOf(msg);
-          if (S.view !== 'room' || msg.pending || !serverId) return;
+          if (msg.pending || !serverId || msg.redacted) return;
+          if (source) { meta.appendChild(reactions.reactButton(msg,serverId)); return; }
+          if (S.view !== 'room') return;
           meta.appendChild(reactButton(msg, serverId));
           meta.appendChild(replyButton(msg));
           // Use the observed state-event capability, including room-specific thresholds.
@@ -75,31 +79,27 @@
       // function is the body, the quote line and the attachments beneath a head.
       var kind = m.kind || 'text';
       if (kind === 'gap' || kind === 'event' || kind === 'emote') return wrap;
+      if (m.redacted) { wrap.appendChild(el('div','chat-msg-body','Message removed.')); return wrap; }
 
       // Part of a thread, which this window does not group. Saying so is honest;
       // showing the quote Matrix attaches for compatibility would put words in
       // the sender's mouth they never chose — see `render_event`.
-      if (m.thread_root && !m.reply_to) {
-        var th = el('a', 'chat-reply-quote chat-mod-thread');
-        th.href = 'javascript:void(0)';
-        th.appendChild(el('span', 'chat-reply-who', 'In a thread'));
-        th.title = 'Go to what this thread is about';
-        th.addEventListener('click', function () { jumpTo(m.thread_root); });
-        wrap.insertBefore(th, wrap.firstChild);
-        wrap.classList.add('chat-mod-reply');
-      }
-
-      // What this answers. One line, above the message: a pointer back, not a
-      // copy — the full text is already up there in the room.
-      if (m.reply_to) {
-        var q = el('a', 'chat-reply-quote');
-        q.href = 'javascript:void(0)';
-        q.appendChild(el('span', 'chat-reply-who', replyWho(m)));
-        q.appendChild(el('span', 'chat-reply-text', m.reply_excerpt || '…'));
-        q.title = 'Go to the message this answers';
-        q.addEventListener('click', function () { jumpTo(m.reply_to); });
-        wrap.insertBefore(q, wrap.firstChild);
-        wrap.classList.add('chat-mod-reply');
+      const quotedId=m.reply_to || m.thread_root;
+      if (quotedId) {
+        const title=m.reply_to?'Go to the message this answers':'Go to what this thread is about';
+        const quote=source ? source.link(wrap,quotedId,title) : el('a');
+        if (quote) {
+          if (!source) {
+            quote.href='javascript:void(0)';
+            quote.addEventListener('click',()=>jumpTo(quotedId));
+          }
+          quote.className='chat-reply-quote'+(m.reply_to?'':' chat-mod-thread');
+          quote.title=title;
+          quote.replaceChildren(el('span','chat-reply-who',m.reply_to?replyWho(m):'In a thread'));
+          if (m.reply_to) quote.appendChild(el('span','chat-reply-text',m.reply_excerpt || '…'));
+          wrap.insertBefore(quote,wrap.firstChild);
+          wrap.classList.add('chat-mod-reply');
+        }
       }
 
       var kind = m.kind || 'text';
@@ -108,7 +108,7 @@
       // and the tooltip, so it is still knowable.
       if (kind === 'image' && m.mxc) {
         wrap.appendChild(imageNode(m));
-        var imgReacts = reactionRow(m);
+        var imgReacts = reactions.reactionRow(m);
         if (imgReacts) wrap.appendChild(imgReacts);
         return wrap;
       }
@@ -177,20 +177,20 @@
       }
 
       // A battle: the challenge row, and the body it stands in for.
-      if (m.sim && ctx.simNode) {
-        var sim = ctx.simNode(m);
+      if (m.sim && simulator.simNode) {
+        var sim = simulator.simNode(m);
         if (sim) {
           // In the unfurl column, like every other card.
           var col = el('div', 'chat-refs');
           col.appendChild(sim);
           wrap.appendChild(col);
-          if (ctx.hidesBody && ctx.hidesBody(m)) body.classList.add('hidden', 'chat-mod-bare');
+          if (simulator.hidesBody && simulator.hidesBody(m)) body.classList.add('hidden', 'chat-mod-bare');
         }
       }
 
       // P6-C: a ping — its card stands in for the body (kind, live refs, the Note).
       if (m.ping && ctx.pingNode) {
-        var pg = ctx.pingNode(m);
+        var pg = ctx.pingNode(m,source);
         if (pg) {
           var pcol = el('div', 'chat-refs');
           pcol.appendChild(pg);
@@ -199,12 +199,12 @@
         }
       }
 
-      var work = workCard(m);
+      var work = source ? source.work.workCard(m) : workCard(m);
       if (work) wrap.appendChild(work);
 
       // Last, under everything: reactions are about the message, so they belong
       // below all of it rather than between the text and its cards.
-      var reacts = reactionRow(m);
+      var reacts = reactions.reactionRow(m);
       if (reacts) wrap.appendChild(reacts);
       return wrap;
     }

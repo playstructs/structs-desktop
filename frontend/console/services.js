@@ -713,7 +713,7 @@
     async commsReact(plan){
       const state=await this.commsStatus(),net=state?.networks?.find(n=>n.guild_id===plan.guildId);
       if(!net?.logged_in || !plan.userId || net.user_id!==plan.userId)throw new Error('Comms account changed. Refresh before reacting.');
-      const result=await read('matrix_react',{guildId:plan.guildId,roomId:plan.roomId,eventId:plan.eventId,key:plan.key,on:plan.on});
+      const result=await read('matrix_react',{guildId:plan.guildId,roomId:plan.roomId,eventId:plan.eventId,key:plan.key,on:plan.on,expectedActor:plan.userId});
       if(result?.ok!==true || !Array.isArray(result.reactions))throw new Error('Reaction acknowledgement unavailable.');return result;
     },
     async commsModerate(plan){

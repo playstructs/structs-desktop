@@ -18,6 +18,7 @@
     var S = ctx.S, Chat = ctx.Chat || {};
     var requestId = 0;
     var contexts = new Map();
+    var resultRooms = new Map();
     var pagination = null;
     function actor() {
       return S.networks?.find(network => network.guild_id === S.guildId)?.user_id || null;
@@ -31,6 +32,7 @@
       requestId++;
       pagination = null;
       contexts.clear();
+      resultRooms.clear();
       Object.assign(S, {searchQuery:'', searchRoom:null, searchHits:[], searchRan:false, searchLoading:false, searchError:null});
       return true;
     }
@@ -147,6 +149,42 @@
     // A hit reads as the message it is, with the room it was in above it — the
     // room is the part you cannot infer, and it is what makes a hit worth
     // clicking.
+    function eventRoute(guild,room,event) {
+      if (guild && room && /^\$[!-~]{1,254}$/.test(event))
+        return 'comms/'+[guild,room].map(encodeURIComponent).join('/')+'/event/'+encodeURIComponent(event);
+      return null;
+    }
+    function controlsFor(roomId) {
+      if (resultRooms.has(roomId)) return resultRooms.get(roomId);
+      const guild = S.guildId, reader = actor(), generation = requestId;
+      const source = {
+        guildId:guild, roomId, actor:reader,
+        current:()=>S.view==='search' && S.guildId===guild && actor()===reader && requestId===generation,
+        link:(parent,eventId,label)=>linkToMessage(parent, roomId, {event_id:eventId}, label),
+        jumpTo(eventId) {
+          const route=eventRoute(guild,roomId,eventId);
+          if (!route || !source.current()) return;
+          if (window.__BOARD_WEB__) location.assign('console/index.html#'+route);
+          else invoke('open_console_window',{route}).catch(error=>{ if(source.current())ctx.showError(String(error)); });
+        },
+      };
+      const state = {guildId:guild, roomId, view:'search', profile:{user_id:reader}, pins:[],
+        get messages(){ return source.current()?S.searchHits.filter(hit=>hit.room_id===roomId).map(hit=>hit.message):[]; }};
+      if (ctx.resultControls) Object.assign(source,ctx.resultControls(source,state));
+      resultRooms.set(roomId,source);
+      return source;
+    }
+
+    function receiveRoomUpdate(kind,payload) {
+      if (!payload || payload.guild_id!==S.guildId || S.view!=='search') return;
+      const source=resultRooms.get(payload.room_id);
+      if (!source?.current() || (kind!=='sim' && payload.actor!==source.actor)) return;
+      if (kind==='reactions') source.reactions.onReactions(payload);
+      if (kind==='edited') source.reactions.onEdited(payload);
+      if (kind==='redacted') source.reactions.onRedacted(payload);
+      if (kind==='sim') source.sim.onLive(payload);
+    }
+
     function searchHit(h) {
       var wrap = el('div', 'chat-search-hit');
       var guild = S.guildId, reader = actor();
@@ -166,7 +204,7 @@
         wrap.classList.add('chat-search-dated');
         time.dateTime = date.toISOString();
       }
-      var row = wrap.appendChild(messageNode(h.message));
+      var row = wrap.appendChild(messageNode(h.message,null,controlsFor(h.room_id)));
       highlightBody(row, S.searchQuery);
       if (h.message && h.message.event_id) contextControl(wrap, h);
       return wrap;
@@ -198,12 +236,13 @@
 
     function linkToMessage(row,roomId,message,label) {
       var guild=S.guildId, reader=actor();
-      if(!reader||!guild||!roomId||!/^\$[!-~]{1,254}$/.test(message.event_id))return;
-      var route='comms/'+[guild,roomId].map(encodeURIComponent).join('/')+'/event/'+encodeURIComponent(message.event_id);
+      var route=eventRoute(guild,roomId,message.event_id);
+      if(!reader||!route)return;
       if(window.__BOARD_WEB__){
         var link=row.appendChild(el('a','chat-ref-action',label));
         link.href='console/index.html#'+route;
         link.addEventListener('click',function(event){ if(guild!==S.guildId||reader!==actor())event.preventDefault(); });
+        return link;
       }else{
         var open=row.appendChild(el('button','chat-ref-action',label));open.type='button';
         open.addEventListener('click',function(){
@@ -212,6 +251,7 @@
           invoke('open_console_window',{route:route}).catch(function(error){ctx.showError(String(error));})
             .finally(function(){open.disabled=false;});
         });
+        return open;
       }
     }
 
@@ -300,6 +340,7 @@
       syncAccount();
       var id = ++requestId, guild = S.guildId, room = S.searchRoom, reader = actor();
       contexts.clear();
+      resultRooms.clear();
       pagination = {guild:guild, actor:reader, room:room, query:query, cursor:null, loading:false, error:null, seen:new Set()};
       S.searchQuery = query;
       var live = document.getElementById('chat-search-query');
@@ -385,6 +426,7 @@
       syncAccount();
       requestId++;
       contexts.clear();
+      resultRooms.clear();
       pagination = null;
       S.searchLoading = false;
       S.searchError = null;
@@ -396,7 +438,7 @@
     Chat.openSearch = openSearch;
 
     return {
-      syncAccount: syncAccount, renderSearch: renderSearch, runSearch: runSearch, openSearch: openSearch,
+      receiveRoomUpdate:receiveRoomUpdate, syncAccount: syncAccount, renderSearch: renderSearch, runSearch: runSearch, openSearch: openSearch,
       linkToMessage: linkToMessage, roomNameOf: roomNameOf, searchHit: searchHit, searchScopeToggle: searchScopeToggle,
     };
   };

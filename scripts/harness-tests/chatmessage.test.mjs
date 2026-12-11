@@ -200,3 +200,21 @@ for (const power of [0, 100]) for (const capability of [undefined, false, true])
   assert.equal(!!row.querySelector('.edit'),false,'moderators cannot edit another message');
 }
 console.log('moderation capability controls passed');
+
+{
+  const {w,msg,calls,ctx}=boot({view:'search'});
+  const source={
+    reactions:{reactButton:ctx.reactButton,reactionRow:()=>null},sim:{},
+    work:{workCard:m=>{calls.push(['sourceWork',m.event_id]);return null;}},
+    link:(parent,id)=>{const a=parent.appendChild(w.document.createElement('a'));a.href='#'+id;return a;}
+  };
+  const frame={event_id:'$source',sender:'Kestrel',body:'Reserve',reply_to:'$parent',reply_excerpt:'Hold position',work:{kind:'offer'}};
+  const result=msg.messageNode(frame,null,source);
+  assert.equal(result.querySelector('.chat-reply-quote').hash,'#$parent');
+  assert.ok(result.querySelector('.ctl.react'));
+  assert.ok(calls.some(c=>c[0]==='sourceWork'&&c[1]==='$source'));
+  const removed=msg.messageNode({...frame,redacted:true},null,source);
+  assert.match(removed.textContent,/Message removed/);
+  assert.equal(removed.querySelector('.chat-reply-quote,.ctl'),null);
+  assert.equal(calls.filter(c=>c[0]==='sourceWork').length,1);
+}
