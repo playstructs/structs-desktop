@@ -1148,17 +1148,13 @@ input[aria-label="Search transaction attempts"]{width:min(32ch,100%)}
 @media(max-width:900px){
   .comms-workspace:has(.comms-layout:not(.show-channels) .conversation-title) .comms-title,
   .comms-layout:not(.show-channels) .conversation-title{display:none}
-  .comms-workspace:has(.comms-layout:not(.show-channels) .conversation-title) .compact-room-name{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .comms-workspace>.workspace-header>div,.comms-workspace>.workspace-header h1{min-width:0}
   .comms-workspace>.workspace-header>div::before{flex:none;width:28px}
   .comms-workspace .room-view-label{display:none}
   .comms-workspace [data-short-label]::before{content:attr(data-short-label)}
-}
-
-@media(max-width:620px){
   .comms-workspace:has(.comms-layout:not(.show-channels) .conversation-title)>.workspace-header::after{display:none}
   .comms-workspace:has(.comms-layout:not(.show-channels) .conversation-title)>.workspace-header>div{flex:1;gap:6px}
-  .comms-workspace:has(.comms-layout:not(.show-channels) .conversation-title) .compact-room-name{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;overflow-wrap:anywhere}
+  .comms-workspace:has(.comms-layout:not(.show-channels) .conversation-title) .compact-room-name{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;white-space:normal;overflow-wrap:anywhere}
 }
 
 .cohort-picker fieldset{border:0;margin:12px 0;padding:0;max-height:45vh;overflow:auto}
