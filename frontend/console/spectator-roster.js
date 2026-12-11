@@ -16,6 +16,10 @@
     function showOnMap(host,structId){
       if(mapId&&services&&structId)window.ConsoleMapAction?.({host,id:mapId,structId,node,button,services});
     }
+    const guardRoles=new Set(units.filter(s=>s.protects&&!s.destroyed).map(s=>s.protects));
+    const roles=node('select');roles.setAttribute('aria-label','Defence role');
+    for(const [id,label] of [['','All defence roles'],['command','Command ships'],['guard','Guarding a Struct'],['guarded','Guarded Structs']])option(roles,id,label);
+    roles.value=view.guardRole||'';
     const filters=node('div',null,'actions'),search=node('input'),side=node('select'),ambit=node('select'),owner=node('select');
     search.type='search';search.placeholder='Struct, owner or type';search.setAttribute('aria-label','Find structures');
     side.setAttribute('aria-label','Structure side');ambit.setAttribute('aria-label','Structure ambit');owner.setAttribute('aria-label','Structure owner');
@@ -38,20 +42,21 @@
     search.value=view.query||'';side.value=view.side||'';ambit.value=view.ambit||'';owner.value=view.owner||'';
     let mode=view.mode||'table';
     const toggle=button('',()=>{mode=mode==='table'?'map':'table';draw();});
-    filters.append(search,side,ambit,owner,toggle);
+    filters.append(search,side,ambit,owner,roles,toggle);
     const content=node('div');root.append(filters,content);
-    search.oninput=side.onchange=ambit.onchange=owner.onchange=draw;
+    search.oninput=side.onchange=ambit.onchange=owner.onchange=roles.onchange=draw;
 
     function draw(){
-      Object.assign(view,{mode,query:search.value,side:side.value,ambit:ambit.value,owner:owner.value});
+      Object.assign(view,{mode,guardRole:roles.value,query:search.value,side:side.value,ambit:ambit.value,owner:owner.value});
       toggle.textContent=mode==='table'?'Show tactical view':'Show table';
       const q=search.value.trim().toLowerCase();
       const rows=units.filter(s=>(!side.value||s.side===side.value)&&(!ambit.value||s.ambit===ambit.value)&&
+        (!roles.value||(roles.value==='command'?s.is_command:roles.value==='guard'?s.protects:s.defended||guardRoles.has(s.id)))&&
         (!owner.value||(owner.value==='local'?isLocal(s.owner):s.owner===owner.value))&&
         [s.id,s.owner,ownerName(s.owner),s.type_name].join(' ').toLowerCase().includes(q));
       content.replaceChildren(node('p',rows.length+(rows.length===1?' structure':' structures')));
       if(mode==='map'){
-        window.ConsoleSpectatorMap({host:content,structs:rows,node,button,facts,view,showOnMap,ownerLabel});
+        window.ConsoleSpectatorMap({host:content,structs:rows,node,button,facts,view,showOnMap,ownerLabel,snapshot});
         return;
       }
       const scroll=node('div',null,'table-scroll'),table=node('table'),head=node('thead'),tr=node('tr'),tbody=node('tbody');
@@ -60,6 +65,13 @@
         const th=node('th',label);th.scope='col';tr.append(th);
       }
       head.append(tr);
+      const selection=node('section',null,'tactical-selection');selection.hidden=true;content.append(selection);
+      function inspectUnit(unit,control){
+        selection.hidden=false;
+        window.ConsoleSpectatorUnit({host:selection,node,button,facts,unit,snapshot,view,ownerLabel,showOnMap,close:()=>{
+          view.selected=null;view.guardPath=null;selection.hidden=true;selection.replaceChildren();control.setAttribute('aria-expanded','false');control.focus();
+        }});
+      }
       for(const s of rows){
         const row=node('tr'),who=node('td'),operator=node('td'),position=node('td'),health=node('td'),state=node('td'),details=node('td');
         who.append(node('strong',s.type_name||s.id));
@@ -82,15 +94,21 @@
           if(!states.length)states.push(s.online===true&&s.built===true?'Ready':'Not observed');
         }
         state.textContent=states.join(' · ');
-        const disclosure=node('details');disclosure.append(node('summary','Inspect'));
-        facts(disclosure,[['Owner',ownerLabel(s.owner)],['Protects',s.protects||'None recorded'],['Command ship',s.is_command===true?'Yes':s.is_command===false?'No':'Unavailable']]);
-        showOnMap(disclosure,s.id);
-        const type=snapshot.struct_types?.[String(s.type_id)];
-        if(type)disclosure.append(node('p','Recorded type capabilities'),node('pre',JSON.stringify(type,null,2)));
-        details.append(disclosure);row.append(who,operator,position,health,state,details);tbody.append(row);
+        const inspect=button('Inspect',()=>{
+          if(view.selected===s.id){view.selected=null;view.guardPath=null;selection.hidden=true;selection.replaceChildren();}
+          else{view.selected=s.id;inspectUnit(s,inspect);selection.querySelector('h4').focus();}
+          for(const control of tbody.querySelectorAll('[data-inspect-unit]'))control.setAttribute('aria-expanded',String(control.dataset.inspectUnit===view.selected));
+        });
+        inspect.dataset.inspectUnit=s.id;inspect.setAttribute('aria-label','Inspect '+(s.type_name||'Struct')+' '+s.id);inspect.setAttribute('aria-expanded',String(view.selected===s.id));
+        details.append(inspect);if(view.selected===s.id)inspectUnit(s,inspect);
+        row.append(who,operator,position,health,state,details);tbody.append(row);
       }
       table.append(head,tbody);scroll.append(table);content.append(scroll);
-      if(!rows.length)content.append(node('p','No structures match.'));
+      if(!rows.length){
+        const noCommander=roles.value==='command'&&side.value==='defender'&&!units.some(s=>s.side==='defender'&&s.is_command);
+        content.append(node('p',noCommander?'No defending command ship observed.':'No structures match.'));
+        if(noCommander)content.append(button('Show all defence roles',()=>{roles.value='';draw();roles.focus();}));
+      }
     }
     draw();
   };

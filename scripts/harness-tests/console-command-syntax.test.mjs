@@ -31,12 +31,19 @@ for(const [kind,id] of [['planet','2-4410'],['fleet','9-2']]){
  const watch=results[2];assert.equal(watch.label,(kind==='planet'?'Watch planet ':'Follow fleet ')+id);
  assert.equal(syntax.parse(watch.label).hash,map.hash);assert.equal(watch.mapId,undefined);
  const discuss=results[3];assert.equal(discuss.hash,'#comms/object/'+id);assert.equal(syntax.parse(discuss.label).hash,discuss.hash);
- w.__BOARD_WEB__=true;assert.deepEqual(Array.from(syntax.suggestions(id),r=>r.label),[results[0].label,watch.label,discuss.label]);delete w.__BOARD_WEB__;
+ const guards=kind==='planet'?['Inspect planet defences '+id]:[];
+ assert.deepEqual(Array.from(results.slice(4),r=>r.label),guards);
+ w.__BOARD_WEB__=true;assert.deepEqual(Array.from(syntax.suggestions(id),r=>r.label),[results[0].label,watch.label,discuss.label,...guards]);delete w.__BOARD_WEB__;
 
 }
 for(const q of ['Follow fleet 2-4410','Watch planet 9-2','Watch planet 2-1/extra','Follow fleet']){
  assert.equal(syntax.parse(q),null);assert.equal(syntax.claims(q),true);assert.ok(syntax.hint(q));
 }
+const guardRoute='#spectator/planet/2-4410/guards';
+assert.equal(syntax.parse('Inspect planet defences 2-4410').hash,guardRoute);
+assert.equal(syntax.contextForRoute(guardRoute).title,'Planet 2-4410');
+assert.equal(syntax.parse('Inspect planet defences 9-2'),null);
+assert.match(syntax.hint('Inspect planet defences'),/defences 2-/);
 assert.equal(syntax.parse('Discuss fleet 2-4410'),null);
 assert.equal(syntax.parse('Open fleet map 2-4410'),null);
 assert.equal(syntax.parse('Open planet map 2-4410/extra'),null);

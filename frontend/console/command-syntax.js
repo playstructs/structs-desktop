@@ -97,6 +97,8 @@
     const action=stationCommands(stationId[1]).find(command=>command.label.toLowerCase()===commandText);
     if(action)return action;
   }
+  const guards=/^inspect\s+planet\s+defences\s+(2-\d{1,9})$/i.exec(value);
+  if(guards)return {label:'Inspect planet defences '+guards[1],description:'Spectator · Defending command ships and guards',hash:'#spectator/planet/'+guards[1]+'/guards'};
   const watch=/^(watch\s+planet|follow\s+fleet)\s+((?:2|9)-\d{1,9})$/i.exec(value);
   if(watch){
     const planet=/^watch/i.test(watch[1]),kind=planet?'planet':'fleet',id=watch[2];
@@ -148,6 +150,7 @@
   if(/^extend(?:\s|$)/i.test(value))return 'Extend agreement followed by its ID, such as 11-84';
   if(/^inspect\s+behaviour(?:\s|$)/i.test(value))return 'Inspect Behaviour followed by its profile ID';
   if(/^inspect\s+order(?:\s|$)/i.test(value))return 'Inspect Order Raid · Inspect Order Cluster work';
+  if(/^inspect\s+planet\s+defences(?:\s|$)/i.test(value))return 'Inspect planet defences 2-4410';
   if(/^inspect(?:\s|$)/i.test(value))return 'Inspect planet 2-4410 · Inspect Replicant 1-9';
   if(/^message\s+(?:player|replicant)(?:\s|$)/i.test(value))return 'Message player followed by a player ID';
   if(/^watch(?:\s|$)/i.test(value))return 'Watch planet followed by a planet ID, such as 2-4410';
@@ -192,7 +195,11 @@
     const id=query.split(/\s+/).pop(),kind=id.startsWith('2-')?'planet':'fleet';
     const spectator=parse((kind==='planet'?'Watch planet ':'Follow fleet ')+id);
     const discuss=parse('Discuss '+kind+' '+id);
-    return window.__BOARD_WEB__?[direct,spectator,discuss,...saved]:[direct,parse('Open '+kind+' map '+id),spectator,discuss,...saved];
+    const commands=[direct];
+    if(!window.__BOARD_WEB__)commands.push(parse('Open '+kind+' map '+id));
+    commands.push(spectator,discuss);
+    if(kind==='planet')commands.push(parse('Inspect planet defences '+id));
+    return [...commands,...saved];
   }
   if(direct){const exact=saved.find(d=>d.hash===direct.hash);return exact?[exact,...saved.filter(d=>d.hash!==direct.hash)]:[...saved,direct];}
   if(/^open\s+chart(?:\s|$)/i.test(query))return saved;
@@ -222,7 +229,7 @@
  }
  function contextForRoute(hash){
   const station=/^#(?:energy\/(?:station|distribution|providers|substations)\/(4-\d{1,9})|armada\/station\/(4-\d{1,9})\/affected)$/.exec(hash);
-  const object=/^#(?:lab\/lookup\/object\/((?:[0-6]|9|10|11)-\d{1,9})|spectator\/planet\/(2-\d{1,9})|spectator\/fleet\/(9-\d{1,9})|armada\/trace\/(1-\d{1,9}))$/.exec(hash);
+  const object=/^#(?:lab\/lookup\/object\/((?:[0-6]|9|10|11)-\d{1,9})|spectator\/planet\/(2-\d{1,9})(?:\/guards)?|spectator\/fleet\/(9-\d{1,9})|armada\/trace\/(1-\d{1,9}))$/.exec(hash);
   const guild=/^#guild\/(0-\d{1,9})(?:\/(members|treasury|defence|services|diplomacy|targets|conversations|permissions|administrators|settings))?$/.exec(hash);
   const distribution=/^#energy\/guild\/(0-\d{1,9})$/.exec(hash);
   const membersAt=/^#guild\/(0-\d{1,9})\/members\/station\/(4-\d{1,9})$/.exec(hash);

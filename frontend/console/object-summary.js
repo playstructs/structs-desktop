@@ -75,6 +75,7 @@
     const planet=ping.subject.id,watch=node('a','Planet '+planet);
     watch.href='#spectator/planet/'+planet;heading.append(watch);
     const actions=node('div',null,'actions');
+    const guards=node('a','Inspect planet defences');guards.href='#spectator/planet/'+planet+'/guards';actions.append(guards);
     if(!window.__BOARD_WEB__)window.ConsoleMapAction?.({host:actions,id:planet,node,button,services});
     for(const ref of unique.filter(ref=>ref.id!==planet)){
       const fleet=ref.kind==='fleet';

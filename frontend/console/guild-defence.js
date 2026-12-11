@@ -122,6 +122,9 @@
         actions.append(conversation);
       }
       if(!rally.closed)actions.append(button('Respond or manage claim',()=>window.ConsoleRallyResponse({guild,rally,services,node,button,inspect,facts})));
+      if(/^2-\d{1,9}$/.test(raid.planet)){
+        const guards=node('a','Inspect planet defences');guards.href='#spectator/planet/'+raid.planet+'/guards';actions.append(guards);
+      }
       window.ConsoleMapAction?.({host:actions,id:raid.planet,label:'Watch defended planet',node,button,services});
       const responseScope=data.rally_user_id&&data.rally_room_id===rally.room_id&&rally.room_id
         ?{guildId:data.guild,roomId:rally.room_id,userId:data.rally_user_id}:null;
@@ -196,6 +199,9 @@
          }else if(!rally&&data.me?.rights?.rally&&/^2-\d{1,9}$/.test(member.planet_id)){
            actions.append(button('Prepare rally',()=>window.ConsoleGuildRally({guild,target:member,services,node,button,inspect,facts})));
          }else actions.append(node('span',rally?'Open rally recorded':'No matching rally recorded','muted'));
+         if(/^2-\d{1,9}$/.test(member.planet_id)){
+           const guards=node('a','Inspect planet defences');guards.href='#spectator/planet/'+member.planet_id+'/guards';actions.append(guards);
+         }
          window.ConsoleMapAction?.({host:actions,id:member.planet_id,label:'Watch planet',node,button,services});
          row.append(person,actions);list.append(row);
        }

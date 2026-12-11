@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import assert from 'node:assert/strict';
 const dom=new JSDOM('<main></main>',{runScripts:'outside-only',url:'https://console.test'});
 const w=dom.window,d=w.document,host=d.querySelector('main');
-for(const name of ['services','map-action','spectator-roster','spectator-map','spectator-live'])
+for(const name of ['services','map-action','spectator-roster','spectator-unit','spectator-map','spectator-live'])
   w.eval(fs.readFileSync('frontend/console/'+name+'.js','utf8'));
 const node=(tag,text,cls)=>{const el=d.createElement(tag);if(text!=null)el.textContent=text;if(cls)el.className=cls;return el;};
 const button=(label,action)=>{const el=node('button',label);el.onclick=action;return el;};
@@ -16,7 +16,7 @@ const pick=value=>{const el=d.querySelector('[aria-label="Structure owner"]');el
 draw();pick('local');assert.equal(d.querySelectorAll('tbody tr').length,2);
 pick('1-17');assert.equal(d.querySelector('tbody a').hash,'#lab/lookup/object/1-17');
 assert.match(d.querySelector('tbody').textContent,/Scout1-17 · Local/);
-d.querySelector('[aria-label="Show 5-21 on game map"]').click();assert.deepEqual(calls,[['9-3','5-21']]);
+d.querySelector('[data-inspect-unit="5-21"]').click();d.querySelector('[aria-label="Show 5-21 on game map"]').click();assert.deepEqual(calls,[['9-3','5-21']]);
 pick('');const search=d.querySelector('input');search.value='kite';search.oninput();assert.equal(d.querySelectorAll('tbody tr').length,1);assert.match(d.querySelector('tbody').textContent,/5-23/);
 search.value='';search.oninput();pick('local');[...d.querySelectorAll('button')].find(b=>b.textContent==='Show tactical view').click();
 assert.equal(d.querySelectorAll('.tactical-unit').length,2);d.querySelector('.tactical-unit').click();

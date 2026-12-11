@@ -58,7 +58,9 @@
     "signed_map_action": "In installed v0.2.26 the map on planet 2-107244 showed Acting as Linda-Walker (1-2380) for the selected Jamming Satellite 5-908427. Its switch deactivated and reactivated the satellite. Both transactions returned code 0 and the final Struct query confirmed isOnline=true.",
     "deactivation": {"height": 4071309, "hash": "7EA4ED30E3BEC7C4FB1794C93EA3E2B59640EB04DAD1216B77003609CE9AE838"},
     "reactivation": {"height": 4071315, "hash": "359816C2559E27A52D23DE7FDA4DD46D8B31A642317020381C89BFF5A51F9321"},
-    "remaining": "Verify the candidate owner filter and the streamed accessible tile labels together in a signed release."
+    "guard_inspection": "Guild raid rows, rallies, Matrix raid warnings and the planet command menu open the defending command ship. Both roster views show the selected Struct’s observed guards, protection target, owner, position, health and equipment. Each observed guard can be opened on its exact game map or inspected in Lab.",
+    "guard_review": "WebKit at 1440 and 490 pixels followed a fixture raid warning through the saved secondary-player observation. Command Ship 5-85145 had five guards. Selecting Tank 5-85823 showed its weapon, charge and armour and passed its exact ID with planet 2-107244 to the map opener. Returning to the original warning restored the unsent draft, focus and scroll offset. A focused refresh check also covered reassigned guards and a missing defending command ship.",
+    "remaining": "Verify the candidate owner filter, streamed tile labels and the raid warning to guard workflow in a signed release."
   },
   "workstreams": [
     {

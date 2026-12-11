@@ -291,6 +291,7 @@ pub(crate) fn console_route(route: &str) -> Result<&str, String> {
     }
     for (prefix, kind) in [("spectator/planet/", "2"), ("spectator/fleet/", "9")] {
         if let Some(id) = route.strip_prefix(prefix) {
+            let id = if kind == "2" { id.strip_suffix("/guards").unwrap_or(id) } else { id };
             if let Some((actual, number)) = id.split_once('-') {
                 if actual == kind && !number.is_empty() && number.len() <= 9 && number.bytes().all(|b| b.is_ascii_digit()) { return Ok(route); }
             }
@@ -697,6 +698,14 @@ mod tests {
             assert!(console_route(route).is_err());
         }
     }
+    #[test]
+    fn planet_guard_routes_require_an_exact_planet() {
+        assert!(console_route("spectator/planet/2-17/guards").is_ok());
+        for bad in ["spectator/fleet/9-17/guards", "spectator/planet/5-17/guards", "spectator/planet/2-17/guards/x"] {
+            assert!(console_route(bad).is_err());
+        }
+    }
+
     #[test]
     fn saved_deck_focus_routes_require_one_deck_and_one_known_selector() {
         for route in ["decks/saved/night-watch", "decks/saved/night-watch/section/power_3", "decks/saved/night-watch/tab/shift"] {

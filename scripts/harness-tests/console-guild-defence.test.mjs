@@ -72,7 +72,7 @@ const rows=()=>[...d.querySelectorAll('.member-raid-list li')];
 assert.match(rows()[0].textContent,/Kestrel/);assert.match(rows()[1].textContent,/Vesk/);
 let draft;w.ConsoleGuildRally=ctx=>{draft=ctx;};rows()[0].querySelector('button').click();assert.equal(draft.target,uncovered);
 assert.equal(rows()[1].querySelector('a').hash,'#guild/0-1/defence/rally/%24rally%2Ftest');
-assert.equal(rows()[0].querySelector('a').hash,'#spectator/planet/2-25');
+for(const route of ['#spectator/planet/2-25','#spectator/planet/2-25/guards'])assert.ok(rows()[0].querySelector('a[href="'+route+'"]'));
 room=null;mount();await tick();assert.match(rows()[0].textContent,/Rally history unavailable/);assert.equal(rows()[0].querySelector('button'),null);
 let finish;services.guildMembers=()=>new Promise(r=>{finish=r;});mount();await tick();const old=d.querySelector('.guild-member-raids');d.querySelector('main').replaceChildren();finish({guild_id:'0-1',members:[]});await tick();assert.doesNotMatch(old.textContent,/No raids observed/);
 w.eval(fs.readFileSync('frontend/console/rally-outcome.js','utf8'));

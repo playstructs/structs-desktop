@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import assert from 'node:assert/strict';
 const dom=new JSDOM('<main></main>',{runScripts:'outside-only'});
 const w=dom.window,d=w.document,host=d.querySelector('main');
-for(const file of ['spectator','spectator-map','spectator-roster'])
+for(const file of ['spectator','spectator-unit','spectator-map','spectator-roster'])
   w.eval(fs.readFileSync('frontend/console/'+file+'.js','utf8'));
 const node=(tag,label,cls)=>Object.assign(d.createElement(tag),{textContent:label??'',className:cls||''});
 const button=(label,fn)=>Object.assign(node('button',label),{onclick:fn});
@@ -29,4 +29,27 @@ assert.match(d.querySelector('.tactical-selection').textContent,/Health 3 \/ 10/
 refresh({...snapshot,structs:[]});
 assert.equal(d.querySelector('[aria-label="Structure ambit"]').value,'land');
 assert.equal(d.querySelector('.tactical-selection').textContent,'');
+const commander={...tank,id:'5-1',type_name:'Command Ship',is_command:true};
+const guard={...tank,protects:commander.id};
+const defended={...snapshot,structs:[commander,guard,{...commander,id:'5-3',side:'attacker'}]};
+host.replaceChildren();
+w.ConsoleSpectator({host,node,button,facts,current:()=>true,inspect:(_,render)=>render(host,()=>true),
+  services:{raidState:async()=>({snapshot:defended}),raidLog:async()=>({planet_id:'2-8',rows:[]})},
+  detailOnly:true,routeHash:'#spectator/planet/2-8/guards'});
+await new Promise(resolve=>setTimeout(resolve,0));
+const selected=()=>d.querySelector('.tactical-selection h4')?.textContent;
+assert.equal(selected(),'Command Ship');
+assert.equal(d.querySelectorAll('[data-inspect-unit]').length,1);
+d.querySelector('.unit-guards button').click();
+assert.equal(selected(),'Tank');
+refresh({...defended,structs:[commander,{...guard,health:2}]});
+assert.equal(selected(),'Tank');
+assert.match(d.querySelector('.tactical-selection').textContent,/Health 2 \/ 10/);
+refresh({...defended,structs:[commander,{...guard,protects:null}]});
+assert.equal(selected(),'Command Ship');
+refresh(snapshot);
+assert.match(host.textContent,/No defending command ship observed/);
+[...host.querySelectorAll('button')].find(b=>b.textContent==='Show all defence roles').click();
+assert.equal(d.querySelector('[data-inspect-unit]').dataset.inspectUnit,tank.id);
 dom.window.close();
+console.log('Tactical snapshot refresh and guard inspection passed');

@@ -1322,3 +1322,19 @@ li:has(> .message-command) > :is(.message-identity,.message-body) { padding-inli
 @media(hover:hover) and (pointer:fine) {
   .message-continuation:not(:hover):not(:focus-within) > .message-command:not([open]) > summary { opacity:0; }
 }
+
+.tactical-selection:not(:empty) { padding:14px; margin-block:10px; border-inline-start:3px solid #54bcad; background:#162b35; }
+.tactical-selection > header { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; }
+.tactical-selection > header h4 { margin:0; }
+.tactical-selection > header small { color:#b1c5ca; }
+.unit-guards { margin-block:10px; border-block:1px solid #394958; }
+.unit-guards > div { display:flex; flex-wrap:wrap; align-items:baseline; gap:2px 12px; margin-block:6px; }
+.unit-guards strong { min-width:7ch; }
+.unit-guards .text-button { padding:4px 0; min-height:28px; }
+.unit-loadout summary { color:#bde6df; cursor:pointer; padding-block:6px; }
+.unit-loadout dl { display:grid; grid-template-columns:minmax(8ch,11em) minmax(0,1fr); gap:8px 12px; }
+.unit-loadout dd { margin:0; overflow-wrap:anywhere; }
+
+.observed-unit-heading { display:flex; align-items:center; gap:12px; }
+.observed-unit-heading .tactical-portrait { width:48px; height:48px; flex:none; }
+.unit-loadout pre { max-width:100%; overflow:auto; }
