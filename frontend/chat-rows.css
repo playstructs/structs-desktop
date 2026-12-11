@@ -241,6 +241,10 @@
 /* The struct sheet wraps to several rows; keep it from crowding the
    message it belongs to. */
 .chat-reactions { max-height: 30vh; overflow-y: auto; }
+.chat-reaction-people { font: 13px/1.5 'Inter', sans-serif; overflow-wrap: anywhere; }
+.chat-reaction-people[open] { flex-basis: 100%; }
+.chat-reaction-people summary { cursor: pointer; }
+.chat-reaction-people p { margin: var(--spacing-sm) 0; }
 .chat-reaction-count { font-family: 'Inter', sans-serif; font-size: 12px; }
 /* The picker's own offers read as outlines until taken, so the ones
    already on the message stay the ones that look filled in. */

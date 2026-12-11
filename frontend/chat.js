@@ -760,14 +760,19 @@
     }
     if (!samePage && S.view === 'room' && !S.openingRead) returnPlace = roomPlaces.get(nextPage);
     var expandedComparisons = new Map();
-    function comparisonKey(panel) {
+    var reactionPanels = new Map();
+    function panelKey(panel) {
       var region = panel.closest('.chat-pins,.comms-reply-context,#chat-timeline');
       return JSON.stringify([region?.id || region?.className, panel.dataset.messageId]);
     }
     if (samePage && S.view === 'room') {
+      host.querySelectorAll('.chat-reaction-people').forEach(function (panel) {
+        var focused = document.activeElement === panel.firstElementChild;
+        if (panel.open || focused) reactionPanels.set(panelKey(panel), {open: panel.open, focused});
+      });
       host.querySelectorAll('.shared-attempt-comparison[open]').forEach(function (panel) {
         var technical = panel.querySelector('.attempt-comparison-details');
-        expandedComparisons.set(comparisonKey(panel), {
+        expandedComparisons.set(panelKey(panel), {
           technical: technical?.open,
           focus: document.activeElement === panel.firstElementChild ? 'outer' :
             document.activeElement === technical?.firstElementChild ? 'technical' : null
@@ -793,9 +798,17 @@
     var stalled = stalledBanner();
     if (stalled) node.insertBefore(stalled, node.firstChild);
     host.appendChild(node);
+    if (reactionPanels.size) {
+      node.querySelectorAll('.chat-reaction-people').forEach(function (panel) {
+        var saved = reactionPanels.get(panelKey(panel));
+        if (!saved) return;
+        panel.open = saved.open;
+        if (saved.focused) panel.firstElementChild.focus({preventScroll:true});
+      });
+    }
     if (expandedComparisons.size) {
       node.querySelectorAll('.shared-attempt-comparison').forEach(function (panel) {
-        var saved = expandedComparisons.get(comparisonKey(panel));
+        var saved = expandedComparisons.get(panelKey(panel));
         if (!saved) return;
         panel.open = true;
         var technical = panel.querySelector('.attempt-comparison-details');

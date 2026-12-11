@@ -82,6 +82,8 @@
         var chip = el('a', 'sui-badge chat-reaction' +
           (r.mine ? ' sui-mod-warning' : ' sui-mod-default'));
         chip.href = 'javascript:void(0)';
+        chip.setAttribute('aria-label', (r.mine ? 'Remove your ' : 'Add your ') + r.key + ' reaction · ' + r.count);
+        chip.setAttribute('aria-pressed', String(!!r.mine));
         chip.appendChild(reactionGlyph(r.key));
         chip.appendChild(el('span', 'chat-reaction-count', String(r.count)));
         // Who agreed is the whole point in a guild room, and it is the one
@@ -93,6 +95,17 @@
         });
         row.appendChild(chip);
       });
+
+      var named = list.filter(function (r) { return r.count > 0 && r.who?.length; });
+      if (id && named.length) {
+        var people = el('details', 'chat-reaction-people');
+        people.dataset.messageId = id;
+        people.appendChild(el('summary', null, 'Who reacted'));
+        named.forEach(function (r) {
+          people.appendChild(el('p', null, r.key + ' · ' + r.who.join(', ')));
+        });
+        row.appendChild(people);
+      }
 
       if (open) {
         var offer = function (key) {

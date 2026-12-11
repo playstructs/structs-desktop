@@ -39,6 +39,20 @@ function boot(fixtures) {
   assert.equal(r.reactionGlyph('👍').textContent, '👍', 'an emoji from another client shows as itself');
 }
 
+// Opening the attribution list is separate from adding or withdrawing a reaction.
+{
+  const {r,calls}=boot({});
+  const message={event_id:'$raid',reactions:[{key:':defend:',count:2,mine:true,who:['Mara','Tollan']}]};
+  const row=r.reactionRow(message),panel=row.querySelector('details');
+  panel.querySelector('summary').click();
+  assert.equal(panel.open,true);
+  assert.equal(panel.querySelector('p').textContent,':defend: · Mara, Tollan');
+  assert.equal(row.querySelector('.chat-reaction').getAttribute('aria-pressed'),'true');
+  assert.equal(calls.length,0);
+  message.reactions[0].who=[];
+  assert.equal(r.reactionRow(message).querySelector('details'),null);
+}
+
 // 2. Optimistic reactions: add, remove-to-zero, sort by count then key.
 {
   const { r } = boot({});
