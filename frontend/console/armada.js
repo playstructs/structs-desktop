@@ -374,6 +374,7 @@
       if(defaults&&defaults<ids.length)changes.append(label('Show role defaults only',onlyDefaults));
       const find=node('input');find.type='search';find.placeholder='Name or player IDs';find.title='Paste player IDs separated by spaces, commas or lines.';find.onpaste=pasteRosterIds;find.setAttribute('aria-label','Find selected player');changes.append(find);
       const scroller=node('div',null,'assignment-targets'),table=node('table'),head=node('thead'),row=node('tr');
+      scroller.tabIndex=0;scroller.setAttribute('role','region');scroller.setAttribute('aria-label','Selected Replicants and proposed Behaviours');
       ['Replicant',plan.previousReport?'At original review':'Current','Proposed'].forEach(text=>{const th=node('th',text);th.scope='col';row.append(th);});head.append(row);const tbody=node('tbody');table.append(head,tbody);scroller.append(table);changes.append(scroller);
       let targetPage=0,matchingRows=plan.rows;const targetRange=node('p'),targetPager=node('div',null,'pagination');targetRange.setAttribute('role','status');changes.append(targetRange,targetPager);
       function drawTargets(){

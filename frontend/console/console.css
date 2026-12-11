@@ -939,6 +939,12 @@ input[aria-label="Search transaction attempts"]{width:min(32ch,100%)}
 .assignment-rules button[aria-pressed="true"] { background:#224b55; border-color:#53d7be; color:#fff; }
 .assignment-actions { position:sticky; bottom:-24px; z-index:1; padding:10px 0; background:#1a2029; border-top:1px solid #5d7e90; }
 #inspector:has(.assignment-actions) { scroll-padding-bottom:70px; }
+.assignment-targets thead th { position:sticky; top:0; z-index:1; background:#20323d; }
+@media(max-width:600px) {
+  .assignment-targets table { min-width:0; width:100%; table-layout:fixed; }
+  .assignment-targets :is(th,td) { padding-inline:5px; overflow-wrap:anywhere; }
+  .assignment-targets th:first-child { width:44%; }
+}
 .assignment-scope { display:flex; flex-wrap:wrap; gap:8px 32px; margin:12px 0; }
 .assignment-identity { display:flex; align-items:center; gap:8px; }
 .assignment-identity>span:last-child { overflow-wrap:anywhere; }
