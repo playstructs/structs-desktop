@@ -139,6 +139,36 @@
      page=0;draw();search.focus();
    },'text-button');
    controls.append(search);if(!stationScope)controls.append(stationList);controls.append(defenceFilter,reset);const results=node('section');main.append(strip,controls,results);
+   const checking=new Set(),raidResult=node('p');
+   if(unreadScope){raidResult.hidden=true;raidResult.setAttribute('role','status');results.before(raidResult);}
+   async function checkRaid(member,control){
+     if(checking.has(member.player_id))return;
+     checking.add(member.player_id);control.disabled=true;
+     const label=member.name||member.player_id;
+     raidResult.hidden=false;raidResult.textContent='Checking '+label+' · '+member.planet_id+'…';
+     const visible=()=>current()&&request===generation&&main.contains(raidResult);
+     try{
+       const reading=await services.raidState(member.planet_id);
+       if(!visible())return;
+       if(reading?.snapshot?.planet_id!==member.planet_id)throw Error('Planet reading unavailable.');
+       const fresh=await services.guildMembers(guild.guild_id);
+       if(!visible())return;
+       const observed=fresh?.guild_id===guild.guild_id&&fresh.members?.find(m=>m.player_id===member.player_id&&m.planet_id===member.planet_id);
+       if(!observed||!Object.hasOwn(observed,'under_attack'))throw Error('No verified raid reading returned.');
+       raidResult.textContent=label+' · '+member.planet_id+(observed.under_attack?' · Under attack.':' · No active raid observed.');
+       if(observed.under_attack){
+         const link=node('a','Inspect planet defences');link.href='#spectator/planet/'+member.planet_id+'/guards';raidResult.append(' ',link);
+       }
+       members.splice(members.indexOf(member),1);
+       const restoreFocus=document.activeElement===control||document.activeElement===document.body;
+       draw();
+       if(restoreFocus)search.focus({preventScroll:true});
+     }catch(error){if(visible())raidResult.textContent=label+' · '+String(error.message||error);}
+     finally{
+       checking.delete(member.player_id);
+       for(const check of results.querySelectorAll('[data-check-raid]'))check.disabled=checking.has(check.dataset.checkRaid);
+     }
+   }
    function powerRequests(rows){
      const stations=new Map();
      for(const member of rows){
@@ -263,6 +293,9 @@
       }else station.textContent='Not recorded';
       row.append(name,condition);if(!stationScope)row.append(station);row.append(node('td',m.rank??'Unknown'));const action=node('td');
       if(unreadScope&&/^2-\d{1,9}$/.test(m.planet_id)){
+        const check=button('Check raid',()=>checkRaid(m,check));
+        check.dataset.checkRaid=m.player_id;check.disabled=checking.has(m.player_id);
+        check.setAttribute('aria-label','Check raid for '+(m.name||m.player_id));action.append(check);
         window.ConsoleMapAction?.({host:action,id:m.planet_id,label:'Inspect planet',node,button,services});
       }
       if(m.under_attack&&/^2-\d{1,9}$/.test(m.planet_id)){
