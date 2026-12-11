@@ -585,6 +585,9 @@ async fn board_invoke(
         },
         "mcp_energy" => from_result(board_pages::mcp_energy().await),
         "mcp_work" => from_result(board_pages::mcp_work_impl(&st.registry).await),
+        "terminal_attempt_followups" => from_result(crate::mcp::telemetry::terminal_attempt_followups(
+            s("record_id").unwrap_or_default(), body["recorded_ms"].as_f64().unwrap_or_default(),
+        ).await),
         "terminal_tx_receipt" => match s("tx_hash") {
             Some(hash) => from_result(crate::mcp::terminal::terminal_tx_receipt(hash).await),
             None => err_json("Transaction hash required".into()),
@@ -1902,7 +1905,7 @@ mod route_tests {
     /// The Structs Command commands this file routes, plus the older reads
     /// and writes the Command panels lean on.
     const COMMAND_ROUTED: &[&str] = &[
-        "terminal_achievements", "terminal_tx_receipt",
+        "terminal_achievements", "terminal_tx_receipt", "terminal_attempt_followups",
         "terminal_fleet_move", "terminal_fleet_where", "terminal_player_explore", "console_replicant_signup",
         "matrix_connect", "matrix_disconnect",
         "crew_list", "crew_stop", "crew_settle", "crew_reward_edit",

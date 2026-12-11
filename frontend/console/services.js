@@ -987,6 +987,7 @@
     async chartContext(){const roster=await read('mcp_roster',{refreshIfOlderMs:0});if(!Array.isArray(roster?.rows))throw Error('Player context unavailable.');return roster.rows.find(r=>r.role==='primary')||null;},
     chartSeries:(series,windowS)=>read('terminal_chart_series',{series,windowS,points:160}),
     networkHealthHistory: () => read('viz_health',{window:'24h'}),
+    attemptFollowups: (id,at) => read('terminal_attempt_followups',{record_id:id,recorded_ms:at}),
     transactionReceipt: hash => read('terminal_tx_receipt',{tx_hash:hash}),
     networkHealth: () => read('mcp_health'),
     operations: () => read('mcp_work'),

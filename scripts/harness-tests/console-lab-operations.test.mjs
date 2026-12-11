@@ -1,4 +1,4 @@
-import {JSDOM} from 'jsdom';import fs from 'node:fs';import assert from 'node:assert/strict';const dom=new JSDOM('<main></main>',{runScripts:'outside-only'}),w=dom.window,d=w.document;w.eval(fs.readFileSync('frontend/console/lab-operations.js','utf8'));const node=(t,text)=>{const n=d.createElement(t);if(text!=null)n.textContent=text;return n;},button=(text,fn)=>{const n=node('button',text);n.onclick=fn;return n;},tick=()=>new Promise(r=>setTimeout(r,0));let fail=false;const services={operations:async()=>{throw Error('Health offline');},transactionHistory:async()=>({history_error:fail?'Database unavailable':null,history:[{player_id:'1-9',action:'refine',outcome:'failed',attempt:2,raw_error:'<script>bad</script>'},{player_id:'1-10',action:'mine',outcome:'ok',attempt:1}]})};w.ConsoleLabOperations({host:d.querySelector('main'),services,node,button,current:()=>true,inspect:()=>{},facts:()=>{}});await tick();assert.match(d.body.textContent,/Health offline/);assert.equal(d.querySelectorAll('tbody tr').length,2);assert.equal(d.querySelectorAll('script').length,0);d.querySelector('select').value='failed';d.querySelector('select').dispatchEvent(new w.Event('change'));assert.equal(d.querySelectorAll('tbody tr').length,1);assert.match(d.body.textContent,/1-9/);fail=true;d.querySelector('header button').click();await tick();assert.match(d.body.textContent,/History unavailable/);assert.doesNotMatch(d.body.textContent,/No recorded attempts match/);
+import {JSDOM} from 'jsdom';import fs from 'node:fs';import assert from 'node:assert/strict';const dom=new JSDOM('<main></main>',{runScripts:'outside-only'}),w=dom.window,d=w.document;w.eval(fs.readFileSync('frontend/console/lab-operations.js','utf8'));const node=(t,text,cls)=>{const n=d.createElement(t);if(cls)n.className=cls;if(text!=null)n.textContent=text;return n;},button=(text,fn)=>{const n=node('button',text);n.onclick=fn;return n;},tick=()=>new Promise(r=>setTimeout(r,0));let fail=false;const services={operations:async()=>{throw Error('Health offline');},transactionHistory:async()=>({history_error:fail?'Database unavailable':null,history:[{player_id:'1-9',action:'refine',outcome:'failed',attempt:2,raw_error:'<script>bad</script>'},{player_id:'1-10',action:'mine',outcome:'ok',attempt:1}]})};w.ConsoleLabOperations({host:d.querySelector('main'),services,node,button,current:()=>true,inspect:()=>{},facts:()=>{}});await tick();assert.match(d.body.textContent,/Health offline/);assert.equal(d.querySelectorAll('tbody tr').length,2);assert.equal(d.querySelectorAll('script').length,0);d.querySelector('select').value='failed';d.querySelector('select').dispatchEvent(new w.Event('change'));assert.equal(d.querySelectorAll('tbody tr').length,1);assert.match(d.body.textContent,/1-9/);fail=true;d.querySelector('header button').click();await tick();assert.match(d.body.textContent,/History unavailable/);assert.doesNotMatch(d.body.textContent,/No recorded attempts match/);
 const limits=[];
 services.transactionHistory=async limit=>{limits.push(limit);return {history:Array.from({length:limit},(_,i)=>({player_id:i===70?'1-9':i===71?'1-90':'1-10',outcome:i===70||i===71?'failed':'ok'}))};};
 d.querySelector('header button').click();await tick();
@@ -54,6 +54,25 @@ receipt={hash,height:'123',gas_used:'456',fees:[{denom:'ualpha',amount:'90071992
 assert.ok(fields.some(([name,value])=>name==='Signed fee'&&value==='9007199254740993 ualpha'));
 assert.ok(fields.some(([name,value])=>name==='Gas used'&&value==='456'));
 await w.ConsoleServices.transactionReceipt(hash);assert.equal(request.cmd,'terminal_tx_receipt');assert.equal(request.args.tx_hash,hash);
+// An accepted broadcast that later fails stays attached to its subject and Order.
+const failed={record_id:'33',player_id:'5-17',action:'/structs.structs.MsgStructBuildComplete',order:{id:'build',name:'Build'},
+  outcome:'settle_failed',ts_ms:20000,accepted_at_ms:11000,attempt:1};
+const later={...failed,record_id:'34',ts_ms:29000,accepted_at_ms:null,outcome:'success',attempt:2,tx_hash:hash};
+services.attemptFollowups=async(id,at)=>({record_id:id,recorded_ms:at,order:'build',subject:'5-17',action:failed.action,history:[later]});
+services.transactionHistory=async()=>({history:[failed]});
+w.ConsoleLabOperations({host:d.querySelector('main'),services,node,button,current:()=>true,inspect:(_,show)=>{inspector.replaceChildren();show(inspector,()=>true);},facts:(_,items)=>fields.push(...items)});
+await tick();d.querySelector('tbody button').click();await tick();
+assert.match(inspector.textContent,/Submission accepted/);
+assert.match(inspector.textContent,/Attempt 2 · Accepted9s later/);
+inspector.querySelector('.attempt-followups button').click();
+receipt={...receipt,code:0,messages:[{type:later.action,identity:{label:'Creator',address:'wallet7',name:'Vela',player_id:'1-7'}}]};
+[...inspector.querySelectorAll('button')].find(b=>b.textContent==='Read chain receipt').click();await tick();
+assert.ok(fields.some(([name,value])=>name==='Chain result'&&value==='Succeeded'));
+assert.equal(inspector.querySelector('.receipt-messages a').hash,'#lab/lookup/object/1-7');
+assert.match(inspector.querySelector('.receipt-messages').textContent,/Complete Struct buildCreator Vela · 1-7wallet7/);
+[...inspector.querySelectorAll('button')].find(b=>b.textContent==='Back to earlier attempt').click();await tick();
+assert.match(inspector.textContent,/Settlement failed/);
+await w.ConsoleServices.attemptFollowups('33',20000);assert.equal(request.cmd,'terminal_attempt_followups');assert.equal(request.args.recorded_ms,20000);
 let args;
 services.transactionHistory=async(...scope)=>{
   args=scope;
@@ -78,7 +97,7 @@ services.transactionHistory=async(...scope)=>{
 };
 w.ConsoleLabOperations({...orderContext,routeHash:subjectTrace});await tick();
 assert.deepEqual(args,[200,'5-1','raid',false]);assert.equal(d.querySelectorAll('main section table')[0].querySelectorAll('tbody tr').length,2);
-assert.match(d.querySelector('main').textContent,/Latest attempt · success/);
+assert.match(d.querySelector('main').textContent,/Latest attempt · Accepted/);
 assert.ok(d.querySelector('a[href="'+subjectTrace+'/issues"]'));
 assert.ok(d.querySelector('a[href="#lab/operations/order/raid"]'));
 services.transactionHistory=async()=>({history:[{player_id:'1-31'}],order_scope:{id:'raid',name:'Raid',issues_only:false}});

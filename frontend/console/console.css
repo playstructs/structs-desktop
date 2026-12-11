@@ -595,6 +595,13 @@ body:has(>.shell>#workspace.comms-workspace)>.shell-header{flex:none}
 .lab-attempts + .lab-worker-health { margin-top: 32px; }
 .lab-attempts .actions { align-items: center; gap: 8px 18px; }
 .attempt-scope { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 16px; margin: 0 0 12px; }
+.attempt-followup-panel { border-block: 1px solid var(--line, #40565d); padding-block: .6rem; margin-block: .6rem; }
+.attempt-links { display: flex; flex-wrap: wrap; gap: .5rem 1rem; margin-block: .7rem; }
+.attempt-followups time { margin-inline-start: .6rem; }
+.attempt-lifecycle,.receipt-messages,.attempt-followups { padding-inline-start: 1.5rem; }
+.attempt-lifecycle li,.receipt-messages li,.attempt-followups li { margin-block: .4rem; }
+.attempt-lifecycle time { margin-inline-start: .65rem; color: #b8cbd0; }
+.receipt-messages code { display: block; overflow-wrap: anywhere; }
 .attempt-scope strong { color: #e2e8dc; }
 .attempt-scope span { color: #a7c0c6; }
 .attempt-player small{display:block;color:#a7c0c6}

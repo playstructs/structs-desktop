@@ -9,6 +9,11 @@
   const orderRoute=/^#lab\/operations\/order\/([a-z][a-z0-9_]*)(?:\/subject\/((?:[0-6]|9|10|11)-\d{1,9}))?(\/issues)?$/.exec(routeHash);
   const orderId=orderRoute?.[1],subjectId=playerRoute?.[1]||orderRoute?.[2],issuesOnly=!!orderRoute?.[3];
   const orderPath=(order,subject,issues)=>'#lab/operations/order/'+order+(subject?'/subject/'+subject:'')+(issues?'/issues':'');
+  const failures=new Set(['chain_error','timeout','bridge_error','rate_limited','work_failure','block_quota','failed','settle_failed']);
+  const outcomeNames={settle_failed:'Settlement failed',block_quota:'Block limit reached',success:'Accepted'};
+  const outcomeLabel=value=>outcomeNames[value]||String(value||'Unavailable').replaceAll('_',' ');
+  const actionNames={'/structs.structs.MsgStructBuildComplete':'Complete Struct build'};
+  const actionLabel=action=>actionNames[action]||String(action||'Unknown action').replace(/^\/structs\.structs\.Msg/,'').replace(/([a-z])([A-Z])/g,'$1 $2');
   let attemptQuery='',attemptOutcome='',attemptLimit=subjectId||orderId?200:50;
   if(subjectId||orderId)host.insertBefore(transactions,work);
   if(routeHash.startsWith('#lab/operations/')&&!orderRoute&&!playerRoute){
@@ -65,6 +70,109 @@
       work.append(node('p','Counts are per worker. Unfinished runs may still be working.','muted'));
     }catch(error){if(current()&&token===serial)work.replaceChildren(node('h2','Order health'),node('p','Health unavailable. '+(error.message||error)));}
   }
+  function inspectAttempt(r,order,back){
+    const player=r.player_id,knownOrder=order?.name&&/^[a-z][a-z0-9_]*$/.test(order.id);
+    const recorded=Number(r.ts_ms)>0?new Date(r.ts_ms):null;
+    inspect('Transaction attempt',(body,shown)=>{
+      const active=()=>current()&&shown();
+      if(back)body.append(button('Back to earlier attempt',back));
+      const heading=node('h3',actionLabel(r.action||r.context));heading.title=r.action||'';
+      heading.tabIndex=-1;body.append(heading);
+      const state=node('p',outcomeLabel(r.outcome),failures.has(r.outcome)?'operation-exception':null);
+      body.append(state);
+      if(r.translated&&r.translated!==r.raw_error)body.append(node('p',r.translated));
+      else if(r.raw_error&&r.outcome!=='block_quota')body.append(node('p',r.raw_error));
+      else if(r.outcome==='block_quota')body.append(node('p','The chain reached a transaction limit for this block.'));
+      if(r.outcome==='settle_failed'&&Number(r.accepted_at_ms)>0){
+        const history=node('ol',null,'attempt-lifecycle');
+        history.setAttribute('aria-label','Transaction lifecycle');
+        for(const [label,when] of [['Submission accepted',new Date(r.accepted_at_ms)],['Settlement failed',recorded]]){
+          const step=node('li');step.append(node('strong',label));if(when)step.append(node('time',when.toLocaleString()));history.append(step);
+        }
+        body.append(history);
+      }
+      const followSlot=node('div');body.append(followSlot);
+      const metadata=[['Subject',player]];
+      if(knownOrder)metadata.push(['Order',order.name]);
+      for(const [label,value] of [['Context',r.context],['Attempt',r.attempt],['Code',r.code],['Submission time',Number.isFinite(r.duration_ms)?(r.duration_ms<1000?Math.round(r.duration_ms)+' ms':(r.duration_ms/1000).toLocaleString(undefined,{maximumFractionDigits:2})+' s'):null],['Recorded',recorded?.toLocaleString()],['Hash',r.tx_hash]]){
+        if(value!=null&&value!=='')metadata.push([label,value]);
+      }
+      facts(body,metadata);
+      if(r.raw_error){const detail=node('details');detail.append(node('summary','Raw error'),node('pre',r.raw_error));body.append(detail);}
+      if(/^[a-f0-9]{64}$/i.test(r.tx_hash||'')){
+        const receipt=node('section'),status=node('p');status.setAttribute('role','status');
+        const read=button('Read chain receipt',async()=>{
+          read.disabled=true;status.textContent='Reading chain receipt…';
+          try{
+            const data=await services.transactionReceipt(r.tx_hash);
+            if(!active())return;
+            if(data?.hash?.toUpperCase()!==r.tx_hash.toUpperCase())throw Error('Transaction hash mismatch.');
+            const fees=Array.isArray(data.fees)&&data.fees.every(f=>/^\d+$/.test(f?.amount)&&f.denom)
+              ?data.fees.map(f=>f.amount+' '+f.denom).join(' + ')||'No fee listed':'Unavailable';
+            status.textContent='';read.remove();receipt.prepend(node('h4','Chain receipt'));
+            const fields=[['Included at block',data.height],['Gas used',data.gas_used],['Signed fee',fees]];
+            if(Number.isInteger(data.code))fields.unshift(['Chain result',data.code===0?'Succeeded':'Failed · '+[data.codespace,'code '+data.code].filter(Boolean).join(' · ')]);
+            facts(receipt,fields);
+            if(data.code&&data.error)receipt.append(node('p',data.error,'operation-exception'));
+            if(Array.isArray(data.messages)&&data.messages.length){
+              const messages=node('ol',null,'receipt-messages');
+              for(const msg of data.messages){
+                const item=node('li'),type=msg.type||'Unknown message';
+                const name=node('strong',type.startsWith('/structs.structs.Msg')?actionLabel(type):type.split('.').pop());name.title=type;item.append(name);
+                const actor=msg.identity;
+                if(actor?.address){
+                  const line=node('div');line.append(node('span',(actor.label||'Address')+' '));
+                  if(/^1-\d{1,9}$/.test(actor.player_id)){
+                    const link=node('a',[actor.name,actor.player_id].filter((v,i)=>v&&(i===1||v!==actor.player_id)).join(' · '));
+                    link.href='#lab/lookup/object/'+actor.player_id;link.onclick=()=>body.closest('dialog')?.close();line.append(link);
+                  }
+                  line.append(node('code',actor.address));item.append(line);
+                }
+                messages.append(item);
+              }
+              receipt.append(node('h4','Transaction messages'),messages);
+            }
+          }catch(error){if(active()){read.disabled=false;status.textContent='Chain receipt unavailable. '+String(error.message||error);}}
+        });
+        receipt.append(read,status);body.append(receipt);
+      }
+      if(knownOrder&&objectId.test(player)&&recorded&&/^\d+$/.test(r.record_id||'')&&(failures.has(r.outcome)||r.outcome==='skipped')){
+        const follow=node('section',null,'attempt-followup-panel'),status=node('p');status.setAttribute('role','status');
+        const read=button('Retry history',async()=>{
+          read.hidden=true;status.textContent='Reading '+order.name+' attempts for '+player+'…';
+          try{
+            const data=await services.attemptFollowups(r.record_id,Math.trunc(r.ts_ms));
+            if(!active())return;
+            if(data?.record_id!==r.record_id||data.recorded_ms!==Math.trunc(r.ts_ms)||data.order!==order.id||data.subject!==player||
+                data.action!==r.action||!Array.isArray(data.history)||data.history.some(row=>row.player_id!==player||
+                  row.action!==r.action||row.order?.id!==order.id))
+              throw Error('The requested history was unavailable.');
+            const newer=data.history;
+            status.textContent=newer.length?(data.more?'Showing the first five for this action and subject.':''):'No later attempt for this action and subject in recorded history.';
+            const list=node('ol',null,'attempt-followups');
+            for(const row of newer){
+              const when=row.accepted_at_ms||row.ts_ms,seconds=Math.round((when-r.ts_ms)/1000);
+              const elapsed=seconds<60?seconds+'s':seconds<3600?Math.round(seconds/60)+'m':Math.round(seconds/3600)+'h';
+              const item=node('li'),label='Attempt '+row.attempt+' · '+outcomeLabel(row.outcome);
+              const open=button(label,()=>inspectAttempt(row,order,()=>inspectAttempt(r,order,back)));
+              const time=node('time',elapsed+' later');time.title=new Date(when).toLocaleString();
+              item.append(open,time);list.append(item);
+            }
+            if(newer.length)follow.append(list);
+            read.remove();
+          }catch(error){if(active()){read.hidden=false;status.textContent='History unavailable. '+String(error.message||error);}}
+        });follow.append(node('h4','Later attempts'),status,read);followSlot.append(follow);read.click();
+      }
+      const links=node('div',null,'actions attempt-links');
+      function link(label,href){const a=node('a',label);a.href=href;a.onclick=()=>body.closest('dialog')?.close();links.append(a);}
+      if(knownOrder&&objectId.test(player)&&(subjectId!==player||!orderId||issuesOnly))link(order.name+' attempts for '+player,orderPath(order.id,player,false));
+      if(objectId.test(player))link('Inspect '+player,'#lab/lookup/object/'+player);
+      if(knownOrder)link('Open '+order.name+' in Armada','#armada/orders/'+order.id);
+      if(links.childElementCount)body.append(links);
+      if(/^1-\d{1,9}$/.test(player))body.append(button('Recorded player activity',()=>window.ConsoleTrace({services,node,button,inspect,player:{player_id:player}})));
+      if(back)heading.focus();
+    });
+  }
   async function readTransactions(token){
    try{
     let data=await services.transactionHistory(attemptLimit,subjectId,orderId,issuesOnly);
@@ -81,7 +189,7 @@
       const values=new Set(data.history.map(r=>r.outcome).filter(Boolean));
       if(attemptOutcome)values.add(attemptOutcome);
       outcome.replaceChildren(all);
-      for(const value of [...values].sort()){const option=node('option',value);option.value=value;outcome.append(option);}
+      for(const value of [...values].sort()){const option=node('option',outcomeLabel(value));option.value=value;outcome.append(option);}
       outcome.value=attemptOutcome;
     }
     if(playerRoute){
@@ -96,7 +204,7 @@
         const latest=data.history[0];
         scope=node('div',null,'attempt-scope');
         if(latest){
-          const state=String(latest.outcome||'Unknown').replaceAll('_',' ');
+          const state=outcomeLabel(latest.outcome);
           const stamp=Number(latest.ts_ms)>0?new Date(latest.ts_ms).toLocaleTimeString():null;
           scope.append(node('strong',(issuesOnly?'Latest failure or skip':'Latest attempt')+' · '+state),
             node('span',[stamp,'Last hour'].filter(Boolean).join(' · ')));
@@ -142,7 +250,7 @@
       const rows=data.history.filter(r=>{
         if(attemptOutcome && r.outcome!==attemptOutcome)return false;
         if(exactSubject)return r.player_id===q;
-        return [r.player_id,r.order?.name,r.action,r.context,r.tx_hash,r.raw_error,r.translated].join(' ').toLowerCase().includes(q);
+        return [r.player_id,r.order?.name,r.action,actionLabel(r.action),r.context,r.tx_hash,r.raw_error,r.translated].join(' ').toLowerCase().includes(q);
       });
       results.replaceChildren(node('p',rows.length+' of '+data.history.length+' loaded attempts · latest '+attemptLimit,'muted'));
       if(!subjectId&&(orderId?objectId.test(q):/^1-\d{1,9}$/.test(q))){
@@ -156,10 +264,9 @@
         }else results.append(node('p',data.history.length?'No recorded attempts match.':'No transaction attempts recorded.'));
         return;
       }
-      const failed=new Set(['chain_error','timeout','bridge_error','rate_limited','work_failure','block_quota','failed']);
       table(results,['Time','Subject / action','Outcome','Attempt','Reason','Details'],rows.map(r=>{
         const player=r.player_id||'Subject unavailable',action=r.action||r.context||'Unknown action';
-        const who=node('div',null,'attempt-player');who.append(node('strong',player),node('small',action));
+        const who=node('div',null,'attempt-player');who.append(node('strong',player),node('small',actionLabel(action)));
         const order=orderId?data.order_scope:r.order;
         const knownOrder=order?.name&&/^[a-z][a-z0-9_]*$/.test(order.id);
         const subjectPath=knownOrder&&objectId.test(player)?orderPath(order.id,player,false):null;
@@ -167,39 +274,10 @@
           const subject=node('a',player);subject.href=subjectPath;
           subject.setAttribute('aria-label',order.name+' attempts for '+player);who.firstChild.replaceWith(subject);
         }
-        const outcomeText=String(r.outcome||'Unavailable').replaceAll('_',' ');
-        const result=node(failed.has(r.outcome)?'strong':'span',outcomeText,failed.has(r.outcome)?'operation-exception':null);
+        const outcomeText=outcomeLabel(r.outcome);
+        const result=node(failures.has(r.outcome)?'strong':'span',outcomeText,failures.has(r.outcome)?'operation-exception':null);
         const recorded=Number(r.ts_ms)>0?new Date(r.ts_ms):null;
-        const open=button('Inspect',()=>inspect('Transaction attempt',(body,shown)=>{
-          facts(body,[[/^1-\d+$/.test(r.player_id)?'Player':'Subject',r.player_id],['Action',r.action],['Context',r.context],['Attempt',r.attempt],['Outcome',r.outcome],['Hash',r.tx_hash],['Code',r.code],['Duration (ms)',r.duration_ms],['Recorded',recorded?.toLocaleString()]]);
-          if(/^[a-f0-9]{64}$/i.test(r.tx_hash||'')){
-            const receipt=node('section'),status=node('p');status.setAttribute('role','status');
-            const read=button('Read chain receipt',async()=>{
-              read.disabled=true;status.textContent='Reading chain receipt…';
-              try{
-                const data=await services.transactionReceipt(r.tx_hash);
-                if(!current()||!shown())return;
-                if(data?.hash?.toUpperCase()!==r.tx_hash.toUpperCase())throw Error('Transaction hash mismatch.');
-                const fees=Array.isArray(data.fees)&&data.fees.every(f=>/^\d+$/.test(f?.amount)&&f.denom)
-                  ?data.fees.map(f=>f.amount+' '+f.denom).join(' + ')||'No fee listed':'Unavailable';
-                status.textContent='';read.remove();
-                facts(receipt,[['Included at block',data.height],['Gas used',data.gas_used],['Signed fee',fees]]);
-              }catch(error){if(current()&&shown()){read.disabled=false;status.textContent='Chain receipt unavailable. '+String(error.message||error);}}
-            });
-            receipt.append(read,status);body.append(receipt);
-          }
-          const links=node('div',null,'actions');
-          function link(label,href){
-            const a=node('a',label);a.href=href;a.onclick=()=>body.closest('dialog')?.close();links.append(a);
-          }
-          if(subjectPath&&(subjectId!==player||!orderId||issuesOnly))link(order.name+' attempts for '+player,subjectPath);
-          if(objectId.test(player))link('Inspect '+player,'#lab/lookup/object/'+player);
-          if(knownOrder)link('Open '+order.name+' in Armada','#armada/orders/'+order.id);
-          if(links.childElementCount)body.append(links);
-          if(r.translated)body.append(node('p',r.translated));
-          if(r.raw_error){const detail=node('details');detail.append(node('summary','Raw error'),node('pre',r.raw_error));body.append(detail);}
-          if(/^1-\d{1,9}$/.test(r.player_id))body.append(button('Recorded player activity',()=>window.ConsoleTrace({services,node,button,inspect,player:{player_id:r.player_id}})));
-        }));
+        const open=button('Inspect',()=>inspectAttempt(r,order));
         open.setAttribute('aria-label',['Inspect',action,'for',player,'· attempt',r.attempt,recorded?.toLocaleString()].filter(v=>v!=null).join(' '));
         return [recorded?.toLocaleTimeString()||'Unavailable',who,result,r.attempt,r.translated||r.raw_error||'No error recorded',open];
       }));

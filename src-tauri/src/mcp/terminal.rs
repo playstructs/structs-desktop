@@ -1083,7 +1083,7 @@ pub fn terminal_ore_radar(limit: Option<usize>) -> Value {
     json!({ "height": height, "planets_with_ore": total_with_ore, "planets": planets })
 }
 
-/// Read the signed fee and recorded gas for exactly one included transaction.
+/// Read the execution result, message identities and charges for one included transaction.
 #[tauri::command(rename_all = "snake_case")]
 pub async fn terminal_tx_receipt(tx_hash: String) -> Result<Value, String> {
     if tx_hash.len() != 64 || !tx_hash.bytes().all(|b| b.is_ascii_hexdigit()) {
@@ -1092,12 +1092,46 @@ pub async fn terminal_tx_receipt(tx_hash: String) -> Result<Value, String> {
     let hash = tx_hash.to_ascii_uppercase();
     let tx = crate::mcp::cosmos_client::CosmosClient::new()
         .lcd_get(&format!("/cosmos/tx/v1beta1/txs/{hash}")).await?;
+    receipt_detail(&hash, &tx, &crate::mcp::signer::held())
+}
+
+fn receipt_detail(
+    hash: &str,
+    tx: &Value,
+    held: &[crate::mcp::signer::Held],
+) -> Result<Value, String> {
     let receipt = &tx["tx_response"];
-    if !receipt["txhash"].as_str().is_some_and(|id| id.eq_ignore_ascii_case(&hash)) {
+    if !receipt["txhash"]
+        .as_str()
+        .is_some_and(|id| id.eq_ignore_ascii_case(hash))
+    {
         return Err("No matching chain receipt was returned".into());
     }
-    Ok(json!({"hash": hash, "height": receipt["height"], "gas_used": receipt["gas_used"],
-              "fees": tx.pointer("/tx/auth_info/fee/amount")}))
+    let code = receipt["code"]
+        .as_u64()
+        .or_else(|| receipt["code"].as_str()?.parse().ok());
+    let messages = tx.pointer("/tx/body/messages").and_then(Value::as_array).map(|rows| {
+        rows.iter().map(|message| {
+            // These are identities declared by the message; a fee payer or an
+            // administrative grantee can be different from the object owner.
+            let identity = [("creator","Creator"),("from_address","From"),("sender","Sender"),
+                ("grantee","Grantee"),("delegator_address","Delegator"),("voter","Voter")]
+                .iter().find_map(|(key,label)| {
+                    let address = message[*key].as_str().filter(|s| !s.is_empty())?;
+                    let mut matches = held.iter().filter(|h| h.address == address);
+                    let first = matches.next();
+                    let player = first.filter(|_| matches.next().is_none());
+                    Some(json!({"label":label,"address":address,"player_id":player.map(|h|&h.player_id),
+                        "name":player.map(|h|&h.name)}))
+                });
+            json!({"type":message["@type"].as_str(),"identity":identity})
+        }).collect::<Vec<_>>()
+    });
+    Ok(
+        json!({"hash":hash,"height":receipt["height"],"gas_used":receipt["gas_used"],
+        "fees":tx.pointer("/tx/auth_info/fee/amount"),"code":code,"codespace":receipt["codespace"],
+        "error":code.filter(|c| *c!=0).and_then(|_| receipt["raw_log"].as_str()),"messages":messages}),
+    )
 }
 
 // ── Agreements: the book ────────────────────────────────────────────────────
@@ -2781,6 +2815,23 @@ mod same_card_tests {
 }
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn transaction_receipt_preserves_message_identity_and_chain_result() {
+        use crate::mcp::signer::{Held, Kind};
+        let pilot=Held{index:7,player_id:"1-7".into(),name:"Vela".into(),address:"addr7".into(),kind:Kind::Replicant,label:String::new()};
+        let tx=json!({"tx_response":{"txhash":"AB","height":"810","code":17,"raw_log":"permission denied"},
+            "tx":{"body":{"messages":[{"@type":"/structs.structs.MsgFleetMove","creator":"addr7"},
+              {"@type":"/cosmos.authz.v1beta1.MsgExec","grantee":"external"}]}}});
+        let receipt=receipt_detail("ab",&tx,std::slice::from_ref(&pilot)).unwrap();
+        assert_eq!(receipt["code"],17); assert_eq!(receipt["error"],"permission denied");
+        assert_eq!(receipt["messages"][0]["identity"]["player_id"],"1-7");
+        assert_eq!(receipt["messages"][1]["identity"]["label"],"Grantee");
+        assert!(receipt["messages"][1]["identity"]["player_id"].is_null());
+        assert!(receipt_detail("cd",&tx,&[]).is_err());
+        let receipt=receipt_detail("ab",&tx,&[pilot.clone(),pilot]).unwrap();
+        assert!(receipt["messages"][0]["identity"]["player_id"].is_null());
+    }
+
     #[test]
     fn agreement_portfolio_distinguishes_unattributed_rows_from_empty_sides() {
         let rows = vec![

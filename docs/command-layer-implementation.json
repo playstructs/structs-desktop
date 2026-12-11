@@ -1081,10 +1081,11 @@
     "date": "2026-12-10",
     "changes": [
       "Armada Orders open their own transaction attempts in Lab. A blocked Order opens failures and skips, with a link to include successful attempts. Both command menus support Trace Order followed by an Order name.",
-      "Lab uses the game's feed attribution for retained transaction contexts in the last hour, including shared workers and proof completions. It selects the Order and outcome before taking the latest 200 attempts. Worker counts remain labelled per worker."
+      "Lab uses the game's feed attribution for retained transaction contexts in the last hour, including shared workers and proof completions. It selects the Order and outcome before taking the latest 200 attempts. Worker counts remain labelled per worker.",
+      "A settlement failure with a matching transaction hash now appears as one failed result under its originating Order and subject, with both timestamps. From any scoped failure, Lab looks up the next five recorded attempts for that action and subject, even beyond the latest 200 or across days. Opening one preserves a return to the original failure. The chain receipt shows execution result, message identities, fees and gas."
     ],
-    "verification": "An in-memory native telemetry test covered two Raid exceptions behind 220 unrelated Patrol attempts, proof-kind attribution, a successful action and an expired failure. The Lab, Orders and both command-menu harnesses passed. An isolated macOS WebKit walkthrough at 490×660 and 1440×900 followed a blocked Raid into Lab and inspected the recorded subject and raw refusal using fixture services.",
-    "remaining": "Exercise the new scoped history query from the signed candidate against populated native telemetry."
+    "verification": "An in-memory native telemetry test covered two Raid exceptions behind 220 unrelated Patrol attempts, proof-kind attribution, a successful action and an expired failure. The Lab, Orders and both command-menu harnesses passed. An isolated macOS WebKit walkthrough at 490×660 and 1440×900 followed a blocked Raid into Lab and inspected the recorded subject and raw refusal using fixture services. A second WebKit walkthrough replayed two local Build records for Struct 5-922709. The second attempt followed a block-limit refusal by 9.15 seconds, and the public testnet receipt confirmed success at block 4055011. The desktop and narrow-window views fit. Focused SQLite tests covered out-of-order time windows, case-insensitive hash matching, duplicate settlement notifications, malformed hashes and later attempts beyond 200 rows.",
+    "remaining": "Verify the installed candidate reads the native ledger and follows a recorded Order failure to its subsequent attempt and chain receipt."
   },
   "station_power_response": {
     "date": "2026-12-10",

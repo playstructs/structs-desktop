@@ -273,6 +273,8 @@ CREATE TABLE IF NOT EXISTS tx_attempts (
 CREATE INDEX IF NOT EXISTS idx_tx_ts  ON tx_attempts(ts_ms);
 CREATE INDEX IF NOT EXISTS idx_tx_player ON tx_attempts(player_id, id);
 CREATE INDEX IF NOT EXISTS idx_tx_ctx ON tx_attempts(context, ts_ms);
+CREATE INDEX IF NOT EXISTS idx_tx_accepted_hash ON tx_attempts(tx_hash COLLATE NOCASE) WHERE outcome='success';
+CREATE INDEX IF NOT EXISTS idx_tx_settlement_hash ON tx_attempts(tx_hash COLLATE NOCASE) WHERE outcome='settle_failed';
 
 CREATE TABLE IF NOT EXISTS pow_solves (
   id                INTEGER PRIMARY KEY,
@@ -1297,34 +1299,108 @@ pub fn tx_attempts_recent(limit: usize, player: Option<&str>, order: Option<&str
     tx_attempts_on(&conn, limit, player, order, issues_only, now_millis())
 }
 
-fn tx_attempts_on(conn: &Connection, limit: usize, player: Option<&str>, order: Option<&str>, issues_only: bool, now: f64) -> Result<Vec<Value>, String> {
-    let mut sql = String::from("SELECT ts_ms, context, action, player_id, attempt, outcome, tx_hash, code, raw_error, translated, duration_ms FROM tx_attempts");
-    let mut conditions = Vec::new();
+fn tx_attempts_on(
+    conn: &Connection,
+    limit: usize,
+    player: Option<&str>,
+    order: Option<&str>,
+    issues_only: bool,
+    now: f64,
+) -> Result<Vec<Value>, String> {
+    attempt_rows(
+        conn,
+        limit,
+        player,
+        order,
+        issues_only,
+        now,
+        AttemptWindow::Recent,
+    )
+}
+
+enum AttemptWindow<'a> {
+    Recent,
+    Exact { id: i64, at: f64 },
+    After { id: i64, at: f64, action: &'a str },
+}
+
+fn attempt_rows(
+    conn: &Connection,
+    limit: usize,
+    player: Option<&str>,
+    order: Option<&str>,
+    issues_only: bool,
+    now: f64,
+    window: AttemptWindow<'_>,
+) -> Result<Vec<Value>, String> {
+    // A broadcast and its asynchronous failure are separate ledger events. Use the
+    // settlement's timestamp/reason and the originating submission's Order/subject.
+    // Keep standalone settlements when the hash or original event is unavailable.
+    let mut sql = String::from(
+        "SELECT a.ts_ms,COALESCE(origin.context,a.context),COALESCE(origin.action,a.action),
+                COALESCE(origin.player_id,a.player_id),COALESCE(origin.attempt,a.attempt),a.outcome,
+                a.tx_hash,a.code,a.raw_error,a.translated,COALESCE(origin.duration_ms,a.duration_ms),origin.ts_ms,a.id
+         FROM tx_attempts a LEFT JOIN tx_attempts origin ON origin.id=(
+             SELECT o.id FROM tx_attempts o WHERE a.outcome='settle_failed' AND length(a.tx_hash)=64
+               AND a.tx_hash NOT GLOB '*[^0-9a-fA-F]*' AND o.outcome='success'
+               AND o.tx_hash=a.tx_hash COLLATE NOCASE ORDER BY o.id DESC LIMIT 1
+         )"
+    );
+    let mut conditions = vec![
+        "(a.outcome!='success' OR a.tx_hash IS NULL OR length(a.tx_hash)!=64 OR a.tx_hash GLOB '*[^0-9a-fA-F]*'
+          OR NOT EXISTS (SELECT 1 FROM tx_attempts f WHERE f.outcome='settle_failed' AND f.tx_hash=a.tx_hash COLLATE NOCASE))",
+        "(a.outcome!='settle_failed' OR origin.id IS NULL OR NOT EXISTS (
+          SELECT 1 FROM tx_attempts f WHERE f.outcome='settle_failed' AND f.tx_hash=a.tx_hash COLLATE NOCASE AND f.id>a.id))"
+    ];
     let mut args: Vec<rusqlite::types::Value> = Vec::new();
     if let Some(player) = player {
-        conditions.push("player_id = ?");
+        // Scope by indexed subjects and their hashes before inspecting receipts.
+        conditions.push(
+            "a.id IN (SELECT id FROM tx_attempts WHERE player_id=?1 UNION
+            SELECT f.id FROM tx_attempts o JOIN tx_attempts f ON f.tx_hash=o.tx_hash COLLATE NOCASE
+            WHERE o.player_id=?1 AND o.outcome='success' AND f.outcome='settle_failed')
+            AND COALESCE(origin.player_id,a.player_id)=?1",
+        );
         args.push(player.to_owned().into());
     }
-    let definition = order.map(|id| crate::mcp::order_book::def(id).ok_or("Unknown Order")).transpose()?;
-    if definition.is_some() {
-        conditions.push("ts_ms BETWEEN ? AND ?");
+    let definition = order
+        .map(|id| crate::mcp::order_book::def(id).ok_or("Unknown Order"))
+        .transpose()?;
+    if definition.is_some() && matches!(window, AttemptWindow::Recent) {
+        conditions.push("a.ts_ms BETWEEN ? AND ?");
         args.push((now - 3_600_000.0).into());
         args.push(now.into());
     }
+    match window {
+        AttemptWindow::Exact { id, at } => {
+            conditions.push("a.id=? AND CAST(a.ts_ms AS INTEGER)=?");
+            args.extend([id.into(), at.into()]);
+        }
+        AttemptWindow::After { id, at, action } => {
+            conditions.push(
+                "(COALESCE(origin.ts_ms,a.ts_ms),COALESCE(origin.id,a.id))>(?,?)
+                AND COALESCE(origin.action,a.action)=?",
+            );
+            args.extend([at.into(), id.into(), action.to_string().into()]);
+        }
+        AttemptWindow::Recent => {}
+    }
     if issues_only {
-        conditions.push("outcome != 'success'");
+        conditions.push("a.outcome != 'success'");
     }
     if !conditions.is_empty() {
         sql.push_str(" WHERE ");
         sql.push_str(&conditions.join(" AND "));
     }
     let limit = limit.min(200);
-    if definition.is_some() {
+    if matches!(window, AttemptWindow::After { .. }) {
+        sql.push_str(" ORDER BY COALESCE(origin.ts_ms,a.ts_ms),COALESCE(origin.id,a.id)");
+    } else if definition.is_some() {
         // Walk the indexed hour newest first. Apply the feed's attribution BEFORE
         // counting a result, including the proof kind in pow_complete contexts.
-        sql.push_str(" ORDER BY ts_ms DESC, id DESC");
+        sql.push_str(" ORDER BY a.ts_ms DESC, a.id DESC");
     } else {
-        sql.push_str(" ORDER BY id DESC LIMIT ?");
+        sql.push_str(" ORDER BY a.id DESC LIMIT ?");
         args.push((limit as i64).into());
     }
     let mut stmt = conn.prepare(&sql).map_err(|e| e.to_string())?;
@@ -1341,10 +1417,73 @@ fn tx_attempts_on(conn: &Connection, limit: usize, player: Option<&str>, order: 
             "player_id": r.get::<_, Option<String>>(3)?, "attempt": r.get::<_, i64>(4)?,
             "outcome": r.get::<_, String>(5)?, "tx_hash": r.get::<_, Option<String>>(6)?,
             "code": r.get::<_, Option<i64>>(7)?, "raw_error": r.get::<_, Option<String>>(8)?,
-            "translated": r.get::<_, Option<String>>(9)?, "duration_ms": r.get::<_, Option<f64>>(10)?
+            "translated": r.get::<_, Option<String>>(9)?, "duration_ms": r.get::<_, Option<f64>>(10)?,
+            "accepted_at_ms": r.get::<_, Option<f64>>(11)?, "record_id":r.get::<_,i64>(12)?.to_string()
         })))
     }).map_err(|e| e.to_string())?;
-    rows.filter_map(Result::transpose).take(limit).collect::<rusqlite::Result<Vec<_>>>().map_err(|e| e.to_string())
+    rows.filter_map(Result::transpose)
+        .take(limit)
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .map_err(|e| e.to_string())
+}
+
+fn followups_on(conn: &Connection, id: i64, at: f64) -> Result<Value, String> {
+    let anchor = attempt_rows(
+        conn,
+        1,
+        None,
+        None,
+        false,
+        at,
+        AttemptWindow::Exact { id, at },
+    )?
+    .pop()
+    .ok_or("This attempt is no longer in the recorded history. Refresh Lab.")?;
+    let subject = anchor["player_id"]
+        .as_str()
+        .ok_or("No subject recorded for this attempt.")?;
+    let order = anchor["order"]["id"]
+        .as_str()
+        .ok_or("No Order attributed to this attempt.")?;
+    let action = anchor["action"]
+        .as_str()
+        .ok_or("No action recorded for this attempt.")?;
+    let mut rows = attempt_rows(
+        conn,
+        6,
+        Some(subject),
+        Some(order),
+        false,
+        at,
+        AttemptWindow::After {
+            id,
+            at: anchor["ts_ms"].as_f64().ok_or("Missing attempt time.")?,
+            action,
+        },
+    )?;
+    let more = rows.len() > 5;
+    rows.truncate(5);
+    Ok(
+        json!({"record_id":id.to_string(),"recorded_ms":at,"subject":subject,"order":order,"action":action,"history":rows,"more":more}),
+    )
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn terminal_attempt_followups(
+    record_id: String,
+    recorded_ms: f64,
+) -> Result<Value, String> {
+    let id = record_id
+        .parse::<i64>()
+        .ok()
+        .filter(|v| *v > 0)
+        .ok_or("Invalid attempt ID.")?;
+    if !recorded_ms.is_finite() || recorded_ms <= 0.0 {
+        return Err("Invalid attempt time.".into());
+    }
+    tokio::task::spawn_blocking(move || followups_on(&open_read()?, id, recorded_ms))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 pub fn tx_summary(window_ms: f64) -> Result<Value, String> {
@@ -1836,6 +1975,49 @@ mod context_rollup_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn settled_order_attempts_keep_the_original_subject_and_final_failure() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(SCHEMA).unwrap();
+        let hash = "ab".repeat(32);
+        let add = |ts: u32, context: &str, who: Option<&str>, outcome: &str, hash: &str| {
+            conn.execute("INSERT INTO tx_attempts(ts_ms,context,action,player_id,attempt,outcome,tx_hash)
+                VALUES(?,?,'MsgFleetMove',?,2,?,?)",rusqlite::params![ts,context,who,outcome,hash]).unwrap();
+        };
+        add(100,"auto_raid:1-17",Some("1-17"),"success",&hash);
+        // An unrelated action for the same subject and two notifications for the first hash.
+        add(3600010,"auto_raid:1-17",Some("1-17"),"success",&"c".repeat(64));
+        add(3600020,"settle:MsgFleetMove",None,"settle_failed",&hash.to_uppercase());
+        add(3600021,"settle:MsgFleetMove",None,"settle_failed",&hash);
+        // Same malformed hashes cannot establish a relationship.
+        add(3600022,"auto_raid:1-9",Some("1-9"),"success","unknown");
+        add(3600023,"settle:MsgFleetMove",None,"settle_failed","unknown");
+        let now = 3600200.0;
+        let rows = tx_attempts_on(&conn,1,Some("1-17"),Some("raid"),true,now).unwrap();
+        assert_eq!(rows.len(),1);
+        assert_eq!(rows[0]["outcome"],"settle_failed");
+        assert_eq!(rows[0]["context"],"auto_raid:1-17");
+        assert_eq!(rows[0]["accepted_at_ms"],100.0);
+        assert_eq!(rows[0]["ts_ms"],3600021.0);
+        assert_eq!(rows[0]["attempt"],2);
+        assert_eq!(tx_attempts_on(&conn,10,Some("1-17"),None,false,now).unwrap().len(),2);
+        assert!(tx_attempts_on(&conn,10,Some("1-9"),Some("raid"),true,now).unwrap().is_empty());
+        let id=rows[0]["record_id"].as_str().unwrap().parse().unwrap();
+        assert!(followups_on(&conn,id,3600020.0).is_err());
+        // Later attempts can be beyond the latest-200 window, even on another day.
+        for i in 0..250 {
+            add(86400000+i,"auto_raid:1-17",Some("1-17"),"success","");
+        }
+        let next=followups_on(&conn,id,3600021.0).unwrap();
+        assert_eq!(next["more"],true);
+        assert_eq!(next["history"].as_array().unwrap().len(),5);
+        assert_eq!(next["history"][0]["ts_ms"],86400000.0);
+        conn.execute("DELETE FROM tx_attempts WHERE ts_ms>=86400000",[]).unwrap();
+        let all = tx_attempts_on(&conn,10,None,None,false,now).unwrap();
+        assert_eq!(all.len(),4);
+        assert!(all[0]["accepted_at_ms"].is_null());
+    }
 
     #[test]
     fn order_attempts_select_the_attributed_hour_before_limiting_results() {
