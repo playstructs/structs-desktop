@@ -101,18 +101,20 @@
       }
       if(knownOrder&&objectId.test(player)&&recorded&&/^\d+$/.test(r.record_id||'')&&(failures.has(r.outcome)||r.outcome==='skipped')){
         const follow=node('section',null,'attempt-followup-panel'),status=node('p');status.setAttribute('role','status');
+        let cursor;
+        const list=node('ol',null,'attempt-followups');
         const read=button('Retry history',async()=>{
           read.hidden=true;status.textContent='Reading '+order.name+' attempts for '+player+'…';
           try{
-            const data=await services.attemptFollowups(r.record_id,Math.trunc(r.ts_ms));
+            const data=await services.attemptFollowups(r.record_id,Math.trunc(r.ts_ms),cursor);
             if(!active())return;
             if(data?.record_id!==r.record_id||data.recorded_ms!==Math.trunc(r.ts_ms)||data.order!==order.id||data.subject!==player||
                 data.action!==r.action||!Array.isArray(data.history)||data.history.some(row=>row.player_id!==player||
                   row.action!==r.action||row.order?.id!==order.id))
               throw Error('The requested history was unavailable.');
             const newer=data.history;
-            status.textContent=newer.length?(data.more?'Showing the first five for this action and subject.':''):'No later attempt for this action and subject in recorded history.';
-            const list=node('ol',null,'attempt-followups');
+            status.textContent=(list.childElementCount||newer.length)?'':'No later attempt for this action and subject in recorded history.';
+            if(data.more && (!/^\d+$/.test(data.next||'')||data.next===cursor))throw Error('Missing retry history cursor.');
             for(const row of newer){
               const when=row.accepted_at_ms||row.ts_ms,seconds=Math.round(Math.abs(when-r.ts_ms)/1000);
               const elapsed=seconds<60?seconds+'s':seconds<3600?Math.round(seconds/60)+'m':Math.round(seconds/3600)+'h';
@@ -125,10 +127,11 @@
               compareLater.setAttribute('aria-label','Compare this failure or skip with '+label);
               item.append(open,time,compareLater);list.append(item);
             }
-            if(newer.length)follow.append(list);
-            read.remove();
+            cursor=data.next;
+            if(data.more){read.textContent='Show more attempts';read.hidden=false;}
+            else read.remove();
           }catch(error){if(active()){read.hidden=false;status.textContent='History unavailable. '+String(error.message||error);}}
-        });follow.append(node('h4','Later attempts'),status,read);followSlot.append(follow);read.click();
+        });follow.append(node('h4','Later attempts'),list,status,read);followSlot.append(follow);read.click();
       }
       const links=node('div',null,'actions attempt-links');
       function link(label,href){const a=node('a',label);a.href=href;a.onclick=()=>body.closest('dialog')?.close();links.append(a);}

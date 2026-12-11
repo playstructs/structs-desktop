@@ -1066,7 +1066,7 @@
     chartSeries:(series,windowS)=>read('terminal_chart_series',{series,windowS,points:160}),
     networkHealthHistory: (period='24h') => read('viz_health',{window:period}),
     intervalAttempts: (start,end,includeEnd,issues,before) => read('terminal_interval_attempts',{start_ms:start,end_ms:end,include_end:includeEnd,issues_only:issues,before_id:before}),
-    attemptFollowups: (id,at) => read('terminal_attempt_followups',{record_id:id,recorded_ms:at}),
+    attemptFollowups: (id,at,after) => read('terminal_attempt_followups',{record_id:id,recorded_ms:at,after_id:after}),
     transactionReceipt: hash => read('terminal_tx_receipt',{tx_hash:hash}),
     networkHealth: () => read('mcp_health'),
     operations: () => read('mcp_work'),

@@ -596,7 +596,7 @@ async fn board_invoke(
             _ => err_json("Health interval required.".into()),
         },
         "terminal_attempt_followups" => from_result(crate::mcp::telemetry::terminal_attempt_followups(
-            s("record_id").unwrap_or_default(), body["recorded_ms"].as_f64().unwrap_or_default(),
+            s("record_id").unwrap_or_default(), body["recorded_ms"].as_f64().unwrap_or_default(), s("after_id"),
         ).await),
         "terminal_tx_receipt" => match s("tx_hash") {
             Some(hash) => from_result(crate::mcp::terminal::terminal_tx_receipt(hash).await),

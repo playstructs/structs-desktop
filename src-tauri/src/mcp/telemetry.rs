@@ -1340,7 +1340,7 @@ fn attempt_rows(
     let mut sql = String::from(
         "SELECT a.ts_ms,COALESCE(origin.context,a.context),COALESCE(origin.action,a.action),
                 COALESCE(origin.player_id,a.player_id),COALESCE(origin.attempt,a.attempt),a.outcome,
-                a.tx_hash,a.code,a.raw_error,a.translated,COALESCE(origin.duration_ms,a.duration_ms),origin.ts_ms,a.id
+                a.tx_hash,a.code,a.raw_error,a.translated,COALESCE(origin.duration_ms,a.duration_ms),origin.ts_ms,a.id,COALESCE(origin.id,a.id)
          FROM tx_attempts a LEFT JOIN tx_attempts origin ON origin.id=(
              SELECT o.id FROM tx_attempts o WHERE a.outcome='settle_failed' AND length(a.tx_hash)=64
                AND a.tx_hash NOT GLOB '*[^0-9a-fA-F]*' AND o.outcome='success'
@@ -1428,7 +1428,7 @@ fn attempt_rows(
         if definition.is_some_and(|def| attributed.map(|o| o.id) != Some(def.id)) {
             return Ok(None);
         }
-        Ok(Some(json!({
+        let mut row = json!({
             "ts_ms": r.get::<_, f64>(0)?, "context": context, "action": r.get::<_, String>(2)?,
             "order": attributed.map(|o| json!({"id":o.id, "name":o.name})),
             "player_id": r.get::<_, Option<String>>(3)?, "attempt": r.get::<_, i64>(4)?,
@@ -1436,7 +1436,11 @@ fn attempt_rows(
             "code": r.get::<_, Option<i64>>(7)?, "raw_error": r.get::<_, Option<String>>(8)?,
             "translated": r.get::<_, Option<String>>(9)?, "duration_ms": r.get::<_, Option<f64>>(10)?,
             "accepted_at_ms": r.get::<_, Option<f64>>(11)?, "record_id":r.get::<_,i64>(12)?.to_string()
-        })))
+        });
+        if matches!(window, AttemptWindow::After { .. }) {
+            row["submission_id"] = json!(r.get::<_, i64>(13)?.to_string());
+        }
+        Ok(Some(row))
     }).map_err(|e| e.to_string())?;
     rows.filter_map(Result::transpose)
         .take(limit)
@@ -1478,7 +1482,7 @@ pub async fn terminal_interval_attempts(start_ms: f64, end_ms: f64, include_end:
         .await.map_err(|e| e.to_string())?
 }
 
-fn followups_on(conn: &Connection, id: i64, at: f64) -> Result<Value, String> {
+fn followups_on(conn: &Connection, id: i64, at: f64, after_id: Option<&str>) -> Result<Value, String> {
     let anchor = attempt_rows(
         conn,
         1,
@@ -1499,6 +1503,14 @@ fn followups_on(conn: &Connection, id: i64, at: f64) -> Result<Value, String> {
     let action = anchor["action"]
         .as_str()
         .ok_or("No action recorded for this attempt.")?;
+    let anchor_time = anchor["ts_ms"].as_f64().ok_or("Missing attempt time.")?;
+    let (start_time, start_id) = if let Some(cursor) = after_id {
+        let cursor = cursor.parse::<i64>().map_err(|_| "Invalid retry cursor.")?;
+        let time: f64 = conn.query_row("SELECT ts_ms FROM tx_attempts WHERE id=?", [cursor], |r| r.get(0))
+            .map_err(|_| "Retry cursor expired. Reopen the attempt.")?;
+        if (time, cursor) <= (anchor_time, id) { return Err("Invalid retry cursor.".into()); }
+        (time, cursor)
+    } else { (anchor_time, id) };
     let mut rows = attempt_rows(
         conn,
         6,
@@ -1507,15 +1519,16 @@ fn followups_on(conn: &Connection, id: i64, at: f64) -> Result<Value, String> {
         false,
         at,
         AttemptWindow::After {
-            id,
-            at: anchor["ts_ms"].as_f64().ok_or("Missing attempt time.")?,
+            id: start_id,
+            at: start_time,
             action,
         },
     )?;
     let more = rows.len() > 5;
     rows.truncate(5);
+    let next = if more { rows.last().and_then(|r| r["submission_id"].as_str()) } else { None };
     Ok(
-        json!({"record_id":id.to_string(),"recorded_ms":at,"subject":subject,"order":order,"action":action,"history":rows,"more":more}),
+        json!({"record_id":id.to_string(),"recorded_ms":at,"subject":subject,"order":order,"action":action,"history":rows,"more":more,"next":next}),
     )
 }
 
@@ -1523,6 +1536,7 @@ fn followups_on(conn: &Connection, id: i64, at: f64) -> Result<Value, String> {
 pub async fn terminal_attempt_followups(
     record_id: String,
     recorded_ms: f64,
+    after_id: Option<String>,
 ) -> Result<Value, String> {
     let id = record_id
         .parse::<i64>()
@@ -1532,7 +1546,7 @@ pub async fn terminal_attempt_followups(
     if !recorded_ms.is_finite() || recorded_ms <= 0.0 {
         return Err("Invalid attempt time.".into());
     }
-    tokio::task::spawn_blocking(move || followups_on(&open_read()?, id, recorded_ms))
+    tokio::task::spawn_blocking(move || followups_on(&open_read()?, id, recorded_ms, after_id.as_deref()))
         .await
         .map_err(|e| e.to_string())?
 }
@@ -2083,15 +2097,17 @@ mod tests {
         assert_eq!(tx_attempts_on(&conn,10,Some("1-17"),None,false,now).unwrap().len(),2);
         assert!(tx_attempts_on(&conn,10,Some("1-9"),Some("raid"),true,now).unwrap().is_empty());
         let id=rows[0]["record_id"].as_str().unwrap().parse().unwrap();
-        assert!(followups_on(&conn,id,3600020.0).is_err());
+        assert!(followups_on(&conn,id,3600020.0,None).is_err());
         // Later attempts can be beyond the latest-200 window, even on another day.
         for i in 0..250 {
             add(86400000+i,"auto_raid:1-17",Some("1-17"),"success","");
         }
-        let next=followups_on(&conn,id,3600021.0).unwrap();
+        let next=followups_on(&conn,id,3600021.0,None).unwrap();
         assert_eq!(next["more"],true);
         assert_eq!(next["history"].as_array().unwrap().len(),5);
         assert_eq!(next["history"][0]["ts_ms"],86400000.0);
+        let page = followups_on(&conn,id,3600021.0,Some(next["next"].as_str().unwrap())).unwrap();
+        assert_eq!(page["history"][0]["ts_ms"],86400005.0);
         conn.execute("DELETE FROM tx_attempts WHERE ts_ms>=86400000",[]).unwrap();
         let all = tx_attempts_on(&conn,10,None,None,false,now).unwrap();
         assert_eq!(all.len(),4);

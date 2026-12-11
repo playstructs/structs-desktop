@@ -58,12 +58,17 @@ await w.ConsoleServices.transactionReceipt(hash);assert.equal(request.cmd,'termi
 const failed={record_id:'33',player_id:'5-17',action:'/structs.structs.MsgStructBuildComplete',order:{id:'build',name:'Build'},
   outcome:'settle_failed',ts_ms:20000,accepted_at_ms:11000,attempt:1};
 const later={...failed,record_id:'34',ts_ms:29000,accepted_at_ms:null,outcome:'success',attempt:2,tx_hash:hash};
-services.attemptFollowups=async(id,at)=>({record_id:id,recorded_ms:at,order:'build',subject:'5-17',action:failed.action,history:[later]});
+services.attemptFollowups=async(id,at,cursor)=>({record_id:id,recorded_ms:at,order:'build',subject:'5-17',action:failed.action,
+  history:cursor?[{...later,record_id:'35',attempt:3}]:[later],more:!cursor,next:cursor?null:'34'});
 services.transactionHistory=async()=>({history:[failed]});
 w.ConsoleLabOperations({host:d.querySelector('main'),services,node,button,current:()=>true,inspect:(_,show)=>{inspector.replaceChildren();show(inspector,()=>true);},facts:(_,items)=>fields.push(...items)});
 await tick();d.querySelector('tbody button').click();await tick();
 assert.match(inspector.textContent,/Submission accepted/);
 assert.match(inspector.textContent,/Attempt 2 · Accepted9s later/);
+[...inspector.querySelectorAll('button')].find(b=>b.textContent==='Show more attempts').click();await tick();
+assert.equal(inspector.querySelectorAll('.attempt-followups li').length,2);
+assert.match(inspector.textContent,/Attempt 3 · Accepted/);
+assert.doesNotMatch(inspector.textContent,/Show more attempts/);
 inspector.querySelector('.attempt-followups button').click();
 receipt={...receipt,code:0,messages:[{type:later.action,identity:{label:'Creator',address:'wallet7',name:'Vela',player_id:'1-7'}}]};
 [...inspector.querySelectorAll('button')].find(b=>b.textContent==='Read chain receipt').click();await tick();
