@@ -33,13 +33,10 @@
   const rosterOrder=new Intl.Collator(undefined,{numeric:true});
   const attentionFilter = ':attention';
   function needsAttention(observed) {
-    return ['blocked', 'offline', 'unavailable'].includes(observed.toLowerCase());
+    return ['blocked', 'failed', 'offline', 'unavailable'].includes(observed.toLowerCase());
   }
-  function matchesStatus(row) {
-    if (!state.status) return true;
-    const observed = status(row);
-    if (observed === 'Mining and refining' && ['Mining', 'Refining'].includes(state.status)) return true;
-    return state.status === attentionFilter ? needsAttention(observed) : observed === state.status;
+  function rowNeedsAttention(row,observed){
+    return needsAttention(observed)||Boolean(state.station&&shortfall(row.player_id)>0);
   }
   function shortfall(id){
     const reading=state.stationMembers?.get(id);
@@ -86,7 +83,19 @@
         return reading!==null&&(min==null||reading>=min)&&(max==null||reading<=max);
       });
     }
-    const rows=state.rows.filter(r=>search(r) && matchesRanges(r) && (!state.assignmentSource||sourceOf(r)===state.assignmentSource) && (!state.role||r.role===state.role) && matchesPower(r.player_id) && (!included.size || included.has(behaviour(r))) && matchesStatus(r) && (!state.onlySelected || state.selected.has(r.player_id))).sort((a,b)=>{
+    const stateCounts=new Map();
+    const record=key=>stateCounts.set(key,(stateCounts.get(key)||0)+1);
+    const rows=state.rows.filter(r=>{
+      if(!search(r)||!matchesRanges(r)||(state.assignmentSource&&sourceOf(r)!==state.assignmentSource)||
+         (state.role&&r.role!==state.role)||!matchesPower(r.player_id)||(included.size&&!included.has(behaviour(r)))||
+         (state.onlySelected&&!state.selected.has(r.player_id)))return false;
+      const observed=status(r),attention=rowNeedsAttention(r,observed),both=observed==='Mining and refining';
+      record('');record(observed);
+      if(attention)record(attentionFilter);
+      if(both){record('Mining');record('Refining');}
+      return !state.status||state.status===observed||(state.status===attentionFilter&&attention)||
+        (both&&['Mining','Refining'].includes(state.status));
+    }).sort((a,b)=>{
       if(Object.hasOwn(window.ConsoleRosterMetrics?.sorts||{},state.sort)){
         const difference=window.ConsoleRosterMetrics.compare(a,b,state.sort);
         if(difference)return difference;
@@ -96,7 +105,7 @@
         if(difference)return difference;
       }
       const value=r=>state.sort==='name'?(r.name||r.player_id):state.sort==='behaviour'?name(behaviour(r)):state.sort==='state'?status(r):r.player_id;return rosterOrder.compare(value(a),value(b))||rosterOrder.compare(a.player_id,b.player_id);});
-    return {rows,missing};
+    return {rows,missing,stateCounts};
   }
   function cohortPicker(onApply){
     const counts=new Map();
@@ -127,7 +136,7 @@
       const draft=new Set(state.cohorts),available=new Map();
       for(const row of matches([]).rows){
         const id=behaviour(row),group=available.get(id)||{members:0,attention:0};
-        group.members++;if(needsAttention(status(row)))group.attention++;available.set(id,group);
+        group.members++;if(rowNeedsAttention(row,status(row)))group.attention++;available.set(id,group);
       }
       inspect('Choose Behaviour cohorts',(body,current)=>{
         const panel=node('section',null,'cohort-picker'),list=node('fieldset'),legend=node('legend','Cohorts'),search=node('input');
@@ -543,7 +552,12 @@
     keyText.id='roster-keyboard-help';keyHelp.append(node('summary','Keyboard shortcuts'),keyText);
     options.append(keyHelp);
     const only=node('input');only.type='checkbox';only.checked=state.onlySelected;only.onchange=()=>{state.onlySelected=only.checked;state.page=0;paintRows();};const onlyLabel=label('',only);onlyLabel.append(document.createTextNode(' Show selected identities only'));main.append(onlyLabel);
-    const summary=node('p',null,'selection-summary');summary.setAttribute('role','status');main.append(summary);
+    const summary=node('p',null,'selection-summary');summary.setAttribute('role','status');
+    const tally=node('div',null,'roster-tally'),attention=button('',()=>{
+      stateFilter.value=state.status===attentionFilter?'':attentionFilter;stateFilter.onchange();
+    },'text-button roster-attention');
+    attention.title='Filter by failed, blocked, offline or unavailable readings and confirmed station power shortfalls.';
+    tally.append(summary,attention);main.append(tally);
     const missingDetails=node('details'),missingTitle=node('summary'),missingList=node('p');
     missingDetails.append(missingTitle,missingList);main.append(missingDetails);
     if(state.production||state.station){
@@ -811,7 +825,15 @@
       groups?.clearNotice();
       if(!orderedResult)range=null;
       lastResult=orderedResult||matches();
-      const {rows,missing}=lastResult;
+      const {rows,missing,stateCounts}=lastResult;
+      for(const option of stateFilter.options){
+        option.dataset.label??=option.textContent;
+        option.textContent=option.dataset.label+' · '+(stateCounts.get(option.value)||0).toLocaleString();
+      }
+      const issues=stateCounts.get(attentionFilter)||0;
+      attention.hidden=!issues&&state.status!==attentionFilter;
+      attention.textContent=issues.toLocaleString()+(issues===1?' needs attention':' need attention');
+      attention.setAttribute('aria-pressed',String(state.status===attentionFilter));
       orderedRows=rows;
       const idleCount=rows.reduce((n,row)=>n+Number(isIdle(row)),0);
       idleButton.disabled=!idleCount;
@@ -886,7 +908,9 @@
         cohort.append(node('small',sourceNames[sourceOf(r)]));tr.append(cohort,stateCell);
         if(state.station){
           const amount=shortfall(r.player_id);
-          tr.append(node('td',amount===null?'Reading incomplete':window.ConsolePower(amount),'roster-power'));
+          const power=node('td',amount===null?'Reading incomplete':window.ConsolePower(amount),'roster-power');
+          if(amount>0)power.classList.add('roster-exception');
+          tr.append(power);
         }
         const trace=node('td',null,'roster-row-actions');trace.append(button('Trace',()=>activity(r),'text-button'),button('Fleet',()=>window.ConsoleFleetMove({player:r.player_id,services,node,button,inspect,facts}),'text-button'));tr.append(trace);tbody.append(tr);if(added.has(r.player_id))window.ConsoleMotion?.selection(tr);
       });

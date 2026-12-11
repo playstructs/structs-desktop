@@ -15,6 +15,11 @@
     "Keep AARRR growth telemetry primary within growth views and separate from operational diagnostics.",
     "Retain existing deep links, Decks, cards, Comms capabilities and Command-K actions during navigation migration."
   ],
+  "armada_attention_filter": {
+    "implemented": "The roster shows the count needing attention beside the selection summary. It includes failed, blocked, offline and unavailable readings and confirmed power shortfalls in a station roster. Each State option counts the rows matching the other filters.",
+    "verified": "The 412-player harness covered failed activity, a station shortfall, exact selection and page navigation. A WebKit fixture at 1440×900 and 490×660 retained a selected player outside the attention filter.",
+    "remaining": "Verify with native readings in the next signed candidate."
+  },
   "agent_sequence_reports": {
     "route": "#lab/operations/agents",
     "implemented": "Lab distinguishes a returned task from a paused, aborted or stopped sequence. Filter by the recorded outcome and open the task's original step report on demand.",
