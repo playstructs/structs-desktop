@@ -80,16 +80,19 @@
   function draw(){
     list.replaceChildren();
     const q=search.value.trim().toLowerCase();
-    const matches=rooms.filter(room=>((room.name||'')+' '+room.room_id).toLowerCase().includes(q));
-    const byName=(a,b)=>String(a.name||a.room_id).localeCompare(String(b.name||b.room_id));
+    const matches=rooms.filter(room=>[room.name,room.canonical_alias,room.room_id].some(value=>value?.toLowerCase().includes(q)));
+    const byName=(a,b)=>String(a.name||a.canonical_alias||a.room_id).localeCompare(String(b.name||b.canonical_alias||b.room_id))||
+      a.room_id.localeCompare(b.room_id);
     matches.sort((a,b)=>(a.home_rank??Infinity)-(b.home_rank??Infinity)||byName(a,b));
     for(const room of matches.slice(0,limit)){
       const row=node('div',null,'member-row'),identity=node('span');
-      const title=room.name||room.room_id;
+      const title=room.name||room.canonical_alias||room.room_id;
       identity.append(node('strong',title));
-      if(room.name)identity.append(node('small',room.room_id));
+      if(room.canonical_alias&&room.canonical_alias!==title)identity.append(node('small',room.canonical_alias));
+      if(title!==room.room_id&&(!room.canonical_alias||(q&&room.room_id.toLowerCase().includes(q))))identity.append(node('small',room.room_id));
       const prepare=button('Prepare draft',()=>choose(room));
-      prepare.setAttribute('aria-label','Prepare draft in '+title+' · '+room.room_id);
+      const destination=[...new Set([title,room.canonical_alias,room.room_id].filter(Boolean))];
+      prepare.setAttribute('aria-label','Prepare draft in '+destination.join(' · '));
       row.append(identity,prepare);
       list.append(row);
     }

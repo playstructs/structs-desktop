@@ -169,4 +169,18 @@ services.openMap=async(...args)=>opened=args;
 await [...sheet.querySelectorAll('button')].find(b=>b.textContent==='Show on map').onclick();assert.deepEqual(opened,['9-22','5-17']);
 assert.equal(w.localStorage.getItem(key),JSON.stringify(original));
 }
+const originalRooms=services.commsRooms;
+const supplyRoom={...room,room_id:'!supply:one',canonical_alias:'#supply:one'};
+services.commsRooms=async()=>({rooms:[{...room,canonical_alias:'#defence:one'},supplyRoom]});
+await w.ConsoleShareReference({id:'4-7',kind:'need_power',relatedIds:['0-5'],preferredGuild:'0-5',services,node,button,inspect:(_,render)=>{host.replaceChildren();return render(host,()=>true);}});
+const findRoom=host.querySelector('input[type=search]');
+findRoom.value='#SUPPLY';findRoom.oninput();
+assert.equal(host.querySelectorAll('.member-row').length,1);
+assert.equal(host.querySelector('.member-row small').textContent,'#supply:one');
+assert.match(host.querySelector('.member-row button').getAttribute('aria-label'),/Defence · #supply:one · !supply:one/);
+click('Prepare draft');await tick();
+assert.equal(w.location.hash,'#comms/0-1/!supply%3Aone');
+const request=w.ConsoleReferenceDraft.entries(network,supplyRoom)[0];
+assert.equal(request.id,'4-7');assert.deepEqual(Array.from(request.relatedIds),['0-5']);
+services.commsRooms=originalRooms;
 w.sessionStorage.clear();await share();identity={...network,user_id:'@other:one'};click('Prepare draft');await tick();assert.match(host.textContent,/account changed/);assert.equal(w.sessionStorage.length,0);assert.equal(sends,0);dom.window.close();console.log('Reference sharing: scoped destination, existing draft/reply preservation, unconfirmed-send guard, changed-account refusal and no automatic sends passed.');
