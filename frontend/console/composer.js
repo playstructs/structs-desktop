@@ -105,17 +105,23 @@
     const measureDraft=window.CSS&&!CSS.supports('field-sizing','content');
     function fitDraft(){
       if(!measureDraft||!input.clientWidth)return;
-      const scroll=input.scrollTop;
+      const scroll=input.scrollTop,minimum=bar.style.minHeight;
+      // Keep the transcript viewport stable while the textarea is collapsed for measurement.
+      bar.style.minHeight=bar.getBoundingClientRect().height+'px';
       input.style.height='0px';
       const border=input.offsetHeight-input.clientHeight;
       input.style.height=(input.scrollHeight+border)+'px';
+      bar.style.minHeight=minimum;
       input.scrollTop=scroll;
     }
     if(measureDraft&&window.ResizeObserver){
-      let width=0;
+      let width=0,frame=0;
       const resize=new ResizeObserver(entries=>{
         const next=entries[0].contentRect.width;
-        if(next!==width){width=next;fitDraft();}
+        if(next===width)return;
+        width=next;
+        // Height changes resize the observed bar too. Measure after this delivery.
+        if(!frame)frame=requestAnimationFrame(()=>{frame=0;fitDraft();});
       });
       resize.observe(bar);
     }
