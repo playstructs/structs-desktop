@@ -15,6 +15,11 @@
     "Keep AARRR growth telemetry primary within growth views and separate from operational diagnostics.",
     "Retain existing deep links, Decks, cards, Comms capabilities and Command-K actions during navigation migration."
   ],
+  "growth_stage_loss": {
+    "implemented": "Lab compares first-week activation loss among joiners with later return loss among recorded first-week activations from the same join week. Each count opens its player roster. The comparison shows rate ranges when records are incomplete and identifies the largest count and rate for fully observed, exactly dated cohorts.",
+    "verified": "For an 83-player WebKit fixture, 33 of 83 missed activation and 30 of 50 activated players missed week-two return. Both desktop and compact layouts showed the differing count and rate results and returned keyboard focus from the filtered roster. Focused checks covered partial records, tied counts, empty denominators and changing join weeks.",
+    "remaining": "Review the comparison with real cohort records in a signed build containing the interface."
+  },
   "standalone_room_reading_position": {
     "implemented": "Leaving a room remembers the visible message and its position for the current Matrix account and network. Returning reads the current room contents. If the message has moved into history, Comms opens its surrounding messages with earlier and newer paging and Jump to latest.",
     "verified": "WebKit restored the same message seven pixels above the viewport edge at 490×660 and 1440×900, including after it had left the recent window. Readback checks covered read receipts, a mismatched page and retry, overlapping pages, concurrent removal and a delayed response after an account change.",

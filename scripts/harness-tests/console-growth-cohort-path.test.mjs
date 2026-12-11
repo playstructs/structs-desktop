@@ -29,9 +29,12 @@ const buttons=()=>[...path().querySelectorAll('button')];
 const ids=()=>[...roster().querySelectorAll('tbody a')].map(a=>a.hash.split('/').pop());
 await mount();
 assert.deepEqual([...path().querySelectorAll('meter')].map(m=>[m.value,m.max]),[[5,5],[2,5],[1,5]]);
-assert.match(path().textContent,/1 of 2 activated players played again in week 2 \(50%\)/);
+const lossRows=()=>[...path().querySelectorAll('.growth-stage-loss tbody tr')].map(r=>[...r.cells].map(c=>c.textContent));
+assert.deepEqual(lossRows(),[['First-week activation','2','40%–60% of 5'],['Week 2 return after activation','1','0%–50% of 2']]);
+assert.match(path().textContent,/Loss ranges include players whose records are incomplete/);
+assert.equal(path().querySelector('.growth-loss-finding'),null);
 assert.equal(path().querySelector('select').options.length,3);
-for(const [i,expected] of [[0,['1-41','1-42','1-43','1-44','1-45']],[1,['1-41','1-42']],[2,['1-41']],[3,['1-43','1-45']],[4,['1-44']],[5,['1-42']]]){
+for(const [i,expected] of [[0,['1-41','1-42','1-43','1-44','1-45']],[1,['1-41','1-42']],[2,['1-41']],[3,['1-43','1-45']],[5,['1-44']],[4,['1-42']]]){
   const trigger=buttons()[i];trigger.click();await tick();
   assert.deepEqual(ids(),expected);assert.equal(trigger.getAttribute('aria-expanded'),'true');
   roster().querySelector('button').click();assert.equal(d.activeElement,trigger);assert.equal(trigger.getAttribute('aria-expanded'),'false');
@@ -44,6 +47,24 @@ assert.equal(path().querySelector('select').value,older.week);
 weeks.shift();await mount(command.split(' ').at(-1));
 assert.match(path().textContent,/breakdown is unavailable/);assert.equal(path().querySelector('meter'),null);
 const latest=path().querySelector('select');latest.value='';latest.onchange();assert.equal(buttons().length,6);
+// Count and rate can point to different stages in one fully observed cohort.
+segment.pirate_cohorts.activity_window_days=30;
+sample.players.forEach((p,i)=>{
+  p.week_one_activation=i<3?'recorded':'no_record';
+  p.first_play=i===0?{2:'2026-11-26'}:{};
+  p.last_activity_read='2026-12-01';
+});
+sample.retained_w2=1;
+await mount();
+assert.match(path().querySelector('.growth-loss-finding').textContent,/Both stages lost the same number of players. Week 2 return had the higher loss rate/);
+assert.deepEqual(lossRows(),[['First-week activation','2','40% of 5'],['Week 2 return after activation','2','66.7% of 3']]);
+sample.players.push({...sample.players.at(-1),player_id:'1-101'});sample.joined++;
+await mount();
+assert.match(path().querySelector('.growth-loss-finding').textContent,/First-week activation lost more players. Week 2 return had the higher loss rate/);
+sample.players.forEach(p=>{p.week_one_activation='no_record';});
+await mount();
+assert.equal(lossRows()[1][2],'No recorded activations');
+assert.match(path().querySelector('.growth-loss-finding').textContent,/No joiner activated/);
 sample.players[0].first_play[2]='2026-11-01';await mount();assert.equal(path().querySelector('meter'),null);
 delete sample.players;await mount();assert.equal(path().hidden,true);
 assert.equal(w.ConsoleCommandSyntax.growthRoute('#lab/growth/view/all/combined/players/7/2/source/all/cohort/2026-11-10'),null);

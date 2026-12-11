@@ -1554,6 +1554,14 @@ li:has(> .message-command) > :is(.message-identity,.message-body) { padding-inli
 .growth-cohort-path meter::-webkit-meter-bar{background:#263b48;border:0;border-radius:0}
 .growth-cohort-path meter::-webkit-meter-optimum-value{background:#73d7bf}
 .growth-cohort-path meter::-moz-meter-bar{background:#73d7bf}
+.growth-stage-loss{width:100%;min-width:0;table-layout:fixed;font-variant-numeric:tabular-nums;margin:12px 0 6px}
+.growth-stage-loss caption{text-align:left;font-weight:600;padding-block:3px}
+.growth-stage-loss th,.growth-stage-loss td{overflow-wrap:anywhere}
+.growth-stage-loss th:first-child{width:45%;text-align:left}
+.growth-stage-loss td,.growth-stage-loss thead th:not(:first-child){text-align:right}
+.growth-stage-loss tbody th{font-weight:normal;text-transform:none;background:transparent}
+.growth-stage-loss .text-button{min-height:24px}
+.growth-loss-finding{font-weight:600}
 @media(max-width:760px){
   .growth-cohort-path li{grid-template-columns:1fr auto;gap:2px 8px}
   .growth-cohort-path li meter{grid-column:1/-1;grid-row:auto;order:1}
