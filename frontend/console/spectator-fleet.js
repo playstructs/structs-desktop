@@ -4,6 +4,7 @@
   const status=node('p','Reading fleet location…'),location=node('section',null,'spectator-snapshot'),activityHost=node('section'),actions=node('div',null,'actions');
   status.setAttribute('role','status');
   let disposed=false,stop=null,epoch=0,revision=0,request=0,planet=null,generation=null,activity=null,pending=null;
+  let activeRead=null;
   let view=structId?{mode:'map',selected:structId,focusStruct:structId}:{};
   const alive=()=>!disposed&&current();
   const apply=button('Apply latest observation',()=>{if(!pending)return;paint(pending);pending=null;apply.hidden=true;});apply.hidden=true;
@@ -12,10 +13,11 @@
   async function toggleFollowing(){
    if(toggle.disabled||!alive())return;
    connection.textContent='';
-   if(stop){const dispose=stop;stop=null;++epoch;toggle.disabled=true;try{await dispose();if(alive())status.textContent='Following stopped. Showing the last observation.';}catch(error){if(alive())status.textContent='Could not confirm watch cleanup. '+String(error.message||error);}finally{if(alive()){toggle.disabled=false;toggle.textContent='Follow fleet';}}return;}
+   if(stop){const dispose=stop;stop=null;++epoch;pending=null;apply.hidden=true;toggle.disabled=true;try{await dispose();if(alive())status.textContent='Following stopped. Showing the last observation.';}catch(error){if(alive())status.textContent='Could not confirm watch cleanup. '+String(error.message||error);}finally{if(alive()){toggle.disabled=false;toggle.textContent='Follow fleet';}}return;}
    const token=++epoch;let observed=false;toggle.disabled=true;status.textContent='Connecting to fleet observations…';
    try{const dispose=await services.watchFleet(fleet,(kind,value)=>{
     if(!alive()||token!==epoch)return;
+    if(activeRead&&['raid-detached','raid-target-moved','raid-snapshot'].includes(kind))activeRead.again=false;
     if(kind==='raid-detached'&&value?.ended){
       ++epoch;stop=null;
       toggle.disabled=false;toggle.textContent='Reconnect to fleet';
@@ -58,7 +60,23 @@
    }else{pending=snapshot;apply.hidden=false;const target=location.querySelector('a[data-fleet-location]');if(target)target.textContent='Watch current planet';}
    status.textContent='Fleet at '+planet+(stop?' · Following observations.':'.');
   }
-  async function refresh(){const token=++request,watchEpoch=epoch;try{const value=await services.fleetState(fleet);if(alive()&&token===request&&watchEpoch===epoch)accept(value);}catch(error){if(alive()&&token===request&&watchEpoch===epoch)unavailable('Fleet observation unavailable. '+String(error.message||error));}}
+  async function refresh(){
+    if(activeRead?.epoch===epoch){activeRead.again=true;return;}
+    const read={epoch,again:false};activeRead=read;
+    try{
+      do{
+        read.again=false;
+        const token=++request;
+        const valid=()=>alive()&&token===request&&read.epoch===epoch;
+        try{
+          const value=await services.fleetState(fleet);
+          if(valid())accept(value);
+        }catch(error){
+          if(valid())unavailable('Fleet observation unavailable. '+String(error.message||error));
+        }
+      }while(read.again&&alive()&&read.epoch===epoch);
+    }finally{if(activeRead===read)activeRead=null;}
+  }
   body.consoleCleanup=()=>{disposed=true;++epoch;++revision;const dispose=stop;stop=null;dispose?.().catch(()=>{});};
   toggleFollowing();
  };
