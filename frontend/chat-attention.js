@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   const bridge = window.__TAURI__?.core;
-  if (!bridge || window.__BOARD_WEB__ || !window.IntersectionObserver) return;
+  if (!bridge || !window.IntersectionObserver) return;
 
   let view = null, visible = false, frame = 0;
   let sent, sending = false;
@@ -13,9 +13,9 @@
     return scroll.clientHeight > 0 && scroll.scrollHeight - scroll.clientHeight - scroll.scrollTop < 48 ? view.key : null;
   }
   async function publish() {
-    if (sending) return;
     const key = viewedRoom();
-    if (sent === key) return;
+    if (key) view.onRead?.();
+    if (window.__BOARD_WEB__ || sending || sent === key) return;
     sending = true;
     try {
       const [guildId, roomId] = key ? JSON.parse(key) : [null, null];
@@ -36,14 +36,15 @@
   });
   const changes = new MutationObserver(schedule);
   const size = new ResizeObserver(schedule);
-  window.StructsViewedRoom = (guildId, roomId, scroll, recent) => {
+  window.StructsRefreshViewedRoom = schedule;
+  window.StructsViewedRoom = (guildId, roomId, scroll, recent, onRead) => {
     const key = guildId && roomId && scroll ? JSON.stringify([guildId, roomId]) : null;
     const sameRoom = key && key === view?.key;
     intersection.disconnect(); changes.disconnect(); size.disconnect();
     view?.scroll.removeEventListener('scroll', schedule);
     view = null; visible = false;
     if (key) {
-      view = { key, scroll, recent };
+      view = { key, scroll, recent, onRead };
       scroll.addEventListener('scroll', schedule, {passive:true});
       intersection.observe(scroll); size.observe(scroll);
       changes.observe(scroll, {childList:true, subtree:true});

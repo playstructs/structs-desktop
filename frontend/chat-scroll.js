@@ -94,7 +94,9 @@
     }
 
     function loadHistory() {
-      var room = S.roomId;
+      if (S.loadingHistory) return Promise.resolve();
+      var room = S.roomId, guild = S.guildId, visit = S.roomVisit;
+      function currentVisit() { return S.guildId === guild && S.roomId === room && S.roomVisit === visit; }
       S.loadingHistory = true;
       render();
       var t = byId('chat-timeline');
@@ -103,9 +105,9 @@
       // happened to push their line.
       var fromBottom = t ? t.scrollHeight - t.scrollTop : 0;
 
-      return invoke('matrix_backfill', { guildId: S.guildId, roomId: room, limit: 40 })
+      return invoke('matrix_backfill', { guildId: guild, roomId: room, limit: 40 })
         .then(function (res) {
-          if (S.roomId !== room) return;          // they moved on while we waited
+          if (!currentVisit()) return;
           var older = (res && res.messages) || [];
           S.moreHistory = !!(res && res.more);
           S.loadingHistory = false;
@@ -116,6 +118,7 @@
           if (back) back.scrollTop = back.scrollHeight - fromBottom;
         })
         .catch(function () {
+          if (!currentVisit()) return;
           S.loadingHistory = false;
           // Stop asking: a failing page will fail again on the next scroll and
           // the reader would get a stutter instead of a log.

@@ -593,6 +593,7 @@ const all = (d, sel) => Array.from(d.querySelectorAll(sel));
 {
   console.log('\n— unread divider');
   const { w, d } = await open();
+  w.StructsViewedRoom = (_guild, _room, scroll, _recent, onRead) => { if (scroll) onRead(); };
   await w.Chat.openRoom('!snc:matrix.beta.playstructs.com');
   await tick();
   check('a first visit draws no divider',
@@ -678,20 +679,20 @@ const all = (d, sel) => Array.from(d.querySelectorAll(sel));
   check('reading elsewhere clears it here', cleared.unread === 0 && !cleared.mention,
     cleared.unread + '/' + cleared.mention);
 
-  // Opening a room clears it locally at once — the receipt is in flight, and
-  // a stale server count must not flash a badge on the room being read.
+  // A selected room can be scrolled back or in the background. The next
+  // homeserver count remains authoritative while a receipt is in flight.
   await push({ '!raid:matrix.beta.playstructs.com': { unread: 9, mention: true } });
   await w.Chat.openRoom('!raid:matrix.beta.playstructs.com');
   await tick();
   const raid = w.Chat._state.rooms.find((r) => r.room_id === '!raid:matrix.beta.playstructs.com');
-  check('opening a room clears its unread count', raid.unread === 0, String(raid.unread));
-  check('…and its mention flag', !raid.mention, String(raid.mention));
+  check('opening a room preserves the server count', raid.unread === 9, String(raid.unread));
+  check('…and its mention flag', raid.mention, String(raid.mention));
 
-  // …and a push that still carries the old count must not undo that.
-  await push({ '!raid:matrix.beta.playstructs.com': { unread: 9, mention: true } });
+  // A further sync can add another unread message in the open room.
+  await push({ '!raid:matrix.beta.playstructs.com': { unread: 10, mention: true } });
   const open2 = w.Chat._state.rooms.find((r) => r.room_id === '!raid:matrix.beta.playstructs.com');
-  check('a stale count cannot re-badge the room on screen',
-    open2.unread === 0 && !open2.mention, open2.unread + '/' + open2.mention);
+  check('new counts still arrive for an open room',
+    open2.unread === 10 && open2.mention, open2.unread + '/' + open2.mention);
 }
 
 // ── Object references ───────────────────────────────────────────────────────
@@ -1429,10 +1430,16 @@ async function openCard(w, ref) {
 {
   console.log('\n— read markers');
   const { w, d } = await open();
+  // jsdom has no viewport. Signal a visible live edge explicitly here.
+  let visibleRead;
+  w.StructsViewedRoom = (_guild, _room, scroll, _recent, onRead) => { visibleRead = scroll && onRead; };
   await w.Chat.openRoom('!snc:matrix.beta.playstructs.com');
   await tick();
   const marks = () => w.__HARNESS_CALLS__.filter((c) => c.cmd === 'matrix_mark_read');
 
+  check('opening a background room sends no receipt', marks().length === 0);
+  visibleRead();
+  await tick();
   check('reading a room tells the homeserver', marks().length >= 1, String(marks().length));
   check('…up to the newest event', marks().pop().args.eventId === '$14',
     JSON.stringify(marks().pop().args));
@@ -1440,7 +1447,7 @@ async function openCard(w, ref) {
   // render() runs constantly; the homeserver does not need to hear it twice.
   const before = marks().length;
   w.Chat.render();
-  w.Chat.render();
+  visibleRead();
   await tick();
   check('an unchanged position is not re-sent', marks().length === before,
     String(marks().length - before));
@@ -1452,6 +1459,36 @@ async function openCard(w, ref) {
   check('a local echo is never marked',
     marks().every((c) => String(c.args.eventId).charAt(0) === '$'),
     marks().map((c) => c.args.eventId).join(','));
+}
+
+// A Matrix sync can arrive while both an opening page and a receipt are in flight.
+{
+  const { w } = await open();
+  const roomId = '!snc:matrix.beta.playstructs.com';
+  let viewed, page, confirm;
+  const receipts = [];
+  w.StructsViewedRoom = (_g, _r, scroll, _tab, read) => { viewed = scroll && read; };
+  w.StructsRefreshViewedRoom = () => setTimeout(() => viewed?.(), 0);
+  const original = w.__TAURI__.core.invoke;
+  w.__TAURI__.core.invoke = (cmd, args) => {
+    if (cmd === 'matrix_timeline') return new Promise(resolve => { page = resolve; });
+    if (cmd === 'matrix_mark_read') {
+      receipts.push(args.eventId);
+      if (receipts.length === 1) return new Promise(resolve => { confirm = resolve; });
+    }
+    return original(cmd, args);
+  };
+  const event = id => ({event_id: '$' + id, ts: id, kind: 'text', body: String(id), sender: '@scout:g'});
+  const opening = w.Chat.openRoom(roomId);
+  const push = id => w.Chat.onTimeline({guild_id: w.Chat._state.guildId, room_id: roomId, messages: [event(id)]});
+  push(2); viewed(); push(3); viewed();
+  check('read receipts wait for the previous delivery', receipts.join() === '$2');
+  page({messages: [event(1), event(2)]});
+  await opening;
+  confirm({ok:true});
+  await tick();
+  check('a slow opening page retains newer messages and marks the last one once',
+    receipts.join() === '$2,$3' && w.Chat._state.messages.map(m=>m.event_id).join() === '$1,$2,$3');
 }
 
 // ── /whois ──────────────────────────────────────────────────────────────────

@@ -960,7 +960,7 @@ async fn board_invoke(
             _ => err_json("guildId + roomId required".into()),
         },
         "matrix_mark_read" => match (s("guildId"), s("roomId"), s("eventId")) {
-            (Some(g), Some(r), Some(e)) => from_result(crate::matrix::matrix_mark_read(g, r, e).await),
+            (Some(g), Some(r), Some(e)) => from_result(crate::matrix::matrix_mark_read(g, r, e, s("expectedActor")).await),
             _ => err_json("guildId + roomId + eventId required".into()),
         },
         "matrix_typing" => match (s("guildId"), s("roomId")) {

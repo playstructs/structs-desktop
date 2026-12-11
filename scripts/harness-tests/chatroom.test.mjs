@@ -88,8 +88,8 @@ for (const [alias,arg,id] of [['#planet-2-17:s','planetId','2-17'],['#fleet-9-8:
   assert.equal(rows[0], 'history:Load earlier', 'more exists, so the top offers it');
   assert.ok(rows.includes('rule alert:New'), 'the unread divider, where reading stopped');
   assert.equal(rows.filter((r) => /^rule:day/.test(r)).length, 1, 'one date rule between the two days, none across the gap');
-  assert.equal(JSON.stringify(calls.find((c) => c[0] === 'markRead')), JSON.stringify(['markRead', '!r:x', '$d']), 'everything on screen is read now');
-  assert.equal(S.lastRead['!r:x'], t0 + DAY + 50);
+  assert.equal(page.querySelector('#chat-timeline').latestServerMessage.event_id, '$d');
+  assert.ok(!calls.some(c => c[0] === 'markRead'), 'rendering alone never sends a receipt');
   const done = boot({ messages: messages.slice(0, 1), moreHistory: false }).rm.renderRoom();
   assert.equal(done.querySelector('#chat-timeline').firstChild.textContent, 'Beginning');
   assert.ok(/Quiet/.test(boot().rm.renderRoom().textContent), 'an empty room says so');

@@ -281,7 +281,7 @@ pub async fn execute(app: &tauri::AppHandle, p: CommsParams) -> Vec<Content> {
         }
         "mark_read" => {
             let Some(eid) = need_event(&p) else { return fail("mark_read needs event_id") };
-            match crate::matrix::matrix_mark_read(key.clone(), room_s.clone(), eid).await {
+            match crate::matrix::matrix_mark_read(key.clone(), room_s.clone(), eid, None).await {
                 Ok(v) => ok(v),
                 Err(e) => fail(e),
             }

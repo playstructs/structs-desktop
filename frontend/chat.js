@@ -131,9 +131,6 @@
     browse: [],
     browseQuery: '',
     browseLoading: false,
-    // roomId → ts of the newest message the reader has actually seen. Feeds
-    // the unread divider, the way every IRC client since ircII has marked it.
-    lastRead: {},
     // Captured when a room is opened, so the divider stays put while you read
     // instead of sliding down as you look at it.
     dividerTs: 0,
@@ -147,6 +144,7 @@
     refUi: { cards: {}, menu: null, more: {} },
     // Scrollback: whether the room has more history, and whether a page is
     // already in flight.
+    roomVisit: 0,
     moreHistory: true,
     loadingHistory: false,
     // What you have sent, newest last — recalled with Up, as every IRC client
@@ -546,7 +544,7 @@
     el: el, icon: icon, byId: byId, clear: clear, invoke: invoke, go: go, S: S, Chat: Chat,
     jumpTo: function (id) { return pinsModule.jumpTo(id); },
     render: function () { render(); }, pageHeader: pageHeader, noticeBlock: noticeBlock, dayKey: dayKey, dayLabel: dayLabel,
-    refreshRooms: refreshRooms, openRoom: openRoom, markRead: markRead, typingLine: typingLine,
+    refreshRooms: refreshRooms, openRoom: openRoom, typingLine: typingLine,
     setMuted: function (m) { return setMuted(m); }, openSearch: function (x) { return openSearch(x); },
     setPinned: function (m) { return setPinned(m); },
     pinnedStrip: function () { return pinnedStrip(); }, seenLine: function () { return seenLine(); },
@@ -575,13 +573,13 @@
   // ── Typing + scroll anchoring ──────────────────────────────────────────────
   // Lives in chat-scroll.js: what the READER is doing — announcing that we
   // are typing, following the conversation only while at it, loading history
-  // on the way up. `following(true)` is the one write into its state.
+  // on the way up.
   var scrolling = window.ChatScroll({
     byId: byId, invoke: invoke, render: function () { render(); }, S: S, Chat: Chat,
   });
   var noteTyping = scrolling.noteTyping, stopTyping = scrolling.stopTyping, atBottom = scrolling.atBottom;
   var scrollToEnd = scrolling.scrollToEnd, maybeLoadHistory = scrolling.maybeLoadHistory, loadHistory = scrolling.loadHistory;
-  var noteScrollPosition = scrolling.noteScrollPosition, keepPlace = scrolling.keepPlace, following = scrolling.following;
+  var noteScrollPosition = scrolling.noteScrollPosition, keepPlace = scrolling.keepPlace;
 
   // ── Commands ──────────────────────────────────────────────────────────────
   // Live in chat-commands.js. Every collaborator is handed over as a thunk,
@@ -601,7 +599,7 @@
     scrollToEnd: function () { return scrollToEnd(); },
     stopTyping: function () { return stopTyping(); },
     mentionsIn: function (t) { return mentionsIn(t); },
-    atBottom: function () { following(true); },
+    atBottom: function () { scrolling.following(true); },
   });
   var SHORTCUTS = commands.SHORTCUTS, COMMANDS = commands.COMMANDS;
   var submit = commands.submit, say = commands.say, sendMessage = commands.sendMessage, retrySend = commands.retrySend;
@@ -768,7 +766,13 @@
     }
     var nextContext = node.querySelector('.comms-reply-context');
     if (samePage && nextContext) nextContext.scrollTop = contextTop;
-    window.StructsViewedRoom?.(S.guildId, S.roomId, node.querySelector("#chat-timeline"));
+    timeline = node.querySelector('#chat-timeline');
+    var guildId = S.guildId, roomId = S.roomId, actor = activeNetwork()?.user_id;
+    window.StructsViewedRoom?.(guildId, roomId, timeline, null, function () {
+      if (guildId === S.guildId && roomId === S.roomId && actor === activeNetwork()?.user_id) {
+        markVisibleRead(guildId, actor, roomId, timeline.latestServerMessage);
+      }
+    });
     S.renderedPage = pageKey();
     renderNav();
     if (window.CommsWorkspace) window.CommsWorkspace.render(S, Chat);
@@ -780,17 +784,28 @@
     return S.view + (S.view === 'room' ? ':' + S.roomId : '');
   }
 
-  // One marker per room per event: render() runs constantly and the homeserver
-  // does not need to hear the same thing twice.
-  var marked = {};
-  function markRead(roomId, eventId) {
-    if (!roomId || !eventId) return;
-    // Local echoes and the window's own notices are not server events.
-    if (String(eventId).charAt(0) !== '$') return;
-    if (marked[roomId] === eventId) return;
-    marked[roomId] = eventId;
-    invoke('matrix_mark_read', { guildId: S.guildId, roomId: roomId, eventId: eventId })
-      .catch(function () {});
+  // Each receiving identity advances its read position in order. If another
+  // message arrives during a request, recheck the visible timeline on success.
+  var receipts = new Map();
+  function markVisibleRead(guildId, actor, roomId, message) {
+    if (!actor || !message) return;
+    var key = JSON.stringify([guildId, actor, roomId]);
+    var receipt = receipts.get(key);
+    if (!receipt) {
+      receipt = { busy: false, eventId: null, retryAfter: 0 };
+      receipts.set(key, receipt);
+    }
+    if (receipt.busy || receipt.eventId === message.event_id || Date.now() < receipt.retryAfter) return;
+    receipt.busy = true;
+    invoke('matrix_mark_read', { guildId: guildId, expectedActor: actor, roomId: roomId, eventId: message.event_id })
+      .then(function (result) {
+        if (!result || result.ok !== true) throw Error('Read marker was declined.');
+        receipt.eventId = message.event_id;
+        receipt.timestamp = Number(message.ts) || 0;
+        window.StructsRefreshViewedRoom?.();
+      })
+      .catch(function () { receipt.retryAfter = Date.now() + 5000; })
+      .finally(function () { receipt.busy = false; });
   }
 
   function go(view) {
@@ -891,15 +906,8 @@
   // closing, survive a restart, and agree with the same account open in
   // Element on a phone — none of which a count kept in here could do.
   //
-  // One exception, and it is about latency rather than truth: the room on
-  // screen is being read right now, and its receipt is in flight. Letting the
-  // server's stale count paint over that would flash a badge on the room you
-  // are looking at. Everything else takes the server's word.
   function adoptRooms(rooms) {
-    S.rooms = (rooms || []).map(function (r) {
-      if (r.room_id === S.roomId) { r.unread = 0; r.mention = false; }
-      return r;
-    });
+    S.rooms = rooms || [];
     /* A tab for a room the list does not have is a tab for a room we have
      * left (or were shown by mistake) — it can only ever show a raw id and
      * a timeline that ends in "left". Pruned once the list is in hand; the
@@ -943,38 +951,47 @@
     S.view = 'room';
     // Frozen at open: the divider marks where this visit STARTED reading, so
     // it must not slide down as messages below it are read.
-    S.dividerTs = Number(S.lastRead[roomId]) || 0;
+    S.dividerTs = receipts.get(JSON.stringify([S.guildId, activeNetwork()?.user_id, roomId]))?.timestamp || 0;
     openTab(roomId);
     // Whatever we were mid-sentence in, we are not any more.
     stopTyping();
     S.typing = [];
     S.members = [];
     S.moreHistory = true;
-    S.loadingHistory = false;
-    S.rooms.forEach(function (r) {
-      if (r.room_id === roomId) { r.unread = 0; r.mention = false; }
-    });
+    S.loadingHistory = true;
     for (var i = 0; i < S.rooms.length; i++) {
       if (S.rooms[i].room_id === roomId) { S.room = S.rooms[i]; break; }
     }
-    var initialRoom = S.room, guildId = S.guildId;
+    var initialRoom = S.room, guildId = S.guildId, visit = ++S.roomVisit;
+    function currentVisit() { return S.guildId === guildId && S.roomId === roomId && S.roomVisit === visit; }
     render();
     return invoke('matrix_timeline', { guildId: S.guildId, roomId: roomId, limit: 60 })
       .then(function (res) {
-        if (S.guildId !== guildId || S.roomId !== roomId) return;
+        if (!currentVisit()) return;
         // A sync may already have delivered newer room permissions and pins.
         if (S.room === initialRoom && res && res.room) S.room = res.room;
-        S.messages = (res && res.messages) || [];
+        // Live messages can reach the reader before the opening page returns.
+        // Keep their current contents and retain arrivals beyond that page.
+        var follow = atBottom();
+        S.loadingHistory = false;
+        var page = (res && res.messages) || [];
+        var live = new Map(S.messages.filter(m => m.event_id).map(m => [m.event_id, m]));
+        S.messages = page.map(m => live.get(m.event_id) || m)
+          .concat(dropEcho(S.messages, page));
         S.seen = (res && res.seen) || null;
-        following(true);                 // a room you just opened starts at the end
         render();
-        scrollToEnd();
+        if (follow) scrollToEnd();
         // Something was shared while no room was open; this is the room it
         // was waiting for.
         if (S.draft) putDraft(S.draft);
         if (S.pinsOpen[roomId] && pinCount()) loadPins();
       })
-      .catch(function (e) { showError(String(e)); });
+      .catch(function (e) {
+        if (!currentVisit()) return;
+        S.loadingHistory = false;
+        render();
+        showError(String(e));
+      });
   }
   Chat.openRoom = openRoom;
 

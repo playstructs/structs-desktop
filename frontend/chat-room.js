@@ -8,7 +8,7 @@
 // and a stub StructsChatRow:
 //
 //   window.ChatRoom({ el, icon, byId, clear, invoke, go, S, Chat, render, pageHeader, noticeBlock,
-//                     dayKey, dayLabel, refreshRooms, openRoom, markRead, typingLine, setMuted, setPinned,
+//                     dayKey, dayLabel, refreshRooms, openRoom, typingLine, setMuted, setPinned,
 //                     openSearch, pinnedStrip, seenLine, ruleNode, historyButton, messageNode,
 //                     excerpt, editChip, cancelEdit, maybeLoadHistory, noteTyping, submit,
 //                     complete, recall, resetCompletion, clearCompletionHint })
@@ -19,7 +19,7 @@
     var el = ctx.el, icon = ctx.icon, byId = ctx.byId, clear = ctx.clear, invoke = ctx.invoke, go = ctx.go;
     var S = ctx.S, Chat = ctx.Chat || {}, render = ctx.render, pageHeader = ctx.pageHeader, noticeBlock = ctx.noticeBlock;
     var dayKey = ctx.dayKey, dayLabel = ctx.dayLabel, refreshRooms = ctx.refreshRooms, openRoom = ctx.openRoom;
-    var markRead = ctx.markRead, typingLine = ctx.typingLine, setMuted = ctx.setMuted, openSearch = ctx.openSearch;
+    var typingLine = ctx.typingLine, setMuted = ctx.setMuted, openSearch = ctx.openSearch;
     var setPinned = ctx.setPinned || function () {};
     var pinnedStrip = ctx.pinnedStrip, seenLine = ctx.seenLine, ruleNode = ctx.ruleNode, historyButton = ctx.historyButton;
     var messageNode = ctx.messageNode, excerpt = ctx.excerpt, editChip = ctx.editChip, cancelEdit = ctx.cancelEdit;
@@ -294,7 +294,7 @@
           : (S.moreHistory ? historyButton() : ruleNode('Beginning')));
       }
       if (!S.messages.length) {
-        scroll.appendChild(noticeBlock('Quiet', 'Nothing has been said here yet.'));
+        if (!S.loadingHistory) scroll.appendChild(noticeBlock('Quiet', 'Nothing has been said here yet.'));
       } else {
         var dividerDone = false;
         // A challenge's thread folds into its card (chat-sim.js).
@@ -325,6 +325,9 @@
           }
 
           scroll.appendChild(messageNode(m, prev));
+          if (!m.pending && typeof m.event_id === 'string' && m.event_id.startsWith('$')) {
+            scroll.latestServerMessage = m;
+          }
         });
       }
       var context = replyContext();
@@ -332,14 +335,6 @@
         var workspace = page.appendChild(el('div', 'comms-conversation'));
         workspace.appendChild(scroll); workspace.appendChild(context);
       } else page.appendChild(scroll);
-
-      // Everything on screen counts as read from here on — locally, and on the
-      // homeserver so the player's other Matrix clients agree.
-      if (S.messages.length) {
-        var newest = S.messages[S.messages.length - 1];
-        S.lastRead[S.roomId] = Number(newest.ts) || 0;
-        markRead(S.roomId, newest.event_id);
-      }
 
       // Between the log and the composer, where MSN put it: the one line that
       // tells you an answer is already being written.

@@ -2218,17 +2218,14 @@ pub async fn matrix_mark_read(
     guild_id: String,
     room_id: String,
     event_id: String,
+    expected_actor: Option<String>,
 ) -> Result<Value, String> {
-    let session = session_for(&guild_id)?;
+    let session = reviewed_actor_session(&guild_id, expected_actor.as_deref())?;
     // A local echo has no server event id; marking one would be a 400.
     if !event_id.starts_with('$') {
         return Ok(json!({ "ok": false }));
     }
-    if let Err(e) = client::mark_read(&session, &room_id, &event_id).await {
-        // Read markers are a courtesy to your other clients; failing to set
-        // one must never surface as an error over the conversation.
-        eprintln!("[Comms] read marker: {}", e);
-    }
+    client::mark_read(&session, &room_id, &event_id).await?;
     Ok(json!({ "ok": true }))
 }
 
