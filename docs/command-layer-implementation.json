@@ -38,44 +38,44 @@
     "remaining": "The v0.2.106 Order issue drilldown and v0.2.107 retry pagination require review in a newer signed build."
   },
   "candidate_review": {
-    "candidate": "v0.2.111 · cc32acd on local main",
-    "comparison": "v0.2.88..v0.2.111",
+    "candidate": "v0.2.123 · 97b46ef on local main",
+    "comparison": "v0.2.88..v0.2.123",
     "review_sessions": [
       {
         "area": "Armada",
         "implemented": "Paste player IDs across lines in an assignment report. IDs absent from the batch remain distinguishable from players excluded by an outcome filter.",
-        "signed_review": "Open a recorded batch, filter to unconfirmed assignments and trace one request."
+        "signed_review": "Open a recorded batch, filter to unconfirmed assignments and trace one request. Review only Replicants changing Behaviour. Check the narrowed player IDs and the request trace for a saved Behaviour weight."
       },
       {
         "area": "Guild and Energy",
         "implemented": "Guild roster, station readings, contribution review, Commands and window recovery retain the guild and station. Agreement schedules rank combined capacity ending at each block and show projected player balances.",
-        "signed_review": "Open a station from a guild member, inspect the affected members, compare an expiry and reopen the saved station view. In v0.2.109 or later, compare a guild-token offer, inspect its treasury and return to the provider with capacity, duration and filter restored."
+        "signed_review": "Open a station from a guild member, inspect the affected members, compare an expiry and reopen the saved station view. In v0.2.109 or later, compare a guild-token offer, inspect its treasury and return to the provider with capacity, duration and filter restored. Filter bought and sold agreements by blocks until expiry. Check zero, the inclusive upper bound and clearing the field."
       },
       {
         "area": "Comms",
         "implemented": "A station estimate carries linked agreements and the observed block. Console and standalone Comms open the station. A forwarded power request retains the originating guild.",
-        "signed_review": "Stage an estimate in a secondary test room, review the destination, then follow the received station link from both chat windows. In v0.2.111 or later, open primary Comms from Commands and a secondary Comms window from its Armada profile. Verify the speaker in each and keep the composer visible while reading earlier messages."
+        "signed_review": "Stage an estimate in a secondary test room, review the destination, then follow the received station link from both chat windows. In v0.2.111 or later, open primary Comms from Commands and a secondary Comms window from its Armada profile. Verify the speaker in each and keep the composer visible while reading earlier messages. Keep Who reacted open during a live update. After an interrupted acknowledgement, verify the controls unlock only when the requested reaction is observed."
       },
       {
         "area": "Guild defence and Spectator",
         "implemented": "The member raid detail names the defended planet and attacking fleet. Commands and Decks open incoming or outgoing watches for locally controlled accounts.",
-        "signed_review": "Follow a guild member's observed raid, open the planet and fleet maps and check a non-primary player's permitted map action and result."
+        "signed_review": "Follow a guild member's observed raid, open the planet and fleet maps and check a non-primary player's permitted map action and result. From Members under attack, open a matching rally thread, close it and reload at the same room message."
       },
       {
         "area": "Lab",
         "implemented": "Growth headlines and drilldowns distinguish rare or near-complete conversion from exact zero and full conversion.",
-        "signed_review": "Compare an activation or retention headline with its cohort breakdown and underlying player counts. In v0.2.106, open a failed or skipped Order attempt and keep the issue filter when inspecting its subject. In v0.2.107 or later, page past five later attempts and compare one with the original."
+        "signed_review": "Compare an activation or retention headline with its cohort breakdown and underlying player counts. In v0.2.106, open a failed or skipped Order attempt and keep the issue filter when inspecting its subject. In v0.2.107 or later, page past five later attempts and compare one with the original. Inspect a signup transition and compare its drop rate with the counts. Open an exact request, inspect the recorded player and retain the reading if refresh fails."
       }
     ],
-    "verification": "The review sessions cover changes since v0.2.88. Separate signed v0.2.77 entries record observed Armada, Comms and AARRR behavior. Energy offer pricing and the treasury return were exercised with candidate frontend code against the running v0.2.77 services. Signed acceptance of those changes and the native Comms launch controls remains open.",
+    "verification": "The review sessions cover changes since v0.2.88. Separate signed v0.2.77 entries record observed Armada, Comms and AARRR behavior. Energy offer pricing and the treasury return were exercised with candidate frontend code against the running v0.2.77 services. Signed acceptance of those changes and the native Comms launch controls remains open. Candidate changes through v0.2.123 have focused local test coverage. The published Apple Silicon v0.2.106 archive matched the release SHA-256, contained version 0.2.106 and passed deep strict codesign verification. Runtime review of that release is outstanding.",
     "release_snapshot": {
-      "checked_utc": "2026-12-11T14:46Z",
+      "checked_utc": "2026-12-11T15:00Z",
       "installed": "v0.2.77",
-      "published": "v0.2.88",
-      "published_release": "https://github.com/playstructs/structs-desktop/releases/tag/v0.2.88",
-      "building": "v0.2.106",
+      "published": "v0.2.106",
+      "published_release": "https://github.com/playstructs/structs-desktop/releases/tag/v0.2.106",
       "build_run": "https://github.com/playstructs/structs-desktop/actions/runs/48803058220",
-      "local_only": "v0.2.107 through v0.2.111"
+      "local_only": "v0.2.107 through v0.2.123",
+      "build_result": "v0.2.106 succeeded"
     }
   },
   "growth_return_coverage": {
