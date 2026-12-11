@@ -22,5 +22,21 @@ assert.equal(timeCursor.value,'1');assert.equal(d.activeElement,timeCursor);
 assert.match(plots[1].querySelector('p').textContent,/No reading/);
 plots[1].querySelectorAll('.metric-extremes button')[1].click();
 assert.equal(timeCursor.value,'2');assert.equal(plots[0].querySelector('p').textContent,'20 mW');
+const series=[
+  {source:'provider',metric:'rate',subject:'10-6',unit:'rate',values:[2,4]},
+  {source:'provider',metric:'rate',subject:'10-9',unit:'rate',values:[8,6]},
+  {source:'provider',metric:'rate',subject:'10-11',unit:'rate',error:'Offline',values:[100]},
+  {source:'stat',metric:'ore',subject:'2-4',unit:'ore',values:[4,100]}
+];
+function compare(display){
+  host.replaceChildren();w.ConsoleMetricPlots({host,node,data:{start_ms:0,step_ms:1000,series},display});
+  return [...host.querySelectorAll('svg')].map(svg=>[...svg.querySelectorAll('text')].map(t=>t.textContent));
+}
+assert.deepEqual(compare({}),[['0','8'],['0','8'],['0','100']]);
+assert.deepEqual(compare({scale:'log'}),[['2','8'],['2','8'],['4','100']]);
+assert.deepEqual(compare({index:'1'}),Array(3).fill(['0',(2500).toLocaleString()]));
+assert.match(host.querySelector('.metric-extremes').textContent,/High 200 index/);
+series[0].values=[-1e308];series[1].values=[1e308];
+compare({});assert.doesNotMatch(host.querySelector('svg').innerHTML,/NaN|Infinity/);
 assert.throws(()=>draw([1],{mode:'pie'}),/Unsupported/);
 console.log('Chart displays: signed bars, area gaps, logarithmic exclusions, indexing with zero/missing baselines, unchanged raw tables, flat log domains and finite SVG geometry passed.');w.close();

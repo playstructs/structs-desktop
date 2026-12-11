@@ -38,7 +38,7 @@ function open(key) {
   select.dispatchEvent(new w.Event('change'));
   (action('Open chart') || action('Replace current series')).click();
 }
-assert.equal(select.options.length,11);
+assert.equal(Array.from(select.options).filter(option=>option.value).length,11);
 open('TRAFFIC');
 await tick();
 assert.equal(reads.at(-1).seconds,604800);
