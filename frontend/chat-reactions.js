@@ -193,10 +193,12 @@
 
     // A reaction landed on some message — repaint that one, not the timeline.
     function rememberPendingChange(eventId, patch) {
-      var changes = S.latestLoading?.changes;
-      if (!changes || !eventId) return;
-      var previous = changes.get(eventId);
-      if (!previous?.redacted) changes.set(eventId, Object.assign(previous || {}, patch));
+      if (!eventId) return;
+      for (var changes of [S.latestLoading?.changes, S.openingRead?.changes, S.readingWindow?.changes]) {
+        if (!changes) continue;
+        var previous = changes.get(eventId);
+        if (!previous?.redacted) changes.set(eventId, Object.assign(previous || {}, patch));
+      }
     }
 
     function applyReactions(eventId, reactions) {

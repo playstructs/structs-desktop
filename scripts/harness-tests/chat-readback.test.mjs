@@ -57,6 +57,44 @@ const check=(description,result)=>assert.ok(result,description);
   check('live reading resumes for the returned timeline',observed?.room===room&&state.unseenEvents.size===0);
   check('catch-up includes messages arriving during the read and returns focus to the draft',
     state.messages.map(m=>m.event_id).join()==='$500,$501,$502' && d.activeElement===writer && writer.value==='Keep this draft');
+  w.__TAURI__.core.invoke = original;
+
+  // Model the first visible row just above the top of the reader. WebKit covers real layout.
+  const anchor = '$501', other = '!infra:matrix.beta.playstructs.com';
+  const visible = d.getElementById('chat-timeline');
+  Object.defineProperties(visible,{scrollHeight:{value:1200},clientHeight:{value:200}});
+  visible.scrollTop = 200;
+  visible.querySelector('[data-event="$501"]').getBoundingClientRect = () => ({top:-7,bottom:30});
+  await w.Chat.openRoom(other);
+  w.__HARNESS_TIMELINE__ = {messages:[event(900)]};
+  let context, request;
+  w.__TAURI__.core.invoke = (cmd,args) => {
+    if (cmd !== 'matrix_message_context') return original(cmd,args);
+    request = args;
+    return new Promise(resolve => { context = resolve; });
+  };
+  const reopen = w.Chat.openRoom(room);
+  await new Promise(r=>setTimeout(r,0));
+  assert.equal(request.eventId,anchor);
+  check('a pending restoration does not mark recent arrivals as read', !observed);
+  const actor = request.expectedActor;
+  context({actor,room_id:room,event_id:anchor,messages:[event(500),event(501)],later:'after'});
+  await reopen;
+  check('a historical return stays outside the live read marker', state.historyPaused && !observed);
+  const next = w.Chat.loadNewer();
+  context({actor:'@other:test',room_id:room,event_id:anchor,direction:'later',cursor:'after',messages:[event(600)]});
+  await next;
+  check('a mismatched page offers retry without changing the room', d.getElementById('chat-load-newer').textContent === 'Retry newer messages' && state.messages.length === 2);
+  const retryPage = w.Chat.loadNewer();
+  w.Chat.onRedacted({guild_id:state.guildId,room_id:room,event_id:'$502'});
+  context({actor,room_id:room,event_id:anchor,direction:'later',cursor:'after',next:'continue',messages:[event(501),event(502)]});
+  await retryPage;
+  check('a forward page merges overlaps and concurrent removals', state.messages.length === 3 && state.messages.at(-1).redacted);
+  const stale = w.Chat.loadNewer();
+  w.Chat.onStatus({networks:state.networks.map(n=>n.guild_id===state.guildId?{...n,user_id:'@relief:test'}:n)});
+  context({actor,room_id:room,event_id:anchor,direction:'later',cursor:'continue',messages:[event(503)]});
+  await stale;
+  check('a late page cannot restore the departing account’s room', !state.roomId && !state.messages.length && !d.getElementById('chat-timeline'));
 }
 
 dom.window.close();

@@ -158,27 +158,34 @@
     // Called before a re-render decides whether to follow.
     var wasAtBottom = true;
     var readingAnchor = null;
-    function noteScrollPosition() {
+    function noteScrollPosition(wasHistorical) {
       wasAtBottom = atBottom();
       readingAnchor = null;
       var log = byId('chat-timeline');
-      if (!log || wasAtBottom) return;
+      if (!log || (wasAtBottom && !wasHistorical)) return;
       var edge = log.getBoundingClientRect().top;
       var first = Array.from(log.children).find(function (row) {
         return row.dataset.event && row.getBoundingClientRect().bottom > edge;
       });
       if (first) readingAnchor = {event: first.dataset.event, offset: first.getBoundingClientRect().top - edge};
+      return readingAnchor;
     }
 
-    function keepPlace(prevTop, sameRoom) {
+    function restoreAnchor(t, anchor) {
+      if (!anchor?.event) return false;
+      var row = Array.from(t.children).find(function (child) { return child.dataset.event === anchor.event; });
+      if (!row) return false;
+      t.scrollTop += row.getBoundingClientRect().top - t.getBoundingClientRect().top - anchor.offset;
+      return true;
+    }
+
+    function keepPlace(prevTop, sameRoom, savedAnchor) {
       var t = byId('chat-timeline');
       if (!t) return;
-      if (wasAtBottom || sameRoom === false) { scrollToEnd(); return; }
+      if (savedAnchor && restoreAnchor(t, savedAnchor)) { updateJump(); return; }
+      if ((wasAtBottom && !S.historyPaused) || sameRoom === false) { scrollToEnd(); return; }
       t.scrollTop = prevTop;
-      if (readingAnchor) {
-        var row = Array.from(t.children).find(function (child) { return child.dataset.event === readingAnchor.event; });
-        if (row) t.scrollTop += row.getBoundingClientRect().top - t.getBoundingClientRect().top - readingAnchor.offset;
-      }
+      restoreAnchor(t, readingAnchor);
       updateJump();
     }
 

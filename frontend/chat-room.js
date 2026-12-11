@@ -371,6 +371,15 @@
           }
         });
       }
+      var excerpt = S.readingWindow;
+      if (excerpt?.cursor) {
+        var newer = scroll.appendChild(el('div', 'chat-history')).appendChild(el('button', 'sui-screen-btn sui-mod-secondary',
+          excerpt.changes ? 'Reading newer messages…' : excerpt.failed ? 'Retry newer messages' : 'Load newer messages'));
+        newer.id = 'chat-load-newer';
+        newer.type = 'button';
+        newer.setAttribute('aria-disabled', String(!!excerpt.changes));
+        newer.addEventListener('click', Chat.loadNewer);
+      }
       var context = replyContext();
       if (context) {
         var workspace = page.appendChild(el('div', 'comms-conversation'));

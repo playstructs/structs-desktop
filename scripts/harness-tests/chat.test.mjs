@@ -597,7 +597,7 @@ const all = (d, sel) => Array.from(d.querySelectorAll(sel));
   await tick();
   // The scenario IS the timeline here, so pin the exact answer.
   w.__HARNESS_TIMELINE__ = {
-    room: w.__HARNESS_FIXTURES__.matrix_timeline.room,
+    room: w.Chat._state.rooms.find(room => room.room_id === '!snc:matrix.beta.playstructs.com'),
     messages: w.__HARNESS_FIXTURES__.matrix_timeline.messages.concat([
       { event_id: '$new', sender: '@1-42:matrix.beta.playstructs.com',
         sender_name: 'Netlag', sender_tag: 'SN.C', player_id: '1-42',
@@ -3115,8 +3115,13 @@ async function openCard(w, ref) {
   check('clicking the quote marks what it answers',
     answered.className.includes('chat-mod-found'), answered.className);
 
-  // A quote pointing at scrollback this window does not hold says so rather
-  // than jumping somewhere wrong.
+  // Older quotes open the exact message in the Console history reader.
+  const invokeBeforeQuote = w.__TAURI__.core.invoke;
+  let quoteRoute;
+  w.__TAURI__.core.invoke = (cmd, args) => {
+    if (cmd === 'open_console_window') { quoteRoute = args.route; return Promise.resolve(); }
+    return invokeBeforeQuote(cmd, args);
+  };
   w.__HARNESS_EMIT__('matrix::timeline', {
     guild_id: '0-5', room_id: '!snc:matrix.beta.playstructs.com',
     messages: [{
@@ -3129,9 +3134,8 @@ async function openCard(w, ref) {
   all(d, '.chat-reply-quote').pop()
     .dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
   await tick();
-  check('a quote pointing past the window says so',
-    text(d.querySelector('#chat-timeline')).includes('further back than this window holds'),
-    text(d.querySelector('#chat-timeline')).slice(-120));
+  check('a quote beyond the loaded window opens its exact room and event',
+    quoteRoute === 'comms/0-5/!snc%3Amatrix.beta.playstructs.com/event/%24ancient', quoteRoute);
 }
 
 // ── Reactions ──────────────────────────────────────────────────────────────

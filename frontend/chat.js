@@ -719,7 +719,9 @@
     invoke('matrix_badge', { count: count, mention: mention }).catch(function () {});
   }
 
-  function render() {
+  // Only remember a row ID and its position. Room contents are read afresh on return.
+  var roomPlaces = new Map(), renderedOpening = false, renderedHistorical = false;
+  function render(returnPlace) {
     syncPingHost(); drawActing();   // P6-C
     updateBadge();
     var host = byId('menu-page-body-content');
@@ -730,12 +732,13 @@
     var searchAccountChanged = searchModule.syncAccount();
     var directoryFocused = document.activeElement?.id === 'chat-browse-server';
     var jumpFocused = document.activeElement?.id === 'chat-jump-latest';
+    var newerFocused = document.activeElement?.id === 'chat-load-newer';
     var mountedInput = byId('chat-input');
     var draft = null;
     for (var di = 0; di < DRAFT_FIELDS.length && !draft; di++) draft = draftOf(DRAFT_FIELDS[di]);
     var timeline = byId('chat-timeline');
     var prevTop = timeline ? timeline.scrollTop : 0;
-    noteScrollPosition();
+    var leavingPlace = noteScrollPosition(renderedHistorical);
     /* The page's own scroller, for every view that is not a room. The
      * timeline has always carried its place across a repaint (`keepPlace`);
      * the channel list did not, and render() runs on every presence, room and
@@ -747,7 +750,13 @@
     var pageTop = pageScroll ? pageScroll.scrollTop : 0;
     var replyContext = host.querySelector('.comms-reply-context');
     var contextTop = replyContext ? replyContext.scrollTop : 0;
-    var samePage = S.renderedPage === pageKey();
+    var nextPage = pageKey(), samePage = S.renderedPage === nextPage;
+    if (!samePage && timeline && !renderedOpening) {
+      roomPlaces.delete(S.renderedPage);
+      if (leavingPlace?.event.startsWith('$')) roomPlaces.set(S.renderedPage, leavingPlace);
+      if (roomPlaces.size > 32) roomPlaces.delete(roomPlaces.keys().next().value);
+    }
+    if (!samePage && S.view === 'room' && !S.openingRead) returnPlace = roomPlaces.get(nextPage);
     var expandedComparisons = new Map();
     function comparisonKey(panel) {
       var region = panel.closest('.chat-pins,.comms-reply-context,#chat-timeline');
@@ -807,8 +816,9 @@
     renderedComposerKey = nextComposerKey;
     saveRoomDraft();
     Chat.fitDraft(byId('chat-input'), false);
-    keepPlace(prevTop, samePage);
+    keepPlace(prevTop, samePage, returnPlace);
     var jump = byId('chat-jump-latest');
+    if (newerFocused && samePage) (byId('chat-load-newer') || jump)?.focus({preventScroll:true});
     if (jumpFocused && samePage && jump && !jump.hidden && !jump.disabled) jump.focus({preventScroll:true});
     if (samePage && pageTop && !timeline) {
       var again = node.querySelector('.chat-scroll');
@@ -818,12 +828,14 @@
     if (samePage && nextContext) nextContext.scrollTop = contextTop;
     timeline = node.querySelector('#chat-timeline');
     var guildId = S.guildId, roomId = S.roomId, actor = activeNetwork()?.user_id;
-    window.StructsViewedRoom?.(guildId, roomId, S.historyPaused ? null : timeline, null, function () {
-      if (timeline?.isConnected && !S.historyPaused && guildId === S.guildId && roomId === S.roomId && actor === activeNetwork()?.user_id) {
+    window.StructsViewedRoom?.(guildId, roomId, (S.historyPaused || S.openingRead?.place) ? null : timeline, null, function () {
+      if (timeline?.isConnected && !S.historyPaused && !S.openingRead?.place && guildId === S.guildId && roomId === S.roomId && actor === activeNetwork()?.user_id) {
         markVisibleRead(guildId, actor, roomId, timeline.latestServerMessage);
       }
     });
-    S.renderedPage = pageKey();
+    renderedHistorical = !!S.historyPaused;
+    renderedOpening = !!S.openingRead;
+    S.renderedPage = nextPage;
     renderNav();
     if (window.CommsWorkspace) window.CommsWorkspace.render(S, Chat);
   }
@@ -865,6 +877,7 @@
     if (view !== 'channels') S.filterWanted = false;
     S.view = view;
     if (view === 'channels') {
+      S.openingRead = S.readingWindow = null;
       stopTyping();
       S.roomId = null; S.room = null; S.messages = [];
     }
@@ -933,7 +946,17 @@
       });
       S.guildId = (active || S.networks[0] || {}).guild_id || null;
     }
-    if (S.roomId && (previousGuild !== S.guildId || previousReader !== activeNetwork()?.user_id)) resetHistoryEdge();
+    if (S.roomId && (previousGuild !== S.guildId || previousReader !== activeNetwork()?.user_id)) {
+      // An outstanding read and its transcript belong to the departing Matrix account.
+      ++S.roomVisit;
+      S.openingRead = S.latestLoading = S.readingWindow = null;
+      S.historyPaused = S.loadingHistory = false;
+      resetHistoryEdge();
+      S.roomId = S.room = S.replyTo = S.editing = null;
+      S.rooms = []; S.messages = []; S.pins = []; S.members = []; S.typing = []; S.tabs = [];
+      S.view = activeNetwork()?.logged_in ? 'channels' : 'connection';
+      if (S.view === 'channels') refreshRooms();
+    }
     if (st.profile) S.profile = st.profile;
   }
 
@@ -978,15 +1001,17 @@
     var net = activeNetwork();
     if (!net || !net.logged_in) { S.loading = false; return Promise.resolve(); }
     var account=S.guildId;
+    function currentAccount() { return S.guildId === account && activeNetwork()?.user_id === net.user_id; }
     return invoke('matrix_rooms', { guildId: account })
       .then(function (res) {
-        if(S.guildId!==account)return;
+        if (!currentAccount()) return;
         S.rallyDirectory=res && res.guild_id===account ? {account:account,room:res.rally_room_id} : null;
         adoptRooms(res && res.rooms);
         S.loading = false;
         if (S.view === 'channels') render();
       })
       .catch(function (e) {
+        if (!currentAccount()) return;
         S.loading = false;
         showError(String(e));
       });
@@ -1002,11 +1027,13 @@
   }
 
   function openRoom(roomId) {
+    var reopening = S.view === 'room' && S.roomId === roomId && S.renderedPage === pageKey();
+    var currentPlace = reopening && (S.openingRead?.place || noteScrollPosition(S.historyPaused));
     saveRoomDraft();
     S.roomId = roomId;
     S.unseenEvents.clear();
     S.historyPaused = S.latestFailed = false;
-    S.latestLoading = null;
+    S.latestLoading = S.readingWindow = null;
     var saved = storedDraft(composerKey());
     S.replyTo = saved ? saved.reply : null;
     S.replyContextHidden = null;
@@ -1028,23 +1055,48 @@
     for (var i = 0; i < S.rooms.length; i++) {
       if (S.rooms[i].room_id === roomId) { S.room = S.rooms[i]; break; }
     }
-    var initialRoom = S.room, guildId = S.guildId, visit = ++S.roomVisit;
-    function currentVisit() { return S.guildId === guildId && S.roomId === roomId && S.roomVisit === visit; }
+    var initialRoom = S.room, guildId = S.guildId, actor = activeNetwork()?.user_id, visit = ++S.roomVisit;
+    var key = pageKey(), place = actor && (reopening ? currentPlace : roomPlaces.get(key));
+    var opening = S.openingRead = { place, changes: new Map() };
+    function currentVisit() { return S.guildId === guildId && S.roomId === roomId && S.roomVisit === visit && activeNetwork()?.user_id === actor; }
     render();
     return invoke('matrix_timeline', { guildId: S.guildId, roomId: roomId, limit: 60 })
-      .then(function (res) {
+      .then(async function (res) {
         if (!currentVisit()) return;
-        // A sync may already have delivered newer room permissions and pins.
-        if (S.room === initialRoom && res && res.room) S.room = res.room;
-        // Live messages can reach the reader before the opening page returns.
-        // Keep their current contents and retain arrivals beyond that page.
-        var follow = atBottom();
+        if (!Array.isArray(res?.messages) || (res.room && res.room.room_id !== roomId)) throw Error('Invalid room history');
+        if (S.room === initialRoom && res.room) S.room = res.room;
+        var page = res.messages, historical = false, unavailable = false;
+        if (place && !page.some(m => m.event_id === place.event) && !S.messages.some(m => m.event_id === place.event)) {
+          try {
+            var context = await invoke('matrix_message_context', {
+              guildId, roomId, eventId:place.event, expectedActor:actor
+            });
+            if (!currentVisit()) return;
+            if (context?.actor !== actor || context.room_id !== roomId || context.event_id !== place.event ||
+                !Array.isArray(context.messages) || !context.messages.some(m => m.event_id === place.event)) throw Error('Invalid reading position');
+            page = context.messages;
+            historical = true;
+            if (typeof context.later === 'string' && context.later) {
+              S.readingWindow = {event:place.event, cursor:context.later, changes:null, failed:false};
+            }
+            S.historyCursor = context.earlier || null;
+            S.moreHistory = !!S.historyCursor;
+          } catch (_) {
+            if (!currentVisit()) return;
+            unavailable = true;
+            roomPlaces.delete(key);
+          }
+        }
+        var follow = !place && atBottom();
         S.loadingHistory = false;
-        var page = (res && res.messages) || [];
-        S.messages = mergePage(page, S.messages);
-        S.seen = (res && res.seen) || null;
-        render();
+        S.historyPaused = historical;
+        S.messages = historical ? page : mergePage(page, S.messages);
+        applyPendingChanges(S.messages, opening.changes);
+        S.openingRead = null;
+        S.seen = res.seen || null;
+        render(place);
         if (follow) scrollToEnd();
+        if (unavailable && S.view === 'room') Chat.say('Your previous reading position is unavailable. Showing recent messages.');
         // Something was shared while no room was open; this is the room it
         // was waiting for.
         if (S.draft) putDraft(S.draft);
@@ -1053,6 +1105,7 @@
       .catch(function (e) {
         if (!currentVisit()) return;
         S.loadingHistory = false;
+        S.openingRead = null;
         render();
         showError(String(e));
       });
@@ -1063,6 +1116,7 @@
     if (guildId === S.guildId) return;
     saveRoomDraft();
     S.replyTo = null; S.editing = null;
+    S.openingRead = S.readingWindow = null;
     S.guildId = guildId;
     S.rooms = [];
     S.roomId = null;
@@ -1279,6 +1333,45 @@
     return appendArrivals(ordered, arrivals.filter(m => !m.echo_of || !confirmed.has(m.echo_of)));
   }
 
+  function applyPendingChanges(messages, changes) {
+    messages.forEach(function (message) {
+      var change = changes.get(message.event_id);
+      if (change && (!message.redacted || change.redacted)) Object.assign(message, change);
+    });
+  }
+
+  Chat.loadNewer = async function () {
+    var excerpt = S.readingWindow;
+    if (!excerpt || excerpt.changes || !excerpt.cursor) return;
+    var actor = activeNetwork()?.user_id, guild = S.guildId, room = S.roomId;
+    function current() {
+      return S.readingWindow === excerpt && S.roomId === room && S.guildId === guild && activeNetwork()?.user_id === actor;
+    }
+    var cursor = excerpt.cursor;
+    var changes = excerpt.changes = new Map();
+    excerpt.failed = false;
+    render();
+    try {
+      var page = await invoke('matrix_message_context', {
+        guildId:guild, roomId:room, eventId:excerpt.event, direction:'later', cursor, expectedActor:actor
+      });
+      if (!current()) return;
+      if (!actor || page?.actor !== actor || page.room_id !== room || page.event_id !== excerpt.event ||
+          page.direction !== 'later' || page.cursor !== cursor || !Array.isArray(page.messages) ||
+          (page.next != null && (typeof page.next !== 'string' || !page.next || page.next === cursor))) throw Error('Invalid newer page');
+      applyPendingChanges(page.messages, changes);
+      S.messages = appendArrivals(S.messages, page.messages);
+      excerpt.cursor = page.next || null;
+    } catch (_) {
+      if (current()) excerpt.failed = true;
+    } finally {
+      if (current()) {
+        excerpt.changes = null;
+        render();
+      }
+    }
+  };
+
   function focusLiveEnd() {
     scrollToEnd();
     var writer = byId('chat-input'), target = writer && !writer.disabled ? writer : byId('chat-timeline');
@@ -1306,11 +1399,9 @@
       if (!Array.isArray(page?.messages) || (page.room && page.room.room_id !== room)) throw Error('Invalid room history');
       var next = mergePage(page.messages, pending.arrivals).slice(-500);
       if (!next.length) throw Error('Latest messages unavailable');
-      next.forEach(function (message) {
-        var change = pending.changes.get(message.event_id);
-        if (change && (!message.redacted || change.redacted)) Object.assign(message, change);
-      });
+      applyPendingChanges(next, pending.changes);
       S.messages = next;
+      S.readingWindow = null;
       resetHistoryEdge();
       ++S.roomVisit; // Discard older pages from the transcript being replaced.
       S.loadingHistory = S.historyError = false;
@@ -1455,7 +1546,7 @@
     // homeserver dropped the session. It cannot include the network list, so
     // ask for the real state rather than leaving stale "logged in" rows.
     if (payload && payload.error && !payload.networks) {
-      refreshStatus().then(render).catch(function () {});
+      refreshStatus().then(function () { render(); }).catch(function () {});
     }
   }
   Chat.onStatus = onStatus;
