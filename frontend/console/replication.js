@@ -227,8 +227,31 @@
     }
     await readCapacity();
     if(!current())return;
-    try{const report=JSON.parse(localStorage.getItem('structs.console.replication.'+operator) || 'null');
-      if(report?.operator===operator && Array.isArray(report.rows)){const saved=node('details');saved.append(node('summary','Last replication save'));const list=node('ul');report.rows.forEach(r=>list.append(node('li',r.id+' · Weight '+r.weight+' · '+r.state+(r.requestId?' · Request '+r.requestId:''))));saved.append(node('p','Saved request outcomes on this device. Current weights are shown below.'),list);body.append(saved);}
+    function showMixResults(list,report){
+      list.replaceChildren();
+      for(const row of report.rows){
+        const item=node('li',row.id+' · Weight '+row.weight+' · '+row.state);
+        if(row.error)item.append(node('p',row.error,'roster-exception'));
+        if(row.requestId){
+          if(row.tracePlayer===operator&&/^1-\d{1,9}$/.test(operator)){
+            const link=node('a','Trace request');
+            link.href='#lab/lookup/request/'+operator+'/'+encodeURIComponent(row.requestId);
+            link.setAttribute('aria-label','Trace weight change for '+row.id);
+            link.onclick=()=>body.closest('dialog')?.close();
+            item.append(' · ',link);
+          }else item.append(' · Request '+row.requestId);
+        }
+        list.append(item);
+      }
+    }
+    const previousSave=node('details');
+    try{
+      const report=JSON.parse(localStorage.getItem('structs.console.replication.'+operator)||'null');
+      if(report?.operator===operator&&Array.isArray(report.rows)){
+        const list=node('ul');showMixResults(list,report);
+        previousSave.append(node('summary','Last replication save'),list);
+        body.append(previousSave);
+      }
     }catch(e){body.append(node('p','Previous replication save could not be read.'));}
     const mix=node('section',null,'replication-mix');body.append(mix);
     try{
@@ -256,7 +279,7 @@
         const results=node('ul');reviewArea.append(results);
         const back=button('Back to editing',()=>{inputs.forEach(i=>i.disabled=false);reviewArea.replaceChildren();update();});
         const save=button('Save mix',async()=>{if(attempted)return;attempted=true;save.disabled=true;back.disabled=true;status.textContent='Saving reviewed weights…';
-          const paint=report=>{if(!current())return;results.replaceChildren();report.rows.forEach(r=>results.append(node('li',r.id+' — '+r.state+(r.error?' · '+r.error:'')+(r.requestId?' · Request '+r.requestId:''))));};
+          const paint=report=>{if(current()){previousSave.remove();showMixResults(results,report);}};
           try{const result=await services.saveReplicationMix(plan,paint);if(current())status.textContent=result.rows.every(r=>r.state==='Confirmed')?'Weights acknowledged. Reopen replication to read the current mix.':'Stopped after an unconfirmed response. Reopen replication to check the current mix before another save.';}
           catch(error){if(current())status.textContent=String(error.message || error);}
         },'primary');reviewArea.append(back,save);

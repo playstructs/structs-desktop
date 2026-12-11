@@ -643,8 +643,8 @@
         const expected=new Map(plan.before.map(p=>[p.id,p.weight]));
         report.rows.filter(r=>r.state==='Confirmed').forEach(r=>expected.set(r.id,r.weight));
         if(observed.profiles.length!==expected.size || observed.profiles.some(p=>expected.get(p.id)!==p.replication_weight))throw new Error('Replication mix changed; remaining weights were not attempted.');
-        row.state='Unconfirmed';row.requestId=crypto.randomUUID();save();
-        try{const result=await read('mcp_config_set',{domain:'profile',payload:{action:'weight',id:row.id,weight:row.weight,request_id:row.requestId}});
+        row.state='Unconfirmed';row.requestId=crypto.randomUUID();row.tracePlayer=plan.operator;save();
+        try{const result=await read('mcp_config_set',{domain:'profile',payload:{action:'weight',id:row.id,weight:row.weight,request_id:row.requestId,player:row.tracePlayer}});
           if(result?.ok!==true)throw new Error('Save acknowledgement unavailable.');row.state='Confirmed';
         }catch(e){row.error=String(e.message || e);}
         save();if(row.state==='Unconfirmed')break;

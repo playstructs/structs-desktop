@@ -23,6 +23,11 @@ const button=(text,fn,cls)=>{const n=node('button',text,cls);n.type='button';n.o
 let saved;
 w.eval(fs.readFileSync('frontend/console/replication.js','utf8'));
 await w.ConsoleReplication({node,button,operator:'1-1',facts:()=>{},inspect:(_,fn)=>fn(d.querySelector('main'),()=>true),services:{capacity:async()=>({room_now:0}),profiles:async()=>({profiles:[{id:'a',replication_weight:1},{id:'b',replication_weight:3}]}),saveReplicationMix:async p=>{saved=p;return {rows:p.rows.map(r=>({...r,state:'Confirmed'}))};}}});
+const savedRows=d.querySelectorAll('details ul li');
+for(const [index,write] of writes.entries()){
+ assert.equal(write.player,actor);assert.equal(savedRows[index].querySelector('a').hash,'#lab/lookup/request/'+actor+'/'+write.request_id);
+}
+assert.match(savedRows[1].textContent,/Disconnected/);assert.equal(savedRows[2].querySelector('a'),null);
 const inputs=[...d.querySelectorAll('input')];assert.match(d.body.textContent,/25.0%/);inputs[0].value='3';inputs[0].dispatchEvent(new w.Event('input'));assert.match(d.body.textContent,/50.0%/);
 inputs[0].value='101';inputs[0].dispatchEvent(new w.Event('input'));assert.equal(d.querySelector('form button').disabled,true);
 inputs[0].value='3';inputs[0].dispatchEvent(new w.Event('input'));d.querySelector('form').dispatchEvent(new w.Event('submit',{cancelable:true}));
