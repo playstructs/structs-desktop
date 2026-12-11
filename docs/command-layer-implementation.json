@@ -37,6 +37,12 @@
     ],
     "remaining": "The v0.2.106 Order issue drilldown and v0.2.107 retry pagination require review in a newer signed build."
   },
+  "armada_assignment_scroll_review": {
+    "candidate": "v0.2.135 · 10b9064",
+    "surface": "Current Console frontend in macOS WKWebView with a 412-Replicant fixture.",
+    "observed": "At 1440 × 900 and 490 × 660, filtering to the 212 affected by the defence rule hid the original assign action. The narrowed review listed the 212-player scope and the 412-player original. After scrolling 300 pixels, the headers and assign action remained visible, and all three columns fit the keyboard-focusable table.",
+    "remaining": "Signed desktop acceptance with a real account and assignment result remains open."
+  },
   "candidate_review": {
     "candidate": "v0.2.123 · 97b46ef on local main",
     "comparison": "v0.2.88..v0.2.123",
