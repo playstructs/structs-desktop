@@ -1,0 +1,10 @@
+.attempt-comparison{width:100%;min-width:0;table-layout:fixed;font-variant-numeric:tabular-nums;margin-bottom:16px}
+.attempt-comparison th,.attempt-comparison td{text-align:start;vertical-align:top;overflow-wrap:anywhere;padding:8px}
+.attempt-comparison th:first-child{width:24%}
+.attempt-comparison-details{margin-bottom:16px}
+.attempt-comparison-details summary{cursor:pointer;padding-block:6px}
+.shared-attempt-comparison{min-width:0;max-width:100%;font:400 14px/1.45 system-ui,sans-serif;text-align:start}
+.shared-attempt-comparison>summary{cursor:pointer;padding:8px 0;color:var(--accent-primary,#69dcca);font-weight:600}
+.shared-attempt-comparison .attempt-comparison{border-collapse:collapse}
+.shared-attempt-comparison th,.shared-attempt-comparison td{border-bottom:1px solid var(--border-subtle,#394958)}
+.shared-attempt-comparison .operation-exception{color:var(--text-error,#ffad9e)}

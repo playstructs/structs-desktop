@@ -254,21 +254,22 @@
         try{
           const staged=window.ConsoleReferenceDraft.entries(network,room);
           pending.hidden=!staged.length;
-          summary.textContent=staged.length===1?'Staged object · '+staged[0].id:staged.length+' staged objects';
-          for(const {id,kind,relatedIds,note} of staged){
+          summary.textContent=staged.length===1?(staged[0].comparison?'Staged comparison · ':'Staged object · ')+staged[0].id:staged.length+' staged objects';
+          for(const {id,kind,relatedIds,note,comparison} of staged){
             const row=node('div',null,'actions');
             const refs=[id,...(relatedIds||[])].join(' ');
-            row.append(node('span',refs));
+            const caption=comparison?refs+' · '+comparison.map(r=>window.StructsAttemptComparison.outcomeLabel(r.outcome)).join(' → '):refs;
+            row.append(node('span',caption));
             function clear(){
-              window.ConsoleReferenceDraft.remove(network,room,id);
+              window.ConsoleReferenceDraft.remove(network,room,id,comparison);
               if(current()){references();(pending.hidden?input:summary).focus();}
             }
             if(inspect && window.ConsoleObjectMessage){
-              row.append(button(kind==='need_power'?'Review power request':kind==='raid_warning'?'Review raid warning':'Prepare object message',()=>{
-                if(current())window.ConsoleObjectMessage({node,button,services,inspect,network,room,current,initialId:id,initialKind:kind,initialNote:note,relatedIds,onPosted:clear});
+              row.append(button(comparison?'Review comparison':kind==='need_power'?'Review power request':kind==='raid_warning'?'Review raid warning':'Prepare object message',()=>{
+                if(current())window.ConsoleObjectMessage({node,button,services,inspect,network,room,current,initialId:id,initialKind:kind,initialNote:note,comparison,relatedIds,onPosted:clear});
               }));
             }
-            row.append(button(relatedIds?.length?'Add references to draft':'Add reference to draft',()=>{
+            if(!comparison)row.append(button(relatedIds?.length?'Add references to draft':'Add reference to draft',()=>{
               if(draft.state!=='draft'||!current()){status.textContent='Check the previous send before editing this draft.';return;}
               const previous=draft.body;
               draft.body=input.value+(input.value.trim()?'\n':'')+refs;
@@ -276,7 +277,7 @@
               input.value=draft.body;
               try{clear();}catch{status.textContent='Reference added, but its reminder could not be cleared.';}
               paint();input.focus();
-            }),button('Dismiss reference',()=>{
+            }));row.append(button(comparison?'Dismiss comparison':'Dismiss reference',()=>{
               try{clear();}catch(error){status.textContent=String(error.message||error);}
             }));
             objects.append(row);

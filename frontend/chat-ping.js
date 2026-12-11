@@ -905,6 +905,12 @@
       });
       box.insertBefore(menu, head.nextSibling);
     });
+    if(p.kind==='status'&&!p.subject&&p.comparison&&window.StructsAttemptComparison?.valid(p.comparison,ids)){
+      head.firstChild.textContent='Transaction attempts';
+      var comparison = window.StructsAttemptComparison.disclosure(p.comparison);
+      comparison.dataset.messageId = m.event_id;
+      box.appendChild(comparison);
+    }
     var rows = box.appendChild(el('div', 'chat-refs chat-ping-refs'));
     refs.forEach(function (r) {
       var c = LIVE[r.id] && LIVE[r.id].card;

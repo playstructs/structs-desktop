@@ -2,11 +2,7 @@
  'use strict';
   const objectId=/^(?:[0-6]|9|10|11)-\d{1,9}$/;
   const orderPath=(order,subject,issues)=>'#lab/operations/order/'+order+(subject?'/subject/'+subject:'')+(issues?'/issues':'');
-  const failures=new Set(['chain_error','timeout','bridge_error','rate_limited','work_failure','block_quota','failed','settle_failed']);
-  const outcomeNames={settle_failed:'Settlement failed',block_quota:'Block limit reached',success:'Accepted'};
-  const outcomeLabel=value=>outcomeNames[value]||String(value||'Unavailable').replaceAll('_',' ');
-  const actionNames={'/structs.structs.MsgStructBuildComplete':'Complete Struct build'};
-  const actionLabel=action=>actionNames[action]||String(action||'Unknown action').replace(/^\/structs\.structs\.Msg/,'').replace(/([a-z])([A-Z])/g,'$1 $2');
+  const {failures,actionLabel,outcomeLabel}=window.StructsAttemptComparison;
  let pendingComparison=null;
  function recordedTime(ms){
    return Number.isFinite(ms)&&ms>0?new Date(ms).toLocaleString():null;
@@ -16,43 +12,7 @@
     const rows=[first,second];
     inspect('Compare transaction attempts',(body,shown)=>{
       if(back)body.append(button('Back to earlier attempt',back));
-      const scope=['player_id','action'].some(key=>first[key]&&second[key]&&first[key]!==second[key])||
-        (first.order?.id&&second.order?.id&&first.order.id!==second.order.id);
-      if(scope)body.append(node('p','These records refer to different subjects, actions or Orders.','operation-exception'));
-      const commonAction=first.action&&first.action===second.action;
-      const commonOrder=first.order?.id&&first.order.id===second.order?.id;
-      const commonSubject=first.player_id&&first.player_id===second.player_id;
-      const context=[commonOrder&&first.order.name,commonAction&&actionLabel(first.action),commonSubject&&first.player_id].filter(Boolean);
-      if(context.length)body.append(node('h3',context.join(' · ')));
-      function comparisonTable(parent,fields){
-        const table=node('table',null,'attempt-comparison'),head=node('thead'),header=node('tr'),values=node('tbody');
-        for(const title of ['Record','First attempt','Second attempt']){
-          const cell=node('th',title);cell.scope='col';header.append(cell);
-        }
-        for(const [title,get,omit] of fields){
-          if(omit)continue;
-          const pair=rows.map(get);
-          if(pair.every(value=>value==null||value==='')&&['Submission accepted','Reason','Code','Hash'].includes(title))continue;
-          const row=node('tr'),label=node('th',title);label.scope='row';row.append(label);
-          pair.forEach((value,i)=>{
-            const cell=node('td',value==null||value===''?'Not recorded':String(value));
-            if(title==='Outcome'&&failures.has(rows[i].outcome))cell.className='operation-exception';
-            row.append(cell);
-          });
-          values.append(row);
-        }
-        head.append(header);table.append(head,values);parent.append(table);return table;
-      }
-      const table=comparisonTable(body,[
-        ['Outcome',r=>r.outcome&&outcomeLabel(r.outcome)],['Reason',r=>r.translated||r.raw_error],
-        ['Subject',r=>r.player_id,commonSubject],['Order',r=>r.order?.name,commonOrder],
-        ['Action',r=>r.action&&actionLabel(r.action),commonAction],['Attempt number',r=>r.attempt],
-        ['Recorded',r=>recordedTime(r.ts_ms)],['Submission accepted',r=>recordedTime(r.accepted_at_ms)],
-        ['Submission time',r=>Number.isFinite(r.duration_ms)?r.duration_ms.toLocaleString()+' ms':null]
-      ]);
-      const detail=node('details',null,'attempt-comparison-details');detail.append(node('summary','Technical details'));
-      comparisonTable(detail,[['Code',r=>r.code],['Context',r=>r.context],['Hash',r=>r.tx_hash],['Local record',r=>r.record_id]]);
-      body.append(detail);
+      const table=window.StructsAttemptComparison.render(body,node,rows);
       const actions=node('div',null,'actions');
       rows.forEach((row,i)=>actions.append(button(i?'Inspect second attempt':'Inspect first attempt',()=>{
         if(current()&&shown())inspectAttempt(row,row.order,()=>compare(first,second,back),'Back to comparison');
@@ -66,7 +26,7 @@
         }).join('\n');
         actions.append(button('Draft outcomes in Comms',()=>{
           if(current()&&shown())window.ConsoleShareReference({id:first.player_id,name:'Transaction outcomes',
-            relatedIds:first.player_id===second.player_id?[]:[second.player_id],note,node,button,services,inspect});
+            relatedIds:first.player_id===second.player_id?[]:[second.player_id],comparison:window.StructsAttemptComparison.capture(rows),note,node,button,services,inspect});
         }));
       }
       body.append(actions);

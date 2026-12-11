@@ -704,8 +704,9 @@
         if(!target?.joined || target.encrypted || target.replaced_by || target.superseded)throw Error('This room is unavailable for posting.');
         if(!current())throw Error('Message review closed.');
       }catch(error){throw Object.assign(Error(String(error.message||error)),{beforePost:true});}
-      const result=await read('matrix_ping_post',{guild_id:network.guild_id,room:room.room_id,kind:ping.kind,subject:ping.subject,refs:ping.refs,words:ping.note});
+      const result=await read('matrix_ping_post',{guild_id:network.guild_id,room:room.room_id,kind:ping.kind,subject:ping.subject,refs:ping.refs,words:ping.note,expected_actor:network.user_id,...(ping.comparison?{comparison:ping.comparison}:{})});
       if(!result?.event_id || result.room_id!==room.room_id || result.guild_id!==network.guild_id)throw Error('Post acknowledgement unavailable.');
+      if(ping.comparison&&!result.ping?.comparison)throw Error('Message posted without its comparison. Check the room and desktop version.');
       return result;
     },
     async commsSend(plan){

@@ -1,14 +1,15 @@
 /* Compose a native Matrix ping in the current room. */
-window.ConsoleObjectMessage = function ({node,button,services,inspect,network,room,current,initialId,initialKind,initialNote,relatedIds,onPosted}) {
+window.ConsoleObjectMessage = function ({node,button,services,inspect,network,room,current,initialId,initialKind,initialNote,relatedIds,comparison,onPosted}) {
   const kinds = {need_power:'Need power', raid_warning:'Raid warning', cluster_call:'Cluster call', target:'Target', status:'Status'};
   const types = {0:'guild',1:'player',2:'planet',3:'reactor',4:'substation',5:'struct',6:'allocation',9:'fleet',10:'provider',11:'agreement'};
-  inspect('Share game objects', (body,visible) => {
+  inspect(comparison?'Share attempt comparison':'Share game objects', (body,visible) => {
     const active = () => visible() && current();
     const kind=node('select'), ids=node('input'), note=node('textarea');
     for(const [value,text] of Object.entries(kinds)){
       const option=node('option',text);option.value=value;kind.append(option);
     }
     if(initialId){ids.value=initialId;kind.value=Object.hasOwn(kinds,initialKind)?initialKind:'status';}
+    if(comparison){kind.value='status';kind.disabled=true;ids.value=[initialId,...(relatedIds||[])].join(' ');ids.readOnly=true;}
     ids.placeholder='4-7';note.rows=2;note.maxLength=280;note.value=initialNote||'';
     const field=(text,input)=>{const label=node('label',text);label.append(input);return label;};
     const heading=node('p','To '+(room.name||room.room_id)+' · '+network.user_id);
@@ -20,7 +21,9 @@ window.ConsoleObjectMessage = function ({node,button,services,inspect,network,ro
     kind.onchange=()=>{relatedField.hidden=kind.value==='status';idLabel.firstChild.textContent=kind.value==='status'?'Object IDs (up to four)':'Object ID';};
     const status=node('p');status.setAttribute('role','status');
     const review=button('Review message',()=>{});review.type='submit';
-    form.append(field('Message type',kind),idLabel,relatedField,field('Note (optional)',note),review);
+    if(comparison)form.append(node('p','Recorded attempts · '+ids.value.split(' ').join(', ')));
+    else form.append(field('Message type',kind),idLabel,relatedField);
+    form.append(field('Note (optional)',note),review);
     function edit(){body.replaceChildren(heading,form,status);status.textContent='';}
     form.onsubmit=event=>{
       event.preventDefault();if(!active())return;
@@ -38,6 +41,10 @@ window.ConsoleObjectMessage = function ({node,button,services,inspect,network,ro
         refs.push({id,kind:types[match[1]]});
       }
       const ping={kind:selected,subject:selected==='status'?null:refs[0],refs:selected==='status'?refs:refs.slice(1),note:note.value.trim()};
+      if(comparison){
+        if(!window.StructsAttemptComparison?.valid(comparison,tokens)){status.textContent='The selected objects do not match the recorded attempts.';return;}
+        ping.comparison=comparison;
+      }
       const preview=window.ConsoleObjectSummary({node,button,services,ping,current:active});
       const back=button('Edit message',edit);
       const send=button('Post to '+(room.name||room.room_id),async()=>{

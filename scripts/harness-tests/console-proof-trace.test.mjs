@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import assert from 'node:assert/strict';
 const dom=new JSDOM('<main></main><dialog><section></section></dialog>',{url:'https://local.test/console/#decks',runScripts:'outside-only'});
 const w=dom.window,d=w.document,host=d.querySelector('main'),detail=d.querySelector('dialog section');
-for(const file of ['services','deck-proofs','lab-operations','decks'])w.eval(fs.readFileSync('frontend/console/'+file+'.js','utf8'));
+for(const file of ['services','deck-proofs','attempt-comparison','lab-operations','decks'])w.eval(fs.readFileSync('frontend/console/'+file+'.js','utf8'));
 const node=(tag,text,cls)=>Object.assign(d.createElement(tag),{textContent:text??'',className:cls||''});
 const button=(text,onclick)=>Object.assign(node('button',text),{type:'button',onclick});
 const facts=(body,pairs)=>{for(const [k,v] of pairs)body.append(node('p',k+' '+v));};

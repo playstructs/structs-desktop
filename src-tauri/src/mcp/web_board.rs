@@ -1608,6 +1608,8 @@ async fn board_invoke(
                     opt("refs").and_then(|v| serde_json::from_value::<Vec<Value>>(v).ok()),
                     s("words"),
                     strings("rooms"),
+                    opt("comparison"),
+                    s("expected_actor"),
                 )
                 .await,
             ),

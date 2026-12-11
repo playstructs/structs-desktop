@@ -748,6 +748,21 @@
     var replyContext = host.querySelector('.comms-reply-context');
     var contextTop = replyContext ? replyContext.scrollTop : 0;
     var samePage = S.renderedPage === pageKey();
+    var expandedComparisons = new Map();
+    function comparisonKey(panel) {
+      var region = panel.closest('.chat-pins,.comms-reply-context,#chat-timeline');
+      return JSON.stringify([region?.id || region?.className, panel.dataset.messageId]);
+    }
+    if (samePage && S.view === 'room') {
+      host.querySelectorAll('.shared-attempt-comparison[open]').forEach(function (panel) {
+        var technical = panel.querySelector('.attempt-comparison-details');
+        expandedComparisons.set(comparisonKey(panel), {
+          technical: technical?.open,
+          focus: document.activeElement === panel.firstElementChild ? 'outer' :
+            document.activeElement === technical?.firstElementChild ? 'technical' : null
+        });
+      });
+    }
     clear(host);
     var node;
     if (S.view === 'room') node = renderRoom();
@@ -767,6 +782,16 @@
     var stalled = stalledBanner();
     if (stalled) node.insertBefore(stalled, node.firstChild);
     host.appendChild(node);
+    if (expandedComparisons.size) {
+      node.querySelectorAll('.shared-attempt-comparison').forEach(function (panel) {
+        var saved = expandedComparisons.get(comparisonKey(panel));
+        if (!saved) return;
+        panel.open = true;
+        var technical = panel.querySelector('.attempt-comparison-details');
+        technical.open = saved.technical;
+        if (saved.focus) (saved.focus === 'outer' ? panel : technical).firstElementChild.focus({preventScroll:true});
+      });
+    }
     // Every view except a room is composer-less; the host is emptied here so
     // no stale action bar survives a view change.
     if (S.view !== 'room') {

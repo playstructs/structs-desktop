@@ -12,13 +12,17 @@
      if(row.note!==undefined&&(typeof row.note!=='string'||row.note.length>280))throw Error('The staged note could not be read.');
      const ids=row.relatedIds;
      if(ids!==undefined&&(!Array.isArray(ids)||ids.length>4||!ids.every(valid)))throw Error('Related references could not be read.');
+     if(row.comparison&&!window.StructsAttemptComparison?.valid(row.comparison,[row.id,...(ids||[])]))throw Error('Staged attempt comparison is unavailable.');
    }
    return rows;
+ }
+ function sameDraft(row,id,comparison){
+   return row.id===id&&JSON.stringify(row.comparison||null)===JSON.stringify(comparison||null);
  }
  window.ConsoleReferenceDraft={
    entries,
    read:(network,room)=>entries(network,room).map(row=>row.id),
-   remove(network,room,id){sessionStorage.setItem(key(network,room),JSON.stringify(entries(network,room).filter(row=>row.id!==id)));}
+   remove(network,room,id,comparison){sessionStorage.setItem(key(network,room),JSON.stringify(entries(network,room).filter(row=>!sameDraft(row,id,comparison))));}
  };
  function powerNote(observation){
    if(!Array.isArray(observation?.members)||!['guild','armada'].includes(observation.scope))return '';
@@ -43,7 +47,7 @@
    const count=members.size.toLocaleString()+' '+noun+'s were short on power'+block+'.';
    return largest?count+' Player '+largest.id+' was '+window.ConsolePower(largest.amount)+' short.':count;
  }
- window.ConsoleShareReference=({id,name,kind='status',preferredGuild,relatedIds=[],note='',powerObservation,services,node,button,inspect})=>inspect(kind==='need_power'?'Request power in Comms':kind==='raid_warning'?'Share raid warning':'Share in Comms',async(body,current)=>{
+ window.ConsoleShareReference=({id,name,kind='status',preferredGuild,relatedIds=[],note='',powerObservation,comparison,services,node,button,inspect})=>inspect(kind==='need_power'?'Request power in Comms':kind==='raid_warning'?'Share raid warning':'Share in Comms',async(body,current)=>{
   let serial=0,networks=[],rooms=[],choosing=false,limit=50;const status=node('p'),networkLabel=node('label','Comms account'),networkSelect=node('select'),searchLabel=node('label','Find a conversation'),search=node('input'),list=node('div');search.type='search';networkLabel.append(networkSelect);searchLabel.append(search);status.setAttribute('role','status');const controls=node('div',null,'record-filters');controls.append(networkLabel,searchLabel);body.append(node('p',(name?name+' · ':'')+id),node('p','Choose the conversation where you want to share this object.'),controls,status,list);
   const draftNote=(typeof note==='string'&&note.trim() || (kind==='need_power'&&powerNote(powerObservation)) || '').slice(0,280);
   if(draftNote)controls.before(node('p',draftNote));
@@ -54,10 +58,11 @@
   if(references.length)controls.before(node('p','Related objects · '+references.join(', ')));
   async function choose(room){if(choosing||!current())return;choosing=true;const token=serial,network=networks.find(n=>n.guild_id===networkSelect.value);if(!network){choosing=false;return;}list.querySelectorAll('button').forEach(b=>b.disabled=true);status.textContent='Checking Comms account…';try{
     const fresh=await services.commsStatus();if(!current()||token!==serial)return;const active=fresh?.networks?.find(n=>n.guild_id===network.guild_id);if(!active?.logged_in||active.user_id!==network.user_id)throw Error('Comms account changed. Reopen sharing.');
-    const rows=entries(network,room).filter(row=>row.id!==id);
+    const rows=entries(network,room).filter(row=>!sameDraft(row,id,comparison));
     const draft={id,kind};
     if(references.length)draft.relatedIds=references;
     if(draftNote)draft.note=draftNote;
+    if(comparison)draft.comparison=comparison;
     rows.push(draft);sessionStorage.setItem(key(network,room),JSON.stringify(rows));
     body.closest('dialog')?.close();location.hash='#comms/'+encodeURIComponent(network.guild_id)+'/'+encodeURIComponent(room.room_id);
    }catch(error){if(current()&&token===serial){status.textContent=String(error.message||error);draw();}}finally{choosing=false;}

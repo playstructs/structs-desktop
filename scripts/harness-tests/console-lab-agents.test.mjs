@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 
 const dom=new JSDOM('<main></main>',{runScripts:'outside-only',url:'https://console.test/#lab/operations/agents'});
 const w=dom.window,d=w.document,host=d.querySelector('main');
-for(const name of ['destinations','command-syntax','services','execution','lab-agents','lab-operations'])
+for(const name of ['destinations','command-syntax','services','execution','lab-agents','attempt-comparison','lab-operations'])
   w.eval(fs.readFileSync('frontend/console/'+name+'.js','utf8'));
 const node=(tag,text,cls)=>{const el=d.createElement(tag);if(text!=null)el.textContent=text;if(cls)el.className=cls;return el;};
 const button=(label,fn)=>{const b=node('button',label);b.onclick=fn;return b;};

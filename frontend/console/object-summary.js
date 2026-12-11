@@ -10,6 +10,12 @@
    const ids=[...new Set([ping.subject.id,...ping.refs.map(r=>r.id)])];
    return message.body===[label,ids.join(', '),ping.note].filter(Boolean).join(' · ');
  }
+ window.ConsoleHasAttemptComparisonFallback=message=>{
+   const p=message.ping;
+   if(p?.kind!=='status'||p.subject||!Array.isArray(p.refs)||!p.refs.every(valid))return false;
+   const ids=p.refs.map(r=>r.id);
+   return window.StructsAttemptComparison?.valid(p.comparison,ids)&&message.body===['Status',ids.join(', '),p.note].filter(Boolean).join(' · ');
+ };
  window.ConsoleHasPowerRequestFallback=message=>hasFallback(message,'Need power',stationRequest);
  window.ConsoleHasRaidWarningFallback=message=>hasFallback(message,'Raid warning',planetWarning);
  window.ConsoleObjectSummary=({node,button,services,ping,network,current,inspect,facts,requestReply})=>{
@@ -20,6 +26,12 @@
   const heading=node('h4',request?'Power request':labels[ping.kind] || 'Shared objects');
   let details=host;
   host.append(heading);
+  if(ping.kind==='status'&&!ping.subject&&ping.comparison&&window.StructsAttemptComparison?.valid(ping.comparison,unique.map(ref=>ref.id))){
+    heading.textContent='Transaction attempts';
+    const pair=window.StructsAttemptComparison.disclosure(ping.comparison);
+    host.append(pair);
+    details=node('details');details.append(node('summary','Current object readings'));host.append(details);
+  }
   if(request){
     host.classList.add('station-power-request');
     const station=node('a','Substation '+ping.subject.id);

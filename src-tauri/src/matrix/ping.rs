@@ -7,7 +7,8 @@
 //! from the frame (`Need power · 4-7 · use Dockside`), so every other client
 //! reads it and unfurls its ids; the frame rides beside the body under
 //! `structs.ping`, and this app draws it as a card whose refs keep reading
-//! live (the window re-reads them; nothing here is a snapshot of state).
+//! live. A Status may also carry two historical transaction attempts captured
+//! by the sender. Those readings stay with the message when a ref updates.
 //!
 //! Five kinds: Raid warning · Need power · Cluster call · Target · Status. A
 //! Status carries up to four refs and no subject; every other kind carries
@@ -130,6 +131,39 @@ pub fn frame(kind: &str, subj: Option<&Value>, refs: &[Value], note: &str) -> Re
     }))
 }
 
+/// A shared comparison is a captured reading from the sender's device. Local
+/// record numbers are display data, never lookup keys on the receiving device.
+fn add_comparison(frame: &mut Value, attempts: &Value) -> Result<(), String> {
+    let invalid = || "Invalid transaction comparison.".to_string();
+    let pair = attempts.as_array().filter(|rows| rows.len() == 2).ok_or_else(invalid)?;
+    let refs = frame["refs"].as_array().ok_or_else(invalid)?;
+    if frame["kind"] != "status" || !frame["subject"].is_null() { return Err(invalid()); }
+    let mut subjects = Vec::new();
+    for row in pair {
+        let fields = row.as_object().ok_or_else(invalid)?;
+        let id = row["player_id"].as_str().ok_or_else(invalid)?;
+        if !refs.iter().any(|r| r["id"] == id) { return Err(invalid()); }
+        if !subjects.contains(&id) { subjects.push(id); }
+        if row["outcome"].as_str().unwrap_or("").is_empty() || !row["ts_ms"].is_number() { return Err(invalid()); }
+        for (key, value) in fields {
+            let valid = match key.as_str() {
+                "player_id" | "record_id" | "outcome" => value.as_str().is_some_and(|s| !s.is_empty() && s.len() <= 64),
+                "action" | "context" | "order_name" | "order_id" => value.as_str().is_some_and(|s| s.chars().count() <= 256),
+                "reason" => value.as_str().is_some_and(|s| s.chars().count() <= 1024),
+                "tx_hash" => value.as_str().is_some_and(|s| s.len() == 64 && s.bytes().all(|c| c.is_ascii_hexdigit())),
+                "ts_ms" | "accepted_at_ms" => value.as_f64().is_some_and(|n| n > 0.0 && n <= 8.64e15),
+                "duration_ms" => value.as_f64().is_some_and(|n| n >= 0.0 && n <= 9.0e15),
+                "attempt" | "code" => value.as_i64().is_some_and(|n| n.unsigned_abs() <= 9_007_199_254_740_991),
+                _ => false,
+            };
+            if !valid { return Err(invalid()); }
+        }
+    }
+    if refs.len() != subjects.len() { return Err(invalid()); }
+    frame["comparison"] = attempts.clone();
+    Ok(())
+}
+
 /// The ping a message carries, or `None`. Strict: the whole frame or nothing.
 /// A rally (`structs.rally`, r24 G1) is a ping of kind `rally`.
 pub fn parse(content: &Value) -> Option<Value> {
@@ -151,7 +185,12 @@ pub fn parse(content: &Value) -> Option<Value> {
         None | Some(Value::Null) => "",
         _ => return None,
     };
-    frame(kind, f.get("subject"), &refs, note).ok()
+    let mut parsed = frame(kind, f.get("subject"), &refs, note).ok()?;
+    if let Some(comparison) = f.get("comparison") {
+        // Preserve the ordinary status message if its optional attachment is malformed.
+        let _ = add_comparison(&mut parsed, comparison);
+    }
+    Some(parsed)
 }
 
 /// The words every client reads: the kind, the ids (so they unfurl), the Note.
@@ -442,10 +481,13 @@ pub async fn matrix_ping_post(
     refs: Option<Vec<Value>>,
     words: Option<String>,
     rooms: Option<Vec<String>>,
+    comparison: Option<Value>,
+    expected_actor: Option<String>,
 ) -> Result<Value, String> {
     let guild_id = guild_or_primary(guild_id)?;
-    let session = super::session_for(&guild_id)?;
-    let f = frame(&kind, subject.as_ref(), &refs.unwrap_or_default(), words.as_deref().unwrap_or(""))?;
+    let session = super::reviewed_actor_session(&guild_id, expected_actor.as_deref())?;
+    let mut f = frame(&kind, subject.as_ref(), &refs.unwrap_or_default(), words.as_deref().unwrap_or(""))?;
+    if let Some(pair) = comparison { add_comparison(&mut f, &pair)?; }
     // r24 6E: one act may post to several rooms (Post in + Direct ▸); each
     // room once, in the order given, the first being `room`.
     let wanted = room_list(room, rooms.unwrap_or_default());
@@ -701,6 +743,23 @@ mod tests {
         assert!(frame("target", Some(&s("player", "1-61")), &[], &long).is_err());
         let f = frame("target", Some(&s("player", "1-61")), &[], "a\u{2028}b\tc\u{7}").unwrap();
         assert_eq!(f["note"], "a b c");
+    }
+
+    #[test]
+    fn shared_attempts_round_trip_and_remain_scoped_to_the_posted_objects() {
+        let mut status = frame("status", None, &[s("struct","5-17"), s("player","1-8")], "Two attempts").unwrap();
+        let pair = json!([{"ts_ms":1000.5,"player_id":"5-17","outcome":"timeout","reason":"Block limit"},
+                          {"ts_ms":2000,"player_id":"1-8","outcome":"success","duration_ms":0,"code":0}]);
+        add_comparison(&mut status, &pair).unwrap();
+        assert_eq!(parse(&json!({KEY:status})).unwrap()["comparison"], pair);
+        assert_eq!(body_for(&status), "Status · 5-17, 1-8 · Two attempts");
+        for invalid in [json!([]), {let mut p=pair.clone();p[1]["player_id"]=json!("1-9");p},
+                        {let mut p=pair.clone();p[1]["command"]=json!("run");p},
+                        {let mut p=pair.clone();p[1]["reason"]=json!("x".repeat(1025));p}] {
+            assert!(add_comparison(&mut status, &invalid).is_err());
+            status["comparison"]=invalid;
+            assert!(parse(&json!({KEY:status})).unwrap().get("comparison").is_none());
+        }
     }
 
     #[test]
