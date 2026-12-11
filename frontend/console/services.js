@@ -855,7 +855,7 @@
     },
     commsOpenUrl:url=>read('matrix_open_url',{url}),
     commsMedia:(guildId,mxc,size=320)=>read('matrix_media',{guildId,mxc,size:size===800?800:320}),
-    commsHistory:(guildId,roomId)=>read('matrix_backfill',{guildId,roomId,limit:40}),
+    commsHistory:(guildId,roomId,expectedActor,beforeEvent,cursor)=>read('matrix_backfill',{guildId,roomId,expectedActor,beforeEvent,cursor,limit:40}),
     commsTimeline: (guildId,roomId) => read('matrix_timeline',{guildId,roomId,limit:60}),
     energyMarket: () => read('terminal_market'),
     async sellEnergy(plan,current){

@@ -108,14 +108,24 @@
     function loadHistory() {
       if (S.loadingHistory || !S.moreHistory) return Promise.resolve();
       var room = S.roomId, guild = S.guildId, visit = S.roomVisit;
-      function currentVisit() { return S.guildId === guild && S.roomId === room && S.roomVisit === visit; }
+      var actor = ctx.actor(), cursor = S.historyCursor || null;
+      var beforeEvent = cursor ? null : S.messages.find(m => m.event_id?.startsWith('$'))?.event_id || null;
+      var read = S.historyRead = {};
+      function currentVisit() {
+        return S.guildId === guild && S.roomId === room && S.roomVisit === visit && S.historyRead === read && ctx.actor() === actor;
+      }
       S.historyError = false;
       S.loadingHistory = true;
       render();
-      return invoke('matrix_backfill', { guildId: guild, roomId: room, limit: 40 })
-        .then(function (res) {
+      var page = actor ? invoke('matrix_backfill', { guildId:guild, roomId:room, limit:40, expectedActor:actor, beforeEvent, cursor })
+        : Promise.reject(Error('Comms account unavailable'));
+      return page.then(function (res) {
           if (!currentVisit()) return;
-          if (!Array.isArray(res?.messages) || typeof res.more !== 'boolean') throw Error('Invalid history page');
+          if (res?.actor !== actor || res.room_id !== room || !Array.isArray(res.messages) ||
+              typeof res.more !== 'boolean' || (res.more && (!res.next || typeof res.next !== 'string' || res.next === cursor))) {
+            throw Error('Invalid history page');
+          }
+          S.historyCursor = res.next || null;
           var have = new Set(S.messages.map(function (m) { return m.event_id; }).filter(Boolean));
           var older = res.messages.filter(function (m) {
             if (!m.event_id) return true;
@@ -123,6 +133,7 @@
             have.add(m.event_id);
             return true;
           });
+          S.historyRead = null;
           S.moreHistory = res.more;
           S.loadingHistory = false;
           if (older.length) S.messages = older.concat(S.messages);
@@ -132,6 +143,7 @@
         .catch(function () {
           if (!currentVisit()) return;
           S.loadingHistory = false;
+          S.historyRead = null;
           S.historyError = true;
           render();
         });

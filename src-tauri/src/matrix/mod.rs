@@ -579,9 +579,20 @@ pub async fn matrix_backfill(
     guild_id: String,
     room_id: String,
     limit: Option<u32>,
+    expected_actor: Option<String>,
+    before_event: Option<String>,
+    cursor: Option<String>,
 ) -> Result<Value, String> {
-    let session = session_for(&guild_id)?;
-    let want = limit.unwrap_or(40).min(100);
+    let session = reviewed_actor_session(&guild_id, expected_actor.as_deref())?;
+    let want = limit.unwrap_or(40).clamp(1, 100);
+    if expected_actor.is_some() {
+        let page = client::reader_history(&guild_id, &session, &room_id, want,
+            before_event.as_deref(), cursor.as_deref()).await?;
+        reviewed_actor_session(&guild_id, Some(&session.user_id))?;
+        return Ok(page);
+    }
+    if before_event.is_some() || cursor.is_some() { return Err("Missing Comms account for history".into()); }
+    // Older clients use the original per-room cursor.
     let (messages, more) = client::backfill(&guild_id, &session, &room_id, want).await?;
     Ok(json!({ "messages": messages, "more": more }))
 }

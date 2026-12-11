@@ -4018,6 +4018,46 @@ async fn page_back(
     Ok(out)
 }
 
+/// Read from the edge held by one transcript. No shared room cursor or cache
+/// participates, so opening or paging a second view cannot consume this page.
+pub async fn reader_history(
+    guild_id: &str, session: &Session, room_id: &str, limit: u32,
+    before_event: Option<&str>, cursor: Option<&str>,
+) -> Result<Value, String> {
+    let limit_s = limit.to_string();
+    let (page, events_key, token_key) = if let Some(event) = before_event {
+        if cursor.is_some() || !event.starts_with('$') { return Err("Invalid history position".into()); }
+        // Matrix splits the context limit between the two sides of the event.
+        let url = format!("{}/rooms/{}/context/{}?limit={}", base(session), urlseg(room_id), urlseg(event), limit * 2);
+        let page = authed(session, move |c, s| c.get(&url).bearer_auth(&s.access_token)).await?;
+        if page["event"]["event_id"].as_str() != Some(event)
+            || page["event"]["room_id"].as_str().is_some_and(|id| id != room_id) {
+            return Err("The room did not return the requested history position".into());
+        }
+        (page, "events_before", "start")
+    } else {
+        let url = format!("{}/rooms/{}/messages", base(session), urlseg(room_id));
+        let token = cursor.map(str::to_owned);
+        let page = authed(session, move |c, s| {
+            let req = c.get(&url).bearer_auth(&s.access_token)
+                .query(&[("dir", "b"), ("limit", limit_s.as_str())]);
+            if let Some(from) = token.as_deref() { req.query(&[("from", from)]) } else { req }
+        }).await?;
+        (page, "chunk", "end")
+    };
+    let events = page[events_key].as_array().ok_or("History page did not contain events")?;
+    directory::resolve_many(&directory::senders_in(&page)).await;
+    let map = STATE.read().unwrap();
+    let empty = GuildState::default();
+    let gs = map.get(guild_id).unwrap_or(&empty);
+    let messages: Vec<_> = events.iter().rev()
+        .filter(|e| e["room_id"].as_str().is_none_or(|id| id == room_id))
+        .filter_map(|e| render_event(e, gs, room_id, &session.user_id)).collect();
+    let next = page[token_key].as_str().filter(|s| !s.is_empty() && Some(*s) != cursor
+        && (before_event.is_some() || !events.is_empty()));
+    Ok(json!({"room_id":room_id,"actor":session.user_id,"messages":messages,"more":next.is_some(),"next":next}))
+}
+
 /// The next page of older messages, prepended to what is already cached.
 ///
 /// Returns the page and whether more remain, so the window can stop offering
@@ -7383,6 +7423,42 @@ mod tests {
                    "only the redacted message changes");
 
         STATE.write().unwrap().remove("red");
+    }
+
+    #[tokio::test]
+    async fn reader_history_keeps_two_window_positions_independent() {
+        use axum08::{extract::Query, http::Uri, Json, Router};
+        let server = Router::new().fallback(|uri: Uri, Query(q): Query<HashMap<String, String>>| async move {
+            let event = |id: &str| json!({"event_id":id,"room_id":"!test","sender":"@pilot:test",
+                "type":"m.room.message","content":{"msgtype":"m.text","body":id}});
+            let response = if uri.path().ends_with("/context/%24seen") {
+                json!({"event":event("$seen"),"events_before":[event("$two"),event("$one")],
+                    "events_after":[event("$new")],"start":"prior/+","end":"later"})
+            } else {
+                assert!(uri.path().ends_with("/messages"));
+                assert_eq!(q["dir"], "b");
+                assert_eq!(q["from"], "prior/+");
+                json!({"chunk":[event("$first")]})
+            };
+            Json(response)
+        });
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let task = tokio::spawn(async move { axum08::serve(listener, server).await.unwrap(); });
+        let reader = Session { homeserver:format!("http://{address}"), ..session() };
+        let start = || reader_history("test", &reader, "!test", 40, Some("$seen"), None);
+        let first = start().await.unwrap();
+        assert_eq!(first["actor"], reader.user_id);
+        assert_eq!(first["room_id"], "!test");
+        assert_eq!(first["messages"][0]["event_id"], "$one");
+        assert_eq!(first["messages"][1]["event_id"], "$two");
+        assert_eq!(first["messages"].as_array().unwrap().len(), 2);
+        assert_eq!(first["next"], "prior/+");
+        let finish = reader_history("test", &reader, "!test", 40, None, first["next"].as_str()).await.unwrap();
+        assert_eq!(finish["messages"][0]["event_id"], "$first");
+        assert_eq!(finish["more"], false);
+        assert_eq!(start().await.unwrap(), first);
+        task.abort();
     }
 
     #[tokio::test]

@@ -879,6 +879,7 @@ async fn board_invoke(
                     g,
                     r,
                     body.get("limit").and_then(|v| v.as_u64()).map(|v| v as u32),
+                    s("expectedActor"), s("beforeEvent"), s("cursor"),
                 )
                 .await,
             ),

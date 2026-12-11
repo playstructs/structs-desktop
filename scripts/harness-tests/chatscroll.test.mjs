@@ -16,7 +16,7 @@ function boot(state = {}, fixtures = {}) {
     byId: (id) => w.document.getElementById(id),
     invoke: (cmd, args) => { calls.push([cmd, args]); const f = fixtures[cmd]; return f instanceof Error ? Promise.reject(f) : Promise.resolve(typeof f === 'function' ? f(args) : f); },
     render: () => calls.push(['render']),
-    S, Chat: {},
+    actor: () => "@pilot:x", S, Chat: {},
   };
   return { w, sc: w.ChatScroll(ctx), calls, S };
 }
@@ -44,9 +44,9 @@ const typingCalls = (calls) => calls.filter((c) => c[0] === 'matrix_typing').map
 
 // 3. History: one page, prepended, then the beginning; a failed page stops asking.
 {
-  const { sc, S, calls } = boot({ messages: [{ body: 'now' }] }, { matrix_backfill: { messages: [{ body: 'then' }], more: false } });
+  const { sc, S, calls } = boot({ messages: [{ body: 'now' }] }, { matrix_backfill: { actor:'@pilot:x', room_id:'!r:x', messages: [{ body: 'then' }], more: false } });
   await sc.loadHistory();
-  assert.equal(JSON.stringify(calls.find((c) => c[0] === 'matrix_backfill')[1]), JSON.stringify({ guildId: '0-1', roomId: '!r:x', limit: 40 }));
+  assert.equal(JSON.stringify(calls.find((c) => c[0] === 'matrix_backfill')[1]), JSON.stringify({ guildId: '0-1', roomId: '!r:x', limit: 40, expectedActor:'@pilot:x', beforeEvent:null, cursor:null }));
   assert.equal(JSON.stringify(S.messages.map((m) => m.body)), JSON.stringify(['then', 'now']));
   assert.equal(S.moreHistory, false); assert.equal(S.loadingHistory, false);
   assert.equal(sc.following(), false, 'reading history is not following');
@@ -57,7 +57,7 @@ const typingCalls = (calls) => calls.filter((c) => c[0] === 'matrix_typing').map
   let attempts = 0;
   const { sc, S } = boot({messages:[{event_id:'$seen'}]}, { matrix_backfill: () => {
     if (++attempts === 1) return Promise.reject(Error('502'));
-    return {messages:[{event_id:'$earlier'},{event_id:'$seen'}],more:false};
+    return {actor:'@pilot:x',room_id:'!r:x',messages:[{event_id:'$earlier'},{event_id:'$seen'}],more:false};
   } });
   await sc.loadHistory();
   assert.equal(S.moreHistory,true);
@@ -76,6 +76,32 @@ const typingCalls = (calls) => calls.filter((c) => c[0] === 'matrix_typing').map
   release({ messages: [{ body: 'stale' }], more: true });
   await tick(5);
   assert.equal(S.messages.length, 1, 'a page for a room you left is dropped');
+}
+
+// A reader at the beginning cannot exhaust the other window.
+{
+  const requests = [];
+  const openWindow = () => boot({messages:[{event_id:'$here'}]}, {matrix_backfill: args => {
+    requests.push([args.beforeEvent, args.cursor]);
+    return {actor:'@pilot:x',room_id:'!r:x',messages:[],more:!args.cursor,next:args.cursor?null:'page/+'};
+  }});
+  const first = openWindow(), second = openWindow();
+  await first.sc.loadHistory();
+  await first.sc.loadHistory();
+  await second.sc.loadHistory();
+  assert.deepEqual(requests,[['$here',null],[null,'page/+'],['$here',null]]);
+  assert.equal(second.S.moreHistory,true);
+  assert.equal(first.S.moreHistory,false);
+}
+
+{
+  const {sc,S} = boot({messages:[{event_id:'$here'}]}, {matrix_backfill:{
+    actor:'@elsewhere:x',room_id:'!r:x',messages:[{event_id:'$wrong'}],more:false
+  }});
+  await sc.loadHistory();
+  assert.equal(S.historyError,true);
+  assert.equal(S.moreHistory,true);
+  assert.deepEqual(Array.from(S.messages,m=>m.event_id),['$here']);
 }
 
 // 4. Following: jsdom measures 0, which reads as "at the bottom"; opening a room says yes.

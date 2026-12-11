@@ -586,6 +586,7 @@
   // are typing, following the conversation only while at it, loading history
   // on the way up.
   var scrolling = window.ChatScroll({
+    actor: () => activeNetwork()?.user_id,
     byId: byId, invoke: invoke, render: function () { render(); }, S: S, Chat: Chat,
   });
   var noteTyping = scrolling.noteTyping, stopTyping = scrolling.stopTyping, atBottom = scrolling.atBottom;
@@ -870,6 +871,7 @@
   // took activeNetwork() with it.
   function applyStatus(st) {
     if (!st) return;
+    var previousReader = activeNetwork()?.user_id, previousGuild = S.guildId;
     if (st.networks) S.networks = st.networks;
     S.resources = st.resources || S.resources;
     if (st.steps) S.steps = st.steps;
@@ -895,6 +897,7 @@
       });
       S.guildId = (active || S.networks[0] || {}).guild_id || null;
     }
+    if (S.roomId && (previousGuild !== S.guildId || previousReader !== activeNetwork()?.user_id)) resetHistoryEdge();
     if (st.profile) S.profile = st.profile;
   }
 
@@ -954,6 +957,14 @@
   }
   Chat.refreshRooms = refreshRooms;
 
+  function resetHistoryEdge() {
+    if (S.historyRead) S.loadingHistory = false;
+    S.historyRead = null;
+    S.historyCursor = null;
+    S.historyError = false;
+    S.moreHistory = true;
+  }
+
   function openRoom(roomId) {
     saveRoomDraft();
     S.roomId = roomId;
@@ -974,8 +985,7 @@
     stopTyping();
     S.typing = [];
     S.members = [];
-    S.moreHistory = true;
-    S.historyError = false;
+    resetHistoryEdge();
     S.loadingHistory = true;
     for (var i = 0; i < S.rooms.length; i++) {
       if (S.rooms[i].room_id === roomId) { S.room = S.rooms[i]; break; }
@@ -1247,6 +1257,7 @@
         if (change && (!message.redacted || change.redacted)) Object.assign(message, change);
       });
       S.messages = next;
+      resetHistoryEdge();
       ++S.roomVisit; // Discard older pages from the transcript being replaced.
       S.loadingHistory = S.historyError = false;
       S.historyPaused = S.latestFailed = false;
@@ -1287,7 +1298,9 @@
       Chat.updateJump();
       return;
     }
-    S.messages = dropEcho(S.messages, incoming).concat(incoming).slice(-500);
+    var merged = dropEcho(S.messages, incoming).concat(incoming);
+    if (merged.length > 500) resetHistoryEdge();
+    S.messages = merged.slice(-500);
     render();
     // Only follow if they were already following. Otherwise the new messages
     // wait below, which is what the unread divider is for.

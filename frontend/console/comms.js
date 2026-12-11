@@ -448,6 +448,7 @@
                   if(!roomCurrent())return;
                   if(!Array.isArray(page?.messages)||(page.room&&page.room.room_id!==room.room_id))
                     throw Error('Messages were not returned for this room.');
+                  timeline.firstEvent=page.messages.find(m=>m?.event_id?.startsWith('$'))?.event_id || null;
                   if(page.room&&!directoryUpdated&&!writable(page.room)&&writable(room)){
                     return open(page.room,eventId,showThreads,page);
                   }

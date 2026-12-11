@@ -5280,6 +5280,9 @@ cat > "$CFIX" <<'EOF'
         window.__HARNESS_PINNED_IDS__ = list;
         return Promise.resolve({ ok: true, pinned: list });
       }
+      if (cmd === 'matrix_backfill') {
+        return Promise.resolve(Object.assign({actor:args.expectedActor, room_id:args.roomId, next:null}, F.matrix_backfill));
+      }
       if (cmd === 'matrix_search') {
         var q = String((args && args.query) || '').trim();
         var hits = (window.__HARNESS_HITS__ || []).filter(function (h) {
