@@ -88,7 +88,7 @@
     const visible=()=>current()&&host.contains(header);
     header.append(heading,refresh);
     search.type='search';search.placeholder='Find by object or player ID';search.className='raid-search';search.setAttribute('aria-label','Find raids');
-    const scopes=[['active','Active observations'],...(deckSection?[['live','Live raids']]:[]),['ours','Our accounts'],['all','All observations'],['stale','Stale observations'],['finished','Finished raids']];
+    const scopes=[['active','Active observations'],...(deckSection?[['live','Live raids']]:[]),['ours','Our accounts'],['incoming','Active raids against our accounts'],['outgoing','Active raids by our accounts'],['all','All observations'],['stale','Stale observations'],['finished','Finished raids']];
     for(const [value,label] of scopes){const option=node('option',label);option.value=value;select.append(option);}
     select.value=scope;select.setAttribute('aria-label','Raid scope');
     automatic.type='checkbox';automatic.checked=Boolean(deckSection);
@@ -116,6 +116,10 @@
         case 'live':return r.live;
         case 'stale':return r.stale;
         case 'finished':return terminal.has(r.status);
+        case 'incoming':
+        case 'outgoing':
+          return r.live&&!r.stale&&!terminal.has(r.status)&&
+            (r.our_side==='both'||r.our_side===(scope==='incoming'?'defender':'attacker'));
         case 'ours':return ['attacker','defender','both'].includes(r.our_side);
         default:return true;
       }
@@ -146,7 +150,7 @@
       const count=node('p',rows.length.toLocaleString()+(rows.length===1?' matching observation':' matching observations'));
       if(data.height>0)count.append(document.createTextNode(' · Block '+data.height.toLocaleString()));
       content.replaceChildren(count);
-      if(data.unidentified>0&&scope==='ours')content.append(node('p','Account scope may omit raids. '+data.unidentified.toLocaleString()+' observations were outside the identity lookup limit.','muted'));
+      if(data.unidentified>0&&['ours','incoming','outgoing'].includes(scope))content.append(node('p','Account scope may omit raids. '+data.unidentified.toLocaleString()+' observations were outside the identity lookup limit.','muted'));
       if(rows.length){
         const scroll=node('div',null,'table-scroll'),table=node('table'),head=node('thead'),labels=node('tr'),body=node('tbody');
         scroll.tabIndex=0;scroll.setAttribute('role','region');scroll.setAttribute('aria-label','Raid observations');

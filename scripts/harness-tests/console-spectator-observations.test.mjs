@@ -25,12 +25,19 @@ input(search,'5-8x','input');assert.equal(byText(host,'Show on game map'),undefi
 byText(host,'Retry').click();
 const row={planet_id:'2-144',attacker:'1-91',defender:'1-38',fleet_id:'9-27',live:true,status:'ongoing',our_side:'defender',
   shield:{defenses_secure:false,planetary_shield:1200,block_start_raid:100}};
-const snapshot={raids:[row],height:102,unidentified:2};
+const snapshot={raids:[row,...[
+  ['2-145','attacker',false,'ongoing'],['2-146','both',false,'ongoing'],
+  ['2-147','defender',true,'ongoing'],['2-148','defender',false,'attackerRetreated']
+].map(([planet_id,our_side,stale,status])=>({...row,planet_id,our_side,stale,status}))],height:102,unidentified:2};
 input(search,'1-38','input');resolve(snapshot);await tick();assert.equal(timer,null);
 assert.match(host.querySelector('tbody').textContent,/1-38Our account/);
 assert.match(host.querySelector('.shield-warning').textContent,/Breached.*estimate/);
 assert.match(host.querySelector('tbody img').src,/shield_breached_raid_enemy.png$/);
-input(host.querySelector('select'),'ours','change');assert.match(host.textContent,/2 observations were outside/);
+const scope=host.querySelector('select'),planets=()=>[...host.querySelectorAll('tbody tr')].map(tr=>tr.dataset.planet);
+input(scope,'incoming','change');assert.deepEqual(planets(),['2-144','2-146']);
+assert.match(host.textContent,/2 observations were outside/);
+input(scope,'outgoing','change');assert.deepEqual(planets(),['2-145','2-146']);
+input(scope,'ours','change');assert.match(host.textContent,/2 observations were outside/);
 auto.click();const cycle=timer();assert.equal(reads,3);reject(Error('Connection lost'));await cycle;
 assert.match(host.textContent,/Showing the previous observations/);assert.ok(host.querySelector('tbody tr'));
 const inspect=byText(host,'Inspect raid');inspect.focus();
