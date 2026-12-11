@@ -1216,7 +1216,36 @@
       if(result?.ok!==true)throw Error('Guild action acknowledgement unavailable.');return result;
     },
     production: (fresh=true) => read('mcp_roster',{refreshIfOlderMs:fresh?0:120000}),
-    powerMargins:()=>read('mcp_energy'),
+    async powerMargins(){
+      const snapshot=await read('viz_wall',{scope:'armada',group_by:'substation',power_only:true});
+      if(snapshot?.scope!=='armada'||!Number.isSafeInteger(snapshot.height)||snapshot.height<1||!Array.isArray(snapshot.cells))
+        throw Error('Armada power snapshot unavailable.');
+      const known=n=>Number.isSafeInteger(n)&&n>=0;
+      const seen=new Set(),players=[];
+      const missing=new Set((snapshot.unread_players||[]).map(row=>row.id));
+      for(const row of [...snapshot.cells,...(snapshot.unread_players||[])]){
+
+        if(!/^1-\d{1,9}$/.test(row?.id)||seen.has(row.id))throw Error('Armada power roster is inconsistent.');
+        seen.add(row.id);
+        const station=row.substation;
+        const share=station===null?0:row.share_mw;
+        const supply=known(row.capacity_mw)&&known(share)?row.capacity_mw+share:null;
+        const draw=known(row.draw_mw)?row.draw_mw:null;
+        const balance=known(supply)&&draw!==null?supply-draw:null;
+        const margin=balance!==null&&supply>0?balance/supply*100:null;
+        const state=balance===null?'unread':balance<0?'short':!supply?'idle':balance===0?'limit':margin<20?'thin':'clear';
+        let reason=null;
+        if(state==='unread'){
+          if(missing.has(row.id))reason='The registered player is missing from this snapshot.';
+          else if(station&&!known(share))reason='The station share is missing from this snapshot.';
+          else reason='Personal capacity or demand could not be measured.';
+        }
+        players.push({player_id:row.id,name:row.name||row.id,reason,station,share_mw:known(share)?share:null,
+          own_mw:known(row.capacity_mw)?row.capacity_mw:null,supply_mw:known(supply)?supply:null,load_mw:draw,
+          balance_mw:balance,margin_pct:margin,state,pfp_attrs:row.pfp_attrs});
+      }
+      return {players,height:snapshot.height,age_ms:snapshot.age_ms,coverage:Array.isArray(snapshot.unread_players)};
+    },
     energy: () => read('terminal_energy',{fresh:true}),
     contributionSources:operator=>read('terminal_contribution_sources',{operator}),
     contributionSource:(operator,player,destination)=>read('terminal_contribution_source',{operator,player,destination}),

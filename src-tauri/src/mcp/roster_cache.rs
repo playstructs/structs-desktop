@@ -469,6 +469,16 @@ pub fn get_row(player_id: &str) -> Option<RosterRow> {
         .cloned()
 }
 
+/// Portrait attributes for local players whose snapshot has no portrait metadata.
+pub fn cached_portraits(players: &std::collections::HashSet<String>) -> HashMap<String, String> {
+    ensure_restored();
+    let roster = ROSTER.read().unwrap_or_else(|e| e.into_inner());
+    players.iter().filter_map(|id| {
+        let attrs = roster.rows.get(id)?.pfp_attrs.as_ref().filter(|s| !s.is_empty())?;
+        Some((id.clone(), attrs.clone()))
+    }).collect()
+}
+
 /// All cached rows (unsorted) — mass-action filters iterate this.
 pub fn all_rows() -> Vec<RosterRow> {
     ensure_restored();

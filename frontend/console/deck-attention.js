@@ -9,9 +9,9 @@
     const checks=[
       ['Power margins',()=>services.powerMargins(),d=>{
         if(!Array.isArray(d.players))throw Error();
-        const affected=d.players.filter(p=>!p.err&&Number.isFinite(p.margin_pct)&&p.margin_pct<=0&&p.load_mw>0);
-        if(affected.length)return [count(affected.length,'player','players')+' at or above power capacity','Review distribution','#energy'];
-        if(d.players.some(p=>p.err))throw Error();
+        const affected=d.players.filter(p=>p.state==='short'||p.state==='limit');
+        if(affected.length)return [count(affected.length,'player','players')+' at or above power capacity','Review power margins','#energy/margins'];
+        if(d.coverage===false||d.players.some(p=>p.state==='unread'))throw Error();
       }],
       ['Raid observations',()=>services.raids(),d=>{
         const rows=d.raids.filter(r=>r.live&&!r.stale&&['defender','both'].includes(r.our_side));

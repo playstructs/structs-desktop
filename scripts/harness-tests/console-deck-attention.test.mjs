@@ -13,8 +13,8 @@ const services={powerMargins:()=>new Promise(r=>finish=r),raids:async()=>({raids
   operations:async()=>({hash_config:{enabled:false}}),combatRelationships:async()=>({raid:{enabled:false},targets:[]})};
 w.ConsoleDeckAttention({host:d.querySelector('main'),card:{},node,button,services,current:()=>active});
 await tick();assert.equal(d.querySelector('li a').hash,'#spectator/planet/2-17');assert.match(d.body.textContent,/Reading 1 more/);
-finish({players:[{load_mw:100,margin_pct:0},{load_mw:0,margin_pct:0},{load_mw:100,margin_pct:null}]});await tick();
-assert.match(d.querySelector('li').textContent,/1 player at or above/);assert.equal(d.querySelector('a[href*="defence/plan"]').hash,'#guild/0-6/defence/plan/%24plan%2Fa%3Ab%2B9');assert.match(d.body.textContent,/2 settings apply/);assert.match(d.body.textContent,/5 items.*unavailable for Reactor fuel/);
+finish({players:[{state:'limit'},{state:'idle'},{state:'clear'}]});await tick();
+assert.match(d.querySelector('li').textContent,/1 player at or above/);assert.ok(d.querySelector('a[href="#energy/margins"]'));assert.equal(d.querySelector('a[href*="defence/plan"]').hash,'#guild/0-6/defence/plan/%24plan%2Fa%3Ab%2B9');assert.match(d.body.textContent,/2 settings apply/);assert.match(d.body.textContent,/5 items.*unavailable for Reactor fuel/);
 const lead={kind:'rally',title:'Defend North Ring',subject:{id:'2-37'},plan:{act:'rally_answer',args:{guild:'0-6',room:'!guild:review',event_id:'$original/a',planet:'2-37'}}};
 const own={kind:'raid_on_us',subject:{id:'2-38'},title:'Raid on our planet',plan:{act:'map',args:{rally:{guild:'0-6',room:'!guild:review',event_id:'$other'}}}};
 const oldWatch={kind:'rally',title:'Watch outer ring',plan:{act:'map',args:{planet_id:'2-39'}}};

@@ -595,6 +595,13 @@ fn station_power_reads_only_this_armadas_connections() {
     assert!(cells[0]["ready"].is_null());
     assert!(cells[0]["share_mw"].is_null());
     assert_eq!(reading["substations"][0]["members_in_scope"], 1);
+    let team = ctx();
+    snapshot.players.get_mut(VESK).unwrap()["pfp_client_render_attributes"] = json!("{\"head\":29}");
+    let margins = wall_reading(&snapshot, &team, &Scope::Armada, "substation", None, None, 0);
+    let missing = margins["unread_players"].as_array().unwrap();
+    assert_eq!(missing.len() + margins["cells"].as_array().unwrap().len(), team.team.len());
+    assert!(missing.iter().all(|row| !snapshot.players.contains_key(row["id"].as_str().unwrap())));
+    assert_eq!(margins["cells"].as_array().unwrap().iter().find(|row| row["id"] == VESK).unwrap()["pfp_attrs"], "{\"head\":29}");
     let unfiltered = wall_reading(&snapshot, &ctx(), &Scope::Armada, "substation", None, Some(&HashMap::new()), 0);
     assert_eq!(unfiltered["cells"].as_array().unwrap().len(), 2);
     assert!(unfiltered["cells"][0]["ready"].is_object());

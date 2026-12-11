@@ -1065,10 +1065,20 @@ fn wall(ctx: &Ctx, scope: &Scope, group_by: &str, station: Option<&str>, power_o
     let mut result = crate::mcp::perception::with_snapshot(|s| {
         wall_reading(s, ctx, scope, group_by, station, (!power_only).then_some(&costs), clock)
     }).ok_or("no snapshot yet")?;
-    if let Some(rows) = result["cells"].as_array_mut() {
-        for row in rows {
-            if let Some(name) = row["id"].as_str().and_then(|id| names.get(id)) {
-                row["name"] = json!(name);
+    let portraits = if power_only && station.is_none() && matches!(scope, Scope::Armada) {
+        crate::mcp::roster_cache::cached_portraits(&ctx.team)
+    } else { HashMap::new() };
+    for field in ["cells", "unread_players"] {
+        if let Some(rows) = result.get_mut(field).and_then(Value::as_array_mut) {
+            for row in rows {
+                if row["pfp_attrs"].is_null() {
+                    if let Some(attrs) = row["id"].as_str().and_then(|id| portraits.get(id)) {
+                        row["pfp_attrs"] = json!(attrs);
+                    }
+                }
+                if let Some(name) = row["id"].as_str().and_then(|id| names.get(id)) {
+                    row["name"] = json!(name);
+                }
             }
         }
     }
@@ -1105,7 +1115,7 @@ fn wall_reading(
         let share = sub.as_deref().and_then(|id| s.grid.get(id)).map(|a| a[6] as f64);
         let cap = ga("capacity").map(|v| v as f64);
         let draw = match (ga("load"), ga("structsLoad")) {
-            (Some(a), Some(b)) => Some((a + b) as f64),
+            (Some(a), Some(b)) => a.checked_add(b).map(|v| v as f64),
             _ => None,
         };
         let (dark, headroom) = match (cap, draw) {
@@ -1158,12 +1168,25 @@ fn wall_reading(
             })
         })
         .collect();
-    json!({
+    let mut result = json!({
         "scope": scope.key(), "scope_word": scope.word(), "group_by": if by_sub { "substation" } else { "behaviour" },
         "height": s.height, "age_ms": s.age_ms(),
         "legend": headroom_legend(),
         "cells": cells, "groups": groups, "substations": subs,
-    })
+    });
+    if costs.is_none() && station.is_none() && matches!(scope, Scope::Armada) {
+        let mut missing: Vec<_> = ctx.team.iter().filter(|id| !s.players.contains_key(*id)).collect();
+        missing.sort();
+        result["unread_players"] = json!(missing.into_iter().map(|id| json!({"id":id})).collect::<Vec<_>>());
+        if let Some(cells) = result["cells"].as_array_mut() {
+            for cell in cells {
+                if let Some(player) = cell["id"].as_str().and_then(|id| s.player_row(id)) {
+                    cell["pfp_attrs"] = player.get("pfpClientRenderAttributes").or_else(|| player.get("pfp_client_render_attributes")).cloned().unwrap_or(Value::Null);
+                }
+            }
+        }
+    }
+    result
 }
 
 // ── viz_record ───────────────────────────────────────────────────────────────
