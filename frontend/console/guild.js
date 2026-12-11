@@ -5,6 +5,8 @@
   if(routeHash==='#guild/inbox'){host.replaceChildren();const back=node('a','Guild members');back.href='#guild';const content=node('section');host.append(back,content);window.ConsoleGuildInbox({host:content,services,node,button,inspect,facts,current});return;}
   host.replaceChildren();const route=routeHash.split('/'),scoped=route[1]&&/^0-\d{1,9}$/.test(route[1]),guildId=scoped?route[1]:null,requested=route[scoped?2:1]||'members',control=['administrators','permissions','settings','diplomacy','targets','conversations'].includes(requested)?{administrators:'ConsoleGuildAdministrators',permissions:'ConsoleGuildChainPermissions',settings:'ConsoleGuildSettings',diplomacy:'ConsoleGuildDiplomacy',targets:'ConsoleGuildTargets',conversations:'ConsoleGuildComms'}[requested]:null,requestedView=control?'members':requested;
   const stationScope=scoped&&requested==='members'&&route.length===5&&route[3]==='station'&&/^4-\d{1,9}$/.test(route[4])?route[4]:null;
+  const memberId=scoped&&requested==='members'&&route.length===5&&route[3]==='player'&&/^1-\d{1,9}$/.test(route[4])?route[4]:null;
+  let memberOpened=false;
   const unreadScope=scoped&&requested==='members'&&route.length===4&&route[3]==='raid-unread';
   const planReader=route.length===7&&route[3]==='plan'&&route[5]==='reader'&&/^1-\d{1,9}$/.test(route[6])?route[6]:null;
   let rallyId=null,planId=null;
@@ -14,8 +16,8 @@
       if(/^\$[!-~]{1,254}$/.test(id) && encodeURIComponent(id)===route[4]){if(route[3]==='plan')planId=id;else rallyId=id;}
     }catch{ /* Invalid route is reported below. */ }
   }
-  if((route[0]==='#guild'&&((route[1]&&!scoped&&!['members','defence','treasury','services','administrators','permissions','settings','diplomacy','targets','conversations'].includes(route[1]))||(route.length>(scoped?3:2)&&!rallyId&&!planId&&!stationScope&&!unreadScope)))||!['members','defence','treasury','services'].includes(requestedView)){host.append(node('h1','Guild'),node('p','Invalid guild workspace link.'));return;}
-  const base=guildId?'#guild/'+guildId:'#guild';let generation=0,query='',filter=stationScope?'power':'all',stationFilter='',attackedOnly=false,page=0,view=requestedView,selectedGuild=null,defence=null,controlOpened=false;
+  if((route[0]==='#guild'&&((route[1]&&!scoped&&!['members','defence','treasury','services','administrators','permissions','settings','diplomacy','targets','conversations'].includes(route[1]))||(route.length>(scoped?3:2)&&!rallyId&&!planId&&!stationScope&&!memberId&&!unreadScope)))||!['members','defence','treasury','services'].includes(requestedView)){host.append(node('h1','Guild'),node('p','Invalid guild workspace link.'));return;}
+  const base=guildId?'#guild/'+guildId:'#guild';let generation=0,query=memberId||'',filter=stationScope?'power':'all',stationFilter='',attackedOnly=false,page=0,view=requestedView,selectedGuild=null,defence=null,controlOpened=false;
   const header=node('header',null,'workspace-header guild-header'),title=node('div'),heading=node('h1','Guild');title.append(heading,node('p','Membership, power and defence','muted'));const headerActions=node('div',null,'actions');header.append(title,headerActions);headerActions.append(button('Your invitations',()=>inspect('Guild inbox',(body,visible)=>window.ConsoleGuildInbox({host:body,services,node,button,inspect,facts,current:()=>current()&&visible()}))),button('Refresh',()=>view==='defence'&&defence?defence.refresh():load()));const layout=node('div',null,'armada-layout'),main=node('section'),rail=node('aside',null,'control-rail guild-control-rail');let controlsToggle;if(embedded){layout.className='guild-embedded';const controls=node('details',null,'guild-embedded-controls');controls.append(node('summary','Guild controls'),rail);layout.append(controls,main);}else{
     layout.classList.add('guild-layout');
     rail.id='guild-workspace-controls';
@@ -98,8 +100,8 @@
      const unknown=roster.members.filter(m=>!/^4-\d{1,9}$/.test(m.substation_id)).length;
      if(unknown)main.append(node('p',unknown+(unknown===1?' guild member has':' guild members have')+' no recorded station.','muted'));
    }
-   const viewKey=!embedded&&!stationScope&&!unreadScope&&guild.me?.player_id ? guild.me.player_id+'/'+guild.guild_id : null;
-   if(!embedded&&!stationScope&&!unreadScope){
+   const viewKey=!embedded&&!stationScope&&!memberId&&!unreadScope&&guild.me?.player_id ? guild.me.player_id+'/'+guild.guild_id : null;
+   if(!embedded&&!stationScope&&!memberId&&!unreadScope){
      const saved=rosterViews.get(viewKey);
      query=saved?.query??'';filter=saved?.filter??'all';stationFilter=saved?.stationFilter??'';
      attackedOnly=saved?.attackedOnly??false;page=saved?.page??0;
@@ -273,7 +275,13 @@
       }
       row.append(action);body.append(row);});if(!rows.length){const tr=node('tr'),td=node('td',unreadScope&&!members.length?(roster.members.length?'Every member has a recorded raid reading.':'No guild members returned.'):stationScope&&filter==='power'&&!term&&!attackedOnly?'No guild members at this station are recorded as short on power.':'No members match.');td.colSpan=stationScope?4:5;tr.append(td);body.append(tr);}
     const nav=node('div',null,'pagination'),previous=button('Previous',()=>{page--;draw();}),next=button('Next',()=>{page++;draw();});previous.disabled=page===0;next.disabled=(page+1)*25>=rows.length;nav.append(previous,node('span',rows.length+' matching · Page '+(page+1)+' of '+Math.max(1,Math.ceil(rows.length/25))),next);results.append(nav);
-   }search.oninput=()=>{query=search.value;page=0;draw();};draw();main.append(node('p','Power and defence use the available network snapshot. “Powered” describes energy supply, not whether a player is connected to the app.','muted'));
+   }
+   if(memberId&&!memberOpened){
+     const member=members.find(row=>row.player_id===memberId);
+     if(member){memberOpened=true;openMember(member);}
+     else main.append(node('p','Player '+memberId+' is absent from the current guild roster.'));
+   }
+   search.oninput=()=>{query=search.value;page=0;draw();};draw();main.append(node('p','Power and defence use the available network snapshot. “Powered” describes energy supply, not whether a player is connected to the app.','muted'));
   }catch(error){if(current()&&request===generation){
     selectedGuild=null;title.querySelector('.guild-workspace-mark')?.remove();heading.textContent='Guild';
     title.querySelector('p').textContent=guildId||'';

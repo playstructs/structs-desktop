@@ -126,7 +126,7 @@
           for(const member of matches.slice(start,start+size)){
             const row=body.insertRow(),who=row.insertCell();
             const name=member.name||member.id||'Unknown player';
-            who.append(/^1-\d{1,9}$/.test(member.id)?link(name,'#lab/lookup/object/'+member.id):node('span',name));
+            who.append(/^1-\d{1,9}$/.test(member.id)?link(name,guild?'#guild/'+guild+'/members/player/'+member.id:'#lab/lookup/object/'+member.id):node('span',name));
             if(member.id&&member.name&&member.name!==member.id)who.append(node('small',member.id));
             row.insertCell().textContent=window.ConsolePower(member.share_mw);
             const balance=row.insertCell();
