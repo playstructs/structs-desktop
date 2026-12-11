@@ -58,6 +58,26 @@
   const root=node('section',null,'energy-market');host.replaceChildren(root);
   const visible=()=>current() && host.contains(root),power=window.ConsolePower,quotedRate=window.ConsoleEnergyQuotedRate;
   const market=node('section'),agreements=node('section'),offers=node('div');
+  if(!book){
+    root.dataset.workspaceCommands='';
+    root.workspaceCommands=()=>{
+      if(!visible())return null;
+      const title=portfolioPlayer?'Energy market · '+portfolioPlayer:'Energy market';
+      const items=[...agreements.querySelectorAll('[data-agreement-command]')].map(control=>({
+        label:control.dataset.agreementCommand,description:title,contextAction:true,
+        run:()=>{
+          const available=()=>visible()&&agreements.contains(control)&&!control.disabled;
+          if(!available())throw Error('Agreements changed. Reopen Commands.');
+          return ()=>{
+            if(!available())return;
+            control.focus();
+            if(control.tagName==='BUTTON')control.click();
+          };
+        }
+      }));
+      return items.length?{title,items}:null;
+    };
+  }
   const portfolioFirst=book||marketSection==='agreements';
   const canManage=Boolean(player&&player===portfolioPlayer);
   const portfolioTitle=canManage?'Your agreements':portfolioPlayer?'Agreements · '+portfolioPlayer:'Your agreements';
@@ -355,6 +375,7 @@
    if(data.bought.length||data.sold.length){
      const controls=node('div',null,'actions'),find=node('input'),states=node('select');
      find.type='search';find.placeholder='Agreement, player, allocation or provider ID';find.value=agreementQuery;
+     find.dataset.agreementCommand='Find an agreement by ID';
      find.setAttribute('aria-label','Find agreements by ID');states.setAttribute('aria-label','Agreement state');
      for(const state of ['','Active','Scheduled','Ended','Unknown']){
        const option=node('option',state||'All states');option.value=state;states.append(option);
@@ -373,6 +394,7 @@
      if(Number.isSafeInteger(data.height)&&data.height>0){
        const deadline=node('label','Expiring within (blocks) ');
        const blocks=node('input');blocks.type='number';blocks.min='0';blocks.step='1';
+       blocks.dataset.agreementCommand='Filter agreements by blocks until expiry';
        blocks.placeholder='Any';blocks.value=expiryHorizon===null?'':String(expiryHorizon);
        blocks.oninput=()=>{
          const value=blocks.valueAsNumber;
@@ -467,14 +489,17 @@
            const earlier=first?[]:schedule.filter(group=>group.end<end).flatMap(group=>group.records);
            window.ConsoleExpirySupply({agreements:records,earlier,endBlock:end,partial:incomplete,side:key,compareArmada:canManage,services,node,button,inspect});
          });
-         trace.setAttribute('aria-label','Trace '+title.toLowerCase()+(first?' expiring at block ':' through block ')+end);expiryActions.append(trace);
+         trace.dataset.agreementCommand='Trace '+title.toLowerCase()+(first?' expiring at block ':' through block ')+end;
+         trace.setAttribute('aria-label',trace.dataset.agreementCommand);expiryActions.append(trace);
        }
        if(key==='bought'&&capacity>0){
-         expiryActions.append(button(first?'Compare replacement supply':'Replace capacity ending at this block',()=>{
+         const replace=button(first?'Compare replacement supply':'Replace capacity ending at this block',()=>{
            replacementCapacity=capacity;
            if(offersDisclosure)offersDisclosure.open=true;
            if(fillReplacement)fillReplacement();else readMarket();
-         }));
+         });
+         replace.dataset.agreementCommand='Compare replacement supply · '+power(capacity)+' ending at block '+end;
+         expiryActions.append(replace);
        }
        if(records.length<data[key].length){
          const filter=button(first?'Show next expiry only':'Show selected expiry only',()=>{

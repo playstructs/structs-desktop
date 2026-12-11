@@ -62,6 +62,11 @@ const boughtOrder=()=>[...d.querySelectorAll('a[aria-label^="Inspect agreement"]
 assert.deepEqual(boughtOrder(),['11-2','11-3','11-1','11-4']);
 const horizon=[...host.querySelectorAll('label')].find(label=>label.textContent.includes('Expiring within')).control;
 function deadlines(value){horizon.value=value;horizon.dispatchEvent(new w.Event('input'));}
+const marketCommands=()=>host.querySelector('[data-workspace-commands]').workspaceCommands().items;
+marketCommands().find(c=>c.label.includes('blocks until expiry')).run()();
+assert.equal(d.activeElement,horizon);
+const replacement=marketCommands().find(c=>c.label==='Compare replacement supply · 3 W ending at block 104');
+assert.ok(replacement);
 deadlines('4');assert.deepEqual(boughtOrder(),['11-2','11-3','11-5']);
 deadlines('0');assert.deepEqual(boughtOrder(),['11-5']);
 deadlines('');assert.deepEqual(boughtOrder(),['11-2','11-3','11-1','11-4']);
@@ -80,9 +85,10 @@ search().value='11-3';search().dispatchEvent(new w.Event('input'));
 assert.equal(d.querySelector('a[aria-label^="Inspect agreement"]'),null);
 state().value='Active';state().dispatchEvent(new w.Event('change'));
 [...d.querySelectorAll('button')].find(b=>b.textContent==='Refresh agreements').click();await tick();
+assert.throws(()=>replacement.run(),/Agreements changed/);
 assert.equal(agreementOrder().value,'capacity');assert.equal(search().value,'11-3');assert.equal(state().value,'Active');
 assert.ok(d.querySelector('a[aria-label="Inspect agreement 11-3"]'));
-[...d.querySelectorAll('button')].find(b=>b.textContent==='Compare replacement supply').click();
+marketCommands().find(c=>c.label===replacement.label).run()();
 const [requested,term]=d.querySelectorAll('details form input');assert.equal(requested.value,'3000');
 assert.equal(term.value,'');assert.equal(d.activeElement,term);
 term.value='6';term.form.dispatchEvent(new w.Event('submit',{cancelable:true}));
