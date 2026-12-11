@@ -154,14 +154,17 @@
   function facts(parent,entries) {const dl=node('dl',null,'facts');entries.forEach(([key,value])=>{dl.append(node('dt',key),node('dd',value==null?'Not recorded':String(value)));});parent.append(dl);}
   function activity(r) {window.ConsoleTrace({services,inspect,node,button,facts,player:r});}
   function orders(initialOrder=null) {window.ConsoleOrders({services,inspect,node,button,facts,operator:state.identity,initialOrder:typeof initialOrder==='string'?initialOrder:null});}
-  function inspectBehaviour(profileId,operator=state.identity) {
-    const showCohort=()=>{
+  function behaviourContext(profileId,operator=state.identity) {
+    const showCohort=(id=profileId)=>{
       if(dialog.open)dialog.close();
       if(location.hash!=='#armada')history.pushState(null,'','#armada');
       host.replaceChildren(node('h1','Armada'),node('p','Reading cohort…'));
-      return load({profileId,operator});
+      return load({profileId:id,operator});
     };
-    window.ConsoleBehaviourInspection({services,inspect,node,button,facts,profileId,operator,showCohort});
+    return {services,inspect,node,button,facts,profileId,operator,showCohort};
+  }
+  function inspectBehaviour(profileId,operator=state.identity) {
+    window.ConsoleBehaviourInspection(behaviourContext(profileId,operator));
   }
   function capacity() {window.ConsoleReplication({services,inspect,node,button,facts,operator:state.identity,queueFirst:location.hash==='#armada/replication/queue'});}
   function sweep(players=null,scope={}){
@@ -491,7 +494,7 @@
     if(targetMissing)target.options[0].disabled=true;
     target.setAttribute('aria-label','Assignment Behaviour');
     const inspectTarget=button('Inspect Behaviour',()=>inspectBehaviour(state.target),'text-button');
-    const editTarget=button('Edit Behaviour',()=>window.ConsoleBehaviourEditor({services,inspect,node,button,facts,profileId:state.target,operator:state.identity}),'text-button');
+    const editTarget=button('Edit Behaviour',()=>window.ConsoleBehaviourEditor(behaviourContext(state.target)),'text-button');
     draftActions.append(inspectTarget,editTarget);
     draft.append(node('h2','Behaviour assignment'),label('Assign Behaviour',target),draftActions);
     if(state.lastReport)draft.append(button('Assignment history',batchReport,'text-button'));

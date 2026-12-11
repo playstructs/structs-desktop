@@ -719,6 +719,7 @@ pub fn catalog() -> Vec<CatalogType> {
 pub struct Preview {
     /// Struct types built, in order, on an empty player.
     pub builds: Vec<String>,
+    pub steps: Vec<crate::mcp::auto_build::RipeEntry>,
     /// READY / PARTIAL / BLIND against every ambit a Command Ship may occupy.
     pub verdict: String,
     /// Ambits with no viable answer after these builds.
@@ -739,10 +740,11 @@ pub fn preview(p: &Profile, builds: usize) -> Preview {
     let built = crate::mcp::auto_build::simulate_builds(&p.loadout, builds, &cold, |_| true);
 
     // Map what was built to readiness hulls, using the synced catalog.
-    let hulls: Vec<crate::mcp::readiness::Hull> = {
+    let combat_builds: Vec<_> = {
         let Ok(gs) = crate::game_state::GAME_STATE.read() else {
             return Preview {
                 builds: built.iter().map(|e| e.type_name.clone()).collect(),
+                steps: built,
                 verdict: "UNKNOWN (catalog unavailable)".into(),
                 blind: Vec::new(),
                 covered_after: None,
@@ -751,8 +753,9 @@ pub fn preview(p: &Profile, builds: usize) -> Preview {
         };
         built
             .iter()
-            .filter(|e| e.target == "fleet")
-            .filter_map(|e| {
+            .enumerate()
+            .filter(|(_, e)| e.target == "fleet")
+            .filter_map(|(index, e)| {
                 let t = gs
                     .struct_types
                     .values()
@@ -761,26 +764,16 @@ pub fn preview(p: &Profile, builds: usize) -> Preview {
                     &e.type_name,
                     crate::mcp::tools::format::ambit_bit(&e.ambit),
                     t,
-                )
+                ).map(|hull| (index + 1, hull))
             })
             .collect()
     };
 
     let cmd_ambits = crate::mcp::readiness::command_ship_ambits();
-    let r = crate::mcp::readiness::assess(&hulls, cmd_ambits, true);
-
-    // How many builds until nothing is blind? Re-assess prefixes.
-    let mut covered_after = None;
-    for n in 1..=hulls.len() {
-        let sub = crate::mcp::readiness::assess(&hulls[..n], cmd_ambits, true);
-        if sub.blind_mask == 0 {
-            covered_after = Some(n);
-            break;
-        }
-    }
-
+    let (r, covered_after) = preview_readiness(combat_builds, cmd_ambits);
     Preview {
         builds: built.iter().map(|e| e.type_name.clone()).collect(),
+        steps: built,
         verdict: r.verdict.as_str().to_string(),
         blind: crate::mcp::tools::format::decode_ambits(r.blind_mask)
             .split(", ")
@@ -790,6 +783,23 @@ pub fn preview(p: &Profile, builds: usize) -> Preview {
         covered_after,
         unknown_types: unknown_types(p),
     }
+}
+
+fn preview_readiness(
+    combat_builds: Vec<(usize, crate::mcp::readiness::Hull)>,
+    cmd_ambits: u64,
+) -> (crate::mcp::readiness::Readiness, Option<usize>) {
+    let mut hulls = Vec::with_capacity(combat_builds.len());
+    let mut covered_after = None;
+    let mut readiness = crate::mcp::readiness::assess(&hulls, cmd_ambits, true);
+    for (build_number, hull) in combat_builds {
+        hulls.push(hull);
+        readiness = crate::mcp::readiness::assess(&hulls, cmd_ambits, true);
+        if readiness.blind_mask == 0 && covered_after.is_none() {
+            covered_after = Some(build_number);
+        }
+    }
+    (readiness, covered_after)
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -983,6 +993,22 @@ pub fn set_for_test(s: ProfileStore) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn preview_coverage_uses_positions_in_the_whole_build_order() {
+        // The first fleet hull is build 3, after two planetary builds.
+        let hull = |reach| crate::mcp::readiness::Hull {
+            struct_id: String::new(), type_name: String::new(), reach,
+            operating_ambit: 16, counter_immune: true,
+        };
+        let ambits = 4 | 8;
+        let (partial, step) = preview_readiness(vec![(3, hull(4))], ambits);
+        assert_eq!(partial.blind_mask, 8);
+        assert_eq!(step, None);
+        let (ready, step) = preview_readiness(vec![(3, hull(4)), (5, hull(8)), (7, hull(4))], ambits);
+        assert_eq!(ready.blind_mask, 0);
+        assert_eq!(step, Some(5));
+    }
 
     /// STORE is ONE process-global map and these tests assert on its whole
     /// contents, so they cannot run concurrently — `cargo test` is parallel by

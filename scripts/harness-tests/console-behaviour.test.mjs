@@ -16,7 +16,29 @@ const quantity=d.querySelector('.build-list input');quantity.value='3';quantity.
 d.querySelector('form').dispatchEvent(new w.Event('submit',{cancelable:true}));
 assert.match(d.body.textContent,/Raid other playersOnOff/);const save=[...d.querySelectorAll('button')].find(n=>n.textContent==='Save Behaviour');save.click();save.click();await tick();
 assert.equal(submitted.length,1);assert.equal(submitted[0].proposed.defence.guards_on_primary,3);assert.equal(source.defence.guards_on_primary,2);assert.equal(submitted[0].proposed.temperament.mistake_rate,0.1);assert.equal(source.temperament.mistake_rate,0.05);assert.match(d.body.textContent,/Mistake chance \(\%\)510/);assert.equal(submitted[0].proposed.capabilities.raids,false);assert.deepEqual(JSON.parse(JSON.stringify(submitted[0].proposed.avatar)),source.avatar);assert.equal(submitted[0].proposed.loadout[0].want,3);assert.equal(source.loadout[0].want,2);assert.match(d.body.textContent,/Build priority order/);assert.equal(source.capabilities.raids,true);
+let reopened;
+w.ConsoleBehaviourInspection=context=>{reopened=context;};
+const reopen=Array.from(d.querySelectorAll('button')).find(n=>n.textContent==='Inspect saved Behaviour');
+assert.equal(d.activeElement,reopen);
+reopen.click();assert.equal(reopened.profileId,'night');assert.equal(reopened.operator,'1-1');
 builtin=true;w.ConsoleBehaviourEditor(ctx);await tick();const inputs=d.querySelectorAll('.behaviour-form>label input');assert.equal(inputs[1].value,'');assert.equal(inputs[1].disabled,false);assert.match(d.body.textContent,/editable copy/);
+inputs[1].value='night-copy';inputs[1].dispatchEvent(new w.Event('input'));
+d.querySelector('form').dispatchEvent(new w.Event('submit',{cancelable:true}));
+Array.from(d.querySelectorAll('button')).find(n=>n.textContent==='Create Behaviour').click();await tick();
+Array.from(d.querySelectorAll('button')).find(n=>n.textContent==='Inspect saved Behaviour').click();
+assert.equal(reopened.profileId,'night-copy');assert.equal(submitted.at(-1).proposed.id,'night-copy');
+w.eval(fs.readFileSync('frontend/console/behaviour-inspection.js','utf8'));
+const profile={id:'night',label:'Night',preview:{verdict:'READY',covered_after:3,
+  steps:[{type_name:'Ore Extractor',target:'planet',ambit:'land'},
+         {type_name:'Tank',target:'fleet',ambit:'land'},{type_name:'Frigate',target:'fleet',ambit:'water'}]}};
+const inspectBuilds=async()=>{w.ConsoleBehaviourInspection({...ctx,services:{profiles:async()=>({profiles:[profile]})}});await tick();};
+await inspectBuilds();
+assert.equal(d.querySelectorAll('.behaviour-build-sequence li').length,3);
+assert.match(d.querySelector('.coverage-step').textContent,/Frigatefleet · water/);
+profile.preview={builds:['Ore Extractor','Frigate'],covered_after:1};
+await inspectBuilds();
+assert.equal(d.querySelectorAll('.behaviour-build-sequence li').length,2);
+assert.equal(d.querySelector('.coverage-step'),null);
 console.log('New Behaviour editor: captured changes, duplicate save, hidden-field preservation and built-in copy checks passed.');dom.window.close();
 // The save adapter checks the freshly read document and sends the whole preserved profile.
 const apiDom=new JSDOM('',{url:'https://console.test',runScripts:'outside-only'}),api=apiDom.window;

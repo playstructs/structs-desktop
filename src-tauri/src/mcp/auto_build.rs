@@ -720,7 +720,7 @@ async fn already_has_live(client: &CosmosClient, pid: &crate::mcp::types::Player
     Ok(false)
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct RipeEntry {
     /// Position in the loadout — lower is higher priority.
     pub idx: usize,

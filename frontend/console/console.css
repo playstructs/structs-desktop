@@ -482,9 +482,11 @@ body:has(>.shell>#workspace.comms-workspace)>.shell-header{flex:none}
   .comms-workspace .comms-layout.show-channels>.conversation{display:none}
   .comms-workspace .workspace-header::after{margin-inline:0}
 }
-.behaviour-preview-builds{display:flex;flex-wrap:wrap;gap:6px 18px;padding:0;list-style-position:inside}
-.behaviour-preview-builds li{padding:4px 8px;border-bottom:2px solid #5d7e90}
-.behaviour-preview-builds li::marker{color:#f4c16a;font-variant-numeric:tabular-nums}
+.behaviour-build-sequence{padding:0;list-style:none;counter-reset:build;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(235px,100%),1fr));column-gap:20px}
+.behaviour-build-sequence>li{counter-increment:build;display:flex;align-items:center;gap:10px;border-top:1px solid #394958;padding:7px 0;break-inside:avoid}
+.behaviour-build-sequence>li::before{content:counter(build);font-variant-numeric:tabular-nums;color:#a7c0c6;min-width:2ch}
+.behaviour-build-step{display:flex;align-items:center;gap:10px}.behaviour-build-step small{display:block;color:#abc0c6}.behaviour-build-step .tactical-portrait{width:36px;height:36px;flex:0 0 36px}
+.behaviour-build-sequence .coverage-step{border-top-color:#55d5c1}.behaviour-build-step .coverage-label{color:#72ddcd}
 .shell-marks{display:flex;align-items:center;gap:14px;flex:none}
 .shell-marks a{display:grid;place-items:center;min-width:40px;height:42px}
 .shell-marks a[hidden]{display:none}

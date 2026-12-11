@@ -55,7 +55,14 @@ window.ConsoleBehaviourEditor = function (ctx) {
       const message=node('p');message.setAttribute('role','status');body.append(message);
       const actions=node('div',null,'actions'),back=button('Back to editing',edit),save=button(original.builtin?'Create Behaviour':'Save Behaviour',async()=>{
         if(attempted)return;attempted=true;save.disabled=true;back.disabled=true;message.textContent='Saving Behaviour…';
-        try {await services.saveProfile(original,JSON.parse(JSON.stringify(draft)),operator);if(current())message.textContent='Saved '+draft.label+'. Refresh Armada to read the current Behaviours.';}
+        try {
+          await services.saveProfile(original,JSON.parse(JSON.stringify(draft)),operator);
+          if(!current())return;
+          message.textContent='Saved '+draft.label+'.';
+          const reopen=button('Inspect saved Behaviour',()=>window.ConsoleBehaviourInspection({...ctx,profileId:draft.id}));
+          actions.replaceChildren(reopen);
+          reopen.focus();
+        }
         catch(e){if(current())message.textContent=String(e.message || e)+' Your draft remains visible. Refresh Behaviours before another save.';}
       },'primary');actions.append(back,save);body.append(actions);
     }

@@ -15,6 +15,7 @@
    }
    return frame;
  }
+ window.ConsoleStructPortrait=portrait;
  window.ConsoleSpectatorMap=({host,structs,node,button,facts,view={},showOnMap})=>{
   const map=node('section',null,'tactical-map'),detail=node('section',null,'tactical-selection');detail.setAttribute('aria-live','polite');host.append(map,detail);map.append(node('p','Units grouped by side and ambit. Slot numbers are native positions, not geographic distances.','muted'));
   const ambits=[...new Set(['space','air','land','water',...structs.map(s=>s.ambit || 'unknown')])];

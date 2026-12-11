@@ -2672,6 +2672,7 @@ pub async fn mcp_profiles_get() -> Value {
                     "verdict": pv.verdict,
                     "blind": pv.blind,
                     "covered_after": pv.covered_after,
+                    "steps": pv.steps,
                     "builds": pv.builds,
                     "unknown_types": pv.unknown_types,
                 },

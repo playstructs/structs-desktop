@@ -19,19 +19,41 @@ window.ConsoleBehaviourInspection = function (context) {
         ['Replication weight', profile.replication_weight]
       ]);
 
-      if (context.showCohort && operator) body.append(button('View cohort in Armada', context.showCohort));
+      const actions = node('div', null, 'actions');
+      if (context.showCohort && operator) actions.append(button('View cohort in Armada', () => context.showCohort(profileId)));
+      const edit = button(profile.builtin ? 'Copy Behaviour' : 'Edit Behaviour', () => window.ConsoleBehaviourEditor(context));
+      edit.disabled = !operator || !profile.document;
+      actions.append(edit);
+      body.append(actions, node('h3', 'Build preview'));
 
       const preview = profile.preview;
-      body.append(node('h3', 'Build preview'));
       if (preview) {
-        body.append(node('p', 'Starting with an empty player · ' + (preview.verdict || 'Readiness unavailable')));
-        if (preview.blind?.length) body.append(node('p', 'No defence against: ' + preview.blind.join(', '), 'roster-exception'));
-        if (preview.unknown_types?.length) body.append(node('p', 'Unrecognised Struct types: ' + preview.unknown_types.join(', ')));
-        if (Array.isArray(preview.builds)) {
-          const list = node('ol', null, 'behaviour-preview-builds');
-          for (const type of preview.builds) list.append(node('li', type));
-          body.append(list.children.length ? list : node('p', 'No builds in this preview.'));
-        }
+        body.append(node('p', 'From an empty player · ' + (preview.verdict || 'Readiness unavailable')));
+        if (preview.blind?.length) body.append(node('p', 'Uncovered Command Ship ambits · ' + preview.blind.join(', '), 'roster-exception'));
+        if (preview.unknown_types?.length) body.append(node('p', 'Unrecognised Struct types · ' + preview.unknown_types.join(', ')));
+        // Older releases returned names without locations or a full-sequence coverage index.
+        const steps = Array.isArray(preview.steps) ? preview.steps : preview.builds?.map(type_name => ({type_name}));
+        if (steps?.length) {
+          const list = node('ol', null, 'behaviour-build-sequence');
+          list.setAttribute('aria-label', 'Build order');
+          steps.forEach((step, index) => {
+            const row = node('li'), content = node('div', null, 'behaviour-build-step');
+            const slug = String(step.type_name || '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '_');
+            const art = window.ConsoleStructPortrait?.(node, {type_slug:slug});
+            if (art) content.append(art);
+            const label = node('span');
+            label.append(node('strong', step.type_name));
+            if (step.target && step.ambit) label.append(node('small', step.target + ' · ' + step.ambit));
+            if (Array.isArray(preview.steps) && index + 1 === preview.covered_after) {
+              row.classList.add('coverage-step');
+              label.append(node('small', 'All Command Ship ambits covered', 'coverage-label'));
+            }
+            content.append(label);
+            row.append(content);
+            list.append(row);
+          });
+          body.append(list);
+        } else body.append(node('p', steps ? 'No builds in this preview.' : 'Build order unavailable.'));
       } else body.append(node('p', 'Preview unavailable.'));
 
       const plan = node('details');
@@ -66,9 +88,6 @@ window.ConsoleBehaviourInspection = function (context) {
         facts(body, [['Guards on primary target', defence.guards_on_primary], ['Guards on blocker', defence.guards_on_blocker]]);
       } else body.append(node('p', 'Defence priorities unavailable.'));
 
-      const edit = button(profile.builtin ? 'Copy Behaviour' : 'Edit Behaviour', () => window.ConsoleBehaviourEditor(context));
-      edit.disabled = !operator || !profile.document;
-      body.append(edit);
     } catch (error) {
       if (current()) body.replaceChildren(node('p', String(error.message || error)));
     }
