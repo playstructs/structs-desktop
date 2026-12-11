@@ -122,6 +122,12 @@ function boot(fixtures) {
   assert.equal(C.inRoomWords(room), '32 in the room');
   assert.equal(C.inRoomWords({ in_room: null }), null, 'members not read: no count, never 0');
   const node = C.render(w.document, room, { upTo: 2591376, onBeats: () => {} });
+  const linked = C.render(w.document, room, { upTo: 2591356, linkBeat: (a, beat) => {
+    if (beat.eventId === '$2591356') a.href = '#original';
+  } });
+  assert.equal(linked.querySelectorAll('.rv-beat a').length, 1);
+  assert.equal(linked.querySelector('a').dataset.event, '$2591356');
+  assert.ok(linked.querySelector('.rv-beat span.w'), 'a beat without a destination remains plain text');
   const rows = [...node.querySelectorAll('.rv-beat')].map((li) => li.querySelector('.b').textContent + ':' + li.querySelector('.n').textContent);
   assert.deepEqual(rows, ['354:0', '356:2', '361:3', '362:4', '375:6', '376:23']);
   assert.equal(node.querySelectorAll('.rv-crowd-bar').length, 6, 'one bar per beat');

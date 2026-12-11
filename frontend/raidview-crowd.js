@@ -41,7 +41,7 @@
       return b && num(b.block) != null && (head == null || num(b.block) <= head);
     }).map(function (b) {
       return {
-        block: num(b.block), words: str(b.words), total: num(b.total),
+        block: num(b.block), words: str(b.words), eventId: str(b.event_id), total: num(b.total),
         keys: (Array.isArray(b.keys) ? b.keys : []).filter(function (k) { return k && str(k.key) && num(k.count) > 0; })
           .map(function (k) { return { key: str(k.key), count: num(k.count) }; }),
       };
@@ -123,7 +123,10 @@
         li.setAttribute('data-block', String(b.block));
         li.appendChild(el(doc, 'span', 'b', shortBlock(b.block)));
         li.appendChild(doc.createTextNode(' '));
-        li.appendChild(el(doc, 'span', 'w', b.words));
+        var words = el(doc, 'a', 'w', b.words);
+        if (b.eventId && opts.linkBeat) opts.linkBeat(words, b);
+        words.dataset.event = b.eventId;
+        li.appendChild(words.hasAttribute('href') ? words : el(doc, 'span', 'w', b.words));
         if (b.total != null) {
           li.appendChild(doc.createTextNode(' '));
           var n = li.appendChild(el(doc, 'span', 'n', commas(b.total)));

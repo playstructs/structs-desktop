@@ -324,11 +324,11 @@
       });
     }
 
-    function roomLink(link, guild, room, event, label) {
+    function roomLink(link, guild, room, event, label, connected = chatState.connected) {
       if (!link) return;
       link.onclick = null;
       ['href', 'aria-label', 'title', 'target', 'rel'].forEach(function (attr) { link.removeAttribute(attr); });
-      if (isSim() || !chatState.connected || !/^[!-~]{1,1024}$/.test(guild || '') ||
+      if (isSim() || !connected || !/^[!-~]{1,1024}$/.test(guild || '') ||
           !/^![!-~]{1,1023}$/.test(room || '')) return;
       var route = 'comms/' + encodeURIComponent(guild) + '/' + encodeURIComponent(room);
       if (event) {
@@ -695,7 +695,7 @@
       mentionsObject: mentionsObject, wireChat: wireChat, loadMyPfp: loadMyPfp, resolveRoom: resolveRoom,
       paintComposerIdentity: paintComposerIdentity, inRoom: inRoom, loadChat: loadChat, loadRoomChat: loadChat,
       renderChat: renderChat, syncComposer: syncComposer, sendChat: sendChat, reachableRoom: reachableRoom,
-      wireComposer: wireComposer, onCommsState: onCommsState,
+      roomLink: roomLink, wireComposer: wireComposer, onCommsState: onCommsState,
     };
   };
 })();

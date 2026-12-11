@@ -173,7 +173,7 @@ pub async fn mcp_raid_room(planet_id: String) -> Result<Value, String> {
             .collect(),
     };
     Ok(json!({
-        "planet": planet, "connected": true, "room_id": room_id, "in_room": in_room,
+        "planet": planet, "connected": true, "guild_id": guild, "room_id": room_id, "in_room": in_room,
         "beats_on": rooms::beats_on(&planet).is_some(), "beats": beats,
     }))
 }

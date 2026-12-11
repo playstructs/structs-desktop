@@ -4069,7 +4069,7 @@
   //   (mcp_raid_room, the G5 tally; raidview-crowd.js draws them).
   // · A spectator's readout prints no proof, odds or hash rate (none is public
   //   chain state): the raid clock instead, `raid clock · 22 blocks`.
-  var scene = { paused: false, room: null, roomAt: 0, roomBusy: false };
+  var scene = { paused: false, room: null, roomAt: 0, roomPlanet: null, roomRead: null, fleetPlanet: null };
   function reducedMotion() {
     var G = window.GifOnce;
     return G ? G.reduced(window) : !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
@@ -4122,8 +4122,11 @@
   }
   function crowdPlanet() {
     if (TARGET && TARGET.kind === 'planet') return TARGET.id;
-    var sn = state.snapshot;
-    return sn && sn.planet_id ? String(sn.planet_id) : null;
+    return scene.fleetPlanet || null;
+  }
+  function setCrowdLocation(planet) {
+    scene.fleetPlanet = planet || null;
+    if (scene.roomPlanet !== crowdPlanet()) refreshCrowd();
   }
   function renderCrowd() {
     var room = scene.room;
@@ -4132,12 +4135,20 @@
     if (n) { n.textContent = words || ''; n.classList.toggle('hidden', !words); }
     var chat = document.getElementById('rv-chat');
     var old = document.getElementById('rv-crowd');
+    var focused = old && old.contains(document.activeElement) ? document.activeElement : null;
+    var focusedEvent = focused && focused.dataset.event;
+    var focusedOpt = focused && focused.classList.contains('rv-crowd-opt');
     if (old) old.remove();
     if (!chat || !room || !window.RaidCrowd || params.sim === '1') return;
     var node = window.RaidCrowd.render(document, room, {
       upTo: state.height || (state.snapshot && state.snapshot.height) || null,
+      linkBeat: function (link, beat) {
+        comms.roomLink(link, room.guild_id, room.room_id, beat.eventId,
+          'Open ' + beat.words + ' in Comms, block ' + beat.block, room.connected);
+      },
       onBeats: function (on) {
-        var p = crowdPlanet();
+        var p = room.planet;
+        if (p !== crowdPlanet()) return;
         if (!p) return;
         window.__TAURI__.core.invoke('mcp_raid_room_beats_set', { planetId: p, on: on })
           .then(function () { scene.roomAt = 0; refreshCrowd(true); })
@@ -4148,21 +4159,37 @@
     node.id = 'rv-crowd';
     var head = document.getElementById('rv-chat-head');
     chat.insertBefore(node, head ? head.nextSibling : chat.firstChild);
+    if (focusedEvent || focusedOpt) {
+      var restore = focusedOpt ? node.querySelector('.rv-crowd-opt') :
+        Array.from(node.querySelectorAll('[data-event]')).find(function (a) { return a.dataset.event === focusedEvent; });
+      if (restore) restore.focus({ preventScroll: true });
+    }
   }
   /* Read the planet room (every 30 s, sooner after a beat). */
   function refreshCrowd(force) {
     var T = window.__TAURI__, p = crowdPlanet();
-    if (!T || !T.core || !p || params.sim === '1' || scene.roomBusy) return Promise.resolve(scene.room);
+    if (scene.roomPlanet !== p) {
+      scene.roomPlanet = p;
+      scene.roomRead = null;
+      scene.room = null;
+      scene.roomAt = 0;
+      renderCrowd();
+    }
+    if (!T || !T.core || !p || params.sim === '1') return Promise.resolve(null);
+    if (scene.roomRead) return scene.roomRead;
     if (!force && scene.roomAt && Date.now() - scene.roomAt < 30000) return Promise.resolve(scene.room);
-    scene.roomBusy = true;
-    return Promise.resolve(T.core.invoke('mcp_raid_room', { planetId: p })).then(function (r) {
-      scene.room = r || null;
-    }, function () { /* no room read: nothing drawn, never a 0 */ }).then(function () {
-      scene.roomBusy = false;
+    var read = Promise.resolve(T.core.invoke('mcp_raid_room', { planetId: p })).then(function (room) {
+      return room && room.planet === p ? room : null;
+    }, function () { return null; }).then(function (room) {
+      if (scene.roomRead !== read) return null;
+      scene.roomRead = null;
+      scene.room = room;
       scene.roomAt = Date.now();
       renderCrowd();
-      return scene.room;
+      return room;
     });
+    scene.roomRead = read;
+    return read;
   }
   /* The spectator's readout: RaidMap draws the race for every seat; for a
    * spectator this strips what is not public (the odds, the proof line, a
@@ -4268,7 +4295,15 @@
     // A press anywhere but inside the popover closes it (the popover stops
     // its own mousedown).
     document.addEventListener('mousedown', function () { if (state.popover) closePopover(); });
-    window.StructsEvents.listen(scoped('raid-snapshot'), function (e) { applySnapshot(e.payload || {}); });
+    var fleetLocationObserved = false;
+    window.StructsEvents.listen(scoped('raid-snapshot'), function (e) {
+      var payload = e.payload || {};
+      if (TARGET.kind === 'fleet' && payload.snapshot) {
+        fleetLocationObserved = true;
+        setCrowdLocation(payload.snapshot.planet_id);
+      }
+      applySnapshot(payload);
+    });
     window.StructsEvents.listen(scoped('raid-delta'), function (e) { applyDelta(e.payload || {}); });
     window.StructsEvents.listen(scoped('raid-attacks'), function (e) { applyAttacks(e.payload || {}); });
     window.StructsEvents.listen(scoped('raid-log'), function (e) {
@@ -4280,10 +4315,18 @@
     window.StructsEvents.listen(scoped('raid-block'), function (e) { applyBlock(e.payload || {}); });
     window.StructsEvents.listen(scoped('raid-target-moved'), function (e) {
       var p = e.payload || {};
+      if (TARGET.kind === 'fleet' && p.fleet_id === TARGET.id) {
+        fleetLocationObserved = true;
+        setCrowdLocation(p.planet_id);
+      }
       note('Fleet ' + p.fleet_id + (p.planet_id ? ' arrived at planet ' + p.planet_id : ' left orbit'),
         'sui-mod-primary');
     });
     window.StructsEvents.listen(scoped('raid-detached'), function (e) {
+      if (TARGET.kind === 'fleet') {
+        fleetLocationObserved = true;
+        setCrowdLocation(null);
+      }
       note((e.payload && e.payload.reason) || 'No live location.', 'sui-mod-warning');
     });
     // Keep the "feed" freshness readout honest between events.
@@ -4322,6 +4365,7 @@
       // newer fetched_at wins so a slow pull cannot roll the map backwards.
       if (Array.isArray(d.catalog)) state.catalog = d.catalog;
       var have = state.snapshot ? (state.snapshot.fetched_at_ms || 0) : -1;
+      if (TARGET.kind === 'fleet' && !fleetLocationObserved) setCrowdLocation(d.snapshot.planet_id);
       if ((d.snapshot.fetched_at_ms || 0) > have) applySnapshot(d);
       refreshCrowd(true);
       scrubSpectator();

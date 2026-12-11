@@ -1848,6 +1848,9 @@ async function boot6c(qs, reduce) {
   const word = crowd && crowd.querySelector('.rv-beat .w');
   check('a hostile player name in a beat renders as text', !!word && /^<img src=x onerror=/.test(word.textContent) && !crowd.querySelector('img') && w.__PWN__ === undefined, crowd && crowd.outerHTML.slice(0, 600));
   check('…and a hostile reaction key too', !d.getElementById('pwnkey') && [...crowd.querySelectorAll('.rv-chip .k')].some((k) => k.textContent === '<b id="pwnkey">x</b>'));
+  const source = crowd.querySelector('.rv-beat a[href]');
+  check('the beat opens its Matrix notice under the reading account',
+    source && source.getAttribute('href') === 'console/index.html#comms/0-1/!planet-2-1%3Ah/event/%24b4200700');
   const opt = crowd.querySelector('.rv-crowd-opt');
   check('beats to this room: an opt-in, off', !!opt && opt.getAttribute('aria-pressed') === 'false');
   opt.click();

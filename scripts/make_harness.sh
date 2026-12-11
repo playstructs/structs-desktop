@@ -4718,7 +4718,7 @@ cat > "$CRFIX" <<'CROWD_EOF'
     var p = (a && a.planetId) || '';
     if (/[?&]noroom=1\b/.test(qs)) return { planet: p, connected: false, room_id: null, in_room: null, beats_on: false, beats: [] };
     var s2 = p === '2-8812';
-    return { planet: p, connected: true, room_id: '!planet-' + p + ':h', in_room: s2 ? 32 : 3, beats_on: H.beats_on,
+    return { planet: p, connected: true, guild_id: '0-1', room_id: '!planet-' + p + ':h', in_room: s2 ? 32 : 3, beats_on: H.beats_on,
       beats: JSON.parse(JSON.stringify(s2 ? S2 : HOSTILE)) };
   };
   F.mcp_raid_room_beats_set = function (a) {

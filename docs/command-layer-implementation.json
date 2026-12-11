@@ -1016,6 +1016,8 @@
   "spectator_comms_handoff": {
     "implemented": "The map rail opens its joined planet or fleet conversation from the topic. Mentions from another room open the source message in full Comms under the reading account. The rail retains the reader’s position during live updates and catches up after an in-flight read.",
     "verified": "The focused raid Comms harness passed. With fixture room data at 490×660 and 1440×900, WebKit verified the oldest entry was reachable, an earlier message stayed in place as the timeline advanced, and the destination Comms screen focused the referenced historical message.",
+    "crowd_beats": "A raid beat opens its source Matrix notice in full Comms using the network, room and event from the crowd read. Following a fleet clears the previous crowd on arrival, departure or lost location. A delayed room read cannot replace the new planet’s crowd.",
+    "crowd_verification": "At 490×660 and 1440×900, fixture-backed macOS WebKit followed a fleet between two planets, received the former room last, opened the new raid notice, focused the matching historical message in Comms and cleared the crowd on detachment.",
     "remaining": "Check real window focus and message history through a signed candidate and a connected secondary test account."
   },
   "lab_activation_player_drilldown": {
