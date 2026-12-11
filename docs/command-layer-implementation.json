@@ -158,6 +158,7 @@
     "remaining": "Verify posting and receiving from secondary accounts in a signed build containing the thread posting command."
   },
   "market_rental_comparison": {
+    "live_frontend_review": "With the v0.2.144 candidate frontend and installed v0.2.77 native services, a 1000 mW, 100-block comparison for provider 10-4 quoted 100,000 uguild.0-5. Opening token backing led to guild 0-5’s treasury. Back to offer restored the provider filter, focused Terms for 10-4, both comparison inputs and the same quote. Read-only review; signed candidate verification remains open.",
     "implemented": "Energy Market ranks a requested capacity and duration by estimated upfront Alpha cost across currencies. Each estimate retains the exact payment denomination and amount. Offer terms link guild tokens to the issuing treasury. Saved Market sections restore their original access policy, including the older non-open filter, and public offers can be read without an account.",
     "verified": "Focused checks cover exact payment, absent conversions, missing versus zero quotes, filter editing and restoration, shared owner context and the treasury link. WebKit rendered a three-provider comparison at 1440×900 and 490×660 with rental controls visible.",
     "remaining": "Verify real provider terms and signed-window navigation in a build containing this change."
