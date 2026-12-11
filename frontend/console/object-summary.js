@@ -3,12 +3,15 @@
  const codes={guild:0,player:1,replicant:1,planet:2,raid:2,reactor:3,substation:4,struct:5,allocation:6,fleet:9,provider:10,agreement:11};
  const valid=ref=>ref && Object.hasOwn(codes,ref.kind) && new RegExp('^'+codes[ref.kind]+'-[0-9]{1,9}$').test(ref.id);
  const stationRequest=window.ConsoleIsStationPowerRequest=ping=>ping?.kind==='need_power'&&ping.subject?.kind==='substation'&&valid(ping.subject);
- window.ConsoleHasPowerRequestFallback=message=>{
+ const planetWarning=ping=>ping?.kind==='raid_warning'&&['planet','raid'].includes(ping.subject?.kind)&&valid(ping.subject);
+ function hasFallback(message,label,applies){
    const ping=message.ping;
-   if(!stationRequest(ping)||!Array.isArray(ping.refs)||!ping.refs.every(valid))return false;
+   if(!applies(ping)||!Array.isArray(ping.refs)||!ping.refs.every(valid))return false;
    const ids=[...new Set([ping.subject.id,...ping.refs.map(r=>r.id)])];
-   return message.body===['Need power',ids.join(', '),ping.note].filter(Boolean).join(' · ');
- };
+   return message.body===[label,ids.join(', '),ping.note].filter(Boolean).join(' · ');
+ }
+ window.ConsoleHasPowerRequestFallback=message=>hasFallback(message,'Need power',stationRequest);
+ window.ConsoleHasRaidWarningFallback=message=>hasFallback(message,'Raid warning',planetWarning);
  window.ConsoleObjectSummary=({node,button,services,ping,current,inspect,facts,requestReply})=>{
   const host=node('section',null,'shared-object'),labels={raid_warning:'Raid warning',need_power:'Need power',cluster_call:'Cluster call',target:'Target',status:'Status',rally:'Rally'};
   const request=stationRequest(ping);
@@ -58,6 +61,21 @@
     }
     const roster=node('a','Affected Replicants in your Armada');
     roster.href='#armada/station/'+ping.subject.id+'/affected';actions.append(roster);host.append(actions);
+    details=node('details');details.append(node('summary','Object details and activity'));host.append(details);
+  }
+  if(planetWarning(ping)){
+    host.classList.add('raid-warning-message');
+    const planet=ping.subject.id,watch=node('a','Planet '+planet);
+    watch.href='#spectator/planet/'+planet;heading.append(watch);
+    const actions=node('div',null,'actions');
+    if(!window.__BOARD_WEB__)window.ConsoleMapAction?.({host:actions,id:planet,node,button,services});
+    for(const ref of unique.filter(ref=>ref.id!==planet)){
+      const fleet=ref.kind==='fleet';
+      const label=fleet?'Follow fleet':ref.kind[0].toUpperCase()+ref.kind.slice(1);
+      const link=node('a',label+' '+ref.id);
+      link.href=fleet?'#spectator/fleet/'+ref.id:'#lab/lookup/object/'+ref.id;actions.append(link);
+    }
+    host.append(actions);
     details=node('details');details.append(node('summary','Object details and activity'));host.append(details);
   }
   const status=node('p');status.setAttribute('role','status');const entries=node('div');details.append(entries);const refresh=button('Read current state',load);details.append(refresh,status);let serial=0;

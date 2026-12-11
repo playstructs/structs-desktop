@@ -2,6 +2,23 @@
  'use strict';
  window.ConsoleSpectator=({host,services,node,button,inspect,facts,current,routeHash=location.hash,detailOnly=false,activityFirst=false,deckSection=null})=>{
   let generation=0,query='',scope=deckSection?.scope??'active';const terminal=new Set(['attackerDefeated','attackerRetreated','raidSuccessful','demilitarized']);const words=s=>String(s || 'Unavailable').replace(/([a-z])([A-Z])/g,'$1 $2').replaceAll('_',' ');
+  const activeRaid=new Set(['initiated','ongoing','shieldsVulnerable']);
+  function raidWarning(host,{planet,fleet,attacker,defender,status,secure,height},currentReading){
+    if(!window.ConsoleShareReference||!activeRaid.has(status)||!/^2-\d{1,9}$/.test(planet))return;
+    const participants=[['Defender',defender],['Attacker',attacker]].filter(([,id])=>/^1-\d{1,9}$/.test(id));
+    const relatedIds=participants.map(([,id])=>id);
+    if(/^9-\d{1,9}$/.test(fleet))relatedIds.unshift(fleet);
+    const observation=typeof secure==='boolean'?(secure?'Shield secure':'Shield breached'):'Raid '+words(status);
+    const atBlock=Number.isSafeInteger(height)&&height>0?' at block '+height.toLocaleString():'';
+    const notes=[observation+atBlock];
+    for(const [role,id] of participants)notes.push(role+' '+id);
+    const warn=button('Share raid warning',()=>{
+      if(currentReading()&&host.contains(warn))window.ConsoleShareReference({
+        id:planet,name:'Planet',kind:'raid_warning',relatedIds,note:notes.join(' · '),services,node,button,inspect
+      });
+    },'text-button');
+    host.append(warn);
+  }
   function coordination(body,id,visible){
     const actions=node('div',null,'actions'),lookup=node('a','Inspect object');
     const kind=id.startsWith('2-')?'planet':'fleet';
@@ -37,6 +54,8 @@
       function paint(s){
         painted=true;snapshotHost.replaceChildren();
         facts(snapshotHost,[['Planet',s.planet_id],['Defender',s.owner_name || s.owner],['Attacker',s.raider_name || s.raider_id],['Status',words(s.raid_status)],['Shield',s.planetary_shield],['Stored ore',s.stored_ore],['Observed block',s.height],['Defender charge',s.owner_charge],['Attacker charge',s.raider_charge],['Defender energy',s.owner_energy]]);
+        raidWarning(snapshotHost,{planet:s.planet_id,fleet:s.raiding_fleet,attacker:s.raider_id,defender:s.owner,
+          status:s.raid_status,secure:s.owner_defenses_secure,height:s.height},visible);
         window.ConsoleSpectatorRoster({host:snapshotHost,snapshot:s,mapId:planet,services,node,button,facts,view});
       }
       const live=window.ConsoleSpectatorLive?.({body,planet,services,node,button,current:visible,onSnapshot:paint,autoWatch,needsInitial:true,onLog:payload=>{
@@ -157,6 +176,8 @@
           if(window.ConsoleRaidReturn&&raid.live&&!terminal.has(raid.status)&&['attacker','both'].includes(raid.our_side)&&/^9-\d{1,9}$/.test(raid.fleet_id||'')){
             attacker.append(button('Review return',()=>window.ConsoleRaidReturn({fleet:raid.fleet_id,planet:raid.planet_id,services,node,button,inspect,facts}),'text-button'));
           }
+          if(raid.live&&!raid.stale)raidWarning(raidStatus,{planet:raid.planet_id,fleet:raid.fleet_id,attacker:raid.attacker,defender:raid.defender,
+            status:raid.status,secure:raid.shield?.defenses_secure,height:data.height},()=>visible()&&content.contains(tr));
           tr.append(planet,shields(raid),raidStatus,attacker,defender);
           body.append(tr);
         }

@@ -9,6 +9,7 @@
    const rows=stored.map(value=>typeof value==='string'?{id:value}:value);
    for(const row of rows){
      if(!row||!valid(row.id))throw Error('Staged references could not be read.');
+     if(row.note!==undefined&&(typeof row.note!=='string'||row.note.length>280))throw Error('The staged note could not be read.');
      const ids=row.relatedIds;
      if(ids!==undefined&&(!Array.isArray(ids)||ids.length>4||!ids.every(valid)))throw Error('Related references could not be read.');
    }
@@ -19,8 +20,10 @@
    read:(network,room)=>entries(network,room).map(row=>row.id),
    remove(network,room,id){sessionStorage.setItem(key(network,room),JSON.stringify(entries(network,room).filter(row=>row.id!==id)));}
  };
- window.ConsoleShareReference=({id,name,kind='status',preferredGuild,relatedIds=[],services,node,button,inspect})=>inspect(kind==='need_power'?'Request power in Comms':kind==='raid_warning'?'Share raid warning':'Share in Comms',async(body,current)=>{
+ window.ConsoleShareReference=({id,name,kind='status',preferredGuild,relatedIds=[],note='',services,node,button,inspect})=>inspect(kind==='need_power'?'Request power in Comms':kind==='raid_warning'?'Share raid warning':'Share in Comms',async(body,current)=>{
   let serial=0,networks=[],rooms=[],choosing=false,limit=50;const status=node('p'),networkLabel=node('label','Comms account'),networkSelect=node('select'),searchLabel=node('label','Find a conversation'),search=node('input'),list=node('div');search.type='search';networkLabel.append(networkSelect);searchLabel.append(search);status.setAttribute('role','status');const controls=node('div',null,'record-filters');controls.append(networkLabel,searchLabel);body.append(node('p',(name?name+' · ':'')+id),node('p','Choose the conversation where you want to share this object.'),controls,status,list);
+  const draftNote=typeof note==='string'?note.trim().slice(0,280):'';
+  if(draftNote)controls.before(node('p',draftNote));
   const ids=[...new Set(relatedIds)];
   const stationWide=kind==='need_power' && (ids.length>4 || !ids.every(valid));
   const references=stationWide?[]:ids.filter(valid).slice(0,4);
@@ -31,6 +34,7 @@
     const rows=entries(network,room).filter(row=>row.id!==id);
     const draft={id,kind};
     if(references.length)draft.relatedIds=references;
+    if(draftNote)draft.note=draftNote;
     rows.push(draft);sessionStorage.setItem(key(network,room),JSON.stringify(rows));
     body.closest('dialog')?.close();location.hash='#comms/'+encodeURIComponent(network.guild_id)+'/'+encodeURIComponent(room.room_id);
    }catch(error){if(current()&&token===serial){status.textContent=String(error.message||error);draw();}}finally{choosing=false;}

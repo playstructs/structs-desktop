@@ -1079,3 +1079,10 @@ input[aria-label="Search transaction attempts"]{width:min(32ch,100%)}
 .raid-observations td button,.raid-observations td a{display:block;width:fit-content;margin-top:3px}
 .raid-observations .raid-ours{color:#79dfcf}
 .raid-observations td img{display:block;width:48px;height:24px;margin-bottom:3px;image-rendering:pixelated}
+
+.raid-warning-message{max-width:620px;border-left-color:#faaf83;padding:12px 16px}
+.raid-warning-message h4{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 12px;margin:0}
+.raid-warning-message h4 a{font:400 14px/1.5 system-ui}
+.raid-warning-message>p{margin:8px 0;overflow-wrap:anywhere}
+.raid-warning-message>.actions{align-items:center;margin:10px 0}
+.raid-warning-message summary{cursor:pointer;color:#b5c8cb}

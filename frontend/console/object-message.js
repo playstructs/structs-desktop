@@ -1,5 +1,5 @@
 /* Compose a native Matrix ping in the current room. */
-window.ConsoleObjectMessage = function ({node,button,services,inspect,network,room,current,initialId,initialKind,relatedIds,onPosted}) {
+window.ConsoleObjectMessage = function ({node,button,services,inspect,network,room,current,initialId,initialKind,initialNote,relatedIds,onPosted}) {
   const kinds = {need_power:'Need power', raid_warning:'Raid warning', cluster_call:'Cluster call', target:'Target', status:'Status'};
   const types = {0:'guild',1:'player',2:'planet',3:'reactor',4:'substation',5:'struct',6:'allocation',9:'fleet',10:'provider',11:'agreement'};
   inspect('Share game objects', (body,visible) => {
@@ -9,7 +9,7 @@ window.ConsoleObjectMessage = function ({node,button,services,inspect,network,ro
       const option=node('option',text);option.value=value;kind.append(option);
     }
     if(initialId){ids.value=initialId;kind.value=Object.hasOwn(kinds,initialKind)?initialKind:'status';}
-    ids.placeholder='4-7';note.rows=2;note.maxLength=280;
+    ids.placeholder='4-7';note.rows=2;note.maxLength=280;note.value=initialNote||'';
     const field=(text,input)=>{const label=node('label',text);label.append(input);return label;};
     const heading=node('p','To '+(room.name||room.room_id)+' · '+network.user_id);
     const form=node('form',null,'object-message-form');

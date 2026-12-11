@@ -690,11 +690,11 @@
     { key: ':contributing:', word: 'Contributing', art: 'img/journal/extractor-icon.png', button: true },
     { key: ':cant:', word: 'Can\u2019t', art: 'img/sui/icon/icon-energy-deactivated.png', button: true },
   ];
-  function mapAction(box, ref) {
+  function mapAction(box, ref, label) {
     if (!root.StructsChatMapAction || !ref) return;
     var planet = (ref.kind === 'raid' || ref.kind === 'planet') && /^2-\d{1,9}$/.test(ref.id);
     var fleet = ref.kind === 'fleet' && /^9-\d{1,9}$/.test(ref.id);
-    if (planet || fleet) root.StructsChatMapAction(box.appendChild(el('div', 'chat-ping-actions')), ref.id, invoke);
+    if (planet || fleet) root.StructsChatMapAction(box.appendChild(el('div', 'chat-ping-actions')), ref.id, invoke, label);
   }
   function rallyCard(m, ctx) {
     var p = m.ping;
@@ -900,7 +900,11 @@
       line.appendChild(named(r, 'chat-ping-id'));
     });
     if (p.note) box.appendChild(el('div', 'chat-ping-note', p.note));
-    if (p.kind === 'raid_warning') mapAction(box, p.subject);
+    if (p.kind === 'raid_warning') {
+      mapAction(box, p.subject);
+      refs.filter(function (ref) { return ref.kind === 'fleet' && ref.id !== p.subject?.id; })
+        .forEach(function (ref) { mapAction(box, ref, 'Open fleet map ' + ref.id); });
+    }
     if (p.kind === 'need_power' && p.subject && p.subject.kind === 'substation' &&
         /^4-\d{1,9}$/.test(p.subject.id) && root.__TAURI__ && root.__TAURI__.core && root.__TAURI__.core.invoke) {
       var actions = box.appendChild(el('div', 'chat-ping-actions'));

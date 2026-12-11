@@ -336,7 +336,7 @@ function pingMsg(id, over) {
 
   // Your own ping: ⋯ offers Remove for everyone.
   console.log('— Comms: Remove for everyone on your own card');
-  w.Chat.onTimeline({ guild_id: w.Chat._state.guildId, room_id: ROOM, messages: [pingMsg('$mine', { self: true, sender: '@1-194:matrix.beta.playstructs.com', sender_name: 'Marklifer', player_id: '1-194', ping: { v: 1, kind: 'raid_warning', subject: { kind: 'planet', id: '2-15361' }, refs: [], note: '' } })] });
+  w.Chat.onTimeline({ guild_id: w.Chat._state.guildId, room_id: ROOM, messages: [pingMsg('$mine', { self: true, sender: '@1-194:matrix.beta.playstructs.com', sender_name: 'Marklifer', player_id: '1-194', ping: { v: 1, kind: 'raid_warning', subject: { kind: 'planet', id: '2-15361' }, refs: [{kind:'fleet',id:'9-77'}], note: '' } })] });
   const mine = await until(() => d.querySelector('.chat-ping[data-ping="raid_warning"]'));
   check('Raid warning lands as its card', !!mine && words(mine.querySelector('.chat-ping-kind')) === 'Raid warning');
   let watched;
@@ -347,6 +347,9 @@ function pingMsg(id, over) {
   mine.querySelector('.chat-ping-actions button').click();
   await tick();
   check('the warning opens the map of the reported planet', watched?.planetId === '2-15361' && !watched.fleetId);
+  const fleetButton = [...mine.querySelectorAll('.chat-ping-actions button')].find(b=>b.textContent==='Open fleet map 9-77');
+  fleetButton?.click();await tick();
+  check('a linked fleet opens its own map from the warning', !!fleetButton && watched?.fleetId === '9-77' && !watched.planetId);
   const rally = w.StructsPing.card(pingMsg('$rally-map', {ping:{
     kind:'rally', raid:{planet:'2-50'}, home:'2-90', asks:['watch']
   }}), {roomId:ROOM});

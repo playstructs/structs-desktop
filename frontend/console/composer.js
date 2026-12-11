@@ -249,7 +249,7 @@
           const staged=window.ConsoleReferenceDraft.entries(network,room);
           pending.hidden=!staged.length;
           summary.textContent=staged.length===1?'Staged object · '+staged[0].id:staged.length+' staged objects';
-          for(const {id,kind,relatedIds} of staged){
+          for(const {id,kind,relatedIds,note} of staged){
             const row=node('div',null,'actions');
             const refs=[id,...(relatedIds||[])].join(' ');
             row.append(node('span',refs));
@@ -259,7 +259,7 @@
             }
             if(inspect && window.ConsoleObjectMessage){
               row.append(button(kind==='need_power'?'Review power request':kind==='raid_warning'?'Review raid warning':'Prepare object message',()=>{
-                if(current())window.ConsoleObjectMessage({node,button,services,inspect,network,room,current,initialId:id,initialKind:kind,relatedIds,onPosted:clear});
+                if(current())window.ConsoleObjectMessage({node,button,services,inspect,network,room,current,initialId:id,initialKind:kind,initialNote:note,relatedIds,onPosted:clear});
               }));
             }
             row.append(button(relatedIds?.length?'Add references to draft':'Add reference to draft',()=>{
