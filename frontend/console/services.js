@@ -1077,13 +1077,28 @@
         const fresh=await this.guildCommand(plan.guildId);if(fresh?.guild!==plan.guildId||fresh.me?.player!==plan.operator||!fresh.me?.rights?.direct)throw Error('Priority permission is unavailable.');
         if(JSON.stringify(fresh.priority||null)!==JSON.stringify(plan.before))throw Error('Guild priorities changed. Review the current order.');
         if(plan.action==='remove'){const items=fresh.priority?.items;if(!Number.isInteger(plan.index)||!items||JSON.stringify(items[plan.index])!==JSON.stringify(plan.item))throw Error('Priority no longer matches.');args={item:{items:items.filter((_,i)=>i!==plan.index)},undo:true};}
+        else if(plan.action==='reorder'){
+          const items=fresh.priority?.items,positions=plan.positions;
+          if(!Array.isArray(items)||!Array.isArray(positions)||positions.length!==items.length||
+            new Set(positions).size!==items.length||positions.some(i=>!Number.isInteger(i)||i<0||i>=items.length)||
+            positions.every((i,rank)=>i===rank))throw Error('Choose a new order for the current priorities.');
+          args={item:{positions:[...positions]}};
+        }
         else if(plan.action==='promote'){
           if(!['mine','refine'].includes(plan.item?.task)||!/^1-\d+$/.test(plan.item?.player)||!(plan.until===null||Number.isFinite(plan.until)&&plan.until>Date.now()))throw Error('Invalid work priority or elapsed expiry.');
           const members=await this.guildMembers(plan.guildId);if(members?.guild_id!==plan.guildId||!members.members?.some(m=>m.player_id===plan.item.player))throw Error('Player is no longer in this guild.');
           args={item:{task:plan.item.task,player:plan.item.player},untilMs:plan.until};
         }else throw Error('Unknown priority action.');
+        args.item.review={expected:fresh.priority?.items||[],guild:plan.guildId,operator:plan.operator};
       }catch(error){const refusal=new Error(String(error.message||error));refusal.beforeSubmission=true;throw refusal;}
-      const result=await read('mcp_guild_priority_set',args);if(result?.ok!==true||!result.event_id||!Array.isArray(result.items))throw Error('Priority acknowledgement unavailable.');if(plan.action==='remove'&&JSON.stringify(result.items)!==JSON.stringify(args.item.items))throw Error('Published order differs from the reviewed removal.');if(plan.action==='promote'&&(result.items[0]?.player!==plan.item.player||result.items[0]?.task!==plan.item.task))throw Error('Published priority differs from the reviewed work.');return result;
+      const result=await read('mcp_guild_priority_set',args);
+      if(result?.before_submission===true){const refusal=Error(result.error||'Guild priorities changed.');refusal.beforeSubmission=true;throw refusal;}
+      if(result?.ok!==true||!result.event_id||!Array.isArray(result.items))throw Error('Priority acknowledgement unavailable.');
+      if(plan.action==='reorder'){
+        const reviewed=args.item.positions.map(i=>args.item.review.expected[i]);
+        if(JSON.stringify(result.items)!==JSON.stringify(reviewed))throw Error('Published order differs from the reviewed order.');
+      }
+      if(plan.action==='remove'&&JSON.stringify(result.items)!==JSON.stringify(args.item.items))throw Error('Published order differs from the reviewed removal.');if(plan.action==='promote'&&(result.items[0]?.player!==plan.item.player||result.items[0]?.task!==plan.item.task))throw Error('Published priority differs from the reviewed work.');return result;
     },
     async guildPlanPublish(plan){
       try{

@@ -1660,15 +1660,50 @@ pub async fn mcp_rally_tally(event_id: String, guild_id: Option<String>, room_id
     Ok(json!({ "event_id": event_id, "guild_id": key, "room_id": room, "tally": t, "claim": claim_winner(&raiding, &members).map(|c| json!({ "player": c.0, "name": c.1 })), "payoff": book(guild).closed.get(&event_id) }))
 }
 
+fn verify_priority_review(request: &Value, items: &[PriorityItem], guild: &str, operator: &str) -> Result<(), String> {
+    if request["guild"].as_str() != Some(guild) || request["operator"].as_str() != Some(operator) {
+        return Err("Account or guild changed.".into());
+    }
+    let expected: Vec<PriorityItem> = serde_json::from_value(request["expected"].clone()).map_err(|_| "Missing reviewed priorities.")?;
+    if expected != items {
+        return Err("Guild priorities changed. Review the current order.".into());
+    }
+    Ok(())
+}
+
+fn reordered_priorities(positions: &Value, items: &[PriorityItem]) -> Result<Vec<PriorityItem>, String> {
+    let positions: Vec<usize> = serde_json::from_value(positions.clone()).map_err(|_| "Invalid priority positions.")?;
+    let mut sorted = positions.clone();
+    sorted.sort_unstable();
+    if sorted.iter().copied().ne(0..items.len()) || positions == sorted {
+        return Err("Choose a new order for the current priorities.".into());
+    }
+    Ok(positions.into_iter().map(|i| items[i].clone()).collect())
+}
+
 /// Direct ▸ (C1:3t): put a member's own mine or refine first from the next
 /// rendezvous, until a time. Rank-gated (directing the Cluster).
 #[tauri::command(async)]
 pub async fn mcp_guild_priority_set(item: Value, until_ms: Option<f64>, undo: Option<bool>) -> Result<Value, String> {
+    // A second local window must compare its review after the first publication is recorded.
+    static PUBLISH: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let _publish = PUBLISH.lock().await;
     let (guild, s, room) = session()?;
     may_now(&guild, Right::Direct)?;
     let me = primary().unwrap_or_default();
     let (items, asked) = priority_of(&guild).map(|(_, i, a)| (i, a)).unwrap_or_default();
-    let next = if undo.unwrap_or(false) {
+    let reorder = item.get("positions").is_some();
+    if reorder || item.get("review").is_some() {
+        if let Err(error) = verify_priority_review(&item["review"], &items, &guild, &me) {
+            return Ok(json!({ "ok": false, "before_submission": true, "error": error }));
+        }
+    }
+    let next = if reorder {
+        match reordered_priorities(&item["positions"], &items) {
+            Ok(next) => next,
+            Err(error) => return Ok(json!({ "ok": false, "before_submission": true, "error": error })),
+        }
+    } else if undo.unwrap_or(false) {
         // Undo restores the order before: the given list, as it was.
         serde_json::from_value::<Vec<PriorityItem>>(item.get("items").cloned().unwrap_or(Value::Null)).map_err(|_| "not a priority list")?
     } else {
@@ -1683,7 +1718,7 @@ pub async fn mcp_guild_priority_set(item: Value, until_ms: Option<f64>, undo: Op
         it.until_ms = until_ms;
         put_first(&items, it)
     };
-    let asked: Vec<PriorityItem> = asked.into_iter().filter(|a| !next.iter().any(|n| n.player == a.player && n.task == a.task && n.object == a.object)).collect();
+    let asked: Vec<PriorityItem> = if reorder { asked } else { asked.into_iter().filter(|a| !next.iter().any(|n| n.player == a.player && n.task == a.task && n.object == a.object)).collect() };
     let content = json!({ "v": 1, "items": next, "asked": asked });
     let ev = crate::matrix::client::send_event(&s, &room, PRIORITY, content.clone()).await?;
     note_event(&crate::matrix::store::key_for(&guild, None), &room, PRIORITY, &s.user_id, &ev, now_millis(), &content);
@@ -1964,6 +1999,25 @@ mod tests {
         assert_eq!(defenders.count, 2);
         assert_eq!(defenders.names, ["Echo · 1-1", "Echo · 1-2"]);
         assert!(tally.keys.iter().find(|k| k.key == CANT).unwrap().names.is_empty());
+    }
+
+    #[test]
+    fn priority_reorder_checks_the_reviewed_items_and_actor() {
+        let (items, _) = parse_priority(&json!({"v":1,"items":[
+            {"player":"1-2","task":"mine","object":"5-7","from_epoch":10,"until_ms":80.0},
+            {"player":"1-2","task":"mine","object":"5-9","from_epoch":14},
+            {"player":"1-3","task":"refine","set_by":"1-4","ore":22.0}
+        ]})).unwrap();
+        let request = json!({"expected":items,"guild":"0-5","operator":"1-1"});
+        verify_priority_review(&request, &items, "0-5", "1-1").unwrap();
+        let order = reordered_priorities(&json!([1,2,0]), &items).unwrap();
+        assert_eq!(order, vec![items[1].clone(),items[2].clone(),items[0].clone()]);
+        assert!(verify_priority_review(&request, &order, "0-5", "1-1").is_err());
+        assert!(verify_priority_review(&request, &items, "0-6", "1-1").is_err());
+        assert!(verify_priority_review(&request, &items, "0-5", "1-4").is_err());
+        for invalid in [json!([0,1,2]),json!([0,0,2]),json!([1,2,3]),json!([0,1]),json!([-1,1,2])] {
+            assert!(reordered_priorities(&invalid, &items).is_err());
+        }
     }
 
     #[test]
