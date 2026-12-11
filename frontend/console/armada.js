@@ -647,6 +647,43 @@
     operations.append(node('h2','Armada controls'),sweepButton,button('Review Orders and activity',orders),button('Limits and blockers',capacity),
       button('Replicant appearance',()=>window.ConsoleAppearance({services,inspect,node,button,facts,operator:state.identity})));
     rail.append(operations);
+    main.dataset.workspaceCommands='';
+    main.workspaceCommands=()=>{
+      const selected=new Set(state.selected),matched=new Set(matchingPlayers);
+      const operator=state.identity,route=location.hash,behaviour=state.target,filtered=filteredSweep();
+      const size=n=>n.toLocaleString();
+      const noun=n=>n===1?'Replicant':'Replicants';
+      const outside=[...selected].filter(id=>!matched.has(id)).length;
+      const extra=matched.size-(selected.size-outside);
+      const title=state.station?'Station '+state.station:state.production?'Energy production roster':'Armada roster';
+      const items=[];
+      const same=(a,b)=>a.size===b.size&&[...a].every(id=>b.has(id));
+      const unchanged=()=>same(selected,state.selected)&&same(matched,matchingPlayers)&&filtered===filteredSweep();
+      function offer(control,label,keywords,scope=()=>true,focusOnly=false){
+        if(control.hidden||control.disabled)return;
+        const available=()=>main.isConnected&&route===location.hash&&state.identity===operator&&
+          control.isConnected&&!control.hidden&&!control.disabled&&scope();
+        items.push({label,description:title,keywords,contextAction:true,run:()=>{
+          if(!available())throw Error('The roster changed. Reopen Commands to review the current selection.');
+          return ()=>{if(available()){control.focus();if(!focusOnly)control.click();}};
+        }});
+      }
+      const findCommand=()=>offer(find,'Find Replicants',['search','filter','player','roster'],undefined,true);
+      if(!selected.size&&!filtered)findCommand();
+      offer(reviewButton,'Review Behaviour assignment · '+size(selected.size)+' selected',
+        ['assign','cohort','batch','Replicants'],()=>unchanged()&&state.target===behaviour);
+      if(outside)offer(inspectOutside,'Inspect '+size(outside)+' selected outside filters',
+        ['review','batch','Replicants'],unchanged);
+      if(extra)offer(all,'Select '+size(extra)+(selected.size?' more matching ':' matching ')+noun(extra),
+        ['all','filtered','roster'],unchanged);
+      const group=selected.size?size(selected.size)+' selected':filtered?size(matched.size)+' matching':'full Armada';
+      offer(sweepButton,'Review Alpha sweep · '+group,['collection','batch','Replicants'],unchanged);
+      if(selected.size&&state.profiles.length)offer(target,'Choose assignment Behaviour',['cohort','batch','target'],unchanged,true);
+      if(selected.size||filtered)findCommand();
+      if(selected.size)offer(only,only.checked?'Show full filtered roster':'Show selected Replicants',
+        ['selection','filter'],unchanged);
+      return {title,items};
+    };
     function paintRows(added=new Set()) {
       const {rows,missing}=matches();
       const rangeKeys=Object.keys(state.ranges);
@@ -855,10 +892,11 @@
   if(window.ConsoleCommandMenu){const menu=window.ConsoleCommandMenu({node,button,commands,getContext:foreground=>{
     const subject=foreground?.querySelector('[data-command-subject-route]')?.dataset.commandSubjectRoute;
     if(foreground&&!subject)return null;
-    const room=!foreground&&host.querySelector('[data-room-commands]')?.roomCommands?.();
-    if(room)return room;
+    const local=!foreground&&host.querySelector('[data-workspace-commands]')?.workspaceCommands?.();
     const context=window.ConsoleCommandSyntax.contextForRoute(subject||location.hash);
-    return context&&{...context,items:context.items.map(runnable)};
+    const destinations=context?.items.map(runnable)||[];
+    if(local)return {title:local.title,items:[...local.items,...destinations]};
+    return context&&{...context,items:destinations};
   },loadCatalog:async()=>{
     const [account,charts,decks]=await Promise.allSettled([services.accountContext(),services.savedCharts(),services.decks()]);
     const scope=account.status==='fulfilled'?account.value?.player_id:null;

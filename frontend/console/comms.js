@@ -352,13 +352,13 @@
               }
               refreshMentions=updateMentions;
               updateMentions();
-              views.dataset.roomCommands='';
-              views.roomCommands=()=>{
+              views.dataset.workspaceCommands='';
+              views.workspaceCommands=()=>{
                 if(!context.current())return null;
                 const roomName=room.name||room.room_id;
                 const choices=[[searchView,'Search messages'],[pins,'Open pinned messages'],[threads,'Browse room threads'],[members,'Open channel members'],[mentions,'Jump to mention'],[recent,'Open conversation']];
                 return {title:roomName,items:choices.filter(([control])=>!control.hidden&&!control.disabled&&control.getAttribute('aria-pressed')!=='true')
-                  .map(([control,label])=>({label,description:'Comms · '+roomName,roomAction:true,run:()=>{
+                  .map(([control,label])=>({label,description:'Comms · '+roomName,contextAction:true,run:()=>{
                     const available=()=>context.current()&&control.isConnected&&!control.hidden&&!control.disabled;
                     if(!available())throw Error('The channel changed. Reopen Commands.');
                     return ()=>{if(available()){control.focus();control.click();}};

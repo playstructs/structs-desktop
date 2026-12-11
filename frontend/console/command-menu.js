@@ -61,7 +61,7 @@
         const heading=node('div',title,'command-group-heading');heading.setAttribute('aria-hidden','true');
         parent.append(heading);results.append(parent);
       }
-      for(const command of items){const i=options.length;const option=button('',()=>run(command));option.id='console-command-'+i;option.setAttribute('role','option');option.setAttribute('aria-selected',String(i===selected));option.tabIndex=-1;option.append(node('strong',command.label));if(!command.roomAction||!title)option.append(node('small',command.description));parent.append(option);options.push(option);}}input.setAttribute('aria-expanded','true');if(matching.length)input.setAttribute('aria-activedescendant','console-command-'+selected);else input.removeAttribute('aria-activedescendant');status.textContent=matching.length?matching.length+(matching.length===1?' command':' commands')+catalogNote:(chartQuery&&loadCatalog?(catalogNote?catalogNote.replace(/^ · /,''):'No matching saved charts.'):(window.ConsoleCommandSyntax?.hint(input.value)||'No matching commands.'));}
+      for(const command of items){const i=options.length;const option=button('',()=>run(command));option.id='console-command-'+i;option.setAttribute('role','option');option.setAttribute('aria-selected',String(i===selected));option.tabIndex=-1;option.append(node('strong',command.label));if(!command.contextAction||!title)option.append(node('small',command.description));parent.append(option);options.push(option);}}input.setAttribute('aria-expanded','true');if(matching.length)input.setAttribute('aria-activedescendant','console-command-'+selected);else input.removeAttribute('aria-activedescendant');status.textContent=matching.length?matching.length+(matching.length===1?' command':' commands')+catalogNote:(chartQuery&&loadCatalog?(catalogNote?catalogNote.replace(/^ · /,''):'No matching saved charts.'):(window.ConsoleCommandSyntax?.hint(input.value)||'No matching commands.'));}
   async function run(command){
     if(busy)return;
     const turn=catalogSerial,active=()=>dialog.open&&turn===catalogSerial;
@@ -69,7 +69,7 @@
     try{
       const finish=await command.run(active);
       if(!active())return;
-      if(scope&&!command.roomAction){
+      if(scope&&!command.contextAction){
         recent=[key(command),...recent.filter(label=>label!==key(command))].slice(0,12);
         try{localStorage.setItem('structs.console.commands.'+scope,JSON.stringify(recent));}catch{}
       }

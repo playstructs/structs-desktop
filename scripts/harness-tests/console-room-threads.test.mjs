@@ -36,7 +36,7 @@ let writer=pane.querySelector('textarea'); writer.value='Station four';writer.di
 assert.equal(send.threadRoot,root.event_id);assert.equal(send.reply.event_id,reply.event_id);assert.equal(roomInput.value,'Unfinished room message');
 find('Close thread',pane).click();
 assert.equal(d.activeElement.textContent,'Reply in thread');
-const command=host.querySelector('[data-room-commands]').roomCommands().items.find(c=>c.label==='Browse room threads');
+const command=host.querySelector('[data-workspace-commands]').workspaceCommands().items.find(c=>c.label==='Browse room threads');
 command.run()();await tick();
 const panel=host.querySelector('.room-threads'),filter=panel.querySelector('select');
 assert.match(panel.textContent,/Guild relay power/);
