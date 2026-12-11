@@ -967,8 +967,12 @@
       refs.filter(function (ref) { return ref.kind === 'fleet' && ref.id !== p.subject?.id; })
         .forEach(function (ref) { mapAction(box, ref, 'Open fleet map ' + ref.id, origin); });
     }
-    if (p.kind === 'need_power' && p.subject && p.subject.kind === 'substation' &&
-        /^4-\d{1,9}$/.test(p.subject.id) && root.__TAURI__ && root.__TAURI__.core && root.__TAURI__.core.invoke) {
+    var powerRequest = p.kind === 'need_power' && p.subject && p.subject.kind === 'substation' && /^4-\d{1,9}$/.test(p.subject.id);
+    var stationStatus = p.kind === 'status' && !p.subject && !p.comparison && refs[0]?.kind === 'substation' &&
+      /^4-\d{1,9}$/.test(refs[0].id) && refs.slice(1).every(function (ref) {
+        return ref.kind === 'agreement' && /^11-\d{1,9}$/.test(ref.id);
+      });
+    if ((powerRequest || stationStatus) && root.__TAURI__?.core?.invoke) {
       var actions = box.appendChild(el('div', 'chat-ping-actions'));
       var feedback = el('span', 'sui-text-hint');
       feedback.setAttribute('role', 'status');
@@ -986,17 +990,20 @@
         });
         actions.appendChild(control);
       }
-      refs.filter(function (ref) { return ref.kind === 'guild' && /^0-\d{1,9}$/.test(ref.id); }).forEach(function (guild) {
-        destination('Guild members at this station · ' + guild.id, 'guild/' + guild.id + '/members/station/' + p.subject.id, 'Guild');
-      });
-      destination('View affected Replicants', 'armada/station/' + p.subject.id + '/affected', 'Armada');
-      var contribution = 'energy/distribution/' + p.subject.id;
-      if (ctx.guildId && ctx.roomId && ctx.actor && /^\$[!-~]{1,254}$/.test(m.event_id)) {
-        contribution = 'comms/' + [ctx.guildId, ctx.roomId].map(encodeURIComponent).join('/')
-          + '/event/' + encodeURIComponent(m.event_id) + '/power/' + p.subject.id + '/' + encodeURIComponent(ctx.actor);
+      if (powerRequest) {
+        refs.filter(function (ref) { return ref.kind === 'guild' && /^0-\d{1,9}$/.test(ref.id); }).forEach(function (guild) {
+          destination('Guild members at this station · ' + guild.id, 'guild/' + guild.id + '/members/station/' + p.subject.id, 'Guild');
+        });
+        destination('View affected Replicants', 'armada/station/' + p.subject.id + '/affected', 'Armada');
+        var contribution = 'energy/distribution/' + p.subject.id;
+        if (ctx.guildId && ctx.roomId && ctx.actor && /^\$[!-~]{1,254}$/.test(m.event_id)) {
+          contribution = 'comms/' + [ctx.guildId, ctx.roomId].map(encodeURIComponent).join('/')
+            + '/event/' + encodeURIComponent(m.event_id) + '/power/' + p.subject.id + '/' + encodeURIComponent(ctx.actor);
+        }
+        destination('Review power contribution', contribution, 'the contribution review');
       }
-      destination('Review power contribution', contribution, 'the contribution review');
-      destination('Station power', 'energy/station/' + p.subject.id, 'Energy');
+      var stationId = powerRequest ? p.subject.id : refs[0].id;
+      destination('Station power', 'energy/station/' + stationId, 'Energy');
       actions.appendChild(feedback);
     }
     // Live: read now if stale, then on the shared 30 s beat.
