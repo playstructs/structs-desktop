@@ -630,6 +630,7 @@ pub async fn matrix_send(
     mentions: Option<Vec<Value>>,
     reply_to: Option<ReplyTarget>,
     expected_actor: Option<String>,
+    room_mentions_only: Option<bool>,
 ) -> Result<Value, String> {
     let session = reviewed_actor_session(&guild_id, expected_actor.as_deref())?;
     let body = body.trim();
@@ -640,7 +641,7 @@ pub async fn matrix_send(
     // in client.rs so the wire format has exactly one gatekeeper.
     let kind = client::msgtype_or_text(msgtype.as_deref());
 
-    let pairs = resolved_mentions(body, mentions);
+    let pairs = resolved_mentions(body, mentions, room_mentions_only.unwrap_or(false));
 
     // Replying carries what is being answered, so the fallback other clients
     // rely on can be built in one place — see `client::send_full`.
@@ -650,7 +651,7 @@ pub async fn matrix_send(
     Ok(json!({ "event_id": event_id, "msgtype": kind, "mentioned": pairs.len() }))
 }
 
-fn resolved_mentions(body: &str, mentions: Option<Vec<Value>>) -> Vec<(String, String)> {
+fn resolved_mentions(body: &str, mentions: Option<Vec<Value>>, room_mentions_only: bool) -> Vec<(String, String)> {
     // `@Name` runs the window matched to real people. Both halves matter:
     // `m.mentions` is what NOTIFIES them and the pill is what Element renders,
     // so a message addressed to someone reached them as neither until now.
@@ -678,7 +679,8 @@ fn resolved_mentions(body: &str, mentions: Option<Vec<Value>>) -> Vec<(String, S
     // it has no address book, so `@Marklifer` typed there notified nobody and
     // said nothing about having failed. The same text in two windows must not
     // mean two different things.
-    if pairs.is_empty() && body.contains('@') {
+    // A room composer can explicitly limit recipients to its own address book.
+    if !room_mentions_only && pairs.is_empty() && body.contains('@') {
         mentions_from_directory(body)
     } else {
         pairs
@@ -1297,26 +1299,26 @@ pub async fn matrix_sim_post(
 
 /// A line of talk in a challenge's thread, from the simulator's panel.
 #[tauri::command]
-pub async fn matrix_sim_reply(guild_id: String, room_id: String, event_id: String, body: String, mentions: Option<Vec<Value>>, expected_actor: Option<String>) -> Result<Value, String> {
+pub async fn matrix_sim_reply(guild_id: String, room_id: String, event_id: String, body: String, mentions: Option<Vec<Value>>, expected_actor: Option<String>, room_mentions_only: Option<bool>) -> Result<Value, String> {
     let session = reviewed_actor_session(&guild_id, expected_actor.as_deref())?;
-    send_thread_message(&session, room_id, event_id, body, "m.text", mentions, None).await
+    send_thread_message(&session, room_id, event_id, body, "m.text", mentions, None, room_mentions_only.unwrap_or(false)).await
 }
 
 #[tauri::command]
 pub async fn matrix_thread_reply(
     guild_id: String, room_id: String, event_id: String, body: String,
-    mentions: Option<Vec<Value>>, reply_to: ReplyTarget, msgtype: Option<String>, expected_actor: Option<String>,
+    mentions: Option<Vec<Value>>, reply_to: ReplyTarget, msgtype: Option<String>, expected_actor: Option<String>, room_mentions_only: Option<bool>,
 ) -> Result<Value, String> {
     if reply_to.event_id.trim().is_empty() || reply_to.sender.trim().is_empty() {
         return Err("the message being answered is missing".into());
     }
     let session = reviewed_actor_session(&guild_id, expected_actor.as_deref())?;
-    send_thread_message(&session, room_id, event_id, body, client::msgtype_or_text(msgtype.as_deref()), mentions, Some(reply_to)).await
+    send_thread_message(&session, room_id, event_id, body, client::msgtype_or_text(msgtype.as_deref()), mentions, Some(reply_to), room_mentions_only.unwrap_or(false)).await
 }
 
 async fn send_thread_message(
     session: &store::Session, room_id: String, event_id: String, body: String,
-    msgtype: &str, mentions: Option<Vec<Value>>, reply_to: Option<ReplyTarget>,
+    msgtype: &str, mentions: Option<Vec<Value>>, reply_to: Option<ReplyTarget>, room_mentions_only: bool,
 ) -> Result<Value, String> {
     let body = body.trim();
     if body.is_empty() {
@@ -1325,7 +1327,7 @@ async fn send_thread_message(
     if body.chars().count() > 2000 {
         return Err("that is too long for one message".into());
     }
-    let id = client::send_in_thread(session, &room_id, &event_id, body, msgtype, &resolved_mentions(body, mentions), reply_to.as_ref().map(ReplyTarget::as_reply)).await?;
+    let id = client::send_in_thread(session, &room_id, &event_id, body, msgtype, &resolved_mentions(body, mentions, room_mentions_only), reply_to.as_ref().map(ReplyTarget::as_reply)).await?;
     Ok(json!({ "event_id": id }))
 }
 
@@ -3248,6 +3250,8 @@ mod tests {
             v
         };
 
+        assert!(super::resolved_mentions("@Thessaly", Some(vec![]), true).is_empty());
+        assert_eq!(super::resolved_mentions("@Thessaly", None, false).len(), 1);
         assert_eq!(ids("@Thessaly get over here"), vec!["@7-9001:matrix.test"]);
         // Case, because nobody types a display name exactly.
         assert_eq!(ids("thanks @orrick"), vec!["@7-9002:matrix.test"]);

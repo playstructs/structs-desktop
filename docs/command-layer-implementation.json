@@ -15,6 +15,11 @@
     "Keep AARRR growth telemetry primary within growth views and separate from operational diagnostics.",
     "Retain existing deep links, Decks, cards, Comms capabilities and Command-K actions during navigation migration."
   ],
+  "comms_member_mentions": {
+    "implemented": "Typing @ in a room or thread offers joined members by name, player ID or Matrix address. Picking a duplicate name inserts the exact Matrix address. The action bar preserves the selected recipient in the draft and offers one Send control.",
+    "verified": "Focused composer checks cover keyboard and pointer selection, quiet members, duplicate names, restored drafts and exact thread destinations. At 490×660 and 1440×900 WebKit kept the choices, editor and Send visible with 120 messages loaded.",
+    "remaining": "Verify a received mention with secondary Matrix accounts in a signed build containing the member picker."
+  },
   "armada_latest_sweep": {
     "implemented": "Armada controls and Command-K reopen the latest manual Sweep in the running desktop session. The report retains selection scope, destination, changed eligibility and per-Replicant failures. Submission failures link to Sweep issues for that subject in Lab.",
     "verified": "Focused checks cover reopening a completed run, progress through completion, account mismatch, missing reports, preflight refusals and trace links.",

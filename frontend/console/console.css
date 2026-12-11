@@ -1522,3 +1522,11 @@ li:has(> .message-command) > :is(.message-identity,.message-body) { padding-inli
 .rally-activity { margin-top:16px; border-top:1px solid #394958; }
 .rally-activity>summary { padding:12px 0; cursor:pointer; }
 .rally-activity .planet-activity { min-width:0; }
+
+.comms-member-options:not([hidden]){position:relative;display:flex;gap:4px;overflow-x:auto;margin:0 6px 4px;max-width:100%}
+.comms-member-option{display:flex;align-items:center;gap:6px;flex:none;max-width:100%;padding:4px 10px;border:1px solid #547484;background:#133546;cursor:pointer}
+.comms-member-option:hover,.comms-member-option[aria-selected=true]{border-color:#79dfd1;background:#224955}
+.comms-member-option .console-portrait{width:28px;height:28px;flex:none}
+.comms-member-option>span:last-child{display:grid;min-width:0}
+.comms-member-option strong,.comms-member-option small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.comms-member-option small{color:#b9cad0}

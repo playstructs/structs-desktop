@@ -244,7 +244,7 @@ pub async fn execute(app: &tauri::AppHandle, p: CommsParams) -> Vec<Content> {
             } else {
                 None
             };
-            match crate::matrix::matrix_send(key.clone(), room_s.clone(), body, None, None, reply_to, None).await {
+            match crate::matrix::matrix_send(key.clone(), room_s.clone(), body, None, None, reply_to, None, None).await {
                 Ok(v) => ok(json!({ "sent": true, "room": room_s, "result": v })),
                 Err(e) => fail(e),
             }

@@ -8,9 +8,14 @@
     const names=new Map(),found=new Map();
     for(const m of messages){
       if(!m?.sender_name||m.redacted||!/^@[^\s:]+:[^\s]+$/.test(m.sender))continue;
-      const name=m.sender_name.toLowerCase();
-      if(!names.has(name))names.set(name,m.sender);
-      else if(names.get(name)!==m.sender)names.set(name,null);
+      const aliases=[m.sender_name,m.sender.slice(1)];
+      const player=/^@(1-\d{1,9}):/.exec(m.sender)?.[1];
+      if(player)aliases.push(player);
+      for(const alias of aliases){
+        const name=alias.toLowerCase();
+        if(!names.has(name))names.set(name,m.sender);
+        else if(names.get(name)!==m.sender)names.set(name,null);
+      }
     }
     const candidates=[...names.keys()].sort((a,b)=>b.length-a.length);
     for(const marker of body.matchAll(/@/g)){
@@ -18,7 +23,7 @@
       if(i>0&&/[\p{L}\p{N}_.@-]/u.test(body[i-1]))continue;
       const tail=body.slice(i+1);
       const match=candidates.find(name=>tail.slice(0,name.length).toLowerCase()===name &&
-        !/^[\p{L}\p{N}_-]/u.test(tail.slice(name.length)) && !/^\.[\p{L}\p{N}]/u.test(tail.slice(name.length)));
+        !/^[\p{L}\p{N}_-]/u.test(tail.slice(name.length)) && !/^[.:][\p{L}\p{N}_-]/u.test(tail.slice(name.length)));
       const id=names.get(match);
       if(id)found.set(id,{name:tail.slice(0,match.length),user_id:id});
     }
@@ -100,6 +105,13 @@
       bar.append(speaker);
     }
     bar.append(input);host.append(quote,caption,bar);
+    const memberPicker=services.commsMembers&&window.ConsoleMemberCompletion?.({
+      node,input,host,network,room,services,current,listId:caption.id+'-members',knownSpeakers:completionMessages,
+      onPick:(name,user_id)=>{
+        const bindings=Array.isArray(draft.mentions)?draft.mentions:[];
+        draft.mentions=[...bindings.filter(m=>m.name!==name),{name,user_id}];
+      }
+    });
     if(lengthHint)host.append(lengthHint);
     host.append(status);
     const measureDraft=window.CSS&&!CSS.supports('field-sizing','content');
@@ -184,7 +196,14 @@
     const send=button('Send message',async()=>{
       if(!current() || inFlight.has(key) || draft.state!=='draft' || !input.value.trim() || threadExcess())return;draft.body=input.value;draft.state='pending';const request={settle:showOutcome};inFlight.set(key,request);if(!persist()){inFlight.delete(key);draft.state='draft';paint();return;}paint();status.textContent='Sending…';
       try{
-        const result=await services.commsSend({guildId:network.guild_id,userId:network.user_id,roomId:room.room_id,body:draft.body,mentions:addressedPlayers(draft.body,completionMessages()),reply:draft.reply,threadRoot});
+        const chosen=(draft.mentions||[]).map(m=>({sender:m.user_id,sender_name:m.name}));
+        memberPicker?.hide();
+        const joined=memberPicker?await memberPicker.forSend(draft.body):null;
+        const memberIds=joined&&new Set(joined.map(m=>m.sender));
+        const mentions=addressedPlayers(draft.body,[...completionMessages(),...(joined||[]),...chosen])
+          .filter(m=>!memberIds||memberIds.has(m.user_id));
+        const result=await services.commsSend({guildId:network.guild_id,userId:network.user_id,roomId:room.room_id,
+          body:draft.body,mentions,roomMentionsOnly:!!memberIds,reply:draft.reply,threadRoot});
         draft.state='sent';draft.eventId=result.event_id;
         if(keyboard){
           recallState.sent=sentByConversation.get(key)||recallState.sent;
@@ -202,11 +221,18 @@
     host.append(recover);
     let cycling=false;
     function stopCompletion(){cycling=false;keyboard?.resetCompletion();}
-    input.onblur=stopCompletion;
-    input.oninput=()=>{stopCompletion();recallState.sentAt=-1;draft.body=input.value;persist();paintControls();};input.onkeydown=e=>{
+    input.onblur=()=>{stopCompletion();memberPicker?.hide();};
+    input.onfocus=()=>memberPicker?.update();
+    input.onclick=()=>memberPicker?.update();
+    input.oninput=()=>{stopCompletion();recallState.sentAt=-1;draft.body=input.value;
+      if(draft.mentions)draft.mentions=draft.mentions.filter(m=>draft.body.toLowerCase().includes('@'+m.name.toLowerCase()));
+      persist();paintControls();memberPicker?.update();};input.onkeydown=e=>{
       if(e.isComposing || e.keyCode===229)return;
+      if(memberPicker?.keydown(e)){e.preventDefault();e.stopPropagation();return;}
+      if(['ArrowLeft','ArrowRight','Home','End','Tab'].includes(e.key))memberPicker?.hide();
       if(e.key==='Tab' && keyboard && !e.ctrlKey && !e.metaKey && !e.altKey && input.selectionStart===input.selectionEnd){
         recallState.messages=completionMessages().filter(m=>m&&!m.redacted).sort((a,b)=>(a.ts||0)-(b.ts||0));
+        recallState.people=(memberPicker?.speakers()||[]).filter(m=>m.sender!==network.user_id).map(m=>({username:m.sender_name}));
         const matches=keyboard.complete(input,e.shiftKey);
         if(matches){
           e.preventDefault();
