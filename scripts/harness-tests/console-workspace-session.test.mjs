@@ -10,4 +10,12 @@ dom=open('#guild/0-17/defence/rally/%24raid%2Fa');assert.equal(dom.window.localS
 dom=open('','#guild/0-17/members/raid-unread');assert.equal(dom.window.location.hash,'#guild/0-17/members/raid-unread');dom.window.close();
 dom=open('','#guild/0-17/members/station/4-7');assert.equal(dom.window.location.hash,'#guild/0-17/members/station/4-7');dom.window.close();
 dom=open('','#guild/0-17/members/station/4-7/extra');assert.equal(dom.window.location.hash,'#armada');dom.window.close();
+for(const suffix of ['', '/guild/0-17']){
+  const reading='#energy/station/4-7'+suffix;
+  dom=open('#energy/distribution/4-7'+suffix);
+  const saved=dom.window.localStorage.getItem('structs.console.last-workspace');
+  assert.equal(saved,reading);dom.window.close();
+  dom=open('',saved);assert.equal(dom.window.location.hash,reading);dom.window.close();
+}
+dom=open('','#energy/station/4-7/guild/1-4');assert.equal(dom.window.location.hash,'#energy');dom.window.close();
 console.log('Workspace restoration: last workspace, explicit-link priority, invalid-state fallback and transient object/search exclusion passed.');

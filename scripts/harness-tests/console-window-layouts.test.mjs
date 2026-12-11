@@ -59,4 +59,8 @@ const revised=JSON.parse(w.localStorage.getItem('structs.console.layout-report.m
 assert.equal(revised.revision,7);assert.equal(revised.rows[0].revision,22);
 assert.equal(revised.rows[1].state,'Restored');
 w.__BOARD_WEB__=true;await mount();assert.match(host.textContent,/Structs desktop app/);assert.equal(host.querySelector('form'),null);
+w.__BOARD_WEB__=false;
+data.layouts.push({name:'Supply watch',windows:[{...windows[0],route:'energy/station/4-7/guild/0-17'}]});
+await mount();click('Supply watch');await tick();
+assert.ok(host.querySelector('[aria-label="Restore Energy · Substation 4-7 · Guild 0-17"]'));
 dom.window.close();console.log('Named layouts: selected-only restore, isolated retry with captured revision, persisted report, exact save and confirmed deletion, browser boundary passed.');

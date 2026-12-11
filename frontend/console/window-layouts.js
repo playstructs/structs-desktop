@@ -137,6 +137,11 @@
       const section=card?.title||tab?.label||(deck[2]?deck[2]+' '+deck[3]:'');
       return [slot,record?.title||deck[1],section].filter(Boolean).join(' · ');
     }
+    const station=/^energy\/(station|distribution)\/(4-\d{1,9})(?:\/guild\/(0-\d{1,9}))?$/.exec(p.route);
+    if(station){
+      const view=station[1]==='distribution'?'Contribution to '+station[2]:'Substation '+station[2];
+      return [slot,view,station[3]&&'Guild '+station[3]].filter(Boolean).join(' · ');
+    }
     const guild=/^guild\/(0-\d{1,9})(?:\/([a-z]+))?$/.exec(p.route);
     const view=guild?'Guild '+guild[1]+(guild[2]?' · '+guild[2][0].toUpperCase()+guild[2].slice(1):''):
       (window.ConsoleDestinations||[]).find(d=>d.hash==='#'+p.route)?.label||p.route.replace(/^./,c=>c.toUpperCase());
