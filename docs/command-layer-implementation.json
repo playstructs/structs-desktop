@@ -52,9 +52,14 @@
     "observed": "At 1440 × 900 and 490 × 660, filtering to the 212 affected by the defence rule hid the original assign action. The narrowed review listed the 212-player scope and the 412-player original. After scrolling 300 pixels, the headers and assign action remained visible, and all three columns fit the keyboard-focusable table.",
     "remaining": "Signed desktop acceptance with a real account and assignment result remains open."
   },
+  "signed_release_0_2_106": {
+    "guild_energy": "From Connie-Lewis’s Guild member record, substation 4-1 opened the Guild 0-1 population with a contribution review link scoped to the same guild and station.",
+    "lab_network": "The installed Console chart showed one issue among 1741 attempts in the ten-minute interval starting 09:20 UTC. Build record 3605093 hit the block limit. Its later attempt 3605322 was accepted seven seconds later. The retrieved receipt confirmed success at block 4078513 with 97097 gas and zero ualpha fee. Back to earlier attempt restored record 3605093.",
+    "scope": "Read-only checks in the browser Console served by the signed v0.2.106 app. The transaction issue picker and exact guild member links in newer candidates require separate signed verification."
+  },
   "candidate_review": {
-    "candidate": "v0.2.144 · 7fd8e6a on local main",
-    "comparison": "v0.2.88..v0.2.144",
+    "candidate": "v0.2.148 · c6e0df8 on local main",
+    "comparison": "v0.2.88..v0.2.148",
     "review_sessions": [
       {
         "area": "Armada",
@@ -87,16 +92,16 @@
         "evidence": "Focused tests cover cohort switching, missing readings and return to the latest week."
       }
     ],
-    "verification": "These five sessions group the outstanding signed checks for the candidate. Evidence identifies the runtime or fixture used. The published Apple Silicon v0.2.106 archive previously passed checksum and signature checks. Runtime acceptance of v0.2.144 remains open.",
+    "verification": "These five sessions group the outstanding signed checks for the candidate. Evidence identifies the runtime or fixture used. The published Apple Silicon v0.2.106 archive previously passed checksum and signature checks. Two v0.2.106 signed runtime checks are recorded above. Signed acceptance of the v0.2.148 candidate remains open.",
     "release_snapshot": {
-      "checked_utc": "2026-12-11T15:30Z",
-      "installed": "v0.2.77",
+      "checked_utc": "2026-12-11T15:39Z",
+      "installed": "v0.2.106",
       "published": "v0.2.106",
       "published_release": "https://github.com/playstructs/structs-desktop/releases/tag/v0.2.106",
       "build_run": "https://github.com/playstructs/structs-desktop/actions/runs/48803058220",
-      "local_only": "v0.2.127 through v0.2.144",
+      "local_only": "v0.2.148",
       "build_result": "GitHub reports successful release runs for v0.2.88 and v0.2.106. The latest published release is v0.2.106.",
-      "remote_main": "2d4c879 · v0.2.126"
+      "remote_main": "fbb6f6b · includes v0.2.147"
     }
   },
   "growth_return_coverage": {
