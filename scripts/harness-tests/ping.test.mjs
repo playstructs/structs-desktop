@@ -263,7 +263,9 @@ function pingMsg(id, over) {
   openRoster.click(); await tick();
   check('the request opens the station-scoped Armada roster', openedRoute === 'armada/station/4-4/affected' && !words(card.querySelector('.chat-ping-actions [role=status]')));
   card.querySelectorAll('.chat-ping-actions button')[1].click(); await tick();
-  check('the request opens a contribution review for its subject', openedRoute === 'energy/distribution/4-4');
+  const powerKey=w.Chat._state.guildId,reader=w.Chat.activeNetwork().user_id;
+  check('the contribution review carries the original room, reader, event and station',
+    openedRoute === 'comms/'+[powerKey,ROOM].map(encodeURIComponent).join('/')+'/event/%24pg1/power/4-4/'+encodeURIComponent(reader));
   card.querySelectorAll('.chat-ping-actions button')[2].click(); await tick();
   check('station power opens the station from the original request', openedRoute === 'energy/station/4-4');
   const shared=w.StructsPing.card(pingMsg('$guild-power',{ping:{kind:'need_power',subject:{kind:'substation',id:'4-4'},refs:[{kind:'guild',id:'0-17'},{kind:'player',id:'1-61'}]}}),{});

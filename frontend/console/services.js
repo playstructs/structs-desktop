@@ -690,7 +690,7 @@
     },
     async postObjectMessage({network,room,ping,current}){
       try{
-        const status=await this.commsStatus();
+        const status=await this.commsStatus(network.guild_id);
         const session=status?.networks?.find(n=>n.guild_id===network.guild_id);
         if(!session?.logged_in || !network.user_id || session.user_id!==network.user_id)throw Error('Comms account changed.');
         const directory=await this.commsRooms(network.guild_id);
@@ -704,7 +704,7 @@
     },
     async commsSend(plan){
       try{
-        const state=await this.commsStatus(),net=state?.networks?.find(n=>n.guild_id===plan.guildId);
+        const state=await this.commsStatus(plan.guildId),net=state?.networks?.find(n=>n.guild_id===plan.guildId);
         if(!net?.logged_in || !plan.userId || net.user_id!==plan.userId)
           throw Error('Comms account changed. Refresh before sending.');
       }catch(error){
@@ -721,14 +721,14 @@
       if(!result?.event_id)throw new Error('Message acknowledgement unavailable.');return result;
     },
     async commsReact(plan){
-      const state=await this.commsStatus(),net=state?.networks?.find(n=>n.guild_id===plan.guildId);
+      const state=await this.commsStatus(plan.guildId),net=state?.networks?.find(n=>n.guild_id===plan.guildId);
       if(!net?.logged_in || !plan.userId || net.user_id!==plan.userId)throw new Error('Comms account changed. Refresh before reacting.');
       const result=await read('matrix_react',{guildId:plan.guildId,roomId:plan.roomId,eventId:plan.eventId,key:plan.key,on:plan.on,expectedActor:plan.userId});
       if(result?.ok!==true || !Array.isArray(result.reactions))throw new Error('Reaction acknowledgement unavailable.');return result;
     },
     async commsModerate(plan){
       if(!['edit','remove','pin','unpin'].includes(plan.action))throw new Error('Unknown message action.');
-      const state=await this.commsStatus(),net=state?.networks?.find(n=>n.guild_id===plan.guildId);
+      const state=await this.commsStatus(plan.guildId),net=state?.networks?.find(n=>n.guild_id===plan.guildId);
       if(!net?.logged_in || !plan.userId || net.user_id!==plan.userId)throw new Error('Comms account changed. Refresh before continuing.');
       const rooms=await this.commsRooms(plan.guildId),room=rooms?.rooms?.find(r=>r.room_id===plan.roomId);
       if(!room?.joined)throw new Error('This account is no longer in the room.');
@@ -768,7 +768,7 @@
     commsMembers: (guildId,roomId,banned=false) => read(banned?'matrix_banned_members':'matrix_members',{guildId,roomId}),
     async commsMembership(plan,current=()=>true){
       if(!['kick','ban','unban','invite'].includes(plan.action))throw Error('Unknown membership action.');
-      const state=await this.commsStatus(),net=state?.networks?.find(n=>n.guild_id===plan.guildId);
+      const state=await this.commsStatus(plan.guildId),net=state?.networks?.find(n=>n.guild_id===plan.guildId);
       if(!net?.logged_in || net.user_id!==plan.actor)throw Error('Comms account changed. Refresh members.');
       if(!current())throw Error('Membership review closed.');
       const result=await read('matrix_membership',{guildId:plan.guildId,roomId:plan.roomId,userId:plan.userId,action:plan.action,reason:plan.reason || null,expectedActor:plan.actor});
@@ -792,7 +792,7 @@
     commsObjectRoom:(guildId,objectId)=>read('matrix_object_room',{guildId,objectId}),
     async openObjectConversation({network,id,room},current){
       if(!/^(?:2|9)-\d{1,9}$/.test(id))throw Error('Unsupported object conversation.');
-      const state=await this.commsStatus(),net=state?.networks?.find(n=>n.guild_id===network.guild_id);if(!network.user_id||!net?.logged_in||net.user_id!==network.user_id)throw Error('Comms account changed.');
+      const state=await this.commsStatus(network.guild_id),net=state?.networks?.find(n=>n.guild_id===network.guild_id);if(!network.user_id||!net?.logged_in||net.user_id!==network.user_id)throw Error('Comms account changed.');
       const fresh=await this.commsObjectRoom(network.guild_id,id);
       if(fresh?.connected!==true||fresh.guild_id!==network.guild_id||['alias','server_name','room_id'].some(k=>(fresh[k]??null)!==(room[k]??null)))throw Error('Object conversation changed. Check it again.');
       if(!current())throw Error('Conversation review closed.');
@@ -801,13 +801,16 @@
       const result=await read('matrix_object_room_create',{guildId:network.guild_id,objectId:id});
       if(result?.joined!==true||typeof result.room_id!=='string'||!result.room_id.startsWith('!')||fresh.room_id&&result.room_id!==fresh.room_id)throw Error('Conversation membership could not be confirmed.');return result;
     },
-    commsStatus: () => read('matrix_status'),
+    commsStatus: key => {
+      const player=typeof key==='string'&&/^0-\d{1,9}#(1-\d{1,9})$/.exec(key);
+      return read('matrix_status',player?{asPlayer:player[1]}:{});
+    },
     commsPresence: guildId => read('matrix_presence',{guildId}),
     commsRooms: guildId => read('matrix_rooms',{guildId}),
     async commsConnectionChange({network,operator,action}){
       if(!['connect','disconnect'].includes(action))throw Error('Unknown connection action.');
       const account=await this.accountContext();if(!operator||account?.player_id!==operator)throw Error('Game account changed.');
-      const state=await this.commsStatus(),fresh=state?.networks?.find(n=>n.guild_id===network.guild_id);
+      const state=await this.commsStatus(network.guild_id),fresh=state?.networks?.find(n=>n.guild_id===network.guild_id);
       if(!fresh||fresh.homeserver!==network.homeserver||fresh.user_id!==network.user_id)throw Error('Comms identity or server changed.');
       if(action==='disconnect'&&!fresh.logged_in)throw Error('This Comms account is already disconnected.');
       if(action==='connect'&&fresh.logged_in)return {ok:true};if(action==='connect'&&fresh.state==='connecting')throw Error('Sign-in is already in progress.');
@@ -815,7 +818,7 @@
     },
     async commsDirect({network,player},current=()=>true){
       if(!/^1-\d+$/.test(player))throw Error('Invalid player ID.');
-      const state=await this.commsStatus(),fresh=state?.networks?.find(n=>n.guild_id===network.guild_id);
+      const state=await this.commsStatus(network.guild_id),fresh=state?.networks?.find(n=>n.guild_id===network.guild_id);
       if(!network.user_id||!fresh?.logged_in||fresh.user_id!==network.user_id)throw Error('Comms account changed.');
       if(!current())throw Error('Direct conversation review closed.');
       const result=await read('matrix_dm',{guildId:network.guild_id,playerId:player});
@@ -825,7 +828,7 @@
     commsBrowse:(guildId,query,server,since=null)=>read('matrix_browse',{guildId,query:query||null,server:server||null,since}),
     async commsRoomMembership({network,room,action,server}){
       if(!['join','decline'].includes(action)||!/^![^\s\x00-\x1f\x7f]+$/u.test(room?.room_id||''))throw Error('Invalid conversation action.');
-      const state=await this.commsStatus(),session=state?.networks?.find(n=>n.guild_id===network.guild_id);
+      const state=await this.commsStatus(network.guild_id),session=state?.networks?.find(n=>n.guild_id===network.guild_id);
       if(!network.user_id||!session?.logged_in||session.user_id!==network.user_id)throw Error('Comms account changed.');
       if(action==='decline'){const fresh=await this.commsRooms(network.guild_id),invitation=fresh.rooms?.find(r=>r.room_id===room.room_id);if(!invitation?.invited||invitation.joined)throw Error('This is no longer a pending invitation.');}
       const args={guildId:network.guild_id,roomId:room.room_id,expectedActor:network.user_id};
@@ -836,7 +839,7 @@
     },
     async commsRoomPin({network,roomId,action,pinned}){
       if(!['pin','up','down'].includes(action)||action==='pin'&&typeof pinned!=='boolean')throw Error('Invalid room pin action.');
-      const state=await this.commsStatus(),net=state?.networks?.find(n=>n.guild_id===network.guild_id);if(!network.user_id||!net?.logged_in||net.user_id!==network.user_id)throw Error('Comms account changed.');
+      const state=await this.commsStatus(network.guild_id),net=state?.networks?.find(n=>n.guild_id===network.guild_id);if(!network.user_id||!net?.logged_in||net.user_id!==network.user_id)throw Error('Comms account changed.');
       const before=await this.commsRooms(network.guild_id),room=before?.rooms?.find(r=>r.room_id===roomId);if(!room?.joined||action!=='pin'&&!Number.isInteger(room.home_rank))throw Error('Room membership or pin changed. Refresh the conversation.');
       const result=await read(action==='pin'?'matrix_room_pin':'matrix_room_pin_move',{guildId:network.guild_id,roomId,...(action==='pin'?{pinned}:{up:action==='up'})});
       if(result?.ok!==true||result.room_id!==roomId||action==='pin'&&result.pinned!==pinned)throw Error('Room pin change was not confirmed.');
@@ -844,13 +847,13 @@
     },
     async commsMute({network,roomId,before,muted}){
       if(typeof before!=='boolean'||typeof muted!=='boolean')throw Error('Refresh the conversation to read notification settings.');
-      const state=await this.commsStatus(),net=state?.networks?.find(n=>n.guild_id===network.guild_id);if(!network.user_id||!net?.logged_in||net.user_id!==network.user_id)throw Error('Comms account changed.');
+      const state=await this.commsStatus(network.guild_id),net=state?.networks?.find(n=>n.guild_id===network.guild_id);if(!network.user_id||!net?.logged_in||net.user_id!==network.user_id)throw Error('Comms account changed.');
       const rooms=await this.commsRooms(network.guild_id),room=rooms.rooms?.find(r=>r.room_id===roomId);if(!room?.joined||room.muted!==before)throw Error('Room membership or notification settings changed. Refresh the conversation.');
       const result=await read('matrix_mute',{guildId:network.guild_id,roomId,muted});if(result?.ok!==true||result.muted!==muted)throw Error('Notification change could not be confirmed.');return result;
     },
     async commsMarkRead({network,roomId,eventId}){
       if(typeof eventId!=='string'||!eventId.startsWith('$'))throw Error('No server message is available to mark read.');
-      const state=await this.commsStatus(),net=state?.networks?.find(n=>n.guild_id===network.guild_id);if(!network.user_id||!net?.logged_in||net.user_id!==network.user_id)throw Error('Comms account changed.');
+      const state=await this.commsStatus(network.guild_id),net=state?.networks?.find(n=>n.guild_id===network.guild_id);if(!network.user_id||!net?.logged_in||net.user_id!==network.user_id)throw Error('Comms account changed.');
       const result=await read('matrix_mark_read',{guildId:network.guild_id,roomId,eventId,expectedActor:network.user_id});if(result?.ok!==true)throw Error('Read marker request was not accepted.');return result;
     },
     commsOpenUrl:url=>read('matrix_open_url',{url}),

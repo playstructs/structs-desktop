@@ -12,7 +12,7 @@
  }
  window.ConsoleHasPowerRequestFallback=message=>hasFallback(message,'Need power',stationRequest);
  window.ConsoleHasRaidWarningFallback=message=>hasFallback(message,'Raid warning',planetWarning);
- window.ConsoleObjectSummary=({node,button,services,ping,current,inspect,facts,requestReply})=>{
+ window.ConsoleObjectSummary=({node,button,services,ping,network,current,inspect,facts,requestReply})=>{
   const host=node('section',null,'shared-object'),labels={raid_warning:'Raid warning',need_power:'Need power',cluster_call:'Cluster call',target:'Target',status:'Status',rally:'Rally'};
   const request=stationRequest(ping);
   const refs=[ping.subject,...(Array.isArray(ping.refs)?ping.refs:[])].filter(valid);
@@ -45,17 +45,21 @@
     const actions=node('div',null,'actions');
     if(inspect&&window.ConsoleDistribution){
       const feedback=node('span');feedback.setAttribute('role','status');
-      const direct=button('Review power contribution',async()=>{
+      const reviewPower=async()=>{
         if(direct.disabled||!current())return;
         direct.disabled=true;feedback.textContent='';
         try{
           const account=await services.accountContext();
           if(!current()||!host.isConnected)return;
           if(!/^1-\d{1,9}$/.test(account?.player_id||''))throw Error('Active player unavailable.');
-          window.ConsoleDistribution({services,node,button,inspect,player:account.player_id,destination:ping.subject.id,requestReply});
+          const player=network?.as_player||account.player_id;
+          window.ConsoleDistribution({services,node,button,inspect,player,operator:account.player_id,
+            scopedSource:player!==account.player_id,destination:ping.subject.id,requestReply});
         }catch(error){if(current()&&host.isConnected)feedback.textContent=String(error.message||error);}
         finally{direct.disabled=false;}
-      },'primary');
+      };
+      const direct=button('Review power contribution',reviewPower,'primary');
+      if(requestReply)host.reviewPowerContribution=reviewPower;
       actions.append(direct,feedback);
     }
     for(const guild of related.filter(ref=>ref.kind==='guild')){

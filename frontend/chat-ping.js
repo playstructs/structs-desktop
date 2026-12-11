@@ -915,7 +915,7 @@
         control.appendChild(el('span', 'sui-text-label-block', label));
         control.addEventListener('click', function (event) {
           event.stopPropagation();
-          if (control.disabled) return;
+          if (control.disabled || (ctx.current && !ctx.current())) return;
           control.disabled = true;
           feedback.textContent = '';
           invoke('open_console_window', { route: route }).catch(function () {
@@ -928,7 +928,12 @@
         destination('Guild members at this station · ' + guild.id, 'guild/' + guild.id + '/members/station/' + p.subject.id, 'Guild');
       });
       destination('View affected Replicants', 'armada/station/' + p.subject.id + '/affected', 'Armada');
-      destination('Review power contribution', 'energy/distribution/' + p.subject.id, 'Energy');
+      var contribution = 'energy/distribution/' + p.subject.id;
+      if (ctx.guildId && ctx.roomId && ctx.actor && /^\$[!-~]{1,254}$/.test(m.event_id)) {
+        contribution = 'comms/' + [ctx.guildId, ctx.roomId].map(encodeURIComponent).join('/')
+          + '/event/' + encodeURIComponent(m.event_id) + '/power/' + p.subject.id + '/' + encodeURIComponent(ctx.actor);
+      }
+      destination('Review power contribution', contribution, 'the contribution review');
       destination('Station power', 'energy/station/' + p.subject.id, 'Energy');
       actions.appendChild(feedback);
     }

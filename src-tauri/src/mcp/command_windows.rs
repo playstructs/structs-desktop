@@ -179,6 +179,13 @@ pub(crate) fn console_route(route: &str) -> Result<&str, String> {
         let valid = match parts.as_slice() {
             [guild] => encoded_matrix_segment(guild, 1024),
             [guild, room] => encoded_matrix_segment(guild, 1024) && encoded_matrix_segment(room, 1024),
+            [guild, room, "event", event, "power", station, actor] => encoded_matrix_segment(guild, 1024)
+                && encoded_matrix_segment(room, 1024)
+                && event.strip_prefix("%24").is_some_and(|id| encoded_matrix_segment(id, 254))
+                && station.strip_prefix("4-").is_some_and(|n| !n.is_empty() && n.len() <= 9 && n.bytes().all(|b| b.is_ascii_digit()))
+                && encoded_matrix_segment(actor, 255)
+                && actor.strip_prefix("%40").and_then(|id| id.split_once("%3A"))
+                    .is_some_and(|(local, server)| !local.is_empty() && !server.is_empty()),
             [guild, room, "event", event] => encoded_matrix_segment(guild, 1024) && encoded_matrix_segment(room, 1024)
                 && event.strip_prefix("%24").is_some_and(|id| encoded_matrix_segment(id, 254)),
             _ => false,
@@ -739,10 +746,10 @@ mod tests {
 
     #[test]
     fn comms_popout_preserves_room_and_message() {
-        for path in ["comms/0-1", "comms/0-1/!ops%3As", "comms/0-1%231-8/!ops%3As/event/%24raid%2Fa%3Ab"] {
+        for path in ["comms/0-1", "comms/0-1/!ops%3As", "comms/0-1%231-8/!ops%3As/event/%24raid%2Fa%3Ab", "comms/0-1%231-8/!ops%3As/event/%24r/power/4-7/%401-8%3As"] {
             assert_eq!(console_route(path), Ok(path));
         }
-        for path in ["comms//!ops", "comms/0-1/", "comms/0-1/!ops/event/%24", "comms/0-1/!ops/event/%24bad%00", "comms/0-1/!ops/event/%24a/b"] {
+        for path in ["comms//!ops", "comms/0-1/", "comms/0-1/!ops/event/%24", "comms/0-1/!ops/event/%24bad%00", "comms/0-1/!ops/event/%24a/b", "comms/0-1/!ops/event/%24r/power/1-7/%40a%3As", "comms/0-1/!ops/event/%24r/power/4-7/", "comms/0-1/!ops/event/%24r/power/4-7/%40relay", "comms/0-1/!ops/event/%24r/power/4-7/%40%3As"] {
             assert!(console_route(path).is_err());
         }
     }
