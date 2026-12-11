@@ -1405,7 +1405,7 @@ async fn board_invoke(
         },
         "terminal_substations" => from_result(crate::mcp::substations::list().await),
         "terminal_contribution_estimate" => match (s("substationId"), body.get("changeMw").and_then(Value::as_i64)) {
-            (Some(id), Some(change)) => from_result(crate::mcp::substations::terminal_contribution_estimate(id, change).await),
+            (Some(id), Some(change)) => from_result(crate::mcp::substations::terminal_contribution_estimate(id, change, s("targetShareMw")).await),
             _ => err_json("substationId and whole changeMw required".into()),
         },
         "terminal_substation_preview" => match (s("substationId"), s("action")) {

@@ -1,6 +1,80 @@
 (function(){
   'use strict';
 
+  function stationBalances(snapshot,station,player,before){
+    if(snapshot?.scope!=='armada'||!Array.isArray(snapshot.cells))throw Error('Player readings unavailable.');
+    const members=snapshot.cells.filter(row=>row?.substation===station&&row.id!==player);
+    const counts=new Map();
+    for(const {id} of members)counts.set(id,(counts.get(id)||0)+1);
+    const rows=[];
+    for(const member of members){
+      const {id,share_mw,headroom_mw,capacity_mw,draw_mw}=member;
+      if(!/^1-\d{1,9}$/.test(id)||counts.get(id)!==1||!Number.isSafeInteger(headroom_mw)||
+        ![share_mw,capacity_mw,draw_mw].every(n=>Number.isSafeInteger(n)&&n>=0))continue;
+      const share=BigInt(share_mw),now=BigInt(headroom_mw);
+      if(share!==before||BigInt(capacity_mw)+share-BigInt(draw_mw)!==now)continue;
+      rows.push({id,name:member.name||id,now});
+    }
+    return {rows,missing:members.length-rows.length};
+  }
+
+  window.ConsoleContributionSize=({host,services,node,button,station,player,amount,format,current})=>{
+    const details=node('details'),title=node('summary','Size from Armada demand');
+    const controls=node('div'),status=node('p');
+    status.setAttribute('role','status');details.append(title,controls,status);host.replaceChildren(details);
+    let version=0;
+    details.ontoggle=async()=>{
+      const versionAtOpen=++version;
+      const valid=()=>versionAtOpen===version&&current()&&details.open&&details.isConnected;
+      controls.replaceChildren();status.textContent='';
+      if(!valid())return;
+      status.textContent='Reading station and player balances…';
+      try{
+        const [snapshot,quote]=await Promise.all([services.stations(station),services.contributionEstimate(station,0)]);
+        if(!valid())return;
+        if(quote?.station!==station||!['current_mw','cap_mw','connections'].every(k=>typeof quote[k]==='string'&&/^\d+$/.test(quote[k])))throw Error('Station readings unavailable.');
+        if(BigInt(quote.connections)===0n){status.textContent='No players connected at this reading.';return;}
+        const before=BigInt(quote.current_mw),cap=BigInt(quote.cap_mw);
+        const {rows,missing}=stationBalances(snapshot,station,player,before);
+        const short=rows.filter(row=>row.now<0n).sort((a,b)=>a.now===b.now?a.id.localeCompare(b.id):a.now<b.now?-1:1);
+        const reachable=short.filter(row=>!cap||before-row.now<=cap);
+        const coverage=node('p',[
+          short.length+' of '+rows.length+' compared players short',
+          short.length>reachable.length?(short.length-reachable.length)+' above the station cap':'',
+          missing?missing+' readings excluded':''
+        ].filter(Boolean).join(' · '));
+        controls.append(coverage);
+        if(!reachable.length){status.textContent=short.length?'Review the station cap to cover these shortfalls.':rows.length?'Observed players cover their demand.':'No comparable Armada balances.';return;}
+        const label=node('label','Cover demand for'),select=node('select');
+        const all=node('option',short.length===reachable.length?'All observed shortfalls':'All shortfalls within the cap');all.value='all';select.append(all);
+        for(const row of reachable){const option=node('option',row.name+(row.name===row.id?'':' · '+row.id));option.value=row.id;select.append(option);}
+        const result=node('div',null,'actions');label.append(select);controls.append(label,result);
+        let request=0;
+        async function size(){
+          const sequence=++request;
+          result.replaceChildren();status.textContent='Sizing contribution…';
+          const target=before-(reachable.find(row=>row.id===select.value)||reachable[0]).now;
+          try{
+            const sized=await services.contributionEstimate(station,0,String(target));
+            if(!valid()||sequence!==request)return;
+            if(sized?.station!==station||sized.current_mw!==quote.current_mw||sized.connections!==quote.connections||sized.cap_mw!==quote.cap_mw||
+                typeof sized.additional_mw!=='string'||!/^\d+$/.test(sized.additional_mw)||!/^\d+$/.test(sized.projected_mw)||BigInt(sized.projected_mw)<target)
+              throw Error('Refresh the station and player readings.');
+            const add=BigInt(sized.additional_mw);
+            if(add===0n||add>BigInt(Number.MAX_SAFE_INTEGER))throw Error('Suggested amount is outside the supported contribution range.');
+            const covered=short.filter(row=>row.now+BigInt(sized.projected_mw)-before>=0n).length;
+            status.textContent=covered+' of '+short.length+' observed shortfalls covered across '+BigInt(quote.connections).toLocaleString()+' station connections.';
+            const use=button('Use '+format(add),()=>{
+              amount.value=add+' mW';details.open=false;amount.focus();
+            });
+            use.type='button';use.title=add.toLocaleString()+' mW';result.append(use);
+          }catch(error){if(valid()&&sequence===request)status.textContent='Estimate unavailable. '+String(error.message||error);}
+        }
+        select.onchange=size;await size();
+      }catch(error){if(valid())status.textContent='Estimate unavailable. '+String(error.message||error);}
+    };
+  };
+
   // A player's headroom already includes its station share. Replace that share once.
   window.ConsoleContributionPlayers=async({host,services,node,button,station,player,before,after,format,current})=>{
     const section=node('section',null,'contribution-players');
@@ -11,21 +85,9 @@
     try{
       const snapshot=await services.stations(station);
       if(!current()||!section.isConnected)return;
-      if(snapshot?.scope!=='armada'||!Array.isArray(snapshot.cells))throw Error('Player readings unavailable.');
-      const members=snapshot.cells.filter(row=>row?.substation===station&&row.id!==player);
-      if(!members.length){status.textContent='No other Armada players observed at this station.';return;}
-      const counts=new Map();
-      for(const {id} of members)counts.set(id,(counts.get(id)||0)+1);
-      const rows=[];
-      for(const member of members){
-        const {id,share_mw,headroom_mw,capacity_mw,draw_mw}=member;
-        if(!/^1-\d{1,9}$/.test(id)||counts.get(id)!==1||!Number.isSafeInteger(headroom_mw)||
-          ![share_mw,capacity_mw,draw_mw].every(n=>Number.isSafeInteger(n)&&n>=0))continue;
-        const share=BigInt(share_mw),now=BigInt(headroom_mw);
-        if(share!==before||BigInt(capacity_mw)+share-BigInt(draw_mw)!==now)continue;
-        rows.push({id,name:member.name||id,now,next:now+after-share});
-      }
-      const missing=members.length-rows.length;
+      const {rows:balances,missing}=stationBalances(snapshot,station,player,before);
+      if(!balances.length&&!missing){status.textContent='No other Armada players observed at this station.';return;}
+      const rows=balances.map(row=>({...row,next:row.now+after-before}));
       const source=node('p',null,'muted');
       source.textContent=['Player balances'+(snapshot.height?' · Block '+snapshot.height:''),
         missing?missing+' incomplete or inconsistent '+(missing===1?'reading':'readings')+' excluded':''].filter(Boolean).join(' · ');

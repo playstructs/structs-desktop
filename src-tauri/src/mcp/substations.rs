@@ -345,7 +345,7 @@ pub fn dark_on(sub: &str, share_mw: f64) -> Option<(usize, f64)> {
     .flatten()
 }
 
-fn contribution_estimate(record: &Value, id: &str, change_mw: i64) -> Result<Value, String> {
+fn contribution_estimate(record: &Value, id: &str, change_mw: i64, target: Option<u64>) -> Result<Value, String> {
     let station = record.get("Substation").or_else(|| record.get("substation"));
     if station.and_then(|s| s["id"].as_str()) != Some(id) {
         return Err(format!("No matching station record for {id}."));
@@ -360,25 +360,48 @@ fn contribution_estimate(record: &Value, id: &str, change_mw: i64) -> Result<Val
     let count = amount("connectionCount")?;
     let maximum = amount("connectionCapacityMaximum")?;
     let current = amount("connectionCapacity")?;
-    let after = capacity.checked_add_signed(change_mw)
-        .ok_or_else(|| "The contribution does not fit the recorded station supply.".to_string())?;
-    let usable = crate::mcp::guild_power::usable_station_mw(after.into(), load.into());
-    let projected = share_from_usable(usable, count, maximum);
+    let share_at = |supply: u64| share_from_usable(
+        crate::mcp::guild_power::usable_station_mw(supply.into(), load.into()), count, maximum,
+    );
+    let mut additional = None;
+    let after = if let Some(goal) = target {
+        if change_mw != 0 || count == 0 || share_at(capacity) != current {
+            return Err("Refresh the station balance before sizing a contribution.".into());
+        }
+        if share_at(u64::MAX) < goal {
+            return Err("This station cannot supply the requested share at its current cap and connection count.".into());
+        }
+        // Find the first whole milliwatt that covers the requested share.
+        let (mut lo, mut hi) = (capacity, u64::MAX);
+        while lo < hi {
+            let mid = lo + (hi - lo) / 2;
+            if share_at(mid) < goal { lo = mid + 1; } else { hi = mid; }
+        }
+        additional = Some((lo - capacity).to_string());
+        lo
+    } else {
+        capacity.checked_add_signed(change_mw)
+            .ok_or_else(|| "The contribution does not fit the recorded station supply.".to_string())?
+    };
+    let projected = share_at(after);
     Ok(json!({
+        "additional_mw":additional,
         "station":id, "connections":count.to_string(), "cap_mw":maximum.to_string(),
         "current_mw":current.to_string(), "projected_mw":projected.to_string(),
     }))
 }
 
 #[tauri::command]
-pub async fn terminal_contribution_estimate(substation_id: String, change_mw: i64) -> Result<Value, String> {
+pub async fn terminal_contribution_estimate(substation_id: String, change_mw: i64, target_share_mw: Option<String>) -> Result<Value, String> {
     let number = substation_id.strip_prefix("4-").unwrap_or("");
     if number.is_empty() || !number.bytes().all(|c| c.is_ascii_digit()) || number.parse::<u64>().is_err() {
         return Err("Use an exact substation ID.".into());
     }
     let (record, height, _) = CosmosClient::new()
         .lcd_get_bulk(&format!("/structs/substation/{substation_id}")).await?;
-    let mut estimate = contribution_estimate(&record, &substation_id, change_mw)?;
+    let target = target_share_mw.map(|value| value.parse::<u64>())
+        .transpose().map_err(|_| "Use a whole milliwatt target share.")?;
+    let mut estimate = contribution_estimate(&record, &substation_id, change_mw, target)?;
     if height > 0 { estimate["height"] = json!(height); }
     Ok(estimate)
 }
@@ -510,21 +533,36 @@ mod tests {
         let id = "4-1";
         let mut record = json!({"Substation":{"id":id},"gridAttributes":{
             "capacity":"1000","load":"100","connectionCount":"4","connectionCapacityMaximum":"0","connectionCapacity":"200"}});
-        let after = |rec: &Value, delta: i64| contribution_estimate(rec, id, delta).unwrap()["projected_mw"].clone();
+        let after = |rec: &Value, delta: i64| contribution_estimate(rec, id, delta, None).unwrap()["projected_mw"].clone();
         assert_eq!(after(&record, 11), "202");
         assert_eq!(after(&record, -200), "155");
         assert_eq!(after(&record, -999), "0");
         record["gridAttributes"]["connectionCapacityMaximum"] = json!("201");
         assert_eq!(after(&record, 11), "201");
-        assert!(contribution_estimate(&record,id,-1001).is_err());
-        assert!(contribution_estimate(&record,"4-2",1).is_err());
+        assert!(contribution_estimate(&record, id, -1001, None).is_err());
+        assert!(contribution_estimate(&record, "4-2", 1, None).is_err());
         record["gridAttributes"]["capacity"] = json!(u64::MAX.to_string());
-        assert!(contribution_estimate(&record,id,1).is_err());
+        assert!(contribution_estimate(&record, id, 1, None).is_err());
         record["gridAttributes"]["connectionCapacityMaximum"] = json!("0");
         record["gridAttributes"]["connectionCount"] = json!(1);
         assert_eq!(after(&record, -1), (((u64::MAX as u128 - 1)*9/10)-100).to_string());
         record["gridAttributes"].as_object_mut().unwrap().remove("load");
-        assert!(contribution_estimate(&record,id,1).is_err());
+        assert!(contribution_estimate(&record, id, 1, None).is_err());
+    }
+
+    #[test]
+    fn contribution_target_returns_the_smallest_sufficient_addition() {
+        let id = "4-1";
+        let mut record = json!({"Substation":{"id":id},"gridAttributes":{
+            "capacity":"1000","load":"100","connectionCount":"4","connectionCapacityMaximum":"202","connectionCapacity":"200"}});
+        let quote = contribution_estimate(&record, id, 0, Some(202)).unwrap();
+        assert_eq!(quote["additional_mw"], "9");
+        assert_eq!(quote["projected_mw"], "202");
+        assert_eq!(contribution_estimate(&record, id, 8, None).unwrap()["projected_mw"], "201");
+        assert_eq!(contribution_estimate(&record, id, 0, Some(199)).unwrap()["additional_mw"], "0");
+        assert!(contribution_estimate(&record, id, 0, Some(203)).is_err());
+        record["gridAttributes"]["connectionCapacity"] = json!(199);
+        assert!(contribution_estimate(&record, id, 0, Some(202)).is_err());
     }
 
     #[test]
@@ -534,9 +572,9 @@ mod tests {
         let record = json!({"Substation":{"id":id},"gridAttributes":{
             "capacity":"41614860000","load":"0","connectionCount":"5078",
             "connectionCapacityMaximum":"0","connectionCapacity":"7375615"}});
-        let unchanged = contribution_estimate(&record,id,0).unwrap();
+        let unchanged = contribution_estimate(&record, id, 0, None).unwrap();
         assert_eq!(unchanged["projected_mw"], unchanged["current_mw"]);
-        let addition = contribution_estimate(&record,id,1_000_000_000).unwrap();
+        let addition = contribution_estimate(&record, id, 1_000_000_000, None).unwrap();
         assert_eq!(addition["projected_mw"], "7552850");
     }
 
