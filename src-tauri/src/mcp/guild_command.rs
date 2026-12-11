@@ -825,6 +825,7 @@ pub fn payoff_json(r: &RallyView, o: &Outcome, tally: &crate::mcp::tally::Tally)
         "member": frame_s(&r.frame, "/raid/member"),
         "attacker": frame_s(&r.frame, "/raid/attacker"),
         "planet": frame_s(&r.frame, "/raid/planet"),
+        "fleet": frame_s(&r.frame, "/raid/fleet"),
         "from_ms": r.at_ms,
         "to_ms": o.at_ms,
         "outcome": o,
@@ -2229,6 +2230,8 @@ mod tests {
         let o = Outcome { word: "repelled".into(), kept_ore: Some(640.0), taken_ore: Some(880.0), taker: Some("Pike".into()), hulls_lost: Some(0), at_ms: 2_000.0, ..Default::default() };
         let t = crate::mcp::tally::Tally { total: 8, keys: vec![crate::mcp::tally::KeyCount { key: CANT.into(), count: 2, names: vec![] }] };
         let acts = vec![FeedLine::new(Actor::Guild, "Vesk rallied the guild room")];
+        let record = payoff_json(&r, &o, &t);
+        assert_eq!(record["fleet"], r.frame["raid"]["fleet"]);
         let l = payoff_line(&r, &o, &t, &names, acts);
         assert_eq!(l.actor, Actor::Guild);
         assert_eq!(l.words, "Rally \u{b7} Grell on Mirelle's 2-6377 \u{b7} repelled \u{b7} kept 640 ore \u{b7} Pike took 880 from Grell's 2-5851 \u{b7} 0 hulls lost");

@@ -64,6 +64,16 @@ panel.refreshIfOpen();await tick();
 assert.match(panel.querySelector('.rally-outcome').textContent,/Attacker withdrew/);
 assert.doesNotMatch(panel.querySelector('.rally-outcome').textContent,/private|Ore taken/);
 assert.equal(panel.querySelector('.rally-outcome a:last-child').hash,w.ConsoleCommsLink(scoped.guildId,scoped.roomId,results.event_id));
+w.eval(fs.readFileSync('frontend/console/spectator-activity.js','utf8'));
+results.payoff.from_ms=1000;results.payoff.to_ms=2000;
+let archiveReads=0;services.rallyActivity=async(planet,from,to)=>{
+ archiveReads++;return {planet_id:planet,from_ms:from,to_ms:to,page:1,next_page:null,rows:[]};
+};
+panel.refreshIfOpen();await tick();
+const archive=panel.querySelector('.rally-activity');archive.open=true;await tick();
+const filter=archive.querySelector('input');filter.value='shield';filter.focus();
+panel.refreshIfOpen();await tick();
+assert.equal(panel.querySelector('.rally-activity'),archive);assert.equal(d.activeElement,filter);assert.equal(archiveReads,1);
 results.payoff.event_id='$other';panel.refreshIfOpen();await tick();
 assert.equal(panel.querySelector('.rally-outcome'),null);
 panel.open=false;await tick();const closedReads=reads;panel.refreshIfOpen();assert.equal(reads,closedReads);

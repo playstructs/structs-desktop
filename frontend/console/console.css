@@ -1518,3 +1518,7 @@ li:has(> .message-command) > :is(.message-identity,.message-body) { padding-inli
 .settings-editor>label { margin-bottom:12px; }
 .settings-editor>a[data-setting=configure] { display:inline-block; margin-bottom:8px; }
 .settings-editor>p.muted { margin-bottom:14px; }
+
+.rally-activity { margin-top:16px; border-top:1px solid #394958; }
+.rally-activity>summary { padding:12px 0; cursor:pointer; }
+.rally-activity .planet-activity { min-width:0; }

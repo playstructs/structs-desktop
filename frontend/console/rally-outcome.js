@@ -8,7 +8,7 @@
   const title=record=>Object.hasOwn(outcomes,record.outcome?.word)?outcomes[record.outcome.word]:'Raid result unknown';
   const date=ms=>Number.isFinite(ms)&&ms>0&&Number.isFinite(new Date(ms).getTime())?new Date(ms).toLocaleString():null;
   const known=n=>typeof n==='number'&&Number.isFinite(n)&&n>=0;
-  window.ConsoleRallyOutcome=({record,event,planet,guildId,room,node})=>{
+  window.ConsoleRallyOutcome=({record,event,planet,guildId,room,node,button,services})=>{
     if(!eventId(event)||record?.event_id!==event||!planetId(record.planet)||(planet&&planet!==record.planet))return null;
     const root=node('section',null,'rally-outcome'),summary=node('header');
     summary.append(node('h3',title(record)));
@@ -35,11 +35,48 @@
     if(list.childElementCount)root.append(node('h4','Responses at close'),list);
     const links=node('div',null,'actions');
     const planetLink=node('a','Planet '+record.planet);planetLink.href='#lab/lookup/object/'+record.planet;links.append(planetLink);
+    if(services&&button){
+      window.ConsoleMapAction?.({host:links,id:record.planet,label:'Current planet map',node,button,services});
+      if(/^9-\d{1,9}$/.test(record.fleet))
+        window.ConsoleMapAction?.({host:links,id:record.fleet,label:'Current map of fleet '+record.fleet,node,button,services});
+    }
     const origin=record.room_id||room;
     if(typeof origin==='string'&&/^![!-~]{1,254}$/.test(origin)&&guildId&&(!room||origin===room)){
       const link=node('a','Open original rally');link.href=window.ConsoleCommsLink(guildId,origin,event);links.append(link);
     }
-    root.append(links);return root;
+    root.append(links);
+    if(services?.rallyActivity&&window.ConsoleSpectatorActivity&&date(record.from_ms)&&date(record.to_ms)&&record.from_ms<=record.to_ms){
+      const history=node('details',null,'rally-activity');
+      const period=node('p',date(record.from_ms)+' – '+date(record.to_ms),'muted');
+      const body=node('div'),status=node('p');status.setAttribute('role','status');
+      const more=button('Read earlier activity',read);
+      history.append(node('summary','Planet activity during this rally'),period,body,status,more);
+      more.hidden=true;root.append(history);
+      let view=null,page=null,busy=false;
+      async function read(){
+        if(busy||!history.open||!history.isConnected)return;
+        busy=true;more.setAttribute('aria-disabled','true');status.textContent='Reading activity for '+record.planet+'…';
+        try{
+          const result=await services.rallyActivity(record.planet,record.from_ms,record.to_ms,page);
+          if(!history.isConnected)return;
+          if(result?.planet_id!==record.planet||result.from_ms!==record.from_ms||result.to_ms!==record.to_ms||
+            !Number.isSafeInteger(result.page)||result.page<1||(page!==null&&result.page!==page)||
+            !(result.next_page===null||result.next_page===result.page+1)||!Array.isArray(result.rows)||
+            result.rows.some(r=>!Number.isFinite(r?.at_ms)||r.at_ms<record.from_ms||r.at_ms>record.to_ms||typeof r.event_key!=='string'))
+            throw Error('The activity response does not match this rally.');
+          if(!view)view=window.ConsoleSpectatorActivity({host:body,node,button,rows:result.rows,archived:true});
+          else view.loadHistory(result.rows,{},document.activeElement===more);
+          page=result.next_page;
+          status.textContent=page?'Earlier entries are available.':'Reached the start of the rally period.';
+          more.textContent='Read earlier activity';more.hidden=page===null;
+          if(more.hidden&&document.activeElement===more){status.tabIndex=-1;status.focus();}
+        }catch(error){
+          if(history.isConnected){status.textContent=String(error.message||error);more.textContent='Retry activity';more.hidden=false;}
+        }finally{busy=false;more.removeAttribute('aria-disabled');}
+      }
+      history.ontoggle=()=>{if(history.open&&!view)read();};
+    }
+    return root;
   };
   window.ConsoleRallyHistory=({host,records,guildId,node,button})=>{
     if(!records.size)return;

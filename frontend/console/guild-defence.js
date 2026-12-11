@@ -120,7 +120,7 @@
         [raid.planet,raid.fleet,raid.member,raid.attacker,f.home,f.note,r.poster_name,r.poster,r.claim?.name,r.claim?.player].some(v=>String(v??'').toLowerCase().includes(term));
     });
     if(rallyId&&!matches.length&&records.has(rallyId)){
-      const outcome=window.ConsoleRallyOutcome?.({record:records.get(rallyId),event:rallyId,guildId:data.guild,node});
+      const outcome=window.ConsoleRallyOutcome?.({record:records.get(rallyId),event:rallyId,guildId:data.guild,node,button,services});
       if(outcome){root.querySelector('h2').textContent='Rally · Planet '+records.get(rallyId).planet;list.append(outcome);return;}
     }
     if(!matches.length)list.append(node('p',data.rally_room_id===null?'Open guild Comms to check the room connection before reading rally history.':rallyId?'This rally is unavailable in this guild’s recent coordination history.':data.rallies.length?'No rallies match this view.':'No rallies found in the last 6 hours of cached guild messages.'));
@@ -145,7 +145,8 @@
       if(/^2-\d{1,9}$/.test(raid.planet)){
         const guards=node('a','Inspect planet defences');guards.href='#spectator/planet/'+raid.planet+'/guards';actions.append(guards);
       }
-      window.ConsoleMapAction?.({host:actions,id:raid.planet,label:'Watch defended planet',node,button,services});
+      if(!rally.closed||!records.has(rally.event_id))window.ConsoleMapAction?.({host:actions,id:raid.planet,label:'Watch defended planet',node,button,services});
+      if(!rally.closed&&/^9-\d{1,9}$/.test(raid.fleet))window.ConsoleMapAction?.({host:actions,id:raid.fleet,label:'Follow attacking fleet '+raid.fleet,node,button,services});
       const responseScope=data.rally_user_id&&data.rally_room_id===rally.room_id&&rally.room_id
         ?{guildId:data.guild,roomId:rally.room_id,userId:data.rally_user_id}:null;
       const responses=window.ConsoleRallyResponses({node,button,services,scope:responseScope,eventId:rally.event_id,observed:rally,current:visible,claimable:frame.home&&frame.asks?.includes('raid'),
@@ -173,7 +174,7 @@
       context.append(more);
       section.append(actions,responses,context);
       if(rally.closed&&records.has(rally.event_id)){
-        const outcome=window.ConsoleRallyOutcome?.({record:records.get(rally.event_id),event:rally.event_id,planet:raid.planet,guildId:data.guild,room:rally.room_id,node});
+        const outcome=window.ConsoleRallyOutcome?.({record:records.get(rally.event_id),event:rally.event_id,planet:raid.planet,guildId:data.guild,room:rally.room_id,node,button,services});
         if(outcome)section.append(outcome);
       }
       list.append(section);
@@ -241,6 +242,7 @@
        }
      }
      window.ConsoleMapAction?.({host:actions,id:member.planet_id,label:'Watch planet',node,button,services});
+     if(/^9-\d{1,9}$/.test(raid.fleet))window.ConsoleMapAction?.({host:actions,id:raid.fleet,label:'Follow attacking fleet '+raid.fleet,node,button,services});
      item.append(person,actions);return entry;
    }
    async function read(){

@@ -1189,6 +1189,11 @@
     "verified": "Four focused interface harnesses and 36 native guild-command and window-route tests passed. WebKit at 1440×900 and 490×710 showed a fixture with two raids, 35 observed members and five without readings during a coordination outage.",
     "remaining": "Check coverage, map entry and warning preparation from Guild Defence against a secondary account in a signed candidate."
   },
+  "rally_period_activity": {
+    "implemented": "Guild Defence links an observed attacking fleet to its map. A closed rally in Guild or Console Comms opens searchable planet activity between the recorded opening and closing times. Current maps remain accessible separately. New payoff records retain the attacking fleet ID.",
+    "verified": "The native index query was tested against deep history, both time boundaries, an empty interval and a different planet. Interface checks covered retry, overlapping pages and 220 distinct events. WebKit opened an archived rally and filtered its activity at desktop and narrow widths.",
+    "remaining": "Check a real archived rally and its history pages through a signed candidate using a secondary identity."
+  },
   "recorded_rally_outcomes": {
     "implemented": "Guild Defence searches recorded rally outcomes in the retained coordination log. A direct rally link can load its saved outcome after the live sighting and log entry have expired. New records preserve the original room, with outcomes and responses at close available in Guild and Console Comms. Standalone Comms checks the receiving session and displays the closure. Each response type counts distinct player IDs. Declines remain anonymous.",
     "verified": "Sixteen native Guild Command tests and four focused interface suites passed. Fixture-backed WebKit followed an archived rally in desktop and compact Guild windows and verified the destination of its original message link.",

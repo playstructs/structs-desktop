@@ -749,6 +749,11 @@ async fn board_invoke(
         // Leaving it out meant the web copy could show a planet's board but not
         // what had happened on it — and the omission looked like an unknown
         // command rather than a decision.
+        "mcp_rally_activity" => match (s("planetId"), num("fromMs"), num("toMs"), serde_json::from_value(body["page"].clone())) {
+            (Some(planet), Some(from), Some(to), Ok(page)) => from_result(
+                crate::mcp::raid_view::rally_activity::mcp_rally_activity(planet, from, to, page).await),
+            _ => err_json("Planet, rally period and valid history page required.".into()),
+        },
         "mcp_raid_log" => match s("planetId") {
             Some(p) => from_result(
                 crate::mcp::raid_view::mcp_raid_log(

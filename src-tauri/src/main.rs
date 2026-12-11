@@ -452,6 +452,7 @@ fn main() {
             mcp::raid_view::mcp_raid_view_unwatch,
             mcp::raid_view::mcp_raid_state,
             mcp::raid_view::mcp_raid_log,
+            mcp::raid_view::rally_activity::mcp_rally_activity,
             mcp::tools::board_pages::mcp_config_set,
             mcp::tools::board_pages::mcp_callsign_get,
             mcp::tools::board_pages::mcp_profiles_get,

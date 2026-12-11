@@ -72,7 +72,7 @@ const rows=()=>[...d.querySelectorAll('.member-raid-list li')];
 assert.match(rows()[0].textContent,/Kestrel/);assert.match(rows()[1].textContent,/Vesk/);
 let draft;w.ConsoleGuildRally=ctx=>{draft=ctx;};rows()[0].querySelector('button').click();assert.equal(draft.target,uncovered);
 assert.equal(rows()[1].querySelector('a').hash,'#guild/0-1/defence/rally/%24rally%2Ftest');
-for(const route of ['#spectator/planet/2-25','#spectator/planet/2-25/guards'])assert.ok(rows()[0].querySelector('a[href="'+route+'"]'));
+for(const route of ['#spectator/planet/2-25','#spectator/planet/2-25/guards','#spectator/fleet/9-8'])assert.ok(rows()[0].querySelector('a[href="'+route+'"]'));
 room=null;mount();await tick();assert.match(d.querySelector('.guild-member-raids').textContent,/Rally history unavailable/);assert.ok(![...rows()[0].querySelectorAll('button')].some(b=>b.textContent==='Prepare rally'));
 d.querySelector('.guild-member-raids [aria-label="Share raid warning for 2-25"]').click();
 assert.equal(warning.preferredGuild,'0-1');assert.deepEqual([...warning.relatedIds],['9-8','1-5','1-4']);

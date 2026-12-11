@@ -15,7 +15,7 @@
   const outcome=node('div');
   const refresh=button('Refresh responses',load);
   summary.append(' ',rollup,' ',claim);panel.append(summary,list,note,status,refresh,outcome);
-  let busy=false,again=false,loaded=false;
+  let busy=false,again=false,loaded=false,outcomeKey=null;
   note.hidden=true;
   const visible=()=>panel.open&&panel.isConnected&&current();
   function render(result){
@@ -38,10 +38,12 @@
    claim.textContent=[recorded?'Rally closed':'',holder?'Target claimed by '+holder:claimable&&!closed?'Target unclaimed':''].filter(Boolean).join(' · ');
    note.hidden=counts.length<2;
    status.textContent=counts.length?'':'No guild responses recorded.';
-   if(scope&&planet&&result.payoff){
-    const record=window.ConsoleRallyOutcome?.({record:result.payoff,event:eventId,planet,guildId:scope.guildId,room:scope.roomId,node});
+   const nextKey=scope&&planet&&recorded?JSON.stringify(result.payoff):null;
+   if(nextKey!==outcomeKey){
+    const record=nextKey&&window.ConsoleRallyOutcome?.({record:result.payoff,event:eventId,planet,guildId:scope.guildId,room:scope.roomId,node,button,services});
     outcome.replaceChildren(...(record?[record]:[]));
-   }else outcome.replaceChildren();
+    outcomeKey=nextKey;
+   }
    loaded=true;
   }
   async function load(){

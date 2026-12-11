@@ -31,6 +31,8 @@
 //! plain documents that talk to Rust over `invoke` and receive events. They
 //! never call `sync_game_state`, never touch `localStorage`, and cannot sign.
 
+pub mod rally_activity;
+
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -150,7 +152,12 @@ impl RaidRow {
 /// the same trap that made every Inventory ledger row render its time as a
 /// dash. Widen it to `+00:00` before parsing.
 pub fn parse_guild_time(raw: &str) -> Option<f64> {
+    parse_guild_timestamp(raw).map(|dt| dt.timestamp_millis() as f64)
+}
+
+fn parse_guild_timestamp(raw: &str) -> Option<chrono::DateTime<chrono::Utc>> {
     let s = raw.trim();
+    if !s.is_ascii() { return None; }
     let widened = if s.len() >= 3 {
         let (head, tail) = s.split_at(s.len() - 3);
         let is_short_offset = (tail.starts_with('+') || tail.starts_with('-'))
@@ -165,12 +172,12 @@ pub fn parse_guild_time(raw: &str) -> Option<f64> {
     };
     chrono::DateTime::parse_from_rfc3339(&widened)
         .ok()
-        .map(|dt| dt.timestamp_millis() as f64)
+        .map(|dt| dt.to_utc())
         .or_else(|| {
             // Fall back to a naive timestamp (no offset at all), read as UTC.
             chrono::NaiveDateTime::parse_from_str(&widened, "%Y-%m-%d %H:%M:%S%.f")
                 .ok()
-                .map(|dt| dt.and_utc().timestamp_millis() as f64)
+                .map(|dt| dt.and_utc())
         })
 }
 
@@ -636,6 +643,11 @@ pub fn collect_log_rows(rows: &[Value], cursor: f64) -> (Vec<Value>, f64) {
 
 /// One activity row → `{time, category, detail}` ready to render.
 fn log_row(item: &Value) -> Value {
+    activity_row(item, true)
+}
+
+// Archived reports only attribute players explicitly named by the event.
+fn activity_row(item: &Value, resolve_current_owners: bool) -> Value {
     let category = item
         .get("category")
         .and_then(|v| v.as_str())
@@ -648,7 +660,7 @@ fn log_row(item: &Value) -> Value {
         None => Value::Null,
     };
     let ts = item.get("time").and_then(|v| v.as_str()).unwrap_or("");
-    let (actor, target) = activity_players(&category, &detail);
+    let (actor, target) = activity_players(&category, &detail, resolve_current_owners);
     json!({
         "time": short_time(ts),
         // WHO did it, and to whom — player ids the renderer turns into
@@ -672,14 +684,18 @@ fn log_row(item: &Value) -> Value {
 /// players itself; every other category names a struct, a fleet or the
 /// planet, whose OWNER the perception cache knows. Unknown → None, and the
 /// renderer shows no chip rather than a wrong one.
-fn activity_players(category: &str, d: &Value) -> (Option<String>, Option<String>) {
+fn activity_players(category: &str, d: &Value, resolve_current_owners: bool) -> (Option<String>, Option<String>) {
     let s = |k: &str| text(d.get(k));
     let owner_of = |kind: &str, id: Option<String>| -> Option<String> {
+        if !resolve_current_owners { return None; }
         let id = id?;
         let v = crate::mcp::perception::snapshot_entity(kind, &id)?;
         let wrapper = match kind { "struct" => "Struct", "fleet" => "Fleet", "planet" => "Planet", _ => return None };
         text(v.get(wrapper).and_then(|b| b.get("owner")))
     };
+    if !resolve_current_owners && category != "struct_attack" {
+        return (s("player_id"), None);
+    }
     match category {
         "struct_attack" => {
             let target = d
@@ -1300,13 +1316,13 @@ mod log_tests {
             "attackerPlayerId": "1-61", "attackerStructId": "5-1",
             "eventAttackShotDetail": [{ "targetPlayerId": "1-2136", "targetStructId": "5-2" }]
         });
-        assert_eq!(activity_players("struct_attack", &d), (Some("1-61".into()), Some("1-2136".into())));
+        assert_eq!(activity_players("struct_attack", &d, true), (Some("1-61".into()), Some("1-2136".into())));
         // Other categories resolve through the cache; with no cache they say
         // nothing rather than guessing.
         let d = json!({ "defender_struct_id": "5-9", "protected_struct_id": "5-8" });
-        assert_eq!(activity_players("struct_defense_add", &d), (None, None));
+        assert_eq!(activity_players("struct_defense_add", &d, true), (None, None));
         let d = json!({ "struct_id": "5-9", "player_id": "1-194" });
-        assert_eq!(activity_players("struct_status", &d), (Some("1-194".into()), None));
+        assert_eq!(activity_players("struct_status", &d, true), (Some("1-194".into()), None));
         let row = log_row(&json!({ "time": "2026-07-30 18:02:51+00", "category": "struct_attack",
             "detail": "{\"attackerPlayerId\":\"1-61\",\"attackerStructId\":\"5-1\",\"targetStructId\":\"5-2\"}" }));
         assert_eq!(row["actor"], "1-61");

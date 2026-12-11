@@ -12,18 +12,19 @@
   const playerId=id=>typeof id==='string'&&/^1-\d{1,9}$/.test(id);
   const pageSize=20;
   function key(row){
-    return JSON.stringify([row.date,row.time,row.category,row.detail,row.actor,row.target,row.block]);
+    return row.event_key||JSON.stringify([row.date,row.time,row.category,row.detail,row.actor,row.target,row.block]);
   }
-  function merge(rows){
+  function merge(rows,limit=200){
     const seen=new Set();
     return rows.filter(row=>{
       const id=key(row);
       if(seen.has(id))return false;
       seen.add(id);return true;
-    }).sort((a,b)=>[b.date,b.time].join(' ').localeCompare([a.date,a.time].join(' '))).slice(0,200);
+    }).sort((a,b)=>Number.isFinite(a.at_ms)&&Number.isFinite(b.at_ms)?b.at_ms-a.at_ms:[b.date,b.time].join(' ').localeCompare([a.date,a.time].join(' '))).slice(0,limit);
   }
-  window.ConsoleSpectatorActivity=({host,node,button,rows=[],players={},onShare})=>{
-    let records=merge(rows),pending=[],page=0;
+  window.ConsoleSpectatorActivity=({host,node,button,rows=[],players={},onShare,archived=false})=>{
+    const limit=archived?Infinity:200;
+    let records=merge(rows,limit),pending=[],page=0;
     const root=node('section',null,'planet-activity'),filters=node('div',null,'actions');
     const search=node('input'),kind=node('select'),list=node('ol',null,'execution-list');
     const count=node('p'),pager=node('div',null,'pagination');
@@ -37,17 +38,19 @@
       apply.hidden=!pending.length;
       apply.textContent='Show '+pending.length+(pending.length===1?' new entry':' new entries');
     }
-    function draw(){
+    function draw(newKeys){
       list.replaceChildren();
       const query=search.value.trim().toLowerCase();
       const matches=records.filter(row=>(kind.value==='all'||row.kind===kind.value)&&
         [row.detail,row.category,row.kind,row.actor,row.target,row.block,players[row.actor]?.name,players[row.target]?.name,events.get(row.category)?.[0]]
           .join(' ').toLowerCase().includes(query));
-      count.textContent=matches.length+' matching · '+records.length+' recent entries';
+      count.textContent=matches.length+' matching · '+records.length+(archived?' loaded entries':' recent entries');
+      const firstNew=newKeys instanceof Set?matches.findIndex(row=>newKeys.has(key(row))):-1;
+      if(firstNew>=0)page=Math.floor(firstNew/pageSize);
       page=Math.min(page,Math.max(0,Math.ceil(matches.length/pageSize)-1));
       for(const row of matches.slice(page*pageSize,(page+1)*pageSize)){
         const item=node('li'),[category,icon]=events.get(row.category)||[String(row.category||'Event').replaceAll('_',' ')];
-        const when=[row.date,row.time].filter(Boolean).join(' ');
+        const when=archived&&Number.isFinite(row.at_ms)?new Date(row.at_ms).toLocaleString():[row.date,row.time].filter(Boolean).join(' ');
         const block=/^\d+$/.test(String(row.block))?'Block '+row.block:'';
         const metadata=[when,block].filter(Boolean).join(' · ');
         const stamp=node('small',null,'activity-stamp');
@@ -71,6 +74,7 @@
           share.setAttribute('aria-label','Share '+category+(metadata?' · '+metadata:''));item.append(share);
         }
         list.append(item);
+        if(firstNew>=0&&row===matches[firstNew]){item.tabIndex=-1;item.focus();}
       }
       if(!matches.length)list.append(node('li','No matching activity.'));
       pager.replaceChildren();
@@ -91,11 +95,13 @@
         const known=new Set(records.map(key));
         pending=merge([...(payload.rows||[]).filter(r=>!known.has(key(r))),...pending]);updatePending();
       },
-      loadHistory(rows,identities){
+      loadHistory(rows,identities,reveal=false){
+        const previous=reveal?new Set(records.map(key)):null;
+        const newKeys=previous?new Set(rows.map(key).filter(id=>!previous.has(id))):null;
         Object.assign(players,identities);
-        records=merge([...records,...rows]);
+        records=merge([...records,...rows],limit);
         const known=new Set(records.map(key));
-        pending=pending.filter(row=>!known.has(key(row)));updatePending();draw();
+        pending=pending.filter(row=>!known.has(key(row)));updatePending();draw(newKeys);
       }
     };
   };

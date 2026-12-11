@@ -440,6 +440,7 @@
     submitPlanetBuild:({player,type,ambit,slot})=>read('mcp_struct_act',{
       player,exactPlayer:true,action:'build',args:{struct_type:type,ambit,slot}
     }),
+    rallyActivity:(planetId,fromMs,toMs,page)=>read('mcp_rally_activity',{planetId,fromMs,toMs,page}),
     raidLog:planetId=>read('mcp_raid_log',{planetId,limit:200}),
     clusterSigning:()=>read('crew_submit_config'),
     async saveClusterSigning(operator,original,proposed){
