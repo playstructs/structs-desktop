@@ -602,7 +602,9 @@
       for(const id of matchingPlayers){
         if(!state.selected.has(id)){state.selected.add(id);added.add(id);}
       }
+      const hadFocus=document.activeElement===all;
       paintRows(added);
+      if(hadFocus&&all.disabled)(reviewButton.disabled?only:reviewButton).focus();
     });
     const inspectOutside=button('Inspect outside selection',()=>{
       const rows=state.rows.filter(row=>state.selected.has(row.player_id)&&!matchingPlayers.has(row.player_id));
@@ -868,7 +870,12 @@
       summary.textContent=rows.length+' matching · '+state.selected.size+' selected'+(outside?' · '+outside+' selected outside these filters':'');
       const hasTarget=state.profiles.some(p=>p.id===state.target);
       inspectTarget.disabled=editTarget.disabled=!hasTarget;
-      all.textContent='Select all '+rows.length+' matching';all.disabled=!rows.length;clear.disabled=!state.selected.size;reviewButton.textContent='Review '+state.selected.size+' selected';reviewButton.disabled=!!state.assigning || !state.selected.size || !hasTarget;
+      const matchedSelected=state.selected.size-outside;
+      const remaining=matchingPlayers.size-matchedSelected;
+      all.textContent=remaining&&matchedSelected?'Select '+remaining.toLocaleString()+' more matching':
+        !remaining&&matchedSelected?'All '+matchedSelected.toLocaleString()+' matching selected':'Select all '+rows.length+' matching';
+      all.disabled=!remaining;
+      clear.disabled=!state.selected.size;reviewButton.textContent='Review '+state.selected.size+' selected';reviewButton.disabled=!!state.assigning || !state.selected.size || !hasTarget;
       const pages=Math.max(1,Math.ceil(rows.length/state.size));state.page=Math.min(state.page,pages-1);tbody.replaceChildren();
       pageRows=rows.slice(state.page*state.size,(state.page+1)*state.size);
       const selectedOnPage=pageRows.filter(row=>state.selected.has(row.player_id)).length;
