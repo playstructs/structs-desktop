@@ -24,11 +24,15 @@
     })) throw new Error('Selected assignments changed. Refresh Armada and review again.');
     const key='structs.console.assignment.'+plan.operator;
     let report={operator:plan.operator,target:plan.target,at:Date.now(),rows:plan.rows.map(r=>({...r,state:'Not attempted'}))};
+    let pending=report.rows;
     if(plan.previousReport){
       const saved=JSON.parse(localStorage.getItem(key)||'null');
       if(saved?.id!==plan.previousReport || !saved.finished || saved.target!==plan.target || saved.operator!==plan.operator)throw Error('Assignment report changed. Reopen the latest results.');
-      const remaining=saved.rows.filter(r=>r.state==='Not attempted');
-      if(remaining.length!==plan.rows.length || remaining.some((r,i)=>r.id!==plan.rows[i].id || r.before!==plan.rows[i].before))throw Error('Remaining assignments changed. Reopen the report.');
+      const byPlayer=new Map(saved.rows.map(row=>[row.id,row]));
+      pending=plan.rows.map(row=>byPlayer.get(row.id));
+      if(!pending.length||byPlayer.size!==saved.rows.length||new Set(pending).size!==pending.length||
+        pending.some((row,i)=>row?.state!=='Not attempted'||row.before!==plan.rows[i].before||
+          row.beforeExplicit!==plan.rows[i].beforeExplicit))throw Error('Remaining assignments changed. Reopen the report.');
       report=saved;
     }
     const historyKey=key+'.history';
@@ -48,7 +52,6 @@
     report.id=crypto.randomUUID();
     report.finished=false;
     report.windowLocked=windowLocked;
-    const pending=report.rows.filter(r=>r.state==='Not attempted');
     const save=()=>{
       const value=JSON.stringify(report);
       try{localStorage.setItem(key,value);}

@@ -208,10 +208,14 @@
     const visibleIds=new Set(matches().rows.map(row=>row.player_id));
     reviewPlan(plan,new Set(ids.filter(id=>!visibleIds.has(id))));
   }
-  function reviewRemaining(report){
+  function reviewRemaining(report,ids){
     if(state.assigning || !report.finished || report.operator!==state.identity)return;
-    const rows=report.rows.filter(r=>r.state==='Not attempted');
-    if(rows.length)reviewPlan({previousReport:report.id,operator:report.operator,target:report.target,rows});
+    const selected=new Set(ids);
+    const remaining=report.rows.filter(r=>r.state==='Not attempted');
+    const rows=remaining.filter(row=>selected.has(row.id));
+    if(rows.length&&rows.length===selected.size)reviewPlan({
+      previousReport:report.id,operator:report.operator,target:report.target,rows,omitted:remaining.length-rows.length
+    });
   }
   function reviewPlan(plan,outsideIds=new Set()){
     const ids=plan.rows.map(r=>r.id),target=plan.target;
@@ -221,6 +225,11 @@
         const field=node('div');field.append(node('dt',term),node('dd',value));scope.append(field);
       }
       body.append(scope);
+      if(plan.omitted){
+        const omitted=node('div');
+        omitted.append(node('dt','Left for later review'),node('dd',plan.omitted.toLocaleString()+(plan.omitted===1?' unattempted assignment':' unattempted assignments')));
+        scope.append(omitted);
+      }
       const layout=node('div',null,'assignment-layout'),changes=node('section'),effects=node('section');layout.append(changes,effects);body.append(layout);
       changes.append(node('h3','Assignments'));
       const already=plan.rows.filter(row=>row.before===target).length;
@@ -314,13 +323,31 @@
       function paintReport(report) {
         if(report.operator===state.identity)state.lastReport=report;
         if(!current())return;
-        if(!reportRenderer)reportRenderer=window.ConsoleAssignmentReport({host:result,node,button,services,current,behaviourName:name,reviewRemaining});
+        if(!reportRenderer)reportRenderer=window.ConsoleAssignmentReport({host:result,node,button,services,current,running:true,behaviourName:name,reviewRemaining});
         reportRenderer(report);
       }
       async function submit() {
-        if(attempted || apply.disabled)return;attempted=true;actions.classList.remove('assignment-actions');state.assigning=true;apply.disabled=true;retry.disabled=true;note.textContent='Submitting reviewed assignments…';
-        try {const report=await services.assign(plan,paintReport);if(!current())return;paintReport(report);note.textContent=report.rows.some(r=>r.state==='Not attempted')?'Batch stopped. Review the remaining assignments or trace an unconfirmed request.':report.rows.every(r=>r.state==='Confirmed')?'Assignments acknowledged. Refresh Armada to read current state.':'All assignments attempted. Trace unconfirmed requests in the results.';}
-        catch(e){if(current())note.textContent='Assignment could not finish. '+String(e.message || e);}
+        if(attempted||apply.disabled)return;
+        attempted=true;state.assigning=true;apply.disabled=retry.disabled=true;
+        document.querySelector('#inspector-title').textContent='Assignment results';
+        const reviewed=node('details');
+        reviewed.append(node('summary','Reviewed assignments'),scope,layout);
+        const submissionStatus=node('p','Submitting '+ids.length.toLocaleString()+(ids.length===1?' reviewed assignment':' reviewed assignments')+' as '+plan.operator+'…');
+        submissionStatus.setAttribute('role','status');submissionStatus.tabIndex=-1;
+        body.replaceChildren(submissionStatus,result,reviewed);
+        submissionStatus.focus();
+        try {
+          const report=await services.assign(plan,paintReport);
+          if(!current())return;
+          paintReport(report);
+          const reviewedIds=new Set(ids);
+          const submitted=report.rows.filter(row=>reviewedIds.has(row.id)&&row.state!=='Not attempted');
+          const confirmed=submitted.filter(row=>row.state==='Confirmed').length;
+          let message=confirmed.toLocaleString()+' of '+ids.length.toLocaleString()+(ids.length===1?' reviewed assignment acknowledged.':' reviewed assignments acknowledged.');
+          if(submitted.length<ids.length)message+=' Stopped with '+(ids.length-submitted.length).toLocaleString()+' unattempted.';
+          submissionStatus.textContent=message;
+        }
+        catch(e){if(current())submissionStatus.textContent='Assignment could not finish. '+String(e.message || e);}
         finally {state.assigning=false;render();}
       }
       preview();

@@ -16,6 +16,17 @@ const lines=[{id:'group',lines:[{id:'x',words:'Exact error',more:{request_id:'re
 w.ConsoleLabLookup({host:d.querySelector('main'),node,button,current:()=>true,services:{assignmentTrace:async (player,request)=>{subject={kind:'player',id:player};assert.equal(request,'req-3000');return {lines};}}});
 await new Promise(resolve=>setTimeout(resolve,0));
 assert.equal(subject.id,'1-3000');assert.equal(subject.kind,'player');assert.match(d.body.textContent,/Exact error/);assert.doesNotMatch(d.body.textContent,/Different attempt/);
+const progressHost=node('section');d.body.append(progressHost);
+const progress=w.ConsoleAssignmentReport({host:progressHost,node,button,running:true});
+const activeBatch={finished:false,rows:[{id:'1-77',name:'Pilot 77',state:'Unconfirmed',preparedAt:5}]};
+progress(activeBatch);
+const waiting=[...progressHost.querySelectorAll('button')].find(b=>b.textContent==='1 awaiting acknowledgement');
+assert.equal(waiting.hidden,false);waiting.click();
+assert.match(progressHost.querySelector('li').textContent,/Awaiting acknowledgement/);
+activeBatch.finished=true;progress(activeBatch);
+assert.equal(waiting.hidden,true);
+assert.match(progressHost.querySelector('[aria-pressed=true]').textContent,/1 unconfirmed/);
+progressHost.remove();
 const reportHost=node('section');d.body.append(reportHost);
 const inline=w.ConsoleAssignmentReport({host:reportHost,node,button,current:()=>true,services:{assignmentTrace:async(id)=>{assert.equal(id,'1-3000');return {lines};}}});
 inline({finished:true,rows:[rows[3000]]});

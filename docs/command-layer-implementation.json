@@ -1235,11 +1235,13 @@
       "Assignment review paginates 50 players with search and explicit full-selection count; pagination does not change submitted IDs.",
       "Selection-plan construction uses an ID lookup map rather than searching the entire roster for each selected player.",
       "Shared assignment-results renderer bounds results to 50 rows, filters by outcome and searches player, request ID and error text. Active filters survive progress updates and apply to saved reports.",
-      "Progress announcements are limited to totals rather than reannouncing every result row."
+      "Progress announcements are limited to totals rather than reannouncing every result row.",
+      "Submission opens results with the reviewed assignments available below. Active requests awaiting acknowledgement and settled unconfirmed outcomes are counted separately. The latest report can resume a filtered subset of unattempted players after fresh review. Other rows and their request traces stay in the batch."
     ],
     "verification": [
       "Focused Armada test verifies page navigation and search while all 412 selected IDs still reach preview and mocked submission.",
       "3024-outcome report test verifies bounded rows, failure/request search and filter retention.",
+      "Desktop and compact WebKit fixture runs submitted 24 of 412 assignments before an acknowledgement failed. A filtered review submitted two of the remaining players, retained the failed request ID and left 386 unattempted. The service harness also reopened and finished the remainder.",
       "Captured live 3024-player roster review rendered 50 target rows; synchronous review construction measured 6.5 ms in one Chromium run.",
       "1440-pixel review inspected; captures at 1440 and 720 pixels show no document overflow."
     ],

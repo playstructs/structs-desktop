@@ -1,9 +1,11 @@
 (function(){
  'use strict';
- window.ConsoleAssignmentReport=({host,node,button,services,current,reviewRemaining,origin,behaviourName=id=>id})=>{
+ window.ConsoleAssignmentReport=({host,node,button,services,current,reviewRemaining,origin,running=false,behaviourName=id=>id})=>{
   let rows=[],page=0,outcome='All',interacted=false;const size=50;
   const root=node('section',null,'assignment-report'),totals=node('div',null,'assignment-outcomes'),filters=node('div',null,'filters'),search=node('input'),range=node('p'),list=node('ol',null,'activity'),pager=node('div',null,'pagination');
   let report,observed=null,readSerial=0,firstReading=true;
+  const displayState=row=>running&&report.finished===false&&row.state==='Unconfirmed'&&
+    Number.isFinite(row.preparedAt)&&!Number.isFinite(row.settledAt)?'Awaiting acknowledgement':row.state;
   const isOrigin=row=>origin&&row.id===origin.player&&row.requestId===origin.requestId;
   const title=node('h3','Assignment results'),captured=node('p',null,'muted');
   const reading=node('p',null,'muted');
@@ -43,16 +45,20 @@
     }finally{if(request===readSerial)compare.disabled=false;}
   });
   compare.hidden=true;
-  const remaining=button('Review remaining assignments',()=>reviewRemaining(report));
+  let remainingIds=[],totalUnattempted=0;
+  const remaining=button('Review remaining assignments',()=>{
+    if(remainingIds.length)reviewRemaining(report,remainingIds);
+  });
   remaining.hidden=true;
   totals.setAttribute('role','group');totals.setAttribute('aria-label','Assignment outcome');
   const outcomes=new Map();
-  for(const key of ['All','Unconfirmed','Not attempted','Confirmed']){
+  for(const key of ['All','Awaiting acknowledgement','Unconfirmed','Not attempted','Confirmed']){
     const control=button('',()=>{interacted=true;outcome=key;page=0;draw();});
     outcomes.set(key,control);totals.append(control);
   }
-  root.append(title,captured,totals,remaining,compare,reading,filters,range,list,pager);host.append(root);
-  search.type='search';search.placeholder='Player, request ID or error';search.setAttribute('aria-label','Find assignment result');
+  root.append(title,captured,totals,compare,reading,filters,remaining,range,list,pager);host.append(root);
+  search.type='search';search.placeholder='Name, player IDs, request or error';search.setAttribute('aria-label','Find assignment result');
+  search.title='Find a player, request or error, or paste multiple player IDs.';
   const rosterFilter=node('label','Current assignment '),rosterChoice=node('select');
   for(const [value,label] of [['all','All readings'],['matching','On target Behaviour'],['other','On another Behaviour'],['default','Using role default'],['missing','Reading unavailable']]){
     const option=node('option',label);option.value=value;rosterChoice.append(option);
@@ -89,7 +95,8 @@
    const identity=node('div',null,'assignment-result-heading');
    const player=node(/^1-\d{1,9}$/.test(row.id)?'a':'strong',row.name+' · '+row.id);
    if(player.tagName==='A')player.href='#lab/lookup/object/'+row.id;
-   const outcomeLabel=node('strong',row.state);outcomeLabel.dataset.outcome=row.state;
+   const state=displayState(row);
+   const outcomeLabel=node('strong',state);outcomeLabel.dataset.outcome=state;
    identity.append(player,outcomeLabel);item.append(identity);
    if(observed?.has(row.id))item.append(node('p','Current Behaviour · '+observed.get(row.id).label));
    if(row.error)item.append(node('p',row.error));
@@ -127,17 +134,24 @@
    rosterFilter.hidden=!observed||outcome==='Not attempted';
    errorFilter.hidden=errorChoice.options.length<3||!['All','Unconfirmed'].includes(outcome);
    const q=search.value.trim().toLowerCase();
+   const tokens=q.split(/[\s,]+/).filter(Boolean);
+   const playerIds=tokens.length&&tokens.every(token=>/^1-\d{1,9}$/.test(token))?new Set(tokens):null;
    const matches=rows.filter(row=>{
      if(!errorFilter.hidden&&errorChoice.value&&(row.state!=='Unconfirmed'||row.error!==errorChoice.value))return false;
-     if(outcome!=='All'&&row.state!==outcome)return false;
+     if(outcome!=='All'&&displayState(row)!==outcome)return false;
      if(!rosterFilter.hidden&&rosterChoice.value!=='all'){
        if(observed.get(row.id)?.bucket!==rosterChoice.value)return false;
      }
-     return [row.name,row.id,row.requestId,row.error].join(' ').toLowerCase().includes(q);
+     return playerIds?playerIds.has(row.id):[row.name,row.id,row.requestId,row.error].join(' ').toLowerCase().includes(q);
    });
    const originIndex=origin?matches.findIndex(isOrigin):-1;
    if(originIndex>0)matches.unshift(matches.splice(originIndex,1)[0]);
    matchingIds=[...new Set(matches.map(row=>row.id).filter(id=>/^1-\d{1,9}$/.test(id)))];
+   remainingIds=matches.filter(row=>row.state==='Not attempted').map(row=>row.id);
+   remaining.hidden=!(reviewRemaining&&report.finished&&report.id&&remainingIds.length);
+   const filtered=remainingIds.length!==totalUnattempted;
+   remaining.textContent='Review '+remainingIds.length.toLocaleString()+(filtered?' matching':'')+
+     (remainingIds.length===1?' unattempted assignment':' unattempted assignments');
    copy.hidden=!report.finished;copy.disabled=!matchingIds.length;
    copyStatus.textContent='';manual.hidden=true;manual.value='';
 
@@ -151,7 +165,10 @@
    title.textContent=report.target?'Requested Behaviour · '+behaviourName(report.target):'Assignment results';
    captured.hidden=!Number.isFinite(report.at);
    captured.textContent=captured.hidden?'':new Date(report.at).toLocaleString()+' · '+report.rows.length+(report.rows.length===1?' Replicant':' Replicants');
-   rows=report.rows;const counts=rows.reduce((a,r)=>(a[r.state]=(a[r.state]||0)+1,a),{});remaining.hidden=!(reviewRemaining && report.finished && report.id && counts['Not attempted']);
+   rows=report.rows;const counts={};
+   for(const row of rows){const state=displayState(row);counts[state]=(counts[state]||0)+1;}
+   if(outcome==='Awaiting acknowledgement'&&!counts[outcome])outcome=counts.Unconfirmed?'Unconfirmed':'All';
+   totalUnattempted=counts['Not attempted']||0;
    const previousError=errorChoice.value;
    const errors=new Map();
    for(const row of rows)if(row.state==='Unconfirmed'&&row.error)errors.set(row.error,(errors.get(row.error)||0)+1);
@@ -161,13 +178,13 @@
    }
    if(errors.has(previousError))errorChoice.value=previousError;
    compare.hidden=!(report.finished&&report.operator&&report.target&&(counts.Unconfirmed||counts.Confirmed)&&services?.currentAssignments&&current);
-   remaining.textContent='Review '+(counts['Not attempted']||0)+(counts['Not attempted']===1?' unattempted assignment':' unattempted assignments');
    if(origin&&!report.finished){captured.hidden=false;captured.textContent=[captured.textContent,'Completion not recorded'].filter(Boolean).join(' · ');}
    const traced=firstReading&&origin?rows.find(isOrigin):null;
    firstReading=false;
    if(traced){outcome=traced.state;interacted=true;}
    else if(report.finished&&!interacted)outcome=counts.Unconfirmed?'Unconfirmed':counts['Not attempted']?'Not attempted':'All';
    for(const [key,control] of outcomes){
+     control.hidden=key==='Awaiting acknowledgement'&&!counts[key];
      control.textContent=key==='All'?'All '+rows.length:(counts[key]||0)+' '+key.toLowerCase();
    }
    draw();};
