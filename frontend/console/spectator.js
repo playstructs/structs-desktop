@@ -67,43 +67,129 @@
       await Promise.all([readState(),readHistory()]);
     });
   }
-  const title=deckSection?.title||'Spectator',heading=deckSection?'h3':'h1';
-  let timer;
-  if(deckSection)host.consoleCleanup=()=>{clearTimeout(timer);++generation;};
-  async function load(){clearTimeout(timer);const request=++generation;host.replaceChildren(node(heading,title),node('p','Reading raid observations…'));try{let data=await services.raids();if(!current()||request!==generation)return;if(!Array.isArray(data?.raids))throw Error('Raid observations were not returned.');const header=node('header',null,'workspace-header'),intro=node('div');intro.append(node(heading,title));if(!deckSection)intro.append(node('p','Observed raids and planet activity','muted'));header.append(intro,button('Refresh',load));host.replaceChildren(header);
-    const filters=node('div',null,'actions'),search=node('input'),select=node('select');search.type='search';search.placeholder='Planet, fleet or player ID';search.setAttribute('aria-label','Find raids');search.value=query;for(const [value,label] of [['active','Active observations'],...(deckSection?[['live','Live raids']]:[]),['ours','Our accounts'],['all','All observations'],['stale','Stale observations'],['finished','Finished raids']]){const o=node('option',label);o.value=value;select.append(o);}select.value=scope;select.setAttribute('aria-label','Raid scope');filters.append(search,select);const content=node('section');host.append(filters,content);search.oninput=()=>{query=search.value;draw();};select.onchange=()=>{scope=select.value;draw();};
-    function draw(){content.replaceChildren();
-     const target=query.trim();
-     if(/^(2|9)-[0-9]{1,9}$/.test(target)){
-       const direct=node('div',null,'actions');
-       direct.append(node('strong',target));
-       window.ConsoleMapAction?.({host:direct,id:target,node,button,services});
-       content.append(direct);
-     }
-     const rows=data.raids.filter(r=>(scope==='all'||scope==='live'&&r.live||scope==='active'&&r.live&&!r.stale||scope==='stale'&&r.stale||scope==='finished'&&terminal.has(r.status)||scope==='ours'&&['attacker','defender','both'].includes(r.our_side))&&[r.planet_id,r.fleet_id,r.attacker,r.defender].join(' ').toLowerCase().includes(query.toLowerCase()));content.append(node('p',rows.length+' matching observations'),node('p',scope==='live'?'Raids last reported live. Stale rows may have changed since observation.':'Status comes from recorded activity. Stale observations are kept separate from active ones.','muted'));const scroll=node('div',null,'table-scroll'),table=node('table'),head=node('thead'),hr=node('tr'),tbody=node('tbody');scroll.tabIndex=0;scroll.setAttribute('role','region');scroll.setAttribute('aria-label','Raid observations');for(const label of ['Planet','Attacker','Defender','Our side','Status','Last change','']){const th=node('th',label);th.scope='col';hr.append(th);}head.append(hr);for(const r of rows){const tr=node('tr');for(const text of [r.planet_id,r.attacker || 'Unavailable',r.defender || 'Unavailable',words(r.our_side),words(r.status)+(r.stale?' · Stale':''),r.updated_ms?new Date(r.updated_ms).toLocaleString():'Unavailable'])tr.append(node('td',text));const action=node('td');action.append(button('Inspect raid',()=>detail(r)));if(deckSection)window.ConsoleMapAction?.({host:action,id:r.planet_id,node,button,services});if(r.fleet_id)action.append(button('Follow fleet',()=>fleet(r.fleet_id)));if(window.ConsoleRaidReturn&&r.live&&!terminal.has(r.status)&&['attacker','both'].includes(r.our_side)&&/^9-\d{1,9}$/.test(r.fleet_id||''))action.append(button('Review return',()=>window.ConsoleRaidReturn({fleet:r.fleet_id,planet:r.planet_id,services,node,button,inspect,facts})));tr.dataset.planet=r.planet_id;tr.append(action);tbody.append(tr);}table.append(head,tbody);scroll.append(table);content.append(scroll);if(!rows.length)content.append(node('p','No raids match these filters.'));}draw();
-    if(deckSection){
-      const update=node('p',null,'muted');update.setAttribute('role','status');host.append(update);
-      async function poll(){
-        if(!current()||request!==generation)return;
-        try{
-          const fresh=await services.raids();if(!current()||request!==generation)return;
-          if(!Array.isArray(fresh?.raids))throw Error('Raid observations were not returned.');
-          if(JSON.stringify(fresh.raids)!==JSON.stringify(data.raids)){
-            const focused=document.activeElement,row=focused?.closest('tr'),planet=row?.dataset.planet;
-            const restore=planet&&content.contains(row);data=fresh;draw();
-            if(restore){
-              const replacement=[...content.querySelectorAll('tbody tr')].find(tr=>tr.dataset.planet===planet);
-              ([...(replacement?.querySelectorAll('button,a')||[])].find(el=>el.textContent===focused.textContent)||search).focus({preventScroll:true});
-            }
-          }
-          update.textContent='';
-        }catch(error){if(current()&&request===generation)update.textContent='Refresh failed. Showing the previous observations. '+String(error.message||error);}
-        if(current()&&request===generation)timer=setTimeout(poll,10000);
-      }
-      timer=setTimeout(poll,10000);
+  function observations(){
+    const title=deckSection?.title||'Spectator';
+    const heading=node(deckSection?'h3':'h1',title),header=node('header',null,'workspace-header');
+    const refresh=button('Refresh',()=>read()),filters=node('div',null,'actions');
+    const search=node('input'),select=node('select'),direct=node('div',null,'actions');
+    const automatic=node('input'),autoLabel=node('label'),status=node('p',null,'muted'),content=node('section',null,'raid-observations');
+    let data=null,busy=false,timer;
+    const visible=()=>current()&&host.contains(header);
+    header.append(heading,refresh);
+    search.type='search';search.placeholder='Find by object or player ID';search.className='raid-search';search.setAttribute('aria-label','Find raids');
+    const scopes=[['active','Active observations'],...(deckSection?[['live','Live raids']]:[]),['ours','Our accounts'],['all','All observations'],['stale','Stale observations'],['finished','Finished raids']];
+    for(const [value,label] of scopes){const option=node('option',label);option.value=value;select.append(option);}
+    select.value=scope;select.setAttribute('aria-label','Raid scope');
+    automatic.type='checkbox';automatic.checked=Boolean(deckSection);
+    autoLabel.className='raid-auto-refresh';autoLabel.append(automatic,document.createTextNode('Auto-refresh'));
+    filters.append(search,select,autoLabel);
+    status.setAttribute('role','status');host.replaceChildren(header,filters,direct,status,content);
+
+    search.oninput=()=>{
+      query=search.value.trim();
+      direct.replaceChildren();
+      if(/^(2|5|9)-\d{1,9}$/.test(query))window.ConsoleMapAction?.({host:direct,id:query,node,button,services});
+      draw();
+    };
+    select.onchange=()=>{scope=select.value;draw();};
+    automatic.onchange=schedule;
+    host.consoleCleanup=()=>{clearTimeout(timer);++generation;};
+
+    function schedule(){
+      clearTimeout(timer);
+      if(automatic.checked&&!busy&&visible())timer=setTimeout(read,10000);
     }
-   }catch(error){if(current()&&request===generation)host.replaceChildren(node(heading,title),node('p',String(error.message || error)),button('Retry',load));}}
-  if(!detailOnly)load();
+    function inScope(r){
+      switch(scope){
+        case 'active':return r.live&&!r.stale;
+        case 'live':return r.live;
+        case 'stale':return r.stale;
+        case 'finished':return terminal.has(r.status);
+        case 'ours':return ['attacker','defender','both'].includes(r.our_side);
+        default:return true;
+      }
+    }
+    function shields(raid){
+      const cell=node('td'),shield=raid.shield;
+      if(!raid.live||raid.stale||!shield||typeof shield.defenses_secure!=='boolean'||!window.ShieldReadout){
+        cell.textContent=terminal.has(raid.status)?'—':'Unknown';return cell;
+      }
+      const reading=window.ShieldReadout.readout(shield.defenses_secure,raid.status,shield.planetary_shield,shield.block_start_raid,data.height);
+      cell.textContent={secure:'Secure',breached:'Breached',vulnerable:'Vulnerable'}[reading.state]||'Unknown';
+      if(reading.state){
+        const icon=node('img');icon.alt='';
+        icon.src='../img/non_standard_icons/shield_'+reading.state+'_raid_enemy.png';
+        cell.prepend(icon);
+      }
+      if(reading.warning)cell.className='shield-warning';
+      if(reading.state==='breached'&&data.height>0&&shield.block_start_raid>0&&shield.planetary_shield>0){
+        cell.append(node('small',reading.text+' estimate'));
+      }
+      return cell;
+    }
+    function draw(){
+      if(!data)return;
+      const focused=document.activeElement,row=focused?.closest('tr');
+      const restore=row&&content.contains(row)?{planet:row.dataset.planet,label:focused.textContent}:null;
+      const rows=data.raids.filter(r=>inScope(r)&&[r.planet_id,r.fleet_id,r.attacker,r.defender].some(id=>id&&id.toLowerCase().includes(query.toLowerCase())));
+      const count=node('p',rows.length.toLocaleString()+(rows.length===1?' matching observation':' matching observations'));
+      if(data.height>0)count.append(document.createTextNode(' · Block '+data.height.toLocaleString()));
+      content.replaceChildren(count);
+      if(data.unidentified>0&&scope==='ours')content.append(node('p','Account scope may omit raids. '+data.unidentified.toLocaleString()+' observations were outside the identity lookup limit.','muted'));
+      if(rows.length){
+        const scroll=node('div',null,'table-scroll'),table=node('table'),head=node('thead'),labels=node('tr'),body=node('tbody');
+        scroll.tabIndex=0;scroll.setAttribute('role','region');scroll.setAttribute('aria-label','Raid observations');
+        for(const label of ['Planet','Shield','Raid status','Attacker','Defender']){
+          const th=node('th',label);th.scope='col';labels.append(th);
+        }
+        for(const raid of rows){
+          const tr=node('tr'),planet=node('td',raid.planet_id),attacker=node('td',raid.attacker||'Unknown'),defender=node('td',raid.defender||'Unknown');
+          tr.dataset.planet=raid.planet_id;
+          const raidStatus=node('td',words(raid.status)+(raid.stale?' · Stale':''));
+          if(raid.updated_ms){
+            const time=node('small',new Date(raid.updated_ms).toLocaleString());time.title='Last status change';raidStatus.append(time);
+          }
+          raidStatus.append(button('Inspect raid',()=>detail(raid),'text-button'));
+          if(['attacker','both'].includes(raid.our_side))attacker.append(node('small','Our account','raid-ours'));
+          if(['defender','both'].includes(raid.our_side))defender.append(node('small','Our account','raid-ours'));
+          if(raid.fleet_id)attacker.append(button('Fleet '+raid.fleet_id,()=>fleet(raid.fleet_id),'text-button'));
+          window.ConsoleMapAction?.({host:planet,id:raid.planet_id,node,button,services});
+          if(window.ConsoleRaidReturn&&raid.live&&!terminal.has(raid.status)&&['attacker','both'].includes(raid.our_side)&&/^9-\d{1,9}$/.test(raid.fleet_id||'')){
+            attacker.append(button('Review return',()=>window.ConsoleRaidReturn({fleet:raid.fleet_id,planet:raid.planet_id,services,node,button,inspect,facts}),'text-button'));
+          }
+          tr.append(planet,shields(raid),raidStatus,attacker,defender);
+          body.append(tr);
+        }
+        head.append(labels);table.append(head,body);scroll.append(table);content.append(scroll);
+      }else content.append(node('p','No raids match these filters.'));
+      if(restore){
+        const next=[...content.querySelectorAll('tbody tr')].find(tr=>tr.dataset.planet===restore.planet);
+        ([...(next?.querySelectorAll('button,a')||[])].find(el=>el.textContent===restore.label)||search).focus({preventScroll:true});
+      }
+    }
+    async function read(){
+      if(busy||!visible())return;
+      const request=++generation;busy=true;clearTimeout(timer);refresh.disabled=true;
+      if(!data)status.textContent='Reading raid observations…';
+      try{
+        const fresh=await services.raids();
+        if(!visible()||request!==generation)return;
+        if(!Array.isArray(fresh?.raids))throw Error('Raid observations were not returned.');
+        const changed=!data||data.height!==fresh.height||data.unidentified!==fresh.unidentified||JSON.stringify(data.raids)!==JSON.stringify(fresh.raids);
+        data=fresh;
+        if(changed)draw();
+        status.textContent='';refresh.textContent='Refresh';
+      }catch(error){
+        if(!visible()||request!==generation)return;
+        status.textContent=(data?'Refresh failed. Showing the previous observations. ':'Raid observations unavailable. ')+String(error.message||error);
+        refresh.textContent='Retry';
+      }finally{
+        if(visible()&&request===generation){busy=false;refresh.disabled=false;schedule();}
+      }
+    }
+    read();
+  }
+  if(!detailOnly)observations();
   const unit=/^#spectator\/struct\/(5-\d{1,9})$/.exec(routeHash);
   if(unit){
     const id=unit[1];
