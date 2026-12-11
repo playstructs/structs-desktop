@@ -423,6 +423,7 @@ struct Journey<'a> {
     player_id: &'a str,
     name: &'a str,
     activation_gap: Option<&'static str>,
+    week_one_activation: &'static str,
     joined: i64,
     tracked: bool,
     acted: bool,
@@ -444,6 +445,25 @@ struct Journey<'a> {
     playing: bool,
 }
 
+// Week one has the same UTC-day boundaries as first_play. A positive record
+// remains evidence even if an older page of the player's ledger is missing.
+fn week_one_activation(m: &Member<'_>, joined: i64) -> &'static str {
+    let first = epoch_day(joined);
+    let end = first + 7;
+    let observed = |timestamp: Option<i64>, days: &[i32]| {
+        timestamp.is_some_and(|t| (first..end).contains(&epoch_day(t))) ||
+            days.get(days.partition_point(|day| *day < first)).is_some_and(|day| *day < end)
+    };
+    let refined = m.refined() && observed(m.facts.first_refined_ms, &m.facts.refine_days);
+    let raided = m.raided() && m.stats.is_some_and(|s| observed(s.first_raid_ms, &s.raid_days));
+    if refined && raided { return "recorded"; }
+
+    let refine_gap = !refined && (m.facts.refined_g.is_none() || m.facts.ledger_truncated ||
+        epoch_day(m.facts.ledger_ms) < end || (m.refined() && m.facts.first_refined_ms.is_none()));
+    let raid_gap = !raided && m.stats.is_none_or(|s| m.raided() && s.first_raid_ms.is_none());
+    if refine_gap || raid_gap { "unknown" } else { "no_record" }
+}
+
 fn journey<'a>(m: &Member<'a>, player_id: &'a str, joined: i64, tracked: bool, today: i32) -> Journey<'a> {
     let played = m.played_days();
     let jd = epoch_day(joined);
@@ -463,6 +483,7 @@ fn journey<'a>(m: &Member<'a>, player_id: &'a str, joined: i64, tracked: bool, t
         player_id,
         name: &m.facts.name,
         activation_gap,
+        week_one_activation: week_one_activation(m, joined),
         joined,
         tracked,
         acted,
@@ -572,7 +593,7 @@ pub fn cohorts(members: &[Member], ids: &[&str], tracked: &[bool], now: i64, inc
                         if let Some(day) = j.first_play[i] { first_play.insert(week.to_string(), json!(day_label(day))); }
                     }
                     json!({ "player_id": j.player_id, "name": j.name, "joined": day_label(epoch_day(j.joined)),
-                        "first_play": first_play, "ledger_unread": !j.ledger_read, "ledger_partial": j.ledger_partial,
+                        "first_play": first_play, "week_one_activation": j.week_one_activation, "ledger_unread": !j.ledger_read, "ledger_partial": j.ledger_partial,
                         "last_activity_read": j.last_activity_read.map(day_label),
                         "activity_unread": j.activity_unread, "raid_history_unread": j.raid_history_unread })
                 }).collect();
@@ -999,6 +1020,27 @@ mod tests {
             ledger_v: LEDGER_V,
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn week_one_activation_respects_utc_boundaries_and_missing_records() {
+        let mut f = joiner(30, Some(1), Some(29), &[]);
+        let joined = f.created_ms.unwrap();
+        f.ledger_ms = NOW;
+        let early = raids(24 * 24); // UTC day six after joining.
+        let late = raids(23 * 24);  // UTC day seven.
+        let classify = |f: &PlayerFacts, stats| week_one_activation(&Member { facts: f, stats }, joined);
+        assert_eq!(classify(&f, Some(&early)), "recorded");
+        assert_eq!(classify(&f, Some(&late)), "no_record");
+        assert_eq!(classify(&f, None), "unknown");
+        f.first_refined_ms = None;
+        f.ledger_truncated = true;
+        assert_eq!(classify(&f, Some(&early)), "recorded", "dated play survives missing ledger pages");
+        f.refine_days.clear();
+        assert_eq!(classify(&f, Some(&early)), "unknown");
+        let rows = cohorts(&[Member { facts: &f, stats: Some(&early) }], &["1-7"], &[false], NOW, true, false);
+        let week = rows["weeks"].as_array().unwrap().iter().find(|w| w["joined"] == 1).unwrap();
+        assert_eq!(week["players"][0]["week_one_activation"], "unknown");
     }
 
     #[test]

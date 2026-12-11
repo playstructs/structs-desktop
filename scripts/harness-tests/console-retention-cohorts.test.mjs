@@ -97,4 +97,24 @@ assert.equal(d.activeElement,recent);assert.equal(recent.getAttribute('aria-expa
 decayed.players[0].first_play[1]='2026-11-25';
 recent.click();assert.match(details.textContent,/Week 1 records do not match/);
 assert.equal(details.querySelector('.return-patterns'),null);assert.equal(details.querySelectorAll('tbody tr').length,2);
+const report=d.createElement('section');d.body.append(report);
+const comparisonWeek={...week,exact:true,players:week.players.map((row,i)=>({...row,
+  week_one_activation:['recorded','recorded','unknown','no_record'][i]}))};
+const showActivation=()=>w.ConsoleRetentionPlayers({host:report,node,week:comparisonWeek,period:2,segment:'Guild',trigger:recent,close:()=>{}});
+showActivation();
+const breakdown=report.querySelector('.activation-return');breakdown.open=true;
+const groups=[...breakdown.querySelectorAll('button')];
+assert.deepEqual(groups.map(b=>b.lastChild.textContent),['2 / 2 · 100%','0 / 1 · 0%','1 / 1 · 100%']);
+groups[2].click();
+assert.equal(report.querySelector('.filters select option[value=all]').textContent,'All joiners · 1');
+assert.match(report.querySelector('.pagination').textContent,/Incomplete records/);
+assert.deepEqual([...report.querySelectorAll('tbody tr a')].map(a=>a.hash),['#lab/lookup/object/1-43']);
+groups[0].click();
+assert.equal(report.querySelectorAll('tbody tr').length,2);
+const outcome=report.querySelector('.filters select');outcome.value='missing';outcome.onchange();
+assert.match(report.querySelector('.pagination').textContent,/No matching players/);
+breakdown.open=false;breakdown.ontoggle();assert.equal(report.querySelector('tbody a').hash,'#lab/lookup/object/1-44');
+delete comparisonWeek.players[1].week_one_activation;showActivation();
+assert.equal(report.querySelector('.activation-return'),null);
+assert.ok(report.querySelector('tbody a'),'older reports retain their return roster');
 dom.window.close();console.log('Eight retention columns, cohort denominators, immature windows and missing readings passed.');
