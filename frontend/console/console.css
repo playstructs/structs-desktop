@@ -1482,3 +1482,8 @@ li:has(> .message-command) > :is(.message-identity,.message-body) { padding-inli
 .reference-player { display:flex; align-items:center; gap:10px; margin-bottom:8px; }
 .reference-player .console-portrait { flex:none; width:40px; height:40px; }
 .reference-player small { display:block; color:#a7c0c6; }
+.object-room-heading { display:flex; align-items:center; gap:14px; margin:12px 0 20px; }
+.object-room-heading img { width:48px; height:48px; object-fit:contain; image-rendering:pixelated; }
+.object-room-heading :is(h3,p) { margin:0; }
+.object-room-address { display:grid; grid-template-columns:max-content minmax(0,1fr); gap:6px 18px; align-items:baseline; }
+.object-room-address dd { margin:0; overflow-wrap:anywhere; }

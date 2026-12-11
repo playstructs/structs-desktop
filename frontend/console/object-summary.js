@@ -181,6 +181,11 @@
       }
     }
     if(network?.user_id && room?.room_id && window.ConsoleCommsLink){
+      if(/^(2|9)-/.test(ref.id)){
+        const channel=node('a',ref.id.startsWith('2-')?'Planet conversation':'Fleet conversation');
+        const identity=new URLSearchParams({account:network.guild_id,actor:network.user_id});
+        channel.href='#comms/object/'+ref.id+'?'+identity;actions.append(channel);
+      }
       const mentions=node('a','Find mentions');
       mentions.href=window.ConsoleCommsLink(network.guild_id,room.room_id)+'/mentions/'+ref.id;
       mentions.setAttribute('aria-label','Find mentions of '+ref.id);

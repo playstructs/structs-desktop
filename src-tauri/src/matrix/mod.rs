@@ -2063,10 +2063,13 @@ pub fn matrix_unread() -> Result<Value, String> {
 pub async fn matrix_object_room(
     guild_id: Option<String>,
     object_id: String,
+    expected_actor: Option<String>,
 ) -> Result<Value, String> {
     let guild = guild_id.or_else(primary_key).unwrap_or_default();
-    let Ok(session) = session_for(&guild) else {
-        return Ok(json!({ "connected": false }));
+    let session = match reviewed_actor_session(&guild, expected_actor.as_deref()) {
+        Ok(session) => session,
+        Err(_) if expected_actor.is_none() => return Ok(json!({ "connected": false })),
+        Err(error) => return Err(error),
     };
     // Only planets and fleets get a room at all.
     if rooms::alias_localpart(&object_id).is_none() {
@@ -2105,6 +2108,22 @@ pub async fn matrix_object_room(
     }))
 }
 
+#[derive(serde::Deserialize)]
+pub struct ObjectRoomReview {
+    actor: String,
+    alias: String,
+    room_id: Option<String>,
+}
+
+impl ObjectRoomReview {
+    fn check(&self, alias: &str, room_id: Option<&str>) -> Result<(), String> {
+        if self.alias != alias || self.room_id.as_deref() != room_id {
+            return Err("Object conversation changed. Check the room before joining.".into());
+        }
+        Ok(())
+    }
+}
+
 /// Join the room for an object — asking the owner guild's API to make it
 /// first when the alias does not resolve.
 ///
@@ -2118,15 +2137,22 @@ pub async fn matrix_object_room_create(
     app: tauri::AppHandle,
     guild_id: Option<String>,
     object_id: String,
+    review: Option<ObjectRoomReview>,
 ) -> Result<Value, String> {
     let guild = guild_id.or_else(primary_key).unwrap_or_default();
-    let session = session_for(&guild)?;
+    let actor = review.as_ref().map(|r| r.actor.as_str());
+    let session = reviewed_actor_session(&guild, actor)?;
     let host = rooms::owner_guild_or_why(&object_id).await?;
     let alias = rooms::alias_on(&object_id, &host.server)
         .ok_or_else(|| format!("{object_id} does not get a room"))?;
     // Only when the alias does not resolve: after the first ensure the room
     // exists, and from then on this is pure Matrix.
-    if let Some(existing) = client::room_id_for_alias(&session, &alias).await? {
+    let existing = client::room_id_for_alias(&session, &alias).await?;
+    if let Some(review) = &review {
+        review.check(&alias, existing.as_deref())?;
+    }
+    let session = reviewed_actor_session(&guild, Some(&session.user_id))?;
+    if let Some(existing) = existing {
         client::join_via(&session, &existing, &host.server).await?;
         return Ok(json!({ "room_id": existing, "created": false, "joined": true,
                           "server_name": host.server }));
@@ -2134,6 +2160,7 @@ pub async fn matrix_object_room_create(
     let made = rooms::ensure(&app, &guild, &object_id, &host).await?;
     // Through the hosting server by name: our homeserver has never heard of
     // a room that was made a moment ago on somebody else's.
+    let session = reviewed_actor_session(&guild, Some(&session.user_id))?;
     client::join_via(&session, &made.room_id, &made.server).await?;
     Ok(json!({ "room_id": made.room_id, "created": made.created, "joined": true,
                "server_name": made.server }))
@@ -2847,7 +2874,7 @@ async fn resolve_subject(guild_id: &str, session: &store::Session, s: &str) -> R
             Ok(room_id)
         }
         Some(2) | Some(9) => {
-            let v = matrix_object_room(Some(guild_id.to_string()), s.to_string()).await?;
+            let v = matrix_object_room(Some(guild_id.to_string()), s.to_string(), None).await?;
             v.get("room_id")
                 .and_then(|r| r.as_str())
                 .map(String::from)
@@ -3129,6 +3156,20 @@ pub fn boot(app: tauri::AppHandle) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn object_room_review_matches_both_the_host_alias_and_room() {
+        let mut review = super::ObjectRoomReview {
+            actor: "@1-27:g".into(), alias: "#planet-2-19:g".into(), room_id: None,
+        };
+        assert!(review.check("#planet-2-19:g", None).is_ok());
+        assert!(review.check("#planet-2-19:other", None).is_err());
+        assert!(review.check("#planet-2-19:g", Some("!new:g")).is_err());
+        review.room_id = Some("!original:g".into());
+        assert!(review.check("#planet-2-19:g", None).is_err());
+        assert!(review.check("#planet-2-19:g", Some("!replaced:g")).is_err());
+        assert!(review.check("#planet-2-19:g", Some("!original:g")).is_ok());
+    }
+
     #[test]
     fn reading_a_room_is_specific_to_the_receiving_session_and_window() {
         let mut views = super::ViewedRooms::new();

@@ -796,16 +796,18 @@
         throw Error('Thread history did not match this account and conversation. Reopen the thread.');
       return page;
     },
-    commsObjectRoom:(guildId,objectId)=>read('matrix_object_room',{guildId,objectId}),
+    commsObjectRoom:(guildId,objectId,expectedActor)=>read('matrix_object_room',{guildId,objectId,expectedActor}),
     async openObjectConversation({network,id,room},current){
       if(!/^(?:2|9)-\d{1,9}$/.test(id))throw Error('Unsupported object conversation.');
       const state=await this.commsStatus(network.guild_id),net=state?.networks?.find(n=>n.guild_id===network.guild_id);if(!network.user_id||!net?.logged_in||net.user_id!==network.user_id)throw Error('Comms account changed.');
-      const fresh=await this.commsObjectRoom(network.guild_id,id);
+      const fresh=await this.commsObjectRoom(network.guild_id,id,network.user_id);
       if(fresh?.connected!==true||fresh.guild_id!==network.guild_id||['alias','server_name','room_id'].some(k=>(fresh[k]??null)!==(room[k]??null)))throw Error('Object conversation changed. Check it again.');
       if(!current())throw Error('Conversation review closed.');
       if(fresh.room_id&&fresh.joined)return fresh;
+      if(room.joined)throw Error('You are no longer joined. Review the conversation before joining again.');
+      if(!fresh.alias)throw Error('Object conversation alias unavailable.');
       if(!fresh.room_id&&!fresh.can_create)throw Error('This object conversation is unavailable.');
-      const result=await read('matrix_object_room_create',{guildId:network.guild_id,objectId:id});
+      const result=await read('matrix_object_room_create',{guildId:network.guild_id,objectId:id,review:{actor:network.user_id,alias:fresh.alias,room_id:fresh.room_id||null}});
       if(result?.joined!==true||typeof result.room_id!=='string'||!result.room_id.startsWith('!')||fresh.room_id&&result.room_id!==fresh.room_id)throw Error('Conversation membership could not be confirmed.');return result;
     },
     commsStatus: key => {

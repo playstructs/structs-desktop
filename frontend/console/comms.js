@@ -46,7 +46,7 @@
     let clearDirectory=null,sessionSnapshot=null,returnPending=true;
     host.replaceChildren();const header=node('header',null,'workspace-header'),intro=node('div');const title=node('h1'),compactRoom=node('span',null,'compact-room-name');title.append(node('span','Comms','comms-title'),compactRoom);intro.append(title);const reload=button('Refresh',()=>{++networkSerial;++roomSerial;window.ConsoleComms({host,services,node,button,inspect,facts,current:isCurrent});});reload.className='comms-refresh';header.append(intro,reload);host.append(header);
     const status=node('p');status.setAttribute('role','status');host.append(status);
-    const discussion=/^#comms\/object\/((?:2|9)-\d{1,9})$/.exec(location.hash);
+    const discussion=/^#comms\/object\/((?:2|9)-\d{1,9})(?:\?([^#]*))?$/.exec(location.hash);
     const direct=/^#comms\/player\/(1-\d{1,9})$/.exec(location.hash);
     if(discussion||direct){
       const back=node('a','All conversations');back.href='#comms';header.append(back);
@@ -54,7 +54,12 @@
       const context={services,node,button,inspect:(_,render)=>render(panel,()=>current()&&host.contains(panel))};
       if(direct)return window.ConsoleDirectMessage({...context,player:direct[1],name:'Direct conversation'});
       const id=discussion[1],kind=id.startsWith('2-')?'Planet':'Fleet';
-      return window.ConsoleObjectConversation({...context,id,name:kind+' conversation'});
+      const query=new URLSearchParams(discussion[2]),account=query.get('account'),actor=query.get('actor');
+      if(discussion[2]&&(!/^0-\d{1,9}(?:#1-\d{1,9})?$/.test(account||'')||!/^@[^\s:]+:[^\s]+$/.test(actor||''))){
+        panel.append(node('p','Invalid object conversation identity.'));return;
+      }
+      return window.ConsoleObjectConversation({...context,id,name:kind+' conversation',
+        origin:account?{guild_id:account,user_id:actor}:null});
     }
     const layout=node('div',null,'comms-layout'),rooms=node('aside'),conversation=node('section',null,'conversation');rooms.setAttribute('aria-label','Channels');layout.append(rooms,conversation);host.append(layout);
     rooms.id='comms-channel-directory';
@@ -173,6 +178,12 @@
           status.textContent='The Comms identity for this power request has changed. Reopen the message in Comms.';
           return;
         }
+        const receipt=history.state?.objectRoomReceipt;
+        const reviewedRoom=receipt&&receipt.account===selectedNetwork.guild_id&&receipt.room===requested.room;
+        if(reviewedRoom&&receipt.actor!==selectedNetwork.user_id){
+          status.textContent='The speaking account has changed. Reopen the object conversation from the message.';
+          return;
+        }
         const profile=state.selected===selectedNetwork.guild_id && state.profile?.user_id===selectedNetwork.user_id ? state.profile : null;
         const net={...selectedNetwork,profile};activeGuild=net.guild_id;activeUser=net.user_id;activeRoom=null;reloadRoom=null;receiveTimeline=null;receiveRooms=null;refreshDrafts=null;updates.hidden=true;
         clearDirectory=()=>{list.replaceChildren();find.oninput=scope.onchange=null;status.textContent='';};
@@ -252,8 +263,24 @@
             const back=backToResults(room,event);
             if(back)conversation.append(back);
           }
-          receiveRooms=next=>{if(!current() || serial!==networkSerial)return;joined=next.filter(r=>r.joined && !r.superseded);joined.forEach(readDraft);draw();conversation.querySelector('.conversation-search')?.refreshSearchRooms?.();receiveRoom?.(joined.find(r=>r.room_id===selected));if(selected && !joined.some(r=>r.room_id===selected)){++roomSerial;receiveTimeline=null;reloadRoom=null;activeRoom=null;unavailable(selected,requestedRoom().event);}};
+          receiveRooms=next=>{
+            if(!current()||serial!==networkSerial)return;
+            joined=next.filter(r=>r.joined&&!r.superseded);joined.forEach(readDraft);draw();
+            conversation.querySelector('.conversation-search')?.refreshSearchRooms?.();
+            const active=joined.find(r=>r.room_id===selected);
+            receiveRoom?.(active);
+            if(selected&&!active){++roomSerial;receiveTimeline=null;reloadRoom=null;activeRoom=null;unavailable(selected,requestedRoom().event);}
+            if(!selected&&requested.guild===net.guild_id){
+              const arrived=joined.find(r=>r.room_id===requested.room);
+              if(arrived){setDirectory(false);open(arrived,requested.event);}
+            }
+          };
           async function open(room,eventId=null,showThreads=false,initialPage=null,restoring=null){if(!current()||serial!==networkSerial)return;messageChanges.clear();activeComposer=null;refreshMentions=null;receiveRoom=null;const turn=++roomSerial;receiveTimeline=null;activeRoom=room.room_id;reloadRoom=()=>{history.replaceState(null,'',roomHash(net.guild_id,room.room_id));return open(room);};updates.hidden=true;selected=room.room_id;draw();compactRoom.textContent=room.name||room.room_id;compactRoom.title=compactRoom.textContent;conversation.replaceChildren(node('h2',compactRoom.textContent,'conversation-title'));if(room.topic)conversation.append(node('p',room.topic,'muted'));if(room.encrypted)conversation.append(node('p','Encrypted messages cannot be read by this client.'));if(room.replaced_by)conversation.append(node('p','This room has moved to '+room.replaced_by));
+            if(reviewedRoom&&receipt.room===room.room_id&&history.state?.objectRoomReceipt){
+              const state={...history.state};
+              delete state.objectRoomReceipt;
+              history.replaceState(state,'',location.href);
+            }
             let source=restoring||(returnPending&&window.ConsoleMessageReturn?.source(net,room));returnPending=false;
             const saved=savedSearch();
             let restoreSearch=!source&&saved&&!history.state?.commsResult&&!eventId&&saved.origin===room.room_id?saved:null;
@@ -611,7 +638,9 @@
           const target=requested.guild===net.guild_id&&requested.room?joined.find(r=>r.room_id===requested.room):joined[0];
           if(!target){
             const missing=requested.guild===net.guild_id&&requested.room;
-            if(missing)unavailable(requested.room,requested.event);
+            if(missing&&reviewedRoom&&receipt.awaitingMembership){
+              conversation.replaceChildren(node('p','Joined. Waiting for the channel list to update.'),button('Check channel list',loadRooms));
+            }else if(missing)unavailable(requested.room,requested.event);
             if(channels.getClientRects().length&&!conversation.querySelector('button'))setDirectory(true);
             return;
           }

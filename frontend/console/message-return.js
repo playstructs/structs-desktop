@@ -8,7 +8,7 @@
       const link=event.target.closest?.('a[href^="#"]');
       if(!link||event.defaultPrevented||event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey||link.target||link.hasAttribute('download'))return;
       const objectSearch=link.hash.startsWith(window.ConsoleCommsLink?.(network.guild_id,room.room_id)+'/mentions/');
-      if(!link.closest(objects)||(!objectSearch&&!/^#(?:armada|guild|energy|lab|spectator|cluster)(?:\/|$)/.test(link.hash)))return;
+      if(!link.closest(objects)||(!objectSearch&&!link.hash.startsWith('#comms/object/')&&!/^#(?:armada|guild|energy|lab|spectator|cluster)(?:\/|$)/.test(link.hash)))return;
       const inThread=thread.contains(link)&&!thread.hidden;
       const row=link.closest('[data-event-id]'),id=row?.dataset.eventId;
       if(!network.user_id||!eventId.test(id||'')||(inThread&&!eventId.test(thread.threadRoot||'')))return;
@@ -18,7 +18,7 @@
       if(sources.size>=32)sources.delete(sources.keys().next().value);
       const reference=link.closest('.message-reference')?.id;
       const trigger=reference&&[...row.querySelectorAll('.message-prose a[aria-expanded=true]')].find(a=>a.getAttribute('aria-controls')===reference);
-      sources.set(key,{reference:trigger?.textContent,account:network.guild_id,actor:network.user_id,room:room.room_id,id,destination:link.hash,pinned,
+      sources.set(key,{sourceHash:location.hash,reference:trigger?.textContent,account:network.guild_id,actor:network.user_id,room:room.room_id,id,destination:link.hash,pinned,
         root:inThread?thread.threadRoot:null,pinId:inThread&&pinned?thread.threadOriginEvent:null,
         cursor:inThread?row.threadPageCursor??null:null,
         offset:reading?link.getBoundingClientRect().top-reading.getBoundingClientRect().top:null});
@@ -50,12 +50,21 @@
       if(scroll&&Number.isFinite(source.offset))scroll.scrollTop+=target.getBoundingClientRect().top-scroll.getBoundingClientRect().top-source.offset;
       else target.scrollIntoView?.({block:'nearest'});
     },
+    enterObjectRoom(route,network,receipt){
+      const item=sources.get(history.state?.commsMessageReturn);
+      if(!item||item.destination!==location.hash||item.actor!==network.user_id||item.account!==network.guild_id)return false;
+      if(route===item.sourceHash){history.back();return true;}
+      item.openRoom=route;
+      history.replaceState({...history.state,objectRoomReceipt:receipt},'',route);
+      window.dispatchEvent(new Event('hashchange'));
+      return true;
+    },
     updateBack(){
       const header=document.querySelector('.shell-header');
       if(!header)return;
       header.querySelector('.message-return')?.remove();
       const item=sources.get(history.state?.commsMessageReturn);
-      if(item?.destination!==location.hash)return;
+      if(!item||(item.destination!==location.hash&&item.openRoom!==location.hash))return;
       const back=document.createElement('button');back.type='button';back.className='message-return text-button';
       back.textContent=item.root?'Back to thread':item.pinned?'Back to pinned message':'Back to message';
       back.onclick=()=>history.back();header.append(back);

@@ -1032,7 +1032,7 @@ async fn board_invoke(
             _ => err_json("guildId + roomId + eventId required".into()),
         },
         "matrix_object_room" => from_result(
-            crate::matrix::matrix_object_room(s("guildId"), s("objectId").unwrap_or_default()).await,
+            crate::matrix::matrix_object_room(s("guildId"), s("objectId").unwrap_or_default(), s("expectedActor")).await,
         ),
         /* The Terminal cards grew edit / pin / media / object-room reads after
          * the arm above was written; a card that works in the app and answers
@@ -1107,7 +1107,10 @@ async fn board_invoke(
         },
         "matrix_take_pending_transfer" => from_result(crate::matrix::matrix_take_pending_transfer()),
         "matrix_object_room_create" => match s("objectId") {
-            Some(o) => from_result(crate::matrix::matrix_object_room_create(st.app.clone(), s("guildId"), o).await),
+            Some(o) => match serde_json::from_value(body.get("review").cloned().unwrap_or(Value::Null)) {
+                Ok(review) => from_result(crate::matrix::matrix_object_room_create(st.app.clone(), s("guildId"), o, review).await),
+                Err(_) => err_json("Invalid object conversation review".into()),
+            },
             None => err_json("objectId required".into()),
         },
 

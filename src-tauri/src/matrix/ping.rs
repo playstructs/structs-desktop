@@ -625,7 +625,7 @@ pub async fn matrix_ping_rooms(
     let subj = subject.as_ref().and_then(subject_ref);
     let object = match subj.as_ref() {
         Some((k, id)) if has_own_room(k) => {
-            let v = super::matrix_object_room(Some(guild_id.clone()), id.clone()).await.unwrap_or(Value::Null);
+            let v = super::matrix_object_room(Some(guild_id.clone()), id.clone(), None).await.unwrap_or(Value::Null);
             v.get("room_id").and_then(|r| r.as_str()).and_then(|rid| {
                 named(rid, "object").or_else(|| Some(Choice {
                     room: rid.to_string(),

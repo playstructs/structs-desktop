@@ -20,6 +20,11 @@
     "verified": "Focused interface checks cover the exact actor and recipient, unavailable Replicant wallets, session changes and confirmed owner IDs. The native direct-message path checks the reviewed actor and the existing-room test passes. Desktop and narrow WebKit previews preserve the room draft.",
     "remaining": "Verify the direct conversation and transfer review through a signed candidate with a secondary test identity."
   },
+  "comms_object_room_handoff": {
+    "implemented": "Planet and fleet references open their object channel under the speaking Matrix account. Joining or creating a room requires a player action. The channel opens when membership arrives. Back to message restores the reference and unsent draft.",
+    "verified": "Focused checks covered membership arriving late, duplicate clicks, returning to the expanded reference, and a changed actor, room or alias. WebKit displayed the join review at 1440 and 490 pixels.",
+    "remaining": "Verify the full handoff with a secondary Matrix identity in a signed build containing these changes."
+  },
   "comms_object_mention_search": {
     "implemented": "Find mentions on a game object opens exact-ID search across the speaking account’s joined conversations. Results identify their room and link to the original message. Returning restores the loaded search pages, the expanded object and the source draft.",
     "verified": "Interface checks cover pagination, near-match and URL exclusions, bounded excerpts and return focus. WebKit exercised the round trip between two fixture rooms at desktop and narrow widths.",
