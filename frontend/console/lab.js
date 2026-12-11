@@ -530,10 +530,10 @@
   const historyScope=f=>!f.guild&&!f.interface&&!f.activity&&!f.replicants&&!f.compare&&!f.include_excluded;
   if(restored){
     const {history,...view}=restored;
-    Object.assign(growthView,view);
+    Object.assign(growthView,{retentionComparison:null},view);
     growthHistoryPreferences[historyScope(view.filters)?'global':'segment']=history||{};
   }
-  let requestedSegment=restored?.segment;
+  let requestedSegment=restored?.segment,focusComparison=Boolean(restored?.retentionComparison);
   host.replaceChildren();
   let serial=0;
   const heading=node('header',null,'workspace-header'),intro=node('div');
@@ -576,6 +576,8 @@
       const keys=prefs.keys||['new','activations'];
       hash+='/history/'+(prefs.range||'30')+'/'+(prefs.shared?'shared':'separate')+'/'+(keys.join(',')||'none');
     }
+    const match=growthView.retentionComparison;
+    if(match)hash+='/retention/'+match.week+'/'+match.period;
     if(!window.ConsoleCommandSyntax?.growthRoute(hash)){feedback.textContent='This view could not be copied.';return;}
     const command='Open growth view '+hash;
     try{await navigator.clipboard.writeText(command);if(current())feedback.textContent='Growth view copied. Paste it in ⌘K.';}
@@ -591,7 +593,7 @@
     e.preventDefault();
     const next=formFilters();
     pendingFilters.hidden=true;
-    if(Object.keys(next).some(key=>growthView.filters[key]!==next[key]))growthView.segment=null;
+    if(Object.keys(next).some(key=>growthView.filters[key]!==next[key])){growthView.segment=null;growthView.retentionComparison=null;}
     requestedSegment=null;growthView.filters=next;
     load(false);
   };
@@ -623,6 +625,11 @@
    const section=node('section',null,'lab-segment'),overview=node('div'),comparison=node('div'),detail=node('div');
    section.append(overview,comparison,detail);results.append(section);
    let retentionSection;
+   const inspectPlayer=inspect&&window.ConsolePlayerOverview?(player,name)=>inspect(name||player,(body,visible)=>{
+     const full=node('a','Open full Lab record');full.href='#lab/lookup/object/'+player;
+     const overview=node('section');body.append(full,overview);
+     window.ConsolePlayerOverview({host:overview,player,services,node,button,inspect,facts,current:()=>current()&&visible()});
+   }):null;
    function show(segment){
      requestedSegment=null;
      growthView.segment=segment.key??segment.label;
@@ -635,11 +642,6 @@
      const updateRetentionStage=renderStages(overview,node,segment,cohort,windowDays,{Acquisition:acquisition,Activation:activation,Retention:retention});
      renderAcquisition(acquisition,node,segment,windowDays,cohort);
      activation.append(node('h3','Activation · '+(windowDays==='all'?'all recorded joiners':windowDays==='1'?'joined in the last day':'joined in the last '+windowDays+' days')));
-     const inspectPlayer=inspect&&window.ConsolePlayerOverview?(player,name)=>inspect(name||player,(body,visible)=>{
-       const full=node('a','Open full Lab record');full.href='#lab/lookup/object/'+player;
-       const overview=node('section');body.append(full,overview);
-       window.ConsolePlayerOverview({host:overview,player,services,node,button,inspect,facts,current:()=>current()&&visible()});
-     }):null;
      if(cohort?.from)activation.append(node('p','Join dates from '+cohort.from,'muted'));
      if(cohort){
        activation.append(node('p','Activation: '+rate(cohort.activated,cohort.joined)+'. Players can activate any time after joining.'));
@@ -666,6 +668,11 @@
      ({...segment,label:window.ConsoleCommandSyntax?.trainingLabel?.(segment.key)??segment.label})):data.segments;
    const selected=segments.find(segment=>(segment.key??segment.label)===growthView.segment)||(requestedSegment?null:segments[0]);
    if(segments.length>1)compareCohorts({host:comparison,node,button,segments,compare:growthView.filters.compare,windowDays,selected,show,openRetention:()=>focusStage(retentionSection),ordering:growthView.ordering,setOrdering:value=>{growthView.ordering=value;}});
+   if(growthView.filters.compare&&(segments.length>1||growthView.retentionComparison)){
+     window.ConsoleGrowthReturnComparison?.({host:comparison,node,segments,inspectPlayer,compare:growthView.filters.compare,focus:focusComparison,selection:growthView.retentionComparison,
+       save:value=>{growthView.retentionComparison=value;}});
+     focusComparison=false;
+   }
    if(selected)show(selected);
    else{
      overview.append(node('p','Cohort '+requestedSegment+' is unavailable in this reading.'));
