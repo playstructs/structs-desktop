@@ -123,4 +123,18 @@ w.history.forward();await tick();await tick();assert.equal(d.activeElement.datas
 const beforeSwitch=searches.length;
 actor='@different:test';w.history.back();await tick();await tick();
 assert.equal(d.querySelector('.conversation-search'),null);assert.equal(searches.length,beforeSwitch);
+services.commsRooms=async()=>({rooms:[
+  {room_id:'!alpha:test',name:'Defence',canonical_alias:'#north:test',joined:true},
+  {room_id:'!beta:test',name:'Defence',joined:true}
+]});
+await mount();
+const directory=d.querySelector('.channel-list');
+assert.deepEqual([...directory.querySelectorAll('.channel-identity small')].map(el=>el.textContent),['#north:test','!beta:test']);
+const filter=d.querySelector('[aria-label="Find channel"]');
+filter.value='#NORTH';filter.dispatchEvent(new w.Event('input'));
+assert.equal(directory.querySelectorAll('button').length,1);
+const north=directory.querySelector('button');
+assert.match(north.getAttribute('aria-label'),/Defence, #north:test/);
+north.click();await tick();
+assert.equal(w.location.hash,'#comms/0-1/!alpha%3Atest');
 console.log('Comms navigation passed, including search return, updated and missing matches, browser history and account isolation.');dom.window.close();

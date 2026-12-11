@@ -227,10 +227,16 @@
           function draw(){
             list.replaceChildren();
             const q=find.value.trim().toLowerCase(),filter=scope.value;
+            const names=new Set(),duplicates=new Set();
+            for(const room of joined){
+              const name=room.name?.trim().toLowerCase();
+              if(names.has(name))duplicates.add(name);
+              names.add(name);
+            }
             const matches=joined.filter(r=>{
               if(filter==='drafts'&&!labels.has(r.room_id))return false;
               if(filter==='mentions'&&!r.mention||filter==='unread'&&!(r.unread>0||r.mention)||filter==='direct'&&r.section!=='direct')return false;
-              return [r.name,r.room_id].join(' ').toLowerCase().includes(q);
+              return [r.name,r.canonical_alias,r.room_id].some(value=>value?.toLowerCase().includes(q));
             });
             matches.sort((a,b)=>(a.home_rank??Infinity)-(b.home_rank??Infinity));
             for(const r of matches){
@@ -245,13 +251,20 @@
                 b.className='direct-conversation';
                 if(window.ConsolePortrait)b.append(window.ConsolePortrait(node,r.pfp_attrs));
               }
-              b.append(node('strong',r.name||r.room_id));
+              const title=r.name||r.canonical_alias||r.room_id;
+              const address=r.canonical_alias||r.room_id;
+              const showAddress=title!==address&&(duplicates.has(title.trim().toLowerCase())||
+                (q&&address.toLowerCase().includes(q)&&!title.toLowerCase().includes(q)));
+              const identity=node('span',null,'channel-identity');
+              identity.append(node('strong',title));
+              if(showAddress)identity.append(node('small',address));
+              b.append(identity);
               if(Number.isInteger(r.home_rank))b.append(node('small','Pinned'));
               if(labels.has(r.room_id))b.append(node('small',labels.get(r.room_id),'room-draft'));
               if(r.muted)b.append(node('small','Muted'));
               if(r.mention){const mention=node('span','@','room-mention');mention.title='You were mentioned';b.append(mention);}
               if(r.unread>0)b.append(node('span',String(r.unread),'unread-count'));
-              b.setAttribute('aria-label',[r.name||r.room_id,labels.get(r.room_id),r.section==='direct'?'Direct message':'',Number.isInteger(r.home_rank)?'Pinned':'',r.muted?'Muted':'',r.mention?'You were mentioned':'',r.unread>0?r.unread+' unread':''].filter(Boolean).join(', '));
+              b.setAttribute('aria-label',[title,showAddress?address:'',labels.get(r.room_id),r.section==='direct'?'Direct message':'',Number.isInteger(r.home_rank)?'Pinned':'',r.muted?'Muted':'',r.mention?'You were mentioned':'',r.unread>0?r.unread+' unread':''].filter(Boolean).join(', '));
               b.setAttribute('aria-pressed',String(selected===r.room_id));list.append(b);
             }
             if(!matches.length)list.append(node('p',joined.length?'No conversations match.':'No joined channels returned.'));

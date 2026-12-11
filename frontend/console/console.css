@@ -580,6 +580,7 @@ body:has(>.shell>#workspace.comms-workspace)>.shell-header{flex:none}
 .channel-list .console-portrait{width:28px;height:28px;flex:none}
 .channel-list .room-mention{color:#f4c16a;font-weight:bold;margin-left:auto}
 .comms-workspace .room-mention+.unread-count{margin-left:0}
+.channel-identity{display:grid;min-width:0;overflow-wrap:anywhere}.channel-identity small{color:#a7c0c6}
 .channel-list strong{overflow-wrap:anywhere;min-width:0}
 
 .message-identity .mention-label{color:#f4c16a;font-size:12px}
