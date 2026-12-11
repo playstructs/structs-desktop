@@ -209,8 +209,9 @@
      return coordination?.rally_room_id&&window.ConsoleOpenRaidRally(coordination.rallies,member.player_id,member.planet_id,member.under_attack);
    }
    function updateActions(entry){
-     const {member,slot}=entry,rally=rallyFor(member);slot.replaceChildren();slot.hidden=false;
-     entry.covered=Boolean(rally);
+     const {member,slot}=entry,rally=rallyFor(member);entry.covered=Boolean(rally);
+     if(!slot)return;
+     slot.replaceChildren();slot.hidden=false;
      if(rally&&/^\$[!-~]{1,254}$/.test(rally.event_id)){
        const link=node('a','Open rally');link.href='#guild/'+guild.guild_id+'/defence/rally/'+encodeURIComponent(rally.event_id);slot.append(link);
      }else if(!coordination?.rally_room_id){
@@ -219,7 +220,8 @@
        slot.append(button('Prepare rally',()=>window.ConsoleGuildRally({guild,target:member,services,node,button,inspect,facts})));
      }else slot.append(node('span',rally?'Open rally recorded':'No matching rally recorded','muted'));
    }
-   function row(member){
+   function row(entry){
+     const {member}=entry;
      const item=node('li'),person=node('div',null,'member-raid-person'),identity=node('div');
      if(window.ConsolePortrait)person.append(window.ConsolePortrait(node,member.pfp));
      identity.append(node('strong',member.name||member.player_id));
@@ -227,7 +229,7 @@
      identity.append(node('small',[member.planet_id||'Planet unknown',attacker?'Attacker '+attacker:'Attacker unknown'].join(' · ')));
      person.append(identity);
      const actions=node('div',null,'actions'),slot=node('span');actions.append(slot);
-     const entry={member,slot,item};updateActions(entry);
+     Object.assign(entry,{slot,item});updateActions(entry);
      if(/^2-\d{1,9}$/.test(member.planet_id)){
        const guards=node('a','Inspect planet defences');guards.href='#spectator/planet/'+member.planet_id+'/guards';actions.append(guards);
        if(window.ConsoleShareReference){
@@ -243,7 +245,7 @@
      }
      window.ConsoleMapAction?.({host:actions,id:member.planet_id,label:'Watch planet',node,button,services});
      if(/^9-\d{1,9}$/.test(raid.fleet))window.ConsoleMapAction?.({host:actions,id:raid.fleet,label:'Follow attacking fleet '+raid.fleet,node,button,services});
-     item.append(person,actions);return entry;
+     item.append(person,actions);return item;
    }
    async function read(){
      status.textContent='Reading guild roster…';content.replaceChildren();raids=[];arrange=null;showRallyStatus();
@@ -251,7 +253,7 @@
        const roster=await services.guildMembers(guild.guild_id);
        if(!isCurrent())return;
        if(roster?.guild_id!==guild.guild_id||!Array.isArray(roster.members))throw Error('Guild roster could not be verified.');
-       raids=roster.members.filter(member=>member?.under_attack).map(row);
+       raids=roster.members.filter(member=>member?.under_attack).map(member=>({member,covered:Boolean(rallyFor(member))}));
        const total=roster.members.length,unread=roster.members.filter(m=>!Object.hasOwn(m,'under_attack')).length;
        const at=Number.isSafeInteger(roster.height)&&roster.height>0?' · Roster block '+roster.height.toLocaleString():'';
        heading.textContent='Members under attack'+(raids.length?' · '+raids.length.toLocaleString():'');
@@ -263,17 +265,31 @@
          link.href='#guild/'+guild.guild_id+'/members/raid-unread';status.append(' · ',link);
        }
        showRallyStatus();if(!raids.length)return;
-       const list=node('ul',null,'member-raid-list'),extra=node('ul',null,'member-raid-list'),more=node('details');
-       content.append(list);
-       if(raids.length>5){more.append(node('summary','Show '+(raids.length-5).toLocaleString()+' more'),extra);content.append(more);}
-       arrange=()=>{
-         const focus=document.activeElement,wasReading=content.contains(focus);
-         const ordered=[...raids].sort((a,b)=>Number(a.covered)-Number(b.covered));
-         ordered.forEach(({item},i)=>(i<5?list:extra).append(item));
-         if(wasReading&&focus.isConnected){
-           if(extra.contains(focus))more.open=true;
-           focus.focus({preventScroll:true});
-         }
+       const list=node('ul',null,'member-raid-list'),find=node('input'),tools=node('div',null,'actions');
+       const count=node('span');count.setAttribute('role','status');
+       let page=0;
+       const previous=button('Previous',()=>{page--;arrange();(previous.disabled?next:previous).focus();});
+       const next=button('Next',()=>{page++;arrange();(next.disabled?previous:next).focus();});
+       find.type='search';find.placeholder='Find member, attacker, planet or fleet';find.setAttribute('aria-label',find.placeholder);
+       find.oninput=()=>{page=0;arrange();};
+       tools.append(find,previous,next,count);tools.hidden=raids.length<=5;content.append(tools,list);
+       arrange=(keepReading=false)=>{
+         const focus=document.activeElement,reading=keepReading&&raids.find(entry=>entry.item?.contains(focus));
+         const term=find.value.trim().toLowerCase();
+         const ordered=raids.filter(({member})=>{
+           const raid=member.under_attack;
+           if(/^[129]-\d+$/.test(term))return [member.player_id,member.planet_id,raid.by,raid.fleet].includes(term);
+           return !term||[member.name,member.player_id,member.planet_id,raid.by_name,raid.by,raid.fleet]
+             .some(value=>String(value||'').toLowerCase().includes(term));
+         }).sort((a,b)=>Number(a.covered)-Number(b.covered));
+         if(reading && ordered.includes(reading))page=Math.floor(ordered.indexOf(reading)/5);
+         page=Math.min(Math.max(page,0),Math.max(0,Math.ceil(ordered.length/5)-1));
+         const start=page*5,shown=ordered.slice(start,start+5);
+         list.replaceChildren(...shown.map(entry=>entry.item||row(entry)));
+         count.textContent=shown.length?(start+1)+'–'+(start+shown.length)+' of '+ordered.length:'No matching raids.';
+         previous.disabled=page===0;next.disabled=start+5>=ordered.length;
+         previous.hidden=next.hidden=ordered.length<=5;
+         if(reading&&focus.isConnected)focus.focus({preventScroll:true});
        };
        arrange();
      }catch(error){
@@ -283,7 +299,7 @@
      }
    }
    read();
-   return {setCoordination(data){coordination=data;showRallyStatus();raids.forEach(updateActions);arrange?.();}};
+   return {setCoordination(data){coordination=data;showRallyStatus();raids.forEach(updateActions);arrange?.(true);}};
   }
   load();return {refresh:load};
  };

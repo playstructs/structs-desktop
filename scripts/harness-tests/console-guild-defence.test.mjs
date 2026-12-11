@@ -92,6 +92,16 @@ services.guildCommand=async()=>({guild:'0-1',me:{player:'1-1'},rallies:[],plans:
 const rosterIdentity=d.querySelector('.member-raid-list li');
 [...d.querySelectorAll('button')].find(b=>b.textContent==='Retry coordination').click();await tick();
 assert.equal(d.querySelector('.member-raid-list li'),rosterIdentity);
+const attacked=Array.from({length:58},(_,i)=>({...uncovered,player_id:'1-'+(100+i),planet_id:'2-'+(100+i),under_attack:{by:'1-4',fleet:'9-'+(i+1)}}));
+services.guildMembers=async()=>({guild_id:'0-1',members:attacked});mount();await tick();
+const raidList=d.querySelector('.guild-member-raids'),findRaid=raidList.querySelector('input[type=search]');
+assert.equal(rows().length,5);
+raidList.querySelectorAll('.actions > button')[1].click();assert.match(rows()[0].textContent,/2-105/);
+findRaid.value='9-5';findRaid.dispatchEvent(new w.Event('input'));
+assert.equal(rows().length,1);assert.ok(rows()[0].querySelector('a[href="#spectator/fleet/9-5"]'));
+assert.ok(rows()[0].querySelector('a[href="#spectator/planet/2-104"]'));
+findRaid.value='unobserved';findRaid.dispatchEvent(new w.Event('input'));
+assert.equal(rows().length,0);assert.match(raidList.textContent,/No matching raids/);
 let finish;services.guildMembers=()=>new Promise(r=>{finish=r;});mount();await tick();const old=d.querySelector('.guild-member-raids');d.querySelector('main').replaceChildren();finish({guild_id:'0-1',members:[]});await tick();assert.doesNotMatch(old.textContent,/No raids observed/);
 w.eval(fs.readFileSync('frontend/console/rally-outcome.js','utf8'));
 const archived={event_id:'$archived/rally',room_id:'!original:test',planet:'2-7',outcome:{word:'repelled',kept_ore:0,hulls_lost:null},
