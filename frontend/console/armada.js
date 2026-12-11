@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   const services=window.ConsoleServices, host=document.querySelector('#workspace');
-  const state={rows:[],profiles:[],selected:new Set(),query:'',cohorts:[],role:'',status:'',powerFilter:'',ranges:{},onlySelected:false,page:0,size:20,sort:'id',target:'',generation:0};
+  const state={rows:[],profiles:[],selected:new Set(),query:'',cohorts:[],role:'',assignmentSource:'',status:'',powerFilter:'',ranges:{},onlySelected:false,page:0,size:20,sort:'id',target:'',generation:0};
   const dialog=document.querySelector('#inspector'), detail=document.querySelector('#inspector-body');
   let detailGeneration=0, returnFocus=null, pendingRosterView=null;
   function node(tag, text, cls) { const n=document.createElement(tag);if(text!=null)n.textContent=text;if(cls)n.className=cls;return n; }
@@ -10,6 +10,15 @@
   function label(text,input) { const n=node('label',text);n.append(input);return n; }
   function select(options,value,change) {const n=node('select');options.forEach(([id,name])=>{const o=node('option',name);o.value=id;n.append(o);});n.value=value;n.onchange=()=>change(n.value);return n;}
   function behaviour(r) {return r.profile || r.behaviour || r.role || '';}
+  const sourceNames={default:'Role default',assigned:'Explicit assignment',unknown:'Source unknown'};
+  function sourceOf(row){
+    if(row.assignedProfile===null)return 'default';
+    return typeof row.assignedProfile==='string'&&row.assignedProfile.length?'assigned':'unknown';
+  }
+  function hasRosterFilters(){
+    return Boolean(state.query.trim()||state.role||state.assignmentSource||state.cohorts.length||state.status||
+      state.powerFilter||Object.keys(state.ranges).length||state.onlySelected);
+  }
   function name(id) {const p=state.profiles.find(p=>p.id===id);return p ? (p.builtin ? String(p.label || p.id).split(' — ')[0] : p.label || p.id) : id || 'Not recorded';}
   function status(row) {
     if (row.err) return 'Unavailable';
@@ -75,7 +84,7 @@
         return reading!==null&&(min==null||reading>=min)&&(max==null||reading<=max);
       });
     }
-    const rows=state.rows.filter(r=>search(r) && matchesRanges(r) && (!state.role||r.role===state.role) && matchesPower(r.player_id) && (!included.size || included.has(behaviour(r))) && matchesStatus(r) && (!state.onlySelected || state.selected.has(r.player_id))).sort((a,b)=>{
+    const rows=state.rows.filter(r=>search(r) && matchesRanges(r) && (!state.assignmentSource||sourceOf(r)===state.assignmentSource) && (!state.role||r.role===state.role) && matchesPower(r.player_id) && (!included.size || included.has(behaviour(r))) && matchesStatus(r) && (!state.onlySelected || state.selected.has(r.player_id))).sort((a,b)=>{
       if(Object.hasOwn(window.ConsoleRosterMetrics?.sorts||{},state.sort)){
         const difference=window.ConsoleRosterMetrics.compare(a,b,state.sort);
         if(difference)return difference;
@@ -155,7 +164,7 @@
         panel.append(list,empty,actions);body.append(panel);update();
       });
     }
-    sync();return control;
+    sync();return {control,sync};
   }
   function inspect(title, render) {
     if(!dialog.open)returnFocus=document.activeElement;const generation=++detailGeneration;
@@ -477,7 +486,7 @@
     const filters=node('div',null,'filters'), find=node('input');find.type='search';find.placeholder='Name, Behaviour or IDs';find.title='Paste player, planet or fleet IDs separated by spaces, commas or lines.';find.value=state.query;find.setAttribute('aria-label','Find Replicants');
     find.onpaste=pasteRosterIds;
     find.oninput=()=>{state.query=find.value;state.page=0;paintRows();};filters.append(label('Find',find));
-    filters.append(label('Cohort',cohortPicker(paintRows)));
+    const cohort=cohortPicker(paintRows);filters.append(label('Cohort',cohort.control));
     const observedStates = new Set(state.rows.map(status));
     if (observedStates.has('Mining and refining')) {
       observedStates.add('Mining');
@@ -485,25 +494,39 @@
     }
     if (state.status && state.status !== attentionFilter) observedStates.add(state.status);
     const stateOptions = [['', 'All'], [attentionFilter, 'Needs attention'], ...[...observedStates].sort().map(s => [s, s])];
-    filters.append(label('State', select(stateOptions, state.status, value => {
+    const stateFilter=select(stateOptions, state.status, value => {
       state.status = value;
       state.page = 0;
       paintRows();
-    })));
+    });
+    filters.append(label('State',stateFilter));
+    let powerFilter;
     if(state.station){
-      const powerFilter=select([['','All flagged'],['confirmed','Confirmed shortfall'],['incomplete','Incomplete reading']],state.powerFilter,value=>{
+      powerFilter=select([['','All flagged'],['confirmed','Confirmed shortfall'],['incomplete','Incomplete reading']],state.powerFilter,value=>{
         state.powerFilter=value;state.page=0;paintRows();
       });
       filters.append(label('Power reading',powerFilter));
     }
-    main.append(filters);
-    window.ConsoleRosterRanges?.editor({host:main,node,button,ranges:state.ranges,onApply:ranges=>{
+    const resetFilters=button('Clear filters',()=>{
+      Object.assign(state,{query:'',cohorts:[],status:'',powerFilter:'',ranges:{},role:'',assignmentSource:'',onlySelected:false,page:0});
+      find.value=stateFilter.value=roleFilter.value=sourceFilter.value='';
+      if(powerFilter)powerFilter.value='';
+      cohort.sync();syncRanges?.({});only.checked=false;
+      paintRows();find.focus();
+    },'text-button');
+    filters.append(resetFilters);main.append(filters);
+    const tools=node('div',null,'roster-view-tools');main.append(tools);
+    const syncRanges=window.ConsoleRosterRanges?.editor({host:tools,node,button,ranges:state.ranges,onApply:ranges=>{
       state.ranges=ranges;state.page=0;paintRows();
     }});
-    const options=node('details',null,'roster-options');options.append(node('summary','Display options'));main.append(options);
-    if(state.role||Object.hasOwn(window.ConsoleRosterMetrics?.sorts||{},state.sort))options.open=true;
+    const options=node('details',null,'roster-options'),optionsTitle=node('summary');options.append(optionsTitle);tools.append(options);
+    if(Object.hasOwn(window.ConsoleRosterMetrics?.sorts||{},state.sort))options.open=true;
     const display=node('div',null,'actions roster-display');const roleChoices=[['','All roles'],...['productive','raider','bait'].map(r=>[r,r[0].toUpperCase()+r.slice(1)])];
-    display.append(label('Roster role',select(roleChoices,state.role,v=>{state.role=v;state.page=0;paintRows();})),label('Sort by',select([...(state.station?[['shortfall','Largest power shortfall']]:[]),['id','Player ID'],['name','Name'],['behaviour','Behaviour'],['state','State'],...Object.entries(window.ConsoleRosterMetrics?.sorts||{})],state.sort,v=>{state.sort=v;state.page=0;paintRows();})),label('Rows per page',select([['20','20'],['50','50'],['100','100']],String(state.size),v=>{state.size=Number(v);state.page=0;paintRows();})));options.append(display);window.ConsoleArmadaViews?.({host:main,node,button,operator:state.identity,station:state.station,snapshot:()=>state,onApply:(view,ids)=>{
+    const roleFilter=select(roleChoices,state.role,v=>{state.role=v;state.page=0;paintRows();});
+    const sourceFilter=select([['','All sources'],...Object.entries(sourceNames)],state.assignmentSource,v=>{
+      state.assignmentSource=v;state.page=0;paintRows();
+    });
+    display.append(label('Roster role',roleFilter),label('Assignment source',sourceFilter),label('Sort by',select([...(state.station?[['shortfall','Largest power shortfall']]:[]),['id','Player ID'],['name','Name'],['behaviour','Behaviour'],['state','State'],...Object.entries(window.ConsoleRosterMetrics?.sorts||{})],state.sort,v=>{state.sort=v;state.page=0;paintRows();})),label('Rows per page',select([['20','20'],['50','50'],['100','100']],String(state.size),v=>{state.size=Number(v);state.page=0;paintRows();})));options.append(display);window.ConsoleArmadaViews?.({host:tools,node,button,operator:state.identity,station:state.station,snapshot:()=>state,onApply:(view,ids)=>{
       const destination=ids?'#armada/production/'+state.identity+'/'+ids.join(','):'#armada';
       if(!state.station&&(ids||state.production)&&location.hash!==destination){
         pendingRosterView={destination,operator:state.identity,view};location.hash=destination;return;
@@ -635,7 +658,7 @@
     if(state.lastReport)draft.append(button('Assignment history',batchReport,'text-button'));
     rail.append(draft);
     const operations=node('section',null,'armada-operations');
-    const filteredSweep=()=>Boolean(state.station||state.production||state.query.trim()||state.role||state.cohorts.length||state.status||state.powerFilter||Object.keys(state.ranges).length||state.onlySelected);
+    const filteredSweep=()=>Boolean(state.station||state.production||hasRosterFilters());
     const sweepButton=button('Review Alpha sweep',()=>{
       if(state.selected.size){
         const players=[...state.selected];
@@ -647,8 +670,8 @@
     const marginsButton=button('Review power margins',()=>{
       const selected=[...state.selected],ids=selected.length?selected:[...matchingPlayers];
       if(!state.identity||!ids.length)return;
-      const {query,cohorts,role,status,powerFilter,ranges,onlySelected,page,size,sort,target}=state;
-      const origin={operator:state.identity,route:location.hash,selected,view:{query,cohorts,role,status,powerFilter,ranges,onlySelected,page,size,sort,target}};
+      const {query,cohorts,role,assignmentSource,status,powerFilter,ranges,onlySelected,page,size,sort,target}=state;
+      const origin={operator:state.identity,route:location.hash,selected,view:{query,cohorts,role,assignmentSource,status,powerFilter,ranges,onlySelected,page,size,sort,target}};
       history.replaceState({...history.state,armadaPowerOrigin:origin},'',location.href);
       history.pushState({armadaPowerGroup:{operator:state.identity,ids,kind:selected.length?'selected':filteredSweep()?'matching':'roster'}},'','#energy/margins/roster');
       window.dispatchEvent(new Event('hashchange'));
@@ -698,13 +721,17 @@
       offer(marginsButton,marginsButton.textContent,['energy','shortfalls','supply','Replicants'],unchanged);
       if(selected.size&&state.profiles.length)offer(target,'Choose assignment Behaviour',['cohort','batch','target'],unchanged,true);
       if(selected.size||filtered)findCommand();
+      if(hasRosterFilters())offer(resetFilters,'Clear roster filters',['reset','show all','Replicants'],unchanged);
       if(selected.size)offer(only,only.checked?'Show full filtered roster':'Show selected Replicants',
         ['selection','filter'],unchanged);
       return {title,items};
     };
     function paintRows(added=new Set()) {
       const {rows,missing}=matches();
+      resetFilters.hidden=!hasRosterFilters();
+      optionsTitle.textContent=['Roster options',state.role&&roleFilter.selectedOptions[0]?.textContent,sourceNames[state.assignmentSource]].filter(Boolean).join(' · ');
       const rangeKeys=Object.keys(state.ranges);
+      table.classList.toggle('roster-core',!state.station&&!rangeKeys.length);
       const metricNames={alpha:'Alpha',ore:'Held ore',charge:'Charge',stale:'Last read'};
       for(const header of hr.querySelectorAll('.roster-reading'))header.remove();
       const cohortHeader=hr.children[2];
@@ -766,7 +793,8 @@
             body.append(button('Trace activity', () => activity(r)));
           }), 'text-button'));
         }
-        const cohort=node('td');if(behaviour(r))cohort.append(button(name(behaviour(r)),()=>inspectBehaviour(behaviour(r)),'text-button'));else cohort.textContent='Not recorded';tr.append(cohort,stateCell);
+        const cohort=node('td',null,'roster-behaviour');if(behaviour(r))cohort.append(button(name(behaviour(r)),()=>inspectBehaviour(behaviour(r)),'text-button'));else cohort.textContent='Not recorded';
+        cohort.append(node('small',sourceNames[sourceOf(r)]));tr.append(cohort,stateCell);
         if(state.station){
           const amount=shortfall(r.player_id);
           tr.append(node('td',amount===null?'Reading incomplete':window.ConsolePower(amount),'roster-power'));
@@ -826,10 +854,10 @@
     state.stationHeight=distribution?.height;state.stationMembers=stationMembers;state.stationName=distribution?.substations?.find(s=>s.id===station)?.name;
     if((state.station||null)!==station||(state.productionRoute||null)!==productionRoute||(state.presetPath||null)!==presetPath){
       state.sort=station?'shortfall':'id';
-      state.selected.clear();Object.assign(state,{station,query:'',cohorts:[],role:'',status:'',powerFilter:'',ranges:{},onlySelected:false,page:0});
+      state.selected.clear();Object.assign(state,{station,query:'',cohorts:[],role:'',assignmentSource:'',status:'',powerFilter:'',ranges:{},onlySelected:false,page:0});
     }
     state.production=production;state.productionRoute=productionRoute;
-    if(state.identity!==identity){if(dialog.open)dialog.close();state.target='';state.selected.clear();state.query='';state.page=0;state.cohorts=[];state.role='';state.status='';state.powerFilter='';state.ranges={};state.onlySelected=false;state.sort=station?'shortfall':'id';state.size=20;}state.identity=identity;
+    if(state.identity!==identity){if(dialog.open)dialog.close();state.target='';state.selected.clear();state.query='';state.page=0;state.cohorts=[];state.role='';state.assignmentSource='';state.status='';state.powerFilter='';state.ranges={};state.onlySelected=false;state.sort=station?'shortfall':'id';state.size=20;}state.identity=identity;
     if(preset&&(!state.presetPath||state.presetPath!==presetPath)){
       state.role=preset[2]==='all'?'':preset[2];state.sort=preset[3];
     }
@@ -840,11 +868,11 @@
         host.replaceChildren(node('h1','Armada'),node('p','Active player changed. Reopen the Behaviour from the current roster.'),button('Open Armada roster',()=>load()));
         return;
       }
-      Object.assign(state,{cohorts:[cohort.profileId],role:'',query:'',status:'',ranges:{},onlySelected:false,page:0});
+      Object.assign(state,{cohorts:[cohort.profileId],role:'',assignmentSource:'',query:'',status:'',ranges:{},onlySelected:false,page:0});
     }
     const origin=request?.powerOrigin;
     if(origin?.operator===identity&&origin.route===location.hash){
-      Object.assign(state,origin.view);
+      Object.assign(state,{assignmentSource:''},origin.view);
       state.selected=new Set(origin.selected);
     }
     if(pendingRosterView){

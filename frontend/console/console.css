@@ -106,7 +106,7 @@ nav a{background:transparent;color:inherit;margin-bottom:6px}nav a[aria-current=
 /* Dense operational views retain visible controls at desktop sizes. */
 .roster .replicant-identity{white-space:nowrap}
 .roster .replicant-identity small{display:inline;margin:0 0 0 10px}
-.roster td{height:46px;padding:11px 12px}
+.roster td{height:46px;padding:3px 12px}
 .roster .roster-exception{color:#ffb3a9}
 .roster tr.is-selected{background:#203c46}
 .roster tr.is-selected td:first-child{box-shadow:inset 3px 0 #43cdb6}
@@ -1425,3 +1425,23 @@ li:has(> .message-command) > :is(.message-identity,.message-body) { padding-inli
 .planet-activity .execution-list li>.text-button { grid-column:2; grid-row:1 / span 2; }
 .activity-stamp img { width:16px; height:16px; object-fit:contain; image-rendering:pixelated; vertical-align:middle; margin-inline-end:.4rem; }
 .activity-participants .console-portrait { width:20px; height:20px; margin-inline-end:.3rem; vertical-align:middle; }
+.roster-view-tools { display:flex; align-items:baseline; flex-wrap:wrap; gap:4px 20px; margin:8px 0; }
+.roster-view-tools>details { margin:0; }
+.roster-view-tools>details[open] { flex-basis:100%; }
+.roster-behaviour small { display:block; color:#a7c0c6; font-size:12px; line-height:1.3; }
+.roster>.filters>.text-button { align-self:end; }
+@media(max-width:650px){
+  .roster-core { min-width:0; table-layout:fixed; }
+  .roster-core th,.roster .roster-core td { padding-inline:4px; overflow-wrap:anywhere; }
+  .roster-core th:nth-child(1) { width:9%; }
+  .roster-core th:nth-child(2) { width:31%; }
+  .roster-core th:nth-child(3) { width:25%; }
+  .roster-core th:nth-child(4) { width:20%; }
+  .roster-core th:nth-child(5) { width:15%; }
+  .roster .roster-core .replicant-identity { white-space:normal; }
+  .roster-core .replicant-identity>.console-portrait { float:inline-start; width:24px; height:24px; margin:3px 5px 0 0; }
+  .roster-core .replicant-identity>.text-button { max-width:calc(100% - 29px); text-align:start; overflow-wrap:anywhere; }
+  .roster .roster-core .replicant-identity small { display:block; margin-inline-start:29px; }
+  .roster-core .roster-row-actions .text-button { display:block; margin:0; min-height:24px; }
+  .roster .roster-core .roster-exception { padding-inline-start:14px; }
+}

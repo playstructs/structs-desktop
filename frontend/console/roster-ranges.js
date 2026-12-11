@@ -69,7 +69,7 @@
       }
       sync(active);onApply(active);panel.open=false;summary.focus();
     };
-    actions.append(apply,clear);form.append(grid,feedback,actions);panel.append(summary,form);host.append(panel);sync(ranges);
+    actions.append(apply,clear);form.append(grid,feedback,actions);panel.append(summary,form);host.append(panel);sync(ranges);return sync;
   }
   window.ConsoleRosterRanges={valid,editor};
 })();
