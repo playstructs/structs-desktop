@@ -758,7 +758,7 @@
       const owners=state.rows.filter(r=>ids.has(r.player_id));
       if(!owners.length)return;
       const scope=state.selected.size?'selected':filteredSweep()?'matching':'roster';
-      inspect('Hull readiness',(body,current)=>window.ConsoleHullReadiness({body,current,node,button,services,owners,scope}));
+      inspect('Hull readiness',(body,current)=>window.ConsoleHullReadiness({body,current,node,button,services,owners,scope,inspect}));
     });
     operations.append(node('h2','Armada controls'),sweepButton,latestSweep,marginsButton,hullsButton,button('Review Orders and activity',orders),button('Limits and blockers',capacity),
       button('Replicant appearance',()=>window.ConsoleAppearance({services,inspect,node,button,facts,operator:state.identity})));

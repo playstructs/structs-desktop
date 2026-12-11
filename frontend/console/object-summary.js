@@ -10,11 +10,12 @@
    const ids=[...new Set([ping.subject.id,...ping.refs.map(r=>r.id)])];
    return message.body===[label,ids.join(', '),ping.note].filter(Boolean).join(' · ');
  }
- window.ConsoleHasAttemptComparisonFallback=message=>{
+ window.ConsoleHasStatusFallback=message=>{
    const p=message.ping;
-   if(p?.kind!=='status'||p.subject||!Array.isArray(p.refs)||!p.refs.every(valid))return false;
+   if(p?.kind!=='status'||p.subject||!Array.isArray(p.refs)||!p.refs.length||!p.refs.every(valid))return false;
    const ids=p.refs.map(r=>r.id);
-   return window.StructsAttemptComparison?.valid(p.comparison,ids)&&message.body===['Status',ids.join(', '),p.note].filter(Boolean).join(' · ');
+   if(p.comparison&&!window.StructsAttemptComparison?.valid(p.comparison,ids))return false;
+   return message.body===['Status',ids.join(', '),p.note].filter(Boolean).join(' · ');
  };
  window.ConsoleHasPowerRequestFallback=message=>hasFallback(message,'Need power',stationRequest);
  window.ConsoleHasRaidWarningFallback=message=>hasFallback(message,'Raid warning',planetWarning);
@@ -24,6 +25,8 @@
   const request=stationRequest(ping);
   const refs=[ping.subject,...(Array.isArray(ping.refs)?ping.refs:[])].filter(valid);
   const unique=[...new Map(refs.map(r=>[r.kind+':'+r.id,r])).values()].slice(0,8);
+  const structStatus=!inline&&ping.kind==='status'&&!ping.subject&&!ping.comparison&&unique[0]?.kind==='struct'&&
+    (unique.length===1||(unique.length===2&&codes[unique[1].kind]===1));
   const heading=node('h4',request?'Power request':labels[ping.kind] || 'Shared objects');
   let details=host;
   if(!inline)host.append(heading);
@@ -33,12 +36,24 @@
     host.append(pair);
     details=node('details');details.append(node('summary','Current object readings'));host.append(details);
   }
+  if(structStatus){
+    const unit=node('a',unique[0].id);unit.href='#lab/lookup/object/'+unique[0].id;
+    heading.replaceChildren(document.createTextNode('Struct status · '),unit);
+  }
   if(request){
     host.classList.add('station-power-request');
     const station=node('a','Substation '+ping.subject.id);
     station.href='#energy/station/'+ping.subject.id;heading.append(station);
   }
   if(ping.note)host.append(node('p',ping.note));
+  if(structStatus){
+    const actions=node('div',null,'actions');
+    window.ConsoleMapAction?.({host:actions,id:unique[0].id,label:'Show on map',node,button,services});
+    if(unique[1]){
+      const player=node('a','Player '+unique[1].id);player.href='#lab/lookup/object/'+unique[1].id;actions.append(player);
+    }
+    host.append(actions);details=node('details');details.append(node('summary','Object details and activity'));host.append(details);
+  }
   if(!unique.length){host.append(node('p','Object references unavailable.'));return host;}
   if(request){
     const related=unique.filter(ref=>ref.id!==ping.subject.id);
@@ -114,7 +129,9 @@
     if(inline)entry.dataset.kind=ref.kind;
     if(summaries && !summary)entry.append(node('p','Current summary unavailable.'));
     if(Array.isArray(summary?.rows)){const facts=node('dl',null,'object-facts');summary.rows.forEach(r=>{if(r?.label)facts.append(node('dt',r.label),node('dd',r.value==null?'Not recorded':String(r.value)));});entry.append(facts);}
-    const actions=node('div',null,'actions'),lookup=node('a','Inspect');lookup.href='#lab/lookup/object/'+encodeURIComponent(ref.id);actions.append(lookup);if(/^(?:2|9)-/.test(ref.id)){const watch=node('a',ref.id.startsWith('2-')?'Watch planet':'Follow fleet');watch.href='#spectator/'+(ref.id.startsWith('2-')?'planet/':'fleet/')+encodeURIComponent(ref.id);actions.append(watch);if(!window.__BOARD_WEB__)window.ConsoleMapAction?.({host:actions,id:ref.id,node,button,services,warningRoute});}if(ref.kind==='guild'){
+    const actions=node('div',null,'actions'),lookup=node('a','Inspect');lookup.href='#lab/lookup/object/'+encodeURIComponent(ref.id);actions.append(lookup);if(/^(?:2|9)-/.test(ref.id)){const watch=node('a',ref.id.startsWith('2-')?'Watch planet':'Follow fleet');watch.href='#spectator/'+(ref.id.startsWith('2-')?'planet/':'fleet/')+encodeURIComponent(ref.id);actions.append(watch);if(!window.__BOARD_WEB__)window.ConsoleMapAction?.({host:actions,id:ref.id,node,button,services,warningRoute});}
+    if(ref.kind==='struct'&&!structStatus)window.ConsoleMapAction?.({host:actions,id:ref.id,label:'Show on map',node,button,services});
+    if(ref.kind==='guild'){
       const guild=node('a','Open guild');guild.href='#guild/'+ref.id;actions.append(guild);
     }
     const liveEntry=()=>current()&&entry.isConnected;

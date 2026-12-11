@@ -23,8 +23,8 @@
        control.type='button';control.onclick=click;
        return control;
      },
-     services:{openMap:(target,_unit,origin)=>invoke('mcp_raid_view_open',
-       {...(target.startsWith('2-')?{planetId:target}:{fleetId:target}),...(origin?{warningRoute:origin}:{})})}
+     services:{objectRecords:ids=>invoke('mcp_object_records',{ids}),openMap:(target,structId,origin)=>invoke('mcp_raid_view_open',
+       {...(target.startsWith('2-')?{planetId:target}:{fleetId:target}),...(structId?{structId}:{}),...(origin?{warningRoute:origin}:{})})}
    });
  };
  window.ConsoleMapAction=({host,id,structId,label,node,button,services,warningRoute,workspacePath=''})=>{

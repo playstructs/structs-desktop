@@ -117,8 +117,8 @@ const ping=posted.at(-1).ping;
 assert.equal(posted.length,4);
 assert.equal(ping.comparison[0].reason,first.raw_error);assert.equal(ping.comparison[1].code,0);
 assert.ok(!Object.hasOwn(ping.comparison[0],'internal'));
-assert.ok(w.ConsoleHasAttemptComparisonFallback({body:'Status · 5-17',ping}));
-assert.ok(!w.ConsoleHasAttemptComparisonFallback({body:'Extra note',ping}));
+assert.ok(w.ConsoleHasStatusFallback({body:'Status · 5-17',ping}));
+assert.ok(!w.ConsoleHasStatusFallback({body:'Extra note',ping}));
 assert.ok(!w.StructsAttemptComparison.valid(differentSubjects,['5-17']));
 assert.equal(attachments().length,2);assert.ok(!attachments()[0].comparison);
 assert.equal(attachments()[1].comparison[1].player_id,'5-18');
@@ -138,4 +138,35 @@ click('Review power request');review();assert.equal(posted.length,4);
 [...sheet.querySelectorAll('button')].find(b=>b.textContent==='Post to Defence').click();await tick();
 assert.equal(posted.at(-1).ping.note,'Coverage at block 90');assert.equal(attachments().length,1);
 assert.equal(attachments()[0].note,'Coverage at block 95');assert.equal(w.localStorage.getItem(key),JSON.stringify(original));
+{
+// A hull observation keeps its owner, reading and speaking account through the room composer.
+w.sessionStorage.clear();host.replaceChildren();sheet.replaceChildren();
+for(const name of ['command-syntax','map-action','hull-readiness','message'])w.eval(fs.readFileSync('frontend/console/'+name+'.js','utf8'));
+services.hullReadiness=async()=>({conditions:{damaged:1,unknown:0,full:0,destroyed:0,building:0},page:0,pages:1,total:1,at_block:101,
+  rows:[{id:'5-17',type:'Submersible',owner:'1-8',hp:1,hp_max:5,hp_observed:true,state:'offline',ambit:'water'}]});
+w.ConsoleHullReadiness({body:host,node,button,services,owners:[{player_id:'1-8',name:'Scout'}],scope:'selected',current:()=>true,
+  inspect:(_,render)=>{host.replaceChildren();return render(host,()=>true);}});
+await tick();click('Share reading');await tick();click('Prepare draft');await tick();
+assert.deepEqual(Array.from(attachments()[0].relatedIds),['1-8']);
+host.replaceChildren();w.ConsoleComposer({host,services,node,button,network,room,current:()=>true,inspect:(_,render)=>render(sheet,()=>true)});
+click('Prepare object message');
+const kind=sheet.querySelector('select'),ids=sheet.querySelector('input'),related=sheet.querySelectorAll('input')[1];
+assert.equal(ids.value,'5-17 1-8');
+kind.value='target';kind.dispatchEvent(new w.Event('change'));assert.equal(ids.value,'5-17');assert.equal(related.value,'1-8');
+kind.value='status';kind.dispatchEvent(new w.Event('change'));assert.equal(ids.value,'5-17 1-8');assert.equal(related.value,'');
+const prior=posted.length;review();assert.equal(posted.length,prior);
+[...sheet.querySelectorAll('button')].find(b=>b.textContent==='Post to Defence').click();await tick();
+const report=posted.at(-1);
+assert.equal(report.network.user_id,network.user_id);assert.equal(report.room.room_id,room.room_id);
+assert.deepEqual(Array.from(report.ping.refs,r=>r.kind+' '+r.id),['struct 5-17','player 1-8']);
+assert.equal(report.ping.note,'Block 101 · Submersible · 1 / 5 HP · offline · water');assert.equal(attachments().length,0);
+const receive={ping:report.ping,body:'Status · 5-17, 1-8 · '+report.ping.note};
+assert.ok(w.ConsoleHasStatusFallback(receive));assert.ok(!w.ConsoleHasStatusFallback({...receive,body:'A separate player comment'}));
+sheet.replaceChildren(w.ConsoleMessageContent({node,button,services,network,room,message:receive,current:()=>true}));
+assert.equal(sheet.textContent.split(report.ping.note).length,2);assert.equal(sheet.querySelector('h4').textContent,'Struct status · 5-17');
+let opened;services.objectRecords=async ids=>({records:ids.map(id=>({id,record:{Struct:{id,locationId:'9-22'}}}))});
+services.openMap=async(...args)=>opened=args;
+await [...sheet.querySelectorAll('button')].find(b=>b.textContent==='Show on map').onclick();assert.deepEqual(opened,['9-22','5-17']);
+assert.equal(w.localStorage.getItem(key),JSON.stringify(original));
+}
 w.sessionStorage.clear();await share();identity={...network,user_id:'@other:one'};click('Prepare draft');await tick();assert.match(host.textContent,/account changed/);assert.equal(w.sessionStorage.length,0);assert.equal(sends,0);dom.window.close();console.log('Reference sharing: scoped destination, existing draft/reply preservation, unconfirmed-send guard, changed-account refusal and no automatic sends passed.');

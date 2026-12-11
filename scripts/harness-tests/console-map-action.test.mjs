@@ -42,4 +42,17 @@ w.setRaidWarningOrigin(next);await back.onclick();assert.equal(calls.at(-1)[1].r
 assert.equal(new URL(w.location).searchParams.get('warning'),next);assert.equal(w.location.hash,'#struct=5-7');
 w.setRaidWarningOrigin(null);assert.ok(back.classList.contains('hidden'));assert.equal(new URL(w.location).searchParams.get('warning'),null);
 w.setRaidWarningOrigin('lab/lookup/object/1-8');assert.ok(back.classList.contains('hidden'));
+const standalone=fs.readFileSync('frontend/chat.html','utf8');
+assert.ok(standalone.includes('<script src="console/command-syntax.js"></script>'));
+for(const file of ['console/command-syntax','chat-ping'])w.eval(fs.readFileSync('frontend/'+file+'.js','utf8'));
+let locationId='9-102',mapOpens=[];
+w.__TAURI__.core.invoke=async(cmd,args)=>{
+  if(cmd==='mcp_object_records')return {records:args.ids.map(id=>({id,record:{Struct:{id,locationId}}}))};
+  if(cmd==='mcp_raid_view_open')mapOpens.push({...args});
+};
+const received=w.StructsPing.card({event_id:'$hull',ts:1,ping:{kind:'status',subject:null,refs:[{kind:'struct',id:'5-17'},{kind:'player',id:'1-8'}],note:'Hull reading'}},{});
+host.replaceChildren(received);const showHull=[...received.querySelectorAll('button')].find(b=>b.textContent==='Show 5-17 on map');
+await showHull.onclick();assert.deepEqual(mapOpens,[{fleetId:'9-102',structId:'5-17'}]);
+locationId='2-410';await showHull.onclick();assert.deepEqual(mapOpens.at(-1),{planetId:'2-410',structId:'5-17'});
+locationId='';await showHull.onclick();assert.equal(mapOpens.length,2);assert.match(received.textContent,/Map unavailable/);
 dom.window.close();

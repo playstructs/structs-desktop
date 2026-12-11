@@ -713,7 +713,8 @@
     if (!root.StructsChatMapAction || !ref) return;
     var planet = (ref.kind === 'raid' || ref.kind === 'planet') && /^2-\d{1,9}$/.test(ref.id);
     var fleet = ref.kind === 'fleet' && /^9-\d{1,9}$/.test(ref.id);
-    if (!planet && !fleet) return;
+    var unit = ref.kind === 'struct' && /^5-\d{1,9}$/.test(ref.id);
+    if (!planet && !fleet && !unit) return;
     var actions = box.querySelector('.chat-ping-maps') || box.appendChild(el('div', 'chat-ping-actions chat-ping-maps'));
     root.StructsChatMapAction(actions, ref.id, invoke, label, warningRoute);
     if (!planet) return;
@@ -946,6 +947,11 @@
       var note = el('div', 'chat-ping-note', p.note);
       if (p.kind === 'raid_warning') box.insertBefore(note, rows);
       else box.appendChild(note);
+    }
+    if (p.kind === 'status') {
+      refs.filter(function (ref) { return ref.kind === 'struct'; }).forEach(function (ref) {
+        mapAction(box, ref, 'Show ' + ref.id + ' on map');
+      });
     }
     if (p.kind === 'raid_warning') {
       var origin = root.StructsRaidWarningRoute?.(ctx.guildId, ctx.roomId, m.event_id, ctx.actor);

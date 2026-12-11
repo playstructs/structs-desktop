@@ -2,7 +2,7 @@
   'use strict';
   const conditions=[['damaged','Damaged'],['destroyed','Destroyed'],['building','Building'],['unknown','HP unknown'],['full','Full HP'],['all','All hulls']];
   const count=n=>Number.isSafeInteger(n)&&n>=0;
-  window.ConsoleHullReadiness=({body,current,node,button,services,owners,scope})=>{
+  window.ConsoleHullReadiness=({body,current,node,button,services,owners,scope,inspect})=>{
     const names=new Map(owners.map(r=>[r.player_id,r.name||r.player_id])),ids=[...names.keys()];
     const filters=node('div',null,'actions hull-conditions'),status=node('p'),results=node('section'),pager=node('div',null,'pagination');
     const caption=node('p',ids.length.toLocaleString()+' '+(scope==='roster'?'':scope+' ')+(ids.length===1?'Replicant':'Replicants')+(scope==='roster'?' in roster':''));
@@ -86,7 +86,7 @@
         }
         status.textContent=data.total.toLocaleString()+' '+(data.total===1?'hull':'hulls')+(data.pages>1?' · Page '+(page+1)+' of '+data.pages:'')+seen;
         const table=node('table'),head=node('thead'),tr=node('tr'),rows=node('tbody'),scroll=node('div',null,'table-scroll');
-        for(const label of ['Struct','Replicant','Hull HP','State','Map']){
+        for(const label of ['Struct','Replicant','Hull HP','State','Actions']){
           const th=node('th',label);th.scope='col';tr.append(th);
         }
         head.append(tr);
@@ -101,11 +101,22 @@
           const ownerLink=node('a',names.get(r.owner));ownerLink.href='#lab/lookup/object/'+r.owner;
           operator.append(ownerLink);
           if(names.get(r.owner)!==r.owner)operator.append(node('small',r.owner));
-          if(r.hp_observed&&count(r.hp)&&count(r.hp_max)&&r.hp_max>0&&r.hp<=r.hp_max){
+          const hasHealth=r.hp_observed&&count(r.hp)&&count(r.hp_max)&&r.hp_max>0&&r.hp<=r.hp_max;
+          if(hasHealth){
             health.append(node('span',r.hp+' / '+r.hp_max));
             const meter=node('meter');meter.max=r.hp_max;meter.low=r.hp_max/3;meter.high=r.hp_max*2/3;meter.optimum=r.hp_max;meter.value=r.hp;meter.setAttribute('aria-label',r.id+' hull health');health.append(meter);
           }else health.textContent='Unavailable';
           window.ConsoleMapAction({host:actions,id:r.id,label:'Show on map',node,button,services});
+          if(inspect&&window.ConsoleShareReference){
+            const share=button('Share reading',()=>{
+              if(!current()||token!==revision||!row.isConnected)return;
+              const readings=[hasHealth?r.hp+' / '+r.hp_max+' HP':'HP unavailable',r.state,r.ambit].filter(Boolean);
+              const block=count(data.at_block)&&data.at_block>0?'Block '+data.at_block.toLocaleString():null;
+              const note=[block,r.type,...readings].filter(Boolean).join(' · ');
+              window.ConsoleShareReference({id:r.id,name:r.type||'Struct',relatedIds:[r.owner],note,services,node,button,inspect});
+            },'text-button');
+            share.setAttribute('aria-label','Share hull reading for '+r.id);actions.append(share);
+          }
           const operating=node('td',r.state);
           if(r.ambit)operating.append(node('small',r.ambit));
           if(count(r.per_shot))operating.append(node('small',r.per_shot+' charge / shot'));

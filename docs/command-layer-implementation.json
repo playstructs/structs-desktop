@@ -15,6 +15,11 @@
     "Keep AARRR growth telemetry primary within growth views and separate from operational diagnostics.",
     "Retain existing deep links, Decks, cards, Comms capabilities and Command-K actions during navigation migration."
   ],
+  "hull_status_in_comms": {
+    "implemented": "Share reading in Armada stages the exact Struct and owner in a chosen Matrix room, with the observed block, HP, state and ambit. Status review retains related objects when editing the message type. Console and standalone Comms resolve the current location when the reader opens the Struct on the map.",
+    "verified": "Focused checks covered staging, explicit posting, preserved text drafts and replies, both object IDs, instance map focus, changed locations and unavailable locations. WebKit opened the reported Submersible from a fixture conversation with the reply composer visible at 1440×900 and 490×660.",
+    "remaining": "Verify posting and receiving the reading between secondary accounts in a signed build."
+  },
   "scoped_hull_filters": {
     "implemented": "Hull readiness searches types and IDs and combines operating ambit and state with the selected health condition. Native counts, sort order and pages use the same scoped observation. Rows expose owner lookup, recorded charge per shot and the existing exact Struct map action.",
     "verified": "Two native hull tests and the scoped UI harness passed. WebKit verified the service request for a selected squad's offline water Submersibles and handed the exact Struct and fleet IDs to a fixture map bridge at 1440×900 and 490×660.",

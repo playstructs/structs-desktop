@@ -21,9 +21,19 @@ window.ConsoleObjectMessage = function ({node,button,services,inspect,network,ro
     const form=node('form',null,'object-message-form');
     const idLabel=field(kind.value==='status'?'Object IDs (up to four)':'Object ID',ids);
     const related=node('input'),relatedField=field('Related object IDs (optional, up to four)',related);
-    if(Array.isArray(relatedIds))related.value=relatedIds.join(' ');
+    const splitIds=text=>text.trim().split(/[\s,]+/).filter(Boolean);
+    if(Array.isArray(relatedIds)){
+      if(kind.value==='status')ids.value=[...new Set([initialId,...relatedIds].filter(Boolean))].join(' ');
+      else related.value=relatedIds.join(' ');
+    }
     relatedField.hidden=kind.value==='status';
-    kind.onchange=()=>{relatedField.hidden=kind.value==='status';idLabel.firstChild.textContent=kind.value==='status'?'Object IDs (up to four)':'Object ID';};
+    kind.onchange=()=>{
+      const statusMessage=kind.value==='status';
+      const allIds=[...new Set([...splitIds(ids.value),...splitIds(related.value)])];
+      ids.value=statusMessage?allIds.join(' '):allIds[0]||'';
+      related.value=statusMessage?'':allIds.slice(1).join(' ');
+      relatedField.hidden=statusMessage;idLabel.firstChild.textContent=statusMessage?'Object IDs (up to four)':'Object ID';
+    };
     const status=node('p');status.setAttribute('role','status');
     const review=button('Review message',()=>{});review.type='submit';
     if(comparison)form.append(node('p','Recorded attempts · '+ids.value.split(' ').join(', ')));
@@ -33,7 +43,7 @@ window.ConsoleObjectMessage = function ({node,button,services,inspect,network,ro
     form.onsubmit=event=>{
       event.preventDefault();if(!active())return;
       const selected=kind.value;
-      const tokens=[...new Set(ids.value.trim().split(/[\s,]+/).filter(Boolean))];
+      const tokens=[...new Set(splitIds(ids.value))];
       if(!tokens.length || tokens.length>(selected==='status'?4:1)){
         status.textContent=selected==='status'?'Enter one to four object IDs.':'Enter one object ID.';return;
       }
