@@ -2,6 +2,12 @@
 (function(){
  'use strict';
   const number=v=>v==null || v==='' || !Number.isFinite(Number(v))?'Unavailable':Number(v).toLocaleString(undefined,{maximumFractionDigits:6});
+  const accessLabel=policy=>({openMarket:'Open',guildMarket:'Guild permission',closedMarket:'Closed'})[policy]||'Unknown';
+  function comparablePrice(value){
+    if(typeof value!=='number' && !(typeof value==='string' && value.trim()))return 'Unavailable';
+    const price=Number(value);
+    return Number.isFinite(price)&&price>=0?price.toLocaleString(undefined,{maximumSignificantDigits:6}):'Unavailable';
+  }
   function alphaRate(provider){
     const quote=window.ConsoleEnergyQuotedRate(provider);
     if(quote===null)return null;
@@ -23,11 +29,11 @@
     inspect(offer.title||offer.id,body=>{
       const list=node('dl',null,'object-facts');
       const fields=[
-        ['Provider',offer.id],['Owner',offer.owner?.id||'Unavailable'],['Access',offer.policy||'Unavailable'],
+        ['Provider',offer.id],['Owner',offer.owner?.id||'Unavailable'],['Access',accessLabel(offer.policy)],
         ['Capacity range',power(p.capacity_min)+' – '+power(p.capacity_max)],
         ['Duration',number(p.duration_min)+' – '+number(p.duration_max)+' blocks'],
         ['Quoted rate',rate===null?'Unavailable':rate.toLocaleString()+' '+p.rate_denom+' / mW / block'],
-        ['Comparable price',number(p.alpha_per_kw_day)+' Alpha / kW / day'],['Conversion source',p.fx_source||'Unavailable']
+        ['Comparable price',comparablePrice(p.alpha_per_kw_day)+' Alpha / kW / day'],['Conversion source',p.fx_source||'Unavailable']
       ];
       for(const [label,value] of fields)list.append(node('dt',label),node('dd',value));
       body.append(list);
@@ -218,14 +224,19 @@
        if(a.rate_denom!==b.rate_denom)return a.rate_denom<b.rate_denom?-1:1;
        return rateA-rateB;
      });
-     results.append(node('p',request?rows.length+' providers within published limits for '+request.input+' · '+request.duration.toLocaleString()+' blocks · Lowest estimated Alpha cost first':rows.length+' providers · Comparable prices use the native conversion; quoted terms remain authoritative.','muted'));
+     const providerCount=rows.length.toLocaleString()+(rows.length===1?' provider':' providers');
+     const requestedPower=request&&(/[a-z]/i.test(request.input)?request.input.trim():request.capacity.toLocaleString()+' mW');
+     const resultSummary=request
+       ?providerCount+' within published limits for '+requestedPower+' · '+request.duration.toLocaleString()+(request.duration===1?' block':' blocks')+' · Lowest estimated Alpha cost first'
+       :providerCount+' · Prices shown in Alpha per kW per day.';
+     results.append(node('p',resultSummary,'muted'));
      syncRates();
      const pageRows=paging.slice(rows,reset);
      if(!rows.length){results.append(node('p','No offers match this view.'));return;}
      table(results,['Provider','Capacity range',request?'Estimated upfront payment':'Alpha / kW / day','Access',''],pageRows.map(o=>{
        const p=o.provider||{},actions=node('div',null,'actions');let name=node('span');
        name.append(node('strong',o.title||o.id),node('small',o.owner?.name||o.owner?.id||'Owner unavailable'));actions.append(button('Terms',()=>window.ConsoleEnergyOfferTerms({offer:o,node,button,services,inspect,player:canManage?player:null})));
-       let price=number(p.alpha_per_kw_day);
+       let price=comparablePrice(p.alpha_per_kw_day);
        if(request){
          const rate=quotedRate(p);
          price=node('span');
@@ -249,7 +260,7 @@
          box.onchange=()=>{if(box.checked && rateProviders.size<8)rateProviders.add(o.id);else rateProviders.delete(o.id);syncRates();};
          pick.append(box,name);name=pick;
        }
-       return [name,power(p.capacity_min)+' – '+power(p.capacity_max),price,({openMarket:'Open',guildMarket:'Guild permission',closedMarket:'Closed'})[o.policy]||'Unknown',actions];
+       return [name,power(p.capacity_min)+' – '+power(p.capacity_max),price,accessLabel(o.policy),actions];
      }));
    }
    filter.oninput=()=>{query=filter.value;draw(true);};access.onchange=()=>{policy=access.value;draw(true);};draw();
