@@ -7,6 +7,18 @@
   const [value,unit]=days<1/24?[days*1440,'min']:days<1?[days*24,'h']:[days,'d'];
   return value.toLocaleString(undefined,{maximumFractionDigits:1})+' '+unit;
  }
+  const labels=[
+   ['refined_only','Refined, no raid recorded'],['raided_only','Raided, no refinement recorded'],
+   ['neither','Neither milestone recorded'],['unresolved','Insufficient records']
+  ];
+ function activationPartition(cohort){
+  const total=cohort?.joined,activated=cohort?.activated,gaps=cohort?.activation_gaps;
+  const valid=n=>Number.isSafeInteger(n)&&n>=0&&n<=total;
+  if(!Number.isSafeInteger(total)||!valid(activated)||!labels.every(([key])=>valid(gaps?.[key]?.count)))return null;
+  const incomplete=gaps.refined_only.count+gaps.raided_only.count+gaps.neither.count;
+  const unresolved=gaps.unresolved.count;
+  return activated+incomplete+unresolved===total?{incomplete,unresolved}:null;
+ }
  window.ConsoleGrowthActivation=({host,node,cohort,weeks=[],players,inspectPlayer})=>{
   host.append(node('h3','Activation milestones'));
   const results=node('div');
@@ -23,6 +35,7 @@
   }
   host.append(results);renderMilestones(results,node,cohort,players,inspectPlayer);
  };
+ window.ConsoleGrowthActivation.partition=activationPartition;
  function renderPlayers(group,node,rows,inspectPlayer){
   const search=node('input');
   search.type='search';search.placeholder='Find player or ID';search.setAttribute('aria-label','Find player in activation group');
@@ -75,11 +88,14 @@
    ['Refined Alpha','refined','days_to_refine'],['Initiated a raid','raided','days_to_raid'],
    ['Activated: refined and raided','activated','days_to_activate']
   ];
+  const partition=activationPartition(cohort);
   for(const [label,key,timing] of milestones){
    const row=node('tr'),value=cohort[key],share=node('td'),name=node('th',label);
    name.scope='row';row.append(name,node('td',valid(value)?value.toLocaleString():'Unavailable'));
-   if(valid(value)&&total>0){
-    share.append(node('span',Math.round(value/total*100)+'%'));
+   if(key==='activated'&&total>0&&partition?.unresolved===total)share.textContent='Awaiting records';
+   else if(valid(value)&&total>0){
+    const partial=key==='activated'&&partition?.unresolved;
+    share.append(node('span',Math.round(value/total*100)+'%'+(partial?' recorded':'')));
     const meter=node('meter');meter.min=0;meter.max=total;meter.value=value;
     meter.setAttribute('aria-label',label+' share of joiners');share.append(meter);
    }else share.textContent=total===0?'No joiners':'Unavailable';
@@ -98,12 +114,7 @@
   scroll.append(table);host.append(scroll,node('p','Median times use players with a recorded first milestone time.','muted'));
   const known=cohort.ledger_unread===0&&cohort.activity_unread===0;
   const evidence=cohort.activation_gaps;
-  const labels=[
-   ['refined_only','Refined, no raid recorded'],['raided_only','Raided, no refinement recorded'],
-   ['neither','Neither milestone recorded'],['unresolved','Insufficient records']
-  ];
-  if(evidence&&valid(cohort.activated)&&labels.every(([key])=>valid(evidence[key]?.count))
-      &&labels.reduce((sum,[key])=>sum+evidence[key].count,cohort.activated)===total){
+  if(partition){
    if(Array.isArray(players)&&Array.isArray(cohort.activation_range)){
     const [start,end]=cohort.activation_range;
     const outcomes=new Map([...labels,['activated','Reached both milestones']].map(([key])=>[key,[]]));
@@ -129,7 +140,7 @@
       const rows=outcomes.get(key);
       if(!rows.length)continue;
       const choice=node('button');
-      choice.type='button';choice.setAttribute('aria-pressed','false');
+      choice.dataset.outcome=key;choice.type='button';choice.setAttribute('aria-pressed','false');
       choice.append(node('span',label),node('strong',rows.length.toLocaleString()));
       choice.onclick=()=>{
        const opening=choice.getAttribute('aria-pressed')==='false';
@@ -159,7 +170,7 @@
     const {count,players}=evidence[key];
     if(!count)continue;
     const group=node('details'),heading=node('summary');
-    heading.append(node('span',label),node('strong',count.toLocaleString()));
+    heading.dataset.outcome=key;heading.append(node('span',label),node('strong',count.toLocaleString()));
     group.append(heading);
     if(key==='unresolved')group.append(node('p','Missing or partial records prevent classification.'));
     if(Array.isArray(players)&&players.length){
@@ -180,6 +191,7 @@
    host.append(groups);
    return;
   }
+  if(evidence){host.append(node('p','Activation outcome totals do not match this reading.','muted'));return;}
   if(!known){host.append(node('p','Resolve unread ledger or activity data before interpreting missing milestones as drop-off.','muted'));return;}
   const refined=cohort.refined,raided=cohort.raided,activated=cohort.activated;
   if(![refined,raided,activated].every(valid)||activated>Math.min(refined,raided)||refined+raided-activated>total)return;

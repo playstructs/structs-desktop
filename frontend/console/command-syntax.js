@@ -29,7 +29,7 @@
  ]);
  const trainingLabel=key=>trainingLabels.get(key);
  function growthRoute(hash){
-  const parts=/^#lab\/growth\/view\/(all|0-\d{1,9})\/(combined|interface|guild|replicant|tutorial)\/(players|everyone)\/(1|7|30|all)\/([0-8])\/(source|gap|rate)\/([^/]{1,384})(?:\/history\/(7|30|60)\/(shared|separate)\/([a-z_,]{1,100}))?(?:\/retention\/(\d{4}-\d{2}-\d{2})\/([1-8]))?$/.exec(hash);
+  const parts=/^#lab\/growth\/view\/(all|0-\d{1,9})\/(combined|interface|guild|replicant|tutorial)\/(players|everyone)\/(1|7|30|all)\/([0-8])\/(source|gap|rate|incomplete)\/([^/]{1,384})(?:\/history\/(7|30|60)\/(shared|separate)\/([a-z_,]{1,100}))?(?:\/retention\/(\d{4}-\d{2}-\d{2})\/([1-8]))?$/.exec(hash);
   if(!parts)return null;
   const [,guild,compare,population,period,returnWeek,ordering,encoded]=parts;
   let segment;

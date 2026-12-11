@@ -195,7 +195,7 @@ pub(crate) fn console_route(route: &str) -> Result<&str, String> {
     if let Some(path) = route.strip_prefix("lab/growth/view/") {
         let parts: Vec<_> = path.split('/').collect();
         if let [guild, compare @ ("combined" | "interface" | "guild" | "replicant" | "tutorial"), population @ ("players" | "everyone"),
-            "1" | "7" | "30" | "all", week, "source" | "gap" | "rate", segment, history @ ..] = parts.as_slice() {
+            "1" | "7" | "30" | "all", week, "source" | "gap" | "rate" | "incomplete", segment, history @ ..] = parts.as_slice() {
             let guild_ok = *guild == "all" || guild.strip_prefix("0-").is_some_and(|id|
                 !id.is_empty() && id.len() <= 9 && id.bytes().all(|b| b.is_ascii_digit()));
             let global = *guild == "all" && *compare == "combined" && *population == "players";
@@ -687,6 +687,7 @@ mod tests {
     }
     #[test]
     fn growth_view_routes_restore_only_valid_readings() {
+        assert!(console_route("lab/growth/view/all/tutorial/players/30/0/incomplete/skipped").is_ok());
         let matched = "lab/growth/view/all/tutorial/players/30/0/rate/finished/history/30/shared/new/retention/";
         assert!(console_route(&format!("{matched}2026-11-16/2")).is_ok());
         for suffix in ["2026-11-17/2", "2026-02-30/2", "2026-11-16/9", "2026-11-16/0"] {

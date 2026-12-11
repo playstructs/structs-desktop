@@ -2,7 +2,7 @@ import {JSDOM} from 'jsdom';
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
 const dom=new JSDOM('<main></main>',{runScripts:'outside-only'}),w=dom.window,d=w.document;
-for(const file of ['lab','command-syntax'])w.eval(fs.readFileSync('frontend/console/'+file+'.js','utf8'));
+for(const file of ['lab','command-syntax','growth-activation'])w.eval(fs.readFileSync('frontend/console/'+file+'.js','utf8'));
 const node=(tag,text,cls)=>Object.assign(d.createElement(tag),{textContent:text??'',className:cls||''});
 const button=(label,fn)=>Object.assign(node('button',label),{onclick:fn});
 const segment=(label,cohort)=>({label,pirate_cohorts:{weeks:[],windows:[{days:7,...cohort}]}});
@@ -32,7 +32,7 @@ const order=d.querySelector('option[value="gap"]').parentElement;
 const orderedNames=()=>[...rows].map(row=>row.cells[0].textContent);
 order.value='gap';order.dispatchEvent(new w.Event('change'));
 assert.deepEqual(orderedNames(),['Larger','First','New','Second','Incomplete']);
-assert.equal(rows[0].cells[4].textContent,'20');
+assert.equal(rows[0].cells[4].textContent,'20Breakdown unavailable');
 order.value='rate';order.dispatchEvent(new w.Event('change'));
 assert.deepEqual(orderedNames(),['New','First','Larger','Second','Incomplete']);
 assert.equal(rows[4].querySelector('button').getAttribute('aria-pressed'),'true');
@@ -115,4 +115,31 @@ assert.equal(d.querySelector('button[aria-pressed=true]').textContent,'Offered w
 action('No training record').click();
 assert.ok(action('View retention for No training record').hidden);
 assert.equal(d.querySelector('.lab-segment h2').textContent,'No training record');
+// Read the selected window's outcome partition even when both sources failed for the same players.
+const outcomes=(neither,unknown)=>Object.fromEntries(Object.entries({
+  refined_only:0,raided_only:0,neither,unresolved:unknown
+}).map(([key,count])=>[key,{count}]));
+services.growthTelemetry=async()=>({segments:[
+  segment('Partial',{days:30,joined:8,activated:2,activation_gaps:outcomes(1,5),ledger_unread:5,activity_unread:5}),
+  segment('Measured',{days:30,joined:8,activated:2,activation_gaps:outcomes(6,0)}),
+  segment('Awaiting',{days:30,joined:10,activated:0,activation_gaps:outcomes(0,10)}),
+  segment('Broken',{days:30,joined:10,activated:0,activation_gaps:outcomes(20,0)})
+]});
+w.location.hash='#lab/growth/view/all/combined/players/30/0/incomplete/Partial';
+w.ConsoleGrowth({host:d.querySelector('main'),node,button,services,current:()=>true});
+await new Promise(resolve=>setTimeout(resolve,0));
+const currentRows=[...d.querySelectorAll('.growth-comparison tbody tr')];
+assert.deepEqual(currentRows.map(row=>row.cells[0].textContent),['Measured','Partial','Awaiting','Broken']);
+assert.match(d.querySelector('.lab-stages').textContent,/25% recorded.*5 unresolved/);
+assert.equal(currentRows[2].cells[3].textContent,'Awaiting records');
+assert.equal(currentRows[2].querySelector('meter'),null);
+assert.match(currentRows[3].cells[4].textContent,/Breakdown unavailable/);
+d.querySelector('[aria-label="Inspect unresolved activation for Awaiting"]').click();
+assert.equal(d.querySelector('.lab-segment h2').textContent,'Awaiting');
+assert.equal(d.activeElement.dataset.outcome,'unresolved');
+assert.equal(d.activeElement.parentElement.open,true);
+assert.equal(d.querySelector('.activation-milestones tbody tr:last-child td:nth-child(3)').textContent,'Awaiting records');
+assert.match(d.querySelector('.lab-stages li:nth-child(2)').textContent,/Awaiting records/);
+await action('Copy view for ⌘K').onclick();
+assert.match(w.ConsoleCommandSyntax.parse(command).hash,/incomplete\/Awaiting$/);
 dom.window.close();console.log('Growth comparison: denominators, missing evidence and segment selection passed.');

@@ -15,16 +15,25 @@
      Number.isSafeInteger(w.joined)&&w.joined>0&&Number.isSafeInteger(w[key])&&w[key]>=0&&w[key]<=w.joined)
      .sort((a,b)=>b.week.localeCompare(a.week));
  }
+ function recordedActivation(cohort,partition){
+   const joined=cohort?.joined,activated=cohort?.activated;
+   if(!Number.isSafeInteger(joined)||joined<0||!Number.isSafeInteger(activated)||activated<0||activated>joined)return 'Unavailable';
+   if(!joined)return 'No joiners';
+   if(partition?.unresolved===joined)return 'Awaiting records';
+   return Math.round(activated/joined*100)+'%'+(partition?.unresolved?' recorded':'');
+ }
  function renderStages(section,node,segment,cohort,days,sections){
    const count=n=>Number.isSafeInteger(n)&&n>=0;
    const share=(part,total)=>count(part)&&count(total)&&total>0&&part<=total
      ?Math.round(part/total*100)+'%':'Unavailable';
    const weeks=Array.isArray(segment.pirate_cohorts?.weeks)?segment.pirate_cohorts.weeks:[];
    const span=days==='all'?(cohort?.from?'Joined since '+cohort.from:'All joiners in the recorded cohort'):days==='1'?'Joined in the last day':'Joined in the last '+days+' days';
-   const activationRate=share(cohort?.activated,cohort?.joined);
-   let activationCaption=activationRate==='Unavailable'?'Refined Alpha and initiated a raid':
+   const partition=window.ConsoleGrowthActivation?.partition(cohort);
+   const activationRate=recordedActivation(cohort,partition);
+   let activationCaption=!cohort?.joined||activationRate==='Unavailable'?'Refined Alpha and initiated a raid':
      cohort.activated.toLocaleString()+' of '+cohort.joined.toLocaleString()+' joiners refined Alpha and initiated a raid';
-   if(cohort?.ledger_unread>0||cohort?.activity_unread>0)activationCaption+=' · Some play records are unread.';
+   if(partition?.unresolved)activationCaption=cohort.activated.toLocaleString()+' of '+cohort.joined.toLocaleString()+' joiners have both milestones recorded · '+partition.unresolved.toLocaleString()+' unresolved';
+   else if(cohort?.ledger_unread>0||cohort?.activity_unread>0)activationCaption+=' · Some play records are unread.';
    else if(cohort?.joined>0&&(!count(cohort.ledger_unread)||!count(cohort.activity_unread)))activationCaption+=' · Record coverage unknown.';
    const stages=node('ol',null,'lab-stages');
    stages.setAttribute('aria-label','Pirate metrics');
@@ -459,7 +468,7 @@
    }
    header.append(line);
    const sortLabel=node('label','Order cohorts by '),sort=node('select');
-   for(const [value,label] of [['source','Reported order'],['gap','Most without recorded activation'],['rate','Lowest activation rate']]){
+   for(const [value,label] of [['source','Reported order'],['gap','Most without recorded activation'],['incomplete','Most confirmed incomplete'],['rate','Lowest activation rate']]){
      const option=node('option',label);option.value=value;sort.append(option);
    }
    if(training)host.append(node('p','Groups reflect all recorded training runs. Players with no training record may have joined before tracking began or through the API.','muted'));
@@ -476,11 +485,12 @@
      const label=segment.label||segment.key||'Players';
      const cohort=segment.pirate_cohorts?.windows?.find(w=>String(w.days)===windowDays);
      const row=node('tr'),name=node('th');name.scope='row';
-     const select=button(label,()=>{
+     function selectSegment(outcome){
        selectors.forEach((control,i)=>control.setAttribute('aria-pressed',String(i===index)));
-       show(segment);
+       show(segment,outcome);
        setRetentionTarget(segment);
-     },'text-button');
+     }
+     const select=button(label,()=>selectSegment(),'text-button');
      select.setAttribute('aria-label','Show details for '+label);
      select.setAttribute('aria-pressed',String(segment===selected));
      selectors.push(select);name.append(select);
@@ -490,8 +500,19 @@
      const median=valid && activated>0 && Number.isFinite(delay) && delay>=0 ?
        delay.toLocaleString(undefined,{maximumFractionDigits:1})+' days':'—';
      const gap=valid?joined-activated:null;
-     const rateCell=node('td',valid?(joined?Math.round(activated/joined*100)+'%':'No joiners'):'Unavailable');
-     if(valid&&joined>0){
+     const partition=window.ConsoleGrowthActivation?.partition(cohort);
+     const rateCell=node('td',recordedActivation(cohort,partition));
+     const missing=node('td',gap===null?'Unavailable':gap.toLocaleString());
+     if(partition&&gap){
+       missing.append(node('small',partition.incomplete.toLocaleString()+' confirmed incomplete'));
+       if(partition.unresolved){
+         const open=button(partition.unresolved.toLocaleString()+' unresolved',()=>selectSegment('unresolved'),'text-button');
+         open.setAttribute('aria-label','Inspect unresolved activation for '+label);
+         missing.append(open);
+       }
+     }else if(gap>0)missing.append(node('small','Breakdown unavailable'));
+
+     if(valid&&joined>0&&partition?.unresolved!==joined){
        const meter=node('meter');
        meter.min=0;meter.max=joined;meter.value=activated;
        meter.setAttribute('aria-hidden','true');
@@ -499,21 +520,21 @@
      }
      row.append(name,node('td',count(joined)?joined.toLocaleString():'Unavailable'),
        node('td',valid?activated.toLocaleString():'Unavailable'),
-       rateCell,node('td',gap===null?'Unavailable':gap.toLocaleString()),node('td',median));
+       rateCell,missing,node('td',median));
      const gaps=node('td');
      for(const [source,key] of [['Ledger','ledger_unread'],['Activity','activity_unread']]){
        const value=cohort?.[key];
        gaps.append(node('small',source+' '+(count(value)?value.toLocaleString():'unavailable')));
      }
      row.append(gaps);
-     ranked.push({row,index,gap,rate:valid&&joined>0?activated/joined:null});
+     ranked.push({row,index,gap,incomplete:partition?.incomplete??null,rate:valid&&joined>0&&partition?.unresolved!==joined?activated/joined:null});
    });
    function orderRows(){
      const key=sort.value;
      const ordered=ranked.slice().sort((a,b)=>{
        if(key==='source')return a.index-b.index;
        if(a[key]===null||b[key]===null)return Number(a[key]===null)-Number(b[key]===null)||a.index-b.index;
-       return (key==='gap'?b.gap-a.gap:a.rate-b.rate)||a.index-b.index;
+       return (key==='rate'?a.rate-b.rate:b[key]-a[key])||a.index-b.index;
      });
      body.append(...ordered.map(item=>item.row));
    }
@@ -598,10 +619,6 @@
     load(false);
   };
   const number=v=>v==null||!Number.isFinite(Number(v))?'Unavailable':Number(v).toLocaleString();
-  function rate(value,total){
-    if(!Number.isSafeInteger(total)||total<0||!Number.isSafeInteger(value)||value<0||value>total)return 'Unavailable';
-    return total===0?'No joiners':Math.round(value/total*100)+'% · '+number(value)+' / '+number(total);
-  }
   let reading=null;
   let requestedStage=/^#lab\/growth\/(acquisition|activation|retention)$/.exec(location.hash)?.[1];
   period.onchange=()=>{growthView.period=period.value;if(reading&&current())renderReading(reading);};
@@ -630,7 +647,7 @@
      const overview=node('section');body.append(full,overview);
      window.ConsolePlayerOverview({host:overview,player,services,node,button,inspect,facts,current:()=>current()&&visible()});
    }):null;
-   function show(segment){
+   function show(segment,outcome){
      requestedSegment=null;
      growthView.segment=segment.key??segment.label;
      copy.disabled=!growthView.segment;
@@ -644,7 +661,9 @@
      activation.append(node('h3','Activation · '+(windowDays==='all'?'all recorded joiners':windowDays==='1'?'joined in the last day':'joined in the last '+windowDays+' days')));
      if(cohort?.from)activation.append(node('p','Join dates from '+cohort.from,'muted'));
      if(cohort){
-       activation.append(node('p','Activation: '+rate(cohort.activated,cohort.joined)+'. Players can activate any time after joining.'));
+       const reading=recordedActivation(cohort,window.ConsoleGrowthActivation?.partition(cohort));
+       const counts=reading!=='Unavailable'&&cohort.joined>0?' · '+number(cohort.activated)+' / '+number(cohort.joined):'';
+       activation.append(node('p','Activation: '+reading+counts+'. Players can activate any time after joining.'));
        const unread=['ledger','activity'].map(source=>{
          const value=cohort[source+'_unread'];
          return source+' '+(Number.isSafeInteger(value)&&value>=0?number(value):'unavailable');
@@ -659,6 +678,10 @@
      const globalHistory=[growthView.filters,data.filters||{}].every(historyScope);
      window.ConsoleGrowthTrend?.({host:trend,node,segment,generatedMs:data.generated_ms,history:data.history_series,scopeIsGlobal:globalHistory,preferences:globalHistory?growthHistoryPreferences.global:growthHistoryPreferences.segment});
      detail.replaceChildren(trend,acquisition,activation,retention);
+     if(outcome==='unresolved'){
+       const choice=activation.querySelector('[data-outcome="unresolved"]');
+       if(choice){choice.click();choice.focus();choice.scrollIntoView?.({block:'nearest'});}
+     }
      if(requestedStage){
        focusStage({acquisition,activation,retention}[requestedStage]);
        requestedStage=null;
