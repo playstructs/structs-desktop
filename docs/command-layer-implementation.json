@@ -1026,6 +1026,8 @@
     "remaining": "Verify the new server selector, a remote join and an invitation in a signed candidate with a secondary account."
   },
   "lab_training_steps": {
+    "step_players": "Signup and Combat Training step reports open the known players whose session or run stopped at that step. Up to 50 distinct players per step appear newest first, with direct Lab record access. Compared populations use their own samples. The combined view also supports the earlier telemetry response.",
+    "step_player_checks": "Three focused Growth interface checks and 25 native onboarding tests passed. WebKit at 1440 and 490 pixels opened the training sample with a fixture player. Signed verification of segment-specific samples is pending.",
     "implemented": "Growth opens the selected segment’s Combat Training steps and numbered runs under AARRR. Review idle stops separately from skips, rank by count, rate or time to the next step, and compare completion across first, second and later attempts. Unnumbered runs have a separate group.",
     "verified": "The installed v0.2.26 aggregate supplied 76 sampled signup sessions and 53 training steps. Candidate WebKit at 1440 and 490 pixels showed the highest observed stop count at Raid · Inspect defenses (7 of 40). Focused renderer and native checks covered missing and zero timings, per-step sample sizes, paging, and unknown run numbers.",
     "remaining": "Verify the report and corrected run-number grouping together in a signed candidate."

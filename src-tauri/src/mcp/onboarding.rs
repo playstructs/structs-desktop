@@ -1309,6 +1309,9 @@ pub struct Filters {
     /// Include the shared player index for activation milestone drilldowns.
     #[serde(default)]
     pub activation_players: bool,
+    /// Include stopped-player samples scoped to each comparison segment.
+    #[serde(default)]
+    pub step_players: bool,
 }
 
 /// The interface of a player with no onboarding telemetry: signed up before
@@ -1652,6 +1655,7 @@ pub async fn terminal_onboarding(
     // Telemetry began with the first one recorded anywhere.
     let tracked_ids: HashSet<&str> = sessions_all.iter().filter(|(_, s)| s.reached(PLAYER_STEP).is_some()).map(|(p, _)| p.as_str()).collect();
     let telemetry_since = sessions_all.values().filter_map(|s| s.reached(PLAYER_STEP)).min();
+    let name_of = |p: &str| players.get(p).map(|f| f.name.clone()).filter(|n| !n.is_empty()).or_else(|| sessions_all.get(p).map(|s| s.name.clone())).unwrap_or_default();
     let out_segs: Vec<Value> = segs
         .iter()
         .map(|seg| {
@@ -1753,7 +1757,7 @@ pub async fn terminal_onboarding(
                 crate::mcp::pirate::tracked(&ms, signed.len(), now)
             };
 
-            json!({
+            let mut report = json!({
                 "key": seg.key, "label": seg.label,
                 // Set when this is one guild of several on a server: what the
                 // server counts cannot be told apart by guild.
@@ -1793,7 +1797,11 @@ pub async fn terminal_onboarding(
                     "raids_won": dist(gather(&|s| Some(s.raids_won)), &COUNT_EDGES),
                 },
                 "play_length": dist(play, &PLAY_EDGES),
-            })
+            });
+            if filters.step_players && clean(&filters.compare).is_some() {
+                report["step_players"] = who_stopped(&seg_runs, &sess, now, idle_hours, name_of);
+            }
+            report
         })
         .collect();
 
@@ -1801,7 +1809,6 @@ pub async fn terminal_onboarding(
     let recent = fold_sample(&recent_sessions, &HashMap::new(), now, idle_hours, 30)["recent"].clone();
 
     let mut run_list: Vec<&Run> = runs_all().filter(|r| run_in(&base, r)).collect();
-    let name_of = |p: &str| players.get(p).map(|f| f.name.clone()).filter(|n| !n.is_empty()).or_else(|| sessions_all.get(p).map(|s| s.name.clone())).unwrap_or_default();
     let stopped = who_stopped(&run_list, &recent_sessions, now, idle_hours, name_of);
     run_list.sort_by_key(|r| std::cmp::Reverse(r.started_ms));
     let runs: Vec<Value> = run_list

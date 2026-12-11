@@ -76,7 +76,7 @@
    updateRetention(Number(growthView.returnWeek)||2);
    return updateRetention;
  }
- function renderAcquisition(section,node,segment,windowDays,cohort,inspectPlayer){
+ function renderAcquisition(section,node,segment,windowDays,cohort,inspectPlayer,stepRecords){
    const panel=node('section',null,'growth-acquisition');
    panel.append(node('h3','Acquisition · signup sessions'));
    section.append(panel);
@@ -85,6 +85,7 @@
    renderSignupCoverage(panel,node,segment.coverage);
    const steps=segment.signup?.steps;
    if(!Array.isArray(steps)||!steps.length)return;
+   const players=window.ConsoleGrowthStepPlayers?.({node,records:stepRecords,segment,inspectPlayer});
    const detail=node('details'),table=node('table'),head=node('thead'),body=node('tbody');
    detail.append(node('summary','Signup steps · all time'));
    const heading=node('tr');
@@ -112,8 +113,9 @@
      if(step.next && rate!=='—' && step.dropped>0 && step.dropped>=mostDropped){
        if(step.dropped>mostDropped)largestLosses.length=0;
        mostDropped=step.dropped;
-       largestLosses.push({label,reached:step.reached,rate});
+       largestLosses.push({key:step.key,label,reached:step.reached,rate});
      }
+     players?.addTo(name,step.key,label);
      const comparable=!!step.next&&rate!=='—';
      entries.push({row,count:comparable?step.dropped:null,rate:comparable?step.dropped/step.reached:null});
      row.append(name,node('td',format(step.reached)),node('td',format(step.skipped)),node('td',format(step.dropped)),node('td',rate));
@@ -131,10 +133,10 @@
      const summary=node('div',null,'signup-dropoff');
      summary.append(node('h4','Most recorded signup drop-offs · all time'));
      const list=node('ul');
-     for(const {label,reached,rate} of largestLosses){
+     for(const {key,label,reached,rate} of largestLosses){
        const item=node('li');
        item.append(node('strong',label),document.createTextNode(' · '+format(mostDropped)+' of '+format(reached)+' sessions ('+rate+')'));
-       list.append(item);
+       players?.addTo(item,key,label);list.append(item);
      }
      summary.append(list);panel.append(summary);
    }
@@ -143,6 +145,7 @@
    scroll.tabIndex=0;scroll.setAttribute('role','region');
    scroll.setAttribute('aria-label',(segment.label||'Segment')+' signup steps');
    scroll.append(table);detail.append(scroll);panel.append(detail);
+   if(players)panel.append(players.panel);
  }
  function renderSignupOutcomes(panel,node,cohort,windowDays,players,inspectPlayer){
    if(!cohort?.signup_outcomes)return;
@@ -695,8 +698,10 @@
      const acquisition=node('div'),activation=node('section'),retention=node('section');
      retentionSection=retention;
      const updateRetentionStage=renderStages(overview,node,segment,cohort,windowDays,{Acquisition:acquisition,Activation:activation,Retention:retention});
-     window.ConsoleGrowthTraining?.({host:overview,node,segment,idleHours:data.idle_hours,version:data.version});
-     renderAcquisition(acquisition,node,segment,windowDays,cohort,inspectPlayer);
+     const combined=data.segments.length===1&&!growthView.filters.compare&&!data.filters?.compare;
+     const stepRecords=segment.step_players??(combined?data.stopped:null);
+     window.ConsoleGrowthTraining?.({host:overview,node,segment,idleHours:data.idle_hours,version:data.version,stepRecords,inspectPlayer});
+     renderAcquisition(acquisition,node,segment,windowDays,cohort,inspectPlayer,stepRecords);
      activation.append(node('h3','Activation · '+(windowDays==='all'?'all recorded joiners':windowDays==='1'?'joined in the last day':'joined in the last '+windowDays+' days')));
      if(cohort?.from)activation.append(node('p','Join dates from '+cohort.from,'muted'));
      if(cohort){

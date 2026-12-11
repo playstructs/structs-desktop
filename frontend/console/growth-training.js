@@ -16,7 +16,7 @@
     return key.replace(/^tutorial\./,'').split('.').map(word=>word.replace(/_/g,' ')
       .replace(/\bcmd ship\b/gi,'command ship').replace(/^./,c=>c.toUpperCase()).replace(/\bftl\b/gi,'FTL')).join(' · ');
   }
-  window.ConsoleGrowthTraining=({host,node,segment,idleHours,version})=>{
+  window.ConsoleGrowthTraining=({host,node,segment,idleHours,version,stepRecords,inspectPlayer})=>{
     const panel=node('details',null,'growth-training'),summary=node('summary','Combat Training · steps and runs');
     panel.append(summary);host.append(panel);
     const views=node('div',null,'training-views'),body=node('div');
@@ -64,14 +64,18 @@
       const prev=button('Previous',()=>{page--;draw();}),next=button('Next',()=>{page++;draw();});
       const footer=node('div',null,'pagination'),range=node('span');
       range.setAttribute('role','status');footer.append(prev,range,next);body.append(footer);
+      const players=window.ConsoleGrowthStepPlayers?.({node,records:stepRecords,segment,inspectPlayer});
+      if(players)body.append(players.panel);
       function draw(){
+        players?.close();
         const query=term.trim().toLowerCase();
         const matches=readings.filter(r=>r.name.toLowerCase().includes(query)||r.s.key.toLowerCase().includes(query));
         if(order!=='sequence')matches.sort((a,b)=>(b[order]??-1)-(a[order]??-1));
         const limit=8,start=page*limit;rows.replaceChildren();
         for(const {s,name,stops,rate:part,median,timing} of matches.slice(start,start+limit)){
           const tr=rows.insertRow();
-          cell(tr,name,number(s.reached)+' reached · '+number(s.skipped)+' skipped',true);
+          const heading=cell(tr,name,number(s.reached)+' reached · '+number(s.skipped)+' skipped',true);
+          players?.addTo(heading,s.key,name);
           const stopped=cell(tr,number(stops),part===null?'':percent(part)+' of reached');
           if(part!==null){
             const bar=node('meter');bar.min=0;bar.max=1;bar.value=part;

@@ -1069,7 +1069,7 @@
     transactionHistory: (limit,playerId,orderId,issuesOnly=false) => read('mcp_tx_snapshot',{
       historyOnly:true,limit,...(playerId?{playerId}:{}),...(orderId?{orderId,issuesOnly}:{})
     }),
-    growthTelemetry: (filters,fresh=false) => read('terminal_onboarding',{filters:{...filters,retention_players:true,activation_players:true},fresh}),
+    growthTelemetry: (filters,fresh=false) => read('terminal_onboarding',{filters:{...filters,retention_players:true,activation_players:true,step_players:true},fresh}),
     guildCommand: (guild,rallyEvent) => read('mcp_guild_command',rallyEvent?{guild,rallyEvent}:{guild}),
     async guildPermissionsUpdate(plan){
       const keys=['rally','direct','publish'];

@@ -1412,3 +1412,10 @@ li:has(> .message-command) > :is(.message-identity,.message-body) { padding-inli
   .comms-workspace .conversation>.actions>button{padding-inline:5px}
   .comms-workspace .compact-room-name{font-size:clamp(17px,4.5vw,22px);line-height:1.2}
 }
+
+.growth-step-players:not([hidden]) { margin-block: 1rem; padding-inline-start: .8rem; border-inline-start: 3px solid var(--accent, #45cabb); }
+.growth-step-players ul { list-style: none; padding: 0; max-height: 18rem; overflow: auto; }
+.growth-step-players li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .25rem 1rem; padding-block: .35rem; }
+.growth-step-players li a { overflow-wrap: anywhere; }
+.growth-step-players time { font-variant-numeric: tabular-nums; }
+.growth-acquisition button[aria-expanded], .growth-training th button[aria-expanded] { display: block; margin-block-start: .25rem; }
