@@ -1582,8 +1582,8 @@ pub async fn mcp_rally_claim(event_id: String, release: Option<bool>) -> Result<
 }
 
 /// A rally's answers, counted (members only; names only those who acted).
-#[tauri::command(async)]
-pub fn mcp_rally_tally(event_id: String, guild_id: Option<String>, room_id: Option<String>, user_id: Option<String>) -> Result<Value, String> {
+#[tauri::command]
+pub async fn mcp_rally_tally(event_id: String, guild_id: Option<String>, room_id: Option<String>, user_id: Option<String>) -> Result<Value, String> {
     let (key, room, reactors) = match (guild_id, room_id, user_id) {
         (None, None, None) => {
             let (_, guild) = primary_guild()?;
@@ -1599,8 +1599,14 @@ pub fn mcp_rally_tally(event_id: String, guild_id: Option<String>, room_id: Opti
             if !crate::matrix::client::guild_room(&key).is_some_and(|r| r.joined && r.room_id == room) {
                 return Err("Open the original rally in the guild room to read its responses.".into());
             }
-            let reactors = crate::matrix::client::cached_rally_reactors(&key, &room, &event_id)
-                .ok_or("This rally is unavailable in the current guild room history.")?;
+            let reactors = match crate::matrix::client::cached_rally_reactors(&key, &room, &event_id) {
+                Some(reactors) => reactors,
+                None => {
+                    let result = crate::matrix::client::historical_rally_reactors(&session, &room, &event_id).await?;
+                    if crate::matrix::session_for(&key)?.user_id != user { return Err("Comms account changed".into()); }
+                    result
+                }
+            };
             (key, room, reactors)
         }
         _ => return Err("The Comms account, room and sender are required together.".into()),

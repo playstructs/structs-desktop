@@ -54,6 +54,7 @@
     networks: [],             // [{guild_id, guild_name, tag, homeserver, logged_in, ...}]
     guildId: null,            // active network
     rooms: [],                // rooms of the active network
+    rallyDirectory: null,
     roomId: null,
     room: null,
     messages: [],
@@ -911,8 +912,11 @@
   function refreshRooms() {
     var net = activeNetwork();
     if (!net || !net.logged_in) { S.loading = false; return Promise.resolve(); }
-    return invoke('matrix_rooms', { guildId: S.guildId })
+    var account=S.guildId;
+    return invoke('matrix_rooms', { guildId: account })
       .then(function (res) {
+        if(S.guildId!==account)return;
+        S.rallyDirectory=res && res.guild_id===account ? {account:account,room:res.rally_room_id} : null;
         adoptRooms(res && res.rooms);
         S.loading = false;
         if (S.view === 'channels') render();
@@ -1454,6 +1458,9 @@
     return P.card(m, {
       refUnfurl: refUnfurl, render: function () { render(); },
       roomId: S.roomId, guildId: S.guildId, openDossier: openDossierWindow,
+      directRoom: S.room && S.room.section==='direct',
+      rallyRoom: S.rallyDirectory && S.rallyDirectory.account===S.guildId ? S.rallyDirectory.room : null,
+      showError: showError,
     });
   }
 

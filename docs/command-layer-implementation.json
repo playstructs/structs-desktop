@@ -121,7 +121,7 @@
       ],
       "remaining": [
         "Finish full native lifecycle service-contract and runtime acceptance; Flow, Harvest and Alpha layouts are integrated and the native build passes.",
-        "Finish the Guild Command subview and owner review in the signed app. For defence, follow a guild rally into Comms, read who answered, and follow the member’s direct copy back to the original. The replacement UI and scoped response read have fixture and native cache coverage.",
+        "Finish the Guild Command subview and owner review in the signed app. For defence, follow a guild rally into Comms, read who answered, and follow the member’s direct copy back to the original. Direct copies and historical response reads have interface and native fixture coverage. Verify the complete handoff in the next signed build.",
         "Comms native paginated-thread/account-switch acceptance, secondary-page styling and embedded-window sizing require further work.",
         "Verify the role editor and Remove, Ban, Unban and Invite in a signed test room with a secondary account. Both People views now use observed membership thresholds and creator authority. The homeserver authorizes each change.",
         "Complete richer context attachment navigation and accept historical-context and paginated-thread endpoints against a native runtime; general thread paging now has focused interface coverage."
@@ -960,6 +960,11 @@
     "implemented": "The assignment review compares the five activity rules for the selected Replicants, counts each change and filters the reviewed players by that change. The full batch count stays on the submit action while filtering. A fresh profile read checks the reviewed activity rules before submission.",
     "verified": "Two focused interface harnesses passed. At 1440×900 and 490×660 in WebKit, a 412-player review identified 212 losing automatic defence, showed their current and proposed Behaviours and kept the full-batch action visible.",
     "remaining": "Check the review with native profiles in the signed candidate."
+  },
+  "original_rally_handoff": {
+    "implemented": "Open original rally takes a member from a direct copy to the exact guild event under the same Comms account in Console and standalone chat. New copies carry the original room and event. Older event-only copies use the selected network’s known guild room. Copies without an event lead to Guild defence. For an original outside the local timeline, Who answered retrieves the guild post and its reaction pages on demand.",
+    "verified": "At 1440×900 and 490×660 a fixture-backed WebKit session followed a secondary account’s direct copy into a historical guild message and read the defending player. The native HTTP fixture read two pages, removed a duplicate across pages, ignored unrelated reactions, preserved claim order and refused a direct copy as the original. Standalone and Console harnesses checked the exact account, room and event destination.",
+    "remaining": "Verify the direct-copy handoff and historical responses against a real guild-room rally in the signed candidate."
   },
   "historical_comms_paging": {
     "implemented": "A linked room message and an inline search result both support reading earlier and later messages. Paging preserves the matching event and displays embedded game objects with their usual actions. Standalone search opens the same event in Comms.",

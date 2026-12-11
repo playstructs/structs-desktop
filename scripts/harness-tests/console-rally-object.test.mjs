@@ -1,6 +1,7 @@
 import {JSDOM} from 'jsdom';import fs from 'node:fs';import assert from 'node:assert/strict';
 const dom=new JSDOM('<main></main>',{runScripts:'outside-only'}),w=dom.window,d=w.document;w.eval(fs.readFileSync('frontend/console/comms.js','utf8'));
 w.eval(fs.readFileSync('frontend/console/map-action.js','utf8'));
+w.eval(fs.readFileSync('frontend/console/rally-link.js','utf8'));
 w.eval(fs.readFileSync('frontend/console/rally-object.js','utf8'));
 const node=(tag,text,cls)=>{const e=d.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e;},button=(text,fn,cls)=>{const e=node('button',text,cls);e.onclick=fn;return e;},tick=()=>new Promise(r=>setTimeout(r,0));
 let opened=0,exists=true,resolve;w.ConsoleRallyResponse=ctx=>{assert.equal(ctx.rally.event_id,'$rally');opened++;};
@@ -64,6 +65,19 @@ for(const original of ['$original',undefined]){
  assert.equal(copy.querySelector('.actions a').hash,'#guild/0-1/defence'+(original?'/rally/%24original':''));
  assert.equal(copy.querySelector('.rally-responses'),null);assert.doesNotMatch(copy.textContent,/Respond or manage claim/);
 }
+// New copies retain the room at posting. Older copies can use their own session's guild room.
+for(const [recordedRoom,lobby,expected] of [
+ ['!old:guild','!new:guild','!old:guild'],[undefined,'!current:guild','!current:guild']
+]){
+ const key='0-1#1-271';
+ const row=w.ConsoleRallyObject({node,button,services,current:()=>true,network:{guild_id:key,user_id:'@secondary:test',rally_room_id:lobby},
+   room:{room_id:'!dm:test',section:'direct'},message:{event_id:'$dm',ping:{...ping,direct:true,guild_event_id:'$old/rally',guild_room_id:recordedRoom}}});
+ const original=row.querySelector('.actions a');
+ assert.equal(original.textContent,'Open original rally');
+ assert.equal(original.hash,w.ConsoleCommsLink(key,expected,'$old/rally'));
+ assert.equal(row.querySelector('.rally-responses'),null);
+}
+assert.equal(w.StructsRallyOrigin({guild_event_id:'$same',guild_room_id:'!dm:test'},'0-1','!dm:test').route,'guild/0-1/defence/rally/%24same');
 // Follow the actual Comms link into Guild, including an archived rally on the same planet.
 for (const file of ['guild.js','guild-defence.js']) w.eval(fs.readFileSync('frontend/console/'+file,'utf8'));
 const guildId='0-17',eventId='$raid/a:b+9',roomId='!defence:guild';

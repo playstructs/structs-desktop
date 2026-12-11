@@ -148,6 +148,7 @@
         if(!net.logged_in){if(channels.getClientRects().length)setDirectory(true);status.textContent=(net.reason || 'Comms is not connected.')+' Open Connection to sign in or review recovery.';return;}
         status.textContent='Reading channels…';
         try{const result=await services.commsRooms(net.guild_id);if(!current() || serial!==networkSerial)return;if(!Array.isArray(result?.rooms))throw Error('Channels were not returned.');let joined=result.rooms.filter(r=>r.joined && !r.superseded);status.textContent='';
+          if(result.guild_id===net.guild_id)net.rally_room_id=result.rally_room_id;
           let selected=null;
           const labels=new Map();
           let threadIndex=window.ConsoleRoomDraft?.threadIndex(net)||new Map();

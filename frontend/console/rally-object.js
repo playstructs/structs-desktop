@@ -95,7 +95,7 @@
   const actions=node('div',null,'actions');const key=network?.guild_id||'';
   const guildId=/^(0-\d{1,9})(?:#1-\d{1,9})?$/.exec(key)?.[1];
   const hasGuild=/^0-\d{1,9}$/.test(guildId||'');
-  const directCopy=room?.section==='direct';
+  const directCopy=room?.section==='direct'||Boolean(frame.guild_event_id&&frame.guild_event_id!==message.event_id);
   const guildEvent=directCopy?frame.guild_event_id:message.event_id;
   const exact=hasGuild && typeof guildEvent==='string' && /^\$[!-~]{1,254}$/.test(guildEvent);
   // Each disclosure reads only its own Matrix session and event.
@@ -105,6 +105,10 @@
   const coordination=node('a',exact?'Open rally in Guild defence':'Guild defence');
   coordination.href=hasGuild?'#guild/'+guildId+'/defence':'#guild/defence';
   if(exact)coordination.href+='/rally/'+encodeURIComponent(guildEvent);
+  if(directCopy){
+   const origin=window.StructsRallyOrigin?.(frame,key,room?.room_id,network?.rally_room_id);
+   if(origin){coordination.href='#'+origin.route;coordination.textContent=origin.label;}
+  }
   actions.append(coordination);window.ConsoleMapAction?.({host:actions,id:raid.planet,label:'Watch defended planet',node,button,services});host.append(actions);
   const status=node('p');status.setAttribute('role','status');host.append(status);
   if(directCopy||!inspect||!facts||!message.event_id||(hasGuild&&key!==guildId))return host;

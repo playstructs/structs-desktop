@@ -1841,7 +1841,7 @@ async fn board_invoke(
             None => err_json("eventId required".into()),
         },
         "mcp_rally_tally" => match s("eventId") {
-            Some(e) => from_result(crate::mcp::guild_command::mcp_rally_tally(e, s("guildId"), s("roomId"), s("userId"))),
+            Some(e) => from_result(crate::mcp::guild_command::mcp_rally_tally(e, s("guildId"), s("roomId"), s("userId")).await),
             None => err_json("eventId required".into()),
         },
         "mcp_guild_priority_set" => match opt("item") {

@@ -344,6 +344,11 @@ pub fn parse_rally(f: &Value) -> Option<Value> {
         if let Some(event) = f.get("guild_event_id").and_then(Value::as_str) {
             if event.starts_with('$') && (2..=255).contains(&event.len()) && event.bytes().all(|b| b.is_ascii_graphic()) {
                 frame["guild_event_id"] = json!(event);
+                if let Some(room) = f.get("guild_room_id").and_then(Value::as_str) {
+                    if room.starts_with('!') && (2..=255).contains(&room.len()) && room.bytes().all(|b| b.is_ascii_graphic()) {
+                        frame["guild_room_id"] = json!(room);
+                    }
+                }
             }
         }
     }
@@ -505,6 +510,7 @@ pub async fn matrix_rally_post(
         let mut copy = f.clone();
         if let Some(guild_post) = posted.first() {
             copy["guild_event_id"] = guild_post["event_id"].clone();
+            copy["guild_room_id"] = guild_post["room_id"].clone();
         }
         let event_id = super::client::send_keyed(&session, room_id, &body, RALLY_KEY, copy).await?;
         posted.push(json!({ "event_id": event_id, "room_id": room_id }));
@@ -721,6 +727,11 @@ mod tests {
         let mut copy = f.clone();
         copy["guild_event_id"] = json!("$original");
         assert_eq!(parse_rally(&copy), Some(copy.clone()));
+        let old_copy = copy.clone();
+        copy["guild_room_id"] = json!("!guild:test");
+        assert_eq!(parse_rally(&copy), Some(copy.clone()));
+        copy["guild_room_id"] = json!("!invalid room");
+        assert_eq!(parse_rally(&copy), Some(old_copy));
         copy["guild_event_id"] = json!("$invalid reference");
         assert_eq!(parse_rally(&copy), Some(f.clone()));
         // Raid needs a home; Direct needs a member; ids are what they say.

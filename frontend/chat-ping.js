@@ -709,6 +709,26 @@
     var asks = (p.asks || []).map(function (a) { return a === 'raid' ? 'Raid ' + str(p.home) + ' (a claim)' : a === 'contribute' ? 'Contribute' : 'Watch'; });
     if (asks.length) box.appendChild(el('div', 'chat-ping-asks sui-text-hint', 'asks: ' + asks.join(SEP)));
     mapAction(box, refs[0]);
+    if (ctx && (ctx.directRoom || (p.guild_event_id && p.guild_event_id !== m.event_id))) {
+      var origin = root.StructsRallyOrigin && root.StructsRallyOrigin(p, ctx.guildId, ctx.roomId, ctx.rallyRoom);
+      if (origin) {
+        if (root.__BOARD_WEB__) {
+          var link = box.appendChild(el('a', 'chat-ref-action', origin.label));
+          link.href = 'console/index.html#' + origin.route;
+        } else {
+          var open = box.appendChild(el('button', 'chat-ref-action', origin.label));
+          open.type = 'button';
+          open.onclick = function () {
+            if (open.disabled) return;
+            open.disabled = true;
+            invoke('open_console_window', {route:origin.route}).catch(function (error) {
+              if (ctx.showError) ctx.showError(String(error));
+            }).finally(function () { open.disabled = false; });
+          };
+        }
+      }
+      return box;
+    }
     var grp = box.appendChild(el('div', 'chat-ping-answers'));
     grp.setAttribute('role', 'group');
     grp.setAttribute('aria-label', 'Answers');

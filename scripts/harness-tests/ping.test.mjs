@@ -350,6 +350,19 @@ function pingMsg(id, over) {
   const rally = w.StructsPing.card(pingMsg('$rally-map', {ping:{
     kind:'rally', raid:{planet:'2-50'}, home:'2-90', asks:['watch']
   }}), {roomId:ROOM});
+  const copy = w.StructsPing.card(pingMsg('$dm-rally', {ping:{
+    kind:'rally', raid:{planet:'2-50'}, direct:true, guild_room_id:'!guild:test', guild_event_id:'$original/raid'
+  }}), {guildId:'0-5#1-271',roomId:'!dm:test',directRoom:true});
+  let destination;
+  bridge.invoke = (command,args) => {
+    if(command === 'open_console_window'){destination=args.route;return Promise.resolve();}
+    if(command === 'mcp_raid_view_open'){watched=args;return Promise.resolve();}
+    return originalInvoke(command,args);
+  };
+  const originalRally = [...copy.querySelectorAll('button')].find(b=>b.textContent==='Open original rally');
+  originalRally?.click();await tick();
+  check('the direct copy opens the original guild event under the secondary Comms account', destination==='comms/0-5%231-271/!guild%3Atest/event/%24original%2Fraid');
+  check('the direct copy directs responses to the guild post', !copy.querySelector('[data-answer],.chat-ping-whobtn'));
   watched = null; rally.querySelector('.chat-ping-actions button').click(); await tick();
   check('a rally opens the planet under attack when an attacker home is also listed', watched?.planetId === '2-50');
   bridge.invoke = originalInvoke;

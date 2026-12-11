@@ -482,7 +482,8 @@ pub async fn matrix_rooms(guild_id: String) -> Result<Value, String> {
     if let Err(e) = client::refresh_directory(&guild_id, &session).await {
         eprintln!("[Comms] {} room directory: {}", guild_id, e);
     }
-    Ok(json!({ "guild_id": guild_id, "rooms": client::rooms_of(&guild_id) }))
+    let rally_room = client::guild_room(&guild_id).filter(|room| room.joined).map(|room| room.room_id);
+    Ok(json!({ "guild_id": guild_id, "rooms": client::rooms_of(&guild_id), "rally_room_id": rally_room }))
 }
 
 /// The homeserver's channel directory — everything public, not just what you

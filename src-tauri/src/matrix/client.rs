@@ -5230,10 +5230,60 @@ pub fn cached_rally_reactors(key: &str, room_id: &str, event_id: &str) -> Option
     let map = STATE.read().unwrap();
     let gs = map.get(key)?;
     let message = gs.timelines.get(room_id)?.iter().find(|m| m.event_id == event_id)?;
-    if message.ping.as_ref()?.get("kind")?.as_str()? != "rally" {
+    let frame = message.ping.as_ref()?;
+    if frame.get("kind")?.as_str()? != "rally" || frame.get("guild_event_id").is_some() {
         return None;
     }
     Some(event_reactors(gs, room_id, event_id))
+}
+
+/// Read answers for a guild post that has already scrolled out of the sync cache.
+pub async fn historical_rally_reactors(session: &Session, room: &str, event: &str) -> Result<Vec<(String, Vec<String>)>, String> {
+    let url = format!("{}/rooms/{}/event/{}", base(session), urlseg(room), urlseg(event));
+    let post = authed(session, move |client, s| client.get(&url).bearer_auth(&s.access_token)).await?;
+    let frame = super::ping::parse(&post["content"]);
+    if post["event_id"] != event || post["type"] != "m.room.message"
+        || post.get("room_id").is_some_and(|id| id != room)
+        || !frame.is_some_and(|f| f["kind"] == "rally" && f.get("guild_event_id").is_none()) {
+        return Err("The original guild rally is unavailable.".into());
+    }
+    let relations = format!("{}/_matrix/client/v1/rooms/{}/relations/{}/m.annotation/m.reaction",
+        session.homeserver.trim_end_matches('/'), urlseg(room), urlseg(event));
+    let mut from = None;
+    let mut cursors = std::collections::HashSet::new();
+    let mut answers = Vec::new();
+    loop {
+        let page = authed(session, |client, s| {
+            let req = client.get(&relations).bearer_auth(&s.access_token).query(&[("dir", "b"), ("limit", "100")]);
+            if let Some(token) = &from { req.query(&[("from", token)]) } else { req }
+        }).await?;
+        let chunk = page["chunk"].as_array().ok_or("Rally response page unavailable.")?;
+        answers.extend(chunk.iter().filter_map(|ev| rally_annotation(ev, room, event)));
+        match page.get("next_batch") {
+            None | Some(Value::Null) => break,
+            Some(Value::String(next)) if !next.is_empty() && cursors.insert(next.clone()) => from = Some(next.clone()),
+            _ => return Err("The homeserver could not complete the rally response history.".into()),
+        }
+    }
+    // Pages arrive newest first. Keep the first surviving response per member and
+    // key in chronological order so the earliest raider still holds the claim.
+    let mut seen = std::collections::HashSet::new();
+    let mut grouped = std::collections::BTreeMap::<String, Vec<String>>::new();
+    for (key, sender) in answers.into_iter().rev() {
+        if seen.insert((key.clone(), sender.clone())) { grouped.entry(key).or_default().push(sender); }
+    }
+    Ok(grouped.into_iter().collect())
+}
+
+fn rally_annotation(ev: &Value, room: &str, event: &str) -> Option<(String, String)> {
+    let relation = ev.pointer("/content/m.relates_to")?;
+    let sender = ev["sender"].as_str()?;
+    let key = relation["key"].as_str()?;
+    (ev["type"] == "m.reaction" && ev.get("room_id").is_none_or(|id| id == room)
+        && relation["event_id"] == event && relation["rel_type"] == "m.annotation"
+        && matches!(key, ":defending:" | ":raiding:" | ":contributing:" | ":cant:")
+        && ev.pointer("/unsigned/redacted_because").is_none() && sender.starts_with('@'))
+        .then(|| (key.to_owned(), sender.to_owned()))
 }
 
 fn event_reactors(gs: &GuildState, room_id: &str, event_id: &str) -> Vec<(String, Vec<String>)> {
@@ -7306,6 +7356,43 @@ mod tests {
                    "only the redacted message changes");
 
         STATE.write().unwrap().remove("red");
+    }
+
+    #[tokio::test]
+    async fn historical_rally_reads_the_original_and_all_answer_pages() {
+        use axum08::{http::Uri, Json, Router};
+        let server = Router::new().fallback(|uri: Uri| async move {
+            let reaction = |sender: &str, target: &str| json!({
+                "type":"m.reaction", "sender":sender,
+                "content":{"m.relates_to":{"rel_type":"m.annotation","event_id":target,"key":":raiding:"}}
+            });
+            let result = if uri.path().ends_with("/event/%24rally") || uri.path().ends_with("/event/%24copy") {
+                let copied = uri.path().ends_with("%24copy");
+                let mut frame = super::super::ping::rally_frame("2-12", Some("1-32"), None, None, None, &["watch".into()], true, "").unwrap();
+                if copied { frame["guild_event_id"] = json!("$rally"); }
+                json!({"event_id":if copied {"$copy"} else {"$rally"},"type":"m.room.message",
+                    "content":{"structs.rally":frame}})
+            } else if uri.path().ends_with("/relations/%24rally/m.annotation/m.reaction") {
+                if uri.query().unwrap_or_default().contains("from=older") {
+                    json!({"chunk":[reaction("@later:test","$rally"),reaction("@first:test","$rally")]})
+                } else {
+                    json!({"chunk":[reaction("@later:test","$rally"), reaction("@wrong:test","$other"),
+                        {"type":"m.reaction","content":{}}],"next_batch":"older"})
+                }
+            } else { json!({"unexpected_path":uri.path()}) };
+            Json(result)
+        });
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let task = tokio::spawn(async move { axum08::serve(listener, server).await.unwrap(); });
+        let session: Session = serde_json::from_value(json!({
+            "guild_id":"0-3#1-32","homeserver":format!("http://{address}"),"user_id":"@pilot:test",
+            "device_id":"test","access_token":"test","client_id":"test","token_endpoint":""
+        })).unwrap();
+        let answers = historical_rally_reactors(&session, "!guild:test", "$rally").await.unwrap();
+        assert_eq!(answers, vec![(":raiding:".into(), vec!["@first:test".into(), "@later:test".into()])]);
+        assert!(historical_rally_reactors(&session, "!guild:test", "$copy").await.is_err());
+        task.abort();
     }
 
     #[test]
