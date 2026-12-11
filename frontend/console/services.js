@@ -1224,14 +1224,22 @@
       if(result?.ok!==true)throw Error('Guild action acknowledgement unavailable.');return result;
     },
     production: (fresh=true) => read('mcp_roster',{refreshIfOlderMs:fresh?0:120000}),
-    async powerMargins(){
+    async powerMargins(group){
       const snapshot=await read('viz_wall',{scope:'armada',group_by:'substation',power_only:true});
       if(snapshot?.scope!=='armada'||!Number.isSafeInteger(snapshot.height)||snapshot.height<1||!Array.isArray(snapshot.cells))
         throw Error('Armada power snapshot unavailable.');
       const known=n=>Number.isSafeInteger(n)&&n>=0;
       const seen=new Set(),players=[];
       const missing=new Set((snapshot.unread_players||[]).map(row=>row.id));
-      for(const row of [...snapshot.cells,...(snapshot.unread_players||[])]){
+      if(group&&snapshot.operator!==group.operator)throw Error('Account changed or unavailable. Reopen the roster in Armada.');
+      const roster=[...snapshot.cells,...(snapshot.unread_players||[])];
+      const members=group?new Set(group.ids):null;
+      if(members){
+        const recorded=new Set(roster.map(row=>row.id));
+        for(const id of members)if(!recorded.has(id)){roster.push({id});missing.add(id);}
+      }
+      for(const row of roster){
+        if(members&&!members.has(row.id))continue;
 
         if(!/^1-\d{1,9}$/.test(row?.id)||seen.has(row.id))throw Error('Armada power roster is inconsistent.');
         seen.add(row.id);
@@ -1244,7 +1252,7 @@
         const state=balance===null?'unread':balance<0?'short':!supply?'idle':balance===0?'limit':margin<20?'thin':'clear';
         let reason=null;
         if(state==='unread'){
-          if(missing.has(row.id))reason='The registered player is missing from this snapshot.';
+          if(missing.has(row.id))reason='No current power reading for this player.';
           else if(station&&!known(share))reason='The station share is missing from this snapshot.';
           else reason='Personal capacity or demand could not be measured.';
         }

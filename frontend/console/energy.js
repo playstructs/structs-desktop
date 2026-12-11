@@ -44,10 +44,21 @@
   }
   let refreshSubview=null;
   host.replaceChildren();const header=node('header',null,'workspace-header'),intro=node('div');intro.append(node(embedded?'h3':'h1','Energy'),node('p','Supply, demand and distribution','muted'));header.append(intro,button('Refresh',()=>refreshSubview?refreshSubview():show(view)));host.append(header);let view='overview',player=null;const navigation=node('nav',null,'energy-navigation');navigation.setAttribute('aria-label','Energy views');if(!embedded)host.append(navigation);const views=new Map();[['overview','Overview'],['production','Production'],['infusions','Infusions'],['margins','Power margins'],['guild','Guild distribution'],['market','Market & agreements']].forEach(([id,label])=>{const control=node('a',label);control.href=id==='overview'?'#energy':'#energy/'+id;views.set(id,control);navigation.append(control);});
-  if(!embedded&&stationRoute==='#energy/margins'){
+  if(!embedded&&['#energy/margins','#energy/margins/roster'].includes(stationRoute)){
     views.get('margins').setAttribute('aria-current','page');
     intro.querySelector('p').remove();
-    refreshSubview=window.ConsolePowerMargins({host,services,node,button,current,inspect});
+    const fromRoster=stationRoute.endsWith('/roster');
+    const group=fromRoster?history.state?.armadaPowerGroup:null;
+    if(fromRoster){
+      if(!group?.operator||!Array.isArray(group.ids)||!group.ids.length){
+        const back=node('a','Open Armada');back.href='#armada';
+        host.append(node('p','Open power margins from the Armada roster to review a group.'),back);
+        header.querySelector('button').hidden=true;
+        return;
+      }
+      intro.append(button('Back to Armada roster',()=>history.back(),'text-button'));
+    }
+    refreshSubview=window.ConsolePowerMargins({host,services,node,button,current,inspect,group});
     return;
   }
   if(!embedded && stationRoute.split('/')[1]==='guild'){

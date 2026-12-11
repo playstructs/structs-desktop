@@ -31,9 +31,9 @@
     "remaining": "Verify the construction view against a signed app and its native transaction receipt."
   },
   "armada_power_margins": {
-    "implemented": "Energy, Command-K, saved halt sections and Needs you open a searchable full-roster power view. Supply combines each player’s personal capacity and observed station share. A shortage opens the exact station contribution review or a Comms request draft with the affected player and observed deficit.",
-    "verified": "Focused native wall and Console checks cover local membership, unread players and station shares, zero supply, the 20 percent threshold, paging and the specific Comms draft. A WebKit preview using local roster and grid caches showed 3,039 players at block 4,075,990 with no horizontal overflow at 1440 or 490 CSS pixels.",
-    "remaining": "Verify the new Energy view and the contribution and Comms handoffs in a signed build."
+    "implemented": "Energy, Command-K, saved halt sections and Needs you open a searchable full-roster power view. Supply combines each player’s personal capacity and observed station share. From Armada, Power margins follows the exact selection across pages and filters, or the full set matching the roster when nothing is selected. Back restores the source roster view and selection. A shortage opens the exact station contribution review or a Comms request draft with the affected player and observed deficit.",
+    "verified": "Focused native wall and Console checks cover local membership, unread players and station shares, zero supply, the 20 percent threshold, paging and the specific Comms draft. A WebKit preview using local roster and grid caches showed 3,039 players at block 4,075,990 with no horizontal overflow at 1440 or 490 CSS pixels. WebKit carried 42 matching players into Energy at both widths.",
+    "remaining": "Verify the roster return, contribution and Comms handoffs in a signed build."
   },
   "guild_energy_distribution": {
     "routes": ["#energy/guild", "#energy/guild/<guild ID>"],

@@ -644,7 +644,16 @@
         if(matchingPlayers.size)sweep([...matchingPlayers],{filtered:true});
       }else sweep();
     });
-    operations.append(node('h2','Armada controls'),sweepButton,button('Review Orders and activity',orders),button('Limits and blockers',capacity),
+    const marginsButton=button('Review power margins',()=>{
+      const selected=[...state.selected],ids=selected.length?selected:[...matchingPlayers];
+      if(!state.identity||!ids.length)return;
+      const {query,cohorts,role,status,powerFilter,ranges,onlySelected,page,size,sort,target}=state;
+      const origin={operator:state.identity,route:location.hash,selected,view:{query,cohorts,role,status,powerFilter,ranges,onlySelected,page,size,sort,target}};
+      history.replaceState({...history.state,armadaPowerOrigin:origin},'',location.href);
+      history.pushState({armadaPowerGroup:{operator:state.identity,ids,kind:selected.length?'selected':filteredSweep()?'matching':'roster'}},'','#energy/margins/roster');
+      window.dispatchEvent(new Event('hashchange'));
+    });
+    operations.append(node('h2','Armada controls'),sweepButton,marginsButton,button('Review Orders and activity',orders),button('Limits and blockers',capacity),
       button('Replicant appearance',()=>window.ConsoleAppearance({services,inspect,node,button,facts,operator:state.identity})));
     rail.append(operations);
     main.dataset.workspaceCommands='';
@@ -678,6 +687,7 @@
         ['all','filtered','roster'],unchanged);
       const group=selected.size?size(selected.size)+' selected':filtered?size(matched.size)+' matching':'full Armada';
       offer(sweepButton,'Review Alpha sweep · '+group,['collection','batch','Replicants'],unchanged);
+      offer(marginsButton,marginsButton.textContent,['energy','shortfalls','supply','Replicants'],unchanged);
       if(selected.size&&state.profiles.length)offer(target,'Choose assignment Behaviour',['cohort','batch','target'],unchanged,true);
       if(selected.size||filtered)findCommand();
       if(selected.size)offer(only,only.checked?'Show full filtered roster':'Show selected Replicants',
@@ -697,6 +707,9 @@
       matchingPlayers=new Set(rows.map(r=>r.player_id));
       sweepButton.textContent=state.selected.size?'Review sweep · '+state.selected.size+' selected':filteredSweep()?'Review sweep · '+matchingPlayers.size+' matching':'Review Armada sweep';
       sweepButton.disabled=!state.identity||(!state.selected.size&&(!state.rows.length||(filteredSweep()&&!matchingPlayers.size)));
+      const count=state.selected.size||matchingPlayers.size;
+      marginsButton.disabled=!state.identity||!count;
+      marginsButton.textContent='Power margins · '+count.toLocaleString()+(state.selected.size?' selected':filteredSweep()?' matching':' in roster');
       const outside=[...state.selected].filter(id=>!matchingPlayers.has(id)).length;
       inspectOutside.hidden=!outside;
       inspectOutside.textContent='Inspect '+outside.toLocaleString()+' outside filters';
@@ -820,6 +833,11 @@
       }
       Object.assign(state,{cohorts:[cohort.profileId],role:'',query:'',status:'',ranges:{},onlySelected:false,page:0});
     }
+    const origin=request?.powerOrigin;
+    if(origin?.operator===identity&&origin.route===location.hash){
+      Object.assign(state,origin.view);
+      state.selected=new Set(origin.selected);
+    }
     if(pendingRosterView){
       if(pendingRosterView.destination===location.hash&&pendingRosterView.operator===identity)
         Object.assign(state,pendingRosterView.view,{page:0,onlySelected:false});
@@ -877,7 +895,7 @@
       return;
     }
     if(location.hash.startsWith('#armada/raid/')){const match=location.hash.match(/^#armada\/raid\/(2-\d{1,9})\/(1-\d{1,9})\/(0|10|20|40)$/);host.replaceChildren(node('h1','Armada'));if(!match){host.append(node('p','Invalid raid review link.'));return;}const open=()=>window.ConsoleRaidReview({planet:match[1],initialRaider:match[2],simulatedWait:Number(match[3]),services,node,button,inspect});const back=node('a','Open Armada roster');back.href='#armada';host.append(node('p','Raid review · '+match[1]+' · Lead '+match[2]),button('Open raid review',open),back);open();return;}
-    if(settings){const generation=state.generation;window.ConsoleSettings({host,services,node,button,current:()=>state.generation===generation&&location.hash.split('/')[0]==='#settings'});}else if(spectator){const generation=state.generation;window.ConsoleSpectator({host,services,node,button,inspect,facts,current:()=>state.generation===generation && location.hash.split('/')[0]==='#spectator'});}else if(cluster){const generation=state.generation;window.ConsoleCluster({host,services,node,button,inspect,facts,current:()=>state.generation===generation && location.hash.split('/')[0]==='#cluster'});}else if(decks){const generation=state.generation;window.ConsoleDecks({host,services,node,button,inspect,facts,current:()=>state.generation===generation && location.hash.split('/')[0]==='#decks'});}else if(lab){const generation=state.generation;window.ConsoleLab({host,services,node,button,inspect,facts,current:()=>state.generation===generation && location.hash.split('/')[0]==='#lab'});}else if(guild){const generation=state.generation;window.ConsoleGuild({host,services,node,button,inspect,facts,current:()=>state.generation===generation && location.hash.split('/')[0]==='#guild'});}else if(energy){const generation=state.generation;window.ConsoleEnergy({host,services,node,button,inspect,facts,current:()=>state.generation===generation && location.hash.split('/')[0]==='#energy'});}else if(comms){const generation=state.generation;window.ConsoleComms({host,services,node,button,inspect,facts,current:()=>state.generation===generation && location.hash.split('/')[0]==='#comms'});}else load();
+    if(settings){const generation=state.generation;window.ConsoleSettings({host,services,node,button,current:()=>state.generation===generation&&location.hash.split('/')[0]==='#settings'});}else if(spectator){const generation=state.generation;window.ConsoleSpectator({host,services,node,button,inspect,facts,current:()=>state.generation===generation && location.hash.split('/')[0]==='#spectator'});}else if(cluster){const generation=state.generation;window.ConsoleCluster({host,services,node,button,inspect,facts,current:()=>state.generation===generation && location.hash.split('/')[0]==='#cluster'});}else if(decks){const generation=state.generation;window.ConsoleDecks({host,services,node,button,inspect,facts,current:()=>state.generation===generation && location.hash.split('/')[0]==='#decks'});}else if(lab){const generation=state.generation;window.ConsoleLab({host,services,node,button,inspect,facts,current:()=>state.generation===generation && location.hash.split('/')[0]==='#lab'});}else if(guild){const generation=state.generation;window.ConsoleGuild({host,services,node,button,inspect,facts,current:()=>state.generation===generation && location.hash.split('/')[0]==='#guild'});}else if(energy){const generation=state.generation;window.ConsoleEnergy({host,services,node,button,inspect,facts,current:()=>state.generation===generation && location.hash.split('/')[0]==='#energy'});}else if(comms){const generation=state.generation;window.ConsoleComms({host,services,node,button,inspect,facts,current:()=>state.generation===generation && location.hash.split('/')[0]==='#comms'});}else load({powerOrigin:history.state?.armadaPowerOrigin});
     if(restoreViewFocus)host.querySelector('.energy-navigation a[aria-current=page]')?.focus();
   }
   const runnable=item=>({...item,run:async active=>{

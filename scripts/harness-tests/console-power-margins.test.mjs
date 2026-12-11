@@ -8,7 +8,7 @@ const node=(tag,text,cls)=>Object.assign(d.createElement(tag),{textContent:text?
 const button=(label,fn,cls)=>Object.assign(node('button',label,cls),{type:'button',onclick:fn});
 const tick=()=>new Promise(resolve=>setTimeout(resolve,0));
 const cell=(index,station,capacity,share,draw)=>({id:'1-'+index,name:'Pilot '+index,substation:station,capacity_mw:capacity,share_mw:share,draw_mw:draw});
-const snapshot={scope:'armada',height:801,age_ms:120000,cells:[
+const snapshot={scope:'armada',operator:'1-50',height:801,age_ms:120000,cells:[
   cell(1,'4-2',20,80,105),cell(2,'4-3',20,null,105),cell(3,null,20,null,20),
   cell(4,null,0,null,0),cell(5,null,0,null,5),cell(6,'4-4',20,80,85),
   ...Array.from({length:46},(_,i)=>cell(i+7,null,100,null,80))
@@ -38,6 +38,16 @@ pageButton('All players · 53').click();const query=d.querySelector('[type=searc
 assert.equal(d.querySelectorAll('.power-margins tbody tr').length,1);assert.match(d.querySelector('.power-margins tbody').textContent,/15% spare/);
 fail=true;pageButton('Refresh').click();await tick();assert.match(host.textContent,/previous reading/);
 assert.ok(pageButton('Pilot 6'));host.consoleCleanup();fail=false;
+w.history.pushState({armadaPowerGroup:{operator:'1-50',kind:'selected',ids:['1-2','1-1','1-199']}},'','#energy/margins/roster');
+w.ConsoleEnergy(ctx);await tick();
+assert.ok(pageButton('All players · 3'));assert.ok(pageButton('Shortfall · 1'));
+pageButton('Incomplete · 2').click();assert.ok(pageButton('1-199'));
+snapshot.operator='1-51';pageButton('Refresh').click();await tick();
+assert.match(host.textContent,/Account changed/);assert.equal(host.querySelectorAll('tbody tr').length,0);
+host.consoleCleanup();
+w.history.replaceState(null,'',w.location.href);
+const previousReads=reads;w.ConsoleEnergy(ctx);await tick();assert.equal(reads,previousReads);
+assert.match(host.textContent,/Open power margins from the Armada roster/);
 w.location.hash='#decks/saved/watch/section/margins';host.replaceChildren();
 const services={...w.ConsoleServices,decks:async()=>({names:['watch'],titles:{watch:'Watch'}}),deck:async()=>({title:'Watch',cards:[{type:'halt',id:'margins',params:{}}]})};
 w.ConsoleDecks({...ctx,services});await tick();assert.ok(host.querySelector('.deck-content .power-margins'));

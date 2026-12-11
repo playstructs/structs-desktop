@@ -598,6 +598,7 @@ fn station_power_reads_only_this_armadas_connections() {
     let team = ctx();
     snapshot.players.get_mut(VESK).unwrap()["pfp_client_render_attributes"] = json!("{\"head\":29}");
     let margins = wall_reading(&snapshot, &team, &Scope::Armada, "substation", None, None, 0);
+    assert_eq!(margins["operator"], json!(team.primary));
     let missing = margins["unread_players"].as_array().unwrap();
     assert_eq!(missing.len() + margins["cells"].as_array().unwrap().len(), team.team.len());
     assert!(missing.iter().all(|row| !snapshot.players.contains_key(row["id"].as_str().unwrap())));

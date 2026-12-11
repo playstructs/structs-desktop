@@ -4,7 +4,8 @@
  const button=document.createElement('button'),status=document.createElement('p');button.type='button';button.textContent='Separate window';button.title='Open this workspace in a separate window';button.className='workspace-window';status.className='workspace-window-status';status.setAttribute('role','status');status.hidden=true;header.append(button);header.after(status);let busy=false;
  const slot=new URLSearchParams(location.search).get('workspace');
  function update(){
-  button.hidden=!!slot && slot===(location.hash.slice(1).split('/')[0]||'armada');
+  // A roster selection belongs to this window's history entry.
+  button.hidden=location.hash==='#energy/margins/roster'||(!!slot&&slot===(location.hash.slice(1).split('/')[0]||'armada'));
   status.hidden=true;
  }
  update();window.addEventListener('hashchange',update);

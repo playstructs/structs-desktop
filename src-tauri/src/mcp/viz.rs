@@ -1175,6 +1175,7 @@ fn wall_reading(
         "cells": cells, "groups": groups, "substations": subs,
     });
     if costs.is_none() && station.is_none() && matches!(scope, Scope::Armada) {
+        result["operator"] = json!(ctx.primary);
         let mut missing: Vec<_> = ctx.team.iter().filter(|id| !s.players.contains_key(*id)).collect();
         missing.sort();
         result["unread_players"] = json!(missing.into_iter().map(|id| json!({"id":id})).collect::<Vec<_>>());

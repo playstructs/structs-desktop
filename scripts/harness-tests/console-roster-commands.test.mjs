@@ -20,7 +20,7 @@ w.ConsoleServices={
 };
 w.ConsoleSweep=scope=>{sweep=scope;};
 for(const file of ['units','console/deck-armada','console/roster-ranges','console/assignment-rules',
-  'console/destinations','console/command-syntax','console/command-menu','console/armada']){
+  'console/energy','console/power-margins','console/destinations','console/command-syntax','console/command-menu','console/armada']){
   w.eval(fs.readFileSync('frontend/'+file+'.js','utf8'));
 }
 await tick();
@@ -71,5 +71,32 @@ dialog.close();await commands();await choose('Select 1 more matching Replicant')
 assert.match(d.querySelector('.selection-summary').textContent,/1 matching · 37 selected/);
 await commands();type(query,'Replication controls');assert.ok(labels().some(s=>s.includes('Replication controls')));
 assert.equal(w.localStorage.getItem('structs.console.commands.1-1'),null);
+dialog.close();
+let group;
+w.ConsoleServices.powerMargins=async scope=>{group=scope;return {players:[],height:800,coverage:true};};
+await commands();await choose('Power margins · 37 selected');
+assert.equal(w.location.hash,'#energy/margins/roster');
+assert.equal(group.operator,primary.player_id);
+assert.deepEqual([...group.ids].sort(),[...rows.slice(0,35),rows[370],rows[401]].map(r=>r.player_id).sort());
+async function backToRoster(){
+  const returned=new Promise(resolve=>w.addEventListener('hashchange',resolve,{once:true}));
+  [...d.querySelectorAll('button')].find(b=>b.textContent==='Back to Armada roster').click();
+  await returned;await tick();
+  return d.querySelector('[aria-label="Find Replicants"]');
+}
+const restored=await backToRoster();assert.equal(restored.value,'1-2401');
+assert.match(d.querySelector('.selection-summary').textContent,/1 matching · 37 selected/);
+[...d.querySelectorAll('button')].find(b=>b.textContent==='Clear selection').click();
+type(restored,'Wing');
+[...d.querySelectorAll('button')].find(b=>b.textContent==='Next').click();
+assert.equal(d.querySelector('[aria-label="Roster page"]').value,'2');
+await commands();await choose('Power margins · 35 matching');
+assert.equal(group.kind,'matching');
+assert.deepEqual([...group.ids].sort(),rows.slice(0,35).map(r=>r.player_id).sort());
+assert.equal((await backToRoster()).value,'Wing');
+assert.equal(d.querySelector('[aria-label="Roster page"]').value,'2');
+const forward=new Promise(resolve=>w.addEventListener('hashchange',resolve,{once:true}));
+w.history.forward();await forward;await tick();
+assert.equal(d.querySelector('.power-margins h2').textContent,'Power margins · 35 matching');
 dom.window.close();
 console.log('Armada commands preserve filtered selection across pages, preview scope, focus and stale-selection protection.');

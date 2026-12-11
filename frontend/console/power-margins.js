@@ -10,8 +10,12 @@
    if(p.state==='thin'&&p.margin_pct>=19.95)return '<20% spare';
    return Math.abs(p.margin_pct).toLocaleString(undefined,{maximumFractionDigits:1})+'% '+(p.state==='short'?'short':'spare');
  }
- window.ConsolePowerMargins=({host,services,node,button,current,inspect,card})=>{
+ window.ConsolePowerMargins=({host,services,node,button,current,inspect,card,group})=>{
    const root=node('section',null,'power-margins'),header=node('header'),heading=node(card?'h3':'h2',card?.title||'Power margins');
+   if(group){
+     const count=group.ids.length.toLocaleString(),kind=group.kind==='selected'?'selected':group.kind==='matching'?'matching':'in roster';
+     heading.textContent='Power margins · '+count+' '+kind;
+   }
    const metadata=node('p',null,'muted'),status=node('p'),filters=node('div',null,'power-margin-filters'),controls=node('div',null,'actions');
    status.setAttribute('role','status');filters.setAttribute('role','group');filters.setAttribute('aria-label','Filter power readings');
    const refresh=button('Refresh readings',load);header.append(heading);if(card)header.append(refresh);
@@ -118,7 +122,7 @@
      if(busy||!visible())return;
      clearTimeout(timer);busy=true;refresh.disabled=true;if(!reading)status.textContent='Reading Armada power…';
      try{
-       const result=await services.powerMargins();
+       const result=await services.powerMargins(group);
        if(!visible())return;
        reading=result;status.textContent='';
        const minutes=Number.isFinite(result.age_ms)?Math.floor(Math.max(0,result.age_ms)/60000):null;
@@ -126,6 +130,10 @@
          ' · Thin margin is below 20% spare.'+(result.coverage?'':' Roster coverage unavailable.');
        draw();
      }catch(error){
+       if(group&&visible()){
+         reading=null;rows.replaceChildren();metadata.textContent='';
+         filters.hidden=controls.hidden=table.hidden=empty.hidden=pager.hidden=true;
+       }
        if(visible())status.replaceChildren(node('span',(reading?'Showing the previous reading. ':'')+String(error.message||error)),button('Try again',load));
      }finally{
        busy=false;refresh.disabled=false;
