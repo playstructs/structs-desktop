@@ -635,7 +635,7 @@
     });
     const clear=button('Clear selection',()=>{state.selected.clear();paintRows();(state.onlySelected?only:find).focus();});
     const reviewButton=button('Review selected',review,'primary');
-    const jumpToDraft=button('Behaviour assignment',()=>target.focus(),'armada-draft-jump');
+    const jumpToDraft=button('Choose Behaviour',()=>{draft.open=true;target.focus();},'armada-draft-jump');
     actions.append(all,inspectOutside,trim,clear,reviewButton,jumpToDraft);main.append(actions);
     const scroll=node('div',null,'table-scroll roster-scroll');scroll.tabIndex=0;scroll.setAttribute('role','region');scroll.setAttribute('aria-label','Replicant roster');const table=node('table'),head=node('thead'),hr=node('tr');['Select','Replicant','Cohort / Behaviour','State',...(state.station?['Power shortfall']:[]),'Actions'].forEach(t=>{const th=node('th',t);th.scope='col';hr.append(th);});head.append(hr);const tbody=node('tbody');table.append(head,tbody);scroll.append(table);main.append(scroll);
     const pageCheck=node('input');
@@ -748,7 +748,8 @@
       }));
       rail.append(powerActions);
     }
-    const draft=node('section',null,'armada-draft'),draftActions=node('div',null,'armada-tools');
+    let hadSelection=false;
+    const draft=node('details',null,'armada-draft'),draftActions=node('div',null,'armada-tools');
     const targets=state.profiles.map(p=>[p.id,name(p.id)]);
     const targetMissing=state.target && !state.profiles.some(p=>p.id===state.target);
     if(targetMissing)targets.unshift([state.target,state.target+' (unavailable)']);
@@ -758,7 +759,8 @@
     const inspectTarget=button('Inspect Behaviour',()=>inspectBehaviour(state.target),'text-button');
     const editTarget=button('Edit Behaviour',()=>window.ConsoleBehaviourEditor(behaviourContext(state.target)),'text-button');
     draftActions.append(inspectTarget,editTarget);
-    draft.append(node('h2','Behaviour assignment'),label('Assign Behaviour',target),draftActions);
+    const draftHeading=node('summary','Behaviours');
+    draft.append(draftHeading,label('Assign Behaviour',target),draftActions);
     if(state.lastReport)draft.append(button('Assignment history',batchReport,'text-button'));
     rail.append(draft);
     const operations=node('section',null,'armada-operations');
@@ -810,7 +812,7 @@
           control.isConnected&&!control.hidden&&!control.disabled&&scope();
         items.push({label,description:title,keywords,contextAction:true,run:()=>{
           if(!available())throw Error('The roster changed. Reopen Commands to review the current selection.');
-          return ()=>{if(available()){control.focus();if(!focusOnly)control.click();}};
+          return ()=>{if(available()){if(control===target)draft.open=true;control.focus();if(!focusOnly)control.click();}};
         }});
       }
       const findCommand=()=>offer(find,'Find Replicants',['search','filter','player','roster'],undefined,true);
@@ -887,6 +889,12 @@
       all.textContent=remaining&&matchedSelected?'Select '+remaining.toLocaleString()+' more matching':
         !remaining&&matchedSelected?'All '+matchedSelected.toLocaleString()+' matching selected':'Select all '+rows.length+' matching';
       all.disabled=!remaining;
+      const hasSelection=state.selected.size>0;
+      if(hasSelection!==hadSelection){
+        hadSelection=hasSelection;draft.open=hasSelection;
+        draftHeading.textContent=hasSelection?'Behaviour assignment':'Behaviours';
+      }
+      clear.hidden=reviewButton.hidden=jumpToDraft.hidden=!hasSelection;
       clear.disabled=!state.selected.size;reviewButton.textContent='Review '+state.selected.size+' selected';reviewButton.disabled=!!state.assigning || !state.selected.size || !hasTarget;
       const pages=Math.max(1,Math.ceil(rows.length/state.size));state.page=Math.min(state.page,pages-1);tbody.replaceChildren();
       pageRows=rows.slice(state.page*state.size,(state.page+1)*state.size);
