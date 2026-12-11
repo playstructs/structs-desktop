@@ -60,6 +60,11 @@ assert.match(host.textContent,/Next expiry · at the observed block/);
 const agreementOrder=()=>d.querySelector('[aria-label="Agreement order"]');
 const boughtOrder=()=>[...d.querySelectorAll('a[aria-label^="Inspect agreement"]')].slice(0,4).map(a=>a.textContent);
 assert.deepEqual(boughtOrder(),['11-2','11-3','11-1','11-4']);
+const horizon=[...host.querySelectorAll('label')].find(label=>label.textContent.includes('Expiring within')).control;
+function deadlines(value){horizon.value=value;horizon.dispatchEvent(new w.Event('input'));}
+deadlines('4');assert.deepEqual(boughtOrder(),['11-2','11-3','11-5']);
+deadlines('0');assert.deepEqual(boughtOrder(),['11-5']);
+deadlines('');assert.deepEqual(boughtOrder(),['11-2','11-3','11-1','11-4']);
 agreementOrder().value='capacity';agreementOrder().dispatchEvent(new w.Event('change'));
 assert.deepEqual(boughtOrder(),['11-4','11-1','11-2','11-3']);
 const expiry=[...d.querySelectorAll('button')].find(b=>b.textContent==='Show next expiry only');

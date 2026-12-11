@@ -301,7 +301,7 @@
      (previous||filter).focus();focusProvider=null;
    }
   }catch(e){if(visible()&&token===marketRead)market.replaceChildren(node('h3','Published offers'),node('p','Offers unavailable. '+(e.message||e)),button('Retry offers',readMarket));}}
-  let agreementQuery='',agreementState='',agreementOrder='expiry';
+  let agreementQuery='',agreementState='',agreementOrder='expiry',expiryHorizon=null;
   const expiryOnly={bought:false,sold:false},reviewedEnd={bought:null,sold:null};
   const expiryOrder={bought:'date',sold:'date'};
   function expirySchedule(rows){
@@ -369,7 +369,29 @@
      }
      order.value=agreementOrder;
      order.onchange=()=>{agreementOrder=order.value;draws.forEach(draw=>draw(true));};
-     controls.append(find,states,order);agreements.append(controls);
+     controls.append(find,states,order);
+     if(Number.isSafeInteger(data.height)&&data.height>0){
+       const deadline=node('label','Expiring within (blocks) ');
+       const blocks=node('input');blocks.type='number';blocks.min='0';blocks.step='1';
+       blocks.placeholder='Any';blocks.value=expiryHorizon===null?'':String(expiryHorizon);
+       blocks.oninput=()=>{
+         const value=blocks.valueAsNumber;
+         blocks.setCustomValidity('');
+         if(blocks.validity.badInput||(blocks.value!==''&&(!Number.isSafeInteger(value)||value<0))){
+           blocks.setCustomValidity('Enter a whole number of blocks, zero or greater.');
+           blocks.reportValidity();return;
+         }
+         expiryHorizon=blocks.value===''?null:value;
+         draws.forEach(draw=>draw(true));
+       };
+       deadline.append(blocks);controls.append(deadline);
+     }else if(expiryHorizon!==null){
+       const unavailable=node('span','Expiry window unavailable · current block unknown.');
+       controls.append(unavailable,button('Clear expiry window',()=>{
+         expiryHorizon=null;readAgreements();
+       }));
+     }
+     agreements.append(controls);
    }
    for(const [key,title] of [['bought','Rented supply'],['sold','Sold capacity']]){
      agreements.append(node('h4',title));
@@ -467,6 +489,7 @@
        const query=agreementQuery.trim().toLowerCase();
        const records=(expiryOnly[key]?selected.records:data[key]).filter(a=>
          (!agreementState||lifecycle(a)===agreementState)&&
+         (expiryHorizon===null||(eligible(a)&&a.end_block-height<=expiryHorizon))&&
          (!query||[a.id,a.counterparty,a.allocation_id,a.provider_id].some(id=>String(id||'').toLowerCase().includes(query))));
 
        // Undated and inactive agreements do not compete with upcoming active expiries.
@@ -479,7 +502,7 @@
        const pageRecords=paging.slice(records,reset);
        list.replaceChildren();
        if(!records.length){list.append(node('p','No matching agreements.'));return;}
-       if(query||agreementState||expiryOnly[key])list.append(node('p',records.length+' of '+data[key].length+' agreements','muted'));
+       if(query||agreementState||expiryOnly[key]||expiryHorizon!==null)list.append(node('p',records.length+' of '+data[key].length+' agreements','muted'));
        const rows=pageRecords.map(a=>{
          const state=lifecycle(a);
          let agreement=recordLink(a.id,11,'agreement');
