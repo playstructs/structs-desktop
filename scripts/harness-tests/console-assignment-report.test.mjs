@@ -95,6 +95,18 @@ const errors=[...failuresHost.querySelectorAll('label')].find(label=>label.textC
 errors.value='Roster unavailable';errors.dispatchEvent(new w.Event('change'));
 assert.equal(failuresHost.querySelectorAll('li').length,1);
 assert.equal(failuresHost.querySelector('li a[href^="#armada/trace/"]').hash,'#armada/trace/1-3000');
+const mixed=w.ConsoleAssignmentReport({host:failuresHost,node,button});
+mixed({finished:true,rows:[
+  {...rows[0],state:'Unconfirmed',error:'No acknowledgement'},
+  {...rows[1],state:'Unconfirmed',error:null},
+  {...rows[2],state:'Confirmed',error:null}
+]});
+const mixedRoot=failuresHost.lastChild;
+const singleError=[...mixedRoot.querySelectorAll('label')].find(label=>label.textContent.startsWith('Reported error')).control;
+assert.equal(singleError.parentElement.hidden,false);
+singleError.value='No acknowledgement';singleError.dispatchEvent(new w.Event('change'));
+assert.equal(mixedRoot.querySelectorAll('li').length,1);
+assert.match(mixedRoot.querySelector('li').textContent,/Pilot 0/);
 failuresHost.remove();
 largeHost.remove();
 account='1-10';await check.onclick();assert.equal(rosterChoice.parentElement.hidden,true);assert.match(lookupHost.textContent,/active account differs/);

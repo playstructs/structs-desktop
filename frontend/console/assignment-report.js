@@ -141,7 +141,10 @@
   function draw(){
    for(const [key,control] of outcomes)control.setAttribute('aria-pressed',String(key===outcome));
    rosterFilter.hidden=!observed||outcome==='Not attempted';
-   errorFilter.hidden=errorChoice.options.length<3||!['All','Unconfirmed'].includes(outcome);
+   const firstError=errorChoice.options[1]?.value;
+   const canNarrowByError=firstError&&rows.some(row=>
+     (outcome==='All'||displayState(row)==='Unconfirmed')&&(row.state!=='Unconfirmed'||row.error!==firstError));
+   errorFilter.hidden=!['All','Unconfirmed'].includes(outcome)||!canNarrowByError;
    const q=search.value.trim().toLowerCase();
    const tokens=q.split(/[\s,]+/).filter(Boolean);
    const playerIds=tokens.length&&tokens.every(token=>/^1-\d{1,9}$/.test(token))?new Set(tokens):null;
