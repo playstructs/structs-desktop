@@ -1021,6 +1021,11 @@
     "crowd_verification": "At 490×660 and 1440×900, fixture-backed macOS WebKit followed a fleet between two planets, received the former room last, opened the new raid notice, focused the matching historical message in Comms and cleared the crowd on detachment.",
     "remaining": "Check real window focus and message history through a signed candidate and a connected secondary test account."
   },
+  "lab_signup_activation": {
+    "implemented": "Lab Acquisition compares confirmed activation for joiners with and without a linked signup record in the selected population and join window. Each row shows its denominator and how many players lack sufficient evidence to classify activation.",
+    "verified": "Nineteen focused native pirate-metric tests and three Growth interface checks passed. A read-only local cache review found 4 of 72 recorded-signup joiners activated in the 30-day join cohort, compared with 0 of 39 joiners without a signup record, including one unresolved outcome. WebKit displayed the native aggregates at 1440×900 and 490×660 and handled an empty one-day window.",
+    "remaining": "Verify the new native field through the packaged Lab in a signed build."
+  },
   "lab_activation_player_drilldown": {
     "implemented": "Activation groups in each join window and join week link to the player lookup for up to five recent joiners per group. Unresolved records have their own count. Earlier telemetry payloads retain their aggregate view.",
     "verified": "18 focused Rust tests passed. The interface harness exercised partial evidence and cohort switching. In fixture-backed WebKit at 490×660 and 1440×900, selecting a join week and expanding a group exposed the correct player lookup without horizontal overflow.",

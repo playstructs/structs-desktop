@@ -587,6 +587,17 @@ pub fn cohorts(members: &[Member], ids: &[&str], tracked: &[bool], now: i64, inc
         .map(|(w, from)| {
             let mine: Vec<&Journey> = js.iter().filter(|j| j.joined > from && j.joined <= now).collect();
             let mut o = tally(&mine, &|_| false);
+            let signup_outcomes = |tracked: bool| {
+                let group = mine.iter().filter(|j| j.tracked == tracked);
+                json!({
+                    "joined": group.clone().count(),
+                    "activated": group.clone().filter(|j| j.activated).count(),
+                    "unresolved": group.filter(|j| j.activation_gap == Some("unresolved")).count(),
+                })
+            };
+            o.insert("signup_outcomes".into(), json!({
+                "recorded": signup_outcomes(true), "unrecorded": signup_outcomes(false),
+            }));
             o.insert("days".into(), w.map_or(json!("all"), |w| json!(w)));
             o.insert("from".into(), json!(day_label(epoch_day(from))));
             Value::Object(o)
@@ -986,6 +997,16 @@ mod tests {
         let young = joiner(2, Some(1), None, &[1]);
         let ms = [Member { facts: &a, stats: Some(&ra) }, Member { facts: &b, stats: None }, Member { facts: &c, stats: None }, Member { facts: &young, stats: None }];
         let co = cohorts(&ms, &["1-1", "1-2", "1-3", "1-4"], &[true, false, false, true], NOW, true);
+        let windows = co["windows"].as_array().unwrap();
+        let outcomes = |days: Value| &windows.iter().find(|row| row["days"] == days).unwrap()["signup_outcomes"];
+        assert_eq!(outcomes(json!(7)), &json!({
+            "recorded": {"joined": 1, "activated": 0, "unresolved": 1},
+            "unrecorded": {"joined": 0, "activated": 0, "unresolved": 0},
+        }));
+        assert_eq!(outcomes(json!("all")), &json!({
+            "recorded": {"joined": 2, "activated": 1, "unresolved": 1},
+            "unrecorded": {"joined": 2, "activated": 0, "unresolved": 2},
+        }));
         let weeks = co["weeks"].as_array().unwrap();
         assert_eq!(weeks.len(), COHORT_WEEKS as usize);
         let old = weeks.iter().find(|w| w["joined"] == 3).expect("the three share a week");

@@ -17,13 +17,23 @@ const signup={steps:[
 ]};
 const coverage={since:'2026-10-09',joined:20,tracked:13,guilds:[
   {guild:'0-1',joined:10,tracked:9},{guild:'0-2',joined:10,tracked:4}]};
-w.ConsoleGrowth({host:d.querySelector('main'),node,button,current:()=>true,services:{growthTelemetry:async()=>({segments:[{pirate_server:server,signup,coverage,shared_server:{guilds:3}}]})}});
+const outcomes={recorded:{joined:8,activated:3,unresolved:2},unrecorded:{joined:2,activated:0,unresolved:2}};
+const empty={joined:0,activated:0,unresolved:0};
+const windows=[
+  {days:7,joined:10,activated:3,tracked:8,signup_outcomes:outcomes},
+  {days:30,joined:0,activated:0,tracked:0,signup_outcomes:{recorded:empty,unrecorded:empty}},
+  {days:'all',joined:10,activated:3,tracked:8}
+];
+w.ConsoleGrowth({host:d.querySelector('main'),node,button,current:()=>true,services:{growthTelemetry:async()=>({segments:[{pirate_cohorts:{windows},pirate_server:server,signup,coverage,shared_server:{guilds:3}}]})}});
 const tick=()=>new Promise(resolve=>setTimeout(resolve,0));
 const panel=()=>d.querySelector('.growth-acquisition').textContent;
 await tick();assert.match(panel(),/Last 7 days/);assert.match(panel(),/Signup starts0Completed signups2/);assert.match(panel(),/across 3 guilds/);
 async function period(value){d.querySelector('[aria-label="Join cohort window"]').value=value;d.querySelector('form').dispatchEvent(new w.Event('submit',{cancelable:true}));await tick();}
-await period('30');assert.match(panel(),/Full window unavailable/);assert.match(panel(),/Change since 2026-12-07/);assert.match(panel(),/Signup starts4Completed signups3/);
+const groups=()=>[...d.querySelectorAll('.signup-outcomes tbody tr')].map(tr=>[...tr.cells].map(cell=>cell.textContent));
+assert.deepEqual(groups(),[['Recorded','8','3 37.5%','2'],['No record','2','0 0%','2']]);
+await period('30');assert.match(panel(),/No joiners in this window/);assert.match(panel(),/Full window unavailable/);assert.match(panel(),/Change since 2026-12-07/);assert.match(panel(),/Signup starts4Completed signups3/);
 await period('all');assert.match(panel(),/All recorded sessions/);assert.match(panel(),/Signup starts100Completed signups52/);
+assert.equal(d.querySelector('.signup-outcomes'),null);
 assert.match(panel(),/Signup steps · all time/);
 assert.match(panel(),/Recovery key400615%/);
 assert.match(panel(),/FAQOptional step00——/);
@@ -41,4 +51,5 @@ assert.equal(guildTable.querySelector('tbody tr').cells[3].textContent,'6');
 coverage.joined=0;coverage.tracked=0;coverage.guilds=[];await period('7');
 assert.match(panel(),/no joiners were recorded/);
 coverage.tracked=2;await period('7');assert.match(panel(),/Coverage unavailable/);
+outcomes.unrecorded.unresolved=3;await period('7');assert.match(panel(),/Activation by signup record unavailable/);
 dom.window.close();console.log('Signup readings: exact and partial windows, shared servers and independent zero counts passed.');
