@@ -59,6 +59,7 @@ async function boot(at, opts = {}) {
   w.__TAURI__ = { core: { invoke: (cmd, args) => {
     calls.push({ cmd, args });
     const W = world(state.at);
+    if (cmd === 'terminal_energy' && state.energy) return Promise.resolve(state.energy);
     if (cmd === state.failedRead) return Promise.reject(Error('Unavailable'));
     if (cmd === 'open_console_window' && opts.noWindow) return Promise.reject('Command open_console_window not found');
     if (cmd === 'mcp_status' && opts.status) return Promise.resolve(JSON.parse(JSON.stringify(opts.status)));
@@ -162,6 +163,16 @@ S.state.replicants=3038;S.paint();
 check('Replicants have no grouping separator', n.querySelector('[data-chip="replicate"] span').textContent.startsWith('3038'));
 const computer=n.querySelector('[data-chip="cluster"]');
 check('Cluster uses a white icon with its state in the tooltip',!words(computer)&&computer.getAttribute('aria-label')==='Cluster · shared work enabled'&&computer.firstChild.style.color==='var(--text-ticker)');
+for (const [reading,value,description] of [
+  [{supply_mw:0,draw_mw:500},'—','Power used · no supply recorded'],
+  [{supply_mw:1000,draw_mw:null},'—','Power reading unavailable'],
+  [{supply_mw:1000,draw_mw:0},'0%','Power used 0%']
+]) {
+  t.state.energy=reading;await S.read();
+  const power=n.querySelector('[data-chip="power"]');
+  check('Power reading: '+description,words(power)===value && power.getAttribute('aria-label')===description);
+}
+delete t.state.energy;
 // A missing Console route is reported instead of silently opening a legacy card.
 t = await boot(2591340, { noWindow: true });
 await until(() => strip(t.d));

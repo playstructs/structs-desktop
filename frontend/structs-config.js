@@ -4440,7 +4440,7 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
     var NB = ' ';
     var S = { replicants: null, replicate: null, used: null, cluster: null, needs: 0, status: null };
     var host = null, nav = null, launchError = '';
-    var clusterRead = 0, statusRead = 0;
+    var clusterRead = 0, statusRead = 0, powerRead = 0;
 
     function ask(cmd, args) {
       try { return Promise.resolve(TAURI.core.invoke(cmd, args || {})); } catch (err) { return Promise.reject(err); }
@@ -4463,7 +4463,7 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
       out.push({ key: 'replicate', k: 'Replicants', v: blocked ? rep + ' · ' + blocked : rep, compact: rep, cls: blocked ? 'warn' : '',
         label: blocked ? 'Replicants ' + rep + ', Replicate ' + blocked : null });
       var used = m.used == null ? null : Math.round(Number(m.used));
-      out.push({ key: 'power', k: 'Power used', v: used == null ? '—' : used + '%', cls: used != null && used >= 90 && hudOn('power_used') ? 'warn' : '', label: null });
+      out.push({ key: 'power', k: 'Power used', v: used == null ? '—' : used + '%', cls: (m.noSupply || used != null && used >= 90) && hudOn('power_used') ? 'warn' : '', label: m.noSupply ? 'Power used · no supply recorded' : used == null ? 'Power reading unavailable' : null });
       var unhealthy = st && (st.verdict === 'degraded' || st.verdict === 'stopped');
       var clusterLabel = 'Cluster ' + (m.cluster === 'me' ? '· own work' : m.cluster || 'status unavailable');
       if (m.statusUnavailable) clusterLabel += ' · System status unavailable';
@@ -4606,7 +4606,7 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
       return a;
     }
     function chipEl(c) {
-      var a = item(c.key, c.key === 'cluster' ? c.label : c.k, c.label || (c.k + ' ' + c.v));
+      var a = item(c.key, c.key === 'cluster' || c.key === 'power' && c.label ? c.label : c.k, c.label || (c.k + ' ' + c.v));
       if (c.cls) a.setAttribute('data-state', c.cls);
       var i = document.createElement('i');
       var icon = c.key === 'power' && c.cls === 'warn' ? 'sui-icon-energy-insufficient' : ICON[c.key];
@@ -4683,10 +4683,16 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
         var r = d && d.orders ? d.orders.filter(function (o) { return o && o.id === 'replicate'; })[0] : null;
         S.replicate = r ? { state: r.hold ? 'holding' : r.state, blocked_by: r.blocked_by } : S.replicate;
       }, function () {});
+      var powerToken = ++powerRead;
       var c = ask('terminal_energy', {}).then(function (d) {
-        var cap = Number(d && d.supply_mw), draw = Number(d && d.draw_mw);
-        if (cap > 0 && isFinite(draw)) S.used = Math.floor(draw / cap * 100 + 0.5);
-      }, function () {});
+        if (powerToken !== powerRead) return;
+        var cap = d?.supply_mw, draw = d?.draw_mw;
+        S.noSupply = cap === 0;
+        S.used = Number.isFinite(cap) && cap > 0 && Number.isFinite(draw) && draw >= 0
+          ? Math.round(draw / cap * 100) : null;
+      }, function () {
+        if (powerToken === powerRead) { S.noSupply = false; S.used = null; }
+      });
       var n = ask('mcp_needs_you').then(function (d) { if (d && d.count != null) S.needs = Number(d.count) || 0; }, function () {});
       var configToken = ++clusterRead, statusToken = ++statusRead;
       var k = ask('crew_work_config').then(function (d) {
