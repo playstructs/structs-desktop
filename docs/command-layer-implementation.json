@@ -15,6 +15,17 @@
     "Keep AARRR growth telemetry primary within growth views and separate from operational diagnostics.",
     "Retain existing deep links, Decks, cards, Comms capabilities and Command-K actions during navigation migration."
   ],
+  "signed_lab_review_0_2_77": {
+    "build": "The running /Applications/Structs.app process and its MCP server reported v0.2.77. The bundle passed strict signature verification.",
+    "surface": "The signed app served the Console to a 1440 × 900 browser window. The review used the running app’s telemetry, then restored browser access to off.",
+    "observed": [
+      "Lab showed Acquisition, Activation, Retention, Referral and Revenue. The seven-day chart exposed a dated reading for each day.",
+      "Comparison by interface returned 16 segments. Selecting anons.structs.zone showed seven daily readings for that segment.",
+      "For the join week of 2026-11-23, both the week-one retention cell and its roster reported recorded play for 2 of 2 joiners. Back to cohorts returned focus to the table.",
+      "Selecting a non-primary player opened their inline profile with the matching full Lab record link."
+    ],
+    "remaining": "The v0.2.106 Order issue drilldown and v0.2.107 retry pagination require review in a newer signed build."
+  },
   "candidate_review": {
     "candidate": "v0.2.105 · 27578fb on main",
     "comparison": "v0.2.88..v0.2.105",
