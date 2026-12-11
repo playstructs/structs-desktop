@@ -38,15 +38,15 @@
     return {guild,room,event,warningActor:warning?station:null,warningInThread:warning&&parts[4]==='thread-warning',power:power?{station,actor}:null};
   }
 
-  window.ConsoleComms=async({host,services,node,button,inspect,facts,current})=>{
-    host.consoleCleanup?.();let disposed=false,stopUpdates=null,activeGuild=null,activeUser=null,activeRoom=null,messageChanges=new Map(),reloadRoom=null,activeComposer=null,refreshMentions=null,receiveTimeline=null,receiveRooms=null,receiveRoom=null,refreshDrafts=null;host.classList.add('comms-workspace');host.consoleCleanup=()=>{disposed=true;window.StructsViewedRoom?.(null);window.removeEventListener('console-room-draft',draftChanged);window.removeEventListener('storage',draftChanged);stopUpdates?.();host.classList.remove('comms-workspace');};
+  window.ConsoleComms=async({host,services,node,button,inspect,facts,current,onSpeaker})=>{
+    host.consoleCleanup?.();let disposed=false,stopUpdates=null,activeGuild=null,activeUser=null,activeRoom=null,messageChanges=new Map(),reloadRoom=null,activeComposer=null,refreshMentions=null,receiveTimeline=null,receiveRooms=null,receiveRoom=null,refreshDrafts=null;host.classList.add('comms-workspace');host.consoleCleanup=()=>{disposed=true;onSpeaker?.(null);window.StructsViewedRoom?.(null);window.removeEventListener('console-room-draft',draftChanged);window.removeEventListener('storage',draftChanged);stopUpdates?.();host.classList.remove('comms-workspace');};
     function draftChanged(event){refreshDrafts?.(event.type==='storage'?event.key:event.detail);}
     window.addEventListener('console-room-draft',draftChanged);
     window.addEventListener('storage',draftChanged);
     const isCurrent=current;current=()=>!disposed && isCurrent();
     let networkSerial=0,roomSerial=0,awaitingSession=false,stateSequence=-1;
     let clearDirectory=null,sessionSnapshot=null,returnPending=true;
-    host.replaceChildren();const header=node('header',null,'workspace-header'),intro=node('div');const title=node('h1'),compactRoom=node('span',null,'compact-room-name');title.append(node('span','Comms','comms-title'),compactRoom);intro.append(title);const reload=button('Refresh',()=>{++networkSerial;++roomSerial;window.ConsoleComms({host,services,node,button,inspect,facts,current:isCurrent});});reload.className='comms-refresh';header.append(intro,reload);host.append(header);
+    host.replaceChildren();const header=node('header',null,'workspace-header'),intro=node('div');const title=node('h1'),compactRoom=node('span',null,'compact-room-name');title.append(node('span','Comms','comms-title'),compactRoom);intro.append(title);const reload=button('Refresh',()=>{++networkSerial;++roomSerial;window.ConsoleComms({host,services,node,button,inspect,facts,onSpeaker,current:isCurrent});});reload.className='comms-refresh';header.append(intro,reload);host.append(header);
     const status=node('p');status.setAttribute('role','status');host.append(status);
     const discussion=/^#comms\/object\/((?:2|9)-\d{1,9})(?:\?([^#]*))?$/.exec(location.hash);
     const direct=/^#comms\/player\/(1-\d{1,9})$/.exec(location.hash);
@@ -93,7 +93,7 @@
       if(!identity)return false;
       const different=activeUser&&identity.user_id&&identity.user_id!==activeUser;
       if(identity.capabilities?.read===false || identity.capabilities?.send===false || different){
-        awaitingSession=true;++networkSerial;++roomSerial;
+        onSpeaker?.(null);awaitingSession=true;++networkSerial;++roomSerial;
         receiveTimeline=reloadRoom=receiveRoom=receiveRooms=refreshDrafts=refreshMentions=activeComposer=null;
         activeRoom=null;messageChanges.clear();clearDirectory?.();updates.hidden=true;syncHealth(false);
         conversation.replaceChildren(node('p','Comms connection unavailable. Open Connection to review recovery.'));
@@ -176,6 +176,7 @@
       }
       rooms.append(find,scope,list);
       async function loadRooms(){const serial=++networkSerial;++roomSerial;list.replaceChildren();conversation.replaceChildren();find.value='';scope.value='all';const selectedNetwork=state.networks.find(n=>n.guild_id===network.value);
+        onSpeaker?.(null);
         if(requested.warningActor&&selectedNetwork.guild_id===requested.guild&&selectedNetwork.user_id!==requested.warningActor){
           status.textContent='The reading account for this raid warning has changed. Select the original account to reopen it.';
           return;
@@ -196,6 +197,7 @@
         awaitingSession=!net.logged_in;syncHealth(net.logged_in&&net.state==='stalled',net.reason);
         if(applySession(sessionSnapshot?.[net.guild_id]))return;
         if(!net.logged_in){if(channels.getClientRects().length)setDirectory(true);status.textContent=(net.reason || 'Comms is not connected.')+' Open Connection to sign in or review recovery.';return;}
+        onSpeaker?.(net);
         status.textContent='Reading channels…';
         try{const result=await services.commsRooms(net.guild_id);if(!current() || serial!==networkSerial)return;if(!Array.isArray(result?.rooms))throw Error('Channels were not returned.');let joined=result.rooms.filter(r=>r.joined && !r.superseded);status.textContent='';
           if(result.guild_id===net.guild_id)net.rally_room_id=result.rally_room_id;

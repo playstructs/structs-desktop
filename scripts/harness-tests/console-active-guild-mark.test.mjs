@@ -49,5 +49,25 @@ identity={player_id:'1-273',guild_id:'0-4'};await account.refresh();
 decoding.dispatchEvent(new w.Event('load'));assert.equal(mark.textContent,'Guild 0-4');
 assert.equal(mark.getAttribute('href'),'#guild/0-4');
 identity={player_id:'1-272',guild_id:'unknown'};await account.refresh();assert.equal(mark.hidden,true);
+// The secondary player's home guild can differ from the Matrix homeserver.
+identity={player_id:'1-272',name:'Vesk',guild_id:'0-3'};await account.refresh();
+const records=[];
+services.objectRecords=ids=>new Promise(resolve=>records.push({ids,resolve}));
+const session=player=>({guild_id:'0-3#'+player,as_player:player,user_id:'@'+player+':test',logged_in:true});
+const resolvePlayer=(index,player,guild)=>records[index].resolve({records:[
+  {id:player,record:{Player:{id:player,name:'Relay',guildId:guild}}}
+]});
+account.setSpeaker(session('1-800'));
+assert.equal(mark.hidden,true);assert.equal(records[0].ids.join(),'1-800');
+account.setSpeaker(session('1-801'));resolvePlayer(0,'1-800','0-9');await tick();
+assert.equal(mark.hidden,true);
+resolvePlayer(1,'1-801','0-8');await tick();assert.equal(mark.getAttribute('href'),'#guild/0-8');
+assert.equal(d.querySelector('#identity button').getAttribute('aria-label'),'Speaking as Relay · 1-801');
+await account.refresh();assert.equal(mark.getAttribute('href'),'#guild/0-8');assert.equal(records.length,2);
+pending.at(-1)(record('0-8'));await tick();
+const previousImage=images.at(-1);account.setSpeaker(null);previousImage.dispatchEvent(new w.Event('load'));
+assert.equal(mark.getAttribute('href'),'#guild/0-3');assert.match(d.querySelector('#identity button').textContent,/Vesk/);
+account.setSpeaker(session('1-802'));resolvePlayer(2,'1-803','0-9');await tick();assert.equal(mark.hidden,true);
+account.setSpeaker({...session('1-802'),logged_in:false});assert.equal(mark.getAttribute('href'),'#guild/0-3');
 account.dispose();dom.window.close();
 console.log('Header marks: official asset, active guild, delayed response, logout and missing logo passed.');

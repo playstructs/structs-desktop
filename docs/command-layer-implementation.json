@@ -15,6 +15,11 @@
     "Keep AARRR growth telemetry primary within growth views and separate from operational diagnostics.",
     "Retain existing deep links, Decks, cards, Comms capabilities and Command-K actions during navigation migration."
   ],
+  "comms_speaking_guild": {
+    "implemented": "The Console header shows the confirmed Comms speaker and links to that player's guild. The identity menu opens their Lab record. Leaving Comms or losing the speaking session restores the game account.",
+    "verified": "WebKit at 1440×900 and 490×660 used a Replicant whose guild differed from the Matrix homeserver's guild. Focused checks covered delayed player records and logo loads, mismatched player IDs, and restoring the operator.",
+    "remaining": "Verify with a secondary Matrix account in a signed build containing the change."
+  },
   "guild_contribution_scope": {
     "route": "#energy/distribution/<station>/guild/<guild>",
     "implemented": "Guild distribution, member demand, Command-K and a station power request naming one guild carry that guild into sizing and review. Compare members connected to the target station with the reviewed share, keep the signing player's own balance separate, and follow the receipt to the guild roster. Large shortfall lists support exact player search.",

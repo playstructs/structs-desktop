@@ -1,8 +1,9 @@
 (function(){
  'use strict';
  window.ConsoleAccountContext=({host,services,node,button,inspect,facts,onChange})=>{
-  let account=null,known=false,disposed=false,serial=0;
-  const control=button('Reading account…',open,'account-control');host.replaceChildren(control);
+  let account=null,known=false,accountUnavailable=false,disposed=false,serial=0;
+  let speaker=null;
+  const control=button('Reading account…',openIdentity,'account-control');host.replaceChildren(control);
   const mark=document.querySelector('#active-guild-mark');
   let markGuild=null, markVersion=0, nextMarkRead=0;
   function clearMark(){
@@ -49,8 +50,81 @@
       image.src=result.image;
     }).catch(()=>{}); // A failed refresh can keep the last loaded mark for this guild.
   }
-  function paint(){control.replaceChildren(node('strong',account?.player_id?(account.name||account.player_id):'No active player'));if(account?.player_id)control.append(node('small',account.player_id));control.setAttribute('aria-label','Account · '+control.textContent);}
-  async function refresh(){const request=++serial;try{const next=await services.accountContext();if(disposed||request!==serial)return;if(!next||typeof next!=='object'||!Object.hasOwn(next,'player_id'))throw Error('Account context unavailable.');const changed=known&&(account?.player_id!==next.player_id||account?.guild_id!==next.guild_id);account=next;known=true;updateMark(account.player_id ? account.guild_id : null);paint();if(changed)onChange();}catch(error){if(!disposed&&request===serial){updateMark(null);control.textContent='Account unavailable';control.setAttribute('aria-label','Account unavailable · Retry');}}}
+  function paint(){
+    if(!speaker&&accountUnavailable){
+      updateMark(null);control.textContent='Account unavailable';control.setAttribute('aria-label','Account unavailable · Retry');return;
+    }
+    const shown=speaker||account;
+    updateMark(shown?.player_id?shown.guild_id:null);
+    const title=shown?.name||shown?.player_id||(known?'No active player':'Account unavailable');
+    control.replaceChildren(node('strong',title));
+    if(speaker)control.append(node('small','Speaking as'+(title!==speaker.player_id?' · '+speaker.player_id:'')));
+    else if(account?.player_id&&title!==account.player_id)control.append(node('small',account.player_id));
+    control.setAttribute('aria-label',(speaker?'Speaking as ':'Account · ')+title+
+      (shown?.player_id&&title!==shown.player_id?' · '+shown.player_id:''));
+  }
+  // A Matrix account key identifies the speaker and their homeserver. The player's
+  // own chain record supplies their guild, including when it differs from that server.
+  function setSpeaker(network){
+    const player=network?.as_player;
+    if(!network?.logged_in||!network.user_id||!/^1-\d{1,9}$/.test(player)||
+        typeof network.guild_id!=='string'||!network.guild_id.endsWith('#'+player)){
+      if(speaker){speaker=null;paint();}
+      return;
+    }
+    const same=speaker?.session===network.guild_id&&speaker.actor===network.user_id;
+    if(!same){
+      speaker={session:network.guild_id,actor:network.user_id,player_id:player,
+        name:network.profile?.display_name||player,guild_id:null,nextRead:0};
+      paint();
+    }
+    readSpeaker();
+  }
+  async function readSpeaker(){
+    const target=speaker;
+    if(!target||disposed||target.busy||Date.now()<target.nextRead)return;
+    target.busy=true;
+    try{
+      const data=await services.objectRecords([target.player_id]);
+      if(disposed||speaker!==target)return;
+      const record=data?.records?.find(row=>row.id===target.player_id)?.record?.Player;
+      if(record?.id!==target.player_id)throw Error('Player record unavailable.');
+      target.guild_id=record.guildId||null;
+      target.name=record.name||target.name;
+      target.nextRead=Date.now()+60000;
+    }catch{
+      if(disposed||speaker!==target)return;
+      target.guild_id=null;
+      target.nextRead=Date.now()+15000;
+    }finally{target.busy=false;}
+    paint();
+  }
+  function openIdentity(){
+    if(!speaker){open();return;}
+    const shown=speaker;
+    inspect('Comms player',(body)=>{
+      facts(body,[['Speaking as',shown.name],['Player ID',shown.player_id],['Matrix account',shown.actor]]);
+      const actions=node('div',null,'actions'),profile=node('a','Open player record');
+      profile.href='#lab/lookup/object/'+shown.player_id;
+      profile.onclick=()=>body.closest('dialog')?.close();
+      actions.append(profile,button('Game account',open));body.append(actions);
+    });
+  }
+  async function refresh(){
+    const request=++serial;
+    try{
+      const next=await services.accountContext();
+      if(disposed||request!==serial)return;
+      if(!next||typeof next!=='object'||!Object.hasOwn(next,'player_id'))throw Error('Account context unavailable.');
+      const changed=known&&(account?.player_id!==next.player_id||account?.guild_id!==next.guild_id);
+      account=next;known=true;accountUnavailable=false;
+      if(changed)speaker=null;
+      paint();if(changed)onChange();else readSpeaker();
+    }catch{
+      if(disposed||request!==serial)return;
+      accountUnavailable=true;paint();readSpeaker();
+    }
+  }
   function open(){inspect('Account',async(body,current)=>{
    body.append(node('p','Reading the game account…'));
    try{const data=await services.accountContext();if(!current())return;body.replaceChildren();if(data?.player_id)facts(body,[['Player',data.name||data.player_id],['Player ID',data.player_id],['Guild',data.guild_id],['Wallet address',data.wallet_address||'Not reported']]);else body.append(node('p','No active player reported by the game.'));
@@ -64,6 +138,6 @@
   const visibleRefresh=()=>{if(document.visibilityState!=='hidden')refresh();};
   window.addEventListener('focus',visibleRefresh);window.addEventListener('hashchange',visibleRefresh);document.addEventListener('visibilitychange',visibleRefresh);
   const timer=setInterval(visibleRefresh,15000);refresh();
-  return {refresh,dispose(){disposed=true;++serial;clearInterval(timer);window.removeEventListener('focus',visibleRefresh);window.removeEventListener('hashchange',visibleRefresh);document.removeEventListener('visibilitychange',visibleRefresh);}};
+  return {refresh,setSpeaker,dispose(){disposed=true;++serial;clearInterval(timer);window.removeEventListener('focus',visibleRefresh);window.removeEventListener('hashchange',visibleRefresh);document.removeEventListener('visibilitychange',visibleRefresh);}};
  };
 })();
