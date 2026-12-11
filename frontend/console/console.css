@@ -958,3 +958,6 @@ input[aria-label="Search transaction attempts"]{width:min(32ch,100%)}
 .rental-history table { min-width:390px }
 .rental-history th small { display:block; font-size:12px; font-weight:400 }
 .rental-history .table-scroll { margin-bottom:10px }
+
+.command-group + .command-group { border-top:1px solid #394958; margin-top:5px }
+.command-group-heading { padding:8px 14px 2px; font-weight:600; color:#9de5da; overflow-wrap:anywhere }

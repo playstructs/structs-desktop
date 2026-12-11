@@ -17,4 +17,13 @@ field.dispatchEvent(new w.KeyboardEvent('keydown',{key:'ArrowDown'}));assert.mat
 deliver({scope:'1-9',commands:[]});await tick();assert.match(dialog.querySelector('[role=option]').textContent,/Recent/);
 assert.match(dialog.querySelector('[aria-selected=true]').textContent,/Open Energy/);
 field.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Enter'}));await tick();assert.equal(launched,'Open Energy');
-assert.equal(w.ConsoleCommandSyntax.parse('Open chart Ore trend').hash,'#lab/charts/saved/Ore%20trend');assert.equal(w.ConsoleCommandSyntax.parse('Open chart ../escape'),null);const host=d.querySelector('main');w.location.hash='#lab/charts/saved/Ore%20trend';w.ConsoleDeckChart=ctx=>{params=ctx.card.params;};w.ConsoleSavedChart({host,node,button,services:{savedCharts:async()=>[{name:'Ore trend',params:{window:'3600'}}]},current:()=>true});await tick();assert.equal(params.window,'3600');w.ConsoleSavedChart({host,node,button,services:{savedCharts:async()=>[]},current:()=>true});await tick();assert.match(host.textContent,/was not found/);dom.window.close();console.log('Command discovery: saved aliases, canonical action precedence, account-scoped recent history, typed chart route and missing-chart handling passed.');
+assert.equal(w.ConsoleCommandSyntax.parse('Open chart Ore trend').hash,'#lab/charts/saved/Ore%20trend');assert.equal(w.ConsoleCommandSyntax.parse('Open chart ../escape'),null);const host=d.querySelector('main');w.location.hash='#lab/charts/saved/Ore%20trend';w.ConsoleDeckChart=ctx=>{params=ctx.card.params;};w.ConsoleSavedChart({host,node,button,services:{savedCharts:async()=>[{name:'Ore trend',params:{window:'3600'}}]},current:()=>true});await tick();assert.equal(params.window,'3600');w.ConsoleSavedChart({host,node,button,services:{savedCharts:async()=>[]},current:()=>true});await tick();assert.match(host.textContent,/was not found/);const ops=w.ConsoleCommandSyntax.contextForRoute('#armada/orders/raid');
+const scoped=w.ConsoleCommandMenu({node,button,commands:[],resolve:text=>w.ConsoleCommandSyntax.suggestions(text).map(c=>({...c,run:()=>{launched=c.hash;}})),
+ getContext:()=>({...ops,items:ops.items.map(c=>({...c,run:()=>{launched=c.hash;}}))})});
+scoped.open();
+const scopedDialog=d.querySelector('dialog[open]'),contextGroup=scopedDialog.querySelector('[role=group]'),search=scopedDialog.querySelector('input');
+assert.equal(contextGroup.getAttribute('aria-label'),'Raid Order');
+assert.equal(contextGroup.querySelectorAll('[role=option]').length,2);
+search.dispatchEvent(new w.KeyboardEvent('keydown',{key:'ArrowDown'}));search.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Enter'}));await tick();
+assert.equal(launched,'#lab/operations/order/raid/issues');
+dom.window.close();console.log('Command discovery: saved aliases, canonical action precedence, account-scoped recent history, typed chart route and missing-chart handling passed.');

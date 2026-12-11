@@ -104,7 +104,7 @@
       const filter=node('input');filter.type='search';filter.placeholder='Find Order or blocker';filter.setAttribute('aria-label','Find Order');const list=node('div',null,'order-picker');catalogue.append(refresh,filter,list);refresh.style.marginBottom='12px';filter.style.display='block';
       const buttons=[];
       function draw(){list.replaceChildren();buttons.length=0;const q=filter.value.toLowerCase();data.orders.filter(r=>[r.id,r.name,r.state,r.blocked_by,r.scope].join(' ').toLowerCase().includes(q)).forEach(r=>{const b=button('',()=>open(r));b.append(node('strong',r.name),node('small',[r.state,r.blocked_by || r.waits].filter(Boolean).join(' · ')));b.dataset.id=r.id;b.setAttribute('aria-pressed',String(r.id===selectedOrderId));buttons.push(b);list.append(b);});if(!buttons.length)list.append(node('p','No Orders match.'));}
-      async function open(order){selectedOrderId=order.id;const turn=++selection;buttons.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.id===order.id)));detail.replaceChildren(node('h3',order.name));
+      async function open(order){detail.dataset.commandSubjectRoute='#armada/orders/'+order.id;selectedOrderId=order.id;const turn=++selection;buttons.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.id===order.id)));detail.replaceChildren(node('h3',order.name));
         const summary=node('section'),quick=node('p'),attempts=node('a');
         detail.append(quick,attempts);
         function paintSummary(){

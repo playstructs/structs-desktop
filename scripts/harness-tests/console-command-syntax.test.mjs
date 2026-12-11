@@ -110,4 +110,13 @@ w.location.hash=syntax.parse('Find player Vesk & Orrin').hash;mount();await new 
 w.location.hash='#lab/lookup/find/%XX';mount();assert.match(d.body.textContent,/Invalid lookup link/);
 assert.equal(syntax.parse('Inspect planet 2-1234567890'),null);
 assert.ok(syntax.parse('Inspect planet 2-123456789'));
-console.log('Command language: canonical verbs, typed IDs, aliases, safe search encoding and lookup handoff passed.');dom.window.close();
+console.log('Command language: canonical verbs, typed IDs, aliases, safe search encoding and lookup handoff passed.');const language=w.ConsoleCommandSyntax;
+const fromStation=language.contextForRoute('#energy/station/4-17');
+assert.equal(fromStation.title,'Station 4-17');assert.ok(fromStation.items.some(item=>item.hash==='#armada/station/4-17/affected'));
+assert.ok(fromStation.items.every(item=>item.hash!=='#energy/station/4-17'));
+const issues=language.parse('Trace Order Raid failures and skips for 5-17');
+assert.equal(issues.hash,'#lab/operations/order/raid/subject/5-17/issues');
+assert.ok(language.suggestions('trace order raid fail').some(item=>item.hash==='#lab/operations/order/raid/issues'));
+assert.equal(language.contextForRoute(issues.hash).items[0].hash,'#lab/operations/order/raid/subject/5-17');
+for(const path of ['#armada/orders/missing','#energy/station/1-17','#lab/lookup/object/1-3/wrong'])assert.equal(language.contextForRoute(path),null);
+dom.window.close();

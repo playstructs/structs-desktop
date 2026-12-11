@@ -521,10 +521,13 @@
       "Open <workspace>",
       "Open chart <saved name or alias>",
       "Inspect <object type> <ID>",
-      "Find player <name or address>"
+      "Find player <name or address>",
+      "Trace Order <name> failures and skips [for <object ID>]"
     ],
     "game_palette": "Preserves SUI shell; saved-chart discovery now uses canonical labels and resolves saved aliases. Catalogue completion refreshes the current query.",
+    "desktop_context": "The desktop menu opens with actions for the current workspace, exact object, selected Order or channel. Comms actions use the open channel and its existing controls. An Order trace retains the selected subject and can open failed and skipped attempts.",
     "checks": [
+      "At 1440×900 and 490×660 WebKit followed the selected Raid Order from the Sweep route into Lab, then opened failed and skipped attempts for 5-17. In Comms, Enter focused search in the current channel and the menu returned to that conversation.",
       "console-command-syntax.test.mjs passed",
       "console-game-command-syntax.test.mjs passed",
       "console-command-discovery.test.mjs passed",

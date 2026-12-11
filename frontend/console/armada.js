@@ -606,8 +606,19 @@
     if(settings){const generation=state.generation;window.ConsoleSettings({host,services,node,button,current:()=>state.generation===generation&&location.hash.split('/')[0]==='#settings'});}else if(spectator){const generation=state.generation;window.ConsoleSpectator({host,services,node,button,inspect,facts,current:()=>state.generation===generation && location.hash.split('/')[0]==='#spectator'});}else if(cluster){const generation=state.generation;window.ConsoleCluster({host,services,node,button,inspect,facts,current:()=>state.generation===generation && location.hash.split('/')[0]==='#cluster'});}else if(decks){const generation=state.generation;window.ConsoleDecks({host,services,node,button,inspect,facts,current:()=>state.generation===generation && location.hash.split('/')[0]==='#decks'});}else if(lab){const generation=state.generation;window.ConsoleLab({host,services,node,button,inspect,facts,current:()=>state.generation===generation && location.hash.split('/')[0]==='#lab'});}else if(guild){const generation=state.generation;window.ConsoleGuild({host,services,node,button,inspect,facts,current:()=>state.generation===generation && location.hash.split('/')[0]==='#guild'});}else if(energy){const generation=state.generation;window.ConsoleEnergy({host,services,node,button,inspect,facts,current:()=>state.generation===generation && location.hash.split('/')[0]==='#energy'});}else if(comms){const generation=state.generation;window.ConsoleComms({host,services,node,button,inspect,facts,current:()=>state.generation===generation && location.hash.split('/')[0]==='#comms'});}else load();
     if(restoreViewFocus)host.querySelector('.energy-navigation a[aria-current=page]')?.focus();
   }
-  const commands=(window.ConsoleDestinations||[]).map(item=>({...item,run:()=>{if(item.mapId&&!window.__BOARD_WEB__)return services.openMap(item.mapId);if(location.hash===item.hash)route();else location.hash=item.hash;}}));
-  if(window.ConsoleCommandMenu){const menu=window.ConsoleCommandMenu({node,button,commands,loadCatalog:async()=>{
+  const runnable=item=>({...item,run:()=>{
+    if(item.mapId&&!window.__BOARD_WEB__)return services.openMap(item.mapId);
+    if(location.hash===item.hash)route();else location.hash=item.hash;
+  }});
+  const commands=(window.ConsoleDestinations||[]).map(runnable);
+  if(window.ConsoleCommandMenu){const menu=window.ConsoleCommandMenu({node,button,commands,getContext:foreground=>{
+    const subject=foreground?.querySelector('[data-command-subject-route]')?.dataset.commandSubjectRoute;
+    if(foreground&&!subject)return null;
+    const room=!foreground&&host.querySelector('[data-room-commands]')?.roomCommands?.();
+    if(room)return room;
+    const context=window.ConsoleCommandSyntax.contextForRoute(subject||location.hash);
+    return context&&{...context,items:context.items.map(runnable)};
+  },loadCatalog:async()=>{
     const [account,charts,decks]=await Promise.allSettled([services.accountContext(),services.savedCharts(),services.decks()]);
     const scope=account.status==='fulfilled'?account.value?.player_id:null;
     if(!scope)return {commands:[],note:'Account unavailable; recent commands hidden'};
@@ -641,7 +652,7 @@
     }catch{rosterNote='Saved roster views unavailable';}
     const note=[rosterNote,charts.status==='rejected'?'Saved charts unavailable':'',decks.status==='rejected'?'Saved decks unavailable':''].filter(Boolean).join(' · ');
     return {scope,commands:items,note};
-  },resolve:text=>window.ConsoleCommandSyntax.suggestions(text).map(item=>({...item,run:()=>{if(item.mapId&&!window.__BOARD_WEB__)return services.openMap(item.mapId);if(location.hash===item.hash)route();else location.hash=item.hash;}}))});document.querySelector('.shell-header').append(button('Commands · ⌘K',menu.open));}
+  },resolve:text=>window.ConsoleCommandSyntax.suggestions(text).map(runnable)});document.querySelector('.shell-header').append(button('Commands · ⌘K',menu.open));}
   if(window.ConsoleAccountContext&&services.accountContext){const account=window.ConsoleAccountContext({host:document.querySelector('#identity'),services,node,button,inspect,facts,onChange:()=>{state.selected.clear();state.lastReport=null;route();}});window.addEventListener('beforeunload',account.dispose,{once:true});}
   window.addEventListener('hashchange',route);route();
 })();

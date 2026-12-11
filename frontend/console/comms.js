@@ -303,6 +303,18 @@
               }
               refreshMentions=updateMentions;
               updateMentions();
+              views.dataset.roomCommands='';
+              views.roomCommands=()=>{
+                if(!context.current())return null;
+                const roomName=room.name||room.room_id;
+                const choices=[[searchView,'Search messages'],[pins,'Open pinned messages'],[members,'Open channel members'],[mentions,'Jump to mention'],[recent,'Open conversation']];
+                return {title:roomName,items:choices.filter(([control])=>!control.hidden&&!control.disabled&&control.getAttribute('aria-pressed')!=='true')
+                  .map(([control,label])=>({label,description:'Comms · '+roomName,roomAction:true,run:()=>{
+                    const available=()=>context.current()&&control.isConnected&&!control.hidden&&!control.disabled;
+                    if(!available())throw Error('The channel changed. Reopen Commands.');
+                    return ()=>{if(available()){control.focus();control.click();}};
+                  }}))};
+              };
               views.append(recent,pins,searchView,members,mentions);conversation.insertBefore(views,progress);paint(timeline.messages,true);
               receiveTimeline=incoming=>{
                 if(!context.current())return false;const known=new Map(timeline.messages.filter(m=>m.event_id).map(m=>[m.event_id,m])),added=[];

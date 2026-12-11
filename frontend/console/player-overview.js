@@ -12,6 +12,7 @@
     const entity=data?.entity,p=entity?.Player;
     if(data?.player_id!==player||!p||p.id!==player)throw Error('Profile did not match the requested player.');
     const header=node('header',null,'player-overview-heading'),identity=node('div');
+    header.dataset.commandSubjectRoute='#lab/lookup/object/'+player;
     if(window.ConsolePortrait)header.append(window.ConsolePortrait(node,p.pfpClientRenderAttributes));
     identity.append(node('h3',p.name||player),node('p',player,'muted'));header.append(identity,button('Refresh profile',load));host.replaceChildren(header);
     const links=node('div',null,'player-overview-links');
