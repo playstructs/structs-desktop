@@ -5,9 +5,9 @@
   function valid(route){
     if(typeof route!=='string')return false;
     const parts=route.split('/');
-    if(parts.length!==7||parts[0]!=='comms'||parts[3]!=='event'||parts[5]!=='warning')return false;
+    if(parts.length!==7||parts[0]!=='comms'||parts[3]!=='event'||!['warning','thread-warning'].includes(parts[5]))return false;
     try{
-      return window.StructsRaidWarningRoute(...[1,2,4,6].map(i=>decodeURIComponent(parts[i])))===route;
+      return window.StructsRaidWarningRoute(...[1,2,4,6].map(i=>decodeURIComponent(parts[i])),parts[5]==='thread-warning')===route;
     }catch{return false;}
   }
   window.setRaidWarningOrigin=function(route){

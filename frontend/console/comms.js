@@ -20,7 +20,7 @@
     const parts=location.hash.slice(7).split('/');
     const mentions=parts.length===4&&parts[2]==='mentions';
     const power=parts.length===7&&parts[2]==='event'&&parts[4]==='power';
-    const warning=parts.length===6&&parts[2]==='event'&&parts[4]==='warning';
+    const warning=parts.length===6&&parts[2]==='event'&&['warning','thread-warning'].includes(parts[4]);
     if(parts.some(p=>!p)||(parts.length>2&&!(parts.length===4&&parts[2]==='event')&&!mentions&&!power&&!warning))
       throw Error('Invalid conversation link.');
     let values;
@@ -35,7 +35,7 @@
     if(power&&(!/^4-\d{1,9}$/.test(station)||!/^@[^\s:]+:[^\s]+$/.test(actor)||actor.length>255))
       throw Error('Invalid power request link.');
     if(warning&&(!/^@[^\s:]+:[^\s]+$/.test(station)||station.length>255))throw Error('Invalid raid warning account.');
-    return {guild,room,event,warningActor:warning?station:null,power:power?{station,actor}:null};
+    return {guild,room,event,warningActor:warning?station:null,warningInThread:warning&&parts[4]==='thread-warning',power:power?{station,actor}:null};
   }
 
   window.ConsoleComms=async({host,services,node,button,inspect,facts,current})=>{
@@ -310,7 +310,7 @@
               return true;
             }
             const threadHost=node('aside',null,'thread-pane');threadHost.hidden=true;
-            const progress=node('p');progress.setAttribute('role','status');conversation.append(progress);
+            const progress=node('p',null,'conversation-progress');progress.setAttribute('role','status');conversation.append(progress);
             const roomCurrent=()=>current()&&serial===networkSerial&&turn===roomSerial;
             const timeline={room,messages:[]};
             const composerHost=node('section'),composer=window.ConsoleComposer?.({node,button,services,inspect,host:composerHost,
@@ -620,6 +620,9 @@
                   }
                   match.classList.add('linked-message');match.tabIndex=-1;if(!composerHost.contains(document.activeElement))match.focus({preventScroll:true});match.scrollIntoView?.({block:'center'});
                   progress.textContent=match.messageState?.redacted?'Linked message was removed.':'Linked message';
+                  if(fromWarning&&requested.warningInThread&&!match.messageState?.redacted){
+                    window.ConsoleThread({...context,host:threadHost,message:match.messageState,linkedWarning:true,returnFocus:match});
+                  }
                   if(power){
                     const card=match.querySelector('.station-power-request');
                     const message=match.messageState;
@@ -653,7 +656,7 @@
             return;
           }
           const event=requested.guild===net.guild_id&&requested.room===target.room_id?requested.event:null;
-          const warning=event&&requested.warningActor?'/warning/'+encodeURIComponent(requested.warningActor):'';
+          const warning=event&&requested.warningActor?(requested.warningInThread?'/thread-warning/':'/warning/')+encodeURIComponent(requested.warningActor):'';
           const hash=roomHash(net.guild_id,target.room_id,event)+warning+(requested.mentions?'/mentions/'+requested.mentions:'');
           if(location.hash!==hash)history.replaceState(null,'',hash);
           await open(target,event);

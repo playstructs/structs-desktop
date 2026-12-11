@@ -36,7 +36,8 @@ host.innerHTML='<button id="rv-warning-origin"></button><span id="rv-warning-sta
 const map=new URL('http://localhost/raidview.html?planet=2-8#struct=5-7');map.searchParams.set('warning',origin);w.history.replaceState(null,'',map);
 w.eval(fs.readFileSync('frontend/raidview-origin.js','utf8'));const back=host.querySelector('button');
 assert.ok(!back.classList.contains('hidden'));await back.onclick();assert.equal(calls.at(-1)[1].route,origin);
-const next=origin.replace('%24raid%2Fa','%24new');
+const next=w.StructsRaidWarningRoute('0-1#1-8','!ops:test','$new','@scout:test',true);
+assert.match(next,/\/thread-warning\//);
 w.setRaidWarningOrigin(next);await back.onclick();assert.equal(calls.at(-1)[1].route,next);
 assert.equal(new URL(w.location).searchParams.get('warning'),next);assert.equal(w.location.hash,'#struct=5-7');
 w.setRaidWarningOrigin(null);assert.ok(back.classList.contains('hidden'));assert.equal(new URL(w.location).searchParams.get('warning'),null);

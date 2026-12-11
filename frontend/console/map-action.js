@@ -1,9 +1,9 @@
 (function(){
  'use strict';
- window.StructsRaidWarningRoute=(guild,room,event,actor)=>{
+ window.StructsRaidWarningRoute=(guild,room,event,actor,inThread=false)=>{
    if(!/^[!-~]{1,1024}$/.test(guild||'')||!/^![!-~]{1,1023}$/.test(room||'')||!/^\$[!-~]{1,254}$/.test(event||'')||
       !/^@[^\s:]+:[^\s]+$/.test(actor||'')||!/^[!-~]{1,255}$/.test(actor))return null;
-   return 'comms/'+[guild,room].map(encodeURIComponent).join('/')+'/event/'+encodeURIComponent(event)+'/warning/'+encodeURIComponent(actor);
+   return 'comms/'+[guild,room].map(encodeURIComponent).join('/')+'/event/'+encodeURIComponent(event)+(inThread?'/thread-warning/':'/warning/')+encodeURIComponent(actor);
  };
  window.StructsRoomMapId=room=>{
    if(!room || room.superseded || room.replaced_by)return null;

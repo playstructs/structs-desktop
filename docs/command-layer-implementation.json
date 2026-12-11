@@ -16,8 +16,8 @@
     "Retain existing deep links, Decks, cards, Comms capabilities and Command-K actions during navigation migration."
   ],
   "raid_warning_map_return": {
-    "implemented": "A raid warning in Comms opens a planet or fleet map with a return action for the original room, event and reading account. Reusing a map window updates the destination. The planet conversation remains independently accessible.",
-    "verified": "Focused Comms, standalone alert, map and native routing checks passed. WebKit exercised the return button through a fixture bridge at 1440×900 and 490×660.",
+    "implemented": "A raid warning in Comms opens a planet or fleet map with a return action for the original room, event and reading account. Reusing a map window updates the destination. A map opened inside a thread reopens that discussion at the warning. An older reply stays visible until the player chooses the latest replies, preserving their draft. View in room reveals the source in the room timeline.",
+    "verified": "Focused Comms, standalone alert, map and native routing checks passed. WebKit exercised the return button through a fixture bridge and the threaded destination at 1440×900 and 490×660.",
     "remaining": "Verify the cross-window round trip with a secondary Matrix identity in a signed build containing this change."
   },
   "thread_object_messages": {

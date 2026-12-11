@@ -5635,7 +5635,7 @@
   function mapConversationRoute(route) {
     if (typeof route !== 'string' || route.length > 7000) return false;
     var parts = route.split('/');
-    var warning = parts.length === 7 && parts[3] === 'event' && parts[5] === 'warning';
+    var warning = parts.length === 7 && parts[3] === 'event' && (parts[5] === 'warning' || parts[5] === 'thread-warning');
     if (parts[0] !== 'comms' || !(parts.length === 3 || (parts.length === 5 && parts[3] === 'event') || warning)) return false;
     function segment(index, pattern) {
       try {

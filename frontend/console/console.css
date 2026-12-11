@@ -375,6 +375,11 @@ body:has(>.shell>#workspace.comms-workspace)>.shell-header{flex:none}
 .comms-workspace .thread-root{max-height:100px;overflow:auto;flex:none}
 .comms-workspace .thread-root:has(>details[open]){max-height:min(32%,240px)}
 .comms-workspace .thread-pane>header{position:relative;flex:none;gap:8px}
+/* On returning from a map, show the discussion once with one reply destination. */
+.comms-workspace .conversation-split:has(>.from-raid-map:not([hidden])){grid-template-columns:minmax(0,1fr)}
+.comms-workspace .conversation-split:has(>.from-raid-map:not([hidden]))>.conversation-channel,
+.comms-workspace .conversation:has(.from-raid-map:not([hidden]))>.conversation-progress{display:none}
+.comms-workspace .thread-pane.from-raid-map{border:0;padding:0}
 .thread-pane>header h3{margin:0 auto 0 0}
 .thread-history summary{cursor:pointer;padding:6px;color:#9de5da}
 .thread-history>div{position:absolute;z-index:2;right:0;top:100%;display:grid;gap:4px;padding:6px;background:#1a2029;border:1px solid #5d7e90}

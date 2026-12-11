@@ -58,7 +58,7 @@ window.ConsolePowerReply=(message,editor,latest,current)=>{
   };
 };
 // Use the same embedded actions in the timeline, pinned posts and threads.
-window.ConsoleMessageContent=({node,button,services,inspect,facts,message,network,room,current,requestReply,compact=false,showThreadLabel=false})=>{
+window.ConsoleMessageContent=({node,button,services,inspect,facts,message,network,room,current,requestReply,inThread=false,compact=false,showThreadLabel=false})=>{
   const fragment=document.createDocumentFragment();
   const context={node,button,services,inspect,facts,message,network,room,current};
   const guildPlan=message.guild_plan&&window.StructsGuildPlanPost?.({message,network:network?.guild_id});
@@ -70,7 +70,7 @@ window.ConsoleMessageContent=({node,button,services,inspect,facts,message,networ
   if(message.edited)fragment.append(node('small','Edited','message-edited'));
   if(showThreadLabel&&message.thread_root)fragment.append(node('small','Thread reply'));
   if(message.ping?.kind==='rally'&&window.ConsoleRallyObject)fragment.append(window.ConsoleRallyObject(context));
-  else if(message.ping&&window.ConsoleObjectSummary)fragment.append(window.ConsoleObjectSummary({...context,ping:message.ping,requestReply}));
+  else if(message.ping&&window.ConsoleObjectSummary)fragment.append(window.ConsoleObjectSummary({...context,ping:message.ping,requestReply,inThread}));
   if((message.work||message.sim)&&window.ConsoleSharedResults)fragment.append(window.ConsoleSharedResults({...context,compact}));
   return fragment;
 };

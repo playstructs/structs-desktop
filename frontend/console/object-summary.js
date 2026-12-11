@@ -18,9 +18,9 @@
  };
  window.ConsoleHasPowerRequestFallback=message=>hasFallback(message,'Need power',stationRequest);
  window.ConsoleHasRaidWarningFallback=message=>hasFallback(message,'Raid warning',planetWarning);
- window.ConsoleObjectSummary=({node,button,services,ping,message,network,current,inspect,facts,room,requestReply,inline=false})=>{
+ window.ConsoleObjectSummary=({node,button,services,ping,message,network,current,inspect,facts,room,requestReply,inThread=false,inline=false})=>{
   const host=node('section',null,'shared-object'),labels={raid_warning:'Raid warning',need_power:'Need power',cluster_call:'Cluster call',target:'Target',status:'Status',rally:'Rally'};
-  const warningRoute=planetWarning(ping)&&window.StructsRaidWarningRoute?.(network?.guild_id,room?.room_id,message?.event_id,network?.user_id);
+  const warningRoute=planetWarning(ping)&&window.StructsRaidWarningRoute?.(network?.guild_id,room?.room_id,message?.event_id,network?.user_id,inThread);
   const request=stationRequest(ping);
   const refs=[ping.subject,...(Array.isArray(ping.refs)?ping.refs:[])].filter(valid);
   const unique=[...new Map(refs.map(r=>[r.kind+':'+r.id,r])).values()].slice(0,8);

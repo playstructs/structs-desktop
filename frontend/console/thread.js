@@ -1,13 +1,15 @@
 (function(){
   'use strict';
-  window.ConsoleThread=({node,button,services,host,network,room,message,current,inspect,facts,messageChanges,resumeDraft=false,returnFocus=null,restoreSource=null})=>{
+  window.ConsoleThread=({node,button,services,host,network,room,message,current,inspect,facts,messageChanges,resumeDraft=false,returnFocus=null,restoreSource=null,linkedWarning=false})=>{
     const token={};host.threadToken=token;host.hidden=false;host.replaceChildren();
     const active=()=>current() && host.threadToken===token && !host.hidden;
     const root=message.thread_root || message.event_id;
+    const linkedRoot=linkedWarning&&message.event_id===root;
+    host.classList.toggle('from-raid-map',linkedWarning);
     host.threadRoot=root;
     const opener=returnFocus||document.activeElement;
     host.threadOriginEvent=(typeof opener==='function'?null:opener)?.closest?.('[data-event-id]')?.dataset.eventId||message.event_id||root;
-    const header=node('header'),close=button('Close thread',()=>{
+    const header=node('header'),close=button(linkedWarning?'View in room':'Close thread',()=>{
       host.hidden=true;host.threadToken=null;
       const target=typeof opener==='function'?opener():opener;
       if(target?.isConnected)target.focus({preventScroll:true});
@@ -40,7 +42,7 @@
         const previous=parent.querySelector('details');
         const details=node('details'),message={...original,body:text};
         const content=window.ConsoleMessageContent({node,button,services,inspect,facts,message,network,room,
-          compact:true,current:()=>active()&&parent.contains(details),requestReply:powerReply(message)});
+          inThread:true,compact:true,current:()=>active()&&parent.contains(details),requestReply:powerReply(message)});
         const label=window.ConsoleIsStationPowerRequest?.(message.ping)?'Power request · '+message.ping.subject.id:
           content.querySelector('.guild-plan-post>strong,h4')?.textContent||(message.kind==='image'?text||'Shared image':'Shared objects');
         const firstTitle=content.querySelector('h4');
@@ -48,7 +50,7 @@
         const object=message.work?.object||message.sim?.name;
         const summary=node('summary',[sender,label,object].filter(Boolean).join(' · '));
         const hadFocus=previous?.contains(document.activeElement);
-        details.open=previous?.open||false;
+        details.open=previous?.open??linkedRoot;
         details.append(summary,content);
         if(href){const link=node('a','View original message');link.href=href;details.append(link);}
         parent.replaceChildren(details);
@@ -91,7 +93,7 @@
     list.tabIndex=0;list.setAttribute('aria-label','Thread replies');
     const atLatest=()=>list.scrollHeight-list.scrollTop-list.clientHeight<=24;
     let newReplies=0;
-    const latest=button('Latest reply',()=>{if(olderPage){readHistory(true);return;}list.scrollTop=list.scrollHeight;updateLatest(true);list.focus({preventScroll:true});});
+    const latest=button('Latest reply',()=>{if(olderPage){load(true);return;}list.scrollTop=list.scrollHeight;updateLatest(true);list.focus({preventScroll:true});});
     function updateLatest(following){
       if(olderPage){latest.hidden=false;latest.textContent='Read latest replies';return;}
       if(following)newReplies=0;
@@ -119,7 +121,7 @@
       }));
     }
     if(resumeDraft)composer.querySelector('textarea:not(:disabled)')?.focus({preventScroll:true});
-    function rowFor(m){const row=node('li');row.dataset.eventId=m.event_id || '';row.messageState=m;if(m.redacted){row.append(node('p','Message removed.'));return row;}row.append(window.ConsoleMessageIdentity({node,message:m}));if(m.reply_to)row.append(window.ConsoleReplyQuote({node,message:m,network,room,messageChanges:messageChanges||changes}));row.append(window.ConsoleMessageContent({node,button,services,inspect,facts,message:m,network,room,current:()=>active()&&row.isConnected,requestReply:powerReply(m)}));
+    function rowFor(m){const row=node('li');row.dataset.eventId=m.event_id || '';row.messageState=m;if(m.redacted){row.append(node('p','Message removed.'));return row;}row.append(window.ConsoleMessageIdentity({node,message:m}));if(m.reply_to)row.append(window.ConsoleReplyQuote({node,message:m,network,room,messageChanges:messageChanges||changes}));row.append(window.ConsoleMessageContent({node,button,services,inspect,facts,message:m,network,room,inThread:true,current:()=>active()&&row.isConnected,requestReply:powerReply(m)}));
       const actions=node('div',null,'message-tools');
       if(entry&&m.event_id&&m.sender){
         const reply=button('Reply',()=>entry.reply(m));
@@ -185,7 +187,9 @@
         next=page.next_batch||null;if(next)cursors.add(next);loaded=true;
         if(follow||resetPage)list.scrollTop=list.scrollHeight;
         else restoreAnchor(anchor);
+        const readingLatest=resetPage&&document.activeElement===latest;
         updateLatest(atLatest());
+        if(readingLatest)list.focus({preventScroll:true});
         status.textContent=records.size+(records.size===1?' reply loaded':' replies loaded')+(next?' · Older replies available.':'.');more.textContent='Load older replies';
         if(restoreSource){
           const row=restoreSource.id===root?parent:rendered.get(restoreSource.id);
@@ -197,7 +201,19 @@
       catch(e){if(active()){status.textContent=String(e.message||e);if(olderPage)updateLatest(false);}}
       finally{busy=false;pendingReactions=null;if(active()){more.disabled=loaded && !next;refresh.disabled=false;}}
     }
-    load();
+    if(linkedWarning&&message.event_id!==root){
+      // Room context confirms this reply, but supplies no thread pagination cursor.
+      // Keep it readable until the player explicitly opens the latest thread page.
+      insertReply(message);
+      loaded=true;olderPage=true;more.disabled=true;
+      status.textContent='Showing the linked raid warning.';
+      updateLatest(false);
+      const row=rendered.get(message.event_id);
+      row.classList.add('linked-message');row.tabIndex=-1;row.focus({preventScroll:true});
+    }else{
+      if(linkedWarning){parent.tabIndex=-1;parent.focus({preventScroll:true});}
+      load();
+    }
     return entry;
   };
 })();
