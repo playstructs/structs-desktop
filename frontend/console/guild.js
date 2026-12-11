@@ -105,7 +105,7 @@
      control.append(node('b'),node('span',label));control.dataset.condition=key;
      conditionButtons.set(key,control);strip.append(control);
    }
-   const controls=node('div',null,'actions'),search=node('input');search.type='search';search.value=query;search.placeholder=stationScope?'Find member or planet':'Find member, planet or station';search.setAttribute('aria-label','Find guild member');const stationList=node('select');stationList.setAttribute('aria-label','Member station');
+   const controls=node('div',null,'actions'),search=node('input');search.type='search';search.value=query;search.placeholder=stationScope?'Find member, planet or fleet':'Find member, planet, fleet or station';search.setAttribute('aria-label','Find guild member');const stationList=node('select');stationList.setAttribute('aria-label','Member station');
    const recordedStation=m=>/^4-\d{1,9}$/.test(m.substation_id)?m.substation_id:'unknown';
    const stationIds=new Set(members.map(recordedStation));
    if(stationFilter)stationIds.add(stationFilter);
@@ -163,9 +163,52 @@
      }
      section.append(list);results.append(section);
    }
+   function memberPower(member) {
+     if(member.online===true)return 'Powered';
+     if(member.online===false)return 'Insufficient power';
+     return 'Power unknown';
+   }
+   function openMember(member) {
+     inspect(member.name||member.player_id,(detail,visible)=>{
+       const identity=node('div',null,'actions');
+       if(window.ConsolePortrait)identity.append(window.ConsolePortrait(node,member.pfp));
+       identity.append(node('strong',member.player_id),node('span',memberPower(member)));
+       if(member.under_attack)identity.append(node('strong','Under attack','guild-alert'));
+       detail.append(identity);
+       const destinations=node('div',null,'actions member-destinations');
+       if(/^2-\d{1,9}$/.test(member.planet_id))window.ConsoleMapAction?.({host:destinations,id:member.planet_id,label:'Home planet '+member.planet_id,node,button,services});
+       if(/^9-\d{1,9}$/.test(member.fleet_id))window.ConsoleMapAction?.({host:destinations,id:member.fleet_id,label:'Member fleet '+member.fleet_id,node,button,services});
+       if(/^4-\d{1,9}$/.test(member.substation_id)){
+         const station=node('a','Substation '+member.substation_id);
+         station.href='#energy/station/'+member.substation_id;
+         destinations.append(station);
+       }
+       if(destinations.childElementCount)detail.append(destinations);
+       facts(detail,[['Rank',member.rank],['Last action block',member.last_action_block],['Blocks since action',member.quiet_blocks]]);
+       const actions=node('div',null,'actions');
+       if(/^1-\d{1,9}$/.test(member.player_id)){
+         if(window.ConsoleDirectMessage)actions.append(button('Message player',()=>window.ConsoleDirectMessage({player:member.player_id,name:member.name,services,node,button,inspect})));
+         const record=node('a','Player record');
+         record.href='#lab/lookup/object/'+member.player_id;
+         actions.append(record);
+       }
+       if(window.ConsoleGuildMemberControls)actions.append(button('Manage member',()=>window.ConsoleGuildMemberControls({guild,member,services,node,button,inspect,facts})));
+       detail.append(actions);
+       if(window.ConsolePlayerChallenge)detail.append(window.ConsolePlayerChallenge({player:member.player_id,services,node,button,current:visible}));
+       const refs=[{kind:'player',id:member.player_id}];
+       if(member.planet_id)refs.push({kind:'planet',id:member.planet_id});
+       const activity=node('details',null,'guild-member-activity');
+       activity.append(node('summary','Player and planet activity'));
+       activity.ontoggle=()=>{
+         if(!activity.open||!visible()||activity.childElementCount>1)return;
+         activity.append(window.ConsoleObjectSummary({node,button,services,ping:{kind:member.under_attack?'raid_warning':'status',refs},current:visible}));
+       };
+       detail.append(activity);
+     });
+   }
    function draw(){
      const term=query.trim().toLowerCase();
-     const scope=members.filter(m=>(!stationFilter||recordedStation(m)===stationFilter)&&[m.name,m.player_id,m.planet_id,m.substation_id].join(' ').toLowerCase().includes(term));
+     const scope=members.filter(m=>(!stationFilter||recordedStation(m)===stationFilter)&&[m.name,m.player_id,m.planet_id,m.fleet_id,m.substation_id].join(' ').toLowerCase().includes(term));
      let rows=scope;
      for(const [key,label,matches] of conditions){
        const subset=key==='all'?scope:scope.filter(matches),control=conditionButtons.get(key);
@@ -184,7 +227,7 @@
      reset.hidden=!query&&filter==='all'&&!stationFilter&&!attackedOnly;
      if(viewKey)rosterViews.set(viewKey,{query,filter,stationFilter,attackedOnly,page});
      results.replaceChildren();if(filter==='power')powerRequests(rows);const table=node('table'),head=node('thead'),tr=node('tr'),body=node('tbody'),scroll=node('div',null,'table-scroll guild-roster-scroll');scroll.tabIndex=0;scroll.setAttribute('role','region');scroll.setAttribute('aria-label','Guild members');['Member','Power / defence',...(stationScope?[]:['Station']),'Rank',''].forEach(label=>{const th=node('th',label);th.scope='col';tr.append(th);});head.append(tr);table.append(head,body);scroll.append(table);results.append(scroll);
-    rows.slice(page*25,page*25+25).forEach(m=>{const row=node('tr'),name=node('td',null,'guild-member-identity'),condition=node('td');if(window.ConsolePortrait)name.append(window.ConsolePortrait(node,m.pfp));name.append(node('strong',m.name||m.player_id),node('small',m.player_id));condition.append(node('span',m.online===false?'Insufficient power':m.online===true?'Powered':'Power unknown'));if(m.under_attack){
+    rows.slice(page*25,page*25+25).forEach(m=>{const row=node('tr'),name=node('td',null,'guild-member-identity'),condition=node('td');if(window.ConsolePortrait)name.append(window.ConsolePortrait(node,m.pfp));const profile=button(m.name||m.player_id,()=>openMember(m),'text-button');profile.setAttribute('aria-label','View member '+(m.name||m.player_id));name.append(profile);if(m.name&&m.name!==m.player_id)name.append(node('small',m.player_id));condition.append(node('span',memberPower(m)));if(m.under_attack){
         condition.append(node('strong','Under attack','guild-alert'));
         const attacker=m.under_attack.by;
         if(/^1-\d{1,9}$/.test(attacker)){
@@ -194,7 +237,7 @@
         }
       }const station=node('td');
       if(/^4-\d{1,9}$/.test(m.substation_id)){
-        const link=node('a',m.substation_id);link.href='#lab/lookup/object/'+m.substation_id;station.append(link);
+        const link=node('a',m.substation_id);link.href='#energy/station/'+m.substation_id;station.append(link);
       }else station.textContent='Not recorded';
       row.append(name,condition);if(!stationScope)row.append(station);row.append(node('td',m.rank??'Unknown'));const action=node('td');
       if(m.under_attack&&/^2-\d{1,9}$/.test(m.planet_id)){
@@ -206,7 +249,7 @@
         const message=button('Message',()=>window.ConsoleDirectMessage({player:m.player_id,name:m.name,services,node,button,inspect}),'text-button');
         message.setAttribute('aria-label','Message '+(m.name||m.player_id));action.append(message);
       }
-      action.append(button('Inspect',()=>inspect(m.name||m.player_id,(detail,visible)=>{facts(detail,[['Member',m.player_id],['Planet',m.planet_id],['Substation',m.substation_id],['Last action block',m.last_action_block],['Blocks since action',m.quiet_blocks]]);if(window.ConsoleDirectMessage)detail.append(button('Message player',()=>window.ConsoleDirectMessage({player:m.player_id,name:m.name,services,node,button,inspect})));if(window.ConsolePlayerChallenge)detail.append(window.ConsolePlayerChallenge({player:m.player_id,services,node,button,current:visible}));detail.append(button('Manage member',()=>window.ConsoleGuildMemberControls({guild,member:m,services,node,button,inspect,facts})));detail.append(window.ConsoleObjectSummary({node,button,services,ping:{kind:m.under_attack?'raid_warning':'status',refs:[{kind:'player',id:m.player_id},...(m.planet_id?[{kind:'planet',id:m.planet_id}]:[])]},current:visible}));})));row.append(action);body.append(row);});if(!rows.length){const tr=node('tr'),td=node('td',stationScope&&filter==='power'&&!term&&!attackedOnly?'No guild members at this station are recorded as short on power.':'No members match.');td.colSpan=stationScope?4:5;tr.append(td);body.append(tr);}
+      row.append(action);body.append(row);});if(!rows.length){const tr=node('tr'),td=node('td',stationScope&&filter==='power'&&!term&&!attackedOnly?'No guild members at this station are recorded as short on power.':'No members match.');td.colSpan=stationScope?4:5;tr.append(td);body.append(tr);}
     const nav=node('div',null,'pagination'),previous=button('Previous',()=>{page--;draw();}),next=button('Next',()=>{page++;draw();});previous.disabled=page===0;next.disabled=(page+1)*25>=rows.length;nav.append(previous,node('span',rows.length+' matching · Page '+(page+1)+' of '+Math.max(1,Math.ceil(rows.length/25))),next);results.append(nav);
    }search.oninput=()=>{query=search.value;page=0;draw();};draw();main.append(node('p','Power and defence use the available network snapshot. “Powered” describes energy supply, not whether a player is connected to the app.','muted'));
   }catch(error){if(current()&&request===generation){

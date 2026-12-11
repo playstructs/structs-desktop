@@ -2573,19 +2573,22 @@ pub async fn terminal_guild_members(guild_id: String) -> Result<Value, String> {
                 "quiet_blocks": last.map(|b| height.saturating_sub(b)),
             });
             // Follow-up: power (§8a rule) and where, from the snapshot, when it has the player.
-            if let Some((online, sub, planet, rank)) = member_power(&id) {
-                row["online"] = json!(online);
-                if let Some(r) = rank {
+            if let Some(member) = member_snapshot(&id) {
+                row["online"] = json!(member.powered);
+                if let Some(fleet) = member.fleet {
+                    row["fleet_id"] = json!(fleet);
+                }
+                if let Some(r) = member.rank {
                     row["rank"] = json!(r);
                 }
-                if let Some(sb) = sub {
+                if let Some(sb) = member.station {
                     row["substation_id"] = json!(sb);
                 }
-                if let Some(pl) = planet.as_deref() {
+                if let Some(pl) = member.planet.as_deref() {
                     row["planet_id"] = json!(pl);
                 }
                 // r24 G7: under attack, our armada and Cluster (C1:1).
-                if let Some(extra) = crate::mcp::guild_command::roster_extra(&id, planet.as_deref()).as_object() {
+                if let Some(extra) = crate::mcp::guild_command::roster_extra(&id, member.planet.as_deref()).as_object() {
                     for (k, v) in extra {
                         row[k.as_str()] = v.clone();
                     }
@@ -2610,9 +2613,15 @@ pub async fn terminal_guild_members(guild_id: String) -> Result<Value, String> {
     }))
 }
 
-/// Follow-up: a member's power state from the snapshot: (online by the §8a
-/// rule, substation, planet, guild rank). `None` while the snapshot lacks the player.
-fn member_power(pid: &str) -> Option<(bool, Option<String>, Option<String>, Option<u64>)> {
+struct MemberSnapshot {
+    powered: bool,
+    station: Option<String>,
+    planet: Option<String>,
+    fleet: Option<String>,
+    rank: Option<u64>,
+}
+
+fn member_snapshot(pid: &str) -> Option<MemberSnapshot> {
     crate::mcp::perception::with_snapshot(|s| {
         let row = s.player_row(pid)?;
         let txt = |k: &str, k2: &str| row.get(k).or_else(|| row.get(k2)).and_then(|v| v.as_str()).filter(|v| !v.is_empty()).map(String::from);
@@ -2623,7 +2632,7 @@ fn member_power(pid: &str) -> Option<(bool, Option<String>, Option<String>, Opti
         let share = sub.as_ref().and_then(|sb| s.grid.get(sb)).and_then(|g| i_cap.map(|i| g[i])).unwrap_or(0) as f64;
         let dark = crate::mcp::substations::dark_need(ga("load") + ga("structsLoad"), ga("capacity"), share).is_some();
         let rank = row.get("guildRank").and_then(|v| v.as_u64().or_else(|| v.as_str().and_then(|t| t.parse().ok()))).filter(|r| *r > 0);
-        Some((!dark, sub, planet, rank))
+        Some(MemberSnapshot { powered: !dark, station: sub, planet, fleet: txt("fleetId", "fleet_id"), rank })
     })
     .flatten()
 }
