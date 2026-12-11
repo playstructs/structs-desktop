@@ -76,12 +76,12 @@
    updateRetention(Number(growthView.returnWeek)||2);
    return updateRetention;
  }
- function renderAcquisition(section,node,segment,windowDays,cohort){
+ function renderAcquisition(section,node,segment,windowDays,cohort,inspectPlayer){
    const panel=node('section',null,'growth-acquisition');
    panel.append(node('h3','Acquisition · signup sessions'));
    section.append(panel);
    renderSignupTotals(panel,node,segment,windowDays);
-   renderSignupOutcomes(panel,node,cohort,windowDays);
+   renderSignupOutcomes(panel,node,cohort,windowDays,segment.pirate_cohorts?.activation_players,inspectPlayer);
    renderSignupCoverage(panel,node,segment.coverage);
    const steps=segment.signup?.steps;
    if(!Array.isArray(steps)||!steps.length)return;
@@ -144,7 +144,7 @@
    scroll.setAttribute('aria-label',(segment.label||'Segment')+' signup steps');
    scroll.append(table);detail.append(scroll);panel.append(detail);
  }
- function renderSignupOutcomes(panel,node,cohort,windowDays){
+ function renderSignupOutcomes(panel,node,cohort,windowDays,players,inspectPlayer){
    if(!cohort?.signup_outcomes)return;
    const {recorded,unrecorded}=cohort.signup_outcomes;
    const count=n=>Number.isSafeInteger(n)&&n>=0;
@@ -160,20 +160,58 @@
    if(!cohort.joined){
      detail.append(node('p','No joiners in this window.'));panel.append(detail);return;
    }
-   detail.append(node('p','A signup record links a completed signup to its player. Each rate uses every joiner in that row. Unresolved players have incomplete play records.'));
+   detail.append(node('p','Activation requires both refining Alpha and initiating a raid. Each rate includes every joiner in that row. Unresolved players have incomplete play records.'));
    const table=node('table'),head=node('thead'),header=node('tr'),body=node('tbody');
-   for(const label of ['Signup record','Joiners','Activated','Unresolved']){
+   const explorer=window.ConsoleGrowthActivation, rows=explorer?.cohortPlayers?.(cohort,players);
+   const columns=[['joined','Joiners'],['activated','Activated'],['incomplete','Missing milestones'],['unresolved','Unresolved']];
+   const groups=[{label:'Recorded',tracked:true,row:recorded},{label:'No record',tracked:false,row:unrecorded}];
+   function outcome(player){
+     return ['activated','unresolved'].includes(player.outcome)?player.outcome:'incomplete';
+   }
+   const lists=groups.map(({tracked})=>{
+     const joined=rows?.filter(player=>player.signup_recorded===tracked)||[];
+     return {joined,...Object.fromEntries(columns.slice(1).map(([key])=>[key,joined.filter(player=>outcome(player)===key)]))};
+   });
+   const available=rows && groups.every(({row},i)=>['joined','activated','unresolved'].every(key=>lists[i][key].length===row[key]));
+   const roster=node('section',null,'activation-players'),choices=[];
+   roster.hidden=true;
+   for(const label of ['Signup record',...columns.map(([,label])=>label)]){
      const cell=node('th',label);cell.scope='col';header.append(cell);
    }
-   for(const [label,row] of [['Recorded',recorded],['No record',unrecorded]]){
-     const tr=node('tr'),name=node('th',label);name.scope='row';
-     const activation=node('td',row.activated.toLocaleString());
-     if(row.joined)activation.append(' ',node('small',(row.activated/row.joined).toLocaleString(undefined,{style:'percent',maximumFractionDigits:1})));
-     tr.append(name,node('td',row.joined.toLocaleString()),activation,node('td',row.unresolved.toLocaleString()));body.append(tr);
-   }
+   groups.forEach(({label,tracked,row},i)=>{
+     const tr=node('tr'),name=node('th',label);name.scope='row';tr.append(name);
+     for(const [key,title] of columns){
+       const count=key==='incomplete'?row.joined-row.activated-row.unresolved:row[key];
+       const cell=node('td',count.toLocaleString());
+       if(available&&count){
+         const heading=title+' · '+(tracked?'with a signup record':'without a signup record');
+         const choice=node('button',count.toLocaleString(),'signup-count');
+         choice.type='button';choice.setAttribute('aria-label','Show players: '+heading);
+         choice.setAttribute('aria-expanded','false');choices.push(choice);
+         choice.onclick=()=>{
+           const opening=choice.getAttribute('aria-expanded')==='false';
+           choices.forEach(other=>other.setAttribute('aria-expanded',String(opening&&choice===other)));
+           roster.hidden=!opening;roster.replaceChildren();
+           if(!opening)return;
+           const h=node('h4',heading);h.tabIndex=-1;roster.append(h);
+           explorer.renderPlayers(roster,node,lists[i][key],inspectPlayer,true);
+           h.focus();
+         };
+         cell.replaceChildren(choice);
+       }
+       if(key==='activated'&&row.joined){
+         const rate=(row.activated/row.joined).toLocaleString(undefined,{style:'percent',maximumFractionDigits:1});
+         cell.append(' ',node('small',row.unresolved===row.joined?'Awaiting records':rate+(row.unresolved?' recorded':'')));
+       }
+       tr.append(cell);
+     }
+     body.append(tr);
+   });
    head.append(header);table.append(head,body);
    const scroll=node('div',null,'table-scroll');scroll.tabIndex=0;scroll.setAttribute('role','region');
-   scroll.setAttribute('aria-label','Activation by signup record');scroll.append(table);detail.append(scroll);panel.append(detail);
+   scroll.setAttribute('aria-label','Activation by signup record');scroll.append(table);detail.append(scroll,roster);
+   if(!available)detail.append(node('p','A matching player breakdown is unavailable for this reading.','muted'));
+   panel.append(detail);
  }
  function renderSignupCoverage(panel,node,coverage){
    const valid=row=>Number.isSafeInteger(row?.joined)&&row.joined>=0&&
@@ -658,7 +696,7 @@
      retentionSection=retention;
      const updateRetentionStage=renderStages(overview,node,segment,cohort,windowDays,{Acquisition:acquisition,Activation:activation,Retention:retention});
      window.ConsoleGrowthTraining?.({host:overview,node,segment,idleHours:data.idle_hours,version:data.version});
-     renderAcquisition(acquisition,node,segment,windowDays,cohort);
+     renderAcquisition(acquisition,node,segment,windowDays,cohort,inspectPlayer);
      activation.append(node('h3','Activation · '+(windowDays==='all'?'all recorded joiners':windowDays==='1'?'joined in the last day':'joined in the last '+windowDays+' days')));
      if(cohort?.from)activation.append(node('p','Join dates from '+cohort.from,'muted'));
      if(cohort){

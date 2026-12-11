@@ -1196,6 +1196,8 @@
     "remaining": "Check real window focus and message history through a signed candidate and a connected secondary test account."
   },
   "lab_signup_activation": {
+    "players": "In Acquisition, select a count to inspect the joiners with or without a recorded signup who activated, are missing milestones or have unresolved records. Each player shows the recorded outcome. The interface enables the breakdown only when the roster from the selected segment and window reconciles with the totals in both rows.",
+    "player_review": "Twenty native pirate-metric tests and three focused Growth interface suites passed. At 1440 and 490 pixels, WebKit paged a 31-player fixture group, searched for a player, opened the record and returned to the focused player with the search preserved. Signed runtime verification is pending.",
     "implemented": "Lab Acquisition compares confirmed activation for joiners with and without a linked signup record in the selected population and join window. Each row shows its denominator and how many players lack sufficient evidence to classify activation.",
     "verified": "Nineteen focused native pirate-metric tests and three Growth interface checks passed. A read-only local cache review found 4 of 72 recorded-signup joiners activated in the 30-day join cohort, compared with 0 of 39 joiners without a signup record, including one unresolved outcome. WebKit displayed the native aggregates at 1440×900 and 490×660 and handled an empty one-day window.",
     "remaining": "Verify the new native field through the packaged Lab in a signed build."

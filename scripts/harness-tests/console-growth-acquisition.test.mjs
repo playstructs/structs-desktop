@@ -2,7 +2,7 @@ import {JSDOM} from 'jsdom';
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
 const dom=new JSDOM('<main></main>',{runScripts:'outside-only'}),w=dom.window,d=w.document;
-w.eval(fs.readFileSync('frontend/console/lab.js','utf8'));
+for(const file of ['growth-activation','lab'])w.eval(fs.readFileSync('frontend/console/'+file+'.js','utf8'));
 const node=(tag,text,cls)=>Object.assign(d.createElement(tag),{textContent:text??'',className:cls||''});
 const button=(label,fn)=>Object.assign(node('button',label),{onclick:fn});
 const server={version:'tutorial-5',all:{started:100,signed_up:52},windows:[
@@ -24,13 +24,33 @@ const windows=[
   {days:30,joined:0,activated:0,tracked:0,signup_outcomes:{recorded:empty,unrecorded:empty}},
   {days:'all',joined:10,activated:3,tracked:8}
 ];
-w.ConsoleGrowth({host:d.querySelector('main'),node,button,current:()=>true,services:{growthTelemetry:async()=>({segments:[{pirate_cohorts:{windows},pirate_server:server,signup,coverage,shared_server:{guilds:3}}]})}});
+const cohorts={windows};
+w.ConsoleGrowth({host:d.querySelector('main'),node,button,current:()=>true,services:{growthTelemetry:async()=>({segments:[{pirate_cohorts:cohorts,pirate_server:server,signup,coverage,shared_server:{guilds:3}}]})}});
 const tick=()=>new Promise(resolve=>setTimeout(resolve,0));
 const panel=()=>d.querySelector('.growth-acquisition').textContent;
 await tick();assert.match(panel(),/Last 7 days/);assert.match(panel(),/Signup starts0Completed signups2/);assert.match(panel(),/across 3 guilds/);
 async function period(value){d.querySelector('[aria-label="Join cohort window"]').value=value;d.querySelector('form').dispatchEvent(new w.Event('submit',{cancelable:true}));await tick();}
 const groups=()=>[...d.querySelectorAll('.signup-outcomes tbody tr')].map(tr=>[...tr.cells].map(cell=>cell.textContent));
-assert.deepEqual(groups(),[['Recorded','8','3 37.5%','2'],['No record','2','0 0%','2']]);
+assert.deepEqual(groups(),[['Recorded','8','3 37.5% recorded','3','2'],['No record','2','0 Awaiting records','0','2']]);
+assert.equal(d.querySelector('.signup-count'),null,'legacy aggregates stay readable');
+const players=Array.from({length:12},(_,i)=>({player_id:'1-'+(100+i),name:'Pilot '+i,joined:'2026-12-08',
+  signup_recorded:i<=8,outcome:i<=3?'activated':i<=6?'raided_only':'unresolved'}));
+cohorts.activation_players=players;
+windows[0].activation_range=[1,11];await period('7');
+const open=(label)=>d.querySelector('.signup-count[aria-label="Show players: '+label+'"]');
+open('Missing milestones · with a signup record').click();
+const roster=()=>d.querySelector('.signup-outcomes .activation-players');
+assert.deepEqual([...roster().querySelectorAll('li a')].map(a=>a.hash),['#lab/lookup/object/1-104','#lab/lookup/object/1-105','#lab/lookup/object/1-106']);
+assert.match(roster().textContent,/Raided, no refinement recorded/);
+open('Unresolved · without a signup record').click();
+assert.deepEqual([...roster().querySelectorAll('li a')].map(a=>a.hash),['#lab/lookup/object/1-109','#lab/lookup/object/1-110']);
+assert.equal(d.querySelectorAll('.signup-count[aria-expanded=true]').length,1);
+open('Unresolved · without a signup record').click();assert.ok(roster().hidden);
+for(const change of [{signup_recorded:undefined},{outcome:'neither'},{player_id:'1-102'}]){
+ const original=players[1];players[1]={...original,...change};await period('7');
+ assert.equal(d.querySelector('.signup-count'),null,'mismatched players are never attributed to a total');
+ players[1]=original;
+}
 await period('30');assert.match(panel(),/No joiners in this window/);assert.match(panel(),/Full window unavailable/);assert.match(panel(),/Change since 2026-12-07/);assert.match(panel(),/Signup starts4Completed signups3/);
 await period('all');assert.match(panel(),/All recorded sessions/);assert.match(panel(),/Signup starts100Completed signups52/);
 assert.equal(d.querySelector('.signup-outcomes'),null);

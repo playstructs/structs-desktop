@@ -36,7 +36,21 @@
   host.append(results);renderMilestones(results,node,cohort,players,inspectPlayer);
  };
  window.ConsoleGrowthActivation.partition=activationPartition;
- function renderPlayers(group,node,rows,inspectPlayer){
+ const outcomeLabels=new Map([...labels,['activated','Reached both milestones']]);
+ function cohortPlayers(cohort,players){
+  if(!Array.isArray(players)||!Array.isArray(cohort.activation_range))return null;
+  const [start,end]=cohort.activation_range;
+  if(!Number.isSafeInteger(start)||!Number.isSafeInteger(end)||start<0||end<start||end>players.length||end-start!==cohort.joined)return null;
+  const rows=players.slice(start,end),seen=new Set();
+  for(const row of rows){
+   if(!/^1-\d{1,9}$/.test(row?.player_id)||seen.has(row.player_id)||!outcomeLabels.has(row.outcome))return null;
+   seen.add(row.player_id);
+  }
+  return rows;
+ }
+ window.ConsoleGrowthActivation.cohortPlayers=cohortPlayers;
+ window.ConsoleGrowthActivation.renderPlayers=renderPlayers;
+ function renderPlayers(group,node,rows,inspectPlayer,showOutcome=false){
   const search=node('input');
   search.type='search';search.placeholder='Find player or ID';search.setAttribute('aria-label','Find player in activation group');
   const list=node('ul',null,'activation-player-list'),pager=node('div',null,'pagination');
@@ -57,6 +71,7 @@
     }
     const player=node('span');player.append(link);
     if(row.name&&row.name!==row.player_id)player.append(node('small',row.player_id));
+    if(showOutcome)player.append(node('small',outcomeLabels.get(row.outcome),'signup-player-outcome'));
     item.append(player,node('time',row.joined));list.append(item);
    }
    range.textContent=matches.length?(page*25+1)+'–'+Math.min(matches.length,page*25+25)+' of '+matches.length.toLocaleString():'No matching players';
@@ -116,19 +131,10 @@
   const evidence=cohort.activation_gaps;
   if(partition){
    if(Array.isArray(players)&&Array.isArray(cohort.activation_range)){
-    const [start,end]=cohort.activation_range;
-    const outcomes=new Map([...labels,['activated','Reached both milestones']].map(([key])=>[key,[]]));
-    const seen=new Set();
-    let consistent=Number.isSafeInteger(start)&&Number.isSafeInteger(end)&&start>=0&&end<=players.length&&end-start===total;
-    if(consistent){
-     for(const player of players.slice(start,end)){
-      if(!/^1-\d{1,9}$/.test(player?.player_id)||seen.has(player.player_id)||!outcomes.has(player.outcome)){
-       consistent=false;break;
-      }
-      seen.add(player.player_id);outcomes.get(player.outcome).push(player);
-     }
-    }
-    if(consistent&&outcomes.get('activated').length===cohort.activated&&labels.every(([key])=>outcomes.get(key).length===evidence[key].count)){
+    const rows=cohortPlayers(cohort,players);
+    const outcomes=new Map([...outcomeLabels.keys()].map(key=>[key,[]]));
+    for(const row of rows||[])outcomes.get(row.outcome).push(row);
+    if(rows&&outcomes.get('activated').length===cohort.activated&&labels.every(([key])=>outcomes.get(key).length===evidence[key].count)){
      if(!total){host.append(node('p','No joiners in this cohort.'));return;}
      host.append(node('h3','Players by activation outcome'));
      const groups=node('div',null,'activation-explorer');

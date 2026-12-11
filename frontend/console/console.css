@@ -554,6 +554,10 @@ body:has(>.shell>#workspace.comms-workspace)>.shell-header{flex:none}
 .growth-acquisition p{margin-bottom:8px}
 .growth-acquisition summary{cursor:pointer;padding-block:8px}
 .growth-acquisition .signup-outcomes td small{display:block;color:#a7c0c6}
+.signup-outcomes .signup-count{background:transparent;color:var(--accent-primary,#67ddcd);border:0;padding:3px 6px;font:inherit;text-decoration:underline;text-underline-offset:.2em;cursor:pointer}
+.signup-outcomes .signup-count[aria-expanded=true]{background:var(--accent-primary,#67ddcd);color:#10262b}
+.signup-outcomes .activation-players{margin-block:.75rem}
+.signup-outcomes .signup-player-outcome{display:block;margin:0}
 .growth-acquisition th[scope=row] small{display:block;font-weight:normal}
 .growth-acquisition td,.growth-acquisition th[scope=col]:nth-child(n+2){text-align:right;font-variant-numeric:tabular-nums}
 

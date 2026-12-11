@@ -636,7 +636,7 @@ pub fn cohorts(members: &[Member], ids: &[&str], tracked: &[bool], now: i64, inc
         // Windows overlap. Send each joiner once, in the same order used by the tallies.
         let rows: Vec<Value> = js.iter().map(|j| json!({
             "player_id": j.player_id, "name": j.name, "joined": day_label(epoch_day(j.joined)),
-            "outcome": j.activation_gap.unwrap_or("activated")
+            "outcome": j.activation_gap.unwrap_or("activated"), "signup_recorded": j.tracked
         })).collect();
         data["activation_players"] = Value::Array(rows);
     }
@@ -1119,7 +1119,7 @@ mod tests {
             Member { facts: &refined, stats: Some(&raid) },
         ]);
         let ids = ["1-6", "1-5", "1-4", "1-3", "1-2", "1-1", "1-7", "1-8", "1-9", "1-10", "1-11"];
-        let co = cohorts(&rows, &ids, &[false; 11], NOW, false, true);
+        let co = cohorts(&rows, &ids, &[true, false, true, false, true, false, true, false, true, false, true], NOW, false, true);
         let w = co["windows"].as_array().unwrap().iter().find(|w| w["days"] == 7).unwrap();
         let gaps = &w["activation_gaps"];
         assert_eq!(w["activated"], 1);
@@ -1135,6 +1135,16 @@ mod tests {
             let bounds = group["activation_range"].as_array().unwrap();
             let slice = &players[bounds[0].as_u64().unwrap() as usize..bounds[1].as_u64().unwrap() as usize];
             assert_eq!(slice.len() as u64, group["joined"].as_u64().unwrap());
+            if let Some(outcomes) = group.get("signup_outcomes") {
+                for (key, tracked) in [("recorded", true), ("unrecorded", false)] {
+                    let matching = slice.iter().filter(|p| p["signup_recorded"].as_bool() == Some(tracked));
+                    assert_eq!(matching.clone().count() as u64, outcomes[key]["joined"].as_u64().unwrap());
+                    for outcome in ["activated", "unresolved"] {
+                        assert_eq!(matching.clone().filter(|p| p["outcome"] == outcome).count() as u64,
+                                   outcomes[key][outcome].as_u64().unwrap());
+                    }
+                }
+            }
             for outcome in ["activated", "refined_only", "raided_only", "neither", "unresolved"] {
                 let expected = if outcome == "activated" { &group["activated"] } else { &group["activation_gaps"][outcome]["count"] };
                 assert_eq!(slice.iter().filter(|p| p["outcome"] == outcome).count() as u64, expected.as_u64().unwrap());
