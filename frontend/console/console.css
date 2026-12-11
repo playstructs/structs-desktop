@@ -948,6 +948,16 @@ input[aria-label="Search transaction attempts"]{width:min(32ch,100%)}
 .member-raid-list .actions { margin:0; align-items:center }
 .guild-member-raids details { margin-top:8px }
 
+#inspector:has(.expiry-destinations){width:min(960px,calc(100vw - 32px))}
+.expiry-destinations{display:grid;grid-template-columns:minmax(13rem,1fr) minmax(0,2fr);gap:20px}
+.expiry-destinations h3{margin:0 0 8px}
+.expiry-choices{display:grid;max-height:20rem;overflow:auto}
+.expiry-choices button{display:flex;align-items:center;justify-content:space-between;gap:10px;text-align:start;background:transparent;border:0;border-bottom:1px solid #394958}
+.expiry-choices button[hidden]{display:none}
+.expiry-choices button[aria-pressed=true]{background:#153644;box-shadow:inset 3px 0 #45caba}
+.expiry-choices strong{font-variant-numeric:tabular-nums}
+.expiry-destinations details{margin-block:8px}
+@media(max-width:760px){.expiry-destinations{grid-template-columns:minmax(0,1fr);gap:14px}.expiry-choices{max-height:10rem}}
 .supply-route { display:flex; flex-wrap:wrap; gap:10px 36px; padding:12px 0; margin:0; border-block:1px solid #394958 }
 .supply-route dt { font-size:13px; color:#a7c0c6 }
 .supply-route dd { margin:2px 0 0; font-weight:600 }

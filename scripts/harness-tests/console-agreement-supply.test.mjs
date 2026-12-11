@@ -38,5 +38,42 @@ records[1].height=83;records[1].record.gridAttributes={};trace();await tick();as
 assert.equal(quotes,3);deal.allocationId='6-100';trace();await tick();assert.match(body.textContent,/allocation changed/);
 let finish;services.objectRecords=()=>new Promise(r=>{finish=r;});trace();alive=false;finish({records});await tick();
 assert.equal(body.textContent,'Reading agreement and allocation…');
+
+// Six simultaneous contracts, two stations, one unconnected allocation and one stale contract.
+alive=true;const grouped=Array.from({length:6},(_,i)=>({id:'11-'+(i+20),allocation_id:'6-'+(i+40),capacity:10000,end_block:100,active:true}));
+const routes=['4-1','4-2','4-1','','4-1','4-2'];
+const fresh=grouped.flatMap((a,i)=>[
+ {id:a.id,height:90,record:{Agreement:{id:a.id,allocationId:a.allocation_id,startBlock:80+i,endBlock:i===5?105:100}}},
+ {id:a.allocation_id,height:91,record:{Allocation:{id:a.allocation_id,destinationId:routes[i]},gridAttributes:{power:String(100*(i+1))}}}
+]);
+const batches=[],impacts=[];
+let finishFirst;
+const groupServices={energyMarket:async()=>({providers:[]}),energyAgreements:async player=>({player,height:89,bought:grouped,sold:[],purchases_complete:false}),
+ objectRecords:async ids=>{batches.push([...ids]);return {records:fresh.filter(row=>ids.includes(row.id))};},
+ contributionEstimate:async(id,delta)=>{
+   impacts.push([id,delta]);if(id==='4-1'&&impacts.length===1)await new Promise(r=>{finishFirst=r;});
+   return {station:id,current_mw:1000,projected_mw:500,connections:2,height:92};
+ },
+ stations:async station=>({scope:'armada',height:93,cells:[{substation:station,id:'1-33',capacity_mw:10,draw_mw:800,share_mw:1000,headroom_mw:210}]})
+};
+w.ConsoleEnergyMarket({host,services:groupServices,node,button,inspect,player:'1-8',current:()=>true,marketSection:'agreements'});await tick();
+host.querySelector('[aria-label="Trace rented supply expiring at block 100"]').click();await tick();
+assert.deepEqual(batches.map(a=>a.length),[8,4]);
+assert.deepEqual(impacts,[['4-1',-900]]);
+assert.match(body.textContent,/5 of 6 agreement routes verified/);
+assert.match(body.textContent,/portfolio reading is incomplete/);
+assert.match(body.textContent,/11-25 · Terms or allocation changed/);
+const choice=name=>[...body.querySelectorAll('.expiry-choices button')].find(el=>el.textContent.startsWith(name));
+choice('Station 4-2').click();await tick();finishFirst();await tick();
+assert.deepEqual(impacts,[['4-1',-900],['4-2',-200]]);
+assert.match(body.textContent,/1 of 1 observed player would be short/);
+assert.equal(body.querySelectorAll('.contribution-players').length,1);
+assert.equal(body.querySelector('a[href="#energy/station/4-2"]').getAttribute('aria-label'),'Open station 4-2');
+choice('Unconnected').click();await tick();assert.match(body.textContent,/No destination is connected/);
+assert.equal(body.querySelector('.supply-expiry'),null);
+grouped[1].allocation_id=grouped[0].allocation_id;
+host.querySelector('[aria-label="Trace rented supply expiring at block 100"]').click();await tick();
+assert.match(body.textContent,/3 of 6 agreement routes verified/);
+assert.deepEqual(impacts.at(-1),['4-1',-800]);
 console.log('Agreement supply trace checked matched records, routed power, affected players, unconnected and changed allocations, observation periods and navigation.');
 dom.window.close();

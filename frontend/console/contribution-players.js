@@ -116,7 +116,7 @@
       }
       filter.value=changes.length?'changed':short.length?'short':'all';
       const table=node('table'),head=node('thead'),titles=node('tr'),body=node('tbody');
-      table.setAttribute('aria-label',agreementPeriod?'Player power balance with and without this allocation':'Player power balance before and after the proposed contribution');
+      table.setAttribute('aria-label',agreementPeriod?'Player power balance at agreement expiry':'Player power balance before and after the proposed contribution');
       for(const title of ['Player','Now','Projected']){const th=node('th',title);th.scope='col';titles.append(th);}
       head.append(titles);table.append(head,body);
       const pager=node('div',null,'actions'),range=node('span');

@@ -212,6 +212,12 @@
        summary.append(node('strong',(partial?'Next known expiry':'Next expiry')+' · '+when),document.createTextNode(' · '+amount+' across '+
          expiring.length.toLocaleString()+(expiring.length===1?' agreement':' agreements')+' at block '+first.toLocaleString()+'.'));
        agreements.append(summary);
+       if(expiring.length>1&&window.ConsoleExpirySupply){
+         const trace=button('Trace expiring supply',()=>{
+           trace.focus();window.ConsoleExpirySupply({agreements:expiring,endBlock:first,partial,side:key,services,node,button,inspect});
+         });
+         trace.setAttribute('aria-label','Trace '+title.toLowerCase()+' expiring at block '+first);agreements.append(trace);
+       }
        if(key==='bought' && Number.isSafeInteger(capacity) && capacity>0){
          agreements.append(button('Compare replacement supply',()=>{
            replacementCapacity=capacity;
