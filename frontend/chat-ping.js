@@ -781,23 +781,29 @@
       said.id = tallyId;
       var node;
       if (a.button) {
-        node = grp.appendChild(el('a', 'sui-badge chat-reaction ' + (mine[a.key] ? 'sui-mod-warning' : 'sui-mod-default')));
-        node.href = 'javascript:void(0)';
-        node.setAttribute('role', 'button');
+        node = grp.appendChild(el('button', 'sui-badge chat-reaction ' + (mine[a.key] ? 'sui-mod-warning' : 'sui-mod-default')));
+        node.type = 'button';
         node.setAttribute('aria-pressed', mine[a.key] ? 'true' : 'false');
         node.setAttribute('aria-label', 'Answer ' + a.word);
         node.setAttribute('aria-describedby', tallyId);
-        node.addEventListener('click', function (e) {
+        node.addEventListener('click', async function (e) {
           e.preventDefault(); e.stopPropagation();
           var on = node.getAttribute('aria-pressed') !== 'true';
-          if (closed || (Object.hasOwn(ctx,'actor') && !verified) || (ctx.current && !ctx.current())) return;
-          var answer=ctx.reactInSource ? ctx.reactInSource(a.key,on) : invoke('mcp_rally_answer', { eventId: m.event_id, answer: a.key, on: on });
-          answer.then(function (confirmed) {
+          if (node.disabled || closed || (Object.hasOwn(ctx,'actor') && !verified) || (ctx.current && !ctx.current())) return;
+          node.disabled = true;
+          node.setAttribute('aria-busy','true');
+          try {
+            var confirmed = await (ctx.reactInSource ? ctx.reactInSource(a.key,on) : invoke('mcp_rally_answer', { eventId: m.event_id, answer: a.key, on: on }));
             if (confirmed===false || (ctx.current && !ctx.current())) return;
-            node.setAttribute('aria-pressed', on ? 'true' : 'false');
+            node.setAttribute('aria-pressed', String(on));
             node.className = 'sui-badge chat-reaction ' + (on ? 'sui-mod-warning' : 'sui-mod-default');
-            fill();
-          }, function () { return null; });
+            await fill();
+          } catch (error) {
+            if ((!ctx.current || ctx.current()) && ctx.showError) ctx.showError(String(error));
+          } finally {
+            node.removeAttribute('aria-busy');
+            node.disabled = closed || (Object.hasOwn(ctx,'actor') && !verified);
+          }
         });
       } else {
         node = grp.appendChild(el('span', 'sui-badge sui-mod-default chat-reaction'));
@@ -826,14 +832,16 @@
     var outcome = box.appendChild(el('p','chat-ping-outcome'));
     outcome.hidden = true;
     var closed = false, verified = false;
-    var controls = grp.querySelectorAll('[role=button]');
-    if (Object.hasOwn(ctx,'actor')) controls.forEach(function(control){control.setAttribute('aria-disabled','true');});
+    var controls = grp.querySelectorAll('button');
+    if (Object.hasOwn(ctx,'actor')) controls.forEach(function(control){control.disabled=true;});
+    var tallyRead = 0;
     function fill() {
+      var request = ++tallyRead;
       if (Object.hasOwn(ctx,'actor') && !ctx.actor) return Promise.resolve();
       var args = {eventId:m.event_id};
       if (ctx.actor) Object.assign(args,{guildId:ctx.guildId,roomId:ctx.roomId,userId:ctx.actor});
       return read('mcp_rally_tally', args).then(function (t) {
-        if (ctx.current && !ctx.current()) return;
+        if (request !== tallyRead || (ctx.current && !ctx.current())) return;
         if (ctx.actor && (t?.guild_id!==ctx.guildId || t?.room_id!==ctx.roomId || t?.event_id!==m.event_id)) t=null;
         verified = Array.isArray(t?.tally?.keys);
         if (t?.payoff?.event_id===m.event_id && t.payoff.planet===refs[0].id) {
@@ -843,7 +851,7 @@
           outcome.textContent = 'Rally closed · '+(Object.hasOwn(words,word)?words[word]:'Raid result unknown');
           outcome.hidden = false;
         }
-        if (Object.hasOwn(ctx,'actor') || closed) controls.forEach(function(control){control.setAttribute('aria-disabled',String(closed || !verified));});
+        if (Object.hasOwn(ctx,'actor') || closed) controls.forEach(function(control){control.disabled=closed || !verified || control.hasAttribute('aria-busy');});
         if (Object.hasOwn(ctx,'actor') && !closed) { outcome.hidden = verified; outcome.textContent = verified?'':'Rally responses unavailable.'; }
         var keys = (t && t.tally && t.tally.keys) || [];
         var claim = t && t.claim;

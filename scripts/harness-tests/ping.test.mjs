@@ -405,6 +405,18 @@ function pingMsg(id, over) {
   check('a closed rally uses the receiving Matrix session and exposes its recorded result',
     tallyArgs?.userId==='@1-271:test'&&tallyArgs?.guildId==='0-5#1-271'&&tallyArgs?.roomId==='!guild:test'
     &&closed.querySelector('.chat-ping-outcome').textContent==='Rally closed · Raid repelled'&&answersPosted===0);
+  bridge.invoke=(cmd,args)=>cmd==='mcp_rally_tally'?Promise.resolve({guild_id:args.guildId,room_id:args.roomId,event_id:args.eventId,tally:{keys:[]}}):originalInvoke(cmd,args);
+  let finishAnswer;
+  const activeRally=w.StructsPing.card(pingMsg('$active',{ping:{kind:'rally',raid:{planet:'2-50'}}}),{
+    guildId:'0-5',roomId:'!guild:test',actor:'@1-271:test',current:()=>true,
+    reactInSource:()=>{answersPosted++;return new Promise(resolve=>{finishAnswer=resolve;});}
+  });
+  await tick();
+  const respond=activeRally.querySelector('button[data-answer=":contributing:"]');
+  respond.click();respond.click();
+  check('a pending rally answer is submitted once',answersPosted===1&&respond.disabled);
+  finishAnswer(true);await tick();
+  check('the confirmed answer is ready to toggle again',respond.getAttribute('aria-pressed')==='true'&&!respond.disabled);
   bridge.invoke = originalInvoke;
   mine.querySelector('.chat-ping-more').dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
   const rm = [...mine.querySelectorAll('.chat-ref-menu-item')].find((a) => words(a) === 'Remove for everyone');
