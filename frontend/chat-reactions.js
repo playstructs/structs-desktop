@@ -192,7 +192,15 @@
     Chat.optimistic = optimistic;
 
     // A reaction landed on some message — repaint that one, not the timeline.
+    function rememberPendingChange(eventId, patch) {
+      var changes = S.latestLoading?.changes;
+      if (!changes || !eventId) return;
+      var previous = changes.get(eventId);
+      if (!previous?.redacted) changes.set(eventId, Object.assign(previous || {}, patch));
+    }
+
     function applyReactions(eventId, reactions) {
+      rememberPendingChange(eventId, {reactions:reactions || []});
       var hit = false;
       S.messages.forEach(function (m) {
         if (m.event_id === eventId || m.echo_of === eventId) {
@@ -283,6 +291,7 @@
     // Somebody rewrote a message — including us, a moment ago or on another
     // device.
     function applyEdit(eventId, body) {
+      rememberPendingChange(eventId, {body:body, edited:true});
       var hit = false;
       S.messages.forEach(function (m) {
         if (serverIdOf(m) !== eventId) return;
@@ -382,15 +391,12 @@
       if (!payload) return;
       if (payload.guild_id && payload.guild_id !== S.guildId) return;
       if (payload.room_id !== S.roomId) return;
+      var removed = {kind:'notice',redacted:true,body:'message removed',mxc:null,reactions:[],reply_to:null};
+      rememberPendingChange(payload.event_id, removed);
       var hit = false;
       S.messages.forEach(function (m) {
         if (m.event_id !== payload.event_id) return;
-        m.kind = 'notice';
-        m.redacted = true;
-        m.body = 'message removed';
-        m.mxc = null;
-        m.reactions = [];
-        m.reply_to = null;
+        Object.assign(m, removed);
         hit = true;
       });
       if (hit) render();

@@ -54,9 +54,20 @@ const typingCalls = (calls) => calls.filter((c) => c[0] === 'matrix_typing').map
   assert.equal(calls.filter((c) => c[0] === 'matrix_backfill').length, 1, 'the beginning is not asked for again');
 }
 {
-  const { sc, S } = boot({}, { matrix_backfill: new Error('502') });
+  let attempts = 0;
+  const { sc, S } = boot({messages:[{event_id:'$seen'}]}, { matrix_backfill: () => {
+    if (++attempts === 1) return Promise.reject(Error('502'));
+    return {messages:[{event_id:'$earlier'},{event_id:'$seen'}],more:false};
+  } });
   await sc.loadHistory();
-  assert.equal(S.moreHistory, false, 'a failing page would fail again on the next scroll');
+  assert.equal(S.moreHistory,true);
+  assert.equal(S.historyError,true);
+  sc.maybeLoadHistory();
+  assert.equal(attempts,1,'scroll does not keep retrying');
+  await sc.loadHistory();
+  assert.deepEqual(Array.from(S.messages,m=>m.event_id),['$earlier','$seen']);
+  assert.equal(S.moreHistory,false);
+  assert.equal(S.historyError,false);
 }
 {
   let release;

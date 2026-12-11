@@ -559,7 +559,7 @@
     setMuted: function (m) { return setMuted(m); }, openSearch: function (x) { return openSearch(x); },
     setPinned: function (m) { return setPinned(m); },
     pinnedStrip: function () { return pinnedStrip(); }, seenLine: function () { return seenLine(); },
-    ruleNode: function (l, a) { return ruleNode(l, a); }, historyButton: function () { return historyButton(); },
+    ruleNode: function (l, a) { return ruleNode(l, a); }, historyButton: function (failed) { return historyButton(failed); },
     messageNode: function (m, prev) { return messageNode(m, prev); }, excerpt: function (t) { return excerpt(t); },
     editChip: function () { return editChip(); }, cancelEdit: function () { return cancelEdit(); },
     maybeLoadHistory: function () { return maybeLoadHistory(); }, noteTyping: function (v) { return noteTyping(v); },
@@ -772,8 +772,8 @@
     if (directoryFocused && samePage) byId('chat-browse-server')?.focus({preventScroll:true});
     renderedComposerKey = nextComposerKey;
     saveRoomDraft();
-    keepPlace(prevTop);
-    if (samePage && pageTop) {
+    keepPlace(prevTop, samePage);
+    if (samePage && pageTop && !timeline) {
       var again = node.querySelector('.chat-scroll');
       if (again) again.scrollTop = pageTop;
     }
@@ -795,7 +795,8 @@
   // Which page a render draws: the view, and for a room which one.
   function pageKey() {
     if (S.view === 'search') return JSON.stringify(['search', S.guildId, activeNetwork()?.user_id]);
-    return S.view + (S.view === 'room' ? ':' + S.roomId : '');
+    if (S.view === 'room') return JSON.stringify(['room', S.guildId, activeNetwork()?.user_id, S.roomId]);
+    return S.view;
   }
 
   // Each receiving identity advances its read position in order. If another
@@ -956,6 +957,8 @@
   function openRoom(roomId) {
     saveRoomDraft();
     S.roomId = roomId;
+    S.historyPaused = S.latestFailed = false;
+    S.latestLoading = null;
     var saved = storedDraft(composerKey());
     S.replyTo = saved ? saved.reply : null;
     S.editing = saved ? saved.editing : null;
@@ -972,6 +975,7 @@
     S.typing = [];
     S.members = [];
     S.moreHistory = true;
+    S.historyError = false;
     S.loadingHistory = true;
     for (var i = 0; i < S.rooms.length; i++) {
       if (S.rooms[i].room_id === roomId) { S.room = S.rooms[i]; break; }
@@ -1211,6 +1215,50 @@
     });
   }
 
+  function focusLiveEnd() {
+    scrollToEnd();
+    var writer = byId('chat-input'), target = writer && !writer.disabled ? writer : byId('chat-timeline');
+    if (target) {
+      if (target !== writer) target.tabIndex = -1;
+      target.focus({preventScroll:true});
+    }
+  }
+
+  // A full scrollback stays on screen until its reader decides to catch up.
+  // While the replacement is in flight, retain only the newest live tail.
+  Chat.jumpLatest = async function () {
+    if (!S.historyPaused) { focusLiveEnd(); return; }
+    if (S.latestLoading) return;
+    var visit = S.roomVisit, guild = S.guildId, room = S.roomId, actor = activeNetwork()?.user_id;
+    var pending = S.latestLoading = {arrivals:[],changes:new Map()};
+    function current() {
+      return S.view === 'room' && S.guildId === guild && S.roomId === room &&
+        activeNetwork()?.user_id === actor && S.roomVisit === visit && S.latestLoading === pending;
+    }
+    Chat.updateJump();
+    try {
+      var page = await invoke('matrix_timeline', {guildId:guild, roomId:room, limit:60});
+      if (!current()) return;
+      if (!Array.isArray(page?.messages) || (page.room && page.room.room_id !== room)) throw Error('Invalid room history');
+      var next = dropEcho(page.messages, pending.arrivals).concat(pending.arrivals).slice(-500);
+      if (!next.length) throw Error('Latest messages unavailable');
+      next.forEach(function (message) {
+        var change = pending.changes.get(message.event_id);
+        if (change && (!message.redacted || change.redacted)) Object.assign(message, change);
+      });
+      S.messages = next;
+      ++S.roomVisit; // Discard older pages from the transcript being replaced.
+      S.loadingHistory = S.historyError = false;
+      S.historyPaused = S.latestFailed = false;
+      render();
+      focusLiveEnd();
+    } catch (_) {
+      if (current()) S.latestFailed = true;
+    } finally {
+      if (S.latestLoading === pending) { S.latestLoading = null; Chat.updateJump(); }
+    }
+  };
+
   function onTimeline(payload) {
     if (!payload) return;
     if (payload.guild_id && payload.guild_id !== S.guildId) return;
@@ -1231,9 +1279,15 @@
     if (!incoming.length) return;
     simModule.onIncoming(incoming);
     var following = atBottom();
-    S.messages = dropEcho(S.messages, incoming).concat(incoming);
-    // Keep the retained timeline bounded; scrollback is re-fetched on demand.
-    if (S.messages.length > 500) S.messages = S.messages.slice(-500);
+    if (S.historyPaused || (!following && S.messages.length + incoming.length > 500)) {
+      S.historyPaused = true;
+      if (S.latestLoading) {
+        S.latestLoading.arrivals = dropEcho(S.latestLoading.arrivals, incoming).concat(incoming).slice(-500);
+      }
+      Chat.updateJump();
+      return;
+    }
+    S.messages = dropEcho(S.messages, incoming).concat(incoming).slice(-500);
     render();
     // Only follow if they were already following. Otherwise the new messages
     // wait below, which is what the unread divider is for.

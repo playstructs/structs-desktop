@@ -260,7 +260,7 @@
               const messages=node('ol',null,'comms-messages'),views=node('div',null,'actions'),scroll=node('div',null,'conversation-scroll');scroll.tabIndex=0;scroll.setAttribute('role','region');scroll.setAttribute('aria-label','Conversation history');let viewSerial=0;
               const atLatest=()=>scroll.scrollHeight-scroll.clientHeight-scroll.scrollTop<48;
               let newMessages=0;
-              const latest=button('Jump to latest',()=>{showLatest();scroll.focus({preventScroll:true});});
+              const latest=button('Jump to latest',()=>{showLatest();(composerHost.querySelector('textarea:not(:disabled)')||scroll).focus({preventScroll:true});});
               latest.className='conversation-latest';latest.hidden=true;
               function updateLatest(following){
                 if(following)newMessages=0;

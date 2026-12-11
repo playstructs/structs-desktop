@@ -377,9 +377,9 @@
 
     // Scrolling up loads history on its own; this is for anyone who would rather
     // ask, and it doubles as the marker saying more exists.
-    function historyButton() {
+    function historyButton(failed) {
       var wrap = el('div', 'chat-history');
-      var btn = el('button', 'sui-screen-btn sui-mod-secondary', 'Load earlier');
+      var btn = el('button', 'sui-screen-btn sui-mod-secondary', failed ? 'Retry loading earlier messages' : 'Load earlier');
       btn.id = 'chat-load-earlier';
       btn.addEventListener('click', loadHistory);
       wrap.appendChild(btn);

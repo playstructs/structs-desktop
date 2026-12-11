@@ -290,7 +290,7 @@
 
       var scroll = el('div', 'chat-scroll');
       scroll.id = 'chat-timeline';
-      scroll.addEventListener('scroll', maybeLoadHistory);
+      scroll.addEventListener('scroll', function () { Chat.updateJump(); maybeLoadHistory(); });
       // The top of the log says what is above it: more to come, or the beginning
       // of the room. Shown even when the visible log is EMPTY — a room whose
       // recent window happens to be quiet may still have history, and offering
@@ -298,7 +298,7 @@
       if (S.messages.length || S.moreHistory || S.loadingHistory) {
         scroll.appendChild(S.loadingHistory
           ? ruleNode('Loading')
-          : (S.moreHistory ? historyButton() : ruleNode('Beginning')));
+          : (S.moreHistory ? historyButton(S.historyError) : ruleNode('Beginning')));
       }
       if (!S.messages.length) {
         if (!S.loadingHistory) scroll.appendChild(noticeBlock('Quiet', 'Nothing has been said here yet.'));
@@ -342,6 +342,13 @@
         var workspace = page.appendChild(el('div', 'comms-conversation'));
         workspace.appendChild(scroll); workspace.appendChild(context);
       } else page.appendChild(scroll);
+
+      var jump = el('button', 'sui-screen-btn sui-mod-secondary chat-jump-latest', 'Jump to latest');
+      jump.id = 'chat-jump-latest';
+      jump.type = 'button';
+      jump.hidden = true;
+      jump.addEventListener('click', function () { Chat.jumpLatest(); });
+      page.appendChild(jump);
 
       // Between the log and the composer, where MSN put it: the one line that
       // tells you an answer is already being written.

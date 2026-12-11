@@ -79,7 +79,19 @@
     function scrollToEnd() {
       var t = byId('chat-timeline');
       if (t) t.scrollTop = t.scrollHeight;
+      updateJump();
     }
+
+    function updateJump() {
+      var jump = byId('chat-jump-latest');
+      if (!jump) return;
+      jump.hidden = !S.historyPaused && atBottom();
+      jump.disabled = !!S.latestLoading;
+      jump.textContent = S.latestLoading ? 'Reading latest…' : S.latestFailed ? 'Retry latest messages' : 'Jump to latest';
+    }
+
+    Chat.updateJump = updateJump;
+
 
     // Near the top means "show me what came before". 120px of lead-in so the
     // page is already arriving by the time the reader gets there.
@@ -88,41 +100,39 @@
     function maybeLoadHistory() {
       var t = byId('chat-timeline');
       if (!t || S.view !== 'room' || !S.roomId) return;
-      if (S.loadingHistory || !S.moreHistory) return;
+      if (S.loadingHistory || S.historyError || !S.moreHistory) return;
       if (t.scrollTop > HISTORY_TRIGGER_PX) return;
       loadHistory();
     }
 
     function loadHistory() {
-      if (S.loadingHistory) return Promise.resolve();
+      if (S.loadingHistory || !S.moreHistory) return Promise.resolve();
       var room = S.roomId, guild = S.guildId, visit = S.roomVisit;
       function currentVisit() { return S.guildId === guild && S.roomId === room && S.roomVisit === visit; }
+      S.historyError = false;
       S.loadingHistory = true;
       render();
-      var t = byId('chat-timeline');
-      // Anchor on the distance from the BOTTOM: prepending changes scrollHeight,
-      // and holding scrollTop would drop the reader wherever the new content
-      // happened to push their line.
-      var fromBottom = t ? t.scrollHeight - t.scrollTop : 0;
-
       return invoke('matrix_backfill', { guildId: guild, roomId: room, limit: 40 })
         .then(function (res) {
           if (!currentVisit()) return;
-          var older = (res && res.messages) || [];
-          S.moreHistory = !!(res && res.more);
+          if (!Array.isArray(res?.messages) || typeof res.more !== 'boolean') throw Error('Invalid history page');
+          var have = new Set(S.messages.map(function (m) { return m.event_id; }).filter(Boolean));
+          var older = res.messages.filter(function (m) {
+            if (!m.event_id) return true;
+            if (have.has(m.event_id)) return false;
+            have.add(m.event_id);
+            return true;
+          });
+          S.moreHistory = res.more;
           S.loadingHistory = false;
           if (older.length) S.messages = older.concat(S.messages);
-          wasAtBottom = false;                     // reading history, not following
+          wasAtBottom = false;
           render();
-          var back = byId('chat-timeline');
-          if (back) back.scrollTop = back.scrollHeight - fromBottom;
         })
         .catch(function () {
           if (!currentVisit()) return;
           S.loadingHistory = false;
-          // Stop asking: a failing page will fail again on the next scroll and
-          // the reader would get a stutter instead of a log.
-          S.moreHistory = false;
+          S.historyError = true;
           render();
         });
     }
@@ -130,15 +140,29 @@
 
     // Called before a re-render decides whether to follow.
     var wasAtBottom = true;
-    function noteScrollPosition() { wasAtBottom = atBottom(); }
+    var readingAnchor = null;
+    function noteScrollPosition() {
+      wasAtBottom = atBottom();
+      readingAnchor = null;
+      var log = byId('chat-timeline');
+      if (!log || wasAtBottom) return;
+      var edge = log.getBoundingClientRect().top;
+      var first = Array.from(log.children).find(function (row) {
+        return row.dataset.event && row.getBoundingClientRect().bottom > edge;
+      });
+      if (first) readingAnchor = {event: first.dataset.event, offset: first.getBoundingClientRect().top - edge};
+    }
 
-    function keepPlace(prevTop) {
+    function keepPlace(prevTop, sameRoom) {
       var t = byId('chat-timeline');
       if (!t) return;
-      if (wasAtBottom) { t.scrollTop = t.scrollHeight; return; }
-      // Hold the reader where they were. Not perfect across a height change,
-      // but vastly better than jumping to either end.
+      if (wasAtBottom || sameRoom === false) { scrollToEnd(); return; }
       t.scrollTop = prevTop;
+      if (readingAnchor) {
+        var row = Array.from(t.children).find(function (child) { return child.dataset.event === readingAnchor.event; });
+        if (row) t.scrollTop += row.getBoundingClientRect().top - t.getBoundingClientRect().top - readingAnchor.offset;
+      }
+      updateJump();
     }
 
     // Whether the next render follows the conversation to its end. Opening a
@@ -149,7 +173,7 @@
     }
 
     return {
-      noteTyping: noteTyping, stopTyping: stopTyping, atBottom: atBottom, scrollToEnd: scrollToEnd,
+      noteTyping: noteTyping, stopTyping: stopTyping, atBottom: atBottom, scrollToEnd: scrollToEnd, updateJump: updateJump,
       maybeLoadHistory: maybeLoadHistory, loadHistory: loadHistory, noteScrollPosition: noteScrollPosition,
       keepPlace: keepPlace, following: following,
     };
