@@ -65,8 +65,8 @@
     "scope": "Read-only checks in the browser Console served by the signed v0.2.106 app. The transaction issue picker and exact guild member links in newer candidates require separate signed verification."
   },
   "candidate_review": {
-    "candidate": "v0.2.155 · 2a55839 on local main",
-    "comparison": "v0.2.88..v0.2.155",
+    "candidate": "v0.2.166 · 60534a6 on local main",
+    "comparison": "v0.2.88..v0.2.166",
     "review_sessions": [
       {
         "area": "Armada",
@@ -99,15 +99,15 @@
         "evidence": "Focused tests cover cohort switching, missing readings and return to the latest week. The signed v0.2.106 app showed three recorded returns among 23 joiners and three corresponding player records. The candidate marked this as 13% recorded, with 20 players lacking verified coverage. In the v0.2.155 candidate, taking the review browser offline during an exact request refresh left the dated reading and expanded details visible. Reconnecting and refreshing retrieved the same Behaviour record."
       }
     ],
-    "verification": "These five sessions group the remaining signed checks. The signed v0.2.106 observations are recorded in signed_release_0_2_106. The full-size desktop review used the v0.2.154 frontend against that backend. Signed acceptance of v0.2.155 is pending.",
+    "verification": "The five review sessions remain open for signed acceptance. Signed v0.2.106 observations are recorded above. Candidate desktop checks through v0.2.165 include growth refresh with a real cohort. The v0.2.166 raid-to-fleet link has focused routing coverage. The live feed contained 116 finished raids and no active raid at the latest check.",
     "release_snapshot": {
-      "checked_utc": "2026-12-11T15:53Z",
+      "checked_utc": "2026-12-11T16:16Z",
       "installed": "v0.2.106",
-      "published": "v0.2.106",
-      "published_release": "https://github.com/playstructs/structs-desktop/releases/tag/v0.2.106",
+      "published": "v0.2.149",
+      "published_release": "https://github.com/playstructs/structs-desktop/releases/tag/v0.2.149",
       "build_run": "https://github.com/playstructs/structs-desktop/actions/runs/48816479306",
-      "local_only": "v0.2.150 through v0.2.155",
-      "build_result": "v0.2.149 in progress. Draft creation and Apple Silicon build succeeded. Intel macOS, Windows x64 and Linux x64 were building at the time of this check. The v0.2.148 run was cancelled.",
+      "local_only": "v0.2.150 through v0.2.166",
+      "build_result": "All four platform builds and publication succeeded. The downloaded Apple Silicon updater archive matched the GitHub SHA-256 digest. The extracted v0.2.149 application passed strict deep codesign verification with team N7NSNF7TUY.",
       "remote_main": "c253532 · v0.2.149"
     }
   },
