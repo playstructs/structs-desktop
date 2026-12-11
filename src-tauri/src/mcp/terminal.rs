@@ -2348,18 +2348,20 @@ pub(crate) fn terminal_fleet_where_impl(player: String) -> Result<Value, String>
             .unwrap_or("")
             .to_string();
         let planet = row.get("planetId").and_then(|v| v.as_str()).unwrap_or("").to_string();
-        Some((fleet_id, at, planet))
+        Some((fleet_id, at, planet, snap.height))
     })
     .flatten();
-    let Some((fleet_id, at, planet)) = found else {
+    let Some((fleet_id, at, planet, height)) = found else {
         return Err(format!("{who}: not in the snapshot"));
     };
     let home = if home.is_empty() { planet.clone() } else { home };
     Ok(json!({
         "player": who,
         "is_primary": is_primary,
+        "locally_held": is_primary || crate::mcp::virtual_players::role_of(&who).is_some(),
         "fleet_id": fleet_id,
         "at": at,
+        "height": height,
         "home": home,
         // Only meaningful for the primary, whose home we actually know.
         "away": is_primary && !at.is_empty() && !home.is_empty() && at != home,

@@ -433,6 +433,7 @@
       if(!/^2-\d{1,9}$/.test(destination))throw Error('An exact destination planet is required.');
       if(!current())throw Error('Movement review closed.');
       const fresh=await this.fleetPosition(player);
+      if(before.locally_held===false||fresh.locally_held===false)throw Error('This player is unavailable for local fleet movement.');
       if(fresh.player!==player||before.player!==player||!/^9-\d{1,9}$/.test(fresh.fleet_id)||['fleet_id','at','home','is_primary'].some(key=>fresh[key]!==before[key]))throw Error('Fleet position changed. Review again.');
       if(!current())throw Error('Movement review closed.');
       return read('terminal_fleet_move',{player,destination});

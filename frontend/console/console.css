@@ -139,6 +139,11 @@ nav a{background:transparent;color:inherit;margin-bottom:6px}nav a[aria-current=
 
 .shared-result{border-left:3px solid #43cdb6;padding:12px 18px;margin:12px 0;background:#133546}.shared-result h4{margin:0 0 12px;font-size:16px}.shared-result dl{display:flex;gap:12px 28px;flex-wrap:wrap;margin:12px 0}.shared-result dt{font-size:12px;color:#a7c0c6}.shared-result dd{margin:4px 0 0;overflow-wrap:anywhere}.shared-result dl>div{min-width:110px;max-width:100%}.shared-result details{margin-top:12px}.shared-result pre{max-height:240px;overflow:auto}
 
+.fleet-position-heading { display:flex; flex-wrap:wrap; gap:0.65rem; align-items:center; margin-block:0.75rem; }
+.fleet-position-heading .actions { margin:0 0 0 auto; }
+.fleet-position-heading + p:empty { display:none; }
+.fleet-position-heading h3 { margin:0; }
+.fleet-position-heading img { width:2rem; height:2rem; object-fit:contain; image-rendering:pixelated; }
 .priority-sequence { padding-inline-start:2rem; }
 .priority-sequence li { padding:0.65rem 0; border-bottom:1px solid #394958; }
 .priority-sequence li::marker { font-variant-numeric:tabular-nums; }

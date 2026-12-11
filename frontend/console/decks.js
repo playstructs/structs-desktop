@@ -116,10 +116,8 @@
                 const provider=p.id||undefined;body.append(node('h3',card.title||'Provider controls'));if(provider&&!/^10-\d{1,9}$/.test(provider)){body.append(node('p','Set an exact provider ID for this section.'));return;}
                 body.append(node('p',provider||'Choose from your providers and guild providers.'));const status=node('p');status.setAttribute('role','status');const open=button('Open provider controls',async()=>{if(!scoped()||open.disabled)return;open.disabled=true;try{const account=await services.accountContext();if(!scoped())return;if(!/^1-\d{1,9}$/.test(account?.player_id||''))throw Error('Account unavailable.');status.textContent='';window.ConsoleEnergyProviders({...common,player:account.player_id,selectedProvider:provider});}catch(error){if(scoped())status.textContent='Providers unavailable. '+String(error.message||error);}finally{if(scoped())open.disabled=false;}});body.append(open,status);return;
               }
-              if(!deck.seat && card.type==='fleet' && keys.every(k=>k==='id')){
-                const saved=p.id||'primary';body.append(node('h3',card.title||'Fleet movement'));
-                if(saved!=='primary'&&!/^1-\d{1,9}$/.test(saved)){body.append(node('p','This saved player ID is not supported.'));return;}
-                body.append(node('p',saved==='primary'?'Your primary fleet. Choose a destination and review before moving.':'Player '+saved));const status=node('p');status.setAttribute('role','status');const open=button('Open fleet controls',async()=>{if(!scoped()||open.disabled)return;open.disabled=true;try{const player=saved==='primary'?(await services.accountContext())?.player_id:saved;if(!scoped())return;if(!/^1-\d{1,9}$/.test(player||''))throw Error('Player unavailable.');status.textContent='';window.ConsoleFleetMove({...common,player});}catch(error){if(scoped())status.textContent='Fleet unavailable. '+String(error.message||error);}finally{if(scoped())open.disabled=false;}});body.append(open,status);return;
+              if(card.type==='fleet' && keys.every(k=>k==='id')){
+                return window.ConsoleSavedFleet({...common,card,seat:deck.seat});
               }
               if(!deck.seat && card.type==='deliver' && keys.every(k=>['to','name'].includes(k))){
                 body.append(node('h3',card.title||'Send Alpha or tokens'));const recipient=p.to||undefined;
