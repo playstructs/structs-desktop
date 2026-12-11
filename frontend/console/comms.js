@@ -374,7 +374,10 @@
               receiveTimeline=incoming=>{
                 if(!context.current())return false;const known=new Map(timeline.messages.filter(m=>m.event_id).map(m=>[m.event_id,m])),added=[];
                 incoming.forEach(m=>{if(!m?.event_id)return;if(known.has(m.event_id))return;known.set(m.event_id,m);timeline.messages.push(m);added.push(m);});
-                if(added.length)updateMentions();
+                if(added.length){
+                  updateMentions();
+                  conversation.querySelector('.room-threads')?.receiveReplies?.(added);
+                }
                 if(recent.getAttribute('aria-pressed')!=='true'){
                   if(added.length){
                     newMessages+=added.length;

@@ -7,7 +7,8 @@
     const opener=returnFocus||document.activeElement;
     const header=node('header'),close=button('Close thread',()=>{
       host.hidden=true;host.threadToken=null;
-      if(opener?.isConnected)opener.focus({preventScroll:true});
+      const target=typeof opener==='function'?opener():opener;
+      if(target?.isConnected)target.focus({preventScroll:true});
     });
     const history=node('details',null,'thread-history'),summary=node('summary','History'),paging=node('div');
     summary.setAttribute('aria-label','Thread history');history.append(summary,paging);

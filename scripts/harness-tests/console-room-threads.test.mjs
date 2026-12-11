@@ -13,14 +13,14 @@ const root={event_id:'$root',body:'Guild relay power',sender:'@pilot:r',sender_n
 const reply={...root,body:'Which station?',event_id:'$reply',thread_root:'$root',ts:200};
 const other={...root,event_id:'$other',body:'Fleet route'};
 const record=message=>({event_id:message.event_id,message,count:2,latest_ts:300,latest:{event_id:message.event_id+'-last',sender_name:'Scout',body:'En route'}});
-let older,update,send,fail=false;
+let older,update,send,fail=false,currentRoot=record(root);
 const services={commsStatus:async()=>({networks:[net]}),commsRooms:async()=>({rooms:[room]}),
   commsTimeline:async()=>({room,messages:[root,reply]}),commsThread:async()=>({messages:[reply]}),
   commsRoomThreads:async(n,r,mine,from)=>{
     assert.equal(n.user_id,net.user_id);assert.equal(r,room.room_id);
     if(from)return new Promise(resolve=>older=resolve);
     if(fail)throw Error('Offline');
-    return {threads:mine?[record(other)]:[record(root)],next_batch:mine?null:'next'};
+    return {threads:mine?[record(other)]:[currentRoot],next_batch:mine?null:'next'};
   },
   commsSend:async plan=>{send=plan;return {event_id:'$sent'};},
   watchComms:async cb=>{update=cb;return ()=>{};}
@@ -54,7 +54,38 @@ update('matrix::redacted',{guild_id:'g',room_id:room.room_id,event_id:other.even
 assert.match(item.textContent,/Message removed/);assert.doesNotMatch(item.textContent,/Fleet return/);
 fail=true;filter.value='all';filter.onchange();await tick();assert.match(panel.textContent,/Offline/);
 fail=false;find('Refresh',panel).click();await tick();find('Older threads',panel).click();older({threads:[record(root),record(other)],next_batch:null});await tick();assert.equal(panel.querySelectorAll('li').length,2);
-find('Conversation').click();assert.equal(roomInput.value,'Unfinished room message');
+const search=panel.querySelector('input[type=search]');
+const searchFor=value=>{search.value=value;search.dispatchEvent(new w.Event('input'));};
+const showing=()=>[...panel.querySelectorAll('.room-thread-list li')].filter(row=>!row.hidden);
+const incoming=(message,id=room.room_id)=>update('matrix::timeline',{guild_id:'g',room_id:id,messages:[message]});
+searchFor('relay power');assert.equal(showing().length,1);
+const opener=showing()[0].querySelector('button');opener.click();await tick();
+const draft=pane.querySelector('textarea');draft.value='Hold until relieved';draft.dispatchEvent(new w.Event('input'));
+const fresh={...reply,event_id:'$new',body:'Resupply at station 4-29',sender_name:'Courier',ts:500};
+incoming(fresh,'!elsewhere:r');assert.doesNotMatch(opener.textContent,/4-29/);
+incoming(fresh);incoming(fresh);incoming({...fresh,ts:400,body:'Older message',event_id:'$early'});
+assert.match(opener.textContent,/Courier · Resupply at station 4-29/);assert.match(opener.textContent,/2 replies at last refresh/);
+assert.ok(find('Refresh · 1 active thread',panel));assert.equal(draft.value,'Hold until relieved');
+find('Close thread',pane).click();assert.equal(d.activeElement,opener);
+searchFor('4-29');assert.equal(showing().length,1);
+update('matrix::edited',{guild_id:'g',room_id:room.room_id,event_id:'$new',body:'Move to 4-30'});assert.equal(showing().length,0);
+searchFor('4-30');assert.equal(showing().length,1);
+update('matrix::redacted',{guild_id:'g',room_id:room.room_id,event_id:'$new'});assert.equal(showing().length,0);
+searchFor('');assert.match(opener.textContent,/Courier · Message removed/);
+fail=true;find('Refresh · 1 active thread',panel).click();await tick();
+assert.match(panel.textContent,/Offline/);assert.ok(opener.isConnected);
+fail=false;find('Refresh · 1 active thread',panel).click();await tick();
+assert.match(panel.querySelector('.room-thread-list').textContent,/Courier · Message removed/);
+const beforeRefresh=panel.querySelector('.room-thread-list button');beforeRefresh.click();await tick();
+currentRoot={...record(root),count:4,latest_ts:fresh.ts,latest:fresh};
+find('Refresh · 1 active thread',panel).click();await tick();
+assert.match(panel.textContent,/4 replies/);assert.ok(find('Refresh',panel));assert.ok(!pane.hidden);
+find('Close thread',pane).click();assert.equal(d.activeElement,panel.querySelector('.room-thread-list button'));
+filter.value='participated';filter.onchange();await tick();
+incoming({...fresh,thread_root:'$unlisted',event_id:'$foreign'});assert.ok(find('Refresh',panel));
+incoming({...fresh,thread_root:'$newroot',sender:net.user_id,event_id:'$mine'});assert.ok(find('Refresh · 1 active thread',panel));
+[...host.querySelectorAll('button')].find(b=>/^Conversation ·/.test(b.textContent)).click();
+assert.equal(roomInput.value,'Unfinished room message');
 host.consoleCleanup();
 w.__TAURI__={core:{invoke:async(name,plan)=>{assert.equal(name,'matrix_room_threads');assert.equal(plan.expectedActor,net.user_id);return {room_id:room.room_id,actor:'@different:r',participated:true,threads:[]};}}};
 await assert.rejects(w.ConsoleServices.commsRoomThreads(net,room.room_id,true,null),/did not match/);
