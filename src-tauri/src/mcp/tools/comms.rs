@@ -223,7 +223,7 @@ pub async fn execute(app: &tauri::AppHandle, p: CommsParams) -> Vec<Content> {
                 },
                 None => None,
             };
-            match crate::matrix::matrix_search(key.clone(), q, room_filter, None).await {
+            match crate::matrix::matrix_search(key.clone(), q, room_filter, None, None).await {
                 Ok(v) => ok(json!({ "note": UNTRUSTED, "results": v })),
                 Err(e) => fail(e),
             }

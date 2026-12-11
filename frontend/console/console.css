@@ -1002,3 +1002,9 @@ input[aria-label="Search transaction attempts"]{width:min(32ch,100%)}
 .interval-records td:first-child{white-space:nowrap;font-variant-numeric:tabular-nums}
 .interval-records small{display:block;color:#afc0c7}
 .interval-records .interval-action{padding:3px 0;min-height:28px;background:transparent;border:0;text-align:start;text-decoration:underline;color:#a6e6db}
+
+.conversation-search-form{display:flex;flex-wrap:wrap;align-items:end;gap:6px 10px}
+.conversation-search-form label{display:grid;gap:2px;font-size:0.9em}
+.conversation-search-form input{flex:1 1 12em;min-width:0}
+.conversation-search .comms-messages>li>a:first-child{display:inline-block;font-weight:600;overflow-wrap:anywhere}
+.conversation-search mark{background:#365252;color:#fff3ba;font-weight:600}

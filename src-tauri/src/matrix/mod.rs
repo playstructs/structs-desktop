@@ -1828,10 +1828,14 @@ pub async fn matrix_search(
     query: String,
     room_id: Option<String>,
     next_batch: Option<String>,
+    expected_actor: Option<String>,
 ) -> Result<Value, String> {
-    let session = session_for(&guild_id)?;
+    let session = reviewed_actor_session(&guild_id, expected_actor.as_deref())?;
     let page = client::search_page(&session, &query, room_id.as_deref(), 50, next_batch.as_deref()).await?;
-    Ok(json!({ "hits": page.hits, "next_batch": page.next_batch, "query": query.trim() }))
+    if let Some(actor) = expected_actor.as_deref() {
+        reviewed_actor_session(&guild_id, Some(actor))?;
+    }
+    Ok(json!({ "actor": session.user_id, "hits": page.hits, "next_batch": page.next_batch, "query": query.trim() }))
 }
 
 /// Read one thread page without replacing the room timeline.

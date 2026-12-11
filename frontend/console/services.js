@@ -747,7 +747,7 @@
       const stop=()=>subscriptions.forEach(r=>{if(r.status==='fulfilled')r.value();});
       if(subscriptions.some(r=>r.status==='rejected')){stop();throw Error('Comms update connection unavailable.');}return stop;
     },
-    commsSearch: (guildId,roomId,query,nextBatch) => read('matrix_search',{guildId,roomId,query,nextBatch:nextBatch || null}),
+    commsSearch: (guildId,roomId,query,nextBatch,expectedActor) => read('matrix_search',{guildId,roomId,query,nextBatch:nextBatch || null,expectedActor}),
     commsContext: (guildId,roomId,eventId,expectedActor) => read('matrix_message_context',{guildId,roomId,eventId,expectedActor}),
     commsContextPage: (guildId,roomId,eventId,direction,cursor,expectedActor) => read('matrix_message_context',{guildId,roomId,eventId,direction,cursor,expectedActor}),
     commsRoles: (guildId,roomId) => read('matrix_room_roles',{guildId,roomId}),

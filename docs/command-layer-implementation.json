@@ -983,6 +983,11 @@
     "verified": "15 native companion tests passed. The chart harness covered missing verdicts, distinct incidents, interval-specific evidence, stale time-window responses and independent current-health errors. The running app supplied the device snapshot over MCP. A read-only run of the native health projection on its local telemetry yielded 145 ten-minute intervals. Chromium rendered those readings at 1440×900 and 490×660 and moved between intervals with the keyboard at both sizes.",
     "remaining": "Click the menu-bar warning and a stopped-work companion notice in a signed build containing these changes. The selected interval now opens its recorded attempts in place."
   },
+  "comms_account_search": {
+    "implemented": "Search messages in the current conversation or across the selected Matrix account’s joined conversations. Account results show the source, sender, time and matching text. Each result opens the original message. Edits, redactions and room departures update the results.",
+    "verified": "Three focused Comms harnesses and cargo check passed. Fixture-backed WebKit checked 1440×900 and 490×660 layouts and opened an Ashfall defence message found from North Ring operations. Separately, the signed v0.2.26 Matrix search returned two planet matches across two rooms for secondary player 1-271.",
+    "remaining": "Verify the new search controls against Matrix in a signed build containing this change."
+  },
   "comms_read_receipts": {
     "implemented": "Standalone chat sends a read receipt for the last displayed server message when the receiving player reaches the live end of a focused conversation. Room counts and mentions follow Matrix sync. Receipts are serialized by account and room. A late opening page retains newer messages, and leaving a room discards outdated page results. Console's manual read action checks the Matrix actor and displays a homeserver refusal.",
     "verified": "At desktop and compact sizes, Chromium fixtures checked background opens, scrollback with incoming messages, focus changes, a delayed receipt and a late opening page. Focused harnesses checked server counts, unread dividers, local echoes and manual refusal.",

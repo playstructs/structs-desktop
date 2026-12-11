@@ -2,12 +2,108 @@
  'use strict';
  window.ConsoleConversationSearch=ctx=>{
   const {node,button,services,host,network,room,current}=ctx;
-  const form=node('form',null,'actions'),input=node('input'),submit=button('Search',()=>{}),status=node('p'),results=node('ol',null,'comms-messages');input.type='search';input.required=true;input.placeholder='Search this conversation';input.setAttribute('aria-label','Search this conversation');submit.type='submit';form.append(input,submit);status.setAttribute('role','status');host.append(form,status,results);
-  let generation=0,next=null,query='',busy=false;const seen=new Set(),cursors=new Set();const more=button('Load more results',()=>load(false));more.hidden=true;host.append(more);
-  form.onsubmit=e=>{e.preventDefault();if(!form.reportValidity())return;query=input.value.trim();if(!query)return;++generation;busy=false;next=null;seen.clear();cursors.clear();results.replaceChildren();load(true);};
-  async function load(first){if(busy || (!first && !next))return;const serial=generation,cursor=next,captured=query;busy=true;more.disabled=true;status.textContent='Searching…';
-   try{const page=await services.commsSearch(network.guild_id,room.room_id,captured,cursor);if(!current() || serial!==generation)return;if(!Array.isArray(page?.hits) || page.query!==captured)throw Error('Search response did not match this query.');if(page.next_batch && (page.next_batch===cursor || cursors.has(page.next_batch)))throw Error('Search did not advance. Start the search again.');
-    page.hits.forEach(hit=>{if(hit.room_id!==room.room_id || !hit.message?.event_id || seen.has(hit.message.event_id))return;seen.add(hit.message.event_id);const row=window.ConsoleMessage({...ctx,message:hit.message,current:()=>current() && serial===generation}),context=node('section');let pending=false,loaded=false;
+  const form=node('form',null,'conversation-search-form');
+  const input=node('input'),submit=button('Search',()=>{}),scope=node('select');
+  const scopeLabel=node('label','Search in '),status=node('p'),results=node('ol',null,'comms-messages');
+  for(const [value,label] of [['room','This conversation'],['account','All joined conversations']]){
+    const option=node('option',label);option.value=value;scope.append(option);
+  }
+  scopeLabel.append(scope);
+  input.type='search';input.required=true;submit.type='submit';
+  form.append(scopeLabel,input,submit);
+  status.setAttribute('role','status');
+  host.classList.add('conversation-search');host.append(form,status,results);
+  let generation=0,next=null,query='',busy=false;
+  const seen=new Set(),cursors=new Set(),changes=new Map(),previews=new Map();
+  const more=button('Load more results',()=>load(false));more.hidden=true;host.append(more);
+
+  function reset(){
+    ++generation;busy=false;next=null;more.hidden=true;
+    seen.clear();cursors.clear();changes.clear();previews.clear();
+    results.replaceChildren();status.textContent='';
+  }
+  function setScope(){
+    const all=scope.value==='account';
+    input.placeholder=all?'Search all joined conversations':'Search this conversation';
+    input.setAttribute('aria-label',input.placeholder);ctx.setAccountScope?.(all);
+  }
+  function search(){
+    reset();query=input.value.trim();
+    if(query)load();
+  }
+  form.onsubmit=e=>{e.preventDefault();if(form.reportValidity())search();};
+  scope.onchange=()=>{setScope();search();};
+  setScope();
+
+  function report(){
+    const count=scope.value==='account'?previews.size:seen.size;
+    status.textContent=count+(count===1?' result loaded for “':' results loaded for “')+query+'”.';
+  }
+  function paintExcerpt(entry,text,redacted){
+    entry.redacted=entry.redacted||redacted;
+    if(entry.redacted){entry.preview.textContent='Message removed.';return;}
+    const body=String(text??'');
+    const pattern=new RegExp(query.replace(/[.*+?^$(){}|[\]\\]/g,'\\$&'),'gi');
+    const excerpt=document.createDocumentFragment();
+    let offset=0;
+    for(const match of body.matchAll(pattern)){
+      excerpt.append(body.slice(offset,match.index),node('mark',match[0]));
+      offset=match.index+match[0].length;
+    }
+    excerpt.append(body.slice(offset));entry.preview.replaceChildren(excerpt);
+  }
+  function accountResult(hit,source){
+    const message=hit.message,href=window.ConsoleMessageLink(network.guild_id,hit.room_id,message.event_id);
+    if(!href)return;
+    const row=node('li'),link=node('a',source.name||hit.room_name||hit.room_id),meta=node('div',null,'message-identity');
+    link.href=href;link.setAttribute('aria-label','Open message in '+link.textContent);
+    meta.append(node('strong',message.sender_name||message.sender));
+    if(Number.isFinite(message.ts))meta.append(node('time',new Date(message.ts).toLocaleString()));
+    const preview=node('p',null,'message-body');
+    row.append(link,meta,preview);results.append(row);
+    const entry={room:hit.room_id,row,preview};
+    previews.set(message.event_id,entry);
+    const change=changes.get(message.event_id);
+    paintExcerpt(entry,change?.body??message.body,message.redacted||change?.redacted);
+  }
+  host.receiveSearchChange=(name,payload)=>{
+    if(scope.value!=='account'||!query||!current()||!ctx.joinedRoom(payload.room_id)||!payload.event_id)return;
+    if(name!=='matrix::redacted'&&(name!=='matrix::edited'||typeof payload.body!=='string'))return;
+    const id=payload.event_id;
+    if(changes.get(id)?.redacted)return;
+    const change=name==='matrix::redacted'?{redacted:true}:{body:payload.body};
+    changes.set(id,change);
+    const entry=previews.get(id);
+    if(entry?.room===payload.room_id)paintExcerpt(entry,change.body,change.redacted);
+  };
+  host.refreshSearchRooms=()=>{
+    if(scope.value!=='account'||!query)return;
+    for(const [id,entry] of previews){
+      if(!ctx.joinedRoom(entry.room)){entry.row.remove();previews.delete(id);seen.delete(id);}
+    }
+    if(!busy)report();
+  };
+  async function load(first=true){
+   if(busy||(!first&&!next))return;
+   const serial=generation,cursor=next,captured=query,all=scope.value==='account';
+   busy=true;more.disabled=true;status.textContent='Searching…';
+   try{
+    const page=await services.commsSearch(network.guild_id,all?null:room.room_id,captured,cursor,network.user_id);
+    if(!current()||serial!==generation)return;
+    if(network.user_id&&page?.actor!==network.user_id)throw Error('Comms account changed. Reopen search.');
+    if(!Array.isArray(page?.hits)||page.query!==captured)throw Error('Search response did not match this query.');
+    if(page.next_batch&&(page.next_batch===cursor||cursors.has(page.next_batch)))throw Error('Search did not advance. Start the search again.');
+    page.hits.forEach(hit=>{
+      if(!hit.message?.event_id||seen.has(hit.message.event_id))return;
+      if(all){
+        const source=ctx.joinedRoom(hit.room_id);
+        if(source){accountResult(hit,source);seen.add(hit.message.event_id);}
+        return;
+      }
+      if(hit.room_id!==room.room_id)return;
+      seen.add(hit.message.event_id);
+      const row=window.ConsoleMessage({...ctx,message:hit.message,current:()=>current()&&serial===generation}),context=node('section');
+      let pending=false,loaded=false;
       const href=window.ConsoleMessageLink?.(network.guild_id,room.room_id,hit.message.event_id);
       if(href){
         const jump=node('a','Open in conversation');jump.href=href;
@@ -55,7 +151,7 @@
       });
       open.setAttribute('aria-expanded','false');
       row.append(open,context);results.append(row);
-    });next=page.next_batch || null;if(next)cursors.add(next);status.textContent=seen.size+(seen.size===1?' result loaded for “':' results loaded for “')+captured+'”.';more.hidden=!next;
+    });next=page.next_batch || null;if(next)cursors.add(next);report();more.hidden=!next;
    }catch(e){if(current() && serial===generation)status.textContent=String(e.message || e);}
    finally{if(current() && serial===generation){busy=false;more.disabled=false;}}
   }
