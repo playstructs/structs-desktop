@@ -105,7 +105,7 @@ assert.match(host.querySelector('.comms-reply-preview').textContent,/Hold the ga
 host.querySelector('.comms-entry-bar .primary').click();await new Promise(r=>setTimeout(r,0));
 const plan=sends.at(-1);assert.equal(plan.threadRoot,'$root');assert.equal(plan.reply.event_id,'$child');assert.equal(plan.reply.body,'Hold the gate');
 await w.ConsoleServices.commsSend(plan);
-assert.equal(dispatch.cmd,'matrix_thread_reply');assert.equal(dispatch.args.eventId,'$root');assert.equal(dispatch.args.replyTo.eventId,'$child');
+assert.equal(dispatch.args.expectedActor,'me');assert.equal(dispatch.cmd,'matrix_thread_reply');assert.equal(dispatch.args.eventId,'$root');assert.equal(dispatch.args.replyTo.eventId,'$child');
 assert.equal(dispatch.args.body,'Ready');
 host.querySelector('[aria-label="Reply to Scout"]').click();
 host.receiveChange('matrix::redacted',{event_id:'$child'});
@@ -134,6 +134,7 @@ assert.throws(()=>receipt.requestReply(replyBody),/no longer available/);
 const mentions=[{name:'Scout',user_id:'@scout:room.test'}];
 for(const threadRoot of ['root',null]){
  await w.ConsoleServices.commsSend({guildId:'g',userId:'me',roomId:'r',threadRoot,body:'@Scout report',mentions});
+ assert.equal(dispatch.args.expectedActor,'me');
  assert.equal(dispatch.cmd,threadRoot?'matrix_sim_reply':'matrix_send');
  assert.deepEqual(dispatch.args.mentions,mentions);
 }

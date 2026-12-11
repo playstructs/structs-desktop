@@ -923,11 +923,11 @@ async fn board_invoke(
             body.get("replyTo").and_then(|v| serde_json::from_value(v.clone()).ok())) {
             (Some(guild), Some(room), Some(root), Some(text), Some(reply)) => from_result(
                 crate::matrix::matrix_thread_reply(guild, room, root, text,
-                    body.get("mentions").and_then(|v| v.as_array()).cloned(), reply).await),
+                    body.get("mentions").and_then(|v| v.as_array()).cloned(), reply, s("msgtype"), s("expectedActor")).await),
             _ => err_json("guildId, roomId, thread eventId, body and replyTo required".into()),
         },
         "matrix_sim_reply" => match (s("guildId"), s("roomId"), s("eventId"), s("body")) {
-            (Some(guild), Some(room), Some(event), Some(text)) => from_result(crate::matrix::matrix_sim_reply(guild, room, event, text, body.get("mentions").and_then(|v| v.as_array()).cloned()).await),
+            (Some(guild), Some(room), Some(event), Some(text)) => from_result(crate::matrix::matrix_sim_reply(guild, room, event, text, body.get("mentions").and_then(|v| v.as_array()).cloned(), s("expectedActor")).await),
             _ => err_json("guildId, roomId, eventId and body required".into()),
         },
         "matrix_work_status" => match (s("objectId"), s("task"), body.get("blockStart").and_then(Value::as_u64)) {
@@ -951,6 +951,7 @@ async fn board_invoke(
                     body.get("replyTo")
                         .cloned()
                         .and_then(|v| serde_json::from_value(v).ok()),
+                    s("expectedActor"),
                 )
                 .await,
             ),

@@ -111,6 +111,28 @@ const notices = (S) => S.messages.filter((m) => m.local).map((m) => m.body);
   assert.equal(bad.calls[0][1].body, 'later');
 }
 
+// A reply from the room action bar keeps the selected Matrix thread and event.
+{
+  const fixtures={matrix_thread_reply:new Error('offline')};
+  const {c,S,input,calls}=boot(fixtures);
+  const target={event_id:'$child',thread_root:'$rotation',sender:'@watch:x',body:'Take first watch?'};
+  S.replyTo=target;input.value='/me takes first watch';c.submit();await tick();
+  const failed=S.messages.find(m=>m.failed);
+  assert.equal(failed.thread_root,'$rotation');assert.equal(failed.reply_to,'$child');
+  assert.equal(failed.kind,'emote');
+  assert.equal(calls[0][0],'matrix_thread_reply');
+  const args=calls[0][1];assert.equal(args.eventId,'$rotation');assert.equal(args.replyTo.eventId,'$child');
+  assert.equal(args.expectedActor,'@me:x');assert.equal(args.msgtype,'m.emote');
+  S.replyTo={event_id:'$next',sender:'@supply:x',body:'Check station'};input.value='Next draft';
+  S.profile.user_id='@other:x';c.retrySend(failed);assert.equal(calls.length,1);
+  S.profile.user_id='@me:x';fixtures.matrix_thread_reply={event_id:'$ok'};c.retrySend(failed);await tick();
+  assert.deepEqual(calls[1],calls[0]);assert.equal(S.replyTo.event_id,'$next');assert.equal(input.value,'Next draft');
+  c.retrySend(failed);assert.equal(calls.length,2);
+  S.replyTo=target;input.value='🌑'.repeat(2001);c.submit();
+  assert.equal(calls.length,2);assert.equal(Array.from(input.value).length,2001);assert.equal(S.replyTo,target);
+  input.value='🌑'.repeat(2000);c.submit();assert.equal(calls.length,3);assert.equal(input.value,'');
+}
+
 console.log('chatcommands: ok');
 
 

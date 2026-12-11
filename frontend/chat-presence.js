@@ -106,7 +106,7 @@
       a.addEventListener('click', function (e) {
         e.stopPropagation();
         S.replyTo = m;
-        S.replyContextHidden = false;
+        S.replyContextHidden = null;
         render();
         var input = byId('chat-input');
         if (input) { input.focus(); moveCaretToEnd(input); }

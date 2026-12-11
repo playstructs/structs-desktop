@@ -1222,6 +1222,8 @@
   "standalone_comms_action_bar": {
     "implemented": "Ordinary timeline, typing and presence updates keep the mounted SUI message field. Tab moves on when there is no completion, and Escape ends a multi-match cycle. Closing a standalone secondary Comms window uses its own native window handle.",
     "verified": "The room and completion tests passed. In WebKit at 380×480 and 560×820, a typing update preserved the focused field and its backward selection; exactly one Send control was visible at each size. The native command compiled and its window-label test passed.",
+    "thread_destination": "Standalone replies to threaded messages carry the original thread root and the selected event, including /me actions and mentions. Retry uses the original room, acting Matrix account and reply target while preserving the next draft. A compact window leaves reply context folded until requested.",
+    "thread_review": "With a 120-message fixture in WebKit at 490×660 and 1440×900, the action bar kept one visible Send control at either end of the transcript. Opening context retained the draft and a fixture send carried the selected thread and child IDs. Four focused renderer suites and the Rust Matrix payload round-trip test passed. A live message in a signed secondary session remains unverified.",
     "remaining": "Exercise Close with two standalone identity windows in the next signed build."
   },
   "lab_activation_milestones": {

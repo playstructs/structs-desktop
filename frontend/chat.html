@@ -424,7 +424,6 @@
     #chat-composer-host:empty { display: none; }
     #chat-composer { display: block; width: 100%; padding: 0; }
     #chat-composer .sui-panel { width: 100%; }
-    #chat-composer .sui-panel { width: 100%; }
     /* The panel's chunks size to content; the message field is the one that
        should absorb the width. */
     #chat-composer .sui-panel-chunk.sui-mod-grow { min-width: 0; }
@@ -600,6 +599,10 @@
       border-bottom: 1px solid var(--border-subtle);
       color: var(--text-hint); font-family: 'DirectiveZero', sans-serif; font-size: 8px; line-height: 16px;
       text-align: left;
+    }
+    .chat-reply-chip .chat-reply-who {
+      max-width: 45%; min-width: 0; flex-shrink: 1;
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     }
     .chat-reply-chip .chat-reply-text { flex: 1 1 auto; min-width: 0; }
     .chat-reply-cancel { flex: 0 0 auto; }

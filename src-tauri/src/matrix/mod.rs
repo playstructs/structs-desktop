@@ -629,8 +629,9 @@ pub async fn matrix_send(
     msgtype: Option<String>,
     mentions: Option<Vec<Value>>,
     reply_to: Option<ReplyTarget>,
+    expected_actor: Option<String>,
 ) -> Result<Value, String> {
-    let session = session_for(&guild_id)?;
+    let session = reviewed_actor_session(&guild_id, expected_actor.as_deref())?;
     let body = body.trim();
     if body.is_empty() {
         return Err("nothing to send".into());
@@ -1298,26 +1299,27 @@ pub async fn matrix_sim_post(
 
 /// A line of talk in a challenge's thread, from the simulator's panel.
 #[tauri::command]
-pub async fn matrix_sim_reply(guild_id: String, room_id: String, event_id: String, body: String, mentions: Option<Vec<Value>>) -> Result<Value, String> {
-    send_thread_message(guild_id, room_id, event_id, body, mentions, None).await
+pub async fn matrix_sim_reply(guild_id: String, room_id: String, event_id: String, body: String, mentions: Option<Vec<Value>>, expected_actor: Option<String>) -> Result<Value, String> {
+    let session = reviewed_actor_session(&guild_id, expected_actor.as_deref())?;
+    send_thread_message(&session, room_id, event_id, body, "m.text", mentions, None).await
 }
 
 #[tauri::command]
 pub async fn matrix_thread_reply(
     guild_id: String, room_id: String, event_id: String, body: String,
-    mentions: Option<Vec<Value>>, reply_to: ReplyTarget,
+    mentions: Option<Vec<Value>>, reply_to: ReplyTarget, msgtype: Option<String>, expected_actor: Option<String>,
 ) -> Result<Value, String> {
     if reply_to.event_id.trim().is_empty() || reply_to.sender.trim().is_empty() {
         return Err("the message being answered is missing".into());
     }
-    send_thread_message(guild_id, room_id, event_id, body, mentions, Some(reply_to)).await
+    let session = reviewed_actor_session(&guild_id, expected_actor.as_deref())?;
+    send_thread_message(&session, room_id, event_id, body, client::msgtype_or_text(msgtype.as_deref()), mentions, Some(reply_to)).await
 }
 
 async fn send_thread_message(
-    guild_id: String, room_id: String, event_id: String, body: String,
-    mentions: Option<Vec<Value>>, reply_to: Option<ReplyTarget>,
+    session: &store::Session, room_id: String, event_id: String, body: String,
+    msgtype: &str, mentions: Option<Vec<Value>>, reply_to: Option<ReplyTarget>,
 ) -> Result<Value, String> {
-    let session = session_for(&guild_id)?;
     let body = body.trim();
     if body.is_empty() {
         return Err("nothing to send".into());
@@ -1325,7 +1327,7 @@ async fn send_thread_message(
     if body.chars().count() > 2000 {
         return Err("that is too long for one message".into());
     }
-    let id = client::send_in_thread(&session, &room_id, &event_id, body, &resolved_mentions(body, mentions), reply_to.as_ref().map(ReplyTarget::as_reply)).await?;
+    let id = client::send_in_thread(session, &room_id, &event_id, body, msgtype, &resolved_mentions(body, mentions), reply_to.as_ref().map(ReplyTarget::as_reply)).await?;
     Ok(json!({ "event_id": id }))
 }
 

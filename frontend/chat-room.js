@@ -32,6 +32,12 @@
       return m ? m[1] : null;
     }
 
+    var stackedContext = window.matchMedia?.('(max-width:1150px)');
+    function contextHidden() { return S.replyContextHidden ?? (stackedContext?.matches || false); }
+    stackedContext?.addEventListener('change', function () {
+      if (S.view === 'room' && S.replyTo && S.replyContextHidden == null) render();
+    });
+
     var thread = null;
     function threadKey() { return JSON.stringify([S.guildId, roomSpeaker().id, S.profile && S.profile.user_id, S.roomId, S.replyTo && S.replyTo.event_id, S.replyTo && S.replyTo.thread_root]); }
     function loadThread(page) {
@@ -65,7 +71,7 @@
     // Context only: actions stay on the canonical timeline message. Do not
     // duplicate messageNode(), whose embeds and controls carry event IDs.
     function replyContext() {
-      if (!S.replyTo || S.replyContextHidden || !document.documentElement.classList.contains('comms-desktop')) return null;
+      if (!S.replyTo || contextHidden() || !document.documentElement.classList.contains('comms-desktop')) return null;
       if (!thread || thread.key !== threadKey()) thread = { key: threadKey(), messages: [], cursors: [], next: null, loaded: false, loading: false, error: null };
       var page = thread;
       var root = S.messages.find(function (m) { return m.event_id === S.replyTo.event_id; }) || S.replyTo;
@@ -128,7 +134,7 @@
       var state = JSON.stringify([S.guildId, S.roomId, speaker.id, S.profile && S.profile.user_id,
         document.documentElement.classList.contains('comms-desktop'),
         profile && [profile.display_name, profile.pfp_attrs, profile.avatar_published],
-        reply && [reply.event_id, reply.sender_name, reply.sender, reply.body, S.replyContextHidden],
+        reply && [reply.event_id, reply.thread_root, reply.sender_name, reply.sender, reply.body, contextHidden()],
         edit && [edit.event_id, edit.body]]);
       if (host.firstChild && state === lastComposerState) return;
       clear(host); host.appendChild(composer(speaker));
@@ -387,13 +393,15 @@
       var chip = el('div', 'chat-reply-chip');
       chip.id = 'chat-reply-chip';
       chip.appendChild(icon('icon-incoming sui-text-secondary', 'sui-icon-sm'));
-      chip.appendChild(el('span', 'chat-reply-who', m.sender_name || m.sender));
+      var address = (m.thread_root ? 'Thread · ' : '') + (m.sender_name || m.sender);
+      var who = chip.appendChild(el('span', 'chat-reply-who', address));
+      who.title = address;
       chip.appendChild(el('span', 'chat-reply-text', excerpt(m.body)));
       if (document.documentElement.classList.contains('comms-desktop')) {
-        var context = chip.appendChild(el('button', 'comms-context-toggle', S.replyContextHidden ? 'Show context' : 'Hide context'));
-        context.type = 'button'; context.setAttribute('aria-expanded', String(!S.replyContextHidden));
+        var context = chip.appendChild(el('button', 'comms-context-toggle', contextHidden() ? 'Show context' : 'Hide context'));
+        context.type = 'button'; context.setAttribute('aria-expanded', String(!contextHidden()));
         context.addEventListener('click', function () {
-          S.replyContextHidden = !S.replyContextHidden; render();
+          S.replyContextHidden = !contextHidden(); render();
           var toggle = document.querySelector('.comms-context-toggle'); if (toggle) toggle.focus();
         });
       }
@@ -440,7 +448,7 @@
         inputId: 'chat-input',
         sendId: 'chat-send',
         portraitId: 'chat-composer-portrait',
-        placeholder: 'Message, or /help',
+        placeholder: S.replyTo?.thread_root ? 'Reply in thread' : 'Message, or /help',
         pfpAttrs: profile && profile.pfp_attrs,
       });
       var panel = made.node.firstChild;

@@ -74,6 +74,24 @@
       var raw = String(input.value || '');
       var text = raw.trim();
       if (!text) return;
+      // Validate the outgoing text before clearing the action bar. Local commands
+      // such as /help have no thread body to validate.
+      if (!S.editing) {
+        var outgoing = text;
+        if (text.startsWith('//')) outgoing = text.slice(1);
+        else if (text.startsWith('/')) outgoing = /^\/me (.*)$/is.exec(text)?.[1]?.trim();
+        if (outgoing && !actor()) {
+          say('Select a connected Comms account before sending.', true);
+          return;
+        }
+        if (outgoing && S.replyTo?.thread_root) {
+          var excess = Array.from(outgoing).length - 2000;
+          if (excess > 0) {
+            say('Shorten this thread reply by ' + excess + (excess === 1 ? ' character.' : ' characters.'), true);
+            return;
+          }
+        }
+      }
       input.value = '';
       input.dispatchEvent(new Event('input', { bubbles: true }));
       resetCompletion();
@@ -242,23 +260,36 @@
     // when the homeserver echoes it back through sync. A send that fails stays
     // on screen in the error colour rather than disappearing with the text.
     var pendingSeq = 0;
-    function sendMessage(text, msgtype) {
+    function actor() {
+      return ctx.actor ? ctx.actor() : S.profile?.user_id;
+    }
+    function sendMessage(text, msgtype, retry) {
       var localId = 'pending-' + (++pendingSeq);
-      // Taken now, not read at the end: the field is cleared as part of sending
-      // and a slow round trip must not lose what this was answering.
-      var answering = S.replyTo;
-      S.replyTo = null;
+      var answering = retry ? retry.replyTo : S.replyTo;
+      var sender = actor();
+      if (!sender) { say('Select a connected Comms account before sending.', true); return; }
+      var args = retry ? retry.args : {
+        guildId: S.guildId, roomId: S.roomId, expectedActor: sender,
+        body: text, msgtype: msgtype || null, mentions: mentionsIn(text),
+        replyTo: answering ? { eventId: answering.event_id, sender: answering.sender, body: answering.body } : null,
+      };
+      if (!retry) {
+        if (answering?.thread_root) args.eventId = answering.thread_root;
+        S.replyTo = null;
+      }
+      var profile = S.profile?.user_id === sender ? S.profile : null;
       var msg = {
         event_id: localId,
-        sender: (S.profile && S.profile.user_id) || 'me',
-        sender_name: (S.profile && S.profile.display_name) || 'You',
-        sender_tag: (S.profile && S.profile.tag) || null,
+        sender: sender,
+        sender_name: profile?.display_name || sender,
+        sender_tag: profile?.tag || null,
         body: text,
         kind: msgtype === 'm.emote' ? 'emote' : 'text',
         self: true, pending: true,
         ts: Date.now(),
         // The echo shows the quote too, so a reply looks like a reply the
         // instant it is written rather than when sync catches up.
+        thread_root: args.eventId,
         reply_to: answering ? answering.event_id : undefined,
         reply_sender: answering ? answering.sender : undefined,
         reply_excerpt: answering ? excerpt(answering.body) : undefined,
@@ -270,17 +301,7 @@
       render();
       scrollToEnd();
 
-      invoke('matrix_send', {
-        guildId: S.guildId, roomId: S.roomId, body: text, msgtype: msgtype || null,
-        // Who this message is FOR. Without it the recipient's client never
-        // notifies them, however clearly the text names them.
-        mentions: mentionsIn(text),
-        replyTo: answering ? {
-          eventId: answering.event_id,
-          sender: answering.sender,
-          body: answering.body,
-        } : null,
-      })
+      invoke(args.eventId ? 'matrix_thread_reply' : 'matrix_send', args)
         .then(function (res) {
           // Keep the local echo until sync delivers the real event; just stop
           // dimming it. dropEcho() removes it when the echo arrives.
@@ -296,7 +317,7 @@
           // copying the text to send again copied "— not sent (…)" with it, and
           // nothing could offer a retry without first un-mangling the string.
           msg.error = String(e);
-          msg.retry = { text: text, msgtype: msgtype, replyTo: answering };
+          msg.retry = { text: text, msgtype: msgtype, replyTo: answering, args: args };
           render();
         });
     }
@@ -308,12 +329,13 @@
     // actually in flight.
     function retrySend(m) {
       var again = m.retry;
-      if (!again) return;
+      if (!again || !S.messages.includes(m)) return;
+      if (again.args.guildId !== S.guildId || again.args.roomId !== S.roomId || again.args.expectedActor !== actor()) {
+        say('Reopen the original conversation as the same player to retry this message.', true);
+        return;
+      }
       S.messages = S.messages.filter(function (x) { return x !== m; });
-      // Restore what was being answered, so a retried reply is still a reply.
-      S.replyTo = again.replyTo || null;
-      render();
-      sendMessage(again.text, again.msgtype);
+      sendMessage(again.text, again.msgtype, again);
     }
     Chat.retrySend = retrySend;
 

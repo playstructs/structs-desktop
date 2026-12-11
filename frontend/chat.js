@@ -599,6 +599,7 @@
   // so declaration order in this closure does not matter; `atBottom` is the
   // one write the section makes into this closure's state.
   var commands = window.ChatCommands({
+    actor: () => activeNetwork()?.user_id,
     byId: byId, invoke: invoke, refCards: refCards, S: S, Chat: Chat,
     excerpt: function (t) { return excerpt(t); },
     go: function (v) { return go(v); },
@@ -977,6 +978,7 @@
     S.latestLoading = null;
     var saved = storedDraft(composerKey());
     S.replyTo = saved ? saved.reply : null;
+    S.replyContextHidden = null;
     S.editing = saved ? saved.editing : null;
     S.pins = []; S.filterWanted = false; S.deleteArmed = null;
     S.room = null;

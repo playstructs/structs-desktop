@@ -4857,8 +4857,8 @@ pub async fn send_event_in_thread(session: &Session, room_id: &str, root: &str, 
     send_event(session, room_id, etype, content).await
 }
 
-fn thread_message_payload(root: &str, body: &str, mentions: &[(String, String)], reply: Option<&Reply<'_>>) -> Value {
-    let mut payload = message_payload(body, "m.text", mentions, reply);
+fn thread_message_payload(root: &str, body: &str, msgtype: &str, mentions: &[(String, String)], reply: Option<&Reply<'_>>) -> Value {
+    let mut payload = message_payload(body, msgtype, mentions, reply);
     let mut relation = thread_relation(root);
     if let Some(target) = reply {
         relation["is_falling_back"] = json!(false);
@@ -4869,7 +4869,7 @@ fn thread_message_payload(root: &str, body: &str, mentions: &[(String, String)],
 }
 
 /// Send to the thread, optionally answering a particular event inside it.
-pub async fn send_in_thread(session: &Session, room_id: &str, root: &str, body: &str, mentions: &[(String, String)], reply: Option<Reply<'_>>) -> Result<String, String> {
+pub async fn send_in_thread(session: &Session, room_id: &str, root: &str, body: &str, msgtype: &str, mentions: &[(String, String)], reply: Option<Reply<'_>>) -> Result<String, String> {
     let txn = format!("structs{}{}", auth::now_secs(), TXN.fetch_add(1, Ordering::Relaxed));
     let url = format!(
         "{}/rooms/{}/send/m.room.message/{}",
@@ -4877,7 +4877,7 @@ pub async fn send_in_thread(session: &Session, room_id: &str, root: &str, body: 
         urlseg(room_id),
         urlseg(&txn)
     );
-    let payload = thread_message_payload(root, body, mentions, reply.as_ref());
+    let payload = thread_message_payload(root, body, msgtype, mentions, reply.as_ref());
     let v = authed_send(session, move |c, s| {
         c.put(&url).bearer_auth(&s.access_token).json(&payload)
     })
@@ -7092,11 +7092,13 @@ mod tests {
     fn thread_message_round_trip_preserves_the_selected_reply() {
         let target = Reply { event_id: "$child", sender: "@1-42:h", body: "Hold position" };
         for reply in [None, Some(&target)] {
-            let payload = thread_message_payload("$root", "Ready @Kite", &[("Kite".into(), "@1-47:h".into())], reply);
+            let kind = if reply.is_some() { "m.emote" } else { "m.text" };
+            let payload = thread_message_payload("$root", "Ready @Kite", kind, &[("Kite".into(), "@1-47:h".into())], reply);
             assert_eq!(payload["m.mentions"]["user_ids"], json!(["@1-47:h"]));
             let event = json!({"type":"m.room.message", "event_id":"$next", "sender":"@1-61:h", "content":payload});
             let rendered = render_event(&event, &GuildState::default(), "!r:h", "@me:h").unwrap();
             assert_eq!(rendered.thread_root.as_deref(), Some("$root"));
+            assert_eq!(rendered.kind, if reply.is_some() { "emote" } else { "text" });
             assert_eq!(rendered.body, "Ready @Kite");
             assert_eq!(rendered.reply_to.as_deref(), reply.map(|r| r.event_id));
             assert_eq!(rendered.reply_excerpt.as_deref(), reply.map(|r| r.body));

@@ -30,7 +30,9 @@
   window.CommsWorkspace = { render: function (s, c) {
     state = s; chat = c;
     var input = document.getElementById('chat-input'), send = document.getElementById('chat-send');
-    if (input) input.setAttribute('aria-label', 'Message ' + (s.room && s.room.name || 'room'));
+    if (input) input.setAttribute('aria-label', s.replyTo?.thread_root
+      ? 'Reply in thread to ' + (s.replyTo.sender_name || s.replyTo.sender)
+      : 'Message ' + (s.room && s.room.name || 'room'));
     if (send) send.setAttribute('aria-label', 'Send message');
     if (!rail) {
       rail = document.getElementById('comms-room-rail'); if (!rail) return;

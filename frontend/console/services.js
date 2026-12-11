@@ -712,7 +712,7 @@
         const refusal=new Error(String(error?.message||error));refusal.beforeSubmission=true;throw refusal;
       }
       const mentions=plan.mentions?.length?{mentions:plan.mentions}:{};
-      const message={guildId:plan.guildId,roomId:plan.roomId,body:plan.body,...mentions};
+      const message={guildId:plan.guildId,roomId:plan.roomId,body:plan.body,expectedActor:plan.userId,...mentions};
       const replyTo=plan.reply?{eventId:plan.reply.event_id,sender:plan.reply.sender,body:plan.reply.body}:null;
       let result;
       if(plan.threadRoot){
