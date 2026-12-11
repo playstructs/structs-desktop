@@ -401,6 +401,7 @@
       if(!Array.isArray(roster?.rows))throw Error('Owned roster unavailable.');
       return roster.rows.some(row=>row.player_id===player);
     },
+    latestSweep:operator=>read('mcp_latest_sweep',{operator}),
     sweepPreview:(players,args)=>read('mcp_mass_action',{request:{action:'sweep_alpha',mode:'dry_run',players,args}}),
     sweepNow:(players,args,plan)=>read('mcp_mass_action',{request:{action:'sweep_alpha',mode:'execute',players,args,plan}}),
     async sweepEvents(handler){

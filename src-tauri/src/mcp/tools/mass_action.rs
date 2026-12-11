@@ -14,7 +14,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use crate::hasher::types::now_millis;
 use crate::mcp::telemetry::{tlog, Sev};
@@ -56,6 +56,41 @@ pub struct PlanEntry {
 
 /// One mass job at a time, fleet-wide.
 static JOB_RUNNING: AtomicBool = AtomicBool::new(false);
+
+/// The most recent manual sweep in this desktop session. Its worker owns the
+/// report, so closing a console window cannot interrupt collection.
+#[derive(Serialize)]
+pub(crate) struct SweepRun {
+    job_id: String,
+    to_owner_id: String,
+    started_ms: f64,
+    scope: &'static str,
+    total: usize,
+    ok: usize,
+    failed_players: Vec<Value>,
+    skipped_players: Vec<String>,
+    swept_alpha: f64,
+    finished: bool,
+}
+
+static LATEST_SWEEP: Mutex<Option<Arc<Mutex<SweepRun>>>> = Mutex::new(None);
+
+pub(crate) fn latest_sweep(operator: &str) -> Result<Value, String> {
+    let state = crate::game_state::GAME_STATE.read().map_err(|_| "Account unavailable")?;
+    if state.player_id.as_deref() != Some(operator) {
+        return Err("Active account changed. Reopen Armada.".into());
+    }
+    let latest = LATEST_SWEEP.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(run) = latest.as_ref() else { return Ok(Value::Null) };
+    let run = run.lock().unwrap_or_else(|e| e.into_inner());
+    Ok(if run.to_owner_id == operator { json!(&*run) } else { Value::Null })
+}
+
+#[tauri::command]
+pub async fn mcp_latest_sweep(window: tauri::WebviewWindow, operator: String) -> Result<Value, String> {
+    require_trusted(&window)?;
+    latest_sweep(&operator)
+}
 
 #[tauri::command]
 pub async fn mcp_mass_action(
@@ -229,104 +264,71 @@ async fn sweep_alpha(app: tauri::AppHandle, request: MassActionRequest) -> Resul
     let total_alpha = sweep_total(&accepted);
     feed::report(armada_line(by, format!("started a sweep of ~{} from {} player(s) to you", crate::mcp::tools::format::format_alpha_whole(total_alpha), total), feed::Ref::player(&to_owner)));
 
-    let to_owner_done = to_owner.clone();
-    let job = job_id.clone();
+    let run = Arc::new(Mutex::new(SweepRun {
+        job_id: job_id.clone(), to_owner_id: to_owner.clone(), started_ms: now_millis(),
+        scope: if request.players.is_none() { "armada" } else if a.respect_behaviour { "filtered" } else { "selected" },
+        total, ok: 0, failed_players: Vec::new(), skipped_players: skipped_players.clone(),
+        swept_alpha: 0.0, finished: false,
+    }));
+    *LATEST_SWEEP.lock().unwrap_or_else(|e| e.into_inner()) = Some(run.clone());
     tauri::async_runtime::spawn(async move {
-        let ok = Arc::new(AtomicUsize::new(0));
-        let failed = Arc::new(AtomicUsize::new(0));
-        let done = Arc::new(AtomicUsize::new(0));
-        let failures = Arc::new(std::sync::Mutex::new(Vec::new()));
-        let swept = Arc::new(std::sync::Mutex::new(0.0f64));
+        let workers = run.clone();
         let app_c = app.clone();
-        let to = to_owner.clone();
-        let failures_c = failures.clone();
-        let (ok_c, failed_c, done_c, swept_c, job_c) =
-            (ok.clone(), failed.clone(), done.clone(), swept.clone(), job.clone());
-        loop_util::for_each_player_concurrent(
-            accepted,
-            SWEEP_CONCURRENCY,
-            move |e| {
-                let app = app_c.clone();
-                let to = to.clone();
-                let failures = failures_c.clone();
-                let (ok, failed, done, swept, job) =
-                    (ok_c.clone(), failed_c.clone(), done_c.clone(), swept_c.clone(), job_c.clone());
-                async move {
-                    // Account and exact HD identity may have changed since review.
-                    let payload = if !owns_sweep_source(&to, &e) {
-                        Err(format!("{} is no longer held by this account", e.player_id))
-                    } else {
-                        crate::mcp::send_guard::vault_send_payload(&e.player_id, &to, "ualpha", &e.amount_ualpha)
-                    };
-                    let payload = match payload {
-                        Ok(p) => p,
-                        Err(err) => {
-                            failed.fetch_add(1, Ordering::Relaxed);
-                            done.fetch_add(1, Ordering::Relaxed);
-                            failures.lock().unwrap_or_else(|p| p.into_inner()).push(json!({"player_id": e.player_id, "reason": err}));
-                            tlog("sweep", Sev::Warn, format!("{} refused: {err}", e.player_id));
-                            return;
+        let destination = to_owner.clone();
+        loop_util::for_each_player_concurrent(accepted, SWEEP_CONCURRENCY, move |e| {
+            let app = app_c.clone();
+            let to = destination.clone();
+            let run = workers.clone();
+            async move {
+                let payload = if owns_sweep_source(&to, &e) {
+                    crate::mcp::send_guard::vault_send_payload(&e.player_id, &to, "ualpha", &e.amount_ualpha)
+                } else {
+                    Err(format!("{} is no longer held by this account", e.player_id))
+                };
+                let outcome = match payload {
+                    Err(err) => Err(("preflight", err)),
+                    Ok(payload) => tx_retry::sign_with_retry(
+                        &app, e.index, "/structs.structs.MsgVaultSend", payload, &format!("sweep:{}", e.player_id),
+                    ).await.map(|_| ()).map_err(|err| ("submit", err)),
+                };
+                let progress = {
+                    let mut report = run.lock().unwrap_or_else(|e| e.into_inner());
+                    match outcome {
+                        Ok(()) => {
+                            report.ok += 1;
+                            report.swept_alpha += crate::mcp::types::Ualpha::new(e.amount_ualpha.parse().unwrap_or(0)).to_alpha().get();
                         }
-                    };
-                    let res = tx_retry::sign_with_retry(
-                        &app,
-                        e.index,
-                        "/structs.structs.MsgVaultSend",
-                        payload,
-                        &format!("sweep:{}", e.player_id),
-                    )
-                    .await;
-                    match res {
-                        Ok(_) => {
-                            ok.fetch_add(1, Ordering::Relaxed);
-                            let alpha = crate::mcp::types::Ualpha::new(e.amount_ualpha.parse().unwrap_or(0)).to_alpha().get();
-                            *swept.lock().unwrap_or_else(|p| p.into_inner()) += alpha;
-                        }
-                        Err(err) => {
-                            failed.fetch_add(1, Ordering::Relaxed);
-                            failures.lock().unwrap_or_else(|p| p.into_inner()).push(json!({"player_id": e.player_id, "reason": err}));
-                            tlog("sweep", Sev::Warn, format!("{} send failed: {err}", e.player_id));
+                        Err((stage, err)) => {
+                            tlog("sweep", Sev::Warn, format!("{} {stage}: {err}", e.player_id));
+                            report.failed_players.push(json!({"player_id":e.player_id, "name":e.name, "stage":stage, "reason":err}));
                         }
                     }
-                    let n = done.fetch_add(1, Ordering::Relaxed) + 1;
-                    if n % 5 == 0 || n == total {
-                        crate::mcp::web_board::emit_board(
-                            &app,
-                            "board-mass-progress",
-                            json!({
-                                "job_id": job, "action": "sweep_alpha",
-                                "done": n, "ok": ok.load(Ordering::Relaxed),
-                                "failed": failed.load(Ordering::Relaxed), "total": total,
-                            }),
-                        );
-                    }
+                    let failed = report.failed_players.len();
+                    let done = report.ok + failed;
+                    (done % 5 == 0 || done == total).then(|| json!({
+                        "job_id":report.job_id, "action":"sweep_alpha", "total":total,
+                        "done":done, "ok":report.ok, "failed":failed,
+                    }))
+                };
+                if let Some(event) = progress {
+                    crate::mcp::web_board::emit_board(&app, "board-mass-progress", event);
                 }
-            },
-        )
-        .await;
-        let failed_players = std::mem::take(&mut *failures.lock().unwrap_or_else(|p| p.into_inner()));
-        let swept_total = *swept.lock().unwrap_or_else(|p| p.into_inner());
-        feed::report(armada_line(
-            by,
-            format!(
-                "swept {} to you · {} of {} sent{}",
-                crate::mcp::tools::format::format_alpha_whole(swept_total),
-                ok.load(Ordering::Relaxed),
-                total,
-                if failed.load(Ordering::Relaxed) > 0 { format!(" · {} failed", failed.load(Ordering::Relaxed)) } else { String::new() }
-            ),
-            feed::Ref::player(&to_owner_done),
-        ));
-        crate::mcp::web_board::emit_board(
-            &app,
-            "board-mass-done",
-            json!({
-                "job_id": job, "action": "sweep_alpha",
-                "ok": ok.load(Ordering::Relaxed),
-                "failed": failed.load(Ordering::Relaxed),
-                "total": total, "swept_alpha": swept_total, "failed_players": failed_players,
-            }),
-        );
+            }
+        }).await;
+        let (ok, failed, swept, event) = {
+            let mut report = run.lock().unwrap_or_else(|e| e.into_inner());
+            report.finished = true;
+            let failed = report.failed_players.len();
+            (report.ok, failed, report.swept_alpha, json!({
+                "job_id":report.job_id, "action":"sweep_alpha", "ok":report.ok,
+                "failed":failed, "total":total, "swept_alpha":report.swept_alpha, "failed_players":report.failed_players,
+            }))
+        };
+        feed::report(armada_line(by, format!("swept {} to you · {} of {} sent{}",
+            crate::mcp::tools::format::format_alpha_whole(swept), ok, total,
+            if failed > 0 { format!(" · {failed} failed") } else { String::new() }
+        ), feed::Ref::player(&to_owner)));
+        crate::mcp::web_board::emit_board(&app, "board-mass-done", event);
         JOB_RUNNING.store(false, Ordering::SeqCst);
         roster_cache::trigger_sweep(app, 0.0);
     });

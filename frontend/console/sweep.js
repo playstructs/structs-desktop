@@ -1,7 +1,7 @@
 (function(){
   'use strict';
   const alpha=raw=>window.ConsoleTransferDisplayUnits(String(raw),6)+' g';
-  function sources(host,rows,node,button,title='Review sources',trace=false){
+  function sources(host,rows,node,button,title='Review sources',trace=false,reveal=false){
     if(!rows.length)return;
     const summary=node('details'),search=node('input'),list=node('ul');
     const pager=node('div',null,'actions'),range=node('span');
@@ -9,15 +9,22 @@
     const prev=button('Previous',()=>{page--;draw();}),next=button('Next',()=>{page++;draw();});
     search.type='search';search.placeholder='Find a Replicant';search.setAttribute('aria-label','Find a sweep source');
     pager.append(prev,range,next);
-    summary.append(node('summary',title+' · '+rows.length.toLocaleString()),search,list,pager);
+    summary.open=reveal&&rows.length<=5;
+    summary.append(node('summary',title+' · '+rows.length.toLocaleString()));
+    if(rows.length>5)summary.append(search);
+    summary.append(list,pager);
     host.append(summary);
     function draw(){
       const query=search.value.toLowerCase().trim();
       const matches=rows.filter(r=>(r.player_id+' '+(r.name||'')).toLowerCase().includes(query));
       const start=page*25;
       list.replaceChildren(...matches.slice(start,start+25).map(r=>{
-        const row=node('li'),identity=node(trace?'a':'strong',r.name||r.player_id);
-        if(trace){identity.href='#lab/operations/player/'+r.player_id;identity.onclick=()=>host.closest('dialog')?.close();}
+        const row=node('li'),link=trace&&r.stage==='submit',identity=node(link?'a':'strong',r.name||r.player_id);
+        if(link){
+          identity.href='#lab/operations/order/sweep/subject/'+r.player_id+'/issues';
+          identity.setAttribute('aria-label','Trace Sweep issues for '+(r.name||r.player_id));
+          identity.onclick=()=>host.closest('dialog')?.close();
+        }
         row.append(identity);
         const outcome=r.reason||(r.amount_ualpha!=null?alpha(r.amount_ualpha):'');
         const detail=[r.name?r.player_id:'',outcome].filter(Boolean).join(' · ');
@@ -31,6 +38,49 @@
     }
     search.oninput=()=>{page=0;draw();};draw();
   }
+  function failedSources(host,rows,node,button){
+    if(!Array.isArray(rows))return;
+    sources(host,rows.filter(r=>r.stage==='preflight'),node,button,'Stopped before signing',false,true);
+    sources(host,rows.filter(r=>r.stage!=='preflight'),node,button,'Failed transfers',true,true);
+  }
+  function skippedSources(host,ids,node,button){
+    if(Array.isArray(ids))sources(host,ids.map(player_id=>({player_id,reason:'Eligibility changed'})),node,button,'Skipped after review');
+  }
+  window.ConsoleSweepResult=({services,inspect,node,button,facts,operator})=>inspect('Latest sweep result',async(body,current)=>{
+    let timer,closed=false;
+    body.consoleCleanup=()=>{closed=true;clearTimeout(timer);};
+    const status=node('p','Reading the latest sweep…'),details=node('section',null,'sweep-review');
+    status.setAttribute('role','status');body.append(status);
+    let job=null;
+    async function load(){
+      try{
+        const run=await services.latestSweep(operator);
+        if(closed||!current())return;
+        if(!run){status.textContent='No sweep for this account in this desktop session.';return;}
+        if(run.to_owner_id!==operator||!run.job_id||!Array.isArray(run.failed_players)||!Array.isArray(run.skipped_players))throw Error('Sweep result unavailable.');
+        if(job!==run.job_id){
+          job=run.job_id;details.replaceChildren();body.replaceChildren(status,details);
+          const scope={armada:'Full Armada',selected:'Selected Replicants',filtered:'Matching Replicants'};
+          facts(details,[['Vault',operator],['Scope',scope[run.scope]],['Started',new Date(run.started_ms).toLocaleString()],['Reviewed',run.total+run.skipped_players.length]]);
+          skippedSources(details,run.skipped_players,node,button);
+        }
+        const failed=run.failed_players.length,done=run.ok+failed;
+        status.textContent=run.finished?'Finished · '+run.ok+' submitted · '+failed+' failed'
+          :done+' of '+run.total+' processed · '+failed+' failed';
+        if(run.finished){
+          failedSources(details,run.failed_players,node,button);
+          const trace=node('a','Trace Sweep attempts');trace.href='#lab/operations/order/sweep';
+          trace.onclick=()=>body.closest('dialog')?.close();body.append(trace);
+        }else timer=setTimeout(load,2000);
+      }catch(error){
+        if(closed||!current())return;
+        job=null;body.replaceChildren(status);
+        status.textContent=String(error.message||error);
+        body.append(button('Read again',()=>{body.replaceChildren(status);load();}));
+      }
+    }
+    await load();
+  });
   window.ConsoleSweep=({services,node,button,inspect,facts,operator,players=null,filtered=false,outsideIds=[]})=>inspect('Sweep Alpha now',async(body,current)=>{
     const status=node('p','Reading Sweep settings…');status.setAttribute('role','status');
     const form=node('form',null,'rental-form'),fields=node('fieldset'),review=node('section',null,'sweep-review');
@@ -115,8 +165,8 @@
           if(!job){const earlier=pending.get(event.job_id);if(earlier?.kind!=='board-mass-done')pending.set(event.job_id,{kind,event});return;}
           if(event.job_id!==job)return;
           if(kind==='board-mass-done'){
-            finished=true;progress.textContent='Finished · '+event.ok+' sent · '+event.failed+' failed';
-            if(Array.isArray(event.failed_players))sources(review,event.failed_players,node,button,'Failed transfers',true);
+            finished=true;progress.textContent='Finished · '+event.ok+' submitted · '+event.failed+' failed';
+            failedSources(review,event.failed_players,node,button);
             stop?.();return;
           }
           if(event.done>=lastDone){lastDone=event.done;progress.textContent=event.done+' of '+event.total+' processed · '+event.failed+' failed';}
@@ -130,7 +180,7 @@
           if(!result?.job_id||!Number.isInteger(result.accepted))throw Error('Sweep acknowledgement unavailable.');
           job=result.job_id;
           status.textContent='Sweep accepted · '+result.accepted+' transfers · '+result.skipped_stale+' skipped after review';
-          if(Array.isArray(result.skipped_players))sources(review,result.skipped_players.map(id=>({player_id:id,reason:'Eligibility changed'})),node,button,'Skipped after review');
+          skippedSources(review,result.skipped_players,node,button);
           const early=pending.get(job);if(early)observe(early.kind,early.event);pending.clear();
         }catch(error){stop?.();if(current())status.textContent='Sweep could not be confirmed. '+String(error.message||error);}
       }

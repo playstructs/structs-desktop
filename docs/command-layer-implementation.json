@@ -15,6 +15,11 @@
     "Keep AARRR growth telemetry primary within growth views and separate from operational diagnostics.",
     "Retain existing deep links, Decks, cards, Comms capabilities and Command-K actions during navigation migration."
   ],
+  "armada_latest_sweep": {
+    "implemented": "Armada controls and Command-K reopen the latest manual Sweep in the running desktop session. The report retains selection scope, destination, changed eligibility and per-Replicant failures. Submission failures link to Sweep issues for that subject in Lab.",
+    "verified": "Focused checks cover reopening a completed run, progress through completion, account mismatch, missing reports, preflight refusals and trace links.",
+    "remaining": "Review the result in a signed build containing this change. Reports are session-local."
+  },
   "comms_player_reference_actions": {
     "implemented": "Player mentions show the recorded portrait, holdings and power, with direct-message and transfer entry points. Direct conversations use the room's Matrix account. Transfer review starts with the speaking player's wallet and the mentioned recipient. Object summaries with an identified owner offer a direct conversation with that owner.",
     "verified": "Focused interface checks cover the exact actor and recipient, unavailable Replicant wallets, session changes and confirmed owner IDs. The native direct-message path checks the reviewed actor and the existing-room test passes. Desktop and narrow WebKit previews preserve the room draft.",

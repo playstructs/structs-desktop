@@ -462,6 +462,7 @@ fn main() {
             mcp::tools::board_pages::mcp_tx_snapshot,
             mcp::tools::board_pages::mcp_tx_mutate,
             mcp::tools::mass_action::mcp_mass_action,
+            mcp::tools::mass_action::mcp_latest_sweep,
             mcp::tools::map::mcp_render_map,
             mcp::agent_tasks::mcp_agent_tasks,
             mcp::feed::mcp_feed_lines,

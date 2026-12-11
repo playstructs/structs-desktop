@@ -667,6 +667,8 @@
         if(matchingPlayers.size)sweep([...matchingPlayers],{filtered:true});
       }else sweep();
     });
+    const latestSweep=button('Latest sweep result',()=>window.ConsoleSweepResult({services,inspect,node,button,facts,operator:state.identity}),'text-button');
+    latestSweep.disabled=!state.identity;
     const marginsButton=button('Review power margins',()=>{
       const selected=[...state.selected],ids=selected.length?selected:[...matchingPlayers];
       if(!state.identity||!ids.length)return;
@@ -683,7 +685,7 @@
       const scope=state.selected.size?'selected':filteredSweep()?'matching':'roster';
       inspect('Hull readiness',(body,current)=>window.ConsoleHullReadiness({body,current,node,button,services,owners,scope}));
     });
-    operations.append(node('h2','Armada controls'),sweepButton,marginsButton,hullsButton,button('Review Orders and activity',orders),button('Limits and blockers',capacity),
+    operations.append(node('h2','Armada controls'),sweepButton,latestSweep,marginsButton,hullsButton,button('Review Orders and activity',orders),button('Limits and blockers',capacity),
       button('Replicant appearance',()=>window.ConsoleAppearance({services,inspect,node,button,facts,operator:state.identity})));
     rail.append(operations);
     main.dataset.workspaceCommands='';
@@ -717,6 +719,7 @@
         ['all','filtered','roster'],unchanged);
       const group=selected.size?size(selected.size)+' selected':filtered?size(matched.size)+' matching':'full Armada';
       offer(sweepButton,'Review Alpha sweep · '+group,['collection','batch','Replicants'],unchanged);
+      offer(latestSweep,'Latest sweep result',['batch','trace','failed transfers','Replicants']);
       offer(hullsButton,'Inspect hull readiness · '+group,['damage','fleet','health','Structs'],unchanged);
       offer(marginsButton,marginsButton.textContent,['energy','shortfalls','supply','Replicants'],unchanged);
       if(selected.size&&state.profiles.length)offer(target,'Choose assignment Behaviour',['cohort','batch','target'],unchanged,true);

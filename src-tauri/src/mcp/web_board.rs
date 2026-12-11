@@ -1142,6 +1142,7 @@ async fn board_invoke(
             )
             .await,
         ),
+        "mcp_latest_sweep" => from_result(mass_action::latest_sweep(s("operator").as_deref().unwrap_or_default())),
         "mcp_mass_action" => {
             match serde_json::from_value::<mass_action::MassActionRequest>(
                 body.get("request").cloned().unwrap_or(Value::Null),
