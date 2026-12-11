@@ -25,6 +25,14 @@ assert.equal(d.querySelectorAll('tbody tr').length,19);
 assert.ok([...d.querySelectorAll('tbody tr')].every(row=>row.cells[2].textContent==='4-7'));
 const stationSelect=d.querySelector('[aria-label="Member station"]');assert.equal(d.activeElement,stationSelect);
 const stationView=routeHash=>w.ConsoleGuild({routeHash,host:d.querySelector('main'),services,node,button,inspect:()=>{},facts:()=>{},current:()=>true});
+const originalMembers=services.guildMembers;
+services.guildMembers=async()=>({guild_id:'0-1',members:[{player_id:'1-5',name:'Unread',planet_id:'2-23'},
+ {player_id:'1-6',under_attack:null},{player_id:'1-7',under_attack:{by:'1-8'}}]});
+stationView('#guild/0-1/members/raid-unread');await tick();
+assert.match(d.querySelector('tbody').textContent,/Unread/);assert.equal(d.querySelectorAll('tbody tr').length,1);
+[...d.querySelectorAll('tbody button')].find(b=>b.textContent==='Inspect planet').click();await tick();assert.equal(watched,'2-23');
+assert.equal(d.querySelector('a[href="#guild/0-1/defence"]').hash,'#guild/0-1/defence');
+services.guildMembers=originalMembers;
 stationView('#guild/0-1/members/station/4-70');await tick();
 assert.match(d.body.textContent,/Members at substation 4-70/);
 assert.match(d.body.textContent,/1 guild member has no recorded station/);

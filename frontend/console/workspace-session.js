@@ -8,7 +8,7 @@
   const rally=/^(#guild\/0-\d{1,9}\/defence)\/rally\/%24[A-Za-z0-9_.!~*'()%-]{1,762}$/.exec(hash);
   if(rally)return rally[1];
   if(/^#energy\/guild\/0-\d{1,9}$/.test(hash))return hash;
-  if(/^#guild\/0-\d{1,9}\/members\/station\/4-\d{1,9}$/.test(hash))return hash;
+  if(/^#guild\/0-\d{1,9}\/members\/(?:station\/4-\d{1,9}|raid-unread)$/.test(hash))return hash;
   if(/^#guild\/0-\d{1,9}(?:\/(?:members|defence|treasury|services))?$/.test(hash))return hash;if(hash.startsWith('#guild/0-'))return null;if(destinations.has(hash))return hash;const root=hash.split('/')[0];return destinations.has(root)?root:null;}
  if(!location.hash){
   let saved;try{saved=localStorage.getItem(key);}catch{}

@@ -232,6 +232,8 @@
   const object=/^#(?:lab\/lookup\/object\/((?:[0-6]|9|10|11)-\d{1,9})|spectator\/planet\/(2-\d{1,9})(?:\/guards)?|spectator\/fleet\/(9-\d{1,9})|armada\/trace\/(1-\d{1,9}))$/.exec(hash);
   const guild=/^#guild\/(0-\d{1,9})(?:\/(members|treasury|defence|services|diplomacy|targets|conversations|permissions|administrators|settings))?$/.exec(hash);
   const distribution=/^#energy\/guild\/(0-\d{1,9})$/.exec(hash);
+  const unreadRaids=/^#guild\/(0-\d{1,9})\/members\/raid-unread$/.exec(hash);
+  if(unreadRaids)return {title:'Guild '+unreadRaids[1]+' · Members without a raid reading',items:guildViews(unreadRaids[1])};
   const membersAt=/^#guild\/(0-\d{1,9})\/members\/station\/(4-\d{1,9})$/.exec(hash);
   if(membersAt){
     const [,guildId,stationId]=membersAt;

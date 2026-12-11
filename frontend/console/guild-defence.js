@@ -1,8 +1,30 @@
 (function(){
  'use strict';
  window.ConsoleGuildDefence=({host,guild,rallyId,planId,planReader,services,node,button,inspect,facts,current})=>{
-  const root=node('section',null,'guild-defence');host.replaceChildren(root);let generation=0,query='',scope='open';const visible=()=>current()&&host.contains(root);
-  async function load(){const token=++generation;root.replaceChildren(node('h2','Defence coordination'),node('p','Reading rallies and plans…'));try{const data=await services.guildCommand(guild.guild_id,rallyId);if(!visible()||token!==generation)return;if(data?.guild!==guild.guild_id||data.me?.player!==guild.me?.player_id||!Array.isArray(data.rallies)||!Array.isArray(data.plans))throw Error('Guild command response could not be verified.');root.replaceChildren(node('h2',rallyId?'Shared rally':'Defence coordination'));
+  const frame=node('section',null,'guild-defence');host.replaceChildren(frame);
+  let generation=0,query='',scope='open';
+  const visible=()=>current()&&host.contains(frame);
+  async function load(){
+   const token=++generation,isCurrent=()=>visible()&&token===generation;
+   const overview=!rallyId&&!planId,header=node('header'),root=node('section');
+   const heading=node('h2','Defence coordination'),pending=node('p','Reading rallies and plans…');
+   frame.replaceChildren(header,root);root.append(pending);
+   let observations;
+   if(overview){
+     header.append(heading);
+     const section=node('section',null,'guild-member-raids');root.before(section);
+     observations=memberRaids(section,isCurrent);
+   }
+   async function readCoordination(){
+    root.replaceChildren(pending);
+    try{
+    const data=await services.guildCommand(guild.guild_id,rallyId);
+    if(!isCurrent())return;
+    if(data?.guild!==guild.guild_id||data.me?.player!==guild.me?.player_id||!Array.isArray(data.rallies)||!Array.isArray(data.plans))throw Error('Guild command response could not be verified.');
+    root.replaceChildren();
+    if(overview)header.replaceChildren(heading);
+    if(rallyId)root.append(node('h2','Shared rally'));
+    observations?.setCoordination(data);
    const list=node('div'),tools=node('div',null,'actions');
    const records=new Map();
    for(const entry of Array.isArray(data.log)?data.log:[]){
@@ -70,16 +92,14 @@
      const back=node('a','Browse guild rallies');
      back.href='#guild/'+guild.guild_id+'/defence';tools.append(back);
    }else{
-     root.append(node('p','Block '+(Number.isSafeInteger(data.tip)?data.tip.toLocaleString():data.tip??'unavailable')+' · '+(data.rally_room_id===null?'Guild room unavailable':data.rallies.length.toLocaleString()+(data.rallies.length===1?' rally':' rallies')+' in the last 6 hours'),'muted'));
+     header.append(node('p','Block '+(Number.isSafeInteger(data.tip)?data.tip.toLocaleString():data.tip??'unavailable')+' · '+(data.rally_room_id===null?'Guild room unavailable':data.rallies.length.toLocaleString()+(data.rallies.length===1?' rally':' rallies')+' in the last 6 hours'),'muted'));
      const links=node('div',null,'actions');
      links.append(button('Refresh coordination',load));
      if(data.rally_room_id&&data.me?.rights?.rally)links.append(button('Create rally',()=>window.ConsoleGuildRally({guild,data,services,node,button,inspect,facts}),'primary'));
      const comms=node('a',data.rally_room_id?'Open rally room':'Open Comms');
      comms.href=data.rally_room_id?window.ConsoleCommsLink(guild.guild_id,data.rally_room_id):'#comms/'+encodeURIComponent(guild.guild_id);
      links.append(comms,button('Coordination permissions',()=>window.ConsoleGuildPermissions({guild,services,node,button,inspect})));
-     const raids=node('section',null,'guild-member-raids');
-     root.append(links,raids,node('h3','Rallies'));
-     readMemberRaids(raids,data,()=>visible()&&token===generation);
+     header.append(links);root.append(node('h3','Rallies'));
      const search=node('input'),filter=node('select');
      search.type='search';search.placeholder='Planet, player or rally note';search.value=query;search.setAttribute('aria-label','Find rallies');
      filter.setAttribute('aria-label','Rally status');
@@ -167,55 +187,101 @@
    if(!data.plans.length)root.append(node('p','No published plans.'));
    for(const plan of [...data.plans].sort((a,b)=>b.version-a.version))showPlan(plan,false);
    root.append(node('h3','Work priorities'));if(data.me?.rights?.direct)root.append(button('Manage work priorities',()=>window.ConsoleGuildPriority({guild,services,node,button,inspect,facts,onPublished:()=>{if(visible())load();}})));const priorities=data.priority?.items;if(!Array.isArray(priorities)||!priorities.length)root.append(node('p','No work priorities returned.'));else {const list=node('ol');priorities.forEach(item=>list.append(node('li',(item.task==='mine'?'Extract':item.task==='refine'?'Refine':item.task)+' · '+item.player+(item.object?' · '+item.object:''))));root.append(list);}root.append(node('p','Coordination uses the guild’s observed Comms events and network state. Refresh after room updates.','muted'));
-  }catch(error){if(visible()&&token===generation)root.replaceChildren(node('h2','Defence coordination'),node('p','Coordination unavailable. '+(error.message||error)),button('Retry coordination',load));}}
-  async function readMemberRaids(host,data,isCurrent){
-   const heading=node('h3','Members under attack'),status=node('p','Reading guild roster…','muted');
-   status.setAttribute('role','status');host.replaceChildren(heading,status);
-   try{
-     const roster=await services.guildMembers(guild.guild_id);
-     if(!isCurrent())return;
-     if(roster?.guild_id!==guild.guild_id||!Array.isArray(roster.members))throw Error('Guild roster could not be verified.');
-     const raids=roster.members.filter(member=>member?.under_attack).map(member=>({
-       member,rally:data.rally_room_id&&window.ConsoleOpenRaidRally(data.rallies,member.player_id,member.planet_id,member.under_attack)
-     })).sort((a,b)=>Number(Boolean(a.rally))-Number(Boolean(b.rally)));
-     const at=Number.isSafeInteger(roster.height)&&roster.height>0?' at block '+roster.height.toLocaleString():'';
-     if(!raids.length){status.textContent='No raids observed on the guild roster'+at+'.';return;}
-     heading.textContent='Members under attack · '+raids.length.toLocaleString();
-     status.textContent='Roster observations'+at+'.';
-     function draw(rows){
-       const list=node('ul',null,'member-raid-list');
-       for(const {member,rally} of rows){
-         const row=node('li'),person=node('div',null,'member-raid-person'),identity=node('div');
-         if(window.ConsolePortrait)person.append(window.ConsolePortrait(node,member.pfp));
-         identity.append(node('strong',member.name||member.player_id));
-         const raid=member.under_attack,attacker=raid.by_name||raid.by;
-         identity.append(node('small',[member.planet_id||'Planet unknown',attacker?'Attacker '+attacker:'Attacker unknown'].join(' · ')));
-         person.append(identity);
-         const actions=node('div',null,'actions');
-         if(rally&&/^\$[!-~]{1,254}$/.test(rally.event_id)){
-           const link=node('a','Open rally');link.href='#guild/'+guild.guild_id+'/defence/rally/'+encodeURIComponent(rally.event_id);actions.append(link);
-         }else if(!data.rally_room_id){
-           actions.append(node('span','Rally history unavailable','muted'));
-         }else if(!rally&&data.me?.rights?.rally&&/^2-\d{1,9}$/.test(member.planet_id)){
-           actions.append(button('Prepare rally',()=>window.ConsoleGuildRally({guild,target:member,services,node,button,inspect,facts})));
-         }else actions.append(node('span',rally?'Open rally recorded':'No matching rally recorded','muted'));
-         if(/^2-\d{1,9}$/.test(member.planet_id)){
-           const guards=node('a','Inspect planet defences');guards.href='#spectator/planet/'+member.planet_id+'/guards';actions.append(guards);
-         }
-         window.ConsoleMapAction?.({host:actions,id:member.planet_id,label:'Watch planet',node,button,services});
-         row.append(person,actions);list.append(row);
-       }
-       return list;
-     }
-     host.append(draw(raids.slice(0,5)));
-     if(raids.length>5){
-       const more=node('details');more.append(node('summary','Show '+(raids.length-5).toLocaleString()+' more'),draw(raids.slice(5)));host.append(more);
-     }
    }catch(error){
      if(!isCurrent())return;
-     status.textContent='Raid observations unavailable. '+String(error.message||error);
-     host.append(button('Retry roster',()=>readMemberRaids(host,data,isCurrent)));
+     observations?.setCoordination(null);
+     root.replaceChildren(node(overview?'h3':'h2',overview?'Rallies and plans':'Defence coordination'),
+       node('p','Coordination unavailable. '+(error.message||error)),button('Retry coordination',readCoordination));
+    }
    }
+   return readCoordination();
+  }
+  function memberRaids(host,isCurrent){
+   const heading=node('h3','Members under attack'),status=node('p',null,'muted'),rallyStatus=node('p',null,'muted'),content=node('div');
+   status.setAttribute('role','status');host.append(heading,status,rallyStatus,content);
+   let coordination,raids=[],arrange;
+   function showRallyStatus(){
+     rallyStatus.hidden=!raids.length||Boolean(coordination?.rally_room_id);
+     rallyStatus.textContent=rallyStatus.hidden?'':coordination===undefined?'Reading rally history…':'Rally history unavailable.';
+   }
+   function rallyFor(member){
+     return coordination?.rally_room_id&&window.ConsoleOpenRaidRally(coordination.rallies,member.player_id,member.planet_id,member.under_attack);
+   }
+   function updateActions(entry){
+     const {member,slot}=entry,rally=rallyFor(member);slot.replaceChildren();slot.hidden=false;
+     entry.covered=Boolean(rally);
+     if(rally&&/^\$[!-~]{1,254}$/.test(rally.event_id)){
+       const link=node('a','Open rally');link.href='#guild/'+guild.guild_id+'/defence/rally/'+encodeURIComponent(rally.event_id);slot.append(link);
+     }else if(!coordination?.rally_room_id){
+       slot.hidden=true;
+     }else if(!rally&&coordination.me?.rights?.rally&&/^2-\d{1,9}$/.test(member.planet_id)){
+       slot.append(button('Prepare rally',()=>window.ConsoleGuildRally({guild,target:member,services,node,button,inspect,facts})));
+     }else slot.append(node('span',rally?'Open rally recorded':'No matching rally recorded','muted'));
+   }
+   function row(member){
+     const item=node('li'),person=node('div',null,'member-raid-person'),identity=node('div');
+     if(window.ConsolePortrait)person.append(window.ConsolePortrait(node,member.pfp));
+     identity.append(node('strong',member.name||member.player_id));
+     const raid=member.under_attack,attacker=raid.by_name||raid.by;
+     identity.append(node('small',[member.planet_id||'Planet unknown',attacker?'Attacker '+attacker:'Attacker unknown'].join(' · ')));
+     person.append(identity);
+     const actions=node('div',null,'actions'),slot=node('span');actions.append(slot);
+     const entry={member,slot,item};updateActions(entry);
+     if(/^2-\d{1,9}$/.test(member.planet_id)){
+       const guards=node('a','Inspect planet defences');guards.href='#spectator/planet/'+member.planet_id+'/guards';actions.append(guards);
+       if(window.ConsoleShareReference){
+         const share=button('Share warning',()=>{
+           if(!isCurrent())return;
+           const relatedIds=[/^9-\d{1,9}$/.test(raid.fleet)&&raid.fleet,
+             ...[member.player_id,raid.by].filter(id=>/^1-\d{1,9}$/.test(id))].filter(Boolean);
+           window.ConsoleShareReference({id:member.planet_id,name:'Planet',kind:'raid_warning',relatedIds,
+             preferredGuild:guild.guild_id,services,node,button,inspect});
+         },'text-button');
+         share.setAttribute('aria-label','Share raid warning for '+member.planet_id);actions.append(share);
+       }
+     }
+     window.ConsoleMapAction?.({host:actions,id:member.planet_id,label:'Watch planet',node,button,services});
+     item.append(person,actions);return entry;
+   }
+   async function read(){
+     status.textContent='Reading guild roster…';content.replaceChildren();raids=[];arrange=null;showRallyStatus();
+     try{
+       const roster=await services.guildMembers(guild.guild_id);
+       if(!isCurrent())return;
+       if(roster?.guild_id!==guild.guild_id||!Array.isArray(roster.members))throw Error('Guild roster could not be verified.');
+       raids=roster.members.filter(member=>member?.under_attack).map(row);
+       const total=roster.members.length,unread=roster.members.filter(m=>!Object.hasOwn(m,'under_attack')).length;
+       const at=Number.isSafeInteger(roster.height)&&roster.height>0?' · Roster block '+roster.height.toLocaleString():'';
+       heading.textContent='Members under attack'+(raids.length?' · '+raids.length.toLocaleString():'');
+       const coverage=(total-unread).toLocaleString()+' of '+total.toLocaleString()+' members with a raid reading';
+       status.textContent=total?coverage+at:'No guild members returned.';
+       if(!raids.length&&total&&unread<total)status.prepend('No raids observed. ');
+       if(unread){
+         const link=node('a','View '+unread.toLocaleString()+(unread===1?' member':' members')+' without readings');
+         link.href='#guild/'+guild.guild_id+'/members/raid-unread';status.append(' · ',link);
+       }
+       showRallyStatus();if(!raids.length)return;
+       const list=node('ul',null,'member-raid-list'),extra=node('ul',null,'member-raid-list'),more=node('details');
+       content.append(list);
+       if(raids.length>5){more.append(node('summary','Show '+(raids.length-5).toLocaleString()+' more'),extra);content.append(more);}
+       arrange=()=>{
+         const focus=document.activeElement,wasReading=content.contains(focus);
+         const ordered=[...raids].sort((a,b)=>Number(a.covered)-Number(b.covered));
+         ordered.forEach(({item},i)=>(i<5?list:extra).append(item));
+         if(wasReading&&focus.isConnected){
+           if(extra.contains(focus))more.open=true;
+           focus.focus({preventScroll:true});
+         }
+       };
+       arrange();
+     }catch(error){
+       if(!isCurrent())return;
+       status.textContent='Raid observations unavailable. '+String(error.message||error);
+       content.replaceChildren(button('Retry roster',read));
+     }
+   }
+   read();
+   return {setCoordination(data){coordination=data;showRallyStatus();raids.forEach(updateActions);arrange?.();}};
   }
   load();return {refresh:load};
  };

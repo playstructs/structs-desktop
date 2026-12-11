@@ -146,6 +146,7 @@ for(const route of ['permissions','administrators','settings']){
  assert.ok(context.items.every(c=>c.hash!==hash&&c.hash.includes('0-5')));
 }
 assert.equal(syntax.contextForRoute(energyForGuild).items[0].hash,'#guild/0-5');
+assert.ok(syntax.contextForRoute('#guild/0-5/members/raid-unread').items.some(c=>c.hash==='#guild/0-5/defence'));
 const atStation=syntax.contextForRoute('#guild/0-5/members/station/4-9');
 assert.deepEqual(Array.from(atStation.items.slice(0,4),c=>c.hash),
  ['#energy/station/4-9',energyForGuild,'#armada/station/4-9/affected','#energy/distribution/4-9']);

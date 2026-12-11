@@ -5,6 +5,7 @@
   if(routeHash==='#guild/inbox'){host.replaceChildren();const back=node('a','Guild members');back.href='#guild';const content=node('section');host.append(back,content);window.ConsoleGuildInbox({host:content,services,node,button,inspect,facts,current});return;}
   host.replaceChildren();const route=routeHash.split('/'),scoped=route[1]&&/^0-\d{1,9}$/.test(route[1]),guildId=scoped?route[1]:null,requested=route[scoped?2:1]||'members',control=['administrators','permissions','settings','diplomacy','targets','conversations'].includes(requested)?{administrators:'ConsoleGuildAdministrators',permissions:'ConsoleGuildChainPermissions',settings:'ConsoleGuildSettings',diplomacy:'ConsoleGuildDiplomacy',targets:'ConsoleGuildTargets',conversations:'ConsoleGuildComms'}[requested]:null,requestedView=control?'members':requested;
   const stationScope=scoped&&requested==='members'&&route.length===5&&route[3]==='station'&&/^4-\d{1,9}$/.test(route[4])?route[4]:null;
+  const unreadScope=scoped&&requested==='members'&&route.length===4&&route[3]==='raid-unread';
   const planReader=route.length===7&&route[3]==='plan'&&route[5]==='reader'&&/^1-\d{1,9}$/.test(route[6])?route[6]:null;
   let rallyId=null,planId=null;
   if(scoped && requested==='defence' && (route.length===5||planReader) && ['rally','plan'].includes(route[3])){
@@ -13,7 +14,7 @@
       if(/^\$[!-~]{1,254}$/.test(id) && encodeURIComponent(id)===route[4]){if(route[3]==='plan')planId=id;else rallyId=id;}
     }catch{ /* Invalid route is reported below. */ }
   }
-  if((route[0]==='#guild'&&((route[1]&&!scoped&&!['members','defence','treasury','services','administrators','permissions','settings','diplomacy','targets','conversations'].includes(route[1]))||(route.length>(scoped?3:2)&&!rallyId&&!planId&&!stationScope)))||!['members','defence','treasury','services'].includes(requestedView)){host.append(node('h1','Guild'),node('p','Invalid guild workspace link.'));return;}
+  if((route[0]==='#guild'&&((route[1]&&!scoped&&!['members','defence','treasury','services','administrators','permissions','settings','diplomacy','targets','conversations'].includes(route[1]))||(route.length>(scoped?3:2)&&!rallyId&&!planId&&!stationScope&&!unreadScope)))||!['members','defence','treasury','services'].includes(requestedView)){host.append(node('h1','Guild'),node('p','Invalid guild workspace link.'));return;}
   const base=guildId?'#guild/'+guildId:'#guild';let generation=0,query='',filter=stationScope?'power':'all',stationFilter='',attackedOnly=false,page=0,view=requestedView,selectedGuild=null,defence=null,controlOpened=false;
   const header=node('header',null,'workspace-header guild-header'),title=node('div'),heading=node('h1','Guild');title.append(heading,node('p','Membership, power and defence','muted'));const headerActions=node('div',null,'actions');header.append(title,headerActions);headerActions.append(button('Your invitations',()=>inspect('Guild inbox',(body,visible)=>window.ConsoleGuildInbox({host:body,services,node,button,inspect,facts,current:()=>current()&&visible()}))),button('Refresh',()=>view==='defence'&&defence?defence.refresh():load()));const layout=node('div',null,'armada-layout'),main=node('section'),rail=node('aside',null,'control-rail guild-control-rail');let controlsToggle;if(embedded){layout.className='guild-embedded';const controls=node('details',null,'guild-embedded-controls');controls.append(node('summary','Guild controls'),rail);layout.append(controls,main);}else{
     layout.classList.add('guild-layout');
@@ -75,21 +76,26 @@
    if(view==='services'){window.ConsoleGuildServices({host:main,guild,services,node,button,inspect,facts,current:()=>current()&&request===generation});return;}
    if(view==='treasury'){window.ConsoleGuildTreasury({host:main,guild,services,node,button,inspect,facts,current:()=>current()&&request===generation});return;}
    if(view==='defence'){showDefence();return;}
-   const status=node('p','Reading members…');main.append(node('h2',stationScope?'Members at substation '+stationScope:'Members'),status);
+   const status=node('p','Reading members…');main.append(node('h2',stationScope?'Members at substation '+stationScope:unreadScope?'Members without a raid reading':'Members'),status);
    if(stationScope){
      const destinations=node('div',null,'actions guild-station-links');
      const station=node('a','Station readings');station.href='#energy/station/'+stationScope;
      const full=node('a','Full guild roster');full.href=base;destinations.append(station,full);main.append(destinations);
    }
+   if(unreadScope){
+     const defence=node('a','Guild defence');defence.href=base+'/defence';
+     const all=node('a','Full guild roster');all.href=base;
+     const links=node('div',null,'actions');links.append(defence,all);main.append(links);
+   }
    let roster;
-   try{roster=await services.guildMembers(guild.guild_id);if(!current()||request!==generation)return;if(roster?.guild_id!==guild.guild_id||!Array.isArray(roster.members))throw Error('Guild roster could not be verified.');}catch(error){if(current()&&request===generation)status.textContent='Members unavailable. '+(error.message||error);return;}
-   const members=stationScope?roster.members.filter(m=>m.substation_id===stationScope):roster.members;status.remove();
+   try{roster=await services.guildMembers(guild.guild_id);if(!current()||request!==generation)return;if(roster?.guild_id!==guild.guild_id||!Array.isArray(roster.members))throw Error('Guild roster could not be verified.');}catch(error){if(current()&&request===generation){status.textContent='Members unavailable. '+(error.message||error);status.append(' ',button('Retry roster',load));}return;}
+   const members=stationScope?roster.members.filter(m=>m.substation_id===stationScope):unreadScope?roster.members.filter(m=>!Object.hasOwn(m,'under_attack')):roster.members;status.remove();
    if(stationScope){
      const unknown=roster.members.filter(m=>!/^4-\d{1,9}$/.test(m.substation_id)).length;
      if(unknown)main.append(node('p',unknown+(unknown===1?' guild member has':' guild members have')+' no recorded station.','muted'));
    }
-   const viewKey=!embedded&&!stationScope&&guild.me?.player_id ? guild.me.player_id+'/'+guild.guild_id : null;
-   if(!embedded&&!stationScope){
+   const viewKey=!embedded&&!stationScope&&!unreadScope&&guild.me?.player_id ? guild.me.player_id+'/'+guild.guild_id : null;
+   if(!embedded&&!stationScope&&!unreadScope){
      const saved=rosterViews.get(viewKey);
      query=saved?.query??'';filter=saved?.filter??'all';stationFilter=saved?.stationFilter??'';
      attackedOnly=saved?.attackedOnly??false;page=saved?.page??0;
@@ -97,7 +103,7 @@
    const conditions=[
      ['all','All members',()=>true],
      ['power','Insufficient power',m=>m.online===false],
-     ['attack','Under attack',m=>!!m.under_attack],
+     ...(!unreadScope?[['attack','Under attack',m=>!!m.under_attack]]:[]),
      ['unknown','Power unknown',m=>typeof m.online!=='boolean']
    ];
    const strip=node('div',null,'guild-conditions');strip.setAttribute('role','group');strip.setAttribute('aria-label','Member condition');
@@ -244,6 +250,9 @@
         const link=node('a',m.substation_id);link.href='#energy/station/'+m.substation_id;station.append(link);
       }else station.textContent='Not recorded';
       row.append(name,condition);if(!stationScope)row.append(station);row.append(node('td',m.rank??'Unknown'));const action=node('td');
+      if(unreadScope&&/^2-\d{1,9}$/.test(m.planet_id)){
+        window.ConsoleMapAction?.({host:action,id:m.planet_id,label:'Inspect planet',node,button,services});
+      }
       if(m.under_attack&&/^2-\d{1,9}$/.test(m.planet_id)){
         window.ConsoleMapAction?.({host:action,id:m.planet_id,label:'Watch raid',node,button,services});
       }
@@ -253,7 +262,7 @@
         const message=button('Message',()=>window.ConsoleDirectMessage({player:m.player_id,name:m.name,services,node,button,inspect}),'text-button');
         message.setAttribute('aria-label','Message '+(m.name||m.player_id));action.append(message);
       }
-      row.append(action);body.append(row);});if(!rows.length){const tr=node('tr'),td=node('td',stationScope&&filter==='power'&&!term&&!attackedOnly?'No guild members at this station are recorded as short on power.':'No members match.');td.colSpan=stationScope?4:5;tr.append(td);body.append(tr);}
+      row.append(action);body.append(row);});if(!rows.length){const tr=node('tr'),td=node('td',unreadScope&&!members.length?(roster.members.length?'Every member has a recorded raid reading.':'No guild members returned.'):stationScope&&filter==='power'&&!term&&!attackedOnly?'No guild members at this station are recorded as short on power.':'No members match.');td.colSpan=stationScope?4:5;tr.append(td);body.append(tr);}
     const nav=node('div',null,'pagination'),previous=button('Previous',()=>{page--;draw();}),next=button('Next',()=>{page++;draw();});previous.disabled=page===0;next.disabled=(page+1)*25>=rows.length;nav.append(previous,node('span',rows.length+' matching · Page '+(page+1)+' of '+Math.max(1,Math.ceil(rows.length/25))),next);results.append(nav);
    }search.oninput=()=>{query=search.value;page=0;draw();};draw();main.append(node('p','Power and defence use the available network snapshot. “Powered” describes energy supply, not whether a player is connected to the app.','muted'));
   }catch(error){if(current()&&request===generation){

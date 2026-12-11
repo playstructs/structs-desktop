@@ -73,7 +73,25 @@ assert.match(rows()[0].textContent,/Kestrel/);assert.match(rows()[1].textContent
 let draft;w.ConsoleGuildRally=ctx=>{draft=ctx;};rows()[0].querySelector('button').click();assert.equal(draft.target,uncovered);
 assert.equal(rows()[1].querySelector('a').hash,'#guild/0-1/defence/rally/%24rally%2Ftest');
 for(const route of ['#spectator/planet/2-25','#spectator/planet/2-25/guards'])assert.ok(rows()[0].querySelector('a[href="'+route+'"]'));
-room=null;mount();await tick();assert.match(rows()[0].textContent,/Rally history unavailable/);assert.equal(rows()[0].querySelector('button'),null);
+room=null;mount();await tick();assert.match(d.querySelector('.guild-member-raids').textContent,/Rally history unavailable/);assert.ok(![...rows()[0].querySelectorAll('button')].some(b=>b.textContent==='Prepare rally'));
+d.querySelector('.guild-member-raids [aria-label="Share raid warning for 2-25"]').click();
+assert.equal(warning.preferredGuild,'0-1');assert.deepEqual([...warning.relatedIds],['9-8','1-5','1-4']);
+let failComms;
+services.guildMembers=async()=>({guild_id:'0-1',height:200,members:[uncovered,{player_id:'1-18',under_attack:null},{player_id:'1-19'}]});
+services.guildCommand=()=>new Promise((_,reject)=>{failComms=reject;});
+mount();await tick();
+assert.match(d.querySelector('.guild-member-raids').textContent,/2 of 3 members with a raid reading.*Reading rally history/);
+const guards=d.querySelector('.guild-member-raids a[href$="/guards"]');guards.focus();
+failComms(Error('Coordination offline'));await tick();
+assert.equal(d.activeElement,guards);
+assert.equal(d.querySelector('.guild-member-raids a[href$="/raid-unread"]').hash,'#guild/0-1/members/raid-unread');
+assert.match(d.body.textContent,/Coordination offline/);
+assert.match(d.querySelector('.guild-member-raids').textContent,/Rally history unavailable/);
+assert.equal(d.querySelector('.guild-member-raids a[href$="/guards"]'),guards);
+services.guildCommand=async()=>({guild:'0-1',me:{player:'1-1'},rallies:[],plans:[],rally_room_id:null});
+const rosterIdentity=d.querySelector('.member-raid-list li');
+[...d.querySelectorAll('button')].find(b=>b.textContent==='Retry coordination').click();await tick();
+assert.equal(d.querySelector('.member-raid-list li'),rosterIdentity);
 let finish;services.guildMembers=()=>new Promise(r=>{finish=r;});mount();await tick();const old=d.querySelector('.guild-member-raids');d.querySelector('main').replaceChildren();finish({guild_id:'0-1',members:[]});await tick();assert.doesNotMatch(old.textContent,/No raids observed/);
 w.eval(fs.readFileSync('frontend/console/rally-outcome.js','utf8'));
 const archived={event_id:'$archived/rally',room_id:'!original:test',planet:'2-7',outcome:{word:'repelled',kept_ore:0,hulls_lost:null},

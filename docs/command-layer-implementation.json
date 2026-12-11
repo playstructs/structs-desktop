@@ -1139,6 +1139,11 @@
     "verified": "At 1440×900 and 490×660 in WebKit, a 412-player review narrowed to 212 losing automatic defence, displayed the original and proposed counts, and kept the 212-player action visible. Harness checks covered exact pasted IDs, restoring the full review, and submitting a single reviewed player from an interrupted batch.",
     "remaining": "Check the review with native profiles in the signed candidate."
   },
+  "guild_raid_observations": {
+    "implemented": "Guild Defence reads member raid observations independently of rally coordination. It shows how many members have a raid reading, links to the members without one, and keeps planet defence, map and Comms warning actions available when rally history fails. Native roster responses distinguish a cached observation without an active raid from a missing observation.",
+    "verified": "Four focused interface harnesses and 36 native guild-command and window-route tests passed. WebKit at 1440×900 and 490×710 showed a fixture with two raids, 35 observed members and five without readings during a coordination outage.",
+    "remaining": "Check coverage, map entry and warning preparation from Guild Defence against a secondary account in a signed candidate."
+  },
   "recorded_rally_outcomes": {
     "implemented": "Guild Defence searches recorded rally outcomes in the retained coordination log. A direct rally link can load its saved outcome after the live sighting and log entry have expired. New records preserve the original room, with outcomes and responses at close available in Guild and Console Comms. Standalone Comms checks the receiving session and displays the closure. Each response type counts distinct player IDs. Declines remain anonymous.",
     "verified": "Sixteen native Guild Command tests and four focused interface suites passed. Fixture-backed WebKit followed an archived rally in desktop and compact Guild windows and verified the destination of its original message link.",

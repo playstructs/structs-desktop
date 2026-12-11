@@ -688,11 +688,8 @@ pub fn note_rally_posted(guild: &str, posted: &Value, f: &Value) {
 
 // ── G7 · The roster, enriched ───────────────────────────────────────────────
 
-/// A live raid on `planet` (not ended): the raiding player, when read.
-/// A live raid on `planet` (not ended): `(raiding player, his fleet)`, each
-/// when read.
-pub fn raid_on(planet: &str) -> Option<(Option<String>, Option<String>)> {
-    let (status, fleet) = crate::mcp::spectator::raid_state_cached(planet)?;
+/// The raider and fleet in an active cached observation. Either identity may be absent.
+fn live_raider((status, fleet): (Option<String>, Option<String>)) -> Option<(Option<String>, Option<String>)> {
     let s = status?;
     if crate::mcp::raid_view::TERMINAL_STATUSES.contains(&s.as_str()) || matches!(s.as_str(), "raidVoided" | "raidCancelled") {
         return None;
@@ -724,7 +721,9 @@ pub fn member_extra(under_attack: Option<Option<(String, String)>>, own: Option<
 /// G7 (terminal.rs `terminal_guild_members`): under attack for any member
 /// whose planet's raid is read live, and our own armada, raiders and Cluster.
 pub fn roster_extra(pid: &str, planet: Option<&str>) -> Value {
-    let live = planet.and_then(raid_on);
+    let reading = planet.and_then(crate::mcp::spectator::raid_state_cached);
+    let observed = reading.is_some();
+    let live = reading.and_then(live_raider);
     let ua = live.as_ref().map(|(by, _)| by.clone().map(|id| { let n = crate::mcp::feed::name_of(&id); (id, n) }));
     let own = (primary().as_deref() == Some(pid)).then(|| {
         let rows = crate::mcp::roster_cache::all_rows();
@@ -732,6 +731,10 @@ pub fn roster_extra(pid: &str, planet: Option<&str>) -> Value {
         (rows.len() as u64, raiders, crate::mcp::crew_work::get().enabled, crate::mcp::crew_work::helped_total())
     });
     let mut v = member_extra(ua, own);
+    // Explicit null marks a read with no active raid. Missing means no usable reading.
+    if observed && live.is_none() {
+        v["under_attack"] = Value::Null;
+    }
     // The Rally Ticket's refs: his fleet (on her planet) and his own home.
     if let (Some((by, fleet)), Some(ua)) = (live, v.get_mut("under_attack")) {
         if let Some(f) = fleet {
@@ -2161,6 +2164,17 @@ mod tests {
         // Nothing to change: no row.
         let none = MemberDoctrine { cap_pct: 30, hashes: true, ..Default::default() };
         assert!(war_plan_row("0-1", &plan_v3(), &adopt_plan(&plan_v3(), &none), &names, Some(3)).is_none());
+    }
+
+    #[test]
+    fn roster_separates_unread_quiet_and_attacked_planets() {
+        let planet = "2-980137245";
+        let read = || roster_extra("1-980137245", Some(planet));
+        assert!(read().get("under_attack").is_none());
+        crate::mcp::spectator::note_raid_frame(planet, "raid_status", &json!({"status":"ongoing","fleet_id":"9-980137245"}));
+        assert_eq!(read()["under_attack"]["fleet"], "9-980137245");
+        crate::mcp::spectator::note_raid_frame(planet, "block_raid_start", &json!({"block_start_raid":0}));
+        assert_eq!(read().get("under_attack"), Some(&Value::Null));
     }
 
     #[test]
