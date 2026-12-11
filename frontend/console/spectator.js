@@ -37,15 +37,13 @@
     }));
     body.append(actions);
   }
-  function fleet(id,structId){inspect((structId?'Struct '+structId+' · Fleet ':'Fleet · ')+id,(body,visible)=>{coordination(body,id,visible);window.ConsoleSpectatorFleet({body,fleet:id,structId,services,node,button,facts,current:visible});});}
+  function fleet(id,structId){inspect((structId?'Struct '+structId+' · Fleet ':'Fleet · ')+id,(body,visible)=>{coordination(body,id,visible);window.ConsoleSpectatorFleet({body,fleet:id,structId,services,node,button,facts,inspect,current:visible});});}
   function detail(raid,autoWatch=false,structId,guards=false){
     const planet=raid.planet_id;
     inspect((structId?'Struct '+structId+' · Planet ':guards?'Planet defences · ':activityFirst?'Planet activity · ':'Raid · ')+planet,async(body,visible)=>{
       coordination(body,planet,visible);
       const snapshotHost=node('section',null,'spectator-snapshot'),history=node('section');
       snapshotHost.append(node('p','Reading planet state…'));
-      const historyStatus=node('p','Reading activity…');
-      history.append(node('h3','Recorded planet activity'),node('p','Up to 200 recent entries, including activity outside this raid. The indexer may return a partial history.','muted'),historyStatus);
       if(activityFirst){
         const heading=node('h3','Current planet state');heading.tabIndex=-1;
         const jump=button('Jump to current planet state',()=>{heading.focus();heading.scrollIntoView({block:'start'});});
@@ -53,8 +51,7 @@
       }else body.append(snapshotHost,history);
       const returnButton=document.querySelector('.shell-header .message-return');
       if(returnButton&&guards)body.prepend(button(returnButton.textContent,()=>returnButton.click(),'text-button'));
-      let activity;
-      const queued=[];
+      const activity=window.ConsolePlanetHistory({host:history,planet,services,node,button,current:visible,inspect});
       const view=structId?{mode:'map',selected:structId,focusStruct:structId}:guards?{side:'defender',guardRole:'command'}:{};let painted=false;
       function paint(s){
         if(guards&&!painted)view.selected=s.structs?.find(unit=>unit.side==='defender'&&unit.is_command)?.id;
@@ -67,10 +64,7 @@
         window.ConsoleSpectatorRoster({host:snapshotHost,snapshot:s,mapId:planet,services,node,button,facts,view});
         if(guards)snapshotHost.append(readings);
       }
-      const live=window.ConsoleSpectatorLive?.({body,planet,services,node,button,current:visible,onSnapshot:paint,autoWatch,needsInitial:true,onLog:payload=>{
-        if(activity)activity.receive(payload);
-        else queued.push(payload);
-      }});
+      const live=window.ConsoleSpectatorLive?.({body,planet,services,node,button,current:visible,onSnapshot:paint,autoWatch,needsInitial:true,onLog:activity.receive});
       async function readState(){
         try{
           const result=await services.raidState(planet);
@@ -81,18 +75,7 @@
           snapshotHost.replaceChildren(node('p','Reading planet state…'));readState();
         }));}
       }
-      async function readHistory(){
-        let rows=[],players={};
-        try{
-          const log=await services.raidLog(planet);
-          if(!visible())return;
-          if(log?.planet_id!==planet || !Array.isArray(log.rows))throw Error('Response did not match this planet.');
-          rows=log.rows;players=log.players || {};historyStatus.remove();
-        }catch(error){if(!visible())return;historyStatus.textContent='Activity unavailable. '+String(error.message || error);}
-        activity=window.ConsoleSpectatorActivity({host:history,node,button,rows,players});
-        queued.splice(0).forEach(payload=>activity.receive(payload));
-      }
-      await Promise.all([readState(),readHistory()]);
+      await readState();
     });
   }
   function observations(){

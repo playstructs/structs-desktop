@@ -352,7 +352,7 @@
         "Complete native account-window handoff and account/device/recovery failure-state acceptance; System now provides the entrypoint while preserving embedded webapp flows.",
         "Complete Deck/card/window restoration and missing-display acceptance; shared Deck/card surfaces are styled. Reviewed layouts are now checked against the native share-time read; accept shared-seat flows at runtime.",
         "Complete Cluster machine-scope, stale-work recovery and unresolved-payment reconciliation against native data contracts.",
-        "Finish Spectator crowd/history sharing and end-to-end navigation acceptance; live-raid workspace, History and viewer chrome are styled and scope-aware history reads have focused coverage.",
+        "Verify the crowd-to-source and planet-history-to-Comms handoffs on a signed build with a secondary test account. Both handoffs are implemented and fixture-tested.",
         "Complete Analytics achievement/record navigation reconciliation and final native saved-chart acceptance.",
         "Integrate and verify remaining notification/tray/companion surfaces and background recovery."
       ]
@@ -1200,6 +1200,8 @@
     "remaining": "Verify the updated observation list during a live raid in a signed desktop build."
   },
   "spectator_comms_handoff": {
+    "history_events": "Planet and followed-fleet history filter by event family and search by player, event, object or block. Individual events stage a planet status message with a dated description, block and known participants in the selected Comms room. Partial or failed index reads can be retried while live entries remain available.",
+    "history_verification": "Six focused interface harnesses and 43 native raid-view tests passed. Fixture-backed WebKit at 1440×900 and 490×660 filtered four events to two combat entries. The scoped draft, partial-read retry and live overlap were checked in the interface harness.",
     "implemented": "The map rail opens its joined planet or fleet conversation from the topic. Mentions from another room open the source message in full Comms under the reading account. The rail retains the reader’s position during live updates and catches up after an in-flight read.",
     "verified": "The focused raid Comms harness passed. With fixture room data at 490×660 and 1440×900, WebKit verified the oldest entry was reachable, an earlier message stayed in place as the timeline advanced, and the destination Comms screen focused the referenced historical message.",
     "crowd_beats": "A raid beat opens its source Matrix notice in full Comms using the network, room and event from the crowd read. Following a fleet clears the previous crowd on arrival, departure or lost location. A delayed room read cannot replace the new planet’s crowd.",

@@ -51,6 +51,7 @@ w.ConsoleReferenceDraft.remove(network,room,'4-7');
 const originalStatus=services.commsStatus;
 const other={guild_id:'0-2',user_id:'@elsewhere:two',logged_in:true};
 services.commsStatus=async()=>({selected:other.guild_id,networks:[other,network]});
+w.eval(fs.readFileSync('frontend/console/spectator-activity.js','utf8'));
 w.eval(fs.readFileSync('frontend/console/spectator.js','utf8'));
 const live={planet_id:'2-7',live:true,status:'ongoing',our_side:'defender',fleet_id:'9-2',attacker:'1-6',defender:'1-8',shield:{defenses_secure:false}};
 services.raids=async()=>({height:1201,raids:[live,{...live,planet_id:'2-9',stale:true},{...live,planet_id:'2-10',status:'raidSuccessful'}]});

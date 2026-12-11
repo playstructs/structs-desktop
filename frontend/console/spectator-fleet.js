@@ -1,6 +1,6 @@
 (function(){
  'use strict';
- window.ConsoleSpectatorFleet=({body,fleet,structId,services,node,button,facts,current})=>{
+ window.ConsoleSpectatorFleet=({body,fleet,structId,services,node,button,facts,current,inspect})=>{
   const status=node('p','Reading fleet location…'),location=node('section',null,'spectator-snapshot'),activityHost=node('section'),actions=node('div',null,'actions');
   status.setAttribute('role','status');
   let disposed=false,stop=null,epoch=0,revision=0,request=0,planet=null,generation=null,activity=null,pending=null;
@@ -54,10 +54,7 @@
    if(!snapshot?.planet_id){clear();status.textContent=value?.reason||'Fleet location unavailable.';return;}
    if(planet!==snapshot.planet_id||generation!==value.generation||!location.childElementCount){
     clear();planet=snapshot.planet_id;generation=value.generation;paint(snapshot);const token=revision,pid=planet;
-    activityHost.append(node('h3','Recorded planet activity'),node('p','Up to 200 entries. History may be partial.','muted'));
-    const historyStatus=node('p','Reading activity…');activityHost.append(historyStatus);
-    activity=window.ConsoleSpectatorActivity({host:activityHost,node,button,rows:[],players:{}});
-    services.raidLog(pid).then(log=>{if(!alive()||token!==revision)return;if(log?.planet_id!==pid||!Array.isArray(log.rows))throw Error('Response did not match this planet.');historyStatus.remove();activity.receive(log);}).catch(error=>{if(alive()&&token===revision)historyStatus.textContent='History unavailable. New observations can still arrive. '+String(error.message||error);});
+    activity=window.ConsolePlanetHistory({host:activityHost,planet:pid,services,node,button,inspect,current:()=>alive()&&token===revision});
    }else{pending=snapshot;apply.hidden=false;const target=location.querySelector('a[data-fleet-location]');if(target)target.textContent='Watch current planet';}
    status.textContent='Fleet at '+planet+(stop?' · Following observations.':'.');
   }

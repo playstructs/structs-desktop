@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import assert from 'node:assert/strict';
 const dom=new JSDOM('<main></main>',{runScripts:'outside-only'});
 const w=dom.window,d=w.document,host=d.querySelector('main');
-for(const file of ['spectator','spectator-unit','spectator-map','spectator-roster'])
+for(const file of ['spectator-activity','spectator','spectator-unit','spectator-map','spectator-roster'])
   w.eval(fs.readFileSync('frontend/console/'+file+'.js','utf8'));
 const node=(tag,label,cls)=>Object.assign(d.createElement(tag),{textContent:label??'',className:cls||''});
 const button=(label,fn)=>Object.assign(node('button',label),{onclick:fn});
@@ -12,7 +12,7 @@ const tank={id:'5-2',type_name:'Tank',side:'defender',ambit:'land',health:10,max
 const snapshot={planet_id:'2-8',structs:[tank]};
 let refresh;
 w.ConsoleSpectatorLive=({onSnapshot})=>{refresh=onSnapshot;};
-w.ConsoleSpectatorActivity=()=>({receive(){}});
+
 w.ConsoleSpectator({host,node,button,facts,current:()=>true,inspect:(_,render)=>render(host,()=>true),
   services:{raidState:async()=>({snapshot}),raidLog:async()=>({planet_id:'2-8',rows:[]})},
   detailOnly:true,routeHash:'#spectator/planet/2-8'});

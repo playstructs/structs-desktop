@@ -579,9 +579,15 @@ pub async fn mcp_raid_log(planet_id: String, limit: Option<usize>) -> Result<Val
     // Page until we have enough or the indexer runs out. Pages are small, so
     // a deep log is a handful of requests rather than one huge one.
     let mut rows: Vec<Value> = Vec::new();
+    let mut partial = false;
     for page in 1..=10u32 {
-        let Ok(p) = client.guild.planet_activity_by_planet(&planet_id, page).await else {
-            break;
+        let p = match client.guild.planet_activity_by_planet(&planet_id, page).await {
+            Ok(page) => page,
+            Err(error) if rows.is_empty() => return Err(error),
+            Err(_) => {
+                partial = true;
+                break;
+            }
         };
         let more = p.has_more;
         for item in p.items {
@@ -595,7 +601,7 @@ pub async fn mcp_raid_log(planet_id: String, limit: Option<usize>) -> Result<Val
         }
     }
     let players = identities_for(&rows, false).await;
-    Ok(json!({ "planet_id": planet_id, "rows": rows, "players": players }))
+    Ok(json!({ "planet_id": planet_id, "rows": rows, "players": players, "partial": partial }))
 }
 
 /// Activity rows newer than `cursor`, oldest-first, ready for the log to
