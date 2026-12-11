@@ -1,6 +1,6 @@
 (function(){
  'use strict';
- window.ConsoleDistribution=({services,node,button,inspect,player,destination})=>inspect('Distribute power',(body,current)=>{
+ window.ConsoleDistribution=({services,node,button,inspect,player,destination,requestReply})=>inspect('Distribute power',(body,current)=>{
   const status=node('p','Reading destinations…');status.setAttribute('role','status');body.append(status);
   const power=window.ConsolePower,key='structs.console.distribution.'+player;
   function exactPower(mw){
@@ -16,7 +16,7 @@
     if(/^6-\d{1,9}$/.test(allocation))link('Inspect allocation '+allocation,'#lab/lookup/object/'+allocation);
     link('Affected Replicants in Armada','#armada/station/'+id+'/affected');
   }
-  function stationReadback(host,id,projection){
+  function stationReadback(host,id,projection,onRead){
     const reading=node('p');reading.setAttribute('role','status');
     const check=button('Check station supply',async()=>{
       if(check.disabled||!current())return;
@@ -26,6 +26,7 @@
         if(!current())return;
         const record=window.ConsoleStationReading(response,id);
         reading.textContent='Station '+id+' · Supply '+record.value('capacity',true)+' · Share per connection '+record.value('connectionCapacity',true)+' · Connections '+record.value('connectionCount',false)+(record.height?' · Block '+record.height:'')+'.';
+        onRead?.(record);
         if(projection&&record.share!==null){
           if(Number.isSafeInteger(projection.height)&&Number.isSafeInteger(record.height)&&record.height<=projection.height){
             reading.textContent+=' A newer station block has not been observed yet.';
@@ -48,7 +49,7 @@
        const links=node('div',null,'actions');
        followStation(links,previous.destination,previous.sharing?.allocation_id);body.append(links);
      }
-     body.append(button('I checked the allocation — continue',()=>{localStorage.removeItem(key);window.ConsoleDistribution({services,node,button,inspect,player,destination});}));return;}
+     body.append(button('I checked the allocation — continue',()=>{localStorage.removeItem(key);window.ConsoleDistribution({services,node,button,inspect,player,destination,requestReply});}));return;}
    status.textContent='';const setup=node('section');body.append(setup);setup.append(node('p','Contribute your generated power to a connected station.'));
    const source=node('dl',null,'object-facts');[['Source account',player],['Own generation',power(energy.own_mw)],['Already allocated out',power(energy.load_mw)],['Current headroom',power(energy.headroom_mw)]].forEach(([label,value])=>source.append(node('dt',label),node('dd',value)));setup.append(source);
    if(!Array.isArray(energy.destinations)||!energy.destinations.length){status.textContent='No distribution destinations were returned. Refresh Energy to retry.';return;}
@@ -155,7 +156,40 @@
      reviewBody.append(node('p',receipt+' · Station '+dest.id));
      const links=node('div',null,'actions');
      followStation(links,dest.id,stopping?null:result.allocation_id);
-     reviewBody.append(links);stationReadback(reviewBody,dest.id,projection);title.focus();
+     reviewBody.append(links);
+     let observedShare='';
+     stationReadback(reviewBody,dest.id,projection,record=>{
+       observedShare=record.share!==null&&record.height?' At block '+record.height+', the station recorded '+exactPower(record.share)+' per connection.':'';
+     });
+     if(requestReply&&destination===dest.id){
+       const reply=button('Draft reply to power request',()=>{
+         let text;
+         if(stopping){
+           text=result.stopped?player+' stopped allocation '+result.stopped+' to station '+dest.id+'.':
+             'Station '+dest.id+' had no active contribution from '+player+'.';
+         }else{
+           text=player+' added '+exactPower(BigInt(additional))+' to station '+dest.id+'.';
+           if(/^6-\d{1,9}$/.test(result.allocation_id)){
+             text+=' Allocation '+result.allocation_id+(Number.isSafeInteger(result.power_mw)?' now supplies '+exactPower(BigInt(result.power_mw)):'')+'.';
+           }
+         }
+         text+=observedShare;
+         try{
+           const editor=requestReply(text),dialog=body.closest('dialog');
+           const focus=()=>{if(editor?.isConnected&&!editor.disabled)editor.focus();};
+           if(dialog?.open){dialog.addEventListener('close',focus,{once:true});dialog.close();}
+           else focus();
+         }catch(error){
+           replyStatus.textContent=String(error.message||error);
+           copy.hidden=false;copy.value=text;copy.focus();copy.select();
+         }
+       });
+       const replyStatus=node('p'),copy=node('textarea');
+       replyStatus.setAttribute('role','status');copy.readOnly=true;copy.hidden=true;
+       copy.setAttribute('aria-label','Power update to copy');
+       reviewBody.append(reply,replyStatus,copy);
+     }
+     title.focus();
     },'primary');controls.append(back,apply);reviewBody.append(controls);body.append(reviewBody);heading.focus();estimate();
    }
   }catch(error){if(current())status.textContent=error.message||String(error);}}

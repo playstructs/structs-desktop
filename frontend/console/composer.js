@@ -290,6 +290,23 @@
       else return;
       persist();paint();
     }
-    paint();return {updateReply,reply:m=>{if(draft.state!=='draft')return;draft.reply={event_id:m.event_id,sender:m.sender,sender_name:m.sender_name,body:m.body||''};persist();paint();input.focus();}};
+    function draftRequestReply(message,text){
+      if(!current()||!host.isConnected)throw Error('Reopen the request in its conversation.');
+      if(draft.state!=='draft'||input.value.trim()||(draft.reply&&draft.reply.event_id!==message.event_id))
+        throw Error('Finish the existing draft first, or copy the update below.');
+      // Another window can be writing to the same room or thread.
+      const raw=localStorage.getItem(key);
+      const stored=raw?JSON.parse(raw):null;
+      if(stored&&stored.state!=='sent'&&(stored.state!=='draft'||stored.body?.trim()||
+          (stored.reply&&stored.reply.event_id!==message.event_id)))
+        throw Error('This conversation already has a draft. You can copy the update below.');
+      const previous=draft;
+      draft={body:text,state:'draft',reply:{event_id:message.event_id,sender:message.sender,
+        sender_name:message.sender_name,body:message.body||''}};
+      if(!persist()){draft=previous;throw Error('Could not save the reply. You can copy the update below.');}
+      input.value=text;paint();
+      return input;
+    }
+    paint();return {updateReply,draftRequestReply,reply:m=>{if(draft.state!=='draft')return;draft.reply={event_id:m.event_id,sender:m.sender,sender_name:m.sender_name,body:m.body||''};persist();paint();input.focus();}};
   };
 })();

@@ -112,6 +112,25 @@ host.receiveChange('matrix::redacted',{event_id:'$child'});
 assert.match(host.querySelector('.comms-reply-preview').textContent,/Message removed/);
 host.querySelector('.comms-reply-preview button').click();
 assert.equal(host.querySelector('.comms-reply-preview').hidden,true);
+// A receipt opened on a power request in a thread addresses that exact event.
+w.eval(fs.readFileSync('frontend/console/message.js','utf8'));
+const need={event_id:'$power',sender:'@scout:test',body:'Power for 4-7',ping:{kind:'need_power',subject:{kind:'substation',id:'4-7'}}};
+ctx.services.commsThread=async()=>({messages:[need]});
+ctx.services.accountContext=async()=>({player_id:'1-271'});
+let receipt;
+w.ConsoleDistribution=args=>{receipt=args;};ctx.inspect=()=>{};
+w.ConsoleThread(ctx);await new Promise(r=>setTimeout(r,0));
+const openReceipt=()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Review power contribution').click();
+openReceipt();await new Promise(r=>setTimeout(r,0));
+const sendCount=sends.length;
+const replyBody='1-271 added 100 W to station 4-7.';
+assert.equal(receipt.destination,'4-7');
+assert.equal(receipt.requestReply(replyBody).value,replyBody);
+assert.equal(sends.length,sendCount);
+host.querySelector('.comms-entry-bar .primary').click();await new Promise(r=>setTimeout(r,0));
+assert.equal(sends.at(-1).threadRoot,'$root');assert.equal(sends.at(-1).reply.event_id,'$power');
+host.receiveChange('matrix::redacted',{event_id:'$power'});
+assert.throws(()=>receipt.requestReply(replyBody),/no longer available/);
 const mentions=[{name:'Scout',user_id:'@scout:room.test'}];
 for(const threadRoot of ['root',null]){
  await w.ConsoleServices.commsSend({guildId:'g',userId:'me',roomId:'r',threadRoot,body:'@Scout report',mentions});

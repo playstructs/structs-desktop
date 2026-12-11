@@ -1090,10 +1090,11 @@
     "date": "2026-12-10",
     "changes": [
       "Energy and station-scoped Armada requests carry the players with confirmed shortfalls into the Comms object review. Larger sets travel as a station-wide request with a link to the affected roster.",
-      "The contribution receipt retains the station and the acknowledged allocation. The player can inspect the allocation in Lab, open the affected roster, or read station supply and share per connection. A stopped allocation is identified on the receipt."
+      "The contribution receipt retains the station and the acknowledged allocation. The player can inspect the allocation in Lab, open the affected roster, or read station supply and share per connection. A stopped allocation is identified on the receipt.",
+      "From a Comms power request, the acknowledged receipt can draft a reply to the exact room or thread event with the contributing player, station, allocation and optional block-stamped station share. It preserves existing drafts and leaves sending to the player."
     ],
-    "verification": "Energy, Armada, reference-sharing and distribution harnesses passed. A macOS WKWebView walkthrough at 490×660 and 1440×900 opened a station contribution, submitted a fixture amount, checked the station reading, and followed the returned allocation to its matching Lab record.",
-    "remaining": "Run the complete guild and Comms response in the signed candidate with native services."
+    "verification": "Energy, Armada, reference-sharing and distribution harnesses passed. A macOS WKWebView walkthrough at 490×660 and 1440×900 opened a station contribution, submitted a fixture amount, checked the station reading, and followed the returned allocation to its matching Lab record. At both sizes, the receipt also returned keyboard focus to the Comms action bar with the exact request quoted and zero Matrix posts. Focused tests covered another window’s draft, redaction and thread reply addressing.",
+    "remaining": "Run the complete guild and Comms response in a signed candidate with native services. The current energy-share command resolves the primary player. A signed secondary-player contribution requires an actor-scoped read and signing path."
   },
   "hud_and_comms_layout_review_0_2_25": {
     "date": "2026-12-10",

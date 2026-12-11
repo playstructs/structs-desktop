@@ -80,5 +80,18 @@ context.completionMessages=()=>[{sender_name:'Vera',sender:'@vera:room.test'},{s
 let addressed;context.services={commsSend:async plan=>{addressed=JSON.parse(JSON.stringify(plan.mentions));return {event_id:'$ok'};}};
 mount();type('a@Ve.test @VeraX @VERA.');await d.querySelector('.primary').onclick();
 assert.deepEqual(addressed,[{name:'VERA',user_id:'@vera:room.test'}]);
+const receiptMessage={event_id:'$need',sender:'@vesk:test',body:'Station needs power'};
+const receiptText='1-271 added 100 W to station 4-7.';
+composer=mount();
+const savedKey=w.ConsoleRoomDraft.key(context.network,context.room);
+const secondDraft=JSON.stringify({state:'draft',body:'Written in another window',reply:null});
+w.localStorage.setItem(savedKey,secondDraft);
+assert.throws(()=>composer.draftRequestReply(receiptMessage,receiptText),/already has a draft/);
+assert.equal(w.localStorage.getItem(savedKey),secondDraft);
+w.localStorage.removeItem(savedKey);
+const receiptEditor=composer.draftRequestReply(receiptMessage,receiptText);
+assert.equal(receiptEditor.value,receiptText);
+assert.equal(JSON.parse(w.localStorage.getItem(savedKey)).reply.event_id,'$need');
+assert.throws(()=>composer.draftRequestReply(receiptMessage,'Duplicate'),/existing draft/);
 context.room.superseded=true;mount();assert.equal(d.querySelector('textarea'),null);
 console.log('Composer: exact reply, duplicate submit guard, persisted ambiguous outcome, draft recovery, room isolation and changed-account refusal passed.');dom.window.close();
