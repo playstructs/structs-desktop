@@ -210,6 +210,7 @@ fn main() {
             mcp::energy_card::mcp_energy_sell,
             mcp::terminal::terminal_ore_radar,
             mcp::terminal::terminal_agreements,
+            mcp::terminal::terminal_rental_history,
             mcp::terminal::terminal_guild_bank_mint,
             mcp::terminal::terminal_tearsheet,
             mcp::achievements::terminal_achievements,

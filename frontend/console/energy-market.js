@@ -19,8 +19,10 @@
     offers.append(controls);
   }
   offers.append(market);
-  if(portfolioFirst)root.append(agreements,offers);
-  else root.append(offers,agreements);
+  const portfolio=node('div');portfolio.append(agreements);
+  if(player&&window.ConsoleRentalHistory)portfolio.append(window.ConsoleRentalHistory({player,services,node,button,current:visible}));
+  if(portfolioFirst)root.append(portfolio,offers);
+  else root.append(offers,portfolio);
   function table(parent,labels,rows){const scroll=node('div',null,'table-scroll');scroll.tabIndex=0;scroll.setAttribute('role','region');scroll.setAttribute('aria-label',labels[0]+' table');const t=node('table'),head=node('thead'),hr=node('tr'),body=node('tbody');labels.forEach(label=>{const th=node('th',label);th.scope='col';hr.append(th);});head.append(hr);rows.forEach(cells=>{const tr=node('tr');cells.forEach(content=>{const td=node('td');if(content?.nodeType)td.append(content);else td.textContent=content;tr.append(td);});body.append(tr);});t.append(head,body);scroll.append(t);parent.append(scroll);}
   function terms(offer){const p=offer.provider||{},rate=quotedRate(p);inspect(offer.title||offer.id,(body)=>{
    body.append(node('p','Published provider terms. Availability and eligibility must be checked when arranging a rental.'));
@@ -192,7 +194,7 @@
          purchases?'Some agreement consumers are unavailable.':'Some provider owners are unavailable.';
        agreements.append(node('p',text+' '+(purchases?'Rented supply':'Sold capacity')+' may be incomplete.'));
      }
-     if(!data[key].length){if(!partial)agreements.append(node('p','No agreements returned.'));continue;}
+     if(!data[key].length){if(!partial)agreements.append(node('p',purchases?'No current rentals returned.':'No current sales returned.'));continue;}
      const height=data.height;
      const active=data[key].filter(a=>a.active===true && Number.isSafeInteger(height) && height>0 &&
        Number.isSafeInteger(a.end_block) && a.end_block>=height);
@@ -261,7 +263,7 @@
        table(list,['Agreement','Counterparty','Capacity','State','End block','Allocation','Provider'],rows);
      }
    }
-   agreements.append(node('p','Agreement prices are omitted here: this read returns current provider rates, which may differ from the terms originally accepted.','muted'));
+   if(data.bought.length||data.sold.length)agreements.append(node('p','Prices are unavailable for these agreements. The market lists current provider rates.','muted'));
   }catch(e){if(visible()&&token===agreementRead)agreements.replaceChildren(node('h3','Your agreements'),node('p','Agreements unavailable. '+(e.message||e)),button('Retry agreements',readAgreements));}}
   readMarket();readAgreements();
   if(marketSection==='agreements'){agreements.tabIndex=-1;agreements.setAttribute('aria-label','Your agreements');agreements.focus();}

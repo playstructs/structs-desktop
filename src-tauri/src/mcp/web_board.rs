@@ -1276,6 +1276,10 @@ async fn board_invoke(
         "terminal_ore_radar" => ok_json(crate::mcp::terminal::terminal_ore_radar(
             body.get("limit").and_then(|v| v.as_u64()).map(|n| n as usize),
         )),
+        "terminal_rental_history" => match s("player") {
+            Some(p) => from_result(crate::mcp::terminal::terminal_rental_history(p).await),
+            None => err_json("player required".into()),
+        },
         "terminal_agreements" => match s("player") {
             Some(p) => from_result(crate::mcp::terminal::terminal_agreements(p, body["refresh"].as_bool()).await),
             None => err_json("player required".into()),

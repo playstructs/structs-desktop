@@ -1163,6 +1163,52 @@ pub async fn terminal_agreements(player: String, refresh: Option<bool>) -> Resul
     Ok(agreement_portfolio(&player, height, all.as_array().ok_or("Agreement list unavailable")?, &market))
 }
 
+/// The chain removes expired rentals. The guild index keeps the consumer's
+/// booked capacity and dates; current provider prices are not historical terms.
+#[tauri::command]
+pub async fn terminal_rental_history(player: String) -> Result<Value, String> {
+    let number = player.strip_prefix("1-").unwrap_or("");
+    if number.is_empty() || number.len() > 9 || !number.bytes().all(|c| c.is_ascii_digit()) {
+        return Err("Use an exact player ID.".into());
+    }
+    let client = crate::mcp::cosmos_client::CosmosClient::new();
+    let path = format!("/api/agreement/owner/{player}/market");
+    let envelope = client.guild.get_envelope(&path).await?;
+    indexed_rental_history(&player, &envelope)
+}
+
+fn indexed_rental_history(player: &str, envelope: &Value) -> Result<Value, String> {
+    fn whole(value: &Value) -> Option<u64> {
+        value.as_u64().or_else(|| value.as_str()?.parse().ok())
+    }
+    let meta = &envelope["meta"];
+    if meta["data_ready"] == false {
+        return Err("The guild index is still catching up.".into());
+    }
+    let height = whole(&meta["indexed_height"]).or_else(|| whole(&meta["height"]))
+        .filter(|h| *h > 0).ok_or("The guild index did not return an observation block.")?;
+    let records = envelope["data"].as_array().ok_or("The guild index did not return a rental list.")?;
+    let mut ids = std::collections::HashSet::new();
+    let mut past = Vec::new();
+    for row in records {
+        if row["owner"].as_str() != Some(player) {
+            return Err("The rental history belongs to a different player.".into());
+        }
+        let end = whole(&row["end_block"]).filter(|h| *h > 0).ok_or("Rental end block unavailable.")?;
+        if end >= height { continue; }
+        let id = row["id"].as_str().ok_or("Rental ID unavailable.")?;
+        let suffix = id.strip_prefix("11-").unwrap_or("");
+        if suffix.is_empty() || !suffix.bytes().all(|c| c.is_ascii_digit()) || !ids.insert(id) {
+            return Err("The guild index returned inconsistent rental IDs.".into());
+        }
+        past.push((end, json!({"id":id,"provider":row["provider_id"],"allocation":row["allocation_id"],
+            "capacity":whole(&row["capacity"]).map(|n| n.to_string()),
+            "start":whole(&row["start_block"]).map(|n| n.to_string()),"end":end.to_string()})));
+    }
+    past.sort_by_key(|(end,_)| std::cmp::Reverse(*end));
+    Ok(json!({"player":player,"height":height.to_string(),"rentals":past.into_iter().map(|(_,row)| row).collect::<Vec<_>>()}))
+}
+
 fn agreement_portfolio(player: &str, height: u64, agreements: &[Value], market: &Value) -> Value {
     let providers: std::collections::HashMap<_, _> = market["providers"]
         .as_array().into_iter().flatten()
@@ -2830,6 +2876,19 @@ mod tests {
         assert!(receipt_detail("cd",&tx,&[]).is_err());
         let receipt=receipt_detail("ab",&tx,&[pilot.clone(),pilot]).unwrap();
         assert!(receipt["messages"][0]["identity"]["player_id"].is_null());
+    }
+
+    #[test]
+    fn rental_history_uses_indexed_height_and_preserves_exact_terms() {
+        let record = json!({"id":"11-65","owner":"1-1320","capacity":"9007199254740993","start_block":"30","end_block":"40"});
+        let current = json!({"id":"11-66","owner":"1-1320","end_block":"41"});
+        let mut env = json!({"meta":{"indexed_height":"41","height":"50"},"data":[current,record]});
+        let history = indexed_rental_history("1-1320",&env).unwrap();
+        assert_eq!(history["rentals"].as_array().unwrap().len(),1);
+        assert_eq!(history["rentals"][0]["capacity"],"9007199254740993");
+        assert!(indexed_rental_history("1-3",&env).is_err());
+        env["meta"]["data_ready"] = json!(false);
+        assert!(indexed_rental_history("1-1320",&env).is_err());
     }
 
     #[test]

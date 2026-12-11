@@ -27,6 +27,6 @@ services.energy=async()=>({player_id:'1-2'});
 services.energyAgreements=async player=>({player,bought:[],sold:[]});
 w.location.hash='#energy/market';
 click('Refresh');await tick();assert.match(d.body.textContent,/Account 1-2/);
-assert.match(d.body.textContent,/No agreements returned/);
+assert.match(d.body.textContent,/No current rentals returned/);
 assert.equal(d.querySelector('.control-rail').hidden,false);
 console.log('Energy navigation: explicit views, refresh stays in view, production search survives reread and overview return passed.');dom.window.close();

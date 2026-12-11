@@ -886,6 +886,7 @@
       if(result?.state==='refused')throw Object.assign(Error(result.reason),{refused:true});
       return result;
     },
+    rentalHistory:player=>read('terminal_rental_history',{player}),
     energyAgreements: (player,refresh=false) => read('terminal_agreements',{player,refresh}),
     async connectEnergyAllocation(plan,current){
       const [energy,data]=await Promise.all([this.energy(),this.objectRecords([plan.allocation])]);

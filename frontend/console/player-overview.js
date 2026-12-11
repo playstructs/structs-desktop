@@ -41,6 +41,9 @@
      ['Alpha',exact(entity.playerInventory?.rocks?.amount,6)],['Ore held',exact(grid.ore)],
      ['Energy load (mW)',exact(energyLoad)],['Energy capacity (mW)',exact(capacity)]
     ]);
+    if(window.ConsoleRentalHistory)columns.lastElementChild.append(window.ConsoleRentalHistory({
+      player,services,node,button,current:()=>current()&&turn===serial
+    }));
     section('Lifetime record',[
      ['Ore mined',exact(data.ore_stats?.mined)],['Ore seized',exact(data.ore_stats?.seized)],
      ['Planets completed',exact(data.planets_completed?.count)],['Raids launched',exact(data.raids_launched?.count)]
