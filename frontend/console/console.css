@@ -264,6 +264,15 @@ nav a{background:transparent;color:inherit;margin-bottom:6px}nav a[aria-current=
 .workspace-window-status{padding:12px 24px;margin:0;background:#133546;border-bottom:1px solid #5d7e90}.shell-header{height:auto;min-height:66px;flex-wrap:wrap;padding-block:10px}.shell-header button{white-space:nowrap}
 .window-layouts>div>section{margin-block:28px}.window-layouts form{margin-top:16px;align-items:end}.window-layouts label{display:grid;gap:6px}.window-layouts section>button{margin:0 8px 12px 0}.window-layouts li{margin:12px 0}.window-layouts li button{margin-left:12px}.window-layouts table{min-width:650px}
 .window-layouts{container-type:inline-size}
+.window-layouts .layout-report-rows{list-style:none;padding:0}
+.window-layouts .layout-report-rows li{border-bottom:1px solid #394958;padding:8px 0;overflow-wrap:anywhere}
+.layout-report-line{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 16px}
+.layout-row-state{color:#abc1c7;font-size:.9em}
+.layout-report-rows [data-recovery=true] .layout-row-state{color:#f7c877}
+.layout-report-rows li>p{margin:4px 0}
+.layout-report-rows .actions{margin-top:6px;align-items:baseline}
+.layout-report-rows .actions p{flex-basis:100%;margin:0}
+.layout-report-rows .actions select{max-width:100%}
 .layout-library ul{list-style:none;margin:12px 0;padding:0}
 .window-layouts .layout-library li{display:flex;align-items:baseline;gap:16px;border-bottom:1px solid #394958;margin:0;padding:6px 0}
 .window-layouts .layout-library li[hidden]{display:none}

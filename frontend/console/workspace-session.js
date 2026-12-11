@@ -3,6 +3,7 @@
  'use strict';
  const destinations=new Set((window.ConsoleDestinations||[]).map(d=>d.hash)),requested=new URLSearchParams(location.search).get('workspace'),slot=requested&&destinations.has('#'+requested)?requested:null,key='structs.console.last-workspace'+(slot?'.'+slot:'');
  function workspace(hash){
+  if(/^#decks\/saved\/[A-Za-z0-9_-]{1,40}(?:\/(?:section|tab)\/[A-Za-z0-9_-]{1,40})?$/.test(hash))return hash;
   // Return to the guild workspace on restart. A shared event may have expired.
   const rally=/^(#guild\/0-\d{1,9}\/defence)\/rally\/%24[A-Za-z0-9_.!~*'()%-]{1,762}$/.exec(hash);
   if(rally)return rally[1];
@@ -15,7 +16,7 @@
   history.replaceState(null,'',location.pathname+location.search+route);
  }
  function remember(){const route=workspace(location.hash);if(route)try{localStorage.setItem(key,route);}catch{}}
- window.addEventListener('hashchange',remember);remember();
+ window.addEventListener('hashchange',remember);window.addEventListener('console-deck-location',remember);remember();
  window.ConsoleWindowRecovery=state=>{
   if(!['adjusted','failed','clear'].includes(state))return;
   document.querySelector('.window-recovery')?.remove();if(state==='clear')return;

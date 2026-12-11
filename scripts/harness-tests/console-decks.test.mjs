@@ -28,3 +28,28 @@ let inspected;w.ConsoleBehaviourInspection=ctx=>inspected=ctx;click('Raider');as
 click('Replicant appearance');assert.equal(d.querySelector('.deck-content a').hash,'#armada/appearance');
 const search=d.querySelector('input');search.value='RecordsSeat';search.dispatchEvent(new w.Event('input'));assert.equal(d.querySelectorAll('.deck-list button:not([hidden])').length,1);
 console.log('Decks: tabs, focused content, cleanup, search, safe titles and no primary-account substitution for seat/scoped content passed.');dom.window.close();
+
+// Reopen an exact saved section after it moves between tabs, then remove it.
+{
+ const isolated=new JSDOM('<main></main>',{url:'https://console.test/#decks',runScripts:'outside-only'});
+ const win=isolated.window,doc=win.document;
+ win.ConsoleDestinations=[{hash:'#decks'},{hash:'#armada'}];
+ for(const file of ['workspace-session','decks'])win.eval(fs.readFileSync('frontend/console/'+file+'.js','utf8'));
+ const deck={title:'Night watch',tabs:[{key:'ops',label:'Ops'},{key:'reserve',label:'Reserve'},{key:'spare',label:'Spare'}],
+   cards:[{id:'one',type:'custom',title:'First',params:{},tab:'ops'},{id:'station',type:'custom',title:'Power watch',params:{},tab:'reserve'}]};
+ const node=(tag,text)=>Object.assign(doc.createElement(tag),{textContent:text??''});
+ const button=(text,fn)=>Object.assign(node('button',text),{onclick:fn});
+ const click=text=>[...doc.querySelectorAll('button')].find(b=>b.textContent===text).click();
+ const mount=async()=>{win.ConsoleDecks({host:doc.querySelector('main'),services:{decks:async()=>({active:'night',names:['night'],titles:{night:'Night watch'}}),deck:async()=>deck},node,button,current:()=>true});await tick();};
+ await mount();click('Reserve');
+ assert.equal(win.location.hash,'#decks/saved/night/section/station');
+ assert.equal(win.localStorage.getItem('structs.console.last-workspace'),win.location.hash);
+ deck.cards[1].tab='ops';await mount();
+ assert.equal(doc.querySelector('[data-key="ops"]').getAttribute('aria-pressed'),'true');
+ assert.equal(doc.querySelector('[data-id="station"]').getAttribute('aria-pressed'),'true');
+ deck.cards.pop();await mount();assert.match(doc.body.textContent,/saved section is unavailable/);
+ assert.equal(win.location.hash,'#decks/saved/night/section/station');
+ click('Browse deck');click('Spare');assert.equal(win.location.hash,'#decks/saved/night/tab/spare');
+ await mount();assert.match(doc.body.textContent,/No sections in this tab/);
+ isolated.window.close();
+}

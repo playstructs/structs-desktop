@@ -722,6 +722,7 @@
   "layout_display_review": {
     "status": "Display-aware review implemented; native physical-display acceptance remains",
     "changes": [
+      "Saved Deck routes retain the selected section by its stable ID, including after a tab move, or the selected empty tab. A missing section offers a return to the Deck. A failed window can be reviewed against the current layout and connected displays, then restored independently.",
       "Restore review shows native-proposed geometry per window, including adjustments, and offers saved position or a connected display.",
       "Restoring requires the exact reviewed placement and display snapshot; native command rejects changed displays, saved-layout revisions or altered placements.",
       "Unselected windows are recorded as Parked and are not retried or opened.",
@@ -730,13 +731,14 @@
       "Startup automatic placement and manual previews use the same planning function."
     ],
     "verification": [
+      "Isolated macOS debug app captured the focused Deck route in a real three-window layout and reopened the exact section route after restart. Deck/session and layout harnesses verified moved and removed sections, empty tabs and recovery across a layout revision. WebKit at 1440×900 and 490×660 exercised recovery with a simulated disconnected display.",
       "console-window-layouts.test.mjs passed including explicit display choice, captured preview, parked window exclusion, isolated retry and stale preview response handling.",
       "Browser dispatch/refusal presence coverage passed for 165 command names.",
       "cargo check --tests passed.",
       "Chromium adjusted/unchanged placement review inspected at 1440 pixels; desktop and 720-pixel page widths show no horizontal overflow (tables scroll locally)."
     ],
     "remaining": [
-      "Native window movement, display disconnection during review, mixed DPI, maximized/fullscreen states and startup acceptance.",
+      "Physical display disconnection during review, mixed DPI and maximized/fullscreen behavior still need hardware acceptance.",
       "Non-Console window migration and remaining account/device and feature coverage."
     ],
     "preview": "/tmp/structs-layout-display-preview-1440.png"

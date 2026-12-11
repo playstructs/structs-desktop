@@ -312,7 +312,15 @@ pub(crate) fn console_route(route: &str) -> Result<&str, String> {
         }
     }
     if let Some(key) = route.strip_prefix("decks/saved/") {
-        if crate::mcp::terminal::sane_card_id(key).is_some() { return Ok(route); }
+        use crate::mcp::terminal::sane_card_id;
+        let mut parts = key.split('/');
+        if parts.next().and_then(sane_card_id).is_some() {
+            match (parts.next(), parts.next(), parts.next()) {
+                (None, None, None) => return Ok(route),
+                (Some("section" | "tab"), Some(id), None) if sane_card_id(id).is_some() => return Ok(route),
+                _ => {}
+            }
+        }
     }
     if let Some(query) = route.strip_prefix("lab/lookup/find/").or_else(|| route.strip_prefix("lab/charts/saved/")) {
         // encodeURIComponent output only; decoded solely into the lookup input.
@@ -685,6 +693,15 @@ mod tests {
     fn saved_armada_roster_requires_an_operator_role_and_metric() {
         assert!(console_route("armada/roster/1-27/raider/stale").is_ok());
         for route in ["armada/roster/2-27/raider/charge","armada/roster/1-27/primary/alpha","armada/roster/1-27/raider/unknown"] {
+            assert!(console_route(route).is_err());
+        }
+    }
+    #[test]
+    fn saved_deck_focus_routes_require_one_deck_and_one_known_selector() {
+        for route in ["decks/saved/night-watch", "decks/saved/night-watch/section/power_3", "decks/saved/night-watch/tab/shift"] {
+            assert_eq!(console_route(route), Ok(route));
+        }
+        for route in ["decks/saved/night-watch/section/", "decks/saved/night-watch/section/%2F", "decks/saved/night-watch/id/a", "decks/saved/night-watch/section/a/b"] {
             assert!(console_route(route).is_err());
         }
     }
