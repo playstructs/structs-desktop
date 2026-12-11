@@ -990,12 +990,15 @@
         });
         actions.appendChild(control);
       }
+      var guildScope = '';
       if (powerRequest) {
-        refs.filter(function (ref) { return ref.kind === 'guild' && /^0-\d{1,9}$/.test(ref.id); }).forEach(function (guild) {
+        var guilds = refs.filter(function (ref) { return ref.kind === 'guild' && /^0-\d{1,9}$/.test(ref.id); });
+        if (guilds.length === 1) guildScope = '/guild/' + guilds[0].id;
+        guilds.forEach(function (guild) {
           destination('Guild members at this station · ' + guild.id, 'guild/' + guild.id + '/members/station/' + p.subject.id, 'Guild');
         });
         destination('View affected Replicants', 'armada/station/' + p.subject.id + '/affected', 'Armada');
-        var contribution = 'energy/distribution/' + p.subject.id;
+        var contribution = 'energy/distribution/' + p.subject.id + guildScope;
         if (ctx.guildId && ctx.roomId && ctx.actor && /^\$[!-~]{1,254}$/.test(m.event_id)) {
           contribution = 'comms/' + [ctx.guildId, ctx.roomId].map(encodeURIComponent).join('/')
             + '/event/' + encodeURIComponent(m.event_id) + '/power/' + p.subject.id + '/' + encodeURIComponent(ctx.actor);
@@ -1003,7 +1006,7 @@
         destination('Review power contribution', contribution, 'the contribution review');
       }
       var stationId = powerRequest ? p.subject.id : refs[0].id;
-      destination('Station power', 'energy/station/' + stationId, 'Energy');
+      destination('Station power', 'energy/station/' + stationId + guildScope, 'Energy');
       actions.appendChild(feedback);
     }
     // Live: read now if stale, then on the shared 30 s beat.

@@ -272,6 +272,11 @@ function pingMsg(id, over) {
   const guildAction=[...shared.querySelectorAll('button')].find(b=>words(b).includes('Guild members at this station'));
   guildAction.click();await tick();
   check('a forwarded power request opens the named guild and station',openedRoute==='guild/0-17/members/station/4-4');
+  const guildControls=[...shared.querySelectorAll('.chat-ping-actions button')];
+  guildControls.find(b=>words(b)==='Station power').click();await tick();
+  check('forwarded station readings use the guild named in the request',openedRoute==='energy/station/4-4/guild/0-17');
+  guildControls.find(b=>words(b)==='Review power contribution').click();await tick();
+  check('contribution without a source event uses the same guild',openedRoute==='energy/distribution/4-4/guild/0-17');
   const estimate=w.StructsPing.card(pingMsg('$estimate',{ping:{kind:'status',refs:[{kind:'substation',id:'4-7'},{kind:'agreement',id:'11-4'}]}}),{});
   const estimateActions=estimate.querySelectorAll('.chat-ping-actions button');
   check('a station estimate has a single station power action',estimateActions.length===1&&words(estimateActions[0])==='Station power');

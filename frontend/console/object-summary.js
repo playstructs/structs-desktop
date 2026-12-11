@@ -25,6 +25,7 @@
   const request=stationRequest(ping);
   const refs=[ping.subject,...(Array.isArray(ping.refs)?ping.refs:[])].filter(valid);
   const unique=[...new Map(refs.map(r=>[r.kind+':'+r.id,r])).values()].slice(0,8);
+  const guilds=unique.filter(ref=>ref.kind==='guild');
   const structStatus=!inline&&ping.kind==='status'&&!ping.subject&&!ping.comparison&&unique[0]?.kind==='struct'&&
     (unique.length===1||(unique.length===2&&codes[unique[1].kind]===1));
   const heading=node('h4',request?'Power request':labels[ping.kind] || 'Shared objects');
@@ -50,7 +51,7 @@
   if(request){
     host.classList.add('station-power-request');
     const station=node('a','Substation '+ping.subject.id);
-    station.href='#energy/station/'+ping.subject.id;heading.append(station);
+    station.href='#energy/station/'+ping.subject.id+(guilds.length===1?'/guild/'+guilds[0].id:'');heading.append(station);
   }
   if(ping.note)host.append(node('p',ping.note));
   if(stationStatus){
@@ -76,7 +77,6 @@
   if(!unique.length){host.append(node('p','Object references unavailable.'));return host;}
   if(request){
     const related=unique.filter(ref=>ref.id!==ping.subject.id);
-    const guilds=related.filter(ref=>ref.kind==='guild');
     const actions=node('div',null,'actions');
     if(inspect&&window.ConsoleDistribution){
       const feedback=node('span');feedback.setAttribute('role','status');

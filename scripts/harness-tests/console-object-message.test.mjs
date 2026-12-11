@@ -43,5 +43,10 @@ assert.equal(estimate.querySelector('h4 a').hash,'#energy/station/4-7');
 assert.equal(estimate.querySelector('.request-references a').hash,'#lab/lookup/object/11-4');
 assert.equal(estimate.querySelector(':scope > p').textContent,'Estimated share falls to 100 mW.');
 assert.equal(estimate.querySelector('details').open,false);
+for(const [guildIds,expected] of [[['0-17'],'/guild/0-17'],[[],''],[['0-17','0-18'],'']]){
+  const request=w.ConsoleObjectSummary({node,button,services:w.ConsoleServices,current:()=>true,
+    ping:{kind:'need_power',subject:{kind:'substation',id:'4-7'},refs:guildIds.map(id=>({kind:'guild',id}))}});
+  assert.equal(request.querySelector('h4 a').hash,'#energy/station/4-7'+expected);
+}
 dom.window.close();
 console.log('Object message: exact preview, account change and one reviewed post passed.');
