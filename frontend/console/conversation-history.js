@@ -41,14 +41,21 @@
      if(added.length||!more||!isRecent())break;
     }
     if(added.length)onLoaded?.();
-    if(isRecent()){
-     const scroller=messages.closest('.conversation-scroll'),edge=scroller?.getBoundingClientRect().top||0,anchor=[...messages.children].find(row=>row.getBoundingClientRect().bottom>edge),top=anchor?.getBoundingClientRect().top;
+    const recent=isRecent();
+    let scroller,anchor,top;
+    if(recent){
+     scroller=messages.closest('.conversation-scroll');
+     const edge=scroller?.getBoundingClientRect().top||0;
+     anchor=[...messages.children].find(row=>row.getBoundingClientRect().bottom>edge);
+     top=anchor?.getBoundingClientRect().top;
      if(added.length)messages.querySelectorAll(':scope>li:not([data-event-id])').forEach(n=>n.remove());
      added.sort((a,b)=>(a.ts||0)-(b.ts||0)).forEach(m=>{const row=render(m),after=[...messages.children].find(n=>(n.messageState?.ts||0)>(m.ts||0));messages.insertBefore(row,after||null);});
      window.ConsoleGroupConversation?.(messages);
-     if(anchor?.isConnected&&Number.isFinite(top)){const shift=anchor.getBoundingClientRect().top-top;if(shift){if(scroller)scroller.scrollTop+=shift;else window.scrollBy(0,shift);}}
     }
-    status.textContent=added.length?added.length+(added.length===1?' older message loaded.':' older messages loaded.')+(more?'':' Beginning of available history.'):more?'No earlier messages on these pages. Continue further back.':'Beginning of available history.';load.textContent=more?'Load older messages':'Beginning of history';
+    // Keep the final marker as tall as the paging control at this text size.
+    if(!more&&load.offsetHeight)host.style.minHeight=load.offsetHeight+'px';
+    status.textContent=added.length?added.length+(added.length===1?' older message loaded.':' older messages loaded.')+(more?'':' Beginning of available history.'):more?'No earlier messages on these pages. Continue further back.':'Beginning of available history.';load.hidden=!more;load.textContent='Load older messages';
+    if(anchor?.isConnected&&Number.isFinite(top)){const shift=anchor.getBoundingClientRect().top-top;if(shift){if(scroller)scroller.scrollTop+=shift;else window.scrollBy(0,shift);}}
    }catch(error){if(current()){status.textContent='Could not read older messages. '+String(error.message||error);load.textContent='Retry older messages';}}
    finally{busy=false;if(current())load.disabled=!more;}
   });host.append(load,status);
