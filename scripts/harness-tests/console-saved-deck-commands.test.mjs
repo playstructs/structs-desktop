@@ -10,7 +10,7 @@ const names=['raid-a','raid-b'],titles={'raid-a':'Night watch','raid-b':'Night w
 w.ConsoleServices={savedCharts:async()=>[],accountContext:async()=>({player_id:'1-9'}),decks:async()=>({names,titles}),deck:async id=>{
  reads.push(id);return {title:titles[id],cards:[{type:'map',id:'m',params:{id:id==='raid-b'?'2-9':'2-8'}}]};
 }};
-for(const file of ['armada-views','decks','destinations','command-syntax','command-menu','armada'])w.eval(fs.readFileSync(root+file+'.js','utf8'));
+for(const file of ['armada-views','decks','destinations','command-history','command-syntax','command-menu','armada'])w.eval(fs.readFileSync(root+file+'.js','utf8'));
 await tick();assert.deepEqual(reads,['raid-a']);
 const open=()=>[...d.querySelectorAll('button')].find(b=>b.textContent==='Commands · ⌘K').click();
 open();await tick();const input=d.querySelector('[aria-label="Search commands"]');input.value='night watch';input.dispatchEvent(new w.Event('input'));

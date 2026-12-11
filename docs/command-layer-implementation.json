@@ -22,6 +22,7 @@
     "remaining": "Verify the new message controls with a secondary Matrix identity in a signed build."
   },
   "comms_message_return": {
+    "map_handoff": "The embedded map can open the cited Matrix room or event in Comms and inspect a linked object in Lab. The Terminal frame bridge limits these two window requests to their respective route formats.",
     "implemented": "Following an embedded object to another Console workspace adds a return to the originating message, pin or thread. Returning reads current Matrix content, restores the action and reading position, and reopens the earlier thread page and scoped draft when applicable. Thread roots render actionable guild plans.",
     "verified": "WebKit followed a fixture station power request to the guild roster and back at 1440 and 490 pixels. The action regained focus at the same vertical offset and its room draft stayed visible. Focused tests exercised pins, earlier replies, thread drafts, historical message reads and a Matrix identity switch.",
     "remaining": "Verify the cross-window-size round trip against Matrix in a signed build."
@@ -596,7 +597,7 @@
       "git diff --check passed"
     ],
     "remaining": [
-      "Game-palette recent command parity and native runtime acceptance"
+      "Signed desktop check of recent commands across the game overlay and Console"
     ]
   },
   "treasury_transfer_update": {
@@ -960,20 +961,20 @@
     "preview": "/tmp/structs-roster-freshness-1440.png"
   },
   "game_command_recents": {
-    "date": "2026-12-09",
+    "date": "2026-12-11",
     "changes": [
-      "Game Cmd-K keeps its SUI renderer/styles and adds up to eight recent successful Console navigation commands in canonical wording.",
-      "Recents are scoped per player and device; opening reads lightweight account context and saved chart catalogue. Account changes during navigation do not record a recent command.",
+      "Game and Console Command-K share up to twelve recent destinations for the active player on this device. Each menu retains its own presentation and only offers destinations it can reopen.",
+      "Both earlier account-scoped lists are read. Their original order is preserved within each list, with Console entries first because older builds stored no timestamps. Verified navigation updates the shared list. Local selections and batch actions are excluded.",
       "Missing saved charts are omitted; Clear recent commands removes this account history. Failed navigation is not recorded.",
       "Game frame allowlist includes the existing read-only desktop_account_context command. No full roster fetch is needed for command scope."
     ],
     "verification": [
       "Focused game syntax/recents test passed: canonical object and chart routes, failed navigation, account switch isolation, deleted chart omission and clear action.",
-      "Palette regression passed including bridge allowlist, keyboard handling and native handoff.",
+      "Fixture-backed WebKit at 1440×900 and 490×660 reopened the exact Raid failure trace for Struct 5-17 from game to Console, reflected Open Energy back in the game palette and cleared both windows. Switching players refused the previous identity’s recent command.",
       "Shared command syntax test passed."
     ],
     "limits": [
-      "Browser harness verification; account-switch and recent-command UI have not yet been exercised inside the installed game WebKit frame.",
+      "Signed build acceptance across native windows remains outstanding.",
       "Legacy object recents remain a separate existing feature; this change covers new Console navigation commands."
     ]
   },

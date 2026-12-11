@@ -1999,11 +1999,12 @@
 
   /* ── Saved charts ────────────────────────────────────────────────────────
    * Kept in Rust (`terminal_charts`); cached here for the grammar. Loaded
-   * when the Terminal enters and when the palette opens — never at the
-   * palette opening, alongside its account scope. */
+   * on Terminal entry and when the game palette opens. */
   Terminal.charts = null;
+  var chartRequest = 0;
   Terminal.loadCharts = function () {
-    return invoke('terminal_charts').then(function (list) { Terminal.charts = Array.isArray(list) ? list : []; return Terminal.charts; })
+    var request = ++chartRequest;
+    return invoke('terminal_charts').then(function (list) { if (request === chartRequest) Terminal.charts = Array.isArray(list) ? list : []; return Terminal.charts; })
       .catch(function () { Terminal.charts = Terminal.charts || []; return Terminal.charts; });
   };
   Terminal.savedChart = function (wordOrName) {
@@ -2042,17 +2043,18 @@
     return invoke('matrix_open', { subject: subject || null, draft: draft || null })
       .catch(function (e) { Board.stamp && Board.stamp('comms: ' + e); });
   };
-  Terminal.execute = function (line) {
+  Terminal.execute = function (line, recentPlayer) {
     var plan = Terminal.parse(line);
     if (!plan) return false;
     if (plan.kind === 'console') {
       var destination = consoleDestination(line);
       return invoke('desktop_account_context').catch(function () { return null; }).then(function (account) {
-        return executePlan(plan).then(function (result) {
-          if (account && account.player_id && destination) return invoke('desktop_account_context').catch(function () { return null; }).then(function (after) {
-            if (after && after.player_id === account.player_id) rememberCommand(account.player_id, destination.key || destination.label);
-            return result;
-          });
+        if (recentPlayer && account?.player_id !== recentPlayer) throw Error('Account changed. Reopen Commands.');
+        return executePlan(plan).then(async function (result) {
+          if (account?.player_id && destination) {
+            var after = await invoke('desktop_account_context').catch(function () { return null; });
+            if (after?.player_id === account.player_id) await window.StructsCommandHistory.remember(account.player_id, destination.key || destination.label);
+          }
           return result;
         });
       });
@@ -2545,14 +2547,6 @@
     return window.ConsoleCommandSyntax ? window.ConsoleCommandSyntax.parse(line, Terminal.charts || []) : null;
   }
   var commandScope = null, commandScopeRequest = 0;
-  function commandKey(scope) { return 'structs.game.commands.' + scope; }
-  function recentCommands(scope) {
-    if (!scope) return [];
-    try { var rows = JSON.parse(localStorage.getItem(commandKey(scope)) || '[]'); return Array.isArray(rows) ? rows.filter(function (s) { return typeof s === 'string'; }).slice(0, 8) : []; } catch (_) { return []; }
-  }
-  function rememberCommand(scope, label) {
-    try { localStorage.setItem(commandKey(scope), JSON.stringify([label].concat(recentCommands(scope).filter(function (s) { return s !== label; })).slice(0, 8))); } catch (_) {}
-  }
   Terminal.loadCommandRecents = function () {
     var request = ++commandScopeRequest; commandScope = null;
     return invoke('desktop_account_context').then(function (account) {
@@ -2560,10 +2554,10 @@
     }).catch(function () {});
   };
   Terminal.commandRecentRows = function () {
-    return recentCommands(commandScope).map(function (line) {
+    return window.StructsCommandHistory.read(commandScope).map(function (line) {
       var d = consoleDestination(line);
       if (!d || (line.indexOf('Open chart ') === 0 && !(Terminal.charts || []).some(function (c) { return 'Open chart ' + c.name === line; }))) return null;
-      return {line:d.key||d.label,words:d.label,what:d.description,run:true,group:'Recent commands'};
+      return {line:d.key||d.label,words:d.label,what:d.description,run:true,group:'Recent commands',recentPlayer:commandScope};
     }).filter(Boolean);
   };
   function commandRows(line) {
@@ -3277,11 +3271,11 @@
     if (!p) return false;
     p.hidden = false;
     if (param('view') === 'palette' && !commandHost()) {
-      var request = Terminal.loadCommandRecents();
+      var request = Terminal.loadCommandRecents(), generation = commandScopeRequest;
       Terminal.charts = [];
       Promise.all([request, Terminal.loadCharts()]).then(function () {
         var input = document.getElementById('tm-cmd');
-        if (input && !p.hidden) input.dispatchEvent(new Event('input', {bubbles:true}));
+        if (input && !p.hidden && generation === commandScopeRequest) input.dispatchEvent(new Event('commandcatalog'));
       });
     }
     var cmd = document.getElementById('tm-cmd');
@@ -3584,7 +3578,7 @@
       var q = String(line || '').trim();
       if (!q) return;
       if (Terminal.subjectRows(line, { places: places }).length || Terminal.ordinalOf(q) || ID_RE.test(q) || Terminal.searchSubject(line) != null) {
-        askRoster(function () { if (cmd.value === line) refresh(); });
+        askRoster(function () { if (cmd.value === line) refreshCatalog(); });
       }
       // P2-T: your planet's or struct's row asks once what its state recommends (B1:3a).
       Terminal.subjectRows(line, { places: places }).forEach(function (r) {
@@ -3592,7 +3586,7 @@
         if (!s || (s.kind !== 'planet' && s.kind !== 'struct') || !V || !V.roleOf) return;
         var owner = s.kind === 'planet' && me.planets[s.id] ? me.primary : (s.owner || null);
         if (V.roleOf(s.kind, { me: myIds(), id: s.id, owner: owner }) !== 'you') return;
-        Terminal.askRecommend(s, function () { if (cmd.value === line && !expanded) refresh(); });
+        Terminal.askRecommend(s, function () { if (cmd.value === line && !expanded) refreshCatalog(); });
       });
       var ord = Terminal.ordinalOf(q);
       if (!ord || places[ord.where] !== undefined) return;
@@ -3600,24 +3594,28 @@
       var at = kindOf(ord.where) === 9 ? { planetId: null, fleetId: ord.where } : { planetId: ord.where, fleetId: null };
       invoke('mcp_raid_state', at).then(function (d) {
         places[ord.where] = d && d.snapshot ? d.snapshot : {};
-        if (cmd.value === line) refresh();
+        if (cmd.value === line) refreshCatalog();
       }).catch(function () { places[ord.where] = {}; });
     }
     var expanded = null;
-    function refresh() {
+    function refresh(keepChoice) {
       var line = cmd.value;
+      var choice = keepChoice === true && picked && items[cursor];
       /* Saved charts are asked for on the first keystroke, never at boot:
        * the palette over the game boots asking the app for nothing. */
       if (Terminal.charts === null && String(line).trim()) {
         Terminal.charts = [];
-        Terminal.loadCharts().then(function () { if (cmd.isConnected) refresh(); });
+        Terminal.loadCharts().then(function () { if (cmd.isConnected) refreshCatalog(); });
       }
       /* On an EMPTY line what is waiting leads, because that is the question
        * an empty ⌘K is asking. With something typed the words lead, because
        * then you already know what you want. */
       items = compose(line);
-      cursor = items.length ? 0 : -1;
-      picked = false;
+      var index = choice ? items.findIndex(function (item) {
+        return item.line === choice.line && item.words === choice.words;
+      }) : -1;
+      picked = index >= 0;
+      cursor = picked ? index : items.length ? 0 : -1;
       expanded = null;
       paint();
       askSearch(line);
@@ -3630,13 +3628,21 @@
       if (!String(line).trim()) {
         if (param('view') === 'palette' && !commandHost()) {
           var recent = Terminal.commandRecentRows(), commands = commandRows(line);
-          var clear = recent.length ? [{words:'Clear recent commands',what:'This account on this device',group:'Recent commands',activate:function () { try { localStorage.removeItem(commandKey(commandScope)); } catch (_) {} refresh(); return true; }}] : [];
+          var player = commandScope;
+          var clear = recent.length ? [{words:'Clear recent commands',what:'This account on this device',group:'Recent commands',activate:function () {
+            invoke('desktop_account_context').then(async function (account) {
+              if (account?.player_id === player) await window.StructsCommandHistory.clear(player);
+              else await Terminal.loadCommandRecents();
+              if (!palette()?.hidden) refreshCatalog();
+            }).catch(function () {});
+            return true;
+          }}] : [];
           return recent.concat(clear, Terminal.emptyRows(), commands.filter(function (r) { return !recent.some(function (v) { return v.line === r.line; }); }));
         }
         return Terminal.emptyRows().concat(commandRows(line));
       }
       // P6-D: a deck code is a subject (B13:4a): its Deck row leads, alone.
-      var dk = window.StructsDecks ? window.StructsDecks.paletteRows(line, function () { if (cmd.value === line) refresh(); }) : [];
+      var dk = window.StructsDecks ? window.StructsDecks.paletteRows(line, function () { if (cmd.value === line) refreshCatalog(); }) : [];
       if (dk.length) return dk;
       var q = Terminal.searchSubject(line);
       var hits = q == null ? null : searchCache[q];
@@ -3670,10 +3676,7 @@
           searchCache[q] = Array.isArray(hits) ? hits : [];
           // A later keystroke owns the box; do not repaint under it.
           if (mine !== searchSeq || Terminal.searchSubject(cmd.value) !== q) return;
-          items = compose(cmd.value);
-
-          if (cursor < 0 && items.length) cursor = 0;
-          paint();
+          refreshCatalog();
         }).catch(function () {
           // A search that cannot be made is simply no extra rows — never an
           // error page where the completions go.
@@ -3682,8 +3685,8 @@
       }, 120);   // the search is a local scan now; the debounce is the only latency left
     }
     function close() { items = []; cursor = -1; show(false); }
-    function run(line) {
-      var ok = Terminal.execute(line);
+    function run(line, recentPlayer) {
+      var ok = Terminal.execute(line, recentPlayer);
       function completed() {
         cmd.value = '';
         if (cmdHistory[0] !== line) cmdHistory.unshift(line);
@@ -3718,12 +3721,21 @@
       // A place (Next, a retired word): Command's section, or the line it ran.
       if (it.place) { if (goPlace(it.place)) done(); else cmd.classList.add('is-err'); return; }
       if (it.verbOf) { if (!it.na) verbRun({ subject: it.verbOf }, it.verb); return; }
-      if (it.run) { run(it.line); return; }
+      if (it.run) { run(it.line, it.recentPlayer); return; }
       // A word that still needs an argument: put it in the box with the caret
       // after it rather than running something incomplete.
       cmd.value = it.line;
       cmd.focus();
       refresh();
+    }
+    function refreshCatalog() {
+      if (!expanded) refresh(true);
+    }
+    cmd.addEventListener('commandcatalog', refreshCatalog);
+    if (param('view') === 'palette' && !commandHost()) {
+      window.addEventListener('storage', function (event) {
+        if (palette()?.hidden === false && !cmd.value.trim() && window.StructsCommandHistory.changed(commandScope,event)) refreshCatalog();
+      });
     }
     cmd.addEventListener('input', function () { cmd.classList.remove('is-err'); histAt = -1; refresh(); });
     cmd.addEventListener('focus', refresh);
@@ -5620,8 +5632,23 @@
     // that moves value.
     mcp_raid_room: 1, mcp_raid_room_beats_set: 1,
   };
-  Terminal.frameMayInvoke = function (cmd) {
+  function mapConversationRoute(route) {
+    if (typeof route !== 'string' || route.length > 7000) return false;
+    var parts = route.split('/');
+    if (parts[0] !== 'comms' || !(parts.length === 3 || (parts.length === 5 && parts[3] === 'event'))) return false;
+    function segment(index, pattern) {
+      try {
+        var value = decodeURIComponent(parts[index]);
+        return encodeURIComponent(value) === parts[index] && pattern.test(value);
+      } catch (_) { return false; }
+    }
+    return segment(1, /^[!-~]{1,1024}$/) && segment(2, /^![!-~]{1,1023}$/) &&
+      (parts.length === 3 || segment(4, /^\$[!-~]{1,254}$/));
+  }
+  Terminal.frameMayInvoke = function (cmd, args) {
     var name = String(cmd || '');
+    if (name === 'open_console_workspace') return mapConversationRoute(args?.route);
+    if (name === 'open_console_window') return typeof args?.route === 'string' && /^lab\/lookup\/object\/(?:[0-6]|9|10|11)-\d{1,9}$/.test(args.route);
     if (FRAME_CMDS[name] === 1) return true;
     for (var i = 0; i < FRAME_CMD_PREFIXES.length; i++) {
       if (name.indexOf(FRAME_CMD_PREFIXES[i]) === 0) return true;
@@ -5638,7 +5665,7 @@
     var source = ev.source;
     if (!source || (source !== window && !frameOf(source))) return false;
     if (m.kind === 'invoke') {
-      if (!Terminal.frameMayInvoke(m.cmd)) {
+      if (!Terminal.frameMayInvoke(m.cmd, m.args)) {
         sendTo(source, { structs: 'bridge', kind: 'result', id: m.id, ok: false,
           error: String(m.cmd) + ' is not available to an embedded page' });
         return true;

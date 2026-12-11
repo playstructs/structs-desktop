@@ -1669,12 +1669,19 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
       // mode (raidview-comms.js isSim), never of a Terminal card: the simulator
       // answers it itself (simulator.js commsInvoke). Named, like contract.test.
       const SIM_HOST_ONLY = new Set(['sim_comms_room']);
-      const refused = [...called].filter((c) => !may(c) && !SIM_HOST_ONLY.has(c));
+      const routes = {open_console_workspace:'comms/0-8/!relay%3Aexample/event/%24report',open_console_window:'lab/lookup/object/5-17'};
+      const refused = [...called].filter(c => !may(c,{route:routes[c]}) && !SIM_HOST_ONLY.has(c));
       check('…and every command those pages actually invoke is on the list',
         refused.length === 0, refused.join(', '));
-      // 20 since r24 6C (the planet room's crowd and its beats opt-in).
-      check('…which is a real restriction, not a list of everything', called.size <= 20 && !may('terminal_layout_set'),
+      check('…which is a real restriction, not a list of everything', [...called].filter(c=>!Object.hasOwn(routes,c)).length <= 20 && !may('terminal_layout_set'),
         String(called.size));
+      check('the map rail can open its room, a cited message and an exact object',
+        may('open_console_workspace',{route:'comms/0-8/!relay%3Aexample'}) &&
+        Object.entries(routes).every(([cmd,route])=>may(cmd,{route})));
+      check('the map rail cannot open other Console destinations or incomplete links',
+        Object.keys(routes).every(cmd=>!may(cmd) && !may(cmd,{route:'settings/keys'})) &&
+        !may('open_console_workspace',{route:'comms/0-8/!relay/event/unknown'}) &&
+        !may('open_console_window',{route:'lab/lookup/object/5-17/extra'}));
     }
 
     /* The direction between the two parties is drawn with an icon the font
@@ -1921,6 +1928,12 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
       replies[3].ok === false && /not available to an embedded page/.test(replies[3].error));
     const took = w.Board.Terminal.answerFrame({ origin: '', source: stranger, data: { structs: 'bridge', kind: 'invoke', id: 9, cmd: 'mcp_roster', args: {} } });
     check('…a frame this page does not embed is not answered', took === false && replies.length === 4);
+    for(const [cmd,route] of [['open_console_workspace','comms/0-8/!relay%3Aexample/event/%24report'],['open_console_window','lab/lookup/object/5-17']]){
+      const start=w.__HARNESS_CALLS__.length;
+      w.Board.Terminal.answerFrame({origin:'',source:fakeSource,data:{structs:'bridge',kind:'invoke',id:12,cmd,args:{route}}});
+      await until(()=>w.__HARNESS_CALLS__.slice(start).some(c=>c.cmd===cmd&&c.args.route===route));
+      check('the framed map forwards '+route,w.__HARNESS_CALLS__.slice(start).some(c=>c.cmd===cmd&&c.args.route===route));
+    }
     w.Board.Terminal.answerFrame({ origin: '', source: fakeSource, data: { structs: 'bridge', kind: 'listen', name: 'matrix::typing' } });
     w.__HARNESS_EMIT__('matrix::typing', { room: '!x' });
     await until(() => replies.some((m) => m.kind === 'event'));

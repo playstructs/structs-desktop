@@ -20,7 +20,7 @@ w.ConsoleServices={
 };
 w.ConsoleSweep=scope=>{sweep=scope;};
 for(const file of ['units','console/deck-armada','console/roster-ranges','console/assignment-rules',
-  'console/energy','console/power-margins','console/destinations','console/command-syntax','console/command-menu','console/armada']){
+  'console/energy','console/power-margins','console/destinations','console/command-history','console/command-syntax','console/command-menu','console/armada']){
   w.eval(fs.readFileSync('frontend/'+file+'.js','utf8'));
 }
 await tick();

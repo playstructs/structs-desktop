@@ -1,7 +1,15 @@
 (function(){
  'use strict';
- window.ConsoleCommandMenu=({node,button,commands,resolve,loadCatalog,getContext})=>{
-  const dialog=node('dialog',null,'command-menu');dialog.setAttribute('aria-label','Commands');const header=node('header'),title=node('h2','Commands'),close=button('Close',()=>dialog.close());header.append(title,close);const input=node('input'),results=node('div'),status=node('p');input.type='search';input.placeholder='Open workspace, Inspect object, Find player…';input.setAttribute('aria-label','Search commands');results.id='console-command-results';results.setAttribute('role','listbox');input.setAttribute('role','combobox');input.setAttribute('aria-controls',results.id);input.setAttribute('aria-autocomplete','list');status.setAttribute('role','status');dialog.append(header,input,results,status);document.body.append(dialog);let matching=[],selected=0,keyboardChoice=null,previous=null,busy=false,extra=[],recent=[],scope=null,catalogSerial=0,browseAll=false,catalogNote='';const clear=button('Clear recent commands',()=>{recent=[];try{if(scope)localStorage.removeItem('structs.console.commands.'+scope);}catch{}draw();});header.append(clear);
+ window.ConsoleCommandMenu=({node,button,commands,resolve,loadCatalog,getContext,getPlayer})=>{
+  const dialog=node('dialog',null,'command-menu');dialog.setAttribute('aria-label','Commands');const header=node('header'),title=node('h2','Commands'),close=button('Close',()=>dialog.close());header.append(title,close);const input=node('input'),results=node('div'),status=node('p');input.type='search';input.placeholder='Open workspace, Inspect object, Find player…';input.setAttribute('aria-label','Search commands');results.id='console-command-results';results.setAttribute('role','listbox');input.setAttribute('role','combobox');input.setAttribute('aria-controls',results.id);input.setAttribute('aria-autocomplete','list');status.setAttribute('role','status');dialog.append(header,input,results,status);document.body.append(dialog);let matching=[],selected=0,keyboardChoice=null,previous=null,busy=false,extra=[],recent=[],scope=null,catalogSerial=0,browseAll=false,catalogNote='';const clear=button('Clear recent commands',async()=>{
+    const player=scope,turn=catalogSerial;
+    if(!player)return;
+    const currentPlayer=getPlayer?await getPlayer().catch(()=>null):player;
+    if(!dialog.open||turn!==catalogSerial)return;
+    if(currentPlayer!==player){status.textContent='Account changed. Reopen Commands.';return;}
+    await window.StructsCommandHistory.clear(player);
+    if(dialog.open&&turn===catalogSerial){recent=window.StructsCommandHistory.read(player);draw();}
+  });header.append(clear);
   let context=null,options=[],afterClose=null;
   const key=c=>c.key||c.label;
   const workspaces=['#armada','#energy','#guild','#comms','#lab','#decks','#cluster','#spectator','#settings'];
@@ -33,7 +41,7 @@
     if(!q){
       const recentItems=recent.flatMap(label=>{
         const command=matching.find(c=>key(c)===label)||(!label.startsWith('Open chart ')?resolve?.(label)?.find(c=>key(c)===label):null);
-        return command?[{...command,description:'Recent · '+command.description}]:[];
+        return command?[{...command,recentPlayer:scope,description:'Recent · '+command.description}]:[];
       });
       const roots=workspaces.map(hash=>matching.find(c=>c.hash===hash)).filter(Boolean);
       browse.hidden=!roots.length||matching.every(c=>roots.includes(c));
@@ -67,17 +75,31 @@
     const turn=catalogSerial,active=()=>dialog.open&&turn===catalogSerial;
     busy=true;
     try{
+      const initialPlayer=scope||(!command.contextAction&&getPlayer?getPlayer().catch(()=>null):null);
+      if(command.recentPlayer && getPlayer){
+        if(await getPlayer()!==command.recentPlayer)throw Error('Account changed. Reopen Commands.');
+        if(!active())return;
+      }
       const finish=await command.run(active);
       if(!active())return;
-      if(scope&&!command.contextAction){
-        recent=[key(command),...recent.filter(label=>label!==key(command))].slice(0,12);
-        try{localStorage.setItem('structs.console.commands.'+scope,JSON.stringify(recent));}catch{}
+      const player=await initialPlayer;
+      if(!active())return;
+      if(player&&!command.contextAction){
+        // A successful navigation may have outlasted an account switch.
+        const currentPlayer=getPlayer?await getPlayer().catch(()=>null):player;
+        if(currentPlayer===player)await window.StructsCommandHistory.remember(player,key(command));
+        if(!active())return;
       }
       afterClose=typeof finish==='function'?finish:null;dialog.close();
     }catch(error){if(active())status.textContent=error.message||String(error);}
     finally{if(turn===catalogSerial)busy=false;}
   }
-  function open(){if(dialog.open){input.focus();return;}previous=document.activeElement;context=getContext?.(document.querySelector('dialog[open]'));afterClose=null;busy=false;input.value='';keyboardChoice=null;selected=0;browseAll=false;extra=[];recent=[];scope=null;catalogNote=loadCatalog?' · reading saved commands…':'';draw();dialog.showModal();input.focus();if(loadCatalog){const turn=++catalogSerial;Promise.resolve().then(loadCatalog).then(data=>{if(!dialog.open||turn!==catalogSerial)return;extra=data.commands||[];scope=data.scope||null;try{const values=scope?JSON.parse(localStorage.getItem('structs.console.commands.'+scope)||'[]'):[];recent=Array.isArray(values)?values.filter(v=>typeof v==='string'&&v.length<=180).slice(0,12):[];}catch{}catalogNote=data.note?' · '+data.note:'';draw();if(keyboardChoice)options[selected]?.scrollIntoView?.({block:'nearest'});}).catch(()=>{if(dialog.open&&turn===catalogSerial){catalogNote=' · saved commands unavailable';draw();}});}}
+  function open(){if(dialog.open){input.focus();return;}previous=document.activeElement;context=getContext?.(document.querySelector('dialog[open]'));afterClose=null;busy=false;input.value='';keyboardChoice=null;selected=0;browseAll=false;extra=[];recent=[];scope=null;catalogNote=loadCatalog?' · reading saved commands…':'';draw();dialog.showModal();input.focus();if(loadCatalog){const turn=++catalogSerial;Promise.resolve().then(loadCatalog).then(data=>{if(!dialog.open||turn!==catalogSerial)return;extra=data.commands||[];scope=data.scope||null;recent=window.StructsCommandHistory.read(scope);catalogNote=data.note?' · '+data.note:'';draw();if(keyboardChoice)options[selected]?.scrollIntoView?.({block:'nearest'});}).catch(()=>{if(dialog.open&&turn===catalogSerial){catalogNote=' · saved commands unavailable';draw();}});}}
+  window.addEventListener('storage',event=>{
+    if(!dialog.open||!window.StructsCommandHistory.changed(scope,event))return;
+    recent=window.StructsCommandHistory.read(scope);
+    if(!input.value.trim())draw();
+  });
   input.oninput=()=>{keyboardChoice=null;selected=0;browseAll=false;draw();results.scrollTop=0;};input.onkeydown=event=>{
     if(event.isComposing)return;
     if(['ArrowDown','ArrowUp','PageDown','PageUp'].includes(event.key)){

@@ -1,5 +1,5 @@
 import {JSDOM} from 'jsdom';import fs from 'node:fs';import assert from 'node:assert/strict';
-const dom=new JSDOM('<main></main>',{runScripts:'outside-only',url:'https://console.test/'}),w=dom.window,d=w.document;w.HTMLDialogElement.prototype.showModal=function(){this.open=true;};w.HTMLDialogElement.prototype.close=function(){this.open=false;this.dispatchEvent(new w.Event('close'));};for(const f of ['destinations','command-syntax','command-menu','chart-library'])w.eval(fs.readFileSync('frontend/console/'+f+'.js','utf8'));
+const dom=new JSDOM('<main></main>',{runScripts:'outside-only',url:'https://console.test/'}),w=dom.window,d=w.document;w.HTMLDialogElement.prototype.showModal=function(){this.open=true;};w.HTMLDialogElement.prototype.close=function(){this.open=false;this.dispatchEvent(new w.Event('close'));};for(const f of ['destinations','command-history','command-syntax','command-menu','chart-library'])w.eval(fs.readFileSync('frontend/console/'+f+'.js','utf8'));
 const node=(tag,text,cls)=>{const e=d.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e;},button=(text,fn)=>{const e=node('button',text);e.onclick=fn;return e;},tick=()=>new Promise(r=>setTimeout(r,0));let scope='1-1',ran=0,params;
 const menu=w.ConsoleCommandMenu({node,button,commands:[],resolve:text=>w.ConsoleCommandSyntax.suggestions(text).map(c=>({...c,run:()=>{throw Error('Wrong generic action');}})),loadCatalog:async()=>({scope,commands:[{label:'Open chart Ore trend',description:'Saved chart · OREWATCH',keywords:['OREWATCH'],run:()=>ran++}]})});
 menu.open();await tick();const input=d.querySelector('input');
@@ -26,4 +26,23 @@ assert.equal(contextGroup.getAttribute('aria-label'),'Raid Order');
 assert.equal(contextGroup.querySelectorAll('[role=option]').length,2);
 search.dispatchEvent(new w.KeyboardEvent('keydown',{key:'ArrowDown'}));search.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Enter'}));await tick();
 assert.equal(launched,'#lab/operations/order/raid/issues');
+let actor='1-12',resolveCatalogue;
+const navigations=[];
+const early=w.ConsoleCommandMenu({node,button,commands:[],getPlayer:async()=>actor,
+  resolve:text=>w.ConsoleCommandSyntax.suggestions(text).map(c=>({...c,run:()=>navigations.push(c.label)})),
+  loadCatalog:()=>new Promise(resolve=>{resolveCatalogue=resolve;})});
+early.open();await tick();
+const earlyDialog=d.querySelector('dialog[open]'),earlyInput=earlyDialog.querySelector('input');
+earlyInput.value='Open Energy';earlyInput.dispatchEvent(new w.Event('input'));
+earlyInput.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Enter'}));await tick();
+assert.deepEqual(Array.from(w.StructsCommandHistory.read(actor)),['Open Energy']);
+resolveCatalogue({scope:actor,commands:[]});await tick();
+early.open();await tick();resolveCatalogue({scope:actor,commands:[]});await tick();
+actor='1-13';
+earlyDialog.querySelector('[role=option]').click();await tick();
+assert.match(earlyDialog.textContent,/Account changed/);
+assert.deepEqual(navigations,['Open Energy']);
+[...earlyDialog.querySelectorAll('button')].find(b=>b.textContent==='Clear recent commands').click();await tick();
+assert.equal(w.StructsCommandHistory.read('1-12').length,1);
+assert.equal(w.StructsCommandHistory.read(actor).length,0);
 dom.window.close();console.log('Command discovery: saved aliases, canonical action precedence, account-scoped recent history, typed chart route and missing-chart handling passed.');

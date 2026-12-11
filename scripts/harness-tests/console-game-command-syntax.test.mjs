@@ -36,8 +36,28 @@ try {
  assert.equal(calls.filter(c=>c.cmd==='open_console_window').at(-1).args.route,view);
  assert.equal(T.commandRecentRows()[0].line,growth.key);
  assert.equal(T.commandRecentRows()[0].words,'Open growth view · Web client');
+ const sharedKey='structs.console.commands.1-195',legacyKey='structs.game.commands.1-195';
+ stored.set(legacyKey,JSON.stringify(['Open Energy','Inspect planet 2-4410']));
+ assert.equal(T.commandRecentRows().filter(r=>r.line==='Inspect planet 2-4410').length,1);
+ assert.ok(T.commandRecentRows().some(r=>r.line==='Open Energy'));
+ actor='1-196';const before=calls.filter(c=>c.cmd==='open_console_window').length;
+ await assert.rejects(()=>T.execute('Open Energy','1-195'),/Account changed/);
+ assert.equal(calls.filter(c=>c.cmd==='open_console_window').length,before);
+ actor='1-195';await T.execute('Open Energy','1-195');
+ assert.equal(JSON.parse(stored.get(sharedKey))[0],'Open Energy');assert.ok(!stored.has(legacyKey));
+ const heldCharts=[];const realInvoke=w.Board.T.core.invoke;
+ w.Board.T.core.invoke=(cmd,args)=>cmd==='terminal_charts'?new Promise(resolve=>heldCharts.push(resolve)):realInvoke(cmd,args);
+ T.closePalette();T.openPalette('Open');T.closePalette();T.openPalette('Open');
+ const field=w.document.querySelector('#tm-cmd');
+ field.dispatchEvent(new w.KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true}));
+ const choice=()=>w.document.querySelector('.tm-suggest-row.is-on .tm-help-words')?.textContent;
+ const chosen=choice();assert.ok(chosen);
+ heldCharts[1]([{name:'Fresh chart',word:'FRESH'}]);await new Promise(r=>setTimeout(r,0));
+ heldCharts[0]([{name:'Old chart',word:'OLD'}]);await new Promise(r=>setTimeout(r,0));
+ assert.equal(T.charts[0].name,'Fresh chart');assert.equal(choice(),chosen);
+ w.Board.T.core.invoke=realInvoke;
  T.closePalette();T.openPalette('');await new Promise(r=>setTimeout(r,0));
- const clear=[...w.document.querySelectorAll('.tm-suggest-row')].find(n=>n.textContent.includes('Clear recent commands'));assert.ok(clear);clear.dispatchEvent(new w.MouseEvent('mousedown',{bubbles:true,cancelable:true}));assert.equal(T.commandRecentRows().length,0);
+ const clear=[...w.document.querySelectorAll('.tm-suggest-row')].find(n=>n.textContent.includes('Clear recent commands'));assert.ok(clear);clear.dispatchEvent(new w.MouseEvent('mousedown',{bubbles:true,cancelable:true}));await new Promise(r=>setTimeout(r,0));assert.equal(T.commandRecentRows().length,0);
  for(const [locationId,key] of [['2-8','planetId'],['9-2','fleetId']]){
    const opens=[];
    w.Board.T.core.invoke=async(cmd,args)=>{
