@@ -176,7 +176,7 @@
       input.disabled=draft.state!=='draft';send.disabled=draft.state!=='draft' || !input.value.trim() || excess>0;recover.hidden=!['pending','unconfirmed'].includes(draft.state);recover.disabled=inFlight.has(key);
     }
     const send=button('Send message',async()=>{
-      if(inFlight.has(key) || draft.state!=='draft' || !input.value.trim() || threadExcess())return;draft.body=input.value;draft.state='pending';const request={settle:showOutcome};inFlight.set(key,request);if(!persist()){inFlight.delete(key);draft.state='draft';paint();return;}paint();status.textContent='Sending…';
+      if(!current() || inFlight.has(key) || draft.state!=='draft' || !input.value.trim() || threadExcess())return;draft.body=input.value;draft.state='pending';const request={settle:showOutcome};inFlight.set(key,request);if(!persist()){inFlight.delete(key);draft.state='draft';paint();return;}paint();status.textContent='Sending…';
       try{
         const result=await services.commsSend({guildId:network.guild_id,userId:network.user_id,roomId:room.room_id,body:draft.body,mentions:addressedPlayers(draft.body,completionMessages()),reply:draft.reply,threadRoot});
         draft.state='sent';draft.eventId=result.event_id;

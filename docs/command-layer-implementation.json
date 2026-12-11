@@ -998,6 +998,11 @@
     "verified": "Three focused Comms harnesses and cargo check passed. Fixture-backed WebKit checked 1440×900 and 490×660 layouts and opened an Ashfall defence message found from North Ring operations. Separately, the signed v0.2.26 Matrix search returned two planet matches across two rooms for secondary player 1-271. A two-page WebKit return at both sizes showed an edited message and restored keyboard focus. Navigation tests also covered a departed room, browser Forward and an account change.",
     "remaining": "Verify the new search controls against Matrix in a signed build containing this change."
   },
+  "comms_room_opening": {
+    "implemented": "Joined Console rooms mount their action-bar composer and live conversation before message history loads. A failed opening page retries in place. The room retains the draft, text selection, new messages and subsequent edits or removals. A compact window puts the room name in its header and keeps the main room controls on one line when space permits.",
+    "verified": "Six focused interface harnesses covered pending and failed history, wrong-room responses, editing, sending to the active room, room access changes and recovery. At 490×660 and 1440×900 macOS WebKit retained the same composer, selection and live row across a failed read and a 120-message retry. The composer remained visible at the top and bottom of the 121-message timeline.",
+    "remaining": "Verify the room opening and recovery against Matrix in a signed candidate."
+  },
   "comms_read_receipts": {
     "implemented": "Standalone chat sends a read receipt for the last displayed server message when the receiving player reaches the live end of a focused conversation. Room counts and mentions follow Matrix sync. Receipts are serialized by account and room. A late opening page retains newer messages, and leaving a room discards outdated page results. Console's manual read action checks the Matrix actor and displays a homeserver refusal.",
     "verified": "At desktop and compact sizes, Chromium fixtures checked background opens, scrollback with incoming messages, focus changes, a delayed receipt and a late opening page. Focused harnesses checked server counts, unread dividers, local echoes and manual refusal.",

@@ -1095,3 +1095,17 @@ input[aria-label="Search transaction attempts"]{width:min(32ch,100%)}
 .return-comparison th,.return-comparison td{vertical-align:top}
 .return-comparison small,.return-comparison meter{display:block;margin:2px 0 0}
 .return-comparison meter{width:8ch}
+
+.conversation-loading{flex:none;display:flex;align-items:center;flex-wrap:wrap;gap:4px 12px;margin-bottom:8px;color:#b5c8cb}
+.conversation-loading button{min-height:32px;padding:4px 10px}
+
+.compact-room-name{display:none}
+@media(max-width:900px){
+  .comms-workspace:has(.comms-layout:not(.show-channels) .conversation-title) .comms-title,
+  .comms-layout:not(.show-channels) .conversation-title{display:none}
+  .comms-workspace:has(.comms-layout:not(.show-channels) .conversation-title) .compact-room-name{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .comms-workspace>.workspace-header>div,.comms-workspace>.workspace-header h1{min-width:0}
+  .comms-workspace>.workspace-header>div::before{flex:none;width:28px}
+  .comms-workspace .room-view-label{display:none}
+  .comms-workspace [data-short-label]::before{content:attr(data-short-label)}
+}
