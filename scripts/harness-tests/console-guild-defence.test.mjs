@@ -103,6 +103,17 @@ assert.equal(rows().length,1);assert.ok(rows()[0].querySelector('a[href="#specta
 assert.ok(rows()[0].querySelector('a[href="#spectator/planet/2-104"]'));
 findRaid.value='unobserved';findRaid.dispatchEvent(new w.Event('input'));
 assert.equal(rows().length,0);assert.match(raidList.textContent,/No matching raids/);
+findRaid.value='9-5';findRaid.dispatchEvent(new w.Event('input'));
+services.guildMembers=async()=>({guild_id:'0-1',members:attacked.slice(0,3)});
+const refreshRaidList=()=>[...d.querySelectorAll('button')].find(b=>b.textContent==='Refresh coordination').click();
+refreshRaidList();await tick();
+const retained=d.querySelector('.guild-member-raids input[type=search]');
+assert.equal(retained.value,'9-5');assert.equal(retained.parentElement.hidden,false);assert.equal(rows().length,0);
+retained.value='';retained.dispatchEvent(new w.Event('input'));assert.equal(rows().length,3);
+services.guildMembers=async()=>({guild_id:'0-1',members:attacked});
+refreshRaidList();await tick();
+d.querySelectorAll('.guild-member-raids .actions > button')[1].click();
+refreshRaidList();await tick();assert.match(rows()[0].textContent,/2-105/);
 let finish;services.guildMembers=()=>new Promise(r=>{finish=r;});mount();await tick();const old=d.querySelector('.guild-member-raids');d.querySelector('main').replaceChildren();finish({guild_id:'0-1',members:[]});await tick();assert.doesNotMatch(old.textContent,/No raids observed/);
 w.eval(fs.readFileSync('frontend/console/rally-outcome.js','utf8'));
 const archived={event_id:'$archived/rally',room_id:'!original:test',planet:'2-7',outcome:{word:'repelled',kept_ore:0,hulls_lost:null},

@@ -2,7 +2,7 @@
  'use strict';
  window.ConsoleGuildDefence=({host,guild,rallyId,planId,planReader,services,node,button,inspect,facts,current})=>{
   const frame=node('section',null,'guild-defence');host.replaceChildren(frame);
-  let generation=0,query='',scope='open';
+  let generation=0,query='',scope='open',raidQuery='',raidPage=0;
   const visible=()=>current()&&host.contains(frame);
   async function load(){
    const token=++generation,isCurrent=()=>visible()&&token===generation;
@@ -275,27 +275,28 @@
        showRallyStatus();if(!raids.length)return;
        const list=node('ul',null,'member-raid-list'),find=node('input'),tools=node('div',null,'actions');
        const count=node('span');count.setAttribute('role','status');
-       let page=0;
-       const previous=button('Previous',()=>{page--;arrange();(previous.disabled?next:previous).focus();});
-       const next=button('Next',()=>{page++;arrange();(next.disabled?previous:next).focus();});
+       const previous=button('Previous',()=>{raidPage--;arrange();(previous.disabled?next:previous).focus();});
+       const next=button('Next',()=>{raidPage++;arrange();(next.disabled?previous:next).focus();});
        find.type='search';find.placeholder='Find member, attacker, planet or fleet';find.setAttribute('aria-label',find.placeholder);
-       find.oninput=()=>{page=0;arrange();};
-       tools.append(find,previous,next,count);tools.hidden=raids.length<=5;content.append(tools,list);
+       find.value=raidQuery;
+       find.oninput=()=>{raidQuery=find.value;raidPage=0;arrange();};
+       tools.append(find,previous,next,count);content.append(tools,list);
        arrange=(keepReading=false)=>{
          const focus=document.activeElement,reading=keepReading&&raids.find(entry=>entry.item?.contains(focus));
          const term=find.value.trim().toLowerCase();
+         tools.hidden=raids.length<=5&&!find.value&&document.activeElement!==find;
          const ordered=raids.filter(({member})=>{
            const raid=member.under_attack;
            if(/^[129]-\d+$/.test(term))return [member.player_id,member.planet_id,raid.by,raid.fleet].includes(term);
            return !term||[member.name,member.player_id,member.planet_id,raid.by_name,raid.by,raid.fleet]
              .some(value=>String(value||'').toLowerCase().includes(term));
          }).sort((a,b)=>Number(a.covered)-Number(b.covered));
-         if(reading && ordered.includes(reading))page=Math.floor(ordered.indexOf(reading)/5);
-         page=Math.min(Math.max(page,0),Math.max(0,Math.ceil(ordered.length/5)-1));
-         const start=page*5,shown=ordered.slice(start,start+5);
+         if(reading && ordered.includes(reading))raidPage=Math.floor(ordered.indexOf(reading)/5);
+         raidPage=Math.min(Math.max(raidPage,0),Math.max(0,Math.ceil(ordered.length/5)-1));
+         const start=raidPage*5,shown=ordered.slice(start,start+5);
          list.replaceChildren(...shown.map(entry=>entry.item||row(entry)));
          count.textContent=shown.length?(start+1)+'–'+(start+shown.length)+' of '+ordered.length:'No matching raids.';
-         previous.disabled=page===0;next.disabled=start+5>=ordered.length;
+         previous.disabled=raidPage===0;next.disabled=start+5>=ordered.length;
          previous.hidden=next.hidden=ordered.length<=5;
          if(reading&&focus.isConnected)focus.focus({preventScroll:true});
        };
