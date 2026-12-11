@@ -996,3 +996,9 @@ input[aria-label="Search transaction attempts"]{width:min(32ch,100%)}
 .health-axis{justify-content:space-between;color:#acbdc5}
 .health-interval-detail{margin-top:14px}.health-interval-detail h5{font-size:14px}
 .health-evidence{margin:0 0 10px;padding-inline-start:20px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.interval-attempts{margin-block:12px}
+.interval-records{max-height:min(50vh,420px);overflow:auto}
+.interval-records th{position:sticky;top:0;background:#202c35;z-index:1}
+.interval-records td:first-child{white-space:nowrap;font-variant-numeric:tabular-nums}
+.interval-records small{display:block;color:#afc0c7}
+.interval-records .interval-action{padding:3px 0;min-height:28px;background:transparent;border:0;text-align:start;text-decoration:underline;color:#a6e6db}

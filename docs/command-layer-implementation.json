@@ -973,10 +973,15 @@
     "verified": "Seven interface harnesses and the native route test passed. Fixture-backed WebKit at 1440×900 and 490×660 followed a request shared on another guild’s connection to the named guild and station, with five of eight station members short on power and the matching contribution route.",
     "remaining": "Read a guild request and its station roster on a secondary account in a signed candidate."
   },
+  "lab_interval_attempts": {
+    "implemented": "Each health interval opens its local signing events in place. When an interval has a refusal, it opens on issues. Players can include accepted submissions, page in timestamp and record-ID order, and inspect a record, its retry history and an available chain receipt. Submissions and later settlements remain individual events in their recorded intervals.",
+    "verified": "Reconciled all 2,102 distinct events across 43 pages of a recorded ten-minute incident against the native health chart. The issue filter isolated one block-quota event from 2,101 accepted submissions. Native fixtures also covered fractional bounds, simultaneous timestamps and cross-interval settlements. Browser review at 1440×900 and 490×660 opened the issue, paged all outcomes and inspected the exact local record while retaining the interval.",
+    "remaining": "Verify the new native query through an installed signed build."
+  },
   "lab_network_health_history": {
     "implemented": "The system tray opens Console. Its health warning and the desktop companion’s stopped-work notice open Lab Network with history expanded. Players can compare one hour, eight hours, one day or seven days, move between incidents and inspect the selected interval’s worst sampled verdict, watchdog findings, proofs, worker errors and signing outcomes. Unobserved intervals remain visible.",
     "verified": "15 native companion tests passed. The chart harness covered missing verdicts, distinct incidents, interval-specific evidence, stale time-window responses and independent current-health errors. The running app supplied the device snapshot over MCP. A read-only run of the native health projection on its local telemetry yielded 145 ten-minute intervals. Chromium rendered those readings at 1440×900 and 490×660 and moved between intervals with the keyboard at both sizes.",
-    "remaining": "Click the menu-bar warning and a stopped-work companion notice in a signed build containing these changes. The Order attempts link opens recent history."
+    "remaining": "Click the menu-bar warning and a stopped-work companion notice in a signed build containing these changes. The selected interval now opens its recorded attempts in place."
   },
   "comms_read_receipts": {
     "implemented": "Standalone chat sends a read receipt for the last displayed server message when the receiving player reaches the live end of a focused conversation. Room counts and mentions follow Matrix sync. Receipts are serialized by account and room. A late opening page retains newer messages, and leaving a room discards outdated page results. Console's manual read action checks the Matrix actor and displays a homeserver refusal.",

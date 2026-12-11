@@ -6,7 +6,7 @@
   const dateTime = new Intl.DateTimeFormat(undefined, {month:'short', day:'numeric', hour:'numeric', minute:'2-digit'});
   const issue = value => value === 'degraded' || value === 'stopped';
 
-  window.ConsoleHealthHistory = ({host,services,node,button,state,current}) => {
+  window.ConsoleHealthHistory = ({host,services,node,button,inspect,facts,state,current}) => {
     const history = node('details', null, 'health-history');
     const controls = node('div', null, 'actions'), label = node('label', 'History window ');
     const period = node('select'), body = node('div');
@@ -111,8 +111,12 @@
             else lines.append(line);
           }
         }
+        let count = 0, issues = 0;
         for (const record of data.signatures || []) {
           const outcomes = Object.entries(record.outcomes || {}).filter(([,series])=>Number.isInteger(series?.[i]) && series[i]>0);
+          for (const [category,series] of outcomes) {
+            count += series[i]; if (category==='refused') issues += series[i];
+          }
           if (outcomes.length) lines.append(node('li',record.who+' · '+outcomes.map(([outcome,series])=>series[i]+' '+outcome.replaceAll('_',' ')).join(' · ')));
         }
         for (const [task,series] of Object.entries(data.proofs || {})) {
@@ -131,11 +135,13 @@
           work.append(node('summary',failedRuns?'Recorded work · '+failedRuns+(failedRuns===1?' run':' runs')+' with errors':'Recorded work'),lines);
           detail.append(work);
         } else detail.append(node('p',hasWork?'No work recorded in this interval.':'Work readings unavailable for this interval.','muted'));
+        window.ConsoleIntervalAttempts({host:detail,services,node,button,inspect,facts,start,end,count:Array.isArray(data.signatures)?count:null,issues,
+          includeEnd:now<bins[i]+width,current:()=>current() && detail.isConnected && state.at===bins[i]});
       }
       const retained = bins.indexOf(state.at);
       const lastIssue = verdict.findLastIndex(issue), lastSample = verdict.findLastIndex(v=>v!==null);
       select(retained>=0?retained:lastIssue>=0?lastIssue:lastSample>=0?lastSample:bins.length-1);
-      const link = node('a','Recent Order attempts'); link.href='#lab/operations'; body.append(link);
+
     }
   };
 })();

@@ -1,76 +1,14 @@
 (function(){
  'use strict';
- window.ConsoleLabOperations=({host,services,node,button,inspect,facts,current,routeHash=location.hash})=>{
-  if(routeHash==='#lab/operations/agents')return window.ConsoleLabAgents({host,services,node,button,current});
-  host.replaceChildren();let serial=0;const header=node('header',null,'workspace-header'),title=node('div');title.append(node('h1','Lab'),node('p','Operations · Order health and transaction attempts','muted'));header.append(title,button('Refresh',load));const work=node('section',null,'lab-worker-health'),transactions=node('section',null,'lab-attempts');host.append(header,work,transactions);
-  const agents=node('a','Agent activity');agents.href='#lab/operations/agents';header.append(agents);
   const objectId=/^(?:[0-6]|9|10|11)-\d{1,9}$/;
-  const playerRoute=/^#lab\/operations\/player\/(1-\d{1,9})$/.exec(routeHash);
-  const orderRoute=/^#lab\/operations\/order\/([a-z][a-z0-9_]*)(?:\/subject\/((?:[0-6]|9|10|11)-\d{1,9}))?(\/issues)?$/.exec(routeHash);
-  const orderId=orderRoute?.[1],subjectId=playerRoute?.[1]||orderRoute?.[2],issuesOnly=!!orderRoute?.[3];
   const orderPath=(order,subject,issues)=>'#lab/operations/order/'+order+(subject?'/subject/'+subject:'')+(issues?'/issues':'');
   const failures=new Set(['chain_error','timeout','bridge_error','rate_limited','work_failure','block_quota','failed','settle_failed']);
   const outcomeNames={settle_failed:'Settlement failed',block_quota:'Block limit reached',success:'Accepted'};
   const outcomeLabel=value=>outcomeNames[value]||String(value||'Unavailable').replaceAll('_',' ');
   const actionNames={'/structs.structs.MsgStructBuildComplete':'Complete Struct build'};
   const actionLabel=action=>actionNames[action]||String(action||'Unknown action').replace(/^\/structs\.structs\.Msg/,'').replace(/([a-z])([A-Z])/g,'$1 $2');
-  let attemptQuery='',attemptOutcome='',attemptLimit=subjectId||orderId?200:50;
-  if(subjectId||orderId)host.insertBefore(transactions,work);
-  if(routeHash.startsWith('#lab/operations/')&&!orderRoute&&!playerRoute){
-    header.querySelector('button').remove();
-    const all=node('a','All transaction attempts');all.href='#lab/operations';
-    transactions.append(node('p',routeHash.startsWith('#lab/operations/order/')?'Invalid Order link.':'Invalid subject link.'),all);return;
-  }
-  function table(parent,headers,rows){const scroll=node('div',null,'table-scroll');scroll.tabIndex=0;scroll.setAttribute('role','region');scroll.setAttribute('aria-label',headers[0]+' observations');const table=node('table'),head=node('thead'),row=node('tr'),body=node('tbody');headers.forEach(label=>{const th=node('th',label);th.scope='col';row.append(th);});head.append(row);rows.forEach(values=>{const tr=node('tr');values.forEach(value=>{const td=node('td');if(value?.nodeType)td.append(value);else td.textContent=value??'Unavailable';tr.append(td);});body.append(tr);});table.append(head,body);scroll.append(table);parent.append(scroll);}
-  async function load(){const token=++serial;work.replaceChildren(node('h2','Order health'),node('p','Reading…'));transactions.replaceChildren(node('h2','Transaction attempts'),node('p','Reading…'));await Promise.allSettled([readWork(token),readTransactions(token)]);}
-  function orderFeed(order){
-    inspect(order.name+' activity',async(body,shown)=>{
-      const destination=node('a','Open '+order.name+' in Armada');
-      destination.href='#armada/orders/'+encodeURIComponent(order.id);
-      const attempts=node('a','Transaction attempts in Lab');
-      attempts.href='#lab/operations/order/'+order.id;
-      attempts.onclick=()=>body.closest('dialog')?.close();
-      const actions=node('div',null,'actions');actions.append(destination,attempts);
-      const feed=node('section');body.append(actions,feed);
-      feed.append(node('p','Reading Order activity…'));
-      try{
-        const data=await services.orderActivity(order.name);
-        if(!current()||!shown())return;
-        if(data?.error||!Array.isArray(data?.lines))throw Error(data?.error||'No feed was returned.');
-        feed.replaceChildren(node('p','Up to 100 feed entries for '+order.name+'.','muted'));
-        window.ConsoleExecutionList({node,body:feed,lines:data.lines});
-      }catch(error){if(current()&&shown())feed.replaceChildren(node('p','Activity unavailable. '+(error.message||error)));}
-    });
-  }
-  async function readWork(token){
-    try{
-      const data=await services.operations();
-      if(!current()||token!==serial)return;
-      if(data?.loop_health_error||!Array.isArray(data?.loop_health))throw Error(data?.loop_health_error||'Order health was not returned.');
-      work.replaceChildren(node('h2',subjectId?'Worker totals · all subjects · last hour':'Order health · last hour'));
-      if(!data.loop_health.length){
-        const empty=data.loop_health_error===null?'No loop runs recorded in the last hour.':'No health rows returned. The reading may be unavailable.';
-        work.append(node('p',empty));return;
-      }
-      const workers=orderId?data.loop_health.filter(row=>row.orders?.some(order=>order.id===orderId)):data.loop_health;
-      if(!workers.length){work.append(node('p','No worker health returned for this Order in the last hour.'));return;}
-      const rows=[...workers].sort((a,b)=>Number(!!b.blocked_reason)-Number(!!a.blocked_reason)||b.errors-a.errors);
-      table(work,['Worker','Runs','Actions','Errors','Unfinished','Blocked reason','Order activity'],rows.map(row=>{
-        const feeds=node('div',null,'actions');
-        for(const order of row.orders||[]){
-          if(typeof order.name==='string'&&/^[a-z][a-z0-9_]*$/.test(order.id))feeds.append(button(order.name,()=>orderFeed(order)));
-        }
-        const blocker=node('div',row.blocked_reason||'None recorded',row.blocked_reason?'operation-exception':null);
-        if(row.blocked_reason && Number.isFinite(row.blocked_at_ms)){
-          const when=node('small',new Date(row.blocked_at_ms).toLocaleString());blocker.append(when);
-        }
-        const errors=row.errors>0?node('strong',String(row.errors),'operation-exception'):row.errors;
-        return [row.loop,row.runs,row.actions,errors,row.unfinished_runs,blocker,feeds.childElementCount?feeds:'—'];
-      }));
-      work.append(node('p','Counts are per worker. Unfinished runs may still be working.','muted'));
-    }catch(error){if(current()&&token===serial)work.replaceChildren(node('h2','Order health'),node('p','Health unavailable. '+(error.message||error)));}
-  }
-  function inspectAttempt(r,order,back){
+ function createInspector({services,node,button,inspect,facts,current,orderId,subjectId,issuesOnly}) {
+  return function inspectAttempt(r,order,back){
     const player=r.player_id,knownOrder=order?.name&&/^[a-z][a-z0-9_]*$/.test(order.id);
     const recorded=Number(r.ts_ms)>0?new Date(r.ts_ms):null;
     inspect('Transaction attempt',(body,shown)=>{
@@ -94,7 +32,7 @@
       const followSlot=node('div');body.append(followSlot);
       const metadata=[['Subject',player]];
       if(knownOrder)metadata.push(['Order',order.name]);
-      for(const [label,value] of [['Context',r.context],['Attempt',r.attempt],['Code',r.code],['Submission time',Number.isFinite(r.duration_ms)?(r.duration_ms<1000?Math.round(r.duration_ms)+' ms':(r.duration_ms/1000).toLocaleString(undefined,{maximumFractionDigits:2})+' s'):null],['Recorded',recorded?.toLocaleString()],['Hash',r.tx_hash]]){
+      for(const [label,value] of [['Context',r.context],['Attempt',r.attempt],['Code',r.code],['Submission time',Number.isFinite(r.duration_ms)?(r.duration_ms<1000?Math.round(r.duration_ms)+' ms':(r.duration_ms/1000).toLocaleString(undefined,{maximumFractionDigits:2})+' s'):null],['Recorded',recorded?.toLocaleString()],['Local record',r.record_id],['Hash',r.tx_hash]]){
         if(value!=null&&value!=='')metadata.push([label,value]);
       }
       facts(body,metadata);
@@ -172,6 +110,72 @@
       if(/^1-\d{1,9}$/.test(player))body.append(button('Recorded player activity',()=>window.ConsoleTrace({services,node,button,inspect,player:{player_id:player}})));
       if(back)heading.focus();
     });
+  }
+ }
+ window.ConsoleAttempts={createInspector,actionLabel,outcomeLabel};
+ window.ConsoleLabOperations=({host,services,node,button,inspect,facts,current,routeHash=location.hash})=>{
+  if(routeHash==='#lab/operations/agents')return window.ConsoleLabAgents({host,services,node,button,current});
+  host.replaceChildren();let serial=0;const header=node('header',null,'workspace-header'),title=node('div');title.append(node('h1','Lab'),node('p','Operations · Order health and transaction attempts','muted'));header.append(title,button('Refresh',load));const work=node('section',null,'lab-worker-health'),transactions=node('section',null,'lab-attempts');host.append(header,work,transactions);
+  const agents=node('a','Agent activity');agents.href='#lab/operations/agents';header.append(agents);
+  const playerRoute=/^#lab\/operations\/player\/(1-\d{1,9})$/.exec(routeHash);
+  const orderRoute=/^#lab\/operations\/order\/([a-z][a-z0-9_]*)(?:\/subject\/((?:[0-6]|9|10|11)-\d{1,9}))?(\/issues)?$/.exec(routeHash);
+  const orderId=orderRoute?.[1],subjectId=playerRoute?.[1]||orderRoute?.[2],issuesOnly=!!orderRoute?.[3];
+  const inspectAttempt=createInspector({services,node,button,inspect,facts,current,orderId,subjectId,issuesOnly});
+  let attemptQuery='',attemptOutcome='',attemptLimit=subjectId||orderId?200:50;
+  if(subjectId||orderId)host.insertBefore(transactions,work);
+  if(routeHash.startsWith('#lab/operations/')&&!orderRoute&&!playerRoute){
+    header.querySelector('button').remove();
+    const all=node('a','All transaction attempts');all.href='#lab/operations';
+    transactions.append(node('p',routeHash.startsWith('#lab/operations/order/')?'Invalid Order link.':'Invalid subject link.'),all);return;
+  }
+  function table(parent,headers,rows){const scroll=node('div',null,'table-scroll');scroll.tabIndex=0;scroll.setAttribute('role','region');scroll.setAttribute('aria-label',headers[0]+' observations');const table=node('table'),head=node('thead'),row=node('tr'),body=node('tbody');headers.forEach(label=>{const th=node('th',label);th.scope='col';row.append(th);});head.append(row);rows.forEach(values=>{const tr=node('tr');values.forEach(value=>{const td=node('td');if(value?.nodeType)td.append(value);else td.textContent=value??'Unavailable';tr.append(td);});body.append(tr);});table.append(head,body);scroll.append(table);parent.append(scroll);}
+  async function load(){const token=++serial;work.replaceChildren(node('h2','Order health'),node('p','Reading…'));transactions.replaceChildren(node('h2','Transaction attempts'),node('p','Reading…'));await Promise.allSettled([readWork(token),readTransactions(token)]);}
+  function orderFeed(order){
+    inspect(order.name+' activity',async(body,shown)=>{
+      const destination=node('a','Open '+order.name+' in Armada');
+      destination.href='#armada/orders/'+encodeURIComponent(order.id);
+      const attempts=node('a','Transaction attempts in Lab');
+      attempts.href='#lab/operations/order/'+order.id;
+      attempts.onclick=()=>body.closest('dialog')?.close();
+      const actions=node('div',null,'actions');actions.append(destination,attempts);
+      const feed=node('section');body.append(actions,feed);
+      feed.append(node('p','Reading Order activity…'));
+      try{
+        const data=await services.orderActivity(order.name);
+        if(!current()||!shown())return;
+        if(data?.error||!Array.isArray(data?.lines))throw Error(data?.error||'No feed was returned.');
+        feed.replaceChildren(node('p','Up to 100 feed entries for '+order.name+'.','muted'));
+        window.ConsoleExecutionList({node,body:feed,lines:data.lines});
+      }catch(error){if(current()&&shown())feed.replaceChildren(node('p','Activity unavailable. '+(error.message||error)));}
+    });
+  }
+  async function readWork(token){
+    try{
+      const data=await services.operations();
+      if(!current()||token!==serial)return;
+      if(data?.loop_health_error||!Array.isArray(data?.loop_health))throw Error(data?.loop_health_error||'Order health was not returned.');
+      work.replaceChildren(node('h2',subjectId?'Worker totals · all subjects · last hour':'Order health · last hour'));
+      if(!data.loop_health.length){
+        const empty=data.loop_health_error===null?'No loop runs recorded in the last hour.':'No health rows returned. The reading may be unavailable.';
+        work.append(node('p',empty));return;
+      }
+      const workers=orderId?data.loop_health.filter(row=>row.orders?.some(order=>order.id===orderId)):data.loop_health;
+      if(!workers.length){work.append(node('p','No worker health returned for this Order in the last hour.'));return;}
+      const rows=[...workers].sort((a,b)=>Number(!!b.blocked_reason)-Number(!!a.blocked_reason)||b.errors-a.errors);
+      table(work,['Worker','Runs','Actions','Errors','Unfinished','Blocked reason','Order activity'],rows.map(row=>{
+        const feeds=node('div',null,'actions');
+        for(const order of row.orders||[]){
+          if(typeof order.name==='string'&&/^[a-z][a-z0-9_]*$/.test(order.id))feeds.append(button(order.name,()=>orderFeed(order)));
+        }
+        const blocker=node('div',row.blocked_reason||'None recorded',row.blocked_reason?'operation-exception':null);
+        if(row.blocked_reason && Number.isFinite(row.blocked_at_ms)){
+          const when=node('small',new Date(row.blocked_at_ms).toLocaleString());blocker.append(when);
+        }
+        const errors=row.errors>0?node('strong',String(row.errors),'operation-exception'):row.errors;
+        return [row.loop,row.runs,row.actions,errors,row.unfinished_runs,blocker,feeds.childElementCount?feeds:'—'];
+      }));
+      work.append(node('p','Counts are per worker. Unfinished runs may still be working.','muted'));
+    }catch(error){if(current()&&token===serial)work.replaceChildren(node('h2','Order health'),node('p','Health unavailable. '+(error.message||error)));}
   }
   async function readTransactions(token){
    try{

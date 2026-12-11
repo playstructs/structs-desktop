@@ -412,6 +412,7 @@ fn main() {
             mcp::game_stats::mcp_game_stats_snapshot,
             mcp::tools::board_pages::mcp_health,
             mcp::terminal::terminal_tx_receipt,
+            mcp::telemetry::terminal_interval_attempts,
             mcp::telemetry::terminal_attempt_followups,
             mcp::tools::board_pages::mcp_allocations,
             mcp::tools::board_pages::mcp_allocation_preview,

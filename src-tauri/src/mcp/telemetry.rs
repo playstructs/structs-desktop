@@ -1320,6 +1320,7 @@ fn tx_attempts_on(
 
 enum AttemptWindow<'a> {
     Recent,
+    Interval { start: f64, end: f64, include_end: bool, before: Option<(f64, i64)> },
     Exact { id: i64, at: f64 },
     After { id: i64, at: f64, action: &'a str },
 }
@@ -1346,12 +1347,16 @@ fn attempt_rows(
                AND o.tx_hash=a.tx_hash COLLATE NOCASE ORDER BY o.id DESC LIMIT 1
          )"
     );
-    let mut conditions = vec![
+    let mut conditions = if matches!(window, AttemptWindow::Interval { .. } | AttemptWindow::Exact { .. }) {
+        // An interval accounts for individual ledger events. An exact trace also
+        // needs its original event, even if a later settlement superseded it.
+        Vec::new()
+    } else { vec![
         "(a.outcome!='success' OR a.tx_hash IS NULL OR length(a.tx_hash)!=64 OR a.tx_hash GLOB '*[^0-9a-fA-F]*'
           OR NOT EXISTS (SELECT 1 FROM tx_attempts f WHERE f.outcome='settle_failed' AND f.tx_hash=a.tx_hash COLLATE NOCASE))",
         "(a.outcome!='settle_failed' OR origin.id IS NULL OR NOT EXISTS (
           SELECT 1 FROM tx_attempts f WHERE f.outcome='settle_failed' AND f.tx_hash=a.tx_hash COLLATE NOCASE AND f.id>a.id))"
-    ];
+    ] };
     let mut args: Vec<rusqlite::types::Value> = Vec::new();
     if let Some(player) = player {
         // Scope by indexed subjects and their hashes before inspecting receipts.
@@ -1372,6 +1377,15 @@ fn attempt_rows(
         args.push(now.into());
     }
     match window {
+        AttemptWindow::Interval { start, end, include_end, before } => {
+            conditions.push("a.outcome != 'skipped' AND a.ts_ms >= ?");
+            conditions.push(if include_end { "a.ts_ms <= ?" } else { "a.ts_ms < ?" });
+            args.extend([start.into(), end.into()]);
+            if let Some((at, id)) = before {
+                conditions.push("(a.ts_ms, a.id) < (?, ?)");
+                args.extend([at.into(), id.into()]);
+            }
+        }
         AttemptWindow::Exact { id, at } => {
             conditions.push("a.id=? AND CAST(a.ts_ms AS INTEGER)=?");
             args.extend([id.into(), at.into()]);
@@ -1395,6 +1409,9 @@ fn attempt_rows(
     let limit = limit.min(200);
     if matches!(window, AttemptWindow::After { .. }) {
         sql.push_str(" ORDER BY COALESCE(origin.ts_ms,a.ts_ms),COALESCE(origin.id,a.id)");
+    } else if matches!(window, AttemptWindow::Interval { .. }) {
+        sql.push_str(" ORDER BY a.ts_ms DESC, a.id DESC LIMIT ?");
+        args.push((limit as i64).into());
     } else if definition.is_some() {
         // Walk the indexed hour newest first. Apply the feed's attribution BEFORE
         // counting a result, including the proof kind in pow_complete contexts.
@@ -1425,6 +1442,40 @@ fn attempt_rows(
         .take(limit)
         .collect::<rusqlite::Result<Vec<_>>>()
         .map_err(|e| e.to_string())
+}
+
+fn interval_attempts_on(
+    conn: &Connection, start: f64, end: f64, include_end: bool, issues_only: bool, before_id: Option<&str>,
+) -> Result<Value, String> {
+    if !start.is_finite() || !end.is_finite() || start < 0.0 || end < start || end - start > 3_600_000.0 {
+        return Err("Invalid health interval.".into());
+    }
+    let before = if let Some(raw) = before_id {
+        let id = raw.parse::<i64>().ok().filter(|id| *id > 0).ok_or("Invalid attempt cursor.")?;
+        let (at, outcome): (f64, String) = conn.query_row(
+            "SELECT ts_ms,outcome FROM tx_attempts WHERE id=?1", [id], |row| Ok((row.get(0)?, row.get(1)?)),
+        ).map_err(|_| "Attempt cursor unavailable. Reopen the interval.")?;
+        if at < start || at > end || (!include_end && at == end) || outcome == "skipped" || (issues_only && outcome == "success") {
+            return Err("The cursor is outside this selection.".into());
+        }
+        Some((at, id))
+    } else { None };
+    const PAGE: usize = 50;
+    let mut rows = attempt_rows(conn, PAGE + 1, None, None, issues_only, end,
+        AttemptWindow::Interval { start, end, include_end, before })?;
+    let more = rows.len() > PAGE;
+    rows.truncate(PAGE);
+    Ok(json!({
+        "start_ms":start, "end_ms":end, "include_end":include_end, "issues_only":issues_only,
+        "next":if more { rows.last().and_then(|row| row["record_id"].as_str()) } else { None },
+        "history":rows,
+    }))
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn terminal_interval_attempts(start_ms: f64, end_ms: f64, include_end: bool, issues_only: bool, before_id: Option<String>) -> Result<Value, String> {
+    tokio::task::spawn_blocking(move || interval_attempts_on(&open_read()?, start_ms, end_ms, include_end, issues_only, before_id.as_deref()))
+        .await.map_err(|e| e.to_string())?
 }
 
 fn followups_on(conn: &Connection, id: i64, at: f64) -> Result<Value, String> {
@@ -1975,6 +2026,34 @@ mod context_rollup_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn interval_attempts_page_equal_times_and_preserve_event_boundaries() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(SCHEMA).unwrap();
+        let hash = "ab".repeat(32);
+        let add = |ts: f64, outcome: &str, hash: &str| {
+            conn.execute("INSERT INTO tx_attempts(ts_ms,context,action,player_id,attempt,outcome,tx_hash)
+                VALUES(?,'auto_raid:1-17','MsgFleetMove','1-17',1,?,?)", rusqlite::params![ts,outcome,hash]).unwrap();
+        };
+        add(9.75,"chain_error","");
+        add(10.25,"success",&hash);
+        for _ in 0..50 { add(12.5,"chain_error",""); }
+        add(13.5,"skipped","");
+        add(14.5,"settle_failed",&hash);
+        let first = interval_attempts_on(&conn,10.25,14.5,false,false,None).unwrap();
+        assert_eq!(first["history"].as_array().unwrap().len(),50);
+        let next = first["next"].as_str().unwrap();
+        let last = interval_attempts_on(&conn,10.25,14.5,false,false,Some(next)).unwrap();
+        assert_eq!(last["history"].as_array().unwrap().len(),1);
+        assert_eq!(last["history"][0]["outcome"],"success");
+        assert!(last["next"].is_null());
+        let failures = interval_attempts_on(&conn,10.25,14.5,true,true,None).unwrap();
+        assert_eq!(failures["history"][0]["accepted_at_ms"],10.25);
+        assert_eq!(failures["history"][0]["ts_ms"],14.5);
+        assert!(interval_attempts_on(&conn,10.25,14.5,false,false,Some("1")).is_err());
+        assert!(interval_attempts_on(&conn,0.0,3_600_001.0,true,false,None).is_err());
+    }
 
     #[test]
     fn settled_order_attempts_keep_the_original_subject_and_final_failure() {
