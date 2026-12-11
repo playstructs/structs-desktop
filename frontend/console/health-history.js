@@ -87,6 +87,22 @@
       band.append(lane,slider);
       panel.append(node('h3','Worst recorded health per interval'),legend,band,axis);
       if (incidents.length) panel.append(jump);
+      const refused=bins.map((_,i)=>(data.signatures||[]).reduce((sum,record)=>{
+        const n=record.outcomes?.refused?.[i];
+        return sum+(Number.isInteger(n)&&n>0?n:0);
+      },0));
+      const issueInterval=node('select');
+      if(refused.some(n=>n>0)){
+        const label=node('label','Transaction issues '),prompt=node('option','Choose an interval');
+        prompt.value='';issueInterval.append(prompt);
+        for(let i=bins.length-1;i>=0;i--){
+          if(!refused[i])continue;
+          const option=node('option',dateTime.format(Math.max(from,bins[i]))+' · '+refused[i].toLocaleString()+(refused[i]===1?' issue':' issues'));
+          option.value=String(i);issueInterval.append(option);
+        }
+        issueInterval.onchange=()=>{if(issueInterval.value!=='')select(Number(issueInterval.value));};
+        label.append(issueInterval);panel.append(label);
+      }
       panel.append(detail);
       body.append(panel);
       slider.oninput = () => select(Number(slider.value));
@@ -96,6 +112,7 @@
         const start = Math.max(bins[i],from), end = Math.min(bins[i]+width,now);
         const range = dateTime.format(start)+' – '+(new Date(start).toDateString()===new Date(end).toDateString()?clock:dateTime).format(end);
         slider.value = i;
+        issueInterval.value=refused[i]?String(i):'';
         slider.setAttribute('aria-valuetext',range+' · '+labels[verdict[i] || 'missing']);
         state.at = bins[i];
         previous.disabled = previousIncident(i) == null;
@@ -111,12 +128,10 @@
             else lines.append(line);
           }
         }
-        let count = 0, issues = 0;
+        let count = 0;
         for (const record of data.signatures || []) {
           const outcomes = Object.entries(record.outcomes || {}).filter(([,series])=>Number.isInteger(series?.[i]) && series[i]>0);
-          for (const [category,series] of outcomes) {
-            count += series[i]; if (category==='refused') issues += series[i];
-          }
+          for (const [,series] of outcomes) count += series[i];
           if (outcomes.length) lines.append(node('li',record.who+' · '+outcomes.map(([outcome,series])=>series[i]+' '+outcome.replaceAll('_',' ')).join(' · ')));
         }
         for (const [task,series] of Object.entries(data.proofs || {})) {
@@ -135,7 +150,7 @@
           work.append(node('summary',failedRuns?'Recorded work · '+failedRuns+(failedRuns===1?' run':' runs')+' with errors':'Recorded work'),lines);
           detail.append(work);
         } else detail.append(node('p',hasWork?'No work recorded in this interval.':'Work readings unavailable for this interval.','muted'));
-        window.ConsoleIntervalAttempts({host:detail,services,node,button,inspect,facts,start,end,count:Array.isArray(data.signatures)?count:null,issues,
+        window.ConsoleIntervalAttempts({host:detail,services,node,button,inspect,facts,start,end,count:Array.isArray(data.signatures)?count:null,issues:refused[i],
           includeEnd:now<bins[i]+width,current:()=>current() && detail.isConnected && state.at===bins[i]});
       }
       const retained = bins.indexOf(state.at);
