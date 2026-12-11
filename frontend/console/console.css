@@ -1528,10 +1528,10 @@ li:has(> .message-command) > :is(.message-identity,.message-body) { padding-inli
 .object-room-address { display:grid; grid-template-columns:max-content minmax(0,1fr); gap:6px 18px; align-items:baseline; }
 .object-room-address dd { margin:0; overflow-wrap:anywhere; }
 
-.sound-mixer label { display:flex; align-items:center; gap:6px; }
+.sound-mixer label, .sound-filters label { display:flex; align-items:center; gap:6px; }
 .sound-mixer input[type=number] { width:5em; }
 .sound-filters { display:flex; flex-wrap:wrap; gap:8px; }
-.sound-filters input { width:min(100%,32ch); }
+.sound-filters input[type=search] { width:min(100%,32ch); }
 .sound-library { max-width:1000px; }
 .sound-library-columns { display:grid; grid-template-columns:minmax(12rem,2fr) minmax(14rem,3fr); gap:clamp(14px,3vw,42px); align-items:start; }
 .sound-library-list { display:grid; max-height:24rem; overflow:auto; overscroll-behavior:contain; }

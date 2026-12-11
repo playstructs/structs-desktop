@@ -25,6 +25,8 @@ for(;;){
   const next=byText(host,'Next');if(next.disabled)break;next.click();
 }
 assert.equal(seen.size,Object.keys(w.StructsSoundCatalogue.byId).length+1);assert.ok(seen.has(custom));
+const onlyOverrides=host.querySelector('.sound-filters input[type=checkbox]');
+onlyOverrides.click();assert.deepEqual(rows().map(b=>b.textContent),['Button · plot course']);
 select('Cue group','UI');select('File assignment','missing');
 assert.deepEqual(rows().map(b=>b.textContent),['Button · plot course']);
 assert.ok(host.querySelector('.sound-cue-detail').textContent.includes('File moved'));
@@ -35,6 +37,8 @@ const master=host.querySelector('input[type=number]');master.value='73';
 byText(host,'Add audio file').click();await tick();assert.deepEqual(picked,[custom]);
 assert.equal(rows().length,0);assert.equal(master.value,'73');
 select('File assignment','assigned');
+assert.equal(rows().length,0,'file-only mounts have no playback overrides');
+onlyOverrides.click();
 assert.ok(byText(host,'Button · plot course'));assert.match(host.querySelector('.sound-cue-detail').textContent,/nav.wav/);
 const search=host.querySelector('input[type=search]');search.value='nav.wav';search.dispatchEvent(new w.Event('input'));
 assert.equal(rows().length,1);

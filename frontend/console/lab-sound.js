@@ -4,7 +4,7 @@
     const header=node('header',null,'workspace-header'),content=node('section');
     const heading=node('h1','Sound'),status=node('p');
     status.setAttribute('role','status');
-    let config,serial=0,drawLibrary,filter='',group='',assignment='',page=0,selected=null;
+    let config,serial=0,drawLibrary,filter='',group='',assignment='',overridesOnly=false,page=0,selected=null;
     const linked=/^#lab\/sound\/cue\/([a-z0-9._:-]{1,96})$/.exec(location.hash)?.[1];
     const origin=history.state?.notificationSound;
     let locateCue=!!linked;
@@ -71,7 +71,11 @@
       const groups=node('select'),states=node('select');groups.setAttribute('aria-label','Cue group');states.setAttribute('aria-label','File assignment');
       function option(select,value,label){const opt=node('option',label);opt.value=value;select.append(opt);}
       for(const [value,label] of [['','All assignments'],['assigned','File assigned'],['unassigned','No files'],['missing','Missing files']])option(states,value,label);
-      states.value=assignment;filters.append(search,groups,states);
+      states.value=assignment;
+      const overrideLabel=node('label'),overrideToggle=node('input');
+      overrideToggle.type='checkbox';overrideToggle.checked=overridesOnly;
+      overrideLabel.append(overrideToggle,document.createTextNode('Playback overrides only'));
+      filters.append(search,groups,states,overrideLabel);
       const summary=node('p',null,'muted'),columns=node('div',null,'sound-library-columns');
       const entries=node('div',null,'sound-library-list'),detail=node('section',null,'sound-cue-detail');
       detail.setAttribute('aria-label','Selected sound cue');
@@ -83,6 +87,14 @@
       const prev=button('Previous',()=>turnPage(-1)),next=button('Next',()=>turnPage(1));
       pages.append(prev,next);columns.append(entries,detail);section.append(node('h2','Sound cues'),filters,summary,columns,pages);
 
+      const playbackFields=[
+          ['enabled','Playback',v=>v?'Enabled':'Disabled'],
+          ['volume','Volume',v=>Math.round(v*100)+'%'],
+          ['delay_ms','Delay',v=>v.toLocaleString()+' ms'],
+          ['loop','Looping',v=>v?'Loop':'One pass'],
+          ['loop_count','Loop count',v=>v===0?'Until stopped':String(v)],
+          ['pick','File selection',v=>v==='sequence'?'In order':'Random']
+        ];
       function showCue(cue){
         const {id}=cue,files=config.mounts[id]?.files||[];
         const heading=node('h3',cue.label||id);
@@ -94,14 +106,7 @@
         text.append(heading,node('code',id));title.append(text);detail.replaceChildren(title);
         if(cue.when)detail.append(node('p',cue.when));
         const settings=config.mounts[id]||{};
-        const overrides=[
-          ['enabled','Playback',v=>v?'Enabled':'Disabled'],
-          ['volume','Volume',v=>Math.round(v*100)+'%'],
-          ['delay_ms','Delay',v=>v.toLocaleString()+' ms'],
-          ['loop','Looping',v=>v?'Loop':'One pass'],
-          ['loop_count','Loop count',v=>v===0?'Until stopped':String(v)],
-          ['pick','File selection',v=>v==='sequence'?'In order':'Random']
-        ].filter(([key])=>settings[key]!=null);
+        const overrides=playbackFields.filter(([key])=>settings[key]!=null);
         if(overrides.length){
           const values=node('dl',null,'object-facts');
           detail.append(node('h4','Playback overrides'),values);
@@ -151,7 +156,8 @@
         if(!names.has(group))group='';groups.value=group;
         const query=filter.trim().toLowerCase();
         const matches=cues.filter(cue=>{
-          const files=config.mounts[cue.id]?.files||[];
+          const mount=config.mounts[cue.id],files=mount?.files||[];
+          if(overridesOnly&&!playbackFields.some(([key])=>mount?.[key]!=null))return false;
           if(group&&(cue.group||'Custom')!==group)return false;
           if(assignment==='assigned'&&!files.length||assignment==='unassigned'&&files.length||assignment==='missing'&&!files.some(f=>f.ok===false))return false;
           return [cue.id,cue.label,cue.when,...files.map(f=>f.name)].join(' ').toLowerCase().includes(query);
@@ -177,8 +183,8 @@
         }
         if(active)showCue(active);
       }
-      function apply(){filter=search.value;group=groups.value;assignment=states.value;page=0;selected=null;draw();entries.scrollTop=0;}
-      groups.onchange=states.onchange=search.oninput=apply;
+      function apply(){filter=search.value;group=groups.value;assignment=states.value;overridesOnly=overrideToggle.checked;page=0;selected=null;draw();entries.scrollTop=0;}
+      overrideToggle.onchange=groups.onchange=states.onchange=search.oninput=apply;
       drawLibrary=draw;draw();return section;
     }
     async function load(){
