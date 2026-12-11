@@ -962,3 +962,10 @@ input[aria-label="Search transaction attempts"]{width:min(32ch,100%)}
 
 .command-group + .command-group { border-top:1px solid #394958; margin-top:5px }
 .command-group-heading { padding:8px 14px 2px; font-weight:600; color:#9de5da; overflow-wrap:anywhere }
+
+#inspector[open]:has(.outside-replicants){display:flex;flex-direction:column}
+#inspector-body:has(>.outside-replicants){display:flex;flex-direction:column;min-height:0}
+.outside-replicants{list-style:none;padding:0;min-height:0;max-height:45vh;overflow-y:auto;overscroll-behavior:contain}
+.outside-replicants li{border-bottom:1px solid #394958}
+.outside-replicants label{display:flex;align-items:center;gap:12px;padding:6px 0;cursor:pointer}
+.outside-replicants small{display:block;color:#a7c0c6}

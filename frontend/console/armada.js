@@ -35,8 +35,8 @@
     if(!Number.isFinite(reading?.share_mw) || !Number.isFinite(reading.headroom_mw))return null;
     return Math.max(0,-reading.headroom_mw);
   }
-  function matches() {
-    const q=state.query.toLowerCase().trim();
+  function rosterQuery(value) {
+    const q=value.toLowerCase().trim();
     const tokens=q.split(/[\s,]+/).filter(Boolean);
     const ids=tokens.length&&tokens.every(token=>/^(1|2|9)-\d{1,9}$/.test(token))?new Set(tokens):null;
     const missing=new Set(ids);
@@ -51,6 +51,17 @@
       }
       return [row.name,row.player_id,name(behaviour(row)),row.planet_id,row.fleet_id].join(' ').toLowerCase().includes(q);
     }
+    return {search,missing};
+  }
+  function pasteRosterIds(event){
+    const pasted=event.clipboardData?.getData('text/plain');
+    if(!pasted||!/[\r\n]/.test(pasted))return;
+    const input=event.currentTarget;
+    event.preventDefault();input.setRangeText(pasted.replace(/[\r\n]+/g,' '),input.selectionStart,input.selectionEnd,'end');
+    input.dispatchEvent(new Event('input',{bubbles:true}));
+  }
+  function matches() {
+    const {search,missing}=rosterQuery(state.query);
     function matchesPower(id){
       if(!state.station||!state.powerFilter)return true;
       const amount=shortfall(id);
@@ -78,6 +89,61 @@
     // A route can reopen the shared dialog before the previous close event is delivered.
     if(dialog.open)return;
     window.ConsoleMotion?.cancel();detail.consoleCleanup?.();detail.consoleCleanup=null;++detailGeneration;if(returnFocus && returnFocus.isConnected)returnFocus.focus();});
+  function inspectOutsideSelection(rows,onRemove){
+    inspect('Selected outside roster filters',(body,current)=>{
+      const findPlayer=node('input'),list=node('ul',null,'outside-replicants'),range=node('p'),pager=node('div',null,'pagination');
+      findPlayer.type='search';findPlayer.setAttribute('aria-label','Find outside selection');findPlayer.placeholder='Find Replicants';findPlayer.title='Find by name or Behaviour, or paste player, planet or fleet IDs.';
+      findPlayer.onpaste=pasteRosterIds;
+      range.setAttribute('role','status');
+      const pending=new Set();
+      let start=0,matches=[];
+      const bulk=node('input');bulk.type='checkbox';
+      const bulkLabel=label('',bulk);
+      const bulkText=document.createTextNode('');bulkLabel.append(bulkText);
+      bulk.onchange=()=>{
+        for(const row of matches){if(bulk.checked)pending.add(row.player_id);else pending.delete(row.player_id);}
+        draw();
+      };
+      const previous=button('Previous',()=>{start-=20;draw();(previous.disabled?next:previous).focus();});
+      const next=button('Next',()=>{start+=20;draw();(next.disabled?previous:next).focus();});
+      const apply=button('Deselect',()=>{
+        if(current())onRemove(pending);
+      },'primary');
+      function updateCount(){
+        apply.textContent='Deselect '+pending.size.toLocaleString()+' Replicant'+(pending.size===1?'':'s');
+        apply.disabled=!pending.size;
+        const marked=matches.filter(row=>pending.has(row.player_id)).length;
+        bulk.checked=marked>0&&marked===matches.length;
+        bulk.indeterminate=marked>0&&marked<matches.length;
+      }
+      function draw(){
+        const query=findPlayer.value.trim().toLowerCase();
+        matches=rows.filter(rosterQuery(query).search);
+        bulkLabel.hidden=!query||matches.length<2;
+        bulkText.textContent=' Mark all '+matches.length.toLocaleString()+' matches for removal';
+        list.replaceChildren();list.scrollTop=0;
+        for(const row of matches.slice(start,start+20)){
+          const item=node('li'),choice=node('input'),identity=node('span'),info=node('small');
+          choice.type='checkbox';choice.checked=pending.has(row.player_id);
+          choice.onchange=()=>{if(choice.checked)pending.add(row.player_id);else pending.delete(row.player_id);updateCount();};
+          identity.append(node('strong',row.name||row.player_id));
+          info.textContent=[row.name?row.player_id:null,name(behaviour(row)),status(row)].filter(Boolean).join(' · ');
+          identity.append(info);
+          const entry=node('label');entry.append(choice);
+          if(window.ConsolePortrait&&row.pfp_attrs)entry.append(window.ConsolePortrait(node,row.pfp_attrs));
+          entry.append(identity);item.append(entry);list.append(item);
+        }
+        range.textContent=matches.length?(start+1)+'–'+Math.min(start+20,matches.length)+' of '+matches.length.toLocaleString()+' matching':'No matching Replicants.';
+        previous.disabled=start===0;next.disabled=start+20>=matches.length;pager.hidden=matches.length<=20;
+        updateCount();
+      }
+      findPlayer.oninput=()=>{start=0;draw();};
+      pager.append(previous,next);
+      const controls=node('div',null,'actions');controls.append(findPlayer,apply);
+      body.append(node('p','Choose Replicants to remove from the batch selection.'),controls,bulkLabel,range,list,pager);
+      draw();findPlayer.focus();
+    });
+  }
   function facts(parent,entries) {const dl=node('dl',null,'facts');entries.forEach(([key,value])=>{dl.append(node('dt',key),node('dd',value==null?'Not recorded':String(value)));});parent.append(dl);}
   function activity(r) {window.ConsoleTrace({services,inspect,node,button,facts,player:r});}
   function orders(initialOrder=null) {window.ConsoleOrders({services,inspect,node,button,facts,operator:state.identity,initialOrder:typeof initialOrder==='string'?initialOrder:null});}
@@ -263,12 +329,7 @@
     intro.append(node('h1',heading),node('p',subtitle,'muted'));sourceControls.append(button('Refresh',()=>load({fresh:true})));header.append(intro,sourceControls);host.append(header);if(state.station||state.production){const all=node('a','Show full Armada');all.href='#armada';intro.append(all);}if(state.founders?.length){const founders=button('Founder accounts · '+state.founders.length,()=>inspect('Guild founder accounts',body=>{body.append(node('p','Founder accounts hold guilds and are excluded from Replicant Behaviour assignments.'));const list=node('ul',null,'activity');for(const row of state.founders){const item=node('li'),link=node('a',(row.name||row.player_id)+' · '+row.player_id);link.href='#lab/lookup/object/'+encodeURIComponent(row.player_id);item.append(link);list.append(item);}body.append(list);}));intro.append(founders);}window.ConsoleRosterFreshness?.({host:sourceControls,info:state.freshness,rows:state.rows,node,button,inspect,facts});
     const layout=node('div',null,'armada-layout'), main=node('section',null,'roster'), rail=node('aside',null,'control-rail');rail.setAttribute('aria-label','Armada controls');layout.append(main,rail);host.append(layout);
     const filters=node('div',null,'filters'), find=node('input');find.type='search';find.placeholder='Name, Behaviour or IDs';find.title='Paste player, planet or fleet IDs separated by spaces, commas or lines.';find.value=state.query;find.setAttribute('aria-label','Find Replicants');
-    find.onpaste=event=>{
-      const pasted=event.clipboardData?.getData('text/plain');
-      if(!pasted||!/[\r\n]/.test(pasted))return;
-      event.preventDefault();find.setRangeText(pasted.replace(/[\r\n]+/g,' '),find.selectionStart,find.selectionEnd,'end');
-      find.dispatchEvent(new Event('input',{bubbles:true}));
-    };
+    find.onpaste=pasteRosterIds;
     find.oninput=()=>{state.query=find.value;state.page=0;paintRows();};filters.append(label('Find',find));
     const cohortSizes=new Map();
     for(const row of state.rows){const id=behaviour(row);cohortSizes.set(id,(cohortSizes.get(id)||0)+1);}
@@ -350,6 +411,17 @@
       }
       paintRows(added);
     });
+    const inspectOutside=button('Inspect outside selection',()=>{
+      const rows=state.rows.filter(row=>state.selected.has(row.player_id)&&!matchingPlayers.has(row.player_id));
+      if(!rows.length)return;
+      inspectOutsideSelection(rows,ids=>{
+        if(!main.isConnected)return;
+        for(const id of ids)state.selected.delete(id);
+        paintRows();
+        returnFocus=inspectOutside.hidden?find:inspectOutside;
+        dialog.close();
+      });
+    },'text-button');
     const trim=button('Deselect outside filters',()=>{
       for(const id of state.selected)if(!matchingPlayers.has(id))state.selected.delete(id);
       paintRows();(reviewButton.disabled?find:reviewButton).focus();
@@ -357,7 +429,7 @@
     const clear=button('Clear selection',()=>{state.selected.clear();paintRows();(state.onlySelected?only:find).focus();});
     const reviewButton=button('Review selected',review,'primary');
     const jumpToDraft=button('Behaviour assignment',()=>target.focus(),'armada-draft-jump');
-    actions.append(all,trim,clear,reviewButton,jumpToDraft);main.append(actions);
+    actions.append(all,inspectOutside,trim,clear,reviewButton,jumpToDraft);main.append(actions);
     const scroll=node('div',null,'table-scroll roster-scroll');scroll.tabIndex=0;scroll.setAttribute('role','region');scroll.setAttribute('aria-label','Replicant roster');const table=node('table'),head=node('thead'),hr=node('tr');['Select','Replicant','Cohort / Behaviour','State',...(state.station?['Power shortfall']:[]),'Actions'].forEach(t=>{const th=node('th',t);th.scope='col';hr.append(th);});head.append(hr);const tbody=node('tbody');table.append(head,tbody);scroll.append(table);main.append(scroll);
     const pageCheck=node('input');
     pageCheck.type='checkbox';
@@ -433,6 +505,8 @@
       sweepButton.textContent=state.selected.size?'Review sweep · '+state.selected.size+' selected':filteredSweep()?'Review sweep · '+matchingPlayers.size+' matching':'Review Armada sweep';
       sweepButton.disabled=!state.identity||(!state.selected.size&&(!state.rows.length||(filteredSweep()&&!matchingPlayers.size)));
       const outside=[...state.selected].filter(id=>!matchingPlayers.has(id)).length;
+      inspectOutside.hidden=!outside;
+      inspectOutside.textContent='Inspect '+outside.toLocaleString()+' outside filters';
       trim.hidden=!outside;
       trim.textContent='Deselect '+outside+' outside filters';
       missingDetails.hidden=!missing.size;
