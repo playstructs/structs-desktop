@@ -686,6 +686,13 @@
       seen.add(r.id); return true;
     }).map(function (r) { return { kind: r.kind, id: str(r.id) }; });
   }
+  function hasFallback(message) {
+    var p = message.ping;
+    var rally = p.kind === 'rally';
+    var label = rally ? 'Rally' : labelOf(p.kind);
+    var ids = rally ? [p.raid?.planet, p.home].filter(Boolean) : refsOfPing(p).map(ref => ref.id);
+    return !!label && message.body === [label, ids.join(', '), p.note].filter(Boolean).join(SEP);
+  }
   function tick() {
     var ids = [];
     cardCtxs = cardCtxs.filter(function (c) { return c.node && c.node.isConnected !== false && doc.contains(c.node); });
@@ -884,6 +891,7 @@
     ctx = ctx || {};
     var refs = refsOfPing(p);
     var ids = refs.map(function (r) { return r.id; });
+    if (!refs.length && p.kind !== 'status') return null;
     var key = 'ping|' + str(m.event_id);
     var box = el('div', 'chat-ping');
     box.setAttribute('role', 'article');
@@ -1065,6 +1073,7 @@
     open: open,
     inDossier: inDossier,
     card: card,
+    hasFallback: hasFallback,
     rallyCard: rallyCard,
     ANSWERS: ANSWERS,
     liveWords: liveWords,

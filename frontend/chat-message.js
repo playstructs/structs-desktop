@@ -196,7 +196,7 @@
           var pcol = el('div', 'chat-refs');
           pcol.appendChild(pg);
           wrap.appendChild(pcol);
-          body.classList.add('hidden', 'chat-mod-bare');
+          if (window.StructsPing?.hasFallback(m)) body.classList.add('hidden', 'chat-mod-bare');
         }
       }
 

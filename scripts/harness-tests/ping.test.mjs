@@ -234,7 +234,7 @@ function pingMsg(id, over) {
   return Object.assign({
     event_id: id, sender: '@1-61:matrix.beta.playstructs.com', sender_name: 'JPEG', sender_tag: 'SN.C', player_id: '1-61',
     kind: 'text', self: false, admin: false, ts: Date.now(),
-    body: 'Need power · 4-4 · use Dockside',
+    body: 'Need power · 4-4 · use Dockside <img src=x onerror="alert(1)">',
     ping: { v: 1, kind: 'need_power', subject: { kind: 'substation', id: '4-4' }, refs: [], note: 'use Dockside <img src=x onerror="alert(1)">' },
   }, over || {});
 }
@@ -314,6 +314,11 @@ function pingMsg(id, over) {
     /live/.test(words(d.querySelector('.chat-ping-age'))) && !/Last read at/.test(words(d.querySelector('.chat-ping-refs')))));
   check('…a reader who cannot Feed is never offered Feed on the row', ![...d.querySelectorAll('.chat-ping .chat-ref[data-id="4-4"] .pc-act')].some((b) => /Feed/.test(b.title)));
 
+  const custom = pingMsg('$dispatch', {body:'Wait for the second supply reading before contributing.'});
+  w.Chat.onTimeline({guild_id:w.Chat._state.guildId,room_id:ROOM,messages:[custom]});
+  const dispatch = await until(()=>[...d.querySelectorAll('.chat-msg-body')].find(n=>words(n)===custom.body));
+  check('a player’s instructions stay visible beside the actionable power request',
+    dispatch && !dispatch.classList.contains('hidden') && dispatch.closest('.chat-msg').querySelector('.chat-ping-actions'));
   // The ref's ⋯ is the subject's verbs for the viewer; Ping ▸ opens the Ticket here.
   console.log('— Comms: a ref\'s ⋯ → Ping ▸');
   const refRow = d.querySelector('.chat-ping .chat-ref[data-id="4-4"]');
