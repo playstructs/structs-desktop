@@ -128,7 +128,7 @@
           if(!active()||apply.disabled)return;
           apply.disabled=true;back.disabled=true;result.textContent=joining?'Joining…':'Declining…';
           try{
-            await services.commsRoomMembership({network,room,action});
+            await services.commsRoomMembership({network,room,action,server:mode==='browse'?server:null});
             if(!active())return;
             result.textContent=joining?'Joined. Room synchronization may take a moment.':'Invitation declined.';
             if(joining)body.append(openRoom(room));

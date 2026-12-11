@@ -106,6 +106,22 @@ const R = (o) => Object.assign({ room_id: '!' + o.name + ':matrix.oh.energy', jo
   assert.ok(calls.some((c) => c[0] === 'openRoom' && c[1] === '!Trade:matrix.oh.energy'), 'joining from the directory is a decision to go there');
 }
 
+// A repaint during a remote join cannot submit twice or reopen the old identity’s room.
+{
+  let finish;
+  const {ch,S,calls}=boot([],{matrix_join:new Promise(resolve=>{finish=resolve;})});
+  S.networks=[{guild_id:S.guildId,user_id:'@pilot:test'}];S.view='browse';
+  const room=R({room_id:'!opaque',name:'Assembly',canonical_alias:'#home:matrix.guild.test:8448',joined:false});
+  const row=()=>ch.roomRow(room,true,'relay.test:8448');
+  assert.match(row().textContent,/guild\.test:8448/);
+  row().querySelector('button').click();
+  const duplicate=row().querySelector('button');assert.ok(duplicate.disabled);duplicate.click();
+  const writes=calls.filter(c=>c[0]==='matrix_join');assert.equal(writes.length,1);
+  assert.deepEqual(JSON.parse(JSON.stringify(writes[0][1])),{guildId:'0-1',roomId:'!opaque',expectedActor:'@pilot:test',via:'relay.test:8448'});
+  S.networks[0].user_id='@next:test';finish({ok:true});await tick();
+  assert.ok(!calls.some(c=>c[0]==='openRoom'||c[0]==='refreshRooms'));
+}
+
 // 5. The page: home channels first in their own group, the filter only when the list is long.
 {
   const rooms = [];

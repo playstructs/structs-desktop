@@ -706,9 +706,13 @@ fn mentions_from_directory(body: &str) -> Vec<(String, String)> {
 }
 
 #[tauri::command]
-pub async fn matrix_join(app: tauri::AppHandle, guild_id: String, room_id: String) -> Result<Value, String> {
-    let session = session_for(&guild_id)?;
-    client::join(&session, &room_id).await?;
+pub async fn matrix_join(app: tauri::AppHandle, guild_id: String, room_id: String, via: Option<String>, expected_actor: Option<String>) -> Result<Value, String> {
+    let session = reviewed_actor_session(&guild_id, expected_actor.as_deref())?;
+    if let Some(server) = via.as_deref().filter(|s| !s.is_empty()) {
+        client::join_via(&session, &room_id, server).await?;
+    } else {
+        client::join(&session, &room_id).await?;
+    }
     // Sync will report the room as joined on its next pass; nudge the window
     // now so the row stops offering a Join button it already honoured.
     if let Err(e) = client::refresh_directory(&guild_id, &session).await {
@@ -722,8 +726,8 @@ pub async fn matrix_join(app: tauri::AppHandle, guild_id: String, room_id: Strin
 }
 
 #[tauri::command]
-pub async fn matrix_leave(app: tauri::AppHandle, guild_id: String, room_id: String) -> Result<Value, String> {
-    let session = session_for(&guild_id)?;
+pub async fn matrix_leave(app: tauri::AppHandle, guild_id: String, room_id: String, expected_actor: Option<String>) -> Result<Value, String> {
+    let session = reviewed_actor_session(&guild_id, expected_actor.as_deref())?;
     client::leave(&session, &room_id).await?;
     let _ = crate::mcp::events::emit_matrix(&app, 
         "matrix::rooms",
@@ -1710,10 +1714,10 @@ pub async fn matrix_work_verify(
     })
 }
 
-fn message_action_session(guild_id: &str, expected_actor: Option<&str>) -> Result<store::Session, String> {
+fn reviewed_actor_session(guild_id: &str, expected_actor: Option<&str>) -> Result<store::Session, String> {
     let session = session_for(guild_id)?;
     if expected_actor.is_some_and(|actor| actor != session.user_id) {
-        return Err("Comms account changed. Review the message again.".into());
+        return Err("Comms account changed. Review the action again.".into());
     }
     Ok(session)
 }
@@ -1728,7 +1732,7 @@ pub async fn matrix_edit(
     msgtype: Option<String>,
     expected_actor: Option<String>,
 ) -> Result<Value, String> {
-    let session = message_action_session(&guild_id, expected_actor.as_deref())?;
+    let session = reviewed_actor_session(&guild_id, expected_actor.as_deref())?;
     let kind = client::msgtype_or_text(msgtype.as_deref());
     let id = client::edit(&session, &room_id, &event_id, &body, kind).await?;
     Ok(json!({ "ok": true, "event_id": id }))
@@ -1743,7 +1747,7 @@ pub async fn matrix_redact(
     reason: Option<String>,
     expected_actor: Option<String>,
 ) -> Result<Value, String> {
-    let session = message_action_session(&guild_id, expected_actor.as_deref())?;
+    let session = reviewed_actor_session(&guild_id, expected_actor.as_deref())?;
     client::redact_with_reason(&session, &room_id, &event_id, reason.as_deref()).await?;
     Ok(json!({ "ok": true }))
 }
@@ -1808,7 +1812,7 @@ pub async fn matrix_pin(
     pin: bool,
     expected_actor: Option<String>,
 ) -> Result<Value, String> {
-    let session = message_action_session(&guild_id, expected_actor.as_deref())?;
+    let session = reviewed_actor_session(&guild_id, expected_actor.as_deref())?;
     let pinned = client::set_pinned(&session, &room_id, &event_id, pin).await?;
     Ok(json!({ "ok": true, "pinned": pinned }))
 }

@@ -4597,7 +4597,7 @@ pub async fn join_via(session: &Session, room_id: &str, server: &str) -> Result<
     authed(session, move |c, s| {
         c.post(&url)
             .bearer_auth(&s.access_token)
-            .query(&[("server_name", server.as_str())])
+            .query(&[("via", server.as_str()), ("server_name", server.as_str())])
             .json(&json!({}))
     })
     .await
@@ -7358,6 +7358,24 @@ mod tests {
                    "only the redacted message changes");
 
         STATE.write().unwrap().remove("red");
+    }
+
+    #[tokio::test]
+    async fn directory_join_uses_the_exact_room_id_and_supplied_matrix_server() {
+        use axum08::{extract::Query, http::Uri, Json, Router};
+        let server = Router::new().fallback(|uri: Uri, Query(query): Query<HashMap<String,String>>| async move {
+            assert_eq!(uri.path(), "/_matrix/client/v3/join/%21opaque");
+            assert_eq!(query.get("via").map(String::as_str), Some("guild.test:8448"));
+            assert_eq!(query.get("server_name"), query.get("via"));
+            Json(json!({"room_id":"!opaque"}))
+        });
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let task = tokio::spawn(async move { axum08::serve(listener, server).await.unwrap(); });
+        let mut session = session();
+        session.homeserver = format!("http://{address}");
+        join_via(&session, "!opaque", "guild.test:8448").await.unwrap();
+        task.abort();
     }
 
     #[tokio::test]

@@ -5,6 +5,9 @@ const node=(tag,text,cls='')=>{const n=d.createElement(tag);n.className=cls;if(t
 const mount=()=>w.ConsoleCommsDiscovery({network,services:w.ConsoleServices,node,button,current:()=>true,inspect:(title,render)=>render(d.querySelector('main'),()=>true)});mount();await tick();assert.match(d.body.textContent,/Invited by Vesk/);click('Review invitation');assert.equal(writes.length,0);assert.match(d.body.textContent,/cannot read/);click('Join conversation');click('Join conversation');await tick();assert.equal(writes.length,1);assert.equal(writes[0].args.roomId,'!ops:test');assert.equal(writes[0].cmd,'matrix_join');assert.match(d.querySelector('a').hash,/!ops%3Atest/);
 mount();await tick();click('Public channels');await tick();assert.equal(d.querySelector('datalist option').value,'other.test');d.querySelector('[aria-label="Directory server"]').value='other.test';d.querySelector('form').dispatchEvent(new w.Event('submit',{cancelable:true}));await tick();assert.equal(search.at(-1).server,'other.test');assert.doesNotMatch(d.body.textContent,/Decline invitation/);
 joined=true;await assert.rejects(w.ConsoleServices.commsRoomMembership({network,room,action:'decline'}),/no longer/);actor='@other:test';await assert.rejects(w.ConsoleServices.commsRoomMembership({network,room,action:'join'}),/account changed/);assert.equal(writes.length,1);
+actor=network.user_id;joined=false;
+await w.ConsoleServices.commsRoomMembership({network,room:{room_id:'!opaque',canonical_alias:'#ops:archive.test:8448'},action:'join',server:'relay.test:8448'});
+assert.deepEqual(JSON.parse(JSON.stringify(writes.at(-1).args)),{guildId:'0-1',roomId:'!opaque',expectedActor:actor,via:'relay.test:8448'});
 const services=w.ConsoleServices, calls=[];
 const sample=id=>({room_id:'!'+id+':other.test',name:id,joined:false});
 let pending,readLate,releaseLate,unavailable=false;

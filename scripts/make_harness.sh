@@ -5106,6 +5106,10 @@ cat > "$CFIX" <<'EOF'
     ] },
     // The directory: everything public, joined or not — a superset of the
     // channel list, which is only what you are in.
+    matrix_servers: { servers: [
+      { guild_id: '0-5', name: 'SN Corp', server: 'matrix.beta.playstructs.com' },
+      { guild_id: '0-12', name: 'Kilgore Crabla', server: 'matrix.crab.la' }
+    ] },
     matrix_browse: { rooms: ROOMS.filter(function (r) { return r.section !== 'direct'; }).concat([
       // Found by alias across federation, not by the public directory — which
       // is empty on every live deployment. See matrix/discovery.rs.
@@ -5299,6 +5303,14 @@ cat > "$CFIX" <<'EOF'
         // for is the room answered.
         if (window.__HARNESS_TIMELINE__) return Promise.resolve(window.__HARNESS_TIMELINE__);
         return Promise.resolve(F.__timelineFor(args && args.roomId));
+      }
+      if (cmd === 'matrix_browse') {
+        var server = args.server || null;
+        var rooms = F.matrix_browse.rooms.filter(function (room) {
+          var address = room.canonical_alias || room.room_id;
+          return !server || address.slice(address.indexOf(':') + 1) === server;
+        });
+        return Promise.resolve({ guild_id: args.guildId, server: server, rooms: rooms });
       }
       if (cmd === 'matrix_refs') {
         return Promise.resolve({

@@ -127,6 +127,32 @@ function boot(fixtures = {}) {
   assert.deepEqual(Array.from(S.browse,r=>r.name),['assembly']);
 }
 
+// Choosing a published server fixes the scope of the first read, search and next page.
+{
+  const remote='matrix.guild.test:8448', rooms=[{room_id:'!assembly',name:'Assembly'}];
+  let failServers=true,wrong=false;
+  const {pp,S,calls,w}=boot({
+    matrix_servers:()=>{if(failServers)throw Error('Offline');return {servers:[{server:remote,name:'Ashfall'},{server:remote,name:'North Ring'}]};},
+    matrix_browse:({guildId,server,since})=>({guild_id:guildId,server:wrong?'another.test':server||null,rooms:server?rooms:[],
+      directory_available:!since,next_batch:server&&!since?'two':null})
+  });
+  S.view='browse';await pp.openBrowse();
+  failServers=false;pp.renderBrowse().querySelector('button').click();await tick();
+  let page=pp.renderBrowse();const selector=page.querySelector('#chat-browse-server');
+  assert.equal(selector.options.length,2);assert.match(selector.options[1].textContent,/Ashfall \/ North Ring/);
+  selector.value=remote;selector.dispatchEvent(new w.Event('change'));await tick();
+  let input=pp.renderBrowse().querySelector('#chat-browse-query');
+  input.value='Assembly';input.dispatchEvent(new w.Event('input'));await tick(300);
+  assert.equal(calls.filter(c=>c[0]==='matrix_browse').at(-1)[1].server,remote);
+  await pp.loadBrowse(true);assert.match(pp.renderBrowse().textContent,/declined the directory/);
+  assert.deepEqual(JSON.parse(JSON.stringify(calls.filter(c=>c[0]==='matrix_browse').at(-1)[1])),
+    {guildId:'0-1',query:'Assembly',server:remote,since:'two'});
+  wrong=true;await pp.loadBrowse();assert.match(pp.renderBrowse().textContent,/could not be verified/);
+  wrong=false;S.guildId='0-2';await pp.openBrowse();
+  assert.equal(pp.renderBrowse().querySelector('#chat-browse-server').value,'');
+  assert.equal(S.browseQuery,'');
+}
+
 // 4. People: a person row says who, and a DM with a body says it.
 {
   const { pp, S, calls } = boot({ matrix_dm: { room_id: '!dm:x' }, matrix_people: { people: [] } });

@@ -44,14 +44,14 @@
     // Which homeserver a room lives on, from its alias or its id.
     function serverOf(r) {
       var src = r.canonical_alias || r.room_id || '';
-      var at = src.lastIndexOf(':');
+      var at = src.indexOf(':');
       return at === -1 ? '' : src.slice(at + 1);
     }
     Chat.serverOf = serverOf;
 
     function ownServer() {
       var uid = (S.profile && S.profile.user_id) || '';
-      var at = uid.lastIndexOf(':');
+      var at = uid.indexOf(':');
       return at === -1 ? '' : uid.slice(at + 1);
     }
 
@@ -83,8 +83,19 @@
       return a;
     }
 
-    function roomRow(r, browsing) {
+    var membershipPending = new Set();
+    function roomRow(r, browsing, directoryServer) {
+      var guild = S.guildId, view = S.view, room = S.roomId, query = S.browseQuery;
+      var actor = (S.networks || []).find(function (net) { return net.guild_id === guild; })?.user_id || null;
+      var args = { guildId: guild, roomId: r.room_id };
+      if (actor) args.expectedActor = actor;
+      var membershipKey = JSON.stringify([guild, actor, r.room_id]);
+      function sameContext() {
+        var current = (S.networks || []).find(function (net) { return net.guild_id === guild; });
+        return S.guildId === guild && (!actor || current?.user_id === actor);
+      }
       var row = el('div', 'sui-result-row chat-room-row');
+      if (browsing) row.classList.add('chat-directory-row');
 
       var left = el('div', 'sui-result-row-left-section');
       // A person's portrait, SN Corp's mark or the room's glyph: drawn by
@@ -127,11 +138,21 @@
           parts.push(addr || r.room_id);
           var host = foreignServerLabel(r);
           if (host) parts.push(host);
-          if (r.topic) parts.push(r.topic);
         }
         sub = el('span', 'sui-text-hint', parts.join(' · '));
       }
+      if (browsing) sub.title = r.canonical_alias || r.room_id;
       block.appendChild(sub);
+      if (browsing && r.topic) {
+        var topic = el('div', 'chat-directory-topic', r.topic);
+        if (r.topic.length > 160) {
+          var detail = el('details', 'chat-directory-more');
+          detail.appendChild(el('summary', null, 'Channel topic'));
+          detail.appendChild(topic);
+          detail.addEventListener('click', function (e) { e.stopPropagation(); });
+          block.appendChild(detail);
+        } else block.appendChild(topic);
+      }
       info.appendChild(block);
       left.appendChild(info);
       row.appendChild(left);
@@ -166,12 +187,15 @@
       if (r.invited) {
         var no = el('button', 'sui-screen-btn chat-room-decline', 'Decline');
         no.title = 'Turn down this invitation';
+        no.disabled = membershipPending.has(membershipKey);
         no.addEventListener('click', function (ev) {
           ev.stopPropagation();
-          no.disabled = true;
+          if (!sameContext() || membershipPending.has(membershipKey)) return;
+          membershipPending.add(membershipKey); no.disabled = true;
           no.textContent = 'Declining';
-          invoke('matrix_leave', { guildId: S.guildId, roomId: r.room_id })
+          invoke('matrix_leave', args)
             .then(function () {
+              if (!sameContext()) return;
               // Gone from the list at once. Waiting for a sync to confirm it
               // leaves a question on screen that has already been answered.
               S.rooms = S.rooms.filter(function (x) { return x.room_id !== r.room_id; });
@@ -181,33 +205,38 @@
             .catch(function (e) {
               no.textContent = 'Decline';
               no.disabled = false;
-              showError(String(e));
-            });
+              if (sameContext()) showError(String(e));
+            }).finally(function () { membershipPending.delete(membershipKey); if (sameContext()) render(); });
         });
         right.appendChild(no);
       }
       if (!r.joined) {
         var join = el('button', 'sui-screen-btn sui-mod-secondary',
           r.invited ? 'Accept' : 'Join');
+        join.disabled = membershipPending.has(membershipKey);
         join.addEventListener('click', function (ev) {
           ev.stopPropagation();
-          join.disabled = true;
+          if (!sameContext() || membershipPending.has(membershipKey)) return;
+          membershipPending.add(membershipKey); join.disabled = true;
           join.classList.add('sui-mod-disabled');
           join.textContent = 'Joining';
-          invoke('matrix_join', { guildId: S.guildId, roomId: r.room_id })
+          var via = browsing && (directoryServer || (r.canonical_alias && serverOf(r)));
+          invoke('matrix_join', via ? { ...args, via: via } : args)
             .then(function () {
+              if (!sameContext()) return;
               return refreshRooms().then(function () {
                 // Joining from the directory, or accepting an invitation, is a
                 // decision to go there.
-                if (browsing || r.invited) openRoom(r.room_id);
+                var sameDirectory = !browsing || ((S.browseServer || '') === (directoryServer || '') && S.browseQuery === query);
+                if (sameContext() && S.view === view && S.roomId === room && sameDirectory && (browsing || r.invited)) openRoom(r.room_id);
               });
             })
             .catch(function (e) {
               join.textContent = r.invited ? 'Accept' : 'Join';
               join.disabled = false;
               join.classList.remove('sui-mod-disabled');
-              showError(String(e));
-            });
+              if (sameContext()) showError(String(e));
+            }).finally(function () { membershipPending.delete(membershipKey); if (sameContext()) render(); });
         });
         right.appendChild(join);
       }

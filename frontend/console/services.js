@@ -771,12 +771,16 @@
     },
     commsServers:()=>read('matrix_servers'),
     commsBrowse:(guildId,query,server,since=null)=>read('matrix_browse',{guildId,query:query||null,server:server||null,since}),
-    async commsRoomMembership({network,room,action}){
-      if(!['join','decline'].includes(action)||!/^![^\s:]+:.+$/.test(room?.room_id))throw Error('Invalid conversation action.');
+    async commsRoomMembership({network,room,action,server}){
+      if(!['join','decline'].includes(action)||!/^![^\s\x00-\x1f\x7f]+$/u.test(room?.room_id||''))throw Error('Invalid conversation action.');
       const state=await this.commsStatus(),session=state?.networks?.find(n=>n.guild_id===network.guild_id);
       if(!network.user_id||!session?.logged_in||session.user_id!==network.user_id)throw Error('Comms account changed.');
       if(action==='decline'){const fresh=await this.commsRooms(network.guild_id),invitation=fresh.rooms?.find(r=>r.room_id===room.room_id);if(!invitation?.invited||invitation.joined)throw Error('This is no longer a pending invitation.');}
-      const result=await read(action==='join'?'matrix_join':'matrix_leave',{guildId:network.guild_id,roomId:room.room_id});if(result?.ok!==true)throw Error('Guild action acknowledgement unavailable.');return result;
+      const args={guildId:network.guild_id,roomId:room.room_id,expectedActor:network.user_id};
+      const alias=room.canonical_alias||'',split=alias.indexOf(':');
+      const via=server||(alias.startsWith('#')&&split>1?alias.slice(split+1):null);
+      if(action==='join'&&via)args.via=via;
+      const result=await read(action==='join'?'matrix_join':'matrix_leave',args);if(result?.ok!==true)throw Error('Guild action acknowledgement unavailable.');return result;
     },
     async commsRoomPin({network,roomId,action,pinned}){
       if(!['pin','up','down'].includes(action)||action==='pin'&&typeof pinned!=='boolean')throw Error('Invalid room pin action.');

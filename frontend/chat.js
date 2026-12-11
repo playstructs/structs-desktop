@@ -456,7 +456,7 @@
     S: S, Chat: Chat,
   });
   var renderMembers = people.renderMembers, loadMembers = people.loadMembers;
-  var renderBrowse = people.renderBrowse, loadBrowse = people.loadBrowse;
+  var renderBrowse = people.renderBrowse;
   var renderPeople = people.renderPeople, loadPeople = people.loadPeople, startDm = people.startDm;
 
   // ── Search ────────────────────────────────────────────────────────────────
@@ -710,6 +710,7 @@
     // Every text field the window has; only one exists at a time. A field
     // missing here loses its caret on every repaint — the channel filter
     // repaints per keystroke, so it took one letter and dropped the focus.
+    var directoryFocused = document.activeElement?.id === 'chat-browse-server';
     var mountedInput = byId('chat-input');
     var draft = null;
     for (var di = 0; di < DRAFT_FIELDS.length && !draft; di++) draft = draftOf(DRAFT_FIELDS[di]);
@@ -757,6 +758,7 @@
     if (draft && draft.id === 'chat-input' && renderedComposerKey !== nextComposerKey) draft = null;
     if (!draft && nextComposerKey && roomDrafts[nextComposerKey]) draft = roomDrafts[nextComposerKey].field;
     if (!mountedInput || mountedInput !== byId('chat-input') || draft?.id !== 'chat-input') restoreDraft(draft);
+    if (directoryFocused && samePage) byId('chat-browse-server')?.focus({preventScroll:true});
     renderedComposerKey = nextComposerKey;
     saveRoomDraft();
     keepPlace(prevTop);
@@ -806,7 +808,7 @@
     render();
     if (view === 'channels') refreshRooms();
     if (view === 'people') loadPeople();
-    if (view === 'browse') loadBrowse();
+    if (view === 'browse') people.openBrowse();
     if (view === 'members') loadMembers();
     if (view === 'search') {
       var q = byId('chat-search-query');

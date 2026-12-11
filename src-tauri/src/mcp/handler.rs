@@ -208,7 +208,7 @@ impl StructsMcpHandler {
                         "rally": { "type": "object", "description": "rally: {planet (under raid), member? (the raided member), attacker?, fleet? (his fleet), home? (his planet; needed for asks raid), asks?: [raid|contribute|watch], direct? (also to the member)}. The note is body." },
                         "on": { "type": "boolean", "description": "react/pin/rally_answer: true adds, false removes. rally_claim: false releases the claim. Default true." },
                         "query": { "type": "string" },
-                        "server": { "type": "string", "description": "browse: Matrix server name for the public directory." },
+                        "server": { "type": "string", "description": "browse: Matrix directory server. join: server through which to reach the room." },
                         "since": { "type": "string", "description": "browse: next_batch from the preceding page for this account, server and query." },
                         "limit": { "type": "integer", "description": "read: how many recent messages (max 100)." },
                         "reason": { "type": "string", "description": "kick/ban: shown to the member." },

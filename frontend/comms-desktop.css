@@ -233,3 +233,13 @@ html.comms-desktop, .comms-desktop .sui-theme-player {
 .comms-desktop .chat-room-options .sui-nav-btn span { text-transform:none; }
 
 .comms-desktop .chat-speaking-as { margin: 0 0 4px; font-size: 12px; color: #b2c9d0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.comms-desktop .chat-browse-directory { display:grid; grid-template-columns:auto minmax(0,1fr); align-items:center; gap:8px; margin-bottom:8px; }
+.comms-desktop .chat-browse-directory select { min-width:0; width:100%; height:auto; padding:6px 8px; color:var(--text-body); background:var(--surface-player-body); border:1px solid var(--border); font:inherit; }
+.comms-desktop .chat-page .chat-directory-row { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:12px; margin:0; padding:12px 4px; border:0; border-bottom:1px solid var(--border-subtle); }
+.comms-desktop .chat-directory-row .sui-result-row-player-info,.comms-desktop .chat-directory-row .sui-text-label-block { flex:1; width:auto; max-width:none; }
+.comms-desktop .chat-page .chat-directory-row .sui-result-row-right-section { width:auto; min-width:0; margin:0; }
+.comms-desktop .chat-directory-row .sui-text-label-block>span:first-child { font-weight:600; }
+.comms-desktop .chat-directory-row .sui-text-hint { display:block; color:var(--text-hint); overflow-wrap:anywhere; }
+.comms-desktop .chat-directory-topic,.comms-desktop .chat-directory-more { margin-top:3px; font:400 14px/1.4 system-ui,sans-serif; overflow-wrap:anywhere; }
+.comms-desktop .chat-directory-more summary { cursor:pointer; }

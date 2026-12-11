@@ -401,6 +401,31 @@
 
       var search = el('div');
       search.id = 'chat-people-search';
+      var directory = el('label', 'chat-browse-directory', 'Directory');
+      var select = el('select');
+      select.id = 'chat-browse-server';
+      directory.htmlFor = select.id;
+      var combined = el('option', null, 'Home and known guild channels');
+      combined.value = ''; select.appendChild(combined);
+      var names = new Map();
+      browseServers.forEach(function (entry) {
+        if (!entry || !entry.server) return;
+        var labels = names.get(entry.server) || new Set();
+        if (entry.name || entry.tag) labels.add(entry.name || entry.tag);
+        names.set(entry.server, labels);
+      });
+      if (S.browseServer && !names.has(S.browseServer)) names.set(S.browseServer, new Set());
+      names.forEach(function (labels, server) {
+        var option = el('option', null, labels.size ? Array.from(labels).join(' / ') + ' · ' + server : server);
+        option.value = server; select.appendChild(option);
+      });
+      select.value = S.browseServer;
+      select.onchange = function () { S.browseServer = select.value; loadBrowse(); };
+      directory.appendChild(select); search.appendChild(directory);
+      if (browseServersError) {
+        var retryServers = el('button', 'chat-ref-action', 'Retry guild directories');
+        retryServers.type = 'button'; retryServers.onclick = loadBrowseServers; search.appendChild(retryServers);
+      }
       var label = el('label', 'sui-input-text');
       label.setAttribute('for', 'chat-browse-query');
       var input = el('input');
@@ -408,6 +433,7 @@
       input.id = 'chat-browse-query';
       input.name = 'chat-browse-query';
       input.placeholder = 'Search channels';
+      input.setAttribute('aria-label', 'Search channels');
       input.autocomplete = 'off';
       input.value = S.browseQuery || '';
       label.appendChild(input);
@@ -415,6 +441,7 @@
       page.appendChild(search);
 
       var scroll = el('div', 'chat-scroll');
+      if (browseLimited) scroll.appendChild(noticeBlock('Known public channels', 'This server declined the directory request. Showing matching guild aliases.'));
       if (S.browseLoading && !S.browse.length) {
         scroll.appendChild(noticeBlock('Loading', 'Reading the channel directory.'));
       } else if (!S.browse.length && !browseError) {
@@ -422,12 +449,12 @@
           'Nothing found',
           S.browseQuery
             ? 'No channel matches “' + S.browseQuery + '”.'
-            : 'This homeserver publishes no public channels.'));
+            : 'No channels were found for this directory.'));
       } else {
         var table = el('div', 'sui-result-table');
         var list = el('div', 'sui-result-rows');
         (browseCursors.size ? S.browse : S.browse.slice().sort(browseOrder))
-          .forEach(function (r) { list.appendChild(roomRow(r, true)); });
+          .forEach(function (r) { list.appendChild(roomRow(r, true, S.browseServer)); });
         table.appendChild(list);
         scroll.appendChild(table);
       }
@@ -458,27 +485,57 @@
     var browseTimer = null, browseSerial = 0, browseNext = null, browseError = '';
     var browseCursors = new Set();
 
+    S.browseServer ||= '';
+    var browseServers = [], browseServersError = false, browseLimited = false;
+    var serverRead = 0, browseOwner = '';
+    async function loadBrowseServers() {
+      var turn = ++serverRead;
+      browseServersError = false;
+      try {
+        var result = await invoke('matrix_servers');
+        if (turn !== serverRead) return;
+        if (!Array.isArray(result?.servers)) throw Error('Missing guild directory');
+        browseServers = result.servers;
+      } catch {
+        if (turn !== serverRead) return;
+        browseServersError = true;
+      }
+      if (S.view === 'browse') render();
+    }
+
+    function openBrowse() {
+      var owner = JSON.stringify([S.guildId, memberActor()]);
+      if (owner !== browseOwner) {
+        browseOwner = owner; S.browseServer = ''; S.browseQuery = '';
+      }
+      loadBrowseServers();
+      return loadBrowse();
+    }
+
     async function loadBrowse(append) {
       clearTimeout(browseTimer); browseTimer = null;
       if (append && (S.browseLoading || !browseNext)) return;
       var serial = ++browseSerial, guild = S.guildId, actor = memberActor(), query = S.browseQuery || null;
-      var cursor = append ? browseNext : null;
+      var cursor = append ? browseNext : null, server = S.browseServer;
       function current() {
-        return serial === browseSerial && S.guildId === guild && memberActor() === actor && (S.browseQuery || null) === query;
+        return serial === browseSerial && server === S.browseServer && S.guildId === guild && memberActor() === actor && (S.browseQuery || null) === query;
       }
-      if (!append) { browseNext = null; browseCursors.clear(); S.browse = []; }
+      if (!append) { browseNext = null; browseLimited = false; browseCursors.clear(); S.browse = []; }
       S.browseLoading = true; browseError = '';
       if (S.view === 'browse') render();
       try {
         var args = { guildId: guild, query: query };
+        if (server) args.server = server;
         if (cursor) args.since = cursor;
         var page = await invoke('matrix_browse', args);
         if (!current()) return;
-        if (page?.guild_id !== guild || !Array.isArray(page.rooms)) throw Error('Channel directory could not be verified.');
+        if (page?.guild_id !== guild || (page.server || '') !== server || !Array.isArray(page.rooms))
+          throw Error('Channel directory could not be verified.');
+        browseLimited = page.directory_available === false;
         if (cursor) browseCursors.add(cursor);
         var known = new Set(S.browse.map(function (r) { return r.room_id; }));
         page.rooms.slice().sort(browseOrder).forEach(function (r) {
-          if (r.room_id && !known.has(r.room_id)) { S.browse.push(r); known.add(r.room_id); }
+          if (r.room_id && !r.superseded && !r.system && !r.sim_match && !known.has(r.room_id)) { S.browse.push(r); known.add(r.room_id); }
         });
         browseNext = typeof page.next_batch === 'string' && !browseCursors.has(page.next_batch) ? page.next_batch : null;
       } catch (e) {
@@ -680,7 +737,7 @@
 
     return {
       renderMembers: renderMembers, memberRow: memberRow, loadMembers: loadMembers,
-      browseOrder: browseOrder, renderBrowse: renderBrowse, loadBrowse: loadBrowse,
+      browseOrder: browseOrder, renderBrowse: renderBrowse, loadBrowse: loadBrowse, openBrowse: openBrowse,
       personRow: personRow, renderPeople: renderPeople, loadPeople: loadPeople, startDm: startDm, createGroup: createGroup,
       challenge: challenge,
     };

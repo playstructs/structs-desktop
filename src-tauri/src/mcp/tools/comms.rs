@@ -286,11 +286,11 @@ pub async fn execute(app: &tauri::AppHandle, p: CommsParams) -> Vec<Content> {
                 Err(e) => fail(e),
             }
         }
-        "join" => match crate::matrix::matrix_join(app.clone(), key.clone(), room_s.clone()).await {
+        "join" => match crate::matrix::matrix_join(app.clone(), key.clone(), room_s.clone(), p.server.clone(), Some(session.user_id.clone())).await {
             Ok(v) => ok(v),
             Err(e) => fail(e),
         },
-        "leave" => match crate::matrix::matrix_leave(app.clone(), key.clone(), room_s.clone()).await {
+        "leave" => match crate::matrix::matrix_leave(app.clone(), key.clone(), room_s.clone(), Some(session.user_id.clone())).await {
             Ok(v) => ok(v),
             Err(e) => fail(e),
         },

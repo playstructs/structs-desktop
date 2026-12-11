@@ -952,11 +952,11 @@ async fn board_invoke(
             _ => err_json("guildId + playerId required".into()),
         },
         "matrix_join" => match (s("guildId"), s("roomId")) {
-            (Some(g), Some(r)) => from_result(crate::matrix::matrix_join(st.app.clone(), g, r).await),
+            (Some(g), Some(r)) => from_result(crate::matrix::matrix_join(st.app.clone(), g, r, s("via"), s("expectedActor")).await),
             _ => err_json("guildId + roomId required".into()),
         },
         "matrix_leave" => match (s("guildId"), s("roomId")) {
-            (Some(g), Some(r)) => from_result(crate::matrix::matrix_leave(st.app.clone(), g, r).await),
+            (Some(g), Some(r)) => from_result(crate::matrix::matrix_leave(st.app.clone(), g, r, s("expectedActor")).await),
             _ => err_json("guildId + roomId required".into()),
         },
         "matrix_mark_read" => match (s("guildId"), s("roomId"), s("eventId")) {
