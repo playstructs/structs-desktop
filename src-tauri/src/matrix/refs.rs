@@ -488,7 +488,10 @@ fn with_commas(n: f64) -> String {
 pub(crate) fn provider_card(id: &str, v: &Value) -> Value {
     let p = v.get("Provider").unwrap_or(&Value::Null);
     let rate = p.get("rate").cloned().unwrap_or(Value::Null);
-    let rate_amount = num(rate.get("amount"));
+    let rate_amount = rate.get("amount").and_then(|amount| match amount {
+        Value::String(s) if !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()) => s.parse::<u64>().ok(),
+        _ => amount.as_u64(),
+    });
     let rate_denom = text(rate.get("denom"));
     let policy = text(p.get("accessPolicy"));
 
@@ -496,7 +499,7 @@ pub(crate) fn provider_card(id: &str, v: &Value) -> Value {
     // needs a permission from that guild and `closedMarket` refuses everyone.
     // Offering a button that will certainly be rejected is worse than none.
     let open = policy == "openMarket";
-    let actions = if open {
+    let actions = if open && rate_amount.is_some() && !rate_denom.is_empty() {
         vec![action("agreement", "Rent capacity", "icon-transfers")]
     } else {
         Vec::new()
@@ -511,7 +514,7 @@ pub(crate) fn provider_card(id: &str, v: &Value) -> Value {
             // capacity in mW, so this row said the price of a kilowatt when it
             // meant the price of a watt — off by a thousand, on the one number
             // anybody trades on.
-            row("Rate", format!("{} {} / mW / block", rate_amount as i64, denom_label(&rate_denom))),
+            row("Rate", rate_amount.filter(|_| !rate_denom.is_empty()).map(|r| format!("{r} {} / mW / block", denom_label(&rate_denom))).unwrap_or_else(|| "Unavailable".into())),
             row("Capacity", format!("{} – {}",
                 format_power(num(p.get("capacityMinimum"))),
                 format_power(num(p.get("capacityMaximum"))))),
@@ -747,6 +750,17 @@ mod tests {
             let c = provider_card("10-1", &base(policy));
             assert!(c["actions"].as_array().unwrap().is_empty(), "{}", policy);
             assert_eq!(c["provider"]["open"], false, "{}", policy);
+        }
+    }
+
+    #[test]
+    fn provider_rate_distinguishes_free_from_unread() {
+        for input in [Value::Null, json!(""), json!("1.2"), json!(-1), json!(false), json!("0"), json!(0)] {
+            let card = provider_card("10-2", &json!({"Provider":{"accessPolicy":"openMarket","rate":{"denom":"ualpha","amount":input}}}));
+            let free = input == "0" || input == 0;
+            assert_eq!(card["provider"]["rate_amount"].as_u64(), free.then_some(0));
+            assert_eq!(card["rows"][0]["value"] == "Unavailable", !free);
+            assert_eq!(card["actions"].as_array().unwrap().len(), usize::from(free));
         }
     }
 

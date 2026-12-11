@@ -1563,3 +1563,17 @@ li:has(> .message-command) > :is(.message-identity,.message-body) { padding-inli
   .guild-banks-table th small { display:inline; margin-left:.5rem }
   .guild-banks-table .bank-metric-label { display:block; font-size:.8em; color:#a7bec8 }
 }
+
+.market-offer-results { container-type:inline-size }
+@container (max-width:42rem) {
+  .market-offer-results table,.market-offer-results tbody { display:block; width:100%; min-width:0 }
+  .market-offer-results thead { position:absolute; clip-path:inset(50%); width:1px; height:1px; overflow:hidden }
+  .market-offer-results tbody tr { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.15fr); grid-template-areas:"provider price" "capacity access" "actions actions"; gap:.5rem 1rem; padding:.9rem 0; border-bottom:1px solid #394958 }
+  .market-offer-results tbody td { min-width:0; padding:0; border:0; white-space:normal; overflow-wrap:anywhere }
+  .market-offer-results td:nth-child(1) { grid-area:provider }
+  .market-offer-results td:nth-child(2) { grid-area:capacity }
+  .market-offer-results td:nth-child(3) { grid-area:price }
+  .market-offer-results td:nth-child(4) { grid-area:access }
+  .market-offer-results td:nth-child(5) { grid-area:actions }
+  .market-offer-results td:nth-child(n+2):nth-child(-n+4)::before { content:attr(data-label); display:block; font-size:.82em; color:#a7bec8 }
+}

@@ -175,7 +175,7 @@
                 return window.ConsoleGuild({...common,node:sectionNode,embedded:true,routeHash:id?'#guild/'+id+(card.type==='gt'?'/treasury':''):'#guild'});
               }
               if(!deck.seat && plain && card.type==='guildinbox')return window.ConsoleGuildInbox(common);
-              if((card.type==='market'&&plain)||(card.type==='book'&&keys.every(k=>k==='id'))){
+              if((card.type==='market'&&keys.every(k=>k==='policy')&&['','open','guild'].includes(p.policy??''))||(card.type==='book'&&keys.every(k=>k==='id'))){
                 const book=card.type==='book';
                 const saved=p.id??'primary';
                 const relative=saved===''||saved==='primary';
@@ -185,9 +185,10 @@
                   const account=deck.seat?null:await services.accountContext().catch(()=>null);
                   if(!scoped())return;
                   const subject=relative?(deck.seat?deck.seat.owner:account?.player_id):saved;
-                  if(!/^1-\d{1,9}$/.test(subject||''))throw Error('Agreement owner unavailable.');
+                  const portfolioPlayer=/^1-\d{1,9}$/.test(subject||'')?subject:null;
+                  if(book&&!portfolioPlayer)throw Error('Agreement owner unavailable.');
                   const actor=!deck.seat&&account?.player_id===subject?subject:null;
-                  return window.ConsoleEnergyMarket({...common,player:actor,portfolioPlayer:subject,book});
+                  return window.ConsoleEnergyMarket({...common,player:actor,portfolioPlayer,book,initialPolicy:{open:'openMarket',guild:'nonOpen'}[p.policy]||'all'});
                 }catch(e){if(scoped())body.replaceChildren(node('p',String(e.message||e)));}return;
               }
               if(!deck.seat && card.type==='page' && keys.length===1){

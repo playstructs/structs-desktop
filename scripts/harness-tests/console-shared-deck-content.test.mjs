@@ -78,4 +78,21 @@ select('Invalid target');await tick();assert.match(content().textContent,/Set an
 activeSeat=null;await renderBook();assert.ok(action('Extend'));assert.equal(portfolioReads.at(-1),'1-35');
 action('Trace supply').click();assert.equal(trace.compareArmada,true);
 select('Named agreements');await tick();assert.equal(action('Extend'),undefined);assert.equal(portfolioReads.at(-1),'1-88');
+const filterCard={id:'market',type:'market',title:'Market watch',params:{policy:'guild'}};
+portfolioCards.push(filterCard);
+agreementServices.energyMarket=async()=>({providers:['openMarket','guildMarket','closedMarket','unknown'].map((policy,i)=>({
+  id:'10-'+i,title:'Offer '+i,policy,provider:{rate_amount:1,rate_denom:'ualpha'}
+}))});
+activeSeat={owner:'1-99'};await renderBook();const before=accountReads;
+select('Market watch');await tick();
+const access=()=>content().querySelector('[aria-label="Market access"]');
+assert.equal(access().value,'nonOpen');assert.doesNotMatch(content().textContent,/Offer 0/);
+for(const name of ['Offer 1','Offer 2','Offer 3'])assert.ok(content().textContent.includes(name));
+access().value='closedMarket';access().dispatchEvent(new w.Event('change'));action('Refresh offers').click();await tick();
+assert.equal(access().value,'closedMarket');assert.equal(accountReads,before);assert.equal(action('Sell power'),undefined);
+select('Owner agreements');await tick();select('Market watch');await tick();assert.equal(access().value,'nonOpen');
+filterCard.params.policy='open';activeSeat=null;agreementServices.accountContext=async()=>{throw Error('Offline');};
+await renderBook();select('Market watch');await tick();
+assert.equal(access().value,'openMarket');assert.match(content().textContent,/Offer 0/);assert.doesNotMatch(content().textContent,/Offer 1/);
+assert.equal(action('Sell power'),undefined);assert.match(content().textContent,/Select an account to read agreements/);
 console.log('Shared and local Decks preserve the saved player across orders, energy, agreement traces, history and replacement comparisons.');w.close();

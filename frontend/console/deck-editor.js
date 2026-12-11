@@ -62,6 +62,14 @@
       for(const [value,text] of choices){const option=node('option',text);option.value=value;scope.append(option);}
       scope.value=saved;scope.onchange=()=>{card.params={...card.params,[key]:scope.value};};label.append(scope);li.append(label);
     }
+    if(card.type==='market'){
+      const select=node('select'),label=node('label','Offer access'),saved=card.params?.policy||'';
+      const choices=[['','All access policies'],['open','Open market'],['guild','All except open market']];
+      if(!choices.some(([value])=>value===saved))choices.push([saved,saved+' (saved)']);
+      for(const [value,text] of choices){const option=node('option',text);option.value=value;select.append(option);}
+      select.value=saved;select.onchange=()=>{card.params={...card.params,policy:select.value};};
+      label.append(select);li.append(label);
+    }
     if(card.type==='banks'){
       const select=node('select'),label=node('label','Bank sort'),saved=card.params?.sort||'ratio';
       const choices=[['ratio','Alpha per token'],['collateral','Collateral (Alpha)'],['supply','Token supply']];

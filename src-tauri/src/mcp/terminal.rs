@@ -1000,11 +1000,11 @@ pub async fn terminal_market() -> Result<Value, String> {
         let (amount, denom) = {
             let pr = p.get("provider");
             (
-                pr.and_then(|x| x.get("rate_amount")).and_then(|a| a.as_f64()).unwrap_or(0.0),
+                pr.and_then(|x| x.get("rate_amount")).and_then(|a| a.as_f64()),
                 pr.and_then(|x| x.get("rate_denom")).and_then(|d| d.as_str()).unwrap_or("").to_string(),
             )
         };
-        let q = comparable_price(amount, &denom, &fx);
+        let q = amount.and_then(|a| comparable_price(a, &denom, &fx));
         if let Some(pr) = p.get_mut("provider").and_then(|x| x.as_object_mut()) {
             pr.insert("rate_ualpha_per_mw_block".into(), json!(q.map(|x| x.0)));
             pr.insert("alpha_per_kw_day".into(), json!(q.map(|x| x.1)));
@@ -1234,7 +1234,7 @@ fn agreement_portfolio(player: &str, height: u64, agreements: &[Value], market: 
         let end = num(a.get("endBlock")) as u64;
         let start = num(a.get("startBlock")) as u64;
         let capacity = num(a.get("capacity"));
-        let rate = prov.as_ref().and_then(|p| p.get("provider")).and_then(|p| p.get("rate_amount")).and_then(|v| v.as_f64()).unwrap_or(0.0);
+        let rate = prov.as_ref().and_then(|p| p.get("provider")).and_then(|p| p.get("rate_amount")).and_then(|v| v.as_f64());
         let denom = prov.as_ref().and_then(|p| p.get("provider")).and_then(|p| p.get("denom_label")).cloned().unwrap_or(Value::Null);
         let row = json!({
             "id": a.get("id").cloned().unwrap_or(Value::Null),
@@ -1244,11 +1244,11 @@ fn agreement_portfolio(player: &str, height: u64, agreements: &[Value], market: 
             "start_block": start, "end_block": end,
             "blocks_remaining": end.saturating_sub(height),
             "active": start <= height && end >= height,
-            "per_block": rate * capacity,
+            "per_block": rate.map(|r| r * capacity),
         });
         if mine { bought.push(row); } else { sold.push(row); }
     }
-    let sum = |v: &Vec<Value>, k: &str| v.iter().filter(|r| r["active"] == true).map(|r| r[k].as_f64().unwrap_or(0.0)).sum::<f64>();
+    let sum = |v: &Vec<Value>, k: &str| v.iter().filter(|r| r["active"] == true).map(|r| r[k].as_f64()).sum::<Option<f64>>();
     let first_expiry = bought.iter().chain(sold.iter()).filter(|r| r["active"] == true).map(|r| r["end_block"].as_u64().unwrap_or(0)).filter(|e| *e > 0).min();
     json!({
         "player": player, "height": height,
