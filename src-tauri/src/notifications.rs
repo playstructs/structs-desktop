@@ -430,10 +430,15 @@ pub struct RouteCell {
     #[serde(default)]
     pub dests: BTreeMap<String, bool>,
     /// `Some(None)` = touched and set to none; absent = the row's default.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, deserialize_with = "read_route_cue", skip_serializing_if = "Option::is_none")]
     pub cue: Option<Option<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mute_until_ms: Option<f64>,
+}
+
+// An explicit null disables a default cue. A missing field inherits it.
+fn read_route_cue<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Option<String>>, D::Error> {
+    Option::<String>::deserialize(d).map(Some)
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
@@ -546,6 +551,8 @@ fn dest_word(d: &str) -> &'static str {
         "needs" => "Needs you",
         "feed" => "Feed",
         "hud" => "HUD",
+        "sound" => "Sound cue",
+        "mute" => "Mute",
         _ => "that surface",
     }
 }
@@ -637,14 +644,80 @@ pub(crate) fn notify_route_set_impl(
     minutes: Option<f64>,
 ) -> Result<serde_json::Value, String> {
     let cue = route_cue_arg(&dest, cue)?;
+    commit_route_edit(app, |cfg, now| {
+        let mut next = cfg.clone();
+        apply_set(&mut next, &row, &dest, on, cue, minutes, now)?;
+        Ok(next)
+    })
+}
+
+#[derive(Deserialize)]
+pub struct RouteEdit {
+    before: serde_json::Value,
+    after: serde_json::Value,
+}
+
+fn edited_route(cfg: &RouteConfig, key: &str, edits: &BTreeMap<String, RouteEdit>, now: f64) -> Result<RouteConfig, String> {
+    let row = route_row(key).ok_or("Notification event unavailable.")?;
+    if edits.is_empty() { return Err("No rule edits to save.".into()); }
+    let mut next = cfg.clone();
+    for (dest, edit) in edits {
+        let observed = match dest.as_str() {
+            "sound" => json!(cue_of(cfg, row)),
+            "mute" => json!(cfg.rows.get(key).and_then(|c| c.mute_until_ms).filter(|t| *t > now)),
+            d if DESTS.contains(&d) => json!(dest_on(cfg, row, d)),
+            _ => return Err("Unknown delivery setting.".into()),
+        };
+        let same = if dest == "mute" && observed.is_number() {
+            observed.as_f64() == edit.before.as_f64()
+        } else {
+            observed == edit.before
+        };
+        if !same {
+            return Err(format!("{} changed elsewhere. Refresh and review this rule.", dest_word(dest)));
+        }
+        match dest.as_str() {
+            "mute" => {
+                let minutes = edit.after.as_u64().ok_or("Choose a whole number of minutes.")?;
+                apply_set(&mut next, key, dest, None, None, Some(minutes as f64), now)?;
+            }
+            "sound" => {
+                let cue = route_cue_arg(dest, Some(edit.after.clone()))?;
+                apply_set(&mut next, key, dest, None, cue, None, now)?;
+            }
+            _ => apply_set(&mut next, key, dest, edit.after.as_bool(), None, None, now)?,
+        }
+    }
+    Ok(next)
+}
+
+#[tauri::command(async, rename_all = "snake_case")]
+pub fn mcp_notify_route_edit(
+    window: tauri::WebviewWindow, app: tauri::AppHandle, row: String, edits: BTreeMap<String, RouteEdit>,
+) -> Result<serde_json::Value, String> {
+    crate::mcp::tools::board_pages::require_trusted(&window)?;
+    notify_route_edit_impl(app, row, edits)
+}
+
+pub(crate) fn notify_route_edit_impl(
+    app: tauri::AppHandle, row: String, edits: BTreeMap<String, RouteEdit>,
+) -> Result<serde_json::Value, String> {
+    commit_route_edit(app, |cfg, now| edited_route(cfg, &row, &edits, now))
+}
+
+fn commit_route_edit(
+    app: tauri::AppHandle,
+    edit: impl FnOnce(&RouteConfig, f64) -> Result<RouteConfig, String>,
+) -> Result<serde_json::Value, String> {
     let now = crate::hasher::types::now_millis();
-    let cfg = {
-        let mut c = ROUTE_CFG.write().map_err(|_| "notification routes unavailable".to_string())?;
-        apply_set(&mut c, &row, &dest, on, cue, minutes, now)?;
-        crate::mcp::config_store::save_config(ROUTES_FILE, &*c);
-        c.clone()
+    let next = {
+        let mut cfg = ROUTE_CFG.write().map_err(|_| "Notification routes unavailable.")?;
+        let next = edit(&cfg, now)?;
+        crate::mcp::config_store::try_save_config(ROUTES_FILE, &next)?;
+        *cfg = next.clone();
+        next
     };
-    let out = routes_json(&cfg, now);
+    let out = routes_json(&next, now);
     let _ = crate::mcp::events::emit(&app, crate::mcp::events::AppEvent::NotifyRoutes(out.clone()));
     crate::mcp::needs_you::nudge();
     Ok(out)
@@ -818,6 +891,32 @@ mod route_tests {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn reviewed_notification_rule_saves_together_and_preserves_disabled_cue() {
+        use super::*;
+        let original = RouteConfig::default();
+        let edits = serde_json::from_value(json!({
+            "sound":{"before":"alert.low","after":null},
+            "os":{"before":true,"after":false},
+            "mute":{"before":null,"after":15}
+        })).unwrap();
+        let next = edited_route(&original,"power_used",&edits,1000.0).unwrap();
+        assert!(!dest_on(&next,route_row("power_used").unwrap(),"os"));
+        assert!(muted(&next,"power_used",900_999.0));
+        let restored: RouteConfig = serde_json::from_value(json!(next)).unwrap();
+        assert_eq!(cue_of(&restored,route_row("power_used").unwrap()),None);
+        assert_eq!(cue_of(&restored,route_row("raid_on_us").unwrap()).as_deref(),Some("alert.alarm"));
+        assert!(edited_route(&restored,"power_used",&edits,1000.0).is_err());
+        let unmute = serde_json::from_value(json!({"mute":{"before":901000,"after":0}})).unwrap();
+        let resumed = edited_route(&restored,"power_used",&unmute,1500.0).unwrap();
+        assert!(!muted(&resumed,"power_used",1500.0));
+        let invalid = serde_json::from_value(json!({
+            "os":{"before":true,"after":false},"sound":{"before":"alert.low","after":"unknown"}
+        })).unwrap();
+        assert!(edited_route(&original,"power_used",&invalid,1000.0).is_err());
+        assert!(original.rows.is_empty());
+    }
+
     use super::*;
 
     #[test]

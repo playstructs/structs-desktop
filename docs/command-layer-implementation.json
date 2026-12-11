@@ -1050,6 +1050,11 @@
     "verified": "The focused market workflow covers selection, refresh, paging, selection limits and Lab handoff. The Rust chart response distinguishes in-window samples from earlier carried values. WebKit previews at 1440 and 490 pixels use recorded public rates from the local market cache.",
     "remaining": "Verify the full desktop interaction with a signed build containing the market and sampler changes."
   },
+  "notification_rule_sound_review": {
+    "implemented": "Event routing keeps delivery, cue and mute edits together per event in the current window. Configure opens the selected cue in Lab and returns to the rule, filters, scroll position and control. Keep changes commits the edited fields together. Discard restores the recorded rule. An explicit No sound setting survives a restart.",
+    "verified": "Keyboard-only Chromium exercised mute, cue review, return, Keep and Discard with fixture data. Desktop and narrow WebKit retained the cue and mute on return. Native tests cover stale edits, invalid multi-field changes, integer mute deadlines and persisting an explicitly cleared cue.",
+    "remaining": "Verify the file-backed rule save and actual routed delivery in a signed build containing the new command."
+  },
   "lab_sound_cue_directory": {
     "implemented": "Lab Sound browses the full catalogue and configured custom cues by group, assignment, event or filename. Missing-file repairs preserve the mixer draft. Sound trace exposes each candidate in playback order with its own settings and desktop file picker, including button-specific cues. Live events retain expanded rows and keyboard focus while buffered.",
     "verified": "Focused checks enumerated every built-in cue and a dynamic button assignment, repaired a missing fixture file and followed a muted fallback to the exact cue. WebKit displayed Breakaway Tank’s Rail Gun at 1440 and 490 pixels.",

@@ -1511,3 +1511,10 @@ li:has(> .message-command) > :is(.message-identity,.message-body) { padding-inli
 .sound-cue-heading { display:flex; gap:12px; align-items:center; margin-bottom:12px; }
 .sound-cue-heading .tactical-portrait { width:64px; height:64px; flex-shrink:0; }
 .sound-library .actions[hidden] { display:none; }
+
+.settings-editor .notification-toggle { margin:4px 0; min-height:30px; }
+.settings-editor fieldset { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); margin-bottom:16px; }
+.settings-editor .rule-save { margin:0 0 16px; }
+.settings-editor>label { margin-bottom:12px; }
+.settings-editor>a[data-setting=configure] { display:inline-block; margin-bottom:8px; }
+.settings-editor>p.muted { margin-bottom:14px; }

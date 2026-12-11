@@ -5,12 +5,18 @@
     const heading=node('h1','Sound'),status=node('p');
     status.setAttribute('role','status');
     let config,serial=0,drawLibrary,filter='',group='',assignment='',page=0,selected=null;
+    const linked=/^#lab\/sound\/cue\/([a-z0-9._:-]{1,96})$/.exec(location.hash)?.[1];
+    const origin=history.state?.notificationSound;
+    let locateCue=!!linked;
     const pageSize=20;
     const catalogue=window.StructsSoundCatalogue;
     const tools=node('div',null,'actions');
     header.append(heading,tools);
     tools.append(button('Sound packs',()=>window.ConsoleSoundPacks({services,node,button,inspect,onChanged:refreshLibrary})),
       button('Refresh',load),button('Stop preview',()=>window.StructsSound?.stopAll()));
+    if(origin&&origin.cue===(linked||null)&&typeof origin.label==='string'){
+      tools.prepend(button('Back to '+origin.label,()=>history.back()));
+    }
     host.replaceChildren(header,status,content);
 
     // Refresh only the directory after an edit so the mixer keeps its unsaved values.
@@ -99,6 +105,11 @@
       function draw(){
         const ids=new Set([...Object.keys(catalogue?.byId||{}),...Object.keys(config.mounts)]);
         const cues=[...ids].map(id=>({id,...(catalogue?.describe?.(id)||catalogue?.byId?.[id])}));
+        if(locateCue){
+          const target=cues.find(c=>c.id===linked);
+          if(target){group=target.group||'Custom';selected=linked;}
+          else status.textContent='This sound cue is unavailable: '+linked;
+        }
         groups.replaceChildren();option(groups,'','All groups');
         const names=new Set(cues.map(c=>c.group||'Custom'));
         for(const name of names)option(groups,name,name);
@@ -110,6 +121,7 @@
           if(assignment==='assigned'&&!files.length||assignment==='unassigned'&&files.length||assignment==='missing'&&!files.some(f=>f.ok===false))return false;
           return [cue.id,cue.label,cue.when,...files.map(f=>f.name)].join(' ').toLowerCase().includes(query);
         });
+        if(locateCue)page=Math.floor(matches.findIndex(c=>c.id===linked)/pageSize);
         page=Math.max(0,Math.min(page,Math.ceil(matches.length/pageSize)-1));
         const start=page*pageSize,visible=matches.slice(start,start+pageSize);
         summary.textContent=matches.length?(start+1)+'–'+(start+visible.length)+' of '+matches.length+' '+(matches.length===1?'cue':'cues'):'No matching cues.';
@@ -141,6 +153,12 @@
         if(!current()||turn!==serial)return;
         if(!fresh?.mounts)throw Error('Sound settings unavailable.');
         config=fresh;status.textContent='';content.append(node('h2','Mix'),mixer(),directory());
+        if(locateCue&&selected===linked){
+          const target=content.querySelector('.sound-cue-detail h3');
+          target.focus({preventScroll:true});
+          target.scrollIntoView?.({block:'nearest'});
+        }
+        locateCue=false;
       }catch(error){if(current()&&turn===serial){status.textContent='Sound unavailable. '+String(error.message||error);content.append(button('Retry',load));}}
     }
     load();

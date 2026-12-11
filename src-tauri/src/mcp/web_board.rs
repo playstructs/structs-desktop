@@ -1652,6 +1652,10 @@ async fn board_invoke(
             _ => err_json("id and index required".into()),
         },
         "mcp_notify_routes" => ok_json(crate::notifications::mcp_notify_routes()),
+        "mcp_notify_route_edit" => match (s("row"), opt("edits").and_then(|v| serde_json::from_value(v).ok())) {
+            (Some(row), Some(edits)) => from_result(crate::notifications::notify_route_edit_impl(st.app.clone(), row, edits)),
+            _ => err_json("Event and reviewed edits required.".into()),
+        },
         "mcp_notify_route_set" => match (s("row"), s("dest")) {
             (Some(row), Some(dest)) => from_result(crate::notifications::notify_route_set_impl(
                 st.app.clone(),
@@ -1958,7 +1962,7 @@ mod route_tests {
         "crew_submit_config", "crew_submit_set", "crew_work_preview",
         "matrix_sim_thread", "matrix_sim_reply", "matrix_thread_reply", "matrix_work_status", "matrix_work_accept",
         "terminal_guild_members", "terminal_scout",
-        "mcp_board_prices_set", "mcp_notify_route_set", "mcp_seat_hold",
+        "mcp_board_prices_set", "mcp_notify_route_edit", "mcp_notify_route_set", "mcp_seat_hold",
         "crew_grant", "crew_revoke", "crew_open_guild", "crew_close_guild",
         "crew_help_guild", "crew_help_player",
         "mcp_status",

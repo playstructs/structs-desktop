@@ -292,24 +292,13 @@
       return result.hash;
     },
     notificationRoutes:()=>read('mcp_notify_routes'),
-    async saveNotificationRoute(before,change,current){
-      const fresh=await this.notificationRoutes(),row=fresh?.rows?.find(r=>r.row===before.row);
-      if(!current())throw Error('Settings view closed.');
-      const key=change.dest;
-      if(!row)throw Error('Notification event unavailable.');
-      if(['os','alert','needs','feed','hud'].includes(key)){
-        if(typeof change.on!=='boolean'||!row.dests?.[key]?.allowed||row.dests[key].locked)throw Error('This destination cannot be changed.');
-        if(row.dests[key].on!==before.dests?.[key]?.on)throw Error('Notification delivery changed in another window.');
-      }else if(key==='sound'){
-        if(change.cue!==null&&!fresh.cues?.some(c=>c.id===change.cue))throw Error('Choose an available sound cue.');
-        if(row.cue!==before.cue)throw Error('Sound cue changed in another window.');
-      }else if(key==='mute'){
-        if(![0,60].includes(change.minutes))throw Error('Invalid mute duration.');
-        if(row.mute_until_ms!==before.mute_until_ms)throw Error('Mute changed in another window.');
-      }else throw Error('Unknown notification setting.');
-      const result=await read('mcp_notify_route_set',{row:row.row,...change}),saved=result?.rows?.find(r=>r.row===row.row);
-      const confirmed=saved&&(key==='sound'?saved.cue===change.cue:key==='mute'?(change.minutes===0?!saved.mute_until_ms:saved.mute_until_ms>Date.now()):saved.dests?.[key]?.on===change.on);
-      if(!confirmed)throw Error('Notification change was not confirmed.');
+    async saveNotificationEdits(row,edits){
+      const result=await read('mcp_notify_route_edit',{row,edits});
+      const saved=result?.rows?.find(r=>r.row===row);
+      if(!saved||!Object.entries(edits).every(([dest,{after}])=>{
+        if(dest==='mute')return after===0?saved.mute_until_ms===null:Number.isFinite(saved.mute_until_ms)&&saved.mute_until_ms>Date.now();
+        return dest==='sound'?saved.cue===after:saved.dests?.[dest]?.on===after;
+      }))throw Error('Rule save could not be confirmed. Refresh to check the event.');
       return result;
     },
     openSimulator:()=>read('simulator_console_open'),

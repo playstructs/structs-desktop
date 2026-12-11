@@ -331,6 +331,7 @@ fn main() {
             // P6-S: the B14:3 notification routing table (notifications.rs)
             notifications::mcp_notify_routes,
             notifications::mcp_notify_route_set,
+            notifications::mcp_notify_route_edit,
             mcp::terminal::open_deck_window,
             mcp::terminal::terminal_deck_migrate,
             matrix::matrix_edit,

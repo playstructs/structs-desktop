@@ -1,15 +1,72 @@
-import {JSDOM} from 'jsdom';import fs from 'node:fs';import assert from 'node:assert/strict';
-const dom=new JSDOM('<main></main>',{runScripts:'outside-only',url:'https://console.test/#settings'}),w=dom.window,d=w.document,host=d.querySelector('main');
-const route={row:'power_used',label:'Power used ≥ 90%',group:'Power and guild',opens:'Power appliance',dests:{os:{on:true,allowed:true,locked:false},feed:{on:true,allowed:true,locked:true},hud:{on:false,allowed:false,locked:false}},cue:'alert.low',mute_until_ms:null};let data={rows:[route],cues:[{id:'alert.low',label:'Low power'}],permission:false},writes=[],hold,current=true;
-w.__TAURI__={core:{invoke:async(cmd,args)=>{if(cmd==='mcp_notify_routes'){if(hold)await new Promise(r=>hold=r);return structuredClone(data);}if(cmd==='mcp_notify_route_set'){writes.push(args);if(args.dest==='sound')route.cue=args.cue;else if(args.dest==='mute')route.mute_until_ms=args.minutes?Date.now()+3600000:null;else route.dests[args.dest].on=args.on;return structuredClone(data);}throw Error(cmd);}}};
-for(const f of ['services','settings'])w.eval(fs.readFileSync('frontend/console/'+f+'.js','utf8'));
+import {JSDOM} from 'jsdom';
+import fs from 'node:fs';
+import assert from 'node:assert/strict';
+
+const dom=new JSDOM('<main></main>',{runScripts:'outside-only',url:'https://console.test/#settings'});
+const w=dom.window,d=w.document,host=d.querySelector('main');
+const power={row:'power_used',label:'Power used ≥ 90%',group:'Power and guild',opens:'Power appliance',
+  dests:{os:{on:true,allowed:true,locked:false},feed:{on:true,allowed:true,locked:true},hud:{on:false,allowed:false,locked:false}},
+  cue:'alert.low',mute_until_ms:null};
+const raid={...structuredClone(power),row:'raid_on_us',label:'Raid on us',group:'Raids',cue:'alert.alarm'};
+const data={rows:[raid,power],cues:[{id:'alert.low',label:'Low'},{id:'alert.alarm',label:'Alarm'}],permission:false};
+const writes=[];let fail=false;
+w.__TAURI__={core:{invoke:async(cmd,args)=>{
+  if(cmd==='mcp_notify_routes')return structuredClone(data);
+  if(cmd==='sound_config_get')return {master_volume:1,sfx_volume:1,music_volume:1,mounts:{}};
+  if(cmd==='mcp_notify_route_edit'){
+    writes.push(JSON.parse(JSON.stringify(args)));
+    if(fail)throw Error('Rule changed elsewhere. Refresh and review this rule.');
+    const r=data.rows.find(r=>r.row===args.row);
+    for(const [key,{after}] of Object.entries(args.edits)){
+      if(key==='sound')r.cue=after;
+      else if(key==='mute')r.mute_until_ms=after?Date.now()+after*60000:null;
+      else r.dests[key].on=after;
+    }
+    return structuredClone(data);
+  }
+  throw Error(cmd);
+}}};
+for(const file of ['sound-catalogue','console/services','console/lab-sound','console/settings'])w.eval(fs.readFileSync('frontend/'+file+'.js','utf8'));
 w.ConsoleServices.desktopAlerts=async()=>({enabled:false});
-const node=(tag,text,c)=>{const e=d.createElement(tag);if(text!=null)e.textContent=text;if(c)e.className=c;return e;},button=(text,fn)=>{const e=node('button',text);e.onclick=fn;return e;},tick=()=>new Promise(r=>setTimeout(r,0));
-w.ConsoleSettings({host,services:w.ConsoleServices,node,button,current:()=>current});await tick();assert.match(host.textContent,/blocked by the operating system/);assert.match(host.textContent,/master switch is off/);assert.equal(writes.length,0);assert.equal(host.querySelector('[data-setting=feed]').disabled,true);assert.equal(host.querySelector('[data-setting=hud]').disabled,true);
-host.querySelector('.table-scroll').scrollTop=120;host.querySelector('[data-setting=os]').click();await tick();assert.equal(host.querySelector('.table-scroll').scrollTop,120);assert.equal(writes.length,1);assert.equal(writes[0].on,false);assert.equal(writes[0].row,'power_used');assert.equal(d.activeElement.dataset.setting,'os');
-let cue=host.querySelector('[data-setting=sound]');cue.value='';cue.dispatchEvent(new w.Event('change'));await tick();assert.equal(writes[1].cue,null);assert.equal(route.cue,null);
-host.querySelector('[data-setting=mute]').click();await tick();assert.equal(writes[2].minutes,60);assert.match(host.querySelector('[data-setting=mute]').textContent,/Unmute/);host.querySelector('[data-setting=mute]').click();await tick();assert.equal(writes[3].minutes,0);
-const before=structuredClone(route);route.dests.os.on=true;await assert.rejects(w.ConsoleServices.saveNotificationRoute(before,{dest:'os',on:true},()=>true),/another window/);await assert.rejects(w.ConsoleServices.saveNotificationRoute(route,{dest:'feed',on:false},()=>true),/cannot be changed/);assert.equal(writes.length,4);
-// Pending preflight owns no write once its view closes.
-hold=true;const task=w.ConsoleServices.saveNotificationRoute(route,{dest:'os',on:false},()=>current);await tick();current=false;hold();hold=null;await assert.rejects(task,/closed/);assert.equal(writes.length,4);
-console.log('Settings: native route edits, locked destinations, sound removal, mute/unmute, focus restoration and stale-view/settings refusal passed.');dom.window.close();
+const node=(tag,t,cls)=>Object.assign(d.createElement(tag),{textContent:t??'',className:cls||''});
+const button=(t,onclick,cls)=>Object.assign(node('button',t,cls),{onclick});
+const tick=()=>new Promise(r=>setTimeout(r,12));
+const setting=key=>host.querySelector('[data-setting="'+key+'"]');
+const action=t=>[...host.querySelectorAll('button')].find(b=>b.textContent===t);
+const search=()=>host.querySelector('input[type=search]');
+const change=(field,value)=>{field.value=value;field.dispatchEvent(new w.Event('change'));};
+function mount(){
+  host.consoleCleanup?.();host.consoleCleanup=null;
+  const hash=w.location.hash;
+  const ctx={host,node,button,services:w.ConsoleServices,current:()=>w.location.hash===hash};
+  if(hash.startsWith('#lab/sound'))w.ConsoleLabSound(ctx);else w.ConsoleSettings(ctx);
+}
+w.addEventListener('hashchange',mount);mount();await tick();
+assert.match(host.textContent,/blocked by the operating system/);assert.match(host.textContent,/master switch is off/);
+assert.equal(setting('feed').disabled,true);assert.equal(setting('hud'),null);
+search().value='Power';search().dispatchEvent(new w.Event('input'));assert.equal(setting('title').textContent,power.label);
+change(host.querySelector('[aria-label="Notification group"]'),'Power and guild');
+setting('os').click();change(setting('sound'),'alert.alarm');change(setting('mute'),'15');
+assert.match(host.textContent,/Also used by Raid on us/);assert.equal(writes.length,0);
+host.querySelector('.table-scroll').scrollTop=120;
+setting('configure').click();await tick();
+assert.equal(w.location.hash,'#lab/sound/cue/alert.alarm');
+assert.equal(host.querySelector('.sound-cue-detail code').textContent,'alert.alarm');
+action('Back to '+power.label).click();await tick();await tick();
+assert.equal(w.location.hash,'#settings');assert.equal(setting('configure'),d.activeElement);
+assert.equal(search().value,'Power');assert.equal(host.querySelector('.table-scroll').scrollTop,120);
+assert.equal(setting('mute').value,'15');assert.equal(setting('os').checked,false);
+assert.equal(setting('sound').value,'alert.alarm');assert.equal(writes.length,0);
+action('Keep changes').click();action('Keep changes').click();await tick();
+assert.equal(writes.length,1);
+assert.deepEqual(writes[0],{row:power.row,edits:{os:{before:true,after:false},sound:{before:'alert.low',after:'alert.alarm'},mute:{before:null,after:15}}});
+assert.equal(setting('title'),d.activeElement);assert.equal(action('Keep changes'),undefined);
+change(setting('sound'),'');change(setting('mute'),'0');assert.equal(setting('configure'),null);
+action('Discard').click();assert.equal(setting('sound').value,'alert.alarm');assert.equal(writes.length,1);
+change(setting('sound'),'');fail=true;action('Keep changes').click();await tick();assert.ok(action('Discard'));assert.match(host.textContent,/changed elsewhere/);
+power.cue='alert.low';action('Refresh').click();await tick();assert.equal(action('Keep changes').disabled,true);
+action('Discard').click();assert.equal(setting('sound').value,'alert.low');fail=false;
+change(setting('sound'),'');action('Keep changes').click();await tick();assert.equal(power.cue,null);
+assert.ok(!setting('configure'));assert.equal(raid.cue,'alert.alarm');
+host.consoleCleanup();dom.window.close();
+console.log('Verified staged event rules, exact cue navigation and focus return, atomic save, discard and stale rule recovery.');
