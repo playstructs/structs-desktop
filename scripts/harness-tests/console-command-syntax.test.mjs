@@ -119,4 +119,14 @@ assert.equal(issues.hash,'#lab/operations/order/raid/subject/5-17/issues');
 assert.ok(language.suggestions('trace order raid fail').some(item=>item.hash==='#lab/operations/order/raid/issues'));
 assert.equal(language.contextForRoute(issues.hash).items[0].hash,'#lab/operations/order/raid/subject/5-17');
 for(const path of ['#armada/orders/missing','#energy/station/1-17','#lab/lookup/object/1-3/wrong'])assert.equal(language.contextForRoute(path),null);
+const mapByStruct=syntax.suggestions('5-17').find(c=>c.mapId==='5-17');
+assert.equal(mapByStruct.label,'Show Struct 5-17 on map');
+assert.equal(syntax.parse(mapByStruct.label).hash,'#spectator/struct/5-17');
+assert.equal(syntax.parse('Show Struct 9-17 on map'),null);
+assert.equal(syntax.claims('Show Struct 5-17'),true);
+for(const locationId of ['2-8','9-2']){
+  assert.equal(await syntax.locateStruct('5-17',async ids=>({records:[{id:ids[0],record:{Struct:{id:ids[0],locationId}}}]})),locationId);
+}
+await assert.rejects(syntax.locateStruct('5-17',async()=>({records:[{id:'5-17',record:{Struct:{id:'5-18',locationId:'2-8'}}}]})),/did not return/);
+await assert.rejects(syntax.locateStruct('5-17',async()=>({records:[{id:'5-17',record:{Struct:{id:'5-17',locationId:'1-8'}}}]})),/no recorded planet or fleet/);
 dom.window.close();

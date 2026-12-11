@@ -2064,9 +2064,18 @@
     if (plan.kind === 'console') {
       if (window.__BOARD_WEB__) {
         var url = new URL('console/index.html', window.location.href);
-        url.hash = plan.mapId ? 'spectator/' + (plan.mapId.startsWith('2-') ? 'planet/' : 'fleet/') + plan.mapId : plan.route;
+        url.hash = plan.mapId ? 'spectator/' + (plan.mapId.startsWith('5-') ? 'struct/' : plan.mapId.startsWith('2-') ? 'planet/' : 'fleet/') + plan.mapId : plan.route;
         window.location.assign(url.href);
         return Promise.resolve(true);
+      }
+      if (plan.mapId && plan.mapId.startsWith('5-')) {
+        return window.ConsoleCommandSyntax.locateStruct(plan.mapId, function (ids) {
+          return invoke('mcp_object_records', { ids: ids });
+        }).then(function (location) {
+          var args = location.startsWith('2-') ? { planetId: location } : { fleetId: location };
+          args.structId = plan.mapId;
+          return invoke('mcp_raid_view_open', args);
+        });
       }
       if (plan.mapId) return invoke('mcp_raid_view_open', plan.mapId.startsWith('2-') ? { planetId: plan.mapId } : { fleetId: plan.mapId });
       return invoke('open_console_window', { route: plan.route });

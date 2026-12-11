@@ -1,10 +1,10 @@
 (function(){
  'use strict';
- window.ConsoleSpectatorFleet=({body,fleet,services,node,button,facts,current})=>{
+ window.ConsoleSpectatorFleet=({body,fleet,structId,services,node,button,facts,current})=>{
   const status=node('p','Reading fleet location…'),location=node('section',null,'spectator-snapshot'),activityHost=node('section'),actions=node('div',null,'actions');
   status.setAttribute('role','status');
   let disposed=false,stop=null,epoch=0,revision=0,request=0,planet=null,generation=null,activity=null,pending=null;
-  let view={};
+  let view=structId?{mode:'map',selected:structId,focusStruct:structId}:{};
   const alive=()=>!disposed&&current();
   const apply=button('Apply latest observation',()=>{if(!pending)return;paint(pending);pending=null;apply.hidden=true;});apply.hidden=true;
   const connection=node('span');connection.setAttribute('role','status');
@@ -42,7 +42,7 @@
     if(target)target.textContent='Watch last observed planet';
     status.textContent=(reason||'Fleet location unavailable.')+(planet?' Last observed at '+planet+'.':'');
   }
-  function clear(){view={};++revision;++request;planet=null;generation=null;pending=null;activity=null;apply.hidden=true;location.replaceChildren();activityHost.replaceChildren();}
+  function clear(){if(!structId)view={};++revision;++request;planet=null;generation=null;pending=null;activity=null;apply.hidden=true;location.replaceChildren();activityHost.replaceChildren();}
   function paint(snapshot){location.replaceChildren();facts(location,[['Fleet',fleet],['Planet',snapshot.planet_id],['Defender',snapshot.owner_name||snapshot.owner],['Observed block',snapshot.height],['Shield',snapshot.planetary_shield],['Stored ore',snapshot.stored_ore]]);const target=node('a','Watch current planet');target.dataset.fleetLocation='';target.href='#spectator/planet/'+encodeURIComponent(snapshot.planet_id);location.append(target);window.ConsoleSpectatorRoster({host:location,snapshot,mapId:fleet,services,node,button,facts,view});}
   function accept(value){
    if(!alive())return;

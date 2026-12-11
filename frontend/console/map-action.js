@@ -23,20 +23,25 @@
    });
  };
  window.ConsoleMapAction=({host,id,structId,label,node,button,services,workspacePath=''})=>{
-   if(!/^(2|9)-[0-9]{1,9}$/.test(id))return;
+   const unit=/^5-\d{1,9}$/.test(id);
+   if(!unit&&!/^(2|9)-[0-9]{1,9}$/.test(id))return;
    if(structId!=null && (window.__BOARD_WEB__ || !/^5-[0-9]{1,9}$/.test(structId)))return;
    const planet=id.startsWith('2-');
    if(window.__BOARD_WEB__){
-     const route='#spectator/'+(planet?'planet/':'fleet/')+id;
+     const route='#spectator/'+(unit?'struct/':planet?'planet/':'fleet/')+id;
      if(location.hash===route)return;
-     const link=node('a',label||(planet?'Watch planet':'Follow fleet'));
+     const link=node('a',label||(unit?'Show on map':planet?'Watch planet':'Follow fleet'));
      link.href=workspacePath+route;host.append(link);return;
    }
    const status=node('span');status.setAttribute('role','status');
-   const open=button(label||(structId?'Show on game map':planet?'Open planet map':'Open fleet map'),async()=>{
+   const open=button(label||(unit||structId?'Show on game map':planet?'Open planet map':'Open fleet map'),async()=>{
      if(open.disabled)return;
      open.disabled=true;status.textContent='';
-     try{if(structId)await services.openMap(id,structId);else await services.openMap(id);}
+     try{if(unit){
+       const target=await window.ConsoleCommandSyntax.locateStruct(id,ids=>services.objectRecords(ids));
+       if(!host.isConnected)return;
+       await services.openMap(target,id);
+     }else if(structId)await services.openMap(id,structId);else await services.openMap(id);}
      catch(error){status.textContent='Map unavailable. '+String(error.message||error);}
      finally{open.disabled=false;}
    });

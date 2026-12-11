@@ -704,7 +704,12 @@
     if(settings){const generation=state.generation;window.ConsoleSettings({host,services,node,button,current:()=>state.generation===generation&&location.hash.split('/')[0]==='#settings'});}else if(spectator){const generation=state.generation;window.ConsoleSpectator({host,services,node,button,inspect,facts,current:()=>state.generation===generation && location.hash.split('/')[0]==='#spectator'});}else if(cluster){const generation=state.generation;window.ConsoleCluster({host,services,node,button,inspect,facts,current:()=>state.generation===generation && location.hash.split('/')[0]==='#cluster'});}else if(decks){const generation=state.generation;window.ConsoleDecks({host,services,node,button,inspect,facts,current:()=>state.generation===generation && location.hash.split('/')[0]==='#decks'});}else if(lab){const generation=state.generation;window.ConsoleLab({host,services,node,button,inspect,facts,current:()=>state.generation===generation && location.hash.split('/')[0]==='#lab'});}else if(guild){const generation=state.generation;window.ConsoleGuild({host,services,node,button,inspect,facts,current:()=>state.generation===generation && location.hash.split('/')[0]==='#guild'});}else if(energy){const generation=state.generation;window.ConsoleEnergy({host,services,node,button,inspect,facts,current:()=>state.generation===generation && location.hash.split('/')[0]==='#energy'});}else if(comms){const generation=state.generation;window.ConsoleComms({host,services,node,button,inspect,facts,current:()=>state.generation===generation && location.hash.split('/')[0]==='#comms'});}else load();
     if(restoreViewFocus)host.querySelector('.energy-navigation a[aria-current=page]')?.focus();
   }
-  const runnable=item=>({...item,run:()=>{
+  const runnable=item=>({...item,run:async active=>{
+    if(item.mapId?.startsWith('5-')&&!window.__BOARD_WEB__){
+      const target=await window.ConsoleCommandSyntax.locateStruct(item.mapId,ids=>services.objectRecords(ids));
+      if(!active||active())return services.openMap(target,item.mapId);
+      return;
+    }
     if(item.mapId&&!window.__BOARD_WEB__)return services.openMap(item.mapId);
     if(location.hash===item.hash)route();else location.hash=item.hash;
   }});

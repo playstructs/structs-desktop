@@ -45,6 +45,17 @@
   }
   return {filters:{guild:guild==='all'?null:guild,compare:compare==='combined'?null:compare,replicants:population==='everyone'},period,returnWeek,ordering,segment,...extra};
  }
+ async function locateStruct(id,read){
+  if(!/^5-\d{1,9}$/.test(id))throw Error('Enter a Struct ID.');
+  const result=await read([id]);
+  const entry=Array.isArray(result?.records)?result.records.find(row=>row?.id===id):null;
+  if(entry?.error)throw Error(String(entry.error));
+  const record=entry?.record?.Struct;
+  if(record?.id!==id)throw Error('The chain did not return Struct '+id+'.');
+  const location=record.locationId;
+  if(!/^(2|9)-\d{1,9}$/.test(location))throw Error('Struct '+id+' has no recorded planet or fleet location.');
+  return location;
+ }
  function parse(text,charts=[]){
   const value=String(text||'').trim(),key=value.replace(/^open\s+/i,'').replace(/\s+/g,' ').toLowerCase();
   const growth=/^open growth view (#lab\/growth\/view\/\S+)$/i.exec(value);
@@ -88,6 +99,8 @@
     if(kinds[kind]!==id.split('-')[0])return null;
     return {label:'Discuss '+kind+' '+id,description:'Comms · Choose an account and open the object conversation',hash:'#comms/object/'+id};
   }
+  const unit=/^show\s+struct\s+(5-\d{1,9})\s+on\s+map$/i.exec(value);
+  if(unit)return {label:'Show Struct '+unit[1]+' on map',description:window.__BOARD_WEB__?'Spectator · Locate this Struct in the tactical view':'Focus this Struct on its planet or fleet map',hash:'#spectator/struct/'+unit[1],mapId:unit[1]};
   const map=/^open\s+(planet|fleet)\s+map\s+((?:2|9)-\d{1,9})$/i.exec(value);
   if(map){
     const kind=map[1].toLowerCase(),id=map[2];
@@ -118,9 +131,10 @@
   const prefix=match[2].split('-')[0],kind=match[1]?.toLowerCase();if(kind&&kinds[kind]!==prefix)return null;
   return {label:'Inspect '+(kind==='replicant'?'Replicant':names[prefix])+' '+match[2],description:'Object details and recorded activity',hash:'#lab/lookup/object/'+match[2]};
  }
- function claims(text){return /^(?:open|inspect|discuss|extend\s+agreement|message\s+(?:player|replicant)|watch\s+planet|follow\s+fleet|trace\s+(?:player|replicant|request|order)|find\s+player|review\s+power\s+contribution)(?:\s|$)/i.test(String(text||'').trim());}
+ function claims(text){return /^(?:open|inspect|discuss|show\s+struct|extend\s+agreement|message\s+(?:player|replicant)|watch\s+planet|follow\s+fleet|trace\s+(?:player|replicant|request|order)|find\s+player|review\s+power\s+contribution)(?:\s|$)/i.test(String(text||'').trim());}
  function hint(text){
   const value=String(text||'').trim();
+  if(/^show\s+struct(?:\s|$)/i.test(value))return 'Show Struct 5-17 on map';
   if(/^extend(?:\s|$)/i.test(value))return 'Extend agreement followed by its ID, such as 11-84';
   if(/^inspect\s+behaviour(?:\s|$)/i.test(value))return 'Inspect Behaviour followed by its profile ID';
   if(/^inspect\s+order(?:\s|$)/i.test(value))return 'Inspect Order Raid · Inspect Order Cluster work';
@@ -158,6 +172,10 @@
   if(player&&direct)return [direct,parse('Trace player '+player[1]),parse('Message player '+player[1]),...saved];
   const agreement=/^(?:(?:inspect\s+)?agreement\s+)?(11-\d{1,9})$/i.exec(query);
   if(agreement&&direct)return [direct,parse('Extend agreement '+agreement[1]),...saved];
+  const showUnit=/^show\s+struct\s+(5-\d{1,9})(?:\s+on(?:\s+m(?:a)?)?)?$/i.exec(query);
+  if(showUnit)return [parse('Show Struct '+showUnit[1]+' on map'),...saved];
+  const unit=/^(?:inspect\s+)?(?:struct\s+)?(5-\d{1,9})$/i.exec(query);
+  if(unit&&direct)return [direct,parse('Show Struct '+unit[1]+' on map'),...saved];
   const station=/^(?:(?:inspect\s+)?(?:substation|station)\s+)?(4-\d{1,9})$/i.exec(query);
   if(station&&direct)return [direct,...stationCommands(station[1]),...saved];
   if(direct&&/^(?:inspect\s+)?(?:planet\s+|fleet\s+)?(?:2|9)-\d{1,9}$/i.test(query)){
@@ -217,5 +235,5 @@
   const items=suggestions(id).filter(c=>c.mapId||c.hash!==hash);
   return {title:kind[0].toUpperCase()+kind.slice(1)+' '+id,items};
  }
- window.ConsoleCommandSyntax={parse,suggestions,claims,hint,growthRoute,trainingLabel,contextForRoute};
+ window.ConsoleCommandSyntax={parse,suggestions,claims,hint,locateStruct,growthRoute,trainingLabel,contextForRoute};
 })();

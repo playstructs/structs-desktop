@@ -38,5 +38,16 @@ try {
  assert.equal(T.commandRecentRows()[0].words,'Open growth view · Web client');
  T.closePalette();T.openPalette('');await new Promise(r=>setTimeout(r,0));
  const clear=[...w.document.querySelectorAll('.tm-suggest-row')].find(n=>n.textContent.includes('Clear recent commands'));assert.ok(clear);clear.dispatchEvent(new w.MouseEvent('mousedown',{bubbles:true,cancelable:true}));assert.equal(T.commandRecentRows().length,0);
+ for(const [locationId,key] of [['2-8','planetId'],['9-2','fleetId']]){
+   const opens=[];
+   w.Board.T.core.invoke=async(cmd,args)=>{
+     if(cmd==='mcp_object_records'){
+       assert.deepEqual([...args.ids],['5-17']);
+       return {records:[{id:'5-17',record:{Struct:{id:'5-17',locationId}}}]};
+     }
+     if(cmd==='mcp_raid_view_open')opens.push({...args});
+   };
+   await T.execute('Show Struct 5-17 on map');assert.deepEqual(opens,[{[key]:locationId,structId:'5-17'}]);
+ }
  console.log('Game SUI palette: new object syntax, incomplete-command isolation and native Console handoff passed.');
 } finally {dom.window.close();}

@@ -5,8 +5,9 @@
   function coordination(body,id,visible){
     const actions=node('div',null,'actions'),lookup=node('a','Inspect object');
     const kind=id.startsWith('2-')?'planet':'fleet';
+    lookup.textContent='Inspect '+kind+' '+id;
     lookup.href='#lab/lookup/object/'+encodeURIComponent(id);
-    window.ConsoleMapAction?.({host:actions,id,node,button,services});
+    if(!window.__BOARD_WEB__||!routeHash.startsWith('#spectator/struct/'))window.ConsoleMapAction?.({host:actions,id,node,button,services});
     actions.append(lookup);
     if(window.ConsoleObjectConversation)actions.append(button('Discuss '+kind,()=>{
       if(visible())window.ConsoleObjectConversation({id,services,node,button,inspect});
@@ -16,10 +17,10 @@
     }));
     body.append(actions);
   }
-  function fleet(id){inspect('Fleet · '+id,(body,visible)=>{coordination(body,id,visible);window.ConsoleSpectatorFleet({body,fleet:id,services,node,button,facts,current:visible});});}
-  function detail(raid,autoWatch=false){
+  function fleet(id,structId){inspect((structId?'Struct '+structId+' · Fleet ':'Fleet · ')+id,(body,visible)=>{coordination(body,id,visible);window.ConsoleSpectatorFleet({body,fleet:id,structId,services,node,button,facts,current:visible});});}
+  function detail(raid,autoWatch=false,structId){
     const planet=raid.planet_id;
-    inspect((activityFirst?'Planet activity · ':'Raid · ')+planet,async(body,visible)=>{
+    inspect((structId?'Struct '+structId+' · Planet ':activityFirst?'Planet activity · ':'Raid · ')+planet,async(body,visible)=>{
       coordination(body,planet,visible);
       const snapshotHost=node('section',null,'spectator-snapshot'),history=node('section');
       snapshotHost.append(node('p','Reading planet state…'));
@@ -32,7 +33,7 @@
       }else body.append(snapshotHost,history);
       let activity;
       const queued=[];
-      const view={};let painted=false;
+      const view=structId?{mode:'map',selected:structId,focusStruct:structId}:{};let painted=false;
       function paint(s){
         painted=true;snapshotHost.replaceChildren();
         facts(snapshotHost,[['Planet',s.planet_id],['Defender',s.owner_name || s.owner],['Attacker',s.raider_name || s.raider_id],['Status',words(s.raid_status)],['Shield',s.planetary_shield],['Stored ore',s.stored_ore],['Observed block',s.height],['Defender charge',s.owner_charge],['Attacker charge',s.raider_charge],['Defender energy',s.owner_energy]]);
@@ -102,6 +103,28 @@
       timer=setTimeout(poll,10000);
     }
    }catch(error){if(current()&&request===generation)host.replaceChildren(node(heading,title),node('p',String(error.message || error)),button('Retry',load));}}
-  if(!detailOnly)load();const target=/^#spectator\/(planet|fleet)\/((?:2|9)-\d{1,9})$/.exec(routeHash);if(target&&((target[1]==='planet'&&target[2].startsWith('2-'))||(target[1]==='fleet'&&target[2].startsWith('9-')))){if(target[1]==='planet')detail({planet_id:target[2]},!detailOnly&&!activityFirst);else fleet(target[2]);}
+  if(!detailOnly)load();
+  const unit=/^#spectator\/struct\/(5-\d{1,9})$/.exec(routeHash);
+  if(unit){
+    const id=unit[1];
+    inspect('Locate Struct '+id,(body,visible)=>{
+      async function locate(){
+        body.replaceChildren(node('p','Reading the location of Struct '+id+'…'));
+        try{
+          const target=await window.ConsoleCommandSyntax.locateStruct(id,ids=>services.objectRecords(ids));
+          if(!current()||!visible())return;
+          if(target.startsWith('2-'))detail({planet_id:target},!detailOnly,id);
+          else fleet(target,id);
+        }catch(error){
+          if(!current()||!visible())return;
+          const record=node('a','Inspect Struct '+id);record.href='#lab/lookup/object/'+id;
+          body.replaceChildren(node('p',error.message||String(error)),button('Retry location',locate),record);
+        }
+      }
+      locate();
+    });
+    return;
+  }
+  const target=/^#spectator\/(planet|fleet)\/((?:2|9)-\d{1,9})$/.exec(routeHash);if(target&&((target[1]==='planet'&&target[2].startsWith('2-'))||(target[1]==='fleet'&&target[2].startsWith('9-')))){if(target[1]==='planet')detail({planet_id:target[2]},!detailOnly&&!activityFirst);else fleet(target[2]);}
  };
 })();
