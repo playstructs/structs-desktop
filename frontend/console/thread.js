@@ -1,6 +1,6 @@
 (function(){
   'use strict';
-  window.ConsoleThread=({node,button,services,host,network,room,message,current,inspect,facts,messageChanges,resumeDraft=false,returnFocus=null,restoreSource=null,linkedWarning=false})=>{
+  window.ConsoleThread=({node,button,services,host,network,room,message,current,inspect,facts,messageChanges,resumeDraft=false,returnFocus=null,restoreSource=null,linkedWarning=false,onClose=null})=>{
     const token={};host.threadToken=token;host.hidden=false;host.replaceChildren();
     const active=()=>current() && host.threadToken===token && !host.hidden;
     const root=message.thread_root || message.event_id;
@@ -10,7 +10,8 @@
     const opener=returnFocus||document.activeElement;
     host.threadOriginEvent=(typeof opener==='function'?null:opener)?.closest?.('[data-event-id]')?.dataset.eventId||message.event_id||root;
     const header=node('header'),close=button(linkedWarning?'View in room':'Close thread',()=>{
-      host.hidden=true;host.threadToken=null;
+      if(!active())return;
+      host.hidden=true;host.threadToken=null;onClose?.();
       const target=typeof opener==='function'?opener():opener;
       if(target?.isConnected)target.focus({preventScroll:true});
     });

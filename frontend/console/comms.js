@@ -651,11 +651,19 @@
                   }
                   match.classList.add('linked-message');match.tabIndex=-1;if(!composerHost.contains(document.activeElement))match.focus({preventScroll:true});match.scrollIntoView?.({block:'center'});
                   progress.textContent=match.messageState?.redacted?'Linked message was removed.':'Linked message';
-                  if(fromWarning&&requested.warningInThread&&!match.messageState?.redacted){
-                    window.ConsoleThread({...context,host:threadHost,message:match.messageState,linkedWarning:true,returnFocus:match});
-                  }
-                  if(requested.thread&&requested.guild===net.guild_id&&requested.room===room.room_id&&requested.event===requestedEvent&&!match.messageState?.redacted){
-                    window.ConsoleThread({...context,host:threadHost,message:match.messageState,returnFocus:match});
+                  const warningThread=fromWarning&&requested.warningInThread;
+                  const rallyThread=requested.thread&&requested.guild===net.guild_id&&requested.room===room.room_id&&requested.event===requestedEvent;
+                  if((warningThread||rallyThread)&&match.messageState&&!match.messageState.redacted){
+                    const messageRoute=roomHash(net.guild_id,room.room_id,requestedEvent);
+                    const actorPath=warningThread?'/'+encodeURIComponent(net.user_id):'';
+                    const threadRoute=messageRoute+(warningThread?'/thread-warning':'/thread')+actorPath;
+                    window.ConsoleThread({...context,host:threadHost,message:match.messageState,linkedWarning:warningThread,returnFocus:match,
+                      onClose:()=>{
+                        if(location.hash!==threadRoute)return;
+                        requested.thread=false;requested.warningInThread=false;
+                        history.replaceState(history.state,'',messageRoute+(warningThread?'/warning'+actorPath:''));
+                      }
+                    });
                   }
                   if(power){
                     const card=match.querySelector('.station-power-request');
