@@ -7,7 +7,7 @@
  function recordedTime(ms){
    return Number.isFinite(ms)&&ms>0?new Date(ms).toLocaleString():null;
  }
- function createInspector({services,node,button,inspect,facts,current,orderId,subjectId,issuesOnly,startComparison}) {
+ function createInspector({services,node,button,inspect,facts,current,orderId,subjectId,issuesOnly,startComparison,rememberSubject}) {
   function compare(first,second,back){
     const rows=[first,second];
     inspect('Compare transaction attempts',(body,shown)=>{
@@ -134,7 +134,15 @@
         });follow.append(node('h4','Later attempts'),list,status,read);followSlot.append(follow);read.click();
       }
       const links=node('div',null,'actions attempt-links');
-      function link(label,href){const a=node('a',label);a.href=href;a.onclick=()=>body.closest('dialog')?.close();links.append(a);}
+      function link(label,href){
+        const a=node('a',label);a.href=href;
+        a.onclick=event=>{
+          if(event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
+          if(active()&&objectId.test(player)&&href==='#lab/lookup/object/'+player)rememberSubject?.(r);
+          body.closest('dialog')?.close();
+        };
+        links.append(a);
+      }
       if(knownOrder&&objectId.test(player)&&(subjectId!==player||!orderId||issuesOnly))link((issuesOnly?'All '+order.name+' attempts':order.name+' attempts')+' for '+player,orderPath(order.id,player,false));
       if(objectId.test(player))link('Inspect '+player,'#lab/lookup/object/'+player);
       if(knownOrder)link('Open '+order.name+' in Armada','#armada/orders/'+order.id);
@@ -169,9 +177,14 @@
   const orderId=orderRoute?.[1],subjectId=resultsCard?.params?.signer||playerRoute?.[1]||subjectRoute?.[1]||orderRoute?.[2],issuesOnly=!!orderRoute?.[3];
   const carried=!resultsCard&&pendingComparison?.route===routeHash?pendingComparison:null;
   const saved=!resultsCard&&location.hash===routeHash&&history.state?.attemptList?.route===routeHash?history.state.attemptList:null;
-  let returnLink=saved?.link;
+  let returnLink=saved?.link,reopenRecord=saved?.inspectRecord;
   let firstAttempt=carried?.first||null,showFirst=null;
   const inspectAttempt=createInspector({services,node,button,inspect,facts,current,orderId,subjectId,issuesOnly,
+    rememberSubject:row=>{
+      if(resultsCard||location.hash!==routeHash||!row.record_id)return;
+      history.replaceState({...history.state,attemptList:{route:routeHash,query:attemptQuery,outcome:attemptOutcome,
+        limit:attemptLimit,inspectRecord:String(row.record_id),inspectTime:row.ts_ms}},'',location.href);
+    },
     startComparison:(row,body)=>{
       firstAttempt=row;
       const dialog=body.closest('dialog');
@@ -376,6 +389,7 @@
         const recorded=Number(r.ts_ms)>0?new Date(r.ts_ms):null;
         const open=button('Inspect',()=>inspectAttempt(r,order));
         open.setAttribute('aria-label',['Inspect',action,'for',player,'· attempt',r.attempt,recorded?.toLocaleString()].filter(v=>v!=null).join(' '));
+        if(r.record_id){open.dataset.record=r.record_id;open.dataset.recordTime=r.ts_ms;}
         let control=open;
         if(firstAttempt){
           const same=r.record_id===firstAttempt.record_id&&r.ts_ms===firstAttempt.ts_ms;
@@ -386,7 +400,15 @@
         return [recorded?.toLocaleTimeString()||'Unavailable',who,result,r.attempt,r.translated||r.raw_error||'No error recorded',control];
       }));
     }search.oninput=outcome.onchange=draw;draw();
-    if(returnLink){
+    if(reopenRecord){
+      const original=[...transactions.querySelectorAll('button[data-record]')].find(b=>b.dataset.record===reopenRecord&&b.dataset.recordTime===String(saved.inspectTime));
+      reopenRecord=null;
+      if(original){original.focus();original.click();}
+      else{
+        const notice=node('p','The earlier attempt is outside the current filtered history.');
+        notice.setAttribute('role','status');results.prepend(notice);search.focus();
+      }
+    }else if(returnLink){
       const original=[...transactions.querySelectorAll('a')].find(link=>link.hash===returnLink&&(!saved.record||link.dataset.record===saved.record));
       (original||search).focus();returnLink=null;
     }
