@@ -256,6 +256,7 @@
   }catch(e){if(visible()&&token===marketRead)market.replaceChildren(node('h3','Published offers'),node('p','Offers unavailable. '+(e.message||e)),button('Retry offers',readMarket));}}
   let agreementQuery='',agreementState='',agreementOrder='expiry';
   const expiryOnly={bought:false,sold:false},reviewedEnd={bought:null,sold:null};
+  const expiryOrder={bought:'date',sold:'date'};
   function expirySchedule(rows){
     const groups=new Map();
     for(const row of rows){
@@ -355,11 +356,21 @@
        detail.append(node('summary','Expiry schedule · '+schedule.length.toLocaleString()+' end blocks'));
        detail.append(node('p','Capacity remaining after each expiry assumes no extensions or new agreements. Includes agreements active at block '+height.toLocaleString()+'.'+(incomplete?' Only known expiry dates are shown.':''),'muted'));
        const dates=node('div'),pages=marketPager(key+'Expiry',title+' expiry schedule',drawSchedule);
-       detail.append(pages.element,dates);agreements.append(detail);
+       const order=node('select'),orderLabel=node('label','Order by ');
+       order.setAttribute('aria-label',title+' expiry order');
+       for(const [value,label] of [['date','Earliest block'],['capacity','Largest combined capacity']]){
+         const option=node('option',label);option.value=value;order.append(option);
+       }
+       order.value=expiryOrder[key];
+       order.onchange=()=>{expiryOrder[key]=order.value;currentPages[key+'Expiry']=0;drawSchedule();};
+       orderLabel.append(order);detail.append(orderLabel,pages.element,dates);agreements.append(detail);
        drawSchedule();
        function drawSchedule(){
          dates.replaceChildren();
-         table(dates,['End block','Agreements','Ending',incomplete?'Known still booked':'Still booked'],pages.slice(schedule,false).map(group=>{
+         const ordered=expiryOrder[key]==='capacity'
+           ?schedule.slice().sort((a,b)=>(b.capacity??-1)-(a.capacity??-1)||a.end-b.end)
+           :schedule;
+         table(dates,['End block','Agreements','Ending',incomplete?'Known still booked':'Still booked'],pages.slice(ordered,false).map(group=>{
            const choose=button(group.end.toLocaleString(),()=>{
              selected=group;reviewedEnd[key]=group.end;expiryOnly[key]=true;
              detail.open=false;drawExpiry();draw(true);drawSchedule();

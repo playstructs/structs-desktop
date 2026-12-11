@@ -9,7 +9,7 @@ const node=(tag,text,cls)=>{const n=d.createElement(tag);if(text!=null)n.textCon
 const button=(text,fn)=>Object.assign(node('button',text),{onclick:fn});
 const tick=()=>new Promise(r=>setTimeout(r,0));
 const row=(n,end,capacity)=>({id:'11-'+n,allocation_id:'6-'+n,end_block:end,active:true,capacity});
-let bought=[row(1,110,4000),row(2,130,6000),row(3,130,0),row(4,140,null)];
+let bought=[row(1,110,4000),row(2,130,3000),row(3,130,3000),row(4,140,null)];
 let quoteHeight=102,hold,delay=false;
 const deltas=[];
 const services={
@@ -33,6 +33,9 @@ const schedule=host.querySelector('.expiry-schedule table');
 assert.deepEqual([...schedule.rows].slice(1).map(tr=>[...tr.cells].map(c=>c.textContent)),[
   ['110','1','4 W','Unavailable'],['130','2','6 W','Unavailable'],['140','1','Unavailable','0 mW']
 ]);
+const order=()=>host.querySelector('[aria-label="Rented supply expiry order"]');
+order().value='capacity';order().dispatchEvent(new w.Event('change'));
+assert.deepEqual([...host.querySelectorAll('.expiry-schedule tbody tr')].map(row=>row.cells[0].textContent),['130','110','140']);
 choose(130).click();
 assert.equal(host.querySelector('[aria-label="Inspect agreement 11-1"]'),null);
 assert.ok(host.querySelector('[aria-label="Inspect agreement 11-7"]'));
