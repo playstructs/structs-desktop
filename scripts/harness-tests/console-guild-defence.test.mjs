@@ -1,5 +1,5 @@
 import {JSDOM} from 'jsdom';import fs from 'node:fs';import assert from 'node:assert/strict';
-const dom=new JSDOM('<main></main>',{runScripts:'outside-only'}),w=dom.window,d=w.document;w.eval(fs.readFileSync('frontend/console/comms.js','utf8'));w.eval(fs.readFileSync('frontend/console/map-action.js','utf8'));w.eval(fs.readFileSync('frontend/console/rally-object.js','utf8'));w.eval(fs.readFileSync('frontend/console/guild-defence.js','utf8'));const node=(t,text,cls)=>{const n=d.createElement(t);if(text!=null)n.textContent=text;if(cls)n.className=cls;return n;},button=(text,fn)=>{const n=node('button',text);n.onclick=fn;return n;},tick=()=>new Promise(r=>setTimeout(r,0)),facts=(parent,entries)=>entries.forEach(([k,v])=>parent.append(node('p',k+': '+v)));let account='1-1',resolve;
+const dom=new JSDOM('<main></main>',{runScripts:'outside-only'}),w=dom.window,d=w.document;w.eval(fs.readFileSync('frontend/console/services.js','utf8'));w.eval(fs.readFileSync('frontend/console/comms.js','utf8'));w.eval(fs.readFileSync('frontend/console/map-action.js','utf8'));w.eval(fs.readFileSync('frontend/console/rally-object.js','utf8'));w.eval(fs.readFileSync('frontend/console/guild-defence.js','utf8'));const node=(t,text,cls)=>{const n=d.createElement(t);if(text!=null)n.textContent=text;if(cls)n.className=cls;return n;},button=(text,fn)=>{const n=node('button',text);n.onclick=fn;return n;},tick=()=>new Promise(r=>setTimeout(r,0)),facts=(parent,entries)=>entries.forEach(([k,v])=>parent.append(node('p',k+': '+v)));let account='1-1',resolve;
 const services={guildCommand:async()=>({guild:'0-1',me:{player:account},rally_room_id:'!guild:test',rally_user_id:'@pilot:test',rallies:[{closed:true,rally:{raid:{planet:'2-31'},note:'Escort returned'}},{event_id:'$rally-1',room_id:'!guild:test',rally:{raid:{planet:'2-7',member:'1-9',attacker:'1-4',fleet:'9-2'},home:'2-44',note:'Hold North Ring',asks:['defend']},tally:{keys:[{key:':defending:',count:3,names:['Vesk']},{key:':cant:',count:1,names:['private-name']}]}}],plans:[{version:1,event_id:'$older',by_name:'Orrin'},{version:2,event_id:'$plan',my_response:'declined',reach:{adopted:17,declined:3},by_name:'Vesk',lines:[{words:'Hold replication'}]}],priority:{items:[{task:'refine',player:'1-9'}]}})};const mount=()=>w.ConsoleGuildDefence({host:d.querySelector('main'),guild:{guild_id:'0-1',me:{player_id:'1-1'}},services,node,button,facts,inspect:()=>{},current:()=>true});
 let warning;w.ConsoleShareReference=context=>{warning=context;};
 mount();await tick();assert.match(d.body.textContent,/Defend 2-7/);assert.match(d.body.textContent,/Hold replication/);assert.match(d.body.textContent,/Refine · 1-9/);assert.match(d.body.textContent,/member can give more than one response/);assert.doesNotMatch(d.body.textContent,/Escort returned/);
@@ -56,4 +56,23 @@ mount();await tick();assert.match(d.body.textContent,/Guild room unavailable/);a
 assert.doesNotMatch(d.body.textContent,/0 rallies in the last/);
 room='!guild:test';mount();await tick();assert.match(d.body.textContent,/last 6 hours of cached guild messages/);
 assert.equal([...d.querySelectorAll('a')].find(a=>a.textContent==='Open rally room').hash,'#comms/0-1/!guild%3Atest');
+const uncovered={player_id:'1-5',name:'Kestrel',planet_id:'2-25',under_attack:{by:'1-4',fleet:'9-8'}};
+const covered={player_id:'1-9',name:'Vesk',planet_id:'2-7',under_attack:{by:'1-4',fleet:'9-2'}};
+const frame=m=>({raid:{member:m.player_id,planet:m.planet_id,attacker:m.under_attack.by,fleet:m.under_attack.fleet}});
+const rally={event_id:'$rally/test',rally:frame(covered)};
+services.guildCommand=async()=>({guild:'0-1',me:{player:'1-1',rights:{rally:true}},rally_room_id:room,rallies:[rally,
+ {event_id:'$stale',rally:{raid:{...frame(uncovered).raid,fleet:'9-88'}}},{closed:true,rally:frame(uncovered)}],plans:[]});
+let retry=true;
+services.guildMembers=async()=>retry?{guild_id:'0-other',members:[]}:{guild_id:'0-1',height:200,members:[covered,uncovered]};
+mount();await tick();
+assert.match(d.querySelector('.guild-member-raids').textContent,/Raid observations unavailable/);
+assert.match(d.querySelector('.guild-rally').textContent,/Defend 2-7/);
+retry=false;[...d.querySelectorAll('button')].find(b=>b.textContent==='Retry roster').click();await tick();
+const rows=()=>[...d.querySelectorAll('.member-raid-list li')];
+assert.match(rows()[0].textContent,/Kestrel/);assert.match(rows()[1].textContent,/Vesk/);
+let draft;w.ConsoleGuildRally=ctx=>{draft=ctx;};rows()[0].querySelector('button').click();assert.equal(draft.target,uncovered);
+assert.equal(rows()[1].querySelector('a').hash,'#guild/0-1/defence/rally/%24rally%2Ftest');
+assert.equal(rows()[0].querySelector('a').hash,'#spectator/planet/2-25');
+room=null;mount();await tick();assert.match(rows()[0].textContent,/Rally history unavailable/);assert.equal(rows()[0].querySelector('button'),null);
+let finish;services.guildMembers=()=>new Promise(r=>{finish=r;});mount();await tick();const old=d.querySelector('.guild-member-raids');d.querySelector('main').replaceChildren();finish({guild_id:'0-1',members:[]});await tick();assert.doesNotMatch(old.textContent,/No raids observed/);
 console.log('Guild defence: typed rally details, plan/priority rendering, reaction-count semantics, identity and detached-view isolation passed.');dom.window.close();

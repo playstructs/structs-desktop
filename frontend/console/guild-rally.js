@@ -13,7 +13,7 @@
    if(target){
      const observed=members.find(m=>m.player_id===target.player_id&&m.planet_id===target.planet_id);
      if(!observed){body.append(node('p','This member’s raid is no longer observed on that planet. Refresh the guild roster.'));return;}
-     const existing=data.rallies?.find(r=>!r.closed&&r.rally?.raid?.planet===target.planet_id&&r.rally?.raid?.member===target.player_id&&r.rally?.raid?.attacker===observed.under_attack.by);
+     const existing=window.ConsoleOpenRaidRally(data.rallies,target.player_id,target.planet_id,observed.under_attack);
      if(existing&&window.ConsoleRallyResponse){
        body.append(node('p','An open rally already covers this raid.'),button('Open rally',()=>window.ConsoleRallyResponse({guild,rally:existing,services,node,button,inspect,facts})));
        return;
@@ -24,13 +24,19 @@
    for(const member of members){const option=node('option',(member.name||member.player_id)+' · '+member.planet_id);option.value=member.player_id;select.append(option);}if(target)select.value=target.player_id;memberLabel.append(select);requests.append(node('legend','Ask guild members to'));const asks={};for(const [key,label] of [['raid','Raid the attacker’s home'],['contribute','Contribute work'],['watch','Watch the raid']]){const input=node('input');input.type='checkbox';input.checked=key==='watch';const wrap=node('label',label);wrap.prepend(input);requests.append(wrap);asks[key]=input;}
    note.maxLength=280;note.rows=3;noteLabel.append(note);direct.type='checkbox';directLabel.append(direct,document.createTextNode('Also send directly to the member'));const review=button('Review rally',()=>{});review.type='submit';form.append(memberLabel,context,requests,noteLabel,directLabel,review);body.append(form,status,reviewHost);
    function selected(){return members.find(m=>m.player_id===select.value);}
-   function describe(){const member=selected(),raid=member.under_attack||{};context.replaceChildren();facts(context,[['Planet',member.planet_id],['Attacker',raid.by],['Attacker’s home',raid.home]]);asks.raid.disabled=!raid.home;if(asks.raid.disabled)asks.raid.checked=false;}
+   function describe(){const member=selected(),raid=member.under_attack||{};context.replaceChildren();facts(context,[['Planet',member.planet_id],['Attacker',raid.by],['Attacker’s home',raid.home]]);const existing=window.ConsoleOpenRaidRally(data.rallies,member.player_id,member.planet_id,raid);
+     review.disabled=Boolean(existing);
+     if(existing){
+       const open=button('Open rally',()=>window.ConsoleRallyResponse({guild,rally:existing,services,node,button,inspect,facts}));
+       open.type='button';context.append(node('p','An open rally already covers this raid.'),open);
+     }
+     asks.raid.disabled=!raid.home;if(asks.raid.disabled)asks.raid.checked=false;}
    if(draft&&target){
      note.value=draft.note;direct.checked=draft.direct;
      for(const [key,input] of Object.entries(asks))input.checked=draft.asks.includes(key);
    }
    select.onchange=describe;describe();
-   form.onsubmit=event=>{event.preventDefault();const member=selected(),raid=member.under_attack||{},plan={guildId:guild.guild_id,operator:data.me.player,member:member.player_id,planet:member.planet_id,attacker:raid.by,fleet:raid.fleet,home:raid.home,observedRaid:raid,asks:Object.keys(asks).filter(key=>asks[key].checked&&!asks[key].disabled),note:note.value.trim(),direct:direct.checked};if(!plan.asks.length){status.textContent='Choose at least one request for the guild.';return;}form.hidden=true;status.textContent='';reviewHost.replaceChildren(node('h3','Review rally'));
+   form.onsubmit=event=>{event.preventDefault();if(review.disabled)return;const member=selected(),raid=member.under_attack||{},plan={guildId:guild.guild_id,operator:data.me.player,member:member.player_id,planet:member.planet_id,attacker:raid.by,fleet:raid.fleet,home:raid.home,observedRaid:raid,asks:Object.keys(asks).filter(key=>asks[key].checked&&!asks[key].disabled),note:note.value.trim(),direct:direct.checked};if(!plan.asks.length){status.textContent='Choose at least one request for the guild.';return;}form.hidden=true;status.textContent='';reviewHost.replaceChildren(node('h3','Review rally'));
     facts(reviewHost,[['Post as',plan.operator],['Guild',guild.name||guild.guild_id],['Member',member.name||member.player_id],['Defend planet',plan.planet],['Attacker',plan.attacker||'Unknown'],['Raiding fleet',plan.fleet||'Unknown'],...(plan.asks.includes('raid')?[['Attacker’s home',plan.home]]:[]),['Request',plan.asks.map(key=>({raid:'Raid the attacker’s home',contribute:'Contribute work',watch:'Watch the raid'})[key]).join(', ')],['Recipients','Guild room'+(plan.direct?' and a direct message to '+(member.name||member.player_id):'')]]);if(plan.note)reviewHost.append(node('blockquote',plan.note));reviewHost.append(node('p','This posts a coordination request. It does not launch a fleet or assign a Behaviour.'));
     const actions=node('div',null,'actions'),back=button('Edit rally',()=>{reviewHost.replaceChildren();form.hidden=false;status.textContent='';});
     const recipient=member.name||member.player_id;

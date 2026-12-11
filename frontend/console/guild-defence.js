@@ -57,14 +57,16 @@
      const back=node('a','Browse guild rallies');
      back.href='#guild/'+guild.guild_id+'/defence';tools.append(back);
    }else{
-     root.append(node('p','Block '+(data.tip??'unavailable')+' · '+(data.rally_room_id===null?'Guild room unavailable':data.rallies.length+' rallies in the last 6 hours'),'muted'));
+     root.append(node('p','Block '+(Number.isSafeInteger(data.tip)?data.tip.toLocaleString():data.tip??'unavailable')+' · '+(data.rally_room_id===null?'Guild room unavailable':data.rallies.length.toLocaleString()+(data.rallies.length===1?' rally':' rallies')+' in the last 6 hours'),'muted'));
      const links=node('div',null,'actions');
-     links.append(button('Read coordination',load));
-     if(data.me?.rights?.rally)links.append(button('Create rally',()=>window.ConsoleGuildRally({guild,data,services,node,button,inspect,facts}),'primary'));
+     links.append(button('Refresh coordination',load));
+     if(data.rally_room_id&&data.me?.rights?.rally)links.append(button('Create rally',()=>window.ConsoleGuildRally({guild,data,services,node,button,inspect,facts}),'primary'));
      const comms=node('a',data.rally_room_id?'Open rally room':'Open Comms');
      comms.href=data.rally_room_id?window.ConsoleCommsLink(guild.guild_id,data.rally_room_id):'#comms/'+encodeURIComponent(guild.guild_id);
      links.append(comms,button('Coordination permissions',()=>window.ConsoleGuildPermissions({guild,services,node,button,inspect})));
-     root.append(links,node('h3','Rallies'));
+     const raids=node('section',null,'guild-member-raids');
+     root.append(links,raids,node('h3','Rallies'));
+     readMemberRaids(raids,data,()=>visible()&&token===generation);
      const search=node('input'),filter=node('select');
      search.type='search';search.placeholder='Planet, player or rally note';search.value=query;search.setAttribute('aria-label','Find rallies');
      filter.setAttribute('aria-label','Rally status');
@@ -141,6 +143,52 @@
    for(const plan of [...data.plans].sort((a,b)=>b.version-a.version))showPlan(plan,false);
    root.append(node('h3','Work priorities'));if(data.me?.rights?.direct)root.append(button('Manage work priorities',()=>window.ConsoleGuildPriority({guild,services,node,button,inspect,facts})));const priorities=data.priority?.items;if(!Array.isArray(priorities)||!priorities.length)root.append(node('p','No work priorities returned.'));else {const list=node('ol');priorities.forEach(item=>list.append(node('li',(item.task==='mine'?'Extract':item.task==='refine'?'Refine':item.task)+' · '+item.player+(item.object?' · '+item.object:''))));root.append(list);}root.append(node('p','Coordination uses the guild’s observed Comms events and network state. Refresh after room updates.','muted'));
   }catch(error){if(visible()&&token===generation)root.replaceChildren(node('h2','Defence coordination'),node('p','Coordination unavailable. '+(error.message||error)),button('Retry coordination',load));}}
+  async function readMemberRaids(host,data,isCurrent){
+   const heading=node('h3','Members under attack'),status=node('p','Reading guild roster…','muted');
+   status.setAttribute('role','status');host.replaceChildren(heading,status);
+   try{
+     const roster=await services.guildMembers(guild.guild_id);
+     if(!isCurrent())return;
+     if(roster?.guild_id!==guild.guild_id||!Array.isArray(roster.members))throw Error('Guild roster could not be verified.');
+     const raids=roster.members.filter(member=>member?.under_attack).map(member=>({
+       member,rally:data.rally_room_id&&window.ConsoleOpenRaidRally(data.rallies,member.player_id,member.planet_id,member.under_attack)
+     })).sort((a,b)=>Number(Boolean(a.rally))-Number(Boolean(b.rally)));
+     const at=Number.isSafeInteger(roster.height)&&roster.height>0?' at block '+roster.height.toLocaleString():'';
+     if(!raids.length){status.textContent='No raids observed on the guild roster'+at+'.';return;}
+     heading.textContent='Members under attack · '+raids.length.toLocaleString();
+     status.textContent='Roster observations'+at+'.';
+     function draw(rows){
+       const list=node('ul',null,'member-raid-list');
+       for(const {member,rally} of rows){
+         const row=node('li'),person=node('div',null,'member-raid-person'),identity=node('div');
+         if(window.ConsolePortrait)person.append(window.ConsolePortrait(node,member.pfp));
+         identity.append(node('strong',member.name||member.player_id));
+         const raid=member.under_attack,attacker=raid.by_name||raid.by;
+         identity.append(node('small',[member.planet_id||'Planet unknown',attacker?'Attacker '+attacker:'Attacker unknown'].join(' · ')));
+         person.append(identity);
+         const actions=node('div',null,'actions');
+         if(rally&&/^\$[!-~]{1,254}$/.test(rally.event_id)){
+           const link=node('a','Open rally');link.href='#guild/'+guild.guild_id+'/defence/rally/'+encodeURIComponent(rally.event_id);actions.append(link);
+         }else if(!data.rally_room_id){
+           actions.append(node('span','Rally history unavailable','muted'));
+         }else if(!rally&&data.me?.rights?.rally&&/^2-\d{1,9}$/.test(member.planet_id)){
+           actions.append(button('Prepare rally',()=>window.ConsoleGuildRally({guild,target:member,services,node,button,inspect,facts})));
+         }else actions.append(node('span',rally?'Open rally recorded':'No matching rally recorded','muted'));
+         window.ConsoleMapAction?.({host:actions,id:member.planet_id,label:'Watch planet',node,button,services});
+         row.append(person,actions);list.append(row);
+       }
+       return list;
+     }
+     host.append(draw(raids.slice(0,5)));
+     if(raids.length>5){
+       const more=node('details');more.append(node('summary','Show '+(raids.length-5).toLocaleString()+' more'),draw(raids.slice(5)));host.append(more);
+     }
+   }catch(error){
+     if(!isCurrent())return;
+     status.textContent='Raid observations unavailable. '+String(error.message||error);
+     host.append(button('Retry roster',()=>readMemberRaids(host,data,isCurrent)));
+   }
+  }
   load();return {refresh:load};
  };
 })();

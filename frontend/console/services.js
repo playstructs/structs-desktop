@@ -95,6 +95,19 @@
     if(!Array.isArray(rows)||!rows.every(r=>/^1-\d{1,9}$/.test(r?.player_id)&&typeof r.muted==='boolean'&&typeof r.expired==='boolean'))throw Error('Rival records unavailable.');
     return rows;
   };
+  // Older rally messages can lack a fleet or attacker. Require one positive
+  // identity match and reject any conflicting reference in the same sighting.
+  function openRaidRally(rallies, member, planet, observation){
+    if(!observation||!member||!planet||!Array.isArray(rallies))return null;
+    return rallies.find(row=>{
+      const raid=row?.rally?.raid;
+      if(row?.closed||!raid||raid.member!==member||raid.planet!==planet)return false;
+      if(raid.attacker&&observation.by&&raid.attacker!==observation.by)return false;
+      if(raid.fleet&&observation.fleet&&raid.fleet!==observation.fleet)return false;
+      return (raid.attacker&&raid.attacker===observation.by)||(raid.fleet&&raid.fleet===observation.fleet);
+    })||null;
+  }
+  window.ConsoleOpenRaidRally=openRaidRally;
   window.ConsoleServices = {
     setStartupLayout:(name,expectedRevision)=>read('console_layout_startup',{name,expectedRevision}),
     desktopLayouts:()=>read('console_layouts_read'),
@@ -1106,6 +1119,7 @@
       try{const command=await this.guildCommand(plan.guildId);if(command?.guild!==plan.guildId||command.me?.player!==plan.operator||command.me?.rights?.rally!==true)throw Error('Account or rally permission changed. Reopen Guild.');
       const roster=await this.guildMembers(plan.guildId),member=roster?.members?.find(row=>row.player_id===plan.member);
       if(roster?.guild_id!==plan.guildId||!member?.under_attack||member.planet_id!==plan.planet||['by','fleet','home'].some(key=>(member.under_attack[key]??null)!==(plan.observedRaid?.[key]??null)))throw Error('Raid observation changed. Review the member again.');
+      if(openRaidRally(command.rallies,plan.member,plan.planet,member.under_attack))throw Error('An open rally already covers this raid.');
       if(!current())throw Error('Rally review closed.');
       }catch(error){const refusal=new Error(String(error.message||error));refusal.beforeSubmission=true;throw refusal;}
       return read('matrix_rally_post',{guild_id:plan.guildId,planet:plan.planet,member:plan.member,attacker:plan.attacker||null,fleet:plan.fleet||null,home:plan.home||null,asks:plan.asks,direct:plan.direct,words:plan.note});

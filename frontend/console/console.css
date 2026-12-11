@@ -923,3 +923,10 @@ input[aria-label="Search transaction attempts"]{width:min(32ch,100%)}
 .return-patterns meter::-webkit-meter-optimum-value{background:#66c7bd}
 .return-patterns meter::-moz-meter-bar{background:#66c7bd}
 .return-patterns b{text-align:right;font-variant-numeric:tabular-nums}
+
+.member-raid-list { list-style:none; margin:0; padding:0 }
+.member-raid-list li { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px 20px; padding:10px 0; border-bottom:1px solid #394958 }
+.member-raid-person { display:flex; align-items:center; gap:10px; min-width:0; overflow-wrap:anywhere }
+.member-raid-person small { display:block }
+.member-raid-list .actions { margin:0; align-items:center }
+.guild-member-raids details { margin-top:8px }

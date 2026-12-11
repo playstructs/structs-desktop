@@ -4,7 +4,7 @@ for(const file of ['services','guild-rally'])w.eval(fs.readFileSync('frontend/co
 const node=(tag,text,cls)=>{const e=d.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e;},button=(text,fn,cls)=>{const e=node('button',text,cls);e.onclick=fn;return e;},tick=()=>new Promise(r=>setTimeout(r,0));
 const member={player_id:'1-2',name:'Vesk',planet_id:'2-1',under_attack:{by:'1-3',fleet:'9-1'}};let permission=true,changed=false,writes=[];
 w.__TAURI__={core:{invoke:async(cmd,args)=>{if(cmd==='terminal_guild_members')return {guild_id:'0-1',members:[{...member,planet_id:changed?'2-other':'2-1'}]};if(cmd==='mcp_guild_command')return {guild:'0-1',me:{player:'1-1',rights:{rally:permission}}};if(cmd==='matrix_rally_post'){writes.push(args);return {guild_id:'0-1',posted:[{event_id:'$guild',room_id:'!guild'},{event_id:'$direct',room_id:'!direct'}]};}throw Error(cmd);}}};
-const mount=()=>{d.querySelector('main').replaceChildren();w.ConsoleGuildRally({guild:{guild_id:'0-1',name:'North Ring'},data:{me:{player:'1-1'}},services:w.ConsoleServices,node,button,inspect:(title,fn)=>fn(d.querySelector('main'),()=>true),facts:(host,rows)=>host.append(node('p',rows.flat().join(' ')))});};
+const mount=()=>{d.querySelector('main').replaceChildren();w.ConsoleGuildRally({guild:{guild_id:'0-1',name:'North Ring',me:{player_id:'1-1'}},data:{me:{player:'1-1'}},services:w.ConsoleServices,node,button,inspect:(title,fn)=>fn(d.querySelector('main'),()=>true),facts:(host,rows)=>host.append(node('p',rows.flat().join(' ')))});};
 mount();await tick();assert.equal(d.querySelector('fieldset input').disabled,true);d.querySelector('textarea').value='<script>Meet at Ashfall</script>';d.querySelector('.check-label input').checked=true;d.querySelector('form').dispatchEvent(new w.Event('submit',{cancelable:true}));assert.match(d.body.textContent,/Guild room and a direct message to Vesk/);assert.equal(d.querySelector('script'),null);const post=d.querySelector('.primary');post.click();post.click();await tick();assert.equal(writes.length,1);assert.equal(writes[0].guild_id,'0-1');assert.equal(writes[0].direct,true);assert.deepEqual(Array.from(writes[0].asks),['watch']);assert.match(d.body.textContent,/Rally posted/);assert.equal(d.querySelector('li a').hash,'#comms/0-1/!guild/event/%24guild');
 assert.deepEqual([...d.querySelectorAll('li a')].map(link=>[link.textContent,link.hash]),[
  ['Open guild rally','#comms/0-1/!guild/event/%24guild'],
@@ -73,4 +73,15 @@ for(const invalid of [
  assert.match(main.textContent,/Posting acknowledgement incomplete/);
  assert.equal(main.querySelector('.rally-delivery'),null);
 }
+// A second leader can post while this review is open.
+const previousInvoke=w.__TAURI__.core.invoke;
+const other={event_id:'$another',rally:{raid:{member:member.player_id,planet:member.planet_id,attacker:member.under_attack.by,fleet:member.under_attack.fleet}}};
+w.__TAURI__.core.invoke=async(cmd,args)=>cmd==='mcp_guild_command'?{...(await previousInvoke(cmd,args)),rallies:[other]}:previousInvoke(cmd,args);
+const previousWrites=submitted;
+mount();await tick();
+d.querySelector('form').dispatchEvent(new w.Event('submit',{cancelable:true}));
+d.querySelector('.primary').click();await tick();
+assert.match(main.textContent,/Not posted.*open rally already covers/);assert.equal(submitted,previousWrites);
+[...main.querySelectorAll('button')].find(b=>b.textContent==='Refresh rally review').click();await tick();
+[...main.querySelectorAll('button')].find(b=>b.textContent==='Open rally').click();assert.equal(rally.event_id,'$another');
 console.log('Guild rally: explicit recipients, unknown-home exclusion, safe note, exact native post, duplicate-click guard and changed permission/raid refusal passed.');dom.window.close();
