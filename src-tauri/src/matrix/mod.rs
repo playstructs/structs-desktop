@@ -851,8 +851,9 @@ pub async fn matrix_typing(
     guild_id: String,
     room_id: String,
     typing: bool,
+    expected_actor: Option<String>,
 ) -> Result<Value, String> {
-    let session = session_for(&guild_id)?;
+    let session = reviewed_actor_session(&guild_id, expected_actor.as_deref())?;
     if let Err(e) = client::set_typing(&session, &room_id, typing).await {
         eprintln!("[Comms] typing: {}", e);
     }

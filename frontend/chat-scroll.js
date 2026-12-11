@@ -23,15 +23,14 @@
     // the wire per character.
     var typingSentAt = 0;
     var typingStopTimer = null;
-    // WHICH room we told we were typing. Not S.roomId at retraction time: leaving
-    // a room mid-sentence would otherwise retract in the room you arrived at and
-    // leave you shown as typing, for twenty seconds, in the one you left.
-    var typingRoom = null;
+    var typingTarget = null;
     var TYPING_REFRESH_MS = 8000;
     var TYPING_IDLE_MS = 5000;
 
     function noteTyping(value) {
-      if (!S.roomId) return;
+      var actor = ctx.actor();
+      if (typingTarget && (typingTarget.guildId !== S.guildId || typingTarget.roomId !== S.roomId || typingTarget.expectedActor !== actor)) stopTyping();
+      if (!S.roomId || !actor) return;
       // A slash command is not a message being written to the room, and a
       // cleared box means the thought was abandoned.
       var writing = !!String(value || '').trim() && String(value).charAt(0) !== '/';
@@ -41,8 +40,8 @@
       var now = Date.now();
       if (now - typingSentAt > TYPING_REFRESH_MS) {
         typingSentAt = now;
-        typingRoom = S.roomId;
-        invoke('matrix_typing', { guildId: S.guildId, roomId: typingRoom, typing: true })
+        typingTarget = { guildId: S.guildId, roomId: S.roomId, expectedActor: actor };
+        invoke('matrix_typing', { ...typingTarget, typing: true })
           .catch(function () {});
       }
       // Stop claiming to type once the keyboard goes quiet, rather than waiting
@@ -52,11 +51,11 @@
 
     function stopTyping() {
       if (typingStopTimer) { clearTimeout(typingStopTimer); typingStopTimer = null; }
-      if (!typingSentAt || !typingRoom) return;
-      var room = typingRoom;
+      if (!typingTarget) return;
+      var target = typingTarget;
       typingSentAt = 0;
-      typingRoom = null;
-      invoke('matrix_typing', { guildId: S.guildId, roomId: room, typing: false })
+      typingTarget = null;
+      invoke('matrix_typing', { ...target, typing: false })
         .catch(function () {});
     }
     Chat.noteTyping = noteTyping;

@@ -16,7 +16,7 @@ function boot(state = {}, fixtures = {}) {
     byId: (id) => w.document.getElementById(id),
     invoke: (cmd, args) => { calls.push([cmd, args]); const f = fixtures[cmd]; return f instanceof Error ? Promise.reject(f) : Promise.resolve(typeof f === 'function' ? f(args) : f); },
     render: () => calls.push(['render']),
-    actor: () => "@pilot:x", S, Chat: {},
+    actor: () => S.actor ?? "@pilot:x", S, Chat: {},
   };
   return { w, sc: w.ChatScroll(ctx), calls, S };
 }
@@ -38,8 +38,18 @@ const typingCalls = (calls) => calls.filter((c) => c[0] === 'matrix_typing').map
   const { sc, calls, S } = boot();
   sc.noteTyping('moving');
   S.roomId = '!other:x';
+  S.guildId = '0-2';
+  S.actor = '@other:x';
+  sc.noteTyping('new draft');
+  S.actor = '@third:x';
+  sc.noteTyping('another speaker');
   sc.stopTyping();
-  assert.equal(JSON.stringify(typingCalls(calls)), JSON.stringify(['!r:x:true', '!r:x:false']));
+  const notices = calls.filter(([cmd]) => cmd === 'matrix_typing').map(([, n]) => [n.guildId,n.roomId,n.expectedActor,n.typing]);
+  assert.deepEqual(notices, [
+    ['0-1','!r:x','@pilot:x',true], ['0-1','!r:x','@pilot:x',false],
+    ['0-2','!other:x','@other:x',true], ['0-2','!other:x','@other:x',false],
+    ['0-2','!other:x','@third:x',true], ['0-2','!other:x','@third:x',false],
+  ]);
 }
 
 // 3. History: one page, prepended, then the beginning; a failed page stops asking.

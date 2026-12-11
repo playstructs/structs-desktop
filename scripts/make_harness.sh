@@ -3136,7 +3136,7 @@ cat > "$FIX" <<'EOF'
     matrix_edit: ['guildId', 'roomId', 'eventId', 'body'],
     matrix_pin: ['guildId', 'roomId', 'eventId', 'pin'],
     matrix_pinned: ['guildId', 'roomId'],
-    matrix_typing: ['guildId', 'roomId', 'typing'],
+    matrix_typing: ['guildId', 'roomId', 'typing', 'expectedActor'],
     matrix_mute: ['guildId', 'roomId', 'muted'],
     matrix_join: ['guildId', 'roomId'], matrix_leave: ['guildId', 'roomId'],
     matrix_dm: ['guildId', 'playerId'], matrix_object_room: ['objectId'],

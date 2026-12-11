@@ -989,7 +989,7 @@ async fn board_invoke(
         "matrix_typing" => match (s("guildId"), s("roomId")) {
             (Some(g), Some(r)) => from_result(
                 crate::matrix::matrix_typing(
-                    g, r, body.get("typing").and_then(|v| v.as_bool()).unwrap_or(false),
+                    g, r, body.get("typing").and_then(|v| v.as_bool()).unwrap_or(false), s("expectedActor"),
                 )
                 .await,
             ),
