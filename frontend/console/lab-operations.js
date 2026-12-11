@@ -33,7 +33,7 @@
       table.setAttribute('aria-label','Transaction attempt comparison');table.tabIndex=-1;table.focus();
     });
   }
-  function inspectAttempt(r,order,back,backLabel='Back to earlier attempt'){
+  function inspectAttempt(r,order,back,backLabel='Back to earlier attempt',restoredHistory){
     const player=r.player_id,knownOrder=order?.name&&/^[a-z][a-z0-9_]*$/.test(order.id);
     const recorded=Number(r.ts_ms)>0?new Date(r.ts_ms):null;
     inspect('Transaction attempt',(body,shown)=>{
@@ -101,8 +101,27 @@
       }
       if(knownOrder&&objectId.test(player)&&recorded&&/^\d+$/.test(r.record_id||'')&&(failures.has(r.outcome)||r.outcome==='skipped')){
         const follow=node('section',null,'attempt-followup-panel'),status=node('p');status.setAttribute('role','status');
-        let cursor;
+        let cursor=restoredHistory?.cursor;
+        const historyRows=[];
         const list=node('ol',null,'attempt-followups');
+        function appendRows(rows){
+          for(const row of rows){
+            const index=historyRows.push(row)-1;
+            const when=row.accepted_at_ms||row.ts_ms,seconds=Math.round(Math.abs(when-r.ts_ms)/1000);
+            const elapsed=seconds<60?seconds+'s':seconds<3600?Math.round(seconds/60)+'m':Math.round(seconds/3600)+'h';
+            const relative=when<r.ts_ms?' before failure was recorded':' later';
+            const item=node('li'),label='Attempt '+row.attempt+' · '+outcomeLabel(row.outcome);
+            const returnToFailure=control=>()=>inspectAttempt(r,order,back,backLabel,{
+              rows:historyRows,cursor,index,control
+            });
+            const open=button(label,()=>inspectAttempt(row,order,returnToFailure('open')));
+            const time=node('time',elapsed+relative);time.title=new Date(when).toLocaleString();
+            const compareLater=button('Compare',()=>compare({...r,order},row,returnToFailure('compare')),'text-button');
+            compareLater.setAttribute('aria-label','Compare this failure or skip with '+label);
+            item.append(open,time,compareLater);list.append(item);
+            if(index===restoredHistory?.index)(restoredHistory.control==='compare'?compareLater:open).focus();
+          }
+        }
         const read=button('Retry history',async()=>{
           read.hidden=true;status.textContent='Reading '+order.name+' attempts for '+player+'…';
           try{
@@ -115,23 +134,16 @@
             const newer=data.history;
             status.textContent=(list.childElementCount||newer.length)?'':'No later attempt for this action and subject in recorded history.';
             if(data.more && (!/^\d+$/.test(data.next||'')||data.next===cursor))throw Error('Missing retry history cursor.');
-            for(const row of newer){
-              const when=row.accepted_at_ms||row.ts_ms,seconds=Math.round(Math.abs(when-r.ts_ms)/1000);
-              const elapsed=seconds<60?seconds+'s':seconds<3600?Math.round(seconds/60)+'m':Math.round(seconds/3600)+'h';
-              const relative=when<r.ts_ms?' before failure was recorded':' later';
-              const item=node('li'),label='Attempt '+row.attempt+' · '+outcomeLabel(row.outcome);
-              const returnToFailure=()=>inspectAttempt(r,order,back,backLabel);
-              const open=button(label,()=>inspectAttempt(row,order,returnToFailure));
-              const time=node('time',elapsed+relative);time.title=new Date(when).toLocaleString();
-              const compareLater=button('Compare',()=>compare({...r,order},row,returnToFailure),'text-button');
-              compareLater.setAttribute('aria-label','Compare this failure or skip with '+label);
-              item.append(open,time,compareLater);list.append(item);
-            }
-            cursor=data.next;
+            appendRows(newer);
+            cursor=data.more?data.next:null;
             if(data.more){read.textContent='Show more attempts';read.hidden=false;}
             else read.remove();
           }catch(error){if(active()){read.hidden=false;status.textContent='History unavailable. '+String(error.message||error);}}
-        });follow.append(node('h4','Later attempts'),list,status,read);followSlot.append(follow);read.click();
+        });follow.append(node('h4','Later attempts'),list,status,read);followSlot.append(follow);
+        if(restoredHistory){
+          if(cursor)read.textContent='Show more attempts';else read.remove();
+          appendRows(restoredHistory.rows);
+        }else read.click();
       }
       const links=node('div',null,'actions attempt-links');
       function link(label,href){
@@ -151,7 +163,7 @@
       }));
       if(links.childElementCount)body.append(links);
       if(/^1-\d{1,9}$/.test(player))body.append(button('Recorded player activity',()=>window.ConsoleTrace({services,node,button,inspect,player:{player_id:player}})));
-      if(back)heading.focus();
+      if(back&&!restoredHistory)heading.focus();
     });
   }
   inspectAttempt.compare=compare;

@@ -65,6 +65,9 @@ w.ConsoleLabOperations({host:d.querySelector('main'),services,node,button,curren
 await tick();d.querySelector('tbody button').click();await tick();
 assert.match(inspector.textContent,/Submission accepted/);
 assert.match(inspector.textContent,/Attempt 2 · Accepted9s later/);
+inspector.querySelector('.attempt-followups [aria-label^="Compare"]').click();
+[...inspector.querySelectorAll('button')].find(b=>b.textContent==='Back to earlier attempt').click();
+assert.equal(d.activeElement,inspector.querySelector('.attempt-followups [aria-label^="Compare"]'));
 [...inspector.querySelectorAll('button')].find(b=>b.textContent==='Show more attempts').click();await tick();
 assert.equal(inspector.querySelectorAll('.attempt-followups li').length,2);
 assert.match(inspector.textContent,/Attempt 3 · Accepted/);
@@ -77,6 +80,8 @@ assert.equal(inspector.querySelector('.receipt-messages a').hash,'#lab/lookup/ob
 assert.match(inspector.querySelector('.receipt-messages').textContent,/Complete Struct buildCreator Vela · 1-7wallet7/);
 [...inspector.querySelectorAll('button')].find(b=>b.textContent==='Back to earlier attempt').click();await tick();
 assert.match(inspector.textContent,/Settlement failed/);
+assert.equal(inspector.querySelectorAll('.attempt-followups li').length,2);
+assert.equal(d.activeElement,inspector.querySelector('.attempt-followups button'));
 await w.ConsoleServices.attemptFollowups('33',20000);assert.equal(request.cmd,'terminal_attempt_followups');assert.equal(request.args.recorded_ms,20000);
 let args;
 services.transactionHistory=async(...scope)=>{
