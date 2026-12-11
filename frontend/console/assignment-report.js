@@ -138,18 +138,28 @@
    }
    return item;
   }
+  const pageChoice=node('select');
+  pageChoice.setAttribute('aria-label','Assignment results page');
+  const previous=button('Previous results',()=>move(page-1,previous));
+  const next=button('Next results',()=>move(page+1,next));
+  pageChoice.onchange=()=>move(Number(pageChoice.value),pageChoice);
+  pager.append(previous,pageChoice,next);
+  function move(index,control){
+   interacted=true;page=index;draw();
+   (control.disabled?pageChoice:control).focus();
+  }
   function draw(){
    for(const [key,control] of outcomes)control.setAttribute('aria-pressed',String(key===outcome));
    rosterFilter.hidden=!observed||outcome==='Not attempted';
-   const firstError=errorChoice.options[1]?.value;
+   const firstError=errorChoice.options[1];
    const canNarrowByError=firstError&&rows.some(row=>
-     (outcome==='All'||displayState(row)==='Unconfirmed')&&(row.state!=='Unconfirmed'||row.error!==firstError));
+     (outcome==='All'||displayState(row)==='Unconfirmed')&&(displayState(row)!=='Unconfirmed'||(row.error||'')!==firstError.value));
    errorFilter.hidden=!['All','Unconfirmed'].includes(outcome)||!canNarrowByError;
    const q=search.value.trim().toLowerCase();
    const tokens=q.split(/[\s,]+/).filter(Boolean);
    const playerIds=tokens.length&&tokens.every(token=>/^1-\d{1,9}$/.test(token))?new Set(tokens):null;
    const matches=rows.filter(row=>{
-     if(!errorFilter.hidden&&errorChoice.value&&(row.state!=='Unconfirmed'||row.error!==errorChoice.value))return false;
+     if(!errorFilter.hidden&&errorChoice.selectedIndex>0&&(displayState(row)!=='Unconfirmed'||(row.error||'')!==errorChoice.value))return false;
      if(outcome!=='All'&&displayState(row)!==outcome)return false;
      if(!rosterFilter.hidden&&rosterChoice.value!=='all'){
        if(observed.get(row.id)?.bucket!==rosterChoice.value)return false;
@@ -175,7 +185,17 @@
 
    const pages=Math.max(1,Math.ceil(matches.length/size));page=Math.min(page,pages-1);
    list.replaceChildren(...matches.slice(page*size,(page+1)*size).map(resultItem));
-   list.start=page*size+1;range.textContent=matches.length?'Showing '+(page*size+1)+'–'+Math.min((page+1)*size,matches.length)+' of '+matches.length+' matching results':'No matching results';pager.replaceChildren();pager.hidden=pages<=1;if(pager.hidden)return;const previous=button('Previous results',()=>{interacted=true;page--;draw();pager.firstChild.focus();}),next=button('Next results',()=>{interacted=true;page++;draw();pager.lastChild.focus();});previous.disabled=page===0;next.disabled=page>=pages-1;pager.append(previous,node('span','Page '+(page+1)+' of '+pages),next);}
+   list.start=page*size+1;
+   range.textContent=matches.length?'Showing '+list.start+'–'+Math.min((page+1)*size,matches.length)+' of '+matches.length+' matching results':'No matching results';
+   pager.hidden=pages<=1;
+   if(pager.hidden)return;
+   pageChoice.replaceChildren();
+   for(let i=0;i<pages;i++){
+     const option=node('option',(i*size+1)+'–'+Math.min((i+1)*size,matches.length)+' of '+matches.length);
+     option.value=String(i);pageChoice.append(option);
+   }
+   pageChoice.value=String(page);previous.disabled=page===0;next.disabled=page===pages-1;
+  }
   search.oninput=()=>{interacted=true;page=0;draw();};
   return value=>{
    if(report!==value){readSerial++;observed=null;rosterChoice.value='all';reading.textContent='';compare.disabled=false;}
@@ -187,14 +207,16 @@
    for(const row of rows){const state=displayState(row);counts[state]=(counts[state]||0)+1;}
    if(outcome==='Awaiting acknowledgement'&&!counts[outcome])outcome=counts.Unconfirmed?'Unconfirmed':'All';
    totalUnattempted=counts['Not attempted']||0;
-   const previousError=errorChoice.value;
+   const previousError=errorChoice.selectedIndex>0?errorChoice.value:null;
    const errors=new Map();
-   for(const row of rows)if(row.state==='Unconfirmed'&&row.error)errors.set(row.error,(errors.get(row.error)||0)+1);
+   for(const row of rows)if(displayState(row)==='Unconfirmed'){
+     const error=row.error||'';errors.set(error,(errors.get(error)||0)+1);
+   }
    const allErrors=node('option','All errors');allErrors.value='';errorChoice.replaceChildren(allErrors);
    for(const [error,count] of [...errors].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0]))){
-     const option=node('option',count+' · '+error);option.value=error;errorChoice.append(option);
+     const option=node('option',count+' · '+(error||'No error recorded'));option.value=error;errorChoice.append(option);
+     if(error===previousError)option.selected=true;
    }
-   if(errors.has(previousError))errorChoice.value=previousError;
    compare.hidden=!(report.finished&&report.operator&&report.target&&(counts.Unconfirmed||counts.Confirmed)&&services?.currentAssignments&&current);
    if(origin&&!report.finished){captured.hidden=false;captured.textContent=[captured.textContent,'Completion not recorded'].filter(Boolean).join(' · ');}
    const traced=firstReading&&origin?rows.find(isOrigin):null;
