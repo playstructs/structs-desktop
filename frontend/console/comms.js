@@ -436,12 +436,13 @@
               views.workspaceCommands=()=>{
                 if(!context.current())return null;
                 const roomName=room.name||room.room_id;
-                const choices=[[searchView,'Search messages'],[pins,'Open pinned messages'],[threads,'Browse room threads'],[members,'Open channel members'],[mentions,'Jump to mention'],[recent,'Open conversation']];
-                return {title:roomName,items:choices.filter(([control])=>!control.hidden&&!control.disabled&&control.getAttribute('aria-pressed')!=='true')
+                const choices=[[searchView,'Search messages'],[pins,'Open pinned messages'],[threads,'Browse room threads'],[members,'Open channel members'],[mentions,'Jump to mention'],[recent,'Open conversation'],[latest,'Jump to latest message'],[historyHost.querySelector('button'),'Load older messages']];
+                const available=control=>context.current()&&control?.isConnected&&!control.disabled&&
+                  !control.closest('[hidden]')&&control.getAttribute('aria-pressed')!=='true';
+                return {title:roomName,items:choices.filter(([control])=>available(control))
                   .map(([control,label])=>({label,description:'Comms · '+roomName,contextAction:true,run:()=>{
-                    const available=()=>context.current()&&control.isConnected&&!control.hidden&&!control.disabled;
-                    if(!available())throw Error('The channel changed. Reopen Commands.');
-                    return ()=>{if(available()){control.focus();control.click();}};
+                    if(!available(control))throw Error('The channel changed. Reopen Commands.');
+                    return ()=>{if(available(control)){control.focus();control.click();}};
                   }}))};
               };
               for(const [control,short] of [[pins,'Pins'],[searchView,'Search']]){

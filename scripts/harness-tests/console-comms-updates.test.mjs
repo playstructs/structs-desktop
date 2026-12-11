@@ -1,7 +1,7 @@
 import {JSDOM} from 'jsdom';
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
-const dom=new JSDOM('<main></main>',{runScripts:'outside-only',url:'https://console.test/#comms'}),w=dom.window,d=w.document;const node=(t,text,c)=>{const n=d.createElement(t);if(text!=null)n.textContent=text;if(c)n.className=c;return n;};const button=(text,fn)=>{const n=node('button',text);n.onclick=fn;return n;};for(const f of ['message','comms'])w.eval(fs.readFileSync('frontend/console/'+f+'.js','utf8'));let event,stops=0,reads=0;
+const dom=new JSDOM('<main></main>',{runScripts:'outside-only',url:'https://console.test/#comms'}),w=dom.window,d=w.document;const node=(t,text,c)=>{const n=d.createElement(t);if(text!=null)n.textContent=text;if(c)n.className=c;return n;};const button=(text,fn)=>{const n=node('button',text);n.onclick=fn;return n;};for(const f of ['message','conversation-history','comms'])w.eval(fs.readFileSync('frontend/console/'+f+'.js','utf8'));let event,stops=0,reads=0;
 const host=d.querySelector('main'),services={watchComms:async cb=>{event=cb;return()=>stops++;},commsStatus:async()=>({networks:[{guild_id:'g',logged_in:true}]}),commsRooms:async()=>({rooms:[{room_id:'r',joined:true}]}),commsTimeline:async()=>{reads++;return {messages:[{event_id:'m',sender:'Vesk',body:'Original'},{event_id:'reply',mentions_me:true,reply_to:'m',reply_excerpt:'Original',body:'My answer'}]};}};
 await w.ConsoleComms({host,node,button,services,current:()=>true});event('matrix::timeline',{guild_id:'other',room_id:'r'});assert.equal(d.querySelector('.comms-updates').hidden,true);const threadButton=d.querySelector('[data-event-id=m] button');event('matrix::edited',{guild_id:'g',room_id:'r',event_id:'m',body:'Defend the station'});assert.equal(d.querySelector('.message-body').textContent,'Defend the station');assert.equal(d.querySelector('[data-event-id=m] button'),threadButton);event('matrix::redacted',{guild_id:'g',room_id:'r',event_id:'m'});assert.match(d.querySelector('[data-event-id=m]').textContent,/Message removed/);assert.equal(d.querySelector('blockquote').textContent,'Message removed.');assert.match(d.querySelector('[data-event-id=reply]').textContent,/My answer/);assert.equal(reads,1);assert.equal(d.querySelector('.comms-updates').hidden,true);
 // Only an unexpanded timeline notification needs another room read.
@@ -50,6 +50,21 @@ assert.equal(d.querySelector('.comms-updates').hidden,true);
 action('Conversation · 2 new').click();
 assert.equal(d.querySelector('.conversation-latest').textContent,'2 new messages · Jump to latest');
 assert.ok(d.querySelector('[data-event-id=next]'));
+const commands=()=>d.querySelector('[data-workspace-commands]').workspaceCommands().items;
+const jump=()=>commands().find(item=>item.label==='Jump to latest message');
+const older=()=>commands().find(item=>item.label==='Load older messages');
+assert.ok(older());
+const returnToLatest=jump().run();
+action('Pinned messages').click();
+assert.equal(older(),undefined);
+assert.equal(jump(),undefined);
+returnToLatest();
+assert.equal(action('Pinned messages').getAttribute('aria-pressed'),'true');
+action('Conversation').click();
+jump().run()();
+assert.equal(scroll.scrollTop,scroll.scrollHeight);
+assert.equal(jump(),undefined);
+assert.equal(d.activeElement,scroll);
 assert.equal(reads,3);
 host.consoleCleanup();event('matrix::timeline',{guild_id:'g',room_id:'r'});assert.equal(d.querySelector('.comms-updates').hidden,true);assert.equal(stops,2);
 // Deliver events between the timeline request and its first paint.
