@@ -546,11 +546,12 @@
               window.StructsViewedRoom?.(net.guild_id,room.room_id,scroll,recent);
               window.ConsoleFollowTranscriptResize?.(scroll,()=>context.current()&&recent.getAttribute('aria-pressed')==='true'&&!eventId);
               const wantedEvent=eventId,openingView=viewSerial;
-              let loading=false;
+              let loading=false,refreshQueued=false;
               const initialStatus=node('div',null,'conversation-loading');
               initialStatus.setAttribute('role','status');conversation.insertBefore(initialStatus,split);
               const loadPage=async()=>{
                 if(loading||!roomCurrent())return;
+                const refreshing=historyReady;
                 loading=true;initialStatus.textContent='Reading messages…';
                 try{
                   const page=initialPage||await services.commsTimeline(net.guild_id,room.room_id);
@@ -558,7 +559,7 @@
                   if(!roomCurrent())return;
                   if(!Array.isArray(page?.messages)||(page.room&&page.room.room_id!==room.room_id))
                     throw Error('Messages were not returned for this room.');
-                  timeline.firstEvent=page.messages.find(m=>m?.event_id?.startsWith('$'))?.event_id || null;
+                  timeline.firstEvent??=page.messages.find(m=>m?.event_id?.startsWith('$'))?.event_id || null;
                   if(page.room&&!directoryUpdated&&!writable(page.room)&&writable(room)){
                     return open(page.room,eventId,showThreads,page,source);
                   }
@@ -587,6 +588,12 @@
                     }
                   }
                   timeline.messages.push(...added);
+                  if(refreshing&&added.length){
+                    threadHost.receiveMessages?.(added);
+                    conversation.querySelector('.room-threads')?.receiveReplies?.(added);
+                    if(position||recent.getAttribute('aria-pressed')!=='true')newMessages+=added.length;
+                    if(recent.getAttribute('aria-pressed')!=='true')recent.textContent='Conversation · '+newMessages+' new';
+                  }
                   historyReady=true;initialStatus.remove();updateMentions();
                   if(recent.getAttribute('aria-pressed')==='true'){
                     messages.querySelectorAll(':scope>li:not([data-event-id])').forEach(row=>row.remove());
@@ -599,10 +606,20 @@
                     historyHost.hidden=false;
                     if(position){restorePosition(position);updateLatest(atLatest());}else showLatest();
                   }
-                  if(wantedEvent&&eventId===wantedEvent&&openingView===viewSerial)await showLinkedEvent();
+                  if(!refreshing&&wantedEvent&&eventId===wantedEvent&&openingView===viewSerial)await showLinkedEvent();
                 }catch(error){
-                  if(roomCurrent())initialStatus.replaceChildren(node('span','Message history unavailable. '+String(error.message||error)),button('Retry conversation',loadPage));
-                }finally{loading=false;}
+                  if(roomCurrent()){
+                    conversation.insertBefore(initialStatus,split);
+                    initialStatus.replaceChildren(node('span','Message history unavailable. '+String(error.message||error)),button('Retry conversation',loadPage));
+                  }
+                }finally{
+                  loading=false;
+                  if(refreshQueued&&roomCurrent()){refreshQueued=false;await loadPage();}
+                }
+              };
+              reloadRoom=()=>{
+                if(loading){refreshQueued=true;return;}
+                return loadPage();
               };
               historyHost.hidden=true;
               if(restoreSearch||initialObject)searchView.click();

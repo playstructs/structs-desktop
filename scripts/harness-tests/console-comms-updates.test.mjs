@@ -5,8 +5,14 @@ const dom=new JSDOM('<main></main>',{runScripts:'outside-only',url:'https://cons
 const host=d.querySelector('main'),services={watchComms:async cb=>{event=cb;return()=>stops++;},commsStatus:async()=>({networks:[{guild_id:'g',logged_in:true}]}),commsRooms:async()=>({rooms:[{room_id:'r',joined:true}]}),commsTimeline:async()=>{reads++;return {messages:[{event_id:'m',sender:'Vesk',body:'Original'},{event_id:'reply',mentions_me:true,reply_to:'m',reply_excerpt:'Original',body:'My answer'}]};}};
 await w.ConsoleComms({host,node,button,services,current:()=>true});event('matrix::timeline',{guild_id:'other',room_id:'r'});assert.equal(d.querySelector('.comms-updates').hidden,true);const threadButton=d.querySelector('[data-event-id=m] button');event('matrix::edited',{guild_id:'g',room_id:'r',event_id:'m',body:'Defend the station'});assert.equal(d.querySelector('.message-body').textContent,'Defend the station');assert.equal(d.querySelector('[data-event-id=m] button'),threadButton);event('matrix::redacted',{guild_id:'g',room_id:'r',event_id:'m'});assert.match(d.querySelector('[data-event-id=m]').textContent,/Message removed/);assert.equal(d.querySelector('blockquote').textContent,'Message removed.');assert.match(d.querySelector('[data-event-id=reply]').textContent,/My answer/);assert.equal(reads,1);assert.equal(d.querySelector('.comms-updates').hidden,true);
 // Only an unexpanded timeline notification needs another room read.
+const originalScroll=d.querySelector('.conversation-scroll');
+const originalReply=d.querySelector('[data-event-id=reply]');
 event('matrix::timeline',{guild_id:'g',room_id:'r'});
-assert.equal(d.querySelector('.comms-updates').hidden,false);[...d.querySelectorAll('button')].find(b=>b.textContent==='Read updates').click();await new Promise(r=>setTimeout(r,0));assert.equal(reads,2);[...d.querySelectorAll('button')].find(b=>b.textContent==='Refresh').click();await new Promise(r=>setTimeout(r,0));assert.equal(stops,1);assert.equal(reads,3);
+assert.equal(d.querySelector('.comms-updates').hidden,false);[...d.querySelectorAll('button')].find(b=>b.textContent==='Read updates').click();await new Promise(r=>setTimeout(r,0));assert.equal(reads,2);
+assert.equal(d.querySelector('.conversation-scroll'),originalScroll);
+assert.equal(d.querySelector('[data-event-id=reply]'),originalReply);
+assert.equal(d.querySelector('[data-event-id=m]').textContent,'Message removed.');
+[...d.querySelectorAll('button')].find(b=>b.textContent==='Refresh').click();await new Promise(r=>setTimeout(r,0));assert.equal(stops,1);assert.equal(reads,3);
 let resolvePins;
 services.commsPinned=()=>new Promise(resolve=>{resolvePins=resolve;});
 const action=label=>[...d.querySelectorAll('.conversation button')].find(b=>b.textContent===label);
