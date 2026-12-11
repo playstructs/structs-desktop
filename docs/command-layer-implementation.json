@@ -18,7 +18,10 @@
   "spectator_local_unit_owners": {
     "implemented": "Filter the observed roster by a particular owner or all locally registered players, in either table or tactical view. Open the selected Struct on the native planet or fleet map. An unreadable planet reports the failure and the watch retains its last successful observation.",
     "verified": "Read-only native lookup of secondary player 1-2380's planet 2-107244 returned 18 local Structs. The candidate desktop and narrow WebKit views filtered that observation and passed planet 2-107244 and Battleship 5-85503 to the map opener. The LCD type supplied the Battleship's name and maximum health before the game's catalogue was available.",
-    "remaining": "Exercise an eligible secondary-player action from the signed game map and verify its outcome."
+    "signed_map_action": "In installed v0.2.26 the map on planet 2-107244 showed Acting as Linda-Walker (1-2380) for the selected Jamming Satellite 5-908427. Its switch deactivated and reactivated the satellite. Both transactions returned code 0 and the final Struct query confirmed isOnline=true.",
+    "deactivation": {"height": 4071309, "hash": "7EA4ED30E3BEC7C4FB1794C93EA3E2B59640EB04DAD1216B77003609CE9AE838"},
+    "reactivation": {"height": 4071315, "hash": "359816C2559E27A52D23DE7FDA4DD46D8B31A642317020381C89BFF5A51F9321"},
+    "remaining": "Verify the candidate owner filter and the streamed accessible tile labels together in a signed release."
   },
   "workstreams": [
     {
@@ -2249,7 +2252,7 @@
     ]
   },
   "interactive_planet_fleet_maps": {
-    "status": "Native map viewing is available; the end-to-end secondary-player action review is still open.",
+    "status": "Signed v0.2.26 verified secondary-player actions from the native planet map. Candidate owner filtering and tile-label updates await signed acceptance.",
     "required": [
       "Load any supported planet or fleet into a full map using the Structs game map language and existing assets.",
       "Watch raids live, including fleet movement, Struct state and combat updates.",

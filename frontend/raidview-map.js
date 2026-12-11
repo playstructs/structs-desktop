@@ -235,7 +235,7 @@
       c.setAttribute('data-sid', s.id);
       c.appendChild(sref(s, sn, { owner: false }));
       var hp = hpWords(s);
-      if (hp) c.appendChild(doc.createTextNode(' ' + hp));
+      if (hp) c.appendChild(el('span', 'rv-fold-hp', ' ' + hp));
       c.addEventListener('click', function () { selectSid(s.id); });
       inner.appendChild(c);
     });
@@ -417,6 +417,32 @@
     });
     syncSelection();
     if (hadGridFocus && !map.contains(doc.activeElement)) focusCurrent(true);
+  }
+
+  // Stream updates change Structs in place between snapshots. Keep every visible
+  // representation current without replacing the focused tile or its controls.
+  function refreshCells(id) {
+    var sn = snap();
+    if (!sn || sn.sim) return;
+    doc.querySelectorAll('#rv-map [role="gridcell"][data-sid]').forEach(function (cell) {
+      var sid = cell.dataset.sid;
+      if (id && sid !== id) return;
+      var unit = S().structsById[sid];
+      if (!unit) return;
+      var label = slotName(unit, sn);
+      if (cell.getAttribute('aria-label') !== label) cell.setAttribute('aria-label', label);
+      var hp = cell.querySelector('.rv-fold-hp');
+      if (hp) {
+        var text = ' ' + hpWords(unit);
+        if (hp.textContent !== text) hp.textContent = text;
+      }
+      if (cell.classList.contains('rv-more-slot')) {
+        var health = hpOf(unit);
+        cell.querySelectorAll('.rv-seg').forEach(function (segment, index) {
+          segment.classList.toggle('on', index < health);
+        });
+      }
+    });
   }
 
   function toggleMore(key) {
@@ -1184,6 +1210,7 @@
     foldStrip: foldStrip,
     isFolded: isFolded,
     decorate: decorate,
+    refreshCells: refreshCells,
     syncSelection: syncSelection,
     focusStruct: focusStruct,
     render: render,

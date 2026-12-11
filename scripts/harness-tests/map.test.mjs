@@ -120,6 +120,20 @@ function apply(w, snap) {
   check('…"guards" for a guard', /Starfighter 1, 5-40211, yours, Space, HP 1 of 3, guards Command Ship/.test(slot('5-40211').getAttribute('aria-label')),
     slot('5-40211').getAttribute('aria-label'));
   check('…and the shooter says so', /Attack’s shooter$/.test(slot('5-40212').getAttribute('aria-label')), slot('5-40212').getAttribute('aria-label'));
+  const fighter = slot('5-40213');
+  fighter.focus();
+  const power = (before, after) => w.RaidView._applyDelta({generation:w.RaidView._state.generation,
+    category:'struct_status',detail:{struct_id:'5-40213',status_old:before,status:after}});
+  power(7, 3);
+  check('powering off updates the focused tile immediately', fighter.getAttribute('aria-label').includes('offline') && d.activeElement === fighter);
+  power(3, 7);
+  check('powering back on clears offline on the same tile', !fighter.getAttribute('aria-label').includes('offline') && d.activeElement === fighter);
+  const foldedHP = health => w.RaidView._applyDelta({generation:w.RaidView._state.generation,
+    category:'struct_health',detail:{struct_id:'5-33141',health}});
+  foldedHP(4);
+  check('a folded row reports the same streamed health in text and its accessible name',
+    foldCells[0].textContent.includes('HP 4 of 6') && foldCells[0].getAttribute('aria-label').includes('HP 4 of 6'));
+  foldedHP(6);
   const chips = Array.from(map.querySelectorAll('.rv-ord')).map((c) => c.textContent + '@' + c.title).sort();
   check('ordinal chips are slot + 1 with the id on hover', chips.join(' ') === '1@5-40211 2@5-40212 3@5-40213', chips.join(' '));
   check('…a Command Ship is never numbered', !slot('5-33138').querySelector('.rv-ord') && !slot('5-40210').querySelector('.rv-ord'));
@@ -276,6 +290,10 @@ function apply(w, snap) {
   more.focus();
   more.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
   const row = d.querySelector('#rv-map .rv-more-row');
+  const extra = row.querySelector('[data-sid="5-40216"]');
+  w.RaidView._applyDelta({generation:w.RaidView._state.generation,category:'struct_health',detail:{struct_id:'5-40216',health:1}});
+  check('an expanded fleet tile keeps its health segments and name in sync',
+    extra.querySelectorAll('.rv-seg.on').length === 1 && extra.getAttribute('aria-label').includes('HP 1 of 3'));
   check('Enter opens the cell in flow, after the band\'s rows', row && row.parentNode.classList.contains('space')
     && row.querySelectorAll('[role=gridcell]').length === 2);
   const opened = d.querySelector('#rv-map .rv-more');

@@ -2816,6 +2816,7 @@
     // structs, so `destroyed` was never true) until the next snapshot
     // removes it, and nothing can resurrect the sprite meanwhile.
     if (ev.healthAfter === 0) s.destroyed = true;
+    if (window.RaidMap) window.RaidMap.refreshCells(s.destroyed ? null : s.id);
   }
 
   /* The reaction badge lives INSIDE the HUD tile, which is hidden for the
@@ -3767,6 +3768,7 @@
         var hud = document.getElementById(domId('hud', id));
         if (s && still) renderStill(still, s, hp);
         if (s && hud) renderHud(hud, s, hp);
+        if (s && window.RaidMap) window.RaidMap.refreshCells(id);
       }
     } else if (d.category === 'struct_status') {
       detail.__subject = d.subject;
@@ -3878,6 +3880,7 @@
       // A struct destroyed before any snapshot seated it was a build this
       // map sent and then cancelled: its tile is free again.
       if (!s) forgetPendingStruct(sid);
+      else if (window.RaidMap) window.RaidMap.refreshCells();
       settleExecuting();
       refreshBar();
       return;
@@ -3907,6 +3910,7 @@
       syncIdle(s);
       paintBadges(s);
     }
+    if (window.RaidMap) window.RaidMap.refreshCells(sid);
     settleExecuting();
     refreshBar();
   }
@@ -3954,6 +3958,7 @@
     });
     if (ward) ward.defended = defendersOf(ward).length > 0;
     repaintAllBadges();
+    if (window.RaidMap) window.RaidMap.refreshCells();
     if (state.selectedId) renderDefendWeb(state.structsById[state.selectedId]);
     settleExecuting();
     refreshBar();
