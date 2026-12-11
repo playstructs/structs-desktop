@@ -1025,6 +1025,11 @@
     "verified": "The Console, Guild and standalone directory harnesses passed. A native HTTP fixture received the exact remote server and opaque cursor, distinguished a forbidden directory from a failed read, and returned two distinct pages. Six native discovery tests passed. At 1440×900 and 490×660, WebKit opened the third channel from a second fixture page and restored the directory on Back. The installed v0.2.25 MCP returned six public rooms for secondary player 1-271. Standalone WebKit rendered that reading at 940×820 and 490×660. A separate fixture exercised the server selector and join handoff at both sizes. A native HTTP fixture verified the exact opaque room ID and remote server on the join request.",
     "remaining": "Verify the new server selector, a remote join and an invitation in a signed candidate with a secondary account."
   },
+  "energy_offer_rate_history": {
+    "implemented": "Read seven days of comparable provider rates from offer terms or select up to eight offers across market pages and filters. The comparison inspector retains the rental draft. Its Lab link carries the provider IDs and display settings into the editable chart.",
+    "verified": "The focused market workflow covers selection, refresh, paging, selection limits and Lab handoff. The Rust chart response distinguishes in-window samples from earlier carried values. WebKit previews at 1440 and 490 pixels use recorded public rates from the local market cache.",
+    "remaining": "Verify the full desktop interaction with a signed build containing the market and sampler changes."
+  },
   "lab_custom_chart_comparisons": {
     "implemented": "Custom series expose metric-specific object types, known and manual provider IDs, guild and player IDs, and ledger scope choices. Matching metrics use a shared vertical scale across subjects; indexed comparisons share a normalized scale. Exact readings and extrema stay specific to each series.",
     "verified": "Checked the generated series requests, keyboard removal, linear, logarithmic and indexed scales, and cross-unit isolation. WebKit rendered a two-provider comparison at 1440 and 490 pixels with fixture data.",

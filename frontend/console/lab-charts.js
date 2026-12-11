@@ -31,7 +31,9 @@
     method.append(node('p',indexed?'Indexed plots share a vertical scale.':'Plots of the same metric and unit share a vertical scale.','muted'));
   }
   for(const {series,raw,values,unit,base,minimum,maximum,key} of prepared){
-   const section=node('section',null,'metric-plot');section.append(node('h3',(series.label||series.metric)+' · '+(series.subject||series.source)));grid.append(section);
+   const section=node('section',null,'metric-plot'),name=series.label||series.metric||'Reading';
+   const heading=series.subject && name.split(/\s+/).includes(series.subject)?name:name+' · '+(series.subject||series.source);
+   section.append(node('h3',heading));grid.append(section);
    if(series.error){section.append(node('p','Series unavailable. '+series.error));continue;}
    const selected=node('p');
    inspectors.push(()=>{const i=Number(cursor.value);selected.textContent=fmt(raw[i])+(valid(raw[i])&&unit?' '+unit:'')+(indexed?' · Index '+fmt(values[i]):'')+(valid(values[i])&&!drawable(values[i])?' · Outside logarithmic scale':'');});section.append(selected);
@@ -70,7 +72,17 @@
      }
      section.append(extremes);
    }
-   section.append(node('p',stamp(0)+' – '+stamp(Math.max(0,count-1))+' · '+(series.samples??'Unknown')+' source samples','muted'),readings);
+   const inWindow=series.samples_in_window,latest=series.last_sample_ms;
+   let coverage=(series.samples??'Unknown')+' source samples';
+   if(Number.isSafeInteger(inWindow) && inWindow>=0){
+     coverage=inWindow+' sample'+(inWindow===1?'':'s')+' in this window';
+     if(inWindow===0 && Number.isFinite(latest) && latest<data.start_ms){
+       coverage+=' · Carried forward from '+new Date(latest).toLocaleString();
+     }else if(inWindow>0 && Number.isFinite(latest) && ['provider','market'].includes(series.source)){
+       coverage+=' · Last sample '+new Date(latest).toLocaleString();
+     }
+   }
+   section.append(node('p',stamp(0)+' – '+stamp(Math.max(0,count-1))+' · '+coverage,'muted'),readings);
   }
   function inspectTime(index){cursor.value=index;update();cursor.focus({preventScroll:true});}
   function update(){readout.textContent=count?stamp(Number(cursor.value)):'No time samples';cursor.setAttribute('aria-valuetext',readout.textContent);inspectors.forEach(fn=>fn());}cursor.oninput=update;update();
@@ -243,6 +255,18 @@
     }
     windowChoice.onchange=()=>{cancelTemplate();lastData=null;++serial;plots.replaceChildren();status.textContent='Window changed. Read chart to update.';};
     async function read(){if(!requests.length){status.textContent='Add a series to read its chart.';return;}const token=++serial;status.textContent='Reading recorded metrics…';try{const data=await services.chartSeries(requests.map(r=>({...r})),Number(windowChoice.value));if(!current()||token!==serial)return;if(!Array.isArray(data?.series)||data.series.length!==requests.length||data.series.some((s,i)=>s.source!==requests[i].source||s.metric!==requests[i].metric||(s.subject||null)!==(requests[i].subject||null)))throw Error('Chart response does not match the selected series.');plots.replaceChildren();lastData=data;window.ConsoleMetricPlots({host:plots,node,data,display:display.get()});status.textContent='Recorded metrics loaded.';}catch(error){if(current()&&token===serial){lastData=null;plots.replaceChildren();status.textContent='Chart unavailable. '+String(error.message||error);}}}
+    if(location.hash.startsWith('#lab/charts/providers/')){
+      const [path,query]=location.hash.slice('#lab/charts/providers/'.length).split('?');
+      const ids=path.split(',');
+      if(ids.length>8 || !ids.every(id=>/^10-\d+$/.test(id)) || new Set(ids).size!==ids.length){
+        status.textContent='Choose one to eight distinct providers for a rate comparison.';return;
+      }
+      let settings;
+      try{settings=window.ConsoleChartDefinition.displayOptions(Object.fromEntries(new URLSearchParams(query)));}
+      catch(error){status.textContent=error.message;return;}
+      clearPreset();loadSeries(ids.map(subject=>({source:'provider',metric:'rate',subject})),604800,settings);
+      await read();
+    }
    }catch(error){if(current()){status.textContent=String(error.message||error);host.append(button('Retry catalogue',load));}}}load();
  };
 })();

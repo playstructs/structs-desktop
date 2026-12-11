@@ -1459,3 +1459,10 @@ li:has(> .message-command) > :is(.message-identity,.message-body) { padding-inli
 .chart-series-list li { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto; align-items:center; gap:12px; padding-block:5px; border-top:1px solid #394958; overflow-wrap:anywhere; }
 .chart-series-list li span { color:#a7c0c6; }
 .chart-series-list button { min-height:32px; padding:4px 12px; }
+.market-rate-comparison { margin-block:12px; }
+.market-rate-comparison .actions { align-items:center; margin-block:8px; }
+.market-rate-comparison .actions[hidden] { display:none; }
+.market-rate-comparison summary { cursor:pointer; }
+.provider-rate-choice { display:flex; align-items:center; gap:10px; cursor:pointer; }
+.provider-rate-choice input { width:18px; height:18px; flex-shrink:0; }
+#inspector:has(.provider-rate-history) { width:min(1040px,calc(100vw - 32px)); }

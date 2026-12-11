@@ -506,6 +506,14 @@ fn zero_fill(counts: &BTreeMap<i64, f64>, start_ms: f64, end_ms: f64, step_ms: f
     out
 }
 
+/// Count observations in the displayed half-open window. The last observation
+/// can predate the window when resampling carries an earlier value forward.
+fn observation_window(samples: &[(f64, f64)], start_ms: f64, end_ms: f64) -> (usize, Option<f64>) {
+    let start = samples.partition_point(|&(time, _)| time < start_ms);
+    let end = samples.partition_point(|&(time, _)| time < end_ms);
+    (end - start, samples[..end].last().map(|&(time, _)| time))
+}
+
 /// Every series of a chart, on one grid. A series that fails answers with
 /// `error` and no values; the others still draw.
 #[tauri::command]
@@ -532,10 +540,14 @@ pub async fn terminal_chart_series(series: Vec<SeriesReq>, window_s: u64, points
             Ok((mut samples, unit, label)) => {
                 samples.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
                 let values = locf(&samples, start_ms, step_ms, points);
+                let (samples_in_window, last_sample_ms) =
+                    observation_window(&samples, start_ms, start_ms + window_s as f64 * 1000.0);
                 json!({
                     "source": req.source, "metric": req.metric, "subject": req.subject,
                     "unit": unit, "label": label,
                     "samples": samples.len(),
+                    "samples_in_window": samples_in_window,
+                    "last_sample_ms": last_sample_ms,
                     "first_ms": samples.first().map(|s| s.0),
                     "last": samples.last().map(|s| s.1),
                     "values": values,
@@ -631,6 +643,14 @@ pub fn terminal_chart_delete(name: String) -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn observation_window_distinguishes_carried_values_from_new_samples() {
+        let samples = [(10.0, 7.0), (20.0, 8.0), (30.0, 9.0)];
+        assert_eq!(observation_window(&samples, 15.0, 20.0), (0, Some(10.0)));
+        assert_eq!(observation_window(&samples, 20.0, 30.0), (1, Some(20.0)));
+        assert_eq!(observation_window(&samples, 1.0, 10.0), (0, None));
+    }
 
     #[test]
     fn names_and_words_are_sane() {
