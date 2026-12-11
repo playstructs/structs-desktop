@@ -6,10 +6,10 @@ const update=w.ConsoleAssignmentReport({host:d.querySelector('main'),node,button
 const choice=key=>[...d.querySelectorAll('.assignment-outcomes button')].find(c=>c.textContent.toLowerCase().includes(key));choice('unconfirmed').click();assert.equal(d.querySelectorAll('li').length,1);assert.match(d.querySelector('li').textContent,/req-3000/);
 rows[0].state='Unconfirmed';update({rows});assert.equal(choice('unconfirmed').getAttribute('aria-pressed'),'true');assert.equal(d.querySelectorAll('li').length,2);
 const search=d.querySelector('input');search.value='req-3000';search.dispatchEvent(new w.Event('input'));assert.equal(d.querySelectorAll('li').length,1);assert.match(d.querySelector('li').textContent,/No acknowledgement/);
-choice('all').click();search.value='';search.dispatchEvent(new w.Event('input'));d.querySelector('.pagination').lastChild.click();assert.match(d.querySelector('li').textContent,/Pilot 50/);const href=d.querySelector('li a');
+choice('all').click();search.value='';search.dispatchEvent(new w.Event('input'));d.querySelector('.pagination').lastChild.click();assert.match(d.querySelector('li').textContent,/Pilot 50/);const href=d.querySelector('li a[href^="#lab/lookup/request/"]');
 assert.equal(href.hash,'#lab/lookup/request/1-50/req-50');
 choice('unconfirmed').click();
-const trace=d.querySelectorAll('li a')[1].getAttribute('href');assert.equal(trace,'#lab/lookup/request/1-3000/req-3000');
+const trace=d.querySelectorAll('li a[href^="#lab/lookup/request/"]')[1].getAttribute('href');assert.equal(trace,'#lab/lookup/request/1-3000/req-3000');
 w.location.hash=trace;for(const file of ['execution','lab-lookup'])w.eval(fs.readFileSync('frontend/console/'+file+'.js','utf8'));
 let subject;
 const lines=[{id:'group',lines:[{id:'x',words:'Exact error',more:{request_id:'req-3000'}},{id:'y',words:'Different attempt',more:{request_id:'req-30001'}}]}];
@@ -48,9 +48,9 @@ filterBy('default');assert.equal(lookupHost.querySelectorAll('li').length,1);ass
 const resultFilter=key=>[...lookupHost.querySelectorAll('.assignment-outcomes button')].find(b=>b.textContent.endsWith(' '+key));
 resultFilter('confirmed').click();filterBy('other');
 assert.match(lookupHost.querySelector('li').textContent,/Pilot 5.*Confirmed.*Current Behaviour · mine/);
-assert.equal(lookupHost.querySelector('li a').hash,'#lab/lookup/request/1-5/ack-5');
+assert.equal(lookupHost.querySelector('li a[href^="#lab/lookup/request/"]').hash,'#lab/lookup/request/1-5/ack-5');
 resultFilter('not attempted').click();assert.equal(rosterChoice.parentElement.hidden,true);
-assert.equal(lookupHost.querySelector('li a'),null);
+assert.equal(lookupHost.querySelector('li a[href^="#lab/lookup/request/"]'),null);
 resultFilter('unconfirmed').click();
 filterBy('missing');assert.equal(lookupHost.querySelectorAll('li').length,1);
 const findPilot=lookupHost.querySelector('input');findPilot.value='Pilot 4';findPilot.dispatchEvent(new w.Event('input'));
@@ -76,11 +76,44 @@ w.ConsoleAssignmentReport({host:failuresHost,node,button})({finished:true,rows:[
 const errors=[...failuresHost.querySelectorAll('label')].find(label=>label.textContent.startsWith('Reported error')).control;
 errors.value='Roster unavailable';errors.dispatchEvent(new w.Event('change'));
 assert.equal(failuresHost.querySelectorAll('li').length,1);
-assert.equal(failuresHost.querySelector('li a').hash,'#armada/trace/1-3000');
+assert.equal(failuresHost.querySelector('li a[href^="#armada/trace/"]').hash,'#armada/trace/1-3000');
 failuresHost.remove();
 largeHost.remove();
 account='1-10';await check.onclick();assert.equal(rosterChoice.parentElement.hidden,true);assert.match(lookupHost.textContent,/active account differs/);
 assert.equal(lookupHost.querySelectorAll('li p').length,0);lookupHost.remove();
 reportHost.remove();
 lines.length=0;[...d.querySelectorAll('button')].find(b=>b.textContent==='Refresh trace').click();
-await new Promise(resolve=>setTimeout(resolve,0));assert.match(d.body.textContent,/No matching request/);dom.window.close();console.log('Assignment reports: 3024 outcomes, bounded rendering, failure/request search and filter retention passed.');
+await new Promise(resolve=>setTimeout(resolve,0));assert.match(d.body.textContent,/No matching request/);
+const originHost=node('section'),modal=node('section');
+d.body.append(originHost,modal);
+const tick=()=>new Promise(resolve=>setTimeout(resolve,0));
+const archived={id:'batch-older',finished:true,operator:'1-9',target:'guard',rows};
+let operator='1-9';
+function openRequest(id){
+  w.location.hash='#lab/lookup/request/1-'+id+'/req-'+id;
+  w.ConsoleLabLookup({
+    host:originHost,node,button,current:()=>true,
+    inspect:(_title,render)=>{modal.replaceChildren();return render(modal,()=>true);},
+    services:{
+      assignmentTrace:async()=>({lines:[]}),
+      assignmentForRequest:async(player,request,expected)=>operator===archived.operator&&(!expected||expected===operator)
+        &&archived.rows.some(row=>row.id===player&&row.requestId===request)?archived:null
+    }
+  });
+}
+openRequest(2901);await tick();
+const inspectBatch=[...originHost.querySelectorAll('button')].find(b=>b.textContent==='Inspect assignment batch');
+await inspectBatch.onclick();
+assert.equal(modal.querySelectorAll('li').length,50);
+assert.equal(modal.querySelector('li:first-child.assignment-origin a').hash,'#lab/lookup/object/1-2901');
+assert.match(modal.querySelector('[aria-pressed="true"]').textContent,/ confirmed$/);
+assert.equal(modal.querySelector('li.assignment-origin [href^="#lab/lookup/request/"]'),null);
+[...modal.querySelectorAll('button')].find(b=>b.textContent.endsWith(' unconfirmed')).click();
+assert.equal(modal.querySelectorAll('li').length,2);
+assert.equal(modal.querySelector('.assignment-origin'),null);
+operator='1-10';await inspectBatch.onclick();
+assert.match(modal.textContent,/no longer available for the active account/);
+assert.equal(modal.querySelector('li'),null);
+openRequest(9000);await tick();
+assert.doesNotMatch(originHost.textContent,/Inspect assignment batch/);
+dom.window.close();console.log('Assignment reports: 3024 outcomes, bounded rendering, failure/request search and filter retention passed.');

@@ -554,6 +554,21 @@
         return saved;
       });
     },
+    async assignmentForRequest(player, requestId, expectedOperator){
+      if(!/^1-\d{1,9}$/.test(player)||!requestId)return null;
+      const operator=(await this.accountContext())?.player_id;
+      if(!operator||(expectedOperator&&expectedOperator!==operator))return null;
+      const match=batch=>batch?.operator===operator&&batch.id&&Array.isArray(batch.rows)&&batch.rows.some(row=>
+        row.id===player&&row.requestId===requestId&&['Confirmed','Unconfirmed'].includes(row.state));
+      const latest=localStorage.getItem('structs.console.assignment.'+operator);
+      if(latest){
+        try{
+          const batch=JSON.parse(latest);
+          if(match(batch))return batch;
+        }catch{/* Older reports can still be read if the latest snapshot is damaged. */}
+      }
+      return this.assignmentHistory(operator).find(match)||null;
+    },
     assignmentHistory(operator){
       try{
         const reports=JSON.parse(localStorage.getItem('structs.console.assignment.'+operator+'.history')||'[]');

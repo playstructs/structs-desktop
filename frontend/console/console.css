@@ -878,3 +878,9 @@ input[aria-label="Search transaction attempts"]{width:min(32ch,100%)}
 @media (max-width: 800px) {
   .contribution-review-columns { grid-template-columns: minmax(0,1fr); gap: 10px; }
 }
+
+.assignment-report .assignment-origin{border-inline-start:3px solid #68d0c0;padding-inline-start:12px;background:#23363c}
+.assignment-origin>small:first-child{color:#94e2d3}
+.assignment-result-heading{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 12px;align-items:baseline}
+.assignment-result-heading a{font-weight:600;overflow-wrap:anywhere}
+.assignment-result-heading [data-outcome="Unconfirmed"]{color:#f1bf79}

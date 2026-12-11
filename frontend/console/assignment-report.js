@@ -1,9 +1,10 @@
 (function(){
  'use strict';
- window.ConsoleAssignmentReport=({host,node,button,services,current,reviewRemaining,behaviourName=id=>id})=>{
+ window.ConsoleAssignmentReport=({host,node,button,services,current,reviewRemaining,origin,behaviourName=id=>id})=>{
   let rows=[],page=0,outcome='All',interacted=false;const size=50;
   const root=node('section',null,'assignment-report'),totals=node('div',null,'assignment-outcomes'),filters=node('div',null,'filters'),search=node('input'),range=node('p'),list=node('ol',null,'activity'),pager=node('div',null,'pagination');
-  let report,observed=null,readSerial=0;
+  let report,observed=null,readSerial=0,firstReading=true;
+  const isOrigin=row=>origin&&row.id===origin.player&&row.requestId===origin.requestId;
   const title=node('h3','Assignment results'),captured=node('p',null,'muted');
   const reading=node('p',null,'muted');
   reading.setAttribute('role','status');
@@ -81,7 +82,15 @@
   filters.append(search,errorFilter,rosterFilter,copy,copyStatus,manual);range.setAttribute('role','status');
   function resultItem(row){
    const item=node('li');
-   item.append(node('strong',row.name+' · '+row.id+' — '+row.state));
+   if(isOrigin(row)){
+     item.classList.add('assignment-origin');item.setAttribute('aria-current','true');
+     item.append(node('small','Traced request'));
+   }
+   const identity=node('div',null,'assignment-result-heading');
+   const player=node(/^1-\d{1,9}$/.test(row.id)?'a':'strong',row.name+' · '+row.id);
+   if(player.tagName==='A')player.href='#lab/lookup/object/'+row.id;
+   const outcomeLabel=node('strong',row.state);outcomeLabel.dataset.outcome=row.state;
+   identity.append(player,outcomeLabel);item.append(identity);
    if(observed?.has(row.id))item.append(node('p','Current Behaviour · '+observed.get(row.id).label));
    if(row.error)item.append(node('p',row.error));
    const attempted=row.state==='Confirmed'||row.state==='Unconfirmed';
@@ -97,15 +106,15 @@
       details.append(node('p','Prepared '+localTime(row.preparedAt)));
       if(Number.isFinite(row.settledAt))details.append(node('p',(row.state==='Confirmed'?'Acknowledged ':'Error observed ')+localTime(row.settledAt)));
      }
-     if(row.state==='Confirmed')details.append(trace);
+     if(row.state==='Confirmed'&&!isOrigin(row))details.append(trace);
      details.append(body);
      details.ontoggle=()=>{
       if(!details.open||body.childNodes.length||!current())return;
       window.ConsoleRequestTrace({host:body,node,button,services,player:row.id,requestId:row.requestId,current:()=>current()&&root.contains(details)});
      };
      item.append(details);
-     if(row.state==='Unconfirmed')item.append(trace);
-    }else item.append(trace);
+     if(row.state==='Unconfirmed'&&!isOrigin(row))item.append(trace);
+    }else if(!isOrigin(row))item.append(trace);
    }else if(attempted && /^1-\d{1,9}$/.test(row.id)){
     const activity=node('a','View player activity');
     activity.href='#armada/trace/'+row.id;
@@ -126,9 +135,12 @@
      }
      return [row.name,row.id,row.requestId,row.error].join(' ').toLowerCase().includes(q);
    });
+   const originIndex=origin?matches.findIndex(isOrigin):-1;
+   if(originIndex>0)matches.unshift(matches.splice(originIndex,1)[0]);
    matchingIds=[...new Set(matches.map(row=>row.id).filter(id=>/^1-\d{1,9}$/.test(id)))];
    copy.hidden=!report.finished;copy.disabled=!matchingIds.length;
    copyStatus.textContent='';manual.hidden=true;manual.value='';
+
    const pages=Math.max(1,Math.ceil(matches.length/size));page=Math.min(page,pages-1);
    list.replaceChildren(...matches.slice(page*size,(page+1)*size).map(resultItem));
    list.start=page*size+1;range.textContent=matches.length?'Showing '+(page*size+1)+'–'+Math.min((page+1)*size,matches.length)+' of '+matches.length+' matching results':'No matching results';pager.replaceChildren();pager.hidden=pages<=1;if(pager.hidden)return;const previous=button('Previous results',()=>{interacted=true;page--;draw();pager.firstChild.focus();}),next=button('Next results',()=>{interacted=true;page++;draw();pager.lastChild.focus();});previous.disabled=page===0;next.disabled=page>=pages-1;pager.append(previous,node('span','Page '+(page+1)+' of '+pages),next);}
@@ -150,7 +162,11 @@
    if(errors.has(previousError))errorChoice.value=previousError;
    compare.hidden=!(report.finished&&report.operator&&report.target&&(counts.Unconfirmed||counts.Confirmed)&&services?.currentAssignments&&current);
    remaining.textContent='Review '+(counts['Not attempted']||0)+(counts['Not attempted']===1?' unattempted assignment':' unattempted assignments');
-   if(report.finished&&!interacted)outcome=counts.Unconfirmed?'Unconfirmed':counts['Not attempted']?'Not attempted':'All';
+   if(origin&&!report.finished){captured.hidden=false;captured.textContent=[captured.textContent,'Completion not recorded'].filter(Boolean).join(' · ');}
+   const traced=firstReading&&origin?rows.find(isOrigin):null;
+   firstReading=false;
+   if(traced){outcome=traced.state;interacted=true;}
+   else if(report.finished&&!interacted)outcome=counts.Unconfirmed?'Unconfirmed':counts['Not attempted']?'Not attempted':'All';
    for(const [key,control] of outcomes){
      control.textContent=key==='All'?'All '+rows.length:(counts[key]||0)+' '+key.toLowerCase();
    }

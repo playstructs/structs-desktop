@@ -37,6 +37,24 @@ if(['3','6','11'].includes(id.split('-')[0])){window.ConsoleEnergyRecord({host:d
    const activity=node('a','View player activity');activity.href='#armada/trace/'+player;
    const actions=node('div',null,'actions');actions.append(profile,activity);
    detail.append(node('h2','Request trace'),node('p','Player '+player),node('p','Request '+requestId),actions,trace);
+   if(services.assignmentForRequest&&openInspector&&window.ConsoleAssignmentReport){
+     const active=()=>current()&&token===detailSerial;
+     services.assignmentForRequest(player,requestId).then(found=>{
+       if(!active()||!found)return;
+       const operator=found.operator;
+       const open=button('Inspect assignment batch',()=>openInspector('Assignment batch',async(body,visible)=>{
+         const message=node('p','Reading saved batch…');message.setAttribute('role','status');body.append(message);
+         try{
+           const batch=await services.assignmentForRequest(player,requestId,operator);
+           if(!active()||!visible())return;
+           if(!batch){message.textContent='The batch for this request is no longer available for the active account.';return;}
+           body.replaceChildren();
+           window.ConsoleAssignmentReport({host:body,node,button,services,current:()=>active()&&visible(),origin:{player,requestId}})(batch);
+         }catch(error){if(active()&&visible())message.textContent='Assignment history unavailable. '+String(error.message||error);}
+       }));
+       actions.append(open);
+     }).catch(()=>{}); // The request trace works independently of this device’s saved assignments.
+   }
    window.ConsoleRequestTrace({host:trace,node,button,services,player,requestId,current:()=>current()&&token===detailSerial});return;
   }
   if(parts[0]==='#lab'&&parts[1]==='lookup'&&['object','find'].includes(parts[2])){
