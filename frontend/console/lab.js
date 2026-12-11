@@ -635,6 +635,11 @@
      const updateRetentionStage=renderStages(overview,node,segment,cohort,windowDays,{Acquisition:acquisition,Activation:activation,Retention:retention});
      renderAcquisition(acquisition,node,segment,windowDays,cohort);
      activation.append(node('h3','Activation · '+(windowDays==='all'?'all recorded joiners':windowDays==='1'?'joined in the last day':'joined in the last '+windowDays+' days')));
+     const inspectPlayer=inspect&&window.ConsolePlayerOverview?(player,name)=>inspect(name||player,(body,visible)=>{
+       const full=node('a','Open full Lab record');full.href='#lab/lookup/object/'+player;
+       const overview=node('section');body.append(full,overview);
+       window.ConsolePlayerOverview({host:overview,player,services,node,button,inspect,facts,current:()=>current()&&visible()});
+     }):null;
      if(cohort?.from)activation.append(node('p','Join dates from '+cohort.from,'muted'));
      if(cohort){
        activation.append(node('p','Activation: '+rate(cohort.activated,cohort.joined)+'. Players can activate any time after joining.'));
@@ -643,13 +648,8 @@
          return source+' '+(Number.isSafeInteger(value)&&value>=0?number(value):'unavailable');
        });
        if(cohort.ledger_unread!==0||cohort.activity_unread!==0)activation.append(node('p','Unread records · '+unread.join(' · '),'muted'));
-       if(window.ConsoleGrowthActivation)window.ConsoleGrowthActivation({host:activation,node,cohort,weeks:Array.isArray(segment.pirate_cohorts.weeks)?segment.pirate_cohorts.weeks:[]});
+       if(window.ConsoleGrowthActivation)window.ConsoleGrowthActivation({host:activation,node,cohort,inspectPlayer,players:segment.pirate_cohorts.activation_players,weeks:Array.isArray(segment.pirate_cohorts.weeks)?segment.pirate_cohorts.weeks:[]});
      }else activation.append(node('p','Join-cohort counts unavailable.'));
-     const inspectPlayer=inspect&&window.ConsolePlayerOverview?(player,name)=>inspect(name||player,(body,visible)=>{
-       const full=node('a','Open full Lab record');full.href='#lab/lookup/object/'+player;
-       const overview=node('section');body.append(full,overview);
-       window.ConsolePlayerOverview({host:overview,player,services,node,button,inspect,facts,current:()=>current()&&visible()});
-     }):null;
      renderRetention(retention,node,segment,updateRetentionStage,inspectPlayer);
      renderInactivePlayers(retention,node,segment.left);
      renderActivePlayers(retention,node,segment);

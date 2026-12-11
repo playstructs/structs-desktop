@@ -7,7 +7,7 @@
   const [value,unit]=days<1/24?[days*1440,'min']:days<1?[days*24,'h']:[days,'d'];
   return value.toLocaleString(undefined,{maximumFractionDigits:1})+' '+unit;
  }
- window.ConsoleGrowthActivation=({host,node,cohort,weeks=[]})=>{
+ window.ConsoleGrowthActivation=({host,node,cohort,weeks=[],players,inspectPlayer})=>{
   host.append(node('h3','Activation milestones'));
   const results=node('div');
   const dated=weeks.filter(w=>/^\d{4}-\d{2}-\d{2}$/.test(w?.week)).slice().sort((a,b)=>b.week.localeCompare(a.week));
@@ -18,12 +18,50 @@
     const option=node('option','Week of '+week.week+(week.exact===false?' (approximate)':''));
     option.value=week.week;select.append(option);
    }
-   select.onchange=()=>renderMilestones(results,node,dated.find(w=>w.week===select.value)||cohort);
+   select.onchange=()=>renderMilestones(results,node,dated.find(w=>w.week===select.value)||cohort,players,inspectPlayer);
    label.append(select);host.append(label);
   }
-  host.append(results);renderMilestones(results,node,cohort);
+  host.append(results);renderMilestones(results,node,cohort,players,inspectPlayer);
  };
- function renderMilestones(host,node,cohort){
+ function renderPlayers(group,node,rows,inspectPlayer){
+  const search=node('input');
+  search.type='search';search.placeholder='Find player or ID';search.setAttribute('aria-label','Find player in activation group');
+  const list=node('ul',null,'activation-player-list'),pager=node('div',null,'pagination');
+  const prev=node('button','Previous players'),next=node('button','Next players'),range=node('span');
+  prev.type=next.type='button';range.setAttribute('role','status');pager.append(prev,range,next);
+  let page=0,matches=rows;
+  function draw(){
+   list.replaceChildren();
+   for(const row of matches.slice(page*25,page*25+25)){
+    const item=node('li'),link=node('a',row.name||row.player_id);
+    link.href='#lab/lookup/object/'+row.player_id;
+    if(inspectPlayer){
+     link.setAttribute('aria-haspopup','dialog');
+     link.onclick=event=>{
+      if(event.button||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
+      event.preventDefault();link.focus();inspectPlayer(row.player_id,row.name);
+     };
+    }
+    const player=node('span');player.append(link);
+    if(row.name&&row.name!==row.player_id)player.append(node('small',row.player_id));
+    item.append(player,node('time',row.joined));list.append(item);
+   }
+   range.textContent=matches.length?(page*25+1)+'–'+Math.min(matches.length,page*25+25)+' of '+matches.length.toLocaleString():'No matching players';
+   prev.hidden=next.hidden=matches.length<=25;
+   prev.disabled=page===0;next.disabled=(page+1)*25>=matches.length;
+  }
+  search.oninput=()=>{
+   const query=search.value.trim().toLowerCase();
+   matches=rows.filter(row=>((row.name||'')+' '+row.player_id).toLowerCase().includes(query));
+   page=0;draw();
+  };
+  prev.onclick=()=>{page--;draw();if(prev.disabled)next.focus();};
+  next.onclick=()=>{page++;draw();if(next.disabled)prev.focus();};
+  const titles=node('div',null,'activation-player-labels');
+  titles.append(node('span','Player'),node('span','Joined (UTC)'));
+  group.append(search,pager,titles,list);draw();
+ }
+ function renderMilestones(host,node,cohort,players,inspectPlayer){
   const total=cohort.joined,valid=n=>Number.isSafeInteger(n)&&n>=0&&Number.isSafeInteger(total)&&total>=0&&n<=total;
   const size=valid(total)?total.toLocaleString()+' joiner'+(total===1?'':'s'):'Joiner count unavailable';
   host.replaceChildren(node('p',size+' · Activation requires both refining Alpha and initiating a raid, in either order.'));
@@ -66,6 +104,49 @@
   ];
   if(evidence&&valid(cohort.activated)&&labels.every(([key])=>valid(evidence[key]?.count))
       &&labels.reduce((sum,[key])=>sum+evidence[key].count,cohort.activated)===total){
+   if(Array.isArray(players)&&Array.isArray(cohort.activation_range)){
+    const [start,end]=cohort.activation_range;
+    const outcomes=new Map([...labels,['activated','Reached both milestones']].map(([key])=>[key,[]]));
+    const seen=new Set();
+    let consistent=Number.isSafeInteger(start)&&Number.isSafeInteger(end)&&start>=0&&end<=players.length&&end-start===total;
+    if(consistent){
+     for(const player of players.slice(start,end)){
+      if(!/^1-\d{1,9}$/.test(player?.player_id)||seen.has(player.player_id)||!outcomes.has(player.outcome)){
+       consistent=false;break;
+      }
+      seen.add(player.player_id);outcomes.get(player.outcome).push(player);
+     }
+    }
+    if(consistent&&outcomes.get('activated').length===cohort.activated&&labels.every(([key])=>outcomes.get(key).length===evidence[key].count)){
+     if(!total){host.append(node('p','No joiners in this cohort.'));return;}
+     host.append(node('h3','Players by activation outcome'));
+     const groups=node('div',null,'activation-explorer');
+     const choices=node('div',null,'activation-outcomes'),panel=node('section',null,'activation-players');
+     choices.setAttribute('role','group');choices.setAttribute('aria-label','Activation outcomes');
+     panel.hidden=true;groups.append(choices,panel);
+     const ordered=[...labels.slice(0,3)].sort(([a],[b])=>outcomes.get(b).length-outcomes.get(a).length);
+     for(const [key,label] of [...ordered,labels[3],['activated','Reached both milestones']]){
+      const rows=outcomes.get(key);
+      if(!rows.length)continue;
+      const choice=node('button');
+      choice.type='button';choice.setAttribute('aria-pressed','false');
+      choice.append(node('span',label),node('strong',rows.length.toLocaleString()));
+      choice.onclick=()=>{
+       const opening=choice.getAttribute('aria-pressed')==='false';
+       for(const other of choices.children)other.setAttribute('aria-pressed',String(opening&&other===choice));
+       panel.hidden=!opening;panel.replaceChildren();
+       if(!opening)return;
+       panel.setAttribute('aria-label',label);
+       panel.append(node('h4',label));
+       if(key==='unresolved')panel.append(node('p','Missing or partial records prevent classification.'));
+       renderPlayers(panel,node,rows,inspectPlayer);
+      };
+      choices.append(choice);
+     }
+     host.append(groups);return;
+    }
+    host.append(node('p','The full player list does not match this reading. Refresh Growth to read it again.','muted'));
+   }
    const remaining=total-cohort.activated;
    if(!remaining){
     host.append(node('p',total?'All '+total.toLocaleString()+' joiners reached both milestones.':'No joiners in this cohort.'));

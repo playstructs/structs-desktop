@@ -1077,9 +1077,9 @@
     "remaining": "Verify the new native field through the packaged Lab in a signed build."
   },
   "lab_activation_player_drilldown": {
-    "implemented": "Activation groups in each join window and join week link to the player lookup for up to five recent joiners per group. Unresolved records have their own count. Earlier telemetry payloads retain their aggregate view.",
-    "verified": "18 focused Rust tests passed. The interface harness exercised partial evidence and cohort switching. In fixture-backed WebKit at 490×660 and 1440×900, selecting a join week and expanding a group exposed the correct player lookup without horizontal overflow.",
-    "remaining": "Verify the sampled player records against a signed build with updated telemetry."
+    "implemented": "Lab lists every player behind each activation outcome in a selected segment, rolling join window or join week. Operators can search by name or ID, page through the players and inspect a record in place. Incomplete evidence has its own group. Earlier readings retain their available examples.",
+    "verified": "19 native pirate-metric tests and three focused Growth interface suites passed. At 1440×900 and 490×660, fixture-backed WebKit paged a 37-player group, found a player beyond the first page, opened the exact record and restored focus and the search on close.",
+    "remaining": "Verify the full activation roster against a signed candidate reading."
   },
   "station_member_readings": {
     "implemented": "Energy station distribution filters by confirmed shortfalls, flagged members or incomplete readings. Each station previews up to five players per group. A large flagged group or an incomplete reading opens the full station roster at the matching filter. The station shows each observed player's share and balance with ID or name search, pagination and direct Lab lookup. Refresh preserves the filter and page.",

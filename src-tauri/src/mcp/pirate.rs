@@ -547,7 +547,7 @@ fn tally(js: &[&Journey], ready: &dyn Fn(i32) -> bool) -> serde_json::Map<String
 /// - `tracked[i]`: member i's own signup session was recorded.
 /// - `played_since`: earliest start of any member’s latest activity read.
 ///   Previous reads can also supply recorded play before this date.
-pub fn cohorts(members: &[Member], ids: &[&str], tracked: &[bool], now: i64, include_players: bool) -> Value {
+pub fn cohorts(members: &[Member], ids: &[&str], tracked: &[bool], now: i64, include_players: bool, activation_players: bool) -> Value {
     debug_assert_eq!(members.len(), tracked.len());
     let today = epoch_day(now);
     debug_assert_eq!(members.len(), ids.len());
@@ -558,10 +558,13 @@ pub fn cohorts(members: &[Member], ids: &[&str], tracked: &[bool], now: i64, inc
     let weeks: Vec<Value> = (0..COHORT_WEEKS)
         .map(|i| {
             let wk = first + 7 * i;
-            let mine: Vec<&Journey> = js.iter().filter(|j| monday(epoch_day(j.joined)) == wk).collect();
+            let start = js.partition_point(|j| epoch_day(j.joined) >= wk + 7);
+            let end = js.partition_point(|j| epoch_day(j.joined) >= wk);
+            let mine: Vec<&Journey> = js[start..end].iter().collect();
             // The week's last joiner joined on its Sunday.
             let ready = |n| today >= wk + 6 + 7 * n;
             let mut o = tally(&mine, &ready);
+            if activation_players { o.insert("activation_range".into(), json!([start, end])); }
             if include_players && ready(1) && !mine.is_empty() {
                 let players: Vec<Value> = mine.iter().map(|j| {
                     let mut first_play = serde_json::Map::new();
@@ -585,8 +588,11 @@ pub fn cohorts(members: &[Member], ids: &[&str], tracked: &[bool], now: i64, inc
         .map(|&w| (Some(w), now - w * DAY_MS))
         .chain(std::iter::once((None, JOIN_DATES_EXACT_FROM_MS)))
         .map(|(w, from)| {
-            let mine: Vec<&Journey> = js.iter().filter(|j| j.joined > from && j.joined <= now).collect();
+            let start = js.partition_point(|j| j.joined > now);
+            let end = js.partition_point(|j| j.joined > from).max(start);
+            let mine: Vec<&Journey> = js[start..end].iter().collect();
             let mut o = tally(&mine, &|_| false);
+            if activation_players { o.insert("activation_range".into(), json!([start, end])); }
             let signup_outcomes = |tracked: bool| {
                 let group = mine.iter().filter(|j| j.tracked == tracked);
                 json!({
@@ -604,7 +610,16 @@ pub fn cohorts(members: &[Member], ids: &[&str], tracked: &[bool], now: i64, inc
         })
         .collect();
     let played_since = members.iter().filter(|m| m.facts.activity_ms > 0).map(|m| epoch_day(m.facts.activity_ms) - ACTIVITY_DAYS).min().map(day_label);
-    json!({ "weeks": weeks, "windows": windows, "played_since": played_since, "activity_window_days": ACTIVITY_DAYS, "retained_weeks": RETAINED_WEEKS, "playing_days": PLAYING_DAYS })
+    let mut data = json!({ "weeks": weeks, "windows": windows, "played_since": played_since, "activity_window_days": ACTIVITY_DAYS, "retained_weeks": RETAINED_WEEKS, "playing_days": PLAYING_DAYS });
+    if activation_players {
+        // Windows overlap. Send each joiner once, in the same order used by the tallies.
+        let rows: Vec<Value> = js.iter().map(|j| json!({
+            "player_id": j.player_id, "name": j.name, "joined": day_label(epoch_day(j.joined)),
+            "outcome": j.activation_gap.unwrap_or("activated")
+        })).collect();
+        data["activation_players"] = Value::Array(rows);
+    }
+    data
 }
 
 /// Where the players who left got to: everyone not active in the last
@@ -996,7 +1011,7 @@ mod tests {
         let ra = raids(24 * 10);
         let young = joiner(2, Some(1), None, &[1]);
         let ms = [Member { facts: &a, stats: Some(&ra) }, Member { facts: &b, stats: None }, Member { facts: &c, stats: None }, Member { facts: &young, stats: None }];
-        let co = cohorts(&ms, &["1-1", "1-2", "1-3", "1-4"], &[true, false, false, true], NOW, true);
+        let co = cohorts(&ms, &["1-1", "1-2", "1-3", "1-4"], &[true, false, false, true], NOW, true, false);
         let windows = co["windows"].as_array().unwrap();
         let outcomes = |days: Value| &windows.iter().find(|row| row["days"] == days).unwrap()["signup_outcomes"];
         assert_eq!(outcomes(json!(7)), &json!({
@@ -1062,7 +1077,7 @@ mod tests {
             Member { facts: &refined, stats: Some(&raid) },
         ]);
         let ids = ["1-6", "1-5", "1-4", "1-3", "1-2", "1-1", "1-7", "1-8", "1-9", "1-10", "1-11"];
-        let co = cohorts(&rows, &ids, &[false; 11], NOW, false);
+        let co = cohorts(&rows, &ids, &[false; 11], NOW, false, true);
         let w = co["windows"].as_array().unwrap().iter().find(|w| w["days"] == 7).unwrap();
         let gaps = &w["activation_gaps"];
         assert_eq!(w["activated"], 1);
@@ -1073,6 +1088,17 @@ mod tests {
         let listed: Vec<_> = gaps["refined_only"]["players"].as_array().unwrap()
             .iter().map(|p| p["player_id"].as_str().unwrap()).collect();
         assert_eq!(listed, ["1-2", "1-3", "1-4", "1-5", "1-6"]);
+        let players = co["activation_players"].as_array().unwrap();
+        for group in co["weeks"].as_array().unwrap().iter().chain(co["windows"].as_array().unwrap()) {
+            let bounds = group["activation_range"].as_array().unwrap();
+            let slice = &players[bounds[0].as_u64().unwrap() as usize..bounds[1].as_u64().unwrap() as usize];
+            assert_eq!(slice.len() as u64, group["joined"].as_u64().unwrap());
+            for outcome in ["activated", "refined_only", "raided_only", "neither", "unresolved"] {
+                let expected = if outcome == "activated" { &group["activated"] } else { &group["activation_gaps"][outcome]["count"] };
+                assert_eq!(slice.iter().filter(|p| p["outcome"] == outcome).count() as u64, expected.as_u64().unwrap());
+            }
+        }
+        assert_eq!(players.last().unwrap()["player_id"], "1-1");
     }
 
     #[test]
@@ -1081,7 +1107,7 @@ mod tests {
         a.mined_g = None;
         a.refined_g = None;
         a.activity_ms = 0;
-        let co = cohorts(&[Member { facts: &a, stats: None }], &["1-1"], &[false], NOW, false);
+        let co = cohorts(&[Member { facts: &a, stats: None }], &["1-1"], &[false], NOW, false, false);
         let all = co["windows"].as_array().unwrap().last().unwrap();
         assert_eq!((all["ledger_unread"].as_u64(), all["activity_unread"].as_u64()), (Some(1), Some(1)));
         assert!(co["played_since"].is_null());
@@ -1233,7 +1259,7 @@ mod live {
         let srv = last.as_ref().map(|(g, v)| server_windows(&h, Some(g), v, None, now)).unwrap_or(Value::Null);
         println!("SRV {srv}");
         let tr: Vec<bool> = u.players.iter().filter(|(id, _)| human(id)).map(|(id, _)| sessions.get(id).map_or(false, |s| s.reached(crate::mcp::onboarding::PLAYER_STEP).is_some())).collect();
-        let co = cohorts(&ms, &ids, &tr, now, false);
+        let co = cohorts(&ms, &ids, &tr, now, false, false);
         for w in co["weeks"].as_array().unwrap() {
             println!("C {w}");
         }
