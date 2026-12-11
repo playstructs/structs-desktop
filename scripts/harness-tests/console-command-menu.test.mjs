@@ -12,4 +12,27 @@ keypress('PageUp');assert.equal(list.children[0].getAttribute('aria-selected'),'
 keypress('Enter');dialog.close();large.open();resume();await tick();
 assert.equal(activeAfterReopen,false);assert.equal(dialog.open,true);assert.equal(d.activeElement,field);
 keypress('ArrowUp');keypress('Enter');await tick();assert.equal(ran,79);
+// Commands over an assignment inspector act on that report after the menu closes.
+const inspector=node('dialog');d.body.append(inspector);inspector.showModal();
+w.eval(fs.readFileSync('frontend/console/assignment-report.js','utf8'));
+const report=w.ConsoleAssignmentReport({host:inspector,node,button,current:()=>inspector.open});
+report({finished:true,rows:[
+  {id:'1-8',name:'Hopper',state:'Unconfirmed',error:'Interrupted',requestId:'r8'},
+  {id:'1-9',name:'Runner',state:'Confirmed',requestId:'r9'}
+]});
+const local=w.ConsoleCommandMenu({node,button,commands:[],getContext:foreground=>{
+  assert.equal(foreground,inspector);
+  return foreground.querySelector('[data-workspace-commands]').workspaceCommands();
+}});
+async function choose(label){
+  local.open();
+  const palette=[...d.querySelectorAll('dialog[open]')].find(n=>n!==inspector);
+  const option=[...palette.querySelectorAll('[role=option]')].find(n=>n.querySelector('strong')?.textContent===label);
+  assert.ok(option,label);option.click();await tick();
+  assert.equal(palette.open,false);assert.equal(inspector.open,true);
+}
+await choose('Find assignment result');assert.equal(d.activeElement,inspector.querySelector('input'));
+const exactLink=inspector.querySelector('a[href*="lookup/request/"]');let followed;
+exactLink.onclick=e=>{e.preventDefault();followed=exactLink.getAttribute('href');};
+await choose('Trace assignment request · 1-8');assert.equal(followed,'#lab/lookup/request/1-8/r8');
 console.log('Commands: keyboard selection, focus restoration, keyword search and empty results passed.');dom.window.close();

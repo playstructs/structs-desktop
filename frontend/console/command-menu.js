@@ -10,7 +10,7 @@
     await window.StructsCommandHistory.clear(player);
     if(dialog.open&&turn===catalogSerial){recent=window.StructsCommandHistory.read(player);draw();}
   });header.append(clear);
-  let context=null,options=[],afterClose=null;
+  let context=null,options=[],afterClose=null,sourceDialog=null;
   const key=c=>c.key||c.label;
   const workspaces=['#armada','#energy','#guild','#comms','#lab','#decks','#cluster','#spectator','#settings'];
   const browse=button('Browse all commands',()=>{
@@ -94,7 +94,7 @@
     }catch(error){if(active())status.textContent=error.message||String(error);}
     finally{if(turn===catalogSerial)busy=false;}
   }
-  function open(){if(dialog.open){input.focus();return;}previous=document.activeElement;context=getContext?.(document.querySelector('dialog[open]'));afterClose=null;busy=false;input.value='';keyboardChoice=null;selected=0;browseAll=false;extra=[];recent=[];scope=null;catalogNote=loadCatalog?' · reading saved commands…':'';draw();dialog.showModal();input.focus();if(loadCatalog){const turn=++catalogSerial;Promise.resolve().then(loadCatalog).then(data=>{if(!dialog.open||turn!==catalogSerial)return;extra=data.commands||[];scope=data.scope||null;recent=window.StructsCommandHistory.read(scope);catalogNote=data.note?' · '+data.note:'';draw();if(keyboardChoice)options[selected]?.scrollIntoView?.({block:'nearest'});}).catch(()=>{if(dialog.open&&turn===catalogSerial){catalogNote=' · saved commands unavailable';draw();}});}}
+  function open(){if(dialog.open){input.focus();return;}previous=document.activeElement;sourceDialog=document.querySelector('dialog[open]');context=getContext?.(sourceDialog);afterClose=null;busy=false;input.value='';keyboardChoice=null;selected=0;browseAll=false;extra=[];recent=[];scope=null;catalogNote=loadCatalog?' · reading saved commands…':'';draw();dialog.showModal();input.focus();if(loadCatalog){const turn=++catalogSerial;Promise.resolve().then(loadCatalog).then(data=>{if(!dialog.open||turn!==catalogSerial)return;extra=data.commands||[];scope=data.scope||null;recent=window.StructsCommandHistory.read(scope);catalogNote=data.note?' · '+data.note:'';draw();if(keyboardChoice)options[selected]?.scrollIntoView?.({block:'nearest'});}).catch(()=>{if(dialog.open&&turn===catalogSerial){catalogNote=' · saved commands unavailable';draw();}});}}
   window.addEventListener('storage',event=>{
     if(!dialog.open||!window.StructsCommandHistory.changed(scope,event))return;
     recent=window.StructsCommandHistory.read(scope);
@@ -120,7 +120,7 @@
       event.preventDefault();if(matching[selected])run(matching[selected]);
     }
   };
-  dialog.addEventListener('close',()=>{if(dialog.open)return;++catalogSerial;input.setAttribute('aria-expanded','false');if(!document.querySelector('dialog[open]')){
+  dialog.addEventListener('close',()=>{if(dialog.open)return;++catalogSerial;input.setAttribute('aria-expanded','false');if(document.querySelector('dialog[open]')===sourceDialog){
     if(previous?.isConnected)previous.focus();
     afterClose?.();
   }afterClose=null;});document.addEventListener('keydown',event=>{if((event.metaKey||event.ctrlKey)&&event.key.toLowerCase()==='k'){event.preventDefault();open();}});return {open};

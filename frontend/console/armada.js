@@ -1088,8 +1088,8 @@
   const commands=(window.ConsoleDestinations||[]).map(runnable);
   if(window.ConsoleCommandMenu){const menu=window.ConsoleCommandMenu({node,button,commands,getPlayer:async()=>(await services.accountContext())?.player_id,getContext:foreground=>{
     const subject=foreground?.querySelector('[data-command-subject-route]')?.dataset.commandSubjectRoute;
-    if(foreground&&!subject)return null;
-    const local=!foreground&&host.querySelector('[data-workspace-commands]')?.workspaceCommands?.();
+    const local=(foreground||host).querySelector('[data-workspace-commands]')?.workspaceCommands?.();
+    if(foreground&&!subject)return local||null;
     const context=window.ConsoleCommandSyntax.contextForRoute(subject||location.hash);
     const destinations=context?.items.map(runnable)||[];
     if(local)return {title:local.title,items:[...local.items,...destinations]};

@@ -95,6 +95,28 @@
     }
   });
   filters.append(search,errorFilter,rosterFilter,copy,copyStatus,manual);range.setAttribute('role','status');
+  root.dataset.workspaceCommands='';
+  root.workspaceCommands=()=>{
+    if(!report||!root.isConnected)return null;
+    const batch=report,title='Assignment results',items=[];
+    function offer(control,label,action){
+      const available=()=>root.isConnected&&report===batch&&root.contains(control)&&!control.closest('[hidden]')&&!control.disabled&&(!current||current());
+      if(!available())return;
+      items.push({label,description:title,contextAction:true,run:()=>{
+        if(!available())throw Error('Assignment results changed. Reopen Commands.');
+        return ()=>{if(available()){control.focus();action?.();}};
+      }});
+    }
+    offer(search,'Find assignment result');
+    const unconfirmed=outcomes.get('Unconfirmed');
+    if(outcome!=='Unconfirmed'&&rows.some(row=>displayState(row)==='Unconfirmed')){
+      offer(unconfirmed,'Show unconfirmed assignments',()=>unconfirmed.click());
+    }
+    offer(errorChoice,'Filter assignments by reported error');
+    const trace=matchingIds.length===1&&list.children.length===1&&list.querySelector('a[href^="#lab/lookup/request/"]');
+    if(trace)offer(trace,'Trace assignment request · '+matchingIds[0],()=>trace.click());
+    return {title,items};
+  };
   function resultItem(row){
    const item=node('li');
    if(isOrigin(row)){
