@@ -1608,6 +1608,13 @@ async fn board_invoke(
         "matrix_ping_rooms" => from_result(
             crate::matrix::ping::matrix_ping_rooms(s("guild_id"), opt("subject"), s("here")).await,
         ),
+        "matrix_thread_ping_post" => match (s("guild_id"), s("room"), s("thread_root"), s("expected_actor"), s("kind")) {
+            (Some(guild), Some(room), Some(root), Some(actor), Some(kind)) => from_result(
+                crate::matrix::ping::matrix_thread_ping_post(guild, room, root, actor, kind, opt("subject"),
+                    opt("refs").and_then(|v| serde_json::from_value::<Vec<Value>>(v).ok()), s("words")).await
+            ),
+            _ => err_json("guild, room, thread root, actor and message kind required".into()),
+        },
         "matrix_ping_post" => match (s("room"), s("kind")) {
             (Some(room), Some(kind)) => from_result(
                 crate::matrix::ping::matrix_ping_post(
@@ -1963,7 +1970,7 @@ mod route_tests {
         "mcp_board_prices", "mcp_war_targets", "list_hash_tasks", "stop_hash_task",
         "mcp_replicate_status",
         "mcp_deck_shares", "mcp_deck_import", "mcp_deck_share", "mcp_deck_revoke", "mcp_seat_status",
-        "matrix_ping_rooms", "matrix_ping_post", "matrix_ping_redact", "matrix_acting_as",
+        "matrix_ping_rooms", "matrix_ping_post", "matrix_thread_ping_post", "matrix_ping_redact", "matrix_acting_as",
         "mcp_notify_routes", "check_for_update", "events_listening", "terminal_deck_migrate",
         "crew_links", "crew_ledger", "crew_work_config", "crew_work_set",
         "crew_submit_config", "crew_submit_set", "crew_work_preview",

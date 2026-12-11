@@ -685,7 +685,7 @@
         return result;
       }finally{orderMutation=false;}
     },
-    async postObjectMessage({network,room,ping,current}){
+    async postObjectMessage({network,room,ping,current,threadRoot}){
       try{
         const status=await this.commsStatus(network.guild_id);
         const session=status?.networks?.find(n=>n.guild_id===network.guild_id);
@@ -695,7 +695,15 @@
         if(!target?.joined || target.encrypted || target.replaced_by || target.superseded)throw Error('This room is unavailable for posting.');
         if(!current())throw Error('Message review closed.');
       }catch(error){throw Object.assign(Error(String(error.message||error)),{beforePost:true});}
-      const result=await read('matrix_ping_post',{guild_id:network.guild_id,room:room.room_id,kind:ping.kind,subject:ping.subject,refs:ping.refs,words:ping.note,expected_actor:network.user_id,...(ping.comparison?{comparison:ping.comparison}:{})});
+      const target={guild_id:network.guild_id,room:room.room_id,kind:ping.kind,subject:ping.subject,refs:ping.refs,
+        words:ping.note,expected_actor:network.user_id};
+      let result;
+      if(threadRoot!==undefined){
+        if(typeof threadRoot!=='string'||!/^\$\S+$/.test(threadRoot)||ping.comparison)throw Object.assign(Error('Invalid thread message.'),{beforePost:true});
+        result=await read('matrix_thread_ping_post',{...target,thread_root:threadRoot});
+        if(result?.posted===false)throw Object.assign(Error(result.reason||'Thread is unavailable.'),{beforePost:true});
+        if(result?.thread_root!==threadRoot)throw Error('Thread post acknowledgement unavailable.');
+      }else result=await read('matrix_ping_post',{...target,...(ping.comparison?{comparison:ping.comparison}:{})});
       if(!result?.event_id || result.room_id!==room.room_id || result.guild_id!==network.guild_id)throw Error('Post acknowledgement unavailable.');
       if(ping.comparison&&!result.ping?.comparison)throw Error('Message posted without its comparison. Check the room and desktop version.');
       return result;

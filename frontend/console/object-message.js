@@ -1,5 +1,5 @@
 /* Compose a native Matrix ping in the current room. */
-window.ConsoleObjectMessage = function ({node,button,services,inspect,network,room,current,initialId,initialKind,initialNote,relatedIds,comparison,onPosted}) {
+window.ConsoleObjectMessage = function ({node,button,services,inspect,network,room,current,initialId,initialKind,initialNote,relatedIds,comparison,onPosted,threadRoot,threadExcerpt}) {
   const kinds = {need_power:'Need power', raid_warning:'Raid warning', cluster_call:'Cluster call', target:'Target', status:'Status'};
   const types = {0:'guild',1:'player',2:'planet',3:'reactor',4:'substation',5:'struct',6:'allocation',9:'fleet',10:'provider',11:'agreement'};
   inspect(comparison?'Share attempt comparison':'Share game objects', (body,visible) => {
@@ -12,7 +12,12 @@ window.ConsoleObjectMessage = function ({node,button,services,inspect,network,ro
     if(comparison){kind.value='status';kind.disabled=true;ids.value=[initialId,...(relatedIds||[])].join(' ');ids.readOnly=true;}
     ids.placeholder='4-7';note.rows=2;note.maxLength=280;note.value=initialNote||'';
     const field=(text,input)=>{const label=node('label',text);label.append(input);return label;};
-    const heading=node('p','To '+(room.name||room.room_id)+' · '+network.user_id);
+    const destination=room.name||room.room_id;
+    const heading=node('div',null,'object-message-destination');heading.append(node('p',(threadRoot?'Thread in ':'To ')+destination+' · Posting as '+network.user_id));
+    if(threadRoot){
+      const original=node('blockquote',threadExcerpt||threadRoot);original.title=threadRoot;
+      heading.append(original);
+    }
     const form=node('form',null,'object-message-form');
     const idLabel=field(kind.value==='status'?'Object IDs (up to four)':'Object ID',ids);
     const related=node('input'),relatedField=field('Related object IDs (optional, up to four)',related);
@@ -47,12 +52,12 @@ window.ConsoleObjectMessage = function ({node,button,services,inspect,network,ro
       }
       const preview=window.ConsoleObjectSummary({node,button,services,ping,current:active});
       const back=button('Edit message',edit);
-      const send=button('Post to '+(room.name||room.room_id),async()=>{
+      const send=button(threadRoot?'Post to thread':'Post to '+destination,async()=>{
         if(send.disabled || !active())return;
         send.disabled=true;back.disabled=true;status.textContent='Posting…';
         try{
-          await services.postObjectMessage({network,room,ping,current:active});
-          if(active())body.replaceChildren(heading,node('p','Posted to '+(room.name||room.room_id)+'.'));
+          await services.postObjectMessage({network,room,ping,current:active,threadRoot});
+          if(active())body.replaceChildren(heading,node('p',threadRoot?'Posted to the thread in '+destination+'.':'Posted to '+destination+'.'));
           if(onPosted && tokens.includes(initialId)){
             try{onPosted();}catch{if(active())body.append(node('p','The staged reference could not be cleared.'));}
           }
@@ -62,7 +67,8 @@ window.ConsoleObjectMessage = function ({node,button,services,inspect,network,ro
           else status.append(document.createTextNode(' Check the conversation before posting again.'));
         }}
       },'primary');
-      status.textContent='';body.replaceChildren(heading,preview,back,send,status);
+      const actions=node('div',null,'actions');actions.append(back,send);
+      status.textContent='';body.replaceChildren(heading,preview,actions,status);
     };
     edit();
   });

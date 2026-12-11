@@ -336,6 +336,22 @@ function pingMsg(id, over) {
   const line = await until(() => sr.querySelector('p.res[data-result="ping"]'));
   check('…✓ Posted to SN.Corporation · Status · 2 refs + Undo (Remove for everyone)', !!line && /^✓ ?Posted to SN\.Corporation · Status · 2 refs$/.test(words(line.querySelector('[role=status]'))) && words(line.querySelector('button')) === 'Undo (Remove for everyone)', line && words(line));
 
+  // Open the standalone action while answering a thread, leaving the text reply in place.
+  w.Chat._state.replyTo={event_id:'$child',thread_root:'$power',sender:'@scout:test',body:'Check the station'};
+  let threaded;
+  bridge.invoke=(cmd,args)=>{
+    if(cmd!=='matrix_thread_ping_post')return originalInvoke(cmd,args);
+    threaded=args;return Promise.resolve({posted:true,room_id:args.room,guild_id:args.guild_id,thread_root:args.thread_root,event_id:'$powerPost'});
+  };
+  await w.Chat.openPing();const ticket=host.firstElementChild.shadowRoot.querySelector('[data-ticket="ping"]');
+  ticket.querySelector('[data-kind="status"]').click();
+  await until(()=>ticket.querySelectorAll('.pg-refs [role=listitem]').length===2);
+  check('thread destination stays visible and fixed',!ticket.querySelector('.pg-room') && words(ticket).includes('Thread in SN.Corporation'));
+  key(w,ticket.querySelector('.pg-note'),'Enter');await until(()=>threaded);
+  check('standalone thread ping reaches its original root as its current speaker',threaded?.thread_root==='$power' && threaded.room===ROOM && threaded.expected_actor===w.Chat._state.networks.find(n=>n.guild_id===threaded.guild_id)?.user_id);
+  check('the text reply target survives object posting',w.Chat._state.replyTo?.event_id==='$child' && H.posts.length===1);
+  w.Chat._state.replyTo=null;bridge.invoke=originalInvoke;
+
   // Your own ping: ⋯ offers Remove for everyone.
   console.log('— Comms: Remove for everyone on your own card');
   w.Chat.onTimeline({ guild_id: w.Chat._state.guildId, room_id: ROOM, messages: [pingMsg('$mine', { self: true, sender: '@1-194:matrix.beta.playstructs.com', sender_name: 'Marklifer', player_id: '1-194', ping: { v: 1, kind: 'raid_warning', subject: { kind: 'planet', id: '2-15361' }, refs: [{kind:'fleet',id:'9-77'}], note: '' } })] });

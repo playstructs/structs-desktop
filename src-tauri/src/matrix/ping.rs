@@ -505,6 +505,32 @@ pub async fn matrix_ping_post(
     Ok(json!({ "event_id": first["event_id"], "room_id": first["room_id"], "posted": posted, "guild_id": guild_id, "ping": f, "body": body }))
 }
 
+/// A thread post has one exact destination. A separate command keeps older
+/// clients from accepting the message as a room-level post.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn matrix_thread_ping_post(
+    guild_id: String, room: String, thread_root: String, expected_actor: String,
+    kind: String, subject: Option<Value>, refs: Option<Vec<Value>>, words: Option<String>,
+) -> Result<Value, String> {
+    let session = super::reviewed_actor_session(&guild_id, Some(&expected_actor))?;
+    if !room.starts_with('!') || !thread_root.starts_with('$') || thread_root.len() < 2 || thread_root.chars().any(char::is_whitespace) {
+        return Err("An exact room and thread are required.".into());
+    }
+    let f = frame(&kind, subject.as_ref(), &refs.unwrap_or_default(), words.as_deref().unwrap_or(""))?;
+    let root = super::client::fetch_message(&guild_id, &session, &room, &thread_root).await?;
+    if !root.is_some_and(|m| m.event_id == thread_root && m.thread_root.is_none()) {
+        return Ok(json!({"posted":false, "reason":"The original thread could not be found in this room."}));
+    }
+    let writable = super::client::rooms_of(&guild_id).into_iter().any(|r| r.room_id == room && r.joined && !r.encrypted && !r.superseded && r.replaced_by.is_none());
+    if !writable {
+        return Ok(json!({"posted":false, "reason":"The thread’s room is unavailable for posting."}));
+    }
+    let session = super::reviewed_actor_session(&guild_id, Some(&expected_actor))?;
+    let body = body_for(&f);
+    let event_id = super::client::send_keyed_message(&session, &room, &body, KEY, f.clone(), Some(&thread_root)).await?;
+    Ok(json!({"posted":true, "guild_id":guild_id, "room_id":room, "thread_root":thread_root, "event_id":event_id, "ping":f}))
+}
+
 /// Post a rally (r24 G1): to the guild's own room and, with `direct`, to the
 /// raided member — in one act. Refused when the poster's on-chain rank is
 /// below the guild's ladder for posting a rally (G9), and when any room it

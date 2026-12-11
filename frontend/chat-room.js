@@ -241,7 +241,7 @@
       gear.appendChild(el('span', '', 'Connection'));
       options.appendChild(gear);
       if (Chat.canPing && Chat.canPing()) {
-        var ping = el('button', 'sui-nav-btn', 'Prepare Ping');
+        var ping = el('button', 'sui-nav-btn', S.replyTo?.thread_root ? 'Share game objects in thread' : 'Prepare Ping');
         ping.type = 'button';
         ping.addEventListener('click', function () { showOptions(false); Chat.openPing(); });
         options.appendChild(ping);

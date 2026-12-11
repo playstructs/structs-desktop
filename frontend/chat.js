@@ -1616,8 +1616,19 @@
     host.setAttribute('data-room', String(S.roomId));
     var box = host.appendChild(document.createElement('div'));
     var room = S.room || {};
+    var threadRoot = !subject && !kind && S.replyTo?.thread_root;
+    var thread = null;
+    if (threadRoot) {
+      var guild = S.guildId, roomId = S.roomId;
+      var actor = () => (S.networks || []).find(n => n.guild_id === guild)?.user_id;
+      var sender = actor();
+      if (!sender) { showError('Reconnect to Comms before posting to the thread.'); return Promise.resolve(null); }
+      var original = S.messages.find(m => m.event_id === threadRoot) || (S.replyTo.event_id === threadRoot ? S.replyTo : null);
+      thread = { root:threadRoot, actor:sender, excerpt:original && !original.redacted ? String(original.body || '').trim().slice(0,120) : '', current:() => S.view === 'room' && S.guildId === guild &&
+        S.roomId === roomId && S.replyTo?.thread_root === threadRoot && actor() === sender };
+    }
     return P.open({
-      host: box, from: 'comms', subject: subject && subject.id ? subject : null, kind: kind || null,
+      host: box, thread: thread, from: 'comms', subject: subject && subject.id ? subject : null, kind: kind || null,
       room: S.roomId, roomLabel: room.name || S.roomId, roomAudience: room.members ? room.members + ' members' : '',
       roomObject: window.StructsRoomMapId(room), guildId: S.guildId, as: myIdent(),
       onClose: function (why) { if (why !== 'result' && box.parentNode) box.parentNode.removeChild(box); },

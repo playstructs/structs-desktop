@@ -3547,10 +3547,17 @@ pub fn rooms_of(guild_id: &str) -> Vec<Room> {
 /// A message whose body is written for people and whose `key` carries a frame
 /// for this app — a ping's `structs.ping`. Same send queue as every message.
 pub async fn send_keyed(session: &Session, room_id: &str, body: &str, key: &str, frame: Value) -> Result<String, String> {
+    send_keyed_message(session, room_id, body, key, frame, None).await
+}
+
+pub(super) async fn send_keyed_message(session: &Session, room_id: &str, body: &str, key: &str, frame: Value, thread_root: Option<&str>) -> Result<String, String> {
     let txn = format!("structs{}{}", auth::now_secs(), TXN.fetch_add(1, Ordering::Relaxed));
     let url = format!("{}/rooms/{}/send/m.room.message/{}", base(session), urlseg(room_id), urlseg(&txn));
     let mut payload = json!({ "msgtype": "m.text", "body": body });
     payload[key] = frame;
+    if let Some(root) = thread_root {
+        payload["m.relates_to"] = thread_relation(root);
+    }
     let v = authed_send(session, move |c, s| c.put(&url).bearer_auth(&s.access_token).json(&payload)).await?;
     v.get("event_id")
         .and_then(|e| e.as_str())
@@ -7491,6 +7498,30 @@ mod tests {
         assert_eq!(finish["messages"][0]["event_id"], "$first");
         assert_eq!(finish["more"], false);
         assert_eq!(start().await.unwrap(), first);
+        task.abort();
+    }
+
+    #[tokio::test]
+    async fn thread_ping_arrives_as_an_actionable_message_under_its_root() {
+        use axum08::{http::Uri, Json, Router};
+        let server = Router::new().fallback(|uri: Uri, Json(payload): Json<Value>| async move {
+            assert!(uri.path().starts_with("/_matrix/client/v3/rooms/%21ops/send/m.room.message/"));
+            assert_eq!(payload["m.relates_to"]["m.in_reply_to"]["event_id"], "$power");
+            let event = json!({"type":"m.room.message","event_id":"$request","sender":"@pilot:test","content":payload});
+            let message = render_event(&event, &GuildState::default(), "!ops", "@pilot:test").unwrap();
+            assert_eq!(message.thread_root.as_deref(), Some("$power"));
+            assert!(message.reply_to.is_none());
+            assert_eq!(message.ping.unwrap()["subject"]["id"], "4-7");
+            Json(json!({"event_id":"$request"}))
+        });
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let task = tokio::spawn(async move { axum08::serve(listener, server).await.unwrap(); });
+        let mut session = session();
+        session.homeserver = format!("http://{address}");
+        let ping = super::super::ping::frame("need_power", Some(&json!({"kind":"substation","id":"4-7"})), &[], "Need reserves").unwrap();
+        let event = send_keyed_message(&session, "!ops", "Need reserves", super::super::ping::KEY, ping, Some("$power")).await.unwrap();
+        assert_eq!(event, "$request");
         task.abort();
     }
 

@@ -108,6 +108,16 @@
     paging.append(more,refresh);reading.append(latest);
     const entry=window.ConsoleComposer({node,button,services,host:composer,network,room,current:active,threadRoot:root,completionMessages:()=>[original,...records.values()].filter(Boolean).map(m=>({...m,...messageChanges?.get(m.event_id),...changes.get(m.event_id)}))});
     for(const [id,change] of messageChanges||[])entry?.updateReply(id,change);
+    if(entry&&inspect&&window.ConsoleObjectMessage){
+      summary.textContent='Thread options';summary.setAttribute('aria-label','Thread options');
+      paging.prepend(button('Share game objects',()=>{
+        if(!active())return;
+        history.open=false;summary.focus({preventScroll:true});
+        const update=changes.get(root)||messageChanges?.get(root);
+        const excerpt=original?.redacted||update?.redacted?'':(update?.body??original?.body??'').trim().slice(0,120);
+        window.ConsoleObjectMessage({node,button,services,inspect,network,room,current:active,threadRoot:root,threadExcerpt:excerpt});
+      }));
+    }
     if(resumeDraft)composer.querySelector('textarea:not(:disabled)')?.focus({preventScroll:true});
     function rowFor(m){const row=node('li');row.dataset.eventId=m.event_id || '';row.messageState=m;if(m.redacted){row.append(node('p','Message removed.'));return row;}row.append(window.ConsoleMessageIdentity({node,message:m}));if(m.reply_to)row.append(window.ConsoleReplyQuote({node,message:m,network,room,messageChanges:messageChanges||changes}));row.append(window.ConsoleMessageContent({node,button,services,inspect,facts,message:m,network,room,current:()=>active()&&row.isConnected,requestReply:powerReply(m)}));
       const actions=node('div',null,'message-tools');

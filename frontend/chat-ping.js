@@ -239,6 +239,7 @@
     var parts = {};
 
     function roomsFor() {
+      if (o.thread) { drawPostIn(); return Promise.resolve(); }
       var subj = st.subject ? { kind: st.subject.kind, id: st.subject.id } : null;
       return read('matrix_ping_rooms', { guild_id: o.guildId || null, subject: subj, here: o.from === 'comms' ? (o.room || null) : null }).then(function (r) {
         var list = ((r && r.rooms) || []).filter(function (x) { return x && x.room; });
@@ -275,7 +276,7 @@
         if (!subjectOwnRoom()) p.push(SEP, named(st.subject));
       }
       if (!st.room) return null;
-      p.push(SEP + 'to ' + st.room.label + (st.room.audience ? SEP + st.room.audience : ''));
+      p.push(SEP + (o.thread ? 'to thread in ' : 'to ') + st.room.label + (st.room.audience ? SEP + st.room.audience : ''));
       return p;
     }
 
@@ -470,6 +471,12 @@
       var fld = parts.postIn;
       if (!fld) return;
       fld.textContent = '';
+      if (o.thread) {
+        fld.appendChild(el('strong', null, 'Thread in ' + st.room.label));
+        var context = fld.appendChild(el('small', null, o.thread.actor + SEP + (o.thread.excerpt || o.thread.root)));
+        context.title = o.thread.root;context.style.overflowWrap = 'anywhere';
+        return;
+      }
       var lab = fld.appendChild(el('label', null, 'Post in'));
       var pick = fld.appendChild(btn('pick pg-room'));
       pick.id = 'pg-room-' + Math.random().toString(36).slice(2, 8);
@@ -589,9 +596,21 @@
           };
           var room = st.room, kind = st.kind, subj = st.subject, nrefs = st.refs.length, also = st.direct;
           if (also && also.room !== room.room) args.rooms = [also.room];
-          return invoke('matrix_ping_post', args).then(function (res) {
+          if (o.thread) {
+            if (!o.thread.current()) return Promise.reject('Reopen the thread before posting.');
+            if (st.threadSubmitted) return Promise.reject('Check the thread before posting again.');
+            st.threadSubmitted = true;
+            args.expected_actor = o.thread.actor;
+            args.thread_root = o.thread.root;
+          }
+          return invoke(o.thread ? 'matrix_thread_ping_post' : 'matrix_ping_post', args).then(function (res) {
+            if (o.thread) {
+              if (res?.posted === false) { st.threadSubmitted = false; throw Error(res.reason || 'Thread unavailable.'); }
+              if (!res?.event_id || res.thread_root !== o.thread.root || res.room_id !== o.room || res.guild_id !== o.guildId)
+                throw Error('Post unconfirmed. Check the thread before posting again.');
+            }
             var what = kind === 'status' ? [SEP + nrefs + (nrefs === 1 ? ' ref' : ' refs')] : [SEP, named(subj)];
-            var words = ['Posted to ' + room.label + (args.rooms ? ' and ' + also.label : '') + SEP + labelOf(kind)].concat(what);
+            var words = [(o.thread ? 'Posted to thread in ' : 'Posted to ') + room.label + (args.rooms ? ' and ' + also.label : '') + SEP + labelOf(kind)].concat(what);
             return {
               words: words,
               about: 'Posted to ' + room.label + ', ' + labelOf(kind),

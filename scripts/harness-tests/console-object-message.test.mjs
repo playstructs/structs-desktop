@@ -20,5 +20,21 @@ identity={...network,user_id:'@other:test'};await post.onclick();assert.equal(ca
 identity=network;await Promise.all([post.onclick(),post.onclick()]);assert.equal(calls.length,1);
 assert.equal(calls[0][0],'matrix_ping_post');assert.equal(calls[0][1].room,'!ops:test');
 assert.deepEqual(JSON.parse(JSON.stringify(calls[0][1].subject)),{kind:'substation',id:'4-7'});
-assert.match(main.textContent,/Posted to Operations/);dom.window.close();
+assert.match(main.textContent,/Posted to Operations/);
+const threadRoot='$defence',threadExcerpt='Keep the western relay online';
+w.ConsoleObjectMessage({node,button,services:w.ConsoleServices,inspect:(_,draw)=>draw(main,()=>true),
+  current:()=>true,network,room,threadRoot,threadExcerpt,initialId:'4-7',initialKind:'need_power'});
+main.querySelector('form').dispatchEvent(new w.Event('submit',{cancelable:true}));
+assert.match(main.textContent,/Thread in Operations/);assert.match(main.textContent,/western relay/);
+const share=[...main.querySelectorAll('button')].find(b=>b.textContent==='Post to thread');
+let destination=threadRoot;
+w.__TAURI__.core.invoke=async(cmd,args)=>{calls.push([cmd,args]);return {guild_id:network.guild_id,room_id:room.room_id,event_id:'$new',thread_root:destination};};
+await Promise.all([share.onclick(),share.onclick()]);
+assert.equal(calls.length,2);
+assert.equal(calls[1][0],'matrix_thread_ping_post');assert.equal(calls[1][1].thread_root,threadRoot);
+assert.equal(calls[1][1].expected_actor,network.user_id);assert.match(main.textContent,/Posted to the thread/);
+destination='$other';
+await assert.rejects(()=>w.ConsoleServices.postObjectMessage({network,room,threadRoot,ping:{kind:'status',refs:[{id:'4-7',kind:'substation'}]},current:()=>true}),/Thread post acknowledgement/);
+assert.equal(calls.filter(([cmd])=>cmd==='matrix_ping_post').length,1);
+dom.window.close();
 console.log('Object message: exact preview, account change and one reviewed post passed.');

@@ -316,6 +316,7 @@ fn main() {
             matrix::matrix_redact,
             // P6-C: pings (matrix/ping.rs) and the acting-as offer
             matrix::ping::matrix_ping_post,
+            matrix::ping::matrix_thread_ping_post,
             matrix::ping::matrix_ping_redact,
             matrix::ping::matrix_ping_rooms,
             matrix::ping::matrix_acting_as,

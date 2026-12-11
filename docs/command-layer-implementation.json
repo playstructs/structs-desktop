@@ -15,6 +15,11 @@
     "Keep AARRR growth telemetry primary within growth views and separate from operational diagnostics.",
     "Retain existing deep links, Decks, cards, Comms capabilities and Command-K actions during navigation migration."
   ],
+  "thread_object_messages": {
+    "implemented": "Comms threads can post actionable game objects through Thread options. Standalone Comms gives the same destination to its object-sharing ticket while replying in a thread. Review identifies the sending Matrix account and the thread in its room. Text drafts remain available.",
+    "verified": "Focused UI checks exercise both posting surfaces, changed identities, mismatched acknowledgements and ordinary room posts. A native loopback test receives the structured Matrix message and decodes its thread root and substation reference. WebKit reviewed an example power request with a text draft open at desktop and narrow sizes.",
+    "remaining": "Verify posting and receiving from secondary accounts in a signed build containing the thread posting command."
+  },
   "market_rental_comparison": {
     "implemented": "Energy Market ranks a requested capacity and duration by estimated upfront Alpha cost across currencies. Each estimate retains the exact payment denomination and amount. Offer terms link guild tokens to the issuing treasury. Saved Market sections restore their original access policy, including the older non-open filter, and public offers can be read without an account.",
     "verified": "Focused checks cover exact payment, absent conversions, missing versus zero quotes, filter editing and restoration, shared owner context and the treasury link. WebKit rendered a three-provider comparison at 1440×900 and 490×660 with rental controls visible.",

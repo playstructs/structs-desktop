@@ -1577,3 +1577,5 @@ li:has(> .message-command) > :is(.message-identity,.message-body) { padding-inli
   .market-offer-results td:nth-child(5) { grid-area:actions }
   .market-offer-results td:nth-child(n+2):nth-child(-n+4)::before { content:attr(data-label); display:block; font-size:.82em; color:#a7bec8 }
 }
+
+.object-message-destination blockquote { margin:.25rem 0 1rem; padding-left:.75rem; border-left:2px solid #5d7e90; color:#b9cad0; overflow-wrap:anywhere }
