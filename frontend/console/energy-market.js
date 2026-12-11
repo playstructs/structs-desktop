@@ -38,7 +38,9 @@
       for(const [label,value] of fields)list.append(node('dt',label),node('dd',value));
       body.append(list);
       const actions=node('div',null,'actions');
-      if(rate!==null && offer.policy==='openMarket' && player){
+      if(offer.policy==='openMarket' && !window.ConsoleRentalBounds(p)){
+        body.append(node('p','Published rental limits are unavailable. Refresh offers to check this provider.','muted'));
+      }else if(rate!==null && offer.policy==='openMarket' && player){
         actions.append(button('Arrange rental',()=>window.ConsoleEnergyRental({offer,player,services,node,button,inspect,draft})));
       }else if(rentalNote && offer.policy==='openMarket'){body.append(node('p',rentalNote,'muted'));}
       const guild=/^uguild\.(0-\d{1,9})$/.exec(p.rate_denom||'');
@@ -249,9 +251,6 @@
      }
      rentalInputs.needsComparison=false;feedback.textContent='';request={input:capacity.value,capacity:mw,duration:blocks};draw(true);
    };
-   function within(value,min,max){
-     return min!=null && max!=null && min!=='' && max!=='' && Number.isSafeInteger(Number(min)) && Number.isSafeInteger(Number(max)) && Number(min)<=value && value<=Number(max);
-   }
    function draw(reset=false){
      results.replaceChildren();clear.hidden=!request&&!rentalInputs.needsComparison;
      const q=filter.value.trim().toLowerCase();
@@ -262,7 +261,10 @@
        if(['guildMarket','closedMarket'].includes(access.value)&&o.policy!==access.value)return false;
        if(![o.id,o.title,o.owner?.id,o.owner?.name].join(' ').toLowerCase().includes(q))return false;
        const p=o.provider||{};
-       return !request || within(request.capacity,p.capacity_min,p.capacity_max)&&within(request.duration,p.duration_min,p.duration_max);
+       if(!request)return true;
+       const bounds=window.ConsoleRentalBounds(p);
+       return bounds&&request.capacity>=bounds.capacity_min&&request.capacity<=bounds.capacity_max&&
+         request.duration>=bounds.duration_min&&request.duration<=bounds.duration_max;
      });
      if(request)rows.sort((left,right)=>{
        const a=left.provider,b=right.provider,rateA=quotedRate(a),rateB=quotedRate(b);

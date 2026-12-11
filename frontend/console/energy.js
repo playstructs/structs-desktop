@@ -11,6 +11,18 @@
    const reading=balance??headroom;
    return Number.isSafeInteger(reading)?Math.max(0,-reading):null;
  }
+ window.ConsoleRentalBounds=function(provider){
+   const fields=['capacity_min','capacity_max','duration_min','duration_max'];
+   const limits={};
+   for(const field of fields){
+     const raw=provider?.[field];
+     if(typeof raw!=='number'&&!(typeof raw==='string'&&/^\d+$/.test(raw)))return null;
+     const n=Number(raw);
+     if(!Number.isSafeInteger(n)||n<0)return null;
+     limits[field]=n;
+   }
+   return limits.capacity_min<=limits.capacity_max&&limits.duration_min<=limits.duration_max?limits:null;
+ };
  window.ConsoleEnergyQuotedRate=function(provider){
      const raw=provider.rate_amount,rate=Number(raw);
      if(typeof provider.rate_denom!=='string'||!provider.rate_denom.trim())return null;
