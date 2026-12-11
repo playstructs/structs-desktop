@@ -142,4 +142,13 @@ assert.equal(d.querySelector('.activation-milestones tbody tr:last-child td:nth-
 assert.match(d.querySelector('.lab-stages li:nth-child(2)').textContent,/Awaiting records/);
 await action('Copy view for ⌘K').onclick();
 assert.match(w.ConsoleCommandSyntax.parse(command).hash,/incomplete\/Awaiting$/);
+services.growthTelemetry=async()=>({segments:[
+  segment('Rare',{days:30,joined:3000,activated:1}),segment('Nearly all',{days:30,joined:3000,activated:2999}),
+  segment('None',{days:30,joined:3000,activated:0}),segment('All',{days:30,joined:3000,activated:3000})
+]});
+w.location.hash='#lab';
+w.ConsoleGrowth({host:d.querySelector('main'),node,button,services,current:()=>true});
+await new Promise(resolve=>setTimeout(resolve,0));
+const rates=Object.fromEntries([...d.querySelectorAll('.growth-comparison tbody tr')].map(row=>[row.cells[0].textContent,row.cells[3].textContent]));
+assert.deepEqual(rates,{Rare:'<1%','Nearly all':'>99%',None:'0%',All:'100%'});
 dom.window.close();console.log('Growth comparison: denominators, missing evidence and segment selection passed.');

@@ -15,12 +15,19 @@
      Number.isSafeInteger(w.joined)&&w.joined>0&&Number.isSafeInteger(w[key])&&w[key]>=0&&w[key]<=w.joined)
      .sort((a,b)=>b.week.localeCompare(a.week));
  }
+ function formatRate(part,total,digits=0){
+   const percent=part/total*100,unit=10**-digits;
+   const format=value=>(value/100).toLocaleString(undefined,{style:'percent',maximumFractionDigits:digits});
+   if(part>0&&percent<unit/2)return '<'+format(unit);
+   if(part<total&&percent>=100-unit/2)return '>'+format(100-unit);
+   return format(percent);
+ }
  function recordedActivation(cohort,partition){
    const joined=cohort?.joined,activated=cohort?.activated;
    if(!Number.isSafeInteger(joined)||joined<0||!Number.isSafeInteger(activated)||activated<0||activated>joined)return 'Unavailable';
    if(!joined)return 'No joiners';
    if(partition?.unresolved===joined)return 'Awaiting records';
-   return Math.round(activated/joined*100)+'%'+(partition?.unresolved?' recorded':'');
+   return formatRate(activated,joined)+(partition?.unresolved?' recorded':'');
  }
  function returnCoverage(host,node,week,period,activityDays,inspect){
    if(week['retained_w'+period]===week.joined)return;
@@ -40,7 +47,7 @@
  function renderStages(section,node,segment,cohort,days,sections,cohortActions){
    const count=n=>Number.isSafeInteger(n)&&n>=0;
    const share=(part,total)=>count(part)&&count(total)&&total>0&&part<=total
-     ?Math.round(part/total*100)+'%':'Unavailable';
+     ?formatRate(part,total):'Unavailable';
    const weeks=Array.isArray(segment.pirate_cohorts?.weeks)?segment.pirate_cohorts.weeks:[];
    const span=days==='all'?(cohort?.from?'Joined since '+cohort.from:'All joiners in the recorded cohort'):days==='1'?'Joined in the last day':'Joined in the last '+days+' days';
    const partition=window.ConsoleGrowthActivation?.partition(cohort);
@@ -131,7 +138,7 @@
      name.scope='row';
      if(step.previous==null&&step.next==null)name.append(node('small','Optional step'));
      const rate=count(step.dropped)&&count(step.reached)&&step.reached>0&&step.dropped<=step.reached
-       ?(step.dropped/step.reached).toLocaleString(undefined,{style:'percent',maximumFractionDigits:1}):'—';
+       ?formatRate(step.dropped,step.reached,1):'—';
      if(step.next && rate!=='—' && step.dropped>0 && step.dropped>=mostDropped){
        if(step.dropped>mostDropped)largestLosses.length=0;
        mostDropped=step.dropped;
@@ -225,7 +232,7 @@
          cell.replaceChildren(choice);
        }
        if(key==='activated'&&row.joined){
-         const rate=(row.activated/row.joined).toLocaleString(undefined,{style:'percent',maximumFractionDigits:1});
+         const rate=formatRate(row.activated,row.joined,1);
          cell.append(' ',node('small',row.unresolved===row.joined?'Awaiting records':rate+(row.unresolved?' recorded':'')));
        }
        tr.append(cell);
@@ -247,7 +254,7 @@
      panel.append(node('p','Coverage unavailable.','muted'));return;
    }
    const fmt=n=>n.toLocaleString();
-   const share=(n,total)=>(n/total).toLocaleString(undefined,{style:'percent',maximumFractionDigits:1});
+   const share=(n,total)=>formatRate(n,total,1);
    const scope='Since '+coverage.since;
    panel.append(node('p',coverage.joined?
      scope+', '+fmt(coverage.tracked)+' of '+fmt(coverage.joined)+' joiners had a recorded signup ('+share(coverage.tracked,coverage.joined)+').':
@@ -495,8 +502,8 @@
        else if(!count(value)||!count(week.joined)||value>week.joined)cell.textContent='Unavailable';
        else if(week.joined===0)cell.textContent='No joiners';
        else{
-         const rate=Math.round(value/week.joined*100);
-         const percentage=node('strong',rate+'%'),number=node('small',value.toLocaleString()+' / '+week.joined.toLocaleString());
+         const rate=value/week.joined*100;
+         const percentage=node('strong',formatRate(value,week.joined)),number=node('small',value.toLocaleString()+' / '+week.joined.toLocaleString());
          if(Array.isArray(week.players)&&window.ConsoleRetentionPlayers){
            const open=node('button',null,'text-button');
            open.type='button';open.setAttribute('aria-expanded','false');
