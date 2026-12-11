@@ -234,6 +234,7 @@ fn main() {
             mcp::terminal::terminal_provider_preview,
             mcp::terminal::terminal_provider_action,
             mcp::terminal::terminal_substations,
+            mcp::substations::terminal_contribution_estimate,
             mcp::terminal::terminal_substation_preview,
             mcp::terminal::terminal_substation_action,
             mcp::terminal::terminal_series,

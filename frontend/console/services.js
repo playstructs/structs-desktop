@@ -801,6 +801,7 @@
       const result=await read('mcp_energy_sell',{powerMw:plan.powerMw,rate:plan.rate,maxDays:plan.maxDays});
       if(result?.ok!==true)throw Error('Native selling acknowledgement unavailable.');return result;
     },
+    contributionEstimate:(substationId,changeMw)=>read('terminal_contribution_estimate',{substationId,changeMw}),
     energySubstations:()=>read('terminal_substations'),
     previewSubstation:plan=>read('terminal_substation_preview',{substationId:plan.station,action:'connection_max',args:{value:plan.value}}),
     async changeSubstation(plan,current){

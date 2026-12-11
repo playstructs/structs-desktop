@@ -3,6 +3,9 @@
  window.ConsoleDistribution=({services,node,button,inspect,player,destination})=>inspect('Distribute power',(body,current)=>{
   const status=node('p','Reading destinations…');status.setAttribute('role','status');body.append(status);
   const power=window.ConsolePower,key='structs.console.distribution.'+player;
+  function exactPower(mw){
+    return mw<=BigInt(Number.MAX_SAFE_INTEGER)?power(Number(mw)):mw.toLocaleString()+' mW';
+  }
   function followStation(actions,id,allocation){
     function link(label,hash){
       const a=node('a',label);a.href=hash;
@@ -13,17 +16,23 @@
     if(/^6-\d{1,9}$/.test(allocation))link('Inspect allocation '+allocation,'#lab/lookup/object/'+allocation);
     link('Affected Replicants in Armada','#armada/station/'+id+'/affected');
   }
-  function stationReadback(host,id){
+  function stationReadback(host,id,projection){
     const reading=node('p');reading.setAttribute('role','status');
     const check=button('Check station supply',async()=>{
       if(check.disabled||!current())return;
       check.disabled=true;reading.textContent='Reading station '+id+'…';
       try{
-        const response=await services.stations(id);
+        const response=await services.objectRecords([id]);
         if(!current())return;
-        const station=response?.substations?.find(s=>s.id===id);
-        if(!station)throw Error('No reading returned for station '+id+'.');
-        reading.textContent='Station '+id+' · Supply '+power(station.capacity_mw)+' · Share per connection '+power(station.share_mw)+' · Connections '+(station.connections??'unavailable')+'.';
+        const record=window.ConsoleStationReading(response,id);
+        reading.textContent='Station '+id+' · Supply '+record.value('capacity',true)+' · Share per connection '+record.value('connectionCapacity',true)+' · Connections '+record.value('connectionCount',false)+(record.height?' · Block '+record.height:'')+'.';
+        if(projection&&record.share!==null){
+          if(Number.isSafeInteger(projection.height)&&Number.isSafeInteger(record.height)&&record.height<=projection.height){
+            reading.textContent+=' A newer station block has not been observed yet.';
+          }else{
+            reading.textContent+=record.share===projection.share?' Matches the reviewed share.':' The reviewed estimate was '+exactPower(projection.share)+'.';
+          }
+        }
       }catch(error){if(current())reading.textContent=String(error.message||error);}
       finally{if(current())check.disabled=false;}
     });
@@ -40,8 +49,8 @@
        followStation(links,previous.destination,previous.sharing?.allocation_id);body.append(links);
      }
      body.append(button('I checked the allocation — continue',()=>{localStorage.removeItem(key);window.ConsoleDistribution({services,node,button,inspect,player,destination});}));return;}
-   status.textContent='';body.append(node('p','Add your own generated power to a station, or stop your existing contribution. Shared power is divided among its connections.'));
-   const source=node('dl',null,'object-facts');[['Source account',player],['Own generation',power(energy.own_mw)],['Already allocated out',power(energy.load_mw)],['Current headroom',power(energy.headroom_mw)]].forEach(([label,value])=>source.append(node('dt',label),node('dd',value)));body.append(source);
+   status.textContent='';const setup=node('section');body.append(setup);setup.append(node('p','Contribute your generated power to a connected station.'));
+   const source=node('dl',null,'object-facts');[['Source account',player],['Own generation',power(energy.own_mw)],['Already allocated out',power(energy.load_mw)],['Current headroom',power(energy.headroom_mw)]].forEach(([label,value])=>source.append(node('dt',label),node('dd',value)));setup.append(source);
    if(!Array.isArray(energy.destinations)||!energy.destinations.length){status.textContent='No distribution destinations were returned. Refresh Energy to retry.';return;}
    const form=node('form',null,'rental-form'),destLabel=node('label','Destination'),select=node('select'),amountLabel=node('label','Additional power (mW unless specified)'),amount=node('input'),summary=node('p'),actions=node('div',null,'actions');amount.type='text';amount.placeholder='e.g. 1.5 kW';amount.maxLength=80;amount.required=true;
    energy.destinations.forEach(dest=>{const option=node('option',({guild:'Guild station',mine:'Your connected station',crew:'Armada station'})[dest.key]||'Station');option.value=dest.id;option.textContent+=' · '+dest.id;select.append(option);});
@@ -54,33 +63,69 @@
    function describe(){const dest=selected();summary.textContent='Connections: '+(dest.connections??'Unavailable')+' · Recorded contribution: '+(dest.sharing?power(dest.sharing.power_mw):'Not returned')+'.';stop.hidden=!dest.sharing?.allocation_id;}
    select.onchange=describe;describe();form.onsubmit=e=>{e.preventDefault();reviewChange(false);};
    function reviewChange(stopping){const dest=selected(),additional=window.StructsUnits.parsePowerExact(amount.value);if(!stopping&&(!Number.isSafeInteger(additional)||additional<=0)){status.textContent='Enter positive power in whole milliwatts, for example 250 mW or 1.5 kW.';return;}
-    const plan={player,destination:dest.id,additional:stopping?0:additional,sharing:dest.sharing||null};form.hidden=true;status.textContent='';
-    const reviewBody=node('section'),facts=node('dl',null,'object-facts');[['Action',stopping?'Stop contribution':'Add to contribution'],['Destination',dest.id],['Change',stopping?'Remove allocation '+dest.sharing.allocation_id:'Add '+power(additional)],['Recorded contribution',dest.sharing?power(dest.sharing.power_mw):'Not returned'],['Contribution after change',stopping?'0 mW':dest.sharing?power(Number(dest.sharing.power_mw)+additional):'Confirmed after submission']].forEach(([label,value])=>facts.append(node('dt',label),node('dd',value)));reviewBody.append(node('h3',stopping?'Stop sharing with this station?':'Review distribution'),facts);
-    if(!stopping){
-      const estimate=node('p',Number(dest.connections)>0?'Approximately '+power(additional/Number(dest.connections))+' additional power per connection before rounding and any per-player cap.':'The additional share depends on station connections and the per-player cap.');
-      reviewBody.append(estimate);
-      if(services.objectRecords){
-        const observation=node('p','Reading station cap…','muted');observation.setAttribute('role','status');reviewBody.append(observation);
-        services.objectRecords([dest.id]).then(records=>{
-          if(!current()||!observation.isConnected)return;
-          const reading=window.ConsoleStationReading(records,dest.id);
-          observation.textContent='Current share '+reading.value('connectionCapacity',true)+' · Per-player cap '+reading.value('connectionCapacityMaximum',true);
-          if(reading.capped){
-            estimate.textContent='This contribution adds station supply. Players are already receiving the maximum share.';
-            estimate.className='energy-warning';
-          }
-        }).catch(()=>{if(current()&&observation.isConnected)observation.textContent='Station cap unavailable.';});
+    const plan={player,destination:dest.id,additional:stopping?0:additional,sharing:dest.sharing||null};form.hidden=true;setup.hidden=true;status.textContent='';
+    const reviewBody=node('section'),facts=node('dl',null,'object-facts');
+    const heading=node('h3',stopping?'Stop contributing to '+dest.id+'?':'Add '+power(additional)+' to '+dest.id+'?');
+    heading.tabIndex=-1;reviewBody.append(heading);
+    const total=stopping?'0 mW':Number.isSafeInteger(dest.sharing?.power_mw)?exactPower(BigInt(dest.sharing.power_mw)+BigInt(additional)):'Confirmed after submission';
+    if(stopping)reviewBody.append(node('p','Remove allocation '+dest.sharing.allocation_id));
+    for(const [label,value] of [['Recorded contribution',dest.sharing?power(dest.sharing.power_mw):'Not returned'],['Contribution after change',total]]){
+      facts.append(node('dt',label),node('dd',value));
+    }
+    const change=stopping?(Number.isSafeInteger(dest.sharing?.power_mw)?-dest.sharing.power_mw:null):additional;
+    const ownBalance=node('dd'),sameStation=energy.substation?.id===dest.id;
+    const base=Number.isSafeInteger(energy.headroom_mw)&&change!==null?BigInt(energy.headroom_mw)-BigInt(change):null;
+    function balance(mw){
+      ownBalance.classList.toggle('power-shortfall',mw<0n);
+      ownBalance.textContent=mw<0n?exactPower(-mw)+' shortfall':mw===0n?'No spare power':exactPower(mw)+' headroom';
+    }
+    if(base!==null){
+      facts.append(node('dt','Your projected balance'),ownBalance);
+      if(sameStation)ownBalance.textContent='Waiting for station share…';
+      else balance(base);
+    }
+    const impact=node('section',null,'station-contribution-estimate'),observed=node('p','Reading station supply…');
+    observed.setAttribute('role','status');impact.append(node('h4','Station impact'),observed);reviewBody.append(impact);
+    let projection=null;
+    async function estimate(){
+      try{
+        if(change===null)throw Error('The allocation size was unavailable.');
+        const quote=await services.contributionEstimate(dest.id,change);
+        if(!current()||!impact.isConnected)return;
+        const fields=['current_mw','projected_mw','cap_mw','connections'];
+        if(quote?.station!==dest.id||!fields.every(k=>typeof quote[k]==='string'&&/^\d+$/.test(quote[k])))throw Error('The station reading was incomplete.');
+        const [before,after,cap,connections]=fields.map(k=>BigInt(quote[k]));
+        if(!connections){observed.textContent='No players connected at this reading.';if(sameStation)ownBalance.textContent='Unavailable';return;}
+        projection={share:after,height:quote.height};
+        const data=node('dl',null,'replication-readings');
+        for(const [label,value] of [['Recorded share',exactPower(before)],['Projected share',exactPower(after)],['Per-player cap',cap?exactPower(cap):'Unlimited']]){
+          const item=node('div');item.append(node('dt',label),node('dd',value));data.append(item);
+        }
+        impact.insertBefore(data,observed);
+        const difference=after-before;
+        const summary=difference===0n?'No change per connection':exactPower(difference<0n?-difference:difference)+(difference<0n?' less':' more')+' per connection';
+        observed.textContent=summary+' · '+connections.toLocaleString()+(connections===1n?' connection':' connections')+(quote.height?' · Block '+quote.height:'')+'.';
+        if(cap&&after===cap){
+          const warning=node('p',before===cap?'Players are already receiving the maximum share.':'The projected share reaches the per-player cap.','energy-warning');
+          const link=node('a','Review station cap');link.href='#energy/substations/'+dest.id;
+          link.onclick=()=>body.closest('dialog')?.close();
+          warning.append(document.createTextNode(' '),link);impact.append(warning);
+        }
+        impact.append(node('p','Includes station operating loss and existing load. Assumes connections, load and cap stay fixed.','muted'));
+        if(sameStation&&base!==null){
+          const incoming=energy.shared_mw+energy.rented_mw;
+          if(Number.isFinite(energy.shared_mw)&&Number.isFinite(energy.rented_mw)&&Number.isSafeInteger(incoming)){
+            balance(base+after-BigInt(incoming));
+          }else ownBalance.textContent='Unavailable';
+        }
+      }catch(error){
+        if(!current()||!impact.isConnected)return;
+        observed.textContent='Projected share unavailable. '+String(error.message||error);
+        if(sameStation)ownBalance.textContent='Unavailable';
       }
     }
-    const loadChange=stopping?(Number.isFinite(dest.sharing?.power_mw)?-dest.sharing.power_mw:null):additional;
-    if(Number.isFinite(energy.headroom_mw)&&loadChange!==null){
-      const remaining=energy.headroom_mw-loadChange;
-      const impact=remaining<0?power(-remaining)+' shortfall':remaining===0?'No spare power':power(remaining)+' headroom';
-      facts.append(node('dt','Your projected balance'),node('dd',impact,remaining<0?'power-shortfall':''));
-      reviewBody.append(node('p','Estimate holds your other demand and incoming station share constant.','muted'));
-    }
-    reviewBody.append(node('p',stopping?'Removing this allocation reduces the station’s supply.':'This adds power to the existing allocation; it does not set a replacement total.'));
-    const controls=node('div',null,'actions'),back=button('Edit',()=>{reviewBody.remove();form.hidden=false;}),apply=button(stopping?'Stop contribution':'Add power',async()=>{
+    reviewBody.append(facts);
+    const controls=node('div',null,'actions'),back=button('Edit',()=>{reviewBody.remove();form.hidden=false;setup.hidden=false;(stopping?stop:amount).focus();}),apply=button(stopping?'Stop contribution':'Add power',async()=>{
      if(apply.disabled)return;apply.disabled=true;back.disabled=true;status.textContent='Submitting distribution change…';
      let result;
      try{
@@ -106,8 +151,8 @@
      reviewBody.append(node('p',receipt+' · Station '+dest.id));
      const links=node('div',null,'actions');
      followStation(links,dest.id,stopping?null:result.allocation_id);
-     reviewBody.append(links);stationReadback(reviewBody,dest.id);title.focus();
-    });controls.append(back,apply);reviewBody.append(controls);body.append(reviewBody);
+     reviewBody.append(links);stationReadback(reviewBody,dest.id,projection);title.focus();
+    },'primary');controls.append(back,apply);reviewBody.append(controls);body.append(reviewBody);heading.focus();estimate();
    }
   }catch(error){if(current())status.textContent=error.message||String(error);}}
   load();

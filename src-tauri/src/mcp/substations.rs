@@ -89,7 +89,11 @@ pub fn plan(substation_id: &str, action: &str, args: &Value) -> Result<Plan, Str
 /// The keeper's per-connection share. `usable` is already net of load
 /// ([`crate::mcp::guild_power::substation_usable`]).
 pub fn share_of(usable: f64, connection_count: u64, maximum: u64) -> u64 {
-    let share = (usable.max(0.0) as u128 / connection_count.max(1) as u128) as u64;
+    share_from_usable(usable.max(0.0) as u128, connection_count, maximum)
+}
+
+fn share_from_usable(usable: u128, connection_count: u64, maximum: u64) -> u64 {
+    let share = (usable / connection_count.max(1) as u128) as u64;
     if maximum > 0 { share.min(maximum) } else { share }
 }
 
@@ -341,6 +345,44 @@ pub fn dark_on(sub: &str, share_mw: f64) -> Option<(usize, f64)> {
     .flatten()
 }
 
+fn contribution_estimate(record: &Value, id: &str, change_mw: i64) -> Result<Value, String> {
+    let station = record.get("Substation").or_else(|| record.get("substation"));
+    if station.and_then(|s| s["id"].as_str()) != Some(id) {
+        return Err(format!("No matching station record for {id}."));
+    }
+    let amount = |key: &str| {
+        let value = &record["gridAttributes"][key];
+        value.as_u64().or_else(|| value.as_str()?.parse::<u64>().ok())
+            .ok_or_else(|| format!("No recorded {key} for {id}."))
+    };
+    let capacity = amount("capacity")?;
+    let load = amount("load")?;
+    let count = amount("connectionCount")?;
+    let maximum = amount("connectionCapacityMaximum")?;
+    let current = amount("connectionCapacity")?;
+    let after = capacity.checked_add_signed(change_mw)
+        .ok_or_else(|| "The contribution does not fit the recorded station supply.".to_string())?;
+    let usable = crate::mcp::guild_power::usable_station_mw(after.into(), load.into());
+    let projected = share_from_usable(usable, count, maximum);
+    Ok(json!({
+        "station":id, "connections":count.to_string(), "cap_mw":maximum.to_string(),
+        "current_mw":current.to_string(), "projected_mw":projected.to_string(),
+    }))
+}
+
+#[tauri::command]
+pub async fn terminal_contribution_estimate(substation_id: String, change_mw: i64) -> Result<Value, String> {
+    let number = substation_id.strip_prefix("4-").unwrap_or("");
+    if number.is_empty() || !number.bytes().all(|c| c.is_ascii_digit()) || number.parse::<u64>().is_err() {
+        return Err("Use an exact substation ID.".into());
+    }
+    let (record, height, _) = CosmosClient::new()
+        .lcd_get_bulk(&format!("/structs/substation/{substation_id}")).await?;
+    let mut estimate = contribution_estimate(&record, &substation_id, change_mw)?;
+    if height > 0 { estimate["height"] = json!(height); }
+    Ok(estimate)
+}
+
 /// Check a substation action without signing: permissions, the share
 /// before/after, and who it would knock offline.
 pub async fn preview(substation_id: &str, action: &str, args: &Value) -> Result<Value, String> {
@@ -462,6 +504,41 @@ pub async fn execute_as(app: &tauri::AppHandle, signer: &Signer, substation_id: 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn contribution_quotes_include_loss_load_rounding_and_cap() {
+        let id = "4-1";
+        let mut record = json!({"Substation":{"id":id},"gridAttributes":{
+            "capacity":"1000","load":"100","connectionCount":"4","connectionCapacityMaximum":"0","connectionCapacity":"200"}});
+        let after = |rec: &Value, delta: i64| contribution_estimate(rec, id, delta).unwrap()["projected_mw"].clone();
+        assert_eq!(after(&record, 11), "202");
+        assert_eq!(after(&record, -200), "155");
+        assert_eq!(after(&record, -999), "0");
+        record["gridAttributes"]["connectionCapacityMaximum"] = json!("201");
+        assert_eq!(after(&record, 11), "201");
+        assert!(contribution_estimate(&record,id,-1001).is_err());
+        assert!(contribution_estimate(&record,"4-2",1).is_err());
+        record["gridAttributes"]["capacity"] = json!(u64::MAX.to_string());
+        assert!(contribution_estimate(&record,id,1).is_err());
+        record["gridAttributes"]["connectionCapacityMaximum"] = json!("0");
+        record["gridAttributes"]["connectionCount"] = json!(1);
+        assert_eq!(after(&record, -1), (((u64::MAX as u128 - 1)*9/10)-100).to_string());
+        record["gridAttributes"].as_object_mut().unwrap().remove("load");
+        assert!(contribution_estimate(&record,id,1).is_err());
+    }
+
+    #[test]
+    fn contribution_quote_matches_the_observed_testnet_station_share() {
+        // Public LCD /structs/substation/4-1 at block 4,056,676.
+        let id = "4-1";
+        let record = json!({"Substation":{"id":id},"gridAttributes":{
+            "capacity":"41614860000","load":"0","connectionCount":"5078",
+            "connectionCapacityMaximum":"0","connectionCapacity":"7375615"}});
+        let unchanged = contribution_estimate(&record,id,0).unwrap();
+        assert_eq!(unchanged["projected_mw"], unchanged["current_mw"]);
+        let addition = contribution_estimate(&record,id,1_000_000_000).unwrap();
+        assert_eq!(addition["projected_mw"], "7552850");
+    }
 
     #[test]
     fn a_reviewed_cap_requires_the_same_native_preview() {

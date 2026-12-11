@@ -17,7 +17,7 @@
       return n.toLocaleString()+(unit?' mW':'');
     }
     const share=amount('connectionCapacity'),cap=amount('connectionCapacityMaximum');
-    return {station,height:entry.height,value,maximum:cap,capped:cap!==null&&cap>0n&&share!==null&&share>=cap};
+    return {station,height:entry.height,value,share,maximum:cap,capped:cap!==null&&cap>0n&&share!==null&&share>=cap};
   };
   window.ConsoleEnergyStation=({host,id,services,node,button,inspect,current,reopen})=>{
     host.replaceChildren();

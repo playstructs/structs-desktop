@@ -68,8 +68,11 @@ pub struct GuildPower {
 /// Verified live on 4-1 (2026-11-01): 41,614,860,000 capacity, 0 load, 5,046
 /// connections → connectionCapacity 7,422,388.
 pub fn substation_usable(capacity: f64, load: f64) -> f64 {
-    let usable = (capacity.max(0.0) as u128) * 9 / 10;
-    usable.saturating_sub(load.max(0.0) as u128) as f64
+    usable_station_mw(capacity.max(0.0) as u128, load.max(0.0) as u128) as f64
+}
+
+pub(super) fn usable_station_mw(capacity: u128, load: u128) -> u128 {
+    (capacity * 9 / 10).saturating_sub(load)
 }
 
 /// The growth heuristic, matching the chain keeper exactly: the entry
