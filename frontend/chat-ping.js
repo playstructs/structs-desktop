@@ -709,13 +709,13 @@
     { key: ':contributing:', word: 'Contributing', art: 'img/journal/extractor-icon.png', button: true },
     { key: ':cant:', word: 'Can\u2019t', art: 'img/sui/icon/icon-energy-deactivated.png', button: true },
   ];
-  function mapAction(box, ref, label) {
+  function mapAction(box, ref, label, warningRoute) {
     if (!root.StructsChatMapAction || !ref) return;
     var planet = (ref.kind === 'raid' || ref.kind === 'planet') && /^2-\d{1,9}$/.test(ref.id);
     var fleet = ref.kind === 'fleet' && /^9-\d{1,9}$/.test(ref.id);
     if (!planet && !fleet) return;
     var actions = box.querySelector('.chat-ping-maps') || box.appendChild(el('div', 'chat-ping-actions chat-ping-maps'));
-    root.StructsChatMapAction(actions, ref.id, invoke, label);
+    root.StructsChatMapAction(actions, ref.id, invoke, label, warningRoute);
     if (!planet) return;
     var route = 'spectator/planet/' + ref.id + '/guards';
     if (root.__BOARD_WEB__) {
@@ -948,9 +948,10 @@
       else box.appendChild(note);
     }
     if (p.kind === 'raid_warning') {
-      mapAction(box, p.subject);
+      var origin = root.StructsRaidWarningRoute?.(ctx.guildId, ctx.roomId, m.event_id, ctx.actor);
+      mapAction(box, p.subject, null, origin);
       refs.filter(function (ref) { return ref.kind === 'fleet' && ref.id !== p.subject?.id; })
-        .forEach(function (ref) { mapAction(box, ref, 'Open fleet map ' + ref.id); });
+        .forEach(function (ref) { mapAction(box, ref, 'Open fleet map ' + ref.id, origin); });
     }
     if (p.kind === 'need_power' && p.subject && p.subject.kind === 'substation' &&
         /^4-\d{1,9}$/.test(p.subject.id) && root.__TAURI__ && root.__TAURI__.core && root.__TAURI__.core.invoke) {

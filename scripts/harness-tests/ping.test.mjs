@@ -364,6 +364,7 @@ function pingMsg(id, over) {
   };
   mine.querySelector('.chat-ping-actions button').click();
   await tick();
+  check('the map can return to this exact warning and speaker',watched?.warningRoute===w.StructsRaidWarningRoute(w.Chat._state.guildId,ROOM,'$mine',w.Chat._state.networks.find(n=>n.guild_id===w.Chat._state.guildId).user_id));
   check('the warning opens the map of the reported planet', watched?.planetId === '2-15361' && !watched.fleetId);
   const fleetButton = [...mine.querySelectorAll('.chat-ping-actions button')].find(b=>b.textContent==='Open fleet map 9-77');
   fleetButton?.click();await tick();

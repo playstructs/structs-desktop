@@ -173,7 +173,17 @@ fn encoded_matrix_segment(segment: &str, max_len: usize) -> bool {
     decoded_console_segment(segment, max_len).is_some_and(|bytes| bytes.iter().all(u8::is_ascii_graphic))
 }
 
+pub(super) fn raid_warning_route(route: &str) -> bool {
+    let parts: Vec<_> = route.split('/').collect();
+    let ["comms", account, room, "event", event, "warning", actor] = parts.as_slice() else { return false; };
+    encoded_matrix_segment(account, 1024) && room.starts_with('!') && encoded_matrix_segment(room, 1024)
+        && event.strip_prefix("%24").is_some_and(|id| encoded_matrix_segment(id, 254))
+        && encoded_matrix_segment(actor, 255)
+        && actor.strip_prefix("%40").and_then(|id| id.split_once("%3A")).is_some_and(|(name, server)| !name.is_empty() && !server.is_empty())
+}
+
 pub(crate) fn console_route(route: &str) -> Result<&str, String> {
+    if raid_warning_route(route) { return Ok(route); }
     if let Some(path) = route.strip_prefix("comms/") {
         let parts: Vec<_> = path.split('/').collect();
         let valid = match parts.as_slice() {
@@ -789,6 +799,13 @@ mod tests {
 
     #[test]
     fn comms_popout_preserves_room_and_message() {
+        let warning = "comms/0-1%231-8/!ops%3As/event/%24raid%2Fa/warning/%401-8%3As";
+        assert!(raid_warning_route(warning));
+        assert_eq!(console_route(warning).unwrap(), warning);
+        for bad in [warning.replace("!ops", "ops"), warning.replace("%24raid", "raid"),
+            warning.replace("%401-8", "1-8"), warning.replace("%3As", "%00"), warning.replace("/warning/", "/power/")] {
+            assert!(!raid_warning_route(&bad));
+        }
         for path in ["comms/0-1", "comms/0-1/!ops%3As", "comms/0-1%231-8/!ops%3As/event/%24raid%2Fa%3Ab", "comms/0-1%231-8/!ops%3As/event/%24r/power/4-7/%401-8%3As"] {
             assert_eq!(console_route(path), Ok(path));
         }

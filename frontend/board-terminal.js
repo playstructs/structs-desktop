@@ -5635,7 +5635,8 @@
   function mapConversationRoute(route) {
     if (typeof route !== 'string' || route.length > 7000) return false;
     var parts = route.split('/');
-    if (parts[0] !== 'comms' || !(parts.length === 3 || (parts.length === 5 && parts[3] === 'event'))) return false;
+    var warning = parts.length === 7 && parts[3] === 'event' && parts[5] === 'warning';
+    if (parts[0] !== 'comms' || !(parts.length === 3 || (parts.length === 5 && parts[3] === 'event') || warning)) return false;
     function segment(index, pattern) {
       try {
         var value = decodeURIComponent(parts[index]);
@@ -5643,7 +5644,8 @@
       } catch (_) { return false; }
     }
     return segment(1, /^[!-~]{1,1024}$/) && segment(2, /^![!-~]{1,1023}$/) &&
-      (parts.length === 3 || segment(4, /^\$[!-~]{1,254}$/));
+      (parts.length === 3 || segment(4, /^\$[!-~]{1,254}$/)) &&
+      (!warning || (segment(6, /^[!-~]{1,255}$/) && segment(6, /^@[^\s:]+:[^\s]+$/)));
   }
   Terminal.frameMayInvoke = function (cmd, args) {
     var name = String(cmd || '');

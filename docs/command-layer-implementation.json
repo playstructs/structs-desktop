@@ -15,6 +15,11 @@
     "Keep AARRR growth telemetry primary within growth views and separate from operational diagnostics.",
     "Retain existing deep links, Decks, cards, Comms capabilities and Command-K actions during navigation migration."
   ],
+  "raid_warning_map_return": {
+    "implemented": "A raid warning in Comms opens a planet or fleet map with a return action for the original room, event and reading account. Reusing a map window updates the destination. The planet conversation remains independently accessible.",
+    "verified": "Focused Comms, standalone alert, map and native routing checks passed. WebKit exercised the return button through a fixture bridge at 1440×900 and 490×660.",
+    "remaining": "Verify the cross-window round trip with a secondary Matrix identity in a signed build containing this change."
+  },
   "thread_object_messages": {
     "implemented": "Comms threads can post actionable game objects through Thread options. Standalone Comms gives the same destination to its object-sharing ticket while replying in a thread. Review identifies the sending Matrix account and the thread in its room. Text drafts remain available.",
     "verified": "Focused UI checks exercise both posting surfaces, changed identities, mismatched acknowledgements and ordinary room posts. A native loopback test receives the structured Matrix message and decodes its thread root and substation reference. WebKit reviewed an example power request with a text draft open at desktop and narrow sizes.",

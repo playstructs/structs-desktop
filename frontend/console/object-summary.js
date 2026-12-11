@@ -18,8 +18,9 @@
  };
  window.ConsoleHasPowerRequestFallback=message=>hasFallback(message,'Need power',stationRequest);
  window.ConsoleHasRaidWarningFallback=message=>hasFallback(message,'Raid warning',planetWarning);
- window.ConsoleObjectSummary=({node,button,services,ping,network,current,inspect,facts,room,requestReply,inline=false})=>{
+ window.ConsoleObjectSummary=({node,button,services,ping,message,network,current,inspect,facts,room,requestReply,inline=false})=>{
   const host=node('section',null,'shared-object'),labels={raid_warning:'Raid warning',need_power:'Need power',cluster_call:'Cluster call',target:'Target',status:'Status',rally:'Rally'};
+  const warningRoute=planetWarning(ping)&&window.StructsRaidWarningRoute?.(network?.guild_id,room?.room_id,message?.event_id,network?.user_id);
   const request=stationRequest(ping);
   const refs=[ping.subject,...(Array.isArray(ping.refs)?ping.refs:[])].filter(valid);
   const unique=[...new Map(refs.map(r=>[r.kind+':'+r.id,r])).values()].slice(0,8);
@@ -87,12 +88,13 @@
     watch.href='#spectator/planet/'+planet;heading.append(watch);
     const actions=node('div',null,'actions');
     const guards=node('a','Inspect planet defences');guards.href='#spectator/planet/'+planet+'/guards';actions.append(guards);
-    if(!window.__BOARD_WEB__)window.ConsoleMapAction?.({host:actions,id:planet,node,button,services});
+    if(!window.__BOARD_WEB__)window.ConsoleMapAction?.({host:actions,id:planet,node,button,services,warningRoute});
     for(const ref of unique.filter(ref=>ref.id!==planet)){
       const fleet=ref.kind==='fleet';
       const label=fleet?'Follow fleet':ref.kind[0].toUpperCase()+ref.kind.slice(1);
       const link=node('a',label+' '+ref.id);
       link.href=fleet?'#spectator/fleet/'+ref.id:'#lab/lookup/object/'+ref.id;actions.append(link);
+      if(fleet&&!window.__BOARD_WEB__)window.ConsoleMapAction?.({host:actions,id:ref.id,label:'Open fleet map '+ref.id,node,button,services,warningRoute});
     }
     host.append(actions);
     details=node('details');details.append(node('summary','Object details and activity'));host.append(details);
@@ -112,7 +114,7 @@
     if(inline)entry.dataset.kind=ref.kind;
     if(summaries && !summary)entry.append(node('p','Current summary unavailable.'));
     if(Array.isArray(summary?.rows)){const facts=node('dl',null,'object-facts');summary.rows.forEach(r=>{if(r?.label)facts.append(node('dt',r.label),node('dd',r.value==null?'Not recorded':String(r.value)));});entry.append(facts);}
-    const actions=node('div',null,'actions'),lookup=node('a','Inspect');lookup.href='#lab/lookup/object/'+encodeURIComponent(ref.id);actions.append(lookup);if(/^(?:2|9)-/.test(ref.id)){const watch=node('a',ref.id.startsWith('2-')?'Watch planet':'Follow fleet');watch.href='#spectator/'+(ref.id.startsWith('2-')?'planet/':'fleet/')+encodeURIComponent(ref.id);actions.append(watch);if(!window.__BOARD_WEB__)window.ConsoleMapAction?.({host:actions,id:ref.id,node,button,services});}if(ref.kind==='guild'){
+    const actions=node('div',null,'actions'),lookup=node('a','Inspect');lookup.href='#lab/lookup/object/'+encodeURIComponent(ref.id);actions.append(lookup);if(/^(?:2|9)-/.test(ref.id)){const watch=node('a',ref.id.startsWith('2-')?'Watch planet':'Follow fleet');watch.href='#spectator/'+(ref.id.startsWith('2-')?'planet/':'fleet/')+encodeURIComponent(ref.id);actions.append(watch);if(!window.__BOARD_WEB__)window.ConsoleMapAction?.({host:actions,id:ref.id,node,button,services,warningRoute});}if(ref.kind==='guild'){
       const guild=node('a','Open guild');guild.href='#guild/'+ref.id;actions.append(guild);
     }
     const liveEntry=()=>current()&&entry.isConnected;

@@ -497,9 +497,10 @@ pub fn mcp_raid_view_open(
     planet_id: Option<String>,
     fleet_id: Option<String>,
     struct_id: Option<String>,
+    warning_route: Option<String>,
 ) -> Result<Value, String> {
     let target = parse_target(planet_id.as_deref(), fleet_id.as_deref())?;
-    open_map_window(&app, &target, struct_id.as_deref()).map(|_| {
+    open_map_window(&app, &target, struct_id.as_deref(), warning_route.as_deref()).map(|_| {
         serde_json::json!({ "ok": true, "label": label_for(target.key()), "target": target })
     })
 }
@@ -1095,13 +1096,14 @@ pub fn open_window(
     app: &tauri::AppHandle,
     target: &Target,
 ) -> Result<tauri::WebviewWindow, String> {
-    open_map_window(app, target, None)
+    open_map_window(app, target, None, None)
 }
 
 fn open_map_window(
     app: &tauri::AppHandle,
     target: &Target,
     struct_id: Option<&str>,
+    warning_route: Option<&str>,
 ) -> Result<tauri::WebviewWindow, String> {
     use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 
@@ -1113,8 +1115,14 @@ fn open_map_window(
         }
     }
 
+    if warning_route.is_some_and(|route| !super::command_windows::raid_warning_route(route)) {
+        return Err("Invalid raid warning destination.".into());
+    }
     let label = label_for(target.key());
     if let Some(w) = app.get_webview_window(&label) {
+        let origin = serde_json::to_string(&warning_route).map_err(|e| e.to_string())?;
+        w.eval(&format!("if(window.setRaidWarningOrigin) window.setRaidWarningOrigin({origin}); else window.pendingRaidWarningOrigin={origin};"))
+            .map_err(|e| e.to_string())?;
         let _ = w.unminimize();
         let _ = w.set_focus();
         if let Some(id) = struct_id {
@@ -1129,7 +1137,10 @@ fn open_map_window(
     // event names (`raid-*::<label>` — see spectator::emit) without having to
     // replicate label_for's sanitisation in JS.
     let fragment = struct_id.map(|id| format!("#struct={id}")).unwrap_or_default();
-    let url = format!("raidview.html?{}&label={}{}", target.query(), label, fragment);
+    // Validated routes contain only canonical URI segments and slashes. Escape
+    // embedded percent signs once more to put the route inside a query value.
+    let origin = warning_route.map(|r| format!("&warning={}", r.replace('%', "%25"))).unwrap_or_default();
+    let url = format!("raidview.html?{}&label={}{}{}", target.query(), label, origin, fragment);
     let window = WebviewWindowBuilder::new(app, &label, WebviewUrl::App(url.into()))
         .title(target.title())
         // The map is wider than it is tall — six columns of 128px tiles plus

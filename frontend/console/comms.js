@@ -20,7 +20,8 @@
     const parts=location.hash.slice(7).split('/');
     const mentions=parts.length===4&&parts[2]==='mentions';
     const power=parts.length===7&&parts[2]==='event'&&parts[4]==='power';
-    if(parts.some(p=>!p)||(parts.length>2&&!(parts.length===4&&parts[2]==='event')&&!mentions&&!power))
+    const warning=parts.length===6&&parts[2]==='event'&&parts[4]==='warning';
+    if(parts.some(p=>!p)||(parts.length>2&&!(parts.length===4&&parts[2]==='event')&&!mentions&&!power&&!warning))
       throw Error('Invalid conversation link.');
     let values;
     try{values=parts.map(decodeURIComponent);}catch{throw Error('Invalid conversation link.');}
@@ -33,7 +34,8 @@
     if(event&&!/^\$[!-~]{1,254}$/.test(event))throw Error('Invalid message link.');
     if(power&&(!/^4-\d{1,9}$/.test(station)||!/^@[^\s:]+:[^\s]+$/.test(actor)||actor.length>255))
       throw Error('Invalid power request link.');
-    return {guild,room,event,power:power?{station,actor}:null};
+    if(warning&&(!/^@[^\s:]+:[^\s]+$/.test(station)||station.length>255))throw Error('Invalid raid warning account.');
+    return {guild,room,event,warningActor:warning?station:null,power:power?{station,actor}:null};
   }
 
   window.ConsoleComms=async({host,services,node,button,inspect,facts,current})=>{
@@ -174,6 +176,10 @@
       }
       rooms.append(find,scope,list);
       async function loadRooms(){const serial=++networkSerial;++roomSerial;list.replaceChildren();conversation.replaceChildren();find.value='';scope.value='all';const selectedNetwork=state.networks.find(n=>n.guild_id===network.value);
+        if(requested.warningActor&&selectedNetwork.guild_id===requested.guild&&selectedNetwork.user_id!==requested.warningActor){
+          status.textContent='The reading account for this raid warning has changed. Select the original account to reopen it.';
+          return;
+        }
         if(requested.power&&selectedNetwork.user_id!==requested.power.actor){
           status.textContent='The Comms identity for this power request has changed. Reopen the message in Comms.';
           return;
@@ -281,7 +287,8 @@
               delete state.objectRoomReceipt;
               history.replaceState(state,'',location.href);
             }
-            let source=restoring||(returnPending&&window.ConsoleMessageReturn?.source(net,room));returnPending=false;
+            const openingWarning=requested.warningActor&&requested.room===room.room_id&&requested.event===eventId;
+            let source=restoring||(returnPending&&!openingWarning&&window.ConsoleMessageReturn?.source(net,room));returnPending=false;
             const saved=savedSearch();
             let restoreSearch=!source&&saved&&!history.state?.commsResult&&!eventId&&saved.origin===room.room_id?saved:null;
             let initialObject=!source&&!restoreSearch&&!eventId&&requested.room===room.room_id?requested.mentions:null;
@@ -571,6 +578,7 @@
               async function showLinkedEvent(){
                 const requestedEvent=eventId,request=++viewSerial;
                 const power=!source&&requested.guild===net.guild_id&&requested.room===room.room_id&&requested.event===eventId?requested.power:null;
+                const fromWarning=requested.warningActor===net.user_id&&requested.guild===net.guild_id&&requested.room===room.room_id&&requested.event===requestedEvent;
                 let match=[...messages.children].find(row=>row.dataset.eventId===requestedEvent);
                 if(source?.pinned){
                   try{
@@ -582,13 +590,13 @@
                     }
                   }catch{if(!context.current()||viewSerial!==request)return;}
                 }
-                if(!match||power){
+                if(!match||power||fromWarning){
                   historyHost.hidden=true;recent.setAttribute('aria-pressed','false');messages.replaceChildren();
                   progress.textContent='Finding the linked message…';
                   try{
                     const data=await services.commsContext(net.guild_id,room.room_id,requestedEvent,net.user_id);
                     if(!context.current()||viewSerial!==request)return;
-                    if(((power||data?.actor!=null)&&data?.actor!==net.user_id)||data?.room_id!==room.room_id||data.event_id!==requestedEvent||!Array.isArray(data.messages)||!data.messages.some(m=>m.event_id===requestedEvent))
+                    if(((power||fromWarning||data?.actor!=null)&&data?.actor!==net.user_id)||data?.room_id!==room.room_id||data.event_id!==requestedEvent||!Array.isArray(data.messages)||!data.messages.some(m=>m.event_id===requestedEvent))
                       throw Error('The room did not return the linked message.');
                     const historical={...context,current:()=>context.current()&&viewSerial===request};
                     const render=message=>window.ConsoleMessage({...historical,message});
@@ -645,12 +653,13 @@
             return;
           }
           const event=requested.guild===net.guild_id&&requested.room===target.room_id?requested.event:null;
-          const hash=roomHash(net.guild_id,target.room_id,event)+(requested.mentions?'/mentions/'+requested.mentions:'');
+          const warning=event&&requested.warningActor?'/warning/'+encodeURIComponent(requested.warningActor):'';
+          const hash=roomHash(net.guild_id,target.room_id,event)+warning+(requested.mentions?'/mentions/'+requested.mentions:'');
           if(location.hash!==hash)history.replaceState(null,'',hash);
           await open(target,event);
         }catch(e){if(current() && serial===networkSerial)status.textContent=String(e.message || e);}
       }
-      network.onchange=()=>{requested.guild=network.value;requested.room=null;requested.power=null;requested.mentions=null;history.pushState(null,'',roomHash(network.value));loadRooms();};await loadRooms();
+      network.onchange=()=>{requested.guild=network.value;requested.room=null;requested.warningActor=null;requested.power=null;requested.mentions=null;history.pushState(null,'',roomHash(network.value));loadRooms();};await loadRooms();
     }catch(e){if(current() && host.contains(layout))status.textContent=String(e.message || e);}
   };
 })();

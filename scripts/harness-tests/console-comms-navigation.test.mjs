@@ -57,6 +57,10 @@ services.commsSearch=async(g,r,query,cursor,expected)=>{
   }]};
 };
 services.commsContext=async(g,r,e)=>({room_id:r,event_id:e,actor,messages:[{event_id:e,body:'Original power request'}]});
+const warning='#'+w.StructsRaidWarningRoute('0-1','!second:test','$raid/a',actor);
+w.location.hash=warning;await tick();assert.equal(w.location.hash,warning);assert.equal(d.activeElement.dataset.eventId,'$raid/a');
+actor='@different:test';await w.ConsoleComms({host:d.querySelector('main'),services,node,button,current:()=>true});
+assert.match(d.body.textContent,/reading account for this raid warning has changed/);actor='@secondary:test';
 const named=t=>[...d.querySelectorAll('button')].find(b=>b.textContent===t);
 w.location.hash='#comms/0-1/!first%3Atest';await tick();named('Search messages').click();
 d.querySelector('.conversation-search input').value='power';

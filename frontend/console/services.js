@@ -432,9 +432,10 @@
     },
     fleetState:fleetId=>read('mcp_raid_state',{fleetId}).then(observedRaid),
     raids:()=>read('mcp_raids'),
-    openMap:(id,structId)=>{
+    openMap:(id,structId,warningRoute)=>{
       const target=id.startsWith('2-')?{planetId:id}:{fleetId:id};
       if(structId!=null)target.structId=structId;
+      if(warningRoute)target.warningRoute=warningRoute;
       return read('mcp_raid_view_open',target);
     },
     raidState:planetId=>read('mcp_raid_state',{planetId}).then(observedRaid),
