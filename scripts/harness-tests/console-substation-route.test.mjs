@@ -33,10 +33,29 @@ assert.deepEqual(lookups,['4-37']);assert.deepEqual(rosterReads,['4-37']);
 assert.match(doc.body.textContent,/9,007,199,254,740,993 mW/);
 assert.match(doc.body.textContent,/Unavailable station load/);assert.match(doc.body.textContent,/Per-player cap reached/);
 assert.match(doc.body.textContent,/1 confirmed short on power · 2 observed · 1 incomplete/);assert.doesNotMatch(doc.body.textContent,/Other station/);
-assert.equal(doc.querySelector('.station-shortfalls a').hash,'#lab/lookup/object/1-5');
+assert.equal(doc.querySelector('.station-member-readings a').hash,'#lab/lookup/object/1-5');
 const press=text=>[...doc.querySelectorAll('button')].find(b=>b.textContent===text).click();
 press('Request power in Comms');assert.equal(linkPlan.id,'4-37');assert.deepEqual(Array.from(linkPlan.relatedIds),['1-5']);
 mismatch=true;press('Refresh readings');await tick();assert.match(doc.body.textContent,/No matching station record/);assert.doesNotMatch(doc.body.textContent,/Relay|Per-player cap reached/);
 mismatch=false;observation=false;press('Refresh readings');await tick();assert.match(doc.body.textContent,/Armada observation unavailable/);assert.match(doc.body.textContent,/Block 124/);
 offline=true;observation=true;press('Refresh readings');await tick();assert.match(doc.body.textContent,/Chain offline/);assert.ok(doc.querySelector('a[href="#armada/station/4-37/affected"]'));
+// Drill into an incomplete reading and page through the same station's confirmed shortages.
+browser.history.replaceState(null,'','#energy/station/4-37/members/incomplete');
+const memberRows=Array.from({length:52},(_,i)=>({substation:'4-37',id:'1-'+(700+i),name:'Scout '+i,
+  share_mw:i<45?4000:null,headroom_mw:i<45?-i-1:-999999,dark:i<49}));
+memberRows.push({substation:'4-37',id:'1-900',name:'Reserve',share_mw:0,headroom_mw:0});
+browser.ConsoleEnergy({host:doc.querySelector('main'),node:element,button:(t,fn)=>{const b=element('button',t);b.onclick=fn;return b;},inspect:()=>{},current:()=>true,
+  services:{objectRecords:async()=>({records:[]}),stations:async()=>({scope:'armada',cells:memberRows})}});
+await tick();
+const scope=doc.querySelector('[aria-label="Station member readings"]'),find=doc.querySelector('[aria-label="Find station member"]');
+const body=doc.querySelector('.station-member-readings tbody');
+assert.equal(scope.value,'incomplete');assert.equal(doc.activeElement,scope);assert.equal(body.rows.length,7);
+assert.doesNotMatch(body.textContent,/999|short/);
+scope.value='short';scope.dispatchEvent(new browser.Event('change'));assert.equal(body.rows.length,20);
+assert.match(body.rows[0].textContent,/Scout 44.*45 mW short/);
+press('Next');press('Next');assert.equal(body.rows.length,5);assert.equal(doc.activeElement.textContent,'Previous');
+find.value='1-700';find.dispatchEvent(new browser.Event('input'));assert.equal(body.rows.length,1);
+assert.equal(body.querySelector('a').hash,'#lab/lookup/object/1-700');
+press('Refresh readings');await tick();assert.equal(doc.querySelector('[aria-label="Find station member"]').value,'1-700');
+assert.equal(doc.querySelector('.station-member-readings tbody').rows.length,1);
 page.window.close();console.log('Station power separates chain and Armada readings, exact scope, cap limits, missing values and independent failures.');

@@ -19,7 +19,8 @@
    };
  window.ConsoleEnergy=({host,services,node,button,inspect,facts,current,embedded=false})=>{
   const stationRoute=location.hash;
-  const scoped=!embedded&&/^#energy\/(station|substations|distribution|providers)\/(4-\d{1,9})$/.exec(stationRoute);
+  const memberRoute=!embedded&&/^#energy\/station\/(4-\d{1,9})\/members\/(flagged|incomplete|all|short)$/.exec(stationRoute);
+  const scoped=memberRoute?['','station',memberRoute[1]]:!embedded&&/^#energy\/(station|substations|distribution|providers)\/(4-\d{1,9})$/.exec(stationRoute);
   let stationPage=null,opening=false;
   async function openStationControls(){
     if(opening||!current()||location.hash!==stationRoute)return;
@@ -37,7 +38,7 @@
     }finally{opening=false;}
   }
   if(scoped){
-    stationPage=window.ConsoleEnergyStation({host,id:scoped[2],services,node,button,inspect,current,reopen:openStationControls});
+    stationPage=window.ConsoleEnergyStation({host,id:scoped[2],services,node,button,inspect,current,reopen:openStationControls,memberFilter:memberRoute?.[2]});
     if(scoped[1]!=='station')openStationControls();
     return;
   }
@@ -48,7 +49,7 @@
   rail.append(node('h2','Distribution'),button('Direct power',()=>window.ConsoleDistribution({services,node,button,inspect,player})));
   rail.append(button('Manage substations',()=>window.ConsoleSubstations({services,node,button,inspect,facts,player})));
   rail.append(node('h2','Transfers'),button('Send Alpha or tokens',()=>window.ConsoleTransfers({services,node,button,inspect,facts,operator:player})));
-  let activeView=null,stationQuery='',onlyAffected=false;
+  let activeView=null,stationQuery='',stationFilter='all';
   async function show(next){
    rail.hidden=next==='market'&&!player;
    stationAlerts.hidden=true;const same=next===view;view=next;views.forEach((control,id)=>control.setAttribute('aria-current',id===view?'page':'false'));
@@ -126,7 +127,7 @@
         if(!incomplete.has(member.substation))incomplete.set(member.substation,[]);
         incomplete.get(member.substation).push(member);
       }
-      if(member.dark!==true)continue;
+      if(member.dark!==true&&!(hasReading(member)&&member.headroom_mw<0))continue;
       if(hasReading(member)&&member.headroom_mw<0)
         confirmed.set(member.substation,(confirmed.get(member.substation)||0)+1);
       if(!affected.has(member.substation))affected.set(member.substation,[]);
@@ -147,9 +148,13 @@
         detail.append(node('summary',members.length+' flagged'));
         const deficit=m=>hasReading(m)?Math.max(0,-m.headroom_mw):0;
         members.sort((a,b)=>deficit(b)-deficit(a));
-        for(const member of members)list.append(memberItem(member,deficit(member)?power(deficit(member))+' short':'Reading incomplete'));
+        for(const member of members.slice(0,5))list.append(memberItem(member,hasReading(member)?(deficit(member)?power(deficit(member))+' short':power(member.headroom_mw)+' headroom'):'Reading incomplete'));
         detail.append(list);
         if(/^4-\d{1,9}$/.test(station.id)){
+          if(members.length>5){
+            const full=node('a','Review all '+members.length.toLocaleString()+' flagged readings');
+            full.href='#energy/station/'+station.id+'/members/flagged';detail.append(full);
+          }
           const roster=node('a','View affected Replicants in Armada');
           roster.href='#armada/station/'+station.id+'/affected';detail.append(roster);
         }
@@ -160,13 +165,21 @@
       if(unread.length){
         const details=node('details'),list=node('ul');
         details.append(node('summary',unread.length+' incomplete'));
-        for(const member of unread)list.append(memberItem(member,'Reading incomplete'));
-        details.append(list);cell.append(details);
+        for(const member of unread.slice(0,5))list.append(memberItem(member,'Reading incomplete'));
+        details.append(list);
+        if(/^4-\d{1,9}$/.test(station.id)){
+          const full=node('a','Review incomplete readings');
+          full.href='#energy/station/'+station.id+'/members/incomplete';details.append(full);
+        }
+        cell.append(details);
       }
     }
-    const controls=node('div',null,'actions'),search=node('input'),filter=node('input'),label=node('label');
+    const controls=node('div',null,'actions'),search=node('input'),filter=node('select'),label=node('label','Station readings ');
     search.type='search';search.placeholder='Station name or ID';search.setAttribute('aria-label','Find station by name or ID');search.value=stationQuery;
-    filter.type='checkbox';filter.checked=onlyAffected;label.append(filter,node('span','Affected stations only'));
+    for(const [key,title] of [['all','All stations'],['flagged','Flagged members'],['short','Confirmed shortfalls'],['incomplete','Incomplete readings']]){
+      const option=node('option',title);option.value=key;filter.append(option);
+    }
+    filter.value=stationFilter;label.append(filter);
     controls.append(search,label);main.append(controls);
     const stationCount=s=>Math.max(Number.isInteger(s.dark)?s.dark:0,affected.get(s.id)?.length||0);
     const ordered=stations.value.substations.slice().sort((a,b)=>stationCount(b)-stationCount(a));
@@ -182,8 +195,8 @@
         item.append(link,node('span',confirmed.get(station.id)+' short on power'));list.append(item);
       }
       stationAlerts.append(list);
-      if(flagged.length>3)stationAlerts.append(button('Show all affected stations',()=>{
-        search.value='';filter.checked=true;filterRows();search.focus();
+      if(flagged.length>3)stationAlerts.append(button('Show all stations short on power',()=>{
+        search.value='';filter.value='short';filterRows();search.focus();
       }));
     }
     const stationRows=[];
@@ -199,11 +212,13 @@
     if(s.id)action.append(button('Inspect',()=>inspectStation(s)));row.append(action);body.append(row);stationRows.push({row,station:s});});
     const empty=node('tr'),message=node('td');message.colSpan=6;empty.append(message);body.append(empty);
     function filterRows(){
-      stationQuery=search.value;onlyAffected=filter.checked;
+      stationQuery=search.value;stationFilter=filter.value;
       const term=stationQuery.trim().toLowerCase();
       let matches=0;
       for(const {row,station} of stationRows){
-        row.hidden=(onlyAffected && !stationCount(station)) || ![station.name,station.id].join(' ').toLowerCase().includes(term);
+        const included=stationFilter==='all'||(stationFilter==='flagged'&&stationCount(station)>0)||
+          (stationFilter==='short'&&confirmed.has(station.id))||(stationFilter==='incomplete'&&incomplete.has(station.id));
+        row.hidden=!included || ![station.name,station.id].join(' ').toLowerCase().includes(term);
         if(!row.hidden)matches++;
       }
       empty.hidden=matches>0;

@@ -624,7 +624,7 @@
       const readings=distribution.cells.filter(cell=>cell.substation===station);
       state.stationObserved=readings.length>0;
       state.incompleteReadings=readings.filter(cell=>!Number.isFinite(cell.headroom_mw)||!Number.isFinite(cell.share_mw)).length;
-      stationMembers=new Map(readings.filter(cell=>cell.dark===true&&/^1-\d{1,9}$/.test(cell.id)).map(cell=>[cell.id,cell]));
+      stationMembers=new Map(readings.filter(cell=>(cell.dark===true||(Number.isFinite(cell.share_mw)&&Number.isFinite(cell.headroom_mw)&&cell.headroom_mw<0))&&/^1-\d{1,9}$/.test(cell.id)).map(cell=>[cell.id,cell]));
     }
     state.stationMembers=stationMembers;state.stationName=distribution?.substations?.find(s=>s.id===station)?.name;
     if((state.station||null)!==station||(state.productionRoute||null)!==productionRoute||(state.presetPath||null)!==presetPath){

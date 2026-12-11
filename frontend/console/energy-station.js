@@ -19,7 +19,7 @@
     const share=amount('connectionCapacity'),cap=amount('connectionCapacityMaximum');
     return {station,height:entry.height,value,share,maximum:cap,capped:cap!==null&&cap>0n&&share!==null&&share>=cap};
   };
-  window.ConsoleEnergyStation=({host,id,services,node,button,inspect,current,reopen})=>{
+  window.ConsoleEnergyStation=({host,id,services,node,button,inspect,current,reopen,memberFilter})=>{
     host.replaceChildren();
     const link=(label,href)=>{
       const a=node('a',label);a.href=href;
@@ -40,7 +40,8 @@
     const layout=node('div',null,'station-power-layout');
     layout.append(grid,armada);host.append(header,layout);
     const playerNames=new Map();
-    let generation=0;
+    let generation=0,filter=memberFilter||'',query='',page=0;
+    let focusMembers=!!memberFilter;
     function readings(host,items){
       const list=node('dl',null,'replication-readings');
       for(const [label,value] of items){
@@ -68,23 +69,77 @@
       const members=snapshot.cells.filter(row=>row.substation===id);
       for(const row of members)if(row.name&&row.name!==row.id)playerNames.set(row.id,row.name);
       const complete=row=>Number.isFinite(row.share_mw)&&Number.isFinite(row.headroom_mw);
-      const short=members.filter(row=>complete(row)&&row.headroom_mw<0).sort((a,b)=>a.headroom_mw-b.headroom_mw);
+      const isShort=row=>complete(row)&&row.headroom_mw<0;
+      const short=members.filter(isShort).sort((a,b)=>a.headroom_mw-b.headroom_mw);
       const missing=members.filter(row=>!complete(row)).length;
       const count=short.length;
       armada.append(node('p',members.length?count+' confirmed short on power · '+members.length+' observed'+(missing?' · '+missing+' incomplete':''):'No players in your Armada observed at this station.'));
       if(count){
-        const list=node('ul',null,'station-shortfalls');
-        for(const member of short.slice(0,5)){
-          const item=node('li'),valid=/^1-\d{1,9}$/.test(member.id);
-          item.append(valid?link(member.name||member.id,'#lab/lookup/object/'+member.id):node('span',member.name||'Player unknown'),
-            node('strong',window.ConsolePower(-member.headroom_mw)+' short'));list.append(item);
-        }
-        armada.append(list);
         const actions=node('div',null,'actions');actions.append(link('View all affected in Armada','#armada/station/'+id+'/affected'));
         if(window.ConsoleShareReference)actions.append(button('Request power in Comms',()=>window.ConsoleShareReference({
           id,kind:'need_power',relatedIds:short.map(row=>row.id),services,node,button,inspect
         })));
         armada.append(actions);
+      }
+      if(members.length){
+        if(!filter)filter=count?'short':missing?'incomplete':'all';
+        const rank=row=>isShort(row)?0:complete(row)?2:1;
+        const sorted=members.slice().sort((a,b)=>{
+          return rank(a)-rank(b)||(isShort(a)&&isShort(b)?a.headroom_mw-b.headroom_mw:0)||
+            String(a.id).localeCompare(String(b.id),undefined,{numeric:true});
+        });
+        const tools=node('div',null,'station-member-filters'),select=node('select'),find=node('input');
+        select.setAttribute('aria-label','Station member readings');
+        for(const [key,title] of [['all','All observed players'],['short','Confirmed shortfalls'],['incomplete','Incomplete readings'],['flagged','Flagged readings']]){
+          const option=node('option',title);option.value=key;select.append(option);
+        }
+        select.value=filter;find.type='search';find.placeholder='Player name or ID';
+        find.setAttribute('aria-label','Find station member');find.value=query;
+        tools.append(select,find);
+        const range=node('p');range.setAttribute('role','status');
+        const region=node('div',null,'table-scroll station-member-readings'),table=node('table');
+        region.tabIndex=0;region.setAttribute('role','region');region.setAttribute('aria-label','Station member power readings');
+        const header=table.createTHead().insertRow();
+        for(const title of ['Player','Share','Power balance']){
+          const th=node('th',title);th.scope='col';header.append(th);
+        }
+        const body=table.createTBody();region.append(table);
+        const pager=node('div',null,'actions');
+        const previous=button('Previous',()=>move(-1)),next=button('Next',()=>move(1));
+        function move(delta){
+          const pressed=delta>0?next:previous,other=delta>0?previous:next;
+          page+=delta;draw();(pressed.disabled?other:pressed).focus();
+        }
+        function draw(){
+          const term=query.trim().toLowerCase();
+          const matches=sorted.filter(row=>{
+            if(filter==='short'&&!isShort(row)||filter==='incomplete'&&complete(row)||
+               filter==='flagged'&&!isShort(row)&&row.dark!==true)return false;
+            return [row.name,row.id].some(v=>String(v||'').toLowerCase().includes(term));
+          });
+          const size=20;
+          page=Math.min(page,Math.max(0,Math.ceil(matches.length/size)-1));
+          const start=page*size;
+          range.textContent=matches.length?(start+1)+'–'+Math.min(start+size,matches.length)+' of '+matches.length.toLocaleString()+' players':'No players match these filters.';
+          body.replaceChildren();region.scrollTop=0;
+          for(const member of matches.slice(start,start+size)){
+            const row=body.insertRow(),who=row.insertCell();
+            const name=member.name||member.id||'Unknown player';
+            who.append(/^1-\d{1,9}$/.test(member.id)?link(name,'#lab/lookup/object/'+member.id):node('span',name));
+            if(member.id&&member.name&&member.name!==member.id)who.append(node('small',member.id));
+            row.insertCell().textContent=window.ConsolePower(member.share_mw);
+            const balance=row.insertCell();
+            balance.textContent=complete(member)?window.ConsolePower(Math.abs(member.headroom_mw))+(isShort(member)?' short':' headroom'):'Incomplete';
+            if(isShort(member))balance.className='power-shortfall';
+          }
+          region.hidden=!matches.length;pager.hidden=matches.length<=size;
+          previous.disabled=!page;next.disabled=start+size>=matches.length;
+        }
+        select.onchange=()=>{filter=select.value;page=0;draw();};
+        find.oninput=()=>{query=find.value;page=0;draw();};
+        pager.append(previous,next);
+        armada.append(tools,range,region,pager);draw();
+        if(focusMembers){focusMembers=false;select.focus();}
       }
       if(snapshot.height)armada.append(node('p','Armada observation · Block '+snapshot.height,'muted'));
     }

@@ -805,7 +805,6 @@ input[aria-label="Search transaction attempts"]{width:min(32ch,100%)}
 .replicant-signup[hidden]{display:none}.replicant-signup+section dd{overflow-wrap:anywhere}
 
 .deck-seat .replication-readings{margin:10px 0}.deck-seat .workspace-header{align-items:center;gap:12px;flex-wrap:wrap}.seat-held-orders{display:grid;gap:6px;margin:16px 0}.seat-held-orders label{display:flex;align-items:center;gap:10px;padding:4px 0}.seat-held-orders input{width:auto}
-.station-shortfalls{list-style:none;padding:0;max-width:36rem}.station-shortfalls li{display:flex;align-items:baseline;justify-content:space-between;gap:1em;padding:8px 0;border-bottom:1px solid #394958}.station-shortfalls a{overflow-wrap:anywhere}.station-shortfalls strong{flex:none;color:#f4c16a;font-variant-numeric:tabular-nums}
 .station-power-layout{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:24px 36px}.station-power-layout>section{min-width:0}.station-power-layout .replication-readings{display:grid;grid-template-columns:repeat(auto-fit,minmax(136px,1fr));gap:16px}.station-power-layout dd{overflow-wrap:anywhere}.station-power-header h1 img{image-rendering:pixelated;vertical-align:baseline}.station-power-layout .energy-warning a{display:inline-block;margin-top:8px}.station-power-layout .actions{gap:10px 16px}
 @media(max-width:1050px){.station-power-layout{grid-template-columns:minmax(0,1fr);gap:12px}.station-power-layout>section+section{border-top:1px solid #394958}}
 .station-cap-comparison{width:100%;min-width:0;table-layout:fixed;margin:14px 0;font-variant-numeric:tabular-nums}.station-cap-comparison th,.station-cap-comparison td{padding:8px 10px;text-align:right;overflow-wrap:anywhere}.station-cap-comparison th:first-child{text-align:left}.station-cap-comparison tbody td:last-child{font-weight:650}.station-impact-group{border-bottom:1px solid #394958}.station-impact-group summary{padding:8px 0;cursor:pointer}.station-impact-group ul{display:flex;flex-wrap:wrap;gap:4px 16px;margin:0 0 10px;padding:0;list-style:none}
@@ -1016,3 +1015,14 @@ input[aria-label="Search transaction attempts"]{width:min(32ch,100%)}
 .roster-ranges [role=status]:empty{display:none}
 .roster-ranges form>.actions{margin-top:8px}
 .roster-scroll .roster-reading{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+
+.station-member-filters{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:16px}
+.station-member-filters input{width:13em;max-width:100%}
+.station-member-readings td:first-child small{display:block;color:#a7c0c6}
+.station-member-readings td:nth-child(n+2){text-align:right;font-variant-numeric:tabular-nums}
+.station-member-readings th:nth-child(n+2){text-align:right}
+.station-member-readings td a{overflow-wrap:anywhere}
+@media(min-width:1051px){.station-power-layout{grid-template-columns:minmax(16rem,1fr) minmax(0,2fr)}}
+.station-member-readings{max-height:clamp(220px,46dvh,540px);overflow:auto}
+.station-member-readings table{width:100%;min-width:0}
+.station-member-readings thead th{position:sticky;top:0;z-index:1}

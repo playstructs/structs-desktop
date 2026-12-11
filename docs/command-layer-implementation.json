@@ -1076,6 +1076,11 @@
     "verified": "18 focused Rust tests passed. The interface harness exercised partial evidence and cohort switching. In fixture-backed WebKit at 490×660 and 1440×900, selecting a join week and expanding a group exposed the correct player lookup without horizontal overflow.",
     "remaining": "Verify the sampled player records against a signed build with updated telemetry."
   },
+  "station_member_readings": {
+    "implemented": "Energy station distribution filters by confirmed shortfalls, flagged members or incomplete readings. Each station previews up to five players per group. A large flagged group or an incomplete reading opens the full station roster at the matching filter. The station shows each observed player's share and balance with ID or name search, pagination and direct Lab lookup. Refresh preserves the filter and page.",
+    "verified": "Energy, station route and Armada harnesses passed. At 1440×900 and 490×660 WebKit followed the incomplete-readings link from a 412-player fixture station, located player 1-820, and switched to the 280 confirmed shortages ordered by deficit. The overview rendered ten player preview links across its two groups, and the member table fit at both widths.",
+    "remaining": "Check the station member handoff with native observations in a signed build containing this change."
+  },
   "station_cap_impact_review": {
     "implemented": "Station controls show the current and projected per-player cap and share, players regaining or losing power, those still short and snapshot coverage. The signer checks that the native preview still matches. The receipt reads the recorded cap, share and block for the exact station. A readback can be repeated independently of submission.",
     "verified": "WebKit followed a fixture guild-room request through a 6 to 7 kW cap review and one acknowledged submission to the same station, at 490×660 and 1440×900. Focused interface and native tests covered unit entry, individual impacts, partial coverage, changed reviews, unavailable readback and read-only stations.",
