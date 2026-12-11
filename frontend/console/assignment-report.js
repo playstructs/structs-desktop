@@ -28,7 +28,7 @@
           label=behaviourName(entry.profile);
           bucket=entry.profile===batch.target?'matching':'other';
         }else if(entry?.profile===null){
-          label=entry.role?'Role default ('+entry.role+')':'Role default';
+          label=entry.role?'Role default ('+behaviourName(entry.role)+')':'Role default';
           bucket='default';
         }
         observed.set(row.id,{bucket,label});

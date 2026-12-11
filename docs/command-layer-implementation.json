@@ -20,6 +20,12 @@
     "observed": "At 1440 × 900 and 490 × 660, the action bar had one Send control and remained 16 pixels above the window bottom when scrolled to the oldest loaded entry. A nine-line draft kept the latest entry in view when reading live. Halfway through history, the same edit left the transcript scroll position unchanged at both widths.",
     "scope": "A temporary browser profile isolated the draft. The review cleared the text, sent no Matrix messages and restored browser access to off. The separate native chat window requires its own acceptance."
   },
+  "armada_interrupted_assignment_review": {
+    "runtime": "Candidate frontend on installed v0.2.77 services. A temporary browser bridge interrupted one of two secondary-player assignments per run.",
+    "lost_acknowledgement": "After native acceptance, the unconfirmed row for 1-272 showed an explicit Decoy assignment. Lab returned one matching record for e64f6f76-43eb-4449-83d5-74c6f9da9a3e.",
+    "not_delivered": "Before native dispatch, the unconfirmed row retained its role default. Lab returned no matching record for 77fe6567-5e46-4eb9-8537-349b6cde1eb1.",
+    "cleanup": "Verified the original null profile and bait role for both 1-271 and 1-272 after each run."
+  },
   "signed_armada_review_0_2_77": {
     "multi_target": "One reviewed submission explicitly assigned the existing role Behaviour bait to secondary Replicants 1-271 and 1-272. Lab returned one matching record for each request (b0075e47-8004-4d82-92dc-068ea1b9b699 and 010d3174-4df9-420c-8913-3b9aeb600f90 respectively). The native registry confirmed both explicit assignments. Clearing the overrides restored each original null profile and bait role. This was an all-success batch.",
     "surface": "The browser Console served by the running v0.2.77 desktop app.",
