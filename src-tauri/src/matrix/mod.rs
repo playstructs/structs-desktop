@@ -611,6 +611,12 @@ pub struct ReplyTarget {
     pub body: String,
 }
 
+impl ReplyTarget {
+    fn as_reply(&self) -> client::Reply<'_> {
+        client::Reply { event_id: &self.event_id, sender: &self.sender, body: &self.body }
+    }
+}
+
 #[tauri::command]
 pub async fn matrix_send(
     guild_id: String,
@@ -633,11 +639,7 @@ pub async fn matrix_send(
 
     // Replying carries what is being answered, so the fallback other clients
     // rely on can be built in one place — see `client::send_full`.
-    let reply = reply_to.as_ref().map(|r| client::Reply {
-        event_id: r.event_id.as_str(),
-        sender: r.sender.as_str(),
-        body: r.body.as_str(),
-    });
+    let reply = reply_to.as_ref().map(ReplyTarget::as_reply);
     let event_id =
         client::send_full(&session, &room_id, body, kind, &pairs, reply).await?;
     Ok(json!({ "event_id": event_id, "msgtype": kind, "mentioned": pairs.len() }))
@@ -1289,6 +1291,24 @@ pub async fn matrix_sim_post(
 /// A line of talk in a challenge's thread, from the simulator's panel.
 #[tauri::command]
 pub async fn matrix_sim_reply(guild_id: String, room_id: String, event_id: String, body: String, mentions: Option<Vec<Value>>) -> Result<Value, String> {
+    send_thread_message(guild_id, room_id, event_id, body, mentions, None).await
+}
+
+#[tauri::command]
+pub async fn matrix_thread_reply(
+    guild_id: String, room_id: String, event_id: String, body: String,
+    mentions: Option<Vec<Value>>, reply_to: ReplyTarget,
+) -> Result<Value, String> {
+    if reply_to.event_id.trim().is_empty() || reply_to.sender.trim().is_empty() {
+        return Err("the message being answered is missing".into());
+    }
+    send_thread_message(guild_id, room_id, event_id, body, mentions, Some(reply_to)).await
+}
+
+async fn send_thread_message(
+    guild_id: String, room_id: String, event_id: String, body: String,
+    mentions: Option<Vec<Value>>, reply_to: Option<ReplyTarget>,
+) -> Result<Value, String> {
     let session = session_for(&guild_id)?;
     let body = body.trim();
     if body.is_empty() {
@@ -1297,7 +1317,7 @@ pub async fn matrix_sim_reply(guild_id: String, room_id: String, event_id: Strin
     if body.chars().count() > 2000 {
         return Err("that is too long for one message".into());
     }
-    let id = client::send_in_thread(&session, &room_id, &event_id, body, &resolved_mentions(body, mentions)).await?;
+    let id = client::send_in_thread(&session, &room_id, &event_id, body, &resolved_mentions(body, mentions), reply_to.as_ref().map(ReplyTarget::as_reply)).await?;
     Ok(json!({ "event_id": id }))
 }
 

@@ -330,6 +330,7 @@ fn main() {
             matrix::matrix_sim_thread,
             matrix::matrix_sim_post,
             matrix::matrix_sim_reply,
+            matrix::matrix_thread_reply,
             matrix::matrix_sim_rooms,
             matrix::matrix_sim_live_open,
             matrix::matrix_sim_live_send,

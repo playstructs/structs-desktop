@@ -907,6 +907,13 @@ async fn board_invoke(
             (Some(guild), Some(room), Some(event)) => from_result(crate::matrix::matrix_sim_thread(guild, room, event).await),
             _ => err_json("guildId, roomId and eventId required".into()),
         },
+        "matrix_thread_reply" => match (s("guildId"), s("roomId"), s("eventId"), s("body"),
+            body.get("replyTo").and_then(|v| serde_json::from_value(v.clone()).ok())) {
+            (Some(guild), Some(room), Some(root), Some(text), Some(reply)) => from_result(
+                crate::matrix::matrix_thread_reply(guild, room, root, text,
+                    body.get("mentions").and_then(|v| v.as_array()).cloned(), reply).await),
+            _ => err_json("guildId, roomId, thread eventId, body and replyTo required".into()),
+        },
         "matrix_sim_reply" => match (s("guildId"), s("roomId"), s("eventId"), s("body")) {
             (Some(guild), Some(room), Some(event), Some(text)) => from_result(crate::matrix::matrix_sim_reply(guild, room, event, text, body.get("mentions").and_then(|v| v.as_array()).cloned()).await),
             _ => err_json("guildId, roomId, eventId and body required".into()),
@@ -1897,7 +1904,7 @@ mod route_tests {
         "mcp_notify_routes", "check_for_update", "events_listening", "terminal_deck_migrate",
         "crew_links", "crew_ledger", "crew_work_config", "crew_work_set",
         "crew_submit_config", "crew_submit_set", "crew_work_preview",
-        "matrix_sim_thread", "matrix_sim_reply", "matrix_work_status", "matrix_work_accept",
+        "matrix_sim_thread", "matrix_sim_reply", "matrix_thread_reply", "matrix_work_status", "matrix_work_accept",
         "terminal_guild_members", "terminal_scout",
         "mcp_board_prices_set", "mcp_notify_route_set", "mcp_seat_hold",
         "crew_grant", "crew_revoke", "crew_open_guild", "crew_close_guild",

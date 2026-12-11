@@ -662,7 +662,13 @@
         const refusal=new Error(String(error?.message||error));refusal.beforeSubmission=true;throw refusal;
       }
       const mentions=plan.mentions?.length?{mentions:plan.mentions}:{};
-      const result=plan.threadRoot?await read('matrix_sim_reply',{guildId:plan.guildId,roomId:plan.roomId,eventId:plan.threadRoot,body:plan.body,...mentions}):await read('matrix_send',{guildId:plan.guildId,roomId:plan.roomId,body:plan.body,msgtype:'m.text',...mentions,replyTo:plan.reply?{eventId:plan.reply.event_id,sender:plan.reply.sender,body:plan.reply.body}:null});
+      const message={guildId:plan.guildId,roomId:plan.roomId,body:plan.body,...mentions};
+      const replyTo=plan.reply?{eventId:plan.reply.event_id,sender:plan.reply.sender,body:plan.reply.body}:null;
+      let result;
+      if(plan.threadRoot){
+        message.eventId=plan.threadRoot;
+        result=replyTo?await read('matrix_thread_reply',{...message,replyTo}):await read('matrix_sim_reply',message);
+      }else result=await read('matrix_send',{...message,msgtype:'m.text',replyTo});
       if(!result?.event_id)throw new Error('Message acknowledgement unavailable.');return result;
     },
     async commsReact(plan){

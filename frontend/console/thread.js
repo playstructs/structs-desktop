@@ -5,7 +5,20 @@
     const active=()=>current() && host.threadToken===token && !host.hidden;
     const root=message.thread_root || message.event_id;
     const opener=returnFocus||document.activeElement;
-    const header=node('header'),close=button('Close thread',()=>{host.hidden=true;host.threadToken=null;if(opener?.isConnected)opener.focus({preventScroll:true});});header.append(node('h3','Thread'),close);host.append(header);header.tabIndex=-1;header.focus({preventScroll:true});header.scrollIntoView?.({block:'nearest'});
+    const header=node('header'),close=button('Close thread',()=>{
+      host.hidden=true;host.threadToken=null;
+      if(opener?.isConnected)opener.focus({preventScroll:true});
+    });
+    const history=node('details',null,'thread-history'),summary=node('summary','History'),paging=node('div');
+    summary.setAttribute('aria-label','Thread history');history.append(summary,paging);
+    history.onkeydown=event=>{
+      if(event.key==='Escape'&&history.open){event.preventDefault();event.stopPropagation();history.open=false;summary.focus();}
+    };
+    history.onfocusout=event=>{
+      if(event.relatedTarget&&!history.contains(event.relatedTarget))history.open=false;
+    };
+    header.append(node('h3','Thread'),history,close);host.append(header);
+    header.tabIndex=-1;header.focus({preventScroll:true});header.scrollIntoView?.({block:'nearest'});
     const parent=node('div',null,'thread-root');
     host.append(parent);
     const changes=new Map();
@@ -61,10 +74,11 @@
       if(kind==='matrix::edited'&&typeof payload.body!=='string')return;
       const change=kind==='matrix::redacted'?{body:'Message removed.',redacted:true}:{body:payload.body,edited:true};
       changes.set(id,change);
+      entry?.updateReply(id,change);
       if(id===root)paintParent();
       if(records.has(id))Object.assign(records.get(id),change);
     };
-    const list=node('ol',null,'comms-messages'),status=node('p'),actions=node('div',null,'actions'),composer=node('section');status.setAttribute('role','status');host.append(list,status,actions,composer);
+    const list=node('ol',null,'comms-messages'),status=node('p'),reading=node('div',null,'thread-reading-status'),composer=node('section');status.setAttribute('role','status');reading.append(status);host.append(list,reading,composer);
     let next=null,loaded=false,busy=false;const records=new Map(),cursors=new Set();
     list.tabIndex=0;list.setAttribute('aria-label','Thread replies');
     const atLatest=()=>list.scrollHeight-list.scrollTop-list.clientHeight<=24;
@@ -78,15 +92,27 @@
     latest.hidden=true;
     list.onscroll=()=>updateLatest(atLatest());
     window.ConsoleFollowTranscriptResize?.(list,active);
-    const more=button('Load thread',()=>load(false)),refresh=button('Refresh thread',()=>load(true));actions.append(more,refresh,latest);
-    window.ConsoleComposer({node,button,services,host:composer,network,room,current:active,threadRoot:root,completionMessages:()=>[original,...records.values()].filter(Boolean).map(m=>({...m,...messageChanges?.get(m.event_id),...changes.get(m.event_id)}))});
+    function readHistory(refreshing){
+      history.open=false;summary.focus({preventScroll:true});load(refreshing);
+    }
+    const more=button('Load thread',()=>readHistory(false)),refresh=button('Refresh thread',()=>readHistory(true));
+    paging.append(more,refresh);reading.append(latest);
+    const entry=window.ConsoleComposer({node,button,services,host:composer,network,room,current:active,threadRoot:root,completionMessages:()=>[original,...records.values()].filter(Boolean).map(m=>({...m,...messageChanges?.get(m.event_id),...changes.get(m.event_id)}))});
+    for(const [id,change] of messageChanges||[])entry?.updateReply(id,change);
     if(resumeDraft)composer.querySelector('textarea:not(:disabled)')?.focus({preventScroll:true});
-    function rowFor(m){const row=node('li');row.dataset.eventId=m.event_id || '';row.messageState=m;if(m.redacted){row.append(node('p','Message removed.'));return row;}const identity=node('div',null,'message-identity');if(window.ConsolePortrait)identity.append(window.ConsolePortrait(node,m.pfp_attrs));identity.append(node('strong',m.sender_name||m.sender),node('time',Number.isFinite(m.ts)?new Date(m.ts).toLocaleString():'Time not recorded'));if(m.mentions_me)identity.append(node('small','Mentioned you','mention-label'));row.append(identity);if(m.reply_to)row.append(window.ConsoleReplyQuote({node,message:m,network,room,messageChanges:messageChanges||changes}));if(!window.ConsoleHasRallyFallback?.(m)&&!window.ConsoleHasPowerRequestFallback?.(m))row.append(window.ConsoleMessageText?window.ConsoleMessageText({node,services,text:m.body,current:active}):node('p',m.body,'message-body'));if(m.kind==='image'&&window.ConsoleMessageMedia)row.append(window.ConsoleMessageMedia({node,button,services,inspect,message:m,network,current:active}));if(m.edited)row.append(node('small','Edited','message-edited'));if(m.ping?.kind==='rally'&&window.ConsoleRallyObject)row.append(window.ConsoleRallyObject({node,button,services,inspect,facts,message:m,network,room,current:active}));else if(m.ping && window.ConsoleObjectSummary)row.append(window.ConsoleObjectSummary({node,button,services,inspect,facts,ping:m.ping,current:active}));if((m.work||m.sim)&&window.ConsoleSharedResults)row.append(window.ConsoleSharedResults({node,button,services,inspect,message:m,network,room,current:active}));const actions=node('div',null,'message-tools');if(window.ConsoleReactions)actions.append(window.ConsoleReactions({node,button,services,message:m,network,room,current:active}));if(window.ConsoleMessageActions)actions.append(window.ConsoleMessageActions({node,button,services,message:m,network,room,current:active,onRemoved:()=>{row.replaceChildren(node('strong',m.sender_name || m.sender),node('p','Message removed.'));}}));row.append(actions);return row;}
+    function rowFor(m){const row=node('li');row.dataset.eventId=m.event_id || '';row.messageState=m;if(m.redacted){row.append(node('p','Message removed.'));return row;}const identity=node('div',null,'message-identity');if(window.ConsolePortrait)identity.append(window.ConsolePortrait(node,m.pfp_attrs));identity.append(node('strong',m.sender_name||m.sender),node('time',Number.isFinite(m.ts)?new Date(m.ts).toLocaleString():'Time not recorded'));if(m.mentions_me)identity.append(node('small','Mentioned you','mention-label'));row.append(identity);if(m.reply_to)row.append(window.ConsoleReplyQuote({node,message:m,network,room,messageChanges:messageChanges||changes}));if(!window.ConsoleHasRallyFallback?.(m)&&!window.ConsoleHasPowerRequestFallback?.(m))row.append(window.ConsoleMessageText?window.ConsoleMessageText({node,services,text:m.body,current:active}):node('p',m.body,'message-body'));if(m.kind==='image'&&window.ConsoleMessageMedia)row.append(window.ConsoleMessageMedia({node,button,services,inspect,message:m,network,current:active}));if(m.edited)row.append(node('small','Edited','message-edited'));if(m.ping?.kind==='rally'&&window.ConsoleRallyObject)row.append(window.ConsoleRallyObject({node,button,services,inspect,facts,message:m,network,room,current:active}));else if(m.ping && window.ConsoleObjectSummary)row.append(window.ConsoleObjectSummary({node,button,services,inspect,facts,ping:m.ping,current:active}));if((m.work||m.sim)&&window.ConsoleSharedResults)row.append(window.ConsoleSharedResults({node,button,services,inspect,message:m,network,room,current:active}));const actions=node('div',null,'message-tools');
+      if(entry&&m.event_id&&m.sender){
+        const reply=button('Reply',()=>entry.reply(m));
+        reply.setAttribute('aria-label','Reply to '+(m.sender_name||m.sender));
+        actions.append(reply);
+      }
+      if(window.ConsoleReactions)actions.append(window.ConsoleReactions({node,button,services,message:m,network,room,current:active}));if(window.ConsoleMessageActions)actions.append(window.ConsoleMessageActions({node,button,services,message:m,network,room,current:active,onRemoved:()=>{row.replaceChildren(node('strong',m.sender_name || m.sender),node('p','Message removed.'));}}));row.append(actions);return row;}
     const rendered=new Map();
     function insertReply(message,refreshing=false){
       const key=message.event_id,previous=rendered.get(key);
       message={...message,...messageChanges?.get(key),...changes.get(key)};
       if(previous?.messageState.redacted)message.redacted=true;
+      entry?.updateReply(key,message);
       if(message.redacted)Object.assign(message,{body:'Message removed.',reactions:[]});
       if(previous&&!refreshing&&JSON.stringify(previous.messageState)===JSON.stringify(message))return;
       const row=rowFor(message);
