@@ -4542,11 +4542,16 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
       if (fits()) return;
       host.style.gap = 'var(--spacing-sm)';
       if (fits()) return;
+      for (var detail of details) {
+        showDetail(detail, false);
+        if (fits()) return;
+      }
       if (powerIcon) {
         powerIcon.style.display = 'none';
         if (fits()) return;
         powerIcon.style.display = '';
       }
+      details.forEach(function (detail) { showDetail(detail, true); });
       style(Math.ceil(bottom) + 2 * k);
       // The game panels use negative margins to sit flush with the screen edge.
       // On a separate row that margin would pull our border over the row above.
