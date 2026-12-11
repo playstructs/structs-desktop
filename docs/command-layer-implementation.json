@@ -112,6 +112,7 @@
     }
   },
   "growth_return_coverage": {
+    "desktop_refresh_review": "At 1440 × 900, the v0.2.165 frontend read the signed v0.2.106 backend. For the join week of 2026-11-16, the week-two headline showed 3 recorded returns among 23 joiners. Filtering the roster to recorded play showed three distinct player records. After the review browser went offline, Refresh kept that roster open, retained the filter and original reading time, and identified the displayed data as the previous reading. Refresh after reconnecting loaded growth telemetry again. This verifies the candidate frontend against live telemetry. Signed v0.2.165 acceptance is pending.",
     "implemented": "The Retention headline and week-to-week comparison label recorded play. Review coverage opens the exact joiners with no recorded return whose latest activity read does not cover the full return week.",
     "verified": "Focused Lab and cohort checks cover exact player identity, missing breakdowns, returning keyboard focus to the reading and recorded percentage changes.",
     "remaining": "Verify the coverage handoff on a current signed build."
