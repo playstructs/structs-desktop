@@ -90,7 +90,13 @@ assert.doesNotMatch(inspector.textContent,/Recorded player activity/);
 assert.ok(inspector.querySelector('a[href="#lab/lookup/object/5-1"]'));
 const subjectTrace='#lab/operations/order/raid/subject/5-1';
 assert.equal(inspector.querySelector('a').hash,subjectTrace);
-assert.equal(d.querySelector('tbody a').hash,subjectTrace);
+assert.equal(inspector.querySelector('a').textContent,'All Raid attempts for 5-1');
+const failureRoute=d.querySelector('tbody a').hash;
+assert.equal(failureRoute,subjectTrace+'/issues');
+w.ConsoleLabOperations({...orderContext,routeHash:failureRoute});await tick();
+assert.deepEqual(args,[200,'5-1','raid',true]);
+assert.equal(d.querySelector('a[href="#lab/operations/order/raid/issues"]').textContent,'All subjects for Raid');
+assert.equal(d.querySelector('a[href="'+subjectTrace+'"]').textContent,'Include successful attempts');
 services.transactionHistory=async(...scope)=>{
   args=scope;
   return {history:['success','skipped'].map(outcome=>({player_id:'5-1',action:'Complete proof',outcome})),order_scope:{id:'raid',name:'Raid',issues_only:false}};

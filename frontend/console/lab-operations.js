@@ -132,7 +132,7 @@
       }
       const links=node('div',null,'actions attempt-links');
       function link(label,href){const a=node('a',label);a.href=href;a.onclick=()=>body.closest('dialog')?.close();links.append(a);}
-      if(knownOrder&&objectId.test(player)&&(subjectId!==player||!orderId||issuesOnly))link(order.name+' attempts for '+player,orderPath(order.id,player,false));
+      if(knownOrder&&objectId.test(player)&&(subjectId!==player||!orderId||issuesOnly))link((issuesOnly?'All '+order.name+' attempts':order.name+' attempts')+' for '+player,orderPath(order.id,player,false));
       if(objectId.test(player))link('Inspect '+player,'#lab/lookup/object/'+player);
       if(knownOrder)link('Open '+order.name+' in Armada','#armada/orders/'+order.id);
       if(startComparison&&r.record_id&&recorded)links.append(button('Compare with another attempt',()=>{
@@ -355,10 +355,10 @@
         const who=node('div',null,'attempt-player');who.append(node('strong',player),node('small',actionLabel(action)));
         const order=orderId?data.order_scope:r.order;
         const knownOrder=order?.name&&/^[a-z][a-z0-9_]*$/.test(order.id);
-        const subjectPath=knownOrder&&objectId.test(player)?orderPath(order.id,player,false):null;
+        const subjectPath=knownOrder&&objectId.test(player)?orderPath(order.id,player,issuesOnly):null;
         if(subjectPath&&subjectId!==player){
           const subject=node('a',player);subject.href=subjectPath;
-          subject.setAttribute('aria-label',order.name+' attempts for '+player);who.firstChild.replaceWith(subject);
+          subject.setAttribute('aria-label',order.name+(issuesOnly?' failures and skips for ':' attempts for ')+player);who.firstChild.replaceWith(subject);
         }
         const outcomeText=outcomeLabel(r.outcome);
         const result=node(failures.has(r.outcome)?'strong':'span',outcomeText,failures.has(r.outcome)?'operation-exception':null);
