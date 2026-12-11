@@ -129,4 +129,18 @@ for(const locationId of ['2-8','9-2']){
 }
 await assert.rejects(syntax.locateStruct('5-17',async()=>({records:[{id:'5-17',record:{Struct:{id:'5-18',locationId:'2-8'}}}]})),/did not return/);
 await assert.rejects(syntax.locateStruct('5-17',async()=>({records:[{id:'5-17',record:{Struct:{id:'5-17',locationId:'1-8'}}}]})),/no recorded planet or fleet/);
+const energyForGuild='#energy/guild/0-5';
+assert.equal(syntax.parse('Open Guild distribution 0-5').hash,energyForGuild);
+assert.equal(syntax.parse('Open Guild distribution').hash,'#energy/guild');
+assert.equal(syntax.suggestions('0-5').find(c=>c.label==='Open Guild distribution 0-5').hash,energyForGuild);
+for(const route of ['permissions','administrators','settings']){
+ const hash='#guild/0-5/'+route,context=syntax.contextForRoute(hash);
+ assert.ok(context.items.some(c=>c.hash===energyForGuild));
+ assert.ok(context.items.every(c=>c.hash!==hash&&c.hash.includes('0-5')));
+}
+assert.equal(syntax.contextForRoute(energyForGuild).items[0].hash,'#guild/0-5');
+const atStation=syntax.contextForRoute('#guild/0-5/members/station/4-9');
+assert.deepEqual(Array.from(atStation.items.slice(0,4),c=>c.hash),
+ ['#energy/station/4-9',energyForGuild,'#armada/station/4-9/affected','#energy/distribution/4-9']);
+assert.equal(syntax.contextForRoute('#guild/0-5/members/station/1-9'),null);
 dom.window.close();

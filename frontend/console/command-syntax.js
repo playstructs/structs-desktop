@@ -12,7 +12,7 @@
  }
  function guildViews(id){
   return (window.ConsoleDestinations||[]).filter(d=>d.label.startsWith('Guild ')&&d.hash!=='#guild/inbox')
-    .map(d=>({...d,label:'Open '+d.label+' '+id,hash:d.hash.replace('#guild','#guild/'+id)}));
+    .map(d=>({...d,label:'Open '+d.label+' '+id,hash:d.hash==='#energy/guild'?d.hash+'/'+id:d.hash.replace('#guild','#guild/'+id)}));
  }
  function stationCommands(id){
   return [
@@ -224,6 +224,25 @@
   const station=/^#(?:energy\/(?:station|distribution|providers|substations)\/(4-\d{1,9})|armada\/station\/(4-\d{1,9})\/affected)$/.exec(hash);
   const object=/^#(?:lab\/lookup\/object\/((?:[0-6]|9|10|11)-\d{1,9})|spectator\/planet\/(2-\d{1,9})|spectator\/fleet\/(9-\d{1,9})|armada\/trace\/(1-\d{1,9}))$/.exec(hash);
   const guild=/^#guild\/(0-\d{1,9})(?:\/(members|treasury|defence|services|diplomacy|targets|conversations|permissions|administrators|settings))?$/.exec(hash);
+  const distribution=/^#energy\/guild\/(0-\d{1,9})$/.exec(hash);
+  const membersAt=/^#guild\/(0-\d{1,9})\/members\/station\/(4-\d{1,9})$/.exec(hash);
+  if(membersAt){
+    const [,guildId,stationId]=membersAt;
+    const views=guildViews(guildId);
+    const power=views.find(c=>c.hash==='#energy/guild/'+guildId);
+    const [readings,affected,contribute]=stationCommands(stationId);
+    return {title:'Guild '+guildId+' · Station '+stationId,items:[
+      readings,power,affected,contribute,...views.filter(c=>c!==power)
+    ].filter(Boolean)};
+  }
+  if(distribution||['permissions','administrators','settings'].includes(guild?.[2])){
+    const id=(distribution||guild)[1];
+    const views=distribution?['members','defence','treasury']:['administrators','rank permissions','settings','members','distribution'];
+    const preferred=views.map(view=>parse('Open Guild '+view+' '+id)).filter(Boolean);
+    const items=new Map([...preferred,...suggestions(id)].map(c=>[c.hash,c]));
+    items.delete(hash);
+    return {title:'Guild '+id,items:[...items.values()]};
+  }
   const order=/^#(?:armada\/orders\/([a-z_]+)|lab\/operations\/order\/([a-z_]+)(?:\/subject\/((?:[0-6]|9|10|11)-\d{1,9}))?(?:\/issues)?)$/.exec(hash);
   if(order){
     const name=orders[order[1]||order[2]];

@@ -2156,18 +2156,21 @@
     ]
   },
   "guild_control_destinations": {
-    "status": "Implemented; native route acceptance pending",
+    "status": "Guild administration verified through the browser Console served by signed v0.2.26. Separate native windows and candidate changes await acceptance.",
     "implemented": [
       "Shared command catalogue exposes Guild administrators, Guild rank permissions and Guild settings.",
       "Current-guild and exact-guild routes open the respective new inspector after verified overview, with the Guild roster underneath.",
-      "Native separate windows accept these routes."
+      "Native separate windows accept these routes.",
+      "Command-K in a verified administrator, rank permission or settings inspector offers destinations for that guild. The distribution command preserves the named guild, and a station-filtered guild roster offers both guild distribution and actions for the specific station."
     ],
     "validation": [
       "Command syntax and Guild tests pass, including exact-guild administrator route and invalid-route rejection.",
-      "cargo check passed."
+      "cargo check passed.",
+      "Signed v0.2.26 read guild 0-1 through the local browser Console. Selecting the names-and-pictures rule filled object 0-1 and rank 1. Command-K opened direct grants and Guild settings, which read entry rank 101. No changes were submitted and browser access was restored to disabled.",
+      "Candidate WebKit at 1440×900 and 490×760 went from guild 0-5 rank rules through administrators and settings to its Energy distribution. The cached observation returned 9,919 members and linked the largest shortfall to station 4-9. Six focused suites passed."
     ],
     "remaining": [
-      "Signed remote build acceptance."
+      "Verify exact-guild inspector commands and distribution in the next signed candidate, including separate native windows."
     ]
   },
   "companion_appliance_console_routing": {
