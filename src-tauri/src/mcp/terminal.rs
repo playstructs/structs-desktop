@@ -1354,19 +1354,19 @@ pub async fn terminal_guild_banks() -> Result<Value, String> {
     }
     let client = crate::mcp::cosmos_client::CosmosClient::new();
     let raw = client.guild.guild_bank().await?;
-    let rows: Vec<Value> = raw.as_array().cloned().unwrap_or_default();
+    let rows = raw.as_array().ok_or("Guild bank response is not a list")?;
     let height = crate::mcp::perception::with_snapshot(|s| s.height).unwrap_or(0);
+    let guilds = crate::mcp::game_stats::guild_directory();
     let banks: Vec<Value> = rows
         .iter()
         .map(|r| {
             let gid = r.get("guild_id").and_then(|v| v.as_str()).unwrap_or("").to_string();
-            let ident = crate::mcp::game_stats::snapshot();
-            let row = ident.get("guilds").and_then(|g| g.as_array()).and_then(|g| g.iter().find(|x| x.get("guild_id").and_then(|v| v.as_str()) == Some(gid.as_str())).cloned());
+            let row = guilds.get(&gid);
             json!({
                 "guild_id": gid,
-                "name": row.as_ref().and_then(|g| g.get("name")).cloned().unwrap_or(Value::Null),
-                "tag": row.as_ref().and_then(|g| g.get("tag")).cloned().unwrap_or(Value::Null),
-                "logo": row.as_ref().and_then(|g| g.get("logo")).cloned().unwrap_or(Value::Null),
+                "name": row.and_then(|g| g.get("name")).cloned().unwrap_or(Value::Null),
+                "tag": row.and_then(|g| g.get("tag")).cloned().unwrap_or(Value::Null),
+                "logo": row.and_then(|g| g.get("logo")).cloned().unwrap_or(Value::Null),
                 "denom": r.get("denom").cloned().unwrap_or(Value::Null),
                 "collateral": parse_num(r.get("collateral")),
                 "collateral_exact": exact_bank_amount(r.get("collateral")),

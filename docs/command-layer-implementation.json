@@ -15,6 +15,11 @@
     "Keep AARRR growth telemetry primary within growth views and separate from operational diagnostics.",
     "Retain existing deep links, Decks, cards, Comms capabilities and Command-K actions during navigation migration."
   ],
+  "guild_bank_comparison": {
+    "implemented": "Guild Treasury and saved Guild Banks sections share a searchable comparison of Alpha per token, collateral and supply. Saved sort preferences are editable. Exact token and Alpha quantities keep their precision and each guild links to its own treasury.",
+    "verified": "Focused Deck and Treasury checks cover named guilds, token denomination search, shared seats, missing readings, exact base-unit sorting and failed-read recovery. WebKit rendered the table at 1440×900 and the labelled rows at 490×660.",
+    "remaining": "Check the native bank directory and treasury handoff in a signed build containing this change."
+  },
   "wallet_asset_transfer": {
     "implemented": "Player wallets and guild treasuries open Transfers for the selected source and exact token denomination. The review rereads balances and identifies the denomination through signing. An unavailable token requires a new choice. The native wallet resolver rejects an unheld reference.",
     "verified": "Wallet, Transfers, Treasury and Comms handoff checks passed, plus the native primary-reference test. Desktop and narrow WebKit opened the selected guild token from a fixture treasury with its exact balance and source.",

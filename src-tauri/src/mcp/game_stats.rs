@@ -683,6 +683,11 @@ pub async fn ensure_guilds(client: &CosmosClient) {
     }
 }
 
+/// Index the directory once when enriching a full list of guild banks.
+pub(super) fn guild_directory() -> HashMap<String, Value> {
+    with_cache(|c| c.guilds.iter().filter_map(|g| Some((g.get("guild_id")?.as_str()?.to_owned(), g.clone()))).collect())
+}
+
 /// One guild's figures as the leaderboard knows them, for a card drawn
 /// elsewhere (a guild named in Comms). `None` until the fast tier has run or
 /// for a guild the directory does not list; the card then shows what it has.
