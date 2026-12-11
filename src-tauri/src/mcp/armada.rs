@@ -47,8 +47,7 @@ pub struct StructRowView {
     pub state: &'static str,
     /// The owner's battery (blocks since its last charged act).
     pub charge: u64,
-    /// Damage per shot of the type's primary weapon (damage × shots, from
-    /// the synced struct types); `None` for a type with no weapon.
+    /// Charge cost of the primary weapon's shot, when recorded for an armed type.
     pub per_shot: Option<u64>,
 }
 
@@ -176,13 +175,13 @@ pub fn page_of(rows: Vec<StructRowView>, sort: Option<&str>, filter: Option<&Val
 }
 
 /// Read the condition counts and selected page from one scoped observation.
-fn hull_page(rows: Vec<StructRowView>, owners: &HashSet<&str>, condition: &str, page: Option<usize>, size: Option<usize>) -> Result<Value, String> {
+fn hull_page(rows: Vec<StructRowView>, owners: &HashSet<&str>, condition: &str, columns: Option<&Value>, sort: Option<&str>, page: Option<usize>, size: Option<usize>) -> Result<Value, String> {
     let mut counts = BTreeMap::from([("damaged", 0usize), ("full", 0), ("destroyed", 0), ("building", 0), ("unknown", 0)]);
     if condition != "all" && counts.get(condition).is_none() {
         return Err("Unknown hull condition.".into());
     }
     let mut matched = Vec::new();
-    for row in rows.into_iter().filter(|r| owners.contains(r.owner.as_str())) {
+    for row in filter_rows(rows, columns).into_iter().filter(|r| owners.contains(r.owner.as_str())) {
         let bucket = match row.state {
             "destroyed" => "destroyed",
             "building" => "building",
@@ -195,7 +194,8 @@ fn hull_page(rows: Vec<StructRowView>, owners: &HashSet<&str>, condition: &str, 
             matched.push(row);
         }
     }
-    let mut result = page_of(matched, Some("hp_share"), None, page, size)?;
+    let mut result = page_of(matched, sort, None, page, size)?;
+    result["columns"] = json!(columns);
     result["conditions"] = json!(counts);
     Ok(result)
 }
@@ -308,7 +308,7 @@ pub async fn mcp_armada_structs(sort: Option<String>, filter: Option<Value>, pag
         let (rows, at) = armada_rows(scope.as_ref());
         let mut v = if let (Some(group), Some(scope)) = (group, scope) {
             if at == 0 { return Err("No observed Armada block is available.".into()); }
-            hull_page(rows, &scope, group["condition"].as_str().unwrap_or("damaged"), page, page_size)?
+            hull_page(rows, &scope, group["condition"].as_str().unwrap_or("damaged"), group.get("columns"), sort.as_deref(), page, page_size)?
         } else {
             page_of(rows, sort.as_deref(), filter.as_ref(), page, page_size)?
         };
@@ -583,10 +583,30 @@ mod tests {
         unread.hp_observed = false;
         let rows = vec![row("5-1", 1, 4, "1-2", "offline"), unread, row("5-3", 0, 4, "1-2", "destroyed"),
             row("5-4", 0, 4, "1-2", "building"), row("5-5", 0, 4, "1-1", "online"), row("5-6", 0, 4, "1-2", "online")];
-        let result = hull_page(rows, &HashSet::from(["1-2"]), "damaged", Some(0), Some(1)).unwrap();
+        let result = hull_page(rows, &HashSet::from(["1-2"]), "damaged", None, None, Some(0), Some(1)).unwrap();
         assert_eq!(result["rows"][0]["id"], "5-6");
         assert_eq!(result["total"], 2);
         assert_eq!(result["conditions"], json!({"damaged":2,"full":0,"destroyed":1,"building":1,"unknown":1}));
+    }
+
+    #[test]
+    fn hull_group_filters_counts_and_sort_before_paging() {
+        let mut rows = vec![
+            row("5-40", 3, 4, "1-2", "offline"), row("5-11", 1, 4, "1-2", "offline"),
+            row("5-12", 4, 4, "1-2", "offline"), row("5-31", 2, 4, "1-2", "offline"),
+            row("5-21", 1, 4, "1-2", "online"), row("5-22", 1, 4, "1-3", "offline"),
+            row("5-23", 1, 4, "1-2", "offline"),
+        ];
+        for row in &mut rows { row.ambit = "water".into(); }
+        rows[3].type_name = "Extractor".into();
+        rows[6].ambit = "air".into();
+        let columns = json!({"ambit":"water","state":"offline","q":"starFighter"});
+        let page = hull_page(rows, &HashSet::from(["1-2"]), "damaged", Some(&columns), Some("-id"), Some(1), Some(1)).unwrap();
+        assert_eq!(page["columns"], columns);
+        assert_eq!(page["conditions"], json!({"damaged":2,"full":1,"destroyed":0,"building":0,"unknown":0}));
+        assert_eq!(page["total"], 2);
+        assert_eq!(page["pages"], 2);
+        assert_eq!(page["rows"][0]["id"], "5-11");
     }
 
     #[test]

@@ -15,6 +15,11 @@
     "Keep AARRR growth telemetry primary within growth views and separate from operational diagnostics.",
     "Retain existing deep links, Decks, cards, Comms capabilities and Command-K actions during navigation migration."
   ],
+  "scoped_hull_filters": {
+    "implemented": "Hull readiness searches types and IDs and combines operating ambit and state with the selected health condition. Native counts, sort order and pages use the same scoped observation. Rows expose owner lookup, recorded charge per shot and the existing exact Struct map action.",
+    "verified": "Two native hull tests and the scoped UI harness passed. WebKit verified the service request for a selected squad's offline water Submersibles and handed the exact Struct and fleet IDs to a fixture map bridge at 1440×900 and 490×660.",
+    "remaining": "Verify filtered readings and map focus against a secondary test squad in the signed build."
+  },
   "armada_roster_keyboard": {
     "implemented": "The roster supports cross-page navigation and reversible Shift ranges in the active sort order. Space checks a Replicant, Enter inspects it, and Command or Control + A adds every match to the selection. Next idle cycles through the current filters. Find also matches the displayed activity.",
     "verified": "A focused roster check covers reversing a range, retaining selections outside filters, exact sweep IDs, inspector return focus, idle wraparound and editable fields. Chrome keyboard input on a 2,400-player fixture checked Space, Shift across pages and Enter at 1440×900 and 490×660.",

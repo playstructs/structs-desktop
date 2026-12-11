@@ -10,7 +10,7 @@ const button=(text,fn)=>Object.assign(node('button',text),{onclick:fn});
 const find=prefix=>[...body.querySelectorAll('button')].find(b=>b.textContent.startsWith(prefix));
 w.ConsoleMapAction=({host,id})=>host.append(node('button','Map '+id));
 w.ConsoleHullReadiness({body,current:()=>true,node,button,owners:[{player_id:'1-2',name:'Echo'}],scope:'selected',services:{
-  hullReadiness:(ids,condition,page)=>new Promise(resolve=>requests.push({ids,condition,page,resolve}))
+  hullReadiness:(ids,condition,page,columns,sort)=>new Promise(resolve=>requests.push({ids,condition,page,columns,sort,resolve}))
 }});
 const reply={conditions:{damaged:26,full:0,destroyed:1,building:0,unknown:0},at_block:42,total:26,page:0,pages:2,
   rows:[{id:'5-7',owner:'1-2',type:'Tank',hp_observed:true,hp:2,hp_max:3,state:'offline'}]};
@@ -31,6 +31,20 @@ requests[4].resolve({...reply,rows:[{...reply.rows[0],owner:'1-3'}]});await tick
 assert.match(body.textContent,/Incomplete hull readings/);assert.equal(body.querySelector('tbody'),null);
 find('Refresh readings').click();requests[5].resolve({rows:[],total:0});await tick();
 assert.match(body.textContent,/does not supply scoped hull readings/);
+const form=body.querySelector('.hull-options form'),[ambit,operating,sort]=form.querySelectorAll('select');
+const search=form.querySelector('input');
+search.value='  submersible ';ambit.value='water';operating.value='offline';sort.value='-per_shot';
+form.requestSubmit();
+const filters={q:'submersible',ambit:'water',state:'offline'};
+assert.deepEqual({...requests[6].columns},filters);assert.equal(requests[6].sort,'-per_shot');assert.equal(requests[6].page,0);
+requests[6].resolve(reply);await tick();assert.match(body.textContent,/did not apply/);assert.equal(body.querySelector('tbody'),null);
+find('Refresh readings').click();
+const filtered={...reply,conditions:{...reply.conditions,damaged:0,full:1,destroyed:0},columns:filters,sort:'-per_shot',total:0,pages:1,rows:[]};
+requests[7].resolve(filtered);await tick();find('Show all 1 matching hull').click();assert.equal(requests[8].condition,'all');
+requests[8].resolve({...filtered,total:1,rows:[{...reply.rows[0],type:'Submersible',ambit:'water',per_shot:3}]});await tick();
+assert.match(body.querySelector('tbody').textContent,/water3 charge \/ shot/);assert.ok(find('Map 5-7'));
+assert.equal(body.querySelector('tbody td:nth-child(2) a').hash,'#lab/lookup/object/1-2');
+find('Reset filters').click();assert.deepEqual({...requests[9].columns},{});assert.equal(requests[9].sort,'hp_share');
 w.eval(fs.readFileSync('frontend/console/command-ship-readiness.js','utf8'));
 body.replaceChildren();
 const fleets=[],attempts=[],service={
