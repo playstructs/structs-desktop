@@ -332,9 +332,18 @@
       }
       const layout=node('div',null,'assignment-layout'),changes=node('section'),effects=node('section');layout.append(changes,effects);body.append(layout);
       changes.append(node('h3','Assignments'));
-      const already=plan.rows.filter(row=>row.before===target).length;
+      const outcome=row=>!row.before?'unknown':row.before===target?'same':'change';
+      const counts={same:0,change:0,unknown:0};
+      for(const row of plan.rows)counts[outcome(row)]++;
+      const outcomes=[
+        ['change',counts.change.toLocaleString()+' changing Behaviour'],
+        ['same',counts.same.toLocaleString()+' already on '+name(target)],
+        ['unknown',counts.unknown.toLocaleString()+' with current Behaviour unknown']
+      ].filter(([key])=>counts[key]);
       const comparison=plan.previousReport?'At original review':'At review';
-      changes.append(node('p',comparison+' · '+(ids.length-already).toLocaleString()+' changing Behaviour · '+already.toLocaleString()+' already on '+name(target)));
+      const impact=select([['','All selected'],...outcomes],'',refreshTargets);
+      if(outcomes.length>1)changes.append(label(comparison+' · Behaviour impact',impact));
+      changes.append(node('p',comparison+' · '+outcomes.map(([,text])=>text).join(' · ')));
       const defaults=plan.rows.filter(row=>row.beforeExplicit===null).length;
       if(defaults)changes.append(node('p',defaults.toLocaleString()+(defaults===1?' Replicant uses its role default.':' Replicants use their role default.')+' Assigning '+name(target)+' overrides that default.'));
       const rules=window.ConsoleAssignmentRules(plan.rows,target,state.profiles);
@@ -372,6 +381,7 @@
         const terms=query.split(/[\s,]+/).filter(Boolean);
         const playerIds=terms.length&&terms.every(id=>/^1-\d{1,9}$/.test(id))?new Set(terms):null;
         const rows=plan.rows.filter(row=>
+          (!impact.value||impact.value===outcome(row))&&
           (!selectedRule||selectedRule.sources.has(row.before))&&
           (!outside.checked||outsideIds.has(row.id))&&
           (!onlyDefaults.checked||row.beforeExplicit===null)&&
@@ -412,7 +422,8 @@
       }
       const prev=button('Previous players',()=>changeTargetPage(-1)),next=button('Next players',()=>changeTargetPage(1));
       const pageLabel=node('span');targetPager.append(prev,pageLabel,next);
-      find.oninput=outside.onchange=onlyDefaults.onchange=()=>{targetPage=0;scroller.scrollTop=0;drawTargets();};
+      function refreshTargets(){targetPage=0;scroller.scrollTop=0;drawTargets();}
+      find.oninput=outside.onchange=onlyDefaults.onchange=refreshTargets;
       const effectsTitle=node('h3','Estimated effects');effects.append(effectsTitle);const note=node('p','Reading assignment effects…');note.setAttribute('role','status');effects.append(note);
       const estimates=node('div');effects.append(estimates);
       const actions=node('div',null,'actions assignment-actions'),apply=button('',submit,'primary'),retry=button('Refresh preview',preview);
@@ -425,7 +436,7 @@
       const reset=button('Show all '+ids.length.toLocaleString(),()=>{
         selectedRule=null;
         for(const [,control] of ruleControls)control.setAttribute('aria-pressed','false');
-        outside.checked=onlyDefaults.checked=false;find.value='';targetPage=0;
+        impact.value='';outside.checked=onlyDefaults.checked=false;find.value='';targetPage=0;
         scroller.scrollTop=0;drawTargets();find.focus();
       });
       apply.disabled=true;actions.append(apply,subset,reset,retry);
