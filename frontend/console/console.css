@@ -54,6 +54,13 @@ nav a{background:transparent;color:inherit;margin-bottom:6px}nav a[aria-current=
 
 .guild-alert{display:block;color:#f4c16a;margin-top:4px}td>small{display:block;margin-top:4px;color:#a7c0c6}
 
+.rally-receipt-target { padding: 8px 0 8px 56px; background: url('../img/briefing/planet-scan.png') left center / 44px auto no-repeat; image-rendering: pixelated; }
+.rally-receipt-target h3 { margin: 0; font: 15px/1.5 Directive,system-ui; color: #f1ca91; }
+.rally-receipt-target p { margin: 2px 0 0; }
+.rally-delivery-warning { color: #f1ca91; }
+.rally-delivery { margin: 12px 0; padding: 0; list-style: none; }
+.rally-delivery li { border-top: 1px solid #394958; }
+.rally-delivery a { display: block; padding: 10px 0; }
 .guild-rally{padding:20px 0;border-bottom:1px solid #5d7e90}.guild-rally>header{display:flex;justify-content:space-between;align-items:center}.guild-rally h4{font-size:20px;margin:0;color:#f4c16a}.guild-plan{padding:16px 0;border-bottom:1px solid #394958}.guild-plan summary{cursor:pointer}.guild-plan li{padding:6px 0}
 
 .plan-choice{display:flex;gap:14px;align-items:flex-start;padding:16px 0;border-bottom:1px solid #394958}.plan-choice input{width:18px;min-width:18px;margin-top:4px}.plan-choice small{display:block;margin-top:6px;color:#a7c0c6}.plan-choice:has(input:disabled){opacity:.65}
@@ -425,6 +432,10 @@ body:has(>.shell>#workspace.comms-workspace)>.shell-header{flex:none}
 .comms-workspace .rally-object .object-facts{margin:8px 0;gap:2px 12px}
 .comms-workspace .rally-object .actions{margin:6px 0;align-items:center}
 .comms-workspace .rally-object p{margin:6px 0}
+.rally-answer-counts,.rally-claim { margin-inline-start: 10px; font: 13px/1.5 system-ui; color: #acc4cc; }
+.rally-responses[open] .rally-answer-counts,.rally-responses [hidden] { display: none; }
+.guild-rally > .rally-responses { margin: 12px 0 6px; }
+.rally-responses small { display: block; }
 .rally-responses dl{display:grid;grid-template-columns:max-content minmax(0,1fr);align-items:baseline;gap:4px 12px;margin:8px 0}
 .rally-responses dt{display:flex;align-items:center;gap:6px}
 .rally-responses dt img{width:16px;height:16px;object-fit:contain;image-rendering:pixelated}

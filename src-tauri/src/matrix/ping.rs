@@ -504,19 +504,43 @@ pub async fn matrix_rally_post(
         _ => None,
     };
     let rooms = rally_rooms(guild, dm)?;
-    let body = rally_body(&f);
-    let mut posted: Vec<Value> = Vec::new();
-    for room_id in &rooms {
-        let mut copy = f.clone();
-        if let Some(guild_post) = posted.first() {
-            copy["guild_event_id"] = guild_post["event_id"].clone();
-            copy["guild_room_id"] = guild_post["room_id"].clone();
-        }
-        let event_id = super::client::send_keyed(&session, room_id, &body, RALLY_KEY, copy).await?;
-        posted.push(json!({ "event_id": event_id, "room_id": room_id }));
+    if direct && rooms.len() != 2 {
+        return Err("The member’s direct room could not be distinguished from the guild room.".into());
     }
-    crate::mcp::guild_command::note_rally_posted(&chain_guild, &posted[0], &f);
-    Ok(json!({ "posted": posted, "guild_id": guild_id, "rally": f, "body": body }))
+    let mut result = deliver_rally(&session, &rooms, &f).await?;
+    result["guild_id"] = json!(guild_id);
+    crate::mcp::guild_command::note_rally_posted(&chain_guild, &result["posted"][0], &f);
+    Ok(result)
+}
+
+// A missing direct acknowledgement must never discard the guild post's receipt.
+async fn deliver_rally(session: &super::store::Session, rooms: &[String], frame: &Value) -> Result<Value, String> {
+    let body = rally_body(frame);
+    let mut posted = Vec::<Value>::new();
+    let mut unconfirmed_direct = None;
+    for room in rooms {
+        let mut copy = frame.clone();
+        if let Some(original) = posted.first() {
+            copy["guild_event_id"] = original["event_id"].clone();
+            copy["guild_room_id"] = original["room_id"].clone();
+        }
+        let receipt = super::client::send_keyed(session, room, &body, RALLY_KEY, copy).await.and_then(|id| {
+            if id.starts_with('$') && (2..=255).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_graphic()) {
+                Ok(id)
+            } else {
+                Err("The homeserver returned an unreadable message receipt.".into())
+            }
+        });
+        match receipt {
+            Ok(event) => posted.push(json!({ "event_id": event, "room_id": room })),
+            Err(error) if posted.is_empty() => return Err(error),
+            Err(error) => {
+                unconfirmed_direct = Some(json!({ "room_id": room, "error": error }));
+                break;
+            }
+        }
+    }
+    Ok(json!({ "posted": posted, "rally": frame, "body": body, "unconfirmed_direct": unconfirmed_direct }))
 }
 
 /// `Undo (Remove for everyone)`: redact the ping. The homeserver refuses
@@ -714,6 +738,47 @@ mod tests {
         assert!(rally_rooms(guild(), planet.clone()).unwrap_err().contains("never posts in an object room"));
         assert!(rally_rooms(planet, None).is_err());
         assert!(rally_rooms(None, None).unwrap_err().contains("no guild room"));
+    }
+
+    #[tokio::test]
+    async fn rally_receipts_preserve_the_original_when_direct_delivery_is_uncertain() {
+        use axum08::{http::Uri, Json, Router};
+        use std::sync::{Arc, Mutex};
+        let requests = Arc::new(Mutex::new(Vec::new()));
+        let seen = requests.clone();
+        let server = Router::new().fallback(move |uri: Uri, Json(content): Json<Value>| {
+            let seen = seen.clone();
+            async move {
+                let room = uri.path().split("/rooms/").nth(1).unwrap().split('/').next().unwrap().to_owned();
+                seen.lock().unwrap().push((room.clone(), content[RALLY_KEY].clone()));
+                Json(match room.as_str() {
+                    "%21guild" => json!({"event_id":"$original"}),
+                    "%21direct" => json!({"event_id":"$copy"}),
+                    _ => json!({}),
+                })
+            }
+        });
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let task = tokio::spawn(async move { axum08::serve(listener, server).await.unwrap(); });
+        let session = serde_json::from_value(json!({
+            "guild_id":"0-1","player_id":"1-2","user_id":"@pilot:test","device_id":"test",
+            "homeserver":format!("http://{address}"),"access_token":"test","client_id":"test","token_endpoint":""
+        })).unwrap();
+        let frame = grell_rally();
+        let partial = deliver_rally(&session, &["!guild".into(), "!unconfirmed".into()], &frame).await.unwrap();
+        assert_eq!(partial["posted"], json!([{"room_id":"!guild","event_id":"$original"}]));
+        assert_eq!(partial["unconfirmed_direct"]["room_id"], "!unconfirmed");
+        let complete = deliver_rally(&session, &["!guild".into(), "!direct".into()], &frame).await.unwrap();
+        assert_eq!(complete["posted"][1], json!({"room_id":"!direct","event_id":"$copy"}));
+        assert!(complete["unconfirmed_direct"].is_null());
+        assert!(deliver_rally(&session, &["!unconfirmed".into(), "!direct".into()], &frame).await.is_err());
+        let sent = requests.lock().unwrap();
+        assert_eq!(sent.iter().map(|(room, _)| room.as_str()).collect::<Vec<_>>(),
+            ["%21guild", "%21unconfirmed", "%21guild", "%21direct", "%21unconfirmed"]);
+        assert_eq!(sent[1].1["guild_room_id"], "!guild");
+        assert_eq!(sent[1].1["guild_event_id"], "$original");
+        task.abort();
     }
 
     #[test]

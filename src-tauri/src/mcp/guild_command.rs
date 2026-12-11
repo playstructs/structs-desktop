@@ -1535,6 +1535,7 @@ pub async fn mcp_guild_command(guild: Option<String>) -> Result<Value, String> {
         "owner": owner_of(&guild),
         "rallies": rallies,
         "rally_room_id": room,
+        "rally_user_id": crate::matrix::session_for(&key).ok().map(|session| session.user_id),
         "priority": pr,
         "plans": plans,
         "answered": b.answered,

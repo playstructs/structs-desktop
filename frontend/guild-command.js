@@ -520,13 +520,18 @@
           asks: asks(), direct: st.direct, words: str(st.note).trim(),
         }).then(function (res) {
           var posted = (res && res.posted) || [];
+          var partial = st.direct && res && res.unconfirmed_direct && posted.length === 1;
+          if (!Array.isArray(posted) || posted.length !== (st.direct && !partial ? 2 : 1)
+              || posted.some(function (p) { return !p || !p.room_id || !p.event_id; })) {
+            throw new Error('Rally receipt unavailable. Check guild Comms before posting again.');
+          }
           return {
-            words: 'Rallied in ' + gname + (st.direct ? ' and ' + who + ' directly' : '') + SEP + hhmm(Date.now()),
+            words: 'Rallied in ' + gname + (partial ? '. Direct delivery to ' + who + ' is unconfirmed.' : st.direct ? ' and ' + who + ' directly' : '') + SEP + hhmm(Date.now()),
             undo: function () {
-              return Promise.all(posted.map(function (p) { return invoke('matrix_ping_redact', { guild_id: null, room: p.room_id, event_id: p.event_id }); }))
-                .then(function () { return { words: 'Rally removed for everyone' }; });
+              return Promise.all(posted.map(function (p) { return invoke('matrix_ping_redact', { guild_id: res.guild_id || null, room: p.room_id, event_id: p.event_id }); }))
+                .then(function () { return { words: partial ? 'Guild rally removed. Check the direct conversation for a copy.' : 'Rally removed for everyone' }; });
             },
-            undoLabel: 'Undo (Remove for everyone)',
+            undoLabel: partial ? 'Remove guild rally' : 'Undo (Remove for everyone)',
           };
         });
       },

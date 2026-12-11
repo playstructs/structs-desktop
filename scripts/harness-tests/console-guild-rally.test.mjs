@@ -41,4 +41,36 @@ assert.equal(main.querySelector('.check-label input').checked,true);
 assert.match(main.textContent,/Attacker 1-99/);
 assert.equal(main.querySelector('.primary'),null);
 assert.equal(writes.length,1);
+const invoke=w.__TAURI__.core.invoke;
+let submitted=0;
+let outcome;
+w.__TAURI__.core.invoke=async(cmd,args)=>{
+ if(cmd!=='matrix_rally_post')return invoke(cmd,args);
+ submitted++;return outcome;
+};
+const checkDelivery=async result=>{
+ outcome=result;mount();await tick();
+ d.querySelector('.check-label input').checked=true;
+ d.querySelector('form').dispatchEvent(new w.Event('submit',{cancelable:true}));
+ const post=d.querySelector('.primary');post.click();post.click();await tick();
+};
+const confirmed={room_id:'!guild:test',event_id:'$original/raid'},unconfirmed_direct={room_id:'!dm:test',error:'missing receipt'};
+await checkDelivery({guild_id:'0-1',posted:[confirmed],unconfirmed_direct});
+assert.equal(submitted,1);assert.match(main.textContent,/Guild rally posted.*delivery to Vesk is unconfirmed/);
+assert.equal(d.activeElement.textContent,'Defend planet 2-1');
+assert.equal(main.querySelector('.primary'),null);assert.doesNotMatch(main.textContent,/Review rally|Post rally/);
+assert.deepEqual([...main.querySelectorAll('li a')].map(a=>[a.textContent,a.hash]),[
+ ['Open guild rally','#comms/0-1/!guild%3Atest/event/%24original%2Fraid'],
+ ['Check direct conversation with Vesk','#comms/0-1/!dm%3Atest']
+]);
+for(const invalid of [
+ {guild_id:'0-other',posted:[confirmed],unconfirmed_direct},
+ {guild_id:'0-1',posted:[confirmed],unconfirmed_direct:{room_id:confirmed.room_id}},
+ {guild_id:'0-1',posted:[{...confirmed,event_id:'invalid'}],unconfirmed_direct},
+ {guild_id:'0-1',posted:[confirmed,confirmed]}
+]){
+ await checkDelivery(invalid);
+ assert.match(main.textContent,/Posting acknowledgement incomplete/);
+ assert.equal(main.querySelector('.rally-delivery'),null);
+}
 console.log('Guild rally: explicit recipients, unknown-home exclusion, safe note, exact native post, duplicate-click guard and changed permission/raid refusal passed.');dom.window.close();

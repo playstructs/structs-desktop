@@ -1,6 +1,6 @@
 (function(){
  'use strict';
- window.ConsoleGuildRally=({guild,data,target,draft,services,node,button,inspect,facts})=>inspect('Create defence rally',async(body,current)=>{
+ window.ConsoleGuildRally=({guild,data,target,draft,services,node,button,inspect,facts})=>inspect('Defence rally',async(body,current)=>{
   body.append(node('p','Reading members under attack…'));
   try{
    if(!data){
@@ -32,15 +32,57 @@
    select.onchange=describe;describe();
    form.onsubmit=event=>{event.preventDefault();const member=selected(),raid=member.under_attack||{},plan={guildId:guild.guild_id,operator:data.me.player,member:member.player_id,planet:member.planet_id,attacker:raid.by,fleet:raid.fleet,home:raid.home,observedRaid:raid,asks:Object.keys(asks).filter(key=>asks[key].checked&&!asks[key].disabled),note:note.value.trim(),direct:direct.checked};if(!plan.asks.length){status.textContent='Choose at least one request for the guild.';return;}form.hidden=true;status.textContent='';reviewHost.replaceChildren(node('h3','Review rally'));
     facts(reviewHost,[['Post as',plan.operator],['Guild',guild.name||guild.guild_id],['Member',member.name||member.player_id],['Defend planet',plan.planet],['Attacker',plan.attacker||'Unknown'],['Raiding fleet',plan.fleet||'Unknown'],...(plan.asks.includes('raid')?[['Attacker’s home',plan.home]]:[]),['Request',plan.asks.map(key=>({raid:'Raid the attacker’s home',contribute:'Contribute work',watch:'Watch the raid'})[key]).join(', ')],['Recipients','Guild room'+(plan.direct?' and a direct message to '+(member.name||member.player_id):'')]]);if(plan.note)reviewHost.append(node('blockquote',plan.note));reviewHost.append(node('p','This posts a coordination request. It does not launch a fleet or assign a Behaviour.'));
-    const actions=node('div',null,'actions'),back=button('Edit rally',()=>{reviewHost.replaceChildren();form.hidden=false;status.textContent='';}),post=button('Post rally',async()=>{if(post.disabled)return;post.disabled=true;back.disabled=true;status.textContent='Posting rally…';try{const result=await services.postRally(plan,current);if(!current())return;if(result?.guild_id!==plan.guildId||!Array.isArray(result.posted)||result.posted.length!==(plan.direct?2:1)||result.posted.some(p=>!p.event_id||!p.room_id))throw Error('Posting acknowledgement incomplete.');status.textContent='Rally posted.';actions.replaceChildren();const list=node('ul');for(const [index,receipt] of result.posted.entries()){
-      const item=node('li'),link=node('a',index===0?'Open guild rally':'Open direct message to '+(member.name||member.player_id));
-      link.href=window.ConsoleCommsLink(plan.guildId,receipt.room_id,receipt.event_id);
-      link.onclick=()=>body.closest('dialog')?.close();item.append(link);list.append(item);
-    }reviewHost.append(list);return;}catch(error){if(current()){status.textContent=(error.beforeSubmission?'Not posted. ':'Posting may be partial. Check Comms before trying again. ')+String(error.message||error);if(error.beforeSubmission){
-       actions.replaceChildren(button('Refresh rally review',()=>window.ConsoleGuildRally({
-         guild,target:member,draft:plan,services,node,button,inspect,facts
-       })));
-     }}}if(current()){const link=node('a','Open Comms');link.href='#comms/'+encodeURIComponent(plan.guildId);link.onclick=()=>body.closest('dialog')?.close();reviewHost.append(link);}},'primary');actions.append(back,post);reviewHost.append(actions);
+    const actions=node('div',null,'actions'),back=button('Edit rally',()=>{reviewHost.replaceChildren();form.hidden=false;status.textContent='';});
+    const recipient=member.name||member.player_id;
+    function conversation(label,room,event){
+      const link=node('a',label);
+      link.href=window.ConsoleCommsLink(plan.guildId,room,event);
+      link.onclick=()=>body.closest('dialog')?.close();
+      return link;
+    }
+    const post=button('Post rally',async()=>{
+      if(post.disabled)return;
+      post.disabled=true;back.disabled=true;status.textContent='Posting rally…';
+      try{
+        const result=await services.postRally(plan,current);
+        if(!current())return;
+        const pending=result?.unconfirmed_direct,receipts=result?.posted;
+        const validRoom=id=>typeof id==='string'&&/^![!-~]{1,254}$/.test(id);
+        if(result?.guild_id!==plan.guildId||!Array.isArray(receipts)
+            ||receipts.length!==(plan.direct&&!pending?2:1)
+            ||receipts.some(p=>!validRoom(p?.room_id)||typeof p.event_id!=='string'||!/^\$[!-~]{1,254}$/.test(p.event_id))
+            ||new Set(receipts.map(p=>p.room_id)).size!==receipts.length
+            ||(pending&&(!plan.direct||!validRoom(pending.room_id)||pending.room_id===receipts[0].room_id))){
+          throw Error('Posting acknowledgement incomplete.');
+        }
+        status.textContent=pending?'Guild rally posted. Direct delivery to '+recipient+' is unconfirmed.':'Rally posted.';
+        status.classList.toggle('rally-delivery-warning',Boolean(pending));
+        form.remove();
+        const heading=node('h3','Defend planet '+plan.planet);
+        heading.tabIndex=-1;
+        const target=node('header',null,'rally-receipt-target');
+        target.append(heading,node('p',member.name?recipient+' · '+plan.member:plan.member));
+        reviewHost.replaceChildren(target);
+        if(plan.note)reviewHost.append(node('blockquote',plan.note));
+        const list=node('ul',null,'rally-delivery');
+        for(const [index,receipt] of receipts.entries()){
+          const item=node('li');item.append(conversation(index===0?'Open guild rally':'Open direct message to '+recipient,receipt.room_id,receipt.event_id));list.append(item);
+        }
+        if(pending){
+          const item=node('li');item.append(conversation('Check direct conversation with '+recipient,pending.room_id));list.append(item);
+        }
+        reviewHost.append(list);
+        heading.focus();
+      }catch(error){
+        if(!current())return;
+        status.textContent=(error.beforeSubmission?'Not posted. ':'Posting may be partial. Check Comms before trying again. ')+String(error.message||error);
+        if(error.beforeSubmission)actions.replaceChildren(button('Refresh rally review',()=>window.ConsoleGuildRally({
+          guild,target:member,draft:plan,services,node,button,inspect,facts
+        })));
+        reviewHost.append(data.rally_room_id?conversation('Open rally room',data.rally_room_id):conversation('Open Comms'));
+      }
+    },'primary');
+    actions.append(back,post);reviewHost.append(actions);
    };
   }catch(error){if(current())body.replaceChildren(node('p',String(error.message||error)));}
  });

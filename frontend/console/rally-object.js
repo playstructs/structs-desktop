@@ -7,40 +7,47 @@
   [':cant:',['Can’t help','sui/icon/icon-energy-deactivated.png']]
  ]);
  window.ConsoleIsRallyAnswer=key=>answers.has(key);
- function responses({node,button,services,network,room,message,current}){
+ function responses({node,button,services,scope,eventId,current,observed,readObserved,claimable}){
   const panel=node('details',null,'rally-responses'),summary=node('summary','Who answered');
-  const list=node('dl'),claim=node('p'),status=node('p');
+  const rollup=node('span',null,'rally-answer-counts'),claim=node('span',null,'rally-claim');
+  const list=node('dl'),note=node('small','A member can give more than one response.','muted'),status=node('p');
   status.setAttribute('role','status');
   const refresh=button('Refresh responses',load);
-  panel.append(summary,list,claim,status,refresh);
+  summary.append(' ',rollup,' ',claim);panel.append(summary,list,note,status,refresh);
   let busy=false,again=false,loaded=false;
+  note.hidden=true;
   const visible=()=>panel.open&&panel.isConnected&&current();
+  function render(result){
+   list.replaceChildren();
+   const counts=[];
+   for(const entry of result.tally.keys){
+    const answer=answers.get(entry?.key);
+    if(!answer||!Number.isSafeInteger(entry.count)||entry.count<1)continue;
+    const [label,art]=answer,term=node('dt'),icon=node('img');
+    icon.src='../img/'+art;icon.alt='';
+    term.append(icon,label+' · '+entry.count);
+    counts.push(label+' '+entry.count);
+    const names=entry.key!==':cant:'&&Array.isArray(entry.names)?entry.names.join(', '):'';
+    list.append(term,node('dd',names));
+   }
+   rollup.textContent=counts.length?counts.join(' · '):'No responses';
+   const holder=result.claim?.name||result.claim?.player;
+   const closed=result.closed||observed?.closed||result.payoff;
+   claim.textContent=[result.payoff?'Rally closed':'',holder?'Target claimed by '+holder:claimable&&!closed?'Target unclaimed':''].filter(Boolean).join(' · ');
+   note.hidden=counts.length<2;
+   status.textContent=counts.length?'':'No guild responses recorded.';
+   loaded=true;
+  }
   async function load(){
    if(!visible())return;
    if(busy){again=true;return;}
-   busy=true;refresh.disabled=true;
-   status.textContent='Reading responses…';
+   busy=true;refresh.disabled=true;status.textContent='Reading responses…';
    try{
-    const result=await services.rallyTally(message.event_id,{
-     guildId:network.guild_id,roomId:room.room_id,userId:network.user_id
-    });
+    const result=scope?await services.rallyTally(eventId,scope):await readObserved();
     if(!visible())return;
-    if(result?.event_id!==message.event_id||result.guild_id!==network.guild_id||
-       result.room_id!==room.room_id||!Array.isArray(result.tally?.keys))throw Error('Could not verify this rally.');
-    list.replaceChildren();
-    for(const entry of result.tally.keys){
-     const answer=answers.get(entry.key);
-     if(!answer||!Number.isSafeInteger(entry.count)||entry.count<1)continue;
-     const [label,art]=answer,term=node('dt'),icon=node('img');
-     icon.src='../img/'+art;icon.alt='';
-     term.append(icon,label+' · '+entry.count);
-     const names=entry.key!==':cant:'&&Array.isArray(entry.names)?entry.names.join(', '):'';
-     list.append(term,node('dd',names));
-    }
-    const holder=result.claim?.name||result.claim?.player;
-    claim.textContent=[result.payoff?'Rally closed':'',holder?'Target claimed by '+holder:''].filter(Boolean).join(' · ');
-    status.textContent=list.childElementCount?'':'No guild responses recorded.';
-    loaded=true;
+    if(result?.event_id!==eventId||!Array.isArray(result.tally?.keys)||
+      (scope&&(result.guild_id!==scope.guildId||result.room_id!==scope.roomId)))throw Error('Could not verify this rally.');
+    render(result);
    }catch(error){
     if(visible())status.textContent=(loaded?'Showing the last read. ':'')+String(error.message||error);
    }finally{
@@ -48,10 +55,12 @@
     if(again){again=false;if(visible())load();}
    }
   }
-  panel.ontoggle=()=>{if(panel.open)load();};
+  if(Array.isArray(observed?.tally?.keys))render(observed);
+  panel.ontoggle=()=>{if(panel.open&&(!observed||!loaded))load();};
   panel.refreshIfOpen=load;
   return panel;
  }
+ window.ConsoleRallyResponses=responses;
  window.ConsoleRallyDetails=(node,frame,{button,services})=>{
   const raid=frame.raid||{},details=node('dl',null,'object-facts');
   const references=[
@@ -100,7 +109,8 @@
   const exact=hasGuild && typeof guildEvent==='string' && /^\$[!-~]{1,254}$/.test(guildEvent);
   // Each disclosure reads only its own Matrix session and event.
   if(exact&&!directCopy&&room?.room_id&&network.user_id&&services.rallyTally){
-   host.append(responses({node,button,services,network,room,message,current}));
+   host.append(responses({node,button,services,current,eventId:message.event_id,claimable:frame.home&&frame.asks?.includes('raid'),
+     scope:{guildId:network.guild_id,roomId:room.room_id,userId:network.user_id}}));
   }
   const coordination=node('a',exact?'Open rally in Guild defence':'Guild defence');
   coordination.href=hasGuild?'#guild/'+guildId+'/defence':'#guild/defence';

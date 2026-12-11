@@ -360,7 +360,7 @@ async fn guild_command(p: &CommsParams) -> Vec<Content> {
             let asks: Option<Vec<String>> = r.get("asks").and_then(|a| serde_json::from_value(a.clone()).ok());
             let direct = r.get("direct").and_then(|d| d.as_bool());
             match crate::matrix::ping::matrix_rally_post(None, planet, s("member"), s("attacker"), s("fleet"), s("home"), asks, direct, p.body.clone()).await {
-                Ok(v) => ok(json!({ "posted": v["posted"], "rally": v["rally"] })),
+                Ok(v) => ok(json!({ "posted": v["posted"], "rally": v["rally"], "unconfirmed_direct": v["unconfirmed_direct"] })),
                 Err(e) => fail(e),
             }
         }

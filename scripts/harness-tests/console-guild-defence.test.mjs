@@ -1,8 +1,20 @@
 import {JSDOM} from 'jsdom';import fs from 'node:fs';import assert from 'node:assert/strict';
-const dom=new JSDOM('<main></main>',{runScripts:'outside-only'}),w=dom.window,d=w.document;w.eval(fs.readFileSync('frontend/console/comms.js','utf8'));w.eval(fs.readFileSync('frontend/console/map-action.js','utf8'));w.eval(fs.readFileSync('frontend/console/rally-object.js','utf8'));w.eval(fs.readFileSync('frontend/console/guild-defence.js','utf8'));const node=(t,text)=>{const n=d.createElement(t);if(text!=null)n.textContent=text;return n;},button=(text,fn)=>{const n=node('button',text);n.onclick=fn;return n;},tick=()=>new Promise(r=>setTimeout(r,0)),facts=(parent,entries)=>entries.forEach(([k,v])=>parent.append(node('p',k+': '+v)));let account='1-1',resolve;
-const services={guildCommand:async()=>({guild:'0-1',me:{player:account},rallies:[{closed:true,rally:{raid:{planet:'2-31'},note:'Escort returned'}},{event_id:'rally-1',rally:{raid:{planet:'2-7',member:'1-9',attacker:'1-4',fleet:'9-2'},home:'2-44',note:'Hold North Ring',asks:['defend']},tally:{keys:[{key:'Defending',count:3,names:['Vesk']}]}}],plans:[{version:2,by_name:'Vesk',lines:[{words:'Hold replication'}]}],priority:{items:[{task:'refine',player:'1-9'}]}})};const mount=()=>w.ConsoleGuildDefence({host:d.querySelector('main'),guild:{guild_id:'0-1',me:{player_id:'1-1'}},services,node,button,facts,inspect:()=>{},current:()=>true});
+const dom=new JSDOM('<main></main>',{runScripts:'outside-only'}),w=dom.window,d=w.document;w.eval(fs.readFileSync('frontend/console/comms.js','utf8'));w.eval(fs.readFileSync('frontend/console/map-action.js','utf8'));w.eval(fs.readFileSync('frontend/console/rally-object.js','utf8'));w.eval(fs.readFileSync('frontend/console/guild-defence.js','utf8'));const node=(t,text,cls)=>{const n=d.createElement(t);if(text!=null)n.textContent=text;if(cls)n.className=cls;return n;},button=(text,fn)=>{const n=node('button',text);n.onclick=fn;return n;},tick=()=>new Promise(r=>setTimeout(r,0)),facts=(parent,entries)=>entries.forEach(([k,v])=>parent.append(node('p',k+': '+v)));let account='1-1',resolve;
+const services={guildCommand:async()=>({guild:'0-1',me:{player:account},rally_room_id:'!guild:test',rally_user_id:'@pilot:test',rallies:[{closed:true,rally:{raid:{planet:'2-31'},note:'Escort returned'}},{event_id:'$rally-1',room_id:'!guild:test',rally:{raid:{planet:'2-7',member:'1-9',attacker:'1-4',fleet:'9-2'},home:'2-44',note:'Hold North Ring',asks:['defend']},tally:{keys:[{key:':defending:',count:3,names:['Vesk']},{key:':cant:',count:1,names:['private-name']}]}}],plans:[{version:2,by_name:'Vesk',lines:[{words:'Hold replication'}]}],priority:{items:[{task:'refine',player:'1-9'}]}})};const mount=()=>w.ConsoleGuildDefence({host:d.querySelector('main'),guild:{guild_id:'0-1',me:{player_id:'1-1'}},services,node,button,facts,inspect:()=>{},current:()=>true});
 let warning;w.ConsoleShareReference=context=>{warning=context;};
-mount();await tick();assert.match(d.body.textContent,/Defend 2-7/);assert.match(d.body.textContent,/Hold replication/);assert.match(d.body.textContent,/Refine · 1-9/);assert.match(d.body.textContent,/not a count of unique defenders/);assert.doesNotMatch(d.body.textContent,/Escort returned/);
+mount();await tick();assert.match(d.body.textContent,/Defend 2-7/);assert.match(d.body.textContent,/Hold replication/);assert.match(d.body.textContent,/Refine · 1-9/);assert.match(d.body.textContent,/member can give more than one response/);assert.doesNotMatch(d.body.textContent,/Escort returned/);
+const panel=d.querySelector('.rally-responses');
+assert.match(panel.querySelector('summary').textContent,/Defending 3 · Can’t help 1/);
+assert.doesNotMatch(d.body.textContent,/private-name|Read rally responses/);
+let reads=0;services.rallyTally=async(event,scope)=>{
+ reads++;assert.equal(event,'$rally-1');
+ assert.deepEqual({...scope},{guildId:'0-1',roomId:'!guild:test',userId:'@pilot:test'});
+ return {guild_id:scope.guildId,room_id:scope.roomId,event_id:event,tally:{keys:[{key:':raiding:',count:1,names:['Orrin']}]},claim:{name:'Orrin'}};
+};
+panel.open=true;await tick();
+assert.equal(reads,0);assert.match(panel.querySelector('dl').textContent,/Vesk/);
+panel.querySelector('button').click();await tick();assert.equal(reads,1);
+assert.match(panel.textContent,/Target claimed by Orrin/);assert.doesNotMatch(panel.textContent,/Vesk/);
 for(const [label,hash] of [['Member 1-9','#lab/lookup/object/1-9'],['Attacker 1-4','#lab/lookup/object/1-4']]){
  assert.equal(d.querySelector('details a[aria-label="'+label+'"]').hash,hash);
 }
@@ -24,7 +36,7 @@ assert.deepEqual(Array.from(warning.relatedIds),['9-2','1-9','1-4']);
 const filter=d.querySelector('[aria-label="Rally status"]');filter.value='all';filter.dispatchEvent(new w.Event('change'));
 const search=d.querySelector('[aria-label="Find rallies"]');search.value='Escort';search.dispatchEvent(new w.Event('input'));
 assert.match(d.body.textContent,/Defend 2-31/);assert.doesNotMatch(d.body.textContent,/Defend 2-7/);
-assert.equal(d.querySelector('a').hash,'#comms/0-1');account='1-2';mount();await tick();assert.match(d.body.textContent,/could not be verified/);services.guildCommand=()=>new Promise(r=>resolve=r);mount();d.querySelector('main').textContent='Other view';resolve({});await tick();assert.equal(d.querySelector('main').textContent,'Other view');let room=null;
+assert.equal([...d.querySelectorAll('a')].find(a=>a.textContent==='Open rally room').hash,'#comms/0-1/!guild%3Atest');account='1-2';mount();await tick();assert.match(d.body.textContent,/could not be verified/);services.guildCommand=()=>new Promise(r=>resolve=r);mount();d.querySelector('main').textContent='Other view';resolve({});await tick();assert.equal(d.querySelector('main').textContent,'Other view');let room=null;
 services.guildCommand=async()=>({guild:'0-1',me:{player:'1-1'},rallies:[],plans:[],rally_room_id:room});
 mount();await tick();assert.match(d.body.textContent,/Guild room unavailable/);assert.equal(d.querySelector('[aria-label="Rally status"]'),null);
 assert.doesNotMatch(d.body.textContent,/0 rallies in the last/);

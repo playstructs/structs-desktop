@@ -47,19 +47,42 @@
       const context=node('details');context.append(node('summary','Rally details'));
       context.append(window.ConsoleRallyDetails(node,frame,{button,services}));
       if(rally.poster_name||rally.poster)context.append(node('p','Posted by '+(rally.poster_name||rally.poster)));
-      section.append(node('p',rally.claim?'Target claimed by '+(rally.claim.name||rally.claim.player):'No claim recorded','muted'),context);
-    const counts=node('div',null,'actions');for(const count of rally.tally?.keys||[]){const detail=node('details');detail.append(node('summary',(({':defending:':'Defending',':raiding:':'Raiding',':contributing:':'Contributing',':cant:':'Can’t help'})[count.key]||count.key)+' · '+count.count));if(count.names?.length)detail.append(node('p',count.names.join(', ')));counts.append(detail);}section.append(counts);
-    const actions=node('div',null,'actions');window.ConsoleMapAction?.({host:actions,id:raid.planet,label:'Watch defended planet',node,button,services});
-    if(!rally.closed&&/^2-\d{1,9}$/.test(raid.planet)&&window.ConsoleShareReference){
-      actions.append(button('Share raid warning',()=>window.ConsoleShareReference({
-        id:raid.planet,name:'Planet',kind:'raid_warning',
-        relatedIds:[...(/^9-\d{1,9}$/.test(raid.fleet)?[raid.fleet]:[]),...[raid.member,raid.attacker].filter(id=>/^1-\d{1,9}$/.test(id))],
-        preferredGuild:guild.guild_id,services,node,button,inspect
+      const actions=node('div',null,'actions');
+      if(rally.room_id){
+        const conversation=node('a',rally.event_id?'Open rally message':'Open rally conversation');
+        conversation.href=window.ConsoleCommsLink(guild.guild_id,rally.room_id,rally.event_id);
+        actions.append(conversation);
+      }
+      if(!rally.closed)actions.append(button('Respond or manage claim',()=>window.ConsoleRallyResponse({guild,rally,services,node,button,inspect,facts})));
+      window.ConsoleMapAction?.({host:actions,id:raid.planet,label:'Watch defended planet',node,button,services});
+      const responseScope=data.rally_user_id&&data.rally_room_id===rally.room_id&&rally.room_id
+        ?{guildId:data.guild,roomId:rally.room_id,userId:data.rally_user_id}:null;
+      const responses=window.ConsoleRallyResponses({node,button,services,scope:responseScope,eventId:rally.event_id,observed:rally,current:visible,claimable:frame.home&&frame.asks?.includes('raid'),
+        readObserved:async()=>{
+          const fresh=await services.guildCommand(guild.guild_id);
+          if(fresh?.guild!==guild.guild_id||fresh.me?.player!==guild.me.player_id)throw Error('Guild or account changed.');
+          const match=fresh.rallies?.find(r=>r.event_id===rally.event_id&&r.room_id===rally.room_id);
+          if(!match)throw Error('The rally is no longer in recent guild history.');
+          return match;
+        }
+      });
+      const more=node('div',null,'actions');
+      if(!rally.closed&&/^2-\d{1,9}$/.test(raid.planet)&&window.ConsoleShareReference){
+        more.append(button('Share raid warning',()=>window.ConsoleShareReference({
+          id:raid.planet,name:'Planet',kind:'raid_warning',
+          relatedIds:[...(/^9-\d{1,9}$/.test(raid.fleet)?[raid.fleet]:[]),...[raid.member,raid.attacker].filter(id=>/^1-\d{1,9}$/.test(id))],
+          preferredGuild:guild.guild_id,services,node,button,inspect
+        })));
+      }
+      if(raid.planet)more.append(button('Inspect raid objects',()=>inspect('Rally · '+raid.planet,(body,shown)=>{
+        body.append(window.ConsoleObjectSummary({node,button,services,ping:{kind:'raid_warning',
+          refs:[{kind:'planet',id:raid.planet},{kind:'player',id:raid.member},{kind:'fleet',id:raid.fleet},
+            {kind:'player',id:raid.attacker},{kind:'planet',id:frame.home}].filter(ref=>ref.id)},current:shown}));
       })));
+      context.append(more);
+      section.append(actions,responses,context);
+      list.append(section);
     }
-    if(raid.planet)actions.append(button('Inspect raid objects',()=>inspect('Rally · '+raid.planet,(body,shown)=>{body.append(window.ConsoleObjectSummary({node,button,services,ping:{kind:'raid_warning',refs:[{kind:'planet',id:raid.planet},...(raid.member?[{kind:'player',id:raid.member}]:[]),...(raid.fleet?[{kind:'fleet',id:raid.fleet}]:[]),{kind:'player',id:raid.attacker},{kind:'planet',id:frame.home}]},current:shown}));})));actions.append(button('Read rally responses',()=>inspect('Rally responses',async(body,shown)=>{body.append(node('p','Reading responses…'));try{const result=await services.rallyTally(rally.event_id);if(!shown())return;if(result?.event_id!==rally.event_id)throw Error('Rally response mismatch.');body.replaceChildren();for(const count of result.tally?.keys||[]){body.append(node('h3',(({':defending:':'Defending',':raiding:':'Raiding',':contributing:':'Contributing',':cant:':'Can’t help'})[count.key]||count.key)+' · '+count.count));if(count.names?.length)body.append(node('p',count.names.join(', ')));}if(!result.tally?.keys?.length)body.append(node('p','No responses returned.'));facts(body,[['Claim',result.claim?.name||result.claim?.player||'No claim recorded']]);}catch(error){if(shown())body.replaceChildren(node('p','Responses unavailable. '+(error.message||error)));}})));if(!rally.closed)actions.append(button('Respond or manage claim',()=>window.ConsoleRallyResponse({guild,rally,services,node,button,inspect,facts})));if(rally.room_id){const conversation=node('a',rally.event_id?'Open rally message':'Open rally conversation');conversation.href=window.ConsoleCommsLink(guild.guild_id,rally.room_id,rally.event_id);actions.append(conversation);}section.append(actions);list.append(section);
-   }
-    if(matches.some(r=>r.tally?.keys?.length))list.append(node('p','Reaction counts can overlap; they are not a count of unique defenders.','muted'));
    }
    draw();
    if(rallyId)return;
