@@ -186,7 +186,7 @@ pub fn caption(state: &Value) -> Option<Note> {
     // the work and there is nothing for a person to do (Y1 1a, the HUD rule).
     let trouble = s("trouble");
     if !trouble.is_empty() && s("verdict") == "stopped" {
-        return Some(Note { text: trouble.to_string(), tone: "bad", door: "board" });
+        return Some(Note { text: trouble.to_string(), tone: "bad", door: "health" });
     }
     // Somebody did work for us and has not been paid. Actionable, and the one
     // thing nothing else in the app will nag about.
@@ -463,7 +463,10 @@ pub fn companion_state(app: tauri::AppHandle) -> Result<Value, String> {
 pub fn companion_open(app: tauri::AppHandle, what: String) -> Result<Value, String> {
     match what.as_str() {
         "board" => {
-            crate::mcp::board_window::open_board_window(app.clone(), None)?;
+            crate::mcp::command_windows::open_console_window(app.clone(), None)?;
+        }
+        "health" => {
+            crate::mcp::command_windows::open_console_workspace(app.clone(), "lab/network/history".into())?;
         }
         // The Crew and Bounty cards became the Cluster appliance.
         "crew" | "crewpay" | "cluster" => {
@@ -586,7 +589,7 @@ pub fn install_tray(app: &tauri::AppHandle) -> Result<(), String> {
     let power = item("tray_power", &rows.power, None)?;
     let replicants = item("tray_replicate", &rows.replicants, None)?;
     let cluster = item("tray_cluster", &rows.cluster, None)?;
-    let open_board = item("tray_board", "Command", None)?;   // P6-S: N6
+    let open_board = item("tray_board", "Open Console", None)?;   // P6-S: N6
     let sep1 = PredefinedMenuItem::separator(app).map_err(|e| e.to_string())?;
     let sep2 = PredefinedMenuItem::separator(app).map_err(|e| e.to_string())?;
     let sep = PredefinedMenuItem::separator(app).map_err(|e| e.to_string())?;
@@ -636,10 +639,10 @@ pub fn install_tray(app: &tauri::AppHandle) -> Result<(), String> {
         .show_menu_on_left_click(true)
         .on_menu_event(|app, event| match event.id().as_ref() {
             "tray_board" => {
-                let _ = crate::mcp::board_window::open_board_window(app.clone(), None);
+                let _ = companion_open(app.clone(), "board".into());
             }
             "tray_trouble" => {
-                let _ = crate::mcp::board_window::open_board_window(app.clone(), Some("system/health".into()));
+                let _ = companion_open(app.clone(), "health".into());
             }
             "tray_needs" => {
                 let _ = crate::mcp::command_windows::mcp_palette_overlay(app.clone(), true);
@@ -789,7 +792,8 @@ mod tests {
         let n = caption(&json!({ "trouble": "System stopped \u{b7} signer link", "verdict": "stopped" })).unwrap();
         assert_eq!(n.text, "System stopped \u{b7} signer link");
         assert_eq!(n.tone, "bad");
-        assert_eq!(n.door, "board");
+        assert_eq!(n.door, "health");
+        assert!(crate::mcp::command_windows::console_route("lab/network/history").is_ok());
         // Degraded keeps the desktop calm: the fallback carries the work.
         assert_eq!(caption(&json!({ "trouble": "System degraded \u{b7} relay 2", "verdict": "degraded" })), None);
     }

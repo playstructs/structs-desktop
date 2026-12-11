@@ -973,3 +973,26 @@ input[aria-label="Search transaction attempts"]{width:min(32ch,100%)}
 .bounty-parts{list-style:none;padding:0}
 .bounty-parts li{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 12px;border-top:1px solid #394958;padding:8px 0}
 .bounty-parts small{flex-basis:100%;overflow-wrap:anywhere;color:#a7c0c6}
+
+.health-history{margin-block:12px 20px}
+.health-history>.actions{margin-block:12px}
+.health-intervals{border-block:1px solid #40535e;padding:12px 0;margin-bottom:12px}
+.health-intervals h3,.health-intervals h4,.health-intervals h5{margin:0 0 8px}
+.health-legend,.health-axis{display:flex;align-items:center;flex-wrap:wrap;gap:6px 16px;font-size:13px}
+.health-legend span{display:inline-flex;align-items:center;gap:5px}
+.health-legend i{width:12px;height:10px}
+.health-band{position:relative;margin-top:10px;padding:7px 9px;isolation:isolate}
+.health-lane{display:flex;height:18px}
+.health-lane i{flex:1;min-width:0}
+.health-history .state-ok{background:#56af9c}
+.health-history .state-degraded{background:repeating-linear-gradient(135deg,#efbd63 0 3px,#8b652d 3px 5px)}
+.health-history .state-stopped{background:repeating-linear-gradient(90deg,#ff8d79 0 3px,#924c51 3px 5px)}
+.health-history .state-missing{background:#303842;border-block:1px dashed #899ba7}
+.health-band input[type=range]{position:absolute;inset:0;width:100%;height:100%;margin:0;padding:0;border:0;appearance:none;background:transparent;cursor:pointer}
+.health-band input::-webkit-slider-runnable-track{height:28px;background:transparent}
+.health-band input::-webkit-slider-thumb{appearance:none;height:28px;width:18px;border:3px solid #f4f7ef;background:transparent;box-shadow:inset 0 0 0 1px #162029,0 0 0 1px #162029}
+.health-band input::-moz-range-track{background:transparent}
+.health-band input::-moz-range-thumb{height:24px;width:12px;border:3px solid #f4f7ef;background:transparent;border-radius:0}
+.health-axis{justify-content:space-between;color:#acbdc5}
+.health-interval-detail{margin-top:14px}.health-interval-detail h5{font-size:14px}
+.health-evidence{margin:0 0 10px;padding-inline-start:20px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
