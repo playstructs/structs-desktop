@@ -22,7 +22,7 @@ const services={
   ...w.ConsoleServices,accountContext:async()=>({player_id:'1-5'}),
   objectSummaries:async ([id])=>({refs:[id==='1-49'?{id,title:'Mica',subtitle:'[OH] PID #1-49',planet_id:'2-9',fleet_id:'9-49'}:{id,title:'Fleet 9-49',owner:{id:'1-49',name:'Mica'}}]}),
   armada:async()=>({primary:{player_id:'1-5'},rows}),transferStores:async()=>({guilds:[]}),
-  transferInventory:async id=>{inventories.push(id);return {assets:[]};}
+  transferInventory:async id=>{inventories.push(id);return {player:{player_id:id},assets:[]};}
 };
 const inspect=(_,render)=>{const token=++generation;dialog.replaceChildren();render(dialog,()=>generation===token);};
 host.append(w.ConsoleMessageText({services,node,button,inspect,facts:()=>{},network:actor,current:()=>true,text:'Mica 1-49 commands 9-49.'}));

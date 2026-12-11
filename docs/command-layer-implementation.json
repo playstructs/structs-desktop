@@ -15,6 +15,11 @@
     "Keep AARRR growth telemetry primary within growth views and separate from operational diagnostics.",
     "Retain existing deep links, Decks, cards, Comms capabilities and Command-K actions during navigation migration."
   ],
+  "wallet_asset_transfer": {
+    "implemented": "Player wallets and guild treasuries open Transfers for the selected source and exact token denomination. The review rereads balances and identifies the denomination through signing. An unavailable token requires a new choice. The native wallet resolver rejects an unheld reference.",
+    "verified": "Wallet, Transfers, Treasury and Comms handoff checks passed, plus the native primary-reference test. Desktop and narrow WebKit opened the selected guild token from a fixture treasury with its exact balance and source.",
+    "remaining": "Verify the wallet-to-review handoff against a secondary player in a signed build."
+  },
   "growth_join_to_return": {
     "implemented": "Lab Growth follows a single join week through first-week activation and later recorded play. Every bar uses the original joiners as its denominator. Each stage, missing return and unresolved activation opens its matching roster. A copied Growth command restores the selected join week.",
     "verified": "Focused checks reconcile individual records with cohort totals, inspect all six player groups, distinguish a missing or immature week and restore a copied date. WebKit opened the 15 activated players without a second-week return from an 83-joiner fixture at 1440×900 and 490×660.",

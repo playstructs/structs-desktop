@@ -711,6 +711,10 @@ pub fn is_sendable(denom: &str) -> bool {
     SENDABLE_DENOMS.contains(&denom) || is_guild_denom(denom)
 }
 
+fn matches_primary_reference(requested: &str, id: &str, address: &str) -> bool {
+    matches!(requested, "" | "primary" | "0") || requested == id || requested == address
+}
+
 /// Resolve a player reference (index, address, player id, or "primary") to
 /// `(player_id, index, name, address)`.
 fn resolve_player(player: &str) -> Result<(String, Option<u32>, String, String), String> {
@@ -739,6 +743,9 @@ fn resolve_player(player: &str) -> Result<(String, Option<u32>, String, String),
         .unwrap_or_default();
     if addr.is_empty() {
         return Err("no wallet address known yet — is the game window signed in?".into());
+    }
+    if !matches_primary_reference(player, &pid, &addr) {
+        return Err(format!("Player {player} is not held by the active account."));
     }
     // "primary" is a ROLE, not a callsign. Returned as the name it reached the
     // UI as one, and the Pay card drew the payer as a person called "primary"
@@ -2942,6 +2949,16 @@ mod inventory_tests {
     fn ore_is_never_sendable() {
         assert!(!is_sendable("ore"));
         assert!(!SENDABLE_DENOMS.contains(&"ore"));
+    }
+
+    #[test]
+    fn an_unresolved_wallet_reference_cannot_select_the_primary() {
+        for reference in ["", "primary", "0", "1-7", "structs1owner"] {
+            assert!(super::matches_primary_reference(reference, "1-7", "structs1owner"));
+        }
+        for reference in ["11", "1-8", "structs1secondary"] {
+            assert!(!super::matches_primary_reference(reference, "1-7", "structs1owner"));
+        }
     }
 
     /// Guild tokens WERE read-only, pending proof they transfer at all. The

@@ -7,9 +7,12 @@
     const account=await services.accountContext().catch(()=>null);if(!current()||turn!==serial)return;const player=requested==='primary'?account?.player_id:requested;if(!player)throw Error('Primary account unavailable.');
     const inventory=await services.transferInventory(player);if(!current()||turn!==serial)return;if(inventory?.player?.player_id!==player||!Array.isArray(inventory.assets))throw Error('Inventory did not match the requested player.');
     host.replaceChildren(node('h3',card.title||'Player wallet'));facts(host,[['Player',(inventory.player.name||player)+' · '+player],['Vault',inventory.player.vault_address||'Not recorded']]);host.append(button('Refresh balances',load));if(inventory.bank_error)host.append(node('p','Vault balances unavailable. '+inventory.bank_error));
-    const table=node('table'),head=node('thead'),hr=node('tr'),body=node('tbody'),scroll=node('div',null,'table-scroll');scroll.tabIndex=0;scroll.setAttribute('role','region');scroll.setAttribute('aria-label','Wallet balances');for(const label of ['Asset','Location','Amount']){const th=node('th',label);th.scope='col';hr.append(th);}head.append(hr);table.append(head,body);scroll.append(table);host.append(scroll);
-    for(const asset of inventory.assets){const tr=node('tr'),name=node('td',asset.display_name||asset.denom);name.append(node('small',asset.denom));const exponent=asset.denom==='ualpha'?6:asset.denom==='ore'?0:asset.exponent;const amount=window.ConsoleTransferDisplayUnits(asset.amount,exponent);tr.append(name,node('td',asset.retained?'Signing address':asset.denom==='ore'?'Planet':'Vault'),node('td',amount===null?'Exact balance unavailable':amount));body.append(tr);}if(!inventory.assets.length)host.append(node('p','No assets returned.'));
-    if(account?.player_id){const actions=node('div',null,'actions');actions.append(button('Send from this player',()=>window.ConsoleTransfers({services,node,button,inspect,facts,operator:account.player_id,sourceId:player})));if(inventory.assets.some(a=>a.retained))actions.append(button('Move retained coins to vault',()=>window.ConsoleRetained({services,node,button,inspect,facts,operator:account.player_id,player})));host.append(actions);}else host.append(node('p','Sign in to access transfer controls.'));
+    window.ConsoleWalletBalances({host,assets:inventory.assets,node,button,services,inspect,facts,source:player,operator:account?.player_id,
+      current:()=>current()&&turn===serial});
+    if(!inventory.assets.length&&!inventory.bank_error)host.append(node('p','No assets returned.'));
+    if(account?.player_id&&inventory.assets.some(a=>a.retained)){
+      host.append(button('Move retained coins to vault',()=>{if(current()&&turn===serial)window.ConsoleRetained({services,node,button,inspect,facts,operator:account.player_id,player});}));
+    }
   }catch(error){if(current()&&turn===serial)host.replaceChildren(node('h3',card.title||'Player wallet'),node('p',String(error.message||error)),button('Retry balances',load));}}
   load();
  };
