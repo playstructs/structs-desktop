@@ -424,6 +424,18 @@
     // A chip above the bar naming what is being answered, with a way out. A
     // reply target you cannot see is one you forget you set, and the next
     // message goes somewhere surprising.
+    function changeReplyTarget(next) {
+      var previous = byId('chat-input');
+      var selection = previous && [previous.selectionStart, previous.selectionEnd, previous.selectionDirection];
+      S.replyTo = next;
+      render();
+      var editor = byId('chat-input');
+      if (editor) {
+        editor.focus({preventScroll:true});
+        if (selection) editor.setSelectionRange(...selection);
+      }
+    }
+
     function replyChip() {
       if (!S.replyTo) return null;
       var m = S.replyTo;
@@ -444,12 +456,7 @@
           destination.value = m.thread_root ? 'thread' : 'room';
           destination.onchange = function () {
             if (S.replyTo !== m) return;
-            var previous = byId('chat-input');
-            var selection = previous && [previous.selectionStart, previous.selectionEnd, previous.selectionDirection];
-            S.replyTo = Object.assign({}, m, {thread_root: destination.value === 'thread' ? m.event_id : null});
-            render();
-            var editor = byId('chat-input');
-            if (editor) { editor.focus(); if (selection) editor.setSelectionRange(...selection); }
+            changeReplyTarget(Object.assign({}, m, {thread_root: destination.value === 'thread' ? m.event_id : null}));
           };
           chip.insertBefore(destination, who);
           who.textContent = m.sender_name || m.sender;
@@ -462,11 +469,12 @@
         });
       }
 
-      var x = el('a', 'chat-reply-cancel');
-      x.href = 'javascript:void(0)';
+      var x = el('button', 'chat-reply-cancel');
+      x.type = 'button';
+      x.setAttribute('aria-label', 'Stop replying');
       x.title = 'Stop replying';
       x.appendChild(icon('icon-close sui-text-secondary', 'sui-icon-sm'));
-      x.addEventListener('click', function () { S.replyTo = null; render(); });
+      x.addEventListener('click', function () { if (S.replyTo === m) changeReplyTarget(null); });
       chip.appendChild(x);
       return chip;
     }
@@ -553,9 +561,7 @@
         }
         if (e.key === 'Escape' && S.replyTo) {
           e.preventDefault(); e.stopPropagation();
-          S.replyTo = null; render();
-          var again = byId('chat-input');
-          if (again) again.focus();
+          changeReplyTarget(null);
           return;
         }
         // An empty line has nothing to complete, so Tab moves focus on to the

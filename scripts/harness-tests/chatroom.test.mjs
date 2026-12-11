@@ -151,7 +151,14 @@ for (const [alias,arg,id] of [['#planet-2-17:s','planetId','2-17'],['#fleet-9-8:
   rm.renderRoom();
   const host = w.document.getElementById('chat-composer-host');
   assert.ok(/JPEG/.test(host.querySelector('#chat-reply-chip').textContent) && /raid\?/.test(host.querySelector('#chat-reply-chip').textContent));
-  host.querySelector('#chat-input').dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape' }));
+  const input=host.querySelector('#chat-input');
+  input.value='Hold the station';input.setSelectionRange(5,8,'backward');
+  const cancel=host.querySelector('button[aria-label="Stop replying"]');
+  cancel.focus();cancel.click();
+  assert.equal(S.replyTo,null);assert.equal(w.document.activeElement,input);
+  assert.deepEqual([input.value,input.selectionStart,input.selectionEnd,input.selectionDirection],['Hold the station',5,8,'backward']);
+  S.replyTo={sender_name:'JPEG',body:'raid?'};
+  input.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape' }));
   assert.equal(S.replyTo, null);
   host.querySelector('#chat-reply-chip') && host.querySelector('.chat-reply-cancel').click();
 }
