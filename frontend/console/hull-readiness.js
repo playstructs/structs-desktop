@@ -1,0 +1,74 @@
+(function(){
+  'use strict';
+  const conditions=[['damaged','Damaged'],['destroyed','Destroyed'],['building','Building'],['unknown','HP unknown'],['full','Full HP'],['all','All hulls']];
+  const count=n=>Number.isSafeInteger(n)&&n>=0;
+  window.ConsoleHullReadiness=({body,current,node,button,services,owners,scope})=>{
+    const names=new Map(owners.map(r=>[r.player_id,r.name||r.player_id])),ids=[...names.keys()];
+    const filters=node('div',null,'actions hull-conditions'),status=node('p'),results=node('section'),pager=node('div',null,'pagination');
+    const caption=node('p',ids.length.toLocaleString()+' '+(scope==='roster'?'':scope+' ')+(ids.length===1?'Replicant':'Replicants')+(scope==='roster'?' in roster':''));
+    results.className='hull-readings';
+    status.setAttribute('role','status');filters.setAttribute('role','group');filters.setAttribute('aria-label','Hull condition');
+    let condition='damaged',page=0,revision=0;
+    const buttons=new Map();
+    for(const [key,label] of conditions){
+      const control=button(label,()=>{condition=key;page=0;read();});
+      filters.append(control);buttons.set(key,control);
+    }
+    const previous=button('Previous page',()=>{page--;read();}),next=button('Next page',()=>{page++;read();});
+    const refresh=button('Refresh readings',()=>read());
+    pager.append(previous,next);body.append(caption,filters,status,results,pager,refresh);
+    async function read(){
+      const token=++revision;
+      for(const [key,control] of buttons)control.setAttribute('aria-pressed',String(condition===key));
+      previous.disabled=next.disabled=true;refresh.disabled=true;results.replaceChildren();
+      status.textContent='Reading hull conditions…';
+      try{
+        const data=await services.hullReadiness(ids,condition,page);
+        if(!current()||revision!==token)return;
+        if(!data?.conditions)throw Error('This desktop connection does not supply scoped hull readings.');
+        if(!conditions.slice(0,-1).every(([key])=>count(data.conditions[key]))||
+          !Array.isArray(data.rows)||data.rows.some(r=>!names.has(r.owner)||!/^5-\d{1,9}$/.test(r.id))||
+          !count(data.total)||!count(data.page)||!count(data.pages)||!data.pages)throw Error('Incomplete hull readings.');
+        const total=Object.values(data.conditions).reduce((sum,n)=>sum+n,0);
+        for(const [key,label] of conditions)buttons.get(key).textContent=label+' · '+(key==='all'?total:data.conditions[key]).toLocaleString();
+        page=data.page;
+        const seen=count(data.at_block)&&data.at_block>0?' · Block '+data.at_block.toLocaleString():'';
+        if(!data.rows.length){
+          status.textContent=(total?'No hulls in this condition.':'No hulls observed for this group.')+seen;
+          pager.hidden=true;return;
+        }
+        status.textContent=data.total.toLocaleString()+' '+(data.total===1?'hull':'hulls')+' · Page '+(page+1)+' of '+data.pages+seen;
+        const table=node('table'),head=node('thead'),tr=node('tr'),rows=node('tbody'),scroll=node('div',null,'table-scroll');
+        for(const label of ['Struct','Replicant','Hull HP','State','Map']){
+          const th=node('th',label);th.scope='col';tr.append(th);
+        }
+        head.append(tr);
+        for(const r of data.rows){
+          const row=node('tr'),unit=node('td'),operator=node('td'),health=node('td'),actions=node('td');
+          const link=node('a',r.type||r.id);link.href='#lab/lookup/object/'+r.id;
+          const identity=node('div',null,'observed-unit-heading'),title=node('div');
+          const slug=String(r.type||'').trim().toLowerCase().replace(/[^a-z0-9]+/g,'_');
+          const portrait=window.ConsoleStructPortrait?.(node,{type_slug:slug,health:r.hp_observed?r.hp:null,max_health:r.hp_max});
+          if(portrait)identity.append(portrait);
+          title.append(link,node('small',r.id));identity.append(title);unit.append(identity);
+          operator.append(node('strong',names.get(r.owner)));
+          if(names.get(r.owner)!==r.owner)operator.append(node('small',r.owner));
+          if(r.hp_observed&&count(r.hp)&&count(r.hp_max)&&r.hp_max>0&&r.hp<=r.hp_max){
+            health.append(node('span',r.hp+' / '+r.hp_max));
+            const meter=node('meter');meter.max=r.hp_max;meter.low=r.hp_max/3;meter.high=r.hp_max*2/3;meter.optimum=r.hp_max;meter.value=r.hp;meter.setAttribute('aria-label',r.id+' hull health');health.append(meter);
+          }else health.textContent='Unavailable';
+          window.ConsoleMapAction({host:actions,id:r.id,label:'Show on map',node,button,services});
+          row.append(unit,operator,health,node('td',r.state),actions);rows.append(row);
+        }
+        table.append(head,rows);scroll.append(table);scroll.tabIndex=0;scroll.setAttribute('role','region');scroll.setAttribute('aria-label','Hull readings');results.append(scroll);
+        pager.hidden=data.pages<=1;previous.disabled=page===0;next.disabled=page+1>=data.pages;
+      }catch(error){
+        if(current()&&revision===token){
+          for(const [key,label] of conditions)buttons.get(key).textContent=label;
+          status.textContent='Hull readings unavailable. '+String(error.message||error);pager.hidden=true;
+        }
+      }finally{if(current()&&revision===token)refresh.disabled=false;}
+    }
+    read();
+  };
+})();

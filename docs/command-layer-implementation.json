@@ -1108,7 +1108,9 @@
   "armada_resource_filters": {
     "implemented": "Inclusive minimum and maximum readings for Alpha, held ore and charge combine with the existing roster filters. The roster shows a column for each filtered reading. Matching players across pages can be selected for Behaviour assignment or reviewed for a sweep. Saved roster views and their Commands entries restore the ranges.",
     "verified": "The Armada and saved-view harnesses passed. The Dec 11 04:24 UTC cached roster from v0.2.26 contained 3,024 Replicants. With Alpha at least 2, held ore between 2 and 10 g and charge at least 20,000, the candidate sent the exact 661 matching IDs to a fixture sweep preview on desktop and compact WebKit. No transfer was submitted.",
-    "remaining": "Verify the resource-filter controls and native sweep preview together in a signed build."
+    "hull_readiness": "Inspect hull readiness in Armada or its contextual command menu. A selection takes precedence over the matching roster. The native snapshot supplies scoped condition counts, the weakest hulls first, paging and the observation block. Destroyed hulls, unfinished builds and unknown HP have separate filters. Each Struct opens its exact map location or Lab record.",
+    "hull_review": "With a 320-player fixture, desktop and narrow WebKit passed the exact two selected IDs and, independently, all 111 matching Replicants across pages. Switching between damage and losses preserved the scope. The Tank map action resolved its exact fleet and Struct. Native tests checked owner isolation, missing health, true zero health, losses and paging.",
+    "remaining": "Verify hull readings and the map handoff in a signed build along with resource filters and native sweep preview."
   },
   "armada_outside_selection": {
     "implemented": "The roster opens a searchable list of selected Replicants outside its active filters. Operators can mark individual players across pages or paste player, fleet and planet IDs to mark all search matches. Applying removes the marked IDs from the local selection. Closing discards pending changes.",

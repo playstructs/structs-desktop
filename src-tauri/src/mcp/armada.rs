@@ -15,7 +15,7 @@
 
 use serde::Serialize;
 use serde_json::{json, Value};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::mcp::perception::status;
 
@@ -38,6 +38,7 @@ pub struct StructRowView {
     pub location: String,
     pub ambit: String,
     pub hp: u64,
+    pub hp_observed: bool,
     pub hp_max: u64,
     /// `online` · `offline` · `building` · `destroyed`.
     pub state: &'static str,
@@ -166,6 +167,31 @@ pub fn page_of(rows: Vec<StructRowView>, sort: Option<&str>, filter: Option<&Val
     Ok(json!({ "rows": slice, "total": total, "page": page, "page_size": size, "pages": pages, "sort": sort }))
 }
 
+/// Read the condition counts and selected page from one scoped observation.
+fn hull_page(rows: Vec<StructRowView>, owners: &HashSet<&str>, condition: &str, page: Option<usize>, size: Option<usize>) -> Result<Value, String> {
+    let mut counts = BTreeMap::from([("damaged", 0usize), ("full", 0), ("destroyed", 0), ("building", 0), ("unknown", 0)]);
+    if condition != "all" && counts.get(condition).is_none() {
+        return Err("Unknown hull condition.".into());
+    }
+    let mut matched = Vec::new();
+    for row in rows.into_iter().filter(|r| owners.contains(r.owner.as_str())) {
+        let bucket = match row.state {
+            "destroyed" => "destroyed",
+            "building" => "building",
+            _ if !row.hp_observed || row.hp_max == 0 || row.hp > row.hp_max => "unknown",
+            _ if row.hp < row.hp_max => "damaged",
+            _ => "full",
+        };
+        *counts.entry(bucket).or_default() += 1;
+        if condition == "all" || condition == bucket {
+            matched.push(row);
+        }
+    }
+    let mut result = page_of(matched, Some("hp_share"), None, page, size)?;
+    result["conditions"] = json!(counts);
+    Ok(result)
+}
+
 /// The charge one shot of the type's primary weapon costs (DESIGN §2: "a
 /// struct's cost is per shot", `3 per shot`); `None` when the type has no
 /// weapon. Pure.
@@ -177,15 +203,17 @@ pub fn per_shot_of(t: &crate::game_state::StructTypeInfo) -> Option<u64> {
 /// The armada's owners: the primary, then every replicant with an id.
 fn owners() -> Vec<(String, String)> {
     let mut out = Vec::new();
+    let mut seen = HashSet::new();
     if let Ok(g) = crate::game_state::GAME_STATE.read() {
         if let Some(pid) = g.player_id.clone().filter(|p| !p.is_empty()) {
+            seen.insert(pid.clone());
             out.push((pid.clone(), g.player_name.clone().filter(|n| !n.trim().is_empty()).unwrap_or(pid)));
         }
     }
     if let Ok(reg) = crate::mcp::virtual_players::REGISTRY.read() {
         for v in &reg.players {
             if let Some(pid) = v.player_id.clone() {
-                if !out.iter().any(|(p, _)| *p == pid) {
+                if seen.insert(pid.clone()) {
                     out.push((pid, v.name.clone()));
                 }
             }
@@ -195,8 +223,9 @@ fn owners() -> Vec<(String, String)> {
 }
 
 /// Every armada struct, from the snapshot.
-pub fn armada_rows() -> (Vec<StructRowView>, u64) {
-    let owners = owners();
+fn armada_rows(scope: Option<&HashSet<&str>>) -> (Vec<StructRowView>, u64) {
+    let mut owners = owners();
+    if let Some(scope) = scope { owners.retain(|(id, _)| scope.contains(id.as_str())); }
     let (types, clock) = crate::game_state::GAME_STATE
         .read()
         .map(|g| {
@@ -224,6 +253,7 @@ pub fn armada_rows() -> (Vec<StructRowView>, u64) {
                         .and_then(|f| f.get("locationId").and_then(|v| v.as_str()).map(String::from))
                         .unwrap_or_else(|| home.clone())
                 };
+                let health = s.struct_attr(&sid, "health");
                 rows.push(StructRowView {
                     id: row.id.clone(),
                     type_name: tname,
@@ -234,7 +264,8 @@ pub fn armada_rows() -> (Vec<StructRowView>, u64) {
                     planet,
                     location: if row.location_type == "fleet" { "fleet".into() } else { "planet".into() },
                     ambit: row.operating_ambit.to_lowercase(),
-                    hp: s.struct_attr(&sid, "health").unwrap_or(0),
+                    hp: health.unwrap_or(0),
+                    hp_observed: health.is_some(),
                     hp_max,
                     state: state_of(s.struct_status(&sid)),
                     charge,
@@ -256,8 +287,18 @@ pub async fn mcp_armada_structs(sort: Option<String>, filter: Option<Value>, pag
         if !crate::mcp::perception::is_ready() {
             return Err("the galaxy snapshot is not loaded yet".to_string());
         }
-        let (rows, at) = armada_rows();
-        let mut v = page_of(rows, sort.as_deref(), filter.as_ref(), page, page_size)?;
+        let group = filter.as_ref().and_then(|f| f.get("hull_group"));
+        let scope = group.map(|g| {
+            g["owners"].as_array().ok_or("Choose a roster group.")?.iter()
+                .map(|id| id.as_str().ok_or("Invalid roster owner.")).collect::<Result<HashSet<_>, _>>()
+        }).transpose()?;
+        let (rows, at) = armada_rows(scope.as_ref());
+        let mut v = if let (Some(group), Some(scope)) = (group, scope) {
+            if at == 0 { return Err("No observed Armada block is available.".into()); }
+            hull_page(rows, &scope, group["condition"].as_str().unwrap_or("damaged"), page, page_size)?
+        } else {
+            page_of(rows, sort.as_deref(), filter.as_ref(), page, page_size)?
+        };
         v["at_block"] = json!(at);
         Ok(v)
     })
@@ -515,11 +556,24 @@ mod tests {
             location: "fleet".into(),
             ambit: "space".into(),
             hp,
+            hp_observed: true,
             hp_max,
             state,
             charge: 3,
             per_shot: Some(2),
         }
+    }
+
+    #[test]
+    fn hull_group_keeps_exact_owners_and_distinguishes_losses_and_unread_health() {
+        let mut unread = row("5-2", 0, 4, "1-2", "online");
+        unread.hp_observed = false;
+        let rows = vec![row("5-1", 1, 4, "1-2", "offline"), unread, row("5-3", 0, 4, "1-2", "destroyed"),
+            row("5-4", 0, 4, "1-2", "building"), row("5-5", 0, 4, "1-1", "online"), row("5-6", 0, 4, "1-2", "online")];
+        let result = hull_page(rows, &HashSet::from(["1-2"]), "damaged", Some(0), Some(1)).unwrap();
+        assert_eq!(result["rows"][0]["id"], "5-6");
+        assert_eq!(result["total"], 2);
+        assert_eq!(result["conditions"], json!({"damaged":2,"full":0,"destroyed":1,"building":1,"unknown":1}));
     }
 
     #[test]

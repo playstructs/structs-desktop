@@ -653,7 +653,14 @@
       history.pushState({armadaPowerGroup:{operator:state.identity,ids,kind:selected.length?'selected':filteredSweep()?'matching':'roster'}},'','#energy/margins/roster');
       window.dispatchEvent(new Event('hashchange'));
     });
-    operations.append(node('h2','Armada controls'),sweepButton,marginsButton,button('Review Orders and activity',orders),button('Limits and blockers',capacity),
+    const hullsButton=button('Inspect hull readiness',()=>{
+      const ids=state.selected.size?state.selected:matchingPlayers;
+      const owners=state.rows.filter(r=>ids.has(r.player_id));
+      if(!owners.length)return;
+      const scope=state.selected.size?'selected':filteredSweep()?'matching':'roster';
+      inspect('Hull readiness',(body,current)=>window.ConsoleHullReadiness({body,current,node,button,services,owners,scope}));
+    });
+    operations.append(node('h2','Armada controls'),sweepButton,marginsButton,hullsButton,button('Review Orders and activity',orders),button('Limits and blockers',capacity),
       button('Replicant appearance',()=>window.ConsoleAppearance({services,inspect,node,button,facts,operator:state.identity})));
     rail.append(operations);
     main.dataset.workspaceCommands='';
@@ -687,6 +694,7 @@
         ['all','filtered','roster'],unchanged);
       const group=selected.size?size(selected.size)+' selected':filtered?size(matched.size)+' matching':'full Armada';
       offer(sweepButton,'Review Alpha sweep · '+group,['collection','batch','Replicants'],unchanged);
+      offer(hullsButton,'Inspect hull readiness · '+group,['damage','fleet','health','Structs'],unchanged);
       offer(marginsButton,marginsButton.textContent,['energy','shortfalls','supply','Replicants'],unchanged);
       if(selected.size&&state.profiles.length)offer(target,'Choose assignment Behaviour',['cohort','batch','target'],unchanged,true);
       if(selected.size||filtered)findCommand();
@@ -708,6 +716,7 @@
       sweepButton.textContent=state.selected.size?'Review sweep · '+state.selected.size+' selected':filteredSweep()?'Review sweep · '+matchingPlayers.size+' matching':'Review Armada sweep';
       sweepButton.disabled=!state.identity||(!state.selected.size&&(!state.rows.length||(filteredSweep()&&!matchingPlayers.size)));
       const count=state.selected.size||matchingPlayers.size;
+      hullsButton.disabled=!count;
       marginsButton.disabled=!state.identity||!count;
       marginsButton.textContent='Power margins · '+count.toLocaleString()+(state.selected.size?' selected':filteredSweep()?' matching':' in roster');
       const outside=[...state.selected].filter(id=>!matchingPlayers.has(id)).length;

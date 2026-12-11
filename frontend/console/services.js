@@ -119,6 +119,7 @@
   }
   window.ConsoleOpenRaidRally=openRaidRally;
   window.ConsoleServices = {
+    hullReadiness:(owners,condition,page)=>read('mcp_armada_structs',{filter:{hull_group:{owners,condition}},page,page_size:25}),
     setStartupLayout:(name,expectedRevision)=>read('console_layout_startup',{name,expectedRevision}),
     desktopLayouts:()=>read('console_layouts_read'),
     saveDesktopLayout:(layout,expectedRevision,remove=false)=>read('console_layout_save',{layout,expectedRevision,remove}),
