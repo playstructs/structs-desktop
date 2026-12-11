@@ -981,8 +981,8 @@
     "remaining": "Verify the complete publishing and response flow with a real secondary-account test room in a signed candidate."
   },
   "historical_comms_paging": {
-    "implemented": "A linked room message and an inline search result both support reading earlier and later messages. Paging preserves the matching event and displays embedded game objects with their usual actions. Standalone search opens the same event in Comms.",
-    "verified": "Five interface harnesses and the focused native Matrix context test passed. Fixture-backed WebKit at 1440×900 and 490×660 paged both ways, returned focus to the match, displayed a working substation link and returned to the recent conversation.",
+    "implemented": "A linked room message and an inline search result both support reading earlier and later messages. Paging preserves the matching event and displays embedded game objects with their usual actions. Standalone search opens the same event in Comms. A thread’s original message can be expanded to use embedded game objects, work offers, simulations and images with the same controls as the timeline. A historical parent read carries the selected Matrix identity. Larger image previews load on the first request.",
+    "verified": "Five interface harnesses and the focused native Matrix context test passed. Fixture-backed WebKit at 1440×900 and 490×660 paged both ways, returned focus to the match, displayed a working substation link and returned to the recent conversation. Three focused interface harnesses passed, including a historical work offer removed during its cycle check, a different Matrix identity, and larger image retry. At 1440×900 and 490×660 WebKit opened a refinery work review from its thread, kept the reply draft and left the send control visible.",
     "remaining": "Follow an older search hit across multiple homeserver pages in a signed candidate using a secondary account."
   },
   "room_membership_authority": {

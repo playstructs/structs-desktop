@@ -49,19 +49,30 @@ window.ConsolePowerReply=(message,editor,latest,current)=>{
     return composer.draftRequestReply({...message,...change},text);
   };
 };
+// Use the same embedded actions in the timeline, pinned posts and threads.
+window.ConsoleMessageContent=({node,button,services,inspect,facts,message,network,room,current,requestReply,compact=false,showThreadLabel=false})=>{
+  const fragment=document.createDocumentFragment();
+  const context={node,button,services,inspect,facts,message,network,room,current};
+  if(!window.ConsoleHasRallyFallback?.(message)&&!window.ConsoleHasPowerRequestFallback?.(message)){
+    fragment.append(window.ConsoleMessageText?window.ConsoleMessageText({node,services,text:message.body,current}):node('p',message.body,'message-body'));
+  }
+  if(message.kind==='image'&&window.ConsoleMessageMedia)fragment.append(window.ConsoleMessageMedia(context));
+  if(message.edited)fragment.append(node('small','Edited','message-edited'));
+  if(showThreadLabel&&message.thread_root)fragment.append(node('small','Thread reply'));
+  if(message.ping?.kind==='rally'&&window.ConsoleRallyObject)fragment.append(window.ConsoleRallyObject(context));
+  else if(message.ping&&window.ConsoleObjectSummary)fragment.append(window.ConsoleObjectSummary({...context,ping:message.ping,requestReply}));
+  if((message.work||message.sim)&&window.ConsoleSharedResults)fragment.append(window.ConsoleSharedResults({...context,compact}));
+  return fragment;
+};
 window.ConsoleMessage=({node,button,services,inspect,facts,message:m,network,room,current,composer,threadHost,messageChanges})=>{
   const change=messageChanges?.get(m.event_id);
   if(change)Object.assign(m,change);
-  const row=node('li'),identity=node('div',null,'message-identity');row.dataset.eventId=m.event_id || '';row.messageState=m;if(m.redacted){row.append(node('p','Message removed.'));return row;} if(window.ConsolePortrait)identity.append(window.ConsolePortrait(node,m.pfp_attrs));identity.append(node('strong',m.sender_name || m.sender),node('time',Number.isFinite(m.ts)?new Date(m.ts).toLocaleString():'Time not recorded'));if(m.mentions_me)identity.append(node('small','Mentioned you','mention-label'));row.append(identity);if(m.reply_to)row.append(window.ConsoleReplyQuote({node,message:m,network,room,messageChanges}));if(!window.ConsoleHasRallyFallback?.(m)&&!window.ConsoleHasPowerRequestFallback?.(m))row.append(window.ConsoleMessageText?window.ConsoleMessageText({node,services,text:m.body,current}):node('p',m.body,'message-body'));if(m.kind==='image'&&window.ConsoleMessageMedia)row.append(window.ConsoleMessageMedia({node,button,services,inspect,message:m,network,current}));if(m.edited)row.append(node('small','Edited','message-edited'));if(m.thread_root)row.append(node('small','Thread reply'));
-                if(m.ping?.kind==='rally'&&window.ConsoleRallyObject)row.append(window.ConsoleRallyObject({node,button,services,inspect,facts,message:m,network,room,current}));
-                else if(m.ping && window.ConsoleObjectSummary){
-                  const editor=()=>m.thread_root&&m.thread_root!==m.event_id
-                    ? window.ConsoleThread({node,button,services,host:threadHost,network,room,message:m,current,inspect,facts,messageChanges,returnFocus:row.querySelector('button')})
-                    : composer;
-                  const requestReply=composer&&window.ConsolePowerReply(m,editor,()=>messageChanges?.get(m.event_id),current);
-                  row.append(window.ConsoleObjectSummary({node,button,services,inspect,facts,ping:m.ping,current,requestReply}));
-                }
-                if((m.work||m.sim)&&window.ConsoleSharedResults)row.append(window.ConsoleSharedResults({node,button,services,inspect,message:m,network,room,current}));
+  const row=node('li'),identity=node('div',null,'message-identity');row.dataset.eventId=m.event_id || '';row.messageState=m;if(m.redacted){row.append(node('p','Message removed.'));return row;} if(window.ConsolePortrait)identity.append(window.ConsolePortrait(node,m.pfp_attrs));identity.append(node('strong',m.sender_name || m.sender),node('time',Number.isFinite(m.ts)?new Date(m.ts).toLocaleString():'Time not recorded'));if(m.mentions_me)identity.append(node('small','Mentioned you','mention-label'));row.append(identity);if(m.reply_to)row.append(window.ConsoleReplyQuote({node,message:m,network,room,messageChanges}));
+  const editor=()=>m.thread_root&&m.thread_root!==m.event_id
+    ? window.ConsoleThread({node,button,services,host:threadHost,network,room,message:m,current,inspect,facts,messageChanges,returnFocus:row.querySelector('button')})
+    : composer;
+  const requestReply=composer&&window.ConsolePowerReply(m,editor,()=>messageChanges?.get(m.event_id),current);
+  row.append(window.ConsoleMessageContent({node,button,services,inspect,facts,message:m,network,room,current,requestReply,showThreadLabel:true}));
   const actions=node('div',null,'message-tools');
   if(composer&&m.event_id&&m.sender)actions.append(button('Reply',()=>composer.reply(m)));
   if(m.event_id)actions.append(button('Thread',()=>window.ConsoleThread({node,button,services,host:threadHost,network,room,message:m,current,inspect,facts,messageChanges})));

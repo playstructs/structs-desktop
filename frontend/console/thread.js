@@ -32,35 +32,35 @@
       if(original?.redacted||recent?.redacted||known?.redacted){parent.textContent='Message removed.';return;}
       const sender=original?.sender_name||original?.sender;
       const text=recent?.body??known?.body??original?.body;
-      const rally=original?.ping?.kind==='rally'&&window.ConsoleRallyObject&&/^2-\d{1,9}$/.test(original.ping.raid?.planet||'');
-      const power=window.ConsoleIsStationPowerRequest?.(original?.ping);
-      if(rally||power){
-        const expanded=parent.querySelector('details')?.open||false;
-        const subject=rally?'Defend planet '+original.ping.raid.planet:'Power request · '+original.ping.subject.id;
-        const details=node('details'),summary=node('summary',(sender?sender+' · ':'')+subject);
-        const message={...original,body:text};
-        details.open=expanded;
-        details.append(summary);
-        if(text&&!(rally?window.ConsoleHasRallyFallback(message):window.ConsoleHasPowerRequestFallback(message))){
-          details.append(window.ConsoleMessageText?window.ConsoleMessageText({node,services,text,current:active}):node('p',text));
-        }
-        const context={node,button,services,inspect,facts,current:()=>active()&&parent.contains(details)};
-        details.append(rally?window.ConsoleRallyObject({...context,message,network,room}):window.ConsoleObjectSummary({...context,ping:original.ping,requestReply:powerReply(original)}));
-        const href=window.ConsoleMessageLink?.(network.guild_id,room.room_id,root);
-        if(power&&href){const link=node('a','View original message');link.href=href;details.append(link);}
+      const href=window.ConsoleMessageLink?.(network.guild_id,room.room_id,root);
+      if(original&&(original.ping||original.work||original.sim||original.kind==='image')){
+        const previous=parent.querySelector('details');
+        const details=node('details'),message={...original,body:text};
+        const content=window.ConsoleMessageContent({node,button,services,inspect,facts,message,network,room,
+          compact:true,current:()=>active()&&parent.contains(details),requestReply:powerReply(message)});
+        const label=window.ConsoleIsStationPowerRequest?.(message.ping)?'Power request · '+message.ping.subject.id:
+          content.querySelector('h4')?.textContent||(message.kind==='image'?text||'Shared image':'Shared objects');
+        const firstTitle=content.querySelector('h4');
+        if(firstTitle?.closest('.shared-result')&&firstTitle.textContent===label)firstTitle.remove();
+        const object=message.work?.object||message.sim?.name;
+        const summary=node('summary',[sender,label,object].filter(Boolean).join(' · '));
+        const hadFocus=previous?.contains(document.activeElement);
+        details.open=previous?.open||false;
+        details.append(summary,content);
+        if(href){const link=node('a','View original message');link.href=href;details.append(link);}
         parent.replaceChildren(details);
+        if(hadFocus)summary.focus({preventScroll:true});
         return;
       }
       const label=text?(sender?sender+': ':'')+text:'Thread '+root;
-      const href=window.ConsoleMessageLink?.(network.guild_id,room.room_id,root);
       if(href){
         const link=node('a',label);link.href=href;link.title='View original message';parent.replaceChildren(link);
       }else parent.textContent=label;
     }
     paintParent();
     if(!original&&services.commsContext){
-      services.commsContext(network.guild_id,room.room_id,root).then(result=>{
-        if(!active()||result?.room_id!==room.room_id||result.event_id!==root)return;
+      services.commsContext(network.guild_id,room.room_id,root,network.user_id).then(result=>{
+        if(!active()||(result?.actor!=null&&result.actor!==network.user_id)||result?.room_id!==room.room_id||result.event_id!==root)return;
         original=result.messages?.find(m=>m.event_id===root);
         paintParent();
       }).catch(()=>{}); // Replies and the saved draft remain usable without the parent.
@@ -104,7 +104,8 @@
     const entry=window.ConsoleComposer({node,button,services,host:composer,network,room,current:active,threadRoot:root,completionMessages:()=>[original,...records.values()].filter(Boolean).map(m=>({...m,...messageChanges?.get(m.event_id),...changes.get(m.event_id)}))});
     for(const [id,change] of messageChanges||[])entry?.updateReply(id,change);
     if(resumeDraft)composer.querySelector('textarea:not(:disabled)')?.focus({preventScroll:true});
-    function rowFor(m){const row=node('li');row.dataset.eventId=m.event_id || '';row.messageState=m;if(m.redacted){row.append(node('p','Message removed.'));return row;}const identity=node('div',null,'message-identity');if(window.ConsolePortrait)identity.append(window.ConsolePortrait(node,m.pfp_attrs));identity.append(node('strong',m.sender_name||m.sender),node('time',Number.isFinite(m.ts)?new Date(m.ts).toLocaleString():'Time not recorded'));if(m.mentions_me)identity.append(node('small','Mentioned you','mention-label'));row.append(identity);if(m.reply_to)row.append(window.ConsoleReplyQuote({node,message:m,network,room,messageChanges:messageChanges||changes}));if(!window.ConsoleHasRallyFallback?.(m)&&!window.ConsoleHasPowerRequestFallback?.(m))row.append(window.ConsoleMessageText?window.ConsoleMessageText({node,services,text:m.body,current:active}):node('p',m.body,'message-body'));if(m.kind==='image'&&window.ConsoleMessageMedia)row.append(window.ConsoleMessageMedia({node,button,services,inspect,message:m,network,current:active}));if(m.edited)row.append(node('small','Edited','message-edited'));if(m.ping?.kind==='rally'&&window.ConsoleRallyObject)row.append(window.ConsoleRallyObject({node,button,services,inspect,facts,message:m,network,room,current:active}));else if(m.ping && window.ConsoleObjectSummary)row.append(window.ConsoleObjectSummary({node,button,services,inspect,facts,ping:m.ping,current:active,requestReply:powerReply(m)}));if((m.work||m.sim)&&window.ConsoleSharedResults)row.append(window.ConsoleSharedResults({node,button,services,inspect,message:m,network,room,current:active}));const actions=node('div',null,'message-tools');
+    function rowFor(m){const row=node('li');row.dataset.eventId=m.event_id || '';row.messageState=m;if(m.redacted){row.append(node('p','Message removed.'));return row;}const identity=node('div',null,'message-identity');if(window.ConsolePortrait)identity.append(window.ConsolePortrait(node,m.pfp_attrs));identity.append(node('strong',m.sender_name||m.sender),node('time',Number.isFinite(m.ts)?new Date(m.ts).toLocaleString():'Time not recorded'));if(m.mentions_me)identity.append(node('small','Mentioned you','mention-label'));row.append(identity);if(m.reply_to)row.append(window.ConsoleReplyQuote({node,message:m,network,room,messageChanges:messageChanges||changes}));row.append(window.ConsoleMessageContent({node,button,services,inspect,facts,message:m,network,room,current:()=>active()&&row.isConnected,requestReply:powerReply(m)}));
+      const actions=node('div',null,'message-tools');
       if(entry&&m.event_id&&m.sender){
         const reply=button('Reply',()=>entry.reply(m));
         reply.setAttribute('aria-label','Reply to '+(m.sender_name||m.sender));

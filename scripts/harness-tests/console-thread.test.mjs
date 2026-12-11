@@ -2,7 +2,7 @@ import {JSDOM} from 'jsdom';
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
 const dom=new JSDOM('<main></main>',{url:'https://console.test',runScripts:'outside-only'}),w=dom.window,d=w.document;
-const node=(t,text,c)=>{const n=d.createElement(t);if(text!=null)n.textContent=text;if(c)n.className=c;return n;};const button=(text,fn)=>{const n=node('button',text);n.onclick=fn;return n;};for(const f of ['composer','reactions','thread'])w.eval(fs.readFileSync('frontend/console/'+f+'.js','utf8'));
+const node=(t,text,c)=>{const n=d.createElement(t);if(text!=null)n.textContent=text;if(c)n.className=c;return n;};const button=(text,fn)=>{const n=node('button',text);n.onclick=fn;return n;};for(const f of ['composer','reactions','message','thread'])w.eval(fs.readFileSync('frontend/console/'+f+'.js','utf8'));
 const calls=[],sends=[],host=d.querySelector('main');let count=0;
 const ctx={node,button,host,network:{guild_id:'g',user_id:'me'},room:{room_id:'r',name:'Defence',joined:true},message:{event_id:'child',thread_root:'root'},current:()=>true,services:{commsThread:async(...args)=>{calls.push(args);count++;return {messages:[{event_id:'reply',sender:'Vesk',body:count===1?'First':'Updated',ts:1}],next_batch:count===1?'older':null};},commsSend:async plan=>{sends.push(plan);return {event_id:'sent'};}}};w.ConsoleThread(ctx);await new Promise(r=>setTimeout(r,0));assert.deepEqual(calls[0],['g','r','root',null]);[...d.querySelectorAll('button')].find(b=>b.textContent==='Load older replies').click();await new Promise(r=>setTimeout(r,0));assert.equal(calls[1][3],'older');assert.equal(d.querySelectorAll('.comms-messages li').length,1);assert.match(d.body.textContent,/Updated/);const text=d.querySelector('textarea');text.value='Ready';text.dispatchEvent(new w.Event('input'));d.querySelector('.primary').click();await new Promise(r=>setTimeout(r,0));assert.equal(sends[0].threadRoot,'root');
 const draft=d.querySelector('textarea');draft.value='Draft in progress';draft.dispatchEvent(new w.Event('input'));draft.focus();host.receiveMessages([{event_id:'live',thread_root:'root',body:'Live reply',ts:5},{event_id:'elsewhere',thread_root:'other',body:'Other thread',ts:6}]);assert.equal(d.querySelector('textarea'),draft);assert.equal(d.activeElement,draft);assert.equal(draft.value,'Draft in progress');assert.match(host.textContent,/Live reply/);assert.doesNotMatch(host.textContent,/Other thread/);
@@ -137,4 +137,32 @@ for(const threadRoot of ['root',null]){
  assert.equal(dispatch.cmd,threadRoot?'matrix_sim_reply':'matrix_send');
  assert.deepEqual(dispatch.args.mentions,mentions);
 }
+// A historical parent exposes its actual attachments in place, scoped to the Matrix identity.
+for(const file of ['message-media','shared-results','simulation'])w.eval(fs.readFileSync('frontend/console/'+file+'.js','utf8'));
+const parentId='$original',work={kind:'offer',object:'5-72',task:'REFINE',difficulty:1,block_start:400};
+const attachment={event_id:parentId,sender_name:'Kite',sender:'@kite:test',body:'Cover the next cycle.',work,
+ sim:{kind:'challenge',name:'Ashfall approach',battle:'sample'}};
+ctx.message={event_id:'$child',thread_root:parentId};
+ctx.services.commsThread=async()=>({messages:[]});
+let actor='me',asked,readCycle;
+ctx.services.commsContext=async(...args)=>{asked=args;return {actor,room_id:'r',event_id:parentId,messages:[attachment]};};
+const inspector=node('aside');d.body.append(inspector);
+ctx.inspect=(_,render)=>{inspector.replaceChildren();render(inspector,()=>true);};
+let launch=0;
+ctx.services.acceptWork=async()=>{launch++;};
+ctx.services.workStatus=()=>new Promise(r=>{readCycle=r;});
+w.ConsoleThread(ctx);await new Promise(r=>setTimeout(r,0));
+assert.deepEqual(asked,['g','r',parentId,'me']);
+let original=host.querySelector('.thread-root details');
+assert.equal(original.querySelector('summary').textContent,'Kite · Help requested · Refining · 5-72');
+original.open=true;const draftEntry=host.querySelector('textarea');draftEntry.value='Checking the cycle.';draftEntry.dispatchEvent(new w.Event('input'));
+assert.equal([...original.querySelectorAll('a')].find(a=>a.textContent==='Inspect 5-72').hash,'#lab/lookup/object/5-72');
+assert.ok([...original.querySelectorAll('button')].some(b=>b.textContent==='Open simulation'));
+[...original.querySelectorAll('button')].find(b=>b.textContent==='Review help').click();
+assert.equal(launch,0);assert.match(inspector.textContent,/5-72 · cycle 400/);
+[...inspector.querySelectorAll('button')].find(b=>b.textContent==='Start helping').click();
+host.receiveChange('matrix::redacted',{event_id:parentId});readCycle({known:true,live:true});
+await new Promise(r=>setTimeout(r,0));assert.equal(launch,0);assert.match(inspector.textContent,/No work started/);assert.equal(draftEntry.value,'Checking the cycle.');
+assert.equal(host.querySelector('.thread-root').textContent,'Message removed.');
+actor='other';w.ConsoleThread(ctx);await new Promise(r=>setTimeout(r,0));assert.equal(host.querySelector('.thread-root details'),null);
 console.log('Threads: exact root, cursor pagination, deduplication, closed-pane isolation and native thread-send dispatch passed.');dom.window.close();

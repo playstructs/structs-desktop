@@ -938,3 +938,12 @@ input[aria-label="Search transaction attempts"]{width:min(32ch,100%)}
 .supply-expiry > h3 { padding-left:30px; margin:12px 0 6px; background:url('../img/sui/icon/icon-energy.png') left center / 22px no-repeat; image-rendering:pixelated }
 .supply-expiry .replication-readings { margin:8px 0; column-gap:32px }
 .supply-expiry > p { margin-bottom:10px }
+
+.thread-root > details > summary { cursor:pointer; color:#c5d7d9 }
+.thread-root > details > .message-body { margin:5px 0 }
+.thread-root .shared-result { padding:5px 10px; margin:5px 0; background:transparent }
+.thread-root .shared-result dl { gap:4px 20px; margin:4px 0 }
+.thread-root .shared-result dl > div { min-width:0 }
+.thread-root .shared-result dd { margin:0 }
+.thread-root .shared-result .actions { align-items:center; margin:4px 0 }
+.thread-root .shared-result details { margin-top:4px }
