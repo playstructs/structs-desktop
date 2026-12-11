@@ -224,15 +224,29 @@
             if(key===null||key!==window.ConsoleRoomDraft?.key(net,changed[0]))threadIndex=window.ConsoleRoomDraft?.threadIndex(net)||new Map();
             changed.forEach(readDraft);draw();
           };
+          const duplicates=new Set();
+          function indexRoomNames(){
+            duplicates.clear();
+            const seen=new Set();
+            for(const room of joined){
+              const name=room.name?.trim().toLowerCase();
+              if(!name)continue;
+              if(seen.has(name))duplicates.add(name);
+              seen.add(name);
+            }
+          }
+          indexRoomNames();
+          function updateHeading(room){
+            const name=room.name||room.canonical_alias||room.room_id,address=room.canonical_alias||room.room_id;
+            const label=name!==address&&duplicates.has(name.trim().toLowerCase())?name+' · '+address:name;
+            compactRoom.textContent=label;
+            compactRoom.title=label;
+            const heading=conversation.querySelector('.conversation-title');
+            if(heading)heading.textContent=label;
+          }
           function draw(){
             list.replaceChildren();
             const q=find.value.trim().toLowerCase(),filter=scope.value;
-            const names=new Set(),duplicates=new Set();
-            for(const room of joined){
-              const name=room.name?.trim().toLowerCase();
-              if(names.has(name))duplicates.add(name);
-              names.add(name);
-            }
             const matches=joined.filter(r=>{
               if(filter==='drafts'&&!labels.has(r.room_id))return false;
               if(filter==='mentions'&&!r.mention||filter==='unread'&&!(r.unread>0||r.mention)||filter==='direct'&&r.section!=='direct')return false;
@@ -286,9 +300,10 @@
           }
           receiveRooms=next=>{
             if(!current()||serial!==networkSerial)return;
-            joined=next.filter(r=>r.joined&&!r.superseded);joined.forEach(readDraft);draw();
+            joined=next.filter(r=>r.joined&&!r.superseded);indexRoomNames();joined.forEach(readDraft);draw();
             conversation.querySelector('.conversation-search')?.refreshSearchRooms?.();
             const active=joined.find(r=>r.room_id===selected);
+            if(active)updateHeading(active);
             receiveRoom?.(active);
             if(selected&&!active){++roomSerial;receiveTimeline=null;reloadRoom=null;activeRoom=null;unavailable(selected,requestedRoom().event);}
             if(!selected&&requested.guild===net.guild_id){
@@ -296,7 +311,7 @@
               if(arrived){setDirectory(false);open(arrived,requested.event);}
             }
           };
-          async function open(room,eventId=null,showThreads=false,initialPage=null,restoring=null){if(!current()||serial!==networkSerial)return;messageChanges.clear();activeComposer=null;refreshMentions=null;receiveRoom=null;const turn=++roomSerial;receiveTimeline=null;activeRoom=room.room_id;reloadRoom=()=>{history.replaceState(null,'',roomHash(net.guild_id,room.room_id));return open(room);};updates.hidden=true;selected=room.room_id;draw();compactRoom.textContent=room.name||room.room_id;compactRoom.title=compactRoom.textContent;conversation.replaceChildren(node('h2',compactRoom.textContent,'conversation-title'));if(room.topic)conversation.append(node('p',room.topic,'muted'));if(room.encrypted)conversation.append(node('p','Encrypted messages cannot be read by this client.'));if(room.replaced_by)conversation.append(node('p','This room has moved to '+room.replaced_by));
+          async function open(room,eventId=null,showThreads=false,initialPage=null,restoring=null){if(!current()||serial!==networkSerial)return;messageChanges.clear();activeComposer=null;refreshMentions=null;receiveRoom=null;const turn=++roomSerial;receiveTimeline=null;activeRoom=room.room_id;reloadRoom=()=>{history.replaceState(null,'',roomHash(net.guild_id,room.room_id));return open(room);};updates.hidden=true;selected=room.room_id;draw();conversation.replaceChildren(node('h2',null,'conversation-title'));updateHeading(room);if(room.topic)conversation.append(node('p',room.topic,'muted'));if(room.encrypted)conversation.append(node('p','Encrypted messages cannot be read by this client.'));if(room.replaced_by)conversation.append(node('p','This room has moved to '+room.replaced_by));
             if(reviewedRoom&&receipt.room===room.room_id&&history.state?.objectRoomReceipt){
               const state={...history.state};
               delete state.objectRoomReceipt;
