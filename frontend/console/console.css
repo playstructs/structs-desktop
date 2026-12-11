@@ -1380,3 +1380,35 @@ li:has(> .message-command) > :is(.message-identity,.message-body) { padding-inli
 .expiry-scope{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-block:12px}
 
 .comms-staged-objects .staged-message-note{flex-basis:100%;margin:0;overflow-wrap:anywhere}
+
+.workspace-switcher[hidden],.shell.compact-workspaces>nav[hidden]{display:none}
+@media(max-width:620px){
+  body:has(.compact-workspaces)>.shell-header{gap:6px;padding:4px 10px;min-height:50px;align-items:center}
+  .shell-header:has(.workspace-switcher) .connection:empty{display:none}
+  .shell-header:has(.workspace-switcher) .shell-marks{gap:4px}
+  .shell-header:has(.workspace-switcher) .shell-marks a{min-width:28px;height:36px}
+  .shell-header:has(.workspace-switcher) .brand img{width:28px;height:28px}
+  .shell-header:has(.workspace-switcher) #active-guild-mark img{max-width:42px;max-height:28px}
+  .shell-header:has(.workspace-switcher) #active-guild-mark span{max-width:7ch}
+  .shell-header .identity{flex:1 1 4rem;min-width:0;margin:0;padding:0;border:0}
+  .shell-header .account-control{min-width:0;min-height:36px;line-height:1.15}
+  .shell-header .account-control strong,.shell-header .account-control small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .command-launch .command-keys{display:none}
+  .workspace-switcher,.shell-header .command-launch{min-height:36px;padding:4px 8px}
+  .workspace-switcher::after{content:'';display:inline-block;border:4px solid transparent;border-bottom:0;border-top-color:currentColor;vertical-align:middle;margin-left:8px}
+  .workspace-switcher[aria-expanded=true]::after{transform:rotate(180deg)}
+  .shell.compact-workspaces,.shell.compact-workspaces:has(>#workspace.comms-workspace){position:relative;grid-template-rows:minmax(0,1fr)}
+  .shell.compact-workspaces>nav:not([hidden]){position:absolute;inset:0 8px auto auto;z-index:5;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px;padding:6px;width:min(300px,calc(100% - 16px));max-height:min(65dvh,24rem);overflow:auto;border:1px solid #5d7e90;background:#133546;box-shadow:0 4px 0 #09151c}
+  .shell.compact-workspaces>nav a{min-height:36px;padding:7px 10px}
+  .shell.compact-workspaces>nav .workspace-window{grid-column:1/-1;margin-top:4px}
+}
+.compact-room-refresh{display:none}
+@media(max-width:620px){
+  .comms-workspace:has(.comms-layout:not(.show-channels) .room-options)>.workspace-header .comms-refresh,
+  .room-options-prefix{display:none}
+  .comms-workspace .compact-room-refresh{display:inline-block}
+  .comms-workspace .room-options>summary{min-height:32px;padding:4px 8px;text-transform:capitalize}
+  .comms-workspace .conversation>.actions{column-gap:2px}
+  .comms-workspace .conversation>.actions>button{padding-inline:5px}
+  .comms-workspace .compact-room-name{font-size:clamp(17px,4.5vw,22px);line-height:1.2}
+}

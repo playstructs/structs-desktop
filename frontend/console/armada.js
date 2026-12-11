@@ -870,7 +870,7 @@
     host.consoleCleanup=null;
     ++state.generation;if(dialog.open)dialog.close();
     const settings=location.hash.split('/')[0]==='#settings',spectator=location.hash.split('/')[0]==='#spectator',cluster=location.hash.split('/')[0]==='#cluster',decks=location.hash.split('/')[0]==='#decks',lab=location.hash.split('/')[0]==='#lab',guild=location.hash.split('/')[0]==='#guild',comms=location.hash.split('/')[0]==='#comms',energy=location.hash.split('/')[0]==='#energy',destination=settings?'#settings':spectator?'#spectator':cluster?'#cluster':decks?'#decks':lab?'#lab':guild?'#guild':energy?'#energy':comms?'#comms':'#armada';
-    document.querySelectorAll('nav a').forEach(a=>{if(a.hash===destination)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');});
+    document.querySelectorAll('.shell>nav a').forEach(a=>{if(a.hash===destination)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');});
     document.title='Structs · '+(settings?'Settings':spectator?'Spectator':cluster?'Cluster':decks?'Decks':lab?'Lab':guild?'Guild':energy?'Energy':comms?'Comms':'Armada');document.querySelector('#connection').textContent='';
     if(location.hash.startsWith('#armada/trace/')){
       const match=/^#armada\/trace\/(1-\d{1,9})$/.exec(location.hash);
@@ -959,7 +959,7 @@
     }catch{rosterNote='Saved roster views unavailable';}
     const note=[rosterNote,charts.status==='rejected'?'Saved charts unavailable':'',decks.status==='rejected'?'Saved decks unavailable':''].filter(Boolean).join(' · ');
     return {scope,commands:items,note};
-  },resolve:text=>window.ConsoleCommandSyntax.suggestions(text).map(runnable)});document.querySelector('.shell-header').append(button('Commands · ⌘K',menu.open));}
+  },resolve:text=>window.ConsoleCommandSyntax.suggestions(text).map(runnable)});const launch=button('Commands',menu.open,'command-launch');launch.append(node('span',' · ⌘K','command-keys'));launch.title='Open Commands (⌘K or Ctrl+K)';document.querySelector('.shell-header').append(launch);}
   if(window.ConsoleAccountContext&&services.accountContext){const account=window.ConsoleAccountContext({host:document.querySelector('#identity'),services,node,button,inspect,facts,onChange:()=>{state.selected.clear();state.lastReport=null;route();}});window.addEventListener('beforeunload',account.dispose,{once:true});}
   window.addEventListener('hashchange',route);route();
 })();

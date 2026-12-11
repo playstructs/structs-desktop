@@ -39,7 +39,7 @@
     const isCurrent=current;current=()=>!disposed && isCurrent();
     let networkSerial=0,roomSerial=0,awaitingSession=false,stateSequence=-1;
     let clearDirectory=null,sessionSnapshot=null,returnPending=true;
-    host.replaceChildren();const header=node('header',null,'workspace-header'),intro=node('div');const title=node('h1'),compactRoom=node('span',null,'compact-room-name');title.append(node('span','Comms','comms-title'),compactRoom);intro.append(title);const reload=button('Refresh',()=>{++networkSerial;++roomSerial;window.ConsoleComms({host,services,node,button,inspect,facts,current:isCurrent});});header.append(intro,reload);host.append(header);
+    host.replaceChildren();const header=node('header',null,'workspace-header'),intro=node('div');const title=node('h1'),compactRoom=node('span',null,'compact-room-name');title.append(node('span','Comms','comms-title'),compactRoom);intro.append(title);const reload=button('Refresh',()=>{++networkSerial;++roomSerial;window.ConsoleComms({host,services,node,button,inspect,facts,current:isCurrent});});reload.className='comms-refresh';header.append(intro,reload);host.append(header);
     const status=node('p');status.setAttribute('role','status');host.append(status);
     const discussion=/^#comms\/object\/((?:2|9)-\d{1,9})$/.exec(location.hash);
     const direct=/^#comms\/player\/(1-\d{1,9})$/.exec(location.hash);
@@ -407,7 +407,12 @@
               receiveRoom=next=>{if(next&&context.current()){
                 directoryUpdated=true;
                 if(writable(next)!==writable(room)){open(next,eventId,showThreads);return;}
-                roomControls?.update(next);syncMap(next);roomMention=!!next?.mention;updateMentions();}};const roomOptions=node('details',null,'room-options');roomOptions.append(node('summary','Room options'),roomActions);
+                roomControls?.update(next);syncMap(next);roomMention=!!next?.mention;updateMentions();}};const roomOptions=node('details',null,'room-options');
+              const optionsTitle=node('summary');
+              optionsTitle.setAttribute('aria-label','Room options');
+              optionsTitle.append(node('span','Room ','room-options-prefix'),document.createTextNode('options'));
+              const refreshRoom=button('Refresh Comms',()=>{if(context.current())reload.click();},'compact-room-refresh');
+              roomOptions.append(optionsTitle,roomActions,refreshRoom);
               const threads=button('Browse room threads',()=>{
                 if(!context.current())return;
                 leaveConversation();
