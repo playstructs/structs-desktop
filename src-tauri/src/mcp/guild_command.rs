@@ -1685,8 +1685,8 @@ pub fn mcp_war_plan_preview(version: Option<u32>) -> Result<Value, String> {
 pub async fn mcp_war_plan_adopt(version: u32, lines: Option<Vec<usize>>) -> Result<Value, String> {
     let (_, guild) = primary_guild()?;
     let plan = plans_of(&guild).into_iter().find(|p| p.version == version).ok_or("that War plan is not published")?;
-    let out = apply_adopt(&plan, lines.as_deref())?;
-    answer_plan(&guild, &plan, ADOPTED).await;
+    let mut out = apply_adopt(&plan, lines.as_deref())?;
+    out["response_confirmed"] = json!(answer_plan(&guild, &plan, ADOPTED).await);
     Ok(out)
 }
 
@@ -1695,18 +1695,20 @@ pub async fn mcp_war_plan_adopt(version: u32, lines: Option<Vec<usize>>) -> Resu
 pub async fn mcp_war_plan_decline(version: u32) -> Result<Value, String> {
     let (_, guild) = primary_guild()?;
     let plan = plans_of(&guild).into_iter().find(|p| p.version == version).ok_or("that War plan is not published")?;
-    answer_plan(&guild, &plan, DECLINED).await;
-    Ok(json!({ "ok": true, "version": version, "declined": true }))
+    let confirmed = answer_plan(&guild, &plan, DECLINED).await;
+    Ok(json!({ "ok": true, "version": version, "declined": true, "response_confirmed": confirmed }))
 }
 
-async fn answer_plan(guild: &str, plan: &WarPlan, key: &str) {
+async fn answer_plan(guild: &str, plan: &WarPlan, key: &str) -> bool {
     with_book(guild, |b| {
         b.answered.insert(plan.version, if key == ADOPTED { "adopted".into() } else { "declined".into() });
     });
-    if let Ok((_, s, room)) = session() {
-        let _ = crate::matrix::client::react(&s, &room, &plan.event_id, key, true).await;
-    }
+    let confirmed = match session() {
+        Ok((active, s, room)) if active == guild => crate::matrix::client::react(&s, &room, &plan.event_id, key, true).await.is_ok(),
+        _ => false,
+    };
     crate::mcp::needs_you::nudge();
+    confirmed
 }
 
 /// Set the ladder (C1:5): the owner only; verified on read by every member.

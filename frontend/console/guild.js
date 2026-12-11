@@ -5,14 +5,14 @@
   if(routeHash==='#guild/inbox'){host.replaceChildren();const back=node('a','Guild members');back.href='#guild';const content=node('section');host.append(back,content);window.ConsoleGuildInbox({host:content,services,node,button,inspect,facts,current});return;}
   host.replaceChildren();const route=routeHash.split('/'),scoped=route[1]&&/^0-\d{1,9}$/.test(route[1]),guildId=scoped?route[1]:null,requested=route[scoped?2:1]||'members',control=['administrators','permissions','settings','diplomacy','targets','conversations'].includes(requested)?{administrators:'ConsoleGuildAdministrators',permissions:'ConsoleGuildChainPermissions',settings:'ConsoleGuildSettings',diplomacy:'ConsoleGuildDiplomacy',targets:'ConsoleGuildTargets',conversations:'ConsoleGuildComms'}[requested]:null,requestedView=control?'members':requested;
   const stationScope=scoped&&requested==='members'&&route.length===5&&route[3]==='station'&&/^4-\d{1,9}$/.test(route[4])?route[4]:null;
-  let rallyId=null;
-  if(scoped && requested==='defence' && route.length===5 && route[3]==='rally'){
+  let rallyId=null,planId=null;
+  if(scoped && requested==='defence' && route.length===5 && ['rally','plan'].includes(route[3])){
     try{
       const id=decodeURIComponent(route[4]);
-      if(/^\$[!-~]{1,254}$/.test(id) && encodeURIComponent(id)===route[4])rallyId=id;
+      if(/^\$[!-~]{1,254}$/.test(id) && encodeURIComponent(id)===route[4]){if(route[3]==='plan')planId=id;else rallyId=id;}
     }catch{ /* Invalid route is reported below. */ }
   }
-  if((route[0]==='#guild'&&((route[1]&&!scoped&&!['members','defence','treasury','services','administrators','permissions','settings','diplomacy','targets','conversations'].includes(route[1]))||(route.length>(scoped?3:2)&&!rallyId&&!stationScope)))||!['members','defence','treasury','services'].includes(requestedView)){host.append(node('h1','Guild'),node('p','Invalid guild workspace link.'));return;}
+  if((route[0]==='#guild'&&((route[1]&&!scoped&&!['members','defence','treasury','services','administrators','permissions','settings','diplomacy','targets','conversations'].includes(route[1]))||(route.length>(scoped?3:2)&&!rallyId&&!planId&&!stationScope)))||!['members','defence','treasury','services'].includes(requestedView)){host.append(node('h1','Guild'),node('p','Invalid guild workspace link.'));return;}
   const base=guildId?'#guild/'+guildId:'#guild';let generation=0,query='',filter=stationScope?'power':'all',stationFilter='',attackedOnly=false,page=0,view=requestedView,selectedGuild=null,defence=null,controlOpened=false;
   const header=node('header',null,'workspace-header guild-header'),title=node('div'),heading=node('h1','Guild');title.append(heading,node('p','Membership, power and defence','muted'));const headerActions=node('div',null,'actions');header.append(title,headerActions);headerActions.append(button('Your invitations',()=>inspect('Guild inbox',(body,visible)=>window.ConsoleGuildInbox({host:body,services,node,button,inspect,facts,current:()=>current()&&visible()}))),button('Refresh',()=>view==='defence'&&defence?defence.refresh():load()));const layout=node('div',null,'armada-layout'),main=node('section'),rail=node('aside',null,'control-rail guild-control-rail');let controlsToggle;if(embedded){layout.className='guild-embedded';const controls=node('details',null,'guild-embedded-controls');controls.append(node('summary','Guild controls'),rail);layout.append(controls,main);}else{
     layout.classList.add('guild-layout');
@@ -25,7 +25,7 @@
     controlsToggle=toggle;layout.append(rail,main);
   }const navigation=node('nav',null,'energy-navigation');navigation.setAttribute('aria-label','Guild views');const tabs={};for(const [id,label] of [['members','Members'],['defence','Defence'],['treasury','Treasury'],['services','Services']]){tabs[id]=node('a',label);tabs[id].href=id==='members'?base:base+'/'+id;navigation.append(tabs[id]);}if(controlsToggle)navigation.append(controlsToggle);host.append(header,navigation,layout);
   function selected(){Object.entries(tabs).forEach(([id,b])=>b.setAttribute('aria-current',id===view?'page':'false'));}
-  function showDefence(){selected();const token=++generation;defence=window.ConsoleGuildDefence({host:main,guild:selectedGuild,rallyId,services,node,button,inspect,facts,current:()=>current()&&token===generation});}
+  function showDefence(){selected();const token=++generation;defence=window.ConsoleGuildDefence({host:main,guild:selectedGuild,rallyId,planId,services,node,button,inspect,facts,current:()=>current()&&token===generation});}
   function object(kind,id){inspect(id,(body,visible)=>body.append(window.ConsoleObjectSummary({node,button,services,ping:{kind:'status',refs:[{kind,id}]},current:visible})));}
   async function load(){const expanded=new Set([...rail.querySelectorAll('.guild-control-group[open]')].map(group=>group.querySelector('summary').textContent));selected();defence=null;const request=++generation;main.replaceChildren(node('p','Reading guild…'));rail.replaceChildren();try{
    const guild=await services.guildOverview(guildId);if(!current()||request!==generation)return;if(!guild?.guild_id||guild.ok!==true||(guildId&&guild.guild_id!==guildId))throw Error('Guild details were not returned.');selectedGuild=guild;heading.textContent=guild.name||'Guild';title.querySelector('p').textContent=guild.guild_id+' · Account '+(guild.me?.player_id||'unavailable');main.replaceChildren();

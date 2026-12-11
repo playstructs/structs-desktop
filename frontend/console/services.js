@@ -1054,7 +1054,7 @@
         if(plan.lines.some(line=>!fresh.draft?.some(item=>JSON.stringify(item.line)===JSON.stringify(line))))throw Error('Your strategy changed. Rebuild the publication review.');
       }catch(error){const refusal=new Error(String(error.message||error));refusal.beforeSubmission=true;throw refusal;}
       const result=await read('mcp_war_plan_publish',{lines:plan.lines});
-      if(result?.ok!==true||!Number.isInteger(result.version)||!result.event_id)throw Error('Publication acknowledgement unavailable.');return result;
+      if(result?.ok!==true||!Number.isInteger(result.version)||!/^\$[!-~]{1,254}$/.test(result.event_id))throw Error('Publication acknowledgement unavailable.');return result;
     },
     guildPlanPreview: version => read('mcp_war_plan_preview',{version}),
     async guildPlanAdopt(plan){

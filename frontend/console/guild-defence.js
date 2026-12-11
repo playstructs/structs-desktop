@@ -1,9 +1,52 @@
 (function(){
  'use strict';
- window.ConsoleGuildDefence=({host,guild,rallyId,services,node,button,inspect,facts,current})=>{
+ window.ConsoleGuildDefence=({host,guild,rallyId,planId,services,node,button,inspect,facts,current})=>{
   const root=node('section',null,'guild-defence');host.replaceChildren(root);let generation=0,query='',scope='open';const visible=()=>current()&&host.contains(root);
   async function load(){const token=++generation;root.replaceChildren(node('h2','Defence coordination'),node('p','Reading rallies and plans…'));try{const data=await services.guildCommand(guild.guild_id);if(!visible()||token!==generation)return;if(data?.guild!==guild.guild_id||data.me?.player!==guild.me?.player_id||!Array.isArray(data.rallies)||!Array.isArray(data.plans))throw Error('Guild command response could not be verified.');root.replaceChildren(node('h2',rallyId?'Shared rally':'Defence coordination'));
    const list=node('div'),tools=node('div',null,'actions');
+   function showPlan(plan,standalone){
+     const detail=node(standalone?'section':'details',null,'guild-plan');
+     const header=node(standalone?'header':'summary');
+     const publisher=plan.by_name||plan.by||'Unknown publisher';
+     if(standalone){
+       header.append(node('h2','Plan '+plan.version));
+       const date=Number.isFinite(plan.at_ms)&&plan.at_ms>0?new Date(plan.at_ms):null;
+       header.append(node('p','Published by '+publisher+(date&&Number.isFinite(date.getTime())?' · '+date.toLocaleString():''),'muted'));
+     }else header.append(node('strong','Plan '+plan.version+' · '+publisher));
+     const reach=plan.reach,known=n=>Number.isSafeInteger(n)&&n>=0;
+     const counts=reach&&known(reach.adopted)&&known(reach.declined)&&data.rally_room_id;
+     detail.append(header);
+     if(standalone&&counts){
+       detail.append(node('h3','Recorded Comms responses'));
+       const replies=node('dl',null,'plan-reach');
+       for(const [label,total] of [['Adopted',reach.adopted],['Declined',reach.declined]]){
+         const metric=node('div');metric.append(node('dt',label),node('dd',total.toLocaleString()));replies.append(metric);
+       }
+       detail.append(replies);
+     }else header.append(node('span',counts?'Reported in Comms · '+reach.adopted+' adopted · '+reach.declined+' declined':'Comms responses unavailable','plan-responses'));
+     if(standalone)detail.append(node('h3','Proposed settings'));
+     const list=node('ol',null,standalone?'plan-settings':'');
+     for(const line of plan.lines||[]){
+       const row=node('li');
+       if(standalone&&line.loop)row.append(node('small',line.loop));
+       row.append(node('span',line.words||'Description unavailable'));list.append(row);
+     }
+     const actions=node('div',null,'actions');
+     actions.append(button('Review adoption',()=>window.ConsoleGuildPlan({guild,plan,services,node,button,inspect,facts})));
+     if(!standalone&&/^\$[!-~]{1,254}$/.test(plan.event_id)){
+       const open=node('a','Open plan');open.href='#guild/'+guild.guild_id+'/defence/plan/'+encodeURIComponent(plan.event_id);actions.append(open);
+     }
+     detail.append(list,actions);root.append(detail);
+   }
+   if(planId){
+     root.replaceChildren();
+     const back=node('a','Guild defence');back.href='#guild/'+guild.guild_id+'/defence';
+     const actions=node('div',null,'actions');actions.append(back,button('Refresh plan',load));root.append(actions);
+     const plan=data.plans.find(item=>item.event_id===planId);
+     if(plan)showPlan(plan,true);
+     else root.append(node('p','This plan is unavailable in the guild’s recorded history.'));
+     return;
+   }
    if(rallyId){
      const back=node('a','Browse guild rallies');
      back.href='#guild/'+guild.guild_id+'/defence';tools.append(back);
@@ -86,7 +129,10 @@
    }
    draw();
    if(rallyId)return;
-   root.append(node('h3','Published plans'));if(data.me?.rights?.publish)root.append(button('Publish guild plan',()=>window.ConsoleGuildPublish({guild,services,node,button,inspect,facts})));if(!data.plans.length)root.append(node('p','No plans returned.'));for(const plan of data.plans){const detail=node('details',null,'guild-plan');detail.append(node('summary','Plan '+plan.version+' · '+(plan.by_name||plan.by||'Unknown publisher')));const list=node('ol');for(const line of plan.lines||[])list.append(node('li',line.words||'Description unavailable'));detail.append(list,button('Review adoption',()=>window.ConsoleGuildPlan({guild,plan,services,node,button,inspect,facts})));root.append(detail);}
+   root.append(node('h3','Published plans'));
+   if(data.me?.rights?.publish)root.append(button('Publish guild plan',()=>window.ConsoleGuildPublish({guild,services,node,button,inspect,facts})));
+   if(!data.plans.length)root.append(node('p','No published plans.'));
+   for(const plan of [...data.plans].sort((a,b)=>b.version-a.version))showPlan(plan,false);
    root.append(node('h3','Work priorities'));if(data.me?.rights?.direct)root.append(button('Manage work priorities',()=>window.ConsoleGuildPriority({guild,services,node,button,inspect,facts})));const priorities=data.priority?.items;if(!Array.isArray(priorities)||!priorities.length)root.append(node('p','No work priorities returned.'));else {const list=node('ol');priorities.forEach(item=>list.append(node('li',(item.task==='mine'?'Extract':item.task==='refine'?'Refine':item.task)+' · '+item.player+(item.object?' · '+item.object:''))));root.append(list);}root.append(node('p','Coordination uses the guild’s observed Comms events and network state. Refresh after room updates.','muted'));
   }catch(error){if(visible()&&token===generation)root.replaceChildren(node('h2','Defence coordination'),node('p','Coordination unavailable. '+(error.message||error)),button('Retry coordination',load));}}
   load();return {refresh:load};

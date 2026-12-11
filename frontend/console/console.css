@@ -884,3 +884,16 @@ input[aria-label="Search transaction attempts"]{width:min(32ch,100%)}
 .assignment-result-heading{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 12px;align-items:baseline}
 .assignment-result-heading a{font-weight:600;overflow-wrap:anywhere}
 .assignment-result-heading [data-outcome="Unconfirmed"]{color:#f1bf79}
+
+.guild-plan .plan-responses{display:block;margin:4px 0 0 1.2em;color:#c0d5db;font-size:.9rem;font-weight:400}
+.guild-plan>header h2{margin:0}
+.guild-plan>header p{margin:4px 0 16px}
+.plan-reach{display:flex;gap:28px;margin:0 0 18px}
+.plan-reach>div{border-inline-start:3px solid #648099;padding-inline:10px}
+.plan-reach>div:first-child{border-color:#6acaba}
+.plan-reach dt,.plan-settings small{color:#b6cbce}
+.plan-reach dd{font-size:1.5rem;font-variant-numeric:tabular-nums;margin:0}
+.plan-settings{list-style:none;padding:0;border-top:1px solid #394958}
+.plan-settings li{display:grid;grid-template-columns:minmax(5.5em,24%) 1fr;gap:12px;align-items:baseline;border-bottom:1px solid #394958}
+.plan-settings li>span:only-child{grid-column:1/-1}
+.plan-settings span{overflow-wrap:anywhere}
