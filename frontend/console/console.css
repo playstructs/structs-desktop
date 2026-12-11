@@ -1466,3 +1466,16 @@ li:has(> .message-command) > :is(.message-identity,.message-body) { padding-inli
 .provider-rate-choice { display:flex; align-items:center; gap:10px; cursor:pointer; }
 .provider-rate-choice input { width:18px; height:18px; flex-shrink:0; }
 #inspector:has(.provider-rate-history) { width:min(1040px,calc(100vw - 32px)); }
+.message-prose { margin:0; white-space:pre-wrap; overflow-wrap:anywhere; }
+.message-prose a[aria-expanded=true] { background:#234858; color:#d8f4ee; }
+.message-reference { white-space:normal; }
+.message-reference .shared-object { margin-block:8px; }
+.message-reference .object-entry { padding-top:0; }
+.message-reference .shared-object { max-width:560px; padding:12px 16px; }
+.message-reference .object-entry { border:0; padding:0; margin:0; }
+.message-reference .object-entry[data-kind=provider]>strong { padding-left:26px; background:url('../img/sui/icon/icon-energy.png') left center / 20px no-repeat; }
+.message-reference .object-entry>p { margin:4px 0 8px; }
+.message-reference .object-facts { grid-template-columns:minmax(5em,max-content) minmax(0,1fr); gap:3px 20px; }
+.reference-controls { display:flex; align-items:baseline; flex-wrap:wrap; gap:6px 14px; margin-top:8px; }
+.reference-controls summary { cursor:pointer; }
+.reference-options[open] { flex-basis:100%; }

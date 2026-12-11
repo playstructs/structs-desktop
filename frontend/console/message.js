@@ -64,7 +64,7 @@ window.ConsoleMessageContent=({node,button,services,inspect,facts,message,networ
   const guildPlan=message.guild_plan&&window.StructsGuildPlanPost?.({message,network:network?.guild_id});
   if(guildPlan)fragment.append(guildPlan);
   else if(!window.ConsoleHasAttemptComparisonFallback?.(message)&&!window.ConsoleHasRallyFallback?.(message)&&!window.ConsoleHasPowerRequestFallback?.(message)&&!window.ConsoleHasRaidWarningFallback?.(message)){
-    fragment.append(window.ConsoleMessageText?window.ConsoleMessageText({node,services,text:message.body,current}):node('p',message.body,'message-body'));
+    fragment.append(window.ConsoleMessageText?window.ConsoleMessageText({...context,text:message.body}):node('p',message.body,'message-body'));
   }
   if(message.kind==='image'&&window.ConsoleMessageMedia)fragment.append(window.ConsoleMessageMedia(context));
   if(message.edited)fragment.append(node('small','Edited','message-edited'));

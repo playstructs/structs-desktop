@@ -15,6 +15,11 @@
     "Keep AARRR growth telemetry primary within growth views and separate from operational diagnostics.",
     "Retain existing deep links, Decks, cards, Comms capabilities and Command-K actions during navigation migration."
   ],
+  "comms_mentioned_objects": {
+    "implemented": "An object ID in ordinary conversation opens its current readings and actions below the message. Players can follow a fleet, watch a planet or review a provider offer while keeping their draft. The provider view shares Energy's terms, rate history and rental review.",
+    "verified": "Focused checks covered single-object reads, switching and closing references, late responses after redaction, edited messages and account-specific rental access. Desktop and narrow WebKit previews retained the room and draft using sample provider data.",
+    "remaining": "Verify a provider mention through current terms and rate history in the signed desktop candidate."
+  },
   "comms_message_reading": {
     "compact_workspace": "At widths up to 620 pixels, the current workspace in the Console header opens all nine destinations and the separate-window action. The active player and guild mark stay in the header. Compact conversations move Refresh Comms into Room options. The channel directory retains its refresh control.",
     "compact_review": "Using the same 48-message room and draft, WebKit measured 310 pixels of visible history at 490×660, previously 197, and 330 at 390×680, previously 157. At 1440×900 it measured 479 pixels in both versions. Checked channel switching, workspace return with the draft intact, keyboard focus on Escape and the pinned composer down to 320×568. Signed-window acceptance remains open.",

@@ -112,7 +112,7 @@
           Object.assign(message,{body:change.body,edited:true});
           const old=row.querySelector(':scope > .message-body');
           if(old){
-            const text=window.ConsoleMessageText?window.ConsoleMessageText({node,services,text:change.body,current}):node('p',change.body,'message-body');
+            const text=old.withEditedText?.(change.body) ?? (window.ConsoleMessageText?window.ConsoleMessageText({node,services,text:change.body,current}):node('p',change.body,'message-body'));
             old.replaceWith(text);
             if(!row.querySelector('.message-edited'))text.after(node('small','Edited','message-edited'));
           }

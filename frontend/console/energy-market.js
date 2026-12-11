@@ -1,10 +1,40 @@
 /* Market terms and actual agreements share a workspace, not a card renderer. */
 (function(){
  'use strict';
+  const number=v=>v==null || v==='' || !Number.isFinite(Number(v))?'Unavailable':Number(v).toLocaleString(undefined,{maximumFractionDigits:6});
+  function showRateHistory({ids,node,button,services,inspect}){
+    const route='#lab/charts/providers/'+ids.join(',');
+    const params={series:JSON.stringify(ids.map(subject=>({source:'provider',metric:'rate',subject}))),window:'604800'};
+    inspect('Provider rate history',(body,isOpen)=>{
+      const section=node('section',null,'provider-rate-history');body.append(section);
+      window.ConsoleDeckChart({host:section,services,node,button,current:isOpen,
+        editorRoute:route,card:{title:'Recorded asking rates',params}});
+    });
+  }
+  window.ConsoleEnergyOfferTerms=({offer,node,button,services,inspect,player,rentalNote})=>{
+    const p=offer.provider||{},rate=window.ConsoleEnergyQuotedRate(p),power=window.ConsolePower;
+    inspect(offer.title||offer.id,body=>{
+      const list=node('dl',null,'object-facts');
+      const fields=[
+        ['Provider',offer.id],['Owner',offer.owner?.id||'Unavailable'],['Access',offer.policy||'Unavailable'],
+        ['Capacity range',power(p.capacity_min)+' – '+power(p.capacity_max)],
+        ['Duration',number(p.duration_min)+' – '+number(p.duration_max)+' blocks'],
+        ['Quoted rate',rate===null?'Unavailable':rate.toLocaleString()+' '+p.rate_denom+' / mW / block'],
+        ['Comparable price',number(p.alpha_per_kw_day)+' Alpha / kW / day'],['Conversion source',p.fx_source||'Unavailable']
+      ];
+      for(const [label,value] of fields)list.append(node('dt',label),node('dd',value));
+      body.append(list);
+      const actions=node('div',null,'actions');
+      if(rate!==null && offer.policy==='openMarket' && player){
+        actions.append(button('Arrange rental',()=>window.ConsoleEnergyRental({offer,player,services,node,button,inspect})));
+      }else if(rentalNote && offer.policy==='openMarket'){body.append(node('p',rentalNote,'muted'));}
+      if(/^10-\d+$/.test(offer.id))actions.append(button('Rate history',()=>showRateHistory({ids:[offer.id],node,button,services,inspect})));
+      body.append(actions,node('p','Availability and eligibility are checked when arranging a rental.','muted'));
+    });
+  };
  window.ConsoleEnergyMarket=({host,services,node,button,inspect,facts,current,player,portfolioPlayer=player,book=false,marketSection,shortfallMw})=>{
   const root=node('section',null,'energy-market');host.replaceChildren(root);
   const visible=()=>current() && host.contains(root),power=window.ConsolePower,quotedRate=window.ConsoleEnergyQuotedRate;
-  const number=v=>v==null || v==='' || !Number.isFinite(Number(v))?'Unavailable':Number(v).toLocaleString(undefined,{maximumFractionDigits:6});
   const market=node('section'),agreements=node('section'),offers=node('div');
   const portfolioFirst=book||marketSection==='agreements';
   const canManage=Boolean(player&&player===portfolioPlayer);
@@ -34,19 +64,6 @@
   function table(parent,labels,rows){const scroll=node('div',null,'table-scroll');scroll.tabIndex=0;scroll.setAttribute('role','region');scroll.setAttribute('aria-label',labels[0]+' table');const t=node('table'),head=node('thead'),hr=node('tr'),body=node('tbody');labels.forEach(label=>{const th=node('th',label);th.scope='col';hr.append(th);});head.append(hr);rows.forEach(cells=>{const tr=node('tr');cells.forEach(content=>{const td=node('td');if(content?.nodeType)td.append(content);else td.textContent=content;tr.append(td);});body.append(tr);});t.append(head,body);scroll.append(t);parent.append(scroll);}
   const rateProviders=new Set();
   let choosingRates=false;
-  function showRateHistory(ids){
-    const route='#lab/charts/providers/'+ids.join(',');
-    const params={series:JSON.stringify(ids.map(subject=>({source:'provider',metric:'rate',subject}))),window:'604800'};
-    inspect('Provider rate history',(body,isOpen)=>{
-      const section=node('section',null,'provider-rate-history');body.append(section);
-      window.ConsoleDeckChart({host:section,services,node,button,current:()=>visible()&&isOpen(),
-        editorRoute:route,card:{title:'Recorded asking rates',params}});
-    });
-  }
-  function terms(offer){const p=offer.provider||{},rate=quotedRate(p);inspect(offer.title||offer.id,(body)=>{
-   body.append(node('p','Published provider terms. Availability and eligibility must be checked when arranging a rental.'));
-   const list=node('dl',null,'object-facts');[['Provider',offer.id],['Owner',offer.owner?.id||'Unavailable'],['Access',offer.policy||'Unavailable'],['Capacity range',power(p.capacity_min)+' – '+power(p.capacity_max)],['Duration',number(p.duration_min)+' – '+number(p.duration_max)+' blocks'],['Quoted rate',rate===null?'Unavailable':rate.toLocaleString()+' '+p.rate_denom+' / mW / block'],['Comparable price',number(p.alpha_per_kw_day)+' Alpha / kW / day'],['Conversion source',p.fx_source||'Unavailable']].forEach(([label,value])=>list.append(node('dt',label),node('dd',value)));body.append(list);if(/^10-\d+$/.test(offer.id))body.append(button('Rate history',()=>showRateHistory([offer.id])));if(rate!==null && offer.policy==='openMarket' && canManage)body.append(button('Arrange rental',()=>window.ConsoleEnergyRental({offer,player,services,node,button,inspect})));
-  });}
   const currentPages={offers:0,bought:0,sold:0,boughtExpiry:0,soldExpiry:0};
   function marketPager(key,title,onPage){
     const pageSize=25;
@@ -93,7 +110,7 @@
    const comparison=node('details',null,'market-rate-comparison'),summary=node('summary','Compare rate history');
    const selected=node('div',null,'actions'),selectionStatus=node('span'),selectionActions=node('div',null,'actions');
    selectionStatus.setAttribute('role','status');
-   const viewRates=button('View rate history',()=>showRateHistory([...rateProviders]));
+   const viewRates=button('View rate history',()=>showRateHistory({ids:[...rateProviders],node,button,services,inspect}));
    selectionActions.append(viewRates,selectionStatus);
    comparison.append(summary,selectionActions,selected);comparison.open=choosingRates;
    market.insertBefore(comparison,results);
@@ -188,7 +205,7 @@
      if(!rows.length){results.append(node('p','No offers match this view.'));return;}
      table(results,['Provider','Capacity range',request?'Estimated upfront payment':'Alpha / kW / day','Access',''],pageRows.map(o=>{
        const p=o.provider||{},actions=node('div',null,'actions');let name=node('span');
-       name.append(node('strong',o.title||o.id),node('small',o.owner?.name||o.owner?.id||'Owner unavailable'));actions.append(button('Terms',()=>terms(o)));
+       name.append(node('strong',o.title||o.id),node('small',o.owner?.name||o.owner?.id||'Owner unavailable'));actions.append(button('Terms',()=>window.ConsoleEnergyOfferTerms({offer:o,node,button,services,inspect,player:canManage?player:null})));
        let price=number(p.alpha_per_kw_day);
        if(request){
          const rate=quotedRate(p);

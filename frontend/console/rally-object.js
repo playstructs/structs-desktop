@@ -104,7 +104,7 @@
   host.append(node('h4','Defend planet '+raid.planet));
   const asks={raid:'Raid the attacker’s home',contribute:'Contribute work',watch:'Watch the raid',defend:'Defend planet'};host.append(node('p',(Array.isArray(frame.asks)?frame.asks:[]).map(key=>asks[key]||'Unknown request').join(' · ')||'No requested help recorded.'));
   if(typeof frame.note==='string'&&frame.note&&(window.ConsoleHasRallyFallback(message)||!message.body?.includes(frame.note))){
-   host.append(window.ConsoleMessageText?window.ConsoleMessageText({node,services,text:frame.note,current}):node('p',frame.note));
+   host.append(window.ConsoleMessageText?window.ConsoleMessageText({node,button,services,inspect,facts,network,room,text:frame.note,current}):node('p',frame.note));
   }
   const details=node('details');details.append(node('summary','Rally details'),window.ConsoleRallyDetails(node,frame,{button,services}));host.append(details);
   const actions=node('div',null,'actions');const key=network?.guild_id||'';
