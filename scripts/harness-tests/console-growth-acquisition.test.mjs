@@ -57,7 +57,7 @@ assert.equal(d.querySelector('.signup-outcomes'),null);
 assert.match(panel(),/Signup steps · all time/);
 assert.match(panel(),/Recovery key400615%/);
 assert.match(panel(),/FAQOptional step00——/);
-assert.deepEqual([...d.querySelectorAll('.signup-dropoff li')].map(row=>row.textContent),['Recovery key · 6 of 40 sessions (15%)','Connect · 6 of 30 sessions (20%)']);
+assert.deepEqual([...d.querySelectorAll('.signup-dropoff li')].map(row=>row.textContent),['Recovery key → Finish · 6 of 40 sessions (15%)','Connect → Finish · 6 of 30 sessions (20%)','Wait → Finish · 1 of 1 session (100%)']);
 const funnelRows=[...d.querySelectorAll('.growth-acquisition details tr')];
 const recovery=funnelRows.find(row=>row.cells[0].textContent==='Recovery key');
 assert.equal(recovery.querySelector('meter').value,6);
