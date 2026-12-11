@@ -206,12 +206,17 @@
        detail.append(actions);
        if(window.ConsolePlayerChallenge)detail.append(window.ConsolePlayerChallenge({player:member.player_id,services,node,button,current:visible}));
        const refs=[{kind:'player',id:member.player_id}];
-       if(member.planet_id)refs.push({kind:'planet',id:member.planet_id});
+       const planet=/^2-\d{1,9}$/.test(member.planet_id)?{kind:'planet',id:member.planet_id}:null;
+       const warning=member.under_attack&&planet;
+       if(warning){
+         if(/^9-\d{1,9}$/.test(member.under_attack.fleet))refs.push({kind:'fleet',id:member.under_attack.fleet});
+         if(/^1-\d{1,9}$/.test(member.under_attack.by))refs.push({kind:'player',id:member.under_attack.by});
+       }else if(planet)refs.push(planet);
        const activity=node('details',null,'guild-member-activity');
        activity.append(node('summary','Player and planet activity'));
        activity.ontoggle=()=>{
          if(!activity.open||!visible()||activity.childElementCount>1)return;
-         activity.append(window.ConsoleObjectSummary({node,button,services,ping:{kind:member.under_attack?'raid_warning':'status',refs},current:visible}));
+         activity.append(window.ConsoleObjectSummary({node,button,services,ping:{kind:warning?'raid_warning':'status',subject:warning?planet:null,refs},current:visible}));
        };
        detail.append(activity);
      });

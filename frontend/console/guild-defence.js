@@ -167,8 +167,8 @@
         })));
       }
       if(raid.planet)more.append(button('Inspect raid objects',()=>inspect('Rally · '+raid.planet,(body,shown)=>{
-        body.append(window.ConsoleObjectSummary({node,button,services,ping:{kind:'raid_warning',
-          refs:[{kind:'planet',id:raid.planet},{kind:'player',id:raid.member},{kind:'fleet',id:raid.fleet},
+        body.append(window.ConsoleObjectSummary({node,button,services,ping:{kind:'raid_warning',subject:{kind:'planet',id:raid.planet},
+          refs:[{kind:'player',id:raid.member},{kind:'fleet',id:raid.fleet},
             {kind:'player',id:raid.attacker},{kind:'planet',id:frame.home}].filter(ref=>ref.id)},current:shown}));
       })));
       context.append(more);
