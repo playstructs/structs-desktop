@@ -2,8 +2,8 @@
 (function(){
   'use strict';
   const pending=new Set();
-  window.ConsoleReactions=({node,button,services,message,network,room,current})=>{
-    const host=node('div',null,'message-reactions'),chips=node('div',null,'reaction-chips'),picker=node('details'),status=node('p');status.setAttribute('role','status');host.append(chips,picker,status);
+  window.ConsoleReactions=({node,button,services,message,network,room,current,feedback})=>{
+    const host=node('div',null,'message-reactions'),chips=node('div',null,'reaction-chips'),picker=node('details'),status=node('p');status.setAttribute('role','status');(feedback||host).append(chips);host.append(picker);(feedback||host).append(status);
     let reactions=Array.isArray(message.reactions)?message.reactions:[],busy=false,uncertain=false;
     const id=JSON.stringify([network.guild_id,network.user_id,room.room_id,message.event_id]);
     const writable=room.joined && !room.encrypted && !room.replaced_by && network.user_id && message.event_id && services.commsReact;

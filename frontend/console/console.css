@@ -1297,3 +1297,28 @@ input[aria-label="Search transaction attempts"]{width:min(32ch,100%)}
 .growth-training meter::-webkit-meter-bar { border:0; border-radius:0; background:#34444e; height:4px; }
 .growth-training meter::-webkit-meter-optimum-value { background:#e4ad62; }
 .growth-training meter::-moz-meter-bar { background:#e4ad62; }
+
+/* Keep the post, its reactions and its game objects readable while controls are closed. */
+.message-identity { flex-wrap:wrap; overflow-wrap:anywhere; }
+.message-guild-tag { color:#a3cfc9; font-size:.84em; }
+li:has(> .message-command) { position:relative; }
+li:has(> .message-command) > :is(.message-identity,.message-body) { padding-inline-end:36px; }
+.message-command > summary { position:absolute; inset:6px 0 auto auto; width:32px; height:28px; display:grid; place-items:center; list-style:none; color:#9bb8bf; cursor:pointer; line-height:1; letter-spacing:1px; }
+.message-command > summary::-webkit-details-marker { display:none; }
+.message-command > summary:is(:hover,:focus-visible),.message-command[open] > summary { background:#234858; color:#a8eee2; }
+.message-command[open] { margin-block:8px 4px; padding:4px 10px; background:#172e39; border-inline-start:2px solid #59c5b7; }
+.message-command:not([open]) > .message-tools { display:none; }
+.message-command .message-tools > button[data-shortcut]::after { content:attr(data-shortcut); text-transform:uppercase; font:11px monospace; margin-inline-start:5px; color:#b0c4ce; border:1px solid #536a76; padding:0 3px; }
+.message-command .message-tools { align-items:center; gap:2px 14px; }
+.message-command .message-actions { margin:0; min-width:0; }
+.message-command .message-actions .actions { margin:0; gap:4px 12px; }
+.message-command .message-actions .actions button { font:inherit; font-size:12px; color:#bbd4d9; border:0; background:transparent; padding:4px 0; min-height:28px; }
+.message-command .message-actions:has(section:not(:empty)),.message-command .message-actions:has(p[role=status]:not(:empty)){ flex-basis:100%; }
+.message-feedback .reaction-chips:not(:empty) { margin-block:4px; }
+.message-feedback .reaction-chips:empty,.message-feedback [role=status]:empty { display:none; }
+.message-feedback details summary { cursor:pointer; font-size:12px; }
+.message-feedback [role=status]:not(:empty) { margin:6px 0; overflow-wrap:anywhere; }
+.conversation-scroll .message-continuation > .message-command > summary { top:0; }
+@media(hover:hover) and (pointer:fine) {
+  .message-continuation:not(:hover):not(:focus-within) > .message-command:not([open]) > summary { opacity:0; }
+}

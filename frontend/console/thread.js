@@ -109,14 +109,15 @@
     const entry=window.ConsoleComposer({node,button,services,host:composer,network,room,current:active,threadRoot:root,completionMessages:()=>[original,...records.values()].filter(Boolean).map(m=>({...m,...messageChanges?.get(m.event_id),...changes.get(m.event_id)}))});
     for(const [id,change] of messageChanges||[])entry?.updateReply(id,change);
     if(resumeDraft)composer.querySelector('textarea:not(:disabled)')?.focus({preventScroll:true});
-    function rowFor(m){const row=node('li');row.dataset.eventId=m.event_id || '';row.messageState=m;if(m.redacted){row.append(node('p','Message removed.'));return row;}const identity=node('div',null,'message-identity');if(window.ConsolePortrait)identity.append(window.ConsolePortrait(node,m.pfp_attrs));identity.append(node('strong',m.sender_name||m.sender),node('time',Number.isFinite(m.ts)?new Date(m.ts).toLocaleString():'Time not recorded'));if(m.mentions_me)identity.append(node('small','Mentioned you','mention-label'));row.append(identity);if(m.reply_to)row.append(window.ConsoleReplyQuote({node,message:m,network,room,messageChanges:messageChanges||changes}));row.append(window.ConsoleMessageContent({node,button,services,inspect,facts,message:m,network,room,current:()=>active()&&row.isConnected,requestReply:powerReply(m)}));
+    function rowFor(m){const row=node('li');row.dataset.eventId=m.event_id || '';row.messageState=m;if(m.redacted){row.append(node('p','Message removed.'));return row;}row.append(window.ConsoleMessageIdentity({node,message:m}));if(m.reply_to)row.append(window.ConsoleReplyQuote({node,message:m,network,room,messageChanges:messageChanges||changes}));row.append(window.ConsoleMessageContent({node,button,services,inspect,facts,message:m,network,room,current:()=>active()&&row.isConnected,requestReply:powerReply(m)}));
       const actions=node('div',null,'message-tools');
       if(entry&&m.event_id&&m.sender){
         const reply=button('Reply',()=>entry.reply(m));
         reply.setAttribute('aria-label','Reply to '+(m.sender_name||m.sender));
-        actions.append(reply);
+        reply.dataset.shortcut='r';actions.append(reply);
       }
-      if(window.ConsoleReactions)actions.append(window.ConsoleReactions({node,button,services,message:m,network,room,current:active}));if(window.ConsoleMessageActions)actions.append(window.ConsoleMessageActions({node,button,services,message:m,network,room,current:active,onRemoved:()=>{row.replaceChildren(node('strong',m.sender_name || m.sender),node('p','Message removed.'));}}));row.append(actions);return row;}
+      window.ConsoleMessageTools({row,actions,node,button,services,inspect,facts,message:m,network,room,current:active});
+      return row;}
     const rendered=new Map();
     function insertReply(message,refreshing=false,cursor=null){
       const key=message.event_id,previous=rendered.get(key);

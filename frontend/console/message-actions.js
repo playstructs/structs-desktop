@@ -1,11 +1,12 @@
 (function(){
   'use strict';
   const pending=new Set();
-  window.ConsoleMessageActions=({node,button,services,message,network,room,current,onRemoved})=>{
-    const host=node('details',null,'message-actions');
+  window.ConsoleMessageActions=({node,button,services,message,network,room,current,onRemoved,inline=false})=>{
+    const host=node(inline?'div':'details',null,'message-actions');
     const canRemove=message.kind!=='notice' && !message.redacted && (message.sender===network.user_id || room.can_redact_others===true),canPin=room.can_pin_messages===true;
     if(!network.user_id || !message.event_id || !room.joined || (!canRemove && !canPin))return node('span');
-    host.append(node('summary','Message actions'));const controls=node('div',null,'actions'),review=node('section'),status=node('p');status.setAttribute('role','status');host.append(controls,review,status);
+    if(!inline)host.append(node('summary','Message actions'));
+    const controls=node('div',null,'actions'),review=node('section'),status=node('p');status.setAttribute('role','status');host.append(controls,review,status);
     let pinned=Array.isArray(room.pinned) && room.pinned.includes(message.event_id),attempted=false;
     const key=JSON.stringify([network.guild_id,network.user_id,room.room_id,message.event_id]);
     const pin=button(pinned?'Unpin message':'Pin message',()=>submit(pinned?'unpin':'pin'));if(canPin)controls.append(pin);

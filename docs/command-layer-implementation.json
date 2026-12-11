@@ -15,6 +15,11 @@
     "Keep AARRR growth telemetry primary within growth views and separate from operational diagnostics.",
     "Retain existing deep links, Decks, cards, Comms capabilities and Command-K actions during navigation migration."
   ],
+  "comms_message_reading": {
+    "implemented": "Console conversations and thread replies disclose commands per message. Reaction counts and game-object controls stay in the transcript. Available commands include reply, thread, reaction, player inspection and authorized moderation. R and T work on the focused message menu. The timeline shows the date at day changes and repeats the author for longer runs of posts.",
+    "verified": "WebKit reviewed the fictional officer relay at 1440 and 490 CSS pixels with a visible action-bar draft. The power-request handoff restored focus and reading offset at both widths. Focused tests cover exact reply and thread targets, live reaction updates, known player IDs, permissions and the separate removal review.",
+    "remaining": "Verify the new message controls with a secondary Matrix identity in a signed build."
+  },
   "comms_message_return": {
     "implemented": "Following an embedded object to another Console workspace adds a return to the originating message, pin or thread. Returning reads current Matrix content, restores the action and reading position, and reopens the earlier thread page and scoped draft when applicable. Thread roots render actionable guild plans.",
     "verified": "WebKit followed a fixture station power request to the guild roster and back at 1440 and 490 pixels. The action regained focus at the same vertical offset and its room draft stayed visible. Focused tests exercised pins, earlier replies, thread drafts, historical message reads and a Matrix identity switch.",

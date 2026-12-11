@@ -2,19 +2,27 @@
 (function(){'use strict';
   function ordinary(message) {
     return message?.sender && (!message.kind || message.kind==='text') &&
-      !message.ping && !message.work && !message.sim && !message.reply_to &&
+      !message.guild_plan && !message.ping && !message.work && !message.sim && !message.reply_to &&
       !message.thread_root && !message.mentions_me && !message.redacted && !message.edited && Number.isFinite(message.ts);
   }
 
   window.ConsoleGroupConversation = function (list) {
-    let previous;
+    let previous,groupStart;
     for (const row of list.children) {
       const message=row.messageState;
       const follows=ordinary(previous) && ordinary(message) &&
-        previous.sender===message.sender && message.ts>=previous.ts &&
-        message.ts-previous.ts<=5*60000 &&
+        previous.sender===message.sender && previous.sender_tag===message.sender_tag && previous.sender_name===message.sender_name &&
+        message.ts>=previous.ts &&
+        message.ts-groupStart<=5*60000 &&
         new Date(message.ts).toDateString()===new Date(previous.ts).toDateString();
       row.classList.toggle('message-continuation',Boolean(follows));
+      if(!follows)groupStart=message?.ts;
+      const time=row.querySelector(':scope > .message-identity > time');
+      if(time?.dateTime){
+        const sameDay=previous&&new Date(previous.ts).toDateString()===new Date(message.ts).toDateString();
+        const label=sameDay?time.dataset.clock:time.dataset.dated;
+        if(label&&time.textContent!==label)time.textContent=label;
+      }
       previous=message;
     }
   };
@@ -66,24 +74,87 @@ window.ConsoleMessageContent=({node,button,services,inspect,facts,message,networ
   if((message.work||message.sim)&&window.ConsoleSharedResults)fragment.append(window.ConsoleSharedResults({...context,compact}));
   return fragment;
 };
+const clock=new Intl.DateTimeFormat(undefined,{hour:'numeric',minute:'2-digit'});
+const dated=new Intl.DateTimeFormat(undefined,{day:'numeric',month:'short',year:'numeric',hour:'numeric',minute:'2-digit'});
+window.ConsoleMessageIdentity=({node,message})=>{
+  const identity=node('div',null,'message-identity'),time=node('time','Time not recorded');
+  if(Number.isFinite(message.ts)&&Number.isFinite(new Date(message.ts).getTime())){
+    const date=new Date(message.ts);time.dateTime=date.toISOString();
+    time.textContent=time.dataset.dated=dated.format(date);time.dataset.clock=clock.format(date);time.title=date.toLocaleString();
+  }
+  if(window.ConsolePortrait)identity.append(window.ConsolePortrait(node,message.pfp_attrs));
+  identity.append(node('strong',message.sender_name||message.sender));
+  if(message.sender_tag)identity.append(node('span','['+message.sender_tag+']','message-guild-tag'));
+  identity.append(time);
+  if(message.mentions_me)identity.append(node('small','Mentioned you','mention-label'));
+  return identity;
+};
+window.ConsoleMessageTools=({row,actions,node,button,services,inspect,facts,message,network,room,current})=>{
+  const feedback=node('div',null,'message-feedback');
+  if(window.ConsoleReactions){
+    actions.append(window.ConsoleReactions({node,button,services,message,network,room,current,feedback}));
+  }
+  const player=message.player_id,authorName=message.sender_name||message.sender;
+  if(inspect&&window.ConsolePlayerOverview&&/^1-\d{1,9}$/.test(player)){
+    actions.append(button('Inspect player',()=>{
+      if(!current()||!row.isConnected)return;
+      inspect(authorName||player,(body,visible)=>window.ConsolePlayerOverview({
+        host:body,player,services,node,button,inspect,facts,current:()=>current()&&visible()
+      }));
+    }));
+  }
+  if(window.ConsoleMessageActions)actions.append(window.ConsoleMessageActions({node,button,services,message,network,room,current,inline:true,onRemoved:()=>{
+    row.replaceChildren(node('strong',message.sender_name||message.sender),node('p','Message removed.'));
+    if(row.parentElement?.classList.contains('comms-messages'))window.ConsoleGroupConversation(row.parentElement);
+  }}));
+  row.append(feedback);
+  if(!actions.querySelector(':scope > button,.message-actions button,.message-reactions > details:not([hidden])'))return;
+  const disclosure=node('details',null,'message-command'),toggle=node('summary','•••');
+  const author=message.sender_name||message.sender||'unknown sender',when=row.querySelector('.message-identity time')?.title;
+  toggle.setAttribute('aria-label','Actions for message from '+author+(when?' · '+when:''));
+  const shortcuts=new Map();
+  for(const action of actions.querySelectorAll(':scope > button[data-shortcut]')){
+    const key=action.dataset.shortcut;shortcuts.set(key,action);
+    action.setAttribute('aria-keyshortcuts',key.toUpperCase());action.title=action.textContent+' ('+key.toUpperCase()+')';
+  }
+  toggle.title=['Message actions',...[...shortcuts].map(([key,action])=>key.toUpperCase()+' · '+action.textContent)].join('  ');
+  disclosure.append(toggle,actions);row.append(disclosure);
+  disclosure.onkeydown=event=>{
+    if(event.target===toggle&&!event.altKey&&!event.ctrlKey&&!event.metaKey&&!event.shiftKey&&!event.isComposing){
+      const action=shortcuts.get(event.key);
+      if(action&&!event.repeat){event.preventDefault();event.stopPropagation();action.click();return;}
+    }
+    if(event.key==='Escape'&&disclosure.open){
+      event.stopPropagation();event.preventDefault();disclosure.open=false;toggle.focus({preventScroll:true});
+    }
+  };
+};
 window.ConsoleMessage=({node,button,services,inspect,facts,message:m,network,room,current,composer,threadHost,messageChanges})=>{
   const change=messageChanges?.get(m.event_id);
   if(change)Object.assign(m,change);
-  const row=node('li'),identity=node('div',null,'message-identity');row.dataset.eventId=m.event_id || '';row.messageState=m;if(m.redacted){row.append(node('p','Message removed.'));return row;} if(window.ConsolePortrait)identity.append(window.ConsolePortrait(node,m.pfp_attrs));identity.append(node('strong',m.sender_name || m.sender),node('time',Number.isFinite(m.ts)?new Date(m.ts).toLocaleString():'Time not recorded'));if(m.mentions_me)identity.append(node('small','Mentioned you','mention-label'));row.append(identity);if(m.reply_to)row.append(window.ConsoleReplyQuote({node,message:m,network,room,messageChanges}));
-  const editor=opener=>m.thread_root&&m.thread_root!==m.event_id
-    ? window.ConsoleThread({node,button,services,host:threadHost,network,room,message:m,current,inspect,facts,messageChanges,returnFocus:opener||document.activeElement})
+  const row=node('li');row.dataset.eventId=m.event_id||'';row.messageState=m;
+  if(m.redacted){row.append(node('p','Message removed.'));return row;}
+  row.append(window.ConsoleMessageIdentity({node,message:m}));
+  if(m.reply_to)row.append(window.ConsoleReplyQuote({node,message:m,network,room,messageChanges}));
+  const editor=source=>m.thread_root&&m.thread_root!==m.event_id
+    ? window.ConsoleThread({node,button,services,host:threadHost,network,room,message:m,current,inspect,facts,messageChanges,returnFocus:source||document.activeElement})
     : composer;
+  const opener=control=>{
+    const menu=control.closest('.message-command');
+    return menu?.open?control:menu?.querySelector('summary');
+  };
   const requestReply=composer&&window.ConsolePowerReply(m,editor,()=>messageChanges?.get(m.event_id),current);
   row.append(window.ConsoleMessageContent({node,button,services,inspect,facts,message:m,network,room,current,requestReply,showThreadLabel:true}));
   const actions=node('div',null,'message-tools');
   if(composer&&m.event_id&&m.sender){
     const threaded=m.thread_root&&m.thread_root!==m.event_id;
-    const reply=button(threaded?'Reply in thread':'Reply',()=>editor(reply)?.reply(m));
-    actions.append(reply);
+    const reply=button(threaded?'Reply in thread':'Reply',()=>editor(opener(reply))?.reply(m));
+    reply.dataset.shortcut='r';actions.append(reply);
   }
-  if(m.event_id)actions.append(button('Thread',()=>window.ConsoleThread({node,button,services,host:threadHost,network,room,message:m,current,inspect,facts,messageChanges})));
-  if(window.ConsoleReactions)actions.append(window.ConsoleReactions({node,button,services,inspect,facts,message:m,network,room,current}));
-  if(window.ConsoleMessageActions)actions.append(window.ConsoleMessageActions({node,button,services,inspect,facts,message:m,network,room,current,onRemoved:()=>{row.replaceChildren(node('strong',m.sender_name||m.sender),node('p','Message removed.'));}}));
-  row.append(actions);
+  if(m.event_id){
+    const thread=button('Thread',()=>window.ConsoleThread({node,button,services,host:threadHost,network,room,message:m,current,inspect,facts,messageChanges,returnFocus:opener(thread)}));
+    thread.dataset.shortcut='t';actions.append(thread);
+  }
+  window.ConsoleMessageTools({row,actions,node,button,services,inspect,facts,message:m,network,room,current});
 return row;
 };})();
