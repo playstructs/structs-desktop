@@ -6,6 +6,9 @@
    const frame=fresh.rally||{},operator=data.me.player,choices=node('section'),reviewHost=node('section'),status=node('p');status.setAttribute('role','status');
    facts(choices,[['Defend planet',frame.raid?.planet],['Member',frame.raid?.member],['Requested help',(frame.asks||[]).map(key=>({raid:'Raid attacker’s home',contribute:'Contribute work',watch:'Watch raid'})[key]||key).join(', ')],['Claim',fresh.claim?.name||fresh.claim?.player||'Unclaimed']]);if(frame.note)choices.append(node('blockquote',frame.note));choices.append(node('h3','Your response'));const answers=node('div',null,'actions');
    for(const [answer,label] of [[':contributing:','Contributing'],[':cant:','Can’t help']]){const on=!(Array.isArray(fresh.my_answers)?fresh.my_answers.includes(answer):fresh.mine===answer);answers.append(button(on?label:'Remove “'+label+'” response',()=>review({action:'answer',answer,on},on?'Mark “'+label+'”':'Remove “'+label+'” response',on?'Adds your response to the rally in Comms. Other reactions remain.':'Removes this response from the rally in Comms.')));}choices.append(answers);
+   if(frame.asks?.includes('watch')&&/^2-\d{1,9}$/.test(frame.raid?.planet)){
+     window.ConsoleMapAction({host:answers,id:frame.raid.planet,label:'Watch raid on '+frame.raid.planet,node,button,services});
+   }
    function raidReview(target){
      if(!/^2-\d{1,9}$/.test(frame.home))return;
      target.append(button('Review raid on '+frame.home,()=>window.ConsoleRaidReview({

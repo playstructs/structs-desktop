@@ -1,6 +1,6 @@
 import {JSDOM} from 'jsdom';import fs from 'node:fs';import assert from 'node:assert/strict';
 const dom=new JSDOM('<main></main>',{runScripts:'outside-only'}),w=dom.window,d=w.document;w.eval(fs.readFileSync('frontend/console/comms.js','utf8'));
-for(const file of ['services','rally-response'])w.eval(fs.readFileSync('frontend/console/'+file+'.js','utf8'));
+for(const file of ['services','map-action','rally-response'])w.eval(fs.readFileSync('frontend/console/'+file+'.js','utf8'));
 const node=(tag,text,cls)=>{const e=d.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e;},button=(text,fn,cls)=>{const e=node('button',text,cls);e.onclick=fn;return e;},tick=()=>new Promise(r=>setTimeout(r,0));
 let rally={event_id:'$rally',room_id:'!defence:guild',rally:{raid:{planet:'2-1',member:'1-2'},home:'2-9',asks:['raid','contribute']},mine:null,claim:null,closed:false},calls=[];
 w.__TAURI__={core:{invoke:async(cmd,args)=>{if(cmd==='mcp_guild_command')return {guild:'0-1',me:{player:'1-1'},rallies:[rally]};calls.push({cmd,args});if(cmd==='mcp_rally_answer')return {ok:true,guild:'0-1',event_id:args.eventId,answer:args.answer};if(cmd==='mcp_rally_claim')return args.release?{ok:true,released:true}:{ok:true,claim:{player:'1-1'}};throw Error(cmd);}}};
@@ -22,5 +22,11 @@ assert.ok(remove);assert.ok([...d.querySelectorAll('button')].some(b=>b.textCont
 remove.click();rally={...rally,my_answers:[':raiding:',':contributing:']};
 d.querySelector('.primary').click();await tick();assert.match(d.body.textContent,/response changed/);assert.equal(calls.length,4);
 await assert.rejects(w.ConsoleServices.updateRally({...plan,action:'answer',answer:':cant:',on:true},()=>false),/review closed/);
-rally={...rally,closed:true};await assert.rejects(w.ConsoleServices.updateRally(plan),e=>e.beforeSubmission&&/closed/.test(e.message));assert.equal(calls.length,4);
+rally={...rally,rally:{...rally.rally,asks:['watch']}};
+let watched;w.ConsoleServices.openMap=async id=>{watched=id;};
+mount();await tick();[...d.querySelectorAll('button')].find(b=>b.textContent==='Watch raid on 2-1').click();
+assert.equal(watched,'2-1');assert.equal(calls.length,4);
+w.__BOARD_WEB__=true;mount();await tick();assert.equal(d.querySelector('a').hash,'#spectator/planet/2-1');
+rally={...rally,closed:true};mount();await tick();assert.equal(d.querySelector('a'),null);
+await assert.rejects(w.ConsoleServices.updateRally(plan),e=>e.beforeSubmission&&/closed/.test(e.message));assert.equal(calls.length,4);
 console.log('Rally response: explicit answer/removal, single send, claim versus launch wording, other-player claims, own release and closed-rally refusal passed.');dom.window.close();
