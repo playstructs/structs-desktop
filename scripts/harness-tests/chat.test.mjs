@@ -392,16 +392,9 @@ const all = (d, sel) => Array.from(d.querySelectorAll(sel));
   check('…and what it is for',
     text(crabla).includes('AI-native guild'), text(crabla));
   check('…and offers to join it', crabla.querySelector('button') !== null);
-  /* Picked by ADDRESS, not by name: the directory contains a forgery sharing
-   * this room's display name, so selecting by name here would be a coin flip
-   * — the same coin flip the address exists to spare the player.
-   *
-   * And the address is matched as a WHOLE TOKEN, because `#sn-corp` is a
-   * prefix of the forgery's `#sn-corp-official`. A plain `includes` finds
-   * whichever row happens to come first, which is exactly the bug the pinning
-   * rule upstream exists to avoid — a test that models the danger badly is no
-   * safer than code that does. */
-  const byAddr = (a) => rows.find((r) => new RegExp(a + '(?![-\\w])').test(text(r)));
+  // The directory can contain an impostor with the same name and a similar alias.
+  const byAddr = (alias) => rows.find((row) => Array.from(row.querySelectorAll('[title]'))
+    .some((node) => node.title === alias + ':matrix.beta.playstructs.com'));
   check('a room you are in says so instead of offering Join',
     byAddr('#sn-corp').querySelector('.sui-badge') !== null);
   // (The `#sn-corp-official` forgery's own behaviour in Browse is covered by
@@ -1972,6 +1965,7 @@ async function openCard(w, ref) {
   const badges = () => w.__HARNESS_CALLS__.filter((c) => c.cmd === 'matrix_badge');
   const last = () => badges().pop().args;
 
+  const roomId = '!snc:matrix.beta.playstructs.com';
   const push = (counts) => {
     w.__HARNESS_EMIT__('matrix::rooms', {
       guild_id: '0-5',
@@ -1983,12 +1977,12 @@ async function openCard(w, ref) {
 
   check('an empty inbox reports zero', last().count === 0, JSON.stringify(last()));
 
-  await push({ '!raid:matrix.beta.playstructs.com': { unread: 1 } });
+  await push({ [roomId]: { unread: 1 } });
   check('traffic raises the count', last().count === 1, JSON.stringify(last()));
   check('…without the mention marker', last().mention === false, JSON.stringify(last()));
 
   await push({
-    '!raid:matrix.beta.playstructs.com': { unread: 1 },
+    [roomId]: { unread: 1 },
     '!ninja:matrix.beta.playstructs.com': { unread: 1, mention: true },
   });
   check('counts add across rooms', last().count === 2, JSON.stringify(last()));
@@ -2003,9 +1997,20 @@ async function openCard(w, ref) {
   check('an unchanged badge is not re-sent', badges().length === before,
     String(badges().length - before));
 
-  await w.Chat.openRoom('!raid:matrix.beta.playstructs.com');
+  let visibleRead;
+  w.StructsViewedRoom = (_guild, _room, scroll, _recent, onRead) => { visibleRead = scroll && onRead; };
+  await w.Chat.openRoom(roomId);
   await tick();
-  check('reading a room lowers the count', last().count === 1, JSON.stringify(last()));
+  check('opening the room in the background keeps its unread count', last().count === 2);
+  visibleRead();
+  await tick();
+  const receipt = w.__HARNESS_CALLS__.filter((c) => c.cmd === 'matrix_mark_read').pop();
+  check('the visible room sends a receipt for its own signed-in reader',
+    receipt?.args.roomId === roomId && receipt.args.expectedActor === '@1-194:matrix.beta.playstructs.com' && receipt.args.eventId === '$14',
+    JSON.stringify(receipt?.args));
+  await push({ [roomId]: { unread: 0 }, '!ninja:matrix.beta.playstructs.com': { unread: 1, mention: true } });
+  check('the updated room counts lower the badge and preserve the other mention',
+    last().count === 1 && last().mention, JSON.stringify(last()));
 }
 
 // ── Scroll anchoring ────────────────────────────────────────────────────────
@@ -3381,7 +3386,7 @@ async function openCard(w, ref) {
   const call = w.__HARNESS_CALLS__.filter((c) => c.cmd === 'matrix_redact').pop();
   check('the second click removes it', !!call, JSON.stringify(call && call.args));
   check('…and it reads as removed at once',
-    text(all(d, '#chat-timeline .chat-msg').pop()).includes('message removed'),
+    text(all(d, '#chat-timeline .chat-msg').pop()).includes('Message removed.'),
     text(all(d, '#chat-timeline .chat-msg').pop()));
 }
 
@@ -3402,7 +3407,7 @@ async function openCard(w, ref) {
   const after = d.querySelector('[data-event="$14"]');
   // Rewritten, not dropped: a message that silently vanishes reads as a bug,
   // and the gap is what everyone else still sees.
-  check('it is rewritten in place', !!after && text(after).includes('message removed'),
+  check('it is rewritten in place', !!after && text(after).includes('Message removed.'),
     after && text(after));
   check('…and its text is gone', !text(after).includes('you around?'), text(after));
 
@@ -3414,7 +3419,7 @@ async function openCard(w, ref) {
   await tick();
   check('another room is left alone',
     all(d, '#chat-timeline .chat-msg').length === other &&
-    !text(d.querySelector('[data-event="$13"]') || d.body).includes('message removed'),
+    !!d.querySelector('[data-event="$13"] img[alt="raid-map.gif"]'),
     String(all(d, '#chat-timeline .chat-msg').length));
 }
 
