@@ -75,8 +75,10 @@
       const missing=members.filter(row=>!complete(row)).length;
       const count=short.length;
       population.append(node('p',members.length?count+' confirmed short on power · '+members.length+' observed'+(missing?' · '+missing+' incomplete':''):(guild?'No guild members observed at this station.':'No players in your Armada observed at this station.')));
+      if(snapshot.height)population.append(node('p',(guild?'Guild':'Armada')+' observation · Block '+snapshot.height,'muted'));
       if(count){
-        const actions=node('div',null,'actions');actions.append(guild?link('View guild members','#guild/'+guild+'/members/station/'+id):link('View all affected in Armada','#armada/station/'+id+'/affected'));
+        const actions=node('div',null,'actions');if(guild)actions.append(link('View guild members','#guild/'+guild+'/members/station/'+id));
+        actions.append(link(guild?'Check my Armada at this station':'View all affected in Armada','#armada/station/'+id+'/affected'));
         if(window.ConsoleShareReference)actions.append(button('Request power in Comms',()=>window.ConsoleShareReference({
           id,kind:'need_power',preferredGuild:guild,relatedIds:guild?[guild,...(short.length<=3?short.map(row=>row.id):[])]:short.map(row=>row.id),powerObservation:{scope:guild?'guild':'armada',height:snapshot.height,members:short},services,node,button,inspect
         })));
@@ -142,7 +144,6 @@
         population.append(tools,range,region,pager);draw();
         if(focusMembers){focusMembers=false;select.focus();}
       }
-      if(snapshot.height)population.append(node('p',(guild?'Guild':'Armada')+' observation · Block '+snapshot.height,'muted'));
     }
     async function load(){
       const turn=++generation;
