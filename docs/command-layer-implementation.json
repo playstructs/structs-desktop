@@ -106,6 +106,7 @@
     "remaining": "Verify with a secondary Matrix account in a signed build containing the change."
   },
   "guild_contribution_scope": {
+    "live_frontend_review": "The installed v0.2.77 Console opened Gary-Carter’s substation 4-1 with an Armada-scoped reading. Loading the local v0.2.140 frontend against the same running native services preserved guild 0-1 from the member record to the station and contribution form. At block 4091281 the guild reading reported 5077 observed, with player 1-4384 short by 2.894 kW. The contribution form identified station 4-1 and offered sizing from guild 0-1 demand. No contribution was submitted. Signed candidate acceptance is outstanding.",
     "route": "#energy/distribution/<station>/guild/<guild>",
     "implemented": "Guild distribution, member demand, Command-K and a station power request naming one guild carry that guild into sizing and review. Compare members connected to the target station with the reviewed share, keep the signing player's own balance separate, and follow the receipt to the guild roster. Large shortfall lists support exact player search.",
     "verified": "WebKit at 1440×900 and 490×660 used the saved guild 0-5 observation from block 4,071,200 and a fixture estimate. Both reviews reached the three short members at 4-9. Focused checks covered cross-guild refusal, exact route validation, large-list selection, scoped Matrix requests and the separate operator and signing player.",
