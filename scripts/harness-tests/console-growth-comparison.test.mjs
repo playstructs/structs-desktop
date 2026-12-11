@@ -151,4 +151,13 @@ w.ConsoleGrowth({host:d.querySelector('main'),node,button,services,current:()=>t
 await new Promise(resolve=>setTimeout(resolve,0));
 const rates=Object.fromEntries([...d.querySelectorAll('.growth-comparison tbody tr')].map(row=>[row.cells[0].textContent,row.cells[3].textContent]));
 assert.deepEqual(rates,{Rare:'<1%','Nearly all':'>99%',None:'0%',All:'100%'});
+const previous=d.querySelector('.lab-stages');
+services.growthTelemetry=async()=>{throw Error('Offline');};
+action('Refresh').click();await new Promise(resolve=>setTimeout(resolve,0));
+assert.equal(d.querySelector('.lab-stages'),previous);
+assert.match(d.querySelector('main').textContent,/Showing the previous reading. Offline/);
+d.querySelector('[aria-label="Guild filter"]').value='0-31';
+action('Apply filters').click();await new Promise(resolve=>setTimeout(resolve,0));
+assert.equal(d.querySelector('.lab-stages'),null);
+assert.match(d.querySelector('main').textContent,/Growth telemetry unavailable. Offline/);
 dom.window.close();console.log('Growth comparison: denominators, missing evidence and segment selection passed.');

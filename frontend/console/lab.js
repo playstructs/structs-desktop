@@ -688,7 +688,9 @@
   compare.value=growthView.filters.compare||'';
   replicants.checked=growthView.filters.replicants;
   controls.append(guild,compare,period,repLabel,submit);
-  const results=node('section');host.append(heading,controls,results);
+  const results=node('section'),refreshStatus=node('p',null,'muted');
+  refreshStatus.setAttribute('role','status');refreshStatus.hidden=true;
+  host.append(heading,controls,refreshStatus,results);
   const pendingFilters=node('span','Filters have unapplied changes.','muted');
   pendingFilters.hidden=true;controls.append(pendingFilters);
   const feedback=node('span');feedback.setAttribute('role','status');
@@ -723,19 +725,30 @@
     load(false);
   };
   const number=v=>v==null||!Number.isFinite(Number(v))?'Unavailable':Number(v).toLocaleString();
-  let reading=null;
+  let reading=null,readingFilters=null;
   let requestedStage=/^#lab\/growth\/(acquisition|activation|retention)$/.exec(location.hash)?.[1];
   period.onchange=()=>{growthView.period=period.value;if(reading&&current())renderReading(reading);};
   async function load(fresh){
     const token=++serial,filters=growthView.filters;
-    copy.disabled=true;feedback.textContent='';reading=null;results.replaceChildren(node('p','Reading growth telemetry…'));
+    const retain=reading&&Object.keys({...readingFilters,...filters}).every(key=>filters[key]===readingFilters[key]);
+    feedback.textContent='';
+    refreshStatus.hidden=!retain;
+    refreshStatus.textContent=retain?'Refreshing growth telemetry…':'';
+    if(!retain){
+      reading=null;readingFilters=null;copy.disabled=true;
+      intro.querySelector('p').textContent='Growth telemetry · AARRR';
+      results.replaceChildren(node('p','Reading growth telemetry…'));
+    }
     try{
       const data=await services.growthTelemetry(filters,fresh);
       if(!current()||token!==serial)return;
       if(!Array.isArray(data?.segments))throw Error('Telemetry segments were not returned.');
-      reading=data;renderReading(data);
+      refreshStatus.hidden=true;refreshStatus.textContent='';copy.disabled=true;
+      reading=data;readingFilters={...filters};renderReading(data);
     }catch(error){
-      if(current()&&token===serial)results.replaceChildren(node('p','Growth telemetry unavailable. '+(error.message||error)),button('Retry',()=>load(true)));
+      if(!current()||token!==serial)return;
+      if(retain)refreshStatus.textContent='Refresh failed. Showing the previous reading. '+String(error.message||error);
+      else results.replaceChildren(node('p','Growth telemetry unavailable. '+(error.message||error)),button('Retry',()=>load(true)));
     }
   }
   function renderReading(data){
