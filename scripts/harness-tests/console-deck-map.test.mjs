@@ -9,6 +9,14 @@ assert.equal(d.querySelector('[aria-label="Raid scope"]').value,'live');assert.e
 click('Open planet map');assert.equal(mapped,'2-8');assert.equal(delay,10000);await poll();assert.match(d.querySelector('tbody').textContent,/2-10/);
 d.querySelector('main').consoleCleanup();assert.equal(poll,null);
 seat={owner:'1-9'};await mount();assert.equal(reads,2);assert.match(d.body.textContent,/shared owner/);w.eval(fs.readFileSync('frontend/console/deck-targets.js','utf8'));
+seat=null;
+services.raids=async()=>({raids:[{...raid('2-31',true),our_side:'attacker'},{...raid('2-32',true),our_side:'defender'}]});
+for(const [scope,planet] of [['incoming','2-32'],['outgoing','2-31']]){
+  card.params.scope=scope;await mount();
+  assert.equal(d.querySelector('[aria-label="Raid scope"]').value,scope);
+  assert.deepEqual([...d.querySelectorAll('tbody tr')].map(row=>row.dataset.planet),[planet]);
+  d.querySelector('main').consoleCleanup();
+}
 const candidates=[{planet_id:'2-8',player_id:'1-18',planetary_shield:7,stored_ore:50,blocked_by:'protected'},{planet_id:'2-9',player_id:'1-19',planetary_shield:0,stored_ore:2}];
 services.combatRelationships=async()=>({targets:candidates,raid:{enabled:false}});
 let reviewed;w.ConsoleRaidReview=ctx=>reviewed=ctx.planet;

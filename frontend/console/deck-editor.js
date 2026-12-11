@@ -57,7 +57,7 @@
     }
     if(['raids','targets'].includes(card.type)){
       const targets=card.type==='targets',key=targets?'sort':'scope',label=node('label',targets?'Target sort':'Raid scope'),scope=node('select'),saved=card.params?.[key]||(targets?'score':'');
-      const choices=targets?[['score','Raid score'],['ore','Stored ore'],['shield','Weakest shield'],['raid_minutes','Quickest proof']]:[['','All tracked raids'],['live','Live raids'],['ours','Our accounts']];
+      const choices=targets?[['score','Raid score'],['ore','Stored ore'],['shield','Weakest shield'],['raid_minutes','Quickest proof']]:[['','All tracked raids'],['live','Live raids'],['ours','Our accounts'],['incoming','Active raids against our accounts'],['outgoing','Active raids by our accounts']];
       if(!choices.some(([value])=>value===saved))choices.push([saved,'Saved: '+saved]);
       for(const [value,text] of choices){const option=node('option',text);option.value=value;scope.append(option);}
       scope.value=saved;scope.onchange=()=>{card.params={...card.params,[key]:scope.value};};label.append(scope);li.append(label);

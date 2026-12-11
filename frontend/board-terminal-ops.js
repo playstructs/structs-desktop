@@ -2027,7 +2027,7 @@
   T.register('raids', {
     label: 'Raids',
     describe: function (p) { return 'Raids' + (p.scope ? ' · ' + p.scope : ''); },
-    params: [{ key: 'scope', label: 'Show', kind: 'choice', options: [{ value: '', label: 'all tracked' }, { value: 'live', label: 'live now' }, { value: 'ours', label: 'involving us' }] }],
+    params: [{ key: 'scope', label: 'Show', kind: 'choice', options: [{ value: '', label: 'all tracked' }, { value: 'live', label: 'live now' }, { value: 'ours', label: 'involving us' }, { value: 'incoming', label: 'active against our accounts' }, { value: 'outgoing', label: 'active by our accounts' }] }],
     cadenceMs: 10000,
     render: function (host, p) {
       return invoke('mcp_raids').then(function (d) {
@@ -2040,6 +2040,10 @@
         ]));
         var rows = all.filter(function (r) {
           if (p.scope === 'live') return r.live;
+          if (p.scope === 'incoming' || p.scope === 'outgoing') {
+            return r.live && !r.stale && !['attackerDefeated','attackerRetreated','raidSuccessful','demilitarized'].includes(r.status)
+              && (r.our_side === 'both' || r.our_side === (p.scope === 'incoming' ? 'defender' : 'attacker'));
+          }
           if (p.scope === 'ours') return r.our_side && r.our_side !== 'none';
           return true;
         });

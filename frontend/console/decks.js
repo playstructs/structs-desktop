@@ -117,7 +117,7 @@
               if(!deck.seat && plain && card.type==='grudges')return window.ConsoleDeckRivals({...common,card});
               if(!deck.seat && plain && ['posture','incidents'].includes(card.type))return window.ConsoleDeckCombat({...common,card});
               if(!deck.seat && card.type==='targets' && keys.every(k=>k==='sort') && ['','score','ore','shield','raid_minutes'].includes(p.sort??''))return window.ConsoleDeckTargets({...common,card});
-              if(!deck.seat && card.type==='raids' && keys.every(k=>k==='scope') && ['','live','ours'].includes(p.scope??'')){
+              if(!deck.seat && card.type==='raids' && keys.every(k=>k==='scope') && ['','live','ours','incoming','outgoing'].includes(p.scope??'')){
                 return window.ConsoleSpectator({...common,routeHash:'',deckSection:{title:card.title||'Raid observations',scope:p.scope||'all'}});
               }
               if(['planet','map','log'].includes(card.type) && keys.every(k=>k==='id')){
