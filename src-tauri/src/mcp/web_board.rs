@@ -1662,7 +1662,7 @@ async fn board_invoke(
             use tauri::Manager;
             from_result(crate::mcp::crew::crew_links(st.app.state::<Arc<TaskRegistry>>()).await)
         }
-        "crew_ledger" => from_result(crate::mcp::crew_pay::crew_ledger(s("roomId").or_else(|| s("room_id")))),
+        "crew_ledger" => from_result(crate::mcp::crew_pay::crew_ledger(s("roomId").or_else(|| s("room_id")), s("paymentId").or_else(|| s("payment_id")))),
         "crew_submit_config" => from_result(crate::mcp::crew_submit::crew_submit_config()),
         "crew_submit_set" => match opt("config").map(serde_json::from_value::<crate::mcp::crew_submit::CrewSubmitConfig>) {
             Some(Ok(config)) => from_result(crate::mcp::crew_submit::submit_set_impl(config)),

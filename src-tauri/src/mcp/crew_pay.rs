@@ -1097,9 +1097,26 @@ pub async fn tick(app: &tauri::AppHandle, force: bool) {
 
 // ── Commands ────────────────────────────────────────────────────────────────
 
+fn payment_record(ledger: &Ledger, room: &str, id: &str) -> Value {
+    let payment = ledger.payments.iter().find(|p| p.room_id == room && p.id == id);
+    let mut credits = Vec::new();
+    if let Some(p) = payment {
+        let ids: std::collections::HashSet<&str> = p.parts.iter().map(|(key, _)| key.as_str()).collect();
+        credits.extend(ledger.credits.iter().filter(|c| {
+            c.room_id == room && c.helper_player == p.helper_player && c.denom == p.denom && ids.contains(c.id.as_str())
+        }));
+    }
+    json!({"room_id": room, "payment_id": id, "payment": payment, "credits": credits})
+}
+
 /// The ledger, and what it would pay right now.
 #[tauri::command(async)]
-pub fn crew_ledger(room_id: Option<String>) -> Result<Value, String> {
+pub fn crew_ledger(room_id: Option<String>, payment_id: Option<String>) -> Result<Value, String> {
+    if let Some(id) = payment_id {
+        let room = room_id.as_deref().filter(|s| !s.is_empty()).ok_or("Choose a contribution to check a transfer")?;
+        let ledger = LEDGER.read().map_err(|_| "ledger unavailable")?;
+        return Ok(payment_record(&ledger, room, &id));
+    }
     let all = credits();
     let rows: Vec<&Credit> = match room_id.as_deref() {
         Some(r) => all.iter().filter(|c| c.room_id == r).collect(),
@@ -1222,6 +1239,25 @@ mod tests {
             state,
             tx: None,
             note: String::new(),
+        }
+    }
+
+    #[test]
+    fn payment_readback_uses_the_exact_room_and_only_its_allocated_credits() {
+        let mut transfer = payment("p", "1-42", 6.0, 10.0, PaymentState::Paid);
+        transfer.parts = vec![("a".into(), 5.0), ("b".into(), 1.0)];
+        let a = credit("a", "1-42", 5.0, 0.0);
+        let mut b = credit("b", "1-42", 2.0, 0.0);
+        b.room_id = "elsewhere".into();
+        let ledger = Ledger { payments: vec![transfer], credits: vec![a, b, credit("unused", "1-42", 1.0, 0.0)] };
+        let reading = payment_record(&ledger, ROOM, "p");
+        assert_eq!(reading["payment"]["state"], "paid");
+        assert_eq!(reading["payment"]["parts"].as_array().unwrap().len(), 2);
+        assert_eq!(reading["credits"].as_array().unwrap().len(), 1);
+        assert_eq!(reading["credits"][0]["id"], "a");
+        for reading in [payment_record(&ledger, "elsewhere", "p"), payment_record(&ledger, ROOM, "missing")] {
+            assert!(reading["payment"].is_null());
+            assert!(reading["credits"].as_array().unwrap().is_empty());
         }
     }
 

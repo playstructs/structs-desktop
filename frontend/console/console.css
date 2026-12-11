@@ -969,3 +969,7 @@ input[aria-label="Search transaction attempts"]{width:min(32ch,100%)}
 .outside-replicants li{border-bottom:1px solid #394958}
 .outside-replicants label{display:flex;align-items:center;gap:12px;padding:6px 0;cursor:pointer}
 .outside-replicants small{display:block;color:#a7c0c6}
+
+.bounty-parts{list-style:none;padding:0}
+.bounty-parts li{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 12px;border-top:1px solid #394958;padding:8px 0}
+.bounty-parts small{flex-basis:100%;overflow-wrap:anywhere;color:#a7c0c6}

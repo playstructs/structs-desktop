@@ -448,6 +448,7 @@
       const result=await read('crew_work_set',{config:proposed});if(result?.ok!==true || !result.config)throw Error('Save acknowledgement unavailable.');
       if(Object.keys(proposed).some(key=>JSON.stringify(result.config[key])!==JSON.stringify(proposed[key])))throw Error('Saved allocation differs from the reviewed values.');return result;
     },
+    clusterPaymentRecord:(roomId,paymentId)=>read('crew_ledger',{roomId,paymentId}),
     clusterLedger:room=>read('crew_ledger',room?{roomId:room}:{}),
     async clusterContribute(plan){
       const fresh=await this.cluster();if(fresh.player_id!==plan.operator)throw Error('Account changed. Reopen the review.');
