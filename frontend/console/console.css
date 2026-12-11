@@ -585,7 +585,20 @@ body:has(>.shell>#workspace.comms-workspace)>.shell-header{flex:none}
 .deck-war-orders{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:24px}
 .deck-war-orders h4{margin:12px 0}
 .deck-defence-incidents details>summary{cursor:pointer;font-variant-numeric:tabular-nums}
+.deck-tools>button{display:none}
+.deck-attention-header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 12px}
+.deck-attention-header h3{margin:0}
+@media(max-width:720px){
+  .workspace-header.deck-header{display:grid;grid-template-columns:1fr auto;align-items:center}
+  .deck-tools{display:contents}
+  .deck-tools>button{display:inline-flex;align-items:center}
+  .deck-tools>.actions{grid-column:1/-1;justify-content:flex-start}
+  .deck-tools>button[aria-expanded=false]+.actions{display:none}
+}
 .deck-attention{list-style:none;padding:0}
+.deck-attention .deck-guild-notice p{margin:.25rem 0 0;overflow-wrap:anywhere}
+.deck-guild-notice[data-notice=rally]>div:first-child{box-sizing:border-box;padding-inline-start:48px;background:url('../img/briefing/planet-scan.png') left top / 38px auto no-repeat;image-rendering:pixelated}
+.deck-guild-notice>div:first-child{flex:1 1 18rem;min-width:0}
 .deck-attention li{display:flex;align-items:baseline;justify-content:space-between;gap:8px 20px;flex-wrap:wrap}
 .deck-starters{display:grid;margin-bottom:16px}
 .deck-starters button{display:grid;grid-template-columns:minmax(140px,.65fr) minmax(0,1.7fr);align-items:baseline;gap:6px 16px;padding:12px;text-align:left;background:transparent;border-width:0 0 1px}

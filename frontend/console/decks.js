@@ -10,7 +10,16 @@
       const serial=++generation;cleanup();host.replaceChildren(node('h1','Decks'),node('p','Reading saved workspaces…'));
       try {
         const index=await services.decks();if(!current() || serial!==generation)return;
-        const header=node('header',null,'workspace-header deck-header'),actions=node('div',null,'actions');header.append(node('h1','Decks'),actions);actions.append(button('Open code',()=>window.ConsoleDeckImport({services,node,button,inspect,facts,onOpen:record=>{temporary=record;load();},onSaved:name=>{temporary=null;selected=name;load();}})),button('Shared codes',()=>window.ConsoleDeckShares({services,node,button,inspect,facts})),button('New deck',()=>window.ConsoleNewDeck({services,node,button,inspect,onSaved:name=>{temporary=null;selected=name;load();}})),button('Refresh',load));host.replaceChildren(header);
+        const header=node('header',null,'workspace-header deck-header'),actions=node('div',null,'actions'),tools=node('div',null,'deck-tools');
+        const toggle=button('Deck actions',()=>toggle.setAttribute('aria-expanded',String(toggle.getAttribute('aria-expanded')!=='true')));
+        toggle.setAttribute('aria-expanded','false');actions.id='deck-library-actions';toggle.setAttribute('aria-controls',actions.id);
+        tools.onkeydown=event=>{
+          if(event.key==='Escape'&&toggle.offsetWidth&&toggle.getAttribute('aria-expanded')==='true'){
+            toggle.setAttribute('aria-expanded','false');toggle.focus();event.stopPropagation();
+          }
+        };
+        tools.append(toggle,actions);header.append(node('h1','Decks'),tools);
+        actions.append(button('Open code',()=>window.ConsoleDeckImport({services,node,button,inspect,facts,onOpen:record=>{temporary=record;load();},onSaved:name=>{temporary=null;selected=name;load();}})),button('Shared codes',()=>window.ConsoleDeckShares({services,node,button,inspect,facts})),button('New deck',()=>window.ConsoleNewDeck({services,node,button,inspect,onSaved:name=>{temporary=null;selected=name;load();}})),button('Refresh',load));host.replaceChildren(header);
         if(!window.__BOARD_WEB__){
           const status=node('span');status.setAttribute('role','status');
           const layouts=button('Window layouts',async()=>{

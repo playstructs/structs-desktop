@@ -1092,12 +1092,13 @@
           (expected&&result.event_id!==expected.event_id))throw Error('Decline acknowledgement unavailable.');
       return result;
     },
-    async updateRally(plan){
-      try{const data=await this.guildCommand(plan.guildId);if(data?.guild!==plan.guildId||data.me?.player!==plan.operator)throw Error('Account or guild changed. Reopen the rally.');const rally=data.rallies?.find(row=>row.event_id===plan.eventId);
+    async updateRally(plan,current=()=>true){
+      try{const data=await this.guildCommand(plan.guildId);if(data?.guild!==plan.guildId||data.me?.player!==plan.operator)throw Error('Account or guild changed. Reopen the rally.');const rally=data.rallies?.find(row=>row.event_id===plan.eventId&&(!plan.roomId||row.room_id===plan.roomId));
       if(!rally||rally.closed||JSON.stringify(rally.rally)!==JSON.stringify(plan.frame))throw Error('Rally changed or closed. Refresh coordination.');
-      if(plan.action==='answer'){if(![':contributing:',':cant:'].includes(plan.answer)||typeof plan.on!=='boolean')throw Error('Unsupported response.');if((rally.mine||null)!==(plan.mine||null))throw Error('Your response changed. Reopen the rally.');}
+      if(plan.action==='answer'){if(![':contributing:',':cant:'].includes(plan.answer)||typeof plan.on!=='boolean')throw Error('Unsupported response.');const recorded=Array.isArray(rally.my_answers)?rally.my_answers.includes(plan.answer):rally.mine===plan.answer;if(recorded===plan.on)throw Error('Your response changed. Reopen the rally.');}
       else if(plan.action==='claim'){if(plan.release){if(rally.claim?.player!==plan.operator)throw Error('This claim is no longer yours.');}else if(!rally.rally?.asks?.includes('raid')||!rally.rally.home||(rally.claim&&rally.claim.player!==plan.operator))throw Error('Target is unavailable or claimed by another member.');}
       else throw Error('Unsupported rally action.');
+      if(!current())throw Error('Rally review closed.');
       }catch(error){const refusal=new Error(String(error.message||error));refusal.beforeSubmission=true;throw refusal;}
       return plan.action==='answer'?read('mcp_rally_answer',{eventId:plan.eventId,answer:plan.answer,on:plan.on}):read('mcp_rally_claim',{eventId:plan.eventId,release:!!plan.release});
     },

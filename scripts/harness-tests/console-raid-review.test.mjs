@@ -13,4 +13,7 @@ changed=false;refusal=true;await mount();await review();assert.match(host.textCo
 refusal=false;await mount();await review();operator='1-999';click('Submit raid');await tick();assert.equal(writes.length,1);assert.match(host.textContent,/Account changed/);
 operator='1-195';unknown=true;await mount();await review();click('Submit raid');await tick();assert.equal(writes.length,2);assert.match(host.textContent,/outcome unknown/);assert.equal(d.querySelector('input').disabled,true);assert.equal(d.querySelector('a').hash,'#spectator/planet/2-4');
 assert.equal([...host.querySelectorAll('a')].find(a=>a.textContent==='Transaction attempts for 1-271').hash,'#lab/operations/player/1-271');
+host.replaceChildren();
+await w.ConsoleRaidReview({planet:'2-4',expectedOperator:'1-999',services:w.ConsoleServices,node,button,inspect:(_,fn)=>fn(host,()=>true)});
+assert.match(host.textContent,/acting player changed/);assert.equal(host.querySelector('form'),null);
 console.log('Raid review: searchable roster, explicit submit, exact native arguments, duplicate suppression, changed fleet/account refusal, native refusal and unknown outcome handling passed.');dom.window.close();

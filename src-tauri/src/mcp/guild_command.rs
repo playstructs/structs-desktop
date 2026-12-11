@@ -392,8 +392,8 @@ pub struct RallyView {
     /// Who holds the target's slot (the first member's `:raiding:`).
     pub claim: Option<(String, String)>,
     pub closed: bool,
-    /// The member's own answer key, when they gave one.
-    pub mine: Option<String>,
+    /// Every answer this member has recorded on the rally.
+    pub my_answers: Vec<String>,
 }
 
 /// The member a rally reaches: what they can do.
@@ -503,7 +503,7 @@ pub fn rally_rows(rallies: &[RallyView], me: &MemberView, ladder: &Ladder, names
                 charge: None,
             }
         } else {
-            Plan { label: format!("Watch {planet}"), act: "map".into(), args: json!({ "planet_id": planet }), key: "open", charge: None }
+            Plan { label: format!("Watch {planet}"), act: "map".into(), args: { let mut a = base; a["planet_id"] = json!(planet); a }, key: "open", charge: None }
         };
         if plan.act == "rally_claim" && asks.iter().any(|a| a == "contribute") {
             doors.push(json!({ "label": "Contribute", "act": "rally_answer", "answer": CONTRIBUTING, "dim": "once a raid is claimed" }));
@@ -511,10 +511,10 @@ pub fn rally_rows(rallies: &[RallyView], me: &MemberView, ladder: &Ladder, names
         if plan.act != "map" && asks.iter().any(|a| a == "watch") {
             doors.push(json!({ "label": "Watch", "act": "map", "planet": planet }));
         }
-        doors.push(json!({ "label": "Can't", "act": "rally_answer", "answer": CANT, "pressed": r.mine.as_deref() == Some(CANT) }));
+        doors.push(json!({ "label": "Can't", "act": "rally_answer", "answer": CANT, "pressed": r.my_answers.iter().any(|key| key == CANT) }));
         let mut plan = plan;
         plan.args["doors"] = json!(doors);
-        if let Some(m) = &r.mine {
+        if let Some(m) = r.my_answers.first() {
             plan.args["mine"] = json!(m);
         }
         out.push(NeedRow {
@@ -533,7 +533,7 @@ pub fn rally_rows(rallies: &[RallyView], me: &MemberView, ladder: &Ladder, names
 
 /// The member's own raid row (C1:2h, Mirelle): the rally named her planet,
 /// so its row carries the poster's words; nothing else changes. Pure.
-pub fn rally_on_my_raid(row: &mut NeedRow, rallies: &[RallyView], me: &str) {
+pub fn rally_on_my_raid(row: &mut NeedRow, rallies: &[RallyView], me: &str, guild: &str) {
     if row.kind != NeedKind::RaidOnUs {
         return;
     }
@@ -546,7 +546,7 @@ pub fn rally_on_my_raid(row: &mut NeedRow, rallies: &[RallyView], me: &str) {
         w = format!("{w}: \u{201c}{n}\u{201d}");
     }
     row.reason = format!("{} \u{b7} {w}", row.reason);
-    row.plan.args["rally"] = json!({ "room": r.room_id, "event_id": r.event_id, "answers": "Defending" });
+    row.plan.args["rally"] = json!({ "guild": guild, "room": r.room_id, "event_id": r.event_id, "answers": "Defending" });
 }
 
 /// The tally a rally card and the payoff draw: members only, names only for
@@ -580,7 +580,7 @@ fn rallies_live(guild: &str, room: Option<&str>) -> Vec<RallyView> {
             let reactors = crate::matrix::client::reactors_of(&key, room, &m.event_id);
             let members = members_by_user(guild, reactors.iter().flat_map(|(_, w)| w.iter()));
             let raiding: Vec<String> = reactors.iter().find(|(k, _)| k == RAIDING).map(|(_, w)| w.clone()).unwrap_or_default();
-            let mine = reactors.iter().filter(|(k, _)| [DEFENDING, RAIDING, CONTRIBUTING, CANT].contains(&k.as_str())).find(|(_, w)| w.iter().any(|u| *u == my_user)).map(|(k, _)| k.clone());
+            let my_answers = reactors.iter().filter(|(k, users)| [DEFENDING, RAIDING, CONTRIBUTING, CANT].contains(&k.as_str()) && users.contains(&my_user)).map(|(k, _)| k.clone()).collect();
             Some(RallyView {
                 closed: closed.contains_key(&m.event_id),
                 event_id: m.event_id,
@@ -591,7 +591,7 @@ fn rallies_live(guild: &str, room: Option<&str>) -> Vec<RallyView> {
                 at_ms: m.ts as f64,
                 frame: f,
                 claim: claim_winner(&raiding, &members),
-                mine,
+                my_answers,
             })
         })
         .collect();
@@ -657,7 +657,7 @@ pub fn mark_my_raids(rows: &mut [NeedRow]) {
         return;
     }
     for r in rows.iter_mut() {
-        rally_on_my_raid(r, &rallies, &me);
+        rally_on_my_raid(r, &rallies, &me, &guild);
     }
 }
 
@@ -865,7 +865,7 @@ fn raid_ended(planet: &str) -> Option<String> {
 /// fleet is home again, answer Defending once.
 async fn answer_defending(guild: &str, rallies: &[RallyView], me: &MemberView) {
     let key = crate::matrix::store::key_for(guild, None);
-    for r in rallies.iter().filter(|r| !r.closed && r.mine.is_none()) {
+    for r in rallies.iter().filter(|r| !r.closed && r.my_answers.is_empty()) {
         let names_me = frame_s(&r.frame, "/raid/member").as_deref() == Some(me.player.as_str())
             || me.planet.as_deref().is_some_and(|p| frame_s(&r.frame, "/raid/planet").as_deref() == Some(p));
         if !names_me || !me.fleet_home || book(guild).defended.contains(&r.event_id) {
@@ -1518,7 +1518,7 @@ pub async fn mcp_guild_command(guild: Option<String>) -> Result<Value, String> {
             let members = members_by_user(&guild, reactors.iter().flat_map(|(_, w)| w.iter()));
             json!({ "event_id": r.event_id, "room_id": r.room_id, "poster": r.poster, "poster_name": r.poster_name, "poster_rank": r.poster_rank,
                     "at_ms": r.at_ms, "rally": r.frame, "claim": r.claim.as_ref().map(|c| json!({ "player": c.0, "name": c.1 })),
-                    "closed": r.closed, "mine": r.mine, "tally": rally_tally(&reactors, &members) })
+                    "closed": r.closed, "mine": r.my_answers.first(), "my_answers": r.my_answers, "tally": rally_tally(&reactors, &members) })
         })
         .collect();
     let pr = priority_of(&guild).map(|(s, items, asked)| json!({ "items": items, "asked": asked, "by": crate::matrix::directory::player_id_of(&s.sender), "at_ms": s.at_ms }));
@@ -1811,6 +1811,16 @@ mod tests {
     }
 
     #[test]
+    fn watch_rally_notice_keeps_the_original_message_and_planet() {
+        let rows = rally_rows(&[rally("1-195", Some(3))], &member("1-640", 3, false), &Ladder::default(), &names);
+        let plan = &rows[0].plan;
+        assert_eq!(plan.act, "map");
+        for (key, value) in [("planet_id", "2-6377"), ("planet", "2-6377"), ("guild", "0-1"), ("room", "!oh:h"), ("event_id", "$r1")] {
+            assert_eq!(plan.args[key], value);
+        }
+    }
+
+    #[test]
     fn a_rank_101_member_gets_the_needs_you_row() {
         let ladder = Ladder::default();
         // Hollis: rank 101, joined last week, no fleet ready. Rank gates
@@ -1871,9 +1881,9 @@ mod tests {
             subject: Ref::new("raid", "2-6377", None), title: "Raid on us · 2-6377".into(), reason: "Grell at 2-6377".into(),
             plan: Plan { label: "Map 2-6377".into(), act: "map".into(), args: json!({}), key: "open", charge: None }, since_ms: None,
         };
-        rally_on_my_raid(&mut row, &[rally("1-195", Some(3))], "1-3371");
+        rally_on_my_raid(&mut row, &[rally("1-195", Some(3))], "1-3371", "0-1");
         assert!(row.reason.contains("Vesk, direct, ") && row.reason.ends_with("\u{201c}Grell on Mirelle. His home is open.\u{201d}"), "{}", row.reason);
-        assert_eq!(row.plan.args["rally"]["answers"], "Defending");
+        assert_eq!(row.plan.args["rally"], json!({"answers":"Defending","guild":"0-1","room":"!oh:h","event_id":"$r1"}));
     }
 
     #[test]
