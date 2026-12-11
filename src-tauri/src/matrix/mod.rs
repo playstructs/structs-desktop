@@ -504,10 +504,11 @@ pub async fn matrix_browse(
     guild_id: String,
     query: Option<String>,
     server: Option<String>,
+    since: Option<String>,
 ) -> Result<Value, String> {
     let session = session_for(&guild_id)?;
-    let rooms = client::browse(&guild_id, &session, query.as_deref(), server.as_deref()).await?;
-    Ok(json!({ "guild_id": guild_id, "rooms": rooms, "server": server }))
+    let page = client::browse(&guild_id, &session, query.as_deref(), server.as_deref(), since.as_deref()).await?;
+    Ok(json!({ "guild_id": guild_id, "rooms": page.rooms, "server": server, "next_batch": page.next_batch, "directory_available": page.directory_available }))
 }
 
 /// Every homeserver a player could browse: their own, and every other guild's
@@ -523,16 +524,7 @@ pub async fn matrix_servers() -> Result<Value, String> {
             let url = c.matrix_url.clone().filter(|m| !m.is_empty())?;
             // The SERVER NAME, not the base URL: `/publicRooms?server=` takes
             // the name a room id is suffixed with, not somewhere to connect to.
-            let host = url
-                .trim_start_matches("https://")
-                .trim_start_matches("http://")
-                .split('/')
-                .next()
-                .unwrap_or_default()
-                .to_string();
-            if host.is_empty() {
-                return None;
-            }
+            let host = discovery::published_server(&url)?;
             Some(json!({
                 "guild_id": c.guild_id,
                 "name": c.name,

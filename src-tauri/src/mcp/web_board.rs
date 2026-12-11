@@ -830,7 +830,7 @@ async fn board_invoke(
         "matrix_servers" => from_result(crate::matrix::matrix_servers().await),
         "matrix_browse" => match s("guildId").or_else(|| s("guild_id")) {
             Some(g) => from_result(
-                crate::matrix::matrix_browse(g, s("query"), s("server")).await,
+                crate::matrix::matrix_browse(g, s("query"), s("server"), s("since")).await,
             ),
             None => err_json("guildId required".into()),
         },

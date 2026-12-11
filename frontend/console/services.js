@@ -770,7 +770,7 @@
       if(result?.player_id!==player||!/^![^\s:]+:.+$/.test(result.room_id))throw Error('Direct conversation could not be confirmed.');return result;
     },
     commsServers:()=>read('matrix_servers'),
-    commsBrowse:(guildId,query,server)=>read('matrix_browse',{guildId,query:query||null,server:server||null}),
+    commsBrowse:(guildId,query,server,since=null)=>read('matrix_browse',{guildId,query:query||null,server:server||null,since}),
     async commsRoomMembership({network,room,action}){
       if(!['join','decline'].includes(action)||!/^![^\s:]+:.+$/.test(room?.room_id))throw Error('Invalid conversation action.');
       const state=await this.commsStatus(),session=state?.networks?.find(n=>n.guild_id===network.guild_id);

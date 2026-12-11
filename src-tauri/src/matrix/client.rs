@@ -3695,54 +3695,52 @@ pub async fn refresh_directory(guild_id: &str, session: &Session) -> Result<(), 
     Ok(())
 }
 
-/// Search the homeserver's public room directory — IRC's `/list`.
-///
-/// A live query rather than a filter over the cached page: a homeserver with
-/// hundreds of rooms only ever hands us the first hundred, so searching
-/// locally would search the wrong set. Federated servers can be searched too
-/// once the `server` argument is wired; for now this is the guild's own.
-/// The published room directory — of THIS homeserver, or of another one.
-///
-/// `server` is the whole reason this takes a parameter. Comms is decentralised:
-/// every guild runs its own homeserver, and a player's session lives on their
-/// OWN guild's. But the community meets in one place — channels published by
-/// another guild entirely — and `/publicRooms` with no `server` answers only
-/// for the server you asked. So a player in one guild opened the directory,
-/// saw their own guild's rooms, and had no way to discover the rooms everybody
-/// actually talks in: they had to be TOLD an alias.
-///
-/// Federation already carries the join. It was only the DISCOVERY that stopped
-/// at the guild boundary.
+pub struct BrowsePage {
+    pub rooms: Vec<Room>,
+    pub next_batch: Option<String>,
+    pub directory_available: bool,
+}
+
+/// Read one page of a homeserver’s public directory. On the first page also
+/// resolve known guild aliases, scoped to the requested server when supplied.
 pub async fn browse(
     guild_id: &str,
     session: &Session,
     query: Option<&str>,
     server: Option<&str>,
-) -> Result<Vec<Room>, String> {
+    since: Option<&str>,
+) -> Result<BrowsePage, String> {
     let url = format!("{}/publicRooms", base(session));
     // The spec puts it in the query string even for the POST form. `.query()`
     // is reqwest's own encoder — no new dependency for one parameter.
-    let remote = server
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(String::from);
+    let server = server.map(str::trim).filter(|s| !s.is_empty());
+    let remote = server.map(String::from);
     let term = query.unwrap_or("").trim().to_string();
     let mut body = json!({ "limit": 60 });
+    if let Some(cursor) = since { body["since"] = json!(cursor); }
     if !term.is_empty() {
         body["filter"] = json!({ "generic_search_term": term });
     }
     // POST, not GET: the search term goes in a filter object, which the GET
     // form has no way to carry.
-    let v = authed(session, move |c, s| {
+    let directory = authed(session, move |c, s| {
         let mut req = c.post(&url).bearer_auth(&s.access_token).json(&body);
         if let Some(r) = remote.as_deref() {
             req = req.query(&[("server", r)]);
         }
         req
     })
-    .await?;
+    .await;
+    let (v, available) = match directory {
+        Ok(value) => (value, true),
+        Err(error) if since.is_none() && server.is_some() && error.split(':').next() == Some("M_FORBIDDEN") =>
+            (json!({"chunk":[]}), false),
+        Err(error) => return Err(error),
+    };
+    let chunks = v["chunk"].as_array().ok_or("Room directory returned no room list.")?;
+    let next = v["next_batch"].as_str().filter(|s| !s.is_empty()).map(str::to_owned);
 
-    let server = server_name(session);
+    let home = server_name(session);
     let joined: std::collections::HashSet<String> = {
         let map = STATE.read().unwrap();
         map.get(guild_id)
@@ -3757,12 +3755,7 @@ pub async fn browse(
     };
 
     let mut out = Vec::new();
-    for chunk in v
-        .get("chunk")
-        .and_then(|c| c.as_array())
-        .map(|a| a.as_slice())
-        .unwrap_or(&[])
-    {
+    for chunk in chunks {
         let Some(room_id) = chunk.get("room_id").and_then(|r| r.as_str()) else {
             continue;
         };
@@ -3814,7 +3807,7 @@ pub async fn browse(
             replaced_by: None,
             invited: false,
             invited_by: None,
-            section: section_for(room_id, alias.as_deref(), &server),
+            section: section_for(room_id, alias.as_deref(), &home),
             pfp_attrs: None,
             player_id: None,
         });
@@ -3823,18 +3816,19 @@ pub async fn browse(
     // The public directory is empty on these deployments and cross-server
     // directory queries are refused, so the directory ALONE shows nothing. The
     // aliases every guild actually uses do resolve — see discovery.rs.
-    if term.is_empty() {
+    if since.is_none() && (term.is_empty() || server.is_some()) {
+        let search = term.to_lowercase();
         let known: std::collections::HashSet<String> =
             out.iter().map(|r| r.room_id.clone()).collect();
-        for s in super::discovery::federated_rooms(session).await {
-            if known.contains(&s.room_id) {
+        for s in super::discovery::federated_rooms(session, server).await {
+            if known.contains(&s.room_id) || !(search.is_empty() || s.name.to_lowercase().contains(&search) || s.alias.to_lowercase().contains(&search)) {
                 continue;
             }
             out.push(Room {
                 home_rank: home_rank_for(session, &s.room_id, Some(&s.alias)),
                 room_id: s.room_id.clone(),
                 icon: icon_for(&s.name, Some(&s.alias)),
-                name: s.name,
+                name: super::identity::sanitize(&s.name),
                 system: is_system_alias(Some(&s.alias)),
                 sim_match: false,
                 created_ts: None,
@@ -3855,7 +3849,7 @@ pub async fn browse(
                 replaced_by: None,
                 invited: false,
                 invited_by: None,
-                section: section_for(&s.room_id, Some(&s.alias), &server),
+                section: section_for(&s.room_id, Some(&s.alias), &home),
                 pfp_attrs: None,
                 player_id: None,
             });
@@ -3869,7 +3863,7 @@ pub async fn browse(
             .cmp(&a.members)
             .then(a.name.to_lowercase().cmp(&b.name.to_lowercase()))
     });
-    Ok(out)
+    Ok(BrowsePage { rooms: out, next_batch: next, directory_available: available })
 }
 
 fn presence_of(user_id: &str) -> Value {
@@ -7364,6 +7358,42 @@ mod tests {
                    "only the redacted message changes");
 
         STATE.write().unwrap().remove("red");
+    }
+
+    #[tokio::test]
+    async fn guild_directory_continuation_keeps_the_server_search_and_opaque_cursor() {
+        use axum08::{http::{StatusCode, Uri}, Json, Router};
+        let server = Router::new().fallback(|uri: Uri, Json(body): Json<Value>| async move {
+            assert_eq!(uri.path(), "/_matrix/client/v3/publicRooms");
+            assert_eq!(uri.query(), Some("server=guild.invalid%3A8448"));
+            match body["filter"]["generic_search_term"].as_str() {
+                Some("limited") => return (StatusCode::FORBIDDEN, Json(json!({"errcode":"M_FORBIDDEN"}))),
+                Some("interrupted") => return (StatusCode::BAD_GATEWAY, Json(json!({"error":"offline"}))),
+                term => assert_eq!(term, Some("strategy")),
+            }
+            let (room, next) = match body.get("since") {
+                None => ("!first:guild.invalid", Some("+/opaque=")),
+                Some(cursor) if cursor == "+/opaque=" => ("!second:guild.invalid", None),
+                other => panic!("Unexpected directory cursor {other:?}"),
+            };
+            (StatusCode::OK, Json(json!({"chunk":[{"room_id":room}],"next_batch":next})))
+        });
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let task = tokio::spawn(async move { axum08::serve(listener, server).await.unwrap(); });
+        let mut session = session();
+        session.homeserver = format!("http://{address}");
+        let first = browse("guild-directory-test", &session, Some("strategy"), Some("guild.invalid:8448"), None).await.unwrap();
+        assert!(first.directory_available);
+        assert_eq!(first.rooms[0].room_id, "!first:guild.invalid");
+        assert_eq!(first.next_batch.as_deref(), Some("+/opaque="));
+        let second = browse("guild-directory-test", &session, Some("strategy"), Some("guild.invalid:8448"), first.next_batch.as_deref()).await.unwrap();
+        assert_eq!(second.rooms[0].room_id, "!second:guild.invalid");
+        assert!(second.next_batch.is_none());
+        let limited = browse("guild-directory-test", &session, Some("limited"), Some("guild.invalid:8448"), None).await.unwrap();
+        assert!(!limited.directory_available && limited.rooms.is_empty() && limited.next_batch.is_none());
+        assert!(browse("guild-directory-test", &session, Some("interrupted"), Some("guild.invalid:8448"), None).await.is_err());
+        task.abort();
     }
 
     #[tokio::test]

@@ -946,6 +946,11 @@
     ],
     "preview": "/tmp/structs-infuse-held-1440.png"
   },
+  "comms_guild_channel_directory": {
+    "implemented": "A guild’s published Matrix server stays fixed while searching its channels. A scoped search supplements the official directory only with known public aliases of that server and identifies a declined directory read. Directory pages retain the server, account, query and cursor. Console and standalone Comms preserve earlier pages after a failed continuation. The Console offers a fresh membership read after an interrupted join or decline, and displays the matching account portrait when available.",
+    "verified": "The Console, Guild and standalone directory harnesses passed. A native HTTP fixture received the exact remote server and opaque cursor, distinguished a forbidden directory from a failed read, and returned two distinct pages. Six native discovery tests passed. At 1440×900 and 490×660, WebKit opened the third channel from a second fixture page and restored the directory on Back.",
+    "remaining": "Verify against a secondary account in a signed candidate, including a real remote directory and invitation."
+  },
   "lab_training_outcomes": {
     "implemented": "Lab Growth compares four Combat Training outcomes within the selected population and join window. Each row opens its own AARRR reading and links to its weekly retention detail when available. The game and Console palettes can open the comparison or restore a specific group and filters.",
     "verified": "Five focused interface checks and two native tests passed. WebKit at 1440×900 and 490×660 selected the started-without-finishing group, showed four activations among 17 joiners, and focused its weekly retention heading. The WebKit counts are fixtures.",

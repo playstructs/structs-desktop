@@ -94,11 +94,7 @@ pub async fn homeserver_host(guild_id: &str) -> Option<String> {
         .find(|c| c.guild_id == super::store::guild_of(guild_id))?;
 
     // Published wins — it is the guild's own statement of the answer.
-    let published = cfg
-        .matrix_url
-        .as_deref()
-        .and_then(|u| reqwest::Url::parse(u).ok())
-        .and_then(|u| u.host_str().map(|h| h.to_string()));
+    let published = cfg.matrix_url.as_deref().and_then(published_server);
 
     let found = match published {
         Some(h) => Some(h),
@@ -225,12 +221,27 @@ fn urlseg(s: &str) -> String {
         .collect()
 }
 
+pub(super) fn published_server(value: &str) -> Option<String> {
+    let address = value.trim().trim_start_matches("https://").trim_start_matches("http://");
+    let server = address.split(['/', '?', '#']).next()?;
+    // Preserve explicit Matrix ports (including :443) when extracting the server name.
+    let url = reqwest::Url::parse(&format!("https://{server}")).ok()?;
+    if url.host_str().is_none() || !url.username().is_empty() || url.password().is_some() || server.contains('@') {
+        return None;
+    }
+    Some(server.to_owned())
+}
+
+fn directory_host(published: Option<&str>, requested: &str) -> Option<String> {
+    published.and_then(published_server).filter(|host| host.eq_ignore_ascii_case(requested))
+}
+
 /// Every channel we can find across every guild's homeserver.
 ///
 /// Deliberately breadth-first over guilds rather than depth-first over
 /// aliases: the point is that each guild contributes something, and a guild
 /// with an unconventional room name should not delay the ones that answer.
-pub async fn federated_rooms(session: &super::store::Session) -> Vec<Summary> {
+pub async fn federated_rooms(session: &super::store::Session, server: Option<&str>) -> Vec<Summary> {
     let guilds = crate::guild_config::get_guild_configs();
     let mut out: Vec<Summary> = Vec::new();
     let mut seen = std::collections::HashSet::new();
@@ -239,9 +250,11 @@ pub async fn federated_rooms(session: &super::store::Session) -> Vec<Summary> {
         if cfg.guild_id.is_empty() {
             continue;
         }
-        let Some(host) = homeserver_host(&cfg.guild_id).await else {
-            continue;
+        let host = match server {
+            Some(requested) => directory_host(cfg.matrix_url.as_deref(), requested),
+            None => homeserver_host(&cfg.guild_id).await,
         };
+        let Some(host) = host else { continue };
         for alias in candidate_aliases(&cfg.name, &host) {
             if let Some(s) = summarise(session, &alias).await {
                 if seen.insert(s.room_id.clone()) {
@@ -259,6 +272,24 @@ pub async fn federated_rooms(session: &super::store::Session) -> Vec<Summary> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn directory_host_matches_the_whole_selected_matrix_server() {
+        let published = Some("https://matrix.guild.test:8448/client");
+        assert_eq!(directory_host(published, "MATRIX.GUILD.TEST:8448").as_deref(), Some("matrix.guild.test:8448"));
+        for other in ["matrix.guild.test", "guild.test:8448", "matrix.guild.test:8449", "other.test:8448"] {
+            assert_eq!(directory_host(published, other), None);
+        }
+        assert_eq!(directory_host(None, "matrix.guild.test:8448"), None);
+    }
+
+    #[test]
+    fn published_server_keeps_the_matrix_port_and_drops_the_base_path() {
+        assert_eq!(published_server("https://matrix.guild.test:443/base").as_deref(), Some("matrix.guild.test:443"));
+        assert_eq!(published_server("matrix.guild.test").as_deref(), Some("matrix.guild.test"));
+        assert_eq!(published_server(""), None);
+        assert_eq!(published_server("https://account@matrix.guild.test"), None);
+    }
 
     #[test]
     fn a_guild_name_becomes_its_alias() {

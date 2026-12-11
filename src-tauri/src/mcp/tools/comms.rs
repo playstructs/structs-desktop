@@ -45,6 +45,10 @@ pub struct CommsParams {
     #[serde(default)]
     pub query: Option<String>,
     #[serde(default)]
+    pub server: Option<String>,
+    #[serde(default)]
+    pub since: Option<String>,
+    #[serde(default)]
     pub limit: Option<u32>,
     #[serde(default)]
     pub reason: Option<String>,
@@ -193,7 +197,7 @@ pub async fn execute(app: &tauri::AppHandle, p: CommsParams) -> Vec<Content> {
             let rooms: Vec<Value> = client::rooms_of(&key).iter().map(room_row).collect();
             ok(json!({ "rooms": rooms }))
         }
-        "browse" => match crate::matrix::matrix_browse(key.clone(), p.query.clone(), None).await {
+        "browse" => match crate::matrix::matrix_browse(key.clone(), p.query.clone(), p.server.clone(), p.since.clone()).await {
             Ok(v) => ok(v),
             Err(e) => fail(e),
         },

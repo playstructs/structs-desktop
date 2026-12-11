@@ -415,9 +415,9 @@
       page.appendChild(search);
 
       var scroll = el('div', 'chat-scroll');
-      if (S.browseLoading) {
+      if (S.browseLoading && !S.browse.length) {
         scroll.appendChild(noticeBlock('Loading', 'Reading the channel directory.'));
-      } else if (!S.browse.length) {
+      } else if (!S.browse.length && !browseError) {
         scroll.appendChild(noticeBlock(
           'Nothing found',
           S.browseQuery
@@ -426,37 +426,67 @@
       } else {
         var table = el('div', 'sui-result-table');
         var list = el('div', 'sui-result-rows');
-        S.browse.slice().sort(browseOrder)
+        (browseCursors.size ? S.browse : S.browse.slice().sort(browseOrder))
           .forEach(function (r) { list.appendChild(roomRow(r, true)); });
         table.appendChild(list);
         scroll.appendChild(table);
+      }
+      if (browseError) scroll.appendChild(noticeBlock('Directory unavailable', browseError));
+      if (browseError || browseNext) {
+        var more = el('button', 'chat-ref-action', browseError ? 'Retry' : 'Load more channels');
+        more.type = 'button';
+        more.disabled = S.browseLoading || !!browseTimer;
+        more.onclick = function () { more.disabled = true; loadBrowse(Boolean(browseNext)); };
+        scroll.appendChild(more);
       }
       page.appendChild(scroll);
 
       input.addEventListener('input', function () {
         S.browseQuery = input.value;
+        ++browseSerial;
+        if (more) more.disabled = true;
         if (browseTimer) clearTimeout(browseTimer);
-        browseTimer = setTimeout(loadBrowse, 250);
+        var guild = S.guildId, actor = memberActor();
+        browseTimer = setTimeout(function () {
+          browseTimer = null;
+          if (S.view === 'browse' && S.guildId === guild && memberActor() === actor) loadBrowse();
+        }, 250);
       });
       return page;
     }
 
-    var browseTimer = null;
+    var browseTimer = null, browseSerial = 0, browseNext = null, browseError = '';
+    var browseCursors = new Set();
 
-    function loadBrowse() {
-      browseTimer = null;
-      S.browseLoading = true;
-      return invoke('matrix_browse', { guildId: S.guildId, query: S.browseQuery || null })
-        .then(function (res) {
-          S.browse = (res && res.rooms) || [];
-          S.browseLoading = false;
-          if (S.view === 'browse') render();
-        })
-        .catch(function (e) {
-          S.browseLoading = false;
-          S.browse = [];
-          showError(String(e));
+    async function loadBrowse(append) {
+      clearTimeout(browseTimer); browseTimer = null;
+      if (append && (S.browseLoading || !browseNext)) return;
+      var serial = ++browseSerial, guild = S.guildId, actor = memberActor(), query = S.browseQuery || null;
+      var cursor = append ? browseNext : null;
+      function current() {
+        return serial === browseSerial && S.guildId === guild && memberActor() === actor && (S.browseQuery || null) === query;
+      }
+      if (!append) { browseNext = null; browseCursors.clear(); S.browse = []; }
+      S.browseLoading = true; browseError = '';
+      if (S.view === 'browse') render();
+      try {
+        var args = { guildId: guild, query: query };
+        if (cursor) args.since = cursor;
+        var page = await invoke('matrix_browse', args);
+        if (!current()) return;
+        if (page?.guild_id !== guild || !Array.isArray(page.rooms)) throw Error('Channel directory could not be verified.');
+        if (cursor) browseCursors.add(cursor);
+        var known = new Set(S.browse.map(function (r) { return r.room_id; }));
+        page.rooms.slice().sort(browseOrder).forEach(function (r) {
+          if (r.room_id && !known.has(r.room_id)) { S.browse.push(r); known.add(r.room_id); }
         });
+        browseNext = typeof page.next_batch === 'string' && !browseCursors.has(page.next_batch) ? page.next_batch : null;
+      } catch (e) {
+        if (!current()) return;
+        browseError = String(e.message || e);
+      }
+      S.browseLoading = false;
+      if (S.view === 'browse') render();
     }
 
     // ── People ────────────────────────────────────────────────────────────────

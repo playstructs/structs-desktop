@@ -93,7 +93,7 @@ function boot(fixtures = {}) {
 
 // 3. Browse: the unjoined and the busiest first; typing asks the server after a pause.
 {
-  const { pp, S, w, calls } = boot({ matrix_browse: { rooms: [] } });
+  const { pp, S, w, calls } = boot({ matrix_browse: { guild_id:'0-1', rooms: [] } });
   const rooms = [{ name: 'in', joined: true, members: 900 }, { name: 'empty', members: 0 }, { name: 'busy', members: 3100 }];
   assert.equal(JSON.stringify(rooms.slice().sort(pp.browseOrder).map((r) => r.name)), JSON.stringify(['busy', 'empty', 'in']));
   S.browse = rooms; S.view = 'browse';
@@ -104,6 +104,27 @@ function boot(fixtures = {}) {
   assert.ok(!calls.some((c) => c[0] === 'matrix_browse'), 'not per keystroke');
   await tick(300);
   assert.equal(JSON.stringify(calls.find((c) => c[0] === 'matrix_browse')[1]), JSON.stringify({ guildId: '0-1', query: 'tr' }));
+}
+
+// A failed continuation keeps the existing page, and retry sends its original cursor.
+{
+  let fail=true, settle;
+  const room=id=>({room_id:'!'+id+':test',name:id});
+  const {pp,S,calls}=boot({matrix_browse:({query,since})=>{
+    if(query==='older')return new Promise(resolve=>settle=resolve);
+    if(!since)return {guild_id:'0-1',rooms:[room('assembly')],next_batch:'next+/='};
+    if(fail){fail=false;throw Error('Directory interrupted');}
+    return {guild_id:'0-1',rooms:[room('assembly'),room('power')],next_batch:since};
+  }});
+  S.view='browse';await pp.loadBrowse();
+  await pp.loadBrowse(true);assert.match(pp.renderBrowse().textContent,/Directory interrupted/);
+  assert.deepEqual(Array.from(S.browse,r=>r.name),['assembly']);
+  await pp.loadBrowse(true);assert.deepEqual(Array.from(S.browse,r=>r.name),['assembly','power']);
+  assert.equal(calls.filter(c=>c[0]==='matrix_browse').at(-1)[1].since,'next+/=');
+  assert.doesNotMatch(pp.renderBrowse().textContent,/Load more channels/);
+  S.browseQuery='older';const old=pp.loadBrowse();S.browseQuery='newer';await pp.loadBrowse();
+  settle({guild_id:'0-1',rooms:[room('late')]});await old;
+  assert.deepEqual(Array.from(S.browse,r=>r.name),['assembly']);
 }
 
 // 4. People: a person row says who, and a DM with a body says it.
