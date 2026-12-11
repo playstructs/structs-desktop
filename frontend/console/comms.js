@@ -18,10 +18,11 @@
   function requestedRoom(){
     if(!location.hash.startsWith('#comms/'))return {};
     const parts=location.hash.slice(7).split('/');
+    const thread=parts.length===5&&parts[2]==='event'&&parts[4]==='thread';
     const mentions=parts.length===4&&parts[2]==='mentions';
     const power=parts.length===7&&parts[2]==='event'&&parts[4]==='power';
     const warning=parts.length===6&&parts[2]==='event'&&['warning','thread-warning'].includes(parts[4]);
-    if(parts.some(p=>!p)||(parts.length>2&&!(parts.length===4&&parts[2]==='event')&&!mentions&&!power&&!warning))
+    if(parts.some(p=>!p)||(parts.length>2&&!(parts.length===4&&parts[2]==='event')&&!mentions&&!power&&!warning&&!thread))
       throw Error('Invalid conversation link.');
     let values;
     try{values=parts.map(decodeURIComponent);}catch{throw Error('Invalid conversation link.');}
@@ -35,7 +36,7 @@
     if(power&&(!/^4-\d{1,9}$/.test(station)||!/^@[^\s:]+:[^\s]+$/.test(actor)||actor.length>255))
       throw Error('Invalid power request link.');
     if(warning&&(!/^@[^\s:]+:[^\s]+$/.test(station)||station.length>255))throw Error('Invalid raid warning account.');
-    return {guild,room,event,warningActor:warning?station:null,warningInThread:warning&&parts[4]==='thread-warning',power:power?{station,actor}:null};
+    return {guild,room,event,thread,warningActor:warning?station:null,warningInThread:warning&&parts[4]==='thread-warning',power:power?{station,actor}:null};
   }
 
   window.ConsoleComms=async({host,services,node,button,inspect,facts,current,onSpeaker})=>{
@@ -653,6 +654,9 @@
                   if(fromWarning&&requested.warningInThread&&!match.messageState?.redacted){
                     window.ConsoleThread({...context,host:threadHost,message:match.messageState,linkedWarning:true,returnFocus:match});
                   }
+                  if(requested.thread&&requested.guild===net.guild_id&&requested.room===room.room_id&&requested.event===requestedEvent&&!match.messageState?.redacted){
+                    window.ConsoleThread({...context,host:threadHost,message:match.messageState,returnFocus:match});
+                  }
                   if(power){
                     const card=match.querySelector('.station-power-request');
                     const message=match.messageState;
@@ -687,7 +691,7 @@
           }
           const event=requested.guild===net.guild_id&&requested.room===target.room_id?requested.event:null;
           const warning=event&&requested.warningActor?(requested.warningInThread?'/thread-warning/':'/warning/')+encodeURIComponent(requested.warningActor):'';
-          const hash=roomHash(net.guild_id,target.room_id,event)+warning+(requested.mentions?'/mentions/'+requested.mentions:'');
+          const hash=roomHash(net.guild_id,target.room_id,event)+(event&&requested.thread?'/thread':'')+warning+(requested.mentions?'/mentions/'+requested.mentions:'');
           if(location.hash!==hash)history.replaceState(null,'',hash);
           await open(target,event);
         }catch(e){if(current() && serial===networkSerial)status.textContent=String(e.message || e);}

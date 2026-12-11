@@ -214,6 +214,12 @@
      slot.replaceChildren();slot.hidden=false;
      if(rally&&/^\$[!-~]{1,254}$/.test(rally.event_id)){
        const link=node('a','Open rally');link.href='#guild/'+guild.guild_id+'/defence/rally/'+encodeURIComponent(rally.event_id);slot.append(link);
+       if(rally.room_id===coordination.rally_room_id&&/^![!-~]{1,254}$/.test(rally.room_id)){
+         const replies=node('a','Rally thread');
+         replies.href=window.ConsoleMessageLink(guild.guild_id,rally.room_id,rally.event_id)+'/thread';
+         replies.setAttribute('aria-label','Open rally thread for '+(member.name||member.player_id));
+         slot.append(replies);
+       }
      }else if(!coordination?.rally_room_id){
        slot.hidden=true;
      }else if(!rally&&coordination.me?.rights?.rally&&/^2-\d{1,9}$/.test(member.planet_id)){

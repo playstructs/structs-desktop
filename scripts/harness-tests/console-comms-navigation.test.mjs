@@ -88,6 +88,11 @@ assert.equal(d.activeElement,pane.querySelector('.comms-messages'));assert.equal
 [...pane.querySelectorAll('button')].find(b=>b.textContent==='View in room').click();assert.equal(d.activeElement.dataset.eventId,linked.event_id);
 w.location.hash=threaded.replace('%24raid%2Fa','%24defence');await tick();
 assert.ok(d.querySelector('.thread-root details').open);assert.equal(d.activeElement,d.querySelector('.thread-root'));
+const rallyThread=w.ConsoleMessageLink('0-1',roomId,root.event_id)+'/thread';
+w.location.hash=rallyThread;await tick();
+assert.equal(w.location.hash,rallyThread);
+assert.equal(d.querySelector('.thread-pane').hidden,false);
+assert.match(d.querySelector('.thread-pane').textContent,/Back on station/);
 w.location.hash=warning;await tick();assert.ok(d.querySelector('.thread-pane').hidden);
 await [...d.querySelectorAll('.linked-message button')].find(b=>b.textContent==='Open planet map').onclick();
 assert.deepEqual(openedMap,['2-17',undefined,warning.slice(1)]);w.__BOARD_WEB__=true;
