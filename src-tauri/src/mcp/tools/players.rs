@@ -1116,11 +1116,6 @@ pub async fn execute(
                     // An empty id clears the assignment, falling back to the
                     // built-in named by the player's role.
                     let next = if id.is_empty() { None } else { Some(id.clone()) };
-                    if let Some(want) = &next {
-                        if !pr::list().iter().any(|p| &p.id == want) {
-                            return vec![Content::text(format!("no profile '{want}' (action:'list')"))];
-                        }
-                    }
                     return match crate::mcp::virtual_players::set_profile(who, next.clone()) {
                         Ok(name) => vec![Content::text(match next {
                             Some(p) => format!("{name} → profile '{p}'"),

@@ -414,16 +414,21 @@ pub fn is_virtual(player_id: &str) -> bool {
 /// `REGISTRY`, which is what every loop actually reads. Mutating a loaded copy
 /// and saving it therefore looks successful and changes nothing until restart.
 pub fn set_profile(player_key: &str, profile: Option<String>) -> Result<String, String> {
+    if let Some(id) = profile.as_deref() {
+        if !super::profile::exists(id) {
+            return Err(format!("Behaviour '{id}' is unavailable. Choose another Behaviour."));
+        }
+    }
     let mut reg = REGISTRY.write().unwrap_or_else(|e| e.into_inner());
-    let v = reg
-        .players
-        .iter_mut()
-        .find(|v| v.player_id.as_deref() == Some(player_key) || v.name == player_key)
+    let index = reg.players.iter()
+        .position(|v| v.player_id.as_deref() == Some(player_key) || v.name == player_key)
         .ok_or_else(|| format!("no virtual player '{player_key}'"))?;
-    v.profile = profile;
-    let name = v.name.clone();
-    reg.save()?;
-    Ok(name)
+    let previous = std::mem::replace(&mut reg.players[index].profile, profile);
+    if let Err(error) = reg.save() {
+        reg.players[index].profile = previous;
+        return Err(error);
+    }
+    Ok(reg.players[index].name.clone())
 }
 
 /// Re-point every player assigned to `old_id` at `new_id`. Returns how many
@@ -584,6 +589,13 @@ pub async fn team_owned(client: &crate::mcp::cosmos_client::CosmosClient) -> Tea
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn assignment_rejects_unknown_behaviour_before_touching_roster() {
+        let id = "missing-assignment-regression-test";
+        assert_eq!(set_profile("test-replicant", Some(id.into())),
+            Err(format!("Behaviour '{id}' is unavailable. Choose another Behaviour.")));
+    }
 
     #[test]
     fn next_free_index_skips_used() {

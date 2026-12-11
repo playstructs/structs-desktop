@@ -816,6 +816,10 @@ pub fn store() -> ProfileStore {
     STORE.read().map(|s| s.clone()).unwrap_or_default()
 }
 
+pub fn exists(id: &str) -> bool {
+    BUILTIN.iter().any(|p| p.id == id) || STORE.read().is_ok_and(|s| s.custom.contains_key(id))
+}
+
 /// Resolve an id to a profile. TOTAL — an unknown or malformed id falls back to
 /// a built-in rather than failing, because the alternative is a loop that
 /// silently stops acting.
