@@ -81,7 +81,7 @@ await w.ConsoleServices.attemptFollowups('33',20000);assert.equal(request.cmd,'t
 let args;
 services.transactionHistory=async(...scope)=>{
   args=scope;
-  return {history:[{context:'pow_complete:5-1:raid',player_id:'5-1',action:'Complete proof',outcome:'skipped'}],order_scope:{id:'raid',name:'Raid',issues_only:true}};
+  return {history:[{record_id:'491',ts_ms:1700000000400,context:'pow_complete:5-1:raid',player_id:'5-1',action:'Complete proof',outcome:'skipped'}],order_scope:{id:'raid',name:'Raid',issues_only:true}};
 };
 services.operations=async()=>({loop_health:[raidWorker,{loop:'cache',runs:2}]});
 const orderContext={host:d.querySelector('main'),services,node,button,current:()=>true,routeHash:'#lab/operations/order/raid/issues',inspect:(_,show)=>{inspector.replaceChildren();show(inspector,()=>true);},facts:()=>{}};
@@ -110,6 +110,29 @@ w.ConsoleLabOperations(orderContext);await tick();
 assert.equal(d.querySelector('[aria-label="Search transaction attempts"]').value,'Complete proof');
 assert.equal(d.querySelector('[aria-label="Transaction outcome"]').value,'skipped');
 assert.equal(d.activeElement.hash,failureRoute);
+// Following the object from an open attempt should restore the inspector as well.
+d.querySelector('button[data-record="491"]').click();
+const objectRoute=new Promise(resolve=>w.addEventListener('hashchange',resolve,{once:true}));
+inspector.querySelector('a[href="#lab/lookup/object/5-1"]').click();
+await objectRoute;inspector.replaceChildren();
+const backToList=new Promise(resolve=>w.addEventListener('popstate',resolve,{once:true}));
+w.history.back();await backToList;
+w.ConsoleLabOperations(orderContext);await tick();
+assert.equal(d.querySelector('[aria-label="Transaction outcome"]').value,'skipped');
+assert.equal(d.querySelector('[aria-label="Search transaction attempts"]').value,'Complete proof');
+assert.ok(inspector.querySelector('a[href="#lab/lookup/object/5-1"]'));
+assert.equal(w.history.state.attemptList.inspectRecord,'491');
+// If the record has aged out, another record for the same subject cannot replace it.
+const readIssues=services.transactionHistory;
+services.transactionHistory=async(...scope)=>{
+  const data=await readIssues(...scope);
+  return {...data,history:data.history.map(r=>({...r,record_id:'492'}))};
+};
+inspector.replaceChildren();w.ConsoleLabOperations(orderContext);await tick();
+assert.match(d.querySelector('main').textContent,/earlier attempt is outside/);
+assert.equal(inspector.childElementCount,0);
+services.transactionHistory=readIssues;
+
 w.ConsoleLabOperations({...orderContext,routeHash:failureRoute});await tick();
 assert.deepEqual(args,[200,'5-1','raid',true]);
 assert.equal(d.querySelector('a[href="#lab/operations/order/raid/issues"]').textContent,'All subjects for Raid');

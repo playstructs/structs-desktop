@@ -34,6 +34,7 @@
     "scope": "The two-player selection check stopped at review. In a separate single-target submission, Armada reassigned Pip-6F780DAA (1-3279) to its existing explicit Lean factory Behaviour. The result opened Lab request 64d08410-a641-44fd-b83e-7ebc4e571a28 for that player. Lab returned one matching record naming droidsh-lean-v1. Browser access was restored after the session. That submission covered one target."
   },
   "lab_mixer_live_review": "The candidate browser Console saved Music at 69%, retained it after reload and restored 70%. Native reads confirmed Master and Effects stayed at 100% and Mute stayed off. Tested with v0.2.77 native services.",
+  "lab_attempt_return_review": "The v0.2.147 frontend restored the live Build attempt 3622870 for Struct 5-939592 after inspecting its subject. The installed v0.2.77 service had no recent issue for the eight Orders in worker health at review time. Historical Build record 3605093 for 1-1478 reported block_quota at 09:20 UTC, outside the one-hour Order list. A skipped-attempt fixture verified the search, outcome filter, exact inspector restoration and fallback when the record aged out.",
   "signed_lab_review_0_2_77": {
     "build": "The running /Applications/Structs.app process and its MCP server reported v0.2.77. The bundle passed strict signature verification.",
     "surface": "The signed app served the Console to a 1440 × 900 browser window. The review used the running app’s telemetry, then restored browser access to off.",
