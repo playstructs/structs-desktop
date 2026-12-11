@@ -79,7 +79,7 @@
    const status=node('p','Reading members…');main.append(node('h2',stationScope?'Members at substation '+stationScope:unreadScope?'Members without a raid reading':'Members'),status);
    if(stationScope){
      const destinations=node('div',null,'actions guild-station-links');
-     const station=node('a','Station readings');station.href='#energy/station/'+stationScope;
+     const station=node('a','Station readings');station.href='#energy/station/'+stationScope+'/guild/'+guild.guild_id;
      const full=node('a','Full guild roster');full.href=base;destinations.append(station,full);main.append(destinations);
    }
    if(unreadScope){
@@ -146,7 +146,7 @@
      for(const [id,affected] of [...stations].sort((a,b)=>b[1].length-a[1].length)){
        const count=affected.length;
        const item=node('li'),station=node('a',id);
-       station.href='#energy/station/'+id;
+       station.href='#energy/station/'+id+'/guild/'+guild.guild_id;
        const label=count+' matching '+(count===1?'member':'members');
        if(stationScope)item.append(node('span',label));
        else if(stationFilter===id)item.append(station,node('span',label));
@@ -190,7 +190,7 @@
        if(/^9-\d{1,9}$/.test(member.fleet_id))window.ConsoleMapAction?.({host:destinations,id:member.fleet_id,label:'Member fleet '+member.fleet_id,node,button,services});
        if(/^4-\d{1,9}$/.test(member.substation_id)){
          const station=node('a','Substation '+member.substation_id);
-         station.href='#energy/station/'+member.substation_id;
+         station.href='#energy/station/'+member.substation_id+'/guild/'+guild.guild_id;
          destinations.append(station);
        }
        if(destinations.childElementCount)detail.append(destinations);
@@ -252,7 +252,7 @@
         }
       }const station=node('td');
       if(/^4-\d{1,9}$/.test(m.substation_id)){
-        const link=node('a',m.substation_id);link.href='#energy/station/'+m.substation_id;station.append(link);
+        const link=node('a',m.substation_id);link.href='#energy/station/'+m.substation_id+'/guild/'+guild.guild_id;station.append(link);
       }else station.textContent='Not recorded';
       row.append(name,condition);if(!stationScope)row.append(station);row.append(node('td',m.rank??'Unknown'));const action=node('td');
       if(unreadScope&&/^2-\d{1,9}$/.test(m.planet_id)){

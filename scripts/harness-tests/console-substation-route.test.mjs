@@ -12,6 +12,13 @@ w.ConsoleEnergyProviders=ctx=>{opened=[ctx.player,ctx.station];};
 for(const path of ['substations','providers']){
  opened=null;w.location.hash='#energy/'+path+'/4-37';mount();await tick();assert.deepEqual(opened,['1-9','4-37']);
 }
+opened=null;
+w.ConsoleEnergyStation=ctx=>{backdrop=[ctx.id,ctx.guild];};
+w.location.hash='#energy/station/4-12/guild/0-5';mount();await tick();
+assert.deepEqual(backdrop,['4-12','0-5']);assert.equal(opened,null);
+w.location.hash='#energy/distribution/4-12/guild/0-5';
+w.ConsoleDistribution=ctx=>{opened=[ctx.destination,ctx.guild];};mount();await tick();
+assert.deepEqual(opened,['4-12','0-5']);
 dom.window.close();console.log('Substation route: independent account resolution and stale navigation suppression passed.');
 
 const page=new JSDOM('<main></main>',{runScripts:'outside-only',url:'https://local.test/#energy/station/4-37'});

@@ -20,8 +20,8 @@
  window.ConsoleEnergy=({host,services,node,button,inspect,facts,current,embedded=false})=>{
   const stationRoute=location.hash;
   const memberRoute=!embedded&&/^#energy\/station\/(4-\d{1,9})\/members\/(flagged|incomplete|all|short)$/.exec(stationRoute);
-  const guildReview=!embedded&&/^#energy\/distribution\/(4-\d{1,9})\/guild\/(0-\d{1,9})$/.exec(stationRoute);
-  const scoped=guildReview?['','distribution',guildReview[1]]:memberRoute?['','station',memberRoute[1]]:!embedded&&/^#energy\/(station|substations|distribution|providers)\/(4-\d{1,9})$/.exec(stationRoute);
+  const guildReview=!embedded&&/^#energy\/(distribution|station)\/(4-\d{1,9})\/guild\/(0-\d{1,9})$/.exec(stationRoute);
+  const scoped=guildReview?guildReview:memberRoute?['','station',memberRoute[1]]:!embedded&&/^#energy\/(station|substations|distribution|providers)\/(4-\d{1,9})$/.exec(stationRoute);
   let stationPage=null,opening=false;
   async function openStationControls(){
     if(opening||!current()||location.hash!==stationRoute)return;
@@ -31,7 +31,7 @@
       if(!current()||location.hash!==stationRoute)return;
       if(!/^1-\d{1,9}$/.test(account?.player_id||''))throw Error('Account unavailable.');
       const controls={services,node,button,inspect,facts,player:account.player_id};
-      if(scoped?.[1]==='distribution')window.ConsoleDistribution({...controls,destination:scoped[2],guild:guildReview?.[2]});
+      if(scoped?.[1]==='distribution')window.ConsoleDistribution({...controls,destination:scoped[2],guild:guildReview?.[3]});
       else if(scoped?.[1]==='providers')window.ConsoleEnergyProviders({...controls,station:scoped[2]});
       else window.ConsoleSubstations({...controls,selectedStation:scoped?.[2],onRecorded:stationPage?.refresh,nameOfPlayer:stationPage?.nameOfPlayer});
     }catch(error){
@@ -39,7 +39,7 @@
     }finally{opening=false;}
   }
   if(scoped){
-    stationPage=window.ConsoleEnergyStation({host,id:scoped[2],services,node,button,inspect,current,reopen:openStationControls,memberFilter:memberRoute?.[2],guild:guildReview?.[2]});
+    stationPage=window.ConsoleEnergyStation({host,id:scoped[2],services,node,button,inspect,current,reopen:openStationControls,memberFilter:memberRoute?.[2],guild:guildReview?.[3]});
     if(scoped[1]!=='station')openStationControls();
     return;
   }

@@ -252,7 +252,7 @@ pub(crate) fn console_route(route: &str) -> Result<&str, String> {
         }
         return Err("Invalid Armada roster view".into());
     }
-    if let Some((station, guild)) = route.strip_prefix("energy/distribution/4-").and_then(|rest| rest.split_once("/guild/0-")) {
+    if let Some((station, guild)) = route.strip_prefix("energy/distribution/4-").or_else(|| route.strip_prefix("energy/station/4-")).and_then(|rest| rest.split_once("/guild/0-")) {
         if [station, guild].iter().all(|n| !n.is_empty() && n.len() <= 9 && n.bytes().all(|b| b.is_ascii_digit())) {
             return Ok(route);
         }
