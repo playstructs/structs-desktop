@@ -71,50 +71,52 @@
     "scope": "Read-only checks in the browser Console served by the signed v0.2.106 app. The transaction issue picker and exact guild member links in newer candidates require separate signed verification."
   },
   "candidate_review": {
-    "candidate": "v0.2.166 · 60534a6 on local main",
-    "comparison": "v0.2.88..v0.2.166",
+    "candidate": "v0.2.178 · 656cac8 on local main",
+    "comparison": "v0.2.88..v0.2.178",
     "review_sessions": [
       {
         "area": "Armada",
         "implemented": "Paste player IDs across lines in an assignment report. IDs absent from the batch remain distinguishable from players excluded by an outcome filter. Behaviour controls expand on selection. The roster retains selections across pages and filters. Assignment reports can isolate a single error.",
-        "signed_review": "Open a recorded batch, filter to unconfirmed assignments and trace one request. Review only Replicants changing Behaviour. Check the narrowed player IDs and the request trace for a saved Behaviour weight. Repeat mixed-outcome navigation on the signed candidate. The v0.2.106 acknowledgement-loss case is recorded in signed_release_0_2_106. The signed backend refusal and exact Lab trace for an absent Replicant are recorded there too. Verify a refusal through the batch UI and the deleted-Behaviour case on v0.2.161 or later.",
-        "evidence": "Signed v0.2.77 retained the selection across pages and traced both a single assignment and a two-Replicant batch into Lab. Candidate WebKit covered the 412-player browsing and selection layouts. A focused 3,024-row test jumped to results 3,001–3,024 and traced an unconfirmed assignment with no recorded error to its exact request."
+        "signed_review": "Trace an unconfirmed batch from Armada to Lab, including the exact request and saved Behaviour weight. Check a refusal originating in the batch UI and a deleted Behaviour. On the candidate, narrow by inside/outside roster filters without losing the original selection.",
+        "evidence": "Signed v0.2.77 retained the selection across pages and traced both a single assignment and a two-Replicant batch into Lab. Candidate WebKit covered the 412-player browsing and selection layouts. A focused 3,024-row test jumped to results 3,001–3,024 and traced an unconfirmed assignment with no recorded error to its exact request. v0.2.149 reviewed 3,024 Replicants and isolated all 353 changing Behaviour, verified by ID against the registry."
       },
       {
         "area": "Guild and Energy",
         "implemented": "Guild roster, station readings, contribution review, Commands and window recovery retain the guild and station. Agreement schedules rank combined capacity ending at each block and show projected player balances. A station shortfall opens the exact guild member and links back to the same station.",
-        "signed_review": "Open a station from a guild member, inspect the affected members, compare an expiry and reopen the saved station view. In v0.2.109 or later, compare a guild-token offer, inspect its treasury and return to the provider with capacity, duration and filter restored. Filter bought and sold agreements by blocks until expiry. Check zero, the inclusive upper bound and clearing the field.",
-        "evidence": "Live candidate frontend checks covered the member, station and contribution handoff and the guild-token treasury return with the same offer inputs and price. The reviewed live accounts had no agreements. Fixtures verified the zero-block and inclusive expiry boundaries, preserving the window when the current block is unavailable, and clearing it without another network read."
+        "signed_review": "Follow a station shortfall through affected members and contribution review. With a populated agreement book, check expiry boundaries, restore a saved station view, and return from Lab to the same filtered agreement. Confirm the compared rental payment in Terms.",
+        "evidence": "Live candidate frontend checks covered the member, station and contribution handoff and the guild-token treasury return with the same offer inputs and price. The reviewed live accounts had no agreements. Fixtures verified the zero-block and inclusive expiry boundaries, preserving the window when the current block is unavailable, and clearing it without another network read. v0.2.149 restored the filtered provider, focus and quoted guild-token payment after visiting Treasury."
       },
       {
         "area": "Comms",
         "implemented": "A station estimate carries linked agreements and the observed block. Console and standalone Comms open the station. A forwarded power request retains the originating guild. Room events use compact activity lines. Both history readers advance through overlapping pages and preserve drafts.",
         "signed_review": "Stage an estimate in a secondary test room, review the destination, then follow the received station link from both chat windows. In v0.2.111 or later, open primary Comms from Commands and a secondary Comms window from its Armada profile. Verify the speaker in each and keep the composer visible while reading earlier messages. Keep Who reacted open during a live update. After an interrupted acknowledgement, verify the controls unlock only when the requested reaction is observed.",
-        "evidence": "The candidate Console reached the beginning of Help history with its first visible event and composer still in place. Standalone WebKit at 490×660 and 940×820 preserved the visible message position, draft and keyboard focus after loading 30 earlier fixture messages. Who reacted stayed open and focused after a new fixture message arrived. Focused tests covered typing notices during guild and speaker changes."
+        "evidence": "The candidate Console reached the beginning of Help history with its first visible event and composer still in place. Standalone WebKit at 490×660 and 940×820 preserved the visible message position, draft and keyboard focus after loading 30 earlier fixture messages. Who reacted stayed open and focused after a new fixture message arrived. Focused tests covered typing notices during guild and speaker changes. v0.2.149 preserved the visible Help message and pinned composer at the beginning of history. No older page was available in that room."
       },
       {
         "area": "Guild defence and Spectator",
         "implemented": "The member raid detail names the defended planet and attacking fleet. Commands and Decks open incoming or outgoing watches for locally controlled accounts. Fleet reads coalesce during update bursts. Guild raid search, page and rally coverage filters survive a map visit.",
         "signed_review": "Follow a guild member's observed raid, open the planet and fleet maps and check a non-primary player's permitted map action and result. From Members under attack, open a matching rally thread, close it and reload at the same room message. Verify streamed tile updates, reconnect behavior and the warning-to-guard handoff during an observed raid.",
-        "evidence": "Signed v0.2.77 confirmed owner and guard selection across the roster and tactical view. The prior v0.2.26 native map test recorded two successful secondary-player switch transactions. The v0.2.154 frontend returned from a live planet reading to page 2 of the guild’s unread roster. No active raid was observed in that review."
+        "evidence": "Signed v0.2.77 confirmed owner and guard selection across the roster and tactical view. The prior v0.2.26 native map test recorded two successful secondary-player switch transactions. The v0.2.154 frontend returned from a live planet reading to page 2 of the guild’s unread roster. No active raid was observed in that review. v0.2.149 showed 116 observations across all scopes and zero active observations at block 4095847."
       },
       {
         "area": "Lab",
         "implemented": "Growth headlines and drilldowns distinguish rare or near-complete conversion from exact zero and full conversion. The Retention headline follows the selected join week. Sound settings show catalogue defaults and save changed controls.",
-        "signed_review": "Compare an activation or retention headline with its cohort breakdown and underlying player counts. In v0.2.106, open a failed or skipped Order attempt and keep the issue filter when inspecting its subject. In v0.2.107 or later, page past five later attempts and compare one with the original. Inspect a signup transition and compare its drop rate with the counts. Open an exact request, inspect the recorded player and retain the reading if refresh fails. Check saved mixer overrides and restoration of the original Order attempt after inspecting a subject.",
-        "evidence": "Focused tests cover cohort switching, missing readings and return to the latest week. The signed v0.2.106 app showed three recorded returns among 23 joiners and three corresponding player records. The candidate marked this as 13% recorded, with 20 players lacking verified coverage. In the v0.2.155 candidate, taking the review browser offline during an exact request refresh left the dated reading and expanded details visible. Reconnecting and refreshing retrieved the same Behaviour record."
+        "signed_review": "Verify a paged Order comparison with more than five later attempts and restored focus, AARRR headline-to-player counts and timing coverage, and the distinction between a missing chain object and an unavailable read. Verify mixer overrides and failed refresh recovery.",
+        "evidence": "Focused tests cover cohort switching, missing readings and return to the latest week. The signed v0.2.106 app showed three recorded returns among 23 joiners and three corresponding player records. The candidate marked this as 13% recorded, with 20 players lacking verified coverage. In the v0.2.155 candidate, taking the review browser offline during an exact request refresh left the dated reading and expanded details visible. Reconnecting and refreshing retrieved the same Behaviour record. v0.2.149 traced a block-limit failure to a successful attempt seven seconds later and returned to the original record. A four-ID live batch returned three matching chain records and one explicit missing fleet."
       }
     ],
-    "verification": "The five review sessions remain open for signed acceptance. Signed v0.2.106 observations are recorded above. Candidate desktop checks through v0.2.165 include growth refresh with a real cohort. The v0.2.166 raid-to-fleet link has focused routing coverage. The live feed contained 116 finished raids and no active raid at the latest check.",
+    "verification": "All five workstreams have signed observations. Each still has outstanding acceptance on the newer candidate. See signed_release_0_2_149 and the area entries for the exact checks.",
     "release_snapshot": {
-      "checked_utc": "2026-12-11T16:20Z",
+      "checked_utc": "2026-12-11T16:38Z",
       "installed": "v0.2.149",
       "published": "v0.2.149",
       "published_release": "https://github.com/playstructs/structs-desktop/releases/tag/v0.2.149",
       "build_run": "https://github.com/playstructs/structs-desktop/actions/runs/48816479306",
-      "latest_remote_tag": "v0.2.166",
+      "latest_remote_tag": "v0.2.175",
       "build_result": "All four platform builds and publication succeeded. The downloaded Apple Silicon updater archive matched the GitHub SHA-256 digest. The extracted v0.2.149 application passed strict deep codesign verification with team N7NSNF7TUY.",
-      "remote_main": "f19cc7f"
+      "remote_main": "777edae",
+      "building": "v0.2.167",
+      "building_run": "https://github.com/playstructs/structs-desktop/actions/runs/48823794362"
     }
   },
   "growth_return_coverage": {
