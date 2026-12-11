@@ -152,6 +152,8 @@
         const option=node('option',label+' · '+items.length);option.value=key;option.disabled=!items.length;filter.append(option);
       }
       filter.value=changes.length?'changed':short.length?'short':'all';
+      const find=node('input');find.type='search';find.placeholder='Player name or ID';
+      find.setAttribute('aria-label','Find a player in the comparison');find.hidden=rows.length<=10;
       const table=node('table'),head=node('thead'),titles=node('tr'),body=node('tbody');
       table.setAttribute('aria-label',agreementPeriod?'Player power balance at agreement expiry':'Player power balance before and after the proposed contribution');
       for(const title of ['Player','Now','Projected']){const th=node('th',title);th.scope='col';titles.append(th);}
@@ -164,7 +166,8 @@
       const balance=mw=>mw===0n?'0 mW':(mw<0n?'−':'+')+format(mw<0n?-mw:mw);
       function draw(){
         const group=groups.find(([key])=>key===filter.value)[2];
-        const ordered=[...group].sort((a,b)=>a.next===b.next?a.id.localeCompare(b.id,undefined,{numeric:true}):a.next<b.next?-1:1);
+        const query=find.value.trim().toLowerCase();
+        const ordered=group.filter(row=>row.id.includes(query)||row.name.toLowerCase().includes(query)).sort((a,b)=>a.next===b.next?a.id.localeCompare(b.id,undefined,{numeric:true}):a.next<b.next?-1:1);
         const start=page*10;
         body.replaceChildren();
         for(const row of ordered.slice(start,start+10)){
@@ -176,11 +179,12 @@
           now.title=row.now.toLocaleString()+' mW';projected.title=row.next.toLocaleString()+' mW';
           tr.append(who,now,projected);body.append(tr);
         }
-        pager.hidden=ordered.length<=10;prev.disabled=page===0;next.disabled=start+10>=ordered.length;
-        range.textContent=(start+1)+'–'+Math.min(start+10,ordered.length)+' of '+ordered.length;
+        prev.hidden=next.hidden=ordered.length<=10;pager.hidden=prev.hidden&&!query;
+        prev.disabled=page===0;next.disabled=start+10>=ordered.length;
+        range.textContent=ordered.length?(start+1)+'–'+Math.min(start+10,ordered.length)+' of '+ordered.length:'No matching players in this group.';
       }
-      filter.onchange=()=>{page=0;draw();};
-      details.append(summary,filter,table,pager);section.append(details);
+      filter.onchange=find.oninput=()=>{page=0;draw();};
+      details.append(summary,filter,find,table,pager);section.append(details);
       details.ontoggle=()=>{if(details.open)draw();};
     }catch(error){
       if(current()&&section.isConnected)status.textContent=(guild?'Guild':'Armada')+' comparison unavailable. '+String(error.message||error);

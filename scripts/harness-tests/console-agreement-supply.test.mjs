@@ -92,4 +92,18 @@ host.querySelector('[aria-label="Trace rented supply expiring at block 100"]').c
 assert.match(body.textContent,/3 of 6 agreement routes verified/);
 assert.deepEqual(impacts.at(-1),['4-1',-800]);
 console.log('Agreement supply trace checked matched records, routed power, affected players, unconnected and changed allocations, observation periods and navigation.');
+const players=Array.from({length:24},(_,i)=>({id:'1-'+(100+i),name:i===23?'North Scout':'Pilot '+i,
+  substation:'4-7',capacity_mw:30,draw_mw:200,share_mw:1000,headroom_mw:830}));
+body.replaceChildren();
+await w.ConsoleContributionPlayers({host:body,services:{stations:async()=>({scope:'armada',height:84,cells:players})},
+  node,button,station:'4-7',before:1000n,after:100n,format:n=>n+' mW',current:()=>true});
+body.querySelector('details').open=true;await tick();
+const find=body.querySelector('input[type=search]');
+for(const query of ['NORTH','1-123']){
+  find.value=query;find.dispatchEvent(new w.Event('input'));
+  assert.equal(body.querySelectorAll('tbody tr').length,1);
+  assert.equal(body.querySelector('tbody a').hash,'#lab/lookup/object/1-123');
+}
+find.value='absent';find.dispatchEvent(new w.Event('input'));
+assert.match(body.textContent,/No matching players in this group/);
 dom.window.close();
