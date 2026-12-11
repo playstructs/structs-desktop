@@ -78,6 +78,21 @@ const typingCalls = (calls) => calls.filter((c) => c[0] === 'matrix_typing').map
   assert.equal(S.messages.length, 1, 'a page for a room you left is dropped');
 }
 
+// A long run of overlapping pages yields control to the reader.
+{
+  let calls=0;
+  const {sc,S}=boot({messages:[{event_id:'$here'}]}, {matrix_backfill: args=>{
+    assert.equal(args.cursor,calls?String(calls):null);
+    calls++;
+    return {actor:'@pilot:x',room_id:'!r:x',more:calls<5,next:String(calls),
+      messages:[{event_id:calls===5?'$older':'$here'}]};
+  }});
+  await sc.loadHistory();
+  assert.equal(calls,4);assert.equal(S.moreHistory,true);
+  await sc.loadHistory();
+  assert.deepEqual(Array.from(S.messages,m=>m.event_id),['$older','$here']);
+}
+
 // A reader at the beginning cannot exhaust the other window.
 {
   const requests = [];
@@ -88,9 +103,10 @@ const typingCalls = (calls) => calls.filter((c) => c[0] === 'matrix_typing').map
   const first = openWindow(), second = openWindow();
   await first.sc.loadHistory();
   await first.sc.loadHistory();
-  await second.sc.loadHistory();
-  assert.deepEqual(requests,[['$here',null],[null,'page/+'],['$here',null]]);
   assert.equal(second.S.moreHistory,true);
+  await second.sc.loadHistory();
+  assert.deepEqual(requests,[['$here',null],[null,'page/+'],['$here',null],[null,'page/+']]);
+  assert.equal(second.S.moreHistory,false);
   assert.equal(first.S.moreHistory,false);
 }
 

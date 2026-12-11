@@ -110,8 +110,8 @@
       loadHistory();
     }
 
-    function loadHistory() {
-      if (S.loadingHistory || !S.moreHistory) return Promise.resolve();
+    async function loadHistory() {
+      if (S.loadingHistory || !S.moreHistory) return;
       var room = S.roomId, guild = S.guildId, visit = S.roomVisit;
       var actor = ctx.actor(), cursor = S.historyCursor || null;
       var beforeEvent = cursor ? null : S.messages.find(m => m.event_id?.startsWith('$'))?.event_id || null;
@@ -122,36 +122,45 @@
       S.historyError = false;
       S.loadingHistory = true;
       render();
-      var page = actor ? invoke('matrix_backfill', { guildId:guild, roomId:room, limit:40, expectedActor:actor, beforeEvent, cursor })
-        : Promise.reject(Error('Comms account unavailable'));
-      return page.then(function (res) {
+      try {
+        if (!actor) throw Error('Comms account unavailable');
+        const visited = new Set();
+        for (let page = 0; page < 4; page++) {
+          visited.add(cursor);
+          const res = await invoke('matrix_backfill', {
+            guildId:guild, roomId:room, limit:40, expectedActor:actor, beforeEvent, cursor
+          });
           if (!currentVisit()) return;
           if (res?.actor !== actor || res.room_id !== room || !Array.isArray(res.messages) ||
-              typeof res.more !== 'boolean' || (res.more && (!res.next || typeof res.next !== 'string' || res.next === cursor))) {
+              typeof res.more !== 'boolean' || (res.more && (typeof res.next !== 'string' || !res.next || visited.has(res.next)))) {
             throw Error('Invalid history page');
           }
-          S.historyCursor = res.next || null;
-          var have = new Set(S.messages.map(function (m) { return m.event_id; }).filter(Boolean));
-          var older = res.messages.filter(function (m) {
+          cursor = S.historyCursor = res.next || null;
+          beforeEvent = null;
+          S.moreHistory = res.more;
+          const have = new Set(S.messages.map(m => m.event_id).filter(Boolean));
+          const older = res.messages.filter(m => {
             if (!m.event_id) return true;
             if (have.has(m.event_id)) return false;
             have.add(m.event_id);
             return true;
           });
-          S.historyRead = null;
-          S.moreHistory = res.more;
+          if (older.length) {
+            S.messages = older.concat(S.messages);
+            break;
+          }
+          if (!res.more) break;
+        }
+        wasAtBottom = false;
+      } catch {
+        if (currentVisit()) S.historyError = true;
+      } finally {
+        if (currentVisit()) {
           S.loadingHistory = false;
-          if (older.length) S.messages = older.concat(S.messages);
-          wasAtBottom = false;
-          render();
-        })
-        .catch(function () {
-          if (!currentVisit()) return;
-          S.loadingHistory = false;
           S.historyRead = null;
-          S.historyError = true;
           render();
-        });
+        }
+      }
     }
     Chat.loadHistory = loadHistory;
 
