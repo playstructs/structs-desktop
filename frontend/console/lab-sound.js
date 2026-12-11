@@ -77,6 +77,25 @@
         if(portrait)title.append(portrait);
         text.append(heading,node('code',id));title.append(text);detail.replaceChildren(title);
         if(cue.when)detail.append(node('p',cue.when));
+        const settings=config.mounts[id]||{};
+        const overrides=[
+          ['enabled','Playback',v=>v?'Enabled':'Disabled'],
+          ['volume','Volume',v=>Math.round(v*100)+'%'],
+          ['delay_ms','Delay',v=>v.toLocaleString()+' ms'],
+          ['loop','Looping',v=>v?'Loop':'One pass'],
+          ['loop_count','Loop count',v=>v===0?'Until stopped':String(v)],
+          ['pick','File selection',v=>v==='sequence'?'In order':'Random']
+        ].filter(([key])=>settings[key]!=null);
+        if(overrides.length){
+          const values=node('dl',null,'object-facts');
+          detail.append(node('h4','Playback overrides'),values);
+          for(const [key,label,format] of overrides){
+            const value=node('dd',format(settings[key]));
+            const fallback=cue.defaults?.[key];
+            if(fallback!=null&&fallback!==settings[key])value.append(document.createTextNode(' · default '+format(fallback)));
+            values.append(node('dt',label),value);
+          }
+        }
         const fileList=node('ul');
         files.forEach(file=>fileList.append(node('li',file.name+(file.ok===false?' · '+(file.reason||'File unavailable'):''))));
         detail.append(files.length?fileList:node('p','No file assigned.','muted'));

@@ -12,7 +12,7 @@ const button=(label,onclick)=>Object.assign(node('button',label),{onclick});
 const byText=(area,label)=>[...area.querySelectorAll('button')].find(b=>b.textContent===label);
 const tick=()=>new Promise(r=>setTimeout(r,0));
 const custom='ui.press.plot_course';
-const config={master_volume:1,sfx_volume:1,music_volume:1,mounts:{[custom]:{files:[{name:'helm.wav',ok:false,reason:'File moved'}]}}};
+const config={master_volume:1,sfx_volume:1,music_volume:1,mounts:{[custom]:{enabled:false,volume:0,delay_ms:null,files:[{name:'helm.wav',ok:false,reason:'File moved'}]}}};
 const picked=[];let listener;
 const services={soundConfig:async()=>structuredClone(config),watchSoundTrace:async cb=>{listener=cb;return ()=>{};},
   soundPick:async id=>{picked.push(id);config.mounts[id]={files:[{name:'nav.wav',ok:true}]};return {ok:true,id};}};
@@ -28,6 +28,9 @@ assert.equal(seen.size,Object.keys(w.StructsSoundCatalogue.byId).length+1);asser
 select('Cue group','UI');select('File assignment','missing');
 assert.deepEqual(rows().map(b=>b.textContent),['Button · plot course']);
 assert.ok(host.querySelector('.sound-cue-detail').textContent.includes('File moved'));
+const overrides=host.querySelector('.sound-cue-detail dl');
+assert.deepEqual([...overrides.querySelectorAll('dt')].map(el=>el.textContent),['Playback','Volume']);
+assert.deepEqual([...overrides.querySelectorAll('dd')].map(el=>el.textContent),['Disabled · default Enabled','0% · default 100%']);
 const master=host.querySelector('input[type=number]');master.value='73';
 byText(host,'Add audio file').click();await tick();assert.deepEqual(picked,[custom]);
 assert.equal(rows().length,0);assert.equal(master.value,'73');
@@ -36,6 +39,7 @@ assert.ok(byText(host,'Button · plot course'));assert.match(host.querySelector(
 const search=host.querySelector('input[type=search]');search.value='nav.wav';search.dispatchEvent(new w.Event('input'));
 assert.equal(rows().length,1);
 byText(host,'Settings').click();await tick();assert.equal(panel.querySelector('input').placeholder,'Default: 100');
+assert.equal(panel.querySelector('select option').textContent,'Catalogue default: Enabled');
 w.ConsoleSoundTrace(ctx);await tick();
 listener({window:'game',cues:[{resolved:'ui.press',candidates:[custom,'ui.press'],reason:'muted',file:'button.wav'}]});
 const detail=host.querySelector('details');detail.open=true;
