@@ -49,7 +49,10 @@ assert.equal(doc.activeElement.getAttribute('aria-label'),'Find station member')
 request.run()();assert.equal(linkPlan.id,'4-37');assert.deepEqual(Array.from(linkPlan.relatedIds),['1-5']);
 mismatch=true;press('Refresh readings');await tick();assert.match(doc.body.textContent,/No matching station record/);assert.doesNotMatch(doc.body.textContent,/Relay|Per-player cap reached/);
 mismatch=false;observation=false;press('Refresh readings');await tick();assert.match(doc.body.textContent,/Armada observation unavailable/);assert.match(doc.body.textContent,/Block 124/);
-assert.throws(()=>request.run(),/readings changed/);assert.equal(commands().length,0);
+assert.throws(()=>request.run(),/readings changed/);assert.ok(!commands().some(c=>c.label.startsWith('Request power')));
+assert.match(doc.body.textContent,/Showing the previous member readings/);
+assert.equal(doc.querySelector('.station-member-readings a').hash,'#lab/lookup/object/1-5');
+assert.ok(doc.querySelector('button[data-station-command]').disabled);
 offline=true;observation=true;press('Refresh readings');await tick();assert.match(doc.body.textContent,/Chain offline/);assert.ok(doc.querySelector('a[href="#armada/station/4-37/affected"]'));
 // Drill into an incomplete reading and page through the same station's confirmed shortages.
 browser.history.replaceState(null,'','#energy/station/4-37/members/incomplete');
@@ -68,6 +71,9 @@ assert.match(body.rows[0].textContent,/Scout 44.*45 mW short/);
 press('Next');press('Next');assert.equal(body.rows.length,5);assert.equal(doc.activeElement.textContent,'Previous');
 find.value='1-700';find.dispatchEvent(new browser.Event('input'));assert.equal(body.rows.length,1);
 assert.equal(body.querySelector('a').hash,'#lab/lookup/object/1-700');
-press('Refresh readings');await tick();assert.equal(doc.querySelector('[aria-label="Find station member"]').value,'1-700');
+find.focus();find.setSelectionRange(2,4);
+press('Refresh readings');assert.equal(doc.activeElement,find);
+await tick();assert.equal(doc.activeElement.value,'1-700');
+assert.deepEqual([doc.activeElement.selectionStart,doc.activeElement.selectionEnd],[2,4]);
 assert.equal(doc.querySelector('.station-member-readings tbody').rows.length,1);
 page.window.close();console.log('Station power separates chain and Armada readings, exact scope, cap limits, missing values and independent failures.');

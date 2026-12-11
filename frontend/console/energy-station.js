@@ -40,13 +40,16 @@
     header.classList.add('station-power-header');
     const layout=node('div',null,'station-power-layout');
     layout.append(grid,population);host.append(header,layout);
+    const memberStatus=node('p'),memberList=node('div');
+    memberStatus.setAttribute('role','status');
+    population.append(node('h2',populationName),memberStatus,memberList);
     const playerNames=new Map();
     let generation=0,filter=memberFilter||'',query='',page=0;
     let focusMembers=!!memberFilter;
     layout.dataset.workspaceCommands='';
     layout.workspaceCommands=()=>{
       const title=populationName+' · Station '+id;
-      const items=[...population.querySelectorAll('[data-station-command]')].map(control=>{
+      const items=[...population.querySelectorAll('[data-station-command]:not(:disabled)')].map(control=>{
         const available=()=>current()&&layout.isConnected&&population.contains(control)&&!control.disabled;
         return {label:control.dataset.stationCommand,description:title,contextAction:true,run:()=>{
           if(!available())throw Error('Station readings changed. Reopen Commands.');
@@ -83,6 +86,11 @@
     }
     function drawMembers(snapshot){
       if(snapshot?.scope!==scope||!Array.isArray(snapshot.cells))throw Error('No matching player readings returned.');
+      const active=document.activeElement;
+      const focused=memberList.contains(active)?active.getAttribute('aria-label'):null;
+      const caret=active?.type==='search'?[active.selectionStart,active.selectionEnd]:null;
+      memberList.replaceChildren();
+      playerNames.clear();
       const members=snapshot.cells.filter(row=>row.substation===id);
       for(const row of members)if(row.name&&row.name!==row.id)playerNames.set(row.id,row.name);
       const complete=row=>Number.isFinite(row.share_mw)&&Number.isFinite(row.headroom_mw);
@@ -90,8 +98,8 @@
       const short=members.filter(isShort).sort((a,b)=>a.headroom_mw-b.headroom_mw);
       const missing=members.filter(row=>!complete(row)).length;
       const count=short.length;
-      population.append(node('p',members.length?count+' confirmed short on power · '+members.length+' observed'+(missing?' · '+missing+' incomplete':''):(guild?'No guild members observed at this station.':'No players in your Armada observed at this station.')));
-      if(snapshot.height)population.append(node('p',(guild?'Guild':'Armada')+' observation · Block '+snapshot.height,'muted'));
+      memberList.append(node('p',members.length?count+' confirmed short on power · '+members.length+' observed'+(missing?' · '+missing+' incomplete':''):(guild?'No guild members observed at this station.':'No players in your Armada observed at this station.')));
+      if(snapshot.height)memberList.append(node('p',(guild?'Guild':'Armada')+' observation · Block '+snapshot.height,'muted'));
       if(count){
         const actions=node('div',null,'actions');if(guild)actions.append(link('View guild members','#guild/'+guild+'/members/station/'+id));
         actions.append(link(guild?'Check my Armada at this station':'View all affected in Armada','#armada/station/'+id+'/affected'));
@@ -102,7 +110,7 @@
           request.dataset.stationCommand='Request power in Comms for '+id;
           actions.append(request);
         }
-        population.append(actions);
+        memberList.append(actions);
       }
       if(members.length){
         if(!filter)filter=count?'short':missing?'incomplete':'all';
@@ -163,24 +171,32 @@
         select.onchange=()=>{filter=select.value;page=0;draw();};
         find.oninput=()=>{query=find.value;page=0;draw();};
         pager.append(previous,next);
-        population.append(tools,range,region,pager);draw();
+        memberList.append(tools,range,region,pager);draw();
         if(focusMembers){focusMembers=false;select.focus();}
+        else if(focused===find.getAttribute('aria-label')){
+          find.focus({preventScroll:true});
+          if(caret)find.setSelectionRange(...caret);
+        }else if(focused===select.getAttribute('aria-label'))select.focus({preventScroll:true});
       }
     }
     async function load(){
       const turn=++generation;
-      refresh.disabled=true;playerNames.clear();
+      refresh.disabled=true;
       title.lastChild.textContent='Substation '+id;
       grid.replaceChildren(node('h2','Station power'));
-      population.replaceChildren(node('h2',populationName));
+      const previousRequest=memberList.querySelector('button[data-station-command]');
+      if(previousRequest)previousRequest.disabled=true;
       const actions=node('div',null,'actions');
       actions.append(link('Review contribution','#energy/distribution/'+id+(guild?'/guild/'+guild:'')),link('Provider agreements','#energy/providers/'+id),
         link('Station controls','#energy/substations/'+id),link('Inspect record','#lab/lookup/object/'+id));
       async function read(section,get,draw,message){
-        const status=node('p','Reading…');status.setAttribute('role','status');section.append(status);
+        const status=section===population?memberStatus:node('p');
+        status.textContent=section===population&&memberList.childElementCount?'Refreshing member readings…':'Reading…';
+        status.hidden=false;
+        if(section!==population){status.setAttribute('role','status');section.append(status);}
         const active=()=>current()&&turn===generation;
-        try{const result=await get();if(active()){draw(result);status.remove();}}
-        catch(error){if(active())status.textContent=message+' '+String(error.message||error);}
+        try{const result=await get();if(active()){draw(result);status.hidden=true;}}
+        catch(error){if(active())status.textContent=message+' '+String(error.message||error)+(section===population&&memberList.childElementCount?' Showing the previous member readings.':'');}
       }
       const gridRead=read(grid,()=>services.objectRecords([id]),drawGrid,'Station record unavailable.');
       gridRead.then(()=>{
