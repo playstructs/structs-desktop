@@ -18,6 +18,16 @@
     return labels;
   }
   function geometryText(p){return p.x+', '+p.y+' · '+p.width+' × '+p.height+(p.maximized?' · Maximized':'');}
+  function previewDisplays(plan){
+    try{const displays=JSON.parse(plan.displays);return Array.isArray(displays)?displays:[];}catch{return [];}
+  }
+  function placementText(plan){
+    const g=plan.geometry,displays=previewDisplays(plan);
+    const targets=plan.display==='saved'?displays.filter(d=>g.x>=d.x&&g.y>=d.y&&
+      g.x+g.width<=d.x+d.width&&g.y+g.height<=d.y+d.height):displays.filter(d=>d.key===plan.display);
+    const name=targets.length===1&&targets[0].name;
+    return geometryText(g)+(name?' · '+name:'');
+  }
   function validPreview(plan,p,display){
     const g=plan?.geometry;
     return plan?.display===display&&typeof plan.displays==='string'&&g?.label===p.label&&g.route===p.route&&
@@ -56,7 +66,10 @@
       });
       const cancel=button('Cancel',()=>{drawReport();reportHost.querySelector('h2')?.focus();});
       controls.replaceChildren();
-      if(previous&&!available)select.setAttribute('title','The previous display is disconnected.');
+      if(previous&&!available){
+        const name=previewDisplays(row.preview).find(d=>d.key===previous)?.name;
+        controls.append(node('p',(name?'The previous placement on '+name:'The previous display placement')+' is unavailable. Review the new placement below.'));
+      }
       if(saved.route!==row.window.route)controls.append(node('p','The saved view changed from '+title(row.window)+' to '+title(saved)+'.'));
       controls.append(label,placement,confirm,cancel);
       async function check(){
@@ -66,7 +79,7 @@
           const result=await services.previewDesktopWindow(original.name,fresh.revision,saved.label,display);
           if(!visible()||!select.isConnected||turn!==sequence)return;
           if(!validPreview(result,saved,display))throw Error('Placement preview unavailable.');
-          preview=result;placement.textContent='Planned placement · '+geometryText(result.geometry);
+          preview=result;placement.textContent='Planned placement · '+placementText(result);
           confirm.disabled=false;
         }catch(error){
           if(visible()&&select.isConnected&&turn===sequence)placement.replaceChildren(node('span',String(error.message||error)),button('Check again',check));
@@ -218,7 +231,7 @@
     change.dataset.label='Current view';where.dataset.label='Restore to';proposed.dataset.label='Placement · px';
     async function preview(){const turn=(turns.get(p.label)||0)+1;turns.set(p.label,turn);const display=select.value;plans.delete(p.label);pending.add(p.label);proposed.textContent='Checking displays…';ready();try{const plan=await services.previewDesktopWindow(layout.name,data.revision,p.label,display);if(!active()||!review.isConnected||turn!==turns.get(p.label))return;if(!validPreview(plan,p,display))throw Error('Placement preview unavailable.');plans.set(p.label,plan);const g=plan.geometry;
      const adjusted=g.x!==p.x||g.y!==p.y||g.width!==p.width||g.height!==p.height;
-     proposed.replaceChildren(node('span',g.x+', '+g.y+' · '+g.width+' × '+g.height+(p.maximized?' · Maximized':'')));
+     proposed.replaceChildren(node('span',placementText(plan)));
      if(adjusted)proposed.append(node('small','Adjusted from '+p.x+', '+p.y+' · '+p.width+' × '+p.height));}catch(error){if(active()&&review.isConnected&&turn===turns.get(p.label)){proposed.replaceChildren(node('p',String(error.message||error)),button('Check again',preview));}}finally{if(turn===turns.get(p.label)){pending.delete(p.label);ready();}}}
     select.onchange=preview;preview();
    });

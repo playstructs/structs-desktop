@@ -31,21 +31,22 @@ await mount();assert.match(host.textContent,/EnergyOutcome unknown/);assert.matc
 click('Restore Comms');await tick();assert.equal(restores.at(-1).label,'console-comms');
 // Removing a monitor invalidates a previous placement. Re-review reads the
 // current layout and changes only the failed window, even after reopening.
-data.displays=[{key:'laptop',name:'Built-in display'}];
+data.displays=[{key:'laptop',name:'Built-in display',x:0,y:0,width:1440,height:900}];
 data.layouts.find(l=>l.name==='Guild command').windows=[{...windows[0],route:'decks/saved/night/section/station'},windows[1]];
 data.revision=22;
 const failed={name:'Guild command',revision:7,rows:[
-  {window:windows[0],state:'Failed',error:'Display changed',preview:{display:'removed',geometry:windows[0],displays:'old'}},
+  {window:windows[0],state:'Failed',error:'Display changed',preview:{display:'removed',geometry:windows[0],displays:JSON.stringify([{key:'removed',name:'Studio Display'}])}},
   {window:windows[1],state:'Restored'}
 ]};
 w.localStorage.setItem('structs.console.layout-report.main',JSON.stringify(failed));await mount();
 const beforeRecovery=restores.length;
 assert.equal([...host.querySelectorAll('button')].some(b=>b.textContent==='Retry Energy'),false);
 services.previewDesktopWindow=async(name,rev,label,display)=>({
-  display,geometry:{...data.layouts.find(l=>l.name===name).windows.find(p=>p.label===label),x:180},displays:'new'
+  display,geometry:{...data.layouts.find(l=>l.name===name).windows.find(p=>p.label===label),x:180},displays:JSON.stringify(data.displays)
 });
 click('Review placement for Energy');await tick();
-assert.match(host.querySelector('[aria-label^="Recovery display"]').title,/previous display is disconnected/);
+assert.match(host.textContent,/previous placement on Studio Display is unavailable/);
+assert.match(host.textContent,/Planned placement · 180, 30 · 900 × 700 · Built-in display/);
 assert.match(host.textContent,/saved view changed/);
 const dest=host.querySelector('[aria-label^="Recovery display"]');
 dest.value='laptop';dest.dispatchEvent(new w.Event('change'));await tick();
