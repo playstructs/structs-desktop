@@ -173,13 +173,16 @@ html.comms-desktop, .comms-desktop .sui-theme-player {
 .comms-desktop .chat-search-page button { font:inherit; padding:10px 12px; color:var(--text-body); border:1px solid var(--border); background:transparent; cursor:pointer; text-transform:none; }
 .comms-desktop .chat-search-page .chat-search-submit { background:var(--accent-primary); color:var(--text-player-inverted); border-color:var(--accent-primary); }
 .comms-desktop .chat-search-page .chat-search-hit { padding:0 0 20px; }
-.comms-desktop .chat-search-page .chat-search-hit-room { font:600 14px/1.5 system-ui,sans-serif; text-transform:none; margin-bottom:12px; }
+.comms-desktop .chat-search-origin { display:flex; align-items:baseline; flex-wrap:wrap; gap:4px 12px; padding:12px 0 8px; }
+.comms-desktop .chat-search-page .chat-search-hit-room { font:600 14px/1.5 system-ui,sans-serif; text-transform:none; margin:0; padding:0; }
+.comms-desktop .chat-search-dated :is(.chat-msg-time,.chat-event-time) { display:none; }
+.comms-desktop mark.chat-search-match { color:#152627; background:#9ddecf; }
 .comms-desktop .chat-search-summary { font:400 13px/1.5 system-ui,sans-serif; color:var(--text-hint); margin:0 0 16px; }
 @media(max-width:700px) { .comms-desktop #chat-search-box { flex-wrap:wrap; padding:16px; } }
 .comms-desktop .chat-search-label, .comms-desktop .chat-notice .sui-text-paragraph { font:400 14px/1.5 system-ui,sans-serif; color:var(--text-body); text-transform:none; }
-.comms-desktop .chat-search-date { display:block; margin:0 0 12px; color:var(--text-hint); font:400 12px/1.5 system-ui,sans-serif; }
+.comms-desktop .chat-search-date { margin:0; color:var(--text-hint); font:400 12px/1.5 system-ui,sans-serif; }
 
-.comms-desktop .chat-search-context-toggle { margin-top:12px; }
+.comms-desktop .chat-search-result-actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-top:12px; }
 .comms-desktop .chat-search-context { margin-top:16px; padding:20px; border:1px solid var(--border); background:var(--surface-player-body); max-height:560px; overflow:auto; }
 .comms-desktop .chat-context-entry { padding:16px 12px; border-bottom:1px solid var(--border-subtle); overflow-wrap:anywhere; }
 .comms-desktop .chat-context-entry h3 { font:600 14px/1.5 system-ui,sans-serif; text-transform:none; margin:0; }

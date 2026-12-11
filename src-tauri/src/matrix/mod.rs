@@ -1853,16 +1853,15 @@ pub async fn matrix_thread_page(
 #[tauri::command]
 pub async fn matrix_message_context(guild_id: String, room_id: String, event_id: String,
     direction: Option<String>, cursor: Option<String>, expected_actor: Option<String>) -> Result<Value, String> {
-    let session = session_for(&guild_id)?;
-    if expected_actor.as_ref().is_some_and(|id| id != &session.user_id) {
-        return Err("Comms account changed. Reopen the conversation.".into());
-    }
-    match (direction, cursor) {
+    let session = reviewed_actor_session(&guild_id, expected_actor.as_deref())?;
+    let page = match (direction, cursor) {
         (None, None) => client::message_context(&session, &room_id, &event_id).await,
         (Some(dir), Some(token)) if expected_actor.is_some() =>
             client::context_page(&session, &room_id, &event_id, &dir, &token).await,
         _ => Err("Reopen the message to read its surrounding conversation.".into()),
-    }
+    }?;
+    reviewed_actor_session(&guild_id, Some(&session.user_id))?;
+    Ok(page)
 }
 
 /// What has been said about one game object, anywhere the player can read.

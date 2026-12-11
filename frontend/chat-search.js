@@ -19,11 +19,33 @@
     var requestId = 0;
     var contexts = new Map();
     var pagination = null;
+    function actor() {
+      return S.networks?.find(network => network.guild_id === S.guildId)?.user_id || null;
+    }
+    var guildAtLastRender = S.guildId, actorAtLastRender = actor();
+    function syncAccount() {
+      const next = actor();
+      if (guildAtLastRender === S.guildId && actorAtLastRender === next) return false;
+      guildAtLastRender = S.guildId;
+      actorAtLastRender = next;
+      requestId++;
+      pagination = null;
+      contexts.clear();
+      Object.assign(S, {searchQuery:'', searchRoom:null, searchHits:[], searchRan:false, searchLoading:false, searchError:null});
+      return true;
+    }
+    function checkSearchPage(result, page) {
+      if (!result || result.actor !== page.actor || result.query !== page.query.trim() || !Array.isArray(result.hits))
+        throw Error('Search results did not match this account and query. Run the search again.');
+      if (page.room && result.hits.some(hit => hit.room_id !== page.room))
+        throw Error('Search returned a different conversation. Run the search again.');
+    }
 
     // The homeserver does the searching. This window keeps a few hundred
     // messages of one room, and the thing worth finding is almost never in that
     // window — see `client::search`.
     function renderSearch() {
+      syncAccount();
       var page = el('div', 'chat-page chat-search-page');
       var scope = S.searchRoom ? roomNameOf(S.searchRoom) : 'Everywhere';
       page.appendChild(pageHeader('Search · ' + scope, function () {
@@ -127,36 +149,65 @@
     // clicking.
     function searchHit(h) {
       var wrap = el('div', 'chat-search-hit');
+      var guild = S.guildId, reader = actor();
+      var origin = wrap.appendChild(el('div', 'chat-search-origin'));
       var head = el('a', 'chat-search-hit-room');
       head.href = 'javascript:void(0)';
       head.setAttribute('aria-label', 'Open conversation: ' + (h.room_name || h.room_id));
       // No icon. The room name is already the whole of what this line says, and
       // the guild glyph at this size is a mark the eye has to decode for nothing.
       head.appendChild(el('span', null, h.room_name || h.room_id));
-      head.addEventListener('click', function () { openRoom(h.room_id); });
-      wrap.appendChild(head);
+      head.addEventListener('click', function () { if (guild === S.guildId && reader === actor()) openRoom(h.room_id); });
+      origin.appendChild(head);
       var timestamp = h.message && h.message.ts;
       if (timestamp && !isNaN(new Date(Number(timestamp)).getTime())) {
         var date = new Date(Number(timestamp));
-        var time = wrap.appendChild(el('time', 'chat-search-date', date.toLocaleString()));
+        var time = origin.appendChild(el('time', 'chat-search-date', date.toLocaleString()));
+        wrap.classList.add('chat-search-dated');
         time.dateTime = date.toISOString();
       }
-      wrap.appendChild(messageNode(h.message));
+      var row = wrap.appendChild(messageNode(h.message));
+      highlightBody(row, S.searchQuery);
       if (h.message && h.message.event_id) contextControl(wrap, h);
       return wrap;
     }
 
+    function highlightBody(row, query) {
+      const text = (query || '').trim();
+      if (!text) return;
+      const pattern = new RegExp(text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'giu');
+      for (const body of row.querySelectorAll('.chat-msg-body, .chat-event-what')) {
+        const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT);
+        const nodes = [];
+        while (walker.nextNode()) nodes.push(walker.currentNode);
+        for (const node of nodes) {
+          const value = node.data;
+          let offset = 0;
+          const fragment = document.createDocumentFragment();
+          for (const match of value.matchAll(pattern)) {
+            fragment.append(value.slice(offset, match.index), el('mark', 'chat-search-match', match[0]));
+            offset = match.index + match[0].length;
+          }
+          if (offset) {
+            fragment.append(value.slice(offset));
+            node.replaceWith(fragment);
+          }
+        }
+      }
+    }
+
     function linkToMessage(row,roomId,message,label) {
-      var guild=S.guildId;
-      if(!guild||!roomId||!/^\$[!-~]{1,254}$/.test(message.event_id))return;
+      var guild=S.guildId, reader=actor();
+      if(!reader||!guild||!roomId||!/^\$[!-~]{1,254}$/.test(message.event_id))return;
       var route='comms/'+[guild,roomId].map(encodeURIComponent).join('/')+'/event/'+encodeURIComponent(message.event_id);
       if(window.__BOARD_WEB__){
         var link=row.appendChild(el('a','chat-ref-action',label));
         link.href='console/index.html#'+route;
+        link.addEventListener('click',function(event){ if(guild!==S.guildId||reader!==actor())event.preventDefault(); });
       }else{
         var open=row.appendChild(el('button','chat-ref-action',label));open.type='button';
         open.addEventListener('click',function(){
-          if(open.disabled||guild!==S.guildId)return;
+          if(open.disabled||guild!==S.guildId||reader!==actor())return;
           open.disabled=true;
           invoke('open_console_window',{route:route}).catch(function(error){ctx.showError(String(error));})
             .finally(function(){open.disabled=false;});
@@ -165,13 +216,17 @@
     }
 
     function contextControl(wrap, hit) {
-      var key = JSON.stringify([S.guildId, hit.room_id, hit.message.event_id]);
+      var reader = actor(), guild = S.guildId;
+      var key = JSON.stringify([guild, reader, hit.room_id, hit.message.event_id]);
+      var actions = wrap.appendChild(el('div', 'chat-search-result-actions'));
       var state = contexts.get(key);
-      var button = wrap.appendChild(el('button', 'chat-search-context-toggle', state && state.open ? 'Hide context' : 'Show context'));
+      var button = actions.appendChild(el('button', 'chat-search-context-toggle', state && state.open ? 'Hide context' : 'Show context'));
       button.type = 'button';
+      linkToMessage(actions,hit.room_id,hit.message,'Read from this message');
       button.dataset.contextKey = key;
       button.setAttribute('aria-expanded', String(!!(state && state.open)));
       button.addEventListener('click', function () {
+        if (guild !== S.guildId || reader !== actor()) return;
         if (state && state.open) { state.open = false; renderContextFocus(key); return; }
         if (state && state.messages) { state.open = true; renderContextFocus(key); return; }
         loadContext(hit, key);
@@ -200,8 +255,8 @@
           time.dateTime = date.toISOString();
         }
         row.appendChild(el('p', null, message.redacted?'Message removed.':message.body || 'No text content'));
-        if(match || (!message.redacted&&(message.ping||message.work||message.sim||message.kind==='image')))
-          linkToMessage(row,hit.room_id,message,match?'Read from this message':'Open message in Comms');
+        if(!match && !message.redacted && (message.ping||message.work||message.sim||message.kind==='image'))
+          linkToMessage(row,hit.room_id,message,'Open message in Comms');
       });
     }
 
@@ -217,16 +272,16 @@
       var previous = contexts.get(key);
       if (previous && previous.loading) { previous.open = true; render(); return; }
       var state = {open:true, loading:true}, id = requestId, guild = S.guildId;
-      var scope = S.searchRoom;
+      var scope = S.searchRoom, reader = actor();
       contexts.set(key, state);
       renderContextFocus(key);
       function current() {
-        return requestId === id && S.guildId === guild && S.searchRoom === scope && S.view === 'search';
+        return requestId === id && S.guildId === guild && actor() === reader && S.searchRoom === scope && S.view === 'search';
       }
-      return invoke('matrix_message_context', {guildId:guild, roomId:hit.room_id, eventId:hit.message.event_id})
+      return invoke('matrix_message_context', {guildId:guild, roomId:hit.room_id, eventId:hit.message.event_id, expectedActor:reader})
         .then(function (res) {
           if (!current()) return;
-          if (!res || res.room_id !== hit.room_id || res.event_id !== hit.message.event_id ||
+          if (!reader || res?.actor !== reader || res.room_id !== hit.room_id || res.event_id !== hit.message.event_id ||
               !Array.isArray(res.messages) || !res.messages.some(function (m) { return m.event_id === hit.message.event_id; })) {
             throw new Error('The requested message was not returned.');
           }
@@ -242,27 +297,33 @@
     }
 
     function runSearch(query) {
-      var id = ++requestId, guild = S.guildId, room = S.searchRoom;
+      syncAccount();
+      var id = ++requestId, guild = S.guildId, room = S.searchRoom, reader = actor();
       contexts.clear();
-      pagination = {guild:guild, room:room, query:query, cursor:null, loading:false, error:null, seen:new Set()};
+      pagination = {guild:guild, actor:reader, room:room, query:query, cursor:null, loading:false, error:null, seen:new Set()};
       S.searchQuery = query;
       var live = document.getElementById('chat-search-query');
       if (live) live.value = query || '';
       S.searchError = null;
       S.searchLoading = false;
       if (!String(query || '').trim()) { S.searchRan = false; S.searchHits = []; render(); return; }
+      if (!reader) {
+        S.searchError = 'Select a connected Comms account to search.';
+        S.searchHits = []; render(); return;
+      }
       S.searchLoading = true;
       S.searchRan = true;
       render();
-      var args = { guildId: guild, query: query };
+      var args = { guildId: guild, expectedActor: reader, query: query };
       if (room) args.roomId = room;
       function current() {
-        return id === requestId && S.guildId === guild && S.searchRoom === room && S.view === 'search';
+        return id === requestId && S.guildId === guild && reader === actor() && S.searchRoom === room && S.view === 'search';
       }
       return invoke('matrix_search', args)
         .then(function (res) {
           if (!current()) return;
-          S.searchHits = (res && res.hits) || [];
+          checkSearchPage(res, pagination);
+          S.searchHits = res.hits;
           pagination.cursor = res && typeof res.next_batch === 'string' && res.next_batch || null;
           S.searchLoading = false;
           render();
@@ -286,17 +347,18 @@
 
     function loadMore() {
       var page = pagination, id = requestId;
-      if (!page || page.loading || !page.cursor || page.guild !== S.guildId || page.room !== S.searchRoom) return;
+      if (!page || page.loading || !page.cursor || page.guild !== S.guildId || page.actor !== actor() || page.room !== S.searchRoom) return;
       var cursor = page.cursor;
       page.loading = true; page.error = null;
       renderPagination();
-      var args = {guildId:page.guild, query:page.query, nextBatch:cursor};
+      var args = {guildId:page.guild, expectedActor:page.actor, query:page.query, nextBatch:cursor};
       if (page.room) args.roomId = page.room;
       function current() {
-        return pagination === page && requestId === id && S.guildId === page.guild && S.searchRoom === page.room && S.view === 'search';
+        return pagination === page && requestId === id && S.guildId === page.guild && actor() === page.actor && S.searchRoom === page.room && S.view === 'search';
       }
       return invoke('matrix_search', args).then(function (res) {
         if (!current()) return;
+        checkSearchPage(res, page);
         var seen = new Set(S.searchHits.map(function (hit) { return JSON.stringify([hit.room_id, hit.message.event_id]); }));
         ((res && res.hits) || []).forEach(function (hit) {
           var key = JSON.stringify([hit.room_id, hit.message.event_id]);
@@ -320,6 +382,7 @@
 
     // Open search, scoped to wherever the player is standing.
     function openSearch(scoped) {
+      syncAccount();
       requestId++;
       contexts.clear();
       pagination = null;
@@ -333,7 +396,7 @@
     Chat.openSearch = openSearch;
 
     return {
-      renderSearch: renderSearch, runSearch: runSearch, openSearch: openSearch,
+      syncAccount: syncAccount, renderSearch: renderSearch, runSearch: runSearch, openSearch: openSearch,
       linkToMessage: linkToMessage, roomNameOf: roomNameOf, searchHit: searchHit, searchScopeToggle: searchScopeToggle,
     };
   };

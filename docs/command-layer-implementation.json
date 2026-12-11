@@ -52,6 +52,7 @@
       ],
       "scope": "Guild/station diagnosis, full energy lifecycle and markets, membership, actionable Comms objects, threads, reactions, moderation and draft continuity.",
       "implemented": [
+        "Standalone Comms search highlights matching text and opens a hit directly in its historical conversation. Results, continuation pages, context excerpts and the query field are scoped to the displayed Matrix account.",
         "Standalone and Console Comms bind thread history pages to the acting Matrix user, room and thread root. Older replies in the standalone reply panel open their historical conversation in Console while the reply target and draft stay in place.",
         "Selecting a guild member’s name opens their recorded home planet, own fleet, Energy station, player record and direct conversation. The roster searches recorded fleet IDs as well as names, players, planets and stations.",
         "Energy overview landing page uses native account observations and scoped station data, exact dossier targets, lifecycle action entrypoints, and native Comms window.",

@@ -709,6 +709,7 @@
     // Every text field the window has; only one exists at a time. A field
     // missing here loses its caret on every repaint — the channel filter
     // repaints per keystroke, so it took one letter and dropped the focus.
+    var searchAccountChanged = searchModule.syncAccount();
     var directoryFocused = document.activeElement?.id === 'chat-browse-server';
     var mountedInput = byId('chat-input');
     var draft = null;
@@ -754,6 +755,7 @@
       if (bar) clear(bar);
     }
     var nextComposerKey = S.view === 'room' ? composerKey() : null;
+    if (searchAccountChanged && draft?.id === 'chat-search-query') draft = null;
     if (draft && draft.id === 'chat-input' && renderedComposerKey !== nextComposerKey) draft = null;
     if (!draft && nextComposerKey && roomDrafts[nextComposerKey]) draft = roomDrafts[nextComposerKey].field;
     if (!mountedInput || mountedInput !== byId('chat-input') || draft?.id !== 'chat-input') restoreDraft(draft);
@@ -782,6 +784,7 @@
 
   // Which page a render draws: the view, and for a room which one.
   function pageKey() {
+    if (S.view === 'search') return JSON.stringify(['search', S.guildId, activeNetwork()?.user_id]);
     return S.view + (S.view === 'room' ? ':' + S.roomId : '');
   }
 

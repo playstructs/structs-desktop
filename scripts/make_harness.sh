@@ -5285,7 +5285,7 @@ cat > "$CFIX" <<'EOF'
         var hits = (window.__HARNESS_HITS__ || []).filter(function (h) {
           return !args.roomId || h.room_id === args.roomId;
         });
-        var answer = { query: q, hits: q ? hits : [] };
+        var answer = { actor: args.expectedActor, query: q, hits: q ? hits : [] };
         // A test can hold ONE search open to prove that a slow answer to an
         // old question cannot paint over a newer one. One-shot: the whole
         // point is that a LATER search still answers while this one waits.

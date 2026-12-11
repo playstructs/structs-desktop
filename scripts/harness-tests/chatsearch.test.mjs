@@ -15,17 +15,25 @@ function boot(fixtures = {}) {
   const w = dom.window;
   w.eval(src);
   const calls = [];
-  const S = { guildId: '0-1', roomId: '!r:x', view: 'search', searchHits: [], searchRoom: null, searchQuery: '' };
+  const S = { networks:[{guild_id:'0-1',user_id:'@1-271:x'}], guildId: '0-1', roomId: '!r:x', view: 'search', searchHits: [], searchRoom: null, searchQuery: '' };
   const el = (tag, cls, text) => { const n = w.document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
   const ctx = {
     el,
     icon: (name, size) => { const n = w.document.createElement('i'); n.className = size ? name + ' ' + size : name; return n; },
-    invoke: (cmd, args) => { calls.push([cmd, args]); const f = fixtures[cmd]; return typeof f === 'function' ? f(args) : Promise.resolve(f); },
+    invoke: (cmd, args) => { calls.push([cmd, args]); const f = fixtures[cmd]; const reply = typeof f === 'function' ? f(args) : f;
+      return Promise.resolve(reply).then(data=>{
+        if(cmd==='matrix_search')return {actor:'@1-271:x',query:args.query.trim(),...data};
+        if(cmd==='matrix_message_context')return {actor:'@1-271:x',...data};
+        return data;
+      }); },
     go: (v) => calls.push(['go', v]),
     pageHeader: (label, back, right) => { const n = el('div', 'hdr', label); if (right) n.appendChild(right); return n; },
     noticeBlock: (t, d) => el('div', 'notice', t + ' ' + d),
     unreadFor: (id) => ({ name: 'Galaxy Net' }),
-    messageNode: (m) => el('div', 'msg', m.body),
+    messageNode: (m) => {
+      const row=el('div','msg'), body=row.appendChild(el('div','chat-msg-body'));
+      body.appendChild(el('a',null,m.body));return row;
+    },
     openRoom: (id) => calls.push(['openRoom', id]),
     render: () => calls.push(['render']),
     showError: (m) => calls.push(['showError', m]),
@@ -44,7 +52,7 @@ function boot(fixtures = {}) {
   assert.ok(!calls.some((c) => c[0] === 'matrix_search'), 'a keystroke is not a question');
   input.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Enter' }));
   const q = calls.find((c) => c[0] === 'matrix_search');
-  assert.equal(JSON.stringify(q[1]), JSON.stringify({ guildId: '0-1', query: 'raid' }), 'everywhere: no roomId');
+  assert.equal(JSON.stringify(q[1]), JSON.stringify({ guildId: '0-1', expectedActor:'@1-271:x', query: 'raid' }), 'everywhere: no roomId');
 }
 
 // 2. Scoped to the conversation when asked.
@@ -54,7 +62,7 @@ function boot(fixtures = {}) {
   assert.equal(S.searchRoom, '!r:x');
   assert.ok(calls.some((c) => c[0] === 'go' && c[1] === 'search'));
   sr.runSearch('ore');
-  assert.equal(JSON.stringify(calls.find((c) => c[0] === 'matrix_search')[1]), JSON.stringify({ guildId: '0-1', query: 'ore', roomId: '!r:x' }));
+  assert.equal(JSON.stringify(calls.find((c) => c[0] === 'matrix_search')[1]), JSON.stringify({ guildId: '0-1', expectedActor:'@1-271:x', query: 'ore', roomId: '!r:x' }));
   assert.equal(sr.roomNameOf('!r:x'), 'Galaxy Net');
 }
 
@@ -142,7 +150,7 @@ for (const invalid of [false, true]) {
   await tick();
   const view = sr.searchHit(hit);
   assert.equal(JSON.stringify(calls.find(c => c[0] === 'matrix_message_context')[1]),
-    JSON.stringify({guildId:'0-1',roomId:'!old:x',eventId:'$old'}));
+    JSON.stringify({guildId:'0-1',roomId:'!old:x',eventId:'$old',expectedActor:'@1-271:x'}));
   if (invalid) assert.match(view.textContent,/requested message was not returned/);
   else {
     assert.match(view.textContent,/Matching message/);
@@ -207,7 +215,7 @@ for (const fail of [false,true]) {
   retry.click(); retry.click();
   assert.equal(attempt,2,'duplicate activation cannot request the same page twice');
   assert.equal(JSON.stringify(calls.filter(c=>c[0]==='matrix_search').at(-1)[1]),
-    JSON.stringify({guildId:'0-1',query:'power',nextBatch:'opaque+/=',roomId:'!r:x'}));
+    JSON.stringify({guildId:'0-1',expectedActor:'@1-271:x',query:'power',nextBatch:'opaque+/=',roomId:'!r:x'}));
   release({hits:[hit('$one'),hit('$two')],next_batch:'opaque+/='});
   await tick();
   assert.equal(S.searchHits.length,2);
@@ -231,3 +239,44 @@ for (const fail of [false,true]) {
   assert.equal(S.searchHits.length,0);
 }
 console.log('search pagination checks passed');
+
+const scopedHit = {room_id:'!r:x',message:{event_id:'$alert',body:'North Ring reserve'}};
+{
+  let release;
+  const {sr,S,calls} = boot({matrix_search:args=>args.nextBatch
+    ? new Promise(resolve=>{release=resolve;})
+    : Promise.resolve({hits:[scopedHit],next_batch:'more'})});
+  await sr.runSearch('reserve');
+  const original=sr.renderSearch();
+  const direct=original.querySelector('.chat-ref-action');
+  direct.click();await tick();
+  assert.equal(calls.find(c=>c[0]==='open_console_window')[1].route,'comms/0-1/!r%3Ax/event/%24alert');
+  assert.equal(calls.filter(c=>c[0]==='matrix_message_context').length,0);
+  original.querySelector('.chat-search-more').click();
+  S.networks[0].user_id='@other:x';
+  assert.doesNotMatch(sr.renderSearch().textContent,/North Ring reserve/);
+  assert.equal(S.searchQuery,'');
+  direct.click();
+  assert.equal(calls.filter(c=>c[0]==='open_console_window').length,1);
+  release({hits:[scopedHit]});await tick();
+  assert.equal(S.searchHits.length,0);
+}
+for(const changed of [{actor:'@other:x'}, {query:'different'}, {hits:[{...scopedHit,room_id:'!other:x'}]}]){
+  const {sr,S}=boot({matrix_search:{hits:[scopedHit],...changed}});
+  sr.openSearch(true);await sr.runSearch('reserve');
+  assert.ok(S.searchError);assert.equal(S.searchHits.length,0);
+}
+{
+  const {sr,S}=boot({matrix_message_context:{actor:'@other:x',room_id:'!r:x',event_id:'$alert',messages:[scopedHit.message]}});
+  sr.searchHit(scopedHit).querySelector('.chat-search-context-toggle').click();await tick();
+  assert.equal(sr.searchHit(scopedHit).querySelector('.chat-context-entry'),null);
+  S.networks=[];await sr.runSearch('reserve');assert.match(S.searchError,/connected Comms account/);
+}
+
+{
+  const {sr,S}=boot();
+  S.searchQuery='[v2]';
+  const view=sr.searchHit({room_id:'!r:x',message:{event_id:'$log',body:'Copy [V2], then [v2].'}});
+  assert.deepEqual(Array.from(view.querySelectorAll('.chat-msg-body a mark'),m=>m.textContent),['[V2]','[v2]']);
+  assert.equal(view.querySelector('.chat-msg-body a').textContent,'Copy [V2], then [v2].');
+}
