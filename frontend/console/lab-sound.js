@@ -30,20 +30,36 @@
       }catch(error){if(current()&&turn===serial)status.textContent=String(error.message||error);}
     }
     function mixer(){
-      const form=node('form',null,'actions sound-mixer'),fields={};
+      const form=node('form',null,'actions sound-mixer'),fields={},baseline={};
       for(const [key,label] of [['master_volume','Master'],['music_volume','Music'],['sfx_volume','Effects']]){
         const wrap=node('label',label+' %'),input=node('input');
         input.type='number';input.min=0;input.max=200;input.step=1;input.required=true;
-        input.value=Math.round(config[key]*100);fields[key]=input;wrap.append(input);form.append(wrap);
+        baseline[key]=Math.round(config[key]*100);input.value=baseline[key];fields[key]=input;wrap.append(input);form.append(wrap);
       }
-      const mute=node('label','Mute '),muted=node('input');muted.type='checkbox';muted.checked=config.muted;mute.append(muted);
+      const mute=node('label','Mute '),muted=node('input');muted.type='checkbox';muted.checked=config.muted;baseline.muted=muted.checked;mute.append(muted);
       const save=button('Save mix',()=>{});save.type='submit';form.append(mute,save);
       form.onsubmit=async event=>{
         event.preventDefault();if(save.disabled||!form.reportValidity())return;
-        const patch={muted:muted.checked};
-        for(const [key,input] of Object.entries(fields))patch[key]=input.valueAsNumber/100;
+        const patch={},submitted={muted:muted.checked};
+        if(muted.checked!==baseline.muted)patch.muted=muted.checked;
+        for(const [key,input] of Object.entries(fields)){
+          submitted[key]=input.valueAsNumber;
+          if(submitted[key]!==baseline[key])patch[key]=submitted[key]/100;
+        }
+        if(!Object.keys(patch).length){status.textContent='No mix changes to save.';return;}
         save.disabled=true;
-        try{await services.soundMix(patch);if(current()&&form.isConnected)status.textContent='Mix saved.';}
+        try{
+          const result=await services.soundMix(patch);
+          if(!current()||!form.isConnected)return;
+          if(typeof result?.muted!=='boolean'||Object.keys(fields).some(key=>!Number.isFinite(result[key])))throw Error('Mix save could not be confirmed. Refresh to check the settings.');
+          for(const [key,input] of Object.entries(fields)){
+            baseline[key]=Math.round(result[key]*100);
+            if(input.valueAsNumber===submitted[key])input.value=baseline[key];
+          }
+          baseline.muted=result.muted;
+          if(muted.checked===submitted.muted)muted.checked=result.muted;
+          status.textContent='Mix saved.';
+        }
         catch(error){if(current()&&form.isConnected)status.textContent=String(error.message||error);}
         finally{save.disabled=false;}
       };
