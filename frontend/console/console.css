@@ -1255,3 +1255,20 @@ input[aria-label="Search transaction attempts"]{width:min(32ch,100%)}
  .power-margins td[data-label]::before{content:attr(data-label);display:block;color:#aac0c6;font-size:12px}
  .power-margins .power-margin-detail{grid-column:1/-1;padding:10px}
 }
+
+.construction-bands{display:grid;container-type:inline-size;gap:.6rem;margin-block:1rem}
+.construction-bands>section{display:grid;grid-template-columns:4rem minmax(0,1fr);align-items:start;border-top:1px solid var(--line,#395561);padding-top:.5rem;gap:.5rem}
+.construction-bands h4{margin:.5rem 0;text-transform:capitalize}
+.construction-slots{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.4rem}
+.construction-slot{display:grid;position:relative;align-content:center;min-height:3.4rem;padding:.4rem .55rem;text-align:left;min-width:0;overflow-wrap:anywhere}
+.construction-slot small{color:var(--muted,#a2bbbf)}
+.construction-slot:has(.tactical-portrait){padding-left:2.5rem}
+.construction-slot .tactical-portrait{position:absolute;left:.1rem;top:50%;transform:translateY(-50%);width:2.3rem;height:2.3rem}
+.construction-slot[aria-pressed=true]{outline:2px solid #48cfb8;outline-offset:-2px}
+.construction-selection:empty{display:none}
+.construction-selection h4{margin:.6rem 0}
+.construction-bands h4 small{display:block;margin-top:.35rem;line-height:1.2;font-size:.75rem;font-weight:400;text-transform:none;color:#abc0c6}
+.construction-heading{display:flex;align-items:center;justify-content:space-between;gap:.75rem}
+.construction-selection .actions[hidden]{display:none}
+.construction-selection label select{margin-left:.45rem}
+@container (max-width:36rem){.construction-slots{grid-template-columns:repeat(2,minmax(0,1fr))}}

@@ -26,6 +26,9 @@
     lookup.href='#lab/lookup/object/'+encodeURIComponent(id);
     if(!window.__BOARD_WEB__||!routeHash.startsWith('#spectator/struct/'))window.ConsoleMapAction?.({host:actions,id,node,button,services});
     actions.append(lookup);
+    if(kind==='planet'&&window.ConsolePlanetConstruction)actions.append(button('Construction slots',()=>{
+      if(visible())inspect('Planet construction',(host,current)=>window.ConsolePlanetConstruction({host,planet:id,services,node,button,current}));
+    }));
     if(window.ConsoleObjectConversation)actions.append(button('Discuss '+kind,()=>{
       if(visible())window.ConsoleObjectConversation({id,services,node,button,inspect});
     }));

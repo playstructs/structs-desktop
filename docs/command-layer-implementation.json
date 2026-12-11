@@ -15,6 +15,11 @@
     "Keep AARRR growth telemetry primary within growth views and separate from operational diagnostics.",
     "Retain existing deep links, Decks, cards, Comms capabilities and Command-K actions during navigation migration."
   ],
+  "planet_construction": {
+    "implemented": "Planet construction in saved Decks and Spectator shows the observed slots in each ambit. A local owner can choose a compatible planetary Struct, review the charge and exact signer, and submit through the native map action. Shared seats with an explicit planet have a read-only layout.",
+    "verified": "Native tests cover incomplete and vacant planet cells. Console tests cover catalogue filtering, shared seats, exact signing arguments, changed observations and closing the view before dispatch. Desktop and compact WebKit fixture renders showed the review and game artwork.",
+    "remaining": "Verify the construction view against a signed app and its native transaction receipt."
+  },
   "armada_power_margins": {
     "implemented": "Energy, Command-K, saved halt sections and Needs you open a searchable full-roster power view. Supply combines each player’s personal capacity and observed station share. A shortage opens the exact station contribution review or a Comms request draft with the affected player and observed deficit.",
     "verified": "Focused native wall and Console checks cover local membership, unread players and station shares, zero supply, the 20 percent threshold, paging and the specific Comms draft. A WebKit preview using local roster and grid caches showed 3,039 players at block 4,075,990 with no horizontal overflow at 1440 or 490 CSS pixels.",

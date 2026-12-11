@@ -446,6 +446,9 @@
       return read('mcp_raid_view_open',target);
     },
     raidState:planetId=>read('mcp_raid_state',{planetId}).then(observedRaid),
+    submitPlanetBuild:({player,type,ambit,slot})=>read('mcp_struct_act',{
+      player,exactPlayer:true,action:'build',args:{struct_type:type,ambit,slot}
+    }),
     raidLog:planetId=>read('mcp_raid_log',{planetId,limit:200}),
     clusterSigning:()=>read('crew_submit_config'),
     async saveClusterSigning(operator,original,proposed){

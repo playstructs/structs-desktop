@@ -146,6 +146,20 @@ fn placements_from(body: &Value, category: &str, owner: &str, command: Option<&s
     out
 }
 
+// Missing cells (or an incomplete band) cannot establish a free build slot.
+fn planet_vacancies(body: &Value, capacities: &HashMap<String, u64>) -> HashMap<String, Vec<usize>> {
+    AMBIT_KEYS.iter().filter_map(|&ambit| {
+        let cells = body.get(ambit)?.as_array()?;
+        if cells.len() as u64 != *capacities.get(ambit)? || cells.iter().any(|cell| !cell.is_string()) {
+            return None;
+        }
+        let free = cells.iter().enumerate().filter_map(|(index, cell)| {
+            (cell.as_str() == Some("")).then_some(index)
+        }).collect();
+        Some((ambit.to_owned(), free))
+    }).collect()
+}
+
 /// Placements for one fleet: its four ambit arrays PLUS its Command Ship.
 ///
 /// The Command Ship is NOT in the ambit arrays — the game gives it a column
@@ -519,6 +533,8 @@ pub struct Snapshot {
     /// renderer needs the COUNT, not just the occupants: an unoccupied slot
     /// under the count shows a build beacon, a cell past it shows blocked art.
     pub slots: HashMap<String, u64>,
+    /// Vacancies observed on the planet itself, independent of per-Struct detail reads.
+    pub open_planet_slots: HashMap<String, Vec<usize>>,
     pub structs: Vec<SpectatorStruct>,
     /// Capability record per struct type present, keyed by type id as a string.
     /// Drives the Action Chunk's properties screen and ability buttons.
@@ -611,6 +627,7 @@ pub async fn snapshot_planet(
                 raiding_fleet: None,
                 fleets: vec![],
                 slots: HashMap::new(),
+                open_planet_slots: HashMap::new(),
                 structs: vec![],
                 struct_types: HashMap::new(),
                 stored_ore: None,
@@ -663,6 +680,7 @@ pub async fn snapshot_planet(
         slots.insert((*ambit).to_string(), n);
     }
 
+    let open_planet_slots = planet_vacancies(body, &slots);
     let mut placements = placements_from(
         body,
         "planet",
@@ -744,7 +762,7 @@ pub async fn snapshot_planet(
             }
         }
     }
-    let owners: std::collections::HashSet<_> = structs.iter().map(|s| s.owner.as_str()).collect();
+    let owners: std::collections::HashSet<_> = structs.iter().map(|s| s.owner.as_str()).chain(owner.as_deref()).collect();
     let local_owners = owners.into_iter()
         .filter(|id| crate::mcp::virtual_players::is_team_player(id))
         .map(|id| {
@@ -762,6 +780,7 @@ pub async fn snapshot_planet(
         raiding_fleet: None,
         fleets,
         slots,
+        open_planet_slots,
         structs,
         struct_types,
         stored_ore: owner_hud.0,
@@ -2822,6 +2841,19 @@ mod tests {
         assert_eq!(land[0].slot, 0);
         assert_eq!(land[3].struct_id, "5-6402");
         assert_eq!(land[3].slot, 3);
+    }
+
+    #[test]
+    fn construction_uses_observed_planet_cells() {
+        let mut body = planet_body();
+        body["land"][1] = Value::Null;
+        body["space"] = json!([""]);
+        let counts = AMBIT_KEYS.iter().map(|&key| (key.to_owned(), 4)).collect();
+        let free = planet_vacancies(&body, &counts);
+        assert_eq!(free["water"], vec![0, 3]);
+        assert_eq!(free["air"], vec![0, 1, 2, 3]);
+        assert!(!free.contains_key("space"));
+        assert!(!free.contains_key("land"));
     }
 
     #[test]
