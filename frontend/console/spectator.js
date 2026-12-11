@@ -125,7 +125,7 @@
     }
     function inScope(r){
       switch(scope){
-        case 'active':return r.live&&!r.stale;
+        case 'active':return r.live&&!r.stale&&!terminal.has(r.status);
         case 'live':return r.live;
         case 'stale':return r.stale;
         case 'finished':return terminal.has(r.status);
@@ -159,7 +159,9 @@
       if(!data)return;
       const focused=document.activeElement,row=focused?.closest('tr');
       const restore=row&&content.contains(row)?{planet:row.dataset.planet,label:focused.textContent}:null;
-      const rows=data.raids.filter(r=>inScope(r)&&[r.planet_id,r.fleet_id,r.attacker,r.defender].some(id=>id&&id.toLowerCase().includes(query.toLowerCase())));
+      const term=query.toLowerCase();
+      const matching=data.raids.filter(r=>[r.planet_id,r.fleet_id,r.attacker,r.defender].some(id=>id&&id.toLowerCase().includes(term)));
+      const rows=matching.filter(inScope);
       const count=node('p',rows.length.toLocaleString()+(rows.length===1?' matching observation':' matching observations'));
       if(data.height>0)count.append(document.createTextNode(' · Block '+data.height.toLocaleString()));
       content.replaceChildren(count);
@@ -191,7 +193,15 @@
           body.append(tr);
         }
         head.append(labels);table.append(head,body);scroll.append(table);content.append(scroll);
-      }else content.append(node('p','No raids match these filters.'));
+      }else{
+        content.append(node('p',scope==='active'&&!query?'No active raids observed.':'No raids match these filters.'));
+        if(scope!=='all'&&matching.length){
+          const browse=button('Show '+matching.length.toLocaleString()+(matching.length===1?' observation':' observations')+' across all scopes',()=>{
+            select.value='all';select.onchange();select.focus();
+          },'text-button');
+          content.append(browse);
+        }
+      }
       if(restore){
         const next=[...content.querySelectorAll('tbody tr')].find(tr=>tr.dataset.planet===restore.planet);
         ([...(next?.querySelectorAll('button,a')||[])].find(el=>el.textContent===restore.label)||search).focus({preventScroll:true});

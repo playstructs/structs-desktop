@@ -1465,7 +1465,8 @@
   "spectator_observation_list": {
     "implemented": "Spectator shows the game’s shield state and estimated countdown, ownership, fleets and map entry directly on observed raids. Exact planet, fleet and Struct IDs can open the game map while the raid index is loading or unavailable. Optional auto-refresh retains the last successful list, filters and keyboard focus. Saved raid sections continue refreshing by default.",
     "verified": "Six focused interface harnesses exercised map routing, refresh, failure and recovery, shield readings, selected targets and cleanup. macOS WebKit rendered three fixture raids and decoded the game shield sprites at 1440×900 and 490×660.",
-    "remaining": "Verify the updated observation list during a live raid in a signed desktop build."
+    "signed_review": "At block 4095847 the signed v0.2.149 Console showed zero active observations and 116 across all scopes. Planet 2-95905 exposed Watch planet, Inspect raid and fleet 9-15299. No active raid was available to verify the live shield or follow flow.",
+    "remaining": "Verify the observation list and shield reading during a live raid in a signed desktop build."
   },
   "spectator_comms_handoff": {
     "history_events": "Planet and followed-fleet history filter by event family and search by player, event, object or block. Individual events stage a planet status message with a dated description, block and known participants in the selected Comms room. Partial or failed index reads can be retried while live entries remain available.",
