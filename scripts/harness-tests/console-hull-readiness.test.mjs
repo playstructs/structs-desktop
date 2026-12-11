@@ -31,4 +31,25 @@ requests[4].resolve({...reply,rows:[{...reply.rows[0],owner:'1-3'}]});await tick
 assert.match(body.textContent,/Incomplete hull readings/);assert.equal(body.querySelector('tbody'),null);
 find('Refresh readings').click();requests[5].resolve({rows:[],total:0});await tick();
 assert.match(body.textContent,/does not supply scoped hull readings/);
+w.eval(fs.readFileSync('frontend/console/command-ship-readiness.js','utf8'));
+body.replaceChildren();
+const fleets=[],attempts=[],service={
+  commandShips:(ids,filter,page)=>new Promise(resolve=>fleets.push({ids,filter,page,resolve})),
+  transactionHistory:(n,id,order,issues)=>new Promise(resolve=>attempts.push({id,order,issues,resolve}))
+};
+w.ConsoleAttempts={outcomeLabel:word=>word};
+w.ConsoleCommandShipReadiness({host:body,current:()=>true,node,button,services:service,owners:[{player_id:'1-2',name:'Echo'}]});
+const fleet={conditions:{missing:1,destroyed:0,building:0,offline:0,unknown:0,online:0},total:1,page:0,pages:1,at_block:42,
+  rows:[{owner:'1-2',fleet:'9-2',state:'missing'}]};
+fleets[0].resolve(fleet);await tick();assert.match(body.textContent,/No ship registered/);
+const details=body.querySelector('details');details.open=true;await tick();
+assert.equal(attempts[0].id,'1-2');assert.equal(attempts[0].order,'rebuild_losses');
+const scope={id:'rebuild_losses',issues_only:false};
+attempts[0].resolve({order_scope:scope,history:[{player_id:'1-3',raw_error:'Unrelated reason'}]});await tick();
+assert.match(details.textContent,/Trace unavailable/);assert.doesNotMatch(details.textContent,/Unrelated reason/);
+find('Retry trace').click();attempts[1].resolve({order_scope:scope,history:[{player_id:'1-2',outcome:'chain_error',translated:'Insufficient charge'}]});
+await tick();assert.match(details.textContent,/Insufficient charge/);
+assert.equal(details.querySelector('a').hash,'#lab/operations/order/rebuild_losses/subject/1-2');
+const select=body.querySelector('select');select.value='online';select.dispatchEvent(new w.Event('change'));
+fleets[1].resolve({...fleet,rows:[],total:0});await tick();assert.match(body.textContent,/No fleets in this condition/);
 dom.window.close();console.log('Scoped hull health, paging, stale responses and missing readings passed.');

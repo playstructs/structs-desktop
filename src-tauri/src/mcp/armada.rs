@@ -19,6 +19,9 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::mcp::perception::status;
 
+#[path = "armada_command_ships.rs"]
+mod command_ships;
+
 // ── The struct table ─────────────────────────────────────────────────────────
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -70,6 +73,11 @@ pub fn state_of(st: u64) -> &'static str {
     } else {
         "offline"
     }
+}
+
+fn observed_state(snapshot: &crate::mcp::perception::Snapshot, ship: &str) -> &'static str {
+    let status = snapshot.struct_status(ship);
+    if status == 0 { "unknown" } else { state_of(status) }
 }
 
 fn lc(s: &str) -> String {
@@ -253,7 +261,7 @@ fn armada_rows(scope: Option<&HashSet<&str>>) -> (Vec<StructRowView>, u64) {
                         .and_then(|f| f.get("locationId").and_then(|v| v.as_str()).map(String::from))
                         .unwrap_or_else(|| home.clone())
                 };
-                let health = s.struct_attr(&sid, "health");
+                let health = if s.struct_attrs.contains_key(&sid) { s.struct_attr(&sid, "health") } else { None };
                 rows.push(StructRowView {
                     id: row.id.clone(),
                     type_name: tname,
@@ -267,7 +275,7 @@ fn armada_rows(scope: Option<&HashSet<&str>>) -> (Vec<StructRowView>, u64) {
                     hp: health.unwrap_or(0),
                     hp_observed: health.is_some(),
                     hp_max,
-                    state: state_of(s.struct_status(&sid)),
+                    state: observed_state(s, &sid),
                     charge,
                     per_shot,
                 });
@@ -292,6 +300,11 @@ pub async fn mcp_armada_structs(sort: Option<String>, filter: Option<Value>, pag
             g["owners"].as_array().ok_or("Choose a roster group.")?.iter()
                 .map(|id| id.as_str().ok_or("Invalid roster owner.")).collect::<Result<HashSet<_>, _>>()
         }).transpose()?;
+        if let (Some(group), Some(scope)) = (group, scope.as_ref()) {
+            if group["view"].as_str() == Some("command_ships") {
+                return command_ships::read(scope, group["condition"].as_str().unwrap_or("attention"), page, page_size);
+            }
+        }
         let (rows, at) = armada_rows(scope.as_ref());
         let mut v = if let (Some(group), Some(scope)) = (group, scope) {
             if at == 0 { return Err("No observed Armada block is available.".into()); }

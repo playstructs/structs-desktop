@@ -16,7 +16,17 @@
     }
     const previous=button('Previous page',()=>{page--;read();}),next=button('Next page',()=>{page++;read();});
     const refresh=button('Refresh readings',()=>read());
-    pager.append(previous,next);body.append(caption,filters,status,results,pager,refresh);
+    const nav=node('div',null,'energy-navigation'),hulls=node('section'),ships=node('section');
+    nav.setAttribute('role','group');nav.setAttribute('aria-label','Readiness view');
+    const hullTab=button('Hull condition',()=>switchView(false)),shipTab=button('Command Ships',()=>switchView(true));
+    hullTab.setAttribute('aria-pressed','true');shipTab.setAttribute('aria-pressed','false');ships.hidden=true;
+    nav.append(hullTab,shipTab);pager.append(previous,next);hulls.append(filters,status,results,pager,refresh);
+    body.append(caption,nav,hulls,ships);
+    function switchView(showShips){
+      hullTab.setAttribute('aria-pressed',String(!showShips));shipTab.setAttribute('aria-pressed',String(showShips));
+      hulls.hidden=showShips;ships.hidden=!showShips;
+      if(showShips&&!ships.childElementCount)window.ConsoleCommandShipReadiness({host:ships,current,node,button,services,owners});
+    }
     async function read(){
       const token=++revision;
       for(const [key,control] of buttons)control.setAttribute('aria-pressed',String(condition===key));

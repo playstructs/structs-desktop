@@ -1353,3 +1353,14 @@ li:has(> .message-command) > :is(.message-identity,.message-body) { padding-inli
   .hull-readings td:nth-child(3)>span::before{content:"HP "}
   .hull-readings .observed-unit-heading{min-width:0}
 }
+
+.command-ship-owner{display:flex;align-items:center;gap:10px;overflow-wrap:anywhere}
+.command-ship-list ul{list-style:none;padding:0;margin:0}
+.command-ship-list li{display:grid;grid-template-columns:minmax(7rem,1fr) minmax(7rem,.85fr) minmax(12rem,1.35fr);gap:12px;align-items:center;padding:12px 0;border-top:1px solid #394958}
+.command-ship-list li small,.command-ship-list li strong{display:block}
+.command-ship-list small{color:#aec4cb}
+.command-ship-list details[open]{min-width:0;max-width:24rem}
+.command-ship-list li:has(details[open]) .actions{grid-column:1/-1;justify-content:space-between;align-items:flex-start}
+.command-ship-list summary{cursor:pointer}
+.command-ship-list details p{overflow-wrap:anywhere}
+@media(max-width:640px){.command-ship-list li{grid-template-columns:1fr 1fr}.command-ship-list .actions{grid-column:1/-1}}
