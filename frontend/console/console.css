@@ -1167,3 +1167,32 @@ input[aria-label="Search transaction attempts"]{width:min(32ch,100%)}
 .spectator-roster [aria-label="Structure owner"]{max-width:100%}
 .tactical-unit:has(.tactical-owner)>.tactical-portrait{grid-row:span 5}
 .tactical-owner{overflow-wrap:anywhere;color:#afcdcf}
+
+.guild-distribution .distribution-summary{margin:18px 0 26px;padding:12px 18px;border-inline-start:3px solid #547785;background:#18303b}
+.guild-distribution .distribution-summary.needs-power{border-color:#e7b770}
+.distribution-summary h2,.guild-power-columns h2{margin:0 0 8px}
+.distribution-summary p{margin:4px 0}
+.guild-power-columns{display:grid;grid-template-columns:minmax(0,3fr) minmax(270px,2fr);gap:24px;align-items:start}
+.guild-power-columns>section{min-width:0}
+.guild-power-columns .actions{margin:12px 0}
+.guild-power-columns input{max-width:100%}
+.guild-power-columns td:not(:first-child){font-variant-numeric:tabular-nums}
+.guild-power-columns td button{color:var(--accent-primary,#67ddcd);background:transparent;border:0;padding:4px;text-align:start}
+.guild-power-columns tr:has([aria-pressed=true]){background:#203842}
+.guild-power-detail{border-inline-start:1px solid #46616c;padding-inline-start:20px}
+.guild-power-actions{display:flex;gap:10px 16px;align-items:center;flex-wrap:wrap;margin:10px 0}
+.guild-power-members{list-style:none;padding:0;margin:0}
+.guild-power-members li{display:flex;align-items:baseline;justify-content:space-between;gap:12px;border-bottom:1px solid #334954;padding:8px 0;font-variant-numeric:tabular-nums}
+.guild-power-members small{display:block;color:#a6babc}
+.guild-power-members a{overflow-wrap:anywhere}
+@media(max-width:900px){.guild-power-columns{grid-template-columns:minmax(0,1fr)}.guild-power-detail{border-inline-start:0;padding:16px 0;border-top:1px solid #46616c}}
+
+.distribution-summary h2 img{width:24px;height:24px;image-rendering:pixelated;vertical-align:middle;margin-inline-end:8px}
+.distribution-summary button{margin-top:8px}
+.guild-power-columns .table-scroll{max-height:60vh;overflow:auto}
+.guild-power-columns th{position:sticky;top:0;z-index:1;background:#183744}
+@media(max-width:680px){
+  .guild-power-columns table{width:100%;min-width:0}
+  .guild-power-columns th,.guild-power-columns td{padding:8px 6px;white-space:normal}
+  .guild-power-columns th:last-child,.guild-power-columns td:last-child{display:none}
+}

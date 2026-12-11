@@ -15,6 +15,12 @@
     "Keep AARRR growth telemetry primary within growth views and separate from operational diagnostics.",
     "Retain existing deep links, Decks, cards, Comms capabilities and Command-K actions during navigation migration."
   ],
+  "guild_energy_distribution": {
+    "routes": ["#energy/guild", "#energy/guild/<guild ID>"],
+    "implemented": "Open guild distribution from Energy, a specific guild or Command-K. The report groups members by station using the membership and power readings from the same perception snapshot. Search by station or member, inspect the largest shortfall, review a contribution to the selected station, or draft a power request with guild and station references.",
+    "verified": "The installed app's saved testnet snapshot at block 4,071,200 yielded 9,919 observed members for guild 0-5. Substation 4-9 served 9,918. Three members had confirmed shortfalls and one other reading was incomplete. Desktop and compact WebKit renders found player 1-4366 and routed the contribution review to 4-9. Test fixtures covered multiple stations, overlapping membership scopes, missing fields, paging and an incorrect guild response.",
+    "remaining": "Verify the new navigation and power-request draft in a signed release."
+  },
   "comms_scrollback_review": {
     "implementation": "The standalone timeline anchors on the first visible Matrix event. A failed older page offers a manual retry. A full transcript stays in place while the player reads and Jump to latest returns to the composer. Console Comms also returns keyboard focus to the writer.",
     "review": "Desktop WebKit at 1120 by 780 and 490 by 700 kept the same message at the same offset through a delayed older page and a live arrival. The action-bar draft stayed visible and retained its text when focus returned. The review used fixture messages.",

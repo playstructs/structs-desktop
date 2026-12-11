@@ -588,14 +588,26 @@ fn station_power_reads_only_this_armadas_connections() {
     for (id, station) in [(VESK, "4-37"), ("1-201", "4-38"), ("1-600", "4-37")] {
         snapshot.players.insert(id.into(), json!({ "substationId": station }));
     }
-    let reading = wall_reading(&snapshot, &ctx(), &Scope::Armada, "substation", Some("4-37"), &HashMap::new(), 0);
+    let reading = wall_reading(&snapshot, &ctx(), &Scope::Armada, "substation", Some("4-37"), Some(&HashMap::new()), 0);
     let cells = reading["cells"].as_array().unwrap();
     assert_eq!(cells.len(), 1);
     assert_eq!(cells[0]["id"], VESK);
     assert!(cells[0]["ready"].is_null());
     assert!(cells[0]["share_mw"].is_null());
     assert_eq!(reading["substations"][0]["members_in_scope"], 1);
-    let unfiltered = wall_reading(&snapshot, &ctx(), &Scope::Armada, "substation", None, &HashMap::new(), 0);
+    let unfiltered = wall_reading(&snapshot, &ctx(), &Scope::Armada, "substation", None, Some(&HashMap::new()), 0);
     assert_eq!(unfiltered["cells"].as_array().unwrap().len(), 2);
     assert!(unfiltered["cells"][0]["ready"].is_object());
+}
+
+#[test]
+fn guild_power_uses_membership_in_the_observed_snapshot() {
+    let mut snapshot = crate::mcp::perception::Snapshot::default();
+    snapshot.players.insert(VESK.into(), json!({"guildId":"0-2","substationId":"4-37"}));
+    snapshot.players.insert("1-600".into(), json!({"guild_id":"0-7","substationId":"4-37"}));
+    let result = wall_reading(&snapshot, &ctx(), &Scope::Guild("0-7".into()), "substation", None, None, 0);
+    assert_eq!(result["cells"].as_array().unwrap().len(), 1);
+    assert_eq!(result["cells"][0]["id"], "1-600");
+    assert!(result["cells"][0]["ready"].is_null());
+    assert_eq!(result["substations"][0]["members_in_scope"], 1);
 }

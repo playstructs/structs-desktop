@@ -1193,6 +1193,10 @@
     distributeEnergy(plan){
       return read('terminal_contribute_power',{plan});
     },
+    guildDistribution: guild => {
+      if (!/^0-\d{1,9}$/.test(guild)) return Promise.reject(Error('An exact guild ID is required.'));
+      return read('viz_wall',{scope:'guild:'+guild,group_by:'substation',power_only:true});
+    },
     stations: station => read('viz_wall',{scope:'armada',group_by:'substation',...(station?{station}:{})}),
     orders: () => read('mcp_orders_status'),
     orderHistory: order => read('mcp_orders_history',{order,limit:100}),

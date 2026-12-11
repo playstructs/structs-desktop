@@ -230,6 +230,7 @@ pub(crate) fn console_route(route: &str) -> Result<&str, String> {
         return Err("Invalid Armada roster view".into());
     }
     let object_number = route.strip_prefix("armada/station/4-").and_then(|rest| rest.strip_suffix("/affected"))
+        .or_else(|| route.strip_prefix("energy/guild/0-"))
         .or_else(|| route.strip_prefix("energy/station/4-"))
         .or_else(|| route.strip_prefix("energy/distribution/4-"))
         .or_else(|| route.strip_prefix("energy/substations/4-"))
@@ -312,7 +313,7 @@ pub(crate) fn console_route(route: &str) -> Result<&str, String> {
     }
     match route {
         "armada" | "armada/sweep" | "armada/appearance" | "armada/orders" | "armada/replication" | "armada/replication/create" | "armada/replication/queue" | "energy" | "energy/production" | "energy/production/extraction" | "energy/production/refining"
-        | "energy/substations" | "energy/transfers" | "energy/market" | "energy/market/compare" | "energy/market/shortfall" | "energy/market/agreements" | "energy/market/sell" | "energy/market/providers" | "energy/infusions" | "guild" | "guild/inbox" | "guild/administrators" | "guild/permissions" | "guild/settings" | "guild/diplomacy" | "guild/targets" | "guild/conversations" | "guild/members" | "guild/services" | "guild/treasury" | "guild/defence" | "comms" | "lab" | "lab/operations" | "lab/operations/agents"
+        | "energy/guild" | "energy/substations" | "energy/transfers" | "energy/market" | "energy/market/compare" | "energy/market/shortfall" | "energy/market/agreements" | "energy/market/sell" | "energy/market/providers" | "energy/infusions" | "guild" | "guild/inbox" | "guild/administrators" | "guild/permissions" | "guild/settings" | "guild/diplomacy" | "guild/targets" | "guild/conversations" | "guild/members" | "guild/services" | "guild/treasury" | "guild/defence" | "comms" | "lab" | "lab/operations" | "lab/operations/agents"
         | "lab/growth/acquisition" | "lab/growth/activation" | "lab/growth/retention"
         | "lab/charts" | "lab/lookup" | "lab/network" | "lab/network/history" | "lab/sound" | "lab/trace" | "decks" | "cluster"
         | "spectator" | "settings" | "settings/interface" | "settings/layouts" | "settings/engine" | "settings/prices" | "settings/desktop-alerts" | "settings/automation" | "settings/access" => Ok(route),
@@ -657,6 +658,11 @@ mod tests {
         for route in ["energy/market/extend/10-84", "energy/market/extend/11-", "energy/market/extend/11-84/sign"] {
             assert!(console_route(route).is_err());
         }
+    }
+    #[test]
+    fn guild_distribution_accepts_only_guild_ids() {
+        for route in ["energy/guild", "energy/guild/0-12"] { assert!(console_route(route).is_ok()); }
+        for route in ["energy/guild/4-12", "energy/guild/0-", "energy/guild/0-12/extra"] { assert!(console_route(route).is_err()); }
     }
     #[test]
     fn station_power_requires_one_substation_id() {

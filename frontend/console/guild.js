@@ -43,6 +43,7 @@
    for(const [label,href] of [[guildId?'Your energy':'Review energy','#energy'],[guildId?'Your Armada':'Open Armada','#armada'],[guildId?'Your Comms':'Open Comms','#comms']]){
      const link=node('a',label);link.href=href;jumps.append(link);
    }
+   const distribution=node('a','Guild distribution');distribution.href='#energy/guild/'+guild.guild_id;jumps.append(distribution);
    rail.append(jumps);
    if(window.ConsoleGuildComms)rail.append(button('Find guild conversations',()=>window.ConsoleGuildComms({guild,services,node,button,inspect})));
    if(guild.entry_substation_id){

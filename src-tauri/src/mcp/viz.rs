@@ -1043,8 +1043,8 @@ pub fn ready_facts(s: &crate::mcp::perception::Snapshot, pid: &str, tip: u64, co
 }
 
 /// One cell per player in scope, from the snapshot.
-fn wall(ctx: &Ctx, scope: &Scope, group_by: &str, station: Option<&str>) -> Result<Value, String> {
-    let (costs, clock): (HashMap<String, Option<u64>>, u64) = if station.is_some() {
+fn wall(ctx: &Ctx, scope: &Scope, group_by: &str, station: Option<&str>, power_only: bool) -> Result<Value, String> {
+    let (costs, clock): (HashMap<String, Option<u64>>, u64) = if power_only || station.is_some() {
         (HashMap::new(), 0)
     } else {
         crate::game_state::GAME_STATE
@@ -1052,8 +1052,27 @@ fn wall(ctx: &Ctx, scope: &Scope, group_by: &str, station: Option<&str>) -> Resu
         .map(|g| (g.struct_types.iter().map(|(k, t)| (k.clone(), crate::mcp::armada::per_shot_of(t))).collect(), g.current_block_height))
         .unwrap_or_default()
     };
-    crate::mcp::perception::with_snapshot(|s| wall_reading(s, ctx, scope, group_by, station, &costs, clock))
-        .ok_or_else(|| "no snapshot yet".into())
+    // Resolve local callsigns once, outside the snapshot read. Re-entering the
+    // snapshot lock for each remote guildmate can stall behind a waiting writer.
+    let mut names: HashMap<String, String> = crate::mcp::virtual_players::REGISTRY.read().unwrap()
+        .players.iter().filter(|p| !p.name.trim().is_empty())
+        .filter_map(|p| Some((p.player_id.clone()?, p.name.clone()))).collect();
+    if let Ok(game) = crate::game_state::GAME_STATE.read() {
+        if let (Some(id), Some(name)) = (&game.player_id, &game.player_name) {
+            if !name.trim().is_empty() { names.insert(id.clone(), name.clone()); }
+        }
+    }
+    let mut result = crate::mcp::perception::with_snapshot(|s| {
+        wall_reading(s, ctx, scope, group_by, station, (!power_only).then_some(&costs), clock)
+    }).ok_or("no snapshot yet")?;
+    if let Some(rows) = result["cells"].as_array_mut() {
+        for row in rows {
+            if let Some(name) = row["id"].as_str().and_then(|id| names.get(id)) {
+                row["name"] = json!(name);
+            }
+        }
+    }
+    Ok(result)
 }
 
 fn substation_of(player: &Value) -> Option<&str> {
@@ -1062,7 +1081,7 @@ fn substation_of(player: &Value) -> Option<&str> {
 
 fn wall_reading(
     s: &crate::mcp::perception::Snapshot, ctx: &Ctx, scope: &Scope, group_by: &str,
-    station: Option<&str>, costs: &HashMap<String, Option<u64>>, clock: u64,
+    station: Option<&str>, costs: Option<&HashMap<String, Option<u64>>>, clock: u64,
 ) -> Value {
     let by_sub = group_by == "substation";
     let tip = clock.max(s.height);
@@ -1070,7 +1089,13 @@ fn wall_reading(
     let mut groups: BTreeMap<String, (u32, u32, f64, bool)> = BTreeMap::new();
     let mut subs: BTreeMap<String, (u32, u32, f64)> = BTreeMap::new();
     let mut ids: Vec<&String> = s.players.iter()
-        .filter(|(pid, row)| scope.has(ctx, pid, None) && station.is_none_or(|id| substation_of(row) == Some(id)))
+        .filter(|(pid, row)| {
+            let included = match scope {
+                Scope::Guild(guild) => row.get("guildId").or_else(|| row.get("guild_id")).and_then(Value::as_str) == Some(guild.as_str()),
+                _ => scope.has(ctx, pid, None),
+            };
+            included && station.is_none_or(|id| substation_of(row) == Some(id))
+        })
         .map(|(pid, _)| pid).collect();
     ids.sort_by_key(|p| p.split('-').nth(1).and_then(|n| n.parse::<u64>().ok()).unwrap_or(u64::MAX));
     for pid in ids {
@@ -1109,12 +1134,13 @@ fn wall_reading(
             }
         }
         cells.push(json!({
-            "id": pid, "name": crate::mcp::feed::name_of(pid), "group": group, "key": key,
+            "id": pid, "name": row.get("username").or_else(|| row.get("name")).and_then(Value::as_str)
+                .filter(|name| !name.trim().is_empty()).unwrap_or(pid), "group": group, "key": key,
             "substation": sub, "share_mw": share, "capacity_mw": cap, "draw_mw": draw,
             "headroom_mw": headroom, "dark": dark,
             "level": headroom.map(|h| headroom_level(dark, h)),
             "stored_ore_g": ore,
-            "ready": station.is_none().then(|| ready_facts(s, pid, tip, costs)),
+            "ready": costs.filter(|_| station.is_none()).map(|catalog| ready_facts(s, pid, tip, catalog)),
         }));
     }
     let groups: Vec<Value> = groups
@@ -1623,7 +1649,7 @@ pub async fn viz_pulse(window: Option<String>, scope: Option<String>) -> Result<
 /// accepted for the kit's one signature. A station filter reads power from the
 /// latest snapshot and omits combat readiness.
 #[tauri::command(rename_all = "snake_case")]
-pub async fn viz_wall(window: Option<String>, scope: Option<String>, group_by: Option<String>, station: Option<String>) -> Result<Value, String> {
+pub async fn viz_wall(window: Option<String>, scope: Option<String>, group_by: Option<String>, station: Option<String>, power_only: Option<bool>) -> Result<Value, String> {
     let _ = Window::parse(window.as_deref())?;
     let sc = Scope::parse(scope.as_deref())?;
     let gb = group_by.unwrap_or_else(|| "behaviour".into());
@@ -1634,12 +1660,16 @@ pub async fn viz_wall(window: Option<String>, scope: Option<String>, group_by: O
         }
         // A contribution receipt can be reopened within the cached wall's minute.
         return tokio::task::spawn_blocking(move || {
-            wall(&Ctx::live(now_millis()), &sc, &gb, Some(&id))
+            wall(&Ctx::live(now_millis()), &sc, &gb, Some(&id), true)
         }).await.map_err(|e| e.to_string())?;
+    }
+    if power_only == Some(true) {
+        return tokio::task::spawn_blocking(move || wall(&Ctx::live(now_millis()), &sc, &gb, None, true))
+            .await.map_err(|e| e.to_string())?;
     }
     cached(format!("wall|{}|{gb}", sc.key()), move |now| {
         let ctx = Ctx::live(now);
-        wall(&ctx, &sc, &gb, None)
+        wall(&ctx, &sc, &gb, None, false)
     })
     .await
 }

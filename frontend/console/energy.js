@@ -42,7 +42,15 @@
     if(scoped[1]!=='station')openStationControls();
     return;
   }
-  host.replaceChildren();const header=node('header',null,'workspace-header'),intro=node('div');intro.append(node(embedded?'h3':'h1','Energy'),node('p','Supply, demand and distribution','muted'));header.append(intro,button('Refresh',()=>show(view)));host.append(header);let view='overview',player=null;const navigation=node('nav',null,'energy-navigation');navigation.setAttribute('aria-label','Energy views');if(!embedded)host.append(navigation);const views=new Map();[['overview','Overview'],['production','Production'],['infusions','Infusions'],['market','Market & agreements']].forEach(([id,label])=>{const control=node('a',label);control.href=id==='overview'?'#energy':'#energy/'+id;views.set(id,control);navigation.append(control);});
+  let refreshGuild=null;
+  host.replaceChildren();const header=node('header',null,'workspace-header'),intro=node('div');intro.append(node(embedded?'h3':'h1','Energy'),node('p','Supply, demand and distribution','muted'));header.append(intro,button('Refresh',()=>refreshGuild?refreshGuild():show(view)));host.append(header);let view='overview',player=null;const navigation=node('nav',null,'energy-navigation');navigation.setAttribute('aria-label','Energy views');if(!embedded)host.append(navigation);const views=new Map();[['overview','Overview'],['production','Production'],['infusions','Infusions'],['guild','Guild distribution'],['market','Market & agreements']].forEach(([id,label])=>{const control=node('a',label);control.href=id==='overview'?'#energy':'#energy/'+id;views.set(id,control);navigation.append(control);});
+  if(!embedded && stationRoute.split('/')[1]==='guild'){
+    const match=/^#energy\/guild(?:\/(0-\d{1,9}))?$/.exec(stationRoute);
+    if(!match){header.lastElementChild.hidden=true;host.append(node('p','Invalid guild distribution link.'));return;}
+    views.get('guild').setAttribute('aria-current','page');
+    refreshGuild=window.ConsoleGuildDistribution({host,services,node,button,inspect,current,guildId:match[1],intro});
+    return;
+  }
   const layout=node('div',null,'armada-layout'),main=node('section'),rail=node('aside',null,'control-rail');layout.append(main,rail);host.append(layout);let generation=0;
   const stationAlerts=node('section',null,'station-alerts');stationAlerts.hidden=true;rail.append(stationAlerts);
   rail.append(node('h2','Replication'),button('Limits and Behaviour mix',()=>window.ConsoleReplication({services,inspect,node,button,facts,operator:player})));
