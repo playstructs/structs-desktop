@@ -86,8 +86,13 @@
       var jump = byId('chat-jump-latest');
       if (!jump) return;
       jump.hidden = !S.historyPaused && atBottom();
-      jump.disabled = !!S.latestLoading;
-      jump.textContent = S.latestLoading ? 'Reading latest…' : S.latestFailed ? 'Retry latest messages' : 'Jump to latest';
+      if (jump.hidden) S.unseenEvents?.clear();
+      jump.setAttribute('aria-disabled', S.latestLoading ? 'true' : 'false');
+      var n = S.unseenEvents?.size || 0;
+      var count = n === 100 ? '99+ new messages' : n === 1 ? '1 new message' : n + ' new messages';
+      var action = S.latestLoading ? 'Reading latest…' : S.latestFailed ? 'Retry latest messages' : 'Jump to latest';
+      var label = n ? count + ' · ' + action : action;
+      if (jump.textContent !== label) jump.textContent = label;
     }
 
     Chat.updateJump = updateJump;

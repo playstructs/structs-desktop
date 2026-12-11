@@ -145,6 +145,7 @@
     // Scrollback: whether the room has more history, and whether a page is
     // already in flight.
     roomVisit: 0,
+    unseenEvents: new Set(),
     moreHistory: true,
     loadingHistory: false,
     // What you have sent, newest last — recalled with Up, as every IRC client
@@ -722,6 +723,7 @@
     // repaints per keystroke, so it took one letter and dropped the focus.
     var searchAccountChanged = searchModule.syncAccount();
     var directoryFocused = document.activeElement?.id === 'chat-browse-server';
+    var jumpFocused = document.activeElement?.id === 'chat-jump-latest';
     var mountedInput = byId('chat-input');
     var draft = null;
     for (var di = 0; di < DRAFT_FIELDS.length && !draft; di++) draft = draftOf(DRAFT_FIELDS[di]);
@@ -774,6 +776,8 @@
     renderedComposerKey = nextComposerKey;
     saveRoomDraft();
     keepPlace(prevTop, samePage);
+    var jump = byId('chat-jump-latest');
+    if (jumpFocused && samePage && jump && !jump.hidden && !jump.disabled) jump.focus({preventScroll:true});
     if (samePage && pageTop && !timeline) {
       var again = node.querySelector('.chat-scroll');
       if (again) again.scrollTop = pageTop;
@@ -782,8 +786,8 @@
     if (samePage && nextContext) nextContext.scrollTop = contextTop;
     timeline = node.querySelector('#chat-timeline');
     var guildId = S.guildId, roomId = S.roomId, actor = activeNetwork()?.user_id;
-    window.StructsViewedRoom?.(guildId, roomId, timeline, null, function () {
-      if (guildId === S.guildId && roomId === S.roomId && actor === activeNetwork()?.user_id) {
+    window.StructsViewedRoom?.(guildId, roomId, S.historyPaused ? null : timeline, null, function () {
+      if (timeline?.isConnected && !S.historyPaused && guildId === S.guildId && roomId === S.roomId && actor === activeNetwork()?.user_id) {
         markVisibleRead(guildId, actor, roomId, timeline.latestServerMessage);
       }
     });
@@ -968,6 +972,7 @@
   function openRoom(roomId) {
     saveRoomDraft();
     S.roomId = roomId;
+    S.unseenEvents.clear();
     S.historyPaused = S.latestFailed = false;
     S.latestLoading = null;
     var saved = storedDraft(composerKey());
@@ -1003,9 +1008,7 @@
         var follow = atBottom();
         S.loadingHistory = false;
         var page = (res && res.messages) || [];
-        var live = new Map(S.messages.filter(m => m.event_id).map(m => [m.event_id, m]));
-        S.messages = page.map(m => live.get(m.event_id) || m)
-          .concat(dropEcho(S.messages, page));
+        S.messages = mergePage(page, S.messages);
         S.seen = (res && res.seen) || null;
         render();
         if (follow) scrollToEnd();
@@ -1213,16 +1216,34 @@
   // Event names are namespaced per window label the way the raid windows are:
   // a plain listen() registers for target Any and would otherwise also receive
   // emissions aimed at other windows.
-  function dropEcho(list, incoming) {
-    // Remove a local echo once the homeserver's own copy of it arrives.
-    var ids = {};
-    incoming.forEach(function (m) { if (m.event_id) ids[m.event_id] = 1; });
-    return list.filter(function (m) {
-      if (m.local) return true;           // the window's own lines are not events
-      if (m.echo_of && ids[m.echo_of]) return false;
-      if (m.event_id && ids[m.event_id]) return false;
-      return true;
+  // Keep the server's order across overlapping syncs. Redactions are final.
+  function appendArrivals(messages, arrivals) {
+    var incoming = new Set(arrivals.map(m => m.event_id));
+    var positions = new Map(), ordered = [];
+    messages.concat(arrivals).forEach(function (message) {
+      if (!message.local && message.echo_of && incoming.has(message.echo_of)) return;
+      if (!message.local && message.event_id) {
+        if (positions.has(message.event_id)) {
+          var index = positions.get(message.event_id), earlier = ordered[index];
+          if (!earlier.redacted && (message.redacted || (message.edited && !earlier.edited))) ordered[index] = message;
+          return;
+        }
+        positions.set(message.event_id, ordered.length);
+      }
+      ordered.push(message);
     });
+    return ordered;
+  }
+
+  function mergePage(page, arrivals) {
+    var live = new Map(arrivals.filter(m => m.event_id).map(m => [m.event_id, m]));
+    var ordered = page.map(function (message) {
+      var newer = live.get(message.event_id);
+      if (!newer || message.redacted || (message.edited && !newer.edited && !newer.redacted)) return message;
+      return newer;
+    });
+    var confirmed = new Set(ordered.map(m => m.event_id));
+    return appendArrivals(ordered, arrivals.filter(m => !m.echo_of || !confirmed.has(m.echo_of)));
   }
 
   function focusLiveEnd() {
@@ -1250,7 +1271,7 @@
       var page = await invoke('matrix_timeline', {guildId:guild, roomId:room, limit:60});
       if (!current()) return;
       if (!Array.isArray(page?.messages) || (page.room && page.room.room_id !== room)) throw Error('Invalid room history');
-      var next = dropEcho(page.messages, pending.arrivals).concat(pending.arrivals).slice(-500);
+      var next = mergePage(page.messages, pending.arrivals).slice(-500);
       if (!next.length) throw Error('Latest messages unavailable');
       next.forEach(function (message) {
         var change = pending.changes.get(message.event_id);
@@ -1290,17 +1311,39 @@
     if (!incoming.length) return;
     simModule.onIncoming(incoming);
     var following = atBottom();
-    if (S.historyPaused || (!following && S.messages.length + incoming.length > 500)) {
-      S.historyPaused = true;
+    if (!following || S.historyPaused) {
+      // Count distinct conversation posts, excluding receipts, our own echoes and replayed events.
+      if (S.unseenEvents.size < 100) {
+        var visibleIds = new Set(S.messages.map(function (m) { return m.event_id; }));
+        var actor = activeNetwork()?.user_id;
+        incoming.forEach(function (m) {
+          if (S.unseenEvents.size < 100 && m.event_id?.startsWith('$') && !m.self && (!actor || m.sender !== actor) &&
+              !m.local && !m.pending && !m.redacted && m.kind !== 'event' && m.kind !== 'gap' &&
+              !visibleIds.has(m.event_id)) S.unseenEvents.add(m.event_id);
+        });
+      }
+    }
+    var merged = S.historyPaused ? null : appendArrivals(S.messages, incoming);
+    if (S.historyPaused || (!following && merged.length > 500 && merged.length > S.messages.length)) {
+      if (!S.historyPaused) {
+        S.historyPaused = true;
+        window.StructsViewedRoom?.(null);
+      }
       if (S.latestLoading) {
-        S.latestLoading.arrivals = dropEcho(S.latestLoading.arrivals, incoming).concat(incoming).slice(-500);
+        S.latestLoading.arrivals = appendArrivals(S.latestLoading.arrivals, incoming).slice(-500);
       }
       Chat.updateJump();
       return;
     }
-    var merged = dropEcho(S.messages, incoming).concat(incoming);
-    if (merged.length > 500) resetHistoryEdge();
-    S.messages = merged.slice(-500);
+    if (merged.length === S.messages.length && merged.every((m, i) => m === S.messages[i])) {
+      Chat.updateJump();
+      return;
+    }
+    if (following && merged.length > 500) {
+      resetHistoryEdge();
+      merged = merged.slice(-500);
+    }
+    S.messages = merged;
     render();
     // Only follow if they were already following. Otherwise the new messages
     // wait below, which is what the unread divider is for.

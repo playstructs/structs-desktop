@@ -22,8 +22,8 @@
     "remaining": "Verify the new navigation and power-request draft in a signed release."
   },
   "comms_scrollback_review": {
-    "implementation": "The standalone timeline anchors on the first visible Matrix event. A failed older page offers a manual retry. A full transcript stays in place while the player reads and Jump to latest returns to the composer. Console Comms also returns keyboard focus to the writer.",
-    "review": "Desktop WebKit at 1120 by 780 and 490 by 700 kept the same message at the same offset through a delayed older page and a live arrival. The action-bar draft stayed visible and retained its text when focus returned. The review used fixture messages.",
+    "implementation": "The standalone timeline anchors on the first visible Matrix event. A failed older page offers a manual retry. A full transcript stays in place while the player reads. The catch-up control counts distinct new posts, retains keyboard focus across updates and returns to the composer with the draft intact. A paused transcript stops suppressing native room alerts and read receipts resume at the live end. Console Comms also returns keyboard focus to the writer.",
+    "review": "Desktop WebKit at 1120 by 780 and 490 by 700 kept the same message at the same offset through a delayed older page and a live arrival. The action-bar draft stayed visible and retained its text when focus returned. The review used fixture messages. WebKit checked the catch-up control beside a draft at 490×660 and 940×820. The standalone room harness and focused overlap, readback and scroll tests passed.",
     "concurrent_windows": "Standalone and Console Comms request history from their own oldest displayed server event and retain separate Matrix pagination tokens. A native test against a local Matrix fixture verified chronological messages and independent reads after one reader reached the beginning. Focused frontend checks covered drafts, scroll position, retries and stale replies.",
     "remaining": "Verify two concurrent readers, retry and catch-up in the next signed build."
   },
