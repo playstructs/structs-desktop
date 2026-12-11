@@ -168,6 +168,20 @@ const size=displayChoice('Rows per page');size.value='100';size.dispatchEvent(ne
 rosterFind.value='1-3000, 2-0, 1-3200, 9-999, 9-999';
 rosterFind.dispatchEvent(new w.Event('input'));
 const cohort=displayChoice('Cohort');cohort.value='raider';cohort.dispatchEvent(new w.Event('change'));
+function combineCohorts(){
+  cohort.selectedIndex=cohort.options.length-1;cohort.dispatchEvent(new w.Event('change'));
+  return d.querySelector('.cohort-picker');
+}
+let picker=combineCohorts();
+assert.ok(picker.querySelector('[value=raider]').checked);
+picker.querySelector('[value=productive]').click();
+assert.equal(picker.querySelector('.primary').textContent,'Show 2 matching');
+[...picker.querySelectorAll('button')].find(b=>b.textContent==='Cancel').click();
+assert.equal(cohort.value,'raider');
+picker=combineCohorts();picker.querySelector('[value=productive]').click();picker.querySelector('.primary').click();
+assert.equal(d.activeElement,cohort);assert.match(cohort.selectedOptions[0].textContent,/Raider \+ Industry/);
+assert.match(d.querySelector('.selection-summary').textContent,/2 matching · 412 selected · 410 selected outside/);
+cohort.value='raider';cohort.dispatchEvent(new w.Event('change'));
 const missing=[...d.querySelectorAll('details')].find(el=>el.querySelector('summary')?.textContent==='1 ID absent from this roster');
 assert.equal(missing.hidden,false);assert.equal(missing.querySelector('p').textContent,'9-999');
 const assignmentsBefore=calls.filter(c=>c.assign).length;

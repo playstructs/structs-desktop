@@ -19,7 +19,7 @@ const open=roster().querySelector('a[href^="#armada/roster/"]');assert.equal(ope
 w.location.hash=open.hash;await tick();await tick();
 assert.equal(d.querySelector('.roster-options').open,true);
 const choice=label=>[...d.querySelectorAll('label')].find(l=>l.firstChild?.textContent===label)?.querySelector('select');
-assert.equal(choice('Roster role').value,'raider');assert.equal(choice('Sort by').value,'ore');assert.match(d.querySelector('.replicant-identity').textContent,/Pilot 22.*Ore/);
+assert.equal(choice('Roster role').value,'raider');assert.equal(choice('Sort by').value,'ore');assert.match(d.querySelector('.replicant-identity').textContent,/Pilot 22.*Held ore · 22g/);
 assert.doesNotMatch(d.querySelector('.roster-scroll').textContent,/1-70/);
 const view=d.querySelector('[aria-label="Roster view name"]');view.value='Ore shift';click('Save view');
 assert.equal(w.ConsoleRosterViewCatalog(operator)[0].view.role,'raider');assert.equal(w.ConsoleRosterViewCatalog(operator)[0].view.sort,'ore');

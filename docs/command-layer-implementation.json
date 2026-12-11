@@ -1023,6 +1023,11 @@
     "verified": "24 native bounty tests and the bounty and settlement interface harnesses passed. Fixture-backed WebKit at 1440×900 and 490×660 checked a successful chain receipt while the local payment remained open, then reread the paid entry and refreshed the outstanding list. Separate checks covered wrong-room credits, mismatched hashes, a removed payment and an interrupted lookup.",
     "remaining": "Observe an actual pending transfer through the signed app and verify its eventual readback."
   },
+  "combined_armada_cohorts": {
+    "implemented": "Operators can combine Behaviour cohorts in one roster filter, preview the matching headcount with other filters applied, and preserve their existing player selection. Saved views and Commands restore the combined scope. Existing single-cohort views remain readable.",
+    "verified": "Four focused interface suites passed. With 3,024 Replicants from the v0.2.26 local cache, WebKit at 1440×900 and 490×660 counted 28 Raiders and one Lean factory player and passed exactly those 29 IDs to a fixture sweep preview.",
+    "remaining": "Verify the combined scope through the native sweep preview in a signed build containing the filter."
+  },
   "armada_resource_filters": {
     "implemented": "Inclusive minimum and maximum readings for Alpha, held ore and charge combine with the existing roster filters. The roster shows a column for each filtered reading. Matching players across pages can be selected for Behaviour assignment or reviewed for a sweep. Saved roster views and their Commands entries restore the ranges.",
     "verified": "The Armada and saved-view harnesses passed. The Dec 11 04:24 UTC cached roster from v0.2.26 contained 3,024 Replicants. With Alpha at least 2, held ore between 2 and 10 g and charge at least 20,000, the candidate sent the exact 661 matching IDs to a fixture sweep preview on desktop and compact WebKit. No transfer was submitted.",

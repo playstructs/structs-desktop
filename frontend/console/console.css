@@ -1109,3 +1109,12 @@ input[aria-label="Search transaction attempts"]{width:min(32ch,100%)}
   .comms-workspace .room-view-label{display:none}
   .comms-workspace [data-short-label]::before{content:attr(data-short-label)}
 }
+
+.cohort-picker fieldset{border:0;margin:12px 0;padding:0;max-height:45vh;overflow:auto}
+.cohort-picker legend{font-weight:600;margin:0 0 6px}
+.cohort-picker fieldset label{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:12px;padding:8px;border-bottom:1px solid #394958;cursor:pointer}
+.cohort-picker fieldset label[hidden]{display:none}
+.cohort-picker fieldset label:has(:checked){background:#223940}
+.cohort-picker input[type=checkbox]{width:18px;min-height:18px;margin:0}
+.cohort-picker small{display:block;color:#ffbd90}
+.cohort-picker b{font-variant-numeric:tabular-nums}

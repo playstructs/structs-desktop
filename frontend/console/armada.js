@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   const services=window.ConsoleServices, host=document.querySelector('#workspace');
-  const state={rows:[],profiles:[],selected:new Set(),query:'',cohort:'',role:'',status:'',powerFilter:'',ranges:{},onlySelected:false,page:0,size:20,sort:'id',target:'',generation:0};
+  const state={rows:[],profiles:[],selected:new Set(),query:'',cohorts:[],role:'',status:'',powerFilter:'',ranges:{},onlySelected:false,page:0,size:20,sort:'id',target:'',generation:0};
   const dialog=document.querySelector('#inspector'), detail=document.querySelector('#inspector-body');
   let detailGeneration=0, returnFocus=null, pendingRosterView=null;
   function node(tag, text, cls) { const n=document.createElement(tag);if(text!=null)n.textContent=text;if(cls)n.className=cls;return n; }
@@ -60,7 +60,8 @@
     event.preventDefault();input.setRangeText(pasted.replace(/[\r\n]+/g,' '),input.selectionStart,input.selectionEnd,'end');
     input.dispatchEvent(new Event('input',{bubbles:true}));
   }
-  function matches() {
+  function matches(cohorts=state.cohorts) {
+    const included=new Set(cohorts);
     const {search,missing}=rosterQuery(state.query);
     function matchesPower(id){
       if(!state.station||!state.powerFilter)return true;
@@ -74,7 +75,7 @@
         return reading!==null&&(min==null||reading>=min)&&(max==null||reading<=max);
       });
     }
-    const rows=state.rows.filter(r=>search(r) && matchesRanges(r) && (!state.role||r.role===state.role) && matchesPower(r.player_id) && (!state.cohort || behaviour(r)===state.cohort) && matchesStatus(r) && (!state.onlySelected || state.selected.has(r.player_id))).sort((a,b)=>{
+    const rows=state.rows.filter(r=>search(r) && matchesRanges(r) && (!state.role||r.role===state.role) && matchesPower(r.player_id) && (!included.size || included.has(behaviour(r))) && matchesStatus(r) && (!state.onlySelected || state.selected.has(r.player_id))).sort((a,b)=>{
       if(Object.hasOwn(window.ConsoleRosterMetrics?.sorts||{},state.sort)){
         const difference=window.ConsoleRosterMetrics.compare(a,b,state.sort);
         if(difference)return difference;
@@ -85,6 +86,76 @@
       }
       const value=r=>state.sort==='name'?(r.name||r.player_id):state.sort==='behaviour'?name(behaviour(r)):state.sort==='state'?status(r):r.player_id;return String(value(a)).localeCompare(String(value(b)),undefined,{numeric:true})||String(a.player_id).localeCompare(String(b.player_id),undefined,{numeric:true});});
     return {rows,missing};
+  }
+  function cohortPicker(onApply){
+    const counts=new Map();
+    for(const row of state.rows){const id=behaviour(row);counts.set(id,(counts.get(id)||0)+1);}
+    const ids=[...new Set([...state.profiles.map(p=>p.id),...counts.keys(),...state.cohorts])];
+    const control=node('select'),all=node('option','All'),multiple=node('option'),choose=node('option','Choose several cohorts…');
+    all.value='';control.append(all);
+    const options=new Map();
+    for(const id of ids){
+      const option=node('option',name(id)+' · '+(counts.get(id)||0).toLocaleString());
+      option.value=id;options.set(id,option);control.append(option);
+    }
+    control.append(multiple,choose);
+    function sync(){
+      const active=state.cohorts;
+      multiple.hidden=active.length<2;
+      multiple.textContent=active.length===2?active.map(name).join(' + '):active.length+' cohorts';
+      const selected=active.length>1?multiple:active.length?options.get(active[0]):all;
+      selected.selected=true;
+    }
+    function apply(ids){state.cohorts=ids;state.page=0;sync();onApply();}
+    control.onchange=()=>{
+      const selected=control.selectedOptions[0];
+      if(selected===choose||selected===multiple){sync();openPicker();return;}
+      apply(selected===all?[]:[selected.value]);
+    };
+    function openPicker(){
+      const draft=new Set(state.cohorts),available=new Map();
+      for(const row of matches([]).rows){
+        const id=behaviour(row),group=available.get(id)||{members:0,attention:0};
+        group.members++;if(needsAttention(status(row)))group.attention++;available.set(id,group);
+      }
+      inspect('Choose Behaviour cohorts',(body,current)=>{
+        const panel=node('section',null,'cohort-picker'),list=node('fieldset'),legend=node('legend','Cohorts'),search=node('input');
+        search.type='search';search.placeholder='Find a cohort';search.setAttribute('aria-label','Find a cohort');
+        list.append(legend);
+        const entries=[];
+        const submit=button('',()=>{
+          if(!current()||!control.isConnected||!draft.size)return;
+          apply([...draft]);dialog.close();control.focus();
+        },'primary');
+        function update(){
+          const matching=[...draft].reduce((sum,id)=>sum+(available.get(id)?.members||0),0);
+          submit.disabled=!draft.size;
+          submit.textContent=draft.size?'Show '+matching.toLocaleString()+' matching':'Choose a cohort';
+        }
+        for(const id of ids){
+          const group=available.get(id),input=node('input'),row=node('label'),identity=node('span',name(id));
+          input.type='checkbox';input.checked=draft.has(id);input.value=id;
+          if(group?.attention)identity.append(node('small',group.attention.toLocaleString()+(group.attention===1?' needs attention':' need attention')));
+          row.append(input,identity,node('b',(group?.members||0).toLocaleString()));
+          input.onchange=()=>{if(input.checked)draft.add(id);else draft.delete(id);update();};
+          list.append(row);entries.push({row,text:(name(id)+' '+id).toLowerCase()});
+        }
+        const empty=node('p','No matching cohorts.');empty.hidden=Boolean(ids.length);
+        search.oninput=()=>{
+          const query=search.value.trim().toLowerCase();
+          for(const entry of entries)entry.row.hidden=!entry.text.includes(query);
+          empty.hidden=entries.some(entry=>!entry.row.hidden);
+        };
+        const actions=node('div',null,'actions');
+        actions.append(submit,button('Show all cohorts',()=>{
+          if(current()&&control.isConnected){apply([]);dialog.close();control.focus();}
+        }),button('Cancel',()=>dialog.close()));
+        panel.append(node('p','Counts include the other roster filters.','muted'));
+        if(ids.length>8)panel.append(search);
+        panel.append(list,empty,actions);body.append(panel);update();
+      });
+    }
+    sync();return control;
   }
   function inspect(title, render) {
     if(!dialog.open)returnFocus=document.activeElement;const generation=++detailGeneration;
@@ -368,9 +439,7 @@
     const filters=node('div',null,'filters'), find=node('input');find.type='search';find.placeholder='Name, Behaviour or IDs';find.title='Paste player, planet or fleet IDs separated by spaces, commas or lines.';find.value=state.query;find.setAttribute('aria-label','Find Replicants');
     find.onpaste=pasteRosterIds;
     find.oninput=()=>{state.query=find.value;state.page=0;paintRows();};filters.append(label('Find',find));
-    const cohortSizes=new Map();
-    for(const row of state.rows){const id=behaviour(row);cohortSizes.set(id,(cohortSizes.get(id)||0)+1);}
-    filters.append(label('Cohort',select([['','All'],...state.profiles.map(p=>[p.id,name(p.id)+' · '+(cohortSizes.get(p.id)||0)]),...(state.cohort&&!state.profiles.some(p=>p.id===state.cohort)?[[state.cohort,state.cohort+' (unavailable)']]:[])],state.cohort,v=>{state.cohort=v;state.page=0;paintRows();})));
+    filters.append(label('Cohort',cohortPicker(paintRows)));
     const observedStates = new Set(state.rows.map(status));
     if (observedStates.has('Mining and refining')) {
       observedStates.add('Mining');
@@ -527,7 +596,7 @@
     if(state.lastReport)draft.append(button('Assignment history',batchReport,'text-button'));
     rail.append(draft);
     const operations=node('section',null,'armada-operations');
-    const filteredSweep=()=>Boolean(state.station||state.production||state.query.trim()||state.role||state.cohort||state.status||state.powerFilter||Object.keys(state.ranges).length||state.onlySelected);
+    const filteredSweep=()=>Boolean(state.station||state.production||state.query.trim()||state.role||state.cohorts.length||state.status||state.powerFilter||Object.keys(state.ranges).length||state.onlySelected);
     const sweepButton=button('Review Alpha sweep',()=>{
       if(state.selected.size){
         const players=[...state.selected];
@@ -659,10 +728,10 @@
     state.stationMembers=stationMembers;state.stationName=distribution?.substations?.find(s=>s.id===station)?.name;
     if((state.station||null)!==station||(state.productionRoute||null)!==productionRoute||(state.presetPath||null)!==presetPath){
       state.sort=station?'shortfall':'id';
-      state.selected.clear();Object.assign(state,{station,query:'',cohort:'',role:'',status:'',powerFilter:'',ranges:{},onlySelected:false,page:0});
+      state.selected.clear();Object.assign(state,{station,query:'',cohorts:[],role:'',status:'',powerFilter:'',ranges:{},onlySelected:false,page:0});
     }
     state.production=production;state.productionRoute=productionRoute;
-    if(state.identity!==identity){if(dialog.open)dialog.close();state.target='';state.selected.clear();state.query='';state.page=0;state.cohort='';state.role='';state.status='';state.powerFilter='';state.ranges={};state.onlySelected=false;state.sort=station?'shortfall':'id';state.size=20;}state.identity=identity;
+    if(state.identity!==identity){if(dialog.open)dialog.close();state.target='';state.selected.clear();state.query='';state.page=0;state.cohorts=[];state.role='';state.status='';state.powerFilter='';state.ranges={};state.onlySelected=false;state.sort=station?'shortfall':'id';state.size=20;}state.identity=identity;
     if(preset&&(!state.presetPath||state.presetPath!==presetPath)){
       state.role=preset[2]==='all'?'':preset[2];state.sort=preset[3];
     }
@@ -673,7 +742,7 @@
         host.replaceChildren(node('h1','Armada'),node('p','Active player changed. Reopen the Behaviour from the current roster.'),button('Open Armada roster',()=>load()));
         return;
       }
-      Object.assign(state,{cohort:cohort.profileId,role:'',query:'',status:'',ranges:{},onlySelected:false,page:0});
+      Object.assign(state,{cohorts:[cohort.profileId],role:'',query:'',status:'',ranges:{},onlySelected:false,page:0});
     }
     if(pendingRosterView){
       if(pendingRosterView.destination===location.hash&&pendingRosterView.operator===identity)
