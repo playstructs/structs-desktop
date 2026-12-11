@@ -16,13 +16,23 @@
    }
    return rows;
  }
- function sameDraft(row,id,comparison){
-   return row.id===id&&JSON.stringify(row.comparison||null)===JSON.stringify(comparison||null);
+ function sameDraft(a,b){
+   return a.id===b.id&&(a.kind||'status')===(b.kind||'status')&&(a.note||'')===(b.note||'')&&
+     JSON.stringify(a.relatedIds||[])===JSON.stringify(b.relatedIds||[])&&
+     JSON.stringify(a.comparison||null)===JSON.stringify(b.comparison||null);
  }
  window.ConsoleReferenceDraft={
    entries,
    read:(network,room)=>entries(network,room).map(row=>row.id),
-   remove(network,room,id,comparison){sessionStorage.setItem(key(network,room),JSON.stringify(entries(network,room).filter(row=>!sameDraft(row,id,comparison))));}
+   remove(network,room,entry,comparison){
+     const rows=entries(network,room);
+     if(typeof entry==='string'){
+       const matches=rows.filter(row=>row.id===entry&&JSON.stringify(row.comparison||null)===JSON.stringify(comparison||null));
+       if(matches.length>1)throw Error('Choose the specific staged message to remove.');
+       entry=matches[0];
+     }
+     if(entry)sessionStorage.setItem(key(network,room),JSON.stringify(rows.filter(row=>!sameDraft(row,entry))));
+   }
  };
  function powerNote(observation){
    if(!Array.isArray(observation?.members)||!['guild','armada'].includes(observation.scope))return '';
@@ -58,11 +68,11 @@
   if(references.length)controls.before(node('p','Related objects · '+references.join(', ')));
   async function choose(room){if(choosing||!current())return;choosing=true;const token=serial,network=networks.find(n=>n.guild_id===networkSelect.value);if(!network){choosing=false;return;}list.querySelectorAll('button').forEach(b=>b.disabled=true);status.textContent='Checking Comms account…';try{
     const fresh=await services.commsStatus();if(!current()||token!==serial)return;const active=fresh?.networks?.find(n=>n.guild_id===network.guild_id);if(!active?.logged_in||active.user_id!==network.user_id)throw Error('Comms account changed. Reopen sharing.');
-    const rows=entries(network,room).filter(row=>!sameDraft(row,id,comparison));
     const draft={id,kind};
     if(references.length)draft.relatedIds=references;
     if(draftNote)draft.note=draftNote;
     if(comparison)draft.comparison=comparison;
+    const rows=entries(network,room).filter(row=>!sameDraft(row,draft));
     rows.push(draft);sessionStorage.setItem(key(network,room),JSON.stringify(rows));
     body.closest('dialog')?.close();location.hash='#comms/'+encodeURIComponent(network.guild_id)+'/'+encodeURIComponent(room.room_id);
    }catch(error){if(current()&&token===serial){status.textContent=String(error.message||error);draw();}}finally{choosing=false;}

@@ -122,4 +122,19 @@ assert.ok(!w.StructsAttemptComparison.valid(differentSubjects,['5-17']));
 assert.equal(attachments().length,2);assert.ok(!attachments()[0].comparison);
 assert.equal(attachments()[1].comparison[1].player_id,'5-18');
 assert.equal(w.localStorage.getItem(key),JSON.stringify(original));
+w.sessionStorage.clear();
+async function stageForecast(note){
+  await w.ConsoleShareReference({id:'4-7',kind:'need_power',relatedIds:['11-4','1-8'],note,services,node,button,
+    inspect:(_,render)=>{host.replaceChildren();return render(host,()=>true);}});
+  click('Prepare draft');await tick();
+}
+await stageForecast('Coverage at block 90');await stageForecast('Coverage at block 95');await stageForecast('Coverage at block 95');
+assert.equal(attachments().length,2);
+host.replaceChildren();sheet.replaceChildren();
+w.ConsoleComposer({host,services,node,button,network,room,current:()=>true,inspect:(_,render)=>render(sheet,()=>true)});
+assert.match(host.textContent,/Coverage at block 90/);assert.match(host.textContent,/Coverage at block 95/);
+click('Review power request');review();assert.equal(posted.length,4);
+[...sheet.querySelectorAll('button')].find(b=>b.textContent==='Post to Defence').click();await tick();
+assert.equal(posted.at(-1).ping.note,'Coverage at block 90');assert.equal(attachments().length,1);
+assert.equal(attachments()[0].note,'Coverage at block 95');assert.equal(w.localStorage.getItem(key),JSON.stringify(original));
 w.sessionStorage.clear();await share();identity={...network,user_id:'@other:one'};click('Prepare draft');await tick();assert.match(host.textContent,/account changed/);assert.equal(w.sessionStorage.length,0);assert.equal(sends,0);dom.window.close();console.log('Reference sharing: scoped destination, existing draft/reply preservation, unconfirmed-send guard, changed-account refusal and no automatic sends passed.');

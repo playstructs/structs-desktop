@@ -255,13 +255,15 @@
           const staged=window.ConsoleReferenceDraft.entries(network,room);
           pending.hidden=!staged.length;
           summary.textContent=staged.length===1?(staged[0].comparison?'Staged comparison · ':'Staged object · ')+staged[0].id:staged.length+' staged objects';
-          for(const {id,kind,relatedIds,note,comparison} of staged){
+          for(const entry of staged){
+            const {id,kind,relatedIds,note,comparison}=entry;
             const row=node('div',null,'actions');
             const refs=[id,...(relatedIds||[])].join(' ');
             const caption=comparison?refs+' · '+comparison.map(r=>window.StructsAttemptComparison.outcomeLabel(r.outcome)).join(' → '):refs;
             row.append(node('span',caption));
+            if(note&&!comparison)row.append(node('p',note,'staged-message-note'));
             function clear(){
-              window.ConsoleReferenceDraft.remove(network,room,id,comparison);
+              window.ConsoleReferenceDraft.remove(network,room,entry);
               if(current()){references();(pending.hidden?input:summary).focus();}
             }
             if(inspect && window.ConsoleObjectMessage){

@@ -17,7 +17,7 @@
     const block=typeof height==='bigint'?height:whole(height);
     return start!==null&&end!==null&&block!==null&&block>0n&&start<=block&&block<=end;
   }
-  async function stationImpact({body,services,node,button,current,destination,mw,start,end,active,titleText,withoutLabel,compareArmada}){
+  async function stationImpact({body,services,node,button,current,destination,mw,start,end,active,titleText,withoutLabel,compareArmada,inspect,expiries}){
     const section=node('section',null,'supply-expiry'),title=node('h3',titleText),message=node('p','Reading station share…');
     message.setAttribute('role','status');section.append(title,message);body.append(section);
     function during(height){return height!==null&&height>0n&&start!==null&&end!==null&&start<=height&&height<=end;}
@@ -39,7 +39,26 @@
     }
     section.insertBefore(metrics,message);
     message.textContent=connections.toLocaleString()+(connections===1n?' connection':' connections')+' at block '+whole(quote.height).toLocaleString()+'. Assumes other supply, load, connections and the station cap stay fixed.';
-    if(compareArmada)await window.ConsoleContributionPlayers({host:section,services,node,button,station:destination,before,after,format:power,current,agreementPeriod:{start,end}});
+    if(!compareArmada)return;
+    function draftCoverage({compared,short,alreadyShort,worstId,deficit,height}){
+      // Matrix permits four related objects. Keep one link for the player with
+      // the largest projected deficit and use the others for verified terms.
+      const ids=expiries.slice(0,3).map(row=>row.id);
+      const horizon=expiries.reduce((latest,row)=>row.end>latest?row.end:latest,0n);
+      const terms=expiries.length+(expiries.length===1?' verified agreement expires':' verified agreements expire');
+      const players='If '+terms+' by block '+horizon.toLocaleString()+', '+short+' of '+compared+
+        (compared===1?' compared player':' compared players')+' would be short ('+alreadyShort+' already short).';
+      const estimate='Losing '+power(mw)+' would reduce share per connection from '+power(before)+' to '+power(after)+'.';
+      const blocks=BigInt(height)===whole(quote.height)?'Read at block '+height.toLocaleString()+'.':
+        'Station block '+whole(quote.height).toLocaleString()+', player block '+height.toLocaleString()+'.';
+      const largest='Largest deficit would be '+power(deficit)+' for '+worstId+'.';
+      const note=[players,estimate,largest,blocks].join(' ');
+      window.ConsoleShareReference({id:destination,name:'Station '+destination,kind:'need_power',
+        relatedIds:[...ids,worstId],note:note.length<=280?note:[players,estimate,blocks].join(' '),
+        services,node,button,inspect});
+    }
+    await window.ConsoleContributionPlayers({host:section,services,node,button,station:destination,before,after,format:power,current,
+      agreementPeriod:{start,end},requestCoverage:after<before&&inspect&&window.ConsoleShareReference?draftCoverage:null});
   }
 
   window.ConsoleAgreementSupply=({agreement,compareArmada=true,services,node,button,inspect})=>inspect('Supply from agreement '+agreement.id,(body,current)=>{
@@ -75,7 +94,7 @@
         const observed=whole(route.entry.height);
         if(observed)body.append(node('p','Allocation read at block '+observed.toLocaleString()+'.','muted'));
         if(!station)return;
-        await stationImpact({body,services,node,button,current,destination,mw,compareArmada,
+        await stationImpact({body,services,node,button,current,destination,mw,compareArmada,inspect,expiries:[{id,end}],
           start:whole(deal.entity.startBlock),end,active:activeAt(deal.entity,deal.entry.height)&&activeAt(deal.entity,observed),
           titleText:'If this agreement expires',withoutLabel:'Without this allocation'});
       }catch(error){
@@ -201,7 +220,7 @@
           if(!id){content.append(node('p','No destination is connected.'));return;}
           if(!station)return;
           try{
-            await stationImpact({body:content,services,node,button,current:visible,destination:id,mw:group.mw,start:group.start,end:group.end,active:true,compareArmada,
+            await stationImpact({body:content,services,node,button,current:visible,destination:id,mw:group.mw,start:group.start,end:group.end,active:true,compareArmada,inspect,expiries:group.rows,
               titleText:combined?'Share after these expiries':'Share per connection at expiry',withoutLabel:'Without verified allocations'});
           }catch(error){
             if(visible()){

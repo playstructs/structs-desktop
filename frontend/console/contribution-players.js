@@ -76,7 +76,7 @@
   };
 
   // A player's headroom already includes its station share. Replace that share once.
-  window.ConsoleContributionPlayers=async({host,services,node,button,station,player,before,after,format,current,agreementPeriod})=>{
+  window.ConsoleContributionPlayers=async({host,services,node,button,station,player,before,after,format,current,agreementPeriod,requestCoverage})=>{
     const section=node('section',null,'contribution-players');
     const status=node('p','Reading connected players…');
     status.setAttribute('role','status');
@@ -107,6 +107,14 @@
         const alreadyShort=short.length-newlyShort.length;
         status.textContent=short.length+' of '+rows.length+(rows.length===1?' observed player':' observed players')+' would be short.'+
           (alreadyShort?' Already short at the current share · '+alreadyShort+'.':rows.length===1?' Currently covers demand.':' All currently cover demand.');
+      }
+      if(requestCoverage&&short.length){
+        const worst=short.reduce((a,b)=>a.next<b.next||(a.next===b.next&&a.id<b.id)?a:b);
+        const projection={compared:rows.length,short:short.length,alreadyShort:short.length-newlyShort.length,
+          worstId:worst.id,deficit:-worst.next,height:snapshot.height};
+        section.append(button('Request expiry coverage in Comms',()=>{
+          if(current()&&section.isConnected)requestCoverage(projection);
+        }));
       }
       const details=node('details'),summary=node('summary','Compare player balances');
       const filter=node('select');filter.setAttribute('aria-label','Players to compare');

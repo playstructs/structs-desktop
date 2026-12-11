@@ -41,19 +41,6 @@
   if(!unique.length){host.append(node('p','Object references unavailable.'));return host;}
   if(request){
     const related=unique.filter(ref=>ref.id!==ping.subject.id);
-    // The guild already has a station-specific action below.
-    const objects=related.filter(ref=>ref.kind!=='guild');
-    if(objects.length){
-      const players=objects.every(ref=>codes[ref.kind]===1);
-      const links=node('div',null,'request-references');
-      links.append(node('span',players?(objects.length===1?'Linked player':'Linked players'):'Linked objects'));
-      for(const ref of objects){
-        const label=players?ref.id:ref.kind[0].toUpperCase()+ref.kind.slice(1)+' '+ref.id;
-        const link=node('a',label);link.href='#lab/lookup/object/'+ref.id;
-        link.setAttribute('aria-label','Inspect '+ref.kind+' '+ref.id);links.append(link);
-      }
-      host.append(links);
-    }
     const actions=node('div',null,'actions');
     if(inspect&&window.ConsoleDistribution){
       const feedback=node('span');feedback.setAttribute('role','status');
@@ -80,6 +67,18 @@
     }
     const roster=node('a','Affected Replicants in your Armada');
     roster.href='#armada/station/'+ping.subject.id+'/affected';actions.append(roster);host.append(actions);
+    const objects=related.filter(ref=>ref.kind!=='guild');
+    if(objects.length){
+      const players=objects.every(ref=>codes[ref.kind]===1);
+      const links=node('div',null,'request-references');
+      links.append(node('span',players?(objects.length===1?'Linked player':'Linked players'):'Linked objects'));
+      for(const ref of objects){
+        const label=players?ref.id:ref.kind[0].toUpperCase()+ref.kind.slice(1)+' '+ref.id;
+        const link=node('a',label);link.href='#lab/lookup/object/'+ref.id;
+        link.setAttribute('aria-label','Inspect '+ref.kind+' '+ref.id);links.append(link);
+      }
+      host.append(links);
+    }
     details=node('details');details.append(node('summary','Object details and activity'));host.append(details);
   }
   if(planetWarning(ping)){

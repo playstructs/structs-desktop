@@ -1378,3 +1378,5 @@ li:has(> .message-command) > :is(.message-identity,.message-body) { padding-inli
 .expiry-schedule button[aria-pressed=true]{border-color:var(--accent-primary,#67ddcd);background:#214b55}
 .expiry-review>button{margin:0 8px 8px 0}
 .expiry-scope{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-block:12px}
+
+.comms-staged-objects .staged-message-note{flex-basis:100%;margin:0;overflow-wrap:anywhere}
