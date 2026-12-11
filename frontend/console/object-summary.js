@@ -29,12 +29,15 @@
   if(!unique.length){host.append(node('p','Object references unavailable.'));return host;}
   if(request){
     const related=unique.filter(ref=>ref.id!==ping.subject.id);
-    if(related.length){
-      const players=related.every(ref=>codes[ref.kind]===1);
+    // The guild already has a station-specific action below.
+    const objects=related.filter(ref=>ref.kind!=='guild');
+    if(objects.length){
+      const players=objects.every(ref=>codes[ref.kind]===1);
       const links=node('div',null,'request-references');
-      links.append(node('span',players?(related.length===1?'Linked player':'Linked players'):'Linked objects'));
-      for(const ref of related){
-        const link=node('a',ref.id);link.href='#lab/lookup/object/'+ref.id;
+      links.append(node('span',players?(objects.length===1?'Linked player':'Linked players'):'Linked objects'));
+      for(const ref of objects){
+        const label=players?ref.id:ref.kind[0].toUpperCase()+ref.kind.slice(1)+' '+ref.id;
+        const link=node('a',label);link.href='#lab/lookup/object/'+ref.id;
         link.setAttribute('aria-label','Inspect '+ref.kind+' '+ref.id);links.append(link);
       }
       host.append(links);

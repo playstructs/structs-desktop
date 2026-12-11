@@ -616,7 +616,8 @@
       }));
       const relatedIds=[...state.stationMembers.keys()].filter(id=>shortfall(id)>0);
       if(relatedIds.length && window.ConsoleShareReference)powerActions.append(button('Request power in Comms',()=>{
-        window.ConsoleShareReference({id:station,name:stationName,kind:'need_power',relatedIds,services,node,button,inspect});
+        window.ConsoleShareReference({id:station,name:stationName,kind:'need_power',relatedIds,
+          powerObservation:{scope:'armada',height:state.stationHeight,members:relatedIds.map(id=>state.stationMembers.get(id))},services,node,button,inspect});
       }));
       rail.append(powerActions);
     }
@@ -763,7 +764,7 @@
       state.incompleteReadings=readings.filter(cell=>!Number.isFinite(cell.headroom_mw)||!Number.isFinite(cell.share_mw)).length;
       stationMembers=new Map(readings.filter(cell=>(cell.dark===true||(Number.isFinite(cell.share_mw)&&Number.isFinite(cell.headroom_mw)&&cell.headroom_mw<0))&&/^1-\d{1,9}$/.test(cell.id)).map(cell=>[cell.id,cell]));
     }
-    state.stationMembers=stationMembers;state.stationName=distribution?.substations?.find(s=>s.id===station)?.name;
+    state.stationHeight=distribution?.height;state.stationMembers=stationMembers;state.stationName=distribution?.substations?.find(s=>s.id===station)?.name;
     if((state.station||null)!==station||(state.productionRoute||null)!==productionRoute||(state.presetPath||null)!==presetPath){
       state.sort=station?'shortfall':'id';
       state.selected.clear();Object.assign(state,{station,query:'',cohorts:[],role:'',status:'',powerFilter:'',ranges:{},onlySelected:false,page:0});

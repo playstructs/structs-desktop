@@ -110,7 +110,8 @@
               if(!current())return;
               const affected=group.members.filter(m=>m.net!==null&&m.net<0);
               const relatedIds=affected.length<=3?[guild,...affected.map(m=>m.id)]:[guild];
-              window.ConsoleShareReference({id:group.id,name:label(group),kind:'need_power',preferredGuild:guild,relatedIds,services,node,button,inspect});
+              window.ConsoleShareReference({id:group.id,name:label(group),kind:'need_power',preferredGuild:guild,relatedIds,
+                powerObservation:{scope:'guild',height:data.height,members:affected.map(m=>({id:m.id,headroom_mw:m.net}))},services,node,button,inspect});
             }));
           }
           detail.append(actions);

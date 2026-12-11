@@ -2574,7 +2574,9 @@ pub async fn terminal_guild_members(guild_id: String) -> Result<Value, String> {
             });
             // Follow-up: power (§8a rule) and where, from the snapshot, when it has the player.
             if let Some(member) = member_snapshot(&id) {
-                row["online"] = json!(member.powered);
+                row["online"] = json!(member.headroom_mw.map(|balance| balance >= 0));
+                row["headroom_mw"] = json!(member.headroom_mw);
+                row["power_height"] = json!(member.height);
                 if let Some(fleet) = member.fleet {
                     row["fleet_id"] = json!(fleet);
                 }
@@ -2614,7 +2616,8 @@ pub async fn terminal_guild_members(guild_id: String) -> Result<Value, String> {
 }
 
 struct MemberSnapshot {
-    powered: bool,
+    headroom_mw: Option<i64>,
+    height: u64,
     station: Option<String>,
     planet: Option<String>,
     fleet: Option<String>,
@@ -2627,14 +2630,26 @@ fn member_snapshot(pid: &str) -> Option<MemberSnapshot> {
         let txt = |k: &str, k2: &str| row.get(k).or_else(|| row.get(k2)).and_then(|v| v.as_str()).filter(|v| !v.is_empty()).map(String::from);
         let sub = txt("substationId", "substation_id");
         let planet = txt("planetId", "planet_id");
-        let ga = |k: &str| s.grid_attr(pid, k).unwrap_or(0) as f64;
-        let i_cap = crate::mcp::perception::GRID_ATTRS.iter().position(|n| *n == "connectionCapacity");
-        let share = sub.as_ref().and_then(|sb| s.grid.get(sb)).and_then(|g| i_cap.map(|i| g[i])).unwrap_or(0) as f64;
-        let dark = crate::mcp::substations::dark_need(ga("load") + ga("structsLoad"), ga("capacity"), share).is_some();
+        let headroom_mw = member_headroom_mw(s, pid, sub.as_deref());
         let rank = row.get("guildRank").and_then(|v| v.as_u64().or_else(|| v.as_str().and_then(|t| t.parse().ok()))).filter(|r| *r > 0);
-        Some(MemberSnapshot { powered: !dark, station: sub, planet, fleet: txt("fleetId", "fleet_id"), rank })
+        Some(MemberSnapshot { headroom_mw, height: s.height, station: sub, planet, fleet: txt("fleetId", "fleet_id"), rank })
     })
     .flatten()
+}
+
+// A station with no grid reading has an unknown share. An unconnected player
+// draws on their own capacity.
+fn member_headroom_mw(s: &crate::mcp::perception::Snapshot, pid: &str, station: Option<&str>) -> Option<i64> {
+    let share = match station {
+        Some(id) => {
+            let i = crate::mcp::perception::GRID_ATTRS.iter().position(|key| *key == "connectionCapacity")?;
+            s.grid.get(id)?[i]
+        }
+        None => 0,
+    };
+    let balance = i128::from(s.grid_attr(pid, "capacity")?) + i128::from(share)
+        - i128::from(s.grid_attr(pid, "load")?) - i128::from(s.grid_attr(pid, "structsLoad")?);
+    i64::try_from(balance).ok()
 }
 
 /* ── SCOUT: the ambit they neither reach nor occupy ─────────────────────────
@@ -3100,6 +3115,27 @@ mod tests {
         assert_eq!(sane_card_id("a b"), None);
         assert_eq!(sane_card_id(""), None);
         assert_eq!(sane_card_id(&"x".repeat(41)), None, "bounded");
+    }
+
+    #[test]
+    fn guild_power_requests_require_an_observed_station_share() {
+        use crate::mcp::perception::{Snapshot, GRID_ATTRS, GRID_N};
+        let mut s = Snapshot::default();
+        s.players.insert("1-2".into(), json!({}));
+        let mut player = [0; GRID_N];
+        let index = |key| GRID_ATTRS.iter().position(|name| *name == key).unwrap();
+        player[index("capacity")] = 2000;
+        player[index("load")] = 3000;
+        player[index("structsLoad")] = 500;
+        s.grid.insert("1-2".into(), player);
+        assert_eq!(member_headroom_mw(&s, "1-2", Some("4-7")), None);
+        assert_eq!(member_headroom_mw(&s, "1-2", None), Some(-1500));
+        let mut station = [0; GRID_N];
+        station[index("connectionCapacity")] = 500;
+        s.grid.insert("4-7".into(), station);
+        assert_eq!(member_headroom_mw(&s, "1-2", Some("4-7")), Some(-1000));
+        s.grid.get_mut("4-7").unwrap()[index("connectionCapacity")] = 1500;
+        assert_eq!(member_headroom_mw(&s, "1-2", Some("4-7")), Some(0));
     }
 
     #[test]

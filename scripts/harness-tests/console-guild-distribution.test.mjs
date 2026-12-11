@@ -26,6 +26,8 @@ action('Next').click();assert.equal(detail().querySelectorAll('li').length,10);
 action('Inspect member demand').click();assert.equal(d.activeElement.textContent,'Substation 4-8');
 assert.equal(detail().querySelector('a').hash,'#energy/distribution/4-8');
 action('Request power in Comms').click();assert.deepEqual(Array.from(share.relatedIds),['0-7','1-3']);assert.equal(share.preferredGuild,'0-7');
+assert.equal(share.powerObservation.height,230);
+assert.deepEqual(Array.from(share.powerObservation.members,m=>[m.id,m.headroom_mw]),[['1-3',-4000]]);
 const field=host.querySelector('input');field.value='1-24';field.oninput();assert.equal(detail().querySelector('ul a').hash,'#lab/lookup/object/1-24');
 field.value='Vesk';field.oninput();assert.equal(detail().querySelector('h2').textContent,'No recorded station');assert.equal(detail().querySelector('button'),null);
 action('Refresh').click();action('Refresh').click();requests.at(-1)({...sample,scope:'guild:0-8'});await tick();requests.at(-2)(sample);await tick();

@@ -77,7 +77,7 @@
       if(count){
         const actions=node('div',null,'actions');actions.append(link('View all affected in Armada','#armada/station/'+id+'/affected'));
         if(window.ConsoleShareReference)actions.append(button('Request power in Comms',()=>window.ConsoleShareReference({
-          id,kind:'need_power',relatedIds:short.map(row=>row.id),services,node,button,inspect
+          id,kind:'need_power',relatedIds:short.map(row=>row.id),powerObservation:{scope:'armada',height:snapshot.height,members:short},services,node,button,inspect
         })));
         armada.append(actions);
       }

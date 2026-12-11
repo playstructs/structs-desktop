@@ -158,7 +158,9 @@
          if(players.length<=3&&players.every(player=>/^1-\d{1,9}$/.test(player)))relatedIds.push(...players);
          const [member]=affected;
          if(count===1&&member.under_attack&&/^2-\d{1,9}$/.test(member.planet_id))relatedIds.push(member.planet_id);
-         window.ConsoleShareReference({id,name:'Substation',kind:'need_power',relatedIds,preferredGuild:guild.guild_id,services,node,button,inspect});
+         const height=affected.every(row=>row.power_height===member.power_height)?member.power_height:null;
+         window.ConsoleShareReference({id,name:'Substation',kind:'need_power',relatedIds,preferredGuild:guild.guild_id,
+           powerObservation:{scope:'guild',height,members:affected},services,node,button,inspect});
        }));
        list.append(item);
      }

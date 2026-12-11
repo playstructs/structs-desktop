@@ -20,9 +20,32 @@
    read:(network,room)=>entries(network,room).map(row=>row.id),
    remove(network,room,id){sessionStorage.setItem(key(network,room),JSON.stringify(entries(network,room).filter(row=>row.id!==id)));}
  };
- window.ConsoleShareReference=({id,name,kind='status',preferredGuild,relatedIds=[],note='',services,node,button,inspect})=>inspect(kind==='need_power'?'Request power in Comms':kind==='raid_warning'?'Share raid warning':'Share in Comms',async(body,current)=>{
+ function powerNote(observation){
+   if(!Array.isArray(observation?.members)||!['guild','armada'].includes(observation.scope))return '';
+   const members=new Map();
+   for(const row of observation.members){
+     const id=row.id||row.player_id;
+     if(!/^1-\d{1,9}$/.test(id)||members.has(id))continue;
+     if(Number.isSafeInteger(row.headroom_mw)&&row.headroom_mw<0)members.set(id,-row.headroom_mw);
+     else if(row.headroom_mw==null&&row.online===false)members.set(id,null);
+   }
+   if(!members.size)return '';
+   const noun=observation.scope==='guild'?'guild member':'Armada player';
+   const block=Number.isSafeInteger(observation.height)&&observation.height>0?' at block '+observation.height.toLocaleString():'';
+   let largest=null;
+   for(const [id,amount] of members){
+     if(amount!==null&&(!largest||amount>largest.amount))largest={id,amount};
+   }
+   if(members.size===1){
+     const who=noun[0].toUpperCase()+noun.slice(1)+' '+members.keys().next().value;
+     return who+' was '+(largest?window.ConsolePower(largest.amount)+' short':'short on power')+block+'.';
+   }
+   const count=members.size.toLocaleString()+' '+noun+'s were short on power'+block+'.';
+   return largest?count+' Player '+largest.id+' was '+window.ConsolePower(largest.amount)+' short.':count;
+ }
+ window.ConsoleShareReference=({id,name,kind='status',preferredGuild,relatedIds=[],note='',powerObservation,services,node,button,inspect})=>inspect(kind==='need_power'?'Request power in Comms':kind==='raid_warning'?'Share raid warning':'Share in Comms',async(body,current)=>{
   let serial=0,networks=[],rooms=[],choosing=false,limit=50;const status=node('p'),networkLabel=node('label','Comms account'),networkSelect=node('select'),searchLabel=node('label','Find a conversation'),search=node('input'),list=node('div');search.type='search';networkLabel.append(networkSelect);searchLabel.append(search);status.setAttribute('role','status');const controls=node('div',null,'record-filters');controls.append(networkLabel,searchLabel);body.append(node('p',(name?name+' · ':'')+id),node('p','Choose the conversation where you want to share this object.'),controls,status,list);
-  const draftNote=typeof note==='string'?note.trim().slice(0,280):'';
+  const draftNote=(typeof note==='string'&&note.trim() || (kind==='need_power'&&powerNote(powerObservation)) || '').slice(0,280);
   if(draftNote)controls.before(node('p',draftNote));
   const ids=[...new Set(relatedIds)];
   const stationWide=kind==='need_power' && (ids.length>4 || !ids.every(valid));

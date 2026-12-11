@@ -1,10 +1,10 @@
 import {JSDOM} from 'jsdom';import fs from 'node:fs';import assert from 'node:assert/strict';
-const dom=new JSDOM('<dialog><main></main></dialog>',{url:'https://console.test',runScripts:'outside-only'}),w=dom.window,d=w.document;for(const file of ['share-reference','composer'])w.eval(fs.readFileSync('frontend/console/'+file+'.js','utf8'));
+const dom=new JSDOM('<dialog><main></main></dialog>',{url:'https://console.test',runScripts:'outside-only'}),w=dom.window,d=w.document;for(const file of ['energy','share-reference','composer'])w.eval(fs.readFileSync('frontend/console/'+file+'.js','utf8'));
 const node=(tag,text,cls)=>{const n=d.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=text;return n;},button=(text,fn)=>{const n=node('button',text);n.type='button';n.onclick=fn;return n;},host=d.querySelector('main'),tick=()=>new Promise(r=>setTimeout(r,0));d.querySelector('dialog').close=()=>{};
 const network={guild_id:'0-1',user_id:'@captain:one',logged_in:true},room={room_id:'!defence:one',name:'Defence',joined:true};let identity=network,sends=0;
 const services={commsStatus:async()=>({networks:[identity]}),commsRooms:async()=>({rooms:[room,{room_id:'!secret',joined:true,encrypted:true},{room_id:'!invite',joined:false}]}),commsSend:async()=>{sends++;return {event_id:'$sent'};}};
 const key='structs.console.draft.'+JSON.stringify([network.guild_id,network.user_id,room.room_id]),original={body:'Hold position',reply:{sender:'Commander',body:'Defend',event_id:'$reply'},state:'draft'};w.localStorage.setItem(key,JSON.stringify(original));
-const share=(id='1-271',kind)=>w.ConsoleShareReference({id,kind,relatedIds:kind==='raid_warning'?['9-2','1-6','1-6']:kind==='need_power'?['1-2','2-102']:[],preferredGuild:kind==='raid_warning'?network.guild_id:undefined,name:id==='1-271'?'Beverly':'Allocation',services,node,button,inspect:(_,render)=>{host.replaceChildren();return render(host,()=>true);}}),click=text=>[...host.querySelectorAll('button')].find(b=>b.textContent===text).click();
+const share=(id='1-271',kind,powerObservation)=>w.ConsoleShareReference({id,kind,powerObservation,relatedIds:kind==='raid_warning'?['9-2','1-6','1-6']:kind==='need_power'?['1-2','2-102']:[],preferredGuild:kind==='raid_warning'?network.guild_id:undefined,name:id==='1-271'?'Beverly':'Allocation',services,node,button,inspect:(_,render)=>{host.replaceChildren();return render(host,()=>true);}}),click=text=>[...host.querySelectorAll('button')].find(b=>b.textContent===text).click();
 await share();assert.equal(host.querySelectorAll('button').length,1);click('Prepare draft');await tick();assert.equal(w.location.hash,'#comms/0-1/!defence%3Aone');assert.equal(w.localStorage.getItem(key),JSON.stringify(original));assert.equal(sends,0);
 function compose(){host.replaceChildren();w.ConsoleComposer({host,services,node,button,network,room,current:()=>true});}
 compose();assert.equal(host.querySelector('textarea').value,'Hold position');click('Add reference to draft');assert.equal(host.querySelector('textarea').value,'Hold position\n1-271');assert.equal(JSON.parse(w.localStorage.getItem(key)).reply.event_id,'$reply');assert.equal(sends,0);assert.equal(w.ConsoleReferenceDraft.read(network,room).length,0);
@@ -28,14 +28,20 @@ await tick();assert.equal(posted.length,1);assert.equal(posted[0].ping.refs[0].i
 assert.equal(posted[0].room.room_id,room.room_id);assert.equal(w.ConsoleReferenceDraft.read(network,room).length,0);
 assert.equal(staged.hidden,true);
 assert.equal(w.localStorage.getItem(key),JSON.stringify(original));
-await share('4-7','need_power');click('Prepare draft');await tick();
+await share('4-7','need_power',{scope:'armada',height:1201,members:[
+  {id:'1-2',headroom_mw:-1200000},{id:'1-2',headroom_mw:-1200000},{id:'1-3',headroom_mw:null}
+]});
+const reading='Armada player 1-2 was 1.2 kW short at block 1,201.';
+assert.ok(host.textContent.includes(reading));
+click('Prepare draft');await tick();
 host.replaceChildren();w.ConsoleComposer({host,services,node,button,network,room,current:()=>true,inspect:(_,render)=>render(sheet,()=>true)});
-click('Review power request');assert.equal(sheet.querySelector('select').value,'need_power');assert.equal(sheet.querySelectorAll('input')[1].value,'1-2 2-102');review();
+click('Review power request');assert.equal(sheet.querySelector('select').value,'need_power');assert.equal(sheet.querySelectorAll('input')[1].value,'1-2 2-102');
+assert.equal(sheet.querySelector('textarea').value,reading);sheet.querySelector('textarea').value=reading+' Please cover the gap.';review();
 [...sheet.querySelectorAll('button')].find(b=>b.textContent==='Post to Defence').click();await tick();
 assert.equal(posted[1].ping.subject.id,'4-7');assert.equal(posted[1].ping.kind,'need_power');assert.deepEqual(Array.from(posted[1].ping.refs,r=>r.kind+' '+r.id),['player 1-2','planet 2-102']);
 let contribution;w.ConsoleDistribution=context=>{contribution=context;};services.accountContext=async()=>({player_id:'1-39'});
 host.replaceChildren(w.ConsoleObjectSummary({node,button,services,ping:posted[1].ping,current:()=>true,inspect:()=>{}}));
-click('Review power contribution');await tick();assert.equal(contribution.destination,'4-7');assert.equal(contribution.player,'1-39');
+assert.ok(host.textContent.includes(reading+' Please cover the gap.'));click('Review power contribution');await tick();assert.equal(contribution.destination,'4-7');assert.equal(contribution.player,'1-39');
 await w.ConsoleShareReference({id:'4-7',kind:'need_power',relatedIds:['1-1','1-2','1-3','1-4','1-5'],services,node,button,inspect:(_,render)=>{host.replaceChildren();return render(host,()=>true);}});
 assert.match(host.textContent,/links the whole station/);
 click('Prepare draft');await tick();
