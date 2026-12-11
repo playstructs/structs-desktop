@@ -62,6 +62,11 @@
         facts(readings,[['Planet',s.planet_id],['Defender',s.owner_name || s.owner],['Attacker',s.raider_name || s.raider_id],['Status',words(s.raid_status)],['Shield',s.planetary_shield],['Stored ore',s.stored_ore],['Observed block',s.height],['Defender charge',s.owner_charge],['Attacker charge',s.raider_charge],['Defender energy',s.owner_energy]]);
         raidWarning(readings,{planet:s.planet_id,fleet:s.raiding_fleet,attacker:s.raider_id,defender:s.owner,
           status:s.raid_status,secure:s.owner_defenses_secure,height:s.height},visible);
+        if(activeRaid.has(s.raid_status)&&/^9-\d{1,9}$/.test(s.raiding_fleet||'')){
+          const follow=node('a','Watch raiding fleet '+s.raiding_fleet);
+          follow.href='#spectator/fleet/'+s.raiding_fleet;
+          snapshotHost.append(follow);
+        }
         window.ConsoleSpectatorRoster({host:snapshotHost,snapshot:s,mapId:planet,services,node,button,facts,view});
         if(guards)snapshotHost.append(readings);
       }
