@@ -1118,3 +1118,13 @@ input[aria-label="Search transaction attempts"]{width:min(32ch,100%)}
 .cohort-picker input[type=checkbox]{width:18px;min-height:18px;margin:0}
 .cohort-picker small{display:block;color:#ffbd90}
 .cohort-picker b{font-variant-numeric:tabular-nums}
+.lookup-form{align-items:center}
+.lookup-form input{flex:1 1 24ch;min-width:min(18ch,100%);max-width:60ch}
+.lookup-form label{display:flex;align-items:center;gap:6px}
+.lookup-form select{min-height:36px;background:#133546;color:inherit;font:inherit;border:1px solid #5d7e90}
+.chain-lookup-table tbody th{position:static;background:transparent;color:inherit;font:inherit;text-transform:none;letter-spacing:normal;padding:0}
+.chain-lookup-table tbody th button{width:100%;text-align:left;border:0;background:transparent;color:inherit;font:inherit}
+.chain-lookup-table tr:has([aria-pressed=true]){background:#23363c;box-shadow:inset 3px 0 #43cdb6}
+.chain-lookup-table td{font-variant-numeric:tabular-nums}
+.chain-lookup-detail{margin-top:20px}
+.chain-lookup-detail code{overflow-wrap:anywhere}

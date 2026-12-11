@@ -988,6 +988,11 @@
     "verified": "Reconciled all 2,102 distinct events across 43 pages of a recorded ten-minute incident against the native health chart. The issue filter isolated one block-quota event from 2,101 accepted submissions. Native fixtures also covered fractional bounds, simultaneous timestamps and cross-interval settlements. Browser review at 1440×900 and 490×660 opened the issue, paged all outcomes and inspected the exact local record while retaining the interval.",
     "remaining": "Verify the new native query through an installed signed build."
   },
+  "lab_batch_chain_lookup": {
+    "implemented": "Lab Data lookup accepts up to eight distinct exact IDs in one chain read. Each row identifies its block and read outcome. Selecting a row reveals its raw JSON or error, with copy and object navigation on a successful read. A single ID can use the Chain records source explicitly.",
+    "verified": "Four focused interface suites passed. A read from the configured testnet LCD returned planet 2-8812, player 1-271 and guild 0-1 at block 4070384 and HTTP 500 for fleet 9-1. WebKit rendered these captured responses at 1440×900 and 490×660. The fleet error and successful planet JSON remained independently inspectable.",
+    "remaining": "Read a mixed batch through the native bridge in a signed build containing the new Console lookup."
+  },
   "lab_network_health_history": {
     "implemented": "The system tray opens Console. Its health warning and the desktop companion’s stopped-work notice open Lab Network with history expanded. Players can compare one hour, eight hours, one day or seven days, move between incidents and inspect the selected interval’s worst sampled verdict, watchdog findings, proofs, worker errors and signing outcomes. Unobserved intervals remain visible.",
     "verified": "15 native companion tests passed. The chart harness covered missing verdicts, distinct incidents, interval-specific evidence, stale time-window responses and independent current-health errors. The running app supplied the device snapshot over MCP. A read-only run of the native health projection on its local telemetry yielded 145 ten-minute intervals. Chromium rendered those readings at 1440×900 and 490×660 and moved between intervals with the keyboard at both sizes.",

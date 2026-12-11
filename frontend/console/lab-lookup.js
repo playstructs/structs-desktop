@@ -2,6 +2,18 @@
  'use strict';
  window.ConsoleLabLookup=({host,services,node,button,current,facts,inspect:openInspector})=>{
   host.replaceChildren();let serial=0,detailSerial=0;const header=node('header',null,'workspace-header'),title=node('div');title.append(node('h1','Lab'),node('p','Data lookup','muted'));header.append(title);const form=node('form',null,'actions'),input=node('input');input.type='search';input.required=true;input.placeholder='Player name, address or object ID';input.setAttribute('aria-label','Player or object lookup');const search=button('Look up',()=>{});search.type='submit';form.append(input,search);const status=node('p'),layout=node('div',null,'lookup-layout'),results=node('section'),detail=node('section');status.setAttribute('role','status');layout.append(results,detail);host.append(header,form,status,layout);
+  const source=node('select'),sourceLabel=node('label','Source ');
+  for(const [value,title] of [['auto','Auto'],['chain','Chain records']]){
+    const option=node('option',title);option.value=value;source.append(option);
+  }
+  form.classList.add('lookup-form');
+  sourceLabel.append(source);form.insertBefore(sourceLabel,search);
+  source.onchange=()=>{
+    const chain=source.value==='chain';
+    input.placeholder=chain?'Up to 8 object IDs, separated by commas':'Player name, address or object IDs';
+    input.setAttribute('aria-label',chain?'Chain record IDs':'Player or object lookup');
+  };
+  source.onchange();
   const kinds={0:'guild',1:'player',2:'planet',3:'reactor',6:'allocation',11:'agreement',4:'substation',5:'struct',9:'fleet',10:'provider'};
   function activityControl(id,token,actions,activity){let request=0;actions.append(button('Recorded activity',async()=>{const turn=++request;activity.replaceChildren(node('p','Reading activity…'));try{const data=await services.objectActivity({kind:kinds[id.split('-')[0]],id});if(!current()||token!==detailSerial||turn!==request)return;if(!Array.isArray(data?.lines)||data.error)throw Error(data?.error||'No activity response.');activity.replaceChildren(node('h3','Recorded activity'),node('p','Up to 100 feed entries.'));window.ConsoleExecutionList({node,body:activity,lines:data.lines});}catch(error){if(current()&&token===detailSerial&&turn===request)activity.replaceChildren(node('p','Activity unavailable. '+(error.message||error)));}}));}
   async function inspect(id){const token=++detailSerial;
@@ -22,7 +34,17 @@ if(['3','6','11'].includes(id.split('-')[0])){window.ConsoleEnergyRecord({host:d
     if(id.startsWith('1-')){const player=node('details'),body=node('div');player.append(node('summary','Player entity and Struct IDs'),body);let loaded=false;player.ontoggle=async()=>{if(!player.open||loaded)return;loaded=true;body.replaceChildren(node('p','Reading player entity…'));try{const data=await services.playerDetail(id);if(!current()||token!==detailSerial)return;if(data?.player_id!==id)throw Error('Player response mismatch.');body.replaceChildren(node('pre',JSON.stringify(data,null,2)));}catch(error){if(current()&&token===detailSerial){loaded=false;body.replaceChildren(node('p',String(error.message||error)+' Close and reopen to retry.'));}}};detail.append(player);}
     detail.append(activity);
    }catch(error){if(current()&&token===detailSerial)detail.replaceChildren(node('h2',id),node('p','Object unavailable. '+(error.message||error)),button('Retry object',()=>inspect(id)));}}
-  form.onsubmit=async event=>{event.preventDefault();const query=input.value.trim();if(!query)return;const token=++serial;++detailSerial;results.replaceChildren();detail.replaceChildren();status.textContent='Looking up…';const exact=/^(\d+)-\d+$/.exec(query);if(exact){if(!Object.hasOwn(kinds,exact[1])){status.textContent='This object type is not supported by the summary lookup.';return;}status.textContent='Exact object · '+query;inspect(query);return;}
+  form.onsubmit=async event=>{event.preventDefault();const query=input.value.trim();if(!query)return;const token=++serial;++detailSerial;results.replaceChildren();detail.replaceChildren();status.textContent='Looking up…';const ids=[...new Set(query.split(/[\s,]+/).filter(Boolean))];
+   if(source.value==='chain'||(ids.length&&ids.every(id=>/^\d+-\d+$/.test(id))&&(ids.length>1||query!==ids[0]))){
+    if(!ids.length||ids.length>8||ids.some(id=>!/^\d+-\d+$/.test(id)||!Object.hasOwn(kinds,id.split('-')[0]))){
+     status.textContent='Enter one to eight supported object IDs, separated by spaces or commas.';return;
+    }
+    await window.ConsoleChainLookup({host:detail,status,ids,kinds,services,node,button,onInspect:id=>{
+      input.value=id;source.value='auto';source.onchange();form.requestSubmit();
+    },current:()=>current()&&token===serial});
+    return;
+   }
+   const exact=/^(\d+)-\d+$/.exec(query);if(exact){if(!Object.hasOwn(kinds,exact[1])){status.textContent='This object type is not supported by the summary lookup.';return;}status.textContent='Exact object · '+query;inspect(query);return;}
    try{const data=await services.playerSearch(query);if(!current()||token!==serial)return;if(!Array.isArray(data?.results))throw Error('Search results unavailable.');status.textContent=data.results.length+' players returned';for(const player of data.results){const row=node('div',null,'member-row'),identity=node('div');identity.append(node('strong',player.username||player.player_id),node('small',player.player_id+' · '+(player.guild_id||'Guild unknown')));row.append(identity,button('Inspect',()=>inspect(player.player_id)));results.append(row);}if(!data.results.length)results.append(node('p','No players returned. Name search may be limited by the available guild index.'));}catch(error){if(current()&&token===serial)status.textContent='Lookup failed. '+(error.message||error);}
   };
   const parts=location.hash.split('/');
