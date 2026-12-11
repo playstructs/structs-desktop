@@ -38,8 +38,8 @@
     "remaining": "The v0.2.106 Order issue drilldown and v0.2.107 retry pagination require review in a newer signed build."
   },
   "candidate_review": {
-    "candidate": "v0.2.105 · 27578fb on main",
-    "comparison": "v0.2.88..v0.2.105",
+    "candidate": "v0.2.111 · cc32acd on local main",
+    "comparison": "v0.2.88..v0.2.111",
     "review_sessions": [
       {
         "area": "Armada",
@@ -49,12 +49,12 @@
       {
         "area": "Guild and Energy",
         "implemented": "Guild roster, station readings, contribution review, Commands and window recovery retain the guild and station. Agreement schedules rank combined capacity ending at each block and show projected player balances.",
-        "signed_review": "Open a station from a guild member, inspect the affected members, compare an expiry and reopen the saved station view."
+        "signed_review": "Open a station from a guild member, inspect the affected members, compare an expiry and reopen the saved station view. In v0.2.109 or later, compare a guild-token offer, inspect its treasury and return to the provider with capacity, duration and filter restored."
       },
       {
         "area": "Comms",
         "implemented": "A station estimate carries linked agreements and the observed block. Console and standalone Comms open the station. A forwarded power request retains the originating guild.",
-        "signed_review": "Stage an estimate in a secondary test room, review the destination, then follow the received station link from both chat windows."
+        "signed_review": "Stage an estimate in a secondary test room, review the destination, then follow the received station link from both chat windows. In v0.2.111 or later, open primary Comms from Commands and a secondary Comms window from its Armada profile. Verify the speaker in each and keep the composer visible while reading earlier messages."
       },
       {
         "area": "Guild defence and Spectator",
@@ -64,10 +64,19 @@
       {
         "area": "Lab",
         "implemented": "Growth headlines and drilldowns distinguish rare or near-complete conversion from exact zero and full conversion.",
-        "signed_review": "Compare an activation or retention headline with its cohort breakdown and underlying player counts."
+        "signed_review": "Compare an activation or retention headline with its cohort breakdown and underlying player counts. In v0.2.106, open a failed or skipped Order attempt and keep the issue filter when inspecting its subject. In v0.2.107 or later, page past five later attempts and compare one with the original."
       }
     ],
-    "verification": "Focused harness coverage is recorded with the implementation commits. These five sessions cover the changes since v0.2.88. Earlier workstream acceptance items remain tracked below."
+    "verification": "The review sessions cover changes since v0.2.88. Separate signed v0.2.77 entries record observed Armada, Comms and AARRR behavior. Energy offer pricing and the treasury return were exercised with candidate frontend code against the running v0.2.77 services. Signed acceptance of those changes and the native Comms launch controls remains open.",
+    "release_snapshot": {
+      "checked_utc": "2026-12-11T14:46Z",
+      "installed": "v0.2.77",
+      "published": "v0.2.88",
+      "published_release": "https://github.com/playstructs/structs-desktop/releases/tag/v0.2.88",
+      "building": "v0.2.106",
+      "build_run": "https://github.com/playstructs/structs-desktop/actions/runs/48803058220",
+      "local_only": "v0.2.107 through v0.2.111"
+    }
   },
   "growth_return_coverage": {
     "implemented": "The Retention headline and week-to-week comparison label recorded play. Review coverage opens the exact joiners with no recorded return whose latest activity read does not cover the full return week.",
