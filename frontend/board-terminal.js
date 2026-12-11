@@ -1862,6 +1862,7 @@
    * Everywhere else the grammar is exactly what it always was. */
   function parseLine(line, host) {
     var destination = consoleDestination(line);
+    if (destination?.chatWindow) return { kind: 'console', chatWindow: true };
     if (destination) return destination.mapId ? { kind: 'console', mapId: destination.mapId } : { kind: 'console', route: destination.hash.slice(1) };
     if (consoleCommand(line)) return null;
     var parts = String(line || '').trim().split(/\s+/).filter(Boolean);
@@ -2064,6 +2065,7 @@
   function executePlan(plan) {
     if (!plan) return false;
     if (plan.kind === 'console') {
+      if (plan.chatWindow) return invoke('open_chat_window');
       if (window.__BOARD_WEB__) {
         var url = new URL('console/index.html', window.location.href);
         url.hash = plan.mapId ? 'spectator/' + (plan.mapId.startsWith('5-') ? 'struct/' : plan.mapId.startsWith('2-') ? 'planet/' : 'fleet/') + plan.mapId : plan.route;

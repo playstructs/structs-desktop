@@ -7,4 +7,7 @@
     ['Replicant appearance','Portrait layers and managed-role looks','#armada/appearance'],['Power margins','Find shortfalls and thin power margins across your Armada','#energy/margins'],['Guild distribution','Inspect member power and coordinate station contributions','#energy/guild'],['Power offer','Create an energy offer or add power to an existing provider','#energy/market/sell'],['Provider controls','Collect earnings, contract limits, access policy and closure','#energy/market/providers'],
     ['Sweep Alpha now','Review transfers from eligible Replicants to your vault','#armada/sweep'],['Orders','Inspect Orders, activity and revisions','#armada/orders'],['Replication controls','Capacity, limits and Behaviour weights','#armada/replication'],['Create one Replicant','Choose a callsign, role and wallet index','#armada/replication/create'],['Replication queue','Review a birth request for the local Armada','#armada/replication/queue']
  ].map(([label,description,hash])=>({label,description,hash}));
+ if(!window.__BOARD_WEB__)window.ConsoleDestinations.push({
+   label:'Comms window',description:'Standalone chat for the primary Matrix account',chatWindow:true
+ });
 })();

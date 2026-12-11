@@ -303,6 +303,7 @@
       }))throw Error('Rule save could not be confirmed. Refresh to check the event.');
       return result;
     },
+    openChatWindow:()=>read('open_chat_window'),
     openSimulator:()=>read('simulator_console_open'),
     async analyzeRaid(planet){
       if(!/^2-\d{1,9}$/.test(planet))throw Error('Invalid planet.');

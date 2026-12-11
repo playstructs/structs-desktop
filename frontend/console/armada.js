@@ -1056,6 +1056,7 @@
     if(restoreViewFocus)host.querySelector('.energy-navigation a[aria-current=page]')?.focus();
   }
   const runnable=item=>({...item,run:async active=>{
+    if(item.chatWindow)return services.openChatWindow();
     if(item.mapId?.startsWith('5-')&&!window.__BOARD_WEB__){
       const target=await window.ConsoleCommandSyntax.locateStruct(item.mapId,ids=>services.objectRecords(ids));
       if(!active||active())return services.openMap(target,item.mapId);
