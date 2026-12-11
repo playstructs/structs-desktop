@@ -249,7 +249,13 @@ function pingMsg(id, over) {
   check('a ping lands as its card: an article "Need power, … 4-4"', !!card && card.getAttribute('role') === 'article' && /^Need power, .*4-4$/.test(card.getAttribute('aria-label') || ''), card && card.getAttribute('aria-label'));
   check('…its header: Need power · ‹time› · live · ‹age›', !!card && words(card.querySelector('.chat-ping-kind')) === 'Need power' && /^\d\d:\d\d · live · (now|\d+ s)$/.test(words(card.querySelector('.chat-ping-age'))), card && words(card.querySelector('.chat-ping-head')));
   check('…each ref is the shared Row (the substation, live)', !!card && !!card.querySelector('.chat-ref.chat-mod-row[data-id="4-4"]'));
-  const openRoster = card.querySelector('.chat-ping-actions button');
+  const cardAction=label=>[...card.querySelectorAll('.chat-ping-actions button')].find(b=>words(b)===label);
+  const openRoster=cardAction('View affected Replicants');
+  check('the station, shortfall and contribution review precede object readings',
+    card.querySelector('.chat-ping-head strong').textContent==='Substation 4-4' &&
+    card.querySelector('.chat-ping-note').nextElementSibling===card.querySelector('.chat-ping-actions') &&
+    card.querySelector('.chat-ping-actions').nextElementSibling===card.querySelector('.chat-ping-refs') &&
+    words(card.querySelector('.chat-ping-actions button'))==='Review power contribution');
   const bridge = w.__TAURI__.core, originalInvoke = bridge.invoke;
   let openedRoute, firstAttempt = true;
   bridge.invoke = (command, args) => {
@@ -262,11 +268,11 @@ function pingMsg(id, over) {
   check('failed Armada navigation can be retried from the request', !openRoster.disabled && /Try again/.test(words(card.querySelector('.chat-ping-actions [role=status]'))));
   openRoster.click(); await tick();
   check('the request opens the station-scoped Armada roster', openedRoute === 'armada/station/4-4/affected' && !words(card.querySelector('.chat-ping-actions [role=status]')));
-  card.querySelectorAll('.chat-ping-actions button')[1].click(); await tick();
+  cardAction('Review power contribution').click(); await tick();
   const powerKey=w.Chat._state.guildId,reader=w.Chat.activeNetwork().user_id;
   check('the contribution review carries the original room, reader, event and station',
     openedRoute === 'comms/'+[powerKey,ROOM].map(encodeURIComponent).join('/')+'/event/%24pg1/power/4-4/'+encodeURIComponent(reader));
-  card.querySelectorAll('.chat-ping-actions button')[2].click(); await tick();
+  cardAction('Station power').click(); await tick();
   check('station power opens the station from the original request', openedRoute === 'energy/station/4-4');
   const shared=w.StructsPing.card(pingMsg('$guild-power',{ping:{kind:'need_power',subject:{kind:'substation',id:'4-4'},refs:[{kind:'guild',id:'0-17'},{kind:'player',id:'1-61'}]}}),{});
   const guildAction=[...shared.querySelectorAll('button')].find(b=>words(b).includes('Guild members at this station'));

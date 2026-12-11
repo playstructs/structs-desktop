@@ -939,6 +939,15 @@
       comparison.dataset.messageId = m.event_id;
       box.appendChild(comparison);
     }
+    var powerRequest = p.kind === 'need_power' && p.subject && p.subject.kind === 'substation' && /^4-\d{1,9}$/.test(p.subject.id);
+    var stationStatus = p.kind === 'status' && !p.subject && !p.comparison && refs[0]?.kind === 'substation' &&
+      /^4-\d{1,9}$/.test(refs[0].id) && refs.slice(1).every(function (ref) {
+        return ref.kind === 'agreement' && /^11-\d{1,9}$/.test(ref.id);
+      });
+    if (powerRequest || stationStatus) {
+      var stationId = powerRequest ? p.subject.id : refs[0].id;
+      head.insertBefore(el('strong', 'chat-ping-id', 'Substation ' + stationId), stamp);
+    }
     var rows = box.appendChild(el('div', 'chat-refs chat-ping-refs'));
     refs.forEach(function (r) {
       var c = LIVE[r.id] && LIVE[r.id].card;
@@ -953,7 +962,7 @@
     });
     if (p.note) {
       var note = el('div', 'chat-ping-note', p.note);
-      if (p.kind === 'raid_warning') box.insertBefore(note, rows);
+      if (p.kind === 'raid_warning' || powerRequest || stationStatus) box.insertBefore(note, rows);
       else box.appendChild(note);
     }
     if (p.kind === 'status') {
@@ -967,13 +976,8 @@
       refs.filter(function (ref) { return ref.kind === 'fleet' && ref.id !== p.subject?.id; })
         .forEach(function (ref) { mapAction(box, ref, 'Open fleet map ' + ref.id, origin); });
     }
-    var powerRequest = p.kind === 'need_power' && p.subject && p.subject.kind === 'substation' && /^4-\d{1,9}$/.test(p.subject.id);
-    var stationStatus = p.kind === 'status' && !p.subject && !p.comparison && refs[0]?.kind === 'substation' &&
-      /^4-\d{1,9}$/.test(refs[0].id) && refs.slice(1).every(function (ref) {
-        return ref.kind === 'agreement' && /^11-\d{1,9}$/.test(ref.id);
-      });
     if ((powerRequest || stationStatus) && root.__TAURI__?.core?.invoke) {
-      var actions = box.appendChild(el('div', 'chat-ping-actions'));
+      var actions = box.insertBefore(el('div', 'chat-ping-actions'), rows);
       var feedback = el('span', 'sui-text-hint');
       feedback.setAttribute('role', 'status');
       function destination(label, route, workspace) {
@@ -994,10 +998,6 @@
       if (powerRequest) {
         var guilds = refs.filter(function (ref) { return ref.kind === 'guild' && /^0-\d{1,9}$/.test(ref.id); });
         if (guilds.length === 1) guildScope = '/guild/' + guilds[0].id;
-        guilds.forEach(function (guild) {
-          destination('Guild members at this station · ' + guild.id, 'guild/' + guild.id + '/members/station/' + p.subject.id, 'Guild');
-        });
-        destination('View affected Replicants', 'armada/station/' + p.subject.id + '/affected', 'Armada');
         var contribution = 'energy/distribution/' + p.subject.id + guildScope;
         if (ctx.guildId && ctx.roomId && ctx.actor && /^\$[!-~]{1,254}$/.test(m.event_id)) {
           contribution = 'comms/' + [ctx.guildId, ctx.roomId].map(encodeURIComponent).join('/')
@@ -1005,8 +1005,13 @@
         }
         destination('Review power contribution', contribution, 'the contribution review');
       }
-      var stationId = powerRequest ? p.subject.id : refs[0].id;
       destination('Station power', 'energy/station/' + stationId + guildScope, 'Energy');
+      if (powerRequest) {
+        guilds.forEach(function (guild) {
+          destination('Guild members at this station · ' + guild.id, 'guild/' + guild.id + '/members/station/' + p.subject.id, 'Guild');
+        });
+        destination('View affected Replicants', 'armada/station/' + p.subject.id + '/affected', 'Armada');
+      }
       actions.appendChild(feedback);
     }
     // Live: read now if stale, then on the shared 30 s beat.
