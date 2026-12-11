@@ -15,6 +15,11 @@
     "Keep AARRR growth telemetry primary within growth views and separate from operational diagnostics.",
     "Retain existing deep links, Decks, cards, Comms capabilities and Command-K actions during navigation migration."
   ],
+  "proof_task_tracing": {
+    "implemented": "Lab Operations and Command-K open the local proof queue. Saved Proof tasks keep their type and state filters. Inspecting a proof identifies its object and target, links directly to attempts for that subject, and supports stopping the reviewed local run. Transaction results keep the saved player and outcome with native attempt and receipt inspection.",
+    "verified": "Native and Console tests exercise same-object restarts, finished proofs, local and shared Decks, exact player filtering and object trace routing. Desktop and compact WebKit checks followed a fixture proof into two recorded build attempts for Struct 5-922709, from the block limit to the later accepted attempt.",
+    "remaining": "Verify queue inspection and exact-run cancellation from a signed build."
+  },
   "planet_construction": {
     "implemented": "Planet construction in saved Decks and Spectator shows the observed slots in each ambit. A local owner can choose a compatible planetary Struct, review the charge and exact signer, and submit through the native map action. Shared seats with an explicit planet have a read-only layout.",
     "verified": "Native tests cover incomplete and vacant planet cells. Console tests cover catalogue filtering, shared seats, exact signing arguments, changed observations and closing the view before dispatch. Desktop and compact WebKit fixture renders showed the review and game artwork.",

@@ -1272,3 +1272,5 @@ input[aria-label="Search transaction attempts"]{width:min(32ch,100%)}
 .construction-selection .actions[hidden]{display:none}
 .construction-selection label select{margin-left:.45rem}
 @container (max-width:36rem){.construction-slots{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+.proof-progress{font-variant-numeric:tabular-nums}.proof-progress progress{display:block;width:6rem;max-width:100%;height:.35rem;margin-top:.3rem;accent-color:#43cdb6}

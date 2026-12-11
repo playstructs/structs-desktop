@@ -572,12 +572,12 @@ pub async fn mcp_energy() -> Result<Value, String> {
 /// "what is the machine doing" page. Registry reads are in-memory; telemetry
 /// reads run on the blocking pool (SQLite).
 #[tauri::command]
-pub async fn mcp_work(registry: tauri::State<'_, Arc<TaskRegistry>>) -> Result<Value, String> {
+pub async fn mcp_work(registry: tauri::State<'_, Arc<TaskRegistry>>, proof_tasks_only: Option<bool>) -> Result<Value, String> {
+    if proof_tasks_only == Some(true) { return Ok(proof_queue(registry.inner())); }
     mcp_work_impl(registry.inner()).await
 }
 
-/// Body of `mcp_work`, callable without Tauri state (web dashboard path).
-pub async fn mcp_work_impl(registry: &Arc<TaskRegistry>) -> Result<Value, String> {
+pub(crate) fn proof_queue(registry: &TaskRegistry) -> Value {
     let mut tasks: Vec<Value> = Vec::new();
     let mut running = 0usize;
     let mut waiting = 0usize;
@@ -590,7 +590,11 @@ pub async fn mcp_work_impl(registry: &Arc<TaskRegistry>) -> Result<Value, String
             "completed" => completed += 1,
             _ => {}
         }
-        tasks.push(crate::mcp::tools::hasher::task_summary(&snap));
+        let mut task = crate::mcp::tools::hasher::task_summary(&snap);
+        task["run_id"] = json!(entry.value().run_id.to_string());
+        task["target_id"] = json!(snap.target_id);
+        task["state_since_ms"] = json!(snap.last_status_change_time);
+        tasks.push(task);
     }
     // Running first, then waiting, then done; each group by ETA-ish order.
     let rank = |t: &Value| match t.get("status").and_then(|s| s.as_str()).unwrap_or("") {
@@ -600,6 +604,11 @@ pub async fn mcp_work_impl(registry: &Arc<TaskRegistry>) -> Result<Value, String
         _ => 3,
     };
     tasks.sort_by_key(rank);
+    json!({ "tasks": tasks, "counts": { "running": running, "waiting": waiting, "completed": completed } })
+}
+
+pub async fn mcp_work_impl(registry: &Arc<TaskRegistry>) -> Result<Value, String> {
+    let mut queue = proof_queue(registry);
 
     const HOUR_MS: f64 = 3_600_000.0;
     let (loop_health, tx_summary, pow_stats) = tokio::task::spawn_blocking(|| {
@@ -624,8 +633,8 @@ pub async fn mcp_work_impl(registry: &Arc<TaskRegistry>) -> Result<Value, String
     }
 
     Ok(json!({
-        "tasks": tasks,
-        "counts": { "running": running, "waiting": waiting, "completed": completed },
+        "tasks": queue["tasks"].take(),
+        "counts": queue["counts"].take(),
         "loop_health": health,
         "loop_health_error": health_error,
         "tx_summary": tx_summary.unwrap_or_else(|e| json!({ "error": e })),

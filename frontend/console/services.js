@@ -1057,6 +1057,11 @@
     transactionReceipt: hash => read('terminal_tx_receipt',{tx_hash:hash}),
     networkHealth: () => read('mcp_health'),
     operations: () => read('mcp_work'),
+    proofTasks: () => read('mcp_work',{proofTasksOnly:true}),
+    stopProof: (pid,run) => {
+      if(!pid||typeof run!=='string'||!run)throw Error('Refresh the proof before stopping it.');
+      return read('stop_hash_task',{pid,expectedRun:run});
+    },
     transactionSnapshot: () => read('mcp_tx_snapshot'),
     transactionHistory: (limit,playerId,orderId,issuesOnly=false) => read('mcp_tx_snapshot',{
       historyOnly:true,limit,...(playerId?{playerId}:{}),...(orderId?{orderId,issuesOnly}:{})

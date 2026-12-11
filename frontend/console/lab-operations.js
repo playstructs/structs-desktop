@@ -113,23 +113,38 @@
   }
  }
  window.ConsoleAttempts={createInspector,actionLabel,outcomeLabel};
- window.ConsoleLabOperations=({host,services,node,button,inspect,facts,current,routeHash=location.hash})=>{
+ window.ConsoleLabOperations=({host,services,node,button,inspect,facts,current,routeHash=location.hash,resultsCard})=>{
+  if(routeHash==='#lab/operations/proofs'){
+    host.replaceChildren();const back=node('a','Operations');back.href='#lab/operations';host.append(back);
+    return window.ConsoleDeckProofs({host,card:{type:'tasks',title:'Proof queue'},services,node,button,current,inspect,facts});
+  }
   if(routeHash==='#lab/operations/agents')return window.ConsoleLabAgents({host,services,node,button,current});
   host.replaceChildren();let serial=0;const header=node('header',null,'workspace-header'),title=node('div');title.append(node('h1','Lab'),node('p','Operations · Order health and transaction attempts','muted'));header.append(title,button('Refresh',load));const work=node('section',null,'lab-worker-health'),transactions=node('section',null,'lab-attempts');host.append(header,work,transactions);
-  const agents=node('a','Agent activity');agents.href='#lab/operations/agents';header.append(agents);
+  const agents=node('a','Agent activity');agents.href='#lab/operations/agents';header.append(agents);const proofs=node('a','Proof queue');proofs.href='#lab/operations/proofs';header.append(proofs);
+  if(resultsCard){
+    work.remove();title.replaceChildren(node('h3',resultsCard.title||'Transaction results'));
+    if(resultsCard.params?.signer)title.append(node('p','Signer '+resultsCard.params.signer));
+    agents.remove();proofs.remove();
+  }
   const playerRoute=/^#lab\/operations\/player\/(1-\d{1,9})$/.exec(routeHash);
+  const subjectRoute=/^#lab\/operations\/subject\/((?:[0-6]|9|10|11)-\d{1,9})$/.exec(routeHash);
   const orderRoute=/^#lab\/operations\/order\/([a-z][a-z0-9_]*)(?:\/subject\/((?:[0-6]|9|10|11)-\d{1,9}))?(\/issues)?$/.exec(routeHash);
-  const orderId=orderRoute?.[1],subjectId=playerRoute?.[1]||orderRoute?.[2],issuesOnly=!!orderRoute?.[3];
+  const orderId=orderRoute?.[1],subjectId=resultsCard?.params?.signer||playerRoute?.[1]||subjectRoute?.[1]||orderRoute?.[2],issuesOnly=!!orderRoute?.[3];
   const inspectAttempt=createInspector({services,node,button,inspect,facts,current,orderId,subjectId,issuesOnly});
-  let attemptQuery='',attemptOutcome='',attemptLimit=subjectId||orderId?200:50;
-  if(subjectId||orderId)host.insertBefore(transactions,work);
-  if(routeHash.startsWith('#lab/operations/')&&!orderRoute&&!playerRoute){
+  let attemptQuery='',attemptOutcome=resultsCard?.params?.outcome==='failed'?'failures':resultsCard?.params?.outcome||'',attemptLimit=subjectId||orderId?200:50;
+  if(!resultsCard&&(subjectId||orderId))host.insertBefore(transactions,work);
+  if(routeHash.startsWith('#lab/operations/')&&!orderRoute&&!playerRoute&&!subjectRoute){
     header.querySelector('button').remove();
     const all=node('a','All transaction attempts');all.href='#lab/operations';
     transactions.append(node('p',routeHash.startsWith('#lab/operations/order/')?'Invalid Order link.':'Invalid subject link.'),all);return;
   }
   function table(parent,headers,rows){const scroll=node('div',null,'table-scroll');scroll.tabIndex=0;scroll.setAttribute('role','region');scroll.setAttribute('aria-label',headers[0]+' observations');const table=node('table'),head=node('thead'),row=node('tr'),body=node('tbody');headers.forEach(label=>{const th=node('th',label);th.scope='col';row.append(th);});head.append(row);rows.forEach(values=>{const tr=node('tr');values.forEach(value=>{const td=node('td');if(value?.nodeType)td.append(value);else td.textContent=value??'Unavailable';tr.append(td);});body.append(tr);});table.append(head,body);scroll.append(table);parent.append(scroll);}
-  async function load(){const token=++serial;work.replaceChildren(node('h2','Order health'),node('p','Reading…'));transactions.replaceChildren(node('h2','Transaction attempts'),node('p','Reading…'));await Promise.allSettled([readWork(token),readTransactions(token)]);}
+  async function load(){
+    const token=++serial;transactions.replaceChildren(node('h2','Transaction attempts'),node('p','Reading…'));
+    if(resultsCard)return readTransactions(token);
+    work.replaceChildren(node('h2','Order health'),node('p','Reading…'));
+    await Promise.allSettled([readWork(token),readTransactions(token)]);
+  }
   function orderFeed(order){
     inspect(order.name+' activity',async(body,shown)=>{
       const destination=node('a','Open '+order.name+' in Armada');
@@ -185,19 +200,23 @@
     if(orderId&&(data.order_scope?.id!==orderId||data.order_scope.issues_only!==issuesOnly||!data.order_scope.name))throw Error('The desktop service did not return the requested Order scope.');
     if(subjectId&&data.history.some(row=>row.player_id!==subjectId))throw Error('The desktop service returned attempts for a different subject.');
     transactions.replaceChildren(node('h2','Transaction attempts'));
+    if(resultsCard)transactions.querySelector('h2').remove();
     const controls=node('div',null,'actions'),results=node('section'),search=node('input'),outcome=node('select');
     search.title='Subject ID, Order, action, hash or error';search.type='search';search.placeholder='Search attempts';search.value=attemptQuery;
     search.setAttribute('aria-label','Search transaction attempts');outcome.setAttribute('aria-label','Transaction outcome');
     const all=node('option','All outcomes');all.value='';outcome.append(all);
     function updateOutcomes(){
       const values=new Set(data.history.map(r=>r.outcome).filter(Boolean));
-      if(attemptOutcome)values.add(attemptOutcome);
+      if(attemptOutcome&&attemptOutcome!=='failures')values.add(attemptOutcome);
       outcome.replaceChildren(all);
       for(const value of [...values].sort()){const option=node('option',outcomeLabel(value));option.value=value;outcome.append(option);}
+      if(resultsCard){
+        const failed=node('option','All failures');failed.value='failures';outcome.append(failed);
+      }
       outcome.value=attemptOutcome;
     }
-    if(playerRoute){
-      const scope=node('p','Attempts for '+playerRoute[1]+' · '),allPlayers=node('a','All players');
+    if(playerRoute||subjectRoute){
+      const scope=node('p','Attempts for '+subjectId+' · '),allPlayers=node('a',playerRoute?'All players':'All subjects');
       allPlayers.href='#lab/operations';scope.append(allPlayers);transactions.append(scope);
     }
     if(orderId){
@@ -252,7 +271,8 @@
       const q=attemptQuery.trim().toLowerCase();
       const exactSubject=objectId.test(q);
       const rows=data.history.filter(r=>{
-        if(attemptOutcome && r.outcome!==attemptOutcome)return false;
+        if(attemptOutcome==='failures'){if(r.outcome==='success'||r.outcome==='skipped')return false;}
+        else if(attemptOutcome&&r.outcome!==attemptOutcome)return false;
         if(exactSubject)return r.player_id===q;
         return [r.player_id,r.order?.name,r.action,actionLabel(r.action),r.context,r.tx_hash,r.raw_error,r.translated].join(' ').toLowerCase().includes(q);
       });

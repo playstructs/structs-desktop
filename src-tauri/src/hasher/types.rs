@@ -284,6 +284,8 @@ impl TaskStateSnapshot {
 
 /// Handle for a running hash task. Shared between the Tauri command thread and the hasher.
 pub struct TaskHandle {
+    /// The same object can restart at the same block while its review is open.
+    pub run_id: uuid::Uuid,
     pub cancel: AtomicBool,
     pub progress: Mutex<TaskProgress>,
     pub params: TaskParams,
@@ -298,6 +300,7 @@ impl TaskHandle {
     pub fn new(params: TaskParams) -> Self {
         let progress = TaskProgress::from_params(&params);
         Self {
+            run_id: uuid::Uuid::new_v4(),
             cancel: AtomicBool::new(false),
             progress: Mutex::new(progress),
             params,

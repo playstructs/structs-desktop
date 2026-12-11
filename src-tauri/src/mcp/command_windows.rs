@@ -258,14 +258,15 @@ pub(crate) fn console_route(route: &str) -> Result<&str, String> {
     if let Some(id) = route.strip_prefix("armada/orders/") {
         if super::order_book::def(id).is_some() { return Ok(route); }
     }
+    let trace_subject = |id: &str| id.split_once('-').is_some_and(|(kind, number)| {
+        matches!(kind, "0" | "1" | "2" | "3" | "4" | "5" | "6" | "9" | "10" | "11")
+            && !number.is_empty() && number.len() <= 9 && number.bytes().all(|b| b.is_ascii_digit())
+    });
+    if route.strip_prefix("lab/operations/subject/").is_some_and(trace_subject) { return Ok(route); }
     if let Some(path) = route.strip_prefix("lab/operations/order/") {
         let scope = path.strip_suffix("/issues").unwrap_or(path);
         let (order, subject) = scope.split_once("/subject/").map_or((scope, None), |(id, obj)| (id, Some(obj)));
-        let valid_subject = subject.is_none_or(|id| id.split_once('-').is_some_and(|(kind, number)| {
-            matches!(kind, "0" | "1" | "2" | "3" | "4" | "5" | "6" | "9" | "10" | "11")
-                && !number.is_empty() && number.len() <= 9 && number.bytes().all(|b| b.is_ascii_digit())
-        }));
-        if super::order_book::def(order).is_some() && valid_subject { return Ok(route); }
+        if super::order_book::def(order).is_some() && subject.is_none_or(trace_subject) { return Ok(route); }
     }
     if let Some(rest) = route.strip_prefix("armada/raid/") {
         let parts: Vec<&str> = rest.split('/').collect();
@@ -331,7 +332,7 @@ pub(crate) fn console_route(route: &str) -> Result<&str, String> {
     }
     match route {
         "armada" | "armada/sweep" | "armada/appearance" | "armada/orders" | "armada/replication" | "armada/replication/create" | "armada/replication/queue" | "energy" | "energy/production" | "energy/production/extraction" | "energy/production/refining"
-        | "energy/margins" | "energy/guild" | "energy/substations" | "energy/transfers" | "energy/market" | "energy/market/compare" | "energy/market/shortfall" | "energy/market/agreements" | "energy/market/sell" | "energy/market/providers" | "energy/infusions" | "guild" | "guild/inbox" | "guild/administrators" | "guild/permissions" | "guild/settings" | "guild/diplomacy" | "guild/targets" | "guild/conversations" | "guild/members" | "guild/services" | "guild/treasury" | "guild/defence" | "comms" | "lab" | "lab/operations" | "lab/operations/agents"
+        | "energy/margins" | "energy/guild" | "energy/substations" | "energy/transfers" | "energy/market" | "energy/market/compare" | "energy/market/shortfall" | "energy/market/agreements" | "energy/market/sell" | "energy/market/providers" | "energy/infusions" | "guild" | "guild/inbox" | "guild/administrators" | "guild/permissions" | "guild/settings" | "guild/diplomacy" | "guild/targets" | "guild/conversations" | "guild/members" | "guild/services" | "guild/treasury" | "guild/defence" | "comms" | "lab" | "lab/operations" | "lab/operations/agents" | "lab/operations/proofs"
         | "lab/growth/acquisition" | "lab/growth/activation" | "lab/growth/retention"
         | "lab/charts" | "lab/lookup" | "lab/network" | "lab/network/history" | "lab/sound" | "lab/trace" | "decks" | "cluster"
         | "spectator" | "settings" | "settings/interface" | "settings/layouts" | "settings/engine" | "settings/prices" | "settings/desktop-alerts" | "settings/automation" | "settings/access" => Ok(route),
@@ -835,6 +836,8 @@ mod tests {
             assert!(console_route(&format!("lab/operations/order/raid/subject/{id}")).is_err());
         }
         assert!(console_route("lab/operations/order/raid/issues/extra").is_err());
+        assert!(console_route("lab/operations/subject/5-922709").is_ok());
+        assert!(console_route("lab/operations/subject/5-9/extra").is_err());
         assert!(console_route("lab/operations/player/1-23").is_ok());
         assert!(console_route("lab/operations/player/1-23/extra").is_err());
     }

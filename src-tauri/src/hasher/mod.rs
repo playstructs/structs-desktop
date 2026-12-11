@@ -833,6 +833,26 @@ mod anchor_tests {
         assert!(super::vplayer_hash(pid).is_none());
         assert!(!registry.tasks.contains_key(pid));
     }
+    #[test]
+    fn stopping_a_reviewed_proof_leaves_replacements_and_solutions_alone() {
+        use crate::hasher::types::{TaskHandle, TaskParams, TaskRegistry};
+        use std::sync::Arc;
+        let registry = TaskRegistry::new();
+        let params = || TaskParams::for_raid("9-61", "2-855", 2_000_000, 238);
+        let first = TaskHandle::new(params());
+        let replacement = Arc::new(TaskHandle::new(params()));
+        registry.tasks.insert("9-61".into(), replacement.clone());
+        let stop = |run: &uuid::Uuid| super::stop_proof(&registry, "9-61", Some(&run.to_string()));
+        assert!(stop(&first.run_id).is_err());
+        replacement.progress.lock().unwrap().result_exists = true;
+        assert!(stop(&replacement.run_id).is_err());
+        assert!(!replacement.is_cancelled());
+        replacement.progress.lock().unwrap().result_exists = false;
+        assert!(stop(&replacement.run_id).is_ok());
+        assert!(replacement.is_cancelled());
+        assert!(!registry.tasks.contains_key("9-61"));
+    }
+
 }
 
 pub fn ensure_gpu_init() -> bool {
@@ -886,22 +906,16 @@ pub fn start_hash_task_core(
 /// grows-over-time thread/memory bloat). Ptr-eq guard: never evict a NEWER task
 /// re-issued for the same struct while this one was running.
 fn reap_self(registry: &Arc<TaskRegistry>, pid: &str, handle: &Arc<TaskHandle>) {
-    let is_current = registry
-        .tasks
-        .get(pid)
-        .is_some_and(|e| Arc::ptr_eq(e.value(), handle));
-    if is_current {
-        registry.tasks.remove(pid);
-        // Drop any orphaned vplayer-hash mapping (normally removed on
-        // completion) — under the SAME guard as the registry slot, never
-        // unconditionally. A task restarted for this pid (the watchdog's stall
-        // remedy, a raid retune) is registered BEFORE this worker unwinds, so
-        // an unguarded remove silently unregisters the REPLACEMENT: it solves,
-        // `maybe_complete_virtual` finds no entry, and the proof is never
-        // submitted. Silent loss, and it applied to every task class.
+    registry.tasks.remove_if(pid, |_, registered| {
+        if !Arc::ptr_eq(registered, handle) {
+            return false;
+        }
+        // Check and release under the same registry entry lock. A review or
+        // watchdog restart can install a replacement as the old worker exits.
         VPLAYER_HASHES.remove(pid);
         retune::forget(pid);
-    }
+        true
+    });
 }
 
 #[tauri::command]
@@ -917,13 +931,34 @@ pub async fn start_hash_task(
 #[tauri::command]
 pub async fn stop_hash_task(
     pid: String,
+    expected_run: Option<String>,
     registry: State<'_, Arc<TaskRegistry>>,
 ) -> Result<(), String> {
-    if let Some(entry) = registry.tasks.get(&pid) {
-        entry.cancel.store(true, std::sync::atomic::Ordering::SeqCst);
-        eprintln!("[Structs Hasher] Stopping task {}", pid);
+    stop_proof(&registry, &pid, expected_run.as_deref())
+}
+
+pub(crate) fn stop_proof(registry: &TaskRegistry, pid: &str, expected_run: Option<&str>) -> Result<(), String> {
+    let removed = registry.tasks.remove_if(pid, |_, task| {
+        if let Some(reviewed) = expected_run {
+            if task.run_id.to_string() != reviewed {
+                return false;
+            }
+            let progress = task.progress.lock().unwrap_or_else(|e| e.into_inner());
+            if progress.result_exists || !matches!(progress.status.as_str(), "starting" | "running" | "waiting") {
+                return false;
+            }
+            task.cancel.store(true, std::sync::atomic::Ordering::SeqCst);
+        } else {
+            task.cancel.store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+        VPLAYER_HASHES.remove(pid);
+        retune::forget(pid);
+        forget_borrowed_hash(pid);
+        true
+    });
+    if expected_run.is_some() && removed.is_none() {
+        return Err("This proof finished or restarted. Refresh the queue.".into());
     }
-    registry.tasks.remove(&pid);
     Ok(())
 }
 

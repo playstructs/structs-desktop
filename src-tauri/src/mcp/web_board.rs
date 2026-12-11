@@ -584,7 +584,13 @@ async fn board_invoke(
             None => err_json("player required".into()),
         },
         "mcp_energy" => from_result(board_pages::mcp_energy().await),
-        "mcp_work" => from_result(board_pages::mcp_work_impl(&st.registry).await),
+        "mcp_work" => if body.get("proofTasksOnly").and_then(Value::as_bool) == Some(true) {
+            ok_json(board_pages::proof_queue(&st.registry))
+        } else { from_result(board_pages::mcp_work_impl(&st.registry).await) },
+        "stop_hash_task" => match s("pid") {
+            Some(pid) => from_result(crate::hasher::stop_proof(&st.registry, &pid, s("expectedRun").as_deref())),
+            None => err_json("A proof task ID is required.".into()),
+        },
         "terminal_interval_attempts" => match (body["start_ms"].as_f64(),body["end_ms"].as_f64(),flag("include_end"),flag("issues_only")) {
             (Some(start),Some(end),Some(inclusive),Some(issues)) => from_result(crate::mcp::telemetry::terminal_interval_attempts(start,end,inclusive,issues,s("before_id")).await),
             _ => err_json("Health interval required.".into()),
@@ -1938,7 +1944,7 @@ mod route_tests {
         "mcp_orders_history", "mcp_orders_revert", "mcp_orders_redo",
         "mcp_armada_structs", "mcp_behaviour_preview",
         "mcp_ticket_preview", "mcp_ticket_sign",
-        "mcp_board_prices", "mcp_war_targets", "list_hash_tasks",
+        "mcp_board_prices", "mcp_war_targets", "list_hash_tasks", "stop_hash_task",
         "mcp_replicate_status",
         "mcp_deck_shares", "mcp_deck_import", "mcp_deck_share", "mcp_deck_revoke", "mcp_seat_status",
         "matrix_ping_rooms", "matrix_ping_post", "matrix_ping_redact", "matrix_acting_as",
@@ -1977,7 +1983,7 @@ mod route_tests {
         "matrix_open_as", "matrix_open_transfer", "matrix_share",
         "matrix_work_offer", "matrix_work_params", "mcp_action", "mcp_players",
         "mirror_card_query", "open_stream_window",
-        "stop_hash_task", "terminal_build_slots",
+        "terminal_build_slots",
         "terminal_card_get", "terminal_card_install", "terminal_card_list", "terminal_card_remove",
         "terminal_deploy_slots",
         "terminal_struct_types",
