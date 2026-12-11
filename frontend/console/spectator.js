@@ -1,7 +1,8 @@
 (function(){
  'use strict';
  window.ConsoleSpectator=({host,services,node,button,inspect,facts,current,routeHash=location.hash,detailOnly=false,activityFirst=false,deckSection=null})=>{
-  let generation=0,query='',scope=deckSection?.scope??'active';const terminal=new Set(['attackerDefeated','attackerRetreated','raidSuccessful','demilitarized']);const words=s=>String(s || 'Unavailable').replace(/([a-z])([A-Z])/g,'$1 $2').replaceAll('_',' ');
+  const watch=/^#spectator\/raids\/(incoming|outgoing)$/.exec(routeHash);
+  let generation=0,query='',scope=deckSection?.scope??watch?.[1]??'active';const terminal=new Set(['attackerDefeated','attackerRetreated','raidSuccessful','demilitarized']);const words=s=>String(s || 'Unavailable').replace(/([a-z])([A-Z])/g,'$1 $2').replaceAll('_',' ');
   const activeRaid=new Set(['initiated','ongoing','shieldsVulnerable']);
   function raidWarning(host,{planet,fleet,attacker,defender,status,secure,height},currentReading){
     if(!window.ConsoleShareReference||!activeRaid.has(status)||!/^2-\d{1,9}$/.test(planet))return;
@@ -102,7 +103,14 @@
       if(/^(2|5|9)-\d{1,9}$/.test(query))window.ConsoleMapAction?.({host:direct,id:query,node,button,services});
       draw();
     };
-    select.onchange=()=>{scope=select.value;draw();};
+    select.onchange=()=>{
+      scope=select.value;
+      if(!deckSection&&(location.hash==='#spectator'||/^#spectator\/raids\/(incoming|outgoing)$/.test(location.hash))){
+        const hash=['incoming','outgoing'].includes(scope)?'#spectator/raids/'+scope:'#spectator';
+        if(location.hash!==hash)history.replaceState(history.state,'',hash);
+      }
+      draw();
+    };
     automatic.onchange=schedule;
     host.consoleCleanup=()=>{clearTimeout(timer);++generation;};
 

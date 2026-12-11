@@ -2,9 +2,9 @@ import {JSDOM} from 'jsdom';
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
 
-const dom=new JSDOM('<main></main>',{runScripts:'outside-only'});
+const dom=new JSDOM('<main></main>',{runScripts:'outside-only',url:'https://console.test/'});
 const w=dom.window,d=w.document,host=d.querySelector('main');
-for(const file of ['shield-readout','console/map-action','console/spectator'])
+for(const file of ['shield-readout','console/destinations','console/command-syntax','console/map-action','console/spectator'])
   w.eval(fs.readFileSync('frontend/'+file+'.js','utf8'));
 const node=(tag,text,cls)=>Object.assign(d.createElement(tag),{textContent:text??'',className:cls||''});
 const button=(text,fn,cls)=>Object.assign(node('button',text,cls),{onclick:fn});
@@ -15,8 +15,10 @@ let resolve,reject,reads=0,opened,timer;
 const services={raids:()=>{reads++;return new Promise((yes,no)=>{resolve=yes;reject=no;});},openMap:async id=>{opened=id;}};
 w.setTimeout=(fn,ms)=>{assert.equal(ms,10000);timer=fn;return 1;};
 w.clearTimeout=()=>{timer=null;};
+w.history.replaceState(null,'',w.ConsoleCommandSyntax.parse('Incoming raids').hash);
 w.ConsoleSpectator({host,services,node,button,current:()=>true});
 const search=d.querySelector('input[type=search]'),auto=d.querySelector('input[type=checkbox]');
+assert.equal(host.querySelector('select').value,'incoming');
 input(search,' 2-144 ','input');byText(host,'Open planet map').click();assert.equal(opened,'2-144');
 reject(Error('Indexer offline'));await tick();assert.match(host.textContent,/Indexer offline/);
 input(search,'9-27','input');byText(host,'Open fleet map').click();assert.equal(opened,'9-27');
@@ -36,7 +38,7 @@ assert.match(host.querySelector('tbody img').src,/shield_breached_raid_enemy.png
 const scope=host.querySelector('select'),planets=()=>[...host.querySelectorAll('tbody tr')].map(tr=>tr.dataset.planet);
 input(scope,'incoming','change');assert.deepEqual(planets(),['2-144','2-146']);
 assert.match(host.textContent,/2 observations were outside/);
-input(scope,'outgoing','change');assert.deepEqual(planets(),['2-145','2-146']);
+input(scope,'outgoing','change');assert.deepEqual(planets(),['2-145','2-146']);assert.equal(w.location.hash,w.ConsoleCommandSyntax.parse('Outgoing raids').hash);
 input(scope,'ours','change');assert.match(host.textContent,/2 observations were outside/);
 auto.click();const cycle=timer();assert.equal(reads,3);reject(Error('Connection lost'));await cycle;
 assert.match(host.textContent,/Showing the previous observations/);assert.ok(host.querySelector('tbody tr'));
