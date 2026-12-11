@@ -8,7 +8,7 @@ const button=(label,fn)=>Object.assign(node('button',label),{onclick:fn});
 const segment=(label,cohort)=>({label,pirate_cohorts:{weeks:[],windows:[{days:7,...cohort}]}});
 let reads=0,lastFilters;
 const services={growthTelemetry:async filters=>{reads++;lastFilters=filters;return {segments:[
-  segment('First',{joined:12,activated:3,days_to_activate:0,ledger_unread:1,activity_unread:0}),
+  segment('First',{joined:12,activated:3,days_to_activate:5/1440,timed:{days_to_activate:2},ledger_unread:1,activity_unread:0}),
   segment('Second',{joined:0,activated:0}),segment('Incomplete',{joined:2,activated:3}),segment('Larger',{joined:100,activated:80}),segment('New',{joined:2,activated:0})
 ]};}};
 w.location.hash='#lab/growth/retention';
@@ -21,7 +21,7 @@ assert.match(d.querySelector('.lab-stages li:nth-child(2)').textContent,/3 of 12
 const rows=table.tBodies[0].rows;
 assert.equal(rows[0].cells[3].querySelector('meter').value,3);assert.equal(rows[0].cells[3].querySelector('meter').max,12);
 assert.equal(rows[1].cells[3].querySelector('meter'),null);
-assert.equal(rows[0].cells[3].textContent,'25%');assert.equal(rows[0].cells[5].textContent,'0 days');
+assert.equal(rows[0].cells[3].textContent,'25%');assert.equal(rows[0].cells[5].textContent,'5 min2 of 3 timed');
 assert.equal(rows[1].cells[3].textContent,'No joiners');assert.equal(rows[2].cells[3].textContent,'Unavailable');
 rows[1].querySelector('button').focus();rows[1].querySelector('button').click();
 assert.equal(d.activeElement,rows[1].querySelector('button'));

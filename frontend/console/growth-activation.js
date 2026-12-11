@@ -1,12 +1,5 @@
 (function(){
  'use strict';
- function medianDelay(days){
-  if(!Number.isFinite(days)||days<0)return 'Unavailable';
-  if(days===0)return '0 min';
-  if(days*1440<1)return '<1 min';
-  const [value,unit]=days<1/24?[days*1440,'min']:days<1?[days*24,'h']:[days,'d'];
-  return value.toLocaleString(undefined,{maximumFractionDigits:1})+' '+unit;
- }
   const labels=[
    ['refined_only','Refined, no raid recorded'],['raided_only','Raided, no refinement recorded'],
    ['neither','Neither milestone recorded'],['unresolved','Insufficient records']
@@ -114,14 +107,7 @@
     const meter=node('meter');meter.min=0;meter.max=total;meter.value=value;
     meter.setAttribute('aria-label',label+' share of joiners');share.append(meter);
    }else share.textContent=total===0?'No joiners':'Unavailable';
-   let delay='Unavailable';
-   if(!timing)delay='Not tracked';
-   else if(valid(value))delay=value===0?'—':medianDelay(cohort[timing]);
-   const timingCell=node('td',delay),timed=cohort.timed?.[timing];
-   if(timing&&valid(value)&&Number.isSafeInteger(timed)&&timed>=0&&timed<value){
-    if(!timed)timingCell.textContent='Unavailable';
-    timingCell.append(node('small',timed.toLocaleString()+' of '+value.toLocaleString()+' timed'));
-   }
+   const timingCell=window.ConsoleGrowth.timingCell(node,cohort,timing,valid(value)?value:null);
    row.append(share,timingCell);body.append(row);
   }
   table.append(head,body);const scroll=node('div',null,'table-scroll');

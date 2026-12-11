@@ -22,6 +22,23 @@
    if(part<total&&percent>=100-unit/2)return '>'+format(100-unit);
    return format(percent);
  }
+ function medianDelay(days){
+  if(!Number.isFinite(days)||days<0)return 'Unavailable';
+  if(days===0)return '0 min';
+  if(days*1440<1)return '<1 min';
+  const [value,unit]=days<1/24?[days*1440,'min']:days<1?[days*24,'h']:[days,'d'];
+  return value.toLocaleString(undefined,{maximumFractionDigits:1})+' '+unit;
+ }
+ function timingCell(node,cohort,timing,reached){
+   if(!timing)return node('td','Not tracked');
+   if(reached==null)return node('td','Unavailable');
+   if(!reached)return node('td','—');
+   const timed=cohort.timed?.[timing];
+   if(timed!=null&&(!Number.isSafeInteger(timed)||timed<0||timed>reached))return node('td','Unavailable');
+   const cell=node('td',timed===0?'Unavailable':medianDelay(cohort[timing]));
+   if(timed!=null&&timed<reached)cell.append(node('small',timed.toLocaleString()+' of '+reached.toLocaleString()+' timed'));
+   return cell;
+ }
  function recordedActivation(cohort,partition){
    const joined=cohort?.joined,activated=cohort?.activated;
    if(!Number.isSafeInteger(joined)||joined<0||!Number.isSafeInteger(activated)||activated<0||activated>joined)return 'Unavailable';
@@ -599,9 +616,6 @@
      selectors.push(select);name.append(select);
      const joined=cohort?.joined,activated=cohort?.activated;
      const valid=count(joined)&&count(activated)&&activated<=joined;
-     const delay=cohort?.days_to_activate;
-     const median=valid && activated>0 && Number.isFinite(delay) && delay>=0 ?
-       delay.toLocaleString(undefined,{maximumFractionDigits:1})+' days':'—';
      const gap=valid?joined-activated:null;
      const partition=window.ConsoleGrowthActivation?.partition(cohort);
      const rateCell=node('td',recordedActivation(cohort,partition));
@@ -623,7 +637,7 @@
      }
      row.append(name,node('td',count(joined)?joined.toLocaleString():'Unavailable'),
        node('td',valid?activated.toLocaleString():'Unavailable'),
-       rateCell,missing,node('td',median));
+       rateCell,missing,timingCell(node,cohort,'days_to_activate',valid?activated:null));
      const gaps=node('td');
      for(const [source,key] of [['Ledger','ledger_unread'],['Activity','activity_unread']]){
        const value=cohort?.[key];
@@ -827,4 +841,5 @@
   load(false);
  };
  window.ConsoleGrowth.formatRate=formatRate;
+ window.ConsoleGrowth.timingCell=timingCell;
 })();
