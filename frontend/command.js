@@ -904,13 +904,33 @@
   function onRouteFired(e) {
     var p = e && e.payload;
     if (!p || !p.alert || !p.row || p.row === 'raid_on_us' || p.row === 'power_used') return;   // those two are the live chips
-    routes.fired = routes.fired.filter(function (f) { return f.row !== p.row; });
-    routes.fired.unshift({ row: String(p.row), words: String(p.words || p.label || ''), target: p.target ? String(p.target) : null });
+    var conversation = p.row === 'mention_direct' && typeof p.target === 'string' && p.target.startsWith('comms/')
+      ? p.target.split('/').slice(0, 3).join('/') : null;
+    routes.fired = routes.fired.filter(function (f) {
+      return f.row !== p.row || (conversation && f.conversation !== conversation);
+    });
+    routes.fired.unshift({ row: String(p.row), conversation: conversation, words: String(p.words || p.label || ''), target: p.target ? String(p.target) : null });
     routes.fired = routes.fired.slice(0, 3);
     drawChips();
   }
   function firedChip(f) {
     var go = ROW_GO[f.row];
+    if (f.row === 'mention_direct') {
+      var route = f.conversation ? f.target : 'comms';
+      function dismiss() {
+        routes.fired = routes.fired.filter(function (entry) { return entry !== f; });
+        drawChips();
+      }
+      return { key: 'row:' + f.row, cls: '', words: f.error ? 'Retry opening ' + f.words : f.words,
+        href: 'console/index.html#' + route,
+        open: function () {
+          if (f.opening) return;
+          f.opening = true;
+          invoke('open_console_workspace', { route: route }).then(dismiss, function () {
+            f.opening = false; f.error = true; drawChips();
+          });
+        }, dismiss: dismiss };
+    }
     return { key: 'row:' + f.row, cls: '', words: f.words, kind: f.target ? kindOf(f.target) : null, target: f.target,
       open: function () {
         routes.fired = routes.fired.filter(function (x) { return x !== f; });
@@ -932,7 +952,12 @@
       a.setAttribute('data-chip', c.key);
       a.appendChild(doc.createTextNode(c.words));
       if (c.id) { a.appendChild(doc.createTextNode(NBSP_DOT)); a.appendChild(el('span', 'id', c.id)); }
-      a.addEventListener('click', function (e) { e.preventDefault(); if (c.open) c.open(); else Command.openDossier(c.kind, c.target); });   // P6-S: a fired row's chip
+      if (c.href && window.__BOARD_WEB__) {
+        a.href = c.href; a.target = '_blank'; a.rel = 'noopener';
+        a.addEventListener('click', function () { setTimeout(c.dismiss, 0); });
+      } else {
+        a.addEventListener('click', function (e) { e.preventDefault(); if (c.open) c.open(); else Command.openDossier(c.kind, c.target); });
+      }
       host.appendChild(a);
     });
   }

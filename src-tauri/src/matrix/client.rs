@@ -2814,20 +2814,19 @@ fn maybe_notify(
     // muted mention would suppress the DM that arrived a second later.
     let channel = if is_dm { "comms_dm" } else { "comms_mention" };
     // P6-S: the routing row's Alert chip and cue (its OS column is `is_on`).
-    crate::notifications::fire("mention_direct", &format!("{room_id}@{}", crate::hasher::types::now_millis() as u64), if is_dm { "Direct" } else { "Mention" }, None, false);
-    if !crate::notifications::is_on(channel) {
-        return;
-    }
-    if !claim_notify_slot(room_id) {
-        return;
-    }
-
     let room_name = {
         let map = STATE.read().unwrap();
         map.get(guild_id)
             .and_then(|gs| gs.rooms.get(room_id).map(|r| r.name.clone()))
             .unwrap_or_else(|| room_id.to_string())
     };
+    let target = crate::notifications::comms_target(guild_id, room_id, &m.event_id);
+    let words = if is_dm { format!("Direct · {}", m.sender_name) } else { format!("Mention · {room_name}") };
+    let cause = serde_json::json!([guild_id, room_id, m.event_id]).to_string();
+    crate::notifications::fire("mention_direct", &cause, &words, target.as_deref(), false);
+    if !crate::notifications::is_on(channel) || !claim_notify_slot(room_id) {
+        return;
+    }
     // A DM is already titled by the person, so repeating their name in the
     // body would say it twice.
     let title = if is_dm {
@@ -2839,7 +2838,7 @@ fn maybe_notify(
     if body.chars().count() > 140 {
         body = body.chars().take(139).collect::<String>() + "…";
     }
-    crate::notifications::notify(&title, &body);
+    crate::notifications::notify_target(&title, &body, target.as_deref());
 }
 
 /// Unread across every network the player is signed in to.

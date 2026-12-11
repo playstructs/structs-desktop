@@ -151,6 +151,32 @@ w.__HARNESS_EMIT__('notify-route', { row: 'agent_acted', words: 'x', alert: fals
 await tick();
 check('a firing without Alert draws no chip', !chipWords().some((x) => x === 'x'));
 
+// A Matrix alert keeps the reading session even after a different room fires.
+const route='comms/0-1%231-9/!ops%3Ag/event/%24raid%2F8';
+const mention=(words,target)=>w.__HARNESS_EMIT__('notify-route',{row:'mention_direct',words,target,alert:true});
+const chip=text=>[...d.querySelectorAll('#cmd-chips a')].find(a=>words(a)===text);
+mention('Direct · Scout',route);
+mention('Mention · Defence','comms/0-1/!defence%3Ag/event/%24point');
+await until(()=>chip('Direct · Scout')&&chip('Mention · Defence'));
+w.__HARNESS_FIXTURES__.open_console_workspace=()=>Promise.reject(new Error('window unavailable'));
+chip('Direct · Scout').click();
+await until(()=>chip('Retry opening Direct · Scout'));
+w.__HARNESS_FIXTURES__.open_console_workspace=()=>true;
+chip('Retry opening Direct · Scout').click();
+await until(()=>!chip('Retry opening Direct · Scout'));
+check('the original DM opens in the exact receiving session after retry',
+  w.__HARNESS_CALLS__.filter(c=>c.cmd==='open_console_workspace').at(-1)?.args.route===route && !!chip('Mention · Defence'));
+mention('Mention · Updated','comms/0-1/!defence%3Ag/event/%24next');
+await until(()=>chip('Mention · Updated'));
+check('the newest event replaces its own room alert',!chip('Mention · Defence')&&!!chip('Mention · Updated'));
+
+w.__BOARD_WEB__=true;
+mention('Mention · Browser',route);
+await until(()=>chip('Mention · Browser'));
+const webLink=chip('Mention · Browser');
+check('the browser command strip opens the message in Console',webLink.getAttribute('href')==='console/index.html#'+route&&webLink.target==='_blank');
+delete w.__BOARD_WEB__;
+
 // ══════════════════════════════════════════════════════════════════════════
 console.log('— the feed stream skips quiet lines');
 const F = w.StructsFeed;
@@ -178,7 +204,7 @@ async function game(routes) {
     mcp_orders_status: { orders: [{ id: 'replicate', state: 'blocked', blocked_by: 'power' }] },
     terminal_energy: { supply_mw: 18.4e6, draw_mw: 16.9e6 },
     mcp_needs_you: { count: 4 }, mcp_raids: { raids: [] }, crew_work_config: { config: { enabled: true } },
-    mcp_notify_routes: routes,
+    mcp_notify_routes: routes, mcp_status: {verdict:'healthy'},
   }[cmd] || { ok: true }))) } };
   gw.cues = [];
   gw.StructsSound = { cue: (ids, ctx) => { gw.cues.push([ids, ctx]); } };
@@ -191,14 +217,14 @@ const strip = (gw) => gw.document.getElementById('structs-hud-strip');
 const hudChips = (gw) => [...strip(gw).querySelectorAll('a.sui-resource:not([data-chip="palette"])')].map((x) => (x.getAttribute('data-state') || '') + ':' + x.getAttribute('data-sui-tooltip') + ' ' + [...x.children].map(words).filter(Boolean).join(' ')).map(s=>s.trimEnd());
 let g = await game({ rows: [] });
 await until(() => strip(g.gw) && strip(g.gw).querySelectorAll('a').length === 4);
-check('HUD on (default): Power used 92% and Replicants blocked draw amber', hudChips(g.gw).join(' | ') === 'warn:Replicants 412 · blocked by power | warn:Power used 92% | :Cluster in sync', hudChips(g.gw).join(' | '));
+check('HUD on (default): Power used 92% and Replicants blocked draw amber', hudChips(g.gw).join(' | ') === 'warn:Replicants 412 · blocked by power | warn:Power used 92% | :Cluster · shared work enabled', hudChips(g.gw).join(' | '));
 g.listeners['notify-route'][0]({ payload: { row: 'raid_on_us', cue: 'alert.alarm' } });
 check('a firing plays its cue once, in the game window', g.gw.cues.length === 1 && g.gw.cues[0][0][0] === 'alert.alarm');
 g.listeners['notify-route'][0]({ payload: { row: 'agent_acted', cue: null } });
 check('a row bound to none plays nothing', g.gw.cues.length === 1);
 g = await game({ rows: [{ row: 'power_used', dests: { hud: { on: false, allowed: true } } }, { row: 'order_blocked', dests: { hud: { on: false, allowed: true } } }] });
 await until(() => strip(g.gw) && strip(g.gw).querySelectorAll('a').length === 4 && !/warn/.test(hudChips(g.gw).join()));
-check('HUD off: the chips keep their figure, without the state', hudChips(g.gw).join(' | ') === ':Replicants 412 | :Power used 92% | :Cluster in sync', hudChips(g.gw).join(' | '));
+check('HUD off: the chips keep their figure, without the state', hudChips(g.gw).join(' | ') === ':Replicants 412 | :Power used 92% | :Cluster · shared work enabled', hudChips(g.gw).join(' | '));
 
 console.log(failures ? `\n${failures} FAILED` : '\nall ok');
 process.exit(failures ? 1 : 0);

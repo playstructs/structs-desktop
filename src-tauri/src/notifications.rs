@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{LazyLock, OnceLock, RwLock};
 
 /// The app, for the one thing a notification does after it is delivered:
-/// open the Map Viewer when it is clicked. Set once from `main.rs` setup;
+/// open the associated map or conversation when clicked. Set once from `main.rs` setup;
 /// the macOS delegate is a bare C callback with no context of its own.
 static APP: OnceLock<tauri::AppHandle> = OnceLock::new();
 pub fn bind_app(app: &tauri::AppHandle) {
@@ -23,6 +23,36 @@ pub fn map_target(target: Option<&str>) -> Option<String> {
     crate::mcp::raid_view::parse_target(planet, fleet).ok().map(|_| t.to_string())
 }
 
+/// Carry the reading Matrix session, including any secondary player, through a
+/// cold launch or a click long after the foreground account has changed.
+pub(crate) fn comms_target(network: &str, room: &str, event: &str) -> Option<String> {
+    use std::fmt::Write;
+    fn segment(value: &str, max: usize) -> Option<String> {
+        if value.is_empty() || value.len() > max || !value.bytes().all(|b| b.is_ascii_graphic()) { return None; }
+        let mut encoded = String::new();
+        for b in value.bytes() {
+            if b.is_ascii_alphanumeric() || b"-_.!~*'()".contains(&b) {
+                encoded.push(char::from(b));
+            } else {
+                write!(encoded, "%{b:02X}").ok()?;
+            }
+        }
+        Some(encoded)
+    }
+    if !room.starts_with('!') || room.len() < 2 { return None; }
+    let mut route = format!("comms/{}/{}", segment(network, 1024)?, segment(room, 1024)?);
+    if event.starts_with('$') && event.len() > 1 {
+        if let Some(id) = segment(event, 255) { route.push_str("/event/"); route.push_str(&id); }
+    }
+    Some(route)
+}
+
+fn comms_click_route(target: &str) -> Option<&str> {
+    let room = target.strip_prefix("comms/")?.split('/').nth(1)?;
+    if !room.starts_with('!') || room.len() < 2 { return None; }
+    crate::mcp::command_windows::console_route(target).ok()
+}
+
 /// The map target for an alert about the PRIMARY player: the fleet while
 /// it is away (the fight is wherever the fleet is), the home planet
 /// otherwise. `None` when the player has neither yet.
@@ -36,7 +66,7 @@ pub fn primary_target(planet_id: Option<&str>, fleet_id: Option<&str>, fleet_sta
     map_target(planet_id).or_else(|| map_target(fleet_id))
 }
 
-/// A clicked alert: open (or focus) the Map Viewer on its target. Runs the
+/// A clicked alert opens its conversation or map. Runs the
 /// window work on the main thread — the delegate callback and the
 /// WebviewWindowBuilder both insist on it on macOS.
 pub fn open_target(target: &str) {
@@ -44,6 +74,16 @@ pub fn open_target(target: &str) {
         eprintln!("[Structs] notification click before the app was bound: {target}");
         return;
     };
+    if let Some(route) = comms_click_route(target) {
+        let route = route.to_owned();
+        let app2 = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            if let Err(e) = crate::mcp::command_windows::open_console_workspace(app2, route) {
+                eprintln!("[Structs] notification click could not open Comms: {e}");
+            }
+        });
+        return;
+    }
     let Some(t) = map_target(Some(target)) else { return };
     let (planet, fleet) = if t.starts_with("2-") { (Some(t.clone()), None) } else { (None, Some(t.clone())) };
     let Ok(target) = crate::mcp::raid_view::parse_target(planet.as_deref(), fleet.as_deref()) else { return };
@@ -252,20 +292,14 @@ pub async fn send_notification(
     platform_send(&title, &body, map_target(target.as_deref()).as_deref()).map_err(|e| e.to_string())
 }
 
-/// Fire a native notification from Rust (no webview involved). Best-effort:
-/// logs and returns if permission isn't granted or delivery fails. Used by the
-/// startup updater so a broken frontend can't suppress the "update ready" nudge.
-pub fn notify(title: &str, body: &str) {
-    notify_target(title, body, None);
-}
-
-/// `notify` with a place to open when the alert is clicked.
+/// Deliver a native alert with its optional map or Comms destination.
 pub fn notify_target(title: &str, body: &str, target: Option<&str>) {
     if !PERMISSION_GRANTED.load(Ordering::Relaxed) {
         eprintln!("[Structs] notify skipped (no permission): {title} — {body}");
         return;
     }
-    if let Err(e) = platform_send(title, body, map_target(target).as_deref()) {
+    let map = map_target(target);
+    if let Err(e) = platform_send(title, body, map.as_deref().or_else(|| target.and_then(comms_click_route))) {
         eprintln!("[Structs] notify failed: {e}");
     }
 }
@@ -810,6 +844,36 @@ mod tests {
     }
 
     #[test]
+    fn comms_notifications_keep_the_receiving_identity_and_original_event() {
+        let room = "comms/0-1%231-9/!ops%3Ag";
+        let event = format!("{room}/event/%24raid%2F8%3Ag");
+        assert_eq!(comms_target("0-1#1-9", "!ops:g", "$raid/8:g").as_deref(), Some(event.as_str()));
+        assert_eq!(comms_click_route(&event), Some(event.as_str()));
+        for missing in ["", "local echo", "$", "$bad\n"] {
+            assert_eq!(comms_target("0-1#1-9", "!ops:g", missing).as_deref(), Some(room));
+        }
+        assert!(comms_target("0-1", "ops:g", "$id").is_none());
+        assert!(comms_target("0-1\n", "!ops:g", "$id").is_none());
+        for bad in ["settings", "comms/0-1", "comms/0-1/room", "comms/0-1/!room/event/%24bad%00"] {
+            assert!(comms_click_route(bad).is_none());
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_default_click_reads_the_exact_stored_destination_and_dismiss_ignores_it() {
+        use objc2_foundation::NSString;
+        use objc2_user_notifications::{UNNotificationDefaultActionIdentifier, UNNotificationDismissActionIdentifier, UNNotificationRequest};
+        for target in [Some("comms/0-1%231-9/!ops%3Ag/event/%24report"), Some("2-17"), None] {
+            let content = notification_content("Defence", "Report", target);
+            let request = UNNotificationRequest::requestWithIdentifier_content_trigger(&NSString::from_str("test"), &content, None);
+            let stored = request.content();
+            assert_eq!(response_target(unsafe { UNNotificationDefaultActionIdentifier }, &stored).as_deref(), target);
+            assert!(response_target(unsafe { UNNotificationDismissActionIdentifier }, &stored).is_none());
+        }
+    }
+
+    #[test]
     fn primary_alert_opens_the_fleet_only_while_it_is_away() {
         assert_eq!(primary_target(Some("2-223"), Some("9-194"), Some("onStation")).as_deref(), Some("2-223"));
         assert_eq!(primary_target(Some("2-223"), Some("9-194"), Some("away")).as_deref(), Some("9-194"));
@@ -917,7 +981,7 @@ fn install_delegate() {
 
         // userNotificationCenter:didReceiveNotificationResponse:withCompletionHandler:
         // — the player clicked (or acted on) a delivered alert. The alert's
-        // `userInfo.target` says where the Map Viewer should open; an alert
+        // `userInfo.target` identifies its map or Comms destination; an alert
         // without one (an update nudge, a watchdog line) opens nothing.
         // Dismissing is an action too, and must not open anything.
         unsafe extern "C" fn did_receive(
@@ -955,24 +1019,22 @@ fn install_delegate() {
     }
 }
 
-/// The map target a clicked notification carries, if the click was the
+/// The destination a clicked notification carries, if the click was the
 /// default action (the banner itself) and the alert had one.
 #[cfg(target_os = "macos")]
 unsafe fn clicked_target(response: *mut std::ffi::c_void) -> Option<String> {
+    use objc2_user_notifications::UNNotificationResponse;
+    let response = (response as *const UNNotificationResponse).as_ref()?;
+    response_target(&response.actionIdentifier(), &response.notification().request().content())
+}
+
+#[cfg(target_os = "macos")]
+fn response_target(action: &objc2_foundation::NSString, content: &objc2_user_notifications::UNNotificationContent) -> Option<String> {
     use objc2::runtime::AnyObject;
     use objc2_foundation::{NSDictionary, NSString};
-    use objc2_user_notifications::UNNotificationResponse;
-    if response.is_null() {
+    if action != unsafe { objc2_user_notifications::UNNotificationDefaultActionIdentifier } {
         return None;
     }
-    let response: &UNNotificationResponse = &*(response as *const UNNotificationResponse);
-    // Only the banner click. `UNNotificationDismissActionIdentifier` is what a
-    // swipe-away sends, and a future custom action would name itself.
-    let action = response.actionIdentifier().to_string();
-    if action != "com.apple.UNNotificationDefaultActionIdentifier" {
-        return None;
-    }
-    let content = response.notification().request().content();
     let info: objc2::rc::Retained<NSDictionary> = content.userInfo();
     let key = NSString::from_str(USER_INFO_TARGET);
     let value: objc2::rc::Retained<AnyObject> = info.objectForKey(&*key)?;
@@ -980,18 +1042,14 @@ unsafe fn clicked_target(response: *mut std::ffi::c_void) -> Option<String> {
     Some(s.to_string())
 }
 
-/// `userInfo` key the map target rides under.
+/// Property-list key holding the validated click destination.
 const USER_INFO_TARGET: &str = "target";
 
 #[cfg(target_os = "macos")]
-fn platform_send(title: &str, body: &str, target: Option<&str>) -> Result<(), Box<dyn std::error::Error>> {
+fn notification_content(title: &str, body: &str, target: Option<&str>) -> objc2::rc::Retained<objc2_user_notifications::UNMutableNotificationContent> {
     use objc2::runtime::AnyObject;
-    use objc2_foundation::{NSDictionary, NSError, NSString, NSUUID};
-    use objc2_user_notifications::{
-        UNMutableNotificationContent, UNNotificationRequest, UNNotificationSound,
-        UNUserNotificationCenter,
-    };
-
+    use objc2_foundation::{NSDictionary, NSString};
+    use objc2_user_notifications::{UNMutableNotificationContent, UNNotificationSound};
     let content = UNMutableNotificationContent::new();
     content.setTitle(&NSString::from_str(title));
     content.setBody(&NSString::from_str(body));
@@ -1009,6 +1067,14 @@ fn platform_send(title: &str, body: &str, target: Option<&str>) -> Result<(), Bo
         unsafe { content.setUserInfo(&info) };
     }
 
+    content
+}
+
+#[cfg(target_os = "macos")]
+fn platform_send(title: &str, body: &str, target: Option<&str>) -> Result<(), Box<dyn std::error::Error>> {
+    use objc2_foundation::{NSError, NSString, NSUUID};
+    use objc2_user_notifications::{UNNotificationRequest, UNUserNotificationCenter};
+    let content = notification_content(title, body, target);
     let identifier = NSUUID::UUID().UUIDString().to_string();
     let request = UNNotificationRequest::requestWithIdentifier_content_trigger(
         &NSString::from_str(&identifier),
