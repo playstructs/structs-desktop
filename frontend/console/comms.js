@@ -81,6 +81,7 @@
     }
     function applyEdit(eventId,change){
       const removed=change.redacted;
+      conversation.querySelector('.room-threads')?.updateRoot(eventId);
       if(removed)refreshMentions?.();
       activeComposer?.updateReply?.(eventId,change);
       for(const quote of conversation.querySelectorAll('[data-reply-event-id]')){
@@ -337,7 +338,7 @@
               views.roomCommands=()=>{
                 if(!context.current())return null;
                 const roomName=room.name||room.room_id;
-                const choices=[[searchView,'Search messages'],[pins,'Open pinned messages'],[members,'Open channel members'],[mentions,'Jump to mention'],[recent,'Open conversation']];
+                const choices=[[searchView,'Search messages'],[pins,'Open pinned messages'],[threads,'Browse room threads'],[members,'Open channel members'],[mentions,'Jump to mention'],[recent,'Open conversation']];
                 return {title:roomName,items:choices.filter(([control])=>!control.hidden&&!control.disabled&&control.getAttribute('aria-pressed')!=='true')
                   .map(([control,label])=>({label,description:'Comms · '+roomName,roomAction:true,run:()=>{
                     const available=()=>context.current()&&control.isConnected&&!control.hidden&&!control.disabled;
@@ -384,6 +385,23 @@
                 directoryUpdated=true;
                 if(writable(next)!==writable(room)){open(next,eventId,showThreads);return;}
                 roomControls?.update(next);syncMap(next);roomMention=!!next?.mention;updateMentions();}};const roomOptions=node('details',null,'room-options');roomOptions.append(node('summary','Room options'),roomActions);
+              const threads=button('Browse room threads',()=>{
+                if(!context.current())return;
+                leaveConversation();
+                roomOptions.open=false;
+                threadHost.hidden=true;historyHost.hidden=true;latest.hidden=true;composerHost.hidden=true;
+                for(const tab of [recent,pins,members,searchView])tab.setAttribute('aria-pressed','false');
+                const request=++viewSerial;
+                progress.textContent='';
+                const holder=node('li',null,'room-threads');
+                messages.replaceChildren(holder);scroll.scrollTop=0;
+                const visible=()=>context.current()&&request===viewSerial;
+                window.ConsoleRoomThreads({...context,host:holder,current:visible,openThread:(message,opener)=>{
+                  if(visible())window.ConsoleThread({...context,current:visible,host:threadHost,message,returnFocus:opener});
+                }});
+              });
+              threads.hidden=room.encrypted||!net.user_id;
+              roomOptions.insertBefore(threads,roomActions);
               const mapControls=node('span');let mappedId;
               function syncMap(roomState){
                 const id=window.StructsRoomMapId?.(roomState);

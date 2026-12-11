@@ -1853,6 +1853,14 @@ pub async fn matrix_thread_page(
     Ok(page)
 }
 
+#[tauri::command]
+pub async fn matrix_room_threads(guild_id: String, room_id: String, participated: bool, from: Option<String>, expected_actor: String) -> Result<Value, String> {
+    let session = reviewed_actor_session(&guild_id, Some(&expected_actor))?;
+    let page = client::room_threads(&guild_id, &session, &room_id, participated, from).await?;
+    reviewed_actor_session(&guild_id, Some(&expected_actor))?;
+    Ok(page)
+}
+
 /// Read the surrounding conversation for one historical search result.
 #[tauri::command]
 pub async fn matrix_message_context(guild_id: String, room_id: String, event_id: String,

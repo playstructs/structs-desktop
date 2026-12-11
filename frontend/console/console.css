@@ -1152,3 +1152,14 @@ input[aria-label="Search transaction attempts"]{width:min(32ch,100%)}
 .network-diagnostic-detail>details{margin-top:18px}
 .network-diagnostic-detail pre{max-height:26rem;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
 @media(max-width:720px){.network-stats .energy-readings{grid-template-columns:repeat(2,minmax(0,1fr))}.network-heading{flex-wrap:wrap;gap:8px}.network-read-breakdown{grid-template-columns:1fr;gap:20px}.network-traffic td,.network-traffic thead th{padding-inline:5px}}
+.room-threads h3{margin:0 0 8px}
+.room-threads .actions{align-items:center;margin:0}
+.room-thread-list{list-style:none;margin:0;padding:0}
+.room-thread-list li{border-block-end:1px solid #394958;padding:0}
+.room-thread-list button{width:100%;text-align:left;background:transparent;border:0;padding:10px 4px}
+.room-thread-list button{display:flex;align-items:flex-start;gap:12px}
+.room-thread-list button>span{min-width:0}
+.room-thread-preview{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.room-thread-list strong,.room-thread-list small{display:block;overflow-wrap:anywhere}
+.room-thread-list strong{overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.room-thread-list small{margin-top:4px;color:#a7c0c6}

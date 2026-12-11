@@ -68,13 +68,17 @@ window.ConsoleMessage=({node,button,services,inspect,facts,message:m,network,roo
   const change=messageChanges?.get(m.event_id);
   if(change)Object.assign(m,change);
   const row=node('li'),identity=node('div',null,'message-identity');row.dataset.eventId=m.event_id || '';row.messageState=m;if(m.redacted){row.append(node('p','Message removed.'));return row;} if(window.ConsolePortrait)identity.append(window.ConsolePortrait(node,m.pfp_attrs));identity.append(node('strong',m.sender_name || m.sender),node('time',Number.isFinite(m.ts)?new Date(m.ts).toLocaleString():'Time not recorded'));if(m.mentions_me)identity.append(node('small','Mentioned you','mention-label'));row.append(identity);if(m.reply_to)row.append(window.ConsoleReplyQuote({node,message:m,network,room,messageChanges}));
-  const editor=()=>m.thread_root&&m.thread_root!==m.event_id
-    ? window.ConsoleThread({node,button,services,host:threadHost,network,room,message:m,current,inspect,facts,messageChanges,returnFocus:row.querySelector('button')})
+  const editor=opener=>m.thread_root&&m.thread_root!==m.event_id
+    ? window.ConsoleThread({node,button,services,host:threadHost,network,room,message:m,current,inspect,facts,messageChanges,returnFocus:opener||document.activeElement})
     : composer;
   const requestReply=composer&&window.ConsolePowerReply(m,editor,()=>messageChanges?.get(m.event_id),current);
   row.append(window.ConsoleMessageContent({node,button,services,inspect,facts,message:m,network,room,current,requestReply,showThreadLabel:true}));
   const actions=node('div',null,'message-tools');
-  if(composer&&m.event_id&&m.sender)actions.append(button('Reply',()=>composer.reply(m)));
+  if(composer&&m.event_id&&m.sender){
+    const threaded=m.thread_root&&m.thread_root!==m.event_id;
+    const reply=button(threaded?'Reply in thread':'Reply',()=>editor(reply)?.reply(m));
+    actions.append(reply);
+  }
   if(m.event_id)actions.append(button('Thread',()=>window.ConsoleThread({node,button,services,host:threadHost,network,room,message:m,current,inspect,facts,messageChanges})));
   if(window.ConsoleReactions)actions.append(window.ConsoleReactions({node,button,services,inspect,facts,message:m,network,room,current}));
   if(window.ConsoleMessageActions)actions.append(window.ConsoleMessageActions({node,button,services,inspect,facts,message:m,network,room,current,onRemoved:()=>{row.replaceChildren(node('strong',m.sender_name||m.sender),node('p','Message removed.'));}}));

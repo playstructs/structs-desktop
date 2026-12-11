@@ -888,6 +888,10 @@ async fn board_invoke(
             (Some(g), Some(q)) => from_result(crate::matrix::matrix_search(g, q, s("roomId"), s("nextBatch"), s("expectedActor")).await),
             _ => err_json("guildId + query required".into()),
         },
+        "matrix_room_threads" => match (s("guildId"), s("roomId"), s("expectedActor")) {
+            (Some(g), Some(r), Some(actor)) => from_result(crate::matrix::matrix_room_threads(g, r, body.get("participated").and_then(Value::as_bool).unwrap_or(false), s("from"), actor).await),
+            _ => err_json("guildId, roomId and expectedActor required".into()),
+        },
         "matrix_thread_page" => match (s("guildId"), s("roomId"), s("eventId")) {
             (Some(g), Some(r), Some(e)) => from_result(crate::matrix::matrix_thread_page(g, r, e, s("from"), s("expectedActor")).await),
             _ => err_json("guildId + roomId + eventId required".into()),

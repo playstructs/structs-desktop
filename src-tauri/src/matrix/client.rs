@@ -4919,6 +4919,41 @@ pub async fn thread_events(
     Ok((out, frames))
 }
 
+/// Homeserver ordering is by latest thread activity, not the root's creation time.
+pub async fn room_threads(guild_key: &str, session: &Session, room_id: &str, participated: bool, from: Option<String>) -> Result<Value, String> {
+    let url = format!("{}/_matrix/client/v1/rooms/{}/threads", session.homeserver.trim_end_matches('/'), urlseg(room_id));
+    let include = if participated { "participated" } else { "all" };
+    let page = authed(session, move |c, s| {
+        let mut request = c.get(&url).bearer_auth(&s.access_token).query(&[("limit", "30"), ("include", include)]);
+        if let Some(cursor) = &from { request = request.query(&[("from", cursor)]); }
+        request
+    }).await?;
+    let chunk = page["chunk"].as_array().ok_or("Thread list has no event list")?;
+    directory::resolve_many(&directory::senders_in(&page)).await;
+    let map = STATE.read().unwrap();
+    let empty = GuildState::default();
+    let gs = map.get(guild_key).unwrap_or(&empty);
+    let mut threads = Vec::new();
+    for event in chunk {
+        let id = event["event_id"].as_str().filter(|id| id.starts_with('$')).ok_or("Thread root has no event ID")?;
+        if event.get("room_id").is_some_and(|r| r.as_str() != Some(room_id)) { return Err("Thread belongs to another room".into()); }
+        let summary = &event["unsigned"]["m.relations"]["m.thread"];
+        let redacted = event["unsigned"].get("redacted_because").is_some();
+        let message = render_event(event, gs, room_id, &session.user_id);
+        let latest = &summary["latest_event"];
+        let preview = (latest["content"]["m.relates_to"]["event_id"].as_str() == Some(id)
+            && latest["content"]["m.relates_to"]["rel_type"] == "m.thread"
+            && latest.get("room_id").is_none_or(|r| r.as_str() == Some(room_id)))
+            .then(|| render_event(latest, gs, room_id, &session.user_id)).flatten()
+            .map(|m| json!({"event_id":m.event_id,"sender_name":m.sender_name,"body":m.body.chars().take(240).collect::<String>(),
+                "redacted":latest["unsigned"].get("redacted_because").is_some()}));
+        threads.push(json!({"event_id":id, "message":message, "redacted":redacted,
+            "latest":preview, "count":summary["count"].as_u64(), "latest_ts":summary["latest_event"]["origin_server_ts"].as_u64()}));
+    }
+    Ok(json!({"actor":session.user_id,"room_id":room_id,"participated":participated,"threads":threads,
+        "next_batch":page["next_batch"].as_str()}))
+}
+
 /// One page of thread replies, with the homeserver cursor kept for the UI.
 pub async fn thread_page(guild_id: &str, session: &Session, room_id: &str, root: &str, from: Option<&str>) -> Result<Value, String> {
     let url = format!("{}/_matrix/client/v1/rooms/{}/relations/{}/m.thread", session.homeserver.trim_end_matches('/'), urlseg(room_id), urlseg(root));
@@ -7348,6 +7383,34 @@ mod tests {
                    "only the redacted message changes");
 
         STATE.write().unwrap().remove("red");
+    }
+
+    #[tokio::test]
+    async fn room_threads_keep_server_order_and_participation_filter() {
+        use axum08::{extract::Query, http::Uri, Json, Router};
+        let server = Router::new().fallback(|uri: Uri, Query(query): Query<HashMap<String,String>>| async move {
+            assert_eq!(uri.path(), "/_matrix/client/v1/rooms/%21room/threads");
+            assert_eq!(query["include"], "participated");
+            assert_eq!(query["from"], "next/+");
+            Json(json!({"chunk":[{"event_id":"$older","room_id":"!room","sender":"@scout:test","type":"m.room.message","origin_server_ts":1,
+                "content":{"msgtype":"m.text","body":"Power requested"},"unsigned":{"m.relations":{"m.thread":{"count":9,"latest_event":{"origin_server_ts":40,"type":"m.room.message","event_id":"$last","sender":"@pilot:test","content":{"msgtype":"m.text","body":"En route","m.relates_to":{"rel_type":"m.thread","event_id":"$older"}}}}}}},
+                {"event_id":"$newer","room_id":"!room","sender":"@scout:test","type":"m.room.message","origin_server_ts":10,"content":{},
+                "unsigned":{"redacted_because":{"type":"m.room.redaction"}}}],"next_batch":"older/+"}))
+        });
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let task = tokio::spawn(async move { axum08::serve(listener, server).await.unwrap(); });
+        let mut session = session();
+        session.homeserver = format!("http://{address}");
+        let page = room_threads("secondary",&session,"!room",true,Some("next/+".into())).await.unwrap();
+        assert_eq!(page["actor"],session.user_id);
+        assert_eq!(page["threads"][0]["message"]["body"],"Power requested");
+        assert_eq!(page["threads"][0]["latest_ts"],40);
+        assert_eq!(page["threads"][0]["count"],9);
+        assert_eq!(page["threads"][0]["latest"]["body"],"En route");
+        assert_eq!(page["threads"][1]["redacted"],true);
+        assert_eq!(page["next_batch"],"older/+");
+        task.abort();
     }
 
     #[tokio::test]

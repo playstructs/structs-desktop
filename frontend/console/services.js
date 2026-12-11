@@ -768,6 +768,13 @@
       if(result?.ok!==true || result.room_id!==plan.roomId || result.user_id!==plan.userId || result.action!==plan.action)throw Error('Guild action acknowledgement unavailable.');return result;
     },
     commsPinned: (guildId,roomId) => read('matrix_pinned',{guildId,roomId}),
+    async commsRoomThreads(network,roomId,participated,from){
+      if(!network.user_id)throw Error('Select a connected Comms account to read threads.');
+      const page=await read('matrix_room_threads',{guildId:network.guild_id,roomId,participated,from,expectedActor:network.user_id});
+      if(page?.actor!==network.user_id||page.room_id!==roomId||page.participated!==participated||!Array.isArray(page.threads))
+        throw Error('The thread list did not match this account and conversation.');
+      return page;
+    },
     async commsThread(guildId,roomId,eventId,from,expectedActor) {
       if(!expectedActor)throw Error('Select a connected Comms account to read this thread.');
       const page=await read('matrix_thread_page',{guildId,roomId,eventId,from:from||null,expectedActor});
