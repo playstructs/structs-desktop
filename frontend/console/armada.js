@@ -288,14 +288,23 @@
       previousReport:report.id,operator:report.operator,target:report.target,rows,omitted:remaining.length-rows.length
     });
   }
-  function reviewPlan(plan,outsideIds=new Set()){
+  function reviewPlan(plan,outsideIds=new Set(),original=plan,focusScope=false){
     const ids=plan.rows.map(r=>r.id),target=plan.target;
     inspect('Assign '+name(target),async(body,current)=>{
       const scope=node('dl',null,'assignment-scope');
       for(const [term,value] of [['Selected Replicants',ids.length],['Acting account',plan.operator],['Replication weights','Unchanged']]){
         const field=node('div');field.append(node('dt',term),node('dd',value));scope.append(field);
       }
+      if(plan!==original){
+        const source=node('div');
+        source.append(node('dt','Original review'),node('dd',original.rows.length.toLocaleString()+' Replicants'));
+        scope.append(source);
+      }
       body.append(scope);
+      if(focusScope){
+        const title=document.querySelector('#inspector-title');title.tabIndex=-1;title.focus();
+        dialog.scrollTop=0;
+      }
       if(plan.omitted){
         const omitted=node('div');
         omitted.append(node('dt','Left for later review'),node('dd',plan.omitted.toLocaleString()+(plan.omitted===1?' unattempted assignment':' unattempted assignments')));
@@ -327,32 +336,38 @@
       else rulePanel.append(node('p','Select a change to see the players it affects.','muted'));
       changes.append(rulePanel);
       const outside=node('input');outside.type='checkbox';
-      if(outsideIds.size){
-        const filter=node('label');filter.append(outside,document.createTextNode(' Show only the '+outsideIds.size.toLocaleString()+' selected outside the roster filters'));
+      const outsideCount=ids.filter(id=>outsideIds.has(id)).length;
+      if(outsideCount){
+        const filter=node('label');filter.append(outside,document.createTextNode(' Show only the '+outsideCount.toLocaleString()+' selected outside the roster filters'));
         changes.append(filter);
       }
       const onlyDefaults=node('input');onlyDefaults.type='checkbox';
       if(defaults&&defaults<ids.length)changes.append(label('Show role defaults only',onlyDefaults));
-      const find=node('input');find.type='search';find.placeholder='Find selected player';find.setAttribute('aria-label','Find selected player');changes.append(find);
+      const find=node('input');find.type='search';find.placeholder='Name or player IDs';find.title='Paste player IDs separated by spaces, commas or lines.';find.onpaste=pasteRosterIds;find.setAttribute('aria-label','Find selected player');changes.append(find);
       const scroller=node('div',null,'assignment-targets'),table=node('table'),head=node('thead'),row=node('tr');
       ['Replicant',plan.previousReport?'At original review':'Current','Proposed'].forEach(text=>{const th=node('th',text);th.scope='col';row.append(th);});head.append(row);const tbody=node('tbody');table.append(head,tbody);scroller.append(table);changes.append(scroller);
-      let targetPage=0;const targetRange=node('p'),targetPager=node('div',null,'pagination');targetRange.setAttribute('role','status');changes.append(targetRange,targetPager);
+      let targetPage=0,matchingRows=plan.rows;const targetRange=node('p'),targetPager=node('div',null,'pagination');targetRange.setAttribute('role','status');changes.append(targetRange,targetPager);
       function drawTargets(){
         const query=find.value.toLowerCase().trim();
+        const terms=query.split(/[\s,]+/).filter(Boolean);
+        const playerIds=terms.length&&terms.every(id=>/^1-\d{1,9}$/.test(id))?new Set(terms):null;
         const rows=plan.rows.filter(row=>
           (!selectedRule||selectedRule.sources.has(row.before))&&
           (!outside.checked||outsideIds.has(row.id))&&
           (!onlyDefaults.checked||row.beforeExplicit===null)&&
-          (row.name+' '+row.id).toLowerCase().includes(query)
+          (playerIds?playerIds.has(row.id):(row.name+' '+row.id).toLowerCase().includes(query))
         );
+        matchingRows=rows;
         const pages=Math.max(1,Math.ceil(rows.length/50));
         targetPage=Math.min(targetPage,pages-1);
         const start=targetPage*50,end=Math.min(start+50,rows.length);
         tbody.replaceChildren();
         for(const entry of rows.slice(start,end)){
-          const tr=node('tr'),who=node('td');
-          if(window.ConsolePortrait)who.append(window.ConsolePortrait(node,entry.pfp_attrs));
-          who.append(node('span',entry.name),node('small',entry.id));
+          const tr=node('tr'),who=node('td'),identity=node('div',null,'assignment-identity');
+          if(window.ConsolePortrait)identity.append(window.ConsolePortrait(node,entry.pfp_attrs));
+          const names=node('span',entry.name);
+          if(entry.name!==entry.id)names.append(node('small',entry.id));
+          identity.append(names);who.append(identity);
           const prior=node('td',name(entry.before));
           if(entry.beforeExplicit===null)prior.append(node('small','Role default'));
           tr.append(who,prior,node('td',name(target)));tbody.append(tr);
@@ -361,7 +376,14 @@
         targetRange.textContent=range+' · '+plan.rows.length+' total selected';
         prev.disabled=targetPage===0;next.disabled=targetPage===pages-1;
         pageLabel.textContent='Page '+(targetPage+1)+' of '+pages;
-        apply.textContent='Assign '+(rows.length<ids.length?'all ':'')+ids.length+(ids.length===1?' Replicant':' Replicants');
+        const narrowed=rows.length<ids.length;
+        apply.hidden=narrowed;
+        apply.textContent='Assign '+ids.length+(ids.length===1?' Replicant':' Replicants');
+        subset.hidden=!narrowed||!rows.length;
+        subset.textContent='Review '+rows.length.toLocaleString()+' matching '+(rows.length===1?'Replicant':'Replicants');
+        reset.hidden=!narrowed;
+        retry.hidden=narrowed;
+        effectsTitle.textContent=narrowed?'Estimated effects · all '+ids.length.toLocaleString():'Estimated effects';
       }
       function changeTargetPage(offset){
         targetPage+=offset;scroller.scrollTop=0;drawTargets();
@@ -371,10 +393,26 @@
       const prev=button('Previous players',()=>changeTargetPage(-1)),next=button('Next players',()=>changeTargetPage(1));
       const pageLabel=node('span');targetPager.append(prev,pageLabel,next);
       find.oninput=outside.onchange=onlyDefaults.onchange=()=>{targetPage=0;scroller.scrollTop=0;drawTargets();};
-      effects.append(node('h3','Estimated effects'));const note=node('p','Reading assignment effects…');note.setAttribute('role','status');effects.append(note);
+      const effectsTitle=node('h3','Estimated effects');effects.append(effectsTitle);const note=node('p','Reading assignment effects…');note.setAttribute('role','status');effects.append(note);
       const estimates=node('div');effects.append(estimates);
       const actions=node('div',null,'actions assignment-actions'),apply=button('',submit,'primary'),retry=button('Refresh preview',preview);
-      apply.disabled=true;actions.append(apply,retry);body.append(actions);drawTargets();
+      const subset=button('',()=>{
+        if(!current()||state.assigning||!matchingRows.length||matchingRows.length===ids.length)return;
+        const next={...plan,rows:matchingRows};
+        if(plan.previousReport)next.omitted=(plan.omitted||0)+ids.length-matchingRows.length;
+        reviewPlan(next,outsideIds,original,true);
+      },'primary');
+      const reset=button('Show all '+ids.length.toLocaleString(),()=>{
+        selectedRule=null;
+        for(const [,control] of ruleControls)control.setAttribute('aria-pressed','false');
+        outside.checked=onlyDefaults.checked=false;find.value='';targetPage=0;
+        scroller.scrollTop=0;drawTargets();find.focus();
+      });
+      apply.disabled=true;actions.append(apply,subset,reset,retry);
+      if(plan!==original)actions.append(button('Review original '+original.rows.length.toLocaleString(),()=>{
+        if(current()&&!state.assigning)reviewPlan(original,outsideIds,original,true);
+      },'text-button'));
+      body.append(actions);drawTargets();
       const result=node('section',null,'assignment-result');body.append(result);
       let previewSerial=0,attempted=false;
       async function preview() {
@@ -398,7 +436,7 @@
         reportRenderer(report);
       }
       async function submit() {
-        if(attempted||apply.disabled)return;
+        if(!current()||attempted||apply.disabled||matchingRows.length!==ids.length)return;
         attempted=true;state.assigning=true;apply.disabled=retry.disabled=true;
         document.querySelector('#inspector-title').textContent='Assignment results';
         const reviewed=node('details');

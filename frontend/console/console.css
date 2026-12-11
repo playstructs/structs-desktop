@@ -895,6 +895,8 @@ input[aria-label="Search transaction attempts"]{width:min(32ch,100%)}
 .assignment-actions { position:sticky; bottom:-24px; z-index:1; padding:10px 0; background:#1a2029; border-top:1px solid #5d7e90; }
 #inspector:has(.assignment-actions) { scroll-padding-bottom:70px; }
 .assignment-scope { display:flex; flex-wrap:wrap; gap:8px 32px; margin:12px 0; }
+.assignment-identity { display:flex; align-items:center; gap:8px; }
+.assignment-identity>span:last-child { overflow-wrap:anywhere; }
 .assignment-scope dt { font-size:12px; color:#a7c0c6; }
 .assignment-scope dd { margin:0; font-weight:600; font-variant-numeric:tabular-nums; }
 
