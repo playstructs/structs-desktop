@@ -355,7 +355,7 @@
     /// the raider (a third fleet parked here), and `overloaded` is the
     /// game's `Player.isOverloaded()` from the same load/capacity pair.
     controlledInfo: {},
-    /// An action sent since the last snapshot: `{ [player_id]: <block> }`,
+    /// The last charged action sent by each player, with its broadcast block,
     /// the head at the moment it went out. The chain resets a player's
     /// lastAction on every action; the snapshot that says so is up to 20 s
     /// away, and the game moves its own lastAction optimistically
@@ -373,7 +373,9 @@
     /// cleared by the stream frame that confirms it (`settleExecuting`), by a
     /// refusal, or by the timeout in EXECUTING_TIMEOUT_MS.
     /// `{ player, structId, tileKey, label, expect(struct) → bool, since }`.
-    executing: null,
+    executing: new Map(),
+    // A broadcast build frees the bar before its receipt can clear a rejected tile.
+    pendingReceipts: new Map(),
     /// The one open popover (deploy list / consume form): `{key, node}`.
     popover: null,
     /// Builds sent from an empty tile, keyed by tile key, until the chain
@@ -1377,7 +1379,7 @@
     if (!pid) return fallback == null ? null : fallback;
     // Acted since the last snapshot: charge from that block, per heartbeat.
     if (state.chargeOverride[pid] != null) {
-      var c = chargeSince(state.chargeOverride[pid]);
+      var c = chargeSince(state.chargeOverride[pid].block);
       return c == null ? 0 : c;
     }
     // Known lastAction: derive it live, so the battery moves with the chain.
@@ -1476,8 +1478,7 @@
   /* The game's ActionBarLock.isLocked, per player: an action of theirs is
    * on its way to the chain and nothing else may be sent meanwhile. */
   function isLocked(pid) {
-    var ex = state.executing;
-    return !!(ex && ex.player === pid);
+    return state.executing.has(pid);
   }
   /* Send one struct action as its owner. Locks the owner's bar until the
    * stream confirms it (`expect` describes the confirming state), spends
@@ -1490,13 +1491,15 @@
       note(unavailable, 'sui-mod-warning', { act: true, stays: true });
       return Promise.reject(new Error(unavailable));
     }
+    if (isLocked(player)) return Promise.reject(new Error('Player ' + player + ' already has an action in progress.'));
     note(label + '…', 'sui-mod-secondary', { act: true, hold: true });
     lock = lock || {};
-    state.executing = {
+    var mine = {
       player: player, action: action, structId: lock.structId || (args && args.struct_id) || null,
       tileKey: lock.tileKey || null, label: label, expect: lock.expect || null, since: Date.now(),
     };
-    var mine = state.executing;
+    mine.build = action === 'build' ? state.pendingBuilds[mine.tileKey] : null;
+    state.executing.set(player, mine);
     refreshBar();
     return T.core.invoke('mcp_struct_act', { player: player, exactPlayer: true, action: action, args: args }).then(function (r) {
       var text = String(r || 'sent');
@@ -1511,29 +1514,38 @@
       // The receipt names the tx; a settlement that later says it failed
       // (`raid-tx`) releases the lock by that hash.
       var m = /\btx ([0-9A-Fa-f]{16,})/.exec(text);
-      if (m && state.executing === mine) mine.tx = m[1].toUpperCase();
+      if (m) {
+        mine.tx = m[1].toUpperCase();
+        state.pendingReceipts.set(mine.tx, mine);
+        setTimeout(function () {
+          if (state.pendingReceipts.get(mine.tx) === mine) state.pendingReceipts.delete(mine.tx);
+        }, PENDING_BUILD_MAX_MS);
+      }
       // A build's lock ends at the broadcast: the struct it makes arrives
       // with a later snapshot (the tile keeps its indicator until then), and
       // a chain rejection reaches the tile through `raid-tx`. Holding the bar
       // until the tile filled meant "Executing" for as long as the cache took
       // to learn the new struct — minutes, sometimes.
-      if (mine.action === 'build' && state.executing === mine) state.executing = null;
+      if (mine.action === 'build' && state.executing.get(player) === mine) state.executing.delete(player);
       // The chain charges the player on inclusion; the bar says so now,
       // the way the game's optimistic last-action block does.
-      if (lock.cost) state.chargeOverride[player] = state.height || 0;
+      if (lock.cost) {
+        mine.block = state.height || 0;
+        state.chargeOverride[player] = mine;
+      }
       renderHeader();
       refreshBar();
       // A confirmation that never comes must not hold the bar for good.
       setTimeout(function () {
-        if (state.executing === mine) {
-          state.executing = null;
+        if (state.executing.get(player) === mine) {
+          state.executing.delete(player);
           note(label + ': no confirmation from the chain yet', 'sui-mod-warning', { act: true, stays: true });
           refreshBar();
         }
       }, EXECUTING_TIMEOUT_MS);
     }).catch(function (e) {
       note(label + ' refused: ' + playerWords(e).slice(0, 160), 'sui-mod-destructive', { act: true, stays: true });
-      if (state.executing === mine) state.executing = null;
+      if (state.executing.get(player) === mine) state.executing.delete(player);
       refreshBar();
       throw e;
     });
@@ -1556,22 +1568,21 @@
    * release the lock. `expect` reads the struct's CURRENT state, so a
    * snapshot that already shows the end state settles it too. */
   function settleExecuting(hint) {
-    var ex = state.executing;
-    if (!ex) return;
-    var done = false;
-    if (hint && hint.attackerId && ex.action === 'attack' && hint.attackerId === ex.structId) done = true;
-    // A build's confirmation is the frame that announces the struct (the
-    // game clears its lock on the MATERIALIZED status / build-start frame).
-    // The tile itself fills only when a snapshot carries the new struct,
-    // which can be a cache refresh away — too late to hold the bar for.
-    else if (hint && hint.buildStarted && ex.action === 'build' && (!hint.player || !ex.player || hint.player === ex.player)) done = true;
-    else if (typeof ex.expect === 'function') {
-      var s = ex.structId ? state.structsById[ex.structId] : null;
-      try { done = !!ex.expect(s); } catch (e) { done = false; }
-    }
-    if (!done) return;
-    state.executing = null;
-    refreshBar();
+    var changed = false;
+    state.executing.forEach(function (ex, player) {
+      var done = false;
+      if (hint && hint.attackerId && ex.action === 'attack' && hint.attackerId === ex.structId) done = true;
+      else if (hint && hint.buildStarted && ex.action === 'build' && hint.player === player) done = true;
+      else if (typeof ex.expect === 'function') {
+        var s = ex.structId ? state.structsById[ex.structId] : null;
+        try { done = !!ex.expect(s); } catch (e) { done = false; }
+      }
+      if (done) {
+        state.executing.delete(player);
+        changed = true;
+      }
+    });
+    if (changed) refreshBar();
   }
   /* Redraw whichever bar is open — after a lock, a delta, or a charge
    * change. The selection itself is untouched. */
@@ -1825,7 +1836,8 @@
     var slot = kind === 'cmd' ? 0 : (Number(parts[parts.length - 1]) || 0);
     var row = (state.catalog || []).filter(function (t) { return t.name === typeName; })[0] || {};
     var key = tile.key;
-    state.pendingBuilds[key] = { type: typeName, actor: actor, at: Date.now(), class_abbreviation: abbreviationFor(row), structId: null };
+    if (isLocked(actor) || state.pendingBuilds[key]) return;
+    var build = state.pendingBuilds[key] = { type: typeName, actor: actor, at: Date.now(), class_abbreviation: abbreviationFor(row), structId: null };
     paintPendingTile(key);
     invokeAct(actor, 'build', { struct_type: typeName, ambit: ambit, slot: slot },
       'Build ' + typeName + ' on ' + ambit + (kind === 'cmd' ? '' : ' ' + (slot + 1)),
@@ -1833,7 +1845,7 @@
       // Broadcast: the lock is already released; the indicator stays until
       // the struct lands, a receipt says the tx failed, or it goes stale.
     }, function () {
-      // Refused before it left: nothing is pending on the tile.
+      if (state.pendingBuilds[key] !== build) return;
       delete state.pendingBuilds[key];
       paintPendingTile(key);
       refreshBar();
@@ -3663,7 +3675,7 @@
     if (snap.raider_id && snap.raider_last_action != null) state.lastAction[snap.raider_id] = Number(snap.raider_last_action);
     Object.keys(state.chargeOverride).forEach(function (pid) {
       var known = state.lastAction[pid];
-      if (known == null || known >= state.chargeOverride[pid]) delete state.chargeOverride[pid];
+      if (known == null || known >= state.chargeOverride[pid].block) delete state.chargeOverride[pid];
     });
 
     // The rebuild replaces every mount, so every idle player must go first or
@@ -3774,18 +3786,15 @@
     if (window.RaidMap) window.RaidMap.render();          // P5-M
   }
 
-  /* A frame named a struct that is being built: the oldest pending build of
-   * that player (or any, when the frame does not say whose) that has no id
-   * yet takes it, and its bar's cancel comes alive. A build the map did not
-   * send has no pending entry and changes nothing here. */
+  /* The start frame supplies the ID needed by the pending tile's Cancel button. */
   function noteBuildStarted(structId, player) {
-    if (!structId) return;
-    var keys = Object.keys(state.pendingBuilds).filter(function (k) {
-      var p = state.pendingBuilds[k];
-      return !p.structId && (!player || !p.actor || p.actor === player);
-    }).sort(function (a, b) { return (state.pendingBuilds[a].at || 0) - (state.pendingBuilds[b].at || 0); });
-    if (!keys.length) return;
-    state.pendingBuilds[keys[0]].structId = structId;
+    if (!structId || !player) return;
+    var builds = Object.values(state.pendingBuilds);
+    if (builds.some(function (build) { return build.structId === structId; })) return;
+    var candidates = builds.filter(function (build) { return !build.structId && build.actor === player; });
+    // Without a slot on the frame, only the snapshot can disambiguate simultaneous builds.
+    if (candidates.length !== 1) return;
+    candidates[0].structId = structId;
     refreshBar();
   }
   /* The struct a pending build was waiting on is gone (its cancel landed,
@@ -3811,21 +3820,26 @@
    * ActionBarLock the same way. A success for a BUILD releases it too: the
    * initiate is on the chain, and the struct follows in the next snapshot. */
   function applyTxSettled(p) {
-    var ex = state.executing;
-    if (!ex || !p) return;
+    if (!p) return;
     var hash = String(p.transactionHash || p.hash || '').toUpperCase();
-    if (!ex.tx || !hash || hash !== ex.tx) return;
+    var ex = state.pendingReceipts.get(hash);
+    if (!ex) return;
     var status = String(p.status || '').toLowerCase();
     var code = p.code == null ? null : Number(p.code);
     var failed = status === 'failed' || status === 'dropped' || (code != null && code !== 0);
+    if (!failed && status !== 'succeeded' && code !== 0) return;
+    state.pendingReceipts.delete(hash);
     if (failed) {
-      state.executing = null;
-      delete state.chargeOverride[ex.player];
-      if (ex.tileKey) { delete state.pendingBuilds[ex.tileKey]; paintPendingTile(ex.tileKey); }
-      note(ex.label + ' failed on chain' + (p.error ? ': ' + playerWords(p.error).slice(0, 140) : ''), 'sui-mod-destructive', { act: true, stays: true });
+      if (state.executing.get(ex.player) === ex) state.executing.delete(ex.player);
+      if (state.chargeOverride[ex.player] === ex) delete state.chargeOverride[ex.player];
+      if (ex.build && state.pendingBuilds[ex.tileKey] === ex.build) {
+        delete state.pendingBuilds[ex.tileKey];
+        paintPendingTile(ex.tileKey);
+      }
+      note('Player ' + ex.player + ' · ' + ex.label + ' failed on chain' + (p.error ? ': ' + playerWords(p.error).slice(0, 140) : ''), 'sui-mod-destructive', { act: true, stays: true });
       refreshBar();
-    } else if (ex.action === 'build') {
-      state.executing = null;
+    } else if (ex.action === 'build' && state.executing.get(ex.player) === ex) {
+      state.executing.delete(ex.player);
       refreshBar();
     }
   }

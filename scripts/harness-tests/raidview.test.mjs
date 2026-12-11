@@ -1267,16 +1267,16 @@ check('pipRequestHide forgets the struct immediately (no stale re-show)', RV._pi
   check('clicking the target fires the attack AS the owner, with the game\'s own message arguments', shot.player === '1-9' && shot.action === 'attack' && shot.args.attacker_id === '5-1' && shot.args.target_id === '5-21' && shot.args.weapon === 'primary');
   check('…and target selection ends', !S.pending && d.querySelectorAll('.rv-can-target, .rv-invalid-target').length === 0);
   check('the bar LOCKS while the action is on its way: "Executing" and no buttons (the game\'s ActionBarLock)',
-    !!S.executing && S.executing.player === '1-9' && /Executing/.test(chunk.textContent) && chunk.querySelectorAll('a.sui-panel-btn').length === 0
+    RV._isLocked('1-9') && /Executing/.test(chunk.textContent) && chunk.querySelectorAll('a.sui-panel-btn').length === 0
       && !!chunk.querySelector('.sui-action-bar-progress-bar.sui-mod-animated'));
   await until(() => RV._chargeOfPlayer('1-9') === 0);
   check('…and the owner\'s charge is spent locally, as the game\'s optimistic last-action block does', RV._chargeOfPlayer('1-9') === 0 && !RV._canAct(S.structsById['5-2'], 1, true));
   sel('5-2');
   check('every struct of the locked player shows Executing, not just the acting one', /Executing/.test(chunk.textContent));
   RV._applyAttacks({ generation: S.generation, attacks: [{ attacker_id: '5-9', shots: [] }] });
-  check('someone else\'s shot does not release it', !!S.executing);
+  check('someone else\'s shot does not release it', RV._isLocked('1-9'));
   RV._applyAttacks({ generation: S.generation, attacks: [{ attacker_id: '5-1', shots: [] }] });
-  check('the shot that confirms the attack releases the lock', !S.executing && !/Executing/.test(chunk.textContent));
+  check('the shot that confirms the attack releases the lock', !RV._isLocked('1-9') && !/Executing/.test(chunk.textContent));
   fresh(); // the next snapshot would carry fresh charge; stand in for it
   sel('5-1');
   check('…and the buttons are back', !!chunk.querySelector('a.sui-panel-btn[data-action="attack:primary"].sui-mod-default'));
@@ -1285,10 +1285,10 @@ check('pipRequestHide forgets the struct immediately (no stale re-show)', RV._pi
   chunk.querySelector('a.rv-switch').click();
   await until(() => calls().length >= 2);
   check('the switch deactivates an online struct', calls()[1].args.action === 'deactivate' && calls()[1].args.args.struct_id === '5-1' && calls()[1].args.player === '1-9');
-  check('…and locks the bar until the chain answers', !!S.executing && S.executing.action === 'deactivate');
+  check('…and locks the bar until the chain answers', RV._isLocked('1-9') && S.executing.get('1-9').action === 'deactivate');
   RV._applyStatusDelta({ struct_id: '5-1', status_old: 7, status: 3 });
   check('the struct_status frame (ONLINE bit off) confirms it: state, badge and lock all follow',
-    S.structsById['5-1'].online === false && !S.executing && RV._badgesFor(S.structsById['5-1']).includes('sui-icon-energy-deactivated'));
+    S.structsById['5-1'].online === false && !RV._isLocked('1-9') && RV._badgesFor(S.structsById['5-1']).includes('sui-icon-energy-deactivated'));
   sel('5-1');
   const sw2 = chunk.querySelector('a.rv-switch[data-action="activate"] img');
   check('…and the switch now shows OFF and offers to activate', !!sw2 && sw2.getAttribute('data-state') === 'off');
@@ -1313,7 +1313,7 @@ check('pipRequestHide forgets the struct immediately (no stale re-show)', RV._pi
   await until(() => calls().length >= 3);
   check('stealth acts at once (no target to choose)', calls()[2].args.action === 'stealth_activate' && calls()[2].args.args.struct_id === '5-5');
   RV._applyStatusDelta({ struct_id: '5-5', status_old: 7, status: 23 });
-  check('the HIDDEN bit confirms it and plays the cloak', S.structsById['5-5'].hidden === true && !S.executing && anims.some((x) => /stealth_activate/.test(x.p.path)));
+  check('the HIDDEN bit confirms it and plays the cloak', S.structsById['5-5'].hidden === true && !RV._isLocked('1-9') && anims.some((x) => /stealth_activate/.test(x.p.path)));
   flush();
   fresh(); sel('5-5');
   check('…the button is now pressed (active-defense) and offers to leave stealth',
@@ -1344,7 +1344,7 @@ check('pipRequestHide forgets the struct immediately (no stale re-show)', RV._pi
   check('…re-seats the struct when it ends, and plays ARRIVE at the new tile',
     S.structsById['5-5'].slot === toSlot && RV._occupied(RV._anchors()['fleet|defender|water|' + toSlot]) && anims.some((x) => /move_arrive/.test(x.p.path)));
   flush();
-  check('…which releases the lock', !S.executing);
+  check('…which releases the lock', !RV._isLocked('1-9'));
   fresh();
   // The Command Ship moves between the command tiles of its own side.
   sel('5-9');
@@ -1373,7 +1373,7 @@ check('pipRequestHide forgets the struct immediately (no stale re-show)', RV._pi
   check('…and choosing one sets the defense', calls()[4].args.action === 'defend' && calls()[4].args.args.defender_id === '5-5' && calls()[4].args.args.protected_id === '5-3');
   RV._applyDefenseDelta(true, { defender_struct_id: '5-5', protected_struct_id: '5-3' });
   check('the struct_defense_add frame confirms it: both relations, the badges, the lock',
-    S.structsById['5-5'].protects === '5-3' && S.structsById['5-5'].defending === true && S.structsById['5-3'].defended === true && !S.executing
+    S.structsById['5-5'].protects === '5-3' && S.structsById['5-5'].defending === true && S.structsById['5-3'].defended === true && !RV._isLocked('1-9')
       && RV._badgesFor(S.structsById['5-5']).includes('sui-icon-defending'));
   fresh(); sel('5-5');
   const clear = chunk.querySelector('a.sui-panel-btn[data-action="defend"]');
@@ -1382,7 +1382,7 @@ check('pipRequestHide forgets the struct immediately (no stale re-show)', RV._pi
   await until(() => calls().length >= 6);
   check('…and pressing it clears the defense at once', calls()[5].args.action === 'defense_clear' && calls()[5].args.args.defender_id === '5-5');
   RV._applyDefenseDelta(false, { defender_struct_id: '5-5', protected_struct_id: '5-3' });
-  check('…confirmed by struct_defense_remove', S.structsById['5-5'].protects === null && !S.structsById['5-5'].defending && !S.executing);
+  check('…confirmed by struct_defense_remove', S.structsById['5-5'].protects === null && !S.structsById['5-5'].defending && !RV._isLocked('1-9'));
   fresh();
 
   console.log('\n— not ours');
@@ -1436,7 +1436,7 @@ check('pipRequestHide forgets the struct immediately (no stale re-show)', RV._pi
   check('…which is not an occupant: the tile stays free for the struct', !RV._occupied(RV._anchors()['plan|air|0']));
   await new Promise((r) => setTimeout(r, 30));
   check('a build\'s lock ends at the broadcast (the struct follows in a snapshot; the indicator stays)',
-    !S.executing && !!S.pendingBuilds['plan|air|0']);
+    !RV._isLocked('1-9') && !!S.pendingBuilds['plan|air|0']);
   airTile.dispatchEvent(new w.MouseEvent('click', { bubbles: true })); airTile.dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
   check('…and its bar is the pending-build form: the type\'s abbreviation, a progress bar, cancel not yet possible',
     /SAM/.test(chunk.querySelector('.sui-screen-info').textContent) && !!chunk.querySelector('.sui-action-bar-progress-bar') && !!chunk.querySelector('a.sui-panel-btn.sui-mod-disabled i.icon-close'));
@@ -1453,7 +1453,7 @@ check('pipRequestHide forgets the struct immediately (no stale re-show)', RV._pi
     const cx = calls()[n1].args;
     check('pressing it cancels THAT struct as the planet owner', cx.player === '1-9' && cx.action === 'build_cancel' && cx.args.struct_id === '5-78');
     RV._applyDelta({ category: 'struct_status', subject: 'structs.planet.2-1.1-9', detail: { struct_id: '5-78', status_old: 1, status: 33 } });
-    check('…and the frame that destroys the unbuilt struct frees the tile and the bar', !S.pendingBuilds['plan|air|0'] && !S.executing
+    check('…and the frame that destroys the unbuilt struct frees the tile and the bar', !S.pendingBuilds['plan|air|0'] && !RV._isLocked('1-9')
       && !RV._anchors()['plan|air|0'].querySelector('.rv-pending'));
   }
   delete S.pendingBuilds['plan|air|0'];
@@ -1466,7 +1466,7 @@ check('pipRequestHide forgets the struct immediately (no stale re-show)', RV._pi
   chunk.querySelector('a.sui-panel-btn[data-action="build_cancel"]').click();
   await until(() => calls().length > n2);
   check('…and pressing it sends the cancel', calls()[n2].args.action === 'build_cancel' && calls()[n2].args.args.struct_id === '5-4');
-  S.executing = null; S.structsById['5-4'].built = true;
+  S.executing.clear(); S.structsById['5-4'].built = true;
   RV._applyStatusDelta({ struct_id: '5-4', status_old: 1, status: 3 });
   check('the BUILT bit arriving plays the deployment animation for that ambit', anims.some((x) => /deployment_land/.test(x.p.path)));
   flush();
@@ -1501,17 +1501,25 @@ check('pipRequestHide forgets the struct immediately (no stale re-show)', RV._pi
     RV.actTextIsFailure('[vplayer 1] build failed: failed to execute message; player (1-271) cannot handle new load requirements')
       && RV.actTextIsFailure('BLOCKED: guild substation cannot power another player') && RV.actTextIsFailure('Error: build: unknown struct type')
       && !RV.actTextIsFailure('[vplayer 1] build submitted — tx 5D9F9B18\nRead the outcome via structs_intel'));
+  let hashSequence = 0;
+  const hashes = [];
+  w.__TAURI__.core.invoke = async (cmd, args) => {
+    const response = await originalInvoke(cmd, args);
+    if (cmd !== 'mcp_struct_act') return response;
+    const hash = (++hashSequence).toString(16).padStart(64, 'a').toUpperCase();
+    hashes.push(hash);
+    return 'submitted — tx ' + hash;
+  };
   // A lock whose tx the chain rejects must not outlive the rejection.
   fresh(); sel('5-1');
   chunk.querySelector('a.sui-panel-btn[data-action="attack:primary"]').click();
   RV._anchors()[RV.anchorKeyFor(S.structsById['5-21'])].dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
-  await until(() => S.executing && S.executing.action === 'attack');
-  S.executing.tx = 'ABCDEF0123456789ABCD';
+  await until(() => S.executing.get('1-9')?.tx);
   RV._applyTxSettled({ transactionHash: 'ffff0000ffff0000ffff', status: 'failed', code: 5 });
-  check('a receipt for some other tx changes nothing', !!S.executing);
-  RV._applyTxSettled({ transactionHash: 'abcdef0123456789abcd', status: 'failed', code: 5, error: 'out of charge' });
+  check('a receipt for some other tx changes nothing', RV._isLocked('1-9'));
+  RV._applyTxSettled({ transactionHash: hashes.at(-1).toLowerCase(), status: 'failed', code: 5, error: 'out of charge' });
   check('the receipt for OUR tx, failed, releases the lock and says why',
-    !S.executing && /failed on chain/.test(d.getElementById('rv-note').textContent) && RV._chargeOfPlayer('1-9') !== 0);
+    !RV._isLocked('1-9') && /failed on chain/.test(d.getElementById('rv-note').textContent) && RV._chargeOfPlayer('1-9') !== 0);
   // Redesign D: the ticker is one line in the bar under the board, in player words.
   const noteEl = d.getElementById('rv-note');
   check('the ticker sits in the bar under the board, not over it', d.getElementById('rv-foot').contains(noteEl) && !d.getElementById('rv-stage').contains(noteEl));
@@ -1526,22 +1534,57 @@ check('pipRequestHide forgets the struct immediately (no stale re-show)', RV._pi
   fresh(); sel('5-1');
   chunk.querySelector('a.sui-panel-btn[data-action="attack:primary"]').click();
   RV._anchors()[RV.anchorKeyFor(S.structsById['5-21'])].dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
-  await until(() => S.executing && S.executing.action === 'attack');
-  S.executing.tx = 'ABCDEF0123456789ABCD';
-  RV._applyTxSettled({ transactionHash: 'ABCDEF0123456789ABCD', status: 'succeeded', code: 0 });
-  check('…a success keeps an attack locked until its shots arrive', !!S.executing);
+  await until(() => S.executing.get('1-9')?.tx);
+  RV._applyTxSettled({ transactionHash: hashes.at(-1), status: 'succeeded', code: 0 });
+  check('…a success keeps an attack locked until its shots arrive', RV._isLocked('1-9'));
   RV._applyAttacks({ generation: S.generation, attacks: [{ attacker_id: '5-1', shots: [] }] });
   fresh();
+  // Keep two owners' submissions outstanding and deliver the earlier build's failure last.
+  S.snapshot.owner_charge = 9;
+  airTile.dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+  chunk.querySelector('[data-action="deploy_menu"]').click();
+  const pickAgain = await until(() => d.querySelector('#rv-picker .rv-pick[data-type="SAM Launcher"]:not(.rv-pick-off)'));
+  pickAgain.click();
+  await until(() => !RV._isLocked('1-9') && hashes.length === 3);
+  const buildHash = hashes.at(-1);
+  fresh(); sel('5-1');
+  const staleAttackSwitch = chunk.querySelector('a.rv-switch[data-action="deactivate"]');
+  chunk.querySelector('[data-action="attack:primary"]').click();
+  RV._anchors()[RV.anchorKeyFor(S.structsById['5-21'])].dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+  await until(() => S.executing.get('1-9')?.tx);
+  const attackHash = hashes.at(-1);
+  const beforeDuplicate = calls().length;
+  staleAttackSwitch.click();
+  check('an old control cannot submit a second action for a busy player', calls().length === beforeDuplicate);
+  const other = S.structsById['5-21'].owner;
+  S.controlled[other] = true;
+  sel('5-21');
+  atk.querySelector('a.rv-switch[data-action="deactivate"]').click();
+  await until(() => S.executing.get(other)?.tx);
+  check('both players retain independent action bars while signing', RV._isLocked('1-9') && RV._isLocked(other));
+  RV._applyTxSettled({transactionHash: buildHash, status: 'failed', error: 'insufficient power'});
+  check('a rejected build clears its own tile after broadcast and preserves the later actions and charge',
+    !S.pendingBuilds['plan|air|0'] && !RV._anchors()['plan|air|0'].querySelector('.rv-pending')
+    && S.chargeOverride['1-9']?.tx === attackHash && RV._isLocked('1-9') && RV._isLocked(other));
+  RV._applyTxSettled({transactionHash: attackHash, status: 'dropped'});
+  check('a dropped attack unlocks only its owner', !RV._isLocked('1-9') && RV._isLocked(other));
+  RV._applyTxSettled({transactionHash: hashes.at(-1), status: 'failed'});
+  check('the second failure names its player and frees their bar', !RV._isLocked(other)
+    && d.getElementById('rv-note').textContent.includes(other));
+  delete S.controlled[other];
+  w.__TAURI__.core.invoke = originalInvoke;
+  S.snapshot.owner_charge = 5;
   // A build lock (pinned here as if the broadcast had not yet answered) is
   // released by the frame announcing the struct, on the acting player.
-  S.executing = { player: '1-9', action: 'build', tileKey: 'plan|air|1', label: 'Build', since: Date.now(), expect: () => false };
+  S.executing.set('1-9', { player: '1-9', action: 'build', tileKey: 'plan|air|1', label: 'Build', since: Date.now(), expect: () => false });
   RV._applyDelta({ category: 'struct_block_build_start', subject: 'structs.planet.2-1.1-194', detail: { struct_id: '5-99' } });
-  check('a build-start frame for another player does not release it', !!S.executing);
+  RV._applyDelta({ category: 'struct_block_build_start', subject: 'structs.planet.2-1', detail: { struct_id: '5-99' } });
+  check('a build-start frame without the matching player does not release it', RV._isLocked('1-9'));
   RV._applyDelta({ category: 'struct_status', subject: 'structs.planet.2-1.1-9', detail: { struct_id: '5-98', status_old: 0, status: 1 } });
-  check('the MATERIALIZED frame for the acting player does', !S.executing);
-  S.executing = { player: '1-9', action: 'build', tileKey: 'plan|air|1', label: 'Build', since: Date.now(), expect: () => false };
+  check('the MATERIALIZED frame for the acting player does', !RV._isLocked('1-9'));
+  S.executing.set('1-9', { player: '1-9', action: 'build', tileKey: 'plan|air|1', label: 'Build', since: Date.now(), expect: () => false });
   RV._applyDelta({ category: 'struct_block_build_start', subject: 'structs.planet.2-1.1-9', detail: { struct_id: '5-98' } });
-  check('…and so does the build-start frame', !S.executing);
+  check('…and so does the build-start frame', !RV._isLocked('1-9'));
   S.pendingBuilds['plan|air|1'] = { type: 'Tank', actor: '1-9', at: Date.now() - 11 * 60000 };
   RV._applySnapshot({ generation: S.generation, snapshot: Object.assign({}, S.snapshot, { fetched_at_ms: S.snapshot.fetched_at_ms + 1 }) });
   check('an indicator nothing ever materialised behind expires with the snapshot', !S.pendingBuilds['plan|air|1']);
@@ -1568,7 +1611,7 @@ check('pipRequestHide forgets the struct immediately (no stale re-show)', RV._pi
   // An action sent from here zeroes charge at the current head until the
   // chain's own lastAction has caught up, then climbs from there.
   sel('5-1');
-  S.chargeOverride['1-9'] = 1006;
+  S.chargeOverride['1-9'] = { block: 1006 };
   check('an action just sent reads as charge 0 at this head', RV._chargeOfPlayer('1-9') === 0);
   RV._applyBlock({ height: 1008 });
   check('…and accrues from the block it was sent at', RV._chargeOfPlayer('1-9') === 1);
@@ -1597,7 +1640,7 @@ check('pipRequestHide forgets the struct immediately (no stale re-show)', RV._pi
   await until(() => calls().length > n0);
   const infuse = calls()[n0].args;
   check('…and sends the infusion in ualpha, as the game converts it', infuse.action === 'generator_infuse' && infuse.args.struct_id === '5-6' && infuse.args.amount === '3000000ualpha');
-  S.executing = null;
+  S.executing.clear();
   S.structTypes['14'].power_generation = 'noPowerGeneration';
 
   console.log('\n— animations do not erase the idle loop, snapshots wait for the fight');
