@@ -59,6 +59,15 @@
   root.append(title,captured,totals,compare,reading,filters,remaining,range,list,pager);host.append(root);
   search.type='search';search.placeholder='Name, player IDs, request or error';search.setAttribute('aria-label','Find assignment result');
   search.title='Find a player, request or error, or paste multiple player IDs.';
+  search.onpaste=event=>{
+    const pasted=event.clipboardData?.getData('text/plain');
+    if(!pasted||!/[\r\n]/.test(pasted))return;
+    event.preventDefault();
+    search.setRangeText(pasted.replace(/[\r\n]+/g,' '),search.selectionStart,search.selectionEnd,'end');
+    search.dispatchEvent(new Event('input',{bubbles:true}));
+  };
+  const absent=node('details'),absentTitle=node('summary'),absentIds=node('p');
+  absent.append(absentTitle,absentIds);absent.hidden=true;range.after(absent);
   const rosterFilter=node('label','Current assignment '),rosterChoice=node('select');
   for(const [value,label] of [['all','All readings'],['matching','On target Behaviour'],['other','On another Behaviour'],['default','Using role default'],['missing','Reading unavailable']]){
     const option=node('option',label);option.value=value;rosterChoice.append(option);
@@ -144,6 +153,12 @@
      }
      return playerIds?playerIds.has(row.id):[row.name,row.id,row.requestId,row.error].join(' ').toLowerCase().includes(q);
    });
+   const missing=new Set(playerIds||[]);
+   if(missing.size)for(const row of rows)missing.delete(row.id);
+   absent.hidden=!missing.size;
+   if(!missing.size)absent.open=false;
+   absentTitle.textContent=missing.size+(missing.size===1?' player ID is':' player IDs are')+' absent from this batch';
+   absentIds.textContent=[...missing].join(', ');
    const originIndex=origin?matches.findIndex(isOrigin):-1;
    if(originIndex>0)matches.unshift(matches.splice(originIndex,1)[0]);
    matchingIds=[...new Set(matches.map(row=>row.id).filter(id=>/^1-\d{1,9}$/.test(id)))];
