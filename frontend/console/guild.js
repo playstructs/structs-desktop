@@ -100,8 +100,9 @@
      const unknown=roster.members.filter(m=>!/^4-\d{1,9}$/.test(m.substation_id)).length;
      if(unknown)main.append(node('p',unknown+(unknown===1?' guild member has':' guild members have')+' no recorded station.','muted'));
    }
-   const viewKey=!embedded&&!stationScope&&!memberId&&!unreadScope&&guild.me?.player_id ? guild.me.player_id+'/'+guild.guild_id : null;
-   if(!embedded&&!stationScope&&!memberId&&!unreadScope){
+   const viewKey=!embedded&&!stationScope&&!memberId&&guild.me?.player_id
+     ? guild.me.player_id+'/'+guild.guild_id+(unreadScope?'/raid-unread':'') : null;
+   if(viewKey){
      const saved=rosterViews.get(viewKey);
      query=saved?.query??'';filter=saved?.filter??'all';stationFilter=saved?.stationFilter??'';
      attackedOnly=saved?.attackedOnly??false;page=saved?.page??0;
