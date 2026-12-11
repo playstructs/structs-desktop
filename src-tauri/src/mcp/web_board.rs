@@ -1868,16 +1868,21 @@ async fn board_invoke(
             None => err_json("lines required".into()),
         },
         "mcp_war_plan_preview" => from_result(crate::mcp::guild_command::mcp_war_plan_preview(count("version").map(|v| v as u32))),
-        "mcp_war_plan_adopt" => match count("version") {
-            Some(v) => from_result(
-                crate::mcp::guild_command::mcp_war_plan_adopt(v as u32, opt("lines").and_then(|l| serde_json::from_value::<Vec<usize>>(l).ok())).await,
-            ),
-            None => err_json("version required".into()),
-        },
-        "mcp_war_plan_decline" => match count("version") {
-            Some(v) => from_result(crate::mcp::guild_command::mcp_war_plan_decline(v as u32).await),
-            None => err_json("version required".into()),
-        },
+        "mcp_war_plan_adopt" | "mcp_war_plan_decline" => {
+            let Some(v) = count("version").and_then(|n| u32::try_from(n).ok()) else { return err_json("valid version required".into()) };
+            let expected = match opt("expected").map(serde_json::from_value).transpose() {
+                Ok(review) => review,
+                Err(_) => return err_json("invalid plan review".into()),
+            };
+            if command == "mcp_war_plan_decline" {
+                from_result(crate::mcp::guild_command::mcp_war_plan_decline(v, expected).await)
+            } else {
+                match opt("lines").map(serde_json::from_value).transpose() {
+                    Ok(lines) => from_result(crate::mcp::guild_command::mcp_war_plan_adopt(v, lines, expected).await),
+                    Err(_) => err_json("invalid plan line selection".into()),
+                }
+            }
+        }
         "mcp_guild_ladder_set" => match (count("rally"), count("direct"), count("publish")) {
             (Some(r), Some(d), Some(p)) => from_result(crate::mcp::guild_command::mcp_guild_ladder_set(r as u64, d as u64, p as u64).await),
             _ => err_json("rally, direct and publish required".into()),

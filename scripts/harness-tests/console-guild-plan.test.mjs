@@ -7,4 +7,36 @@ w.ConsoleGuildPlan({guild:{guild_id:'0-1',me:{player_id:'1-1'}},plan:preview.pla
 await tick();click('Review selected changes');click('Adopt selected settings');await tick();
 assert.match(d.body.textContent,/0 settings changed/);assert.match(d.body.textContent,/Comms delivery is unconfirmed/);
 assert.doesNotMatch(d.body.textContent,/Doctrine revision/);
-let changed=false,calls=[];w.__TAURI__={core:{invoke:async cmd=>{calls.push(cmd);if(cmd==='mcp_guild_command')return {guild:'0-1',me:{player:'1-1'}};if(cmd==='mcp_war_plan_preview')return changed?{...preview,adopt:{lines:[]}}:preview;return {ok:true,changed:1};}}};changed=true;await assert.rejects(w.ConsoleServices.guildPlanAdopt(record),/settings changed/);assert.ok(!calls.includes('mcp_war_plan_adopt'));changed=false;await w.ConsoleServices.guildPlanAdopt(record);assert.equal(calls.at(-1),'mcp_war_plan_adopt');console.log('Guild plans: applicability, selected-line capture, duplicate suppression, result disclosure and changed-settings refusal passed.');dom.window.close();
+let changed=false,calls=[];w.__TAURI__={core:{invoke:async cmd=>{calls.push(cmd);if(cmd==='mcp_guild_command')return {guild:'0-1',me:{player:'1-1'}};if(cmd==='mcp_war_plan_preview')return changed?{...preview,adopt:{lines:[]}}:preview;return {ok:true,changed:1};}}};changed=true;await assert.rejects(w.ConsoleServices.guildPlanAdopt(record),/settings changed/);assert.ok(!calls.includes('mcp_war_plan_adopt'));changed=false;await w.ConsoleServices.guildPlanAdopt(record);assert.equal(calls.at(-1),'mcp_war_plan_adopt');const expected={player:'1-1',guild:'0-1',room_id:'!guild:h',event_id:preview.plan.event_id,user_id:'@1-1:h',answer:null};
+let current=true,submissions=[],context=expected,confirmation=true;
+const noChanges={...preview,adopt:{lines:[]}};
+w.__TAURI__.core.invoke=async(cmd,args)=>{
+  if(cmd==='mcp_guild_command')return {guild:'0-1',me:{player:'1-1'}};
+  if(cmd==='mcp_war_plan_preview')return {...noChanges,review:context};
+  assert.equal(cmd,'mcp_war_plan_decline');
+  submissions.push(args);
+  return {ok:true,version:4,event_id:expected.event_id,declined:true,response_confirmed:confirmation};
+};
+const open=()=>{
+  d.querySelector('main').replaceChildren();
+  w.ConsoleGuildPlan({guild:{guild_id:'0-1',me:{player_id:'1-1'}},plan:preview.plan,services:w.ConsoleServices,node,button,facts:()=>{},inspect:(_,render)=>render(d.querySelector('main'),()=>current)});
+};
+open();await tick();
+assert.ok([...d.querySelectorAll('button')].find(b=>b.textContent==='Review selected changes').disabled);
+click('Review decline');assert.equal(d.activeElement.textContent,'Back to settings');click('Back to settings');assert.equal(submissions.length,0);
+click('Review decline');click('Decline plan');click('Decline plan');await tick();
+assert.equal(submissions.length,1);assert.deepEqual(JSON.parse(JSON.stringify(submissions[0])),{version:4,expected});
+assert.match(d.body.textContent,/Decline confirmed in guild Comms/);
+assert.equal(d.querySelector('a').getAttribute('href'),'#comms/0-1');
+open();await tick();click('Review decline');context={...expected,user_id:'@1-2:h'};click('Decline plan');await tick();
+assert.equal(submissions.length,1);assert.match(d.body.textContent,/Decline was not submitted/);
+context={...expected,user_id:null,answer:'declined'};confirmation=false;open();await tick();click('Review decline');assert.match(d.body.textContent,/Your recorded response · Declined/);click('Record decline locally');await tick();
+assert.equal(submissions.length,2);assert.doesNotMatch(d.body.textContent,/Your recorded response · Declined/);
+assert.match(d.body.textContent,/Comms delivery is unconfirmed/);
+context=expected;
+await assert.rejects(w.ConsoleServices.guildPlanDecline({...record,preview:{...preview,review:expected}},()=>false),/closed/);
+assert.equal(submissions.length,2);
+context={...expected,player:'1-2'};open();await tick();
+assert.doesNotMatch(d.body.textContent,/Review decline/);assert.match(d.body.textContent,/responding account changed/);
+console.log('Guild plans: selected adoption, decline, local-only receipt, cancel, closed review, stale actor and changed settings passed.');
+dom.window.close();

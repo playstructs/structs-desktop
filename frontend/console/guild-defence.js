@@ -32,7 +32,13 @@
        row.append(node('span',line.words||'Description unavailable'));list.append(row);
      }
      const actions=node('div',null,'actions');
-     actions.append(button('Review adoption',()=>window.ConsoleGuildPlan({guild,plan,services,node,button,inspect,facts})));
+     const decision=node('span',null,'muted');
+     function showDecision(answer){
+       decision.hidden=!['adopted','declined'].includes(answer);
+       decision.textContent=decision.hidden?'':'Your decision · '+(answer==='adopted'?'Adopted':'Declined');
+     }
+     showDecision(plan.my_response);
+     actions.append(decision,button('Review plan',()=>window.ConsoleGuildPlan({guild,plan,services,node,button,inspect,facts,onDecision:showDecision})));
      if(!standalone&&/^\$[!-~]{1,254}$/.test(plan.event_id)){
        const open=node('a','Open plan');open.href='#guild/'+guild.guild_id+'/defence/plan/'+encodeURIComponent(plan.event_id);actions.append(open);
      }

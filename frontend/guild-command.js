@@ -1090,10 +1090,11 @@
     var sel = !!(opts && opts.selected);
     var main = pg.appendChild(btn('btn wrap' + (sel || kind === 'rally' ? ' pri' : '')));
     main.setAttribute('data-plan', str(row.key));
-    put(main.appendChild(el('span', 'pl')), [str(plan.label) + ' ', el('span', 'opn', '▸')]);
+    put(main.appendChild(el('span', 'pl')), [(kind === 'war_plan' ? 'Review plan' : str(plan.label)) + ' ', el('span', 'opn', '▸')]);
     var status = pg.appendChild(el('span', 'xs gc-said'));
     status.setAttribute('role', 'status');
     main.addEventListener('click', function (e) { e.stopPropagation(); press(row, { status: status, button: main }); });
+    if (kind === 'war_plan') return true;
     (a.doors || []).forEach(function (d) {
       var b = pg.appendChild(btn(d.act === 'map' ? 'lb' : 'btn', str(d.label) + (d.act === 'map' ? ' ›' : '')));
       b.setAttribute('data-door', str(d.answer || d.act));
@@ -1109,10 +1110,6 @@
       b.addEventListener('click', function (e) {
         e.stopPropagation();
         if (d.act === 'map') { watch(d.planet || a.planet); return; }
-        if (d.act === 'war_plan_decline') {
-          invoke('mcp_war_plan_decline', { version: a.version }).then(function () { status.textContent = 'Declined War plan v' + a.version; }, function (x) { status.textContent = errWords(x); });
-          return;
-        }
         var on = b.getAttribute('aria-pressed') !== 'true';
         invoke('mcp_rally_answer', { eventId: a.event_id, answer: d.answer, on: on }).then(function () {
           b.setAttribute('aria-pressed', on ? 'true' : 'false');
@@ -1148,7 +1145,14 @@
     }
     if (plan.act === 'map') { watch(a.planet_id); return true; }
     if (plan.act === 'war_plan_adopt') {
-      open(a.guild, 'warplan', { adopt: a.version });
+      if (!/^0-\d{1,9}$/.test(a.guild)) { say('Guild unavailable.'); return true; }
+      var route = 'guild/' + a.guild + '/defence';
+      if (/^\$[!-~]{1,254}$/.test(a.event_id)) route += '/plan/' + encodeURIComponent(a.event_id);
+      if (window.__BOARD_WEB__) {
+        window.location.assign('console/index.html#' + route);
+      } else {
+        invoke('open_console_window', { route: route }).catch(function (error) { say(errWords(error)); });
+      }
       return true;
     }
     return false;

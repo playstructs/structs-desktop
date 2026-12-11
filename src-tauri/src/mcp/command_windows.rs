@@ -260,7 +260,7 @@ pub(crate) fn console_route(route: &str) -> Result<&str, String> {
             if let Some(station) = view.strip_prefix("members/station/4-") {
                 if !station.is_empty() && station.len() <= 9 && station.bytes().all(|b| b.is_ascii_digit()) { return Ok(route); }
             }
-            if let Some(id) = view.strip_prefix("defence/rally/%24") {
+            if let Some(id) = view.strip_prefix("defence/rally/%24").or_else(|| view.strip_prefix("defence/plan/%24")) {
                 if encoded_matrix_segment(id, 254) { return Ok(route); }
             }
         }
@@ -721,6 +721,14 @@ mod tests {
         }
         for path in ["comms//!ops", "comms/0-1/", "comms/0-1/!ops/event/%24", "comms/0-1/!ops/event/%24bad%00", "comms/0-1/!ops/event/%24a/b"] {
             assert!(console_route(path).is_err());
+        }
+    }
+
+    #[test]
+    fn member_plan_windows_reopen_the_exact_guild_event() {
+        assert!(console_route("guild/0-12/defence/plan/%24plan%2Fa%3Ab%2B9").is_ok());
+        for route in ["guild/0-12/defence/plan/%24", "guild/0-12/defence/plan/%24bad%00", "guild/0-12/defence/plan/%24plan/extra"] {
+            assert!(console_route(route).is_err());
         }
     }
 

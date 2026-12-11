@@ -16,6 +16,14 @@
         const rows=d.raids.filter(r=>r.live&&!r.stale&&['defender','both'].includes(r.our_side));
         if(rows.length)return [count(rows.length,'active raid','active raids')+' against our players','Inspect raids',rows.length===1&&/^2-\d{1,9}$/.test(rows[0].planet_id)?'#spectator/planet/'+rows[0].planet_id:'#spectator'];
       }],
+      ['Guild plans',()=>services.needsYou(),d=>{
+        if(!Array.isArray(d?.rows))throw Error();
+        const notice=d.rows.find(row=>row.kind==='war_plan'&&row.plan?.act==='war_plan_adopt');
+        if(!notice)return;
+        const args=notice.plan.args;
+        if(!/^0-\d{1,9}$/.test(args?.guild)||!/^\$[!-~]{1,254}$/.test(args?.event_id))throw Error();
+        return [notice.title||'Guild plan','Review plan','#guild/'+args.guild+'/defence/plan/'+encodeURIComponent(args.event_id),notice.reason];
+      }],
       ['Order health',()=>services.networkHealth(),d=>{
         const n=Array.isArray(d.loops_wedged)?d.loops_wedged.length:d.loops_wedged;
         if(!Number.isFinite(n))throw Error();
@@ -50,7 +58,8 @@
         try{
           const result=evaluate(await read());
           if(!current()||!result)return;
-          const [title,label,route]=result,item=node('li');item.append(node('strong',title));
+          const [title,label,route,reason]=result,item=node('li');item.append(node('strong',title));
+          if(reason)item.append(node('span',reason,'muted'));
           if(route){const link=node('a',label);link.href=route;item.append(link);}
           else item.append(button(label,()=>ctx.inspect('Raid targets',(body,visible)=>window.ConsoleDeckTargets({...ctx,host:body,current:visible,card:{type:'targets'}}))));
           items.set(index,item);

@@ -1056,15 +1056,41 @@
       const result=await read('mcp_war_plan_publish',{lines:plan.lines});
       if(result?.ok!==true||!Number.isInteger(result.version)||!/^\$[!-~]{1,254}$/.test(result.event_id))throw Error('Publication acknowledgement unavailable.');return result;
     },
+    needsYou:()=>read('mcp_needs_you'),
     guildPlanPreview: version => read('mcp_war_plan_preview',{version}),
-    async guildPlanAdopt(plan){
-      const command=await this.guildCommand(plan.guildId);
-      if(command?.guild!==plan.guildId||command.me?.player!==plan.operator)throw Error('Guild or account changed. Reopen the plan.');
-      const fresh=await this.guildPlanPreview(plan.version);
-      if(JSON.stringify(fresh.plan)!==JSON.stringify(plan.preview.plan)||JSON.stringify(fresh.adopt)!==JSON.stringify(plan.preview.adopt))throw Error('Plan or current settings changed. Review again.');
-      if(!plan.lines?.length||plan.lines.some(i=>!fresh.adopt.lines.some(l=>l.index===i&&l.applies?.state==='change')))throw Error('No valid changes selected.');
-      const result=await read('mcp_war_plan_adopt',{version:plan.version,lines:plan.lines});
+    async reviewedGuildPlan(plan,current,adopting){
+      try{
+        const command=await this.guildCommand(plan.guildId);
+        if(command?.guild!==plan.guildId||command.me?.player!==plan.operator)throw Error('Guild or account changed. Reopen the plan.');
+        const fresh=await this.guildPlanPreview(plan.version),expected=plan.preview.review;
+        if(fresh.plan?.event_id!==plan.preview.plan.event_id||fresh.plan?.version!==plan.version||
+            JSON.stringify(fresh.review)!==JSON.stringify(expected)||
+            (expected&&(expected.player!==plan.operator||expected.guild!==plan.guildId||expected.event_id!==fresh.plan.event_id))){
+          throw Error('The plan or the responding account changed. Review again.');
+        }
+        if(adopting){
+          if(JSON.stringify(fresh.plan)!==JSON.stringify(plan.preview.plan)||JSON.stringify(fresh.adopt)!==JSON.stringify(plan.preview.adopt))throw Error('Plan or current settings changed. Review again.');
+          if(!plan.lines?.length||plan.lines.some(i=>!fresh.adopt.lines.some(l=>l.index===i&&l.applies?.state==='change')))throw Error('No valid changes selected.');
+        }
+        if(!current())throw Error('The plan review was closed.');
+        return expected;
+      }catch(error){
+        const refusal=new Error(String(error.message||error));refusal.beforeSubmission=true;throw refusal;
+      }
+    },
+    async guildPlanAdopt(plan,current=()=>true){
+      const expected=await this.reviewedGuildPlan(plan,current,true);
+      if(!current())throw Error('The plan review was closed.');
+      const result=await read('mcp_war_plan_adopt',{version:plan.version,lines:plan.lines,expected});
       if(result?.ok!==true||!Number.isInteger(result.changed))throw Error('Adoption acknowledgement unavailable.');return result;
+    },
+    async guildPlanDecline(plan,current=()=>true){
+      const expected=await this.reviewedGuildPlan(plan,current,false);
+      if(!current())throw Error('The plan review was closed.');
+      const result=await read('mcp_war_plan_decline',{version:plan.version,expected});
+      if(result?.ok!==true||result.version!==plan.version||result.declined!==true||
+          (expected&&result.event_id!==expected.event_id))throw Error('Decline acknowledgement unavailable.');
+      return result;
     },
     async updateRally(plan){
       try{const data=await this.guildCommand(plan.guildId);if(data?.guild!==plan.guildId||data.me?.player!==plan.operator)throw Error('Account or guild changed. Reopen the rally.');const rally=data.rallies?.find(row=>row.event_id===plan.eventId);

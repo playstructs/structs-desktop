@@ -238,10 +238,13 @@ for (const taken of [false, true]) {
     plan: { label: 'Adopt 1 setting', act: 'war_plan_adopt', key: 'open', args: { guild: '0-1', version: 3, event_id: '$w3', doors: [{ label: 'Decline', act: 'war_plan_decline' }] } } };
   const n2 = w.FeedLine.need(wp, {});
   d.body.appendChild(n2);
-  check('War plan v3 · 1 of 5 settings applies to you · Adopt 1 setting ▸ · Decline', /1 of 5 settings applies to you/.test(words(n2)) && [...n2.querySelectorAll('.pg button')].map(words).join(' | ') === 'Adopt 1 setting ▸ | Decline | ⋯', [...n2.querySelectorAll('.pg button')].map(words).join(' | '));
-  click(n2.querySelector('[data-door="war_plan_decline"]'));
-  await until(() => w.__HARNESS_GC__.declined.length === 1);
-  check('…Decline posts the answer to v3', w.__HARNESS_GC__.declined[0].version === 3);
+  check('War plan notice has one review action', /1 of 5 settings applies to you/.test(words(n2)) && [...n2.querySelectorAll('.pg button')].map(words).join(' | ') === 'Review plan ▸ | ⋯');
+  const opened=[];
+  Object.defineProperty(w.__HARNESS_FIXTURES__,'open_console_window',{configurable:true,value:args=>{opened.push(args.route);return {ok:true};}});
+  click(n2.querySelector('[data-plan]'));
+  await until(()=>opened.length);
+  check('Review opens the exact plan in the replacement workspace',opened[0]==='guild/0-1/defence/plan/%24w3');
+  check('Opening the plan sent no response',!w.__HARNESS_GC__.declined.length&&!w.__HARNESS_GC__.adopted.length);
   w.close();
 }
 

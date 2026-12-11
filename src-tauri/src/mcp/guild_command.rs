@@ -236,9 +236,12 @@ pub struct Book {
     /// Rallies this app has answered Defending on (posted once).
     #[serde(default)]
     pub defended: BTreeSet<String>,
-    /// War plan versions this member answered: version → `adopted` | `declined`.
+    /// Legacy versions without an attributable local player or event.
     #[serde(default)]
     pub answered: BTreeMap<u32, String>,
+    /// Player ID → published event ID → last local decision.
+    #[serde(default)]
+    pub member_answers: BTreeMap<String, BTreeMap<String, String>>,
     #[serde(default)]
     pub log: Vec<LogRow>,
 }
@@ -1072,6 +1075,8 @@ impl PlanLine {
 /// A published War plan.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct WarPlan {
+    #[serde(default)]
+    pub room_id: String,
     pub version: u32,
     pub lines: Vec<PlanLine>,
     #[serde(default)]
@@ -1339,15 +1344,30 @@ pub fn plans_of(guild: &str) -> Vec<WarPlan> {
         if out.iter().any(|p| p.version == version) {
             continue;
         }
-        out.push(WarPlan { version, lines, by: sender, at_ms: s.at_ms, event_id: s.event_id.clone() });
+        out.push(WarPlan { room_id: s.room_id.clone(), version, lines, by: sender, at_ms: s.at_ms, event_id: s.event_id.clone() });
     }
     out.sort_by_key(|p| p.version);
     out
 }
 
+// Old files record one answer for the entire guild. Only attribute it to a
+// player when their own Matrix reaction corroborates that answer on this event.
+fn member_plan_answer(book: &Book, guild: &str, player: &str, plan: &WarPlan) -> Option<String> {
+    if let Some(answer) = book.member_answers.get(player).and_then(|answers| answers.get(&plan.event_id)) {
+        return Some(answer.clone());
+    }
+    let old = book.answered.get(&plan.version)?;
+    let key = match old.as_str() { "adopted" => ADOPTED, "declined" => DECLINED, _ => return None };
+    let network = crate::matrix::store::key_for(guild, None);
+    let identity = crate::matrix::session_for(&network).ok()?.user_id;
+    if crate::matrix::directory::player_id_of(&identity).as_deref() != Some(player) { return None; }
+    let recorded = crate::matrix::client::reactors_of(&network, &plan.room_id, &plan.event_id);
+    recorded.iter().any(|(reaction, senders)| reaction == key && senders.contains(&identity)).then(|| old.clone())
+}
+
 fn war_plan_rows(guild: &str, me: &MemberView, _ladder: &Ladder) -> Vec<NeedRow> {
     let Some(plan) = plans_of(guild).into_iter().last() else { return Vec::new() };
-    if plan.by == me.player || book(guild).answered.contains_key(&plan.version) {
+    if plan.by == me.player || member_plan_answer(&book(guild), guild, &me.player, &plan).is_some() {
         return Vec::new();
     }
     let ap = adopt_plan(&plan, &member_doctrine_now());
@@ -1503,17 +1523,20 @@ pub async fn mcp_guild_command(guild: Option<String>) -> Result<Value, String> {
         .collect();
     let pr = priority_of(&guild).map(|(s, items, asked)| json!({ "items": items, "asked": asked, "by": crate::matrix::directory::player_id_of(&s.sender), "at_ms": s.at_ms }));
     let md = member_doctrine_now();
-    let plans: Vec<Value> = plans_of(&guild)
-        .iter()
+    let published = plans_of(&guild);
+    let b = book(&guild);
+    let answers: BTreeMap<u32, String> = published.iter().filter_map(|plan|
+        member_plan_answer(&b, &guild, &me, plan).map(|answer| (plan.version, answer))
+    ).collect();
+    let plans: Vec<Value> = published.iter()
         .map(|p| {
             let reactors = crate::matrix::client::reactors_of(&key, guild_room_id(&guild).as_deref().unwrap_or(""), &p.event_id);
             let members = members_by_user(&guild, reactors.iter().flat_map(|(_, w)| w.iter()));
             json!({ "version": p.version, "by": p.by, "by_name": crate::mcp::feed::name_of(&p.by), "at_ms": p.at_ms, "event_id": p.event_id,
                     "lines": p.lines.iter().map(|l| json!({ "loop": l.loop_word(), "words": l.words(), "line": l })).collect::<Vec<_>>(),
-                    "adopt": adopt_plan(p, &md), "reach": reach(&reactors, &members, None) })
+                    "adopt": adopt_plan(p, &md), "my_response": answers.get(&p.version), "reach": reach(&reactors, &members, None) })
         })
         .collect();
-    let b = book(&guild);
     let lists = crate::mcp::combat_lists::get();
     let now = now_millis();
     let raid = crate::mcp::auto_raid::get();
@@ -1538,7 +1561,7 @@ pub async fn mcp_guild_command(guild: Option<String>) -> Result<Value, String> {
         "rally_user_id": crate::matrix::session_for(&key).ok().map(|session| session.user_id),
         "priority": pr,
         "plans": plans,
-        "answered": b.answered,
+        "answered": answers,
         "log": b.log,
     }))
 }
@@ -1666,46 +1689,76 @@ pub async fn mcp_war_plan_publish(lines: Value) -> Result<Value, String> {
     Ok(json!({ "ok": true, "version": version, "event_id": ev }))
 }
 
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PlanReview {
+    player: String,
+    guild: String,
+    event_id: String,
+    room_id: String,
+    user_id: Option<String>,
+    answer: Option<String>,
+}
+
+impl PlanReview {
+    fn verify(&self, expected: Option<&Self>) -> Result<(), String> {
+        if expected.is_some_and(|review| review != self) {
+            return Err("The player, guild plan, Comms identity or previous response changed. Review the plan again.".into());
+        }
+        Ok(())
+    }
+}
+
+fn plan_context(version: Option<u32>) -> Result<(WarPlan, PlanReview, Option<crate::matrix::store::Session>), String> {
+    let (player, guild) = primary_guild()?;
+    let plans = plans_of(&guild);
+    let plan = match version {
+        Some(v) => plans.into_iter().find(|p| p.version == v),
+        None => plans.into_iter().last(),
+    }.ok_or("no matching War plan published")?;
+    let key = crate::matrix::store::key_for(&guild, None);
+    let session = crate::matrix::session_for(&key).ok()
+        .filter(|s| guild_room_id(&guild).as_ref() == Some(&plan.room_id)
+            && crate::matrix::directory::player_id_of(&s.user_id).as_ref() == Some(&player));
+    let answer = member_plan_answer(&book(&guild), &guild, &player, &plan);
+    let review = PlanReview { player, guild, event_id: plan.event_id.clone(), room_id: plan.room_id.clone(),
+        user_id: session.as_ref().map(|s| s.user_id.clone()), answer };
+    Ok((plan, review, session))
+}
+
 /// What a War plan version does for you (C1:4a).
 #[tauri::command(async)]
 pub fn mcp_war_plan_preview(version: Option<u32>) -> Result<Value, String> {
-    let (_, guild) = primary_guild()?;
-    let plans = plans_of(&guild);
-    let p = match version {
-        Some(v) => plans.iter().find(|p| p.version == v),
-        None => plans.last(),
-    }
-    .ok_or("no War plan published")?;
-    Ok(json!({ "plan": p, "adopt": adopt_plan(p, &member_doctrine_now()), "by_name": crate::mcp::feed::name_of(&p.by) }))
+    let (plan, review, _) = plan_context(version)?;
+    Ok(json!({ "plan": plan, "review": review, "adopt": adopt_plan(&plan, &member_doctrine_now()), "by_name": crate::mcp::feed::name_of(&plan.by) }))
 }
 
-/// Adopt (C1:4a): the chosen lines become one doctrine version; the answer
-/// `adopted` is posted to the plan.
+/// Adopt the chosen settings and record this member’s response.
 #[tauri::command(async)]
-pub async fn mcp_war_plan_adopt(version: u32, lines: Option<Vec<usize>>) -> Result<Value, String> {
-    let (_, guild) = primary_guild()?;
-    let plan = plans_of(&guild).into_iter().find(|p| p.version == version).ok_or("that War plan is not published")?;
+pub async fn mcp_war_plan_adopt(version: u32, lines: Option<Vec<usize>>, expected: Option<PlanReview>) -> Result<Value, String> {
+    let (plan, review, session) = plan_context(Some(version))?;
+    review.verify(expected.as_ref())?;
     let mut out = apply_adopt(&plan, lines.as_deref())?;
-    out["response_confirmed"] = json!(answer_plan(&guild, &plan, ADOPTED).await);
+    out["response_confirmed"] = json!(answer_plan(&review, session, ADOPTED).await);
     Ok(out)
 }
 
-/// Decline (C1:2h): nothing changes; the answer `declined` is posted.
+/// Declining records a response without changing Order settings.
 #[tauri::command(async)]
-pub async fn mcp_war_plan_decline(version: u32) -> Result<Value, String> {
-    let (_, guild) = primary_guild()?;
-    let plan = plans_of(&guild).into_iter().find(|p| p.version == version).ok_or("that War plan is not published")?;
-    let confirmed = answer_plan(&guild, &plan, DECLINED).await;
-    Ok(json!({ "ok": true, "version": version, "declined": true, "response_confirmed": confirmed }))
+pub async fn mcp_war_plan_decline(version: u32, expected: Option<PlanReview>) -> Result<Value, String> {
+    let (_, review, session) = plan_context(Some(version))?;
+    review.verify(expected.as_ref())?;
+    let confirmed = answer_plan(&review, session, DECLINED).await;
+    Ok(json!({ "ok": true, "version": version, "event_id": review.event_id, "declined": true, "response_confirmed": confirmed }))
 }
 
-async fn answer_plan(guild: &str, plan: &WarPlan, key: &str) -> bool {
-    with_book(guild, |b| {
-        b.answered.insert(plan.version, if key == ADOPTED { "adopted".into() } else { "declined".into() });
+async fn answer_plan(review: &PlanReview, session: Option<crate::matrix::store::Session>, key: &str) -> bool {
+    with_book(&review.guild, |b| {
+        b.member_answers.entry(review.player.clone()).or_default().insert(review.event_id.clone(),
+            if key == ADOPTED { "adopted".into() } else { "declined".into() });
     });
-    let confirmed = match session() {
-        Ok((active, s, room)) if active == guild => crate::matrix::client::react(&s, &room, &plan.event_id, key, true).await.is_ok(),
-        _ => false,
+    let confirmed = match session {
+        Some(s) => crate::matrix::client::react(&s, &review.room_id, &review.event_id, key, true).await.is_ok(),
+        None => false,
     };
     crate::mcp::needs_you::nudge();
     confirmed
@@ -1902,8 +1955,51 @@ mod tests {
         assert!(parse_priority(&json!({ "v": 1, "items": [{ "task": "refine", "player": "1-640" }] })).is_some());
     }
 
+    #[test]
+    fn member_plan_responses_are_scoped_to_player_and_published_event() {
+        let plan = plan_v3();
+        let mut book = Book::default();
+        book.member_answers.entry("1-401".into()).or_default().insert(plan.event_id.clone(), "declined".into());
+        let restored: Book = serde_json::from_value(serde_json::to_value(book).unwrap()).unwrap();
+        assert_eq!(member_plan_answer(&restored, "0-1", "1-401", &plan).as_deref(), Some("declined"));
+        assert_eq!(member_plan_answer(&restored, "0-1", "1-402", &plan), None);
+        let replaced = WarPlan { event_id: "$replacement".into(), ..plan.clone() };
+        assert_eq!(member_plan_answer(&restored, "0-1", "1-401", &replaced), None);
+        let old: Book = serde_json::from_value(json!({"answered":{"3":"adopted"}})).unwrap();
+        assert_eq!(member_plan_answer(&old, "0-1", "1-402", &plan), None);
+    }
+
+    #[tokio::test]
+    async fn member_plan_offline_decisions_are_saved_independently() {
+        let plan = plan_v3();
+        let first = PlanReview { guild: "0-900000000".into(), player: "1-500".into(),
+            event_id: plan.event_id.clone(), room_id: plan.room_id.clone(), user_id: None, answer: None };
+        let second = PlanReview { player: "1-501".into(), ..first.clone() };
+        assert!(!answer_plan(&first, None, ADOPTED).await);
+        assert!(!answer_plan(&second, None, DECLINED).await);
+        let saved = book(&first.guild);
+        assert_eq!(member_plan_answer(&saved, &first.guild, &first.player, &plan).as_deref(), Some("adopted"));
+        assert_eq!(member_plan_answer(&saved, &second.guild, &second.player, &plan).as_deref(), Some("declined"));
+    }
+
+    #[test]
+    fn member_plan_review_detects_changed_actor_room_event_and_response() {
+        let snapshot = PlanReview { player: "1-401".into(), guild: "0-1".into(), event_id: "$plan".into(),
+            room_id: "!guild:h".into(), user_id: Some("@1-401:h".into()), answer: None };
+        assert!(snapshot.verify(Some(&snapshot)).is_ok());
+        for changed in [
+            PlanReview { player: "1-402".into(), ..snapshot.clone() },
+            PlanReview { guild: "0-2".into(), ..snapshot.clone() },
+            PlanReview { event_id: "$other".into(), ..snapshot.clone() },
+            PlanReview { room_id: "!other:h".into(), ..snapshot.clone() },
+            PlanReview { user_id: None, ..snapshot.clone() },
+            PlanReview { answer: Some("declined".into()), ..snapshot.clone() },
+        ] { assert!(changed.verify(Some(&snapshot)).is_err()); }
+    }
+
     fn plan_v3() -> WarPlan {
         WarPlan {
+            room_id: "!guild:h".into(),
             version: 3,
             by: "1-195".into(),
             at_ms: 0.0,

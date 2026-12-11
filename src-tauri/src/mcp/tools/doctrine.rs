@@ -604,7 +604,7 @@ async fn war_plan(p: DoctrineParams) -> Vec<Content> {
             Ok(v) => {
                 // Adopt writes inside `order_revisions::without_revision`
                 // and saves its one version (by GUILD): no AGENT revision.
-                let r = gc::mcp_war_plan_adopt(v, p.lines.clone()).await;
+                let r = gc::mcp_war_plan_adopt(v, p.lines.clone(), None).await;
                 match r {
                     Ok(out) => pretty(out),
                     Err(e) => crate::mcp::handler::fail(format!("war_plan adopt v{v}: {e}")),
@@ -613,7 +613,7 @@ async fn war_plan(p: DoctrineParams) -> Vec<Content> {
             Err(e) => crate::mcp::handler::fail(format!("war_plan: {e}")),
         },
         "decline" => match version {
-            Ok(v) => match gc::mcp_war_plan_decline(v).await {
+            Ok(v) => match gc::mcp_war_plan_decline(v, None).await {
                 Ok(out) => pretty(out),
                 Err(e) => crate::mcp::handler::fail(format!("war_plan decline v{v}: {e}")),
             },
