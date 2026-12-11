@@ -51,13 +51,30 @@
       });
       if(!active()){await dispose();return;}
       stop=dispose;toggle.textContent='Stop watching';
-      if(!detached&&!unavailable)status.textContent=pending?'Updated observation available.':'Watching for observations.';
+      if(!detached&&!unavailable){
+        if(pending)show();
+        else status.textContent='Watching for observations.';
+      }
     }catch(error){if(active())status.textContent=String(error.message || error);}
     finally{if(active())toggle.disabled=false;}
   }
-  const apply=button('Apply latest observation',()=>{if(!pending)return;onSnapshot(pending);pending=null;apply.hidden=true;status.textContent='Latest observation applied.';});apply.hidden=true;bar.append(toggle,apply,status);body.prepend(bar);
-  function show(){apply.hidden=false;status.textContent='Updated observation available.';}
-  async function end(){++epoch;const dispose=stop;stop=null;toggle.disabled=true;try{await dispose?.();status.textContent='Watching stopped.';}catch(error){status.textContent='Could not confirm watch cleanup. '+String(error.message || error);}finally{toggle.textContent='Watch updates';toggle.disabled=false;}}
+  function blockLabel(snapshot){
+    return Number.isSafeInteger(snapshot.height)&&snapshot.height>0?'Block '+snapshot.height.toLocaleString():'';
+  }
+  const apply=button('Apply latest observation',()=>{
+    if(!pending||!current())return;
+    const block=blockLabel(pending),focused=document.activeElement===apply;
+    onSnapshot(pending);pending=null;apply.hidden=true;
+    status.textContent=block?block+' applied.':'Latest observation applied.';
+    if(focused)toggle.focus();
+  });
+  apply.hidden=true;bar.append(toggle,apply,status);body.prepend(bar);
+  function show(){
+    apply.hidden=false;
+    const block=blockLabel(pending);
+    status.textContent=block?block+' available.':'Updated observation available.';
+  }
+  async function end(){++epoch;pending=null;apply.hidden=true;const dispose=stop;stop=null;toggle.disabled=true;try{await dispose?.();status.textContent='Watching stopped.';}catch(error){status.textContent='Could not confirm watch cleanup. '+String(error.message || error);}finally{toggle.textContent='Watch updates';toggle.disabled=false;}}
   body.consoleCleanup=()=>{disposed=true;++epoch;const dispose=stop;stop=null;dispose?.().catch(()=>{});};
   if(autoWatch)toggleWatch();
   return {initialRead(value){
