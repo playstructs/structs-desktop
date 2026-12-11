@@ -3,16 +3,19 @@
   'use strict';
   function time(ms){return Number.isFinite(ms)?new Date(ms).toLocaleString():'Time not recorded';}
   window.ConsoleRequestTrace=({host,node,button,services,player,requestId,current})=>{
-    const reading=node('section'),retry=button('Refresh trace',read);
-    host.append(retry,reading);
+    const reading=node('section'),retry=button('Refresh trace',read),status=node('p');
+    status.setAttribute('role','status');host.append(retry,status,reading);
+    let lastRead=null;
     async function read(){
-      retry.disabled=true;reading.textContent='Reading player activity…';
+      if(retry.disabled)return;
+      retry.disabled=true;status.textContent='Reading request trace…';
       try{
         const data=await services.assignmentTrace(player,requestId);
         if(!current())return;
         if(!Array.isArray(data?.lines)||data.error)throw Error(data?.error||'Activity unavailable.');
         reading.replaceChildren();window.ConsoleExecutionList({node,body:reading,lines:data.lines,requestId});
-      }catch(error){if(current())reading.textContent='Trace unavailable. '+(error.message||error);}
+        lastRead=new Date().toLocaleTimeString();status.textContent='Read at '+lastRead;
+      }catch(error){if(current())status.textContent=(lastRead?'Refresh failed. Showing trace read at '+lastRead+'. ':'Trace unavailable. ')+(error.message||error);}
       finally{if(current())retry.disabled=false;}
     }
     read();
@@ -58,7 +61,12 @@
             li.append(link);
           }else li.append(node('p','Request '+id));
         }
-        const refs=[r.subject,...(Array.isArray(r.refs)?r.refs:[])].filter(Boolean);if(refs.length){const links=node('div',null,'actions execution-references'),codes={guild:'0',player:'1',replicant:'1',planet:'2',raid:'2',reactor:'3',substation:'4',station:'4',struct:'5',allocation:'6',fleet:'9',provider:'10',agreement:'11'},unique=new Set();for(const ref of refs){const text=[ref.kind,ref.id].filter(Boolean).join(' ');if(unique.has(text))continue;unique.add(text);if(codes[ref.kind]&&new RegExp('^'+codes[ref.kind]+'-\\d{1,9}$').test(ref.id)){const link=node('a','Inspect '+text);link.href='#lab/lookup/object/'+encodeURIComponent(ref.id);links.append(link);}else links.append(node('small',text));}li.append(links);}
+        const refs=[r.subject,...(Array.isArray(r.refs)?r.refs:[])].filter(Boolean);
+        const player=r.more?.player;
+        if(typeof player==='string'&&/^1-\d{1,9}$/.test(player)&&!refs.some(ref=>ref.id===player&&['player','replicant'].includes(ref.kind))){
+          refs.push({kind:'player',id:player});
+        }
+        if(refs.length){const links=node('div',null,'actions execution-references'),codes={guild:'0',player:'1',replicant:'1',planet:'2',raid:'2',reactor:'3',substation:'4',station:'4',struct:'5',allocation:'6',fleet:'9',provider:'10',agreement:'11'},unique=new Set();for(const ref of refs){const text=[ref.kind,ref.id].filter(Boolean).join(' ');if(unique.has(text))continue;unique.add(text);if(codes[ref.kind]&&new RegExp('^'+codes[ref.kind]+'-\\d{1,9}$').test(ref.id)){const link=node('a','Inspect '+text);link.href='#lab/lookup/object/'+encodeURIComponent(ref.id);links.append(link);}else links.append(node('small',text));}li.append(links);}
         if(r.more){const detail=node('details');detail.append(node('summary','Recorded details'),node('pre',JSON.stringify(r.more,null,2)));li.append(detail);}
         list.append(li);
       });if(!matching.length)list.append(node('li',requestId!==null?'No matching request in the retained activity for this player.':records.length?'No loaded records match.':'No activity returned.'));
