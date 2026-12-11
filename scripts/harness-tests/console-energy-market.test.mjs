@@ -160,4 +160,22 @@ const beforeClear=agreementReads;
 assert.equal(agreementReads,beforeClear);
 assert.ok(host.querySelector('[aria-label="Inspect agreement 11-71"]'));
 assert.equal(d.activeElement.getAttribute('aria-label'),'Find agreements by ID');
+dom.reconfigure({url:'https://console.test/#energy/market/agreements'});
+services.energyAgreements=async player=>({player,height:20,sold:[],bought:Array.from({length:32},(_,i)=>({
+  id:'11-'+(i+1),provider_id:'10-7',capacity:i+1,active:true,end_block:60
+}))});
+mount('agreements');await tick();
+const searchAgreements=()=>host.querySelector('[aria-label="Find agreements by ID"]');
+searchAgreements().value='10-7';searchAgreements().dispatchEvent(new w.Event('input'));
+const rentalPage=()=>host.querySelector('[aria-label="Rented supply page"]');
+rentalPage().value='1';rentalPage().dispatchEvent(new w.Event('change'));
+const returningLink=host.querySelector('[aria-label="Inspect agreement 11-29"]');
+returningLink.click();await tick();assert.equal(w.location.hash,'#lab/lookup/object/11-29');
+const returned=new Promise(resolve=>w.addEventListener('hashchange',function back(){
+  if(w.location.hash==='#energy/market/agreements'){w.removeEventListener('hashchange',back);resolve();}
+}));
+w.history.back();await returned;
+mount('agreements');await tick();
+assert.equal(searchAgreements().value,'10-7');assert.equal(rentalPage().value,'1');
+assert.equal(d.activeElement.getAttribute('aria-label'),'Inspect agreement 11-29');
 console.log('Energy market, rental history, paging, wrong-player retry and detached views passed.');dom.window.close();

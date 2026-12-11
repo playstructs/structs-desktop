@@ -158,12 +158,15 @@
     choosingRates=saved.choosingRates;
     marketSection=null;
   }
+  function saveMarketView(provider,agreementView){
+    const view={route:sourceRoute,player,portfolio:portfolioPlayer,provider,query,policy,page:currentPages.offers,
+      inputs:{...rentalInputs},applied:Boolean(request),rates:[...rateProviders],choosingRates,agreementView};
+    history.replaceState({...history.state,marketOfferView:view},'',location.href);
+  }
   function visitTreasury(event,destination,provider){
     if(!marketRoute||!visible()||location.hash!==sourceRoute)return;
     event.preventDefault();
-    const view={route:sourceRoute,player,portfolio:portfolioPlayer,provider,query,policy,page:currentPages.offers,
-      inputs:{...rentalInputs},applied:Boolean(request),rates:[...rateProviders],choosingRates};
-    history.replaceState({...history.state,marketOfferView:view},'',location.href);
+    saveMarketView(provider,null);
     history.pushState({marketOfferReturn:{provider,destination}},'',destination);
     window.dispatchEvent(new Event('hashchange'));
   }
@@ -326,6 +329,15 @@
   let agreementQuery='',agreementState='',agreementOrder='expiry',expiryHorizon=null;
   const expiryOnly={bought:false,sold:false},reviewedEnd={bought:null,sold:null};
   const expiryOrder={bought:'date',sold:'date'};
+  const prior=restoring?saved.agreementView:null;
+  let focusRecord=prior?.record;
+  if(prior){
+    ({agreementQuery,agreementState,agreementOrder,expiryHorizon}=prior);
+    Object.assign(expiryOnly,prior.expiryOnly);
+    Object.assign(reviewedEnd,prior.reviewedEnd);
+    Object.assign(expiryOrder,prior.expiryOrder);
+    Object.assign(currentPages,prior.pages);
+  }
   function expirySchedule(rows){
     const groups=new Map();
     for(const row of rows){
@@ -347,10 +359,17 @@
     return Number.isSafeInteger(left)&&Number.isSafeInteger(right)&&right>=0&&Number.isSafeInteger(left+right)?left+right:null;
   }
   async function readAgreements(refresh=false){const token=++agreementRead;agreements.replaceChildren(node('h3',portfolioTitle));if(!portfolioPlayer){agreements.append(node('p','Select an account to read agreements.'));return;}agreements.append(node('p','Reading agreements…'));try{const data=await services.energyAgreements(portfolioPlayer,refresh);if(!visible()||token!==agreementRead)return;if(data?.player!==portfolioPlayer||!Array.isArray(data.bought)||!Array.isArray(data.sold))throw Error('Account agreement response could not be verified.');agreements.replaceChildren(node('h3',portfolioTitle),node('p',(canManage?'Account '+portfolioPlayer+' · ':'')+'Block '+number(data.height),'muted'),button('Refresh agreements',()=>readAgreements(true)));
-   function recordLink(value,prefix,label){
+   function recordLink(value,prefix,label,key,agreementId){
      if(typeof value!=='string'||!value.startsWith(prefix+'-')||!/^\d+-\d{1,9}$/.test(value))return 'Unavailable';
      const link=node('a',value);link.href='#lab/lookup/object/'+value;
-     link.setAttribute('aria-label','Inspect '+label+' '+value);return link;
+     link.setAttribute('aria-label','Inspect '+label+' '+value);
+     link.dataset.record=[key,agreementId,label,value].join('/');
+     link.onclick=event=>{
+       if(!marketRoute||!visible()||location.hash!==sourceRoute||event.button||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
+       saveMarketView(null,{record:link.dataset.record,agreementQuery,agreementState,agreementOrder,expiryHorizon,
+         expiryOnly:{...expiryOnly},reviewedEnd:{...reviewedEnd},expiryOrder:{...expiryOrder},pages:{...currentPages}});
+     };
+     return link;
    }
    const draws=[];
    const heightKnown=Number.isSafeInteger(data.height)&&data.height>0;
@@ -538,7 +557,7 @@
        if(query||agreementState||expiryOnly[key]||expiryHorizon!==null)list.append(node('p',records.length+' of '+data[key].length+' agreements','muted'));
        const rows=pageRecords.map(a=>{
          const state=lifecycle(a);
-         let agreement=recordLink(a.id,11,'agreement');
+         let agreement=recordLink(a.id,11,'agreement',key,a.id);
          if(canManage&&purchases&&state==='Active'&&agreement.nodeType&&window.ConsoleAgreementExtension){
            const actions=node('div',null,'actions');
            const extend=button('Extend',()=>window.ConsoleAgreementExtension({
@@ -547,7 +566,7 @@
            extend.setAttribute('aria-label','Extend agreement '+a.id);actions.append(agreement,extend);
            agreement=actions;
          }
-         let allocation=recordLink(a.allocation_id,6,'allocation');
+         let allocation=recordLink(a.allocation_id,6,'allocation',key,a.id);
          if(state==='Active'&&allocation.nodeType&&/^11-\d{1,9}$/.test(a.id)&&window.ConsoleAgreementSupply){
            const controls=node('div',null,'actions'),trace=button('Trace supply',()=>{
              trace.focus();window.ConsoleAgreementSupply({agreement:a,compareArmada:canManage,services,node,button,inspect});
@@ -555,11 +574,17 @@
            trace.setAttribute('aria-label','Trace supply from agreement '+a.id);
            controls.append(allocation,trace);allocation=controls;
          }
-         return [agreement,recordLink(a.counterparty,1,'player'),power(a.capacity),state,number(a.end_block),
-           allocation,recordLink(a.provider_id,10,'provider')];
+         return [agreement,recordLink(a.counterparty,1,'player',key,a.id),power(a.capacity),state,number(a.end_block),
+           allocation,recordLink(a.provider_id,10,'provider',key,a.id)];
        });
        table(list,['Agreement','Counterparty','Capacity','State','End block','Allocation','Provider'],rows);
      }
+   }
+   if(focusRecord){
+     const link=[...agreements.querySelectorAll('a[data-record]')].find(a=>a.dataset.record===focusRecord);
+     const target=link||agreements.querySelector('input[type=search]')||agreements.querySelector('button');
+     target?.focus();
+     focusRecord=null;
    }
    if(data.bought.length||data.sold.length)agreements.append(node('p','Prices are unavailable for these agreements. The market lists current provider rates.','muted'));
   }catch(e){if(visible()&&token===agreementRead)agreements.replaceChildren(node('h3',portfolioTitle),node('p','Agreements unavailable. '+(e.message||e)),button('Retry agreements',readAgreements));}}
