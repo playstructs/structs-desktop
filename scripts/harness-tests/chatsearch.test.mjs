@@ -280,3 +280,20 @@ for(const changed of [{actor:'@other:x'}, {query:'different'}, {hits:[{...scoped
   assert.deepEqual(Array.from(view.querySelectorAll('.chat-msg-body a mark'),m=>m.textContent),['[V2]','[v2]']);
   assert.equal(view.querySelector('.chat-msg-body a').textContent,'Copy [V2], then [v2].');
 }
+
+// A room quote stays in its transcript when loaded, otherwise opens the exact historical event.
+{
+  const {sr,S,calls,w}=boot();
+  const room='!north:x', id='$old/a+b', parent=w.document.createElement('div');
+  S.roomId=room;
+  let visible=true;
+  const quote=sr.linkToMessage(parent,room,{event_id:id},'Read in conversation',event=>visible&&event===id);
+  quote.click();
+  assert.ok(!calls.some(([cmd])=>cmd==='open_console_window'));
+  visible=false;quote.click();await tick();
+  const opens=()=>calls.filter(([cmd])=>cmd==='open_console_window');
+  assert.equal(opens()[0][1].route,'comms/0-1/!north%3Ax/event/%24old%2Fa%2Bb');
+  S.roomId='!else:x';quote.click();
+  S.roomId=room;S.networks[0].user_id='@other:x';quote.click();
+  assert.equal(opens().length,1);
+}

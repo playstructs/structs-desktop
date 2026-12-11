@@ -482,7 +482,11 @@
   // with ids and links marked, pictures, rules. Every collaborator that is a
   // module value assigned further down (reactions, pins, work, commands) is a
   // thunk; declarations and the refs wiring above are passed as they are.
+  function roomMessageLink(parent,eventId,label) {
+    return searchModule.linkToMessage(parent,S.roomId,{event_id:eventId},label,pinsModule.revealMessage);
+  }
   var message = window.ChatMessage({
+    roomMessageLink,
     el: el, invoke: invoke, render: function () { render(); }, mentionsMe: mentionsMe,
     startDm: function (who, body) { return startDm(who, body); },
     refCards: refCards, refCard: refCard, refUnfurl: refUnfurl, wantRefs: wantRefs, ID_RE: ID_RE, REF_KINDS: REF_KINDS,
@@ -507,6 +511,7 @@
   // helpers (excerpt, who was answered, jump-to). `serverIdOf` is assigned by
   // the reactions wiring below, so it is a thunk; the rest are declarations.
   var pinsModule = window.ChatPins({
+    roomMessageLink,
     el: el, icon: icon, invoke: invoke, render: function () { render(); }, showError: showError,
     messageNode: function (m, prev) { return messageNode(m, prev); }, unreadFor: unreadFor,
     say: function (text, alert) { say(text, alert); },

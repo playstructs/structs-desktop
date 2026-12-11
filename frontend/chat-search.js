@@ -234,21 +234,26 @@
       }
     }
 
-    function linkToMessage(row,roomId,message,label) {
+    function linkToMessage(row,roomId,message,label,reveal) {
       var guild=S.guildId, reader=actor();
       var route=eventRoute(guild,roomId,message.event_id);
       if(!reader||!route)return;
+      function available(){
+        return guild===S.guildId && reader===actor() && (!reveal || roomId===S.roomId);
+      }
       if(window.__BOARD_WEB__){
         var link=row.appendChild(el('a','chat-ref-action',label));
         link.href='console/index.html#'+route;
-        link.addEventListener('click',function(event){ if(guild!==S.guildId||reader!==actor())event.preventDefault(); });
+        link.addEventListener('click',function(event){
+          if(!available() || (!event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey && reveal?.(message.event_id)))event.preventDefault();
+        });
         return link;
       }else{
         var open=row.appendChild(el('button','chat-ref-action',label));open.type='button';
         open.addEventListener('click',function(){
-          if(open.disabled||guild!==S.guildId||reader!==actor())return;
+          if(open.disabled||!available()||reveal?.(message.event_id))return;
           open.disabled=true;
-          invoke('open_console_window',{route:route}).catch(function(error){ctx.showError(String(error));})
+          invoke('open_console_window',{route:route}).catch(function(error){if(available())ctx.showError(String(error));})
             .finally(function(){open.disabled=false;});
         });
         return open;

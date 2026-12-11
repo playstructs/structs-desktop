@@ -87,10 +87,11 @@
       const quotedId=m.reply_to || m.thread_root;
       if (quotedId) {
         const title=m.reply_to?'Go to the message this answers':'Go to what this thread is about';
-        const quote=source ? source.link(wrap,quotedId,title) : el('a');
+        const link=source ? source.link(wrap,quotedId,title) : ctx.roomMessageLink?.(wrap,quotedId,title);
+        const quote=link || (!source && el('button'));
         if (quote) {
-          if (!source) {
-            quote.href='javascript:void(0)';
+          if (!link) {
+            quote.type='button';
             quote.addEventListener('click',()=>jumpTo(quotedId));
           }
           quote.className='chat-reply-quote'+(m.reply_to?'':' chat-mod-thread');

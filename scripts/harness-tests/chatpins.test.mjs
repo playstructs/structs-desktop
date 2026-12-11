@@ -85,9 +85,13 @@ function boot(state = {}, fixtures = {}) {
   assert.equal(pn.excerpt('x'.repeat(200)).length, 120);
   pn.jumpTo('$missing');
   assert.ok(calls.some((c) => c[0] === 'say' && /further back/.test(c[1])), 'a message not loaded is said, not guessed at');
-  const node = w.document.createElement('div'); node.setAttribute('data-event', '$here'); w.document.body.appendChild(node);
+  const log = w.document.createElement('div'); log.id = 'chat-timeline'; w.document.body.appendChild(log);
+  const node = w.document.createElement('div'); node.setAttribute('data-event', '$here'); log.appendChild(node);
+  const pin = node.cloneNode(); w.document.body.insertBefore(pin,log);
   pn.jumpTo('$here');
   assert.ok(node.classList.contains('chat-mod-found'));
+  assert.equal(w.document.activeElement,node);
+  assert.ok(!pin.classList.contains('chat-mod-found'));
   assert.equal(pn.cssEscape('a"b\\c'), 'a\\"b\\\\c');
 }
 

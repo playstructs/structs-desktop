@@ -69,6 +69,7 @@
             // and inside the strip it is showing the pinned state — a second
             // button beside it did the same job twice.
             row.appendChild(messageNode(m));
+            if (m.event_id) ctx.roomMessageLink?.(row, m.event_id, 'Read in conversation');
             body.appendChild(row);
           });
         }
@@ -99,18 +100,21 @@
       return one.length > 120 ? one.slice(0, 119) + '…' : one;
     }
 
-    // Scroll to a message that is already loaded, and mark it so the eye can
-    // find it. A message NOT loaded stays where it is — jumping to scrollback
-    // the window does not hold would mean a fetch and a guess at position, and
-    // saying nothing is better than moving to the wrong place.
-    function jumpTo(eventId) {
-      var node = document.querySelector('[data-event="' + cssEscape(eventId) + '"]');
-      if (!node) { say('That message is further back than this window holds.'); return; }
-      // Mark first, scroll second. The mark is the part that answers "which
-      // one"; a scroll that cannot happen must not cost the highlight too.
+    function revealMessage(eventId) {
+      // A pin can render a second copy of a message above the transcript.
+      var log = document.getElementById('chat-timeline');
+      var node = log?.querySelector('[data-event="' + cssEscape(eventId) + '"]');
+      if (!node) return false;
+      node.tabIndex = -1;
+      node.focus({preventScroll:true});
       node.classList.add('chat-mod-found');
-      if (node.scrollIntoView) node.scrollIntoView({ block: 'center' });
+      if (node.scrollIntoView) node.scrollIntoView({block:'center'});
       setTimeout(function () { node.classList.remove('chat-mod-found'); }, 1600);
+      return true;
+    }
+
+    function jumpTo(eventId) {
+      if (!revealMessage(eventId)) say('That message is further back than this window holds.');
     }
 
     function cssEscape(s) { return String(s).replace(/["\\]/g, '\\$&'); }
@@ -179,7 +183,7 @@
     Chat.loadPins = loadPins;
 
     return {
-      pinnedStrip: pinnedStrip, pinsOf: pinsOf, replyWho: replyWho, excerpt: excerpt, jumpTo: jumpTo,
+      pinnedStrip: pinnedStrip, pinsOf: pinsOf, replyWho: replyWho, excerpt: excerpt, jumpTo: jumpTo, revealMessage: revealMessage,
       cssEscape: cssEscape, pinCount: pinCount, isPinned: isPinned, pinToggle: pinToggle,
       setPin: setPin, loadPins: loadPins,
     };

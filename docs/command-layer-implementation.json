@@ -16,6 +16,7 @@
     "Retain existing deep links, Decks, cards, Comms capabilities and Command-K actions during navigation migration."
   ],
   "comms_message_reading": {
+    "standalone_originals": "Standalone quotes and pins focus the original row in the room timeline when available. An older original opens its exact guild, room and Matrix event in Console Comms. At 1440 and 490 pixels, WebKit verified both source controls with an 80-message fixture, a duplicated pin and an unsent draft. The destination separately focused the historical event with its adjacent messages and actionable power request. Signed Matrix handoff remains to be verified.",
     "implemented": "Console conversations and thread replies disclose commands per message. Reaction counts and game-object controls stay in the transcript. Available commands include reply, thread, reaction, player inspection and authorized moderation. R and T work on the focused message menu. The timeline shows the date at day changes and repeats the author for longer runs of posts.",
     "verified": "WebKit reviewed the fictional officer relay at 1440 and 490 CSS pixels with a visible action-bar draft. The power-request handoff restored focus and reading offset at both widths. Focused tests cover exact reply and thread targets, live reaction updates, known player IDs, permissions and the separate removal review.",
     "remaining": "Verify the new message controls with a secondary Matrix identity in a signed build."
