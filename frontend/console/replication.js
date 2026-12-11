@@ -9,7 +9,7 @@
   const format=(key,value)=>key==='ceiling'&&value===0?'Unlimited':key==='min_share_mw'?value+' mW':String(value);
   const valid=(key,value)=>Number.isFinite(value)&&value>=0&&(key==='min_share_mw'||Number.isSafeInteger(value));
 
-  function editLimits({editor,node,button,facts,operator,services,current,data,readCapacity}){
+  function editLimits({editor,node,button,facts,operator,services,current,data,queueReading,readCapacity}){
     const before=Object.fromEntries(fields.map(([key])=>[key,data.config[key]]));
     const form=node('form',null,'order-settings'),inputs=node('fieldset'),review=node('section');
     inputs.append(node('legend','Replication limits'));
@@ -42,8 +42,18 @@
       const heading=node('h3','Review replication limits');heading.tabIndex=-1;
       review.replaceChildren(heading);
       facts(review,changed.map(([key,title])=>[title,format(key,before[key])+' → '+format(key,draft[key])]));
-      if(draft.ceiling>0&&draft.ceiling<=data.replicants&&changed.some(([key])=>key==='ceiling')){
-        review.append(node('p','The roster already has '+data.replicants+' Replicants. This ceiling leaves no room for new births.'));
+      const reading=queueReading(),roster=reading?.replicants,queue=reading?.queue;
+      if(changed.some(([key])=>key==='ceiling')&&draft.ceiling>0&&Number.isSafeInteger(roster)&&roster>=0){
+        const spaces=Math.max(0,draft.ceiling-roster);
+        if(!spaces)review.append(node('p','The roster already has '+roster+' Replicants. This ceiling leaves no room for new births.'));
+        else review.append(node('p','At the observed roster size, the proposed ceiling leaves '+spaces.toLocaleString()+(spaces===1?' place.':' places.')));
+        if(Number.isSafeInteger(queue)&&queue>spaces){
+          review.append(node('p',births(queue-spaces)+' beyond the proposed ceiling at the last queue reading.','roster-exception'));
+        }
+      }
+      const stationCap=data.energy?.connection_max_mw;
+      if(changed.some(([key])=>key==='min_share_mw')&&Number.isFinite(stationCap)&&stationCap>0&&draft.min_share_mw>stationCap){
+        review.append(node('p','The proposed minimum share exceeds the station cap of '+power(stationCap)+' per player.','roster-exception'));
       }
       if(draft.max_per_round===0)review.append(node('p','These limits allow zero births per round.'));
       const buttons=node('div',null,'actions'),status=node('p');status.setAttribute('role','status');
@@ -171,6 +181,9 @@
           : newest===atStart))newest=d;
         paintQueue(newest);
         const limits=[['Roster ceiling',d.config?.ceiling===0?'Unlimited':d.config?.ceiling],['Births per round',d.config?.max_per_round]];
+        if(valid('interval_secs',d.config?.interval_secs))limits.push(['Seconds between rounds',d.config.interval_secs]);
+        if(d.config?.dry_run===true)limits.push(['Mode','Dry run']);
+        if(d.order_held===true)limits.push(['Replicate Order','Held']);
         if(d.room_reason)limits.push(['Limited by',reasons[d.room_reason]||d.room_reason]);
         if(d.energy){
           if(d.energy.connection_max_mw>0&&d.energy.connection_max_mw<d.config?.min_share_mw){
@@ -198,7 +211,7 @@
         if(operator&&fields.every(([key])=>valid(key,d.config?.[key]))){
           actions.append(button('Edit replication limits',()=>{
             actions.hidden=true;
-            editLimits({editor,node,button,facts,operator,services,current,data:d,readCapacity});
+            editLimits({editor,node,button,facts,operator,services,current,data:d,queueReading:()=>newest,readCapacity});
           }));
         }
         if(/^4-\d{1,9}$/.test(d.energy?.substation_id||'')){

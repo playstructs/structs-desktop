@@ -55,7 +55,14 @@ byText('Edit replication limits').click();
 const changeCeiling=value=>{
  const field=main.querySelector('.order-settings input');field.value=value;field.dispatchEvent(new w.Event('input',{bubbles:true}));
 };
+const shareInput=main.querySelectorAll('.order-settings input')[3];
+shareInput.value='5000000';shareInput.dispatchEvent(new w.Event('input',{bubbles:true}));byText('Review limits').click();
+assert.match(main.textContent,/proposed minimum share exceeds the station cap of 2000000 mW/);
+byText('Edit limits').click();shareInput.value=String(initial.min_share_mw);shareInput.dispatchEvent(new w.Event('input',{bubbles:true}));
 changeCeiling('2.5');assert.equal(byText('Review limits').disabled,true);
+changeCeiling('3041');byText('Review limits').click();assert.match(main.textContent,/leaves 3 places/);
+assert.match(main.textContent,/4 births beyond the proposed ceiling/);
+byText('Edit limits').click();
 changeCeiling('3000');byText('Review limits').click();
 assert.match(main.textContent,/3040 → 3000/);assert.match(main.textContent,/already has 3038 Replicants/);
 byText('Edit limits').click();assert.equal(main.querySelector('.order-settings input').value,'3000');
