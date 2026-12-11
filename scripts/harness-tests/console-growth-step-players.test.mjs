@@ -25,7 +25,7 @@ async function mount(data){
 }
 const combined=await mount({segments:[segment('Combined')],stopped:records('1-117')});
 const {d}=combined;
-const overview=d.querySelector('.signup-dropoff button');
+const overview=d.querySelector('.signup-dropoff button[aria-expanded]');
 overview.click();
 const sample=d.querySelector('.growth-acquisition .growth-step-players');
 assert.equal(d.activeElement,sample.querySelector('h4'));
@@ -45,7 +45,7 @@ const group=await mount({filters:{compare:'guild'},segments:[
 ],stopped:records('1-99')});
 for(const [label,id] of [['First','1-21'],['Second','1-22'],['Unavailable',null]]){
   group.d.querySelector('[aria-label="Show details for '+label+'"]').click();
-  const open=group.d.querySelector('.signup-dropoff button');
+  const open=group.d.querySelector('.signup-dropoff button[aria-expanded]');
   if(!id){assert.equal(open,null);continue;}
   open.click();
   const links=group.d.querySelectorAll('.growth-acquisition .growth-step-players a');
@@ -53,5 +53,5 @@ for(const [label,id] of [['First','1-21'],['Second','1-22'],['Unavailable',null]
 }
 group.dom.window.close();
 const legacy=await mount({filters:{compare:'guild'},segments:[segment('Only')],stopped:records('1-99')});
-assert.equal(legacy.d.querySelector('.signup-dropoff button'),null);legacy.dom.window.close();
+assert.equal(legacy.d.querySelector('.signup-dropoff button[aria-expanded]'),null);legacy.dom.window.close();
 console.log('Growth step player samples passed for combined, compared and legacy readings.');

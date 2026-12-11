@@ -152,7 +152,8 @@
      const rate=count(step.dropped)&&count(step.reached)&&step.reached>0&&step.dropped<=step.reached
        ?formatRate(step.dropped,step.reached,1):'—';
      if(step.next&&rate!=='—'&&step.dropped>0){
-       losses.push({key:step.key,label,next:stepLabel(step.next),reached:step.reached,dropped:step.dropped,rate});
+       name.tabIndex=-1;
+       losses.push({key:step.key,label,next:stepLabel(step.next),reached:step.reached,dropped:step.dropped,rate,name});
      }
      players?.addTo(name,step.key,label);
      const comparable=!!step.next&&rate!=='—';
@@ -181,7 +182,10 @@
        const list=node('ul');
        for(const loss of rows){
          const item=node('li');
-         item.append(node('strong',loss.label+' → '+loss.next),document.createTextNode(' · '+format(loss.dropped)+' of '+format(loss.reached)+(loss.reached===1?' session (':' sessions (')+loss.rate+')'));
+         const transition=node('button',loss.label+' → '+loss.next,'text-button');
+         transition.type='button';transition.setAttribute('aria-label','Inspect signup transition from '+loss.label+' to '+loss.next);
+         transition.onclick=()=>{detail.open=true;loss.name.focus();};
+         item.append(transition,document.createTextNode(' · '+format(loss.dropped)+' of '+format(loss.reached)+(loss.reached===1?' session (':' sessions (')+loss.rate+')'));
          players?.addTo(item,loss.key,loss.label);list.append(item);
        }
        summary.append(node('h4',title),list);
