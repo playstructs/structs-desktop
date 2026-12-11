@@ -657,6 +657,7 @@
      const acquisition=node('div'),activation=node('section'),retention=node('section');
      retentionSection=retention;
      const updateRetentionStage=renderStages(overview,node,segment,cohort,windowDays,{Acquisition:acquisition,Activation:activation,Retention:retention});
+     window.ConsoleGrowthTraining?.({host:overview,node,segment,idleHours:data.idle_hours,version:data.version});
      renderAcquisition(acquisition,node,segment,windowDays,cohort);
      activation.append(node('h3','Activation · '+(windowDays==='all'?'all recorded joiners':windowDays==='1'?'joined in the last day':'joined in the last '+windowDays+' days')));
      if(cohort?.from)activation.append(node('p','Join dates from '+cohort.from,'muted'));

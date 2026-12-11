@@ -1280,3 +1280,20 @@ input[aria-label="Search transaction attempts"]{width:min(32ch,100%)}
 @container (max-width:36rem){.construction-slots{grid-template-columns:repeat(2,minmax(0,1fr))}}
 
 .proof-progress{font-variant-numeric:tabular-nums}.proof-progress progress{display:block;width:6rem;max-width:100%;height:.35rem;margin-top:.3rem;accent-color:#43cdb6}
+
+.growth-training { margin-block:14px 20px; border-block:1px solid #394958; }
+.growth-training summary { cursor:pointer; padding:12px 0; color:#b9dedc; font-weight:600; }
+.growth-training[open] summary { font-size:1.15rem; }
+.training-views,.training-tools { display:flex; align-items:center; flex-wrap:wrap; gap:8px 12px; margin:8px 0 12px; }
+.training-views button[aria-pressed=true] { box-shadow:inset 0 -3px #43cdb6; }
+.training-tools input { max-width:100%; }
+.growth-training table { width:100%; min-width:0; table-layout:fixed; font-variant-numeric:tabular-nums; }
+.growth-training th,.growth-training td { overflow-wrap:anywhere; text-align:start; }
+.growth-training tbody th { background:transparent; text-transform:none; }
+.growth-training th:first-child { width:39%; }
+.growth-training small { display:block; color:#a7c0c6; font:normal 12px/1.4 sans-serif; }
+.growth-training [hidden] { display:none; }
+.growth-training meter { display:block; appearance:none; border:0; width:min(8rem,100%); height:4px; margin-top:5px; background:#34444e; }
+.growth-training meter::-webkit-meter-bar { border:0; border-radius:0; background:#34444e; height:4px; }
+.growth-training meter::-webkit-meter-optimum-value { background:#e4ad62; }
+.growth-training meter::-moz-meter-bar { background:#e4ad62; }

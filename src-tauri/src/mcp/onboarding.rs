@@ -559,8 +559,8 @@ pub fn run_comparison(runs: &[&Run]) -> Vec<Value> {
             }
         }
     }
-    let group = |r: &Run| r.number.unwrap_or(1).clamp(1, 3);
-    (1..=3)
+    let group = |r: &Run| r.number.unwrap_or(0).min(3);
+    [1, 2, 3, 0].into_iter()
         .filter_map(|n| {
             let rs: Vec<&&Run> = runs.iter().filter(|r| group(r) == n).collect();
             if rs.is_empty() {
@@ -571,7 +571,7 @@ pub fn run_comparison(runs: &[&Run]) -> Vec<Value> {
             let steps: Vec<f64> = rs.iter().filter_map(|r| r.steps).collect();
             let back: Vec<f64> = rs.iter().filter_map(|r| since.get(r.session.as_str()).copied()).collect();
             Some(json!({
-                "run": if n == 3 { "3+".to_string() } else { n.to_string() },
+                "run": match n { 0 => "unknown".to_string(), 3 => "3+".to_string(), _ => n.to_string() },
                 "runs": rs.len(), "completed": outcome("completed"), "left": outcome("left"), "playing": outcome("playing"),
                 "completion_rate": outcome("completed") as f64 / rs.len() as f64,
                 "steps": spread(steps), "time": spread(done), "since_previous": spread(back),
@@ -2239,6 +2239,12 @@ mod tests {
         assert_eq!(c[0]["time"]["p50"].as_f64(), Some(120.0), "time only counts finished runs");
         assert_eq!(c[1]["since_previous"]["p50"].as_f64(), Some(3_600.0));
         assert_eq!(c[2]["runs"].as_u64(), Some(2));
+        let mut unnumbered = rs[0].clone();
+        unnumbered.number = None;
+        let groups = run_comparison(&[&rs[0], &unnumbered]);
+        assert_eq!(groups[0]["runs"], 1);
+        assert_eq!(groups[1]["run"], "unknown");
+        assert_eq!(groups[1]["runs"], 1);
         assert!(run_comparison(&[]).is_empty());
     }
 
