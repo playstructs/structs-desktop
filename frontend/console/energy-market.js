@@ -36,7 +36,7 @@
    body.append(node('p','Published provider terms. Availability and eligibility must be checked when arranging a rental.'));
    const list=node('dl',null,'object-facts');[['Provider',offer.id],['Owner',offer.owner?.id||'Unavailable'],['Access',offer.policy||'Unavailable'],['Capacity range',power(p.capacity_min)+' – '+power(p.capacity_max)],['Duration',number(p.duration_min)+' – '+number(p.duration_max)+' blocks'],['Quoted rate',rate===null?'Unavailable':rate.toLocaleString()+' '+p.rate_denom+' / mW / block'],['Comparable price',number(p.alpha_per_kw_day)+' Alpha / kW / day'],['Conversion source',p.fx_source||'Unavailable']].forEach(([label,value])=>list.append(node('dt',label),node('dd',value)));body.append(list);if(rate!==null && offer.policy==='openMarket' && canManage)body.append(button('Arrange rental',()=>window.ConsoleEnergyRental({offer,player,services,node,button,inspect})));
   });}
-  const currentPages={offers:0,bought:0,sold:0};
+  const currentPages={offers:0,bought:0,sold:0,boughtExpiry:0,soldExpiry:0};
   function marketPager(key,title,onPage){
     const pageSize=25;
      const pager=node('nav',null,'actions'),page=node('select');
@@ -163,7 +163,27 @@
    filter.oninput=()=>{query=filter.value;draw(true);};access.onchange=()=>{policy=access.value;draw(true);};draw();
   }catch(e){if(visible()&&token===marketRead)market.replaceChildren(node('h3','Published offers'),node('p','Offers unavailable. '+(e.message||e)),button('Retry offers',readMarket));}}
   let agreementQuery='',agreementState='';
-  const expiryOnly={bought:false,sold:false};
+  const expiryOnly={bought:false,sold:false},reviewedEnd={bought:null,sold:null};
+  function expirySchedule(rows){
+    const groups=new Map();
+    for(const row of rows){
+      const end=row.end_block;
+      if(!groups.has(end))groups.set(end,{end,records:[],capacity:0});
+      const group=groups.get(end);
+      group.records.push(row);
+      group.capacity=addCapacity(group.capacity,row.capacity);
+    }
+    const schedule=[...groups.values()].sort((a,b)=>a.end-b.end);
+    let remaining=0;
+    for(let i=schedule.length-1;i>=0;i--){
+      schedule[i].remaining=remaining;
+      remaining=addCapacity(remaining,schedule[i].capacity);
+    }
+    return schedule;
+  }
+  function addCapacity(left,right){
+    return Number.isSafeInteger(left)&&Number.isSafeInteger(right)&&right>=0&&Number.isSafeInteger(left+right)?left+right:null;
+  }
   async function readAgreements(refresh=false){const token=++agreementRead;agreements.replaceChildren(node('h3',portfolioTitle));if(!portfolioPlayer){agreements.append(node('p','Select an account to read agreements.'));return;}agreements.append(node('p','Reading agreements…'));try{const data=await services.energyAgreements(portfolioPlayer,refresh);if(!visible()||token!==agreementRead)return;if(data?.player!==portfolioPlayer||!Array.isArray(data.bought)||!Array.isArray(data.sold))throw Error('Account agreement response could not be verified.');agreements.replaceChildren(node('h3',portfolioTitle),node('p',(canManage?'Account '+portfolioPlayer+' · ':'')+'Block '+number(data.height),'muted'),button('Refresh agreements',()=>readAgreements(true)));
    function recordLink(value,prefix,label){
      if(typeof value!=='string'||!value.startsWith(prefix+'-')||!/^\d+-\d{1,9}$/.test(value))return 'Unavailable';
@@ -216,50 +236,79 @@
          purchases?'Some agreement consumers are unavailable.':'Some provider owners are unavailable.';
        agreements.append(node('p',text+' '+(purchases?'Rented supply':'Sold capacity')+' may be incomplete.'));
      }
-     if(!data[key].length){if(!partial)agreements.append(node('p',purchases?'No current rentals returned.':'No current sales returned.'));continue;}
+     if(!data[key].length){expiryOnly[key]=false;reviewedEnd[key]=null;if(!partial)agreements.append(node('p',purchases?'No current rentals returned.':'No current sales returned.'));continue;}
      const height=data.height;
-     const active=data[key].filter(a=>a.active===true && Number.isSafeInteger(height) && height>0 &&
-       Number.isSafeInteger(a.end_block) && a.end_block>=height);
-     const first=active.reduce((earliest,a)=>Math.min(earliest,a.end_block),Infinity);
-     const expiring=active.filter(a=>a.end_block===first);
-     const list=node('div');
-     if(!expiring.length||expiring.length===data[key].length)expiryOnly[key]=false;
-     if(expiring.length){
-       const capacity=expiring.every(a=>Number.isSafeInteger(a.capacity)&&a.capacity>=0)
-         ?expiring.reduce((sum,a)=>sum+a.capacity,0):null;
-       const left=first-height;
-       const summary=node('p');
-       const amount=Number.isSafeInteger(capacity)?power(capacity):'Capacity unavailable';
-       const when=left===0?'at the observed block':'in '+left.toLocaleString()+(left===1?' block':' blocks');
-       summary.append(node('strong',(partial?'Next known expiry':'Next expiry')+' · '+when),document.createTextNode(' · '+amount+' across '+
-         expiring.length.toLocaleString()+(expiring.length===1?' agreement':' agreements')+' at block '+first.toLocaleString()+'.'));
-       agreements.append(summary);
-       if(expiring.length>1&&window.ConsoleExpirySupply){
-         const trace=button('Trace expiring supply',()=>{
-           trace.focus();window.ConsoleExpirySupply({agreements:expiring,endBlock:first,partial,side:key,compareArmada:canManage,services,node,button,inspect});
-         });
-         trace.setAttribute('aria-label','Trace '+title.toLowerCase()+' expiring at block '+first);agreements.append(trace);
+     const eligible=a=>a.active===true && Number.isSafeInteger(height) && height>0 &&
+       Number.isSafeInteger(a.end_block) && a.end_block>=height;
+     const active=data[key].filter(eligible);
+     const schedule=expirySchedule(active);
+     let selected=schedule.find(group=>group.end===reviewedEnd[key]);
+     if(!selected){
+       if(reviewedEnd[key]!==null)agreements.append(node('p','Block '+reviewedEnd[key].toLocaleString()+' is no longer listed as an active expiry.'));
+       reviewedEnd[key]=null;expiryOnly[key]=false;
+       selected=schedule[0];
+     }
+     if(selected?.records.length===data[key].length)expiryOnly[key]=false;
+     const list=node('div'),expiryActions=node('div',null,'expiry-review');
+     const incomplete=partial||data[key].some(a=>lifecycle(a)==='Unknown'||(a.active===true&&!eligible(a)));
+     if(schedule.length>1){
+       const detail=node('details',null,'expiry-schedule');
+       detail.append(node('summary','Expiry schedule · '+schedule.length.toLocaleString()+' end blocks'));
+       detail.append(node('p','Capacity remaining after each expiry assumes no extensions or new agreements. Includes agreements active at block '+height.toLocaleString()+'.'+(incomplete?' Only known expiry dates are shown.':''),'muted'));
+       const dates=node('div'),pages=marketPager(key+'Expiry',title+' expiry schedule',drawSchedule);
+       detail.append(pages.element,dates);agreements.append(detail);
+       drawSchedule();
+       function drawSchedule(){
+         dates.replaceChildren();
+         table(dates,['End block','Agreements','Ending',incomplete?'Known still booked':'Still booked'],pages.slice(schedule,false).map(group=>{
+           const choose=button(group.end.toLocaleString(),()=>{
+             selected=group;reviewedEnd[key]=group.end;expiryOnly[key]=true;
+             detail.open=false;drawExpiry();draw(true);drawSchedule();
+             expiryActions.querySelector('p').focus();
+           });
+           choose.setAttribute('aria-label','Review '+title.toLowerCase()+' at block '+group.end);
+           choose.setAttribute('aria-pressed',String(group===selected));
+           return [choose,group.records.length.toLocaleString(),power(group.capacity),power(group.remaining)];
+         }));
        }
-       if(key==='bought' && Number.isSafeInteger(capacity) && capacity>0){
-         agreements.append(button('Compare replacement supply',()=>{
+     }
+     if(selected){agreements.append(expiryActions);drawExpiry();}
+     function drawExpiry(){
+       const {end,records,capacity}=selected,left=end-height,first=selected===schedule[0];
+       const summary=node('p');summary.tabIndex=-1;
+       const label=first?(incomplete?'Next known expiry':'Next expiry'):'Selected expiry';
+       const amount=capacity===null?'Capacity unavailable':power(capacity);
+       const when=left===0?'at the observed block':'in '+left.toLocaleString()+(left===1?' block':' blocks');
+       summary.append(node('strong',label+' · '+when),document.createTextNode(' · '+amount+' across '+
+         records.length.toLocaleString()+(records.length===1?' agreement':' agreements')+' at block '+end.toLocaleString()+'.'));
+       expiryActions.replaceChildren(summary);
+       if(window.ConsoleExpirySupply&&(records.length>1||schedule.length>1)){
+         const trace=button(first?'Trace expiring supply':'Trace supply through this block',()=>{
+           trace.focus();
+           const earlier=first?[]:schedule.filter(group=>group.end<end).flatMap(group=>group.records);
+           window.ConsoleExpirySupply({agreements:records,earlier,endBlock:end,partial:incomplete,side:key,compareArmada:canManage,services,node,button,inspect});
+         });
+         trace.setAttribute('aria-label','Trace '+title.toLowerCase()+(first?' expiring at block ':' through block ')+end);expiryActions.append(trace);
+       }
+       if(key==='bought'&&capacity>0){
+         expiryActions.append(button(first?'Compare replacement supply':'Replace capacity ending at this block',()=>{
            replacementCapacity=capacity;
            if(offersDisclosure)offersDisclosure.open=true;
            if(fillReplacement)fillReplacement();else readMarket();
          }));
        }
-       if(expiring.length<data[key].length){
-         const filter=button('Show next expiry only',()=>{
-           const limited=filter.getAttribute('aria-pressed')!=='true';
-           expiryOnly[key]=limited;filter.setAttribute('aria-pressed',String(limited));draw(true);
+       if(records.length<data[key].length){
+         const filter=button(first?'Show next expiry only':'Show selected expiry only',()=>{
+           expiryOnly[key]=!expiryOnly[key];reviewedEnd[key]=end;filter.setAttribute('aria-pressed',String(expiryOnly[key]));draw(true);
          });
-         filter.setAttribute('aria-pressed',String(expiryOnly[key]));agreements.append(filter);
+         filter.setAttribute('aria-pressed',String(expiryOnly[key]));expiryActions.append(filter);
        }
      }
      const paging=marketPager(key,title,draw);
      agreements.append(paging.element,list);draws.push(draw);draw();
      function draw(reset=false){
        const query=agreementQuery.trim().toLowerCase();
-       const records=(expiryOnly[key]?expiring:data[key]).filter(a=>
+       const records=(expiryOnly[key]?selected.records:data[key]).filter(a=>
          (!agreementState||lifecycle(a)===agreementState)&&
          (!query||[a.id,a.counterparty,a.allocation_id,a.provider_id].some(id=>String(id||'').toLowerCase().includes(query))));
 

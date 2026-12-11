@@ -88,17 +88,30 @@
     load();
   });
 
-  window.ConsoleExpirySupply=({agreements,endBlock,partial,side,compareArmada=true,services,node,button,inspect})=>
-    inspect('Supply expiring at block '+endBlock.toLocaleString(),(body,current)=>{
+  window.ConsoleExpirySupply=({agreements,earlier=[],endBlock,partial,side,compareArmada=true,services,node,button,inspect})=>
+    inspect((earlier.length?'Supply through block ':'Supply expiring at block ')+endBlock.toLocaleString(),(dialog,dialogCurrent)=>{
+      const body=node('div');
+      let combined=earlier.length>0,read=0;
+      if(combined){
+        const label=node('label','Include expiries','expiry-scope'),scope=node('select');
+        for(const [value,text] of [['through','Through block '+endBlock.toLocaleString()],['at','Only at block '+endBlock.toLocaleString()]]){
+          const option=node('option',text);option.value=value;scope.append(option);
+        }
+        scope.onchange=()=>{combined=scope.value==='through';load();};
+        label.append(scope);dialog.append(label);
+      }
+      dialog.append(body);
       const end=whole(endBlock);
       const link=(text,route)=>{
         const a=node('a',text);a.href=route;a.onclick=()=>body.closest('dialog')?.close();return a;
       };
       async function load(){
+        const token=++read,current=()=>dialogCurrent()&&read===token;
+        const included=combined?[...earlier,...agreements]:agreements;
         const progress=node('p','Reading agreement routes…');progress.setAttribute('role','status');
         body.replaceChildren(progress);
         const ids=new Set(),allocations=new Map(),agreementsSeen=new Set(),duplicates=new Set();
-        for(const row of agreements){
+        for(const row of included){
           if(/^11-\d{1,9}$/.test(row.id))ids.add(row.id);
           if(/^6-\d{1,9}$/.test(row.allocation_id))ids.add(row.allocation_id);
           if(agreementsSeen.has(row.id))duplicates.add(row.id);
@@ -117,22 +130,25 @@
           }
         }
         if(!current())return;
-        for(const row of agreements){
+        for(const row of included){
           try{
             if(duplicates.has(row.id)||allocations.get(row.allocation_id)>1)throw Error('Duplicate agreement or allocation reference.');
             const deal=readRecord(records,row.id,'Agreement'),route=readRecord(records,row.allocation_id,'Allocation');
-            if(deal.entity.allocationId!==row.allocation_id||whole(deal.entity.endBlock)!==end)throw Error('Terms or allocation changed.');
+            const rowEnd=whole(row.end_block);
+            if(rowEnd===null||rowEnd>end||(!combined&&rowEnd!==end)||whole(deal.entity.endBlock)!==rowEnd||
+              deal.entity.allocationId!==row.allocation_id)throw Error('Terms or allocation changed.');
             if(!activeAt(deal.entity,deal.entry.height)||!activeAt(deal.entity,route.entry.height))throw Error('No active reading within the agreement period.');
             const mw=whole(route.entry.record.gridAttributes?.power),destination=route.entity.destinationId;
             if(mw===null||typeof destination!=='string'||(destination&&!/^(0|1|2|3|4|5|6|9|10|11)-\d{1,9}$/.test(destination)))throw Error('Destination or allocated power unavailable.');
-            const group=groups.get(destination)||{destination,mw:0n,start:0n,rows:[]};
-            group.mw+=mw;group.rows.push({id:row.id,allocation:row.allocation_id,mw});
+            const group=groups.get(destination)||{destination,mw:0n,start:0n,end:rowEnd,rows:[]};
+            group.mw+=mw;group.rows.push({id:row.id,allocation:row.allocation_id,mw,end:rowEnd});
+            if(group.end>rowEnd)group.end=rowEnd;
             const start=whole(deal.entity.startBlock);if(start>group.start)group.start=start;
             groups.set(destination,group);
           }catch(error){issues.push({id:row.id,message:String(error.message||error)});}
         }
-        progress.textContent=(side==='sold'?'Sold capacity':'Rented supply')+' · '+(agreements.length-issues.length).toLocaleString()+' of '+agreements.length.toLocaleString()+' agreement routes verified.';
-        if(partial)body.append(node('p','The portfolio reading is incomplete. Other agreements may expire at this block.'));
+        progress.textContent=(side==='sold'?'Sold capacity':'Rented supply')+' · '+(included.length-issues.length).toLocaleString()+' of '+included.length.toLocaleString()+' agreement routes verified.';
+        if(partial)body.append(node('p','The portfolio reading is incomplete. Other agreements may also expire.'));
         if(issues.length){
           body.append(node('p','Station estimates exclude unresolved routes.'));
           const detail=node('details'),list=node('ul');
@@ -174,7 +190,7 @@
           details.append(node('summary',group.rows.length.toLocaleString()+(group.rows.length===1?' verified allocation':' verified allocations')+' · '+power(group.mw)));
           for(const row of group.rows){
             const item=node('li');
-            item.append(link(row.id,'#lab/lookup/object/'+row.id),' → ',link(row.allocation,'#lab/lookup/object/'+row.allocation),' · '+power(row.mw));list.append(item);
+            item.append(link(row.id,'#lab/lookup/object/'+row.id),' → ',link(row.allocation,'#lab/lookup/object/'+row.allocation),' · '+power(row.mw)+(combined?' · ends at '+row.end.toLocaleString():''));list.append(item);
           }
           const heading=node('h3'),station=id.startsWith('4-');
           if(id){
@@ -185,8 +201,8 @@
           if(!id){content.append(node('p','No destination is connected.'));return;}
           if(!station)return;
           try{
-            await stationImpact({body:content,services,node,button,current:visible,destination:id,mw:group.mw,start:group.start,end,active:true,compareArmada,
-              titleText:'Share per connection at expiry',withoutLabel:'Without verified allocations'});
+            await stationImpact({body:content,services,node,button,current:visible,destination:id,mw:group.mw,start:group.start,end:group.end,active:true,compareArmada,
+              titleText:combined?'Share after these expiries':'Share per connection at expiry',withoutLabel:'Without verified allocations'});
           }catch(error){
             if(visible()){
               content.querySelector('.supply-expiry [role=status]').textContent='Station estimate unavailable. '+String(error.message||error);

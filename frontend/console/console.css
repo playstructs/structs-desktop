@@ -1370,3 +1370,11 @@ li:has(> .message-command) > :is(.message-identity,.message-body) { padding-inli
 .command-ship-list summary{cursor:pointer}
 .command-ship-list details p{overflow-wrap:anywhere}
 @media(max-width:640px){.command-ship-list li{grid-template-columns:1fr 1fr}.command-ship-list .actions{grid-column:1/-1}}
+
+.expiry-schedule{max-width:44rem;margin:8px 0 16px}
+.expiry-schedule summary{cursor:pointer;color:var(--accent-primary);padding-block:6px}
+.expiry-schedule table{width:100%;min-width:0;font-variant-numeric:tabular-nums}
+.expiry-schedule td:not(:first-child),.expiry-schedule th:not(:first-child){text-align:end}
+.expiry-schedule button[aria-pressed=true]{border-color:var(--accent-primary,#67ddcd);background:#214b55}
+.expiry-review>button{margin:0 8px 8px 0}
+.expiry-scope{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-block:12px}
