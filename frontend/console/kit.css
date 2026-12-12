@@ -13,13 +13,17 @@ body { text-align: left; }
 
 /* The game draws at 1x and doubles on a desktop-sized window. Same rule here,
    on our own root so the game's menu ids are not borrowed. */
-#sx-root { position: absolute; left: 0; top: 0; width: 100vw; height: 100vh; transform-origin: 0 0; }
-@media (min-width: 1152px), (min-height: 1024px) {
-  #sx-root { transform: scale(2); width: 50vw; height: 50vh; }
-}
-@media (min-width: 2304px), (min-height: 2048px) {
-  #sx-root { transform: scale(4); width: 25vw; height: 25vh; }
-}
+/* The player picks how big the text is (System ▸ Settings): large is the game's own doubling, medium three
+   quarters of it (the default: a desktop window holds a third more each way), small half of it. */
+html { --sx-tier: 1; --sx-size: 0.75; --sx-scale: calc(var(--sx-tier) * var(--sx-size)); }
+html[data-text="large"] { --sx-size: 1; }
+html[data-text="small"] { --sx-size: 0.5; }
+@media (min-width: 1152px), (min-height: 1024px) { html { --sx-tier: 2; } }
+@media (min-width: 2304px), (min-height: 2048px) { html { --sx-tier: 4; } }
+/* Below the doubling tier the layout is already at the game's 1x: never draw smaller than that. */
+@media not ((min-width: 1152px) or (min-height: 1024px)) { html { --sx-size: 1 !important; } }
+#sx-root { position: absolute; left: 0; top: 0; transform-origin: 0 0; transform: scale(var(--sx-scale)); width: calc(100vw / var(--sx-scale)); height: calc(100vh / var(--sx-scale)); }
+html.sx-menu-only { --sx-size: 1; }
 
 /* Plain links take their text from what they wrap. SUI's own anchors (nav items, buttons, nav buttons) keep
    the face and colour SUI gives them, so they are left out of this reset. */

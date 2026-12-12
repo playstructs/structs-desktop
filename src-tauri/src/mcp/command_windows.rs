@@ -2,7 +2,7 @@
 //!
 //! **The Console** (`console`, `console-<room>`): `console/index.html` at a
 //! route. Every door in the app that used to open a window of its own (Team
-//! Ops, Structs Command, the appliances, a Dossier, a deck, Game Stats, the
+//! Ops, Structs Command, the appliances, a Dossier, Game Stats, the
 //! stream, a Terminal card) opens the Console at the route that took its place.
 //!
 //! **The menu over the game** (`palette`): one borderless, transparent window
@@ -18,7 +18,19 @@ use serde_json::{json, Value};
 use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 
 pub const CONSOLE_LABEL: &str = "console";
-pub const CONSOLE_WORKSPACES: &[&str] = &["armada","energy","guild","comms","lab","decks","cluster","spectator","settings"];
+pub const CONSOLE_WORKSPACES: &[&str] = &["armada","energy","guild","comms","lab","cluster","spectator","settings"];
+/// Rooms the Console no longer has. A route into one, a window of one
+/// remembered from an older version, or a saved layout that placed one opens
+/// the Console at its default room instead.
+pub const RETIRED_ROOMS: &[&str] = &["decks"];
+/// The room the Console opens when a remembered one is gone (`parse` in console/shell.js).
+pub const DEFAULT_ROOM: &str = "armada";
+pub fn retired_route(route: &str) -> bool {
+    RETIRED_ROOMS.contains(&route.split('/').next().unwrap_or(route))
+}
+pub fn retired_label(label: &str) -> bool {
+    label.strip_prefix("console-").is_some_and(|room| RETIRED_ROOMS.contains(&room))
+}
 pub fn is_console_label(label: &str) -> bool {
     label==CONSOLE_LABEL || label.strip_prefix("console-").is_some_and(|part|CONSOLE_WORKSPACES.contains(&part))
 }
@@ -61,11 +73,12 @@ pub fn reopen_console_if_persisted(app: &tauri::AppHandle) {
 /// until all workspace capabilities have passed native acceptance.
 #[tauri::command(async)]
 pub fn open_console_window(app: tauri::AppHandle, route: Option<String>) -> Result<(), String> {
-    open_console_at(app,CONSOLE_LABEL,route)
+    open_console_at(app,CONSOLE_LABEL,route.filter(|route| !retired_route(route)))
 }
 
 #[tauri::command(async)]
 pub fn open_console_workspace(app: tauri::AppHandle, route: String) -> Result<(), String> {
+    if retired_route(&route) { return open_console_at(app, CONSOLE_LABEL, None); }
     console_route(&route)?;
     let root=console_root(&route);
     if !CONSOLE_WORKSPACES.contains(&root) {return Err("Unknown workspace".into());}
@@ -296,8 +309,6 @@ fn desktop_route(route: &str) -> bool {
             ["record", player] | ["record", "hulls", player] => id(player, "1"),
             _ => false,
         },
-        ["decks", "library"] => true,
-        ["decks", deck] | ["decks", deck, "share"] => crate::mcp::terminal::sane_card_id(deck).is_some(),
         ["cluster", rest @ ..] => match rest {
             ["queue" | "cluster" | "engine"] | ["queue", "finished"] | ["cluster", "grants" | "links" | "bounty" | "share"] => true,
             ["queue", "task", task] => encoded_matrix_segment(task, 255),
@@ -485,17 +496,6 @@ fn known_console_route(route: &str) -> Result<&str, String> {
             }
         }
     }
-    if let Some(key) = route.strip_prefix("decks/saved/") {
-        use crate::mcp::terminal::sane_card_id;
-        let mut parts = key.split('/');
-        if parts.next().and_then(sane_card_id).is_some() {
-            match (parts.next(), parts.next(), parts.next()) {
-                (None, None, None) => return Ok(route),
-                (Some("section" | "tab"), Some(id), None) if sane_card_id(id).is_some() => return Ok(route),
-                _ => {}
-            }
-        }
-    }
     if let Some(query) = route.strip_prefix("lab/lookup/find/").or_else(|| route.strip_prefix("lab/charts/saved/")) {
         // encodeURIComponent output only; decoded solely into the lookup input.
         if !query.is_empty() && query.len() <= 1440
@@ -507,7 +507,7 @@ fn known_console_route(route: &str) -> Result<&str, String> {
         "armada" | "armada/sweep" | "armada/appearance" | "armada/orders" | "armada/replication" | "armada/replication/create" | "armada/replication/queue" | "energy" | "energy/production" | "energy/production/extraction" | "energy/production/refining"
         | "energy/margins" | "energy/guild" | "energy/substations" | "energy/transfers" | "energy/market" | "energy/market/compare" | "energy/market/shortfall" | "energy/market/agreements" | "energy/market/sell" | "energy/market/providers" | "energy/infusions" | "guild" | "guild/inbox" | "guild/administrators" | "guild/permissions" | "guild/settings" | "guild/diplomacy" | "guild/targets" | "guild/conversations" | "guild/members" | "guild/services" | "guild/treasury" | "guild/defence" | "comms" | "lab" | "lab/operations" | "lab/operations/agents" | "lab/operations/proofs"
         | "lab/growth/acquisition" | "lab/growth/activation" | "lab/growth/retention"
-        | "lab/charts" | "lab/lookup" | "lab/network" | "lab/network/history" | "lab/sound" | "lab/trace" | "decks" | "cluster"
+        | "lab/charts" | "lab/lookup" | "lab/network" | "lab/network/history" | "lab/sound" | "lab/trace" | "cluster"
         | "spectator" | "spectator/raids/incoming" | "spectator/raids/outgoing" | "settings" | "settings/interface" | "settings/layouts" | "settings/engine" | "settings/prices" | "settings/desktop-alerts" | "settings/automation" | "settings/access" => Ok(route),
         _ => Err("Unknown Console destination".into()),
     }
@@ -640,11 +640,20 @@ pub fn open_console_for_important_line(app: &tauri::AppHandle) {
     summon_console(app, "important event");
 }
 
-/// One launch after the older windows were retired: if Team Ops / Command or
-/// the Terminal was open at the last quit, the Console opens in their place,
-/// and the old notes are cleared so it happens once.
+/// One launch after the older windows were retired: if Team Ops / Command,
+/// the Terminal or a window of a retired room (Decks) was open at the last
+/// quit, the Console opens in their place at its default room, and the old
+/// notes are cleared so it happens once.
 pub fn carry_over_retired_windows(app: &tauri::AppHandle) {
     let mut was_open = false;
+    for room in RETIRED_ROOMS {
+        let Some(path) = console_session_path(&format!("console-{room}")) else { continue };
+        let Some(note) = std::fs::read(&path).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()) else { continue };
+        if retired_note_was_open(&note, "open") {
+            was_open = true;
+            let _ = std::fs::write(&path, json!({"open": false}).to_string());
+        }
+    }
     for (file, key) in [("board_window.json", "open"), ("terminal-windows.json", "open")] {
         let Some(path) = crate::mcp::config_store::config_path(file) else { continue };
         let Some(mut v) = std::fs::read(&path).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()) else { continue };
@@ -920,15 +929,15 @@ mod tests {
     }
 
     #[test]
-    fn deck_work_and_system_routes_are_fixed_words_and_safe_names() {
-        accepts(&["decks/library", "decks/night-watch", "decks/night-watch/share", "cluster/queue", "cluster/queue/finished",
+    fn work_and_system_routes_are_fixed_words_and_safe_names() {
+        accepts(&["cluster/queue", "cluster/queue/finished",
             "cluster/queue/task/5-17%3Abuild", "cluster/cluster", "cluster/cluster/grants", "cluster/cluster/links",
             "cluster/cluster/links/!crew%3As", "cluster/cluster/bounty", "cluster/cluster/bounty/!crew%3As", "cluster/cluster/share",
             "cluster/engine", "settings/status", "settings/status/signing", "settings/status/agents", "settings/status/updates",
             "settings/settings", "settings/settings/routes", "settings/settings/engine", "settings/settings/prices",
             "settings/settings/windows", "settings/settings/automation", "settings/settings/strip", "settings/sound",
             "settings/sound/cue/raid.incoming", "settings/sound/cue/ui%3Aclick-2", "settings/accounts"]);
-        refuses(&["decks/night%20watch", "decks/night-watch/edit", "decks/night-watch/share/extra", "cluster/queue/task",
+        refuses(&["cluster/queue/task",
             "cluster/queue/task/%0A", "cluster/queue/task/a/b", "cluster/queue/other", "cluster/cluster/grants/extra",
             "cluster/cluster/links/%00", "cluster/engine/extra", "settings/status/other", "settings/settings/other",
             "settings/sound/cue", "settings/sound/cue/Raid", "settings/sound/cue/a%2Fb", "settings/sound/cue/a/b", "settings/accounts/keys"]);
@@ -941,7 +950,7 @@ mod tests {
     fn the_menu_bar_builder_and_the_menu_bars_doors_are_console_routes() {
         accepts(&["settings/settings/menubar", "system/settings/menubar"]);
         refuses(&["settings/settings/menubar/extra", "settings/menubar", "settings/settings/menu-bar"]);
-        accepts(&["armada", "energy", "guild", "cluster", "lab", "decks", "sim", "settings", "comms", "map/2-223",
+        accepts(&["armada", "energy", "guild", "cluster", "lab", "sim", "settings", "comms", "map/2-223",
             "energy/power", "energy/vault", "armada/replicate", "cluster/cluster", "cluster/queue", "cluster/engine", "armada/orders",
             "armada/raids", "lab/history/armada", "settings/status"]);
     }
@@ -1019,15 +1028,20 @@ mod tests {
         }
     }
 
+    /// Decks is gone: no route into it is a Console route, no window is a
+    /// Console window, and each is recognised so it can open the default room.
     #[test]
-    fn saved_deck_focus_routes_require_one_deck_and_one_known_selector() {
-        for route in ["decks/saved/night-watch", "decks/saved/night-watch/section/power_3", "decks/saved/night-watch/tab/shift"] {
-            assert_eq!(console_route(route), Ok(route));
-        }
-        for route in ["decks/saved/night-watch/section/", "decks/saved/night-watch/section/%2F", "decks/saved/night-watch/id/a", "decks/saved/night-watch/section/a/b"] {
-            assert!(console_route(route).is_err());
-        }
+    fn decks_routes_and_windows_are_retired_and_recognised() {
+        refuses(&["decks", "decks/library", "decks/night-watch", "decks/night-watch/share", "decks/saved/night-watch",
+            "decks/saved/night-watch/section/power_3", "decks/saved/night-watch/tab/shift"]);
+        for route in ["decks", "decks/library", "decks/saved/night-watch/tab/shift"] { assert!(retired_route(route), "{route}"); }
+        for route in ["armada", "lab/stats", "decksx", "settings/decks"] { assert!(!retired_route(route), "{route}"); }
+        assert!(retired_label("console-decks") && !is_console_label("console-decks"));
+        assert!(!retired_label("console") && !retired_label("console-lab") && !retired_label("decks"));
+        assert!(!CONSOLE_WORKSPACES.contains(&"decks") && console_route(DEFAULT_ROOM).is_ok());
+        assert!(retired_note_was_open(&json!({"open": true}), "open"), "a remembered Decks window is carried over");
     }
+
     #[test]
     fn growth_view_routes_restore_only_valid_readings() {
         assert!(console_route("lab/growth/view/all/tutorial/players/30/0/incomplete/skipped").is_ok());
@@ -1094,7 +1108,7 @@ mod tests {
             "guild", "guild/command", "guild/members", "guild/token", "guild/diplomacy", "guild/inbox",
             "cluster", "cluster/queue", "cluster/cluster", "cluster/engine",
             "lab", "lab/stats", "lab/telemetry", "lab/grass", "lab/history", "lab/record",
-            "decks", "decks/library", "sim", "sim/challenges",
+            "sim", "sim/challenges",
             "settings", "settings/status", "settings/settings", "settings/sound", "settings/accounts",
             "comms", "comms/inbox", "comms/people", "comms/search", "comms/identity", "comms/inbox/new",
             "map/2-223", "map/9-88",

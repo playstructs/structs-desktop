@@ -206,7 +206,7 @@ console.log('— the catalogue');
   check('every reading\'s route is one Rust allows (command_windows.rs console_route)', (() => {
     const rust = readFileSync(repo + '/src-tauri/src/mcp/command_windows.rs', 'utf8');
     const allow = rust.slice(rust.indexOf('match route {', rust.indexOf('fn console_route')));
-    const routes = [...new Set([...C.map((c) => c.route).filter(Boolean), ...[...block.matchAll(/'((?:armada|energy|cluster|lab|settings|comms|decks)(?:\/[a-z-]+)*)'/g)].map((m) => m[1])])];
+    const routes = [...new Set([...C.map((c) => c.route).filter(Boolean), ...[...block.matchAll(/'((?:armada|energy|cluster|lab|settings|comms)(?:\/[a-z-]+)*)'/g)].map((m) => m[1])])];
     const bad = routes.filter((r) => !allow.includes('"' + r + '"'));
     return bad.length ? bad.join() : true;
   })() === true);

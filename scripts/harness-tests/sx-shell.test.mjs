@@ -3,7 +3,7 @@ import { boot, text, go, settle, check, done } from './_sx.mjs';
 
 const w = await boot({ hash: '#armada', rooms: ['armada', 'energy', 'system'] });
 const d = w.document;
-check('the rail lists the eight rooms in order', [...d.querySelectorAll('.sx-rail-item')].map(a => a.textContent).join(' ') === 'ARMADA ENERGY GUILD WORK INTEL DECKS SIM SYSTEM');
+check('the rail lists the seven rooms in order, and Decks is not one', [...d.querySelectorAll('.sx-rail-item')].map(a => a.textContent).join(' ') === 'ARMADA ENERGY GUILD WORK INTEL SIM SYSTEM' && !d.querySelector('.sx-rail-item[data-room="decks"]'));
 check('the open room is marked on the rail', d.querySelector('.sx-rail-item[aria-current="page"]').textContent === 'ARMADA');
 check('a room has one heading for assistive tech', d.querySelector('#workspace h1').textContent === 'Armada');
 check('the alert icon carries the count', d.getElementById('sx-alerts').textContent.trim() === '1' && /Needs you: 1/.test(d.getElementById('sx-alerts').getAttribute('aria-label')));
@@ -72,12 +72,12 @@ check('the narrow failed state puts the retry under the words', K.failed(new Err
 check('a field that fills its row, and the compact number field', K.entry('Name', 'NAME', '').classList.contains('sx-fill') && K.field('Blocks', 100, () => {}, 1, 500).field.value === '100');
 
 // The merged browser page: every room's sample data at once, the room on screen answers.
-const ALL = ['armada', 'decks', 'energy', 'guild', 'intel', 'map', 'messages', 'shared', 'system', 'work'];
-const m = await boot({ hash: '#armada/orders/defend', rooms: ['armada', 'energy', 'guild', 'work', 'intel', 'decks', 'sim', 'system', 'messages', 'map'], extra: ['frontend/console/dossier.js', 'frontend/console/needs.js'], fixtures: ALL, merged: true });
+const ALL = ['armada', 'energy', 'guild', 'intel', 'map', 'messages', 'shared', 'system', 'work'];
+const m = await boot({ hash: '#armada/orders/defend', rooms: ['armada', 'energy', 'guild', 'work', 'intel', 'sim', 'system', 'messages', 'map'], extra: ['frontend/console/dossier.js', 'frontend/console/needs.js'], fixtures: ALL, merged: true });
 await settle(m, 120);
 const room = () => m.document.getElementById('workspace').textContent;
 check('merged: Armada reads its own orders', /DEFEND/.test(room()) && !/NO SUCH ORDER/.test(room()) && m.__WHO__('mcp_orders_status') === 'armada');
-for (const [hash, file, want] of [['#energy/vault', 'energy', /SWEEP NOW/], ['#settings/status/agents', 'system', /AGENT ACCESS/], ['#cluster/engine', 'work', /PROOFS AT ONCE/], ['#guild/members', 'guild', /MEMBER/], ['#lab/record', 'intel', /RAIDS WON/], ['#decks/library', 'decks', /MY DECKS/], ['#comms', 'messages', /./], ['#map/2-223', 'map', /PLANET 2-223/], ['#sim', 'shared', /./]]) {
+for (const [hash, file, want] of [['#energy/vault', 'energy', /SWEEP NOW/], ['#settings/status/agents', 'system', /AGENT ACCESS/], ['#cluster/engine', 'work', /PROOFS AT ONCE/], ['#guild/members', 'guild', /MEMBER/], ['#lab/record', 'intel', /RAIDS WON/], ['#comms', 'messages', /./], ['#map/2-223', 'map', /PLANET 2-223/], ['#sim', 'shared', /./]]) {
   await go(m, hash); await settle(m, 150);
   check('merged: ' + hash + ' is answered by its own sample data', m.__WHO__('mcp_roster') === (file === 'intel' || file === 'map' ? 'armada' : file) && want.test(room()) && !/NO SAMPLE DATA|UNAVAILABLE/.test(room()), m.__WHO__('mcp_roster') + ' ' + room().slice(0, 160));
 }
@@ -112,5 +112,26 @@ check('merged: a command no room on screen answers still has an owner', (await g
   check('a press anywhere else closes needs-you', !d4.querySelector('.sx-float') && !d4.getElementById('sx-alerts').classList.contains('sx-on'));
   w4.Shell.needs(); press(d4.getElementById('sx-alerts')); 
   check('a press on the triangle is left to its own toggle', !!d4.querySelector('.sx-float'));
+}
+
+// Text size: medium unless the player chose otherwise; the choice is kept and applied to the page.
+{
+  const w5 = await boot({ hash: '#armada', rooms: ['armada'] }), h = w5.document.documentElement;
+  check('the Console draws at medium by default', h.dataset.text === 'medium' && w5.Shell.textSize() === 'medium');
+  check('a chosen size is applied and kept', w5.Shell.textSize('small') === 'small' && h.dataset.text === 'small' && w5.localStorage.getItem('structs.console.text') === 'small');
+  check('an unknown size is refused', w5.Shell.textSize('huge') === 'small');
+}
+
+// Decks is gone: a route kept from before it left opens the default room, never a blank screen.
+{
+  for (const hash of ['#decks', '#decks/library', '#decks/night-watch/share', '#decks/saved/night-watch/section/power']) {
+    const w6 = await boot({ hash, rooms: ['armada', 'energy', 'system'] }), d6 = w6.document;
+    check('an old ' + hash + ' route lands in Armada', d6.querySelector('.sx-rail-item[aria-current="page"]').textContent === 'ARMADA' && d6.querySelector('#workspace h1').textContent === 'Armada' && d6.getElementById('workspace').textContent.length > 20 && w6.location.hash === '#armada', d6.getElementById('workspace').textContent.slice(0, 80));
+  }
+  const w7 = await boot({ hash: '#energy', rooms: ['armada', 'energy', 'system'] });
+  w7.localStorage.setItem('structs.console.last-room', 'decks');
+  await go(w7, '#decks/library');
+  check('…and from inside the Console too', w7.document.querySelector('.sx-rail-item[aria-current="page"]').textContent === 'ARMADA' && w7.localStorage.getItem('structs.console.last-room') === 'armada');
+  check('no script, room or menu row for Decks is left', !w7.document.querySelector('script[src*="room-decks"]') && !w7.ConsoleMenu.ROOMS.some(r => r.id === 'decks') && !w7.Shell.setSubs);
 }
 done();

@@ -561,7 +561,7 @@
   }
   function roster(ctx) {
     const R = mem.roster, rest = ctx.rest;
-    /* A deck opens the roster on a behaviour, sorted: roster/<primary>/<behaviour>/<sort>. */
+    /* A route opens the roster on a behaviour, sorted: roster/<primary>/<behaviour>/<sort>. */
     if (PLAYER.test(rest[0] || '') && rest[1]) { R.group = rest[1] === 'all' ? '' : rest[1]; R.sort = SORTS[rest[2]] ? rest[2] : ''; R.page = 0; R.q = ''; }
     ctx.load(() => S.armada(), a => {
       if (!a.rows.length) return [K.empty('NO REPLICANTS YET'), K.row(K.sp(), K.btn('REPLICATE', 'primary', '#armada/replicate'))];

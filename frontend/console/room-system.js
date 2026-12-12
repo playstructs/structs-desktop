@@ -343,7 +343,9 @@
       return sw(ctx, 'AGENT ACCESS', c.enabled, async v => { const r = await ctx.S.saveAgentAccess(v); if (!r || r.enabled !== v) throw Error('The change was not confirmed'); }, again);
     }, 'READING AGENT ACCESS', () => inDesktopApp('AGENT ACCESS'));
     const strip = HudStrip.read();
-    const more = K.sec('MORE', K.kv('STRIP', strip.on ? 'ON' : 'OFF', strip.on ? 'primary' : ''), K.tight(K.link('BUILD THE STRIP', '#settings/settings/strip')), K.tight(K.link('BUILD THE MENU BAR', '#settings/settings/menubar')), K.tight(K.link('WINDOWS', '#settings/settings/windows')),
+    const size = Shell.textSize(), sizes = K.tight(K.L('TEXT', 'hint'), K.sp(), ...Shell.textSizes.map(v => v === size ? K.L(K.up(v), 'primary') : K.link(K.up(v), () => { Shell.textSize(v); ctx.refresh(); })));
+    sizes.dataset.textSize = size;
+    const more = K.sec('MORE', sizes, K.kv('STRIP', strip.on ? 'ON' : 'OFF', strip.on ? 'primary' : ''), K.tight(K.link('BUILD THE STRIP', '#settings/settings/strip')), K.tight(K.link('BUILD THE MENU BAR', '#settings/settings/menubar')), K.tight(K.link('WINDOWS', '#settings/settings/windows')),
       K.tight(K.link('PRICES', '#settings/settings/prices')), K.tight(K.link('AUTOMATION', '#settings/settings/automation')));
     ctx.host.append(K.grid(3, K.stack(sound, engine), alertsSection(ctx), K.stack(flush(K.sec('DESKTOP', protectSwitch(ctx), board, agent)), more)),
       K.row(K.sp(), K.btn('BACK UP IDENTITY', 'secondary', '#settings/accounts'), K.btn('ACCOUNTS', 'secondary', '#settings/accounts')));

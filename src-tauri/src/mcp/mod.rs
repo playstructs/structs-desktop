@@ -29,7 +29,6 @@ pub mod command_windows;
 pub mod feed;
 pub mod needs_you;
 pub mod order_book;
-pub mod seat; // P6-D
 pub mod order_revisions;
 pub mod armada;
 pub mod ticket;

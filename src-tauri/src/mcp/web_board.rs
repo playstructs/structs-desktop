@@ -1133,9 +1133,6 @@ async fn board_invoke(
             ),
             _ => err_json("player + action required".into()),
         },
-        // Decks over the web. Layouts are the operator's own state, so the
-        // token (= operator) may read AND write them; the store is the same
-        // terminal.json the native Console uses.
         // Charts: the catalogue, many series on one grid, and the saved charts.
         "terminal_chart_catalog" => ok_json(crate::mcp::charts::terminal_chart_catalog()),
         "terminal_chart_series" => match serde_json::from_value::<Vec<crate::mcp::charts::SeriesReq>>(body.get("series").cloned().unwrap_or(Value::Null)) {
@@ -1157,31 +1154,6 @@ async fn board_invoke(
         "terminal_chart_delete" => match s("name") {
             Some(n) => from_result(crate::mcp::charts::terminal_chart_delete(n)),
             None => err_json("name required".into()),
-        },
-        "terminal_layout_get" => ok_json(crate::mcp::terminal::terminal_layout_get(s("workspace"))),
-        "terminal_layout_set" => match body.get("layout").cloned() {
-            Some(l) => match serde_json::from_value(l) {
-                Ok(layout) => from_result(crate::mcp::terminal::terminal_layout_set(st.app.clone(), s("workspace"), layout)),
-                Err(e) => err_json(format!("bad layout: {e}")),
-            },
-            None => err_json("layout required".into()),
-        },
-        "terminal_workspaces" => ok_json(crate::mcp::terminal::terminal_workspaces()),
-        "terminal_workspace_activate" => match s("name") {
-            Some(n) => from_result(crate::mcp::terminal::terminal_workspace_activate(st.app.clone(), n)),
-            None => err_json("name required".into()),
-        },
-        "terminal_workspace_delete" => match s("name") {
-            Some(n) => from_result(crate::mcp::terminal::terminal_workspace_delete(st.app.clone(), n)),
-            None => err_json("name required".into()),
-        },
-        "terminal_workspace_order" => match body.get("names").and_then(|v| v.as_array()) {
-            Some(a) => from_result(crate::mcp::terminal::terminal_workspace_order(st.app.clone(), a.iter().filter_map(|x| x.as_str().map(String::from)).collect())),
-            None => err_json("names required".into()),
-        },
-        "terminal_workspace_rename" => match (s("from"), s("to")) {
-            (Some(f), Some(t)) => from_result(crate::mcp::terminal::terminal_workspace_rename(st.app.clone(), f, t)),
-            _ => err_json("from and to required".into()),
         },
         "terminal_market" => from_result(crate::mcp::terminal::terminal_market().await),
         // The Replication card: a read, and the press (the bearer token is
@@ -1528,43 +1500,6 @@ async fn board_invoke(
         }
         // Replicate.
         "mcp_replicate_status" => from_result(crate::mcp::auto_replicate::mcp_replicate_status().await),
-        // Decks and seats. A seat's right lives in the OWNER's app
-        // (`seat::judge` reads every incoming frame as untrusted), so these
-        // reach exactly what a trusted window reaches and no more.
-        "mcp_deck_shares" => ok_json(crate::matrix::decks::mcp_deck_shares()),
-        "mcp_deck_import" => match s("code") {
-            Some(c) => from_result(crate::matrix::decks::mcp_deck_import(c).await),
-            None => err_json("code required".into()),
-        },
-        "mcp_deck_share" => match (s("deck"), s("to")) {
-            (Some(deck), Some(to)) => from_result(
-                crate::matrix::decks::share_impl(
-                    &st.app,
-                    &deck,
-                    &to,
-                    s("seat").as_deref().unwrap_or("opener"),
-                    flag("can_hold").unwrap_or(false),
-                    s("code").as_deref(),
-                    body.get("expected_layout"),
-                )
-                .await,
-            ),
-            _ => err_json("deck and to required".into()),
-        },
-        "mcp_deck_revoke" => match s("code") {
-            Some(c) => from_result(crate::matrix::decks::revoke_impl(&st.app, &c).await),
-            None => err_json("code required".into()),
-        },
-        "mcp_seat_hold" => match (s("code"), s("scope")) {
-            (Some(code), Some(scope)) => from_result(
-                crate::matrix::decks::seat_hold_impl(code, scope, s("owner"), strings("ids")).await,
-            ),
-            _ => err_json("code and scope required".into()),
-        },
-        "mcp_seat_status" => match s("code") {
-            Some(c) => from_result(crate::matrix::decks::mcp_seat_status(c).await),
-            None => err_json("code required".into()),
-        },
         // Pings.
         "matrix_ping_rooms" => from_result(
             crate::matrix::ping::matrix_ping_rooms(s("guild_id"), opt("subject"), s("here")).await,
@@ -1929,14 +1864,13 @@ mod route_tests {
         "mcp_ticket_preview", "mcp_ticket_sign",
         "mcp_board_prices", "mcp_war_targets", "list_hash_tasks", "stop_hash_task",
         "mcp_replicate_status",
-        "mcp_deck_shares", "mcp_deck_import", "mcp_deck_share", "mcp_deck_revoke", "mcp_seat_status",
         "matrix_ping_rooms", "matrix_ping_post", "matrix_thread_ping_post", "matrix_ping_redact", "matrix_acting_as",
         "mcp_notify_routes", "check_for_update", "updater_supported", "events_listening",
         "crew_links", "crew_ledger", "crew_work_config", "crew_work_set",
         "crew_submit_config", "crew_submit_set", "crew_work_preview",
         "matrix_sim_thread", "matrix_sim_reply", "matrix_thread_reply", "matrix_work_status", "matrix_work_accept",
         "terminal_guild_members", "terminal_scout",
-        "mcp_board_prices_set", "mcp_notify_route_edit", "mcp_notify_route_set", "mcp_seat_hold",
+        "mcp_board_prices_set", "mcp_notify_route_edit", "mcp_notify_route_set",
         "crew_grant", "crew_revoke", "crew_open_guild", "crew_close_guild",
         "crew_help_guild", "crew_help_player",
         "mcp_status", "mcp_tray_catalogue", "remote_image",

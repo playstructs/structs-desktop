@@ -19,9 +19,10 @@ const note = () => routes().filter(Boolean).forEach(r => all.add(r));
 // ── Just opened ──────────────────────────────────────────────────────────────
 check('NEXT: what needs you, each with its reason', desc('Raid on 2-223') === 'Kestrel · shield 62%' && desc('North Ring is dark') === '3 members offline');
 check('…leading where it is fixed: the map for a raid, the station for a dark one', row('Raid on 2-223').dataset.route === 'map/2-223' && row('North Ring is dark').dataset.route === 'energy/grid/4-17');
-check('ROOMS: the eight rooms in rail order, each with what is in it', m.names().filter(n => /^Open (Armada|Energy|Guild|Work|Intel|Decks|Sim|System)$/.test(n)).join(' ') === 'Open Armada Open Energy Open Guild Open Work Open Intel Open Decks Open Sim Open System'
+check('ROOMS: the seven rooms in rail order, each with what is in it', m.names().filter(n => /^Open (Armada|Energy|Guild|Work|Intel|Decks|Sim|System)$/.test(n)).join(' ') === 'Open Armada Open Energy Open Guild Open Work Open Intel Open Sim Open System'
   && desc('Open Energy') === 'Power, grid, market, offers, vault');
-check('…by the route roots the app opens', ['armada', 'energy', 'guild', 'cluster', 'lab', 'decks', 'sim', 'settings'].every(r => routes().includes(r)));
+check('…by the route roots the app opens', ['armada', 'energy', 'guild', 'cluster', 'lab', 'sim', 'settings'].every(r => routes().includes(r)));
+check('Decks is gone from the menu: no row names it or opens it', !m.names().some(n => /\bdecks?\b/i.test(n)) && !routes().some(r => /^#?decks(\/|$)/.test(r)));
 check('MESSAGES: the room with its unread count, and a new message', desc('Open Messages') === '3 unread' && row('Message a player').dataset.route === 'comms/inbox/new');
 check('MAPS: your planet, the raid on you, the Simulator', row('Open 2-223').dataset.route === 'map/2-223' && desc('Open 2-223') === 'Your planet' && desc('Watch 2-223') === 'Raided · Kestrel' && row('Open the Simulator').dataset.route === 'sim');
 check('…only live raids on you: not yours on others, not finished ones', !row('Watch 2-4410') && !row('Watch 2-500'));

@@ -4201,7 +4201,7 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
     }
 
     // ── Entry points: the Console's routes ──
-    var ROOM = { armada: 'Armada', energy: 'Energy', cluster: 'Work', decks: 'Decks', settings: 'Settings', lab: 'Network', comms: 'Messages' };
+    var ROOM = { armada: 'Armada', energy: 'Energy', cluster: 'Work', settings: 'Settings', lab: 'Network', comms: 'Messages' };
     function openRoute(route) {
       var shown = launchError;
       launchError = '';

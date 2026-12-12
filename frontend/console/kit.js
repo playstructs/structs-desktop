@@ -366,7 +366,7 @@
     if (!retry) return a;
     return narrow ? col(a, tight(link('TRY AGAIN', retry))) : row(a, sp(), btn('TRY AGAIN', 'secondary', retry));
   }
-  /* A card on a deck: the section tag, tools and a state word over a body of a fixed height.
+  /* A card: the section tag, tools and a state word over a body of a fixed height.
      Returns the node with its parts (.tag .tools .state .body); node.tone('warning' | 'destructive' | '') frames it. */
   function card(title, height) {
     const tag = el('span', 'sui-section-tag', title), tools = tight(), state = L('', 'hint'), head = tight(tag, sp(), tools, state);

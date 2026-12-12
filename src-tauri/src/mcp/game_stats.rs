@@ -1883,11 +1883,11 @@ mod tests {
         assert!(!console_reading(1_000_000.0 + CONSOLE_READ_TTL_MS, 1_000_000));
         // Three of the Intel room's 20 s polls fit inside the window.
         assert!(CONSOLE_READ_TTL_MS >= 3.0 * 20_000.0 && CONSOLE_READ_TTL_MS <= FAST_INTERVAL_MS);
-        for label in ["console", "console-lab", "console-decks"] {
+        for label in ["console", "console-lab", "console-armada"] {
             assert!(is_reader(label, true), "{label}");
             assert!(!is_reader(label, false), "{label}");
         }
-        for label in ["main", "chat", "console-unknown", "raid-2-1", "gamestats", "terminal", "board"] {
+        for label in ["main", "chat", "console-unknown", "console-decks", "raid-2-1", "gamestats", "terminal", "board"] {
             assert!(!is_reader(label, true), "{label}");
         }
     }

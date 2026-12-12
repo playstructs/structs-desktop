@@ -1,7 +1,7 @@
 //! Named arrangements of the new Console windows; no game or account mutations.
 use serde::{Deserialize,Serialize};
 use tauri::Manager;
-use super::command_windows::{is_console_label,console_route,open_console_at};
+use super::command_windows::{is_console_label,console_route,open_console_at,retired_label,retired_route,CONSOLE_LABEL,DEFAULT_ROOM};
 static STARTUP_REPORT:std::sync::Mutex<Option<serde_json::Value>>=std::sync::Mutex::new(None);
 static LOCK:std::sync::Mutex<()>=std::sync::Mutex::new(());
 #[derive(Clone,Serialize,Deserialize,PartialEq)]
@@ -32,7 +32,17 @@ pub struct Layout {pub name:String,pub windows:Vec<Placement>}
 #[derive(Default,Serialize,Deserialize)]
 struct Library {revision:u64,layouts:Vec<Layout>,#[serde(default)] startup_layout:Option<String>}
 fn path()->Result<std::path::PathBuf,String>{if let Some(root)=crate::console_review::root(){return Ok(root.join("console_layouts.json"));}Ok(dirs::config_dir().ok_or("Configuration directory unavailable")?.join("structs-app").join("console_layouts.json"))}
-fn read()->Result<Library,String>{match std::fs::read(path()?){Ok(bytes)=>serde_json::from_slice(&bytes).map_err(|e|e.to_string()),Err(e) if e.kind()==std::io::ErrorKind::NotFound=>Ok(Library::default()),Err(e)=>Err(e.to_string())}}
+/// A layout saved when the Console had a room it no longer has: a window on a
+/// retired route opens the default room, and a window of a retired room becomes
+/// the Console's own window unless the layout already places it. Pure.
+pub fn carry_retired(windows:Vec<Placement>)->Vec<Placement>{
+ let (gone,mut kept):(Vec<_>,Vec<_>)=windows.into_iter().partition(|p|retired_label(&p.label));
+ for p in &mut kept{if retired_route(&p.route){p.route=DEFAULT_ROOM.into();}}
+ if let Some(first)=gone.into_iter().next(){if !kept.iter().any(|p|p.label==CONSOLE_LABEL){kept.push(Placement{label:CONSOLE_LABEL.into(),route:DEFAULT_ROOM.into(),..first});}}
+ kept
+}
+fn read()->Result<Library,String>{let mut library=read_file()?;for layout in &mut library.layouts{layout.windows=carry_retired(std::mem::take(&mut layout.windows));}Ok(library)}
+fn read_file()->Result<Library,String>{match std::fs::read(path()?){Ok(bytes)=>serde_json::from_slice(&bytes).map_err(|e|e.to_string()),Err(e) if e.kind()==std::io::ErrorKind::NotFound=>Ok(Library::default()),Err(e)=>Err(e.to_string())}}
 fn caller(window:&tauri::WebviewWindow)->Result<(),String>{if is_console_label(window.label()){Ok(())}else{Err("Open layouts in Console".into())}}
 fn validate(layout:&Layout)->Result<(),String>{
  if layout.name.trim()!=layout.name||layout.name.is_empty()||layout.name.chars().count()>60||layout.name.chars().any(char::is_control){return Err("Use a layout name of 1–60 characters".into());}
@@ -97,4 +107,30 @@ fn restore_placement(app:&tauri::AppHandle,p:&Placement,reviewed:Option<&Placeme
  if p.maximized{w.maximize().map_err(|e|e.to_string())?;}
  let hash=serde_json::to_string(&format!("#{}",p.route)).map_err(|e|e.to_string())?;if existing{w.eval(&format!("if(location.hash!=={hash})location.hash={hash}")).map_err(|e|e.to_string())?;}
  Ok(serde_json::json!({"label":p.label,"adjusted":target!=rect,"status":"restored"}))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn at(label:&str,route:&str)->Placement{Placement{label:label.into(),route:route.into(),x:10,y:20,width:800,height:600,maximized:false}}
+    fn seen(windows:Vec<Placement>)->Vec<(String,String)>{carry_retired(windows).into_iter().map(|p|(p.label,p.route)).collect()}
+    fn pair(label:&str,route:&str)->(String,String){(label.into(),route.into())}
+
+    #[test]
+    fn a_saved_layout_with_a_decks_window_opens_the_console_at_its_default_room() {
+        // A Decks window alone: the Console's own window, where the Decks window was.
+        let only=carry_retired(vec![at("console-decks","decks/saved/night-watch")]);
+        assert_eq!(only.len(),1);
+        assert_eq!((only[0].label.as_str(),only[0].route.as_str(),only[0].x,only[0].width),("console","armada",10,800));
+        // Beside the Console's own window it is dropped; the others keep their order.
+        assert_eq!(seen(vec![at("console-decks","decks"),at("console","energy/vault"),at("console-lab","lab/stats")]),[pair("console","energy/vault"),pair("console-lab","lab/stats")]);
+        // A window still in use that was left on a Decks route opens the default room.
+        assert_eq!(seen(vec![at("console","decks/library"),at("console-comms","comms")]),[pair("console","armada"),pair("console-comms","comms")]);
+        // What is carried is a layout the Console accepts; one with no Decks in it is untouched.
+        for windows in [vec![at("console-decks","decks")],vec![at("console","decks/x"),at("console-decks","decks")]]{
+            assert!(validate(&Layout{name:"War".into(),windows:carry_retired(windows)}).is_ok());
+        }
+        let plain=vec![at("console","armada/raids"),at("console-comms","comms")];
+        assert!(carry_retired(plain.clone())==plain);
+    }
 }

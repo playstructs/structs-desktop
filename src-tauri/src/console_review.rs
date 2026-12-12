@@ -33,10 +33,10 @@ async fn exercise(app:tauri::AppHandle,phase:u8)->Result<Value,String>{
   windows::open_console_workspace(app.clone(),"energy".into())?;check(app.webview_windows().len()==3,"Duplicate workspace window")?;
   tokio::time::sleep(Duration::from_millis(300)).await;
   let comms=app.get_webview_window("console-comms").ok_or("Comms missing")?;
-  comms.eval("history.replaceState(history.state,'','#decks/saved/night-watch/section/power')").map_err(|e|e.to_string())?;
-  check(probe(&app,"console-comms").await?["hash"]=="#decks/saved/night-watch/section/power","Deck focus did not reach the webview")?;
+  comms.eval("history.replaceState(history.state,'','#lab/history/raid/2-17')").map_err(|e|e.to_string())?;
+  check(probe(&app,"console-comms").await?["hash"]=="#lab/history/raid/2-17","Focused route did not reach the webview")?;
   let snapshot=layouts::console_layouts_read(app.clone(),controller.clone())?;let revision=snapshot["revision"].as_u64().ok_or("Revision missing")?;
-  check(snapshot["windows"].as_array().is_some_and(|rows|rows.iter().any(|r|r["label"]=="console-comms"&&r["route"]=="decks/saved/night-watch/section/power")), "Layout lost the focused Deck section")?;
+  check(snapshot["windows"].as_array().is_some_and(|rows|rows.iter().any(|r|r["label"]=="console-comms"&&r["route"]=="lab/history/raid/2-17")), "Layout lost the focused route")?;
   let saved=layouts::Layout{name:"Native acceptance".into(),windows:serde_json::from_value(snapshot["windows"].clone()).map_err(|e|e.to_string())?};
   let next=layouts::console_layout_save(controller.clone(),revision,saved.clone(),None)?;
   check(layouts::console_layout_save(controller.clone(),revision,saved,None).is_err(),"Stale save accepted")?;
@@ -52,7 +52,7 @@ async fn exercise(app:tauri::AppHandle,phase:u8)->Result<Value,String>{
   let flag:Value=serde_json::from_slice(&std::fs::read(root().unwrap().join("console-comms_window.json")).map_err(|e|e.to_string())?).map_err(|e|e.to_string())?;check(flag["open"]==false,"Explicit close did not clear reopen state")?;
   Ok(json!({"phase":phase,"root":root_probe,"energy":energy_probe,"comms":comms_probe,"restored":restored,"observed":{"x":observed.x,"y":observed.y},"checks":["native rendering and IPC","separate workspace routes","duplicate suppression","save and stale revision refusal","changed display refusal","actual placement","explicit close persistence"]}))
  }else if phase==2{
-  check(probe(&app,"console-comms").await?["hash"]=="#decks/saved/night-watch/section/power","Startup lost the saved Deck section")?;
+  check(probe(&app,"console-comms").await?["hash"]=="#lab/history/raid/2-17","Startup lost the saved route")?;
   check(app.webview_windows().len()==3,"Named startup did not reopen all saved windows")?;
   let snapshot=layouts::console_layouts_read(app.clone(),controller.clone())?;check(snapshot["startup_report"]["rows"].as_array().is_some_and(|rows|rows.len()==3&&rows.iter().all(|r|r["state"].as_str().is_some_and(|s|s.starts_with("Restored")))),"Startup report incomplete")?;
   layouts::console_layout_startup(controller,snapshot["revision"].as_u64().ok_or("Revision missing")?,None)?;

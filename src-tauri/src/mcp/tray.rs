@@ -72,7 +72,7 @@ pub fn known(id: &str) -> Option<&'static Reading> {
 /// The rail, as the menu's Open submenu lists it (`ROOMS` in console/menu.js).
 pub const ROOMS: &[(&str, &str)] = &[
     ("armada", "Armada"), ("energy", "Energy"), ("guild", "Guild"), ("cluster", "Work"),
-    ("lab", "Intel"), ("decks", "Decks"), ("sim", "Sim"), ("settings", "System"),
+    ("lab", "Intel"), ("sim", "Sim"), ("settings", "System"),
 ];
 
 // ── The settings ─────────────────────────────────────────────────────────────
@@ -481,7 +481,7 @@ mod tests {
         assert_eq!(title(&busy(), &s).as_deref(), Some(" +10,792 \u{3b1} today"));
         let quiet = json!({ "verdict": "ok", "trouble": "", "needs": 0, "power_used_pct": 84, "replicants": 3038, "cluster_in_sync": true, "cluster_to": "1-271" });
         assert_eq!(texts(&plan(&quiet, &s, None)), ["Nothing needs you", "-", "Power used 84%", "Replicants 3,038", "Cluster in sync \u{b7} to 1-271", "-",
-            "Open Console", "Open > Armada Energy Guild Work Intel Decks Sim System", "-", "Quit"]);
+            "Open Console", "Open > Armada Energy Guild Work Intel Sim System", "-", "Quit"]);
         // A file from before a field existed reads as the default for it.
         let old: TraySettings = serde_json::from_value(json!({ "items": ["block"] })).unwrap();
         assert_eq!(old, TraySettings { items: vec!["block".into()], ..TraySettings::default() });
@@ -493,13 +493,14 @@ mod tests {
         assert_eq!(texts(&p), ["Needs you \u{b7} 2", "Raid on 2-8812", "3 members dark", "-",
             "Power used 84%", "Replicants 3,038", "Cluster in sync \u{b7} to 1-271", "Messages \u{b7} 3 unread", "-",
             "Your planet 2-223", "Raid on 2-8812", "-",
-            "Open Console", "Open > Armada Energy Guild Work Intel Decks Sim System", "Show the companion", "-", "Quit"]);
+            "Open Console", "Open > Armada Energy Guild Work Intel Sim System", "Show the companion", "-", "Quit"]);
         let picks: Vec<Option<Pick>> = rows(&p).iter().map(|r| pick(&r.id)).collect();
         let route = |r: &str| Some(Pick::Route(r.into()));
         assert_eq!(picks[..10], [Some(Pick::Menu), route("map/2-8812"), route("energy/grid/4-17"), route("energy/power"), route("armada/replicate"),
             route("cluster/cluster"), route("comms"), route("map/2-223"), route("map/2-8812"), Some(Pick::Console)]);
-        assert_eq!(picks[10..18], ["armada", "energy", "guild", "cluster", "lab", "decks", "sim", "settings"].map(route));
-        assert_eq!(picks[18], Some(Pick::Pet));
+        assert_eq!(picks[10..17], ["armada", "energy", "guild", "cluster", "lab", "sim", "settings"].map(route));
+        assert_eq!(picks[17], Some(Pick::Pet));
+        assert!(ROOMS.iter().all(|(route, name)| *route != "decks" && *name != "Decks"), "Decks is not a room");
         let ids: Vec<&str> = rows(&p).iter().map(|r| r.id.as_str()).collect();
         assert_eq!(ids.iter().collect::<std::collections::HashSet<_>>().len(), ids.len(), "every row has its own id");
         assert_eq!(rows(&p)[0].accel, Some("CmdOrCtrl+K"));

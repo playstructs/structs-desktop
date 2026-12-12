@@ -139,7 +139,6 @@
     saveDesktopLayout:(layout,expectedRevision,remove=false)=>read('console_layout_save',{layout,expectedRevision,remove}),
     previewDesktopWindow:(name,expectedRevision,label,display)=>read('console_layout_preview',{name,expectedRevision,label,display}),
     restoreDesktopWindow:(name,expectedRevision,label,preview)=>read('console_layout_restore',{name,expectedRevision,label,preview}),
-    openWorkspaceWindow:route=>read('open_console_workspace',{route}),
     guildMark:guildId=>read('desktop_guild_mark',{guildId}),
     remoteImage:url=>read('remote_image',{url}),
     guildConnections:()=>read('get_guild_configs'),
@@ -517,50 +516,6 @@
     },
     cluster:()=>read('crew_links'),
     clusterConfig:()=>read('crew_work_config'),
-    async deckSeat(seat) {
-      const record=await this.importDeck(seat.code);if(record.seat?.kind!=='owner' || record.seat.owner!==seat.owner)throw Error('The shared owner changed. Reopen the code.');
-      const reply=await read('mcp_seat_status',{code:seat.code});if(reply?.ok!==true || reply.status?.owner!==seat.owner)throw Error(reply?.why || 'Owner status could not be verified.');return reply;
-    },
-    async deckSeatAction(seat,scope,ids,current=()=>true) {
-      const observed=await this.deckSeat(seat);if(observed.status.can_hold!==true)throw Error('This code no longer grants Order controls.');
-      if(scope==='resume' && (!Array.isArray(ids) || !ids.length || ids.some(id=>!observed.status.held_by_seat?.includes(id))))throw Error('Held Orders changed. Refresh the review.');
-      if(!current())throw Error('The shared Deck review closed.');
-      const reply=await read('mcp_seat_hold',{code:seat.code,owner:seat.owner,scope,...(ids?{ids}:{})});
-      if(reply?.ok!==true || reply.status?.owner!==seat.owner)throw Error(reply?.why || 'Owner acknowledgement unavailable.');return reply;
-    },
-    async importDeck(text) {
-      const raw=String(text).trim().replace(/^deck\s*/i,'').replace(/[\s-]/g,'').toUpperCase();
-      if(!/^[23456789ABCDEFGHJKMNPQRSTVWXYZ]{12}$/.test(raw))throw Error('Enter a valid 12-character Deck code.');
-      const code=raw.slice(0,4)+'-'+raw.slice(4,8)+'-'+raw.slice(8);
-      const record=await read('mcp_deck_import',{code});
-      if(record?.code!==code || !Array.isArray(record.cards))throw Error('The shared deck could not be verified.');return record;
-    },
-    async acceptDeck(record) {
-      const fresh=await this.importDeck(record.code);if(JSON.stringify(fresh)!==JSON.stringify(record))throw Error('Shared deck changed. Preview it again.');
-      const name='deck-'+crypto.randomUUID().replaceAll('-','');
-      const layout={version:1,title:record.title,tabs:record.tabs || [],cards:record.cards,from:{code:record.code,player:record.from?.player}};
-      if(record.seat?.kind==='owner')layout.seat={code:record.code,owner:record.seat.owner,name:record.seat.name,can_hold:!!record.seat.can_hold};
-      const saved=await read('terminal_layout_set',{workspace:name,layout});if(saved?.version!==1 || !Array.isArray(saved.cards))throw Error('Save acknowledgement unavailable.');return {name,layout:saved};
-    },
-    deckShares:()=>read('mcp_deck_shares'),
-    async revokeDeck(code){const value=await read('mcp_deck_revoke',{code});if(value?.code!==code || value.revoked!==true)throw Error('Revocation acknowledgement unavailable.');return value;},
-    deckRooms:()=>read('matrix_ping_rooms'),
-    async shareDeck(plan) {
-      const account=await this.armada(true);if(account.primary?.player_id!==plan.operator)throw Error('Account changed. Reopen the review.');
-      const value=await read('mcp_deck_share',{deck:plan.name,to:plan.to,seat:plan.seat,can_hold:plan.can_hold,expected_layout:plan.layout});
-      if(!value?.code || !value.room_id)throw Error('Publication acknowledgement unavailable.');return value;
-    },
-    async saveDeck(name,original,draft) {
-      if(original?.seat || draft.seat)throw Error('Shared-seat layouts cannot be edited.');
-      if(original){const index=await this.decks();if(!index.names.includes(name))throw Error('This deck was removed.');const fresh=await this.deck(name);if(JSON.stringify(fresh)!==JSON.stringify(original))throw Error('The deck changed in another window.');}
-      else {name='deck-'+crypto.randomUUID().replaceAll('-','');}
-      const layout={...draft,version:(original?.version || 0)+1};
-      const saved=await read('terminal_layout_set',{workspace:name,layout});
-      if(!saved || saved.version!==layout.version || !Array.isArray(saved.cards))throw Error('Save acknowledgement unavailable.');
-      return {name,layout:saved};
-    },
-    async decks() {const value=await read('terminal_workspaces');if(!value || !Array.isArray(value.names) || value.names.some(n=>typeof n!=='string'))throw Error('Saved decks were not returned.');return value;},
-    async deck(name) {const value=await read('terminal_layout_get',{workspace:name});if(!value || !Array.isArray(value.cards))throw Error('Saved deck content was not returned.');return value;},
     async armada(fresh = false) {
       const [roster, profiles] = await Promise.all([
         read('mcp_roster', {refreshIfOlderMs:fresh ? 0 : 120000}), read('mcp_profiles_get')
@@ -1366,8 +1321,7 @@
     leaveRoom: (guildId, roomId, expectedActor) => read('matrix_leave', { guildId, roomId, expectedActor }),
     statusSharing: (guildId, enabled) => read('matrix_status_sharing', { guildId, enabled }),
     openAgreement: (providerId, capacity, duration) => read('matrix_agreement_open', { providerId, capacity, duration }),
-    /* Decks, system */
-    deleteDeck: name => read('terminal_workspace_delete', { name }),
+    /* System */
     mutateTransaction: (op, id) => read('mcp_tx_mutate', { op, id }),
     agentAccess: () => read('get_mcp_config'),
     saveAgentAccess: enabled => read('set_mcp_enabled', { enabled }),

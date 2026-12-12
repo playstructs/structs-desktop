@@ -92,7 +92,7 @@
     if (!m.beats.length && !(m.connected && opts.onBeats)) return null;
     var box = el(doc, 'details', 'rv-crowd');
     var count = m.beats.length;
-    box.appendChild(el(doc, 'summary', 'rv-crowd-h', count
+    box.appendChild(el(doc, 'summary', 'rv-crowd-h sui-text-label', count
       ? 'Raid crowd' + SEP + commas(count) + (count === 1 ? ' beat' : ' beats')
       : 'Raid crowd'));
     if (m.counted) {

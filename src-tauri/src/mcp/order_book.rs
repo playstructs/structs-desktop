@@ -192,7 +192,8 @@ const HOLDS_FILE: &str = "order_holds.json";
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Hold {
-    /// The specific Deck grant that placed this hold.
+    /// The code of the seat that placed this hold, in a file from when a
+    /// player could be given one. Kept as read; the owner resumes it like any other.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub seat_code: Option<String>,
     pub at_ms: f64,
@@ -243,25 +244,6 @@ fn save(h: &HoldFile) {
 
 pub fn is_held(id: &str) -> bool {
     holds().held.contains_key(id)
-}
-
-pub fn is_held_by_seat(id: &str, code: &str) -> bool {
-    holds().held.get(id).and_then(|h| h.seat_code.as_deref()) == Some(code)
-}
-
-pub(crate) fn restore_seat_codes(shares: &[crate::mcp::seat::Share]) {
-    let mut file = holds();
-    let mut changed = false;
-    for (id, hold) in &mut file.held {
-        if hold.seat_code.is_some() || !matches!(hold.scope.as_str(), "stand_down" | "all") ||
-            matches!(hold.by.as_str(), "YOU" | "AGENT" | "ORDER" | "GUILD" | "THEM" | "REGISTRY") { continue; }
-        let mut matches = shares.iter().filter(|s| s.seat == "owner" && s.can_hold &&
-            s.grantee_name == hold.by && s.created_ms <= hold.at_ms && s.held.contains(id));
-        if let Some(s) = matches.next() {
-            if matches.next().is_none() { hold.seat_code = Some(s.code.clone()); changed = true; }
-        }
-    }
-    if changed { save(&file); }
 }
 
 pub fn held_ids() -> Vec<String> {
@@ -601,45 +583,12 @@ pub fn rebuild_losses_on() -> bool {
 /// off through its own setter, and drop its writes still queued at the
 /// signing gate. Returns `{held, dropped_writes, resume_n}`; `resume_n`
 /// counts every Order still held. Writes a feed line whose inverse is
-/// `Resume n`.
+/// `Resume n`. The result also carries `newly`: the ids THIS call held (an
+/// Order already held is skipped).
 pub fn hold(scope: &HoldScope, by: Actor) -> Value {
-    hold_voiced(scope, by, None)
-}
-
-// ── P6-D: a hold or resume in another player's voice (a seat, mcp/seat.rs) ──
-/// Who acted when the actor is not this app's player: `GUILD Orrin stood down
-/// 6 Orders · Vesk's seat`. `who` is the holder's name (also the hold's `by`),
-/// `who_id` their player id (the line's subject), `tail` what follows.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Voice {
-    pub seat_code: String,
-    pub who: String,
-    pub who_id: String,
-    pub tail: String,
-}
-
-impl Voice {
-    /// The line's words: `Orrin stood down 6 Orders · Vesk's seat`. Pure.
-    pub fn words(&self, base: &str) -> String {
-        if self.tail.is_empty() {
-            format!("{} {base}", self.who)
-        } else {
-            format!("{} {base} \u{b7} {}", self.who, self.tail)
-        }
-    }
-    fn mark(&self, line: &mut FeedLine) {
-        line.subject = Some(crate::mcp::feed::Ref::new("player", &self.who_id, Some(self.who.clone())));
-    }
-}
-// ── end P6-D ──
-
-/// [`hold`], optionally in another player's voice (P6-D). The result also
-/// carries `newly`: the ids THIS call held (an Order already held is skipped),
-/// and, with a voice, the line it wrote (`line: {actor, words}`).
-pub fn hold_voiced(scope: &HoldScope, by: Actor, voice: Option<&Voice>) -> Value {
     let ids = scope.ids();
     let now = now_millis();
-    let by_word: String = voice.map(|v| v.who.clone()).unwrap_or_else(|| by.as_str().into());
+    let by_word: String = by.as_str().into();
     let mut newly: Vec<String> = Vec::new();
     // A hold is not a config revision: the switches it flips are the hold's,
     // and Resume puts them back.
@@ -651,7 +600,7 @@ pub fn hold_voiced(scope: &HoldScope, by: Actor, voice: Option<&Voice>) -> Value
             }
             let was_on = switch_on(id);
             let stash = set_switch(id, false, None);
-            h.held.insert(id.clone(), Hold { seat_code: voice.map(|v| v.seat_code.clone()), at_ms: now, by: by_word.clone(), scope: scope.key().into(), was_on, stash });
+            h.held.insert(id.clone(), Hold { seat_code: None, at_ms: now, by: by_word.clone(), scope: scope.key().into(), was_on, stash });
             newly.push(id.clone());
         }
         save(&h);
@@ -661,11 +610,7 @@ pub fn hold_voiced(scope: &HoldScope, by: Actor, voice: Option<&Voice>) -> Value
     let dropped = named.len();
     let dropped_list = dropped_rows(&named);
     let resume_n = holds().held.len();
-    let base = hold_words(scope, ids.len());
-    let mut line = FeedLine::new(by, voice.map(|v| v.words(&base)).unwrap_or(base));
-    if let Some(v) = voice {
-        v.mark(&mut line);
-    }
+    let mut line = FeedLine::new(by, hold_words(scope, ids.len()));
     line.inverse = Some(Inverse {
         label: format!("Resume {resume_n}"),
         act: "orders_resume".into(),
@@ -676,7 +621,6 @@ pub fn hold_voiced(scope: &HoldScope, by: Actor, voice: Option<&Voice>) -> Value
     if dropped > 0 {
         line.more = Some(json!({ "dropped_writes": dropped, "dropped": dropped_list }));
     }
-    let said = json!({ "actor": line.actor.as_str(), "words": line.words.clone() });
     if !cfg!(test) {
         feed::push(line);
     }
@@ -686,11 +630,7 @@ pub fn hold_voiced(scope: &HoldScope, by: Actor, voice: Option<&Voice>) -> Value
         format!("{} held {} Order(s) ({}); {dropped} queued write(s) dropped", by.as_str(), ids.len(), scope.key()),
     );
     notify("hold");
-    let mut out = json!({ "held": ids, "dropped_writes": dropped, "dropped": dropped_list, "resume_n": resume_n, "newly": newly });
-    if voice.is_some() {
-        out["line"] = said;
-    }
-    out
+    json!({ "held": ids, "dropped_writes": dropped, "dropped": dropped_list, "resume_n": resume_n, "newly": newly })
 }
 
 /// Phase 4: what a hold dropped, `[{order, order_id, words}]` — the Order's
@@ -720,13 +660,7 @@ pub fn act_phrase(action: &str, payload: &Value) -> String {
 /// it was before its hold. Returns `{resumed}` (and `resume_n`, what is
 /// still held).
 pub fn resume(ids: Option<Vec<String>>, by: Actor) -> Value {
-    resume_voiced(ids, by, None)
-}
-
-/// [`resume`], optionally in another player's voice (P6-D, a seat).
-pub fn resume_voiced(ids: Option<Vec<String>>, by: Actor, voice: Option<&Voice>) -> Value {
     let mut resumed = Vec::new();
-    let mut said = Value::Null;
     crate::mcp::order_revisions::without_revision(|| {
         let mut h = holds();
         let want: Vec<String> = match ids {
@@ -736,9 +670,6 @@ pub fn resume_voiced(ids: Option<Vec<String>>, by: Actor, voice: Option<&Voice>)
         for id in ORDERS.iter().map(|o| o.id) {
             if !want.iter().any(|w| w == id) {
                 continue;
-            }
-            if let Some(v) = voice {
-                if h.held.get(id).and_then(|hold| hold.seat_code.as_ref()) != Some(&v.seat_code) { continue; }
             }
             if let Some(hold) = h.held.remove(id) {
                 if hold.was_on {
@@ -752,11 +683,7 @@ pub fn resume_voiced(ids: Option<Vec<String>>, by: Actor, voice: Option<&Voice>)
     crate::mcp::schedule::mark_dirty();
     let resume_n = holds().held.len();
     if !resumed.is_empty() {
-        let base = resume_words(&resumed);
-        let mut line = FeedLine::new(by, voice.map(|v| v.words(&base)).unwrap_or(base));
-        if let Some(v) = voice {
-            v.mark(&mut line);
-        }
+        let mut line = FeedLine::new(by, resume_words(&resumed));
         line.inverse = Some(Inverse {
             label: "Hold".into(),
             act: "orders_hold".into(),
@@ -764,17 +691,12 @@ pub fn resume_voiced(ids: Option<Vec<String>>, by: Actor, voice: Option<&Voice>)
             charge: None,
             until_block: None,
         });
-        said = json!({ "actor": line.actor.as_str(), "words": line.words.clone() });
         if !cfg!(test) {
             feed::push(line);
         }
         notify("resume");
     }
-    let mut out = json!({ "resumed": resumed, "resume_n": resume_n });
-    if voice.is_some() && !said.is_null() {
-        out["line"] = said;
-    }
-    out
+    json!({ "resumed": resumed, "resume_n": resume_n })
 }
 
 /// Pause or resume both signers. Returns `{paused}`.

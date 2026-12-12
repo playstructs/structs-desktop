@@ -401,7 +401,7 @@
       if (!Array.isArray(series) || !series.length) return { rec, template: params.template || true };
       const windowS = Math.max(60, Math.min(2592000, Number(params.window) || 86400));
       return { rec, windowS, mode: params.mode === 'bars' ? 'bars' : 'line', res: await readSeries(series.slice(0, 8).map(s => ({ source: s.source, metric: s.metric, subject: s.subject == null ? null : s.subject })), windowS) };
-    }, d => (d.template ? K.empty(typeof d.template === 'string' ? 'BUILT-IN CHART ' + K.up(d.template) + ' · OPENS ON A DECK' : 'THIS CHART HAS NO SERIES') : d.res.series.map(s => seriesCard(s, d.res, d.mode, d.windowS))), 'READING THE CHART');
+    }, d => (d.template ? K.empty(typeof d.template === 'string' ? 'BUILT-IN CHART ' + K.up(d.template) : 'THIS CHART HAS NO SERIES') : d.res.series.map(s => seriesCard(s, d.res, d.mode, d.windowS))), 'READING THE CHART');
   }
 
   /* ── TELEMETRY: real players only; signup and training are read per server ── */
@@ -462,9 +462,9 @@
       const group = { finished: 'COMPLETED', quit: 'STARTED, LEFT', skipped: 'OFFERED, SKIPPED', none: 'NO RECORD', all: 'ALL' };
       return [tightGrid(4, K.stat('OFFERED', int(t.offered)), K.stat('COMPLETED', int(t.completed), rate(t.completion_rate), 'primary'), K.stat('DECLINED', int(t.declined), rate(t.decline_rate)), K.stat('LEFT', int(t.left), rate(t.quit_rate), 'warning')),
         K.grid(2,
-          K.sec('COMBAT TRAINING', steps.length ? K.table([['STEP', 46], ['REACHED', 18], ['STOPPED', 18], ['KEPT', 18]], steps.map(st => [clipped(stepName(st.key), 92), int(st.reached), int(st.furthest), rate(st.retained)])) : K.empty('NO TRAINING STEPS RECORDED')),
+          K.sec('COMBAT TRAINING', steps.length ? K.table([['STEP', 58], ['REACHED', 14], ['STOPPED', 14], ['KEPT', 14]], steps.map(st => [(() => { const n = el(stepName(st.key)); n.title = stepName(st.key); return n; })(), int(st.reached), int(st.furthest), rate(st.retained)])) : K.empty('NO TRAINING STEPS RECORDED')),
           K.stack(
-            K.sec('FIRSTS · ALL JOINERS', K.table([['FIRST', 40], ['PLAYERS', 20], ['', 16], ['MEDIAN', 24]], [mile('ACTION', 'acted'), mile('MINED ORE', 'mined', 'days_to_mine'), mile('REFINED ALPHA', 'refined', 'days_to_refine'), mile('RAID', 'raided', 'days_to_raid'), mile('BOTH', 'activated', 'days_to_activate')])),
+            K.sec('FIRSTS · ALL JOINERS', K.table([['FIRST', 46], ['PLAYERS', 18], ['', 14], ['MEDIAN', 22]], [mile('ACTION', 'acted'), mile('MINED ORE', 'mined', 'days_to_mine'), mile('REFINED ALPHA', 'refined', 'days_to_refine'), mile('RAID', 'raided', 'days_to_raid'), mile('BOTH', 'activated', 'days_to_activate')])),
             K.sec('AFTER TRAINING', impact.length ? K.table([['TRAINING', 40], ['PLAYERS', 20], ['BOTH', 20], ['HERE 7D', 20]], impact.map(g => [group[g.key] || K.up(g.label || g.key), int(g.players), pctOf(g.activated, g.players), pctOf(g.active_7d, g.players)])) : K.empty('NO TRAINING RECORDS'))))];
     },
     stay(seg, d, p) {

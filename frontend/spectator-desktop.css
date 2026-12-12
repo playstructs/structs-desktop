@@ -1,45 +1,26 @@
-/* Desktop spectator chrome. Map coordinates and sprite/HUD sizing stay native. */
-.spectator-console { --page-background:#1a2029; --text-body:#c5d7d9; --text-hint:#a7c0c6; --accent-primary:#43cdb6; --border-subtle:#394958; }
-.spectator-console :is(#rv-log,#rv-chat,#rv-foot,#rv-crowd,.rv-scene-bar) { font:400 14px/1.5 system-ui,sans-serif; text-align:left; }
-.spectator-console :is(#rv-log,#rv-chat,#rv-foot,#rv-crowd,.rv-scene-bar) :is(.sui-text-label,.sui-text-tiny,.sui-text-xs,.sui-text-hint,.sui-screen-btn,.sui-badge,.chat-msg-body,.chat-msg-sender,.chat-msg-time,.pc-name,.pc-tag,.pc-id) { font:inherit; text-transform:none; letter-spacing:normal; }
-.spectator-console #rv-log, .spectator-console #rv-chat { background:#1a2029; }
-.spectator-console #rv-log-head { padding:12px 16px; gap:12px; }
-.spectator-console #rv-log-title { font-weight:600; }
-.spectator-console #rv-log-head .rv-log-toggle { padding:6px 8px; border:1px solid var(--border-subtle); }
-.spectator-console #rv-log-body { padding:0 16px 12px; }
-.spectator-console .rv-log-row { padding:10px 0; gap:12px; }
-.spectator-console #rv-chat-head { padding:12px 16px; height:auto; min-height:56px; background:#133546; }
-.spectator-console #rv-chat-head .rv-chat-title { font:600 17px/1.4 system-ui,sans-serif; text-transform:none; }
-.spectator-console #rv-chat-body { padding:16px; gap:16px; }
-.spectator-console #rv-chat .chat-msg-sender { font-weight:600; }
-.spectator-console #rv-chat .rv-chat-room { font:inherit; font-size:12px; color:var(--accent-primary); opacity:1; }
-.spectator-console #rv-chat .chat-msg-time { font-size:12px; }
-.spectator-console #rv-chat-compose { border-top:1px solid var(--border-subtle); padding:12px; }
-.spectator-console #rv-chat-entry textarea { font:400 14px/1.5 system-ui,sans-serif; }
-.spectator-console #rv-foot { padding:10px 16px; gap:12px; }
-.spectator-console #rv-chat-open { padding:6px 12px; background:#133546; }
-.spectator-console .rv-scene-bar { padding:8px 16px; gap:16px; }
-.spectator-console .rv-beat { display:grid; grid-template-columns:3ch minmax(0,1fr) auto; align-items:baseline; column-gap:8px; padding:4px 0; }
-.spectator-console .rv-beat :is(.b,.n) { font-variant-numeric:tabular-nums; text-align:right; }
-.spectator-console .rv-beat a[href] { font:inherit; color:var(--accent-primary); text-decoration:underline; text-underline-offset:.18em; overflow-wrap:anywhere; }
-.spectator-console #rv-crowd { padding:0 16px; max-height:35%; overflow:auto; overscroll-behavior:contain; }
-.spectator-console #rv-crowd summary { position:sticky; top:0; padding:8px 0; background:var(--page-background); cursor:pointer; font-weight:600; }
-.spectator-console #rv-crowd[open] { padding-bottom:8px; }
-.spectator-console #rv-crowd .rv-beat { scroll-margin-top:40px; }
-.spectator-console #rv-crowd .rv-crowd-bars { overflow:hidden; gap:min(2px, .25%); }
-.spectator-console :is(#rv-log,#rv-chat,#rv-foot,#rv-crowd,.rv-scene-bar) :focus-visible { outline:2px solid #f4c16a; outline-offset:3px; }
-@media(max-width:800px) {
- .spectator-console #rv-log-head { flex-wrap:wrap; }
- .spectator-console .rv-log-filters { order:1; flex-basis:100%; margin-left:0; }
- .spectator-console .rv-log-row { grid-template-columns:58px 72px minmax(0,1fr); }
- .spectator-console .rv-log-d { grid-column:2/-1; }
+/* The map window's own bars (the bar over the scene, the bar under it, the battle log, the room rail, the crowd):
+ * SUI as written in raidview.html, drawn at the size the Console draws. The map and its HUD keep the game's own
+ * integer scaling; these bars sit outside the map, so they take the Console's three-quarter step instead of 1x,
+ * where the pixel text would be too small to read on a desktop window. Tokens only; no faces or colours here. */
+.spectator-console :is(#rv-log, #rv-chat, #rv-foot, #rv-crowd, .rv-scene-bar) { text-align: left; }
+@media only screen and (min-width: 1152px), only screen and (min-height: 1024px) {
+  .spectator-console:not([data-embed]) :is(#rv-log, #rv-chat, #rv-foot, #rv-crowd, .rv-scene-bar) { zoom: 1.5; }
+  /* The rail's width is written for 1x: keep it the same share of the window once it is drawn larger. */
+  .spectator-console:not([data-embed]) #rv-chat { flex: none; width: clamp(220px, 22vw, 300px); min-width: 0; overflow: hidden; }
 }
-.spectator-console .rv-pause { font:inherit; color:var(--text-body); background:#133546; border:1px solid #5d7e90; padding:6px 12px; cursor:pointer; }
-.spectator-console #rv-log-head .rv-log-toggle { font:400 14px/1.5 system-ui,sans-serif; text-transform:none; }
-.spectator-console #rv-crowd .sui-screen-btn { color:var(--text-body); background:#133546; border:1px solid #5d7e90; padding:6px 12px; cursor:pointer; }
-.spectator-console #rv-crowd .rv-chips-title { font:inherit; }
-@media(max-width:900px) {
- html.spectator-console[data-comms-open]:not([data-only]):not([data-embed]) body { flex-direction:column; overflow-y:auto; }
- html.spectator-console[data-comms-open]:not([data-only]):not([data-embed]) #rv-left { flex:none; width:100%; height:80vh; min-height:560px; }
- html.spectator-console[data-comms-open]:not([data-only]):not([data-embed]) #rv-chat { flex:none; width:100%; height:70vh; min-height:420px; border-left:0; border-top:1px solid var(--border-subtle); }
+@media only screen and (min-width: 2304px), only screen and (min-height: 2048px) {
+  .spectator-console:not([data-embed]) :is(#rv-log, #rv-chat, #rv-foot, #rv-crowd, .rv-scene-bar) { zoom: 3; }
+  .spectator-console:not([data-embed]) #rv-chat { flex: none; width: clamp(140px, 11vw, 190px); min-width: 0; overflow: hidden; }
+}
+.spectator-console .rv-scene-bar { background: var(--surface-neutral-body); border-bottom: 1px solid var(--border-subtle); }
+.spectator-console #rv-log-head .rv-log-toggle, .spectator-console .rv-log-chip, .spectator-console #rv-chat .rv-chat-room { font: inherit; }
+.spectator-console .rv-beat { display: grid; grid-template-columns: 3ch minmax(0, 1fr) auto; align-items: baseline; column-gap: var(--spacing-md); }
+.spectator-console .rv-beat :is(.b, .n) { font-variant-numeric: tabular-nums; text-align: right; }
+.spectator-console #rv-crowd { padding: 0 var(--spacing-lg); max-height: 35%; overflow: auto; overscroll-behavior: contain; }
+.spectator-console #rv-crowd summary { position: sticky; top: 0; padding: var(--spacing-sm) 0; background: var(--page-background); cursor: pointer; }
+/* A narrow window stacks the room under the map. */
+@media (max-width: 900px) {
+  html.spectator-console[data-comms-open]:not([data-only]):not([data-embed]) body { flex-direction: column; overflow-y: auto; }
+  html.spectator-console[data-comms-open]:not([data-only]):not([data-embed]) #rv-left { flex: none; width: 100%; height: 80vh; min-height: 560px; }
+  html.spectator-console[data-comms-open]:not([data-only]):not([data-embed]) #rv-chat { flex: none; width: 100%; height: 70vh; min-height: 420px; border-left: 0; border-top: 1px solid var(--border-subtle); }
 }

@@ -4,7 +4,7 @@
 import { boot, go, settle, check, done, calls } from './_sx.mjs';
 import { SAMPLE, read } from './_menu.mjs';
 
-const ROOMS = ['armada', 'energy', 'guild', 'work', 'intel', 'decks', 'sim', 'system', 'messages', 'map'];
+const ROOMS = ['armada', 'energy', 'guild', 'work', 'intel', 'sim', 'system', 'messages', 'map'];
 const w = await boot({ hash: '#armada', rooms: ROOMS, fixtures: ['shared'], fix: SAMPLE, extra: ['frontend/console/dossier.js', 'frontend/console/needs.js'] });
 const d = w.document, M = w.ConsoleMenu;
 const open = async () => { w.document.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'k', metaKey: true, bubbles: true, cancelable: true })); await settle(w, 60); };
@@ -19,9 +19,10 @@ const key = async init => { field().dispatchEvent(new w.KeyboardEvent('keydown',
   const live = w.Shell.state && [...d.querySelectorAll('.sx-rail-item')].map(a => a.dataset.room);
   check('the menu\'s room table is the rail, in order', JSON.stringify(M.ROOMS.map(r => r.id)) === JSON.stringify(live), JSON.stringify(live));
   await open();
-  const fromShell = rows().filter(r => /^Open (Armada|Energy|Guild|Work|Intel|Decks|Sim|System)$/.test(r.querySelector('.sx-name').textContent)).map(r => [r.dataset.route, r.children[2].textContent]);
+  const fromShell = rows().filter(r => /^Open (Armada|Energy|Guild|Work|Intel|Sim|System)$/.test(r.querySelector('.sx-name').textContent)).map(r => [r.dataset.route, r.children[2].textContent]);
   check('…with the words each room registers', JSON.stringify(fromShell) === JSON.stringify(M.ROOMS.map(r => [r.id, r.about])), JSON.stringify(fromShell));
-  for (const room of M.ROOMS.filter(r => r.id !== 'decks')) {
+  check('Decks is not a room the menu offers', !M.ROOMS.some(r => r.id === 'decks') && !rows().some(r => /^decks(\/|$)/.test(r.dataset.route || '')));
+  for (const room of M.ROOMS) {
     await type(room.subs[0][1].toLowerCase());
     check(room.label + ': its first tab is found under the name the room gives it', rows().some(r => r.dataset.route === room.id + '/' + room.subs[0][0]), names().join(' | '));
   }

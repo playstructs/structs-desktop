@@ -29,7 +29,6 @@
     { id: 'guild', label: 'GUILD', about: 'Rally, war plan, members, token, diplomacy', subs: [['command', 'COMMAND'], ['members', 'MEMBERS'], ['token', 'TOKEN'], ['diplomacy', 'DIPLOMACY'], ['inbox', 'INBOX']] },
     { id: 'cluster', label: 'WORK', about: 'Proofs, the Cluster, the hash engine', subs: [['queue', 'QUEUE'], ['cluster', 'CLUSTER'], ['engine', 'ENGINE']] },
     { id: 'lab', label: 'INTEL', about: 'stats, telemetry, grass, history, record', subs: [['stats', 'STATS'], ['telemetry', 'TELEMETRY'], ['grass', 'GRASS'], ['history', 'HISTORY'], ['record', 'RECORD']] },
-    { id: 'decks', label: 'DECKS', about: 'Saved layouts of live cards', subs: [['library', 'LIBRARY']] },
     { id: 'sim', label: 'SIM', about: 'challenges, your record', subs: [['challenges', 'CHALLENGES']] },
     { id: 'settings', label: 'SYSTEM', about: 'Status, settings, sound, accounts', subs: [['status', 'STATUS'], ['settings', 'SETTINGS'], ['sound', 'SOUND'], ['accounts', 'ACCOUNTS']] },
   ];

@@ -9,7 +9,7 @@
  *   });
  *
  * Routes are hashes: #<room>/<sub>/<rest…>. The room ids are the ones the
- * desktop app already opens (armada, energy, guild, comms, lab, decks, cluster,
+ * desktop app already opens (armada, energy, guild, comms, lab, cluster,
  * spectator, settings), so every door outside this window still lands; the
  * rail shows the new names.
  */
@@ -18,7 +18,7 @@
   const K = window.Kit, S = window.ConsoleServices;
   const rooms = new Map();
   /* The rail, in order. `id` is the route root; the rest is the name drawn. */
-  const RAIL = [['armada', 'ARMADA'], ['energy', 'ENERGY'], ['guild', 'GUILD'], ['cluster', 'WORK'], ['lab', 'INTEL'], ['decks', 'DECKS'], ['sim', 'SIM'], ['settings', 'SYSTEM']];
+  const RAIL = [['armada', 'ARMADA'], ['energy', 'ENERGY'], ['guild', 'GUILD'], ['cluster', 'WORK'], ['lab', 'INTEL'], ['sim', 'SIM'], ['settings', 'SYSTEM']];
   /* Roots that are not on the rail but still route (messages is the icon). */
   const ALIAS = { spectator: ['armada', 'raids'], work: ['cluster'], intel: ['lab'], system: ['settings'], messages: ['comms'] };
   const state = { gen: 0, cleanup: [], room: '', sub: '', counts: { needs: 0, unread: 0 }, dock: null, floats: new Set() };
@@ -93,7 +93,7 @@
     paintCounts();
   }
   function closeWindow() {
-    try { const w = window.__TAURI__ && window.__TAURI__.window; if (w && w.getCurrentWindow) return void w.getCurrentWindow().close(); } catch (e) { /* fall through */ }
+    try { const w = window.__TAURI__ && window.__TAURI__.window; if (w && w.getCurrentWindow) return void Promise.resolve(w.getCurrentWindow().close()).catch(() => window.close()); } catch (e) { /* fall through */ }
     window.close();
   }
 
@@ -109,7 +109,18 @@
   }
   /* The portrait and guild mark at the top of the rail. Each part is optional: no portrait attributes gives the
      member glyph, no guild logo gives no badge. A guild's logo is only ever drawn from the app's own data URL. */
-  const RAIL_ICON = { armada: 'fleet-tile', energy: 'transfers', guild: 'guild', cluster: 'refine', lab: 'detected', decks: 'menu', sim: 'raid', settings: 'computer' };
+  /* How big the Console draws. Kept on this machine; applied before the first paint. */
+  const TEXT_KEY = 'structs.console.text', TEXT_SIZES = ['small', 'medium', 'large'];
+  function textSize(next) {
+    let v = 'medium';
+    try { if (next && TEXT_SIZES.includes(next)) localStorage.setItem(TEXT_KEY, next); v = localStorage.getItem(TEXT_KEY) || 'medium'; } catch (e) { v = next || 'medium'; }
+    if (!TEXT_SIZES.includes(v)) v = 'medium';
+    document.documentElement.dataset.text = v;
+    if (next) window.dispatchEvent(new Event('resize'));
+    return v;
+  }
+  textSize();
+  const RAIL_ICON = { armada: 'fleet-tile', energy: 'transfers', guild: 'guild', cluster: 'refine', lab: 'detected', sim: 'raid', settings: 'computer' };
   /* A player's own picture, when they set one: fetched by the app (never by the page) and only ever drawn
      from the data URL it hands back. Anything else leaves the generated portrait in place. */
   async function ownPicture(url, face, portrait) {
@@ -172,7 +183,13 @@
     let parts = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean).map(decodeURIComponent);
     if (!parts.length) parts = [localStorage.getItem('structs.console.last-room') || 'armada'];
     if (ALIAS[parts[0]]) parts = ALIAS[parts[0]].concat(parts.slice(1));
-    if (!rooms.has(parts[0])) parts = [rooms.has('armada') ? 'armada' : rooms.keys().next().value];
+    if (!rooms.has(parts[0])) {
+      /* A root that is no room (a route kept from a room that has since left) opens the default room, and the
+         address says so: the app reads this window's route back when it saves a layout. */
+      const was = parts[0];
+      parts = [rooms.has('armada') ? 'armada' : rooms.keys().next().value];
+      if (!RAIL.some(r => r[0] === was) && !['comms', 'map'].includes(was)) { try { history.replaceState(history.state, '', '#' + parts[0]); } catch (e) { /* the route still draws */ } }
+    }
     return parts;
   }
   function route() {
@@ -406,9 +423,8 @@
     float, dock, undock, ticket, needs, messages, menu,
     /* A row kept at the top of the menu, in this window and over the game: a name and the route it opens. */
     pin(name, desc, route) { return window.ConsoleMenu.pin(name, desc, route); },
-    /* A room whose tabs depend on what it has read (decks) sets them, then the shell redraws. */
-    setSubs(id, subs) { const d = rooms.get(id); if (d) { d.subs = subs; if (state.room === id) route(); } },
     refreshCounts,
+    textSize, textSizes: TEXT_SIZES,
     /* Supplied by rooms once they load. */
     dossier(id) { Shell.go('#lab/lookup/object/' + encodeURIComponent(id)); },
     map(target) { return rooms.has('map') ? Shell.go('#map/' + encodeURIComponent(String(target))) : S.openMap(String(target)); },

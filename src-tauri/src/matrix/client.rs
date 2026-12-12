@@ -3293,9 +3293,6 @@ pub fn start_sync(app: tauri::AppHandle, guild_id: String) {
                         f["guild_id"] = json!(guild_id);
                         let _ = crate::mcp::events::emit_matrix(&app, "matrix::sim", f);
                     }
-                    // P6-D: deck records (structs.deck) and seat frames
-                    // (structs.seat): indexed, enforced or answered in decks.rs.
-                    super::decks::on_sync(&app, &guild_id, &session, &v);
                     let settled = settle_alias_disputes(&guild_id, &session).await;
                     // Anyone a room is named after who was unknown a moment
                     // ago; the next pass renders their name.
@@ -3597,13 +3594,12 @@ pub fn is_object_room(guild_id: &str, room_id: &str) -> bool {
 }
 // ── end P6-C ────────────────────────────────────────────────────────────────
 
-// ── P6-D: a room's whole state (matrix/decks.rs reads a deck record's sender) ──
+// ── A room's whole state ──
 /// `GET /rooms/{room}/state`: every current state event, sender included.
 pub async fn room_state_all(session: &Session, room_id: &str) -> Result<Value, String> {
     let url = format!("{}/rooms/{}/state", base(session), urlseg(room_id));
     authed(session, move |c, s| c.get(&url).bearer_auth(&s.access_token)).await
 }
-// ── end P6-D ────────────────────────────────────────────────────────────────
 
 /// Merge the public room directory in, so rooms the player has NOT joined are
 /// visible with a Join button. Refreshed lazily — the directory changes far

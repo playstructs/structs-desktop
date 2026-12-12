@@ -4161,7 +4161,7 @@
     var n = el('span', 'rv-room-n sui-text-label hidden');
     n.id = 'rv-room-n';
     bar.appendChild(n);
-    var b = el('button', 'sui-screen-btn rv-pause', 'Pause');
+    var b = el('button', 'sui-screen-btn sui-mod-secondary rv-pause', 'Pause');
     b.id = 'rv-pause';
     b.type = 'button';
     bar.appendChild(b);

@@ -177,18 +177,11 @@ fn main() {
             mcp::console_layouts::console_layout_restore,
             mcp::console_layouts::console_layout_preview,
             mcp::console_layouts::console_layout_startup,
-            mcp::terminal::terminal_workspaces,
             mcp::terminal_cards::terminal_card_install,
             mcp::terminal_cards::terminal_card_remove,
             mcp::terminal_cards::terminal_card_list,
             mcp::terminal_cards::terminal_card_get,
             mcp::terminal_cards::mirror_card_query,
-            mcp::terminal::terminal_workspace_activate,
-            mcp::terminal::terminal_workspace_delete,
-            mcp::terminal::terminal_workspace_rename,
-            mcp::terminal::terminal_workspace_order,
-            mcp::terminal::terminal_layout_get,
-            mcp::terminal::terminal_layout_set,
             mcp::terminal::terminal_market,
             mcp::auto_replicate::mcp_replicate,
             mcp::auto_replicate::mcp_queue_replication,
@@ -309,15 +302,6 @@ fn main() {
             matrix::ping::matrix_ping_redact,
             matrix::ping::matrix_ping_rooms,
             matrix::ping::matrix_acting_as,
-            // P6-D: deck codes and seats (matrix/decks.rs, mcp/seat.rs), deck windows (terminal.rs)
-            matrix::decks::mcp_deck_share,
-            matrix::decks::mcp_deck_revoke,
-            matrix::decks::mcp_deck_shares,
-            matrix::decks::mcp_deck_import,
-            matrix::decks::mcp_seat_grant,
-            matrix::decks::mcp_seat_revoke,
-            matrix::decks::mcp_seat_hold,
-            matrix::decks::mcp_seat_status,
             // P6-S: the B14:3 notification routing table (notifications.rs)
             notifications::mcp_notify_routes,
             notifications::mcp_notify_route_set,
@@ -846,8 +830,8 @@ try {{
             if !mcp::console_layouts::restore_startup(app.handle()) {
                 mcp::command_windows::reopen_console_if_persisted(app.handle());
             }
-            // Likewise the Terminal and any card it had popped out.
-            mcp::terminal::title_decks();
+            // A window that has since been retired (Team Ops, the Terminal, a
+            // Decks window) and was open at last exit: the Console in its place.
             mcp::command_windows::carry_over_retired_windows(app.handle());
             // ...and the companion, which is the one window a player is most
             // likely to have meant to leave on screen.

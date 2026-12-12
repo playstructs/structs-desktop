@@ -21,7 +21,7 @@
     layouts: { revision: 7, startup_layout: 'War', current_label: 'console-1', layouts: [
       { name: 'War', windows: [{ label: 'console-1', route: 'armada/raids', x: 0, y: 0, width: 1400, height: 900, maximized: false }, { label: 'console-2', route: 'comms', x: 1400, y: 0, width: 600, height: 900, maximized: false }] },
       { name: 'Quiet', windows: [{ label: 'console-1', route: 'energy', x: 0, y: 0, width: 1400, height: 900, maximized: false }] } ],
-      windows: [{ label: 'console-1', route: 'settings/layouts', x: 10, y: 20, width: 1400, height: 900, maximized: false }, { label: 'console-2', route: 'decks', x: 1420, y: 20, width: 800, height: 900, maximized: false }],
+      windows: [{ label: 'console-1', route: 'settings/layouts', x: 10, y: 20, width: 1400, height: 900, maximized: false }, { label: 'console-2', route: 'lab', x: 1420, y: 20, width: 800, height: 900, maximized: false }],
       displays: [{ key: 'd1', name: 'Built-in', x: 0, y: 0, width: 3024, height: 1964, scale: 2 }], startup_report: null },
     sound: { version: 1, master_volume: 1, music_volume: 0.4, sfx_volume: 0.8, muted: false, trace: false, mounts: {
       'alert.alarm': { files: [{ name: 'klaxon.wav', size: 1200, mtime_ms: 1, ok: true }], volume: 1, enabled: true },

@@ -1,0 +1,18 @@
+{
+  "identifier": "console-close",
+  "description": "The Console's own windows may close themselves (the X in the panel's corner).",
+  "windows": [
+    "console",
+    "console-armada",
+    "console-energy",
+    "console-guild",
+    "console-comms",
+    "console-lab",
+    "console-cluster",
+    "console-spectator",
+    "console-settings"
+  ],
+  "permissions": [
+    "core:window:allow-close"
+  ]
+}
